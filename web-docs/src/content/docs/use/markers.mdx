@@ -51,7 +51,7 @@ Footage carries markers of its own, set in the
 [source view](/use/multicam/#markers-on-footage). With the Viewer active and that view in
 front, `*` and `Shift+M` mark the footage at the frame shown.
 
-Each comp marker draws a line in its colour down through the rows of the Timeline, the Cut
+Each comp marker draws a line in its colour down through the rows of the Timeline, the NLE
 timeline and the Audio timeline. Beat markers draw theirs once the view is zoomed in far
 enough to tell them apart. **Settings ▸ Appearance ▸ Panels ▸ Marker lines** turns the lines
 off.
@@ -84,7 +84,7 @@ editor in the marker's colour.
 | Action | How |
 | --- | --- |
 | Make a region | Right-click the flag: **Make region**. It starts one second long. |
-| Make one over the work area | `R` in the [Cut timeline](/use/cutting/) |
+| Make one over a time selection | `Shift+M` in the [NLE timeline](/use/cutting/#view), with the time selected |
 | Resize | Drag the handle at the region's end, or set **Duration** in *Edit marker…* |
 | Move | Drag the flag |
 | Remove | Right-click the flag: **Remove region**, or set **Duration** to 0 |
@@ -92,15 +92,29 @@ editor in the marker's colour.
 A region is at least one frame long and stops at the composition's end. Layer markers and
 beat markers have no region.
 
+A right-click on a region's flag adds these rows to its menu.
+
+| Row | Where | What it does |
+| --- | --- | --- |
+| **Select region range** | NLE | Makes the region the time selection and puts the playhead at its start. |
+| **Ripple cut region** | NLE | Copies what the region covers and closes the gap. |
+| **Select clips in region** | NLE | Selects every clip the region touches. |
+| **Zoom to region** | NLE | Fits the region in the timeline. |
+| **Set work area to region** | Compositing, Audio | Sets the work area to the region. |
+| **Loop region** | All three | Plays the region over and over. Greyed on a region one frame long. |
+| **Export region** | All three | Opens the [Export workspace](/use/export/) on the region alone. |
+
+<Shot file="markers-region-menu-nle.webp" caption="A region's right-click menu in the NLE timeline." />
+
 ## Snapping
 
 With the **magnet** on, a dragged bar, keyframe, work-area edge or marker snaps to the
 markers, the [beat grid](#beat-grid), the playhead, layer ends, the edit points inside
 Sequence layers, keyframes and work-area edges. `Ctrl` suspends it.
 
-On the ruler of the Timeline, the Cut timeline and the Audio timeline, holding `Shift` while
-dragging the playhead lands it on the nearest of the same targets. Holding `Ctrl` (`Cmd` on
-macOS) [sounds the mix](/use/audio/#scrubbing) as the playhead moves.
+On the ruler of the Timeline, the NLE timeline and the Audio timeline, a dragged playhead
+catches on the same targets as it crosses them. Hold `Shift` to drag past them freely. Holding
+`Ctrl` (`Cmd` on macOS) [sounds the mix](/use/audio/#scrubbing) as the playhead moves.
 
 ## Numbered markers
 
@@ -138,7 +152,7 @@ composition.
 The grid starts at the first beat marker if there are any, and at the composition's start if
 not. It covers the whole composition, before beat 1 as well.
 
-Dragged clips, bars, edges and keyframes snap to the grid in the Timeline, the Cut timeline
+Dragged clips, bars, edges and keyframes snap to the grid in the Timeline, the NLE timeline
 and the Audio timeline. How fine it is follows the zoom: bars when zoomed out, then beats,
 then halves and quarters of a beat. The marks on the ruler are the ones a drag snaps to.
 Each is on the frame nearest its beat, so a tempo that is not a whole number of frames

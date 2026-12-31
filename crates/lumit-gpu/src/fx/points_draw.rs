@@ -5,17 +5,73 @@
 //! compute pass would, and the points a generator *draws* are, bit for bit, the
 //! points its CPU reference evaluated, so the two cannot drift.
 
-use crate::GpuContext;
+use crate::{stop, GpuContext};
 
 use super::{
     particulate, particulate::STREAM_WORDS, particulate_params::ParticulateParams, work_texture,
     FxEngine,
 };
 
+const PILE_SHARED: f64 = (1u64 << 28) as f64;
+const PILE_DISCRETE: f64 = (1u64 << 31) as f64;
+
 struct Ready {
     empty: wgpu::BindGroup,
     draw: wgpu::BindGroup,
     count: u32,
+    piles: Vec<(u32, f64)>,
+}
+
+fn covered(pt: &DrawPoint, op: &PointsDrawOp<'_>, fit: &SpriteFit, (w, h): (f64, f64)) -> f64 {
+    let seen = |at: [f32; 3]| match op.projection {
+        None => [at[0], at[1], 1.0],
+        Some(rows) => {
+            let [x, y, w] = rows.map(|r| r[0] * at[0] + r[1] * at[1] + r[2] * at[2] + r[3]);
+            if w <= 1e-4 {
+                [at[0], at[1], 0.0]
+            } else {
+                [x / w, y / w, 1.0 / w]
+            }
+        }
+    };
+    let (head, tail) = (seen(pt.position), seen(pt.tail));
+    let size = f64::from(pt.size) * f64::from(head[2]);
+    if size <= 0.0 {
+        return 0.0;
+    }
+    let run = if op.mode == 1 {
+        0.0
+    } else {
+        f64::from((head[0] - tail[0]).hypot(head[1] - tail[1]))
+    };
+    let side = |k: usize| size * f64::from((pt.stretch[k] * fit.unit[k].max(1.0)).abs().max(1.0));
+    ((side(0) + run + 2.0) * (side(1) + 2.0)).min(w * h)
+}
+
+fn piles(
+    points: &[DrawPoint],
+    op: &PointsDrawOp<'_>,
+    fit: &SpriteFit,
+    size: (f64, f64),
+    most: f64,
+) -> Vec<(u32, f64)> {
+    let count = points.len() as u32;
+    let whole = f64::from(count) * size.0 * size.1;
+    if whole <= most {
+        return vec![(count, whole)];
+    }
+    let mut piles = Vec::new();
+    let mut laid = 0.0;
+    for (i, pt) in points.iter().enumerate() {
+        let px = covered(pt, op, fit, size);
+        if laid + px > most && laid > 0.0 {
+            piles.push((i as u32, laid));
+            laid = 0.0;
+        }
+        laid += px;
+    }
+    piles.push((count, laid));
+    piles
 }
 
 /// **Which picture-derived field a point is put to a vote against**, in the
@@ -182,7 +238,7 @@ impl FxEngine {
             ctx,
             &out,
             &[ready],
-            &self.particles.draw,
+            &self.particulate.draw,
             wgpu::LoadOp::Load,
         );
         out
@@ -228,7 +284,13 @@ impl FxEngine {
             if ready.is_empty() {
                 return out;
             }
-            self.points_lay(ctx, &out, &ready, &self.particles.draw, wgpu::LoadOp::Load);
+            self.points_lay(
+                ctx,
+                &out,
+                &ready,
+                &self.particulate.draw,
+                wgpu::LoadOp::Load,
+            );
             return out;
         }
         // Any other mode: the stamps meet each other on a clear layer of
@@ -244,7 +306,7 @@ impl FxEngine {
                 ctx,
                 &clear,
                 &ready,
-                &self.particles.blend.draw_add,
+                &self.particulate.blend.draw_add,
                 wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
             );
             layer = Some(clear);
@@ -257,10 +319,10 @@ impl FxEngine {
         let Some(layer) = layer else {
             return out;
         };
-        let pipes = &self.particles.blend;
+        let pipes = &self.particulate.blend;
         let empty = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-points-empty"),
-            layout: &self.particles.empty_layout,
+            layout: &self.particulate.empty_layout,
             entries: &[],
         });
         let finish_bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -358,7 +420,7 @@ impl FxEngine {
             ctx,
             &target,
             &[ready],
-            &self.particles.draw,
+            &self.particulate.draw,
             wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
         );
 
@@ -536,7 +598,7 @@ impl FxEngine {
         let field_view = field.unwrap_or(src).create_view(&Default::default());
         let draw = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-points-draw-bind"),
-            layout: &self.particles.draw_layout,
+            layout: &self.particulate.draw_layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -558,10 +620,19 @@ impl FxEngine {
         });
         let empty = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-points-empty"),
-            layout: &self.particles.empty_layout,
+            layout: &self.particulate.empty_layout,
             entries: &[],
         });
-        Ready { empty, draw, count }
+        let piles = match probe {
+            Some(_) => vec![(count, 0.0)],
+            None => piles(points, op, fit, (f64::from(w), f64::from(h)), pile(ctx)),
+        };
+        Ready {
+            empty,
+            draw,
+            count,
+            piles,
+        }
     }
 
     fn points_tiles(
@@ -596,14 +667,47 @@ impl FxEngine {
         load: wgpu::LoadOp<wgpu::Color>,
     ) {
         let view = target.create_view(&Default::default());
-        let mut enc = ctx.encoder("fx-points-draw");
-        let mut rp = particulate::draw_pass(&mut enc, &view, load);
-        rp.set_pipeline(pipeline);
+        let lay = |some: &[(&Ready, std::ops::Range<u32>)], load| {
+            let mut enc = ctx.encoder("fx-points-draw");
+            let mut rp = particulate::draw_pass(&mut enc, &view, load);
+            rp.set_pipeline(pipeline);
+            for (run, points) in some {
+                rp.set_bind_group(0, &run.empty, &[]);
+                rp.set_bind_group(1, &run.draw, &[]);
+                rp.draw(0..6, points.clone());
+            }
+        };
+        let (mut some, mut laid, mut load) = (Vec::new(), 0.0, load);
         for run in runs {
-            rp.set_bind_group(0, &run.empty, &[]);
-            rp.set_bind_group(1, &run.draw, &[]);
-            rp.draw(0..6, 0..run.count);
+            let mut from = 0;
+            for &(to, px) in &run.piles {
+                if laid + px > pile(ctx) && !some.is_empty() {
+                    lay(&some, load);
+                    ctx.flush();
+                    if stop::stopping() {
+                        stop::cut_short(true);
+                        return;
+                    }
+                    some.clear();
+                    (laid, load) = (0.0, wgpu::LoadOp::Load);
+                }
+                some.push((run, from..to));
+                (laid, from) = (laid + px, to);
+            }
         }
+        lay(&some, load);
+    }
+}
+
+pub(super) fn pile(ctx: &GpuContext) -> f64 {
+    #[cfg(any(test, feature = "test-fixtures"))]
+    if let Some(cut) = crate::test_support::cut() {
+        return cut;
+    }
+    if ctx.unified_memory {
+        PILE_SHARED
+    } else {
+        PILE_DISCRETE
     }
 }
 

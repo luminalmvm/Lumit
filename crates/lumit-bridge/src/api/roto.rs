@@ -27,6 +27,7 @@
 use flutter_rust_bridge::frb;
 use lumit_core::model::LayerKind;
 use lumit_core::roto::{RotoBlock, RotoPrompt, RotoStroke, RotoStrokeKind, ROTO_BRUSH};
+pub mod clip;
 use uuid::Uuid;
 
 use crate::api::{effect::BridgeEffectInstance, layer::LayerReference, BridgeError};
@@ -640,11 +641,7 @@ pub(crate) fn source_of(
 pub(crate) fn comp_source(
     (project, item): Source,
 ) -> Option<(std::sync::Arc<lumit_core::model::Document>, Uuid)> {
-    let project = crate::api::state::PROJECTS
-        .read()
-        .ok()?
-        .get(&project)?
-        .clone();
+    let project = crate::api::state::lookup::project(project).ok()?;
     let doc = project.read().ok()?.store.snapshot();
     doc.comp(item).is_some().then_some((doc, item))
 }
@@ -660,14 +657,8 @@ pub(crate) fn comp_source(
 pub(crate) fn media_rate(
     (project, media): Source,
 ) -> Result<(f64, usize, (u32, u32)), BridgeError> {
-    let project = crate::api::state::PROJECTS
-        .read()
-        .map_err(|_| BridgeError::ReadFailed)?
-        .get(&project)
-        .ok_or(BridgeError::InvalidProject)?
-        .clone();
-    let state = project.read().map_err(|_| BridgeError::ReadFailed)?;
-    let doc = state.store.snapshot();
+    let project = crate::api::state::lookup::project(project)?;
+    let (doc, path) = crate::api::state::lookup::snapshot(&project)?;
     // A comp's own rate, length and size, for a Precomp layer.
     if let Some(comp) = doc.comp(media) {
         let frames = comp
@@ -687,7 +678,7 @@ pub(crate) fn media_rate(
 
     #[cfg(feature = "media")]
     {
-        let src = crate::api::footage::FootageReference::resolve_source(&state, footage)
+        let src = crate::api::footage::FootageReference::source_at(path.as_deref(), footage)
             .ok_or(BridgeError::NotFootage)?;
         let info = crate::probe::ensure_probed(&src).ok_or(BridgeError::NotFootage)?;
         let video = info.video.as_ref().ok_or(BridgeError::NotFootage)?;
@@ -703,7 +694,7 @@ pub(crate) fn media_rate(
     // strokes against frames no build with a decoder agrees about.
     #[cfg(not(feature = "media"))]
     {
-        let _ = footage;
+        let _ = (footage, path);
         Err(BridgeError::NotFootage)
     }
 }
@@ -898,37 +889,7 @@ pub(crate) fn solve_frame(
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 mod tests {
-    use super::{boundary_of, prompt_of, MAX_BOUNDARY_POINTS};
-    use crate::api::BridgeError;
-
-    /// A tap the model could not read is refused at the door rather than
-    /// stored, because a prompt nobody can ask about is a prompt that would
-    /// silently do nothing (docs/impl/addons.md §11 test 10).
-    #[test]
-    fn a_prompt_is_refused_unless_every_tap_can_be_read() {
-        let good = prompt_of(&[10.0, 20.0, 30.0, 40.0], &[1, 0], 7).expect("two taps");
-        assert_eq!(good.points, vec![(10.0, 20.0), (30.0, 40.0)]);
-        assert_eq!(good.labels, vec![1, 0]);
-        assert_eq!(good.frame, 7);
-
-        for (points, labels) in [
-            (vec![], vec![]),
-            (vec![1.0], vec![1]),
-            (vec![1.0, f32::NAN], vec![1]),
-            (vec![f32::INFINITY, 2.0], vec![1]),
-            (vec![1.0, 2.0], vec![]),
-            (vec![1.0, 2.0], vec![1, 1]),
-            (vec![1.0, 2.0], vec![2]),
-        ] {
-            assert!(
-                matches!(
-                    prompt_of(&points, &labels, 0),
-                    Err(BridgeError::InvalidParam)
-                ),
-                "{points:?} with {labels:?} was stored"
-            );
-        }
-    }
+    use super::{boundary_of, MAX_BOUNDARY_POINTS};
 
     /// A filled square in the middle of a small plane: the edge is the ring of
     /// pixels where the answer changes, and nothing inside or outside it.

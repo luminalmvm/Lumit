@@ -3,7 +3,7 @@ use crate::model::{Behind, ModelDraw};
 use crate::realise::Realiser;
 use glam::{Mat4, Vec3};
 use lumit_gpu::composite::{order::cut_by_depth, Cut};
-use lumit_gpu::fx::lighting::{LightingShadows, ShadowCasters};
+use lumit_gpu::fx::lighting::{casters::ShadowCasters, LightingShadows};
 use lumit_gpu::fx::phys_map::OwnLight;
 use lumit_gpu::mesh::display::Shading;
 use lumit_gpu::mesh::projector::{Projector, ProjectorDepth};
@@ -54,8 +54,12 @@ impl Realiser<'_> {
         };
         let wire = display.shading == Shading::Wireframe;
         let (mut depths, mut looks) = (Vec::new(), Vec::new());
+        let baked = l.material.unlit || (l.lights.is_empty() && environment.is_none());
         for k in m.looks.iter().filter(|_| !wire) {
-            let made = self.look(k, (width, height), &mut depths, &looks);
+            let mut made = self.look(k, (width, height), &mut depths, &looks);
+            if let Some(filmed) = k.film.as_ref().and_then(|f| self.film_look(k, f, baked)) {
+                (made.material, made.pictures) = filmed;
+            }
             looks.push(made);
         }
         let projected = projects(m);
@@ -125,7 +129,7 @@ impl Realiser<'_> {
             .filter(|l| l.material.casts_shadows != LightingShadows::Off && l.opacity > 0.0)
             .filter_map(|l| match &l.source {
                 DrawSource::Model(m) => Some(MapCaster {
-                    scene: &m.scene,
+                    scene: m.casts.as_ref().unwrap_or(&m.scene),
                     model_to_comp: to_comp(m),
                     pose: m.poses.get(m.poses.len() / 2),
                 }),

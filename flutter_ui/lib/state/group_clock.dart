@@ -522,19 +522,22 @@ double ownShiftOf(BridgeLayerEntry entry, double fps, num shift, {double? from})
   return clock.ownAt(at + shift) - clock.ownAt(at);
 }
 
-BridgeRational _less(BridgeRational a, BridgeRational b) => BridgeRational(
-    num: a.num * b.den - b.num * a.den, den: a.den * b.den);
+BridgeRational timeLess(BridgeRational a, BridgeRational b) {
+  final shared = a.den.gcd(b.den);
+  final (ofA, ofB) = (b.den ~/ shared, a.den ~/ shared);
+  return BridgeRational(num: a.num * ofA - b.num * ofB, den: a.den * ofA);
+}
 
 BridgeRational travelOf(
     CompositionReference comp, BridgeLayerEntry entry, double fps, num shift,
     {ShownSpan? held}) {
   final on = onClock(comp, entry.layer);
   if (on is! ClockedComp) {
-    return _less(comp.timeOfFrame(frame: shift.round()),
+    return timeLess(comp.timeOfFrame(frame: shift.round()),
         comp.timeOfFrame(frame: 0));
   }
   final piece = held ?? shownSpans(entry, fps).first;
-  return _less(
+  return timeLess(
       on.timeOfSubframe(piece.from + shift),
       piece.atIn && !piece.backwards
           ? entry.info.span.inPoint

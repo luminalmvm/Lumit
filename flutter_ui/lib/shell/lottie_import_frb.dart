@@ -3,6 +3,8 @@
 // which make a composition of each, and the rest carry on to the footage.
 
 import 'package:flutter/widgets.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart' show CompositionReference;
+import 'package:lumit_flutter/src/rust/api/connections.dart' show mayOpen;
 import 'package:lumit_flutter/src/rust/api/import.dart';
 import 'package:lumit_flutter/src/rust/api/vector.dart';
 import 'package:provider/provider.dart';
@@ -21,6 +23,7 @@ Future<List<String>> importLottieFrb(
   LumitState app,
   List<String> paths, {
   bool front = true,
+  List<CompositionReference>? comps,
 }) async {
   final project = app.project;
   if (project == null) return paths;
@@ -35,9 +38,10 @@ Future<List<String>> importLottieFrb(
       final dot = path.lastIndexOf('.');
       final ext = dot < 0 ? '' : path.substring(dot + 1).toLowerCase();
       final drawing = ext == 'svg' || ext == 'eps';
-      if (!drawing &&
-          ((ext != 'json' && ext != 'lottie') ||
-              !await isLottieFile(path: path))) {
+      if (!mayOpen(path: path) ||
+          !drawing &&
+              ((ext != 'json' && ext != 'lottie') ||
+                  !await isLottieFile(path: path))) {
         rest.add(path);
         continue;
       }
@@ -61,6 +65,7 @@ Future<List<String>> importLottieFrb(
         };
         if (made == null) continue;
         brought = true;
+        comps?.add(made.comp);
         // The rest still come in when the caller has gone. Only fronting the
         // comp and showing the report need it.
         if (!context.mounted) continue;

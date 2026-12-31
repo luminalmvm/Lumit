@@ -18,7 +18,7 @@ pub(super) fn feed_source(
     // The comp's own rate, which is what a flow conform rate is judged against.
     // Read from the comp the caller passes rather than carried as a parameter
     // of its own: one fewer thing two call paths can disagree about.
-    let comp_fps = owner.frame_rate.fps();
+    let comp_fps = owner.drawn_rate().fps();
     let own = lumit_core::group::retime::GroupClocks::new(owner).comp_time(layer.id, comp_time);
     match &layer.kind {
         // The adjustment switch sets the layer's own source aside, so
@@ -28,6 +28,19 @@ pub(super) fn feed_source(
         // does — the same tag on purpose, because the two render alike.
         _ if layer.adjustment => {
             h.update(b"adjust");
+            if let LayerKind::Sequence { clips } = &layer.kind {
+                let picture = lumit_core::sequence::shown_at(clips, lt);
+                if let Some((coverage, _, time)) =
+                    lumit_core::sequence::effect_stack::adjustment_coverage(doc, Some(picture), lt)
+                {
+                    if !key_memo::seen(visited, &coverage.id) {
+                        visited.push(coverage.id);
+                        let key = comp_key_visited(doc, coverage, time, quality, stamper, visited);
+                        visited.pop();
+                        h.update(&key?.0.to_le_bytes());
+                    }
+                }
+            }
         }
         LayerKind::Footage { item } => {
             // The retime maps local time → source time; the cache key must key
@@ -87,7 +100,7 @@ pub(super) fn feed_source(
             }
             Some(sd) => {
                 h.update(b"solid/");
-                for c in sd.colour.0 {
+                for c in solid_colour(doc, owner, layer, sd.colour, (lt, own)).0 {
                     h.update(&c.to_le_bytes());
                 }
                 h.update(&sd.width.to_le_bytes());
@@ -108,6 +121,7 @@ pub(super) fn feed_source(
                 current_depth: 0,
                 inputs: None,
             });
+            let shades = context.clone();
             let blend = document.resolved_blend(&context);
             let (line, spoken, [x, y]) = lumit_core::captions::show::spoken(document, context);
             h.update(line.as_bytes());
@@ -128,9 +142,22 @@ pub(super) fn feed_source(
                 h.update(b"libfont/");
                 h.update(&font);
             }
+            if let Some(font) = stamper.emoji_identity(&style.emoji_family) {
+                h.update(b"emojifont/");
+                h.update(&font);
+            }
             feed_f64(h, document.size);
-            for c in document.fill.0 {
+            let fill = layer.shaded(document.fill, &|p| {
+                p.value_at_with_context(lt, shades.clone())
+            });
+            for c in fill.0 {
                 h.update(&c.to_le_bytes());
+            }
+            if !layer.own_colour_is_plain() {
+                h.update(b"fillstart/");
+                for c in layer.shaded(document.fill, &|p| p.value_at(0.0)).0 {
+                    h.update(&c.to_le_bytes());
+                }
             }
             // The style and the paragraph, once there is one. An unstyled
             // layer feeds nothing here and keeps the key it has always had.
@@ -320,6 +347,7 @@ pub(super) fn feed_source(
         LayerKind::Sequence { clips } => {
             use lumit_core::sequence::{Clip, ClipSource, Shown};
             let mut feed_clip = |h: &mut blake3::Hasher, clip: &Clip| -> Option<()> {
+                overlap_key::placement(h, clip);
                 let st = clip.held_source_time(lt);
                 match clip.source {
                     ClipSource::Footage(item) => {
@@ -332,7 +360,7 @@ pub(super) fn feed_source(
                             stamper,
                         );
                         let native = wants_flow(layer, seq_interp);
-                        let (identity, frame) = stamper.stamp(item, st, native)?;
+                        let (identity, frame) = stamper.stamp_layer(item, st, native, layer)?;
                         h.update(b"seq-footage/");
                         h.update(identity.as_bytes());
                         h.update(&frame.to_le_bytes());
@@ -352,7 +380,10 @@ pub(super) fn feed_source(
                             feed_f64(h, st);
                         }
                     }
-                    ClipSource::Solid(def) => feed_solid(h, doc, def),
+                    ClipSource::Solid(def) => feed_solid(h, doc, (owner, layer), def, (lt, own)),
+                    ClipSource::Adjustment => {
+                        h.update(b"adjustment-clip");
+                    }
                     ClipSource::Comp(comp) => {
                         if crate::key_memo::seen(visited, &comp) {
                             h.update(b"cycle");
@@ -445,7 +476,7 @@ pub(super) fn feed_source(
                 h.update(&json);
             } else {
                 let (contents, origin) =
-                    lumit_core::shape::contents_with_origin(contents, lt, &context);
+                    lumit_core::shape::pen::contents_drawn(contents, (lt, comp_time), &context);
                 if let Ok(json) = serde_json::to_vec(&*contents) {
                     h.update(&json);
                 }
@@ -791,15 +822,38 @@ pub(super) fn feed_depth(
     }
 }
 
+fn solid_colour(
+    doc: &Arc<Document>,
+    owner: &Composition,
+    layer: &lumit_core::model::Layer,
+    base: lumit_core::model::LinearColour,
+    (lt, comp_time): (f64, f64),
+) -> lumit_core::model::LinearColour {
+    if layer.own_colour_is_plain() {
+        return base;
+    }
+    let context = Arc::new(ExpressionContext {
+        document: doc.clone(),
+        comp: Some(owner.id),
+        layer: Some(layer.id),
+        comp_time,
+        current_depth: 0,
+        inputs: None,
+    });
+    layer.clip_colour(doc, base, &|p| p.value_at_with_context(lt, context.clone()))
+}
+
 pub(super) fn feed_solid(
     h: &mut blake3::Hasher,
-    doc: &lumit_core::model::Document,
+    doc: &Arc<Document>,
+    (owner, layer): (&Composition, &lumit_core::model::Layer),
     def: uuid::Uuid,
+    times: (f64, f64),
 ) {
     h.update(b"seq-solid/");
     match doc.solid(def) {
         Some(sd) => {
-            for ch in sd.colour.0 {
+            for ch in solid_colour(doc, owner, layer, sd.colour, times).0 {
                 h.update(&ch.to_le_bytes());
             }
             h.update(&sd.width.to_le_bytes());

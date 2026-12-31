@@ -41,6 +41,10 @@ pub(super) fn edits() -> u64 {
     EDITS.load(Ordering::Acquire)
 }
 
+pub(super) fn next_edit() -> u64 {
+    EDITS.fetch_add(1, Ordering::AcqRel) + 1
+}
+
 #[derive(Default)]
 pub(crate) struct Live {
     holds: Vec<Hold>,
@@ -129,6 +133,7 @@ pub(crate) fn value_at(doc: &Document, comp: Uuid, target: BridgeMixTarget, t: f
 
 pub(crate) fn master_at(c: &Composition, t: f64) -> f64 {
     match &c.master_keys {
+        Some(a @ lumit_core::anim::Animation::Layered(_)) => a.sample(t, &|_| c.master_volume_db),
         Some(lumit_core::anim::Animation::Keyframed(keys)) => {
             lumit_core::anim::evaluate(keys, t).unwrap_or(c.master_volume_db)
         }
@@ -433,7 +438,7 @@ pub(crate) fn written(comp: Uuid, doc: Arc<Document>) {
 }
 
 fn landing(comp: Uuid, doc: Arc<Document>, waiting: Wait) {
-    let seq = EDITS.fetch_add(1, Ordering::AcqRel) + 1;
+    let seq = next_edit();
     let mut st = lock();
     if st.live.comp != Some(comp) {
         // Another comp's take is live now; this one's holds went with its mix.
@@ -569,14 +574,10 @@ pub(super) fn end_pass(st: &mut AudioState) {
 }
 
 fn project_of(comp: Uuid) -> Option<Arc<std::sync::RwLock<crate::api::state::LumitBridgeState>>> {
-    let projects = crate::api::state::PROJECTS.read().ok()?;
-    projects
-        .values()
-        .find(|p| {
-            p.read()
-                .is_ok_and(|p| p.store.snapshot().comp(comp).is_some())
-        })
-        .cloned()
+    crate::api::state::lookup::open().into_iter().find(|p| {
+        p.read()
+            .is_ok_and(|p| p.store.snapshot().comp(comp).is_some())
+    })
 }
 
 /// A mix asked for at edit `seq` has landed: the controls waiting on an edit

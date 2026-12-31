@@ -39,7 +39,7 @@ void main() {
       final p = freshProject();
       final comp = p.state.project!.newComposition(name: 'Scene');
       final footage = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
-      comp.addFootageLayer(footage: footage, asSequence: false);
+      comp.addFootageLayer(footage: footage);
       final layer = comp.getLayers().single;
       p.uiState
         ..setSelectedComp(comp)
@@ -152,7 +152,7 @@ void main() {
           tester.getTopLeft(find.byType(FxKeyLane)) + const Offset(86, 10),
           kind: PointerDeviceKind.mouse);
       await hand.moveBy(const Offset(3, 0));
-      await hand.moveBy(const Offset(151, 0));
+      await hand.moveBy(const Offset(161, 0));
       await hand.up();
       await tester.pump();
       final landed = written!.single.time;
@@ -161,30 +161,6 @@ void main() {
 
     BridgeScalar opacityOf(LayerReference layer) =>
         layer.getTransform().opacity;
-
-    testWidgets(
-        'the stopwatch plants one key at the playhead without moving it',
-        (tester) async {
-      final p = withLayer();
-      p.uiState.playheadFrame.value = 24;
-      await mount(tester, p);
-
-      final before = opacityOf(p.layer);
-      expect(before, isA<BridgeScalar_Static>());
-      final value = (before as BridgeScalar_Static).field0;
-
-      await tester.tap(find.byKey(const ValueKey('kf-stopwatch-tf-opacity')));
-      await tester.pump();
-
-      final after = opacityOf(p.layer);
-      expect(after, isA<BridgeScalar_Keyframed>());
-      final keys = (after as BridgeScalar_Keyframed).field0;
-      expect(keys, hasLength(1), reason: 'one key, not a curve out of nowhere');
-      expect(keys.single.value, value,
-          reason: 'turning animation on must not move the picture');
-      expect(p.comp.frameAtTime(time: keys.single.time), 24,
-          reason: 'the key landed on the playhead');
-    });
 
     testWidgets('a key on a layer in a slowed group is under the playhead',
         (tester) async {

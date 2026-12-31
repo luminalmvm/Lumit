@@ -30,6 +30,7 @@ use crate::fx::effects::audio::dsp::{
     db::{db_of_gain, gain_of_db},
     envelope::GainReduction,
 };
+use crate::fx::effects::audio::modulation::{frame, put};
 use crate::fx::{
     audio_chain::AudioProcessor, audio_chain::AUDIO_CHANNELS, params::ParamId, registry::EffectDef,
     registry::EffectMetadata, schema::EffectSchema,
@@ -90,6 +91,10 @@ impl EffectDef for AudioGateDef {
 
     fn is_image_op(&self) -> bool {
         false
+    }
+
+    fn audio_sidechain(&self) -> Option<(&str, u32)> {
+        Some(("Sidechain", AUDIO_CHANNELS as u32))
     }
 
     fn open_audio(
@@ -154,8 +159,22 @@ impl AudioProcessor for Gate {
         input: &[f32],
         output: &mut [f32],
         values: &[(ParamId, f64)],
+        steady: i64,
+    ) -> bool {
+        self.process_with_sidechain(input, None, output, values, steady)
+    }
+
+    fn process_with_sidechain(
+        &self,
+        input: &[f32],
+        key: Option<&[f32]>,
+        output: &mut [f32],
+        values: &[(ParamId, f64)],
         _steady: i64,
     ) -> bool {
+        let Some(levels) = super::detector(input, key) else {
+            return false;
+        };
         let Ok(mut held) = self.state.lock() else {
             return false;
         };
@@ -174,16 +193,16 @@ impl AudioProcessor for Gate {
             st.rate,
         );
 
-        for (came, goes) in input
+        for ((came, goes), louder) in input
             .chunks_exact(AUDIO_CHANNELS)
             .zip(output.chunks_exact_mut(AUDIO_CHANNELS))
+            .zip(levels)
         {
-            let l = came.first().copied().unwrap_or(0.0);
-            let r = came.get(1).copied().unwrap_or(l);
+            let (l, r) = frame(came);
 
             // The louder channel, so a stereo sound is gated as one thing
             // rather than half of it shutting on its own.
-            let level = db_of_gain(f64::from(l.abs().max(r.abs())));
+            let level = db_of_gain(f64::from(louder));
             if level >= threshold {
                 st.open = true;
                 st.hold = hold;
@@ -203,12 +222,7 @@ impl AudioProcessor for Gate {
                 ((level - threshold) * (ratio - 1.0)).max(range)
             };
             let gain = gain_of_db(st.reduction.process(want)) as f32;
-            if let Some(slot) = goes.first_mut() {
-                *slot = l * gain;
-            }
-            if let Some(slot) = goes.get_mut(1) {
-                *slot = r * gain;
-            }
+            put(goes, l * gain, r * gain);
         }
         true
     }
@@ -326,5 +340,11 @@ mod tests {
         let quiet = tone(AUDIO_BLOCK_FRAMES * 8, 0.001);
         let peak = settled_peak(&run(&*open(&values), &quiet, &values, 0));
         assert!(peak < 1e-5, "a shut gate let {peak} through");
+
+        let mut driven = vec![0.0; loud.len()];
+        assert!(open(&values).process_with_sidechain(&loud, Some(&quiet), &mut driven, &values, 0));
+        assert!((settled_peak(&driven) - 0.5 * gain_of_db(-60.0) as f32).abs() < 1e-6);
+        assert!(open(&values).process_with_sidechain(&quiet, Some(&loud), &mut driven, &values, 0));
+        assert!((settled_peak(&driven) - 0.001).abs() < 1e-5);
     }
 }

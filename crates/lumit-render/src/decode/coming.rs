@@ -1,3 +1,4 @@
+use std::borrow::Borrow;
 use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -78,12 +79,13 @@ impl DecodePool {
         self.holds(item, frame, width)
     }
 
-    pub(super) fn await_coming(&mut self, jobs: &[CompJob]) {
+    pub(super) fn await_coming(&mut self, jobs: &[impl Borrow<CompJob>]) {
         let Some(coming) = self.coming.as_ref().and_then(std::sync::Weak::upgrade) else {
             return;
         };
         let mut owed: Vec<Key> = jobs
             .iter()
+            .map(Borrow::borrow)
             .filter(|job| !job.slate && job.channels.is_none())
             .flat_map(|job| {
                 std::iter::once(job.source_frame)

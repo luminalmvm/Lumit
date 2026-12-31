@@ -5,8 +5,11 @@
 //! synthesis reads two pictures, two fields and a mask at once, a shape no
 //! other kernel shares. Built once a device by whoever runs them.
 
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
+use super::lens_blur::{bind_layout, Slot};
 use super::work_texture;
 
 pub const IN_BETWEEN: &str = include_str!("../in_between.wgsl");
@@ -39,52 +42,47 @@ struct Sizes {
 impl TimewarpKernels {
     pub fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
-        let module = ctx.effect_shader(
-            "fx-timewarp",
-            &format!("{IN_BETWEEN}{}", include_str!("../fx_timewarp.wgsl")),
-        );
-        let texture = |binding: u32| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::COMPUTE,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled: false,
-            },
-            count: None,
-        };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("fx-timewarp-layout"),
-            entries: &[
-                texture(0),
-                texture(1),
-                texture(2),
-                texture(3),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 4,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::StorageTexture {
-                        access: wgpu::StorageTextureAccess::WriteOnly,
-                        format: ctx.working(),
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 5,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-            ],
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
+            label: Some("fx-timewarp"),
+            source: wgpu::ShaderSource::Wgsl(
+                super::at_depth(
+                    ctx.working(),
+                    concat!(
+                        include_str!("../in_between.wgsl"),
+                        include_str!("../fx_timewarp.wgsl")
+                    ),
+                )
+                .into(),
+            ),
         });
-        let pipeline_layout = ctx.effect_layout("fx-timewarp-pipeline-layout", &[&layout]);
-        let pipeline =
-            |entry: &str| ctx.compute_pipeline(entry, Some(&pipeline_layout), &module, entry);
+        let layout = bind_layout(
+            device,
+            "fx-timewarp-layout",
+            &[
+                (0, Slot::Tex),
+                (1, Slot::Tex),
+                (2, Slot::Tex),
+                (3, Slot::Tex),
+                (4, Slot::Store(ctx.working())),
+                (5, Slot::Uniform),
+            ],
+            wgpu::ShaderStages::COMPUTE,
+        );
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("fx-timewarp-pipeline-layout"),
+            bind_group_layouts: &[&layout],
+            push_constant_ranges: &[],
+        });
+        let pipeline = |entry: &str| {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(entry),
+                layout: Some(&pipeline_layout),
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+        };
         Self {
             mix: pipeline("tw_mix"),
             synth: pipeline("tw_synth"),

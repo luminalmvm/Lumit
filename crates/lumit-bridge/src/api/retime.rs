@@ -17,7 +17,10 @@
 //! policy and the map are orthogonal, and now the code says so too.
 
 use flutter_rust_bridge::frb;
+use lumit_core::model::{Layer, LayerKind};
+use lumit_core::ops::Op;
 use lumit_core::retime::Interpolation;
+use lumit_core::sequence::{Clip, ClipSource};
 
 use crate::api::{layer::LayerReference, BridgeError};
 
@@ -32,6 +35,17 @@ pub enum BridgeRetimeInterp {
     /// Optical-flow synthesis: the engine measures how everything
     /// moved between the two frames and paints the one in between.
     Flow,
+}
+
+impl BridgeRetimeInterp {
+    #[frb(ignore)]
+    pub(crate) fn read(value: &Interpolation) -> Self {
+        match value {
+            Interpolation::Nearest => Self::Nearest,
+            Interpolation::Blend => Self::Blend,
+            Interpolation::Flow(_) => Self::Flow,
+        }
+    }
 }
 
 /// A footage layer's Flow group (docs/08 §3.1), flat for the bridge.
@@ -67,7 +81,8 @@ pub struct BridgeFlowParams {
 }
 
 impl BridgeFlowParams {
-    fn from_core(p: &lumit_core::retime::FlowParams) -> Self {
+    #[frb(ignore)]
+    pub(crate) fn from_core(p: &lumit_core::retime::FlowParams) -> Self {
         Self {
             engine: p.engine.code(),
             resolution: p.resolution.code(),
@@ -112,6 +127,43 @@ impl BridgeFlowParams {
     }
 }
 
+#[frb(ignore)]
+pub(crate) fn policy(layer: &Layer) -> &Interpolation {
+    let LayerKind::Sequence { clips } = &layer.kind else {
+        return &layer.interpolation;
+    };
+    let held = || clips.iter().filter(|c| picks(c)).map(|c| &c.interpolation);
+    held()
+        .find(|policy| matches!(policy, Interpolation::Flow(_)))
+        .or_else(|| held().next())
+        .unwrap_or(&layer.interpolation)
+}
+
+#[frb(ignore)]
+pub(crate) fn all_set_to(layer: &Layer, value: BridgeRetimeInterp) -> bool {
+    let set = |policy| BridgeRetimeInterp::read(policy) == value;
+    match &layer.kind {
+        LayerKind::Sequence { clips } => {
+            let mut held = clips.iter().filter(|c| picks(c));
+            held.all(|c| set(&c.interpolation))
+        }
+        _ => set(&layer.interpolation),
+    }
+}
+
+#[frb(ignore)]
+pub(crate) fn has_policy(layer: &Layer) -> bool {
+    match &layer.kind {
+        LayerKind::Footage { .. } | LayerKind::Precomp { .. } => true,
+        LayerKind::Sequence { clips } => !layer.audio_only && clips.iter().any(picks),
+        _ => false,
+    }
+}
+
+fn picks(clip: &Clip) -> bool {
+    matches!(clip.source, ClipSource::Footage(_))
+}
+
 impl LayerReference {
     /// How this layer's in-between frames are made.
     ///
@@ -120,11 +172,7 @@ impl LayerReference {
     /// the ones it has.
     #[frb(sync)]
     pub fn get_interpolation(&self) -> Result<BridgeRetimeInterp, BridgeError> {
-        Ok(match self.item()?.interpolation {
-            Interpolation::Nearest => BridgeRetimeInterp::Nearest,
-            Interpolation::Blend => BridgeRetimeInterp::Blend,
-            Interpolation::Flow(_) => BridgeRetimeInterp::Flow,
-        })
+        Ok(BridgeRetimeInterp::read(policy(&self.item()?)))
     }
 
     /// Choose how in-between frames are found. One undo step.
@@ -135,15 +183,24 @@ impl LayerReference {
     /// move in the same op, so one undo puts both back.
     #[frb(sync)]
     pub fn set_interpolation(&self, interpolation: BridgeRetimeInterp) -> Result<(), BridgeError> {
-        let layer = self.item()?;
+        self.edit_layer(
+            crate::api::composition::layer_edit::BridgeLayerEdit::Interpolation {
+                value: interpolation,
+            },
+        )?;
+        Ok(())
+    }
+
+    #[frb(ignore)]
+    pub(crate) fn interpolation_op(&self, layer: &Layer, interpolation: BridgeRetimeInterp) -> Op {
         let (interpolation, parked_flow) = match interpolation {
             BridgeRetimeInterp::Flow => (
-                Interpolation::Flow(self.live_flow_params(&layer)),
+                Interpolation::Flow(self.live_flow_params(layer)),
                 // The tuning is live again; nothing left in the shed.
                 None,
             ),
             other => {
-                let parked = match &layer.interpolation {
+                let parked = match policy(layer) {
                     Interpolation::Flow(p) => Some(Box::new(p.clone())),
                     // Already off — keep whatever was parked before.
                     _ => layer.parked_flow.clone(),
@@ -155,18 +212,43 @@ impl LayerReference {
                 (policy, parked)
             }
         };
-        self.commit(lumit_core::ops::Op::SetLayerInterpolation {
-            comp: self.comp_id,
-            layer: self.layer_id,
+        self.policy_op(layer, interpolation, parked_flow)
+    }
+
+    fn policy_op(
+        &self,
+        layer: &Layer,
+        interpolation: Interpolation,
+        parked_flow: Option<Box<lumit_core::retime::FlowParams>>,
+    ) -> Op {
+        let (comp, id) = (self.comp_id, self.layer_id);
+        let on_layer = |interpolation| Op::SetLayerInterpolation {
+            comp,
+            layer: id,
             interpolation,
             parked_flow,
-        })
+        };
+        let LayerKind::Sequence { clips } = &layer.kind else {
+            return on_layer(interpolation);
+        };
+        let mut clips = clips.to_vec();
+        for clip in clips.iter_mut().filter(|c| picks(c)) {
+            clip.interpolation = interpolation.clone();
+        }
+        let on_clips = Op::SetSequenceClips {
+            comp,
+            layer: id,
+            clips,
+        };
+        Op::Batch {
+            ops: vec![on_clips, on_layer(layer.interpolation.clone())],
+        }
     }
 
     /// The Flow parameters an edit should build on: the live ones, else the
     /// parked ones, else the defaults.
-    fn live_flow_params(&self, layer: &lumit_core::model::Layer) -> lumit_core::retime::FlowParams {
-        match &layer.interpolation {
+    fn live_flow_params(&self, layer: &Layer) -> lumit_core::retime::FlowParams {
+        match policy(layer) {
             Interpolation::Flow(p) => p.clone(),
             _ => layer
                 .parked_flow
@@ -193,13 +275,9 @@ impl LayerReference {
     /// nothing would be worse than one that means what it says.
     #[frb(sync)]
     pub fn set_flow_params(&self, params: BridgeFlowParams) -> Result<(), BridgeError> {
-        let base = self.live_flow_params(&self.item()?);
-        self.commit(lumit_core::ops::Op::SetLayerInterpolation {
-            comp: self.comp_id,
-            layer: self.layer_id,
-            interpolation: Interpolation::Flow(params.onto(&base)),
-            parked_flow: None,
-        })
+        let layer = self.item()?;
+        let next = Interpolation::Flow(params.onto(&self.live_flow_params(&layer)));
+        self.commit(self.policy_op(&layer, next, None))
     }
 
     /// The rate this clip is *interpreted* at for flow — the
@@ -242,18 +320,13 @@ impl LayerReference {
         let layer = self.item()?;
         let mut params = self.live_flow_params(&layer);
         params.input_fps = value.written_on(&params.input_fps, layer.start_offset.0)?;
-        self.commit(lumit_core::ops::Op::SetLayerInterpolation {
-            comp: self.comp_id,
-            layer: self.layer_id,
-            interpolation: Interpolation::Flow(params),
-            parked_flow: None,
-        })
+        self.commit(self.policy_op(&layer, Interpolation::Flow(params), None))
     }
 
     /// Whether flow is live on this layer — the switch-cluster toggle.
     #[frb(sync)]
     pub fn get_flow_enabled(&self) -> Result<bool, BridgeError> {
-        Ok(matches!(self.item()?.interpolation, Interpolation::Flow(_)))
+        Ok(matches!(policy(&self.item()?), Interpolation::Flow(_)))
     }
 
     /// Turn flow on or off. Off returns the layer to Nearest — the

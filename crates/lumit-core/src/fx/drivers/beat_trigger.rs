@@ -30,7 +30,6 @@ use crate::fx::{
 };
 use crate::group::retime::GroupClocks;
 use lumit_fx_macros::Effect;
-use std::sync::Arc;
 
 pub const MATCH_NAME: &str = "beat_trigger";
 
@@ -190,7 +189,7 @@ impl EffectDef for BeatTriggerDef {
         let last = events.last().copied();
         // An event belongs to the one frame whose span it falls in.
         let frame = if fps > 0.0 { 1.0 / fps } else { 0.0 };
-        let pulse = last.is_some_and(|e| lt - e < frame || e == lt);
+        let pulse = last.is_some_and(|e| lt - e < frame * (1.0 - 1e-6) || e == lt);
         let envelope = last.map_or(0.0, |e| {
             crate::fx::markers::decayed_hit(lt - e, f64::from(p.decay.max(0.0)))
         });
@@ -255,7 +254,7 @@ fn events(cx: &DriverCx<'_>, p: &BeatTrigger) -> (f64, Vec<f64>) {
             return f64::from(or);
         }
         cx.inst
-            .float_at_with_context(id, local(comp_t), Arc::clone(cx.context))
+            .float_at_moment(id, local(comp_t), (lt, cx.context))
             .unwrap_or(f64::from(or))
     };
     let mut found = Vec::new();

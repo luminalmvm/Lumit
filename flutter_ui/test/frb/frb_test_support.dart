@@ -28,6 +28,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/panels/project_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/state/workspace.dart';
@@ -47,7 +48,9 @@ String get _libraryPath {
       : Platform.isMacOS
           ? 'liblumit_bridge.dylib'
           : 'liblumit_bridge.so';
-  return '../target/debug/$stem';
+  final override = Platform.environment['CARGO_TARGET_DIR'];
+  final target = Directory(override == null || override.isEmpty ? 'target' : override);
+  return Directory('..').uri.resolveUri(target.uri).resolve('debug/$stem').toFilePath();
 }
 
 bool _initialised = false;
@@ -244,6 +247,7 @@ class _StopsPreviewProgressState extends State<_StopsPreviewProgress> {
 /// in the process. A file that opens a project carries `@Tags(['opens-project'])`
 /// so CI runs it after the parallel batch, one at a time (`dart_test.yaml`).
 ({LumitState state, LumitUiState uiState}) freshProject() {
+  forgetUnfinishedAssetPictures();
   final state = LumitState()..newProject();
   // A default workspace, deliberately NOT loaded from disk: `Workspace()..load()`
   // reads the developer's own settings file, so a test would assert against
@@ -399,15 +403,6 @@ Future<void> _settleProgress(WidgetTester tester, Duration slice) async {
 /// ceiling, so that a stall in one still fails.
 const int coldWorkerRounds = 500;
 
-/// A second tap, far enough after the first to read as two singles rather than a
-/// double-tap — the click-then-click-again rename gesture.
-Future<void> tapAgain(WidgetTester tester, Finder target) async {
-  await tester.tap(target);
-  await tester.pump(const Duration(milliseconds: 350));
-  await tester.tap(target);
-  await tester.pump(const Duration(milliseconds: 350));
-}
-
 /// The number a **still** scalar holds — for asserting on a value that a test
 /// never keyed. A keyed one has no single number, so asking for it here is a
 /// test bug rather than a value of zero, and it says so.
@@ -415,30 +410,6 @@ double stillValue(BridgeScalar scalar) => switch (scalar) {
       BridgeScalar_Static(:final field0) => field0,
       _ => throw StateError('expected a still scalar, got $scalar'),
     };
-
-/// The Viewer bottom bar's controls, left to right, by key.
-///
-/// The bar's arrangement is a decision rather than a look, so what asserts it
-/// is the order of the keys and not a picture. Only the keys that name a
-/// control are collected — a slot standing empty has nothing to name, and the
-/// wrappers between them are not the point. Element traversal is depth-first
-/// from the bar's own `ValueKey`, which for a `Row` is left to right.
-List<String> barKeys(WidgetTester tester) => _keysUnder(tester, 'viewer-bar');
-
-List<String> deckKeys(WidgetTester tester) => _keysUnder(tester, 'viewer-deck');
-
-List<String> headerKeys(WidgetTester tester) =>
-    _keysUnder(tester, 'viewer-header');
-
-List<String> _keysUnder(WidgetTester tester, String key) => [
-      for (final element in find
-          .descendant(
-            of: find.byKey(ValueKey<String>(key)),
-            matching: find.byWidgetPredicate((w) => w.key is ValueKey<String>),
-          )
-          .evaluate())
-        (element.widget.key! as ValueKey<String>).value,
-    ];
 
 String silentWavFile() {
   final file = File(

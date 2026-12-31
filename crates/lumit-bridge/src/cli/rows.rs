@@ -78,11 +78,7 @@ pub(super) fn export(
     // names. Without it, the template's name and the row's number, beside
     // the project.
     // Beside the project, or beside the template file it was opened from.
-    let beside = host
-        .path()
-        .and_then(|p| p.parent().map(Path::to_path_buf))
-        .or_else(|| project.parent().map(Path::to_path_buf))
-        .unwrap_or_default();
+    let beside = super::beside(host.path().as_deref(), project);
     let (folder, pattern) = match &how.out {
         Some(out) if out.is_dir() => (out.clone(), "{comp} {row}".to_owned()),
         Some(out) => (

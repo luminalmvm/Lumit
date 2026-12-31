@@ -428,6 +428,7 @@ pub(super) fn keep(root: &Path, hash: &str, size: u64, name: &str, path: &Path) 
 }
 
 /// Mark a stored file as just used, so trimming takes it last.
+#[allow(clippy::disallowed_methods)]
 pub(super) fn touch(path: &Path) {
     let opened = std::fs::OpenOptions::new().append(true).open(path);
     if let Ok(file) = opened {

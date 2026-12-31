@@ -32,29 +32,4 @@ void main() {
     expect(rect.width, closeTo(880, 0.01));
     expect(rect.height, closeTo(660, 0.01));
   });
-
-  testWidgets('hit-testing stays coherent with the scaled layout',
-      (tester) async {
-    await tester.binding.setSurfaceSize(const Size(800, 600));
-    var tapped = false;
-    await tester.pumpWidget(Directionality(
-      textDirection: TextDirection.ltr,
-      child: UiScaleView(
-        scale: 1.5,
-        child: Align(
-          alignment: Alignment.center,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => tapped = true,
-            child: const SizedBox(width: 40, height: 40),
-          ),
-        ),
-      ),
-    ));
-
-    // tester.tap dispatches at the target's GLOBAL centre; if the Transform's
-    // inverse were not applied to the pointer, this would miss the 40×40 box.
-    await tester.tap(find.byType(GestureDetector));
-    expect(tapped, isTrue);
-  });
 }

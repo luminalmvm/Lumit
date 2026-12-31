@@ -164,7 +164,6 @@ mod tests {
         let slide = |i: usize| [[1.0, 0.0, i as f64], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
         let plan = Plan {
             id: 0,
-            first: 0,
             frames: 6,
             size: [64.0, 36.0],
             maps: (0..6).map(slide).collect(),

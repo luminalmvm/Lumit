@@ -1,3 +1,6 @@
+use frame_cache::FrameCacheKey;
+use source::DecodedSource;
+use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -30,6 +33,7 @@ pub struct Request {
 
 pub struct CompJob {
     pub layer: Uuid,
+    pub(crate) needs_host: bool,
     /// The time of the walk of its comp that asked for this. A comp shown at
     /// two times in a frame wants its layers at both (`crate::placed`). Not
     /// in [`Self::source_key`], which names the pixels and not who asked.
@@ -66,10 +70,10 @@ pub struct CompJob {
     /// deduplicated: the decode worker measures the dense motion from this frame
     /// to the neighbour at each offset (already fetched via `temporal`) and
     /// stamps them onto [`CompLayerPixels::flow_fields`]. Empty for a stack that
-    /// consumes no flow. See [`lumit_core::fx::temporal::stack_flow_wants`] - a list
-    /// rather than the one slot it used to be. Beside each offset, how its
-    /// consumers want the field handed over.
+    /// consumes no flow. See [`lumit_core::fx::temporal::stack_flow_wants`].
+    /// Beside each offset, how its consumers want the field handed over.
     pub flow_neighbours: Vec<(i32, lumit_core::fx::temporal::FlowWant)>,
+    pub share: f32,
     /// The file could not be found (docs/07 §3.3): the worker synthesises the
     /// test-bar slate at the layer's size instead of decoding, so a comp with
     /// missing footage shows unmistakably-absent bars rather than silent
@@ -139,7 +143,7 @@ pub enum FlowFieldData {
     /// way there. At the layer's decoded size for a consumer that wants it
     /// there, otherwise at the size it was measured at.
     Measured(Arc<lumit_flow::chain::Leg>),
-    From(Arc<Vec<u8>>),
+    From(Arc<Vec<u8>>, f32),
 }
 
 pub struct CompLayerPixels {
@@ -153,7 +157,7 @@ pub struct CompLayerPixels {
     /// The decoded frame, held behind a handle so the build can share it
     /// rather than copy it: an ordinary layer's draw carries this same
     /// allocation, which at 8K is 133 MB a layer a frame.
-    pub rgba: Arc<Vec<u8>>,
+    pub(crate) source: DecodedSource,
     /// How wide `rgba`'s samples are, and those of every neighbour in
     /// `temporal` beside it — they come from the one decoder, so they agree.
     /// Float here is a source (OpenEXR) that kept its range and precision.
@@ -245,7 +249,12 @@ pub struct CompFrame {
 fn weigh(layers: &[CompLayerPixels]) -> u64 {
     fn count(layer: &CompLayerPixels, seen: &mut std::collections::HashSet<*const ()>) -> u64 {
         let mut total = 0u64;
-        for rgba in std::iter::once(&layer.rgba).chain(layer.temporal.iter().map(|(_, t)| t)) {
+        for rgba in layer
+            .source
+            .host()
+            .into_iter()
+            .chain(layer.temporal.iter().map(|(_, t)| t))
+        {
             if seen.insert(Arc::as_ptr(rgba).cast()) {
                 total = total.saturating_add(rgba.len() as u64);
             }
@@ -253,7 +262,7 @@ fn weigh(layers: &[CompLayerPixels]) -> u64 {
         for (_, field) in &layer.flow_fields {
             let (at, bytes) = match field {
                 FlowFieldData::Measured(leg) => (Arc::as_ptr(leg).cast(), leg.texels.len() * 4),
-                FlowFieldData::From(rgba) => (Arc::as_ptr(rgba).cast(), rgba.len()),
+                FlowFieldData::From(rgba, _) => (Arc::as_ptr(rgba).cast(), rgba.len()),
             };
             if seen.insert(at) {
                 total = total.saturating_add(bytes as u64);
@@ -274,7 +283,7 @@ fn weigh(layers: &[CompLayerPixels]) -> u64 {
 /// What names one decoded source frame: the item, the source frame, the decode
 /// width, and which of the file's channels were read (docs/08 §3.97). The last
 /// is `None` for every ordinary decode.
-type FrameCacheKey = (Uuid, usize, Option<u32>, Option<[Option<String>; 4]>);
+mod frame_cache;
 
 struct CachedFrame {
     width: u32,
@@ -317,6 +326,7 @@ pub struct OpenDecoders {
     frame: u64,
     target: on_card::Target,
     live_stills: HashMap<Uuid, LiveStill>,
+    unread: Option<(Uuid, std::path::PathBuf)>,
 }
 
 struct LiveStill {
@@ -328,6 +338,13 @@ struct LiveStill {
 }
 
 impl OpenDecoders {
+    fn failed(&mut self, req: &Request, e: &lumit_media::MediaError) -> String {
+        if e.blames_the_file() {
+            self.unread = Some((req.item, req.source.path.clone()));
+        }
+        e.to_string()
+    }
+
     fn make_room(&mut self, pending: usize) {
         while self.open.len() > MAX_OPEN_DECODERS.saturating_sub(pending) {
             // By id where two were last used together, so which one closes
@@ -455,6 +472,15 @@ fn flow_settings_key(s: &lumit_flow::FlowSettings) -> u64 {
 }
 
 impl DecodePool {
+    /// Reserve what a decoded frame's rasters weigh, for as long as the frame
+    /// lives (docs/13 §3).
+    ///
+    /// The rasters exist by the time this runs — they had to be decoded for
+    /// their weight to be known — so a refusal is **recorded, not obeyed**: the
+    /// ledger counts the denial and the pressure it reads from goes to the top,
+    /// which is what makes the *next* decode trim before it starts. Obeying it
+    /// would mean handing back a frame with layers missing, and changing the
+    /// picture on a memory reading is the one thing the ladder never does.
     fn charge(&self, made: &CompFrame) -> Option<lumit_budget::Reservation> {
         self.ledger
             .as_ref()?
@@ -469,20 +495,12 @@ fn decode(
     take: bool,
 ) -> Result<FramePixels, String> {
     if let Some((w, h)) = req.slate {
-        let (w, h) = (w.max(1), h.max(1));
-        return Ok(FramePixels {
-            width: w,
-            height: h,
-            rgba: Arc::new(lumit_media::slate::colour_bars(w, h)),
-            format: lumit_media::decode::PixelFormat::Srgb8,
-            frame: req.frame,
-            item: req.item,
-        });
+        return Ok(frame_cache::slate(cache, req, w, h));
     }
     // The extracted channels name the pixels as surely as the frame number
     // does — the same file read as `Z` is not the picture it opens as — so they
     // are part of the key rather than something the cache could get wrong.
-    let cache_key = (req.item, req.frame, req.target_width, req.channels.clone());
+    let cache_key = FrameCacheKey::from(req);
     let stamp = req.source.frame_stamp(req.frame);
     // A frame of a run saved over since it was read: the decoder may still
     // hold the old picture as the last one it handed out.
@@ -522,29 +540,12 @@ fn decode(
     if let Some(slots) = &req.channels {
         if let Some(path) = lumit_media::exr::file_for(&req.source, req.frame) {
             let out = lumit_media::exr::downsample(
-                lumit_media::exr::read_channels(&path, slots).map_err(|e| e.to_string())?,
+                lumit_media::exr::read_channels(&path, slots)
+                    .map_err(|e| decoders.failed(req, &e))?,
                 req.target_width,
             );
-            let rgba = Arc::new(out.rgba);
-            cache.insert(
-                cache_key,
-                CachedFrame {
-                    width: out.width,
-                    height: out.height,
-                    rgba: Arc::clone(&rgba),
-                    format: out.format,
-                    once: false,
-                    stamp,
-                },
-            );
-            return Ok(FramePixels {
-                width: out.width,
-                height: out.height,
-                rgba,
-                format: out.format,
-                frame: req.frame,
-                item: req.item,
-            });
+            let made = ahead::filed(decoders, cache, req, (out, req.frame, stamp), true);
+            return Ok(made);
         }
     }
     // One layer of a layered image file, or an Illustrator document: the
@@ -572,15 +573,13 @@ fn decode(
     let _decoding = crate::prefetch::Decoding::begin();
     let stood_in = lumit_media::stand_ins();
     let (out, frame, keep) = match lumit_media::read_own(&req.source, req.frame, req.target_width) {
-        Some(out) => (out.map_err(|e| e.to_string())?, req.frame, true),
+        Some(out) => (out.map_err(|e| decoders.failed(req, &e))?, req.frame, true),
         None => {
-            let dec = decoders
-                .open(req.item, &req.source)
-                .map_err(|e| e.to_string())?;
-            let frame = req.frame.min(dec.frame_count().saturating_sub(1));
-            let out = dec
-                .frame_or_stand_in(frame, req.target_width)
-                .map_err(|e| e.to_string())?;
+            let read = decoders.open(req.item, &req.source).and_then(|dec| {
+                let frame = req.frame.min(dec.frame_count().saturating_sub(1));
+                Ok((dec.frame_or_stand_in(frame, req.target_width)?, frame))
+            });
+            let (out, frame) = read.map_err(|e| decoders.failed(req, &e))?;
             (out, frame, !cfg!(target_arch = "wasm32"))
         }
     };
@@ -755,6 +754,7 @@ pub(crate) fn note_synthesis(layer: Uuid, what: Option<SynthesisRefusal>) {
 }
 
 static MODEL_TURNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub(crate) static SLATED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[must_use]
 pub fn model_turns() -> u64 {
@@ -966,6 +966,7 @@ pub(crate) mod neighbour_fields;
 mod neighbour_frames;
 pub(crate) mod on_card;
 mod pool;
+pub(crate) mod source;
 #[cfg(not(target_arch = "wasm32"))]
 mod video;
 

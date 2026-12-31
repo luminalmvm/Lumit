@@ -24,7 +24,7 @@ use std::sync::OnceLock;
 use lumit_aplug_testplug::{
     Kind, PARAM_GAIN, PARAM_KNOB, PARAM_SWEEP, STATE_ECHO_DEFAULT, SWEEP_START,
 };
-use lumit_core::fx::{params::ParamId, registry::EffectDef, schema::ParamKind};
+use lumit_core::fx::{params::ParamId, schema::ParamKind};
 use lumit_core::model::EffectValue;
 
 use crate::abi::{Abi, AnyModule};
@@ -46,34 +46,7 @@ use crate::VST3_HOST_ACTIONS;
 /// for the legacy plain-DLL shape is the point — the folder is what a real
 /// installer writes, and the shape the host has to walk.
 pub(crate) fn a_bundle_in(root: &Path) -> Option<PathBuf> {
-    let source = built_cdylib()?;
-    let bundle = root.join("Maker").join("lumit-test.vst3");
-    let inside = bundle.join("Contents").join(architecture());
-    std::fs::create_dir_all(&inside).ok()?;
-    std::fs::write(inside.join("helper.dll"), b"not the plugin").ok()?;
-    let binary = if cfg!(target_os = "macos") {
-        "lumit-test"
-    } else if cfg!(target_os = "windows") {
-        "lumit-test.vst3"
-    } else {
-        "lumit-test.so"
-    };
-    std::fs::copy(&source, inside.join(binary)).ok()?;
-    Some(bundle)
-}
-
-fn architecture() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "MacOS"
-    } else if cfg!(all(target_os = "windows", target_arch = "aarch64")) {
-        "arm64-win"
-    } else if cfg!(target_os = "windows") {
-        "x86_64-win"
-    } else if cfg!(target_arch = "aarch64") {
-        "aarch64-linux"
-    } else {
-        "x86_64-linux"
-    }
+    lumit_aplug_testplug::vst3::fixture::bundle(&root.join("Maker"), &built_cdylib()?).ok()
 }
 
 /// The one `.vst3` this process loads, laid out once.
@@ -101,12 +74,13 @@ fn open_module() -> Option<AnyModule> {
     AnyModule::open(fixture()?).ok()
 }
 
-fn class_of(module: &AnyModule, kind: Kind) -> Option<String> {
+fn class_of(module: &AnyModule, kind: Kind) -> String {
     module
         .entries()
         .iter()
         .find(|entry| entry.name == name_of(kind))
         .map(|entry| entry.id.clone())
+        .expect("the fixture lists every kind")
 }
 
 fn name_of(kind: Kind) -> String {
@@ -121,9 +95,10 @@ fn a_scan_offers_the_vst3_effects_and_reports_the_refusals() {
     let Some(bundle) = fixture() else {
         return skipped("a_scan_offers_the_vst3_effects_and_reports_the_refusals");
     };
-    let Some(dir) = bundle.parent().and_then(Path::parent) else {
-        return;
-    };
+    let dir = bundle
+        .parent()
+        .and_then(Path::parent)
+        .expect("the bundle sits two folders down");
     let outcome = scan(&ScanOptions {
         paths: vec![dir.to_path_buf()],
         ..ScanOptions::default()
@@ -165,9 +140,7 @@ fn a_described_vst3_plugin_lands_as_ordinary_properties() {
     let Some(module) = open_module() else {
         return skipped("a_described_vst3_plugin_lands_as_ordinary_properties");
     };
-    let Some(gain) = class_of(&module, Kind::Gain) else {
-        return;
-    };
+    let gain = class_of(&module, Kind::Gain);
     let descriptor = describe(&module, &gain).expect("the gain plugin is an effect");
     assert_eq!(descriptor.abi, Abi::Vst3);
 
@@ -182,10 +155,13 @@ fn a_described_vst3_plugin_lands_as_ordinary_properties() {
     );
     assert_eq!(schema.match_name, format!("vst3:{gain}"));
 
-    let def = AudioEffectDef::new(&descriptor, Box::leak(Box::new(schema)), module.path());
+    let def = AudioEffectDef::new(&descriptor, schema);
     assert_eq!(def.plugin_param(ParamId::new("p1")), Some(PARAM_GAIN));
     assert_eq!(def.defaults(), &[(PARAM_GAIN, 1.0)]);
-    assert!(!def.is_image_op(), "an audio effect touches no picture");
+    assert_eq!(
+        def.schema.category,
+        lumit_core::fx::schema::FxCategory::Audio
+    );
 }
 
 #[test]
@@ -194,9 +170,7 @@ fn a_stepped_vst3_parameter_measured_from_nought_to_one_reaches_every_step() {
     let Some(module) = open_module() else {
         return skipped("a_stepped_vst3_parameter_measured_from_nought_to_one_reaches_every_step");
     };
-    let Some(reporter) = class_of(&module, Kind::Reporter) else {
-        return;
-    };
+    let reporter = class_of(&module, Kind::Reporter);
     let descriptor = describe(&module, &reporter).expect("the reporter is an effect");
     let schema = schema_of(&descriptor).expect("one row");
     let kind = schema.params.first().expect("one row").kind;
@@ -205,10 +179,14 @@ fn a_stepped_vst3_parameter_measured_from_nought_to_one_reaches_every_step() {
         "five steps are not a switch: {kind:?}"
     );
 
-    let schema = Box::leak(Box::new(schema));
-    let def = AudioEffectDef::new(&descriptor, schema, module.path()).leak();
-    lumit_core::fx::catalogue::BUILTIN_DEFS.register(def);
-    let mut saved = lumit_core::fx::builtins::instantiate(schema.match_name).expect("an effect");
+    crate::catalogue::publish(vec![crate::discover::DiscoveredPlugin {
+        match_name: schema.match_name.clone(),
+        module: module.path().to_owned(),
+        label: reporter.to_string(),
+        vendor: String::new(),
+        descriptor,
+    }]);
+    let mut saved = lumit_core::fx::builtins::instantiate(&schema.match_name).expect("an effect");
     saved.params[0].value = EffectValue::Bool(true);
     lumit_core::fx::builtins::backfill_builtin_params(std::slice::from_mut(&mut saved));
     assert!(
@@ -223,9 +201,7 @@ fn a_vst3_row_starts_at_the_value_the_plugin_starts_with() {
     let Some(module) = open_module() else {
         return skipped("a_vst3_row_starts_at_the_value_the_plugin_starts_with");
     };
-    let Some(echo) = class_of(&module, Kind::ParamEcho) else {
-        return;
-    };
+    let echo = class_of(&module, Kind::ParamEcho);
     let echo = describe(&module, &echo).expect("the echo plugin");
     assert_eq!(echo.defaults(), [(PARAM_SWEEP, SWEEP_START)]);
 }
@@ -242,9 +218,7 @@ fn the_vst3_order_of_actions_is_the_one_written_down() {
     };
     let _ = describe_module(&module);
 
-    let Some(reporter) = class_of(&module, Kind::Reporter) else {
-        return;
-    };
+    let reporter = class_of(&module, Kind::Reporter);
     let setup = InstanceSetup {
         plugin_id: reporter,
         state: Some(join_state(&[1, 2, 3, 4], &[9, 9])),
@@ -272,9 +246,7 @@ fn a_vst3_gain_plugin_multiplies_every_sample_exactly() {
     let Some(module) = open_module() else {
         return skipped("a_vst3_gain_plugin_multiplies_every_sample_exactly");
     };
-    let Some(gain) = class_of(&module, Kind::Gain) else {
-        return;
-    };
+    let gain = class_of(&module, Kind::Gain);
     let setup = InstanceSetup {
         plugin_id: gain,
         params: vec![(PARAM_GAIN, 0.5)],
@@ -301,9 +273,7 @@ fn a_vst3_state_blob_round_trips_both_halves() {
     let Some(module) = open_module() else {
         return skipped("a_vst3_state_blob_round_trips_both_halves");
     };
-    let Some(echo) = class_of(&module, Kind::StateEcho) else {
-        return;
-    };
+    let echo = class_of(&module, Kind::StateEcho);
     let processor: Vec<u8> = (0u8..=255).cycle().take(4096).collect();
     let controller: Vec<u8> = b"the controller's own memory".to_vec();
     let blob = join_state(&processor, &controller);
@@ -344,9 +314,7 @@ fn a_vst3_param_sweep_arrives_as_sorted_per_block_points() {
     let (Some(module), Some(binary)) = (open_module(), loaded_binary()) else {
         return skipped("a_vst3_param_sweep_arrives_as_sorted_per_block_points");
     };
-    let Some(echo) = class_of(&module, Kind::ParamEcho) else {
-        return;
-    };
+    let echo = class_of(&module, Kind::ParamEcho);
     let host = LocalHost::open(
         &module,
         &InstanceSetup {

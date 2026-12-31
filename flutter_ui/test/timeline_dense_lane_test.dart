@@ -20,6 +20,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/graph_maths.dart';
 import 'package:lumit_flutter/panels/key_block.dart';
+import 'package:lumit_flutter/panels/layer_fold_frb.dart';
+import 'package:lumit_flutter/panels/timeline_bar_frb.dart' show paintSummaryFrames;
 import 'package:lumit_flutter/panels/timeline_metrics_frb.dart';
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
 import 'package:lumit_flutter/panels/timeline_key_block_frb.dart';
@@ -33,9 +35,12 @@ import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 import 'package:uuid/uuid.dart';
 
-/// A layer entry keyed only by [transform], which a shut layer's summary row
-/// is gathered from.
-BridgeLayerEntry _entry({required BridgeTransform transform}) {
+/// A layer entry with only the fields the lane reads filled in — the same
+/// stub the razor test builds, because [KeyLane] never looks inside it.
+///
+/// [transform] is for the tests that *do* look inside: a shut layer's summary
+/// row is gathered from whatever the layer has keyed.
+BridgeLayerEntry _entry({BridgeTransform? transform}) {
   final id = UuidValue.fromString(const Uuid().v4());
   return BridgeLayerEntry(
     layer: LayerReference(
@@ -44,6 +49,7 @@ BridgeLayerEntry _entry({required BridgeTransform transform}) {
       internallayerId: id,
     ),
     info: BridgeLayerInfo(
+      hasTimelineSpan: true,
       pitchFollowsSpeed: false,
       sends: const [],
       audioGainDb: 0,
@@ -53,7 +59,6 @@ BridgeLayerEntry _entry({required BridgeTransform transform}) {
       volumeDb: const BridgeScalar.static_(0),
       pan: const BridgeScalar.static_(0),
       wired: false,
-      textAnimators: const [],
       name: 'camera',
       kind: BridgeLayerKind.solid,
       switches: const BridgeLayerSwitches(
@@ -76,9 +81,8 @@ BridgeLayerEntry _entry({required BridgeTransform transform}) {
       ),
       inFrame: 0,
       outFrame: 200,
-      clipFrames: const [],
       clips: const [],
-      transform: transform,
+      transform: transform ?? _still,
       axisModes: const BridgeAxisModes(
         anchor: BridgeAxisMode.combined,
         position: BridgeAxisMode.combined,
@@ -92,12 +96,26 @@ BridgeLayerEntry _entry({required BridgeTransform transform}) {
       paint: const [],
       shapeContents: const [],
       markers: const [],
-      flow: false,
       flowInputRate: const BridgeScalar.static_(0),
       trackCorrected: false,
     ),
   );
 }
+
+const _still = BridgeTransform(
+  orient: BridgeOrient.off,
+  anchorX: BridgeScalar.static_(0),
+  anchorY: BridgeScalar.static_(0),
+  positionX: BridgeScalar.static_(0),
+  positionY: BridgeScalar.static_(0),
+  positionZ: BridgeScalar.static_(0),
+  scaleX: BridgeScalar.static_(100),
+  scaleY: BridgeScalar.static_(100),
+  rotation: BridgeScalar.static_(0),
+  rotationX: BridgeScalar.static_(0),
+  rotationY: BridgeScalar.static_(0),
+  opacity: BridgeScalar.static_(100),
+);
 
 BridgeTransform _keyed({
   List<BridgeKeyframe> position = const [],
@@ -130,6 +148,23 @@ List<BridgeKeyframe> _bakedKeys(int count) => [
     ];
 
 void main() {
+  test('a narrow clip at fractional zoom still paints its keyframe', () async {
+    const axis = TimelineAxis(frames: 20, width: 20, inset: 0);
+    final recorder = ui.PictureRecorder();
+    paintSummaryFrames(
+        Canvas(recorder),
+        const Rect.fromLTRB(4.8, 0, 12.9, 20),
+        axis,
+        const [5],
+        (colour: LumitTheme.opaqueWhite, outlined: false));
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(20, 20);
+    final pixels = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    image.dispose();
+    picture.dispose();
+    expect(pixels!.getUint8((10 * 20 + 8) * 4 + 3), greaterThan(0));
+  });
+
   const laneWidth = 806.0;
   const rowId = 'layer/transform/volume';
 
@@ -160,10 +195,14 @@ void main() {
                 ),
               ),
               KeyLane(
+              entry: _entry(),
+              row: const FoldVolumeRow(depth: 2),
               rowId: rowId,
               keys: keys,
               axis: TimelineAxis(frames: frames, width: laneWidth),
               fps: 25,
+              fpsNum: 25,
+              fpsDen: 1,
               magnet: false,
               barShift: 0,
               snapTargets: const [],
@@ -172,6 +211,7 @@ void main() {
               onSelectKey: onSelectKey ?? (_, __) {},
               onKeyMenu: onKeyMenu ?? (_, __) {},
               onMoveKeys: onMoveKeys ?? (_) {},
+              onChanged: () {},
               ),
             ]),
           ),

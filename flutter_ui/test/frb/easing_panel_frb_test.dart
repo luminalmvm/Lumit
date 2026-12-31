@@ -49,26 +49,6 @@ void main() {
   }
 
   group('Easing panel (frb)', () {
-    testWidgets('a preset tile applies its curve in one click', (tester) async {
-      final m = await mount(tester, claimed: true);
-
-      final tile = find.byKey(const ValueKey('easing-preset-backOut'));
-      await tester.ensureVisible(tile);
-      await tester.tap(tile);
-      await tester.pump();
-
-      expect(m.applied, hasLength(1),
-          reason: 'the tile itself applies — no confirming press');
-      expect(m.applied.single,
-          easingPresets.firstWhere((p) => p.id == 'backOut').curve);
-
-      await tester.ensureVisible(find.byKey(const ValueKey('easing-apply')));
-      await tester.tap(find.byKey(const ValueKey('easing-apply')));
-      await tester.pump();
-      expect(m.applied, hasLength(2));
-      expect(m.applied[1], m.applied[0]);
-    });
-
     testWidgets('a custom curve applies what its handles show', (tester) async {
       final m = await mount(tester, claimed: true);
 
@@ -159,6 +139,24 @@ void main() {
           .onChanged(75);
       await tester.pump();
       expect(written.last, const KeyEase(inInfluence: 0.75));
+
+      final claim = m.ui.easingKey.value!;
+      m.ui.easingKey.value = KeyEaseClaim(
+        channelId: claim.channelId,
+        index: claim.index,
+        frame: claim.frame,
+        unit: claim.unit,
+        ease: const KeyEase(
+            inSpeed: 25, inInfluence: 0.75, outSpeed: 60, outInfluence: 0.5),
+        apply: claim.apply,
+      );
+      await tester.pump();
+      tester
+          .widget<DragValueField>(
+              find.byKey(const ValueKey('easing-key-speed-in')))
+          .onChanged(30);
+      await tester.pump();
+      expect(written.last, const KeyEase(inSpeed: 30));
 
       m.ui.easingKey.value = null;
       await tester.pump();

@@ -16,12 +16,12 @@
 //! [`set_controls`] are the two ways in.
 
 use std::collections::HashMap;
-use std::sync::{OnceLock, RwLock};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::{LazyLock, RwLock};
 
 use serde::{Deserialize, Serialize};
 
 use crate::anim::Property;
-use crate::fx::shader::hash64;
 use crate::fx::{
     params::Unit, registry::EffectDef, registry::EffectMetadata, schema::EffectSchema,
     schema::ParamKind, schema::ParamSchema,
@@ -89,7 +89,7 @@ pub struct CustomControls {}
 pub fn controls_of(inst: &EffectInstance) -> Vec<Control> {
     inst.extra
         .get(EXTRA_KEY)
-        .and_then(|list| serde_json::from_value::<Vec<Control>>(list.clone()).ok())
+        .and_then(|list| Vec::<Control>::deserialize(list).ok())
         .map(|mut list| {
             list.truncate(MAX_CONTROLS);
             list
@@ -156,10 +156,7 @@ pub fn set_controls(inst: &mut EffectInstance, controls: &[Control]) {
 
 type RowCache = RwLock<HashMap<u64, &'static [ParamSchema]>>;
 
-fn cache() -> &'static RowCache {
-    static CACHE: OnceLock<RowCache> = OnceLock::new();
-    CACHE.get_or_init(|| RwLock::new(HashMap::new()))
-}
+static CACHE: LazyLock<RowCache> = LazyLock::new(RowCache::default);
 
 /// The rows a list of controls derives, built once per distinct list and kept
 /// until Lumit closes.
@@ -172,8 +169,10 @@ fn rows_of(inst: &EffectInstance) -> &'static [ParamSchema] {
     let Some(list) = inst.extra.get(EXTRA_KEY) else {
         return &[];
     };
-    let key = hash64(&serde_json::to_vec(list).unwrap_or_default());
-    if let Ok(map) = cache().read() {
+    let mut hasher = DefaultHasher::new();
+    list.hash(&mut hasher);
+    let key = hasher.finish();
+    if let Ok(map) = CACHE.read() {
         if let Some(hit) = map.get(&key) {
             return hit;
         }
@@ -235,7 +234,7 @@ fn rows_of(inst: &EffectInstance) -> &'static [ParamSchema] {
         });
     }
     let built: &'static [ParamSchema] = Box::leak(rows.into_boxed_slice());
-    if let Ok(mut map) = cache().write() {
+    if let Ok(mut map) = CACHE.write() {
         map.insert(key, built);
     }
     built

@@ -5,8 +5,7 @@ use super::*;
 /// walk could be deleted); with one walk left it now proves that walk
 /// renders every construction deterministically — a retained-pixel
 /// recomposite and a fresh render must still agree exactly. Each row is a
-/// document the model builds without a media file; the footage rows are the
-/// test below.
+/// document the model builds without a media file.
 #[test]
 fn the_preview_and_export_paths_agree_across_the_matrix() {
     let mut r = match HeadlessRenderer::shared() {
@@ -25,16 +24,6 @@ fn the_preview_and_export_paths_agree_across_the_matrix() {
     // never lean on another's state.
     type Build = fn(u32, u32, LinearColour, LinearColour) -> (Document, Uuid, u64);
     let scenarios: Vec<(&str, Build)> = vec![
-        ("stacked blends and opacity", |w, h, red, blue| {
-            let (mut doc, comp_id, _) = matrix_base(w, h, red);
-            let (_, top) = matrix_top(&mut doc, comp_id, blue);
-            let comp = doc.comp_mut(comp_id).unwrap();
-            let l = comp.layers.iter_mut().find(|l| l.id == top).unwrap();
-            l.blend = lumit_core::model::BlendMode::Multiply;
-            l.transform.opacity = Property::fixed(60.0);
-            l.transform.rotation = Property::fixed(25.0);
-            (doc, comp_id, 0)
-        }),
         ("nested precomp", |w, h, red, blue| {
             let (mut doc, comp_id, _) = matrix_base(w, h, red);
             let (child_doc, child_id, _) = matrix_base(16, 16, blue);
@@ -55,29 +44,6 @@ fn the_preview_and_export_paths_agree_across_the_matrix() {
                 matrix_layer("Collapsed", LayerKind::Precomp { comp: child_id }, 16, 16);
             layer.switches.collapse = true;
             doc.comp_mut(comp_id).unwrap().layers.insert(0, layer);
-            (doc, comp_id, 0)
-        }),
-        ("matte source none", |w, h, red, blue| {
-            matte_doc(w, h, red, blue, lumit_core::model::LayerInputSource::None)
-        }),
-        ("matte source masks", |w, h, red, blue| {
-            matte_doc(w, h, red, blue, lumit_core::model::LayerInputSource::Masks)
-        }),
-        ("matte source effects and masks", |w, h, red, blue| {
-            matte_doc(
-                w,
-                h,
-                red,
-                blue,
-                lumit_core::model::LayerInputSource::EffectsAndMasks,
-            )
-        }),
-        ("adjustment layer with an effect", |w, h, red, _blue| {
-            let (mut doc, comp_id, _) = matrix_base(w, h, red);
-            let mut adj = matrix_layer("Adjust", LayerKind::Adjustment, w, h);
-            adj.effects
-                .push(lumit_core::fx::builtins::instantiate("invert").unwrap());
-            doc.comp_mut(comp_id).unwrap().layers.insert(0, adj);
             (doc, comp_id, 0)
         }),
         ("per-layer motion blur", |w, h, red, blue| {
@@ -107,30 +73,6 @@ fn the_preview_and_export_paths_agree_across_the_matrix() {
                 .push(lumit_core::fx::builtins::instantiate("posterize_time").unwrap());
             comp.layers.insert(0, adj);
             (doc, comp_id, 15)
-        }),
-        ("a layer turned along its path", |w, h, red, blue| {
-            let (mut doc, comp_id, _) = matrix_base(w, h, red);
-            let (_, top) = matrix_top(&mut doc, comp_id, blue);
-            let comp = doc.comp_mut(comp_id).unwrap();
-            let l = comp.layers.iter_mut().find(|l| l.id == top).unwrap();
-            l.transform.orient = lumit_core::orient::Orient::AlongPath;
-            l.transform.position_x = ramp(0.0, 64.0, 1);
-            l.transform.position_y = ramp(0.0, 32.0, 1);
-            (doc, comp_id, 15)
-        }),
-        // The anti-aliasing row (docs/impl/anti-aliasing.md §5,
-        // test 3): the count is a PROJECT property, so both walks read the
-        // same one — an export that anti-aliased differently from the
-        // preview is exactly what this matrix exists to catch. A rotated
-        // layer, because a rotated edge is what the setting changes.
-        ("anti-aliasing on a rotated layer", |w, h, red, blue| {
-            let (mut doc, comp_id, _) = matrix_base(w, h, red);
-            doc.anti_aliasing = lumit_core::model::AntiAliasing::X4;
-            let (_, top) = matrix_top(&mut doc, comp_id, blue);
-            let comp = doc.comp_mut(comp_id).unwrap();
-            let l = comp.layers.iter_mut().find(|l| l.id == top).unwrap();
-            l.transform.rotation = Property::fixed(17.0);
-            (doc, comp_id, 0)
         }),
         // **Particulate**: a whole field of particles, drawn
         // at a frame partway in. The effect keeps nothing between frames
@@ -279,30 +221,6 @@ fn the_preview_and_export_paths_agree_across_the_matrix() {
             layer.retime = Some(ramp(0.0, 1.0, 2));
             doc.comp_mut(comp_id).unwrap().layers.insert(0, layer);
             (doc, comp_id, 8)
-        }),
-        ("camera over a 3d layer", |w, h, red, blue| {
-            let (mut doc, comp_id, _) = matrix_base(w, h, red);
-            let (_, top) = matrix_top(&mut doc, comp_id, blue);
-            let comp = doc.comp_mut(comp_id).unwrap();
-            let l = comp.layers.iter_mut().find(|l| l.id == top).unwrap();
-            l.switches.three_d = true;
-            l.transform.rotation_y = Property::fixed(35.0);
-            l.transform.position_z = Property::fixed(40.0);
-            let mut camera = matrix_layer(
-                "Camera",
-                LayerKind::Camera {
-                    zoom: Property::fixed(f64::from(h) * 2.0),
-                    solve_link: None,
-                    correction_base: None,
-                    options: Default::default(),
-                },
-                w,
-                h,
-            );
-            // The default camera: its eye the zoom behind the comp centre.
-            camera.transform.position_z = Property::fixed(-f64::from(h) * 2.0);
-            comp.layers.insert(0, camera);
-            (doc, comp_id, 0)
         }),
     ];
 

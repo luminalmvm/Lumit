@@ -159,10 +159,7 @@ pub(crate) fn map_layer(
     if let Some((x, y)) = origin {
         shift(&mut transform.anchor_x, x);
         shift(&mut transform.anchor_y, y);
-        if let Some(anchor) = child(
-            child(props, "ADBE Transform Group").map_or(&[][..], |g| g.children()),
-            "ADBE Anchor Point",
-        ) {
+        if let Some(anchor) = child(group(props, "ADBE Transform Group"), "ADBE Anchor Point") {
             moved_origin(conv, &path, anchor, (x, y));
         }
         for mask in &mut masks {
@@ -301,17 +298,14 @@ fn layer_kind(
             // transform group's anchor point. A two-node camera is aimed by
             // that point rather than by its own angles.
             let two_node = ae.auto_orient.as_deref() == Some("CAMERA_OR_POINT_OF_INTEREST");
-            let group = child(props, "ADBE Transform Group").map_or(&[][..], |g| g.children());
+            let group = group(props, "ADBE Transform Group");
             let zoom = scalar(conv, path, props, "ADBE Camera Zoom", 0, 1000.0);
             let zoom_now = zoom.value_at(0.0);
             LayerKind::Camera {
                 options: Box::new(lumit_core::camera_options::CameraOptions {
                     two_node,
-                    point_of_interest: [
-                        scalar(conv, path, group, "ADBE Anchor Point", 0, 0.0),
-                        scalar(conv, path, group, "ADBE Anchor Point", 1, 0.0),
-                        scalar(conv, path, group, "ADBE Anchor Point", 2, 0.0),
-                    ],
+                    point_of_interest: [0, 1, 2]
+                        .map(|axis| scalar(conv, path, group, "ADBE Anchor Point", axis, 0.0)),
                     depth_of_field: still(props, "ADBE Camera Depth of Field", 0)
                         .is_some_and(|v| v != 0.0),
                     focus_distance: scalar(
@@ -490,7 +484,7 @@ fn light(conv: &mut Conv<'_>, path: &ItemPath, ae: &AeLayer, props: &[Property])
         Some(v) if v.round() == 3.0 => LightFalloff::InverseSquareClamped,
         _ => LightFalloff::None,
     };
-    let group = child(props, "ADBE Transform Group").map_or(&[][..], |g| g.children());
+    let group = group(props, "ADBE Transform Group");
     LightDef {
         kind,
         colour,
@@ -501,11 +495,8 @@ fn light(conv: &mut Conv<'_>, path: &ItemPath, ae: &AeLayer, props: &[Property])
         radius_px,
         falloff_px,
         two_node: ae.auto_orient.as_deref() == Some("CAMERA_OR_POINT_OF_INTEREST"),
-        point_of_interest: [
-            scalar(conv, path, group, "ADBE Anchor Point", 0, 0.0),
-            scalar(conv, path, group, "ADBE Anchor Point", 1, 0.0),
-            scalar(conv, path, group, "ADBE Anchor Point", 2, 0.0),
-        ],
+        point_of_interest: [0, 1, 2]
+            .map(|axis| scalar(conv, path, group, "ADBE Anchor Point", axis, 0.0)),
         casts_shadows,
         shadow_darkness,
         shadow_diffusion,
@@ -657,6 +648,7 @@ fn transform(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> Transf
         after_effects_order: false,
         z_along_path: false,
         extra: serde_json::Map::new(),
+        own_colour: TransformGroup::default().own_colour,
     }
 }
 
@@ -765,7 +757,7 @@ fn switches(conv: &mut Conv<'_>, path: &ItemPath, ae: &AeLayer, props: &[Propert
                 0,
             )
             .is_none_or(|v| v != 0.0),
-        solo_safe: false,
+        ..Switches::default()
     }
 }
 

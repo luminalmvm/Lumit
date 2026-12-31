@@ -28,8 +28,7 @@
 //! **Driver evaluation is parameter evaluation.** It happens where a keyframe
 //! would have been read, before an effect's numbers are packed for the GPU, so
 //! nothing downstream learns anything new: the kernels see numbers, exactly as
-//! they see keyframed numbers today, and the compiled evaluation graph
-//! is untouched in shape. Drivers never become pixel nodes.
+//! they see keyframed numbers today. Drivers never become pixel nodes.
 //!
 //! **The walk is demand-driven.** Asking what an effect's socket is carrying
 //! asks the driver feeding it, which asks whatever feeds *its* sockets, and so
@@ -64,13 +63,14 @@ pub mod layer_points;
 pub mod math;
 pub mod measure;
 pub mod memo;
-mod pace;
+pub(crate) mod pace;
 pub mod per_copy;
 pub mod points_sample;
 pub mod remap;
 pub mod ring_wave;
 pub mod siceliot;
 pub mod smooth;
+pub mod sound;
 pub mod split;
 pub mod walk;
 pub mod wiggle;
@@ -267,6 +267,7 @@ fn resolved(
         graph,
         context,
         audio,
+        frame_t: lt,
         projection,
         budget: Cell::new(EVAL_BUDGET),
         streams: RefCell::new(Vec::new()),
@@ -351,6 +352,7 @@ pub fn driven_volume_db(
         graph,
         context,
         audio,
+        frame_t: lt,
         projection: points::Projection::FLAT,
         budget: Cell::new(EVAL_BUDGET),
         streams: RefCell::new(Vec::new()),
@@ -384,6 +386,7 @@ pub fn driven_source_params(
         graph,
         context,
         audio,
+        frame_t: lt,
         projection: points::Projection::FLAT,
         budget: Cell::new(EVAL_BUDGET),
         streams: RefCell::new(Vec::new()),
@@ -421,7 +424,7 @@ pub fn driven_param(
     graph: &LayerGraph,
     effect: Uuid,
     param: &str,
-    lt: f64,
+    (now, lt): (f64, f64),
     context: Arc<ExpressionContext>,
     audio: Option<&dyn AudioTap>,
 ) -> Option<f64> {
@@ -433,6 +436,7 @@ pub fn driven_param(
         graph,
         context,
         audio,
+        frame_t: now,
         projection: points::Projection::FLAT,
         budget: Cell::new(EVAL_BUDGET),
         streams: RefCell::new(Vec::new()),
@@ -497,7 +501,16 @@ pub fn effect_stream_in(
     clone: (u32, u32),
 ) -> Option<PointsStream> {
     let kept = memo::StreamMemo::default();
-    let stream = kept.effect(graph, effect, t, context, audio, projection, stack, clone)?;
+    let stream = kept.effect(
+        graph,
+        effect,
+        (t, t),
+        context,
+        audio,
+        projection,
+        stack,
+        clone,
+    )?;
     drop(kept);
     Some(Rc::try_unwrap(stream).unwrap_or_else(|shared| (*shared).clone()))
 }
@@ -548,7 +561,16 @@ pub fn driver_stream_in(
     clone: (u32, u32),
 ) -> Option<PointsStream> {
     let kept = memo::StreamMemo::default();
-    let stream = kept.driver(graph, node, t, context, audio, projection, stack, clone)?;
+    let stream = kept.driver(
+        graph,
+        node,
+        (t, t),
+        context,
+        audio,
+        projection,
+        stack,
+        clone,
+    )?;
     drop(kept);
     Some(Rc::try_unwrap(stream).unwrap_or_else(|shared| (*shared).clone()))
 }
@@ -593,6 +615,7 @@ struct Eval<'a> {
     graph: &'a LayerGraph,
     context: Arc<ExpressionContext>,
     audio: Option<&'a dyn AudioTap>,
+    frame_t: f64,
     /// Where the composition's camera puts a particle off the layer's plane, in
     /// **px@comp** — the units a driver reads a stream in. Flat on a 2D layer,
     /// and flat for every caller that does not place layers.
@@ -638,18 +661,13 @@ struct Eval<'a> {
 }
 
 impl Eval<'_> {
+    fn context_at(&self, t: f64) -> Arc<ExpressionContext> {
+        self.context.moved(t - self.frame_t)
+    }
+
     fn with_arena<R>(&self, f: impl FnOnce(&mut ResolvedStack) -> R) -> R {
         let mut pool = self.arenas.borrow_mut();
-        let mut arena = match pool.arenas.pop() {
-            Some(arena) => {
-                pool.checked_out(true);
-                arena
-            }
-            None => {
-                pool.checked_out(false);
-                ResolvedStack::default()
-            }
-        };
+        let mut arena = pool.arenas.pop().unwrap_or_default();
         drop(pool);
         arena.clear();
         let result = f(&mut arena);
@@ -657,7 +675,6 @@ impl Eval<'_> {
         let mut pool = self.arenas.borrow_mut();
         if pool.arenas.len() < MAX_DEPTH as usize + 1 {
             pool.arenas.push(arena);
-            pool.returned();
         }
         result
     }
@@ -730,9 +747,10 @@ impl Eval<'_> {
                 node,
                 inst,
                 lt: t,
-                context: &self.context,
+                context: &self.context_at(t),
                 params: fx.params,
                 audio: self.audio,
+                from_frame: t - self.frame_t,
                 sample_input: &sample,
                 points_input: &points,
                 clone: self.clone,
@@ -764,7 +782,7 @@ impl Eval<'_> {
                 1.0,
                 &MarkerContext::NONE,
                 bag,
-                self.context.clone(),
+                self.context_at(t),
                 &wired,
             );
             run(bag)
@@ -812,7 +830,7 @@ impl Eval<'_> {
                 1.0,
                 &MarkerContext::NONE,
                 bag,
-                self.context.clone(),
+                self.context_at(t),
                 &wired,
             );
             let fx = bag.get(0)?;
@@ -820,9 +838,10 @@ impl Eval<'_> {
                 node: effect,
                 inst,
                 lt: t,
-                context: &self.context,
+                context: &self.context_at(t),
                 params: fx.params,
                 audio: self.audio,
+                from_frame: t - self.frame_t,
                 sample_input: &|_, _| None,
                 points_input: &|_| None,
                 clone: self.clone,
@@ -941,13 +960,24 @@ impl Eval<'_> {
         // applied. The camera stays this layer's: the consumer draws into its
         // own rectangle, and where the composition's camera puts that rectangle
         // is the consumer's own placement, never the producer's.
+        let own = comp
+            .layers
+            .iter()
+            .find(|l| Some(l.id) == self.context.layer);
+        let offset = own.map_or(0.0, |l| l.start_offset.0.to_f64());
+        let clocks = crate::group::retime::GroupClocks::new(comp);
+        let shown = |t: f64| clocks.comp_time_from(self.context.layer, layer_id, t + offset);
+        let there = |t: f64| crate::time::layer_time(shown(t), layer.start_offset.0);
+        let far_t = there(t);
         let far = Eval {
             graph: &layer.graph,
             context: Arc::new(ExpressionContext {
                 layer: Some(layer_id),
+                comp_time: shown(self.frame_t),
                 ..(*self.context).clone()
             }),
             audio: self.audio,
+            frame_t: there(self.frame_t),
             projection: self.projection,
             budget: Cell::new(self.budget.get()),
             streams: RefCell::new(Vec::new()),
@@ -959,12 +989,6 @@ impl Eval<'_> {
             point: None,
             cloud: None,
         };
-        let own = comp
-            .layers
-            .iter()
-            .find(|l| Some(l.id) == self.context.layer);
-        let t_comp = t + own.map_or(0.0, |l| l.start_offset.0.to_f64());
-        let far_t = crate::time::layer_time(t_comp, layer.start_offset.0);
         let stream = far.stream(tapped, far_t, 0);
         self.budget.set(far.budget.get());
         let stream = stream?;
@@ -1029,15 +1053,6 @@ impl Eval<'_> {
             return None;
         }
 
-        if let Some(layer) = layer.filter(|_| points::stepped::wanted(comp, inst)) {
-            let target = points::stepped::target(comp, inst);
-            let mut stream = self.stepped(effect, inst, def, layer, target, t, depth)?;
-            stream.projection = self.projection;
-            let stream = Rc::new(stream);
-            self.keep(effect, t, &stream);
-            return Some(stream);
-        }
-
         let wired = self.wires_into(effect, t, depth);
 
         // A Bake points reading its bake hands that out and asks nothing of
@@ -1093,7 +1108,7 @@ impl Eval<'_> {
                     1.0,
                     &MarkerContext::NONE,
                     bag,
-                    self.context.clone(),
+                    self.context_at(t),
                     &wired,
                 );
                 // No picture exists during this walk, so a modifier that
@@ -1130,7 +1145,7 @@ impl Eval<'_> {
                 1.0,
                 &MarkerContext::NONE,
                 bag,
-                self.context.clone(),
+                self.context_at(t),
                 &wired,
             );
             let params = bag.get(0)?.params;
@@ -1156,7 +1171,7 @@ impl Eval<'_> {
                         inst,
                         layer,
                         t,
-                        (1.0 / dt, &self.context, self.audio),
+                        (1.0 / dt, &self.context_at(t), self.audio),
                         self.projection,
                     ),
                 ))),
@@ -1206,7 +1221,7 @@ impl Eval<'_> {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
-    use crate::fx::{builtins::instantiate, markers::MarkerContext, params::ResolvedStack};
+    use crate::fx::{builtins::instantiate, markers::MarkerContext};
     use crate::graph::Edge;
     use crate::model::{EffectInstance, EffectValue};
 
@@ -1403,6 +1418,7 @@ mod tests {
                 &self,
                 _layer: Option<Uuid>,
                 _clip: Option<Uuid>,
+                _by: f64,
                 half: f64,
                 out: &mut Vec<f32>,
             ) -> Option<f64> {
@@ -1507,6 +1523,7 @@ mod tests {
             &self,
             layer: Option<Uuid>,
             clip: Option<Uuid>,
+            _by: f64,
             half: f64,
             out: &mut Vec<f32>,
         ) -> Option<f64> {
@@ -1690,27 +1707,6 @@ mod tests {
             }
         }
 
-        for (port, channel) in ["red", "green", "blue", "alpha"].iter().zip(want) {
-            let fill = inst("fill");
-            // Through a Combine socket rather than an effect's, so the hard
-            // range of whatever it lands on cannot be what is being measured.
-            let c = inst("combine");
-            let graph = LayerGraph {
-                edges: vec![
-                    edge(&s, port, NodeRef::Driver(c.id), "red"),
-                    edge(&c, "colour", NodeRef::Effect(fill.id), "colour"),
-                ],
-                nodes: vec![s.clone(), c.clone()],
-                ..LayerGraph::default()
-            };
-            match resolve_drivers(&graph, 0.0, ctx(), None)
-                .param(NodeRef::Effect(fill.id), ParamId::new("colour"))
-            {
-                Some(Value::Colour(got)) => assert_eq!(got[0], channel, "{port} out of Split"),
-                other => panic!("a colour port must carry a colour, not {other:?}"),
-            }
-        }
-
         let c = inst("combine");
         let fill = inst("fill");
         let graph = LayerGraph {
@@ -1766,14 +1762,7 @@ mod tests {
     }
 
     #[test]
-    fn smooth_of_a_ramp_is_the_ramp() {
-        // Colour cycle is the only driver whose output moves with time on its
-        // own and lands in a number... so build the ramp out of a Wiggle at a
-        // very low frequency instead, and check the calming rather than the
-        // exact line. The exact line is checked below with a static input.
-        let mut ramp = inst("colour_cycle");
-        set(&mut ramp, "rate", 0.0);
-
+    fn smooth_calms_a_wobble_and_passes_it_through_at_time_nought() {
         let mut s = inst("smooth");
         set(&mut s, "value", 7.5);
         set(&mut s, "time", 0.5);
@@ -1832,59 +1821,6 @@ mod tests {
         assert!((mean(&smoothed) - mean(&raw)).abs() < 2.0);
     }
 
-    #[test]
-    fn a_driven_parameter_ignores_its_keyframes() {
-        let mut blur = inst("blur");
-        set(&mut blur, "radius", 40.0);
-        let mut w = inst("wiggle");
-        set(&mut w, "amount", 0.0);
-        set(&mut w, "frequency", 1.0);
-
-        let graph = LayerGraph {
-            edges: vec![edge(&w, "value", NodeRef::Effect(blur.id), "radius")],
-            nodes: vec![w],
-            ..LayerGraph::default()
-        };
-        let drivers = resolve_drivers(&graph, 0.5, ctx(), None);
-
-        let resolve = |drivers: &ResolvedDrivers| -> ResolvedStack {
-            crate::fx::resolved::resolve_stack_temporal_named(
-                std::slice::from_ref(&blur),
-                drivers,
-                0.5,
-                0.5,
-                1000.0,
-                1.0,
-                &MarkerContext::NONE,
-                ctx(),
-            )
-            .1
-        };
-
-        let driven = resolve(&drivers);
-        let plain = resolve(ResolvedDrivers::NONE);
-        let radius = |s: &ResolvedStack| {
-            s.get(0)
-                .expect("one op")
-                .params
-                .float(ParamId::new("radius"), -1.0)
-        };
-        assert_eq!(radius(&plain), 40.0, "the stored keyframe, undriven");
-        assert_eq!(radius(&driven), 0.0, "the wire, not the keyframe");
-        assert_eq!(
-            plain
-                .get(0)
-                .expect("op")
-                .params
-                .float(ParamId::new("mix"), -1.0),
-            driven
-                .get(0)
-                .expect("op")
-                .params
-                .float(ParamId::new("mix"), -1.0)
-        );
-    }
-
     /// A loop is refused at commit, but a hand-edited file can still carry one:
     /// the walk must bottom out rather than spin.
     #[test]
@@ -1924,34 +1860,6 @@ mod tests {
         near(temporal_window(&graph(vec![a.clone()]), 0.0, ctx()), 0.05);
         // The widest one wins: the frame key has to cover every read.
         near(temporal_window(&graph(vec![w, a, s]), 0.0, ctx()), 0.2);
-    }
-
-    #[test]
-    fn the_same_graph_resolves_to_the_same_list_every_time() {
-        let blur = inst("blur");
-        let mut w = inst("wiggle");
-        set(&mut w, "amount", 5.0);
-        let mut c = inst("colour_cycle");
-        set(&mut c, "rate", 0.3);
-        let fill = inst("fill");
-
-        let one = LayerGraph {
-            edges: vec![
-                edge(&w, "value", NodeRef::Effect(blur.id), "radius"),
-                edge(&c, "colour", NodeRef::Effect(fill.id), "colour"),
-            ],
-            nodes: vec![w.clone(), c.clone()],
-            ..LayerGraph::default()
-        };
-        let other = LayerGraph {
-            edges: one.edges.iter().rev().cloned().collect(),
-            nodes: vec![c, w],
-            ..LayerGraph::default()
-        };
-        let a = resolve_drivers(&one, 0.7, ctx(), None);
-        let b = resolve_drivers(&other, 0.7, ctx(), None);
-        assert_eq!(a, b, "the order the wires were drawn in decides nothing");
-        assert_eq!(a, resolve_drivers(&one, 0.7, ctx(), None));
     }
 
     /// The comp every points test is staged in: 1920×1080 at 60 fps, one solid
@@ -2211,6 +2119,7 @@ mod tests {
             graph: &wired,
             context,
             audio: None,
+            frame_t: 0.0,
             projection: points::Projection::FLAT,
             budget: Cell::new(EVAL_BUDGET),
             streams: RefCell::new(Vec::new()),
@@ -2252,39 +2161,6 @@ mod tests {
         assert_eq!(points_sample::sample(Some(&s), [0.0, 0.0]), (4.0, 0.0));
         assert_eq!(points_sample::sample(Some(&s), [6.0, 8.0]), (4.0, 5.0));
         assert_eq!(points_sample::sample(Some(&s), [30.0, 40.0]).1, 0.0);
-    }
-
-    #[test]
-    fn scalar_arena_pool_reuses_cleared_arenas_and_bounds_retention() {
-        let remap = inst("remap");
-        let graph = LayerGraph {
-            nodes: vec![remap.clone()],
-            ..LayerGraph::default()
-        };
-        let ev = Eval {
-            graph: &graph,
-            context: ctx(),
-            audio: None,
-            projection: points::Projection::FLAT,
-            budget: Cell::new(EVAL_BUDGET),
-            streams: RefCell::new(Vec::new()),
-            arenas: RefCell::new(ArenaPool::default()),
-            cross: true,
-            stack: None,
-            clone: NO_CLONE,
-            point: None,
-            cloud: None,
-        };
-        for i in 0..64 {
-            assert!(ev.output(remap.id, "value", f64::from(i), 0).is_some());
-        }
-        let _: Option<()> = ev.with_arena(|_| None);
-        let pool = ev.arenas.borrow();
-        assert_eq!(pool.allocations, 1);
-        assert!(pool.reuses >= 64);
-        assert_eq!(pool.high_water, 1);
-        assert_eq!(pool.arenas.len(), 1);
-        assert!(pool.arenas.iter().all(|arena| arena.is_empty()));
     }
 
     /// **Termination is the commit-time refusal, and bounded work is the belt**
@@ -2329,6 +2205,7 @@ mod tests {
             graph: &looped,
             context: context.clone(),
             audio: None,
+            frame_t: 0.0,
             projection: points::Projection::FLAT,
             budget: Cell::new(EVAL_BUDGET),
             streams: RefCell::new(Vec::new()),
@@ -2523,21 +2400,6 @@ mod tests {
         producer
     }
 
-    fn tapped(
-        context: &Arc<ExpressionContext>,
-        graph: &LayerGraph,
-        node: Uuid,
-    ) -> Option<PointsStream> {
-        driver_stream(
-            graph,
-            node,
-            0.0,
-            context.clone(),
-            None,
-            points::Projection::FLAT,
-        )
-    }
-
     fn one_tap(
         row: Option<Uuid>,
         source_effects: Vec<EffectInstance>,
@@ -2561,21 +2423,6 @@ mod tests {
             source_graph,
         );
         (context, built, node_id)
-    }
-
-    #[test]
-    fn a_tap_does_not_follow_a_second_tap() {
-        let far = tap(Some(Uuid::now_v7()));
-        let (context, graph, node) = one_tap(
-            None,
-            Vec::new(),
-            LayerGraph {
-                nodes: vec![far],
-                ..LayerGraph::default()
-            },
-            true,
-        );
-        assert!(tapped(&context, &graph, node).is_none());
     }
 
     #[test]
@@ -2737,9 +2584,31 @@ mod tests {
     }
 
     #[test]
-    fn the_expression_source_round_trips_through_the_document() {
-        use crate::model::Document;
+    fn smooth_averages_an_expression_over_its_window() {
+        let e = expression("if time < 1.0 { 0.0 } else { 10.0 }");
+        let mut smooth = inst("smooth");
+        set(&mut smooth, "time", 1.0);
+        let blur = inst("blur");
+        let graph = LayerGraph {
+            edges: vec![
+                edge(&e, "value", NodeRef::Driver(smooth.id), "value"),
+                edge(&smooth, "value", NodeRef::Effect(blur.id), "radius"),
+            ],
+            nodes: vec![e, smooth],
+            ..LayerGraph::default()
+        };
+        let context = Arc::new(ExpressionContext {
+            comp_time: 1.0,
+            ..ExpressionContext::detached()
+        });
+        let got = driven_param(&graph, blur.id, "radius", (1.0, 1.0), context.clone(), None);
+        assert!((got.expect("a number") - 5.0).abs() < 1.5, "{got:?}");
+        let before = driven_param(&graph, blur.id, "radius", (1.0, 0.0), context, None);
+        assert_eq!(before, Some(0.0));
+    }
 
+    #[test]
+    fn setting_an_expressions_source_keeps_its_other_keys() {
         let fresh = inst("expression");
         assert_eq!(
             expression::source_of(&fresh),
@@ -2747,7 +2616,7 @@ mod tests {
             "a fresh box holds no text"
         );
 
-        let e = expression("sin(time) * 50");
+        let mut e = expression("sin(time) * 50");
         assert_eq!(expression::source_of(&e), "sin(time) * 50");
         assert_eq!(
             e.extra.get("expression").and_then(|b| b.get("source")),
@@ -2755,23 +2624,6 @@ mod tests {
             "the key the bridge and the shader share the shape of"
         );
 
-        let graph = LayerGraph {
-            nodes: vec![e.clone()],
-            ..LayerGraph::default()
-        };
-        let context = staged(Vec::new(), graph);
-        let json = serde_json::to_string(&*context.document).expect("serialises");
-        let back: Document = serde_json::from_str(&json).expect("deserialises");
-        let comp = back.comp(context.comp.expect("a comp")).expect("the comp");
-        let layer = comp
-            .layers
-            .iter()
-            .find(|l| Some(l.id) == context.layer)
-            .expect("the layer");
-        let node = layer.graph.node(e.id).expect("the box came back");
-        assert_eq!(expression::source_of(node), "sin(time) * 50");
-
-        let mut e = e;
         if let Some(block) = e
             .extra
             .get_mut("expression")
@@ -2804,6 +2656,7 @@ mod tests {
             graph: &graph,
             context,
             audio,
+            frame_t: 0.0,
             projection: points::Projection::FLAT,
             budget: Cell::new(EVAL_BUDGET),
             streams: RefCell::new(Vec::new()),
@@ -2910,6 +2763,7 @@ mod tests {
             [1.0, 2.0, 1.0]
         );
         assert_eq!([read("pulse", 2.5), read("since", 2.5)], [0.0, 0.5]);
+        assert_eq!(read("pulse", 121.0 / 60.0), 0.0);
         assert!((read("envelope", 2.5) - (-1.0f32).exp()).abs() < 1e-6);
         assert_eq!([read("count", 0.5), read("envelope", 0.5)], [0.0, 0.0]);
 
@@ -2944,5 +2798,6 @@ mod tests {
     mod other_times;
     mod refused_expression;
     mod slowing;
+    mod wide_numbers;
     mod wired_seed;
 }

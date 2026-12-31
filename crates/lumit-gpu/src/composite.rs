@@ -7,14 +7,13 @@
 //! stacking maths happens in linear light where "add two lights" is physically
 //! correct — the same working format the colour golden test locks.
 
-use crate::OwnShaders;
+use crate::own_shader::OwnShaders as _;
 use crate::{ColourEngine, GpuContext};
 use glam::Mat4;
 
-mod accumulation;
+pub(crate) mod attachments;
 mod cut;
 mod display;
-mod edges;
 mod gas;
 mod gas_soft;
 #[cfg(test)]
@@ -23,7 +22,7 @@ mod join;
 mod kept;
 mod motion_blur;
 pub mod order;
-mod pipelines;
+mod warm;
 
 /// Premultiplied "over": the alpha component of every composite blend state,
 /// and the colour component of Normal.
@@ -42,7 +41,7 @@ struct LayerUniform {
     /// comp target size (xy) + padding
     target: [f32; 4],
     /// x: the clip z a layer cut by depth draws at, y: how many corners of
-    /// `piece` a piece of a layer draws, 0 for every other draw
+    /// `piece` a piece of a layer draws, 0 for every other draw, w: `same_read::kind`
     cut: [f32; 4],
     /// A piece's corners in the layer's own 0..1 space, two to a row.
     piece: [[f32; 4]; PIECE_CORNERS / 2],
@@ -492,23 +491,23 @@ pub fn camera_frame(
 /// runs and the `Compositor` outlives any one project, so the sets are cached
 /// per count and built on first use rather than the compositor being rebuilt.
 struct PipelineSet {
-    normal: wgpu::RenderPipeline,
-    add: wgpu::RenderPipeline,
-    multiply: wgpu::RenderPipeline,
-    uncovered: wgpu::RenderPipeline,
-    plus: wgpu::RenderPipeline,
-    erase: wgpu::RenderPipeline,
-    snapshot: wgpu::RenderPipeline,
+    normal: crate::DeferredRenderPipeline,
+    add: crate::DeferredRenderPipeline,
+    multiply: crate::DeferredRenderPipeline,
+    uncovered: crate::DeferredRenderPipeline,
+    plus: crate::DeferredRenderPipeline,
+    erase: crate::DeferredRenderPipeline,
+    snapshot: crate::DeferredRenderPipeline,
     /// The adjustment-layer seed, as a **draw** rather than a copy (trap 1):
     /// `copy_texture_to_texture` cannot cross sample counts, and copying into
     /// the resolve target instead would be discarded by the first pass's load.
     /// None in a set that cuts by depth, which never seeds.
-    seed: Option<wgpu::RenderPipeline>,
+    seed: Option<crate::DeferredRenderPipeline>,
     /// Scene depth: each 3D layer's distance, keeping the nearest. In the set
     /// that draws the front of a depth cut, the draw that lays a layer's own
     /// depth down, and None in the set that draws behind it.
-    depth: Option<wgpu::RenderPipeline>,
-    depth_clear: Option<wgpu::RenderPipeline>,
+    depth: Option<crate::DeferredRenderPipeline>,
+    depth_clear: Option<crate::DeferredRenderPipeline>,
 }
 
 /// A running weighted sum of textures, in fp32, fed one at a time and added
@@ -534,7 +533,12 @@ pub struct Accumulator {
 /// How many textures one adding pass takes.
 pub(crate) const AT_ONCE: usize = 4;
 
-type PipelineKey = (u32, wgpu::TextureFormat, Option<wgpu::CompareFunction>);
+type PipelineKey = (
+    u32,
+    wgpu::TextureFormat,
+    Option<wgpu::CompareFunction>,
+    bool,
+);
 
 pub struct Compositor {
     /// Built per multisample count on demand and kept — see [`PipelineSet`].
@@ -544,6 +548,7 @@ pub struct Compositor {
         std::sync::Mutex<std::collections::HashMap<PipelineKey, std::sync::Arc<PipelineSet>>>,
     /// Kept so a set for a count not yet seen can be built later.
     shader: wgpu::ShaderModule,
+    same_read_shader: std::sync::OnceLock<wgpu::ShaderModule>,
     pipeline_layout: wgpu::PipelineLayout,
     /// fp32 accumulation (docs/06 §4). The motion-blur combine sums its weighted
     /// premultiplied sub-frames in an `Rgba32Float` target so a still scene
@@ -553,22 +558,22 @@ pub struct Compositor {
     /// `textureLoad`, never sampled); `adding` adds weighted sub-frames,
     /// and `pipeline_accum_copy` resolves the fp32 sum back to the
     /// working format in a single final round. See [`Self::accumulate`].
-    accum_layout: wgpu::BindGroupLayout,
     adding: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
+    accum_layout: wgpu::BindGroupLayout,
     pipeline_accum_copy: std::sync::Mutex<
-        std::collections::HashMap<wgpu::TextureFormat, std::sync::Arc<wgpu::RenderPipeline>>,
+        std::collections::HashMap<
+            wgpu::TextureFormat,
+            std::sync::Arc<crate::DeferredRenderPipeline>,
+        >,
     >,
     accum_pipeline_layout: wgpu::PipelineLayout,
-    pipeline_add_f32: wgpu::RenderPipeline,
+    pipeline_add_f32: crate::DeferredRenderPipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     /// Bound at binding 3 when a layer has no matte.
     white: wgpu::Texture,
     /// Bound at binding 4 when a layer needs no dst snapshot.
     black: wgpu::Texture,
-    /// The last multisample attachments and the ledger's charge for them, kept
-    /// for the next composite of the same shape.
-    kept: std::sync::Mutex<Vec<(wgpu::Texture, Option<lumit_budget::Reservation>)>>,
     /// The motion blur's scratch, kept for the next blurring layer.
     mb_kept: std::sync::Mutex<Vec<([wgpu::Texture; 3], Option<lumit_budget::Reservation>)>>,
     joins: join::Joins,
@@ -576,8 +581,12 @@ pub struct Compositor {
 }
 
 impl Compositor {
+    fn layer_shader(ctx: &GpuContext) -> wgpu::ShaderModule {
+        ctx.device.own_shader(wgpu::include_wgsl!("composite.wgsl"))
+    }
+
     pub fn new(ctx: &GpuContext) -> Self {
-        let shader = ctx.device.own_shader(wgpu::include_wgsl!("composite.wgsl"));
+        let shader = Self::layer_shader(ctx);
         let layout = ctx
             .device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -698,13 +707,6 @@ impl Compositor {
         };
         let accum_layout = layout_of(&entries[..4]);
         let adding_layout = layout_of(&entries);
-        let accum_pipeline_layout =
-            ctx.device
-                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                    label: Some("composite-accum"),
-                    bind_group_layouts: &[&accum_layout],
-                    push_constant_ranges: &[],
-                });
         let adding_pipeline_layout =
             ctx.device
                 .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -712,79 +714,48 @@ impl Compositor {
                     bind_group_layouts: &[&adding_layout],
                     push_constant_ranges: &[],
                 });
-        let adding_pipeline = ctx
-            .device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("composite-accum-f32"),
-                layout: Some(&adding_pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_layer"),
-                    buffers: &[],
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_accumulate_f32"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Rgba32Float,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: Default::default(),
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview: None,
-                cache: ctx.pipeline_cache(),
-            });
+        let adding_pipeline = crate::colour::single_target_pipeline(
+            &ctx.device,
+            &adding_pipeline_layout,
+            &shader,
+            wgpu::TextureFormat::Rgba32Float.into(),
+            "composite-accum-f32",
+            "vs_layer",
+            "fs_accumulate_f32",
+        );
         let adding = (adding_layout, adding_pipeline);
-        let pipeline_accum_copy = std::collections::HashMap::from([(
-            ctx.working(),
-            std::sync::Arc::new(Self::accum_copy_pipeline(
-                ctx,
-                &shader,
+        let accum_pipeline_layout =
+            ctx.device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("composite-accum"),
+                    bind_group_layouts: &[&accum_layout],
+                    push_constant_ranges: &[],
+                });
+        let accumulation = |label, entry, format| {
+            crate::colour::fullscreen_pipeline(
+                &ctx.device,
                 &accum_pipeline_layout,
-            )),
-        )]);
-        // Full-frame add of a cleared fp16 temp into the fp32 running sum, for
-        // per-layer motion blur (docs/06 §4). Same layout as the accumulate
-        // pipelines; the temp rides in at binding 0, the running sum at 6.
-        let pipeline_add_f32 = ctx
-            .device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("composite-add-f32"),
-                layout: Some(&accum_pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_layer"),
-                    buffers: &[],
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_add_f32"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Rgba32Float,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: Default::default(),
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview: None,
-                cache: ctx.pipeline_cache(),
-            });
+                &shader,
+                format,
+                label,
+                "vs_layer",
+                entry,
+            )
+        };
+        let pipeline_accum_copy =
+            accumulation("composite-accum-copy", "fs_copy_f32", ctx.working());
+        let pipeline_add_f32 = accumulation(
+            "composite-add-f32",
+            "fs_add_f32",
+            wgpu::TextureFormat::Rgba32Float,
+        );
         let sampler = ctx.device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("composite-linear"),
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let white = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        let white = ctx.make_texture(&wgpu::TextureDescriptor {
             label: Some("matte-none"),
             size: wgpu::Extent3d {
                 width: 1,
@@ -813,7 +784,7 @@ impl Compositor {
                 depth_or_array_layers: 1,
             },
         );
-        let black = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        let black = ctx.make_texture(&wgpu::TextureDescriptor {
             label: Some("dst-none"),
             size: wgpu::Extent3d {
                 width: 1,
@@ -832,7 +803,7 @@ impl Compositor {
         // it always did. Higher counts arrive on first use.
         let mut pipelines = std::collections::HashMap::new();
         pipelines.insert(
-            (1, ctx.working(), None),
+            (1, ctx.working(), None, false),
             std::sync::Arc::new(Self::build_set(
                 &ctx.device,
                 &shader,
@@ -846,17 +817,20 @@ impl Compositor {
         Self {
             pipelines: std::sync::Mutex::new(pipelines),
             shader,
+            same_read_shader: Default::default(),
             pipeline_layout,
-            accum_layout,
             adding,
-            pipeline_accum_copy: std::sync::Mutex::new(pipeline_accum_copy),
+            accum_layout,
+            pipeline_accum_copy: std::sync::Mutex::new(std::collections::HashMap::from([(
+                ctx.working(),
+                std::sync::Arc::new(pipeline_accum_copy),
+            )])),
             accum_pipeline_layout,
             pipeline_add_f32,
             layout,
             sampler,
             white,
             black,
-            kept: std::sync::Mutex::default(),
             mb_kept: std::sync::Mutex::default(),
             joins: Default::default(),
             gases: Default::default(),
@@ -880,3 +854,8 @@ pub fn render_for_display(
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;
+
+mod accumulation;
+
+mod edges;
+mod pipelines;

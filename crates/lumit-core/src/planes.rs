@@ -22,6 +22,7 @@
 use crate::model::{Composition, EffectInstance, EffectValue, Layer};
 use crate::time::CompTime;
 
+pub mod dressed;
 pub mod sources;
 
 /// The `planes/` sidecar tier's version, fed into every hash here so a build
@@ -39,9 +40,31 @@ pub const REMOVE_BACKGROUND: &str = "remove_background";
 
 /// The **Frames** row's options, in index order, on every effect whose
 /// analysis reads a whole shot: Depth, Remove background, the Roto brush and
-/// the three trackers. **All frames** is the default, so a project made before
+/// the three trackers. **All frames** is the schema default, so a project made before
 /// the row existed reads exactly as it did.
 pub const FRAMES_OPTIONS: &[&str] = &["All frames", "Layer in to out", "Work area"];
+pub const CLIP_FRAMES_OPTIONS: &[&str] = &[FRAMES_OPTIONS[0], "Clip in to out", FRAMES_OPTIONS[2]];
+pub const CLIP_FRAMES_DEFAULT: u32 = 1;
+
+#[must_use]
+pub fn has_clip_frames(fx: &EffectInstance) -> bool {
+    task_of(fx).is_some()
+}
+
+pub fn seed_clip_frames(fx: &mut EffectInstance) {
+    if has_clip_frames(fx) {
+        if let Some(row) = fx.params.iter_mut().find(|p| p.id == "frames") {
+            row.value = EffectValue::Choice(CLIP_FRAMES_DEFAULT);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum AnalysisSpan {
+    All,
+    Empty,
+    Bounded(f64, f64),
+}
 
 /// The source times, first and last, in seconds, an analysis on `layer` is
 /// limited to by the effect's Frames row, or `None` for all of its source.
@@ -54,24 +77,66 @@ pub const FRAMES_OPTIONS: &[&str] = &["All frames", "Layer in to out", "Work are
 /// Seconds rather than frames: this crate knows when a layer is on screen and
 /// not how fast its media runs, so the caller picks the frames.
 ///
-/// ponytail: only the two ends are mapped, so a Retime that runs backwards
-/// and forwards again inside the span is limited to what its ends show.
+/// A layer Retime without a clip is still limited to its two ends.
 #[must_use]
 pub fn source_span(
     fx: &EffectInstance,
     layer: Option<&Layer>,
     comp: &Composition,
 ) -> Option<(f64, f64)> {
-    let (first, last) = on_screen(fx, layer, comp)?;
+    match analysis_span(fx, layer, comp) {
+        AnalysisSpan::Bounded(a, b) => Some((a, b)),
+        AnalysisSpan::All | AnalysisSpan::Empty => None,
+    }
+}
+
+#[must_use]
+pub fn analysis_span(
+    fx: &EffectInstance,
+    layer: Option<&Layer>,
+    comp: &Composition,
+) -> AnalysisSpan {
+    let Some((first, last)) = on_screen(fx, layer, comp) else {
+        return AnalysisSpan::All;
+    };
+    match mapped_span(fx, layer, comp, first, last) {
+        Some((a, b)) => AnalysisSpan::Bounded(a, b),
+        None => AnalysisSpan::Empty,
+    }
+}
+
+fn mapped_span(
+    fx: &EffectInstance,
+    layer: Option<&Layer>,
+    comp: &Composition,
+    first: i64,
+    last: i64,
+) -> Option<(f64, f64)> {
     let at = |frame: i64| Some(comp.frame_rate.time_of_frame(frame).ok()?.0.to_f64());
-    let (a, b) = (at(first)?, at(last)?);
     let (a, b) = match layer {
         Some(l) => {
             let clocks = clocks_of(fx, comp);
+            let (first, last) = match sources::wearing(l, fx.id) {
+                Some(clip) if has_clip_frames(fx) && clocks.groups(l.id).is_empty() => {
+                    let start = CompTime(l.start_offset.0.checked_add(clip.place_start).ok()?);
+                    let end = CompTime(l.start_offset.0.checked_add(clip.place_end()).ok()?);
+                    let first = first.max(comp.frame_rate.frame_from(start.max(l.in_point)));
+                    let last = last.min(
+                        comp.frame_rate
+                            .frame_from(end.min(l.out_point))
+                            .saturating_sub(1),
+                    );
+                    if last < first {
+                        return None;
+                    }
+                    (first, last)
+                }
+                _ => (first, last),
+            };
             let local = |t| clocks.local_time(l, t);
-            sources::shown_between(l, fx.id, (local(a), local(b)))?
+            sources::shown_between(l, fx, (local(at(first)?), local(at(last)?)))?
         }
-        None => (a, b),
+        None => (at(first)?, at(last)?),
     };
     Some((a.min(b), a.max(b)))
 }
@@ -87,9 +152,8 @@ fn on_screen(fx: &EffectInstance, layer: Option<&Layer>, comp: &Composition) -> 
     };
     // The first frame starting at or after `from`, and the last one starting
     // before `to`, which is when a layer is on screen.
-    let fps = comp.frame_rate.fps();
-    let first = (from.0.to_f64() * fps - 1e-9).ceil() as i64;
-    let last = ((to.0.to_f64() * fps - 1e-9).ceil() as i64 - 1).max(first);
+    let first = comp.frame_rate.frame_from(from);
+    let last = comp.frame_rate.frame_from(to).saturating_sub(1).max(first);
     Some((first, last))
 }
 
@@ -113,12 +177,20 @@ pub fn source_walked(fx: &EffectInstance, layer: &Layer, comp: &Composition) -> 
     let (first, last) = on_screen(fx, Some(layer), comp)?;
     let clocks = clocks_of(fx, comp);
     let fps = comp.frame_rate.fps();
-    Some(
+    let wider = |(a, b): (f64, f64), (from, to): (f64, f64)| (a.min(from), b.max(to));
+    let walk = || {
         (first..=last)
             .map(|n| layer.source_time_at(clocks.local_time(layer, n as f64 / fps)))
             .filter(|t| t.is_finite())
-            .fold(ends, |(a, b), t| (a.min(t), b.max(t))),
-    )
+            .fold((f64::MAX, f64::MIN), |ends, t| wider(ends, (t, t)))
+    };
+    let shown = if clocks.is_empty() {
+        let under = [first as u64, last as u64, fps.to_bits(), 0, 0, 0];
+        crate::stabilise::rows::SHOWN.read(fx.id, layer, under, walk)
+    } else {
+        walk()
+    };
+    Some(wider(ends, shown))
 }
 
 /// What a planes-tier effect asks a model for.
@@ -317,5 +389,61 @@ mod tests {
         assert_eq!(source_span(&fx, None, &comp), None, "no work area set");
         comp.work_area = Some((secs(3), secs(4)));
         assert_eq!(source_span(&fx, None, &comp), Some((3.0, 3.96)));
+
+        let mut clip = crate::sequence::Clip::new(
+            crate::sequence::ClipSource::Footage(uuid::Uuid::now_v7()),
+            secs(10).0,
+            secs(12).0,
+            secs(3).0,
+            secs(2).0,
+        );
+        let mut matte = instantiate(REMOVE_BACKGROUND).expect("declared");
+        let brush = instantiate(crate::roto::ROTO_BRUSH).expect("declared");
+        assert!(!has_clip_frames(&brush));
+        seed_clip_frames(&mut matte);
+        clip.effects.push(matte.clone());
+        clip.effects.push(fx.clone());
+        let mut track = instantiate(crate::track::CAMERA_TRACK).expect("declared");
+        set(&mut track, "frames", EffectValue::Choice(1));
+        clip.effects.push(track.clone());
+        layer.out_point = secs(7);
+        layer.kind = crate::model::LayerKind::Sequence {
+            clips: vec![clip.clone()].into(),
+        };
+        let span = |comp: &Composition| analysis_span(&fx, Some(&layer), comp);
+        assert_eq!(
+            analysis_span(&matte, Some(&layer), &comp),
+            AnalysisSpan::Bounded(10.0, 11.96)
+        );
+        assert_eq!(
+            source_span(&track, Some(&layer), &comp),
+            Some((10.0, 12.0)),
+            "the name a clip's saved track is filed under"
+        );
+        assert_eq!(span(&comp), AnalysisSpan::Empty);
+        comp.work_area = Some((secs(6), secs(7)));
+        assert_eq!(span(&comp), AnalysisSpan::Empty);
+        comp.work_area = Some((secs(3), secs(5)));
+        assert_eq!(span(&comp), AnalysisSpan::Bounded(10.0, 10.96));
+        comp.work_area = None;
+        assert_eq!(span(&comp), AnalysisSpan::All);
+        use crate::anim::{Animation, Keyframe, Property, SideInterp};
+        let key = |at, value| Keyframe {
+            time: secs(at).0,
+            value,
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Linear,
+        };
+        clip.retime = Some(Property {
+            animation: Animation::Keyframed(vec![key(0, 10.0), key(1, 11.0), key(2, 10.0)]),
+            extra: Default::default(),
+        });
+        layer.kind = crate::model::LayerKind::Sequence {
+            clips: vec![clip].into(),
+        };
+        assert_eq!(
+            analysis_span(&matte, Some(&layer), &comp),
+            AnalysisSpan::Bounded(10.0, 11.0)
+        );
     }
 }

@@ -76,6 +76,7 @@ pub(super) fn feed_layer_clocked(
     clocks: &lumit_core::group::retime::GroupClocks<'_>,
 ) -> Option<()> {
     h.update(b"layer/");
+    feed_drawn(h, comp);
     feed_source(h, doc, comp, layer, lt, t, quality, stamper, visited)?;
 
     let comp_time = clocks.comp_time(layer.id, t);
@@ -112,7 +113,7 @@ pub(super) fn feed_layer_clocked(
         h.update(b"unlit");
     }
     let context = lumit_core::model::comp_context(doc, comp, t);
-    let read = lumit_core::model::context_reader(&context, t);
+    let read = lumit_core::model::context_reader(&context, comp_time);
     material::feed(h, comp, layer, &|p| read(layer, p));
     // Collapse changes how a Precomp composites (docs/06 §1.4), so it is
     // content. Hashed only when set, so every pre-collapse key stays valid.
@@ -125,7 +126,7 @@ pub(super) fn feed_layer_clocked(
         h.update(b"effect-room");
     }
 
-    super::motion_blur::feed(h, doc, comp, layer, t, lt, stamper);
+    super::motion_blur::feed(h, doc, comp, layer, t, clocks, stamper);
 
     // The effect stack (docs/08): each live effect's identity, version and
     // evaluated parameters are content — the version bump is what retires
@@ -193,16 +194,17 @@ pub(super) fn feed_layer_clocked(
             let llt = clocks.local_time_at(layer, &m);
             h.update(&(i as u32).to_le_bytes());
             h.update(&[u8::from(clocks.in_span_at(layer, &m))]);
-            let whole = comp;
+            let (whole, seen_at) = clocks.seen_then(comp, &m, t);
+            let seen = (&*whole, seen_at);
+            crate::lights::feed_view_then(h, doc, seen, stamper);
             let comp = &*clocks.on_clock(comp, m.on);
-            let seen = (whole, m.beside(t));
-            crate::lights::feed_view_then(h, doc, seen, (comp, m.time), stamper);
             feed_layer(h, doc, comp, &above, m.time, llt, quality, stamper, visited)?;
         }
     }
     if lumit_core::fx::temporal::stack_is_temporal(&layer.effects, layer.switches.fx) {
+        let _on = lumit_core::expression::OnLayer::of(layer, lt);
         if let LayerKind::Footage { item, .. } = &layer.kind {
-            let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
+            let comp_dt = comp.frame_seconds();
             h.update(b"temporal/");
             // Asked at the layer's frame, which is the unit a plugin counts in.
             for o in lumit_core::fx::temporal::stack_temporal_window(
@@ -232,7 +234,19 @@ pub(super) fn feed_layer_clocked(
         // the layers below at the neighbour time, or the nested comp's frame
         // there. Two times that share this frame and not the one before it
         // are then two names.
-        let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
+        let comp_dt = comp.frame_seconds();
+        for o in crate::moved_key::sides(layer) {
+            h.update(b"moved/");
+            if layer.is_adjustment() {
+                let then = lumit_core::time::frames_on(t, o, comp_dt);
+                let own = comp.layers.iter().position(|l| l.id == layer.id);
+                let below = own.map_or(&[][..], |i| &comp.layers[i + 1..]);
+                crate::moved_key::feed_layers(h, doc, comp, below, (t, then), visited);
+            } else {
+                let then = lt + f64::from(o) * comp_dt;
+                crate::moved_key::feed_layer(h, doc, layer, (lt, then), visited);
+            }
+        }
         let window = || {
             lumit_core::fx::temporal::stack_temporal_window(
                 &layer.effects,
@@ -270,7 +284,7 @@ pub(super) fn feed_layer_clocked(
             for o in window().chain(turned(&crosses)) {
                 let tau = lumit_core::time::frames_on(t, o, comp_dt);
                 h.update(&o.to_le_bytes());
-                crate::lights::feed_view_then(h, doc, (comp, tau), (comp, tau), stamper);
+                crate::lights::feed_view_then(h, doc, (comp, tau), stamper);
                 // The gates `feed_comp` puts in front of a layer, at `tau`.
                 for l in below.clone().filter(|l| {
                     !l.audio_only
@@ -346,9 +360,10 @@ pub(super) fn feed_layer_clocked(
                         ClipSource::Footage(item) => {
                             stamper.stamp(item, clip.held_source_time(at), native)
                         }
-                        ClipSource::Comp(_) => None,
+                        ClipSource::Comp(_) | ClipSource::Adjustment => None,
                         ClipSource::Solid(def) => {
-                            feed_solid(h, doc, def);
+                            let times = (at, clocks.comp_time(layer.id, t));
+                            feed_solid(h, doc, (comp, layer), def, times);
                             return;
                         }
                     };
@@ -398,7 +413,7 @@ pub(super) fn feed_layer_clocked(
     // which is nearly every layer in nearly every project — has to keep the
     // name it already had, or adding this would have thrown away every frame
     // banked by an earlier version.
-    crate::paint_key::feed_painted(h, &layer.paint, lt);
+    crate::paint_key::feed_painted(h, doc, comp, layer, lt);
 
     // Puppet: the block warps the layer's own pixels at the same seam paint and
     // masks act on, so it is content in exactly the way they are — unlike
@@ -414,7 +429,7 @@ pub(super) fn feed_layer_clocked(
     // nobody has pinned — which is nearly all of them — keeps the name it had.
     puppet_key::feed_puppet(h, layer, lt);
 
-    matte::feed_masks(h, layer, lt);
+    matte::feed_masks(h, doc, comp, layer, lt);
 
     // Matte: the matte source's content at this time, plus the mode flags.
     // The source layer's own visibility is irrelevant (mattes render alone).
@@ -434,10 +449,10 @@ pub(super) fn feed_layer_clocked(
         let mlt = clocks.local_time(src, t);
         let src = &*lumit_core::grade::groups::seen_at(doc, src, mlt);
         feed_source(h, doc, comp, src, mlt, t, quality, stamper, visited)?;
-        crate::paint_key::feed_painted(h, &src.paint, mlt);
+        crate::paint_key::feed_painted(h, doc, comp, src, mlt);
         puppet_key::feed_puppet(h, src, mlt);
         if mr.source.applies_masks() {
-            matte::feed_masks(h, src, mlt);
+            matte::feed_masks(h, doc, comp, src, mlt);
         }
         if src.parent.is_some() {
             feed_parents(h, doc, comp, src, t, stamper);

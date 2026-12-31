@@ -332,6 +332,7 @@ pub(crate) fn vector_art(paths: Vec<lumit_media::ai::paths::AiPath>) -> Vec<Shap
                             position: Property::fixed(at * 100.0),
                             colour: colour::still(linear(c)),
                             opacity: Property::fixed(100.0),
+                            midpoint: gradient::middle(),
                         })
                         .collect();
                 }

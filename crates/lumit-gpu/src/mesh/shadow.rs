@@ -7,14 +7,16 @@
 //! round them. A comp with no model that casts never makes any.
 
 use super::setup::uniform_entry;
-use super::{DrawUniform, FrameUniform, MeshFx, DEPTH};
+use super::{DrawUniform, FrameUniform, MeshFx, DEPTH, VERTEX_BUFFER};
 use crate::fx::cloud::shade::CloudShades;
 use crate::fx::environment;
 use crate::fx::lighting::{
-    caster_set, maps::map_layout, LightingFx, LightingKind, LightingLight, ShadowCasters,
-    DIFFUSION_SPREAD, MAX_LIT_LIGHTS,
+    casters::{self as caster_lists, ShadowCasters},
+    maps::map_layout,
+    LightingFx, LightingKind, LightingLight, DIFFUSION_SPREAD, MAX_LIT_LIGHTS,
 };
 use crate::fx::FxEngine;
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 use glam::{Mat4, Vec3, Vec4};
 use lumit_scene::ModelScene;
@@ -172,6 +174,7 @@ pub(super) fn layout() -> Vec<wgpu::BindGroupLayoutEntry> {
     ];
     entries.extend(map_layout((3, 10), wgpu::ShaderStages::FRAGMENT));
     entries.extend(environment::layout(6, wgpu::ShaderStages::FRAGMENT));
+    entries.extend(caster_lists::layout(12, wgpu::ShaderStages::FRAGMENT));
     entries
 }
 
@@ -290,11 +293,12 @@ impl MeshFx {
         maps: Option<&ShadowMaps>,
         surround: Option<&environment::EnvironmentLight>,
     ) -> wgpu::BindGroup {
+        let [count, page] = ShadowCasters::head(casters);
         let set = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("mesh-casters"),
-                contents: &caster_set(casters),
+                contents: bytemuck::bytes_of(&[count, page, 0.0, 0.0]),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
         let squares = casters.map_or(&lighting.empty, |c| &c.texture).create_view(
@@ -322,6 +326,7 @@ impl MeshFx {
         let own = surround.map(|e| environment::Views::of(ctx, e));
         let views = own.as_ref().unwrap_or(&self.environment.views);
         entries.extend(views.entries(6, &self.environment));
+        entries.extend(caster_lists::entries(12, casters, &lighting.no_casters));
         ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("mesh-shadows"),
             layout: &self.shadows_layout,
@@ -331,7 +336,11 @@ impl MeshFx {
 
     /// What draws a depth: `front` for the faces a model is drawn with, or
     /// both, so an open model casts too.
-    fn shadow_pipeline(&self, device: &wgpu::Device, front: bool) -> &wgpu::RenderPipeline {
+    pub(super) fn shadow_pipeline(
+        &self,
+        device: &wgpu::Device,
+        front: bool,
+    ) -> &wgpu::RenderPipeline {
         self.shadow[usize::from(front)].get_or_init(|| {
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("mesh-shadow"),
@@ -342,21 +351,13 @@ impl MeshFx {
                 ],
                 push_constant_ranges: &[],
             });
-            let attributes = wgpu::vertex_attr_array![
-                0 => Float32x3, 1 => Float32x3, 2 => Float32x4,
-                3 => Float32x2, 4 => Float32x2, 5 => Float32x4,
-            ];
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("mesh-shadow"),
                 layout: Some(&layout),
                 vertex: wgpu::VertexState {
                     module: &self.shader,
                     entry_point: Some("vs_shadow"),
-                    buffers: &[wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<super::Vertex>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &attributes,
-                    }],
+                    buffers: &[VERTEX_BUFFER],
                     compilation_options: Default::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
@@ -495,11 +496,12 @@ impl MeshFx {
         (width, height): (u32, u32),
         lights: Vec<LightingLight>,
     ) -> ModelMaps {
+        let _prepare = GpuContext::trace_cpu_phase("shadow maps");
         let layers = views.len() as u32;
         ctx.charge_vram(
             crate::texture_bytes(DEPTH, width, height).saturating_mul(u64::from(layers)),
         );
-        let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        let texture = ctx.make_texture(&wgpu::TextureDescriptor {
             label: Some("shadow-maps"),
             size: wgpu::Extent3d {
                 width,
@@ -585,6 +587,7 @@ impl MeshFx {
         let as_drawn = lights
             .is_empty()
             .then(|| self.shadow_pipeline(&ctx.device, true));
+        let _draw = ctx.trace_span("shadow maps");
         let mut encoder = ctx.encoder("shadow-maps");
         for k in 0..layers {
             let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {

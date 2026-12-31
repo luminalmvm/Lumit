@@ -1,4 +1,5 @@
 use super::*;
+use crate::comp_graph::time::settled_on_layer;
 use crate::group::retime::GroupClocks;
 use crate::model::{Composition, EffectInstance, EffectNamespace, Layer};
 
@@ -60,7 +61,24 @@ pub fn this_layer_effect_time(
 #[must_use]
 pub fn effect_time_on(layer: &Layer, lt: f64) -> f64 {
     let _on = crate::expression::OnLayer::of(layer, lt);
-    this_layer_effect_time(&layer.effects, layer.switches.fx, lt, layer.start_offset.0)
+    let (fx, on) = (&layer.effects, layer.switches.fx);
+    let held = this_layer_effect_time(fx, on, lt, layer.start_offset.0);
+    let crate::model::LayerKind::Sequence { clips } = &layer.kind else {
+        return held;
+    };
+    let hold = fx.iter().find(|e| is_posterize(e));
+    let of_clip =
+        |c: &&crate::sequence::Clip| hold.is_some_and(|e| c.effects.iter().any(|x| x.id == e.id));
+    match clips.playing(lt).find(of_clip) {
+        Some(clip) => held.max(clip.place_start.to_f64()),
+        None => held,
+    }
+}
+
+fn is_posterize(e: &EffectInstance) -> bool {
+    e.enabled
+        && e.effect.namespace == EffectNamespace::Builtin
+        && e.effect.match_name == "posterize_time"
 }
 
 /// The first enabled built-in Posterize Time effect in a live stack, resolved
@@ -75,15 +93,12 @@ pub fn stack_posterize(
     if !fx_on {
         return None;
     }
-    effects
-        .iter()
-        .filter(|e| e.enabled && e.effect.namespace == EffectNamespace::Builtin)
-        .find(|e| e.effect.match_name == "posterize_time")
-        .map(|e| {
-            let rate = crate::time::FrameRate::typed(e.float_at("rate", lt).unwrap_or(12.0));
-            let phase = e.float_at("phase", lt).unwrap_or(0.0);
-            PosterizeParams { rate, phase }
-        })
+    effects.iter().find(|e| is_posterize(e)).map(|e| {
+        let e = &*settled_on_layer(e, lt);
+        let rate = crate::time::FrameRate::typed(e.float_at("rate", lt).unwrap_or(12.0));
+        let phase = e.float_at("phase", lt).unwrap_or(0.0);
+        PosterizeParams { rate, phase }
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -288,6 +303,7 @@ pub fn stack_accumulation_mb(
         .filter(|e| e.enabled && e.effect.namespace == EffectNamespace::Builtin)
         .find(|e| e.effect.match_name == "accumulation_mb")
         .map(|e| {
+            let e = &*settled_on_layer(e, lt);
             // Clamped to the same 2..64 the schema declares, so a hand-edited
             // project cannot demand an unbounded number of full comp re-renders.
             let samples = e
@@ -332,7 +348,7 @@ pub fn held_in(comp: &Composition, t: f64) -> f64 {
     if t < 0.0 {
         0.0
     } else if t >= end {
-        (end - 1.0 / comp.frame_rate.fps().max(1.0)).max(0.0)
+        (end - comp.frame_seconds()).max(0.0)
     } else {
         t
     }
@@ -341,7 +357,10 @@ pub fn held_in(comp: &Composition, t: f64) -> f64 {
 #[must_use]
 pub fn motion_blur_forced(comp: &Composition, mb: crate::model::MotionBlur) -> Composition {
     let mut comp = comp.clone();
-    comp.motion_blur = mb;
+    comp.motion_blur = crate::model::MotionBlur {
+        drawn: comp.motion_blur.drawn,
+        ..mb
+    };
     for l in &mut comp.layers {
         l.switches.motion_blur = true;
     }
@@ -365,7 +384,7 @@ pub fn layer_shutter(
         return None;
     }
     let p = stack_accumulation_mb(effects, on, lt)?;
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     let moments: Vec<_> = p
         .sample_offsets()
         .into_iter()
@@ -399,7 +418,7 @@ pub fn precomp_shutter(
 /// plugin that registered at run time. A placeholder is not: it is a
 /// name this build does not understand, kept so the project round-trips, and it
 /// renders as identity.
-fn is_catalogued(e: &EffectInstance) -> bool {
+pub(super) fn is_catalogued(e: &EffectInstance) -> bool {
     matches!(
         e.effect.namespace,
         EffectNamespace::Builtin | EffectNamespace::Ofx | EffectNamespace::Lfx
@@ -442,6 +461,7 @@ pub fn stack_temporal_window(
             let Some(def) = super::catalogue::BUILTIN_DEFS.get(&e.effect.match_name) else {
                 continue;
             };
+            let e = &*settled_on_layer(e, frame / fps);
             match def.frames_needed_at(e, frame, fps) {
                 Some(own) => offsets.extend_from_slice(&own),
                 None => offsets.extend_from_slice(def.schema().traits.temporal),
@@ -726,7 +746,7 @@ pub fn cut_between(layers: &[Layer], a: f64, b: f64) -> bool {
 #[must_use]
 pub fn denoise_cut(
     wants: &[(i32, FlowWant)],
-    clips: &[crate::sequence::Clip],
+    clips: &crate::sequence::list::Clips,
     a: f64,
     b: f64,
 ) -> bool {

@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 use crate::group::retime::{moment_shown, GroupClocks};
 use crate::model::{AudioStreams, Composition, Document, EffectInstance, Layer, LayerKind};
-use crate::sequence::{clip_gain, Clip, ClipSource, Fade};
+use crate::sequence::{clip_gain, list::Clips, Clip, ClipSource, Fade};
 use crate::time::{CompTime, Rational};
 
 /// What marks a composition as a multicam comp: the angles a multicam clip of
@@ -167,7 +167,29 @@ pub fn nested_for<'a>(doc: &'a Document, clip: &Clip) -> Option<Cow<'a, Composit
     let comp = doc.comp(id)?;
     Some(match clip.angle {
         Some(angle) => Cow::Owned(seen_through(comp, angle)),
-        None => Cow::Borrowed(comp),
+        None => crate::sequence::nested::placed(clip, comp),
+    })
+}
+
+#[must_use]
+pub fn shot_changes(doc: &Document, clips: &Clips, a: f64, b: f64) -> bool {
+    use crate::sequence::Shown;
+    let ids = |lt: f64| match crate::sequence::shown_at(clips, lt) {
+        Shown::Nothing => [None, None],
+        Shown::One { clip, .. } => [Some(clip.id), None],
+        Shown::Two {
+            outgoing, incoming, ..
+        } => [Some(outgoing.id), Some(incoming.id)],
+    };
+    ids(a) != ids(b)
+        || crate::sequence::active_clip(clips, a).is_some_and(|clip| cut_inside(doc, clip, a, b))
+}
+
+#[must_use]
+pub fn cut_inside(doc: &Document, clip: &Clip, a: f64, b: f64) -> bool {
+    nested_for(doc, clip).is_some_and(|nested| {
+        let at = |lt| clip.nested_time(&nested, lt);
+        crate::fx::temporal::cut_between(&nested.layers, at(a), at(b))
     })
 }
 
@@ -214,14 +236,10 @@ pub struct Shown {
 /// with no angle named, and on overflow.
 #[must_use]
 pub fn footage_at(doc: &Document, clip: &Clip, lt: Rational) -> Option<Shown> {
-    let at = clip.source_at(lt)?;
     match clip.source {
-        ClipSource::Footage(item) => Some(Shown {
-            item,
-            source_time: at,
-            streams: clip.audio_streams.clone(),
-        }),
+        ClipSource::Footage(_) => shown_by(clip, lt),
         ClipSource::Comp(_) => {
+            let at = clip.source_at(lt)?;
             let layer = angle_layer(doc, clip)?;
             let LayerKind::Sequence { clips } = &layer.kind else {
                 return None;
@@ -230,17 +248,21 @@ pub fn footage_at(doc: &Document, clip: &Clip, lt: Rational) -> Option<Shown> {
             let inner = clips
                 .iter()
                 .find(|c| c.place_start <= inner_lt && inner_lt < c.place_end())?;
-            let ClipSource::Footage(item) = inner.source else {
-                return None;
-            };
-            Some(Shown {
-                item,
-                source_time: inner.source_at(inner_lt)?,
-                streams: inner.audio_streams.clone(),
-            })
+            shown_by(inner, inner_lt)
         }
-        ClipSource::Solid(_) => None,
+        ClipSource::Solid(_) | ClipSource::Adjustment => None,
     }
+}
+
+fn shown_by(clip: &Clip, lt: Rational) -> Option<Shown> {
+    let ClipSource::Footage(item) = clip.source else {
+        return None;
+    };
+    Some(Shown {
+        item,
+        source_time: clip.source_at(lt)?,
+        streams: clip.audio_streams.clone(),
+    })
 }
 
 /// What `clip` shows first: [`footage_at`] its start, or for a multicam clip
@@ -265,14 +287,7 @@ pub fn opens_on(doc: &Document, clip: &Clip) -> Option<Shown> {
         .iter()
         .filter(|c| c.place_start >= from && c.place_start < to)
         .min_by_key(|c| c.place_start)?;
-    let ClipSource::Footage(item) = inner.source else {
-        return None;
-    };
-    Some(Shown {
-        item,
-        source_time: inner.source_at(inner.place_start)?,
-        streams: inner.audio_streams.clone(),
-    })
+    shown_by(inner, inner.place_start)
 }
 
 pub fn heard_layers<'a>(doc: &'a Document, clip: &Clip) -> impl Iterator<Item = &'a Layer> {
@@ -567,27 +582,26 @@ pub fn flattened(doc: &Document, clip: &Clip) -> Option<Vec<Clip>> {
         } else {
             None
         };
-        piece = Clip {
-            id: Uuid::now_v7(),
-            angle: None,
-            effects,
-            fx: true,
-            gain_db: clip_gain::joined(
-                &clip_gain::shifted(&clip.gain_db, clip.place_start.checked_sub(at).ok()?),
-                &own_gain,
-            ),
-            opacity: clip.opacity * a.opacity,
-            fade_in,
-            fade_out,
-            link: clip.link,
-            group: clip.group,
-            label: clip.label,
-            blend: clip.blend.or(a.blend),
-            audible: clip.audible,
-            takes: Vec::new(),
-            transition,
-            ..piece
-        };
+        piece.id = Uuid::now_v7();
+        piece.angle = None;
+        piece.effects = effects;
+        crate::stabilise::span::keep_held(a, &mut piece, lo.checked_sub(a0).ok()?, speed);
+        piece.fx = true;
+        piece.gain_db = clip_gain::joined(
+            &clip_gain::shifted(&clip.gain_db, clip.place_start.checked_sub(at).ok()?),
+            &own_gain,
+        );
+        piece.opacity = clip.opacity * a.opacity;
+        piece.fade_in = fade_in;
+        piece.fade_out = fade_out;
+        piece.link = clip.link;
+        piece.linked_by_user = clip.linked_by_user;
+        piece.group = clip.group;
+        piece.label = clip.label;
+        piece.blend = clip.blend.or(a.blend);
+        piece.audible = clip.audible;
+        piece.takes.clear();
+        piece.transition = transition;
         out.push(piece);
     }
     Some(out)
@@ -598,7 +612,9 @@ pub fn flattened(doc: &Document, clip: &Clip) -> Option<Vec<Clip>> {
 /// with each effect switched off, so it neither starts to apply nor is lost.
 fn stack(effects: &[EffectInstance], on: bool, from: Rational) -> Option<Vec<EffectInstance>> {
     let mut out = crate::sequence::respawn(effects);
-    crate::preset::shift_keys(&mut out, Rational::ZERO.checked_sub(from).ok()?);
+    let back = Rational::ZERO.checked_sub(from).ok()?;
+    crate::preset::shift_keys(&mut out, back);
+    crate::stabilise::span::shift_reference(&mut out, back);
     if !on {
         for effect in &mut out {
             effect.enabled = false;

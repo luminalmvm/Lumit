@@ -163,27 +163,7 @@ fn a_copy_keeps_its_own_values_and_its_data_rows_apart() {
         }
     );
 
-    assert!(values::feed_value(
-        &mut inst,
-        c("opacity"),
-        &Value::Number(70.0)
-    ));
-    assert_eq!(
-        values::value_of(&inst, c("opacity"), 0.0, None),
-        Some(Value::Number(25.0))
-    );
-    assert!(values::feed_value(
-        &mut inst,
-        c("radius"),
-        &Value::Number(12.0)
-    ));
-    assert!(!values::feed_value(
-        &mut inst,
-        c("radius"),
-        &Value::Tick(true)
-    ));
     values::feed_row(&mut inst, "title_size", &Value::Number(40.0));
-    values::feed_row(&mut inst, "radius_x", &Value::Tick(true));
     let mut fresh = values::instance_for(kit.tpl, &template);
     values::feed_row(&mut fresh, "title_size", &Value::Number(40.0));
     values::feed_row(
@@ -204,15 +184,6 @@ fn a_copy_keeps_its_own_values_and_its_data_rows_apart() {
         row(&inst, "title_size"),
         Some(fixed(90.0)),
         "set by hand, kept"
-    );
-    assert_eq!(values::held(&inst).fed, ["radius"]);
-    values::follow(&mut inst, Some(2));
-    assert_eq!(values::held(&inst).row, Some(2));
-    values::unfeed(&mut inst);
-    assert_eq!(values::value_of(&inst, c("radius"), 0.0, None), None);
-    assert_eq!(
-        values::value_of(&inst, c("opacity"), 0.0, None),
-        Some(Value::Number(25.0))
     );
     values::clear_rows(&mut inst, &["opacity".to_owned()]);
     assert_eq!(values::value_of(&inst, c("opacity"), 0.0, None), None);
@@ -510,31 +481,6 @@ fn a_copy_plays_its_own_document_and_the_project_is_left_alone() {
     assert!(placed::document(&doc, kit.tpl, Some(&elsewhere), 0.0, None, None).is_none());
     assert!(placed::document(&doc, kit.logo_comp, Some(&elsewhere), 0.0, None, None).is_none());
     assert!(placed::with(&doc, kit.tpl, &[]).is_none());
-
-    let mut pictured = values::instance_for(kit.tpl, &template);
-    let badge = Picture {
-        item: kit.badge,
-        size: (200, 200),
-        fit: Fit::Fit,
-    };
-    values::set_value(&mut pictured, c("logo"), &Value::Picture(badge));
-    let made = placed::document(&doc, kit.tpl, Some(&pictured), 0.0, None, None).unwrap();
-    let slot = kit::layer_named(made.comp(kit.tpl).unwrap(), "Logo");
-    let LayerKind::Precomp { comp: fitted } = slot.kind else {
-        panic!("the logo shows a composition");
-    };
-    assert_ne!(fitted, kit.logo_comp);
-    let inner = &made.comp(fitted).unwrap().layers[0];
-    assert_eq!(inner.kind, LayerKind::Precomp { comp: kit.badge });
-    assert_eq!(inner.transform.scale_x.value_at(0.0), 25.0);
-    let project = kit::layer_named(doc.comp(kit.tpl).unwrap(), "Logo");
-    assert_eq!(
-        project.kind,
-        LayerKind::Precomp {
-            comp: kit.logo_comp
-        }
-    );
-    assert!(doc.comp(fitted).is_none());
 }
 
 #[test]

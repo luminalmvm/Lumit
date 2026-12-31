@@ -90,6 +90,7 @@ pub trait Host {
     /// The layers placing footage item `item` in `comp` makes, topmost first,
     /// sized and timed from the file. Nothing is added: the command does that.
     fn footage_layers(&self, comp: &Composition, item: Uuid) -> Result<Vec<Layer>, ScriptError>;
+    fn layer_has_audio(&self, doc: &lumit_core::model::Document, layer: &Layer) -> bool;
 
     /// Start exporting `comp` to `out`, or wherever the host puts an export
     /// when that is `None`. Answers a number to ask after it with.
@@ -467,15 +468,19 @@ impl From<lumit_core::ops::OpError> for ScriptError {
     /// The op's reason as a sentence: "the layer is locked" reads as
     /// "The layer is locked."
     fn from(e: lumit_core::ops::OpError) -> Self {
-        let reason = e.to_string();
-        let mut letters = reason.chars();
-        let first = letters.next().map(|c| c.to_uppercase().collect::<String>());
-        ScriptError::Failed(format!(
-            "{}{}.",
-            first.unwrap_or_default(),
-            letters.as_str()
-        ))
+        sentence(e)
     }
+}
+
+fn sentence(e: impl std::fmt::Display) -> ScriptError {
+    let reason = e.to_string();
+    let mut letters = reason.chars();
+    let first = letters.next().map(|c| c.to_uppercase().collect::<String>());
+    ScriptError::Failed(format!(
+        "{}{}.",
+        first.unwrap_or_default(),
+        letters.as_str()
+    ))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

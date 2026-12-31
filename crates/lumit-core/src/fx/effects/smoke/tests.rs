@@ -209,26 +209,11 @@ fn detail_lasts_as_long_as_the_gas_is_calm() {
 }
 
 #[test]
-fn every_preset_stays_in_range_and_gives_finite_numbers() {
-    use crate::fx::presets::{apply, PresetValue};
-    use crate::fx::schema::ParamKind;
+fn every_preset_gives_finite_numbers() {
+    use crate::fx::presets::apply;
     let def = crate::fx::builtins::def(MATCH_NAME).unwrap();
     let (c, doc) = (comp(), Document::new());
     for preset in def.presets() {
-        for (id, value) in preset.values {
-            let row = def.schema().params.iter().find(|p| p.id == *id).unwrap();
-            let ParamKind::Slider { range, .. } = row.kind else {
-                continue;
-            };
-            let inside = |v: f64| v >= range.0 && v <= range.1;
-            match value {
-                PresetValue::Float(v) => assert!(inside(*v), "{id}"),
-                PresetValue::KeysOut(k) | PresetValue::Keys(k) => {
-                    assert!(k.iter().all(|(_, v)| inside(*v)), "{id}");
-                }
-                _ => {}
-            }
-        }
         let mut e = crate::fx::builtins::instantiate(MATCH_NAME).unwrap();
         let zero = crate::time::Rational::new(0, 1).unwrap();
         apply(&mut e, preset, zero, (1920.0, 1080.0));

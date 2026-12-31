@@ -164,30 +164,20 @@ impl Svg<'_> {
             inner.push_str("</g>");
         }
         let id = self.id("m");
-        let region = format!(
-            "maskUnits=\"userSpaceOnUse\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"",
-            self.px(to[0]),
-            self.px(to[1]),
-            self.px(to[2]),
-            self.px(to[3])
-        );
+        let bounds = self.box_attrs((to[0], to[1], to[2], to[3]));
         if inverted {
             // A white box with the source drawn on it in black, read by its
             // brightness: clear where the source is solid.
             let f = self.id("f");
             let _ = write!(
                 self.defs,
-                "<filter id=\"{f}\" filterUnits=\"userSpaceOnUse\" color-interpolation-filters=\"sRGB\" x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\"><feColorMatrix type=\"matrix\" values=\"0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\"/></filter>\
-                 <mask id=\"{id}\" mask-type=\"luminance\" {region}><rect x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" fill=\"#fff\"/><g filter=\"url(#{f})\">{inner}</g></mask>",
-                x = self.px(to[0]),
-                y = self.px(to[1]),
-                w = self.px(to[2]),
-                h = self.px(to[3]),
+                "<filter id=\"{f}\" filterUnits=\"userSpaceOnUse\" color-interpolation-filters=\"sRGB\" {bounds}><feColorMatrix type=\"matrix\" values=\"0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\"/></filter>\
+                 <mask id=\"{id}\" mask-type=\"luminance\" maskUnits=\"userSpaceOnUse\" {bounds}><rect {bounds} fill=\"#fff\"/><g filter=\"url(#{f})\">{inner}</g></mask>"
             );
         } else {
             let _ = write!(
                 self.defs,
-                "<mask id=\"{id}\" mask-type=\"alpha\" {region}>{inner}</mask>"
+                "<mask id=\"{id}\" mask-type=\"alpha\" maskUnits=\"userSpaceOnUse\" {bounds}>{inner}</mask>"
             );
         }
         Ok(id)
@@ -237,18 +227,9 @@ impl Svg<'_> {
             let (px, py) = (sx + ox, sy + oy);
             vec![sx - (a * px + c * py), sy - (b * px + d * py)]
         };
-        let lifted = match self.art_corner(scope, layer) {
-            Value::Still(s) => Value::Still(lift(&s)),
-            moving => {
-                let samples = self
-                    .span
-                    .grid
-                    .iter()
-                    .map(|t| lift(&moving.at(*t)))
-                    .collect();
-                Value::sampled(&self.span.grid, samples, &[tolerance::PIXELS; 2])
-            }
-        };
+        let corner = self.art_corner(scope, layer);
+        let at = |t: f64| lift(&corner.at(t));
+        let lifted = Value::derived(&[&corner], &self.span.grid, &[tolerance::PIXELS; 2], at);
         let mut g = String::new();
         let mut open = self.factor(&mut g, "translate", &lifted, &[tolerance::PIXELS; 2], &pair);
         let num = |v: f64| super::anim::num(v, 4);
@@ -340,12 +321,10 @@ impl Svg<'_> {
     fn filter_open(&mut self, scope: &Scope<'_>, layer: &Layer, pad: f64) -> (String, String) {
         let (x0, y0, x1, y1) = self.content_box(scope, layer);
         let id = self.id("f");
+        let region = (x0 - pad, y0 - pad, x1 - x0 + 2.0 * pad, y1 - y0 + 2.0 * pad);
         let open = format!(
-            "<filter id=\"{id}\" filterUnits=\"userSpaceOnUse\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\">",
-            self.px(x0 - pad),
-            self.px(y0 - pad),
-            self.px(x1 - x0 + 2.0 * pad),
-            self.px(y1 - y0 + 2.0 * pad)
+            "<filter id=\"{id}\" filterUnits=\"userSpaceOnUse\" {}>",
+            self.box_attrs(region)
         );
         (id, open)
     }
@@ -382,35 +361,13 @@ impl Svg<'_> {
             });
         // Measured from straight up and turning clockwise, on a picture whose
         // y runs down: sin and minus cos.
-        let offset = if distance.is_still() && direction.is_still() {
-            let (d, a) = (
-                distance.at(0.0).first().copied().unwrap_or(0.0),
-                direction
-                    .at(0.0)
-                    .first()
-                    .copied()
-                    .unwrap_or(0.0)
-                    .to_radians(),
-            );
-            Value::Still(vec![d * a.sin(), -d * a.cos()])
-        } else {
-            let samples = self
-                .span
-                .grid
-                .iter()
-                .map(|t| {
-                    let d = distance.at(*t).first().copied().unwrap_or(0.0);
-                    let a = direction
-                        .at(*t)
-                        .first()
-                        .copied()
-                        .unwrap_or(0.0)
-                        .to_radians();
-                    vec![d * a.sin(), -d * a.cos()]
-                })
-                .collect();
-            Value::sampled(&self.span.grid, samples, &[tolerance::PIXELS; 2])
+        let at = |t: f64| {
+            let read = |v: &Value| v.at(t).first().copied().unwrap_or(0.0);
+            let (d, a) = (read(&distance), read(&direction).to_radians());
+            vec![d * a.sin(), -d * a.cos()]
         };
+        let from = [&distance, &direction];
+        let offset = Value::derived(&from, &self.span.grid, &[tolerance::PIXELS; 2], at);
         let colour = match e.param("shadow_colour") {
             Some(EffectValue::Colour(ch)) => self.colour(scope, layer, ch),
             _ => Value::Still(vec![0.0, 0.0, 0.0]),
@@ -420,13 +377,7 @@ impl Svg<'_> {
         let (id, mut f) = self.filter_open(scope, layer, pad);
         let px = |v: &[f64]| self.px(v.first().copied().unwrap_or(0.0));
         let unit = |v: &[f64]| self.unit(v.first().copied().unwrap_or(0.0));
-        let hex = |v: &[f64]| {
-            crate::colour::hex([
-                v.first().copied().unwrap_or(0.0),
-                v.get(1).copied().unwrap_or(0.0),
-                v.get(2).copied().unwrap_or(0.0),
-            ])
-        };
+        let hex = crate::colour::hex_of;
         let x_of = |v: &[f64]| self.px(v.first().copied().unwrap_or(0.0));
         let y_of = |v: &[f64]| self.px(v.get(1).copied().unwrap_or(0.0));
         f.push_str("<feGaussianBlur in=\"SourceAlpha\"");
@@ -492,10 +443,10 @@ fn mix(e: &EffectInstance) -> Option<f64> {
 
 fn still(e: &EffectInstance, id: &str) -> Option<f64> {
     match e.param(id) {
-        Some(EffectValue::Float(p)) => match p.animation {
-            lumit_core::anim::Animation::Static(v) => Some(v),
-            _ => None,
-        },
+        Some(EffectValue::Float(p)) => {
+            let moves = p.animation.is_keyed() || p.animation.has_expression();
+            (!moves).then(|| p.value_at(0.0))
+        }
         _ => None,
     }
 }

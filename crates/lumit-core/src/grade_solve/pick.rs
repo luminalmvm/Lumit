@@ -96,6 +96,12 @@ struct Range {
 }
 
 impl Range {
+    const NOWHERE: Range = Range {
+        lo: f32::INFINITY,
+        hi: f32::NEG_INFINITY,
+        soft: 0.0,
+    };
+
     fn of(mut values: Vec<f32>) -> Range {
         let lo = percentile(&mut values, TAIL);
         let hi = percentile(&mut values, 1.0 - TAIL);
@@ -260,8 +266,12 @@ pub fn qualifier_pick(
                 _ => node.qual_use_hue,
             };
 
+            let cut = |used: bool, r: Range| match mode {
+                PickMode::Subtract if !used => Range::NOWHERE,
+                _ => r,
+            };
             let mut now = vec![sat_now, lum_now];
-            let mut got = vec![sat, lum];
+            let mut got = vec![cut(node.qual_use_sat, sat), cut(node.qual_use_lum, lum)];
             if let Some(h) = hue_got.filter(|_| node.qual_use_hue || mode == PickMode::Set) {
                 now.push(hue_now);
                 got.push(h);
@@ -445,5 +455,16 @@ mod tests {
         };
         assert!(key(16, 31) < 0.01);
         assert!(key(16, 10) > 0.99);
+
+        let mut hue_only = rows.clone();
+        hue_only.push(("qual_use_sat", RowValue::Bool(false)));
+        hue_only.push(("qual_use_lum", RowValue::Bool(false)));
+        let node = with_rows(&[], &hue_only);
+        let cut = qualifier_pick(&bright, PickMode::Subtract, &node).unwrap();
+        hue_only.extend(cut);
+        let q = with_rows(&[], &hue_only).packed(1.0).qual;
+        let k = ((31 * w + 16) * 4) as usize;
+        let px = [rgba[k], rgba[k + 1], rgba[k + 2], rgba[k + 3]];
+        assert!(maths::qualify(maths::v_in(px, 0), &q) < 0.9);
     }
 }

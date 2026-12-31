@@ -1,3 +1,4 @@
+use crate::own_shader::OwnShaders as _;
 pub mod glow;
 pub mod queue;
 
@@ -6,7 +7,7 @@ use wgpu::util::DeviceExt;
 
 use self::queue::Queue;
 use super::work_texture;
-use crate::{GpuContext, OwnShaders};
+use crate::GpuContext;
 
 pub const LEVELS: u32 = 7;
 const LEVEL_RIM: u32 = 2;
@@ -151,8 +152,9 @@ pub struct StatePick {
     pub first: u32,
     pub count: u32,
     pub converge: u32,
-    pub pad: u32,
-    pub eye: [f32; 4],
+    pub into_step: f32,
+    pub eye: [f32; 3],
+    pub ahead: f32,
 }
 
 #[must_use]
@@ -534,7 +536,7 @@ impl DrawPipelines {
         );
         let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-phys-draw"),
-            source: wgpu::ShaderSource::Wgsl(source),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
         });
         let layout = |name: &str, entries: &[wgpu::BindGroupLayoutEntry]| {
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

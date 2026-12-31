@@ -21,7 +21,7 @@ type Opened = (ClockHandle, Arc<Meters>, u32);
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn open(wanted: Option<String>, rx: Receiver<Cmd>) -> Option<Opened> {
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
+    let started = std::thread::Builder::new().spawn(move || {
         let engine = match AudioEngine::new_on(wanted.as_deref()) {
             Ok(engine) => {
                 let _ = ready_tx.send(Some((
@@ -58,6 +58,7 @@ pub(super) fn open(wanted: Option<String>, rx: Receiver<Cmd>) -> Option<Opened> 
             }
         }
     });
+    started.ok()?;
     ready_rx.recv().ok().flatten()
 }
 
@@ -111,24 +112,40 @@ fn apply(engine: &AudioEngine, cmd: Cmd) {
             start,
             play,
             looping,
-        } => {
-            engine.load_plan(plan);
-            match (start, play) {
-                (s, true) => engine.start_in(s.unwrap_or(0.0), looping),
-                (Some(s), false) => engine.seek_seconds(s),
-                (None, false) => {}
+        } => engine.load_plan_in(plan, start.unwrap_or(0.0), play, looping),
+        Cmd::Swap { plan, preview, seq } => {
+            engine.swap_plan(plan);
+            if preview.active() {
+                preview.landed(seq);
             }
         }
-        Cmd::Swap(plan) => engine.swap_plan(plan),
         Cmd::Play => engine.play(),
         Cmd::Pause => engine.pause(),
         Cmd::Mute(m) => engine.set_muted(m),
+        Cmd::ListenSidechain(monitor) => engine.listen_sidechain(monitor),
         Cmd::Slow(s) => engine.set_slow(s),
         Cmd::Seek(s) => engine.seek_seconds(s),
         Cmd::Start(s, looping) => engine.start_in(s, looping),
-        Cmd::Scrub { at, len } => engine.scrub(at, len),
-        Cmd::Jog(at) => engine.jog(at),
-        Cmd::JogEnd => engine.jog_end(),
+        Cmd::Scrub {
+            frame,
+            rate,
+            dragging,
+        } => {
+            if let Some(range) = super::scrub::samples(frame, rate, engine.device_rate()) {
+                engine.scrub(range, dragging);
+            }
+        }
+        Cmd::EndScrub => engine.end_scrub(),
+        Cmd::Shuttle {
+            at,
+            percent,
+            mode,
+            requested,
+        } => {
+            let position = at + requested.elapsed().as_secs_f64() * f64::from(percent) / 100.;
+            engine.shuttle(position.max(0.0), percent, mode);
+        }
+        Cmd::StopShuttle => engine.stop_shuttle(),
         Cmd::Unload => engine.unload(),
     }
 }
@@ -137,7 +154,9 @@ fn apply(engine: &AudioEngine, cmd: Cmd) {
 /// and in a turn of the page's straight after this one in the browser.
 pub(super) fn spawn(work: impl FnOnce() + Send + 'static) {
     #[cfg(not(target_arch = "wasm32"))]
-    std::thread::spawn(work);
+    if let Err(why) = lumit_render::drawing_thread::start("lumit-audio-work", work) {
+        note!("Could not prepare the sound: {why}");
+    }
     #[cfg(target_arch = "wasm32")]
     {
         let mut work = Some(work);
@@ -174,15 +193,13 @@ pub(super) fn prepare(work: impl FnOnce() + Send + 'static) {
             }
         }
         let (tx, rx) = std::sync::mpsc::sync_channel::<Box<dyn FnOnce() + Send>>(1);
-        let started = std::thread::Builder::new()
-            .name("lumit-audio-prepare".into())
-            .spawn(move || {
+        let started = lumit_render::drawing_thread::start("lumit-audio-prepare", move || {
+            lumit_audio::hurry_this_thread(true);
+            while let Ok(work) = rx.recv() {
+                work();
                 lumit_audio::hurry_this_thread(true);
-                while let Ok(work) = rx.recv() {
-                    work();
-                    lumit_audio::hurry_this_thread(true);
-                }
-            });
+            }
+        });
         match started {
             Ok(thread) => {
                 let _ = tx.send(work);
@@ -198,8 +215,13 @@ pub(super) fn prepare(work: impl FnOnce() + Send + 'static) {
     spawn(work);
 }
 
-pub(super) type Prepare =
-    fn(uuid::Uuid, &std::sync::Arc<lumit_core::model::Document>, u64, bool) -> bool;
+pub(super) type Prepare = fn(
+    uuid::Uuid,
+    &std::sync::Arc<lumit_core::model::Document>,
+    u64,
+    bool,
+    &std::sync::atomic::AtomicBool,
+) -> bool;
 
 pub(super) fn kept_alive(work: impl FnOnce() -> bool) -> bool {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or(false)
@@ -231,6 +253,7 @@ pub(super) fn clock_for(timeline: bool) -> (f64, bool, bool) {
         _ => return (0.0, false, false),
     };
     if lost {
+        st.device_changes = st.device_changes.saturating_add(1);
         reopen(&mut st);
         return (0.0, false, false);
     }

@@ -191,6 +191,24 @@ impl GroupOrder {
         })
     }
 
+    pub fn copies_above(
+        comp: &Composition,
+        copies: &[(Uuid, Uuid)],
+    ) -> Result<Option<crate::ops::Op>, OpError> {
+        if comp.groups.is_empty() {
+            return Ok(None);
+        }
+        let mut order = Self::read(comp)?;
+        for &(original, id) in copies {
+            let at = order.position(original).ok_or(OpError::UnknownLayer)?;
+            order.insert(at, &[id])?;
+        }
+        Ok(Some(crate::ops::Op::SetGroupOrder {
+            comp: comp.id,
+            order: Box::new(order),
+        }))
+    }
+
     pub fn replace(
         comp: &Composition,
         original: Uuid,
@@ -253,12 +271,9 @@ impl GroupOrder {
             )
             .map(|s| by_id.get(&s.id).copied().ok_or(OpError::InvalidGroup))
             .collect::<Result<_, _>>()?;
-        let mut value =
-            serde_json::to_value((originals, &groups)).map_err(|_| OpError::InvalidGroup)?;
-        crate::edits::refresh_ids(std::slice::from_mut(&mut value), std::iter::empty());
-        let (mut layers, mut copies): (Vec<Layer>, Vec<LayerGroup>) =
-            serde_json::from_value(value).map_err(|_| OpError::InvalidGroup)?;
-        crate::edits::fresh_clip_ties(&mut layers, &mut Default::default());
+        let mut layers = originals.to_vec();
+        let mut copies: Vec<_> = groups.iter().copied().cloned().collect();
+        crate::edits::identity::renew_group(&mut layers, &mut copies);
         follow(originals, &mut layers);
         let mut there = comp.layers.clone();
         for layer in &mut layers {
@@ -339,12 +354,13 @@ impl GroupOrder {
             .take_while(|s| s.depth > root.depth)
             .count();
         let innermost_first = spans[first..=first + inside].iter().rev();
-        let ops = layers
-            .iter()
-            .map(|layer| Op::RemoveLayer {
+        let removed = layers.iter().map(|l| l.id).collect();
+        let ops = crate::edits::layers::let_go(comp, &removed)
+            .into_iter()
+            .chain(layers.iter().map(|layer| Op::RemoveLayer {
                 comp: comp.id,
                 layer: layer.id,
-            })
+            }))
             .chain(innermost_first.map(|s| Op::UngroupLayers {
                 comp: comp.id,
                 group: s.id,
@@ -377,6 +393,68 @@ impl GroupOrder {
             siblings.retain(keep);
         }
         order.apply(subset)
+    }
+
+    pub fn whole(comp: &Composition, layers: &HashSet<Uuid>) -> Result<HashSet<Uuid>, OpError> {
+        let mut whole = HashSet::new();
+        for span in Self::spans(comp)? {
+            let held = comp.layers.get(span.start..span.end).unwrap_or_default();
+            if !held.is_empty() && held.iter().all(|layer| layers.contains(&layer.id)) {
+                whole.insert(span.id);
+            }
+        }
+        Ok(whole)
+    }
+
+    pub fn holding<'c>(comp: &'c Composition, layers: &HashSet<Uuid>) -> Vec<&'c LayerGroup> {
+        let spans = Self::spans(comp).unwrap_or_default();
+        let holds = |span: &GroupSpan| {
+            let held = comp.layers.get(span.start..span.end).unwrap_or_default();
+            held.iter().any(|layer| layers.contains(&layer.id))
+        };
+        let held: HashSet<_> = spans.iter().filter(|s| holds(s)).map(|s| s.id).collect();
+        let groups = comp.groups.iter();
+        groups.filter(|group| held.contains(&group.id)).collect()
+    }
+
+    pub fn keep(
+        full: &Composition,
+        part: &mut Composition,
+        groups: &HashSet<Uuid>,
+    ) -> Result<(), OpError> {
+        let layers = part.layers.iter().map(|layer| layer.id).collect();
+        let order = Self::read(full)?.keep_only(groups, &layers)?;
+        part.groups.retain(|group| groups.contains(&group.id));
+        order.apply(part)
+    }
+
+    pub fn innermost_first(
+        comp: &Composition,
+        layers: &HashSet<Uuid>,
+    ) -> Result<Vec<LayerGroup>, OpError> {
+        let order = Self::read(comp)?;
+        let (_, mut spans) = order.flatten(comp)?;
+        spans.sort_by_key(|span| std::cmp::Reverse(span.depth));
+        let mut kept = layers.clone();
+        let mut out = Vec::new();
+        for span in spans {
+            let children = order.siblings(Some(span.id)).unwrap_or_default();
+            let members: Vec<_> = children
+                .iter()
+                .copied()
+                .filter(|id| kept.contains(id))
+                .collect();
+            let group = comp.groups.iter().find(|group| group.id == span.id);
+            if let (false, Some(group)) = (members.is_empty(), group) {
+                kept.insert(span.id);
+                out.push(LayerGroup {
+                    members,
+                    position: None,
+                    ..group.clone()
+                });
+            }
+        }
+        Ok(out)
     }
 
     fn flatten(&self, comp: &Composition) -> Result<(Vec<Uuid>, Vec<GroupSpan>), OpError> {
@@ -503,6 +581,10 @@ impl GroupOrder {
     }
 
     pub fn position(&self, id: Uuid) -> Option<GroupPosition> {
+        self.first_of(&[id])
+    }
+
+    fn first_of(&self, ids: &[Uuid]) -> Option<GroupPosition> {
         std::iter::once((None, &self.root))
             .chain(
                 self.children
@@ -512,7 +594,7 @@ impl GroupOrder {
             .find_map(|(parent, siblings)| {
                 siblings
                     .iter()
-                    .position(|&entry| entry == id)
+                    .position(|entry| ids.contains(entry))
                     .map(|index| GroupPosition { parent, index })
             })
     }
@@ -531,6 +613,10 @@ impl GroupOrder {
         }
         siblings.splice(at.index..at.index, ids.iter().copied());
         Ok(())
+    }
+
+    pub(crate) fn append(&mut self, layers: &[Layer]) {
+        self.root.extend(layers.iter().map(|layer| layer.id));
     }
 
     pub(crate) fn insert_layer(
@@ -576,17 +662,7 @@ impl GroupOrder {
     pub(crate) fn create(&mut self, group: &LayerGroup) -> Result<(), OpError> {
         let position = match group.position {
             Some(position) => position,
-            None => {
-                let index = self
-                    .root
-                    .iter()
-                    .position(|id| group.members.contains(id))
-                    .ok_or(OpError::InvalidGroup)?;
-                GroupPosition {
-                    parent: None,
-                    index,
-                }
-            }
+            None => self.first_of(&group.members).ok_or(OpError::InvalidGroup)?,
         };
         let siblings = self
             .siblings_mut(position.parent)
@@ -612,6 +688,23 @@ impl GroupOrder {
         let children = self.children.remove(&id).ok_or(OpError::UnknownGroup)?;
         self.insert(position, &children)?;
         Ok(position)
+    }
+
+    pub(crate) fn keep_only(
+        mut self,
+        groups: &HashSet<Uuid>,
+        layers: &HashSet<Uuid>,
+    ) -> Result<Self, OpError> {
+        let others: Vec<_> = self.children.keys().copied().collect();
+        for id in others.into_iter().filter(|id| !groups.contains(id)) {
+            self.dissolve(id)?;
+        }
+        let kept = |id: &Uuid| groups.contains(id) || layers.contains(id);
+        self.root.retain(kept);
+        for siblings in self.children.values_mut() {
+            siblings.retain(kept);
+        }
+        Ok(self)
     }
 
     pub(crate) fn move_entries(

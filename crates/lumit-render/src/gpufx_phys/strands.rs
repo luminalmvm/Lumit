@@ -1,3 +1,4 @@
+use super::floor::{add as along, cross, dot};
 use crate::sim::Source;
 use lumit_budget::Tier;
 use lumit_core::fx::effects::particulate::rows_strands::Strands;
@@ -11,15 +12,6 @@ type V = [f32; 3];
 
 fn sub(a: V, b: V) -> V {
     std::array::from_fn(|i| a[i] - b[i])
-}
-fn along(a: V, b: V, t: f32) -> V {
-    std::array::from_fn(|i| a[i] + t * b[i])
-}
-fn dot(a: V, b: V) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-fn cross([x, y, z]: V, [a, b, c]: V) -> V {
-    [y * c - z * b, z * a - x * c, x * b - y * a]
 }
 fn unit(a: V) -> V {
     let len = dot(a, a).sqrt().max(1e-12);

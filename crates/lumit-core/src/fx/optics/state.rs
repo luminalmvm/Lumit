@@ -190,8 +190,8 @@ fn following(e: &EffectInstance, context: &ExpressionContext) -> Option<LensStat
     if e.bool_of(IGNORE_ROW).unwrap_or(false) {
         return None;
     }
-    let comp = context.comp.and_then(|id| context.document.comp(id))?;
-    LensState::at(&context.document, comp, context.comp_time)
+    let (comp, t) = context.scene()?;
+    LensState::at(&context.document, &comp, t)
 }
 
 pub fn sensor_mm(e: &EffectInstance, context: &ExpressionContext) -> Option<f32> {

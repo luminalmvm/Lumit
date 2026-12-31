@@ -45,6 +45,32 @@ motion and its own row heights. One widget serves both.
   them, fix the layout.
 - British English, sentence case, calm. No exclamation marks or emoji.
 
+## Motion
+
+Motion shows what changed, where it came from and what stayed in place.
+Give each action one leading movement. Keep contrast changes secondary.
+Item selection outlines fade in and out in place. Selection boxes and
+time regions fade in place on release so their edges
+never suggest a change to the selection. The wash behind a surface also
+fades independently. A disabled control, a muted channel and a hover tint
+communicate state in place.
+
+- Reveal new content from its edge with `EdgeReveal`. Withdraw it through
+  the same edge. Use `revealSwap` for replacements, `MotionVisibility`
+  for controls in a fixed space and `Entrance` for a new surface.
+- Time runs horizontally. Reveal a new clip from its start. Draw a cut
+  downwards. A ripple moves the edit edge, the following material and the
+  playhead together. Undo follows the edit back. Keep the artwork at its
+  original size throughout.
+- Rows open vertically from the edge they share with their neighbours.
+  Move existing items to their new positions. Reserve a pop for a small
+  mark such as a keyframe or glyph.
+- Follow the pointer immediately. Keep hit targets, focus and editing state
+  live during transitions. A new gesture takes precedence over settling.
+- Use the theme's timing and movement. Keep Minimal brief, None immediate
+  and continuous activity indicators still at both levels. Check both styles
+  at the beginning, during motion and at rest.
+
 ## Components
 
 Look here before making a control. If one is close but can't do something, give it that
@@ -54,6 +80,7 @@ rest are in `widgets/` and `shell/`.
 | For | Use |
 |---|---|
 | Buttons | `HouseButton` (`primary`, `frameless`, `active`, `small`) |
+| Lumit Pro | `ProButton` (`widgets/pro_button.dart`), `filled` for the one that buys it and `lit` for one of a pair, `ProSee` for a row, `ProBadge`, `open` on what Pro would add. A lit edge invites, a filled shape is paid for |
 | Ticks and choices | `HouseCheckbox`, `HouseToggle`, `HouseRadio`, `HouseCard` |
 | Text and numbers | `HouseTextField`, `DragValueField`, `HouseSlider` |
 | Angles | `TurnsAndDegreesField`, `AngleDial` (`widgets/angle_dial.dart`) |
@@ -65,10 +92,11 @@ rest are in `widgets/` and `shell/`.
 | Settings | `settingsSection`, `settingsRow` (`shell/settings_rows.dart`) |
 | Effect controls | `FxSection` (`panels/fx_section.dart`) |
 | Notices | `postNotice` on the app state |
-| Progress and marks | `HouseProgressBar`, `DoneMark`, `HintPill`, `HouseBadge`, `GlassChip` |
+| Progress and marks | `HouseProgressBar`, `pro` for a job Lumit Pro does, `DoneMark`, `HintPill`, `HouseBadge`, `GlassChip` |
 | Colour and curves | `ColourSwatchButton`, `showColourPicker`, `CurveEditor` |
 | Icons | `LumitIcon(LumitIcons.name)` from `icons/lumit_icon.dart`, not the older `lumitIcon()`. Glyphs are drawn in `flutter_ui/tool/icons/glyphs.json` |
 | Drag and drop | `LiftDraggable`, `DropZone`, `DropSlot`, `MarqueeSelect` |
+| Selection | `SelectionFrame` for outlines, `SelectionPaint` for sets drawn by a painter. Keep the same key as items move. |
 | Hover and twirls | `HoverFill` for rows, `HoverMark` for single marks, `TwirlTurn`, `TwirlSweep` so a drag from one twirl sets the rest, `OpenReveal` |
 | Narrow toolbars | `FoldingRow` |
 | Time, paths, cut edges | `TimeReadout`, `MiddleEllipsis`, `EdgeFade` |

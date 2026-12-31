@@ -10,7 +10,7 @@
 //! discs unless Mix is 0. Nothing wired draws nothing.
 
 use crate::fx::effects::point_pattern::{Pattern, PatternKind};
-use crate::fx::effects::vary_points::{POINTS_IN, POINTS_OUT};
+use crate::fx::effects::vary_points::{group, POINTS_IN, POINTS_OUT};
 use crate::fx::points::PointsStream;
 use crate::fx::{
     builtins::MAP_PLACEMENT_OPTIONS, params::ParamId, params::Params, params::ShortText,
@@ -19,20 +19,6 @@ use crate::fx::{
     schema::ParamGroup,
 };
 use lumit_fx_macros::Effect;
-
-const fn group(
-    label: &'static str,
-    params: &'static [&'static str],
-    visible_when: Option<(&'static str, &'static [u32])>,
-) -> ParamGroup {
-    ParamGroup {
-        label,
-        params,
-        collapsed: false,
-        visible_when,
-        visible_when_lens_elements: None,
-    }
-}
 
 pub const PICK_GROUPS: &[ParamGroup] = &[
     group("Pattern", &["pattern", "from", "to", "invert"], None),
@@ -153,7 +139,7 @@ pub struct PickPoints {
     /// How fast the noise evolves, and how many waves pass a point, per
     /// second. 0 holds them still.
     #[slider(
-        label = "Noise speed",
+        label = "Noise frequency",
         min = 0.0,
         max = 5.0,
         default = 0.0,
@@ -403,6 +389,7 @@ impl EffectDef for PickPointsDef {
 
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         push(PickPoints::DERIVED_PX_SCALE, Value::Float(cx.px_scale));
+        crate::fx::drivers::pace::push_pace(cx, "noise_speed", push);
     }
 
     /// `None` while it needs a picture and has none, which leaves the stream
@@ -412,7 +399,8 @@ impl EffectDef for PickPointsDef {
         p: Params<'_>,
         cx: &crate::fx::registry::ModifyCx<'_>,
     ) -> Option<PointsStream> {
-        let pick = PickPoints::read(p);
+        let mut pick = PickPoints::read(p);
+        pick.noise_speed = crate::fx::drivers::pace::pace(p, pick.noise_speed);
         if pick.needs_picture() && cx.sampled.is_none() {
             return None;
         }

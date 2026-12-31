@@ -44,7 +44,7 @@ const platforms = [
 const notes = [
   {
     th: "Graphics",
-    td: "A GPU with Vulkan, Direct3D 12 or Metal. Lumit is GPU-first; there is no software-rendering fallback.",
+    td: "A GPU with Vulkan on Windows and Linux or Metal on macOS.",
   },
   {
     th: "Building it yourself",
@@ -159,6 +159,13 @@ const [latest] = await releasesNewestFirst();
         <a href={RELEASES} class="text-fg-2 underline underline-offset-2 hover:text-fg">
           GitHub releases page</a
         >, where you can also find checksums, release notes, and older builds.
+      </p>
+
+      <p class="-mt-9 text-[13.5px] text-fg-3">
+        Windows builds aren't signed yet. Lumit is applying to SignPath Foundation. Read the
+        <a href="/code-signing" class="text-fg-2 underline underline-offset-2 hover:text-fg">
+          code signing policy</a
+        >.
       </p>
 
       <p class="-mt-9 text-[13.5px] text-fg-3">

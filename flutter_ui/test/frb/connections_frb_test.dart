@@ -6,11 +6,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart' show LumitState;
 import 'package:lumit_flutter/panels/project_panel_frb.dart';
+import 'package:lumit_flutter/panels/timeline_drop.dart';
 import 'package:lumit_flutter/shell/connection_question.dart';
 import 'package:lumit_flutter/shell/resolve_project.dart';
 import 'package:lumit_flutter/shell/settings_window_frb.dart';
@@ -19,6 +21,8 @@ import 'package:lumit_flutter/src/rust/api/extensions.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/state/extension_host.dart';
+import 'package:lumit_flutter/state/media_library.dart';
+import 'package:lumit_flutter/state/workspace.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 
 import 'frb_test_support.dart';
@@ -30,6 +34,12 @@ final class Touches extends IOOverrides {
   File createFile(String path) {
     paths.add(path);
     return super.createFile(path);
+  }
+
+  @override
+  Directory createDirectory(String path) {
+    paths.add(path);
+    return super.createDirectory(path);
   }
 
   Iterable<String> get away => paths.where((p) => p.contains('host.invalid'));
@@ -314,5 +324,87 @@ void main() {
     await ask([away, silentWavFile(), 'missing.wav']);
     expect(replies.single['result'], {'imported': 1});
     expect(touches.away, isEmpty);
+  }, skip: !engineAvailable);
+
+  testWidgets('the library waits for a computer to be allowed', (tester) async {
+    const away = r'\\host.invalid\s\a.wav';
+    final home = Directory.systemTemp.createTempSync('lumit-library');
+    final prior = Workspace.libraryHome;
+    Workspace.libraryHome = home.path;
+    final touches = Touches();
+    IOOverrides.global = touches;
+    addTearDown(() {
+      IOOverrides.global = null;
+      Workspace.libraryHome = prior;
+      home.deleteSync(recursive: true);
+      return forgetComputer(name: 'host.invalid');
+    });
+    final p = freshProject();
+    final library = MediaLibrary.current;
+    await tester.runAsync(() => library.add([
+          LibraryAsset('file', 'Away', AssetKind.media, path: away),
+          LibraryAsset('folder', 'Shared', AssetKind.external,
+              path: r'\\host.invalid\s'),
+        ]));
+    Future<void> look() async {
+      await tester.pumpWidget(hostPanel(
+          child: const ProjectPanelFrb(),
+          state: p.state,
+          uiState: p.uiState,
+          size: const Size(800, 600)));
+      await tester.tap(find.byKey(const ValueKey('asset-tab-library')));
+      await settleFrb(tester);
+      await tester.tap(find.text('Away'));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(find.text('Away'));
+      await settleFrb(tester);
+      await tester.tap(find.text('Shared'));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(find.text('Shared'));
+      await settleFrb(tester);
+      await tester.pumpWidget(const SizedBox());
+    }
+
+    await look();
+    Object? refused;
+    await tester.runAsync(() async {
+      try {
+        await library.copy(away);
+      } on FileSystemException catch (e) {
+        refused = e;
+      }
+    });
+    expect(refused, isNotNull);
+    expect(touches.away, isEmpty);
+    expect(await tester.runAsync(knownComputers),
+        isNot(contains('host.invalid')));
+    await tester.runAsync(() => pickedFiles(paths: [away]));
+    await look();
+    expect(touches.away, isNotEmpty);
+  }, skip: !engineAvailable || Platform.isWindows);
+
+  testWidgets('a file dropped on the timeline counts as chosen',
+      (tester) async {
+    final p = freshProject();
+    const away = r'\\drop.invalid\s\a.wav';
+    addTearDown(() => forgetComputer(name: 'drop.invalid'));
+    Object? dropped;
+    await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        child: TimelineDropTarget(
+            onWillAcceptWithDetails: (_) => true,
+            onMove: (_) {},
+            onLeave: (_) {},
+            onAcceptWithDetails: (d) => dropped = d.data,
+            builder: (_, __, ___) => const SizedBox.expand())));
+    tester.widget<DropTarget>(find.byType(DropTarget)).onDragDone!(
+        DropDoneDetails(
+            files: [DropItemFile(away)],
+            localPosition: Offset.zero,
+            globalPosition: tester.getCenter(find.byType(DropTarget))));
+    await settleFrb(tester, until: () => dropped != null);
+    expect((dropped! as TimelineFiles).paths, [away]);
+    expect(await tester.runAsync(knownComputers), contains('drop.invalid'));
   }, skip: !engineAvailable);
 }

@@ -376,15 +376,24 @@ void main() {
       }
     });
     final rulerY = ruler.top + ruler.height * 0.30;
+    Offset clearOfWorkHandles(double fraction) {
+      final at = Offset(ruler.left + ruler.width * fraction, rulerY);
+      final onHandle = [
+        for (final key in const ['tl-work-start', 'tl-work-end'])
+          h.rectOf(h.byKey(ValueKey(key))),
+      ].nonNulls.any((r) => (r.center.dx - at.dx).abs() < 16);
+      return onHandle ? at.translate(-32, 0) : at;
+    }
+
     await h.measure('scrub, playhead drag right 2.5 s', () async {
       await h.drag(
-          Offset(ruler.left + ruler.width * 0.15, rulerY),
+          clearOfWorkHandles(0.15),
           Offset(ruler.left + ruler.width * 0.75, rulerY),
           const Duration(milliseconds: 2500));
     });
     await h.measure('scrub, playhead drag back left 2.5 s', () async {
       await h.drag(
-          Offset(ruler.left + ruler.width * 0.75, rulerY),
+          clearOfWorkHandles(0.75),
           Offset(ruler.left + ruler.width * 0.25, rulerY),
           const Duration(milliseconds: 2500));
     });
@@ -408,6 +417,7 @@ void main() {
       h.release(pointer, at);
     }
     for (var i = 0; i < 2; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 800));
       final shut = shutRows();
       final id = shut[(i * 3 + 1) % shut.length];
       final at = twirlOf(id)!.center;
@@ -419,7 +429,7 @@ void main() {
     }
     {
       final before = h.readoutFrame();
-      final from = Offset(ruler.left + ruler.width * 0.6, rulerY);
+      final from = clearOfWorkHandles(0.6);
       final to = from + const Offset(8, 0);
       late int pointer;
       await h.ack('scrub, press and first move', from, () {

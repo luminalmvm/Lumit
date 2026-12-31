@@ -34,18 +34,29 @@ fn resolve_with(
     let Some(rel) = lumit_core::connections::joined(project_dir, &media.relative_path) else {
         return Resolved::Missing;
     };
-    if !media.by_name_only() && is_file(&rel) {
+    let mut there = |path: PathBuf| {
+        let there = is_file(&path);
+        let path = if there {
+            path
+        } else {
+            lumit_ingress::names::listed(&path)
+        };
+        (there || is_file(&path)).then_some(path)
+    };
+    let relative = (!media.by_name_only()).then_some(rel);
+    if let Some(path) = relative.and_then(&mut there) {
         return Resolved::Found {
-            path: rel,
+            path,
             how: ResolveStep::RelativePath,
         };
     }
     let Some(abs) = lumit_core::connections::target(Path::new(&media.absolute_path)) else {
         return Resolved::Missing;
     };
-    if !media.absolute_path.is_empty() && is_file(&abs) {
+    let whole = (!media.absolute_path.is_empty()).then(|| abs.into_owned());
+    if let Some(path) = whole.and_then(there) {
         return Resolved::Found {
-            path: abs.to_path_buf(),
+            path,
             how: ResolveStep::AbsolutePath,
         };
     }

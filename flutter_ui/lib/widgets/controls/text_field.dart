@@ -21,6 +21,12 @@ bool get typingInField {
           focused.findAncestorWidgetOfExactType<EditableText>() != null);
 }
 
+void settleTyping() {
+  if (!typingInField) return;
+  FocusManager.instance.primaryFocus?.unfocus();
+  FocusManager.instance.applyFocusChangesIfNeeded();
+}
+
 bool get composingInField {
   final focused = FocusManager.instance.primaryFocus?.context;
   if (focused == null) return false;
@@ -685,4 +691,12 @@ class _HouseTextFieldState extends State<HouseTextField>
 
   @override
   bool get selectionEnabled => true;
+}
+
+void focusAtCaret(FocusNode focus, TextEditingController field) {
+  final at = field.selection;
+  focus.requestFocus();
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (focus.hasFocus) field.selection = at;
+  });
 }

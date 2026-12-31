@@ -6,6 +6,7 @@ use crate::shape::{GradientStop, ShapeItem};
 
 pub(super) fn properties(layer: &Layer) -> impl Iterator<Item = &Property> {
     let mut out: Vec<&Property> = vec![&layer.volume_db, &layer.pan];
+    out.extend(layer.transform.own_colour.iter());
     out.extend(layer.audio_routes.sends.iter().map(|send| &send.level_db));
     if let Interpolation::Flow(flow) = &layer.interpolation {
         out.push(&flow.input_fps);
@@ -80,6 +81,8 @@ fn item<'a>(i: &'a ShapeItem, out: &mut Vec<&'a Property>) {
         &i.gradient_end_y,
         &i.gradient_start_opacity,
         &i.gradient_end_opacity,
+        &i.gradient_start_position,
+        &i.gradient_end_position,
         &i.gradient_highlight,
         &i.gradient_highlight_angle,
     ]);
@@ -93,6 +96,8 @@ fn item<'a>(i: &'a ShapeItem, out: &mut Vec<&'a Property>) {
             &g.end_y,
             &g.start_opacity,
             &g.end_opacity,
+            &g.start_position,
+            &g.end_position,
             &g.highlight,
             &g.highlight_angle,
         ]);
@@ -125,5 +130,55 @@ fn stops<'a>(stops: &'a [GradientStop], out: &mut Vec<&'a Property>) {
     for s in stops {
         out.extend([&s.position, &s.opacity]);
         out.extend(&s.colour);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::{GradientStop, Property, ShapeEntry, ShapeItem};
+    use crate::mask::{BezierPath, PathKeyframe};
+    use crate::shape::animation::Visitor;
+
+    impl Visitor for &Cell<usize> {
+        fn property(self, _: &mut Property) -> Option<()> {
+            self.set(self.get() + 1);
+            Some(())
+        }
+        fn path_keys(self, _: &mut BezierPath, _: &mut Vec<PathKeyframe>) -> Option<()> {
+            Some(())
+        }
+    }
+
+    #[test]
+    fn a_cut_clip_moves_every_number_a_shape_has() {
+        let path = BezierPath {
+            vertices: Vec::new(),
+            closed: true,
+        };
+        let mut item = ShapeItem::filled("Card", path, crate::model::LinearColour([0.5; 4]));
+        let colour = item.fill.clone();
+        item.stroke = colour.clone();
+        item.gradient_colour = colour.clone();
+        item.dashes = vec![Property::fixed(4.0)];
+        item.gradient_stops = vec![GradientStop {
+            position: Property::fixed(50.0),
+            colour: colour.unwrap(),
+            opacity: Property::fixed(100.0),
+            midpoint: 50.0,
+        }];
+        item.stroke_gradient = serde_json::from_str(r#"{"kind": 1}"#).unwrap();
+        item.taper = serde_json::from_str("{}").unwrap();
+        item.stroke_ends = Some(Box::new(crate::shape::ends::StrokeEnds::new(0, 0)));
+        item.primitive = serde_json::from_str(r#"{"kind": 0}"#).unwrap();
+
+        let mut contents = vec![ShapeEntry::Item(item)];
+        let moved = Cell::new(0);
+        (&moved).visit(&mut contents).unwrap();
+        let mut all = Vec::new();
+        super::entries(&contents, &mut all);
+        assert_eq!(moved.get(), all.len());
     }
 }

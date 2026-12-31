@@ -241,7 +241,7 @@ fn play(
                 let reach = (frame + o.ahead).min(last);
                 for future in asked.max(frame - 1) + 1..=reach {
                     let wants = r.prefetch_wants(doc, comp.id, future as u64, quality);
-                    r.read_ahead(&mut ahead, wants);
+                    ahead.request(wants);
                 }
                 asked = asked.max(reach);
             }
@@ -305,6 +305,9 @@ fn layers(
     r.measure_frames(true);
     r.render_prepared(doc, comp.id, frame, quality, true, false)?;
     r.measure_frames(false);
+    while r.poll_frame_profile() {
+        std::thread::yield_now();
+    }
     let Some(p) = seen.lock().ok().and_then(|mut slot| slot.take()) else {
         return Ok(());
     };

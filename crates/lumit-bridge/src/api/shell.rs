@@ -12,7 +12,11 @@
 //! always safe; the two that *do* write (autosave, restore) say so in their
 //! names.
 
+use std::path::Path;
+
 use flutter_rust_bridge::frb;
+use lumit_project::JournalFile;
+use uuid::Uuid;
 
 use crate::api::{project::ProjectReference, BridgeError};
 use crate::frb_generated::StreamSink;
@@ -41,8 +45,10 @@ pub fn boot_log() -> Vec<String> {
         "compositor: linked — GPU adapter probed on first render".to_owned(),
         format!(
             "zero-copy Viewer: {}",
-            if cfg!(all(windows, feature = "shared-texture"))
-                || cfg!(all(target_os = "linux", feature = "shared-texture-linux"))
+            if cfg!(all(
+                any(windows, target_os = "linux"),
+                feature = "desktop-vulkan"
+            )) || cfg!(all(target_os = "linux", feature = "shared-texture-linux"))
                 || cfg!(all(target_os = "macos", feature = "shared-texture-macos"))
             {
                 "shared texture"
@@ -103,9 +109,8 @@ pub fn set_full_res_drag_previews(full_res: bool) {
     crate::realtime::set_full_res_drags(full_res);
 }
 
-/// The **Adaptive resolution limit** (Settings → Performance): how coarse a
-/// drag may go when its frames come slower than 50 ms. 0 is Auto (down to an
-/// eighth); 2, 4, 8 or 16 cap it there. Held as the drag setting above is.
+/// The **Adaptive resolution limit** for scrubbing, edits and adaptive playback.
+/// Zero is Auto, one disables reductions and 2, 4, 8 or 16 cap the divisor.
 #[frb(sync)]
 pub fn set_drag_resolution_limit(divisor: u32) {
     crate::realtime::set_drag_limit(divisor);
@@ -133,18 +138,62 @@ pub fn set_decode_at_shown_size(on: bool) {
     crate::realtime::set_decode_at_shown_size(on);
 }
 
-/// Let footage be decoded by the graphics card's video unit, or keep it on the
-/// processor.
-///
-/// On is quicker. Off is the way out on a machine whose graphics driver
-/// misbehaves with it. It reaches footage opened from here on, so a project
-/// already open wants reopening. Held the way the drag setting above is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BridgeVideoDecoder {
+    Automatic,
+    Vulkan,
+    Nvdec,
+    Direct3d11,
+    Vaapi,
+    VideoToolbox,
+    Software,
+}
+
+impl BridgeVideoDecoder {
+    const ALL: [Self; 7] = [
+        Self::Automatic,
+        Self::Vulkan,
+        Self::Nvdec,
+        Self::Direct3d11,
+        Self::Vaapi,
+        Self::VideoToolbox,
+        Self::Software,
+    ];
+
+    fn decoder(self) -> lumit_media::decode::backend::Decoder {
+        use lumit_media::decode::backend::Decoder;
+        match self {
+            Self::Automatic => Decoder::Automatic,
+            Self::Vulkan => Decoder::Vulkan,
+            Self::Nvdec => Decoder::Nvdec,
+            Self::Direct3d11 => Decoder::Direct3d11,
+            Self::Vaapi => Decoder::Vaapi,
+            Self::VideoToolbox => Decoder::VideoToolbox,
+            Self::Software => Decoder::Software,
+        }
+    }
+}
+
 #[frb(sync)]
-pub fn set_hardware_decode(on: bool) {
-    #[cfg(feature = "media")]
-    lumit_media::decode::set_hardware_decode(on);
-    #[cfg(not(feature = "media"))]
-    let _ = on;
+pub fn video_decoder_options() -> Vec<BridgeVideoDecoder> {
+    let vendor = lumit_gpu::adapter_ids().map(|(vendor, _)| vendor);
+    BridgeVideoDecoder::ALL
+        .into_iter()
+        .filter(|d| d.decoder().available(vendor))
+        .collect()
+}
+
+#[frb(sync)]
+pub fn active_video_decoders() -> Vec<BridgeVideoDecoder> {
+    BridgeVideoDecoder::ALL
+        .into_iter()
+        .filter(|d| d.decoder().active())
+        .collect()
+}
+
+#[frb(sync)]
+pub fn set_video_decoder(mode: BridgeVideoDecoder) {
+    lumit_media::decode::backend::select(mode.decoder());
 }
 
 /// The widest and tallest picture the renderer makes, in pixels. Held to what
@@ -249,9 +298,8 @@ pub struct BridgeAutosave {
 /// change. The timer itself is the engine's, because the document is.
 ///
 /// Nothing is written for a project that has not moved since its last save or
-/// its own last autosave, and nothing is written for one that has never been
-/// saved: the copies live beside the project file, and the crash journal is
-/// what covers a project with no file yet.
+/// its own last autosave. One that has never been saved is copied beside its
+/// crash journal.
 #[frb(sync)]
 pub fn set_autosave(minutes: u32, keep: u32) {
     crate::autosave::schedule(minutes, keep);
@@ -264,30 +312,13 @@ pub fn set_autosave(minutes: u32, keep: u32) {
 /// function — the recovery dialogue runs before anything is loaded.
 #[frb(sync)]
 pub fn list_autosaves(project: String) -> Vec<BridgeAutosave> {
-    let project = std::path::PathBuf::from(project);
-    let dir = project
-        .parent()
-        .unwrap_or_else(|| std::path::Path::new(""))
-        .join("autosaves");
-    let stem = project
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "project".into());
-
-    let mut out = Vec::new();
-    // Rotation keeps the slots contiguous from 1, so the first gap is the end.
-    // The ceiling is belt and braces against a folder somebody filled by hand.
-    for slot in 1_u32..=999 {
-        let candidate = dir.join(format!("{stem}.autosave-{slot}.lum"));
-        if !lumit_ingress::files::is_file(&candidate) {
-            break;
-        }
-        out.push(BridgeAutosave {
+    lumit_project::beside::autosaves(Path::new(&project))
+        .into_iter()
+        .map(|(slot, path)| BridgeAutosave {
             slot,
-            path: candidate.to_string_lossy().into_owned(),
-        });
-    }
-    out
+            path: path.to_string_lossy().into_owned(),
+        })
+        .collect()
 }
 
 /// What a journal replay recovered.
@@ -395,41 +426,92 @@ impl ProjectReference {
         project_path: String,
         on_progress: Option<StreamSink<f64>>,
     ) -> Result<BridgeRecovery, BridgeError> {
-        crate::packing::begin();
         let path = lumit_project::connections::behind_link(project_path.into())
             .ok_or(BridgeError::ReadFailed)?;
-        let (mut doc, _manifest) =
-            lumit_project::open(&path).map_err(|_| BridgeError::ReadFailed)?;
+        let journal = |id| crate::api::state::journal_file(id, Some(&path));
+        self.restore_from(&path, Some(&path), journal, on_progress.as_ref())
+    }
 
-        let journal = crate::api::state::journal_file(doc.id, Some(&path));
-        let ops = match &journal {
-            Some(journal) => journal.read().map_err(|_| BridgeError::ReadFailed)?,
-            None => Vec::new(),
-        };
-        let found = ops.len() as u32;
-        let mut replayed = 0_u32;
+    pub fn restore_never_saved(
+        &self,
+        autosave: bool,
+        on_progress: Option<StreamSink<f64>>,
+    ) -> Result<BridgeRecovery, BridgeError> {
+        let left = crate::never_saved::take().ok_or(BridgeError::ReadFailed)?;
+        let restored = self.restore_left(&left, autosave, on_progress.as_ref());
+        if !matches!(restored, Ok(done) if !done.cancelled) {
+            crate::never_saved::keep(left);
+        }
+        restored
+    }
+
+    #[frb(ignore)]
+    fn restore_left(
+        &self,
+        left: &JournalFile,
+        autosave: bool,
+        on_progress: Option<&StreamSink<f64>>,
+    ) -> Result<BridgeRecovery, BridgeError> {
+        let start = left.start_file().ok_or(BridgeError::ReadFailed)?;
+        let start = start.to_string_lossy().into_owned();
+        if !autosave {
+            let journal = |_| Some(left.clone());
+            return self.restore_from(Path::new(&start), None, journal, on_progress);
+        }
+        let copies = list_autosaves(start);
+        let copy = copies.first().ok_or(BridgeError::ReadFailed)?;
+        let copy = Path::new(&copy.path);
+        let restored = self.restore_from(copy, None, |_| None, on_progress)?;
+        if !restored.cancelled && left.start_from(copy).is_ok() {
+            let project = self.state()?;
+            let journal = {
+                let state = project.read().map_err(|_| BridgeError::ReadFailed)?;
+                std::sync::Arc::clone(&state.journal)
+            };
+            *journal.lock().map_err(|_| BridgeError::WriteFailed)? = Some(left.clone());
+        }
+        Ok(restored)
+    }
+
+    #[frb(ignore)]
+    fn restore_from(
+        &self,
+        file: &Path,
+        saved_at: Option<&Path>,
+        journal_of: impl FnOnce(Uuid) -> Option<JournalFile>,
+        on_progress: Option<&StreamSink<f64>>,
+    ) -> Result<BridgeRecovery, BridgeError> {
+        crate::packing::begin();
         let mut report = crate::packing::progress(|fraction| {
-            if let Some(sink) = &on_progress {
+            if let Some(sink) = on_progress {
                 let _ = sink.add(fraction);
             }
         });
-        for op in &ops {
-            if !report(u64::from(replayed), u64::from(found))
-                || lumit_core::ops::apply(&mut doc, op).is_err()
-            {
-                break;
-            }
-            replayed += 1;
-        }
+        let mut journal = None;
+        let (mut doc, found, replayed) = lumit_project::recover(
+            file,
+            |id| {
+                journal = journal_of(id);
+                journal
+                    .as_ref()
+                    .map_or_else(|| Ok(Vec::new()), |j| j.read())
+            },
+            |done, of| report(done as u64, of as u64),
+        )
+        .map_err(|_| BridgeError::ReadFailed)?;
+        let (found, replayed) = (found as u32, replayed as u32);
         // The switch for packing every save, as an open leaves it: believed
         // only when this machine switched it on for this file.
-        let auto_pack_here = doc.auto_pack && crate::packing::auto_packs(doc.id, &path);
+        let auto_pack_here =
+            doc.auto_pack && saved_at.is_some_and(|path| crate::packing::auto_packs(doc.id, path));
         doc.auto_pack = auto_pack_here;
         // Packed footage whose file has gone is read from the copy the open
         // made. Nothing is copied here unless that copy has been deleted.
-        let dir = path.parent().unwrap_or_else(|| std::path::Path::new(""));
-        crate::packing::restore(&mut doc, &path, dir, |_| {});
-        crate::footage::find_all(&mut doc, Some(&path), dir);
+        let dir = file.parent().unwrap_or_else(|| Path::new(""));
+        crate::packing::restore(&mut doc, file, dir, |_| {});
+        if !crate::packing::cancelled() {
+            crate::footage::find_all(&mut doc, Some(file), dir);
+        }
         if crate::packing::cancelled() {
             return Ok(BridgeRecovery {
                 found,
@@ -460,7 +542,7 @@ impl ProjectReference {
         }
         state.store.replace_document(doc);
         state.auto_pack_here = auto_pack_here;
-        state.path = Some(path);
+        state.path = saved_at.map(Path::to_path_buf);
         state.media.clear();
 
         Ok(BridgeRecovery {
@@ -468,6 +550,19 @@ impl ProjectReference {
             replayed,
             cancelled: false,
         })
+    }
+}
+
+pub fn never_saved_left() -> Option<String> {
+    let left = crate::never_saved::left_behind()?;
+    let start = left.start_file()?.to_string_lossy().into_owned();
+    crate::never_saved::keep(left);
+    Some(start)
+}
+
+pub fn discard_never_saved() {
+    if let Some(left) = crate::never_saved::take() {
+        let _ = left.clear();
     }
 }
 

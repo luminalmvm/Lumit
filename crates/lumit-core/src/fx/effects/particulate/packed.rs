@@ -243,7 +243,7 @@ impl EffectDef for ParticulateDef {
             _ => true,
         };
         let colour = inst.param("colour") != inst.param("end_colour")
-            || matches!(inst.param("colour_over_life"), Some(EffectValue::Gradient(s)) if !s.is_empty());
+            || matches!(inst.param("colour_over_life"), Some(EffectValue::Gradient(r)) if !r.is_plain());
         let mut hidden: Vec<_> = convert::ROWS.iter().map(|(id, _)| *id).collect();
         let mut speed = false;
         for (id, on) in [

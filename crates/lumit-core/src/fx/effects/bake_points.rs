@@ -264,10 +264,7 @@ impl Frame {
             colour: (0..n)
                 .map(|i| [at(10, i), at(11, i), at(12, i), at(13, i)])
                 .collect(),
-            id: match &self.ids {
-                Ids::Run(first) => (0..n as u64).map(|i| first.saturating_add(i)).collect(),
-                Ids::Each(ids) => ids.clone(),
-            },
+            id: self.id_list(),
             projection,
             stretch: if carried(STRETCH) {
                 (0..n)
@@ -640,7 +637,10 @@ pub fn publish(effect: Uuid, baked: Baked) {
 
 #[must_use]
 pub fn baked(effect: Uuid) -> Option<Arc<Baked>> {
-    table().read().ok()?.get(&effect).cloned()
+    crate::analysis::POINTS.read(
+        |points| points.baked.get(&effect).cloned(),
+        || table().read().ok()?.get(&effect).cloned(),
+    )
 }
 
 /// Drop every bake `keep` does not ask for, which is what closing a project
@@ -700,7 +700,7 @@ pub fn fingerprint(
 }
 
 fn fingerprint_of(
-    doc: &Document,
+    doc: &Arc<Document>,
     comp: &Composition,
     layer: &Layer,
     effect: Uuid,
@@ -711,6 +711,12 @@ fn fingerprint_of(
         crate::feed_json::feed_json(h, value);
         h.update(&[0]);
     }
+    let held = |l: &&Layer| l.id == layer.id && l.effects.iter().any(|e| e.id == effect);
+    let worn = crate::planes::dressed::around(doc, comp.id, effect);
+    let own = worn.comp(comp.id).filter(|_| !Arc::ptr_eq(&worn, doc));
+    let layer = own
+        .and_then(|c| c.layers.iter().find(held))
+        .unwrap_or(layer);
     let at = layer.effects.iter().position(|e| e.id == effect)?;
     let mut h = blake3::Hasher::new();
     h.update(b"lumit-bake/1/");
@@ -765,13 +771,13 @@ fn fingerprint_of(
     above.graph.exposed.clear();
     above.graph.groups.clear();
     feed(&mut h, &above);
-    let source = match layer.kind {
-        LayerKind::Footage { item } => Some(item),
-        LayerKind::Solid { def } => Some(def),
-        LayerKind::Precomp { comp: nested } => Some(nested),
-        _ => None,
+    let sources = match layer.kind {
+        LayerKind::Footage { item } => vec![item],
+        LayerKind::Solid { def } => vec![def],
+        LayerKind::Precomp { comp: nested } => vec![nested],
+        _ => crate::planes::sources::files(layer),
     };
-    for item in doc.items.iter().filter(|i| Some(i.id()) == source) {
+    for item in doc.items.iter().filter(|i| sources.contains(&i.id())) {
         feed(&mut h, item);
     }
     let named = above

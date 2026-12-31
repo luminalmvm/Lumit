@@ -21,6 +21,9 @@ Future<List<String>> forgetComputer({required String name}) =>
 Future<void> pickedFiles({required List<String> paths}) =>
     BridgeLib.instance.api.crateApiConnectionsPickedFiles(paths: paths);
 
+bool mayOpen({required String path}) =>
+    BridgeLib.instance.api.crateApiConnectionsMayOpen(path: path);
+
 Future<List<String>> readableFiles({required List<String> paths}) =>
     BridgeLib.instance.api.crateApiConnectionsReadableFiles(paths: paths);
 

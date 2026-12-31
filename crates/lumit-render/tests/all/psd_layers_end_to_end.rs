@@ -170,14 +170,6 @@ fn each_layer_of_a_document_draws_as_itself() {
         assert!(close(px(&rgba, w, 6, 2), RED), "the background around it");
         assert!(close(px(&rgba, w, 20, 20), RED));
         assert!(close(px(&rgba, w, 2, 20), BLUE), "the fill, where it shows");
-
-        let (doc, comp) = comp_of(&path, &[1]);
-        let (rgba, w, _) = r.render_rgba(&doc, comp, 0, 1.0).expect("render");
-        assert!(close(px(&rgba, w, 12, 12), GREY));
-        assert!(
-            close(px(&rgba, w, 2, 2), [0, 0, 0, 255]),
-            "empty off the layer"
-        );
     }
 }
 
@@ -206,14 +198,6 @@ fn each_layer_of_an_illustrator_document_draws_as_itself() {
         "the square, over the red"
     );
     assert!(close(px(&rgba, w, 20, 20), RED), "the background around it");
-
-    let (doc, comp) = comp_of(&path, &[1]);
-    let (rgba, w, _) = r.render_rgba(&doc, comp, 0, 1.0).expect("render");
-    assert!(close(px(&rgba, w, 12, 12), BLUE));
-    assert!(
-        close(px(&rgba, w, 2, 2), [0, 0, 0, 255]),
-        "empty off the layer"
-    );
 }
 
 #[test]

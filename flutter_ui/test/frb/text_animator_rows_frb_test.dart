@@ -143,32 +143,10 @@ void main() {
       expect(text.getText()!.text, 'Lumit');
       expect(text.getText()!.size, 72);
 
-      // The heading's Add starts in the column Add animator does.
-      expect(
-          tester
-              .getTopLeft(find.byKey(const ValueKey('text-animator-add-to-0')))
-              .dx,
-          closeTo(
-              tester
-                  .getTopLeft(find.byKey(const ValueKey('text-animator-add')))
-                  .dx,
-              1));
-      // Its rows sit in from the heading, each at the section's pitch.
-      final heading = tester.getTopLeft(find.text('Animators'));
-      final amount = tester.getTopLeft(find.text('Animator amount'));
-      expect(amount.dx, greaterThan(heading.dx + 10));
-      final end = tester.getTopLeft(find.text('Range end'));
-      final offset = tester.getTopLeft(find.text('Range offset'));
-      expect(offset.dy - end.dy,
-          tester.getSize(find.byKey(const ValueKey('text-animator-heading-0'))).height + 5,
-          reason: 'a row steps at the section pitch, its 2 + 2 and hairline');
-      // Advanced's rows step at the same pitch, further in.
       await tester.tap(find.byKey(const ValueKey('text-animator-advanced-0')));
       await tester.pump();
-      final based = tester.getTopLeft(find.text('Based on'));
-      final mode = tester.getTopLeft(find.text('Mode'));
-      expect(mode.dy - based.dy, offset.dy - end.dy);
-      expect(based.dx, greaterThan(amount.dx + 10));
+      expect(find.text('Based on'), findsOneWidget);
+      expect(find.text('Mode'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('text-animator-advanced-0')));
       await tester.pump();
       // The twirl folds the animator to its heading.

@@ -11,6 +11,7 @@ import 'colour.dart';
 import 'composition.dart';
 import 'connections.dart';
 import 'cut.dart';
+import 'cut/place.dart';
 import 'cut/transcript.dart';
 import 'effect.dart';
 import 'extensions.dart';
@@ -21,10 +22,12 @@ import 'grade_memories.dart';
 import 'grade_shared.dart';
 import 'import.dart';
 import 'layer.dart';
+import 'layer/property_edit.dart';
 import 'layer_source.dart';
 import 'multicam/make.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
+import 'palettes.dart';
 import 'project_item.dart';
 import 'script.dart';
 import 'share.dart';
@@ -32,6 +35,8 @@ import 'shell.dart';
 import 'solid.dart';
 import 'state.dart';
 import 'template/library.dart';
+import 'template/library_source.dart';
+import 'timeline_preset.dart';
 import 'transcript.dart';
 import 'vector.dart';
 
@@ -194,17 +199,23 @@ class BridgePackResult {
   /// How many it was asked to carry and does not, because their file could
   /// not be found or read. They stay as they were, referenced by path.
   final int leftOut;
+  final String? kept;
 
   const BridgePackResult({
     required this.path,
     required this.cancelled,
     required this.packed,
     required this.leftOut,
+    this.kept,
   });
 
   @override
   int get hashCode =>
-      path.hashCode ^ cancelled.hashCode ^ packed.hashCode ^ leftOut.hashCode;
+      path.hashCode ^
+      cancelled.hashCode ^
+      packed.hashCode ^
+      leftOut.hashCode ^
+      kept.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -214,7 +225,8 @@ class BridgePackResult {
           path == other.path &&
           cancelled == other.cancelled &&
           packed == other.packed &&
-          leftOut == other.leftOut;
+          leftOut == other.leftOut &&
+          kept == other.kept;
 }
 
 /// How much of the project's footage its `.lum` carries, for the File menu's
@@ -257,6 +269,7 @@ class BridgeSwatch {
   final double b;
   final double a;
   final String name;
+  final UuidValue? id;
 
   const BridgeSwatch({
     required this.r,
@@ -264,11 +277,17 @@ class BridgeSwatch {
     required this.b,
     required this.a,
     required this.name,
+    this.id,
   });
 
   @override
   int get hashCode =>
-      r.hashCode ^ g.hashCode ^ b.hashCode ^ a.hashCode ^ name.hashCode;
+      r.hashCode ^
+      g.hashCode ^
+      b.hashCode ^
+      a.hashCode ^
+      name.hashCode ^
+      id.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -279,7 +298,8 @@ class BridgeSwatch {
           g == other.g &&
           b == other.b &&
           a == other.a &&
-          name == other.name;
+          name == other.name &&
+          id == other.id;
 }
 
 /// How an unpack ended.
@@ -397,6 +417,14 @@ class ProjectReference {
   String autosave({required String projectPath, required int keep}) =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceAutosave(
           that: this, projectPath: projectPath, keep: keep);
+
+  PropertyEdit beginPropertyEdit({int? revision}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceBeginPropertyEdit(
+          that: this, revision: revision);
+
+  List<FootageReference> beginTimelineDrop({required PendingMedia pending}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceBeginTimelineDrop(
+          that: this, pending: pending);
 
   /// Begin an undo group: everything committed until [`Self::end_undo_group`]
   /// becomes **one** undo step (docs/07 §4.7).
@@ -559,6 +587,10 @@ class ProjectReference {
         that: this,
       );
 
+  List<BridgeCompositionKind> compositionKinds({List<UuidValue>? items}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceCompositionKinds(
+          that: this, items: items);
+
   Future<void> connectComputer({required String name}) => BridgeLib.instance.api
       .crateApiProjectProjectReferenceConnectComputer(that: this, name: name);
 
@@ -570,15 +602,10 @@ class ProjectReference {
       .instance.api
       .crateApiProjectProjectReferenceConvertFiles(that: this, files: files);
 
-  /// Correct words, across any number of items, as one undo step. Each
-  /// edit puts `texts` where `remove` words from `at` were: the same number
-  /// keep their times, speaker and paragraph, any other number is spread
-  /// over the stretch of those that changed, and no texts takes them out of the
-  /// transcript. The media is never touched. Several edits to one item are
-  /// read against the transcript as it stands, so they must not overlap.
-  void correctWords({required List<BridgeWordsEdit> edits}) => BridgeLib
-      .instance.api
-      .crateApiProjectProjectReferenceCorrectWords(that: this, edits: edits);
+  Future<BridgeCorrection> correctWords(
+          {required List<BridgeWordsEdit> edits}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceCorrectWords(
+          that: this, edits: edits);
 
   /// A new group with nothing in its grades yet, and `shots` in it, each
   /// leaving any group it was in. Answers its id.
@@ -712,12 +739,14 @@ class ProjectReference {
   Future<BridgeImported> importFiles(
           {required List<String> paths,
           required List<String> bins,
+          UuidValue? parent,
           BridgeAiImport? aiImport,
           RustStreamSink<double>? onProgress}) =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceImportFiles(
           that: this,
           paths: paths,
           bins: bins,
+          parent: parent,
           aiImport: aiImport,
           onProgress: onProgress);
 
@@ -878,6 +907,11 @@ class ProjectReference {
       BridgeLib.instance.api.crateApiProjectProjectReferenceNewNodeGraph(
           that: this, name: name, settings: settings);
 
+  CompositionReference newTimeline(
+          {required String name, BridgeCompSettings? settings}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceNewTimeline(
+          that: this, name: name, settings: settings);
+
   /// The name a comp made right now would get, if nobody typed one — "Comp 3"
   /// when the project holds two. What the New composition dialog puts in its
   /// Name field before the user touches it, so the field shows the same name
@@ -903,6 +937,10 @@ class ProjectReference {
       BridgeLib.instance.api.crateApiProjectProjectReferenceNoteCleanExit(
         that: this,
       );
+
+  void notePlayhead({required UuidValue comp, required int frame}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceNotePlayhead(
+          that: this, comp: comp, frame: frame);
 
   /// The project's notes, empty when it has none.
   String notes() => BridgeLib.instance.api.crateApiProjectProjectReferenceNotes(
@@ -980,6 +1018,20 @@ class ProjectReference {
       BridgeLib.instance.api.crateApiProjectProjectReferencePlaceTemplate(
           that: this, path: path, folder: folder);
 
+  bool pointLinksAt({required UuidValue palette}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferencePointLinksAt(
+          that: this, palette: palette);
+
+  Future<BridgeLibraryPreview> previewLibraryAsset(
+          {required String path, required bool package}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferencePreviewLibraryAsset(
+          that: this, path: path, package: package);
+
+  List<BridgePalette> projectPalettes() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceProjectPalettes(
+        that: this,
+      );
+
   /// The project's colour shelf, in the order the colours were kept.
   ///
   /// Empty for a project nobody has kept a colour in. The picker reads this
@@ -993,6 +1045,12 @@ class ProjectReference {
   void redo() => BridgeLib.instance.api.crateApiProjectProjectReferenceRedo(
         that: this,
       );
+
+  void rememberEditPlayhead(
+          {required UuidValue comp, required int before, required int after}) =>
+      BridgeLib.instance.api
+          .crateApiProjectProjectReferenceRememberEditPlayhead(
+              that: this, comp: comp, before: before, after: after);
 
   void renameGradeGroup({required UuidValue group, required String name}) =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceRenameGradeGroup(
@@ -1018,6 +1076,11 @@ class ProjectReference {
           {required String projectPath, RustStreamSink<double>? onProgress}) =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceRestoreJournal(
           that: this, projectPath: projectPath, onProgress: onProgress);
+
+  Future<BridgeRecovery> restoreNeverSaved(
+          {required bool autosave, RustStreamSink<double>? onProgress}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceRestoreNeverSaved(
+          that: this, autosave: autosave, onProgress: onProgress);
 
   int revision() =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceRevision(
@@ -1165,6 +1228,10 @@ class ProjectReference {
   /// and saved in the `.lum`. The same text again is no edit.
   void setNotes({required String notes}) => BridgeLib.instance.api
       .crateApiProjectProjectReferenceSetNotes(that: this, notes: notes);
+
+  void setProjectPalettes({required List<BridgePalette> palettes}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceSetProjectPalettes(
+          that: this, palettes: palettes);
 
   /// Replace the colour shelf whole — which is how a colour is kept and how
   /// one is forgotten (`Op::SetProjectSwatches`).
@@ -1590,11 +1657,10 @@ class ProjectReference {
   /// against them, to be opened as copies. Each is a project of its own,
   /// and opening it joins nothing. Empty when there are none.
   ///
-  /// There are two at most. The first return that holds or drops
-  /// anything writes one, and it is left alone from then: it alone has
-  /// what that return dropped. Each such return after it writes the
-  /// other, over the one before. So the list is the latest return and
-  /// the earliest the person has not dealt with. A file is written
+  /// There are ten at most. Each return that holds or drops anything
+  /// writes one, and it is left alone from then: it alone has what that
+  /// return dropped. Once there are ten, each such return after writes
+  /// over the one before. A file is written
   /// before its `Back` is said, and they stay, across Lumit closing,
   /// until [`Self::share_return_copy_forget`]. They are in Lumit's own
   /// folder, so each wants saving somewhere else. Footage packed into
@@ -1660,6 +1726,11 @@ class ProjectReference {
   /// Stop Blender on any file no item of this project names any more.
   void stopUnusedBlenders() =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceStopUnusedBlenders(
+        that: this,
+      );
+
+  (UuidValue, int)? takeHistoryPlayhead() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceTakeHistoryPlayhead(
         that: this,
       );
 
@@ -1748,6 +1819,18 @@ class ProjectReference {
   /// to work cannot quietly ship the small picture.
   bool useProxies() =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceUseProxies(
+        that: this,
+      );
+
+  List<UuidValue> usedItemIds() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceUsedItemIds(
+        that: this,
+      );
+
+  /// The stretches of each item that compositions show, in seconds of the
+  /// item's own time.
+  Future<List<BridgeUsedRange>> usedRanges() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceUsedRanges(
         that: this,
       );
 

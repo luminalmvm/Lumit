@@ -42,18 +42,8 @@ void main() {
     expect(bouncePresetOf(freshSelector()), BouncePreset.none);
   });
 
-  test('Range rows fold Based on, Mode, Shape and the eases under Advanced',
-      () {
+  test('Seed shows only with Randomize order', () {
     final items = selectorItemsOf(freshSelector(), 0);
-    final open = [
-      for (final i in items)
-        if (!i.advanced)
-          switch (i) {
-            SelectorValueItem(:final value) => value.name,
-            SelectorSettingItem(:final setting) => setting.name,
-          },
-    ];
-    expect(open, ['selector', 'rangeStart', 'rangeEnd', 'rangeOffset']);
     // Seed only with Randomize order.
     expect(
         items.whereType<SelectorSettingItem>().map((i) => i.setting),

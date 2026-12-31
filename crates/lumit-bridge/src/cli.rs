@@ -40,11 +40,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use host::Headless;
-use lumit_core::time::CompTime;
 use lumit_render::export::ExportSpec;
 use lumit_script::{script::Limits, script::RunOptions, ExportState, Host};
 use uuid::Uuid;
 
+use crate::api::composition::{ranges::clock_of, BridgeCompClock};
 use crate::api::export::{BridgeCaptionsOut, BridgeExportSpec};
 
 const HELP: &str = "\
@@ -71,11 +71,12 @@ export     Export comps of a project, by default as an H.264 mp4 with sound.
   --all-comps  Every comp in the project.
   --preset     A saved export preset, by the name Lumit's Export window shows.
   --spec       A JSON file holding the export settings of one preset.
-  --range      The frames to export, first and last, such as 0-119. Without it,
-               the work area, or the whole comp when there is none.
+  --range      The frames to export, first and last, such as 0-119, as the ruler
+               counts them. Without it, the work area, or the whole comp when
+               there is none.
   --captions   What happens to caption layers: burn draws them into the picture,
                srt or vtt writes them in a file beside it, and embed carries
-               them inside an mp4 or mov. Without it, the preset's choice.
+               them inside an mp4, mov or mkv. Without it, the preset's choice.
   --out        The file to write. With several comps, the folder they go in.
                Without it, beside the project, named as Lumit's Export window
                names them, never over a file.
@@ -183,7 +184,10 @@ enum Save {
 pub extern "C" fn lumit_cli_main() -> i32 {
     // A panic has already been told on standard error, and is a failure
     // like any other. It must not unwind into the launcher.
-    std::panic::catch_unwind(main).unwrap_or(1)
+    std::panic::catch_unwind(|| lumit_render::drawing_thread::within(main))
+        .ok()
+        .flatten()
+        .unwrap_or(1)
 }
 
 fn main() -> i32 {
@@ -575,6 +579,34 @@ fn note_unreadable_frames() {
     }
 }
 
+fn beside(saved: Option<&Path>, project: &Path) -> PathBuf {
+    saved
+        .and_then(Path::parent)
+        .or_else(|| project.parent())
+        .map(Path::to_path_buf)
+        .unwrap_or_default()
+}
+
+fn out_folder(
+    saved: Option<&Path>,
+    project: &Path,
+    how: &Export,
+    several: bool,
+) -> Result<PathBuf, String> {
+    match &how.out {
+        Some(out) if several => {
+            if !out.is_dir() {
+                return Err(format!(
+                    "With several comps, --out is the folder they go in, and {} is not one.",
+                    out.display()
+                ));
+            }
+            Ok(std::path::absolute(out).unwrap_or_else(|_| out.clone()))
+        }
+        _ => Ok(beside(saved, project)),
+    }
+}
+
 fn export(project: &Path, how: Export) -> Result<(), String> {
     if let Some(format) = vector::format_of(&how) {
         if how.spec.is_some() {
@@ -592,8 +624,8 @@ fn export(project: &Path, how: Export) -> Result<(), String> {
     let stop = interrupt::stop_flag();
     // The preset first, so a misspelt name is heard before the project opens.
     let mut settings = match (&how.preset, &how.spec) {
-        (Some(name), _) => crate::export::preset_get(name).ok_or_else(|| {
-            let names: Vec<String> = crate::export::preset_list()
+        (Some(name), _) => crate::export::preset_get(name, None).ok_or_else(|| {
+            let names: Vec<String> = crate::export::preset_list(None, "", &|| false)
                 .into_iter()
                 .map(|p| p.name)
                 .collect();
@@ -607,6 +639,9 @@ fn export(project: &Path, how: Export) -> Result<(), String> {
             .ok_or("This build of Lumit cannot export.")?,
     };
     settings.captions = how.captions.unwrap_or(settings.captions);
+    if let Some(out) = how.out.as_ref().filter(|out| !out.is_dir()) {
+        crate::export::pairs::settle(&mut settings, out);
+    }
     if let Some(data) = &how.data {
         return rows::export(project, &how, data, &settings);
     }
@@ -614,23 +649,7 @@ fn export(project: &Path, how: Export) -> Result<(), String> {
     // Extension effects draw in an export as they do in Lumit.
     crate::api::extensions::register_effects();
     let comps = chosen_comps(&host, &how)?;
-    let beside = host
-        .path()
-        .and_then(|p| p.parent().map(Path::to_path_buf))
-        .or_else(|| project.parent().map(Path::to_path_buf))
-        .unwrap_or_default();
-    let folder = match &how.out {
-        Some(out) if comps.len() > 1 => {
-            if !out.is_dir() {
-                return Err(format!(
-                    "With several comps, --out is the folder they go in, and {} is not one.",
-                    out.display()
-                ));
-            }
-            std::path::absolute(out).unwrap_or_else(|_| out.clone())
-        }
-        _ => beside,
-    };
+    let folder = out_folder(host.path().as_deref(), project, &how, comps.len() > 1)?;
     let mut failed = 0;
     for (comp, name) in &comps {
         if stop.load(Ordering::Relaxed) {
@@ -705,8 +724,7 @@ fn export_name(dir: &Path, settings: &BridgeExportSpec, name: &str) -> PathBuf {
     } else {
         template
     };
-    let file = crate::api::export::export_preset(settings.preset.clone(), name.into(), template)
-        .default_name;
+    let file = crate::export::names::export_default_file_name(&settings.preset, name, &template);
     let stem = file.strip_suffix(".mp4").unwrap_or(&file);
     let path = dir.join(stem).to_string_lossy().into_owned();
     let path = crate::export::with_format_extension(&path, &settings.codec);
@@ -722,6 +740,25 @@ fn export_name(dir: &Path, settings: &BridgeExportSpec, name: &str) -> PathBuf {
     }
 }
 
+fn frames_of(first: u64, last: u64, clock: BridgeCompClock) -> Result<(i64, i64), String> {
+    let within = |frame: u64| {
+        i64::try_from(frame)
+            .unwrap_or(i64::MAX)
+            .saturating_sub(clock.start_frame)
+    };
+    let (first, last) = (within(first), within(last));
+    if first < 0 || first >= clock.frames {
+        return Err(match clock.start_frame {
+            0 => format!("The comp has {} frames.", clock.frames),
+            start => format!(
+                "The comp runs from frame {start} to {}.",
+                start + clock.frames - 1
+            ),
+        });
+    }
+    Ok((first, last.saturating_add(1)))
+}
+
 fn export_one(
     host: &Headless,
     stop: &AtomicBool,
@@ -733,14 +770,16 @@ fn export_one(
     let doc = host.store().snapshot();
     let found = doc.comp(comp).ok_or("The comp has gone.")?;
     let mut settings = settings.clone();
+    if let Some(preset) = crate::export::preset_get(&settings.preset, Some(found)) {
+        settings = BridgeExportSpec {
+            captions: settings.captions,
+            codec: settings.codec,
+            ..preset
+        };
+    }
     if let Some((first, last)) = range {
-        let frames = found.frame_rate.frame_at(CompTime(found.duration.0));
-        if first >= u64::try_from(frames).unwrap_or(0) {
-            return Err(format!("The comp has {frames} frames."));
-        }
-        settings.range_start_frame = i64::try_from(first).unwrap_or(i64::MAX);
-        // The exporter's range stops short of its end.
-        settings.range_end_frame = i64::try_from(last).map_or(i64::MAX, |l| l.saturating_add(1));
+        let clock = clock_of(found);
+        (settings.range_start_frame, settings.range_end_frame) = frames_of(first, last, clock)?;
     }
     let spec = crate::export::to_export_spec(&settings, found.width, found.height)?;
     note!("Exporting {} to {}", found.name, file.display());
@@ -940,4 +979,22 @@ fn finish_exports(host: &Headless, stop: &AtomicBool, keep: bool) -> Result<(), 
         return Err(format!("The export failed: {}", failures.join("; ")));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_range_is_counted_as_the_ruler_counts_it() {
+        let clock = |start_frame| BridgeCompClock {
+            frames: 300,
+            start_frame,
+            trimmed: 0,
+        };
+        assert_eq!(frames_of(150, 249, clock(0)), Ok((150, 250)));
+        assert_eq!(frames_of(150, 249, clock(100)), Ok((50, 150)));
+        assert!(frames_of(99, 249, clock(100)).is_err());
+        assert!(frames_of(400, 401, clock(100)).is_err());
+    }
 }

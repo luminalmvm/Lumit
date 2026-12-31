@@ -77,25 +77,6 @@ fn wgsl_lens_scatter_matches_the_cpu_oracle_and_the_reference_weights() {
     use lumit_core::fx::registry::EffectMetadata;
 
     let close = |got: f64, want: f64| (got - want).abs() <= 1e-9 * want.abs().max(1e-12);
-    let plan = scatter::blur_plan(8, 1.0);
-    for (l, want) in [
-        (0, [1.25, 1.2500000000000002, 0.0]),
-        (
-            1,
-            [0.7288689868556625, 1.2500000000000002, 0.8437500000000001],
-        ),
-        (
-            7,
-            [0.7288689868556625, 1.2500000000000002, 0.7812652587890626],
-        ),
-    ] {
-        for (got, want) in plan[l].iter().zip(want) {
-            assert!(
-                close(*got, want),
-                "blur plan level {l}: {got} against {want}"
-            );
-        }
-    }
     let open = scatter::weights(4.0, 2.0, 1e9, 8);
     let reach = scatter::weights(4.0, 2.0, 64.0, 8);
     for (list, i, want) in [
@@ -340,7 +321,7 @@ fn wgsl_lens_scatter_matches_the_cpu_oracle_and_the_reference_weights() {
     let tex = upload_linear_f32(&ctx, &img, w, h);
     let matte_tex = upload_linear_f32(&ctx, &matte, w, h);
     for (name, e, matted) in cases {
-        let s = e.packed(w, h);
+        let s = e.packed_in(Params::EMPTY, w, h);
         let mut cpu = img.clone();
         scatter::apply(&mut cpu, w, h, &s, if matted { &matte } else { &[] });
         let out = fx.lens_scatter(

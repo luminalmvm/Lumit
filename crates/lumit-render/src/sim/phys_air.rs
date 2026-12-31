@@ -404,6 +404,20 @@ pub(super) fn evict_cold_half(ctx: &GpuContext) -> bool {
     with_store(ctx, |s| s.kept.evict_cold_half()).unwrap_or(false)
 }
 
+pub(super) fn start_again(ctx: &GpuContext) {
+    let _ = with_store(ctx, |s| {
+        s.kept.clear();
+        s.unspilled.clear();
+        s.live.clear();
+    });
+}
+
+pub(super) fn let_go_of_closed() {
+    if let Ok(mut stores) = STORES.lock() {
+        stores.retain(|s| s.card.strong_count() > 0);
+    }
+}
+
 pub(super) fn clear_kept() {
     if let Ok(mut stores) = STORES.lock() {
         for s in stores.iter_mut() {

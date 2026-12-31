@@ -219,7 +219,7 @@ class _ClipFadePopoverState extends State<_ClipFadePopover> {
 
   void _drag(Offset local) {
     final held = _dragging;
-    if (held == null) return;
+    if (held == null || !mounted) return;
     final point = _curveSpace(held.outgoing, local + _grip);
     final shape = customFadeShape(fadeCurveOf((held.outgoing ? _out : _in)!)
         .withHandle(
@@ -254,6 +254,10 @@ class _ClipFadePopoverState extends State<_ClipFadePopover> {
         if (_in != null) _in = shape;
       });
 
+  void _release() {
+    if (mounted) setState(() => _dragging = null);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
@@ -283,8 +287,8 @@ class _ClipFadePopoverState extends State<_ClipFadePopover> {
                 key: const ValueKey<String>('atl-fade-box'),
                 onPointerDown: (e) => _grab(e.localPosition),
                 onPointerMove: (e) => _drag(e.localPosition),
-                onPointerUp: (_) => setState(() => _dragging = null),
-                onPointerCancel: (_) => setState(() => _dragging = null),
+                onPointerUp: (_) => _release(),
+                onPointerCancel: (_) => _release(),
                 child: CustomPaint(
                   size: const Size(_popoverWidth, _boxSide + _marginY * 2),
                   painter: _FadeBoxPainter(

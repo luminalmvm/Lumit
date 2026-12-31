@@ -78,7 +78,7 @@ impl CompositionReference {
                     .iter()
                     .filter(|e| lumit_render::grade_lut::in_grade(e));
                 shots.push(BridgeShot {
-                    layer: reference,
+                    layer: reference.clone(),
                     clip: clip.map(|c| c.id),
                     name: name.to_owned(),
                     start_frame,
@@ -215,16 +215,15 @@ impl CompositionReference {
             cut_after(g.part_mut(part), node)?;
         }
         let scale = (f64::from(max_edge.max(1)) / f64::from(longest)).clamp(1e-4, 1.0) as f32;
-        Ok(
-            crate::render::thumbnail(&Arc::new(alone), self.id, frame, scale).map(
-                |(rgba, width, height)| BridgeRenderedFrame {
-                    frame,
-                    width,
-                    height,
-                    rgba,
-                },
-            ),
-        )
+        let alone = Arc::new(alone);
+        let asked = crate::render::asked::Asked::by(self.project_id());
+        let made = asked.during(|| crate::render::thumbnail(&alone, self.id, frame, scale));
+        Ok(made.map(|(rgba, width, height)| BridgeRenderedFrame {
+            frame,
+            width,
+            height,
+            rgba,
+        }))
     }
 
     /// The project as it stands, read under the lock and let go of at once.
@@ -399,25 +398,4 @@ pub(crate) fn frame_in_shot(
     let (start, end) =
         span(comp, layer, clip, &clock_of(comp, layer)).ok_or(BridgeError::NoClipThere)?;
     Ok(frame.clamp(start, end - 1))
-}
-
-/// The stack that holds `ids`: the layer's own, or the stack of the clip on
-/// it that holds the first of them, so a picked clip's grade is copied by its
-/// ids the way a layer's is.
-#[frb(ignore)]
-pub(crate) fn stack_holding(
-    effects: Vec<EffectInstance>,
-    kind: LayerKind,
-    ids: &[Uuid],
-) -> Vec<EffectInstance> {
-    if ids.is_empty() || effects.iter().any(|e| ids.contains(&e.id)) {
-        return effects;
-    }
-    match kind {
-        LayerKind::Sequence { clips } => clips
-            .into_iter()
-            .find(|c| c.effects.iter().any(|e| ids.contains(&e.id)))
-            .map_or(effects, |c| c.effects),
-        _ => effects,
-    }
 }

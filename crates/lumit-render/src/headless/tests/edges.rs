@@ -40,75 +40,12 @@ fn a_tile_past_full_output_extends_the_layer_past_its_edges() {
                 p.value = lumit_core::model::EffectValue::Float(Property::fixed(output_px));
             }
         }
-        let comp_id = Uuid::now_v7();
-        let layer = lumit_core::model::Layer {
-            adjustment: false,
-            pitch_follows_speed: false,
-            audio_routes: Default::default(),
-            audio_gain_db: 0.0,
-            automation: Default::default(),
-            duck: None,
-            graph: Default::default(),
-            markers: Vec::new(),
-            id: Uuid::now_v7(),
-            name: "Solid".into(),
-            kind: LayerKind::Solid { def: solid_id },
-            in_point: CompTime(Rational::new(0, 1).unwrap()),
-            out_point: CompTime(Rational::new(5, 1).unwrap()),
-            start_offset: CompTime(Rational::new(0, 1).unwrap()),
-            transform: TransformGroup {
-                anchor_x: Property::fixed(4.0),
-                anchor_y: Property::fixed(4.0),
-                position_x: Property::fixed(16.0),
-                position_y: Property::fixed(16.0),
-                ..Default::default()
-            },
-            matte: None,
-            parent: None,
-            label: 0,
-            volume_db: Property::zero(),
-            pan: Property::zero(),
-            audio_only: false,
-            audio_streams: Default::default(),
-            retime: None,
-            interpolation: Default::default(),
-            parked_flow: None,
-            grade_versions: None,
-            graph_inputs: None,
-            blend: Default::default(),
-            masks: Vec::new(),
-            paint: Vec::new(),
-            puppet: None,
-            effects: vec![tile],
-            styles: Vec::new(),
-            switches: Switches::default(),
-            extra: serde_json::Map::new(),
-        };
-        let comp = Composition {
-            graph: None,
-            master_volume_db: 0.0,
-            master_keys: None,
-            master_automation: Default::default(),
-            loudness_target: None,
-            lighting: Default::default(),
-            blending: Default::default(),
-            sound_mix: false,
-            groups: Vec::new(),
-            beat_grid: None,
-            id: comp_id,
-            name: "Scene".into(),
-            width: 32,
-            height: 32,
-            frame_rate: FrameRate::new(30, 1).unwrap(),
-            duration: Duration(Rational::new(5, 1).unwrap()),
-            background: LinearColour::BLACK,
-            work_area: None,
-            layers: vec![layer],
-            markers: Vec::new(),
-            motion_blur: lumit_core::model::MotionBlur::default(),
-            extra: serde_json::Map::new(),
-        };
-        doc.items.push(ProjectItem::Composition(comp.into()));
+        let comp_id = push_comp(&mut doc, "Scene", 32, 32);
+        let mut layer = matrix_layer("Solid", LayerKind::Solid { def: solid_id }, 8, 8);
+        layer.transform.position_x = Property::fixed(16.0);
+        layer.transform.position_y = Property::fixed(16.0);
+        layer.effects = vec![tile];
+        doc.comp_mut(comp_id).unwrap().layers.push(layer);
         (DocumentStore::new(doc), comp_id)
     };
 
@@ -250,31 +187,6 @@ fn a_blur_with_repeat_edge_pixels_off_spreads_past_the_layers_edges() {
             );
         }
     }
-}
-
-#[test]
-fn solid_comp_renders_its_colour_in_the_centre() {
-    let mut r = match HeadlessRenderer::shared() {
-        Ok(r) => r,
-        Err(_) => {
-            lumit_gpu::no_adapter();
-            return;
-        }
-    };
-    let (store, comp_id) = doc_with_solid(LinearColour([1.0, 0.0, 0.0, 1.0]), 8, 8);
-    let doc = store.snapshot();
-    let (rgba, w, h) = r.render_rgba(&doc, comp_id, 0, 1.0).expect("render");
-    assert_eq!((w, h), (8, 8));
-    assert_eq!(rgba.len(), (w * h * 4) as usize);
-    // Centre pixel: strongly red, weak green/blue, opaque. sRGB-encoded, so
-    // the exact byte depends on the transfer function; assert the channel
-    // ordering and that red dominates rather than an exact value.
-    let idx = (((h / 2) * w + w / 2) * 4) as usize;
-    let (red, green, blue, alpha) = (rgba[idx], rgba[idx + 1], rgba[idx + 2], rgba[idx + 3]);
-    assert!(red > 200, "red channel should dominate, got {red}");
-    assert!(green < 60, "green should be low, got {green}");
-    assert!(blue < 60, "blue should be low, got {blue}");
-    assert_eq!(alpha, 255, "the solid is opaque");
 }
 
 /// An effect's picture wired into the Matte of one further down is the

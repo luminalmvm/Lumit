@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use lumit_cache::ByteSized;
@@ -9,6 +10,7 @@ use lumit_core::model::TextDocument;
 use lumit_gpu::fx::words::{WordDraw, WordPicture, WordRegion, WordTint};
 use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
+use rayon::prelude::*;
 
 use super::{stamp_box, word_drawing, AuxSlot, GpuEffect, Tex};
 use crate::extrude::{name_of, Kept, Shelf};
@@ -65,6 +67,7 @@ impl<'a> Look<'a> {
         let name = serde_json::to_vec(doc).ok().map(|json| {
             let mut h = blake3::Hasher::new();
             h.update(b"word/1/");
+            h.update(&lumit_text::fonts::epoch().to_le_bytes());
             h.update(&json);
             h
         });
@@ -177,6 +180,10 @@ impl GpuEffect for TypeFill {
             .fold(0.0f32, f32::max)
             .max(1.0);
         let look = Look::of(doc);
+        let mut seen = HashMap::new();
+        let first: Vec<usize> = (words.iter().enumerate())
+            .map(|(i, word)| *seen.entry(word.as_str()).or_insert(i))
+            .collect();
         let sizes: Vec<f32> = words
             .iter()
             .map(|word| {
@@ -190,11 +197,10 @@ impl GpuEffect for TypeFill {
                 k.clamp(0.01, 64.0)
             })
             .collect();
-        let drawings: Vec<_> = words
-            .iter()
-            .zip(&sizes)
-            .map(|(word, k)| look.word(*k, 1.0, word).drawing)
+        let own: Vec<_> = (words.par_iter().zip(&sizes).zip(&first).enumerate())
+            .map(|(i, ((word, k), &of))| (i == of).then(|| look.word(*k, 1.0, word).drawing))
             .collect();
+        let drawings: Vec<_> = first.iter().filter_map(|&of| own[of].as_ref()).collect();
         let natural: Vec<f32> = drawings
             .iter()
             .map(|d| d.width as f32 / d.height.max(1) as f32)
@@ -224,34 +230,34 @@ impl GpuEffect for TypeFill {
             let fits = ((most / wide).log2() * 4.0).floor();
             (stretch.log2() * 4.0).round().min(fits).clamp(-16.0, 24.0) as i32
         };
-        let mut set: Vec<((usize, i32), Word)> = Vec::new();
+        let name = |piece: &Piece| Some((*first.get(piece.word)?, step(piece)));
+        let mut names: Vec<(usize, i32)> = Vec::new();
+        for name in pieces.iter().filter_map(name) {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        let set: Vec<((usize, i32), Word)> = names
+            .into_par_iter()
+            .map(|(of, step)| {
+                let word = look.word(sizes[of], 2f32.powf(step as f32 / 4.0), &words[of]);
+                ((of, step), word)
+            })
+            .filter(|(_, word)| !word.drawing.px.is_empty())
+            .collect();
         let mut draws: Vec<WordDraw> = Vec::new();
         for piece in &pieces {
-            let (Some(word), Some(k)) = (words.get(piece.word), sizes.get(piece.word)) else {
+            let named = name(piece);
+            let Some(at) = set.iter().position(|(n, _)| named == Some(*n)) else {
                 continue;
             };
-            let name = (piece.word, step(piece));
-            let at = match set.iter().position(|(n, _)| *n == name) {
-                Some(at) => at,
-                None => {
-                    let word = look.word(*k, 2f32.powf(name.1 as f32 / 4.0), word);
-                    if word.drawing.px.is_empty() {
-                        continue;
-                    }
-                    set.push((name, word));
-                    set.len() - 1
+            let placed = Placed::boxed(&set[at].1.drawing, piece.rect, None).map(|p| {
+                if down {
+                    p.clipped_y(piece.clip)
+                } else {
+                    p.clipped_x(piece.clip)
                 }
-            };
-            let placed = set
-                .get(at)
-                .and_then(|(_, word)| Placed::boxed(&word.drawing, piece.rect, None))
-                .map(|p| {
-                    if down {
-                        p.clipped_y(piece.clip)
-                    } else {
-                        p.clipped_x(piece.clip)
-                    }
-                });
+            });
             draws.extend(placed.map(|p| word_draw(at, &p)));
         }
         let pictures: Vec<_> = set.iter().map(|(_, word)| word.picture()).collect();

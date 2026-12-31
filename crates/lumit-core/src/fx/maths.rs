@@ -9,6 +9,11 @@ pub fn whole_and_part(r: f32) -> (f32, f32) {
     (r.floor(), r - r.floor())
 }
 
+pub(crate) fn smoothstep(lo: f32, hi: f32, x: f32) -> f32 {
+    let t = ((x - lo) / (hi - lo)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// The **constant-luminance** hue-rotation matrix for `deg` degrees, row-major
 /// (docs/08 §3.17). Rec.709 luma weights keep perceived brightness fixed as the
 /// hue turns — the standard SVG `feColorMatrix` hue-rotate — so this is the Hue
@@ -388,6 +393,40 @@ pub fn shake_mb_offsets(amount: f64, count: usize) -> impl Iterator<Item = f64> 
     (0..count).map(move |k| (k as f64 / last - 0.5) * window)
 }
 
+pub fn shake_spread_evenly(offsets: &mut [f64], even: f64, pose: impl Fn(f64) -> [f64; 4]) {
+    const STEPS: usize = 256;
+    let [first, .., last] = *offsets else {
+        return;
+    };
+    let at = |k: usize| first + (last - first) * (k as f64 / STEPS as f64);
+    let mut along = [0.0; STEPS + 1];
+    let mut was = pose(first);
+    for k in 1..=STEPS {
+        let now = pose(at(k));
+        let moved: f64 = now.iter().zip(was).map(|(a, b)| (a - b).powi(2)).sum();
+        along[k] = along[k - 1] + moved.sqrt();
+        was = now;
+    }
+    let total = along[STEPS];
+    if !total.is_finite() || total <= 0.0 {
+        return;
+    }
+    let (gaps, mut k) = ((offsets.len() - 1) as f64, 1);
+    for (i, offset) in offsets.iter_mut().enumerate() {
+        let want = total * i as f64 / gaps;
+        while k < STEPS && along[k] < want {
+            k += 1;
+        }
+        let step = along[k] - along[k - 1];
+        let part = match step > 0.0 {
+            true => ((want - along[k - 1]) / step).clamp(0.0, 1.0),
+            false => 0.0,
+        };
+        let spread = at(k - 1) + (at(k) - at(k - 1)) * part;
+        *offset += (spread - *offset) * even;
+    }
+}
+
 /// A 32-bit avalanche mixer, in the same five-line-portability spirit as
 /// [`splitmix64`] above (public-domain "splitmix32" shape: golden-ratio
 /// increment, xorshift/multiply/xorshift finalisation) — Glitch's per-block
@@ -482,8 +521,8 @@ pub fn rgb_split_offset(amount_px: f32, angle_deg: f32) -> (f32, f32) {
 /// The most aperture blades the depth-of-field polygon test carries (docs/08
 /// §3.22). Bounds the per-tap loop and the kernel uniform's normal array, and is
 /// the hard ceiling on the effect's Blades parameter.
-/// `lumit_gpu::fx::dof::MAX_BLADES` mirrors it, pinned by a test there (lumit-core is
-/// only a dev-dependency of that crate).
+/// `lumit_gpu::fx::dof::MAX_BLADES` mirrors it, held equal by the array types
+/// (lumit-core is only a dev-dependency of that crate).
 pub const MAX_BLADES: usize = 8;
 
 /// The depth-of-field aperture's geometry (docs/08 §3.22): the outward unit

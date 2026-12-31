@@ -4,10 +4,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use uuid::Uuid;
 
+use super::analysis::{ClipAnalyses, ClipAnalysisWork};
 use super::bake::{job_bake, volume_bake};
-use super::graph::Cancelled;
+use super::graph::GraphError;
 use super::jobs::{AudioChain, AudioJob, Retimed};
 use super::mixdown::{buses, dry_run, place};
+use super::rack_stream::{sounds, ClipProcessing, NodeRack};
 use super::stage::{in_a_bus, RunOf};
 
 /// What the racks made of each job the last time a plan was built, so the next
@@ -15,13 +17,10 @@ use super::stage::{in_a_bus, RunOf};
 ///
 /// # In plain terms
 ///
-/// A rack on a clip is run over the clip's whole span when the plan is built,
-/// and the plan is built again after every edit. Without this a cut with a
-/// rack on two hundred clips ran two hundred racks for every trim anywhere.
 /// A bake depends only on the stretch of file it was given, where that sits
-/// on the timeline, and the racks themselves, so a job that matches the last
-/// build on all three is handed the same sound back. A node's rack that has
-/// to hear its whole input is kept the same way, by what it heard.
+/// on the timeline, and the racks themselves. A rack that needs its whole
+/// input is kept the same way, by what it heard. Streaming inserts keep the
+/// original source and use the rack thread during playback.
 ///
 /// Holds what the last plan held and no more: a build takes what it can use
 /// and leaves behind only what it used. A build that is stopped leaves it as
@@ -33,6 +32,9 @@ pub struct RackBakes {
     /// Whatever else the racks' answers depend on that the keys cannot see:
     /// the caller's own stamp, and a changed one empties the lot.
     pub(super) stamp: u64,
+    pub(super) analyses: ClipAnalyses,
+    pub(super) defer_analysis: bool,
+    pub(super) preview: Option<Arc<super::rack_preview::RackPreview>>,
     pub soon: Option<i64>,
     pub stand_ins: bool,
     pub(super) faders: Vec<(super::graph::FaderKey, lumit_audio::plan::Fader, u64)>,
@@ -99,7 +101,32 @@ pub(super) struct WholeKey {
     pub heard: [u8; 32],
 }
 
+pub(super) struct PlacedAudio {
+    pub clips: Vec<PlacedClip>,
+    pub racks: Vec<(usize, NodeRack)>,
+}
+
 impl RackBakes {
+    pub fn set_preview(&mut self, preview: Arc<super::rack_preview::RackPreview>) {
+        self.preview = Some(preview);
+    }
+    pub fn defer_clip_analysis(&mut self, defer: bool) {
+        self.defer_analysis = defer;
+    }
+
+    #[cfg(test)]
+    pub fn clip_analysis_pending(&self) -> bool {
+        self.analyses.pending()
+    }
+
+    pub fn clear_clip_analysis(&mut self) {
+        self.analyses = ClipAnalyses::default();
+    }
+
+    pub fn take_clip_analysis(&mut self) -> ClipAnalysisWork {
+        self.analyses.take_work()
+    }
+
     /// Forget every bake unless `stamp` is the one they were made under. The
     /// caller folds in what a rack's sound depends on beyond the job itself,
     /// which today is the list of plugins switched off for now.
@@ -107,6 +134,7 @@ impl RackBakes {
         if self.stamp != stamp {
             self.held.clear();
             self.whole.clear();
+            self.clear_clip_analysis();
             self.stamp = stamp;
         }
     }
@@ -135,29 +163,30 @@ impl RackBakes {
 ///
 /// `cancel` stops it between jobs and between rack blocks; the bakes are then
 /// left as they were.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn place_clips(
     jobs: &[AudioJob],
+    comp: Uuid,
     source_of: &dyn Fn(&AudioJob) -> Option<Arc<Source>>,
     node_of: &dyn Fn(Uuid) -> u16,
     rate: u32,
     offline: bool,
     bakes: &mut RackBakes,
     cancel: &AtomicBool,
-) -> Result<Vec<PlacedClip>, Cancelled> {
+) -> Result<PlacedAudio, GraphError> {
     let stopped = || cancel.load(Ordering::Relaxed);
-    let sourced: Vec<(Arc<Source>, &AudioJob)> = jobs
-        .iter()
-        .filter_map(|job| Some((source_of(job).filter(|s| s.rate() == rate)?, job)))
-        .collect();
+    let sourced = super::nested::sources(jobs, source_of, rate, offline, bakes, cancel)?;
     let mut kept: Vec<(BakeKey, Baked)> = Vec::new();
     let give_back = |bakes: &mut RackBakes, kept: Vec<(BakeKey, Baked)>| {
         bakes.held.extend(kept);
-        Err(Cancelled)
+        Err(GraphError::Cancelled)
     };
     let mut clips = Vec::with_capacity(sourced.len());
+    let mut racks = Vec::new();
+    bakes.analyses.begin();
     let staged = buses(&sourced, rate, offline, cancel);
     if stopped() {
-        return Err(Cancelled);
+        return Err(GraphError::Cancelled);
     }
     let mut staged = staged.into_iter().peekable();
     for (index, (source, job)) in sourced.iter().enumerate() {
@@ -188,6 +217,31 @@ pub(super) fn place_clips(
             }
             continue;
         }
+        let streamed = job
+            .clip_chain
+            .as_ref()
+            .filter(|chain| job.chain.is_none() && chain.comp == comp && sounds(&chain.effects))
+            .and_then(|chain| {
+                let rack = NodeRack::new(Arc::clone(chain), bakes.stamp)
+                    .with_preview(bakes.preview.clone());
+                let processing = rack.clip_processing(rate, offline, job.retime.is_none());
+                (!matches!(processing, ClipProcessing::Bake)).then_some((rack, processing))
+            });
+        let dry;
+        let skip_clip_bake = streamed.is_some()
+            || job
+                .clip_chain
+                .as_ref()
+                .is_some_and(|chain| !sounds(&chain.effects));
+        let job = if skip_clip_bake {
+            dry = AudioJob {
+                clip_chain: None,
+                ..(*job).clone()
+            };
+            &dry
+        } else {
+            job
+        };
         // A retimed job is worked out ahead like a racked one, since the
         // file can't be read straight off at its speed.
         let racked = job.chain.is_some() || job.clip_chain.is_some() || job.retime.is_some();
@@ -260,6 +314,16 @@ pub(super) fn place_clips(
             None => (Arc::clone(source), start_frame, src_start, len),
         };
         let (gain, envelope) = volume_bake(job, start_frame, len, rate);
+        if let Some((mut rack, processing)) = streamed {
+            if let ClipProcessing::Prepare(id, processor) = processing {
+                let stamp = bakes.stamp ^ crate::voice::stamp();
+                let analysis = bakes
+                    .analyses
+                    .need(id, processor, &source, src_start, len, stamp, offline);
+                rack = rack.with_analysis(id, start_frame, analysis);
+            }
+            racks.push((clips.len(), rack));
+        }
         clips.push(PlacedClip {
             source,
             start_frame,
@@ -272,5 +336,5 @@ pub(super) fn place_clips(
         });
     }
     bakes.held = kept;
-    Ok(clips)
+    Ok(PlacedAudio { clips, racks })
 }

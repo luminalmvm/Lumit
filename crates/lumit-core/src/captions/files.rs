@@ -116,7 +116,8 @@ pub(super) fn clean(line: &str) -> String {
         plain.push_str(&rest[..at]);
         let (open, after) = rest[at..].split_at(1);
         let close = if open == "{" {
-            after.find('}')
+            let tag = after.starts_with('\\') || after.chars().nth(1) == Some(':');
+            after.find('}').filter(|_| tag)
         } else if after.starts_with(|c: char| c.is_alphabetic() || c == '/') {
             after.find('>')
         } else {
@@ -216,9 +217,6 @@ fn split_words(typed: &str, words: &mut Vec<String>) {
     }
 }
 
-/// A caption from its lines and times, its words spread over it by length:
-/// a file without word timing still colours them in turn as it plays.
-///
 /// Lines that all start with a dash are one speaker each, and the dashes are
 /// put back when the caption is shown or written. `None` for no words at all.
 pub(super) fn cue_of_lines<S: AsRef<str>>(
@@ -253,7 +251,7 @@ pub(super) fn cue_of_lines<S: AsRef<str>>(
         return None;
     }
     let end = end.max(start);
-    let mut words: Vec<CueWord> = texts
+    let words = texts
         .into_iter()
         .map(|text| CueWord {
             text,
@@ -263,7 +261,8 @@ pub(super) fn cue_of_lines<S: AsRef<str>>(
             emphasis: false,
         })
         .collect();
-    spread(&mut words, start, end);
+    let mut extra = serde_json::Map::new();
+    extra.insert("untimed".into(), true.into());
     Some(Cue {
         start,
         end,
@@ -273,7 +272,7 @@ pub(super) fn cue_of_lines<S: AsRef<str>>(
         dashes,
         item: None,
         offset: None,
-        extra: serde_json::Map::new(),
+        extra,
     })
 }
 
@@ -331,12 +330,34 @@ pub(super) fn retime(cue: &mut Cue, moments: &[Moment], total: usize) {
             .unwrap_or(cue.end)
             .max(word.start);
     }
+    if cue.words.iter().all(|w| w.start < w.end) {
+        cue.extra.remove("untimed");
+    }
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::super::{srt, vtt};
+
+    #[test]
+    fn only_a_file_that_times_its_words_is_timed() {
+        let untimed = |name, text| {
+            let cues = super::super::read_file(name, text).unwrap();
+            cues[0].extra.contains_key("untimed")
+        };
+        let line = "Lumit <00:00:00.700>in <00:00:01.100>motion";
+        let web = format!("WEBVTT\n\n00:00:00.000 --> 00:00:02.000\n{line}\n");
+        assert!(!untimed("Talk.vtt", &web));
+        assert!(!untimed(
+            "Song.lrc",
+            "[00:00.00]<00:00.00>Lumit <00:00.70>in <00:01.10>motion\n[00:02.00]\n"
+        ));
+        assert!(untimed(
+            "Talk.srt",
+            "1\n00:00:00,000 --> 00:00:02,000\nLumit in motion\n"
+        ));
+    }
 
     #[test]
     fn a_file_written_and_read_back_says_the_same_at_the_same_times() {
@@ -448,9 +469,9 @@ mod tests {
 
     #[test]
     fn a_loose_bracket_is_not_a_tag() {
-        let loose = "1\n00:00:01,000 --> 00:00:02,000\nI <3 <b>you</b> {\\an8}{so\n";
+        let loose = "1\n00:00:01,000 --> 00:00:02,000\nI <3 <b>you</b> {\\an8}{sighs} {so\n";
         let read = super::super::read_file("Loose.srt", loose).unwrap();
-        assert_eq!(read[0].text(), "I <3 you {so");
+        assert_eq!(read[0].text(), "I <3 you {sighs} {so");
     }
 
     #[test]
@@ -489,12 +510,12 @@ mod tests {
 
         let auto = "WEBVTT\n\n00:00.000 --> 00:02.000\n \nhello<00:01.000> there\n\n\
                     00:02.000 --> 00:04.000\n- one <00:03.000>two\n- <00:03.500>three\n\n\
-                    00:04.000 --> 00:05.000\n<v Ann>Hi\n<v Bob>Hello\n";
+                    00:04.000 --> 00:05.000\n<v Ann>Hi\n<v.loud Bob Lee>Hello\n";
         let cues = read("Auto.vtt", auto);
         assert_eq!(starts(&cues[0]), [0.0, 1.0]);
         assert_eq!(starts(&cues[1]), [2.0, 3.0, 3.5]);
         assert_eq!(cues[1].lines(), ["- one two", "- three"]);
-        assert_eq!(cues[2].lines(), ["Ann: Hi", "Bob: Hello"]);
+        assert_eq!(cues[2].lines(), ["Ann: Hi", "Bob Lee: Hello"]);
 
         let nested = "<tt ttp:frameRate=\"24\" ttp:frameRateMultiplier=\"1000 1001\"><body>\
                       <div begin=\"10s\"><p><span begin=\"1s\" end=\"2s\">Hi</span></p>\

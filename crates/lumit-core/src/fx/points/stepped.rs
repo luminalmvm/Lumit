@@ -1,27 +1,8 @@
-//! Particulate with a Collide with layer, a flock or sparks: particles worked
-//! out frame by frame.
+//! What Particulate's simulation and Trails read from the document.
 //!
-//! # In plain terms
-//!
-//! The closed forms in [`super`] put a particle where it is by arithmetic, and
-//! that cannot know about a wall, a neighbour or a death. Once Collide with
-//! names a layer, or the particles flock or throw sparks, Particulate walks
-//! instead: each frame starts from the particles of the frame before,
-//! moves them on by one frame of the same forces, and then looks at what they
-//! hit on the way. A particle remembers where it was born and how it has been
-//! knocked about, so it can bounce, slide, stick or die.
-//!
-//! A frame is defined as **the walk from the layer's in point**, and every step
-//! reads its rows, its wires and the collider at that step's own time. Where
-//! the walk got to is kept every [`KEEP_EVERY`] frames and at the last frame
-//! drawn, so playing on is one step and scrubbing back is a few. Kept states
-//! are only ever a shortcut: a frame reached from one is the frame walked from
-//! the start, which is what lets an export match the Viewer.
-//!
-//! The walk runs on the CPU in px@comp, so it is the same whatever the preview
-//! size. A collider facing the way the layer does is a wall along its outline
-//! through every depth, hit across and down. One turned against it in 3D is a
-//! surface, hit where a particle passes through its shapes.
+//! Both are drawn on the graphics card, every frame from the layer's in point
+//! (`lumit-render`'s `sim` and `trails`). Here are the names their kept states
+//! are found by, the rows a step reads and what a particle can hit.
 
 pub mod collider;
 pub mod sim;
@@ -29,67 +10,15 @@ pub mod sim;
 mod tests;
 
 use std::cell::Cell;
-use std::sync::{Arc, Mutex};
 
-use rayon::prelude::*;
-
-use super::{
-    burst_base, closed::attr, closed::draw, closed::integrate, closed::jitter, closed::launch,
-    closed::look_of, closed::turbulence, closed::wrapped, emitter::birth_point,
-    emitter::outline_polyline, Contact, Edge, PointsParams, PointsStream, BURST_ID,
-};
-use crate::camera::Place;
 use crate::fx::effects::particulate::Particulate;
 use crate::mask::MaskPolyline;
 use crate::model::{Composition, Document, EffectInstance, EffectValue, Layer, LayerKind};
-use collider::{narrow, wide, Collider, Hit};
-
-/// The most particles a walk carries, whatever Max particles says. Each is
-/// carried from frame to frame and kept with the frame, so this is lower than
-/// the closed forms' ceiling.
-pub const STEPPED_CAP: u32 = 100_000;
-
-/// How often a walk keeps where it got to, in frames. Scrubbing back costs at
-/// most one fewer steps than this.
-const KEEP_EVERY: i64 = 8;
-
-/// The most bytes kept walks hold between them, over every Particulate.
-const KEPT_BYTES: usize = 256 << 20;
-
-/// The most frames one walk takes. A layer's time carried further than this by
-/// a retime starts its walk late, as the birth schedule's scan does.
-const MAX_WALK_FRAMES: i64 = super::schedule::MAX_SCAN_FRAMES;
-
-/// How many particles a step moves before it shares them between threads.
-const PARALLEL_FROM: usize = 4096;
-
-/// The top bit a spark's index carries, above the bursts' [`BURST_ID`].
-/// Below it sit its parent's index, with the burst bit brought down, and its
-/// place among the parent's sparks, so a spark is the same on every walk.
-pub const SPARK_ID: u64 = 1 << 63;
-
-/// How many bits of a spark's index count its place.
-const SPARK_SHIFT: u32 = 6;
-
-const SPARKS_MAX: u32 = 50;
-
-/// Where a parent's burst bit sits in a spark's index, before the shift.
-const SPARK_BURST: u64 = 1 << 56;
-
-/// How quickly a flock at full strength steers, per second.
-const STEER: f32 = 4.0;
-
-/// The most others one particle steers by. Past it, an even spread of them.
-const NEIGHBOURS: usize = 64;
-
-pub const SAME: Place = Place {
-    m: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
-    t: (0.0, 0.0, 0.0),
-};
 
 thread_local! {
     /// This thread's stop check, put here by the renderer, which holds the token.
     static STOP: Cell<Option<fn() -> bool>> = const { Cell::new(None) };
+    static WAITS: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Makes `check` this thread's stop check, and hands back the one before.
@@ -102,51 +31,20 @@ pub fn stopping() -> bool {
     STOP.with(|stop| stop.get().is_some_and(|check| check()))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Particle {
-    /// Its birth index, as the closed forms number it.
-    id: u64,
-    /// Where it was born, across and down: where turbulence's noise is read.
-    born: [f32; 2],
-    pos: [f32; 3],
-    /// How fast it is going, before turbulence.
-    vel: [f32; 3],
-    /// Turbulence's push at its age, already in `pos`.
-    drift: [f32; 3],
-    age: f32,
-    life: f32,
-    /// Where it stuck, in the collider layer's own pixels.
-    held: Option<[f32; 3]>,
+pub fn wait_for_plugins(waits: bool) -> bool {
+    WAITS.with(|now| now.replace(waits))
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
-struct State {
-    /// The frame, from the layer's in point.
-    frame: i64,
-    /// Oldest first, by birth index.
-    particles: Vec<Particle>,
-    /// The part of a birth the steady flow owes, as the scan carries it.
-    carry: f64,
-    /// Steady births so far: the next one's index.
-    births: u64,
-    /// Whether Trigger was over a half on this frame.
-    high: bool,
-}
-
-impl State {
-    fn bytes(&self) -> usize {
-        self.particles.len() * std::mem::size_of::<Particle>() + std::mem::size_of::<Self>()
-    }
+pub fn waits_for_plugins() -> bool {
+    WAITS.with(Cell::get)
 }
 
 pub struct Inputs {
     /// Particulate's rows at this time, in px@comp.
     pub rows: Particulate,
-    /// The same, as the closed forms read them, with the layer's frame.
-    params: PointsParams,
     /// The polyline a Mask path emitter walks, px@comp.
     path: MaskPolyline,
-    collider: Option<Collider>,
+    frame: [f32; 2],
 }
 
 impl Inputs {
@@ -159,25 +57,13 @@ impl Inputs {
     /// The layer's picture size, px@comp, that the Edge row acts at.
     #[must_use]
     pub fn frame(&self) -> [f32; 2] {
-        self.params.frame
+        self.frame
     }
 
     /// `frame` is the layer's picture size, px@comp, for the Edge row.
     #[must_use]
-    pub fn new(
-        rows: Particulate,
-        frame: [f32; 2],
-        path: MaskPolyline,
-        collider: Option<Collider>,
-    ) -> Self {
-        let mut params = rows.points().framed(frame[0], frame[1]);
-        params.cap = params.cap.min(STEPPED_CAP);
-        Inputs {
-            rows,
-            params,
-            path,
-            collider,
-        }
+    pub fn new(rows: Particulate, frame: [f32; 2], path: MaskPolyline) -> Self {
+        Inputs { rows, path, frame }
     }
 }
 
@@ -221,6 +107,7 @@ pub fn definition(
         }
         placed |= crate::fx::effects::particulate::stays::expressed(comp, one);
         h.update(&[u8::from(one.switches.three_d)]);
+        crate::group::retime::feed_beyond(comp, layer.id, one.id, &mut h);
         crate::feed_json::feed_json(&mut h, &one.transform);
         crate::feed_json::feed_json(&mut h, &one.start_offset);
         for id in crate::model::layer_parent_chain(comp, one.id) {
@@ -250,20 +137,8 @@ pub fn target<'a>(comp: &'a Composition, inst: &EffectInstance) -> Option<&'a La
     comp.layers.iter().find(|l| l.id == id)
 }
 
-const WALK_ROWS: [&str; 4] = ["separation", "alignment", "cohesion", "sparks"];
-
-/// Whether Particulate `inst` walks in `comp`: Collide with names a layer
-/// there, or a flock or sparks row is above nought. A keyed, expression or
-/// wired row counts as above nought, as it may be at some time.
-#[must_use]
-pub fn wanted(comp: &Composition, inst: &EffectInstance) -> bool {
-    crate::fx::effects::particulate::rows::on_its_layer(inst)
-        && !sim::wanted(inst)
-        && (target(comp, inst).is_some() || WALK_ROWS.iter().any(|id| above(comp, inst, id)))
-}
-
 /// Whether Particulate `inst` keeps a picture between frames: Persistence is
-/// above nought, at some time. It does not make the particles walk.
+/// above nought, at some time.
 #[must_use]
 pub fn trails(comp: &Composition, inst: &EffectInstance) -> bool {
     crate::fx::effects::particulate::rows::on_its_layer(inst) && above(comp, inst, "persistence")
@@ -278,7 +153,7 @@ pub fn carried(comp: &Composition, inst: &EffectInstance) -> bool {
 
 /// Whether row `id` is above nought, or keyed, an expression or wired, as it
 /// may be at some time.
-pub(super) fn above(comp: &Composition, inst: &EffectInstance, id: &str) -> bool {
+fn above(comp: &Composition, inst: &EffectInstance, id: &str) -> bool {
     use crate::anim::Animation;
     use crate::graph::{InputRef, NodeRef};
     let on = match inst.param(id) {
@@ -299,185 +174,6 @@ pub(super) fn above(comp: &Composition, inst: &EffectInstance, id: &str) -> bool
         })
 }
 
-/// The particles at layer time `t`, walked from the layer's in point a frame
-/// of `dt` seconds at a time. `at` answers the inputs at any layer time, and
-/// `key` is the walk's [`definition`]. `None` when an input cannot be read,
-/// or the frame is no longer wanted.
-///
-/// A time between frames is the frame before, moved on by the part of a
-/// frame it is past it, so motion blur sees the particles move.
-pub fn stream_at(
-    key: [u8; 32],
-    t: f64,
-    dt: f64,
-    at: &dyn Fn(f64) -> Option<Inputs>,
-) -> Option<PointsStream> {
-    if !(t >= 0.0 && dt.is_finite() && dt > 0.0) {
-        return Some(PointsStream::default());
-    }
-    let (target, t) = super::schedule::frame_at(t, dt);
-    let from = target.saturating_sub(MAX_WALK_FRAMES).max(0);
-    // A walk that started late is not the walk from the in point.
-    let keeps = from == 0;
-    let kept = keeps.then(|| kept(&key, target)).flatten();
-    let mut now = at(kept.as_ref().map_or(from, |s| s.frame) as f64 * dt)?;
-    let mut state = match kept {
-        Some(state) => (*state).clone(),
-        None => {
-            let mut state = State {
-                frame: from,
-                ..State::default()
-            };
-            bursts(&mut state, &now);
-            state
-        }
-    };
-    let start = state.frame;
-    while state.frame < target {
-        // A frame nobody wants any more stops here, and keeps where it got
-        // to for the next.
-        if stopping() {
-            break;
-        }
-        let then = at((state.frame + 1) as f64 * dt)?;
-        step(&mut state, &now, &then, dt, dt);
-        if keeps && state.frame % KEEP_EVERY == 0 {
-            keep(key, &state, true);
-        }
-        now = then;
-    }
-    if keeps && state.frame > start && state.frame % KEEP_EVERY != 0 {
-        keep(key, &state, false);
-    }
-    if state.frame < target {
-        return None;
-    }
-    let h = t - target as f64 * dt;
-    if h > 1e-9 {
-        let then = at(t)?;
-        step(&mut state, &now, &then, h, dt);
-        return Some(stream_of(&state, &then, dt));
-    }
-    Some(stream_of(&state, &now, dt))
-}
-
-/// Moves `s` on by `h` seconds: a whole frame of `dt`, or the part of one a
-/// time between frames asks for. `now` is read at the step's start and
-/// `then` at its end.
-fn step(s: &mut State, now: &Inputs, then: &Inputs, h: f64, dt: f64) {
-    let whole = h >= dt;
-    let p = &now.params;
-    let hf = h as f32;
-    let steer = flock(&s.particles, &now.rows);
-    let advance = |(i, mut q): (usize, Particle)| -> Result<Particle, (u64, [f32; 3])> {
-        let age = q.age + hf;
-        if age >= q.life {
-            return Err((q.id, q.pos));
-        }
-        q.age = age;
-        if let Some(local) = q.held {
-            if let Some(c) = &then.collider {
-                q.pos = narrow(c.to_layer.point(wide(local)));
-            }
-            return Ok(q);
-        }
-        // A flock turns a particle and leaves its speed as it was.
-        if let Some(a) = steer.as_ref().and_then(|all| all.get(i)) {
-            let speed = |v: [f32; 3]| v.iter().map(|c| c * c).sum::<f32>().sqrt();
-            let v: [f32; 3] = std::array::from_fn(|k| q.vel[k] + a[k] * hf);
-            let keep = Some(speed(q.vel) / speed(v)).filter(|k| *k > 0.0 && k.is_finite());
-            q.vel = v.map(|c| c * keep.unwrap_or(1.0));
-        }
-        let base = [
-            q.pos[0] - q.drift[0],
-            q.pos[1] - q.drift[1],
-            q.pos[2] - q.drift[2],
-        ];
-        let (next, vel) = integrate(base, q.vel, &p.forces, hf);
-        let phase = draw(p.seed, q.id, attr::TURB_PHASE) * 1000.0;
-        let drift = turbulence([q.born[0], q.born[1], 0.0], phase, &p.forces, p.seed, age);
-        let to = [next[0] + drift[0], next[1] + drift[1], next[2] + drift[2]];
-        q.drift = drift;
-        settle(q, q.pos, to, vel, then).map_err(|at| (q.id, at))
-    };
-    let all = std::mem::take(&mut s.particles);
-    // A few hundred particles are quicker on this thread than handed round.
-    let moved: Vec<_> = if all.len() < PARALLEL_FROM {
-        all.into_iter().enumerate().map(advance).collect()
-    } else {
-        all.into_par_iter().enumerate().map(advance).collect()
-    };
-    let mut deaths = Vec::new();
-    s.particles.reserve(moved.len());
-    for m in moved {
-        match m {
-            Ok(q) => s.particles.push(q),
-            Err(death) => deaths.push(death),
-        }
-    }
-
-    // The steady flow's births in this frame, spread through it as the
-    // schedule spreads them, each moved on from its own moment.
-    let rate = f64::from(now.rows.emitter.emit_rate);
-    let rate = if rate.is_finite() { rate.max(0.0) } else { 0.0 };
-    let carry = s.carry + rate * dt;
-    let n = carry.floor().clamp(0.0, f64::from(u32::MAX)) as u32;
-    let outline = outline_polyline(&p.emitter);
-    let walk = if p.emitter.shape.is_outline() {
-        &outline
-    } else {
-        &now.path
-    };
-    // Only the newest Max particles could survive the cap.
-    for j in n.saturating_sub(p.cap)..n {
-        let off = (f64::from(j) + 0.5) * dt / f64::from(n);
-        if off >= h {
-            break;
-        }
-        let Some((q, start)) = born(p, walk, s.births + u64::from(j), (h - off) as f32) else {
-            continue;
-        };
-        match settle(q, start, q.pos, q.vel, then) {
-            Ok(q) => s.particles.push(q),
-            Err(at) => deaths.push((q.id, at)),
-        }
-    }
-    sparks(s, &mut deaths, then);
-    if whole {
-        s.carry = carry - f64::from(n);
-        s.births += u64::from(n);
-        s.frame += 1;
-        bursts(s, then);
-    }
-    // Bursts and sparks number above the steady flow, so births can land out
-    // of order.
-    s.particles.sort_unstable_by_key(|q| q.id);
-    let cap = then.params.cap as usize;
-    if s.particles.len() > cap {
-        s.particles.drain(..s.particles.len() - cap);
-    }
-}
-
-fn bursts(s: &mut State, now: &Inputs) {
-    let f = s.frame;
-    let n = burst_at(&now.rows, f, &mut s.high);
-    if n == 0 {
-        return;
-    }
-    let p = &now.params;
-    let outline = outline_polyline(&p.emitter);
-    let walk = if p.emitter.shape.is_outline() {
-        &outline
-    } else {
-        &now.path
-    };
-    for j in n.saturating_sub(p.cap)..n {
-        if let Some((q, _)) = born(p, walk, burst_base(f) + u64::from(j), 0.0) {
-            s.particles.push(q);
-        }
-    }
-}
-
 /// How many particles the burst on frame `f` throws, read at that frame, with
 /// `high` carrying whether Trigger was over a half on the frame before.
 pub(super) fn burst_at(rows: &Particulate, f: i64, high: &mut bool) -> u32 {
@@ -486,302 +182,4 @@ pub(super) fn burst_at(rows: &Particulate, f: i64, high: &mut bool) -> u32 {
     let rising = above && !*high;
     *high = above;
     super::burst_count(e.burst, e.burst_count, e.burst_interval, f, rising)
-}
-
-fn spark_id(parent: u64, j: u32) -> u64 {
-    let burst = if parent & BURST_ID != 0 {
-        SPARK_BURST
-    } else {
-        0
-    };
-    SPARK_ID | ((burst | (parent & (SPARK_BURST - 1))) << SPARK_SHIFT) | u64::from(j)
-}
-
-fn parent_of(id: u64) -> u64 {
-    let field = (id & !SPARK_ID) >> SPARK_SHIFT;
-    let burst = if field & SPARK_BURST != 0 {
-        BURST_ID
-    } else {
-        0
-    };
-    burst | (field & (SPARK_BURST - 1))
-}
-
-/// The sparks of the particles in `deaths` (id and where), read at the end
-/// of the step. Only the newest Max particles of them could survive the cap.
-fn sparks(s: &mut State, deaths: &mut [(u64, [f32; 3])], now: &Inputs) {
-    let rows = &now.rows;
-    let n = if rows.motion.sparks.is_finite() {
-        rows.motion.sparks.round().clamp(0.0, SPARKS_MAX as f32) as u32
-    } else {
-        0
-    };
-    let life = rows.motion.spark_life;
-    if n == 0 || life.is_nan() || life <= 0.0 {
-        return;
-    }
-    let speed = if rows.motion.spark_speed.is_finite() {
-        rows.motion.spark_speed.max(0.0)
-    } else {
-        0.0
-    };
-    let p = &now.params;
-    // Newest first, as a spark's index follows its parent's.
-    deaths.sort_unstable_by_key(|d| std::cmp::Reverse(d.0));
-    let mut room = p.cap as usize;
-    for &(parent, at) in deaths.iter().filter(|d| d.0 & SPARK_ID == 0) {
-        for j in (0..n).rev() {
-            if room == 0 {
-                return;
-            }
-            room -= 1;
-            let id = spark_id(parent, j);
-            // Evenly over a sphere.
-            let z = 2.0 * draw(p.seed, id, attr::DIRECTION_Z) - 1.0;
-            let (sa, ca) = (draw(p.seed, id, attr::DIRECTION) * std::f32::consts::TAU).sin_cos();
-            let r = (1.0 - z * z).max(0.0).sqrt();
-            let phase = draw(p.seed, id, attr::TURB_PHASE) * 1000.0;
-            s.particles.push(Particle {
-                id,
-                born: [at[0], at[1]],
-                pos: at,
-                vel: [speed * r * ca, speed * r * sa, speed * z],
-                drift: turbulence([at[0], at[1], 0.0], phase, &p.forces, p.seed, 0.0),
-                age: 0.0,
-                life,
-                held: None,
-            });
-        }
-    }
-}
-
-/// How each particle steers by its neighbours, px/s², read from where they
-/// all are before any of them moves, so the order of work changes nothing.
-/// `None` with the three strengths at nought.
-fn flock(particles: &[Particle], rows: &Particulate) -> Option<Vec<[f32; 3]>> {
-    let k = |v: f32| if v > 0.0 { (v / 100.0).min(1.0) } else { 0.0 };
-    let (apart, along, together) = (
-        k(rows.motion.separation),
-        k(rows.motion.alignment),
-        k(rows.motion.cohesion),
-    );
-    let r = rows.motion.flock_radius;
-    if apart + along + together <= 0.0 || !(r > 0.0 && r.is_finite()) {
-        return None;
-    }
-    let cell = |p: [f32; 3]| p.map(|v| (v / r).floor() as i64);
-    let mut cells: Vec<([i64; 3], u32)> = particles
-        .iter()
-        .enumerate()
-        .filter(|(_, q)| q.held.is_none())
-        .map(|(i, q)| (cell(q.pos), i as u32))
-        .collect();
-    cells.sort_unstable();
-    let steer = |(i, q): (usize, &Particle)| -> [f32; 3] {
-        if q.held.is_some() {
-            return [0.0; 3];
-        }
-        let c = cell(q.pos);
-        let mut near = [(0, 0); 27];
-        let mut total = 0;
-        for (slot, ends) in near.iter_mut().enumerate() {
-            let d = [slot % 3, slot / 3 % 3, slot / 9].map(|v| v as i64 - 1);
-            let key: [i64; 3] = std::array::from_fn(|a| c[a].saturating_add(d[a]));
-            let from = cells.partition_point(|e| e.0 < key);
-            let to = from + cells[from..].partition_point(|e| e.0 == key);
-            *ends = (from, to);
-            total += to - from;
-        }
-        let every = total.div_ceil(NEIGHBOURS).max(1);
-        let (mut push, mut vel, mut mid, mut n) = ([0.0f32; 3], [0.0f32; 3], [0.0f32; 3], 0.0f32);
-        for at in near.iter().flat_map(|&(a, b)| a..b).step_by(every) {
-            let j = cells[at].1 as usize;
-            let o = &particles[j];
-            let d: [f32; 3] = std::array::from_fn(|a| q.pos[a] - o.pos[a]);
-            let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-            if j == i || len.is_nan() || len >= r {
-                continue;
-            }
-            if len > 0.0 {
-                let w = (1.0 - len / r) / len;
-                push = std::array::from_fn(|a| push[a] + d[a] * w);
-            }
-            vel = std::array::from_fn(|a| vel[a] + o.vel[a]);
-            mid = std::array::from_fn(|a| mid[a] + o.pos[a]);
-            n += 1.0;
-        }
-        if n == 0.0 {
-            return [0.0; 3];
-        }
-        // Away from close ones, towards their speed and towards their middle,
-        // each the mean of the ones it looked at. The pull to the middle is
-        // gentle, so a flock streams along together rather than knotting up.
-        let away = apart * STEER * STEER * r / n;
-        std::array::from_fn(|a| {
-            away * push[a]
-                + along * 2.0 * STEER * (vel[a] / n - q.vel[a])
-                + together * 0.1 * STEER * STEER * (mid[a] / n - q.pos[a])
-        })
-    };
-    Some(if particles.len() < PARALLEL_FROM {
-        particles.iter().enumerate().map(steer).collect()
-    } else {
-        particles.par_iter().enumerate().map(steer).collect()
-    })
-}
-
-/// Particle `b`, born under `p` and moved on `age` seconds by the closed
-/// form, and where it was drawn at birth. `None` when it has already died or
-/// there is nowhere to be born.
-fn born(p: &PointsParams, walk: &MaskPolyline, b: u64, age: f32) -> Option<(Particle, [f32; 3])> {
-    let life = jitter(
-        p.particle.life,
-        p.particle.life_jitter,
-        draw(p.seed, b, attr::LIFE),
-    );
-    if life <= 0.0 || age >= life {
-        return None;
-    }
-    let p0 = birth_point(
-        &p.emitter,
-        walk,
-        p.frame,
-        [attr::EMIT_U, attr::EMIT_V, attr::EMIT_W].map(|a| draw(p.seed, b, a)),
-    )?;
-    let v0 = launch(p, b);
-    let phase = draw(p.seed, b, attr::TURB_PHASE) * 1000.0;
-    let (pos, vel) = integrate(p0, v0, &p.forces, age);
-    let drift = turbulence(p0, phase, &p.forces, p.seed, age);
-    let first = turbulence(p0, phase, &p.forces, p.seed, 0.0);
-    let q = Particle {
-        id: b,
-        born: [p0[0], p0[1]],
-        pos: [pos[0] + drift[0], pos[1] + drift[1], pos[2] + drift[2]],
-        vel,
-        drift,
-        age,
-        life,
-        held: None,
-    };
-    Some((q, [p0[0] + first[0], p0[1] + first[1], p0[2] + first[2]]))
-}
-
-fn settle(
-    mut q: Particle,
-    from: [f32; 3],
-    to: [f32; 3],
-    vel: [f32; 3],
-    then: &Inputs,
-) -> Result<Particle, [f32; 3]> {
-    let rows = &then.rows;
-    let contact = Contact::from_code(rows.motion.on_contact);
-    let keep = (rows.motion.bounciness / 100.0).clamp(0.0, 1.0);
-    let slip = 1.0 - (rows.motion.friction / 100.0).clamp(0.0, 1.0);
-    (q.pos, q.vel) = (to, vel);
-    if let Some(c) = &then.collider {
-        match c.hit(contact, keep, slip, from, to, vel) {
-            Hit::Gone(at) => return Err(at),
-            Hit::Held(at) => {
-                q.pos = at;
-                q.vel = [0.0; 3];
-                q.held = Some(narrow(c.from_layer.point(wide(at))));
-            }
-            Hit::Clear(at, v) => {
-                q.pos = at;
-                q.vel = v;
-            }
-        }
-    }
-    let p = &then.params;
-    if let Some(bx) = p.edge_box() {
-        let out = q.pos[0] < bx[0] || q.pos[0] > bx[2] || q.pos[1] < bx[1] || q.pos[1] > bx[3];
-        match p.edge {
-            Edge::Kill if out => return Err(q.pos),
-            Edge::Wrap => q.pos = wrapped(bx, q.pos),
-            _ => {}
-        }
-    }
-    Ok(q)
-}
-
-fn stream_of(s: &State, now: &Inputs, dt: f64) -> PointsStream {
-    let p = &now.params;
-    let eps = (dt as f32 * 0.5).max(1e-6);
-    let small = (now.rows.motion.spark_size / 100.0).max(0.0);
-    let mut out = PointsStream::default();
-    for q in &s.particles {
-        let speed = if q.held.is_some() {
-            [0.0; 3]
-        } else {
-            let born = [q.born[0], q.born[1], 0.0];
-            let phase = draw(p.seed, q.id, attr::TURB_PHASE) * 1000.0;
-            let next = turbulence(born, phase, &p.forces, p.seed, q.age + eps);
-            let prev = turbulence(born, phase, &p.forces, p.seed, q.age - eps);
-            [
-                q.vel[0] + (next[0] - prev[0]) / (2.0 * eps),
-                q.vel[1] + (next[1] - prev[1]) / (2.0 * eps),
-                q.vel[2] + (next[2] - prev[2]) / (2.0 * eps),
-            ]
-        };
-        let (look, scale) = if q.id & SPARK_ID != 0 {
-            (parent_of(q.id), small)
-        } else {
-            (q.id, 1.0)
-        };
-        let (size, colour, rotation) = look_of(p, look, q.age, q.life, speed);
-        out.position.push(q.pos);
-        out.speed.push(speed);
-        out.age.push(q.age);
-        out.life.push(q.life);
-        out.size.push(size * scale);
-        out.rotation.push(rotation);
-        out.colour.push(colour);
-        out.id.push(q.id);
-    }
-    out
-}
-
-struct Kept {
-    key: [u8; 32],
-    /// Kept for good, as against the latest frame drawn, which the next
-    /// frame drawn replaces.
-    sticky: bool,
-    state: Arc<State>,
-}
-
-/// Kept walks, the latest used first. Only ever a shortcut.
-static KEPT: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
-
-fn kept(key: &[u8; 32], frame: i64) -> Option<Arc<State>> {
-    let mut all = KEPT.lock().ok()?;
-    let found = all
-        .iter()
-        .enumerate()
-        .filter(|(_, k)| k.key == *key && k.state.frame <= frame)
-        .max_by_key(|(_, k)| k.state.frame)
-        .map(|(n, _)| n)?;
-    let k = all.remove(found);
-    let state = Arc::clone(&k.state);
-    all.insert(0, k);
-    Some(state)
-}
-
-fn keep(key: [u8; 32], state: &State, sticky: bool) {
-    let Ok(mut all) = KEPT.lock() else {
-        return;
-    };
-    all.retain(|k| !(k.key == key && (k.state.frame == state.frame || (!sticky && !k.sticky))));
-    all.insert(
-        0,
-        Kept {
-            key,
-            sticky,
-            state: Arc::new(state.clone()),
-        },
-    );
-    let mut bytes = 0;
-    all.retain(|k| {
-        bytes += k.state.bytes();
-        bytes <= KEPT_BYTES
-    });
 }

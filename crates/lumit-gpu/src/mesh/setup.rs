@@ -1,6 +1,7 @@
 use super::{blur, look, samplers, shadow, MeshFx, COLOUR, INV_W};
 use crate::fx::environment;
-use crate::{GpuContext, OwnShaders};
+use crate::own_shader::OwnShaders as _;
+use crate::GpuContext;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use wgpu::util::DeviceExt;
@@ -103,54 +104,30 @@ impl MeshFx {
                     multisampled,
                 )],
             );
-            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("mesh-depth"),
-                layout: Some(&pipeline_layout("mesh-depth", &[&bgl])),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_full"),
-                    buffers: &[],
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(entry),
-                    targets: &[Some(INV_W.into())],
-                    compilation_options: Default::default(),
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview: None,
-                cache: ctx.pipeline_cache(),
-            });
+            let pipeline = crate::colour::single_target_pipeline(
+                device,
+                &pipeline_layout("mesh-depth", &[&bgl]),
+                &shader,
+                INV_W.into(),
+                "mesh-depth",
+                "vs_full",
+                entry,
+            );
             (bgl, pipeline)
         };
         let depth_one = resolve(2, false, "fs_depth_one");
         let depth_many = resolve(3, true, "fs_depth_many");
         let down_layout = layout("mesh-down", &[texture_entry(4, float, false), sampler(5)]);
         let down_pipeline = |format: wgpu::TextureFormat| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("mesh-down"),
-                layout: Some(&pipeline_layout("mesh-down", &[&down_layout])),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_full"),
-                    buffers: &[],
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_down"),
-                    targets: &[Some(format.into())],
-                    compilation_options: Default::default(),
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview: None,
-                cache: ctx.pipeline_cache(),
-            })
+            crate::colour::single_target_pipeline(
+                device,
+                &pipeline_layout("mesh-down", &[&down_layout]),
+                &shader,
+                format.into(),
+                "mesh-down",
+                "vs_full",
+                "fs_down",
+            )
         };
         let down = (
             [
@@ -214,7 +191,6 @@ impl MeshFx {
             shared: look::Shared::new(device, &white),
             white,
             models: Mutex::new(Vec::new()),
-            scratch: Mutex::new(None),
         }
     }
 }

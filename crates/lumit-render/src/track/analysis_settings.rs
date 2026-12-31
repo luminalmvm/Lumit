@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// The settings that change what an analysis finds, read off the Camera track
+/// effect. Part of the cache key: change one and it is a different solve, not a
+/// stale one.
 impl AnalysisSettings {
     /// The lens the Focal length row gives, in millimetres. `None` to solve it.
     #[must_use]

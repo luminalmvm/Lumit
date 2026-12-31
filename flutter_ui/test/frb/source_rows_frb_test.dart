@@ -3,14 +3,17 @@
 // Driven through the Effect controls panel, because the rows only appear for
 // the kinds that have them and "which rows appear" is half of what they do.
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/text_documents.dart';
+import 'package:lumit_flutter/widgets/controls.dart' show Caret, MenuRow;
 import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
@@ -43,7 +46,7 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets('a text layer can be retyped, resized and recoloured',
+    testWidgets('a text layer can be retyped and resized in the shared controls',
         (tester) async {
       final p = withComp();
       final text = p.comp.addTextLayer();
@@ -60,7 +63,9 @@ void main() {
       expect(text.getText()!.text, 'Hello',
           reason: 'the words reached the document');
 
-      await tester.tap(find.byKey(const ValueKey('src-text-size')));
+      final size = find.byKey(const ValueKey('text-size'));
+      await tester.ensureVisible(size);
+      await tester.tap(size);
       await tester.pump();
       await tester.enterText(find.byType(EditableText).last, '96');
       await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -78,6 +83,53 @@ void main() {
               .controller
               .text,
           'Goodbye');
+    });
+
+    testWidgets('timecode text takes a typed rate, its list and its word',
+        (tester) async {
+      final p = withComp();
+      final text = p.comp.addTextLayer()..startTextNumber(frame: 0);
+      p.uiState.selectedLayer.value = text;
+      await mount(tester, p);
+      final format = find.byKey(const ValueKey('src-number-format'));
+      await tester.ensureVisible(format);
+      await tester.tap(format);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.sourceTextTimecode).last);
+      await tester.pumpAndSettle();
+
+      final box = find.byKey(const ValueKey('src-number-rate'));
+      final editor =
+          find.descendant(of: box, matching: find.byType(EditableText));
+      (int, int) rate() {
+        final n = text.getText()!.number!;
+        return (n.rateNum, n.rateDen);
+      }
+
+      Future<void> type(String said) async {
+        await tester.ensureVisible(box);
+        await tester.tapAt(tester.getTopLeft(box) + const Offset(10, 8),
+            kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+        await tester.enterText(editor, said);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(editor, findsNothing);
+      }
+
+      expect(rate(), (0, 0));
+      await type('12.5');
+      expect(rate(), (25, 2));
+      await type('composition');
+      expect(rate(), (0, 0));
+      await tester.tap(find.descendant(of: box, matching: find.byType(Caret)),
+          kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(
+          of: find.byType(MenuRow), matching: find.text('29.97')));
+      await tester.pumpAndSettle();
+      expect(rate(), (30000, 1001));
+      expect(editor, findsNothing);
     });
 
     testWidgets('typing into words on two lines keeps the lines',

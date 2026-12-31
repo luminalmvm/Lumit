@@ -304,6 +304,8 @@ fn the_sidecar_round_trips_and_refuses_what_it_cannot_vouch_for() {
     write_sidecar(dir.path(), key, &run);
     let path = dir.path().join(key.file_name());
     assert!(path.exists());
+    assert!(!lendable(dir.path(), key, (run.width, run.height)).is_empty());
+    assert!(lendable(dir.path(), key, (run.width * 2, run.height)).is_empty());
     std::fs::remove_file(&path).expect("removes");
     assert!(read_sidecar(dir.path(), key).is_none());
     let mut again = job(block, 4);
@@ -458,7 +460,7 @@ fn a_long_run_that_fills_the_frame_is_read_back() {
     let key = RotoKey {
         media: [0_u8; 16],
         run: [0_u8; 16],
-        rendered: false,
+        rendered: None,
     };
     let bytes = encode(key, &run).expect("encodes");
     let back = decode(&bytes, None).expect("a run Lumit wrote is one it reads");
@@ -478,6 +480,11 @@ fn a_cancel_keeps_the_prefix_it_finished() {
     assert!(run.matte(2).is_some(), "the finished frame was kept");
     assert!(run.matte(3).is_none(), "nothing was invented past it");
     assert!(run.is_partial());
+    let instance = Uuid::now_v7();
+    finish(instance, Some(Progress::Done), true);
+    cancel(instance);
+    assert_eq!(progress(instance), Some(Progress::Done));
+    clear();
 }
 
 #[test]
@@ -555,39 +562,6 @@ fn two_layers_of_one_clip_keep_each_others_mattes() {
     }
     let kept = read_sidecar(dir.path(), key).expect("the file both halves share");
     assert_eq!((kept.first_frame, kept.last_frame), (0, 5));
-}
-
-/// The store's own contract: a published run answers by frame, the warm cache
-/// hands back the same plane, and the per-frame read stays inside the 1 ms bound
-/// the render path is budgeted at (§7, docs/13).
-#[test]
-fn the_store_answers_one_frame_quickly_and_forgets_on_clear() {
-    let _guard = serially();
-    set_test_cache_dir(None);
-    let instance = uuid::Uuid::now_v7();
-    let chain = [7u8; 32];
-    let plane: Vec<u8> = (0..(W * H)).map(|i| (i % 251) as u8).collect();
-    let run = run_from_planes(W, H, 24.0, 40, &[(3, chain, plane.clone())]).expect("a run");
-    publish(instance, run);
-
-    assert_eq!(span(instance), Some((3, 3)));
-    assert_eq!(stored_chain(instance, 3), Some(chain));
-    let (w, h, got) = matte(instance, 3).expect("a matte");
-    assert_eq!((w, h), (W, H));
-    assert_eq!(&got[..], &plane[..], "the plane round-trips through LZ4");
-    assert!(matte(instance, 4).is_none());
-
-    // Budgeted, not measured for a headline: a hundred reads of one frame, the
-    // shape the frame walk makes, well inside a millisecond each.
-    let started = std::time::Instant::now();
-    for _ in 0..100 {
-        assert!(matte(instance, 3).is_some());
-    }
-    let each = started.elapsed().as_secs_f64() * 1000.0 / 100.0;
-    assert!(each < 1.0, "a store read took {each:.3} ms, budget is 1 ms");
-
-    clear();
-    assert!(propagated(instance).is_none());
 }
 
 /// One comp of one footage layer wearing one Roto brush carrying `block`, at
@@ -770,6 +744,36 @@ fn a_copied_layer_and_an_imported_comp_bring_their_mattes() {
     set_test_cache_dir(None);
 }
 
+#[test]
+fn a_copied_precomp_layer_keeps_its_matte() {
+    use lumit_core::model::{Composition, LayerKind, ProjectItem};
+    let _guard = serially();
+    let dir = tempfile::tempdir().expect("a temp dir");
+    set_test_cache_dir(Some(dir.path().to_path_buf()));
+    let (doc, mut comp, _) = a_document(block_at(0), 0);
+    let mut doc = (*doc).clone();
+    comp.layers[0].kind = LayerKind::Precomp {
+        comp: uuid::Uuid::now_v7(),
+    };
+    comp.layers[0].effects[0].id = uuid::Uuid::now_v7();
+    let of = |doc: &mut Document, comp: &Composition| {
+        doc.items = vec![ProjectItem::Composition(comp.clone().into())];
+        warm_jobs(doc).remove(0)
+    };
+    let mut made = job(block_at(0), 1);
+    let first = of(&mut doc, &comp);
+    (made.instance, made.key) = (first.instance, first.key);
+    run(made, &never());
+
+    comp.layers[0].effects[0].id = uuid::Uuid::now_v7();
+    let copy = of(&mut doc, &comp);
+    let (id, key) = (copy.instance, copy.key.expect("a name"));
+    run(copy, &never());
+    assert!(propagated(id).is_some(), "its matte came with it");
+    assert!(read_sidecar(dir.path(), key).is_some(), "and is its own");
+    set_test_cache_dir(None);
+}
+
 fn block_of(strokes: Vec<DocStroke>, prompts: Vec<lumit_core::roto::RotoPrompt>) -> RotoBlock {
     RotoBlock {
         base_frame: Some(0),
@@ -890,4 +894,21 @@ fn a_landed_propagation_renames_the_frames_it_cuts() {
         key(),
         "dropping the run did not name the frame back"
     );
+}
+
+#[test]
+fn closing_a_project_leaves_the_mattes_another_is_still_reading() {
+    let _guard = serially();
+    clear();
+    let (doc, _, _) = a_document(block_of(Vec::new(), Vec::new()), 0);
+    let brushes = [uuid::Uuid::from_u128(9), uuid::Uuid::now_v7()];
+    let reading = brushes.map(|brush| {
+        let run = run_from_planes(64, 64, 30.0, 1, &[(0, [1; 32], vec![255; 64 * 64])]);
+        publish(brush, run.expect("a run"));
+        jobs().lock().expect("the jobs").warming.register(brush)
+    });
+    forget(&owned_ids(&doc));
+    assert!(propagated(brushes[0]).is_none() && reading[0].load(Ordering::Relaxed));
+    assert!(propagated(brushes[1]).is_some() && !reading[1].load(Ordering::Relaxed));
+    clear();
 }

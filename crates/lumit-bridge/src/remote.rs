@@ -250,6 +250,17 @@ impl Remote {
         self.jobs.lock().ok()?.get(&job).cloned()
     }
 
+    fn mine(&self, wanted: impl Fn(&Job) -> bool) -> Vec<Job> {
+        let account = self.account.lock().map(|a| a.clone()).unwrap_or_default();
+        self.jobs.lock().map_or_else(
+            |_| Vec::new(),
+            |jobs| {
+                let ours = jobs.values().filter(|j| j.account == account);
+                ours.filter(|j| wanted(j)).cloned().collect()
+            },
+        )
+    }
+
     /// Whether `job` has ended or gone, or this is stopping. What takes a
     /// while for a job asks it as it goes.
     fn over(&self, job: Uuid) -> bool {
@@ -423,14 +434,7 @@ impl Remote {
 
     fn turn(self: &Arc<Self>) {
         self.resay();
-        let account = self.account.lock().map(|a| a.clone()).unwrap_or_default();
-        let live: Vec<Job> = self.jobs.lock().map_or_else(
-            |_| Vec::new(),
-            |jobs| {
-                let ours = jobs.values().filter(|j| j.account == account);
-                ours.filter(|j| !j.stage.ended()).cloned().collect()
-            },
-        );
+        let live = self.mine(|j| !j.stage.ended());
         let now = job::now();
         for old in live
             .iter()
@@ -730,6 +734,7 @@ pub(crate) fn kept_bytes() -> u64 {
     remote.kept.load(Ordering::Relaxed)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn job_document(folder: &Path, schema: &str) -> Option<lumit_core::model::Document> {
     worker::read_job_document(folder, schema)
 }

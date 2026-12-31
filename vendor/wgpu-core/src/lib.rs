@@ -77,6 +77,7 @@ mod pipeline_cache;
 mod pool;
 pub mod present;
 pub mod ray_tracing;
+mod refused_buffers;
 pub mod registry;
 pub mod resource;
 mod snatch;
@@ -94,6 +95,10 @@ pub use validation::{map_storage_format_from_naga, map_storage_format_to_naga};
 
 pub use hal::{api, MAX_BIND_GROUPS, MAX_COLOR_ATTACHMENTS, MAX_VERTEX_BUFFERS};
 pub use naga;
+
+std::thread_local! {
+    pub static FAILED_SUBMISSIONS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
 
 #[cfg(debug_assertions)]
 std::thread_local! {

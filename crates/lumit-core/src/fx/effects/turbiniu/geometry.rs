@@ -4,6 +4,7 @@ use rayon::prelude::*;
 
 use crate::fx::{
     cpu::{curve_at, curve_table, CURVE_TABLE},
+    maths::smoothstep,
     params::CurvePoints,
 };
 use crate::mask::MaskPolyline;
@@ -122,6 +123,7 @@ pub(super) struct Noise {
 #[derive(Clone, Copy)]
 struct Sample {
     point: Vec2,
+    origin: Vec2,
     size: Vec2,
     line: usize,
     line_count: usize,
@@ -141,7 +143,7 @@ impl Noise {
             (step, 0.0)
         };
         let uv = match self.coordinates {
-            0 => [at.point[0] / at.size[0], at.point[1] / at.size[0]],
+            0 => sub(at.point, at.origin).map(|v| v / at.size[0]),
             2 => [at.along * at.segments as f32 * 0.01; 2],
             _ => [at.along, at.line as f32 / at.line_count as f32],
         };
@@ -226,11 +228,6 @@ impl Guide {
     }
 }
 
-fn smoothstep(lo: f32, hi: f32, x: f32) -> f32 {
-    let t = ((x - lo) / (hi - lo)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
 fn grain(field: &Perlin, x: f32, lap: f32, line: usize, salt: f32) -> f32 {
     let y = line as f32 * 3.71 + salt;
     let value = if lap > 0.0 {
@@ -255,6 +252,18 @@ impl Turbiniu {
         second: &MaskPolyline,
         raster_scale: f32,
         dimensions: [u32; 2],
+    ) -> Vec<TurbiniuVertex> {
+        let [w, h] = dimensions.map(|n| n as f32);
+        self.geometry_in(first, second, raster_scale, [0.0, 0.0, w, h])
+    }
+
+    #[must_use]
+    pub fn geometry_in(
+        self,
+        first: &MaskPolyline,
+        second: &MaskPolyline,
+        raster_scale: f32,
+        [left, top, width, height]: [f32; 4],
     ) -> Vec<TurbiniuVertex> {
         if [first.length(), second.length(), raster_scale]
             .iter()
@@ -371,7 +380,7 @@ impl Turbiniu {
             }
         }
         let steps = low;
-        let size = dimensions.map(|x| x.max(1) as f32);
+        let size = [width, height].map(|n| n.max(1.0));
         let path_px = ((first.length() + second.length()) * 0.5 * raster_scale).max(1.0);
         let finest = 0.5 * raster_scale.min(1.0);
         let draw = |plan: &StrokePlan, mesh: &mut Mesh, stations: &mut Vec<Station>| {
@@ -407,6 +416,7 @@ impl Turbiniu {
                 let tangent = unit(add(scale(ta, 1.0 - position), scale(tb, position)));
                 let sample = Sample {
                     point: add(a, scale(sub(b, a), position)),
+                    origin: [left, top],
                     size,
                     line,
                     line_count: count,
@@ -754,6 +764,7 @@ mod tests {
     fn a_phase_step_moves_the_phase() {
         let at = |line| Sample {
             point: [0.0, 0.0],
+            origin: [0.0, 0.0],
             size: [100.0, 100.0],
             line,
             line_count: 4,

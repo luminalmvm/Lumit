@@ -123,5 +123,6 @@ void main() {
     expect(p.state.unsavedNeedsAsking, isTrue);
     expect(layer.getTransform().positionX,
         isA<BridgeScalar_Expression>().having((e) => e.field0, 'code', 'time * 2'));
+    p.uiState.workspace.flushSession();
   });
 }

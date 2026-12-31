@@ -5,10 +5,12 @@
 
 use super::look::Look;
 use super::setup::{texture_entry, uniform_entry};
-use super::{DrawUniform, GpuModel, Vertex, DEPTH};
+use super::{DrawUniform, GpuModel, DEPTH, VERTEX_BUFFER};
 use crate::composite::scaled_size;
 use crate::fx::FxEngine;
-use crate::{GpuContext, OwnShaders};
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
+use crate::GpuContext;
 use glam::{Mat3, Mat4, Vec3};
 use lumit_scene::pose::Pose;
 use lumit_scene::ModelScene;
@@ -159,17 +161,9 @@ impl PassFx {
                 bind_group_layouts: if plane { &plane_groups } else { &groups },
                 push_constant_ranges: &[],
             });
-            let attributes = wgpu::vertex_attr_array![
-                0 => Float32x3, 1 => Float32x3, 2 => Float32x4,
-                3 => Float32x2, 4 => Float32x2, 5 => Float32x4,
-            ];
-            let vertex_buffers = [wgpu::VertexBufferLayout {
-                array_stride: std::mem::size_of::<Vertex>() as u64,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &attributes,
-            }];
+            let vertex_buffers = [VERTEX_BUFFER];
             Arc::new(
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some("mesh-pass"),
                     layout: Some(&layout),
                     vertex: wgpu::VertexState {

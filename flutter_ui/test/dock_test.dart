@@ -43,6 +43,64 @@ void main() {
     expect(root.shares, [0.7, 0.3], reason: 'the shares stay with their panes');
   });
 
+  group('an arrangement from before Presets was a panel', () {
+    Object? before(Object? json) => switch (json) {
+          final Map<String, dynamic> map => {
+              for (final MapEntry(:key, :value) in map.entries)
+                if (key != presetsStamp) key: before(value),
+            },
+          final List<dynamic> list => [for (final e in list) before(e)],
+          _ => json,
+        };
+    DockSplit reopened(DockSplit root) => DockNode.fromJson(
+        before(root.toJson())! as Map<String, dynamic>)! as DockSplit;
+
+    test('gets it beside Effects, with nothing else moved', () {
+      final old = defaultLayout();
+      closePane(old, Panel.presets.pane());
+      expect(reopened(old).toJson(), defaultLayout().toJson());
+    });
+
+    test('keeps the tab that was in front', () {
+      final old = defaultLayout();
+      closePane(old, Panel.presets.pane());
+      final tabs = groupOf(old, Panel.effectsAndPresets.pane())!
+        ..stacked = false
+        ..front(3);
+      final front = tabs.activePane.id;
+      final now = groupOf(reopened(old), Panel.presets.pane())!;
+      expect(now.activePane.id, front);
+      expect(now.children[1].panel, Panel.presets);
+    });
+
+    test('gets it where Effects has a tile or a window to itself', () {
+      final tile = DockSplit(
+        DockAxis.horizontal,
+        [DockPane(Panel.viewer), DockPane(Panel.effectsAndPresets)],
+        [0.7, 0.3],
+      );
+      final now = reopened(tile);
+      expect(now.shares, [0.7, 0.3]);
+      final tabs = groupOf(now, Panel.presets.pane())!;
+      expect(tabs.activePane.panel, Panel.effectsAndPresets);
+
+      final floating = defaultLayout();
+      closePane(floating, Panel.presets.pane());
+      final window = floatPane(floating, Panel.effectsAndPresets.pane())!;
+      expect(windowOf(reopened(floating), Panel.presets.pane())?.id, window.id);
+    });
+
+    test('is left alone without Effects, and once Presets is closed', () {
+      final none = defaultLayout();
+      closePane(none, Panel.presets.pane());
+      final closed = DockNode.fromJson(none.toJson())! as DockSplit;
+      expect(panelVisible(closed, Panel.presets), isFalse);
+
+      closePane(none, Panel.effectsAndPresets.pane());
+      expect(panelVisible(reopened(none), Panel.presets), isFalse);
+    });
+  });
+
   test('closing a tab beside the front one leaves the front one there', () {
     final root = defaultLayout();
     final tabs = groupOf(root, Panel.project.pane())!..front(1);
@@ -69,7 +127,7 @@ void main() {
         frame: const FloatingFrame(Rect.fromLTWH(-1800, 40, 900, 600),
             maximised: true, display: Rect.fromLTWH(-1920, 0, 1920, 1080)))!;
     window.onTop = true;
-    floatGroup(root, Panel.text.pane());
+    floatGroup(root, Panel.project.pane());
     final json = root.toJson();
     final back = DockNode.fromJson(json) as DockSplit;
     expect(back.toJson(), json);
@@ -79,7 +137,7 @@ void main() {
     expect(panelsIn(back).toSet(), panelsIn(defaultLayout()).toSet(),
         reason: 'every panel is still there, once');
     dockPane(back, Panel.notes.pane());
-    expect(groupOf(back, Panel.project.pane())?.children.map((c) => c.panel),
+    expect(groupOf(back, Panel.align.pane())?.children.map((c) => c.panel),
         contains(Panel.notes));
     expect(defaultLayout().toJson().containsKey('windows'), isFalse);
   });
@@ -135,7 +193,7 @@ void main() {
     /// **The seam stops at the floor** — the owner's own gesture. Dragging the
     /// boundary between Project and Viewer all the way to the left used to
     /// take the Project panel down to a sliver, which is where it crashed.
-    testWidgets('dragging a seam past a panel\'s floor is refused',
+    testWidgets('a seam follows the pointer back from a panel\'s minimum',
         (tester) async {
       final root = DockSplit(DockAxis.horizontal,
           [DockPane(Panel.project), DockPane(Panel.viewer)], [0.5, 0.5]);
@@ -151,13 +209,16 @@ void main() {
           showTooltips: false,
           child: Overlay(initialEntries: [
             OverlayEntry(
-              builder: (context) => DockWidget(
-                root: root,
-                buildPanel: (context, pane) => SizedBox.expand(
-                    key: ValueKey<String>('pane-${pane.panel.name}')),
-                onLayoutChanged: () {},
-                activePanel: ValueNotifier<PaneId?>(null),
-                maximised: ValueNotifier<PaneId?>(null),
+              builder: (context) => Transform.scale(
+                scale: 1.25,
+                child: DockWidget(
+                  root: root,
+                  buildPanel: (context, pane) => SizedBox.expand(
+                      key: ValueKey<String>('pane-${pane.panel.name}')),
+                  onLayoutChanged: () {},
+                  activePanel: ValueNotifier<PaneId?>(null),
+                  maximised: ValueNotifier<PaneId?>(null),
+                ),
               ),
             ),
           ]),
@@ -167,14 +228,25 @@ void main() {
 
       final pane = find.byKey(const ValueKey<String>('pane-project'));
       final seam = tester.getRect(pane).centerRight.translate(4, 0);
-      // Far further than the panel could ever give — one drag, so the refusal
-      // is not something a slower gesture could creep past.
-      await tester.dragFrom(seam, const Offset(-900, 0));
-      await tester.pump();
+      final width = tester.getRect(pane).width;
+      final gesture =
+          await tester.startGesture(seam, kind: PointerDeviceKind.mouse);
+      for (var i = 0; i < 12; i++) {
+        await gesture.moveBy(const Offset(-60, 0));
+        await tester.pump();
+      }
 
       expect(tester.getRect(pane).width,
-          greaterThanOrEqualTo(panelMinWidth(Panel.project)),
+          greaterThanOrEqualTo(panelMinWidth(Panel.project) * 1.25 - .001),
           reason: 'the seam will not shrink a panel past its own minimum');
+      await gesture.moveTo(seam - const Offset(80, 0));
+      await tester.pump();
+      expect(tester.getRect(pane).width, closeTo(width - 80, 1));
+      await gesture.moveTo(seam);
+      await gesture.up();
+      await tester.pump();
+      expect(tester.getRect(pane).width, closeTo(width, 1),
+          reason: 'bringing the pointer back restores the original split');
     });
   });
 

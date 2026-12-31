@@ -104,7 +104,6 @@ mod tests {
             up_axis: UpAxis::Z,
             ..ModelSettings::default()
         };
-        assert_eq!(name(&z), name(&z.clone()));
         assert_ne!(name(&z), name(&ModelSettings::default()));
     }
 

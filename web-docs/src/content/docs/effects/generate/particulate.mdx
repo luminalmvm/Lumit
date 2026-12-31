@@ -4,6 +4,7 @@ description: "A particle system: many small things born, carried about, and fadi
 ---
 
 import Compare from "../../../../components/Compare.astro";
+import Shot from "../../../../components/Shot.astro";
 
 Particulate is a **Generate** effect.
 
@@ -55,9 +56,16 @@ its **Air** is Simulated, each at its size and place on that frame. A system pic
 Effect controls draws its emitter, forces and air in the Viewer with handles to drag. See
 [Particle wires](/panels/viewer/#particle-wires).
 
-The 89 Particulate presets are under **Particles** in
-[Effects & presets](/panels/effects-presets/), in nine groups: **Arcs**, **Glow**,
-**Hearth**, **Impacts**, **Outdoors**, **Party**, **Titles**, **Winter** and **Workshop**. A
+<Shot file="particulate-systems.webp" caption="A Particulate of two systems in Effect controls, with the second picked and its wires in the Viewer." />
+
+On a clip in a [Sequence layer](/use/sequence-layers/) the effect has the same **Systems**,
+**Design**, **Bake** and handles in the Viewer. The particles carry on where the clip is cut.
+
+The 89 Particulate presets are under **Effects** in the
+[Presets](/panels/effects-presets/#in-presets) panel. The **Library** in the
+[particle designer](/use/particle-designer/) lists them in nine groups: **Arcs**, **Glow**,
+**Hearth**, **Impacts**, **Outdoors**, **Party**, **Titles**, **Winter** and **Workshop**, and
+a search for a group's name in Presets finds its presets. A
 preset of several systems adds one Particulate that holds them all. Its sizes and places
 scale to the composition's height, about its middle. Applying one turns on the layer's and
 the composition's motion blur in the same undo step. See also [Presets](#presets).
@@ -187,7 +195,7 @@ Null again.
 | **Emitter speed y** | Slider | -2000 to 2000; down to -1000000 and up to 1000000 | 0 | Pixels at composition size |
 | **Emitter speed z** | Slider | -2000 to 2000; down to -1000000 and up to 1000000 | 0 | Pixels at composition size |
 | **Emitter orbit radius** | Slider | 0 to 1000; up to 1000000 | 0 | Pixels at composition size |
-| **Emitter orbit speed** | Slider | -5 to 5; down to -100 and up to 100 | 0 | - |
+| **Emitter orbit frequency** | Slider | -5 to 5; down to -100 and up to 100 | 0 | - |
 | **Carry emitter motion** | Slider | 0 to 100; up to 300 | 0 | Per cent |
 | **Converge** | Checkbox | On or off | Off | - |
 | **Fly-in distance** | Slider | 0 to 2000; up to 1000000 | 900 | Pixels at composition size |
@@ -307,7 +315,7 @@ Null again.
 | **Patchy fade start** | Slider | 0 to 95 | 30 | Per cent |
 | **Particle shape** | Dropdown | Round · Flakes · Sprite | Round | - |
 | **Flake** | Dropdown | Cinders · Card · Petals · Leaves · Snow · Bubbles | Cinders | - |
-| **Flake turn speed** | Slider | 0 to 5; up to 20 | 0.7 | - |
+| **Flake turn frequency** | Slider | 0 to 5; up to 20 | 0.7 | - |
 | **Flutter** | Slider | 0 to 1 | 0.7 | - |
 | **Tumbling** | Slider | 0 to 1 | 0.2 | - |
 | **Glide** | Slider | 0 to 600; up to 3000 | 240 | Pixels at composition size |
@@ -345,7 +353,7 @@ Null again.
 | **Rising air width** | Slider | 0 to 2000; up to 1000000 | 300 | Pixels at composition size |
 | **Turbulence strength** | Slider | 0 to 2000; up to 1000000 | 80 | Pixels at composition size |
 | **Turbulence swirl size** | Slider | 1 to 1500; up to 1000000 | 400 | Pixels at composition size |
-| **Turbulence change speed** | Slider | 0 to 5; up to 50 | 0.4 | - |
+| **Turbulence change frequency** | Slider | 0 to 5; up to 50 | 0.4 | - |
 | **Turbulence layers** | Slider, whole numbers | 1 to 6 | 2 | - |
 | **Swirliness** | Slider | 0 to 2; up to 4 | 0 | - |
 | **Turbulence build-up** | Slider | 0 to 3; up to 60 | 0 | Seconds |
@@ -542,7 +550,7 @@ In the Effect Controls panel:
 - **Emitter** groups **Shape**, **Position x**, **Position y**, **Position z**, **Emitter size**, **Circle width**, **Circle height**, **Box width**, **Box height**, **Box depth**, **Soft edges**, **Emitter depth**, **Emitter angle**, **Filled**, **Box outline**, **Layer sets density**, **Birth rate**, **Max particles**, **Direction**, **Tilt**, **Spread**, **Fan depth**, **Speed**, **Speed jitter**, **Target x**, **Target y**, **Target z**.
 - **Grid** groups **Columns**, **Rows**, **Planes**, **Spacing x**, **Spacing y**, **Spacing z**, **Burst on every point**, and appears while **Shape** is Grid.
 - **Timing** groups **Start**, **Duration**, **Warm-up**, **Burst**, **Burst count**, **Burst interval**, **Trigger**, and starts closed.
-- **Emitter motion** groups **Emitter speed x**, **Emitter speed y**, **Emitter speed z**, **Emitter orbit radius**, **Emitter orbit speed**, **Carry emitter motion**, and starts closed.
+- **Emitter motion** groups **Emitter speed x**, **Emitter speed y**, **Emitter speed z**, **Emitter orbit radius**, **Emitter orbit frequency**, **Carry emitter motion**, and starts closed.
 - **Converge** groups **Converge**, **Fly-in distance**, **Spiral**, **Orbit turns**, **Orbit start width**, **Orbit turns jitter**, **Converge wander**, **Arrive in sheets**, **Sheet size**.
 - **Pattern** groups **Patchy birth**, **Birth patch size**, **Births in lines**, **Birth patch drift**, **Speed spikes**, **Spike count**, and starts closed.
 - **Circle and sphere** groups **Circle spin**, **Launch outward**, **Launch forward**, **Opening time**, **Opening turns**, **Bright points**, **Bright point width**, **Launch along surface**, **Dome**, **Sphere fill time**, **Sphere grow time**.
@@ -556,7 +564,7 @@ In the Effect Controls panel:
 - **Shed grains** groups **Shed grain rate**, **Shed grain speed**, **Shed grain size**, **Shed grain carry**, **Shed grain burn**, **Shed grain life**.
 - **Ribbons** groups **Ribbon length**, **Use seconds**, **Ribbon duration**, **Ribbon brightness**, **Ribbon width**, **Ribbon narrowing**.
 - **Patchy fade** groups **Patchy fade**, **Fade patch size**, **Patchy fade start**.
-- **Flakes** groups **Flake**, **Flake turn speed**, **Flutter**, **Tumbling**, **Glide**, **Flight**, **Flake weight**, **Flake facing**.
+- **Flakes** groups **Flake**, **Flake turn frequency**, **Flutter**, **Tumbling**, **Glide**, **Flight**, **Flake weight**, **Flake facing**.
 - **Sprite** groups **Sprite shape**, **Star points**, **Sprite layer**, **Sprite time**, **Sprite frame**.
 - **Rotation** groups **Rotation**, **Rotation jitter**, **Spin**, **Align to motion**.
 - **Over life** groups **Size over life**, **Opacity over life**, **Colour**, **End colour**, **Colour over life**, and starts closed.
@@ -566,7 +574,7 @@ In the Effect Controls panel:
 - **Second event** groups **Second event**, **Second event age**, **Second event particles**, **Second event speed**, **Second event carry**, **Second event size**, **Second event heat**, **Second event life**.
 - **Motion** groups **Weight**, **Gravity**, **Calm after**, **Early stir**, **Early flash**, **Swirl round emitter**.
 - **Wind** groups **Wind speed**, **Wind direction**, **Wind lean**, **Gusts**, **Gust rate**, **Rising air**, **Rising air width**.
-- **Turbulence** groups **Turbulence strength**, **Turbulence swirl size**, **Turbulence change speed**, **Turbulence layers**, **Swirliness**, **Turbulence build-up**, **Fine layer strength**, **Up and down**.
+- **Turbulence** groups **Turbulence strength**, **Turbulence swirl size**, **Turbulence change frequency**, **Turbulence layers**, **Swirliness**, **Turbulence build-up**, **Fine layer strength**, **Up and down**.
 - **Force** groups **Force**, **Force offset x**, **Force offset y**, **Force offset z**, **Force direction**, **Force tilt**, **Force strength**, **Force radius**, **Force length**, **Force softness**, **Force grip**, **Force roughness**, **Force calm centre**, **Force draw in**, **Force rise**, **Force swirl size**, **Force wind spread**.
 - **Second force** groups **Second force**, **Second force direction**, **Second force tilt**, **Second force strength**, **Second force softness**.
 - **Third force** groups **Third force**, **Third force direction**, **Third force tilt**, **Third force strength**, **Third force softness**.
@@ -764,7 +772,7 @@ In the Effect Controls panel:
 - **Floor glow softness** is editable while **Floor** is on and **Floor glow** is not 0.
 - **Floor glow smoothing** is editable while **Floor** is on and **Floor glow** is not 0.
 - **Flake** is editable while **Particle shape** is set to Flakes.
-- **Flake turn speed** is editable while **Particle shape** is set to Flakes.
+- **Flake turn frequency** is editable while **Particle shape** is set to Flakes.
 - **Flutter** is editable while **Particle shape** is set to Flakes.
 - **Tumbling** is editable while **Particle shape** is set to Flakes.
 - **Glide** is editable while **Particle shape** is set to Flakes.
@@ -847,7 +855,7 @@ In the Effect Controls panel:
 - **Gusts** is editable while **Wind speed** is not 0.
 - **Gust rate** is editable while **Wind speed** is not 0 and **Gusts** is not 0.
 - **Turbulence swirl size** is editable while **Turbulence strength** is not 0.
-- **Turbulence change speed** is editable while **Turbulence strength** is not 0.
+- **Turbulence change frequency** is editable while **Turbulence strength** is not 0.
 - **Turbulence layers** is editable while **Turbulence strength** is not 0.
 - **Swirliness** is editable while **Turbulence strength** is not 0.
 - **Turbulence build-up** is editable while **Turbulence strength** is not 0.
@@ -885,7 +893,7 @@ In the Effect Controls panel:
 - **Fade patch size** is editable while **Patchy fade** is not 0.
 - **Patchy fade start** is editable while **Patchy fade** is not 0.
 - **Spike count** is editable while **Speed spikes** is not 0.
-- **Emitter orbit speed** is editable while **Emitter orbit radius** is not 0.
+- **Emitter orbit frequency** is editable while **Emitter orbit radius** is not 0.
 - **Twinkle rate** is editable while **Twinkle** is not 0.
 - **Tumble rate** is editable while **Tumble flash** is not 0.
 - **Slow colour** is editable while **Speed tint** is not 0.
@@ -1141,7 +1149,7 @@ the particles, and [Timewarp](/effects/temporal/timewarp/) plays them backwards.
 
 - **Emitter speed x**, **Emitter speed y** and **Emitter speed z**: move the emitter and its
   target at this speed from the layer's start.
-- **Emitter orbit radius** and **Emitter orbit speed**: circle the emitter about its axis at
+- **Emitter orbit radius** and **Emitter orbit frequency**: circle the emitter about its axis at
   this radius, this many turns a second.
 - **Carry emitter motion**: how much of the emitter's own speed a particle starts with.
 
@@ -1345,7 +1353,7 @@ A burning particle splits into smaller ones. Needs a Burning time above 0.
 - **Particle shape**: **Round** draws each particle as a disc, **Flakes** as a thin plate and
   **Sprite** as a picture. See [Sprite](#sprite).
 - **Flake**: which of six kinds, each cut in sixteen shapes.
-- **Flake turn speed**: how fast a flake turns.
+- **Flake turn frequency**: how many times a second a flake can turn.
 - **Flutter**: how far it rocks.
 - **Tumbling**: the share of flakes that roll right over.
 - **Glide**: how fast a rocking flake slides sideways.
@@ -1466,7 +1474,7 @@ The second event's rows start with **Second event**.
 
 - **Turbulence strength**: how fast the noise moves the air.
 - **Turbulence swirl size**: how big its swirls are.
-- **Turbulence change speed**: how fast it changes.
+- **Turbulence change frequency**: how many times a second it changes.
 - **Turbulence layers**: how many finer layers of noise are added.
 - **Swirliness**: how much the noise folds over on itself.
 - **Turbulence build-up**: the seconds a newborn particle takes to feel it in full.
@@ -1519,7 +1527,7 @@ The five rows under Air scale the air, Simple or Simulated:
 - **Lift**: scales Rising air and Heat source.
 - **Stir**: scales Turbulence strength and Swirl round emitter, and by less the Churn, Small
   swirls and Fine detail.
-- **Calm**: scales Air cools and Turbulence build-up, slows Turbulence change speed, and
+- **Calm**: scales Air cools and Turbulence build-up, slows Turbulence change frequency, and
   above 100 adds to Air settles.
 - **Particles affect air**: scales Particles push air and Particles warm air.
 - **Air swirl size**: scales Turbulence swirl size, Churn size and Fine detail size.
@@ -1778,7 +1786,7 @@ shutter is open blurs the particles too.
 
 A Particulate saved on Classic is converted to Physical when its project opens, and when a
 preset or a template that holds one is applied. Its keyframes are carried across, each key
-worked out again. The status line tells you how many effects were converted and how many
+worked out again. A notice says how many effects were converted and how many
 need a check. The effect card lists the affected settings.
 
 | Classic | Physical |
@@ -1792,7 +1800,7 @@ need a check. The effect card lists the affected settings.
 | The Bursts group | Burst and its rows in Timing. |
 | Gravity, Drag | Gravity, at 600 pixels to the metre, and a Weight that carries a particle as far. |
 | Wind x, Wind y and Wind z | Wind speed, Wind direction and Wind lean. |
-| The Turbulence rows | Turbulence strength, Turbulence swirl size and Turbulence change speed. |
+| The Turbulence rows | Turbulence strength, Turbulence swirl size and Turbulence change frequency. |
 | Attractor, Vortex, Sphere | Force, Second force and Third force as Pull or Push, Vortex and Push, at the field's place. |
 | The Edges and Flock groups | The Edges and Flock groups. |
 | Collide with, All 3D layers, Ground | Layer to hit, All 3D layers and Floor, with On contact, Bounce and Friction. |

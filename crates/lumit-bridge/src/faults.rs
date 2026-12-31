@@ -89,13 +89,6 @@ pub(crate) fn record_adapter() {
         }
         // Flutter's card, as the Windows runner gave it, and the line the
         // Viewer writes if it has to go through memory (lumit_gpu::shared).
-        #[cfg(all(windows, feature = "shared-texture"))]
-        {
-            if let Some(adapter) = lumit_gpu::shared::flutter_adapter() {
-                record(&format!("display GPU: {adapter}"));
-            }
-            lumit_gpu::shared::report_to(record);
-        }
         #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
         if let Some(why) = lumit_gpu::shared_linux::dmabuf_refused() {
             record(&format!("no Viewer texture on this card: {why}"));
@@ -108,7 +101,11 @@ static ADAPTER: Once = Once::new();
 /// A frame the Linux Viewer could not be handed. Every frame after it fails the
 /// same way and the Viewer stays blank, so the first goes in the file as well
 /// as on the console, which a double-clicked Lumit doesn't have.
-#[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
+#[cfg(all(
+    target_os = "linux",
+    feature = "shared-texture-linux",
+    not(feature = "desktop-vulkan")
+))]
 pub(crate) fn record_dmabuf_failure(err: &str) {
     note!("Shared DMA-BUF present failed, dropping frame: {err}");
     static SAID: Once = Once::new();
@@ -129,7 +126,11 @@ pub(crate) fn watch() {
     HOOK.call_once(|| {
         lumit_gpu::diagnostics_to(record);
         #[cfg(windows)]
-        lumit_gpu::device::before_first_device(lumit_render::shader_cache::open);
+        lumit_gpu::device::before_first_device(|| {
+            if let Some(dir) = lumit_project::cache_dir() {
+                lumit_gpu::device::guard_startup_with(dir);
+            }
+        });
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
             let thread = std::thread::current();

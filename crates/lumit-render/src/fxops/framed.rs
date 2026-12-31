@@ -1,3 +1,5 @@
+use lumit_core::fx::laid::Laid;
+
 pub(super) fn spread_room(
     def: &dyn lumit_core::fx::registry::EffectDef,
     p: lumit_core::fx::params::Params<'_>,
@@ -5,10 +7,11 @@ pub(super) fn spread_room(
     h: u32,
     moved: [u32; 2],
     tiled: [u32; 2],
+    laid: Laid,
 ) -> [u32; 2] {
     let mut entries: Vec<_> = p.iter().collect();
-    if moved != [0, 0] {
-        let [x, y, fw, fh] = frame_of(def.schema(), moved, tiled, w, h);
+    if moved != [0, 0] || laid.lean() != [0, 0] {
+        let [x, y, fw, fh] = frame_of(def.schema(), moved, tiled, (w, h), laid);
         let frame = [x - moved[0] as f32, y - moved[1] as f32, fw, fh];
         framed_in(&mut entries, frame);
     }
@@ -35,7 +38,10 @@ pub(super) fn lines_in(
     (w, h): (u32, u32),
 ) -> ([u32; 2], bool) {
     let kind = lumit_core::fx::params::ParamId::new("kind");
-    let lines = op.def.schema().match_name == "grid" && op.params.choice(kind, 0) == 1;
+    let lines = match op.def.schema().match_name {
+        "grid" => op.params.choice(kind, 0) == 1,
+        name => matches!(name, "scatter" | "emit_from_image"),
+    };
     let (before_w, before_h) = unroomed.filter(|_| lines).unwrap_or((w, h));
     let room = [w.saturating_sub(before_w), h.saturating_sub(before_h)];
     let by = [moved[0] + room[0] / 2, moved[1] + room[1] / 2];
@@ -50,7 +56,9 @@ pub(super) fn places_moved(
     lumit_core::fx::params::ParamId,
     lumit_core::fx::params::Value,
 )> {
-    use lumit_core::fx::effects::{lens_flare::LensFlare, sprite_flare::SpriteFlare};
+    use lumit_core::fx::effects::{
+        energy_line::EnergyLine, lens_flare::LensFlare, sprite_flare::SpriteFlare,
+    };
     use lumit_core::fx::{params::ParamId, params::Value};
     let schema = def.schema();
     let name = schema.match_name;
@@ -75,6 +83,14 @@ pub(super) fn places_moved(
                     let (x, y) = (x + by[0] as f32 / scale, y + by[1] as f32 / scale);
                     (id, Value::Vec4([x, y, gain, size]))
                 }
+                (Value::Vec4(line), _)
+                    if name == "energy_line" && EnergyLine::DERIVED_SAMPLE_LINE.contains(&id) =>
+                {
+                    let [x, y] = by.map(|n| n as f32 / scale);
+                    let [from_x, from_y, to_x, to_y] = line;
+                    let line = [from_x + x, from_y + y, to_x + x, to_y + y];
+                    (id, Value::Vec4(line))
+                }
                 (Value::Colour([x, y, across, down]), _)
                     if name == "lens_flare" && LensFlare::DERIVED_LIGHT_GEOMETRY.contains(&id) =>
                 {
@@ -91,10 +107,12 @@ pub(super) fn frame_of(
     schema: &lumit_core::fx::schema::EffectSchema,
     moved: [u32; 2],
     tiled: [u32; 2],
-    w: u32,
-    h: u32,
+    (w, h): (u32, u32),
+    laid: Laid,
 ) -> [f32; 4] {
-    let by = if matches!(
+    let by = if matches!(schema.match_name, "linear_wipe" | "card_wipe") {
+        laid.inset
+    } else if matches!(
         schema.match_name,
         "mesh_warp"
             | "cinematic_bars"
@@ -104,6 +122,7 @@ pub(super) fn frame_of(
             | "bezier_warp"
             | "clone_deformer"
             | "energy_line"
+            | "scribble"
     ) {
         moved
     } else {
@@ -112,8 +131,19 @@ pub(super) fn frame_of(
             moved[1].saturating_sub(tiled[1]),
         ]
     };
-    let left = |n: u32, by: u32| n.saturating_sub(by * 2).max(1) as f32;
-    [by[0] as f32, by[1] as f32, left(w, by[0]), left(h, by[1])]
+    within(by, (w, h), laid.lean()).map(|v| v as f32)
+}
+
+pub(super) fn within(by: [u32; 2], (w, h): (u32, u32), lean: [i32; 2]) -> [u32; 4] {
+    let left = |n: u32, by: u32, lean: i32| {
+        (i64::from(n) - i64::from(by) * 2 - i64::from(lean)).max(1) as u32
+    };
+    [
+        by[0],
+        by[1],
+        left(w, by[0], lean[0]),
+        left(h, by[1], lean[1]),
+    ]
 }
 
 pub(super) fn framed_in(

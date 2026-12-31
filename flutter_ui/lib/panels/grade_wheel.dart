@@ -1,5 +1,5 @@
 // A colour wheel for the Grade panel: a hue disc with a dot on it and a
-// master bar beside it, over one of Colour balance's three colours.
+// master bar under it, over one of Colour balance's three colours.
 //
 // In plain terms: the three channels of a Lift, Gamma or Gain colour are one
 // number for how bright (the master, on the bar) and a direction and distance
@@ -63,14 +63,14 @@ double _unsoft(double v) => (math.sqrt(0.0625 + 3 * v) - 0.25) / 1.5;
 /// wheel's size, so a small wheel is no stronger than a large one.
 const double _dragRadius = 48;
 
-/// One wheel: the disc, its dot, and the master bar at its right.
+/// One wheel: the disc, its dot, and the master bar under it.
 ///
 /// A drag on the disc is relative and free in both directions. The dot moves
-/// a fifth of the pointer's travel on the largest wheel, a twentieth with
-/// Shift or Ctrl, and a pixel moves the colour as far on a smaller one. The
+/// a fifth of the pointer's travel on a wheel 96 across, a twentieth with
+/// Shift or Ctrl, and a pixel moves the colour as far at every size. The
 /// lean grows gently near the middle and faster towards the rim, so a precise
 /// lean is a matter of moving slowly, not of hitting a pixel. A double-click
-/// puts the dot back in the middle. The bar works the same way up and down.
+/// puts the dot back in the middle. The bar works the same way left and right.
 class GradeWheel extends StatefulWidget {
   final List<double> rgb;
 
@@ -98,6 +98,8 @@ class GradeWheel extends StatefulWidget {
 
   /// A gesture that began and wrote nothing.
   final VoidCallback onCancel;
+
+  static const double barHeight = 14;
 
   const GradeWheel({
     super.key,
@@ -172,7 +174,7 @@ class _GradeWheelState extends State<GradeWheel> {
     _at = at;
     if (_onBar) {
       final per = widget.reach / _dragRadius;
-      _master = (_liveMaster - delta.dy * per * _rate).clamp(
+      _master = (_liveMaster + delta.dx * per * _rate).clamp(
           math.min(_from, widget.neutral - widget.reach),
           math.max(_from, widget.neutral + widget.reach));
     } else {
@@ -233,9 +235,8 @@ class _GradeWheelState extends State<GradeWheel> {
         widget.keyed ? t.animated : (leaning ? t.textPrimary : t.textMuted);
     final knob =
         widget.keyed ? t.animated : (lifted ? t.textPrimary : t.textMuted);
-    return Row(
+    return Column(
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         _drag(
           bar: false,
@@ -253,13 +254,13 @@ class _GradeWheelState extends State<GradeWheel> {
             ),
           ),
         ),
-        if (widget.bar) const SizedBox(width: 6),
+        if (widget.bar) const SizedBox(height: 4),
         if (widget.bar)
           _drag(
             bar: true,
             onDouble: _resetMaster,
             child: CustomPaint(
-              size: Size(10, size),
+              size: Size(size, GradeWheel.barHeight),
               painter: _BarPainter(
                 at: ((master - widget.neutral) / widget.reach)
                     .clamp(-1.0, 1.0),
@@ -289,15 +290,19 @@ class _GradeWheelState extends State<GradeWheel> {
       behavior: HitTestBehavior.opaque,
       dragStartBehavior: DragStartBehavior.down,
       onDoubleTap: onDouble,
-      onVerticalDragStart: (d) => _start(bar, d.localPosition),
-      onVerticalDragUpdate: (d) => _move(d.localPosition),
-      onVerticalDragEnd: (_) => _end(),
-      onVerticalDragCancel: _escape.revert,
-      onHorizontalDragStart: bar ? null : (d) => _start(bar, d.localPosition),
-      onHorizontalDragUpdate: bar ? null : (d) => _move(d.localPosition),
-      onHorizontalDragEnd: bar ? null : (_) => _end(),
-      onHorizontalDragCancel: bar ? null : _escape.revert,
-      child: MouseRegion(cursor: SystemMouseCursors.precise, child: child),
+      onVerticalDragStart: bar ? null : (d) => _start(bar, d.localPosition),
+      onVerticalDragUpdate: bar ? null : (d) => _move(d.localPosition),
+      onVerticalDragEnd: bar ? null : (_) => _end(),
+      onVerticalDragCancel: bar ? null : _escape.revert,
+      onHorizontalDragStart: (d) => _start(bar, d.localPosition),
+      onHorizontalDragUpdate: (d) => _move(d.localPosition),
+      onHorizontalDragEnd: (_) => _end(),
+      onHorizontalDragCancel: _escape.revert,
+      child: MouseRegion(
+          cursor: bar
+              ? SystemMouseCursors.resizeLeftRight
+              : SystemMouseCursors.precise,
+          child: child),
     );
   }
 }
@@ -399,7 +404,7 @@ class _WheelPainter extends CustomPainter {
 }
 
 class _BarPainter extends CustomPainter {
-  /// The knob, -1 at the bottom to 1 at the top.
+  /// The knob, -1 at the left to 1 at the right.
   final double at;
   final Color knob, track, mark;
 
@@ -412,27 +417,32 @@ class _BarPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final x = size.width / 2;
-    final top = 4.0, bottom = size.height - 4;
+    final y = size.height / 2;
+    const left = 4.0;
+    final right = size.width - 4;
+    final mid = (left + right) / 2;
+    final tick = Paint()
+      ..color = mark
+      ..strokeWidth = 1;
+    for (var x = 0.0; mid + x <= right; x += 5) {
+      final reach = x == 0 ? 5.0 : 3.0;
+      for (final at in [mid + x, mid - x]) {
+        canvas.drawLine(Offset(at, y - reach), Offset(at, y + reach), tick);
+      }
+    }
     canvas.drawLine(
-      Offset(x, top),
-      Offset(x, bottom),
+      Offset(left, y),
+      Offset(right, y),
       Paint()
         ..color = track
         ..strokeWidth = 1,
     );
-    final mid = (top + bottom) / 2;
-    canvas.drawLine(
-      Offset(x - 3, mid),
-      Offset(x + 3, mid),
-      Paint()
-        ..color = mark
-        ..strokeWidth = 1,
-    );
-    final y = mid - at * (bottom - top) / 2;
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-          Rect.fromCenter(center: Offset(x, y), width: 8, height: 4),
+          Rect.fromCenter(
+              center: Offset(mid + at * (right - left) / 2, y),
+              width: 4,
+              height: 12),
           const Radius.circular(ShapeTokens.stadium)),
       Paint()..color = knob,
     );

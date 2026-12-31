@@ -23,6 +23,7 @@ import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/l10n/engine_labels.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart';
@@ -211,6 +212,7 @@ void main() {
       await makeComp(tester);
       final comp = p.uiState.selectedComp!;
       p.uiState.setSelection([comp.addSolidLayer()]);
+      p.uiState.model.refresh();
       var claimed = true;
       p.uiState.duplicateClaim = () => claimed;
       duplicateSelectionFrb(p.state, p.uiState);
@@ -231,15 +233,37 @@ void main() {
         layer.addEffect(name: 'blur');
       }
       layers.first.setSwitch(switch_: BridgeLayerSwitch.locked, on_: true);
-      removeAllEffects(p.state, layers);
+      removeAllEffects(p.state, p.uiState, [for (final l in layers) (layer:l,clip:null)]);
       expect(layers.map((l) => l.getEffects().length), [1, 0]);
       p.uiState.setSelection([layers.first]);
-      p.uiState.selectedEffectsLayer = layers.first;
-      p.uiState.selectedEffects.value = [
-        layers.first.getEffects().single.getInfo().id
-      ];
+      p.uiState.setEffectSelection(layers.first, [layers.first.getEffects().single.getInfo().id]);
       cutSelectionFrb(p.state, p.uiState);
       expect(layers.first.getEffects(), hasLength(1));
+    });
+
+    testWidgets('pasted effects skip a locked layer and say so',
+        (tester) async {
+      final p = await mount(tester);
+      await makeComp(tester);
+      final comp = p.uiState.selectedComp!;
+      final from = comp.addSolidLayer()..addEffect(name: 'blur');
+      p.uiState.copyEffectsToClipboard(from.copyEffects(
+          effects: [from.getEffects().single.getInfo().id]));
+      final locked = comp.addSolidLayer();
+      final open = comp.addSolidLayer();
+      locked.setSwitch(switch_: BridgeLayerSwitch.locked, on_: true);
+      p.uiState.setSelection([locked]);
+      expect(await pasteSelectionFrb(p.state, p.uiState, comp, locked), isTrue);
+      expect(p.state.notice.value?.message, l10n.layerIsLocked);
+      expect(locked.getEffects(), isEmpty);
+
+      pasteEffectsToTargets(p.state, [
+        (layer: locked, clip: null),
+        (layer: open, clip: null),
+      ], p.uiState.clipboard.text!, 0);
+      expect(open.getEffects(), hasLength(1));
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
     });
 
     /// Dismiss an open menu through its full-screen barrier, without choosing
@@ -363,23 +387,6 @@ void main() {
           reason: 'and came back, so Cut did copy before deleting');
     });
 
-    testWidgets('New composition creates one, fronts it, and names it for you',
-        (tester) async {
-      final p = await mount(tester);
-      expect(p.uiState.selectedComp, isNull);
-
-      await makeComp(tester);
-
-      final comps = allItems(p.state).whereType<ItemReference_Composition>();
-      expect(comps.length, 1, reason: 'the menu committed one composition');
-      expect(
-        p.uiState.selectedComp?.internalid,
-        comps.single.field0.internalid,
-        reason: 'a comp you just made is the one you want to work on',
-      );
-      expect(comps.single.name(), 'Comp 1');
-    });
-
     testWidgets('the layer console applies an effect to the primary layer only',
         (tester) async {
       final p = await mount(tester);
@@ -403,28 +410,6 @@ void main() {
       expect(a.getEffects().single.name(), 'blur');
       expect(b.getEffects(), isEmpty,
           reason: 'the primary layer alone, not every selected layer');
-    });
-
-    testWidgets('Import footage imports every picked path', (tester) async {
-      final p = await mount(
-        tester,
-        footagePicker: () async => ['C:/clips/a.mov', 'C:/clips/b.mov'],
-      );
-
-      await choose(tester, 'File', 'Import footage…');
-      // The files are read off the interface's thread. The clips can land
-      // before the import returns, so wait for its busy card to come down too.
-      await settleFrb(tester,
-          until: () =>
-              allItems(p.state).whereType<ItemReference_Footage>().length >=
-                  2 &&
-              p.state.busyProgress.value == null);
-
-      final names = allItems(p.state)
-          .whereType<ItemReference_Footage>()
-          .map((f) => f.name())
-          .toList();
-      expect(names, containsAll(<String>['a.mov', 'b.mov']));
     });
 
     testWidgets('Undo and Redo grey out with the document history',
@@ -712,7 +697,8 @@ void main() {
         'Text',
         'Camera',
         'Adjustment',
-        'Sequence',
+        'Insert video track',
+        'Insert audio track',
       ]) {
         final before = comp.getLayers().length;
         await choose(tester, 'Layer', item, under: 'New');
@@ -828,14 +814,14 @@ void main() {
       expect(p.uiState.selectedComp?.internalid, comp.internalid);
     });
 
-    testWidgets('the Window menu applies the four workspace presets',
+    testWidgets('the Window menu applies the workspace presets',
         (tester) async {
       final p = await mount(tester);
 
-      await choose(tester, 'Window', 'Effects', under: 'Workspace');
+      await choose(tester, 'Window', 'Nodes', under: 'Workspace');
       await tester.pump();
       expect(panelsIn(p.uiState.split),
-          panelsIn(presetLayout(WorkspacePreset.effects)));
+          panelsIn(presetLayout(WorkspacePreset.nodes)));
       expect(p.uiState.split.toJson(),
           isNot(presetLayout(WorkspacePreset.colour).toJson()),
           reason: 'the presets are genuinely different arrangements');

@@ -36,6 +36,8 @@ use crate::anim::Property;
 use crate::mask::BezierPath;
 use crate::model::LinearColour;
 
+pub(crate) mod animation;
+pub mod surface;
 use geometry::{box_of, control_points, flatten_fine_within, flatten_within, Affine};
 use modifier::{ShapeEntry, ShapeModifier};
 use raster::{runs, walked, Art};
@@ -147,6 +149,23 @@ pub struct ShapeItem {
         skip_serializing_if = "crate::paint::is_static_full"
     )]
     pub gradient_end_opacity: Property,
+    #[serde(
+        default = "Property::zero",
+        with = "crate::mask::still_or_keyed",
+        skip_serializing_if = "crate::paint::is_static_zero"
+    )]
+    pub gradient_start_position: Property,
+    #[serde(
+        default = "crate::paint::full",
+        with = "crate::mask::still_or_keyed",
+        skip_serializing_if = "crate::paint::is_static_full"
+    )]
+    pub gradient_end_position: Property,
+    #[serde(
+        default = "gradient::middles",
+        skip_serializing_if = "gradient::are_middles"
+    )]
+    pub gradient_midpoints: [f64; 2],
     /// **A radial ramp's highlight**: how far its bright centre sits from
     /// the start point, per cent of the radius from -100 to 100, and at what
     /// angle from the line to the end point, degrees clockwise. 0 is centred.
@@ -205,6 +224,10 @@ pub struct ShapeItem {
     pub taper: Option<Taper>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stroke_ends: Option<Box<ends::StrokeEnds>>,
+    #[serde(default, skip_serializing_if = "is_shown")]
+    pub keep_width: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pen: Option<pen::Pen>,
     /// **A parametric shape**: the rectangle, ellipse, polygon or star this
     /// item's path is made from at every frame, so its size and corners key.
     /// `None` is a drawn path. While it is set, [`path`](Self::path) holds the
@@ -266,6 +289,11 @@ pub struct GradientStop {
     /// 0..100, like the two ends.
     #[serde(default = "crate::paint::full", with = "crate::mask::still_or_keyed")]
     pub opacity: Property,
+    #[serde(
+        default = "gradient::middle",
+        skip_serializing_if = "gradient::is_middle"
+    )]
+    pub midpoint: f64,
 }
 
 /// The most stops a gradient carries between its two ends. Past what a ramp
@@ -312,6 +340,9 @@ impl ShapeItem {
             gradient_end_y: Property::zero(),
             gradient_start_opacity: crate::paint::full(),
             gradient_end_opacity: crate::paint::full(),
+            gradient_start_position: Property::zero(),
+            gradient_end_position: crate::paint::full(),
+            gradient_midpoints: gradient::middles(),
             gradient_highlight: Property::zero(),
             gradient_highlight_angle: Property::zero(),
             gradient_stops: Vec::new(),
@@ -322,6 +353,8 @@ impl ShapeItem {
             combine: 0,
             taper: None,
             stroke_ends: None,
+            keep_width: false,
+            pen: None,
             primitive: None,
             hidden: false,
             fill_hidden: false,
@@ -450,7 +483,8 @@ impl ShapeItem {
             return 0.0;
         }
         let reach = self.stroke_ends.as_deref().map_or(1.0, |e| e.reach(t));
-        self.stroke_width.value_at(t).max(0.0) / 2.0 * reach
+        let stretch = self.pen.map_or(1.0, |pen| pen.reach());
+        self.stroke_width.value_at(t).max(0.0) / 2.0 * reach * stretch
     }
 
     fn shows(&self, t: f64) -> bool {
@@ -485,17 +519,10 @@ impl ShapeItem {
 
         // Every copy's box, unioned. One copy and the identity, every shape
         // nobody has repeated, hands back exactly the box above.
-        let mut whole: Option<(f64, f64, f64, f64)> = None;
-        for (m, _) in modifier::copies_at(mods, t) {
-            for corner in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)] {
-                let (x, y) = m.apply(corner);
-                whole = Some(match whole {
-                    None => (x, y, x, y),
-                    Some(b) => (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y)),
-                });
-            }
-        }
-        whole
+        let corners = modifier::copies_at(mods, t)
+            .into_iter()
+            .flat_map(|(m, _)| [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|p| m.apply(p)));
+        box_of(corners)
     }
 }
 
@@ -515,17 +542,12 @@ impl ShapeItem {
 /// intersect therefore leaves the layer bigger than its picture, which is the
 /// same generosity bounding a curve by its control points already allows.
 pub fn contents_bounds(contents: &[ShapeEntry], t: f64) -> Option<(f64, f64, f64, f64)> {
-    let mut out: Option<(f64, f64, f64, f64)> = None;
-    for art in modifier::lowered(contents) {
-        let Some(b) = art.item.bounds(&art.mods, t) else {
-            continue;
-        };
-        out = Some(match out {
-            None => b,
-            Some(a) => (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)),
-        });
-    }
-    out
+    let art = modifier::lowered(contents);
+    joined(art.iter().filter_map(|a| a.item.bounds(&a.mods, t)))
+}
+
+fn joined(boxes: impl Iterator<Item = (f64, f64, f64, f64)>) -> Option<(f64, f64, f64, f64)> {
+    boxes.reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
 }
 
 #[must_use]
@@ -549,9 +571,7 @@ pub fn drawn_bounds(contents: &[ShapeEntry], t: f64) -> Option<(f64, f64, f64, f
             [] => {}
         }
     }
-    boxes
-        .into_iter()
-        .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
+    joined(boxes.into_iter())
 }
 
 /// How far an edit from `before` to `after` moves the corner of the art's
@@ -610,12 +630,8 @@ pub fn puppet_on_art(
     let mut out = puppet.filter(|_| shift != (0.0, 0.0))?.clone();
     for pin in &mut out.pins {
         for (axis, by) in [(&mut pin.x, shift.0), (&mut pin.y, shift.1)] {
-            match &mut axis.animation {
-                crate::anim::Animation::Static(value) => *value -= by,
-                crate::anim::Animation::Keyframed(keys) => {
-                    keys.iter_mut().for_each(|key| key.value -= by);
-                }
-                crate::anim::Animation::Expression(_) => {}
+            if let Some(shifted) = crate::anim::remapped(&axis.animation, 1.0, -by) {
+                axis.animation = shifted;
             }
         }
         if let Some(rest) = &mut pin.rest {
@@ -673,6 +689,7 @@ pub fn static_json(
     let moving = modifier::items(contents).iter().any(|item| {
         item.path_is_animated()
             || item.path_expression.is_some()
+            || item.keep_width
             || item.has_keyed_colour(doc.colour_mixing)
     });
     let json = if moving {
@@ -735,10 +752,7 @@ pub fn settle_path_expressions(
         if let (None, Some(e)) = (&item.primitive, item.path_expression.take()) {
             if let Ok(mut path) = crate::expression::path::evaluate(&e, context) {
                 origin = Some(corner);
-                for vertex in &mut path.vertices {
-                    vertex.pos.0 += corner.0;
-                    vertex.pos.1 += corner.1;
-                }
+                path_on_art(&mut path, (-corner.0, -corner.1));
                 item.path = path;
                 item.path_keys.clear();
             }
@@ -772,8 +786,9 @@ pub fn contents_with_origin<'a>(
                 item.path_keys.clear();
             }
             for c in item.colours_mut() {
-                let mut v = c.each_ref().map(|p| p.value_at(t));
-                if crate::oklab::mix_keys(c, &mut v, t, mixing) {
+                let read = |p: &Property| p.value_at(t);
+                let mut v = c.each_ref().map(read);
+                if crate::oklab::mix_keys(c, &mut v, t, mixing, &read) {
                     for (channel, v) in c.iter_mut().zip(v).take(3) {
                         *channel = Property::fixed(v);
                     }
@@ -891,12 +906,14 @@ mod frozen;
 pub mod geometry;
 pub mod gradient;
 pub mod ink;
+pub(crate) mod join;
 pub mod letters;
 pub mod modifier;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod modifier_tests;
 pub mod morph;
+pub mod pen;
 pub mod primitive;
 mod raster;
 pub mod solid;

@@ -10,24 +10,7 @@ fn video_conversion_matches_rgba() {
         }
     };
     let dir = tempfile::tempdir().unwrap();
-    let explicit = std::env::var_os("LUMIT_VIDEO_FIXTURE");
-    let host =
-        std::env::var_os("LUMIT_EXPECT_HOST_RGBA").as_deref() == Some(std::ffi::OsStr::new("1"));
-    if host {
-        assert!(
-            explicit.is_some(),
-            "supply the High 10 negative-control file"
-        );
-        assert!(
-            std::env::var_os("LUMIT_REQUIRE_VIDEO").is_none(),
-            "conflicting video controls"
-        );
-    }
-    let clip = if let Some(path) = explicit {
-        std::path::PathBuf::from(path)
-    } else if let Some(path) = lumit_media::index::tests_support::fixture(dir.path()) {
-        path
-    } else {
+    let Some(clip) = lumit_media::index::tests_support::fixture(dir.path()) else {
         eprintln!("skipping: no ffmpeg CLI");
         return;
     };
@@ -37,25 +20,8 @@ fn video_conversion_matches_rgba() {
     let mut layer = super::fixtures::matrix_layer("Video", LayerKind::Footage { item }, 320, 240);
     layer.transform.opacity = Property::fixed(0.73);
     layer.transform.rotation = Property::fixed(7.5);
-    let pair = std::env::var_os("LUMIT_VIDEO_PAIR").is_some();
-    let count = if pair { 2 } else { 1 };
-    if pair {
-        let mut fx = lumit_core::fx::builtins::instantiate("exposure").unwrap();
-        let stops = fx.params.iter_mut().find(|p| p.id == "stops").unwrap();
-        stops.value = lumit_core::model::EffectValue::Float(Property::fixed(1.5));
-        layer.effects.push(fx);
-    }
     doc.comp_mut(comp).unwrap().layers.push(layer);
-    if pair {
-        let other = push_footage_item(&mut doc, clip.to_str().unwrap());
-        assert_ne!(item, other);
-        let mut below =
-            super::fixtures::matrix_layer("Below", LayerKind::Footage { item: other }, 320, 240);
-        below.transform.rotation = Property::fixed(-12.0);
-        doc.comp_mut(comp).unwrap().layers.push(below);
-    }
     let doc = DocumentStore::new(doc).snapshot();
-    let mut saw = [0usize; 2];
     for frame in [0, 5, 2] {
         r.clear_decoded();
         let before = r.pool.probe_video(false);
@@ -69,19 +35,7 @@ fn video_conversion_matches_rgba() {
             .unwrap();
         assert!(warm == got, "retained picture changed");
         let after = r.pool.probe_video(true);
-        if host {
-            assert_eq!(
-                after,
-                [0, 0],
-                "frame {frame} unexpectedly used YUV conversion"
-            );
-        } else {
-            assert_eq!(
-                after.iter().sum::<usize>() - before.iter().sum::<usize>(),
-                count,
-                "frame {frame} did not use the card"
-            );
-        }
+        assert_eq!(after - before, 1, "frame {frame} did not use the card");
         r.clear_decoded();
         r.parts.as_ref().unwrap().fx_cache.borrow_mut().clear();
         let start = r.gpu.submits_so_far();
@@ -103,37 +57,6 @@ fn video_conversion_matches_rgba() {
             None,
             "frame {frame}: first changed byte"
         );
-        #[cfg(all(windows, feature = "vulkan-video"))]
-        if after[1] > before[1] {
-            r.clear_decoded();
-            r.pool.probe_video(false);
-            r.parts.as_ref().unwrap().fx_cache.borrow_mut().clear();
-            r.pool.refuse_copy_after(Some(count - 1));
-            let start = r.gpu.submits_so_far();
-            let retry = r
-                .render_preview(&doc, comp, frame, Quality::default(), 1.0)
-                .unwrap();
-            assert!(
-                r.pool.refuse_copy_after(None).is_none(),
-                "copy refusal not exercised"
-            );
-            assert_eq!(r.pool.probe_video(false), [after[0], after[1] + count - 1]);
-            assert!(retry == reference, "refused copy changed the frame");
-            assert!(
-                r.gpu.submits_so_far() - start <= baseline,
-                "refused copy submitted an empty batch"
-            );
-        }
-        for i in 0..2 {
-            saw[i] += after[i] - before[i];
-        }
-    }
-    eprintln!(
-        "video conversions: {} host planes, {} Vulkan Video",
-        saw[0], saw[1]
-    );
-    if std::env::var_os("LUMIT_REQUIRE_VIDEO").is_some() {
-        assert_eq!(saw[1], 3 * count, "Vulkan Video required");
     }
 }
 
@@ -163,7 +86,9 @@ const BESIDE_OTHERS: [(&str, usize, Change); 15] = [
         let source = lumit_core::sequence::ClipSource::Footage(item);
         let mut cut = lumit_core::sequence::Clip::new(source, at(0), at(1), at(0), at(1));
         cut.effects.push(effect("invert"));
-        layers(doc, comp)[1].kind = LayerKind::Sequence { clips: vec![cut] };
+        layers(doc, comp)[1].kind = LayerKind::Sequence {
+            clips: vec![cut].into(),
+        };
     }),
     ("another clip with a mask", 1, |doc, comp, [_, other]| {
         let mut under = clip(other);
@@ -252,7 +177,7 @@ fn video_beside_other_layers_matches_rgba() {
         lumit_gpu::no_adapter();
         return;
     };
-    let Some((dir, file)) = fixtures::footage_fixture() else {
+    let Some((dir, file)) = footage_fixture() else {
         eprintln!("skipping: no ffmpeg CLI");
         return;
     };
@@ -266,7 +191,7 @@ fn video_beside_other_layers_matches_rgba() {
         below.transform.rotation = Property::fixed(7.5);
         layers(&mut doc, comp).push(below);
         let colour = LinearColour([0.8, 0.2, 0.1, 1.0]);
-        let (_, top) = fixtures::matrix_top(&mut doc, comp, colour);
+        let (_, top) = matrix_top(&mut doc, comp, colour);
         assert_eq!(layers(&mut doc, comp)[0].id, top);
         change(&mut doc, comp, items);
         let doc = DocumentStore::new(doc).snapshot();
@@ -282,7 +207,7 @@ fn video_beside_other_layers_matches_rgba() {
             assert!(draw(&mut r) == got, "{name}, frame {frame}: drawn again");
             assert_eq!(r.decoded_frames(), decodes, "{name}: decoded again");
             let after = r.pool.probe_video(true);
-            let made = after.iter().sum::<usize>() - before.iter().sum::<usize>();
+            let made = after - before;
             r.clear_decoded();
             r.parts.as_ref().unwrap().fx_cache.borrow_mut().clear();
             let want = draw(&mut r);
@@ -298,7 +223,7 @@ fn under_every_effect(quality: Quality) {
         lumit_gpu::no_adapter();
         return;
     };
-    let Some((_dir, file)) = fixtures::footage_fixture() else {
+    let Some((_dir, file)) = footage_fixture() else {
         eprintln!("skipping: no ffmpeg CLI");
         return;
     };
@@ -316,7 +241,7 @@ fn under_every_effect(quality: Quality) {
         below.transform.scale_x = Property::fixed(60.0);
         below.transform.scale_y = Property::fixed(60.0);
         layers(&mut doc, comp).push(below);
-        fixtures::matrix_top(&mut doc, comp, LinearColour([0.8, 0.2, 0.1, 1.0]));
+        matrix_top(&mut doc, comp, LinearColour([0.8, 0.2, 0.1, 1.0]));
         let doc = DocumentStore::new(doc).snapshot();
         let (got, want, made) = both_ways(&mut r, &doc, comp, 5, quality);
         straight += made;
@@ -345,7 +270,7 @@ fn both_ways(
     r.parts.as_ref().unwrap().fx_cache.borrow_mut().clear();
     let want = r.render_preview(doc, comp, frame, quality, 1.0);
     r.pool.probe_video(false);
-    let made = after.iter().sum::<usize>() - before.iter().sum::<usize>();
+    let made = after - before;
     (got, want, made)
 }
 
@@ -457,7 +382,7 @@ fn datamosh_keeps_to_the_mask_and_stays_put_after_a_blur() {
         lumit_gpu::no_adapter();
         return;
     };
-    let Some((_dir, file)) = fixtures::footage_fixture() else {
+    let Some((_dir, file)) = footage_fixture() else {
         eprintln!("skipping: no ffmpeg CLI");
         return;
     };
@@ -542,7 +467,7 @@ fn slowed_video_matches_rgba() {
                 .map(|frame| r.render_preview(&doc, comp, frame, quality, 1.0).unwrap())
                 .collect();
             let after = r.pool.probe_video(false);
-            let made = after.iter().sum::<usize>() - before.iter().sum::<usize>();
+            let made = after - before;
             (drawn, made)
         };
         let (got, made) = run(false);

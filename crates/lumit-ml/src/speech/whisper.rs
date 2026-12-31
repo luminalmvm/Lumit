@@ -33,6 +33,24 @@ use crate::{
     session::{Feed, Held, Place, Prefer, Session},
 };
 
+const PARTS: [&str; 4] = [
+    "decoder.key",
+    "decoder.value",
+    "encoder.key",
+    "encoder.value",
+];
+
+fn places(wanted: &[String]) -> Vec<(&str, Place)> {
+    wanted
+        .iter()
+        .enumerate()
+        .map(|(at, name)| {
+            let place = if at == 0 { Place::Host } else { Place::Device };
+            (name.as_str(), place)
+        })
+        .collect()
+}
+
 #[derive(Debug)]
 pub struct Whisper {
     encoder: Session,
@@ -59,13 +77,17 @@ impl Whisper {
     /// [`MlError::PackUnreadable`] when a file the manifest names will not
     /// read, and whatever [`Session::open`] answers for a graph that will not
     /// open.
-    pub fn open(dir: &Path, names: &manifest::Whisper) -> Result<Self, MlError> {
+    pub fn open(
+        dir: &Path,
+        names: &manifest::Whisper,
+        device: crate::runtime::Device,
+    ) -> Result<Self, MlError> {
         let read = |file: &str| {
             std::fs::read_to_string(dir.join(file)).map_err(|_| MlError::PackUnreadable)
         };
         let tokens = Tokens::parse(&read(&names.tokenizer)?)?;
         let settings = Settings::parse(&read(&names.config)?, &read(&names.generation)?, &tokens)?;
-        let encoder = Session::open(dir, &names.encoder, Prefer::Platform)?;
+        let encoder = Session::on_device(dir, &names.encoder, device)?;
         let decoder = Session::open(dir, &names.decoder, Prefer::Cpu)?;
         Ok(Whisper {
             mel: Mel::new(settings.bands),
@@ -75,6 +97,12 @@ impl Whisper {
             settings,
             tokens,
         })
+    }
+
+    /// Which provider took the encoder, which is where the time goes.
+    #[must_use]
+    pub fn provider(&self) -> &'static str {
+        self.encoder.provider()
     }
 
     /// Read up to thirty seconds of samples into what the decoder attends
@@ -107,25 +135,8 @@ impl Whisper {
         rows: &[usize],
     ) -> Result<(Cache, Vec<Vec<f32>>), MlError> {
         let mut wanted = vec![self.names.logits.clone()];
-        for layer in 0..self.settings.layers {
-            for part in [
-                "decoder.key",
-                "decoder.value",
-                "encoder.key",
-                "encoder.value",
-            ] {
-                wanted.push(format!("{}.{layer}.{part}", self.names.present));
-            }
-        }
-        let outputs: Vec<(&str, Place)> = wanted
-            .iter()
-            .enumerate()
-            .map(|(at, name)| {
-                let place = if at == 0 { Place::Host } else { Place::Device };
-                (name.as_str(), place)
-            })
-            .collect();
-        let mut out = self.run_whole(hidden, ids, &outputs)?.into_iter();
+        wanted.extend(self.cache_names(&self.names.present, &PARTS));
+        let mut out = self.run_whole(hidden, ids, &places(&wanted))?.into_iter();
         let logits = out.next().ok_or(MlError::ShapeMismatch)?;
         let (shape, scores) = logits.read()?;
         let width = shape.last().copied().unwrap_or(0);
@@ -155,17 +166,7 @@ impl Whisper {
     pub fn step(&mut self, hidden: &Held, cache: &mut Cache, id: u32) -> Result<Vec<f32>, MlError> {
         let ids = [i64::from(id)];
         let flag = [true];
-        let mut names = Vec::with_capacity(4 * self.settings.layers);
-        for layer in 0..self.settings.layers {
-            for part in [
-                "decoder.key",
-                "decoder.value",
-                "encoder.key",
-                "encoder.value",
-            ] {
-                names.push(format!("{}.{layer}.{part}", self.names.past));
-            }
-        }
+        let names = self.cache_names(&self.names.past, &PARTS);
         let mut inputs: Vec<(&str, Feed<'_>)> = vec![
             (self.names.input_ids.as_str(), Feed::I64(&[1, 1], &ids)),
             (self.names.encoder_states.as_str(), Feed::Held(hidden)),
@@ -183,20 +184,8 @@ impl Whisper {
             inputs.push((name.as_str(), Feed::Held(held)));
         }
         let mut wanted = vec![self.names.logits.clone()];
-        for layer in 0..self.settings.layers {
-            for part in ["decoder.key", "decoder.value"] {
-                wanted.push(format!("{}.{layer}.{part}", self.names.present));
-            }
-        }
-        let outputs: Vec<(&str, Place)> = wanted
-            .iter()
-            .enumerate()
-            .map(|(at, name)| {
-                let place = if at == 0 { Place::Host } else { Place::Device };
-                (name.as_str(), place)
-            })
-            .collect();
-        let mut out = self.decoder.bound(&inputs, &outputs)?.into_iter();
+        wanted.extend(self.cache_names(&self.names.present, &PARTS[..2]));
+        let mut out = self.decoder.bound(&inputs, &places(&wanted))?.into_iter();
         let scores = out.next().ok_or(MlError::ShapeMismatch)?.read()?.1.to_vec();
         cache.own = out.collect();
         Ok(scores)
@@ -240,6 +229,16 @@ impl Whisper {
         Ok(matrices)
     }
 
+    fn cache_names(&self, prefix: &str, parts: &[&str]) -> Vec<String> {
+        let mut names = Vec::with_capacity(parts.len() * self.settings.layers);
+        for layer in 0..self.settings.layers {
+            for part in parts {
+                names.push(format!("{prefix}.{layer}.{part}"));
+            }
+        }
+        names
+    }
+
     fn run_whole(
         &mut self,
         hidden: &Held,
@@ -250,17 +249,7 @@ impl Whisper {
         let id_shape = [1, ids.len()];
         let flag = [false];
         let empty_shape = [1, self.settings.heads, 0, self.settings.head_width];
-        let mut names = Vec::with_capacity(4 * self.settings.layers);
-        for layer in 0..self.settings.layers {
-            for part in [
-                "decoder.key",
-                "decoder.value",
-                "encoder.key",
-                "encoder.value",
-            ] {
-                names.push(format!("{}.{layer}.{part}", self.names.past));
-            }
-        }
+        let names = self.cache_names(&self.names.past, &PARTS);
         let mut inputs: Vec<(&str, Feed<'_>)> = vec![
             (self.names.input_ids.as_str(), Feed::I64(&id_shape, &ids)),
             (self.names.encoder_states.as_str(), Feed::Held(hidden)),

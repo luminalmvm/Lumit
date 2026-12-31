@@ -19,7 +19,7 @@ pub(super) fn below_picture(
     (t, frame_t): (f64, f64),
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
     visited: &[Uuid],
-    (clone, on, magnified, sampled): ((u32, u32), Option<On>, f32, bool),
+    (clone, sampled): (super::walk::Copied, bool),
 ) -> DofInputDraw {
     let below = comp.layers.get(idx + 1..).unwrap_or(&[]);
     let (draws, camera) = below_draws_cloned(
@@ -31,7 +31,7 @@ pub(super) fn below_picture(
         None,
         frame_pixels,
         &mut visited.to_vec(),
-        (clone, on, magnified),
+        clone,
         None,
         sampled,
     );
@@ -46,6 +46,7 @@ pub(super) fn picture_of(
 ) -> DofInputDraw {
     DofInputDraw {
         rgba: Default::default(),
+        resident: None,
         tex_w: comp.width,
         tex_h: comp.height,
         format: lumit_media::decode::PixelFormat::Srgb8,
@@ -58,7 +59,7 @@ pub(super) fn picture_of(
             width: comp.width,
             height: comp.height,
             background: [0.0, 0.0, 0.0, 0.0],
-            draws,
+            draws: Arc::new(draws),
             camera,
             key: None,
             px_per_metre: comp.px_per_metre(t),
@@ -74,6 +75,8 @@ pub(super) fn picture_of(
         place: None,
         points_schedules: Vec::new(),
         mask_paths: Vec::new(),
+        dof_inputs: Vec::new(),
+        mattes: Vec::new(),
         moment: false,
     }
 }
@@ -85,6 +88,8 @@ pub(super) struct For {
     pub(super) sampled: bool,
     pub(super) on: Option<On>,
     pub(super) magnified: f32,
+    pub(super) host: Option<super::room::Host>,
+    pub(super) strips: u8,
 }
 
 impl For {
@@ -95,6 +100,8 @@ impl For {
             sampled: walk.sampled,
             on: walk.on,
             magnified: walk.magnified,
+            host: None,
+            strips: walk.strips,
         }
     }
 
@@ -107,6 +114,8 @@ impl For {
             on: at.on.or(self.on),
             magnified: self.magnified,
             apart: true,
+            host: self.host,
+            strips: self.strips,
             ..Walk::PLAIN
         }
     }
@@ -196,10 +205,12 @@ pub(super) fn sprite_pictures(
 pub(super) fn plain_input(
     doc: &Document,
     layer: &lumit_core::model::Layer,
-    (rgba, tex_w, tex_h, natural, format): super::LayerPixels,
+    lt: f64,
+    ((rgba, tex_w, tex_h, natural, format), resident): super::decoded::Input,
 ) -> DofInputDraw {
     DofInputDraw {
         rgba,
+        resident,
         tex_w,
         tex_h,
         format,
@@ -209,12 +220,14 @@ pub(super) fn plain_input(
         roto_mattes: Vec::new(),
         planes: Vec::new(),
         nested: None,
-        colour_space: crate::colour::footage_colour_space(doc, &layer.kind),
+        colour_space: crate::colour::footage_colour_space(doc, &layer.kind, lt),
         natural: [natural.0, natural.1],
         graph_fx: Vec::new(),
         place: None,
         points_schedules: Vec::new(),
         mask_paths: Vec::new(),
+        dof_inputs: Vec::new(),
+        mattes: Vec::new(),
         moment: false,
     }
 }
@@ -245,7 +258,7 @@ pub(super) fn model_pass(
         None,
         frame_pixels,
         &mut visited.to_vec(),
-        (by.clone, by.on, 1.0),
+        (by.clone, by.on, 1.0, by.strips),
         None,
         by.sampled,
     );
@@ -285,6 +298,8 @@ pub(super) fn index_of(id: Uuid, seen: &Layer, stored: &Layer) -> usize {
         .unwrap_or(seen.effects.len())
 }
 
+pub(super) type Seating<'a> = &'a dyn Fn(&mut DofInputDraw, super::room::Seat);
+
 pub(super) fn own_picture_at(
     doc: &Arc<Document>,
     comp: &Composition,
@@ -293,7 +308,7 @@ pub(super) fn own_picture_at(
     (visited, keys): (&[Uuid], Option<&dyn NestedKeyer>),
     by: For,
     (owner, upto, reach): (Uuid, Uuid, bool),
-) -> Option<DofInputDraw> {
+) -> Option<(DofInputDraw, Option<super::room::Seat>)> {
     let mut probe = Probe::Own {
         owner,
         upto,
@@ -331,7 +346,7 @@ pub(super) fn own_moments_pictures(
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
     (visited, keys): (&[Uuid], Option<&dyn NestedKeyer>),
     by: For,
-    (owner, e): (Uuid, &EffectInstance),
+    (owner, e, seat): (Uuid, &EffectInstance, Seating<'_>),
 ) -> LayerInputDraw {
     let Some(layer) = comp.layers.iter().find(|l| l.id == owner) else {
         return LayerInputDraw::Absent;
@@ -371,7 +386,12 @@ pub(super) fn own_moments_pictures(
             by,
             (owner, e.id, true),
         )
-        .map_or(LayerInputDraw::Absent, LayerInputDraw::Layer)
+        .map_or(LayerInputDraw::Absent, |(mut d, at)| {
+            if let Some(at) = at {
+                seat(&mut d, at);
+            }
+            LayerInputDraw::Layer(d)
+        })
     };
     LayerInputDraw::Several(moments.times().into_iter().map(picture).collect())
 }

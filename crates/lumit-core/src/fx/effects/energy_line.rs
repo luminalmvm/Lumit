@@ -313,7 +313,7 @@ pub struct EnergyLine {
 
     /// Dips a second.
     #[slider(
-        label = "Flicker speed",
+        label = "Flicker frequency",
         min = 0.0,
         max = 30.0,
         default = 12.0,
@@ -378,7 +378,7 @@ pub struct EnergyLine {
 
     /// How fast the noise changes, a second.
     #[slider(
-        label = "Evolution speed",
+        label = "Evolution frequency",
         min = 0.0,
         max = 10.0,
         default = 1.0,
@@ -691,10 +691,9 @@ fn shutter(cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         }
         .sample_offsets();
     }
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     let at = |t: f64| {
-        let f =
-            |id: &str, or: f64| e.float_at_with_context(id, t, ctx.clone()).unwrap_or(or) as f32;
+        let f = |id: &str, or: f64| e.float_at_moment(id, t, (cx.lt, ctx)).unwrap_or(or) as f32;
         (
             [
                 f("start_x", 480.0),

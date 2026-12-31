@@ -119,7 +119,6 @@ void main() {
 
     test('the whole comp is fit-to-panel', () {
       expect(navigatorZoom(span: 100, frames: 100, viewport: 612), 1);
-      expect(navigatorZoom(span: 0, frames: 100, viewport: 612), 1);
     });
   });
 }

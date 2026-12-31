@@ -6,12 +6,12 @@ use lumit_core::fx::schema::MATTE_PARAM;
 use lumit_core::fx::temporal::{
     held_in, layer_shutter, stack_accumulation_mb, AccumulationMbParams,
 };
-use lumit_core::group::retime::{GroupClocks, Moment, On};
+use lumit_core::group::retime::{GroupClocks, Moment};
 use lumit_core::model::{
     CameraPose, Composition, Document, EffectInstance, EffectNamespace, Layer, LayerKind,
     MotionBlur,
 };
-use lumit_core::sequence::{shown_at, Clip, ClipSource, Shown};
+use lumit_core::sequence::{shown_at, ClipSource, Shown};
 use uuid::Uuid;
 
 use super::{below_draws_cloned, repeats, shared_moments};
@@ -30,7 +30,7 @@ pub(super) fn below(
     (t_comp, frame_t): (f64, f64),
     pixels_by_layer: &HashMap<Uuid, &CompLayerPixels>,
     visited: &mut Vec<Uuid>,
-    clone: ((u32, u32), Option<On>, f32),
+    clone: super::walk::Copied,
 ) -> Option<AccumulationBelow> {
     let clocks = GroupClocks::new(comp);
     let lt = clocks.local_time(layer, t_comp);
@@ -40,7 +40,7 @@ pub(super) fn below(
     if offsets.is_empty() {
         return None;
     }
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     let force_mb = p.forced_layer_mb();
     let below = &comp.layers[idx + 1..];
     let _open = shared_moments::open();
@@ -56,14 +56,14 @@ pub(super) fn below(
                 !own_moments_at(doc, comp, clocks, l, &at, frame_t).is_empty()
             };
             let warped: Vec<Uuid> = below.iter().filter(warped).map(|l| l.id).collect();
-            for lp in pixels_by_layer
-                .values()
-                .filter(|lp| comp.layers.iter().any(|l| l.id == lp.layer))
-                .filter(|lp| !warped.contains(&lp.layer))
+            for (id, lp) in pixels_by_layer
+                .iter()
+                .filter(|(id, _)| comp.layers.iter().any(|l| l.id == **id))
+                .filter(|(id, _)| !warped.contains(id))
             {
                 match lp.shutter.iter().find(|(o, _)| o.to_bits() == bits) {
-                    Some((_, Some(moment))) => at_moment_by_layer.insert(lp.layer, &**moment),
-                    Some((_, None)) => at_moment_by_layer.remove(&lp.layer),
+                    Some((_, Some(moment))) => at_moment_by_layer.insert(*id, &**moment),
+                    Some((_, None)) => at_moment_by_layer.remove(id),
                     None => None,
                 };
             }
@@ -150,7 +150,7 @@ pub(super) fn over_clips(
             seen[match clip.source {
                 ClipSource::Comp(_) => 0,
                 ClipSource::Footage(_) => 1,
-                ClipSource::Solid(_) => 2,
+                ClipSource::Solid(_) | ClipSource::Adjustment => 2,
             }] = true;
         }
     }
@@ -159,7 +159,7 @@ pub(super) fn over_clips(
 
 pub(super) fn clips(
     (doc, comp): (&Arc<Document>, &Composition),
-    (layer, clips, matte): (&Layer, &[Clip], LayerInputDraw),
+    (layer, clips, matte): (&Layer, &lumit_core::sequence::list::Clips, LayerInputDraw),
     (shutter, now): (Shutter, (f64, f64)),
     keys: Option<&dyn NestedKeyer>,
     mut build: impl FnMut((f64, f64), f64, Option<MotionBlur>) -> Sample,

@@ -15,8 +15,8 @@ mixin _GradeModel on State<GradePanelFrb> {
   final EffectStackEditor _editor = EffectStackEditor();
   static const GradeEngine _engine = GradeEngine();
 
-  LumitUiState get ui => Provider.of<LumitUiState>(context, listen: false);
-  LumitState get app => Provider.of<LumitState>(context, listen: false);
+  late final LumitUiState ui = Provider.of<LumitUiState>(context, listen: false);
+  late final LumitState app = Provider.of<LumitState>(context, listen: false);
 
   /// Each effect's declaration, read once per effect: the defaults and ranges
   /// every control takes come from the engine, never from a table here.
@@ -869,7 +869,7 @@ mixin _GradeModel on State<GradePanelFrb> {
   }
 
   void _beforeUp() {
-    if (!_before) return;
+    if (!_before || !mounted) return;
     setState(() => _before = false);
     _beforeTick.cancel();
   }

@@ -1,9 +1,10 @@
+use crate::own_shader::OwnShaders as _;
 use lumit_budget::{Reservation, Tier};
 use wgpu::util::DeviceExt;
 
-use super::phys_draw::StatePick;
-use super::phys_floor::{bind, buffer, entry, spread, FloorState, FloorTarget, PICTURE, UNIFORM};
-use crate::{GpuContext, OwnShaders};
+use super::phys_draw::{bind, entry, StatePick, PICTURE, UNIFORM};
+use super::phys_floor::{buffer, spread, FloorState, FloorTarget};
+use crate::GpuContext;
 
 const CELLS: u64 = 24_576;
 const WORDS: u64 = 12;

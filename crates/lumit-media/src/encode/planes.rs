@@ -31,7 +31,7 @@ pub(super) fn blank_frame(pix_fmt: i32, width: u32, height: u32) -> Result<AVFra
         }
         return Ok(frame);
     }
-    if pix_fmt == ffi::AV_PIX_FMT_ARGB {
+    if matches!(pix_fmt, ffi::AV_PIX_FMT_ARGB | ffi::AV_PIX_FMT_RGBA) {
         fill_plane(frame.data[0], frame.linesize[0], rows, 0)?;
         return Ok(frame);
     }
@@ -40,14 +40,9 @@ pub(super) fn blank_frame(pix_fmt: i32, width: u32, height: u32) -> Result<AVFra
     if pix_fmt == ffi::AV_PIX_FMT_YUVA420P {
         fill_plane(frame.data[3], frame.linesize[3], rows, 255)?;
     }
-    match pix_fmt {
-        ffi::AV_PIX_FMT_NV12 => {
-            fill_plane(frame.data[1], frame.linesize[1], chroma_rows, 128)?;
-        }
-        _ => {
-            fill_plane(frame.data[1], frame.linesize[1], chroma_rows, 128)?;
-            fill_plane(frame.data[2], frame.linesize[2], chroma_rows, 128)?;
-        }
+    fill_plane(frame.data[1], frame.linesize[1], chroma_rows, 128)?;
+    if pix_fmt != ffi::AV_PIX_FMT_NV12 {
+        fill_plane(frame.data[2], frame.linesize[2], chroma_rows, 128)?;
     }
     Ok(frame)
 }
@@ -214,7 +209,16 @@ pub(super) fn copy_pixels_into(
         .unwrap_or(0)
         .saturating_mul(bytes_per_px);
     let height = usize::try_from(height).unwrap_or(0);
-    if stride < row {
+    let whole = usize::try_from(frame.width)
+        .unwrap_or(0)
+        .saturating_mul(bytes_per_px);
+    let rows = usize::try_from(frame.height).unwrap_or(0);
+    if row == 0 || height == 0 || whole < row || rows < height {
+        return Err(MediaError::Ffmpeg(
+            "encode frame smaller than the picture".into(),
+        ));
+    }
+    if stride < whole {
         return Err(MediaError::Ffmpeg(
             "encode frame stride smaller than one row".into(),
         ));
@@ -223,26 +227,33 @@ pub(super) fn copy_pixels_into(
         return Err(MediaError::Ffmpeg("encode frame has no data plane".into()));
     }
     let buf_len = stride
-        .checked_mul(height)
+        .checked_mul(rows)
         .ok_or_else(|| MediaError::Ffmpeg("encode frame buffer size overflow".into()))?;
     if rgba.len() < row.saturating_mul(height) {
         return Err(MediaError::Ffmpeg("rgba buffer too small for frame".into()));
     }
     // SAFETY: `frame` was just filled by `alloc_buffer` in `write_rgba`,
     // which allocates at least `linesize[0] * height` bytes for plane 0;
-    // `stride`/`height` are read from that same frame, the null check above
+    // `stride`/`rows` are read from that same frame, the null check above
     // rules out the one case rsmpeg cannot statically guarantee, and the
     // stride/row check makes every row write below stay in bounds.
     #[allow(unsafe_code)]
     let dst = unsafe { std::slice::from_raw_parts_mut(frame.data[0], buf_len) };
     for y in 0..height {
-        let line = &mut dst[y * stride..y * stride + row];
+        let (line, spare) = dst[y * stride..y * stride + whole].split_at_mut(row);
         line.copy_from_slice(&rgba[y * row..(y + 1) * row]);
         if swap16 {
             for pair in line.chunks_exact_mut(2) {
                 pair.swap(0, 1);
             }
         }
+        for px in spare.chunks_exact_mut(bytes_per_px) {
+            px.copy_from_slice(&line[row - bytes_per_px..]);
+        }
+    }
+    let last = (height - 1) * stride;
+    for y in height..rows {
+        dst.copy_within(last..last + whole, y * stride);
     }
     Ok(())
 }

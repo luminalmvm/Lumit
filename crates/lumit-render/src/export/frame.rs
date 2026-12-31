@@ -6,20 +6,23 @@
 
 use lumit_audio::plan::MixPlan;
 use lumit_core::model::{Composition, Document};
-use lumit_core::pixels::{Channel, Resample};
+use lumit_core::pixels::{fit_contain, resize_into, Channel, Resample};
+use lumit_media::encode::BitDepth;
 use rayon::prelude::*;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
+use super::rate::Clock;
 use super::{
-    frame_span, letterbox_resize_f32, pack_frame, pack_frame_f32, pack_whole, srgb_to_linear,
-    AlphaMode, AudioLayout, Channels, ColourTransform, Crop, ExportSpec, Transfer, PACK_RUN,
+    colour::{srgb_to_linear, Transfer},
+    frame_span, pack_frame, pack_frame_f32, pack_whole, AlphaMode, AudioLayout, Channels,
+    ColourTransform, Crop, ExportSpec, PACK_RUN,
 };
 use crate::mix::graph::{build_graph, GraphInfo};
 use crate::mix::jobs::AudioJob;
 use crate::mix::live::RackBakes;
 use crate::mix::mixdown::audio_samples_through;
-use crate::mix::render::{aim, render};
+use crate::mix::render::{aim, MixRange};
 
 pub(super) struct Span {
     pub fps: f64,
@@ -27,21 +30,24 @@ pub(super) struct Span {
     pub first: usize,
     pub end: usize,
     pub total: usize,
+    pub clock: Option<Clock>,
+    pub picked: Vec<usize>,
 }
 
 impl Span {
     pub(super) fn of(comp: &Composition, spec: &ExportSpec) -> Self {
         let fps = comp.frame_rate.fps().max(1.0);
         let (first, end) = frame_span(comp, spec);
-        // The output rate. A rate other than the comp's resamples by nearest comp
-        // frame over the same wall-clock span, so a 60 fps comp exported at 30
-        // shows every other frame and lasts exactly as long.
+        // The output rate. At a rate other than the comp's every frame is drawn
+        // at its own time, over the same wall-clock span.
         let out_fps = spec.fps.unwrap_or(fps).clamp(1.0, 1000.0);
         let out_fps = spec
             .format
             .caps()
             .max_fps
             .map_or(out_fps, |max| out_fps.min(f64::from(max)));
+        let clock = Clock::of(comp, out_fps, first);
+        let out_fps = clock.map_or(out_fps, |clock| clock.rate.fps());
         let span_seconds = (end - first) as f64 / fps;
         let total = ((span_seconds * out_fps).round() as usize).max(1);
         Self {
@@ -50,22 +56,44 @@ impl Span {
             first,
             end,
             total,
+            clock,
+            picked: Vec::new(),
         }
     }
 
-    /// The comp frame under output frame `n`: exact when the rates match
-    /// (the rounding is then of an integer), nearest otherwise.
+    pub(super) fn only(mut self, picked: Vec<usize>) -> Self {
+        self.total = picked.len();
+        self.picked = picked;
+        self
+    }
+
+    /// The comp frame under output frame `n`.
     pub(super) fn source(&self, n: usize) -> usize {
-        let src = self.first
-            + lumit_core::pixels::nearest_frame(n as f64 / self.out_fps, self.fps) as usize;
+        self.shown(self.drawn(n))
+    }
+
+    fn under(&self, n: usize) -> usize {
+        let src = match self.clock {
+            Some(clock) => usize::try_from(clock.under(n as u64)).unwrap_or(self.first),
+            None => self.first + n,
+        };
         src.min(self.end.saturating_sub(1))
+    }
+
+    pub(super) fn drawn(&self, n: usize) -> usize {
+        let n = self.picked.get(n).copied().unwrap_or(n);
+        self.clock.map_or_else(|| self.under(n), |_| n)
+    }
+
+    pub(super) fn shown(&self, drawn: usize) -> usize {
+        self.clock.map_or(drawn, |_| self.under(drawn))
+    }
+
+    pub(super) fn time(&self, n: usize, comp: &Composition) -> f64 {
+        Clock::moment(self.clock, comp, self.drawn(n) as u64)
     }
 }
 
-/// The comp's audio, mixed exactly as playback mixes it, then cut to the
-/// export range and padded so sound and picture end together. `None` when the
-/// file carries no sound, or the export was stopped. `on_progress` is handed
-/// how far through the mixing runs it is, 0 to 1.
 pub(super) fn sound(
     spec: &ExportSpec,
     doc: &Arc<Document>,
@@ -74,7 +102,7 @@ pub(super) fn sound(
     span: &Span,
     cancel: &AtomicBool,
     on_progress: &mut dyn FnMut(f64),
-) -> Option<Vec<f32>> {
+) -> Result<Option<Sound>, String> {
     // Sound only joins a container that can hold it: a folder of stills has
     // nowhere to put it, and the dialogue says so rather than silently
     // dropping it. An audio-only export is nothing *but* sound, so the
@@ -85,27 +113,22 @@ pub(super) fn sound(
     // a video export of a silent comp carries no audio stream at all rather
     // than a mute one.
     if !carries_sound(spec) || (jobs.is_empty() && spec.format.caps().video) {
-        return None;
+        return Ok(None);
     }
     let rate = spec.audio_rate;
     let (mut plan, _) = desk(spec, doc, comp, jobs, cancel)?;
-    let full = match spec.loudness {
-        Some(target) => {
-            aim(
-                &mut plan,
-                rate,
-                target.lufs,
-                target.true_peak_db,
-                cancel,
-                &mut |f| on_progress(f * 0.5),
-            )?;
-            render(Arc::new(plan), rate, true, &mut |f| {
-                on_progress(0.5 + f * 0.5)
-            })
-        }
-        None => render(Arc::new(plan), rate, true, on_progress),
-    };
-    Some(cut(spec, span, &full))
+    if let Some(target) = spec.loudness {
+        aim(
+            &mut plan,
+            rate,
+            target.lufs,
+            target.true_peak_db,
+            cancel,
+            on_progress,
+        )
+        .ok_or_else(|| crate::mix::graph::GraphError::Cancelled.to_string())?;
+    }
+    Ok(Some(range_sound(spec, span, plan, true)))
 }
 
 pub(super) fn carries_sound(spec: &ExportSpec) -> bool {
@@ -113,15 +136,13 @@ pub(super) fn carries_sound(spec: &ExportSpec) -> bool {
     caps.audio && (spec.include_audio || !caps.video)
 }
 
-/// The comp's desk as an export plays it: built offline, files read through
-/// the pool. `None` when the export was stopped.
 pub(super) fn desk(
     spec: &ExportSpec,
     doc: &Arc<Document>,
     comp: &Composition,
     jobs: &[AudioJob],
     cancel: &AtomicBool,
-) -> Option<(MixPlan, GraphInfo)> {
+) -> Result<(MixPlan, GraphInfo), String> {
     let rate = spec.audio_rate;
     let pool = lumit_audio::stream::pool();
     build_graph(
@@ -130,33 +151,62 @@ pub(super) fn desk(
         jobs.to_vec(),
         &|job| Some(pool.source(&job.sound, rate)),
         rate,
-        comp.duration.0.to_f64(),
+        comp.duration
+            .0
+            .to_f64()
+            .max(frame_span(comp, spec).1 as f64 / comp.frame_rate.fps()),
         &mut RackBakes::default(),
         None,
         true,
         cancel,
         None,
     )
-    .ok()
+    .map_err(|error| error.to_string())
 }
 
-/// A whole mix cut to the export range and padded so sound and picture end
-/// together, folded to the spec's layout.
-pub(super) fn cut(spec: &ExportSpec, span: &Span, full: &[f32]) -> Vec<f32> {
+pub(super) struct Sound {
+    mix: MixRange,
+    layout: AudioLayout,
+    mono: Vec<f32>,
+}
+
+impl Sound {
+    pub(super) fn len(&self) -> usize {
+        self.mix.len()
+    }
+
+    pub(super) fn through(
+        &mut self,
+        through: usize,
+        cancel: &AtomicBool,
+        mut put: impl FnMut(&[f32], usize) -> Result<(), String>,
+    ) -> Result<(), String> {
+        loop {
+            let at = self.mix.sent();
+            let Some(stereo) = self.mix.read(through, cancel).map_err(|e| e.to_string())? else {
+                return Ok(());
+            };
+            let samples = match self.layout {
+                AudioLayout::Stereo => stereo,
+                AudioLayout::Mono => {
+                    self.mono.clear();
+                    self.mono.extend(lumit_audio::mix::mono_samples(stereo));
+                    &self.mono
+                }
+            };
+            put(samples, at)?;
+        }
+    }
+}
+
+pub(super) fn range_sound(spec: &ExportSpec, span: &Span, plan: MixPlan, limit: bool) -> Sound {
     let rate = spec.audio_rate;
-    // The cut starts where the range starts on the comp's own clock, and
-    // covers the output's duration — total frames at the *output* rate —
-    // so sound and picture end together whatever rate was chosen.
-    let start = audio_samples_through(span.first, span.fps, rate).min(full.len() / 2);
-    let expect = audio_samples_through(span.total, span.out_fps, rate);
-    let mut cut = full[start * 2..(start + expect).min(full.len() / 2) * 2].to_vec();
-    cut.resize(expect * 2, 0.0);
-    // The mix is stereo throughout — playback's own mix, so preview and
-    // export cannot disagree — and folds down once, at the very end,
-    // where nothing else reads it.
-    match spec.audio_layout {
-        AudioLayout::Stereo => cut,
-        AudioLayout::Mono => lumit_audio::mix::downmix_to_mono(&cut),
+    let first = audio_samples_through(span.first, span.fps, rate);
+    let frames = audio_samples_through(span.total, span.out_fps, rate);
+    Sound {
+        mix: MixRange::new(Arc::new(plan), rate, limit, first, frames),
+        layout: spec.audio_layout,
+        mono: Vec::new(),
     }
 }
 
@@ -204,6 +254,8 @@ pub(super) struct Pack {
     comp: (u32, u32),
     cropped: (u32, u32),
     size: (u32, u32),
+    fill: bool,
+    depth: BitDepth,
     resample: Resample,
     channels: Channels,
     alpha: AlphaMode,
@@ -213,11 +265,18 @@ pub(super) struct Pack {
 
 impl Pack {
     pub(super) fn new(spec: &ExportSpec, comp: &Composition, size: (u32, u32)) -> Self {
+        let crop = if spec.fill {
+            spec.crop.filling((comp.width, comp.height), size)
+        } else {
+            spec.crop
+        };
         Self {
-            crop: spec.crop,
+            crop,
             comp: (comp.width, comp.height),
-            cropped: spec.crop.output_size(comp.width, comp.height),
+            cropped: crop.output_size(comp.width, comp.height),
             size,
+            fill: spec.fill,
+            depth: spec.depth,
             resample: spec.resample,
             channels: spec.channels,
             // A GIF pixel is either clear or solid, so the edge pixels it keeps
@@ -239,6 +298,7 @@ impl Pack {
         self.covered_in_light = !renderer.shows_through_a_config();
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn leaves_alone(&self) -> bool {
         self.size == self.cropped
             && self.cropped == self.comp
@@ -250,26 +310,36 @@ impl Pack {
         self.channels == Channels::RgbAlpha
     }
 
-    pub(super) fn frame<C: Channel>(&self, px: Vec<C>) -> Vec<u8> {
+    pub(super) fn look(&self) -> (bool, BitDepth) {
+        (self.carries_alpha(), self.depth)
+    }
+
+    fn sized<C: Channel>(&self, px: Vec<C>) -> Vec<C> {
+        if self.size == self.cropped {
+            return px;
+        }
+        let ((w, h), (to_w, to_h)) = (self.cropped, self.size);
+        let at = if self.fill {
+            (to_w, to_h, 0, 0)
+        } else {
+            fit_contain(w, h, to_w, to_h)
+        };
+        resize_into(&px, self.cropped, self.size, at, self.resample)
+    }
+
+    fn raster<C: Channel>(&self, px: Vec<C>) -> Vec<C> {
         let mut px = self.crop.apply(px, self.comp.0, self.comp.1, 4);
         if self.covered_in_light && self.carries_alpha() {
             cover_codes(&mut px);
         }
-        let px = if self.size == self.cropped {
-            px
-        } else {
-            lumit_core::pixels::letterbox_resize(
-                &px,
-                self.cropped.0,
-                self.cropped.1,
-                self.size.0,
-                self.size.1,
-                self.resample,
-            )
-        };
-        let straight = self.channels == Channels::RgbAlpha && self.alpha == AlphaMode::Straight;
+        self.sized(px)
+    }
+
+    pub(super) fn frame<C: Channel>(&self, px: Vec<C>) -> Vec<u8> {
+        let px = self.raster(px);
+        let straight = self.carries_alpha() && self.alpha == AlphaMode::Straight;
         if self.colour.is_none() && !straight {
-            return pack_whole(px, self.channels == Channels::Rgb);
+            return pack_whole(px, !self.carries_alpha());
         }
         pack_frame(&px, self.channels, self.alpha, self.colour.as_ref())
     }
@@ -277,18 +347,7 @@ impl Pack {
     /// The composite in floats, as the file's bytes. The resize runs on the
     /// floats, so a delivered EXR is filtered rather than point-sampled.
     pub(super) fn float(&self, px: Vec<f32>) -> Vec<u8> {
-        let px = self.crop.apply(px, self.comp.0, self.comp.1, 4);
-        let px = if self.size == self.cropped {
-            px
-        } else {
-            letterbox_resize_f32(
-                &px,
-                self.cropped.0,
-                self.cropped.1,
-                self.size.0,
-                self.size.1,
-            )
-        };
+        let px = self.sized(self.crop.apply(px, self.comp.0, self.comp.1, 4));
         pack_frame_f32(&px, self.channels, self.alpha)
     }
 }
@@ -351,6 +410,31 @@ mod tests {
             assert_eq!(rate(&comp, ExportFormat::Gif), gif);
             assert_eq!(rate(&comp, webp), web);
         }
+    }
+
+    #[test]
+    fn a_float_picture_shrinks_with_the_filter_asked_for() {
+        let (doc, id) = solid_doc(48, 16);
+        let comp = doc.comp(id).unwrap();
+        let exr = ExportFormat::Images(lumit_media::encode::ImageFormat::Exr);
+        let stripes: Vec<f32> = (0..48 * 16)
+            .flat_map(|i| {
+                [f32::from(u8::from(i % 2 == 0)); 3]
+                    .into_iter()
+                    .chain([1.0])
+            })
+            .collect();
+        let steps = |resample| {
+            let mut spec = spec(exr, 16, 16);
+            spec.resample = resample;
+            let px = Pack::new(&spec, comp, (16, 16)).float(stripes.clone());
+            let row = |i: usize| lumit_core::pixels::f32_px(&px, 16 * 7 + i)[0];
+            (4..12)
+                .map(|i| (row(i) - row(i + 1)).abs())
+                .fold(0.0, f32::max)
+        };
+        assert!(steps(Resample::Fast) > 0.9);
+        assert!(steps(Resample::High) < 0.4);
     }
 
     #[test]

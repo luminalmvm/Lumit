@@ -593,26 +593,27 @@ class ViewerGradeChips extends StatelessWidget {
           onTap: onTap,
           onSecondaryTapUp: (d) => onMenu(d.globalPosition),
           child: HoverMark(
-            builder: (context, over) => Container(
-              height: 20,
-              constraints: const BoxConstraints(maxWidth: 180),
-              padding: EdgeInsets.only(left: 7, right: trailing == null ? 7 : 1),
-              decoration: t.m.raisedBox(
-                  context, {if (over > 0.5) WidgetState.hovered},
-                  radius: t.m.rSm),
-              foregroundDecoration: lit
-                  ? t.m.pickRing(selected: true, radius: t.m.rSm)
-                  : null,
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Flexible(
-                  child: Text(text,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.small.copyWith(
-                          color: lit ? t.textPrimary : t.textMuted)),
-                ),
-                if (trailing != null) trailing,
-              ]),
+            builder: (context, over) => SelectionFrame(
+              selected: lit,
+              radius: t.m.rSm,
+              child: Container(
+                height: 20,
+                constraints: const BoxConstraints(maxWidth: 180),
+                padding: EdgeInsets.only(left: 7, right: trailing == null ? 7 : 1),
+                decoration: t.m.raisedBox(
+                    context, {if (over > 0.5) WidgetState.hovered},
+                    radius: t.m.rSm),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Flexible(
+                    child: Text(text,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.small.copyWith(
+                            color: lit ? t.textPrimary : t.textMuted)),
+                  ),
+                  if (trailing != null) trailing,
+                ]),
+              ),
             ),
           ),
         ),
@@ -714,7 +715,7 @@ class _ViewerGradeToolsState extends State<ViewerGradeTools> {
         view: widget.viewId, backdrop: backdrop);
     _sent = want;
     _sentShot = target;
-    _ui.requestFrame();
+    _ui.requestFrame(changed: widget.viewId);
   }
 
   final ViewerGradeWriter _writer = ViewerGradeWriter();

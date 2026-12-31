@@ -178,6 +178,10 @@ impl EffectDef for MotionBlurDef {
         &<MotionBlur as EffectMetadata>::SCHEMA
     }
 
+    fn wants_same_read(&self) -> bool {
+        true
+    }
+
     fn view(&self) -> Option<&'static str> {
         Some("view")
     }

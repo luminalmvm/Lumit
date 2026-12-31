@@ -1,5 +1,7 @@
 use super::{noise, solve};
-use crate::{GpuContext, OwnShaders};
+use crate::fx::phys_draw::entry;
+use crate::own_shader::OwnShaders as _;
+use crate::GpuContext;
 
 pub(super) type Kernel = (wgpu::BindGroupLayout, wgpu::ComputePipeline);
 
@@ -38,15 +40,6 @@ pub(super) fn buffer_entry(binding: u32, read_only: bool) -> wgpu::BindGroupLayo
             min_binding_size: None,
         },
     )
-}
-
-fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::COMPUTE,
-        ty,
-        count: None,
-    }
 }
 
 fn entry_of(binding: u32) -> wgpu::BindGroupLayoutEntry {
@@ -96,6 +89,10 @@ const KERNELS: [(&str, &[u32]); 17] = [
     ("ember_step", &[0, 1, 4, 6, 10, 26]),
 ];
 
+#[cfg(any(
+    target_os = "macos",
+    all(feature = "desktop-vulkan", any(windows, target_os = "linux"))
+))]
 pub(in crate::fx) fn build(ctx: &GpuContext) {
     SmokePipelines::new(ctx).solve.build(ctx);
 }

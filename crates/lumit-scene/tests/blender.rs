@@ -32,7 +32,14 @@ fn a_blend_file_opens_through_blender() {
 
     lumit_scene::set_file_access(|_| true, |_| true);
     let cache = dir.path().join("cache");
-    let scene = lumit_scene::read(&blend, Limits::MODEL, &cache, &AtomicBool::new(false)).unwrap();
+    let scene = lumit_scene::read(
+        &blend,
+        false,
+        Limits::MODEL,
+        &cache,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
     let names: Vec<&str> = scene.nodes.iter().map(|n| n.name.as_str()).collect();
     for part in ["Cube", "Camera", "Light"] {
         assert!(names.contains(&part), "{part} missing from {names:?}");

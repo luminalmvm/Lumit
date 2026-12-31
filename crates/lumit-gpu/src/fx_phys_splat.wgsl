@@ -250,7 +250,7 @@ fn phys_tile_add(p: u32, c: vec3<f32>, z: f32, level: u32, px: i32, py: i32) {
 }
 
 fn phys_finite(x: f32) -> bool {
-    return abs(x) <= 3.4028235e38;
+    return abs(x) <= 3.4028234e38;
 }
 
 fn phys_eye_at(t: f32) -> PhysEye {

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io;
@@ -9,20 +10,20 @@ use uuid::Uuid;
 
 use super::{ExpressionContext, OnLayer};
 use crate::anim::Property;
-use crate::group::retime::GroupClocks;
+use crate::group::retime::{on_own_clock, GroupClocks};
 use crate::model::{Composition, Document, Layer, LayerKind, ProjectItem};
 use crate::shape::contents_bounds;
 use crate::text::{selector::SelectorKind, TextAnimator};
 
 type Found = (Weak<Document>, HashMap<Uuid, Arc<[Uuid]>>);
 
-struct Finder;
+struct Finder(&'static [&'static [u8]]);
 
 impl io::Write for Finder {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        match bytes {
-            b"Expression" => Err(io::ErrorKind::Other.into()),
-            _ => Ok(bytes.len()),
+        match self.0.contains(&bytes) {
+            true => Err(io::ErrorKind::Other.into()),
+            false => Ok(bytes.len()),
         }
     }
 
@@ -32,7 +33,11 @@ impl io::Write for Finder {
 }
 
 pub(crate) fn expressed(value: &impl Serialize) -> bool {
-    serde_json::to_writer(Finder, value).is_err()
+    serde_json::to_writer(Finder(&[b"Expression"]), value).is_err()
+}
+
+pub(crate) fn moves(value: &impl Serialize) -> bool {
+    serde_json::to_writer(Finder(&[b"Expression", b"interp_in"]), value).is_err()
 }
 
 fn driven(layer: &Layer) -> bool {
@@ -56,6 +61,44 @@ impl OnLayer {
             inputs: None,
         };
         Self::at(Arc::new(context), 0.0)
+    }
+}
+
+impl ExpressionContext {
+    fn seen_at(&self, own: Option<f64>) -> Option<(Cow<'_, Composition>, f64)> {
+        let comp = self.document.comp(self.comp?)?;
+        let (_, t, at) = super::ON_FRAME.get().filter(|(id, ..)| *id == comp.id)?;
+        let (mut at, clocks) = (at?, GroupClocks::new(comp));
+        if let (Some(layer), Some(own)) = (self.layer, own) {
+            at.time += own - clocks.comp_time_at(layer, &at);
+        }
+        Some(clocks.seen_then(comp, &at, t))
+    }
+
+    #[must_use]
+    pub fn rebuilt_scene(&self) -> Option<(Cow<'_, Composition>, f64)> {
+        self.seen_at(None)
+    }
+
+    #[must_use]
+    pub fn scene(&self) -> Option<(Cow<'_, Composition>, f64)> {
+        let comp = self.document.comp(self.comp?)?;
+        let own = self.comp_time;
+        let clocks = GroupClocks::new(comp);
+        let Some(layer) = self.layer.filter(|l| !clocks.groups(*l).is_empty()) else {
+            return Some((Cow::Borrowed(comp), own));
+        };
+        if let Some(seen) = self.seen_at(Some(own)) {
+            return Some(seen);
+        }
+        let frame = super::ON_FRAME.get().filter(|(id, ..)| *id == comp.id);
+        let Some((_, t, _)) =
+            frame.filter(|(_, t, _)| *t != own || clocks.comp_time(layer, *t) == own)
+        else {
+            return Some((on_own_clock(comp, layer), own));
+        };
+        let at = t + (own - clocks.comp_time(layer, t));
+        Some((Cow::Borrowed(comp), at))
     }
 }
 
@@ -137,6 +180,9 @@ fn settle_letters(held: &mut Vec<TextAnimator>, read: &dyn Fn(&Property) -> Prop
     let from = held.clone();
     settle(held, read);
     for (now, from) in held.iter_mut().zip(&from) {
+        if from.has_box() && !now.has_box() {
+            now.box_opacity = Property::fixed(f64::MIN_POSITIVE);
+        }
         let rows = std::iter::once(&mut now.selector).chain(&mut now.selectors);
         for (now, from) in rows.zip(from.all_selectors()) {
             if from.kind == SelectorKind::Stagger {
@@ -328,6 +374,17 @@ mod tests {
         want.layers.pop();
         assert_eq!(*settled(&doc, &seen, 5.0), want);
         assert_eq!(*settled(&doc, comp, 6.0), at(6.0));
+    }
+
+    #[test]
+    fn a_text_box_keeps_its_room_while_an_expression_hides_it() {
+        let mut animator = TextAnimator::new("A");
+        let hidden = Animation::Expression("0.0".into());
+        animator.box_opacity.set_animation(hidden);
+        let mut held = vec![animator];
+        settle_letters(&mut held, &|_| Property::fixed(0.0));
+        assert!(held[0].has_box());
+        assert_eq!(held[0].box_opacity.value_at(0.0) as f32, 0.0);
     }
 
     #[test]

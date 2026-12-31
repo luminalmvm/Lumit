@@ -1,7 +1,9 @@
 use super::{Compositor, CUT_DEPTH, OVER};
 use crate::fx::phys_map::OwnLight;
 use crate::mesh::ModelPicture;
-use crate::{GpuContext, OwnShaders};
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
+use crate::GpuContext;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -116,10 +118,21 @@ impl Compositor {
     ) -> Arc<[wgpu::RenderPipeline; 13]> {
         let (shader, _, layout) = self.join_shader(ctx);
         let build = || Self::join_pipelines(ctx, samples, format, shader, layout, "fs_join");
-        match self.joins.sets.lock() {
-            Ok(mut sets) => Arc::clone(sets.entry((samples, format)).or_insert_with(build)),
-            Err(_) => build(),
+        let key = (samples, format);
+        if let Some(pipeline) = self
+            .joins
+            .sets
+            .lock()
+            .ok()
+            .and_then(|sets| sets.get(&key).cloned())
+        {
+            return pipeline;
         }
+        let built = build();
+        self.joins.sets.lock().map_or_else(
+            |_| built.clone(),
+            |mut sets| Arc::clone(sets.entry(key).or_insert_with(|| built.clone())),
+        )
     }
 
     pub(super) fn join_layout(&self, ctx: &GpuContext) -> &wgpu::BindGroupLayout {
@@ -140,7 +153,7 @@ impl Compositor {
                         write_mask: wgpu::ColorWrites,
                         depth: Option<(bool, wgpu::CompareFunction)>| {
                 ctx.device
-                    .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    .cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                         label: Some("composite-join"),
                         layout: Some(layout),
                         vertex: wgpu::VertexState {
@@ -172,7 +185,7 @@ impl Compositor {
                             ..Default::default()
                         },
                         multiview: None,
-                        cache: ctx.pipeline_cache(),
+                        cache: None,
                     })
             };
             use wgpu::{ColorWrites as W, CompareFunction as C};

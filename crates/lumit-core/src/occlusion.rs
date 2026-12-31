@@ -15,7 +15,6 @@
 //!
 //! Thread role: pure function over the snapshot; any thread.
 
-use crate::anim::Animation;
 use crate::model::{BlendMode, Composition, Document, EffectValue, Layer, LayerKind, LightKind};
 use crate::time::layer_time;
 
@@ -79,6 +78,7 @@ pub fn occluder_index(doc: &Document, comp: &Composition, t: f64) -> Option<usiz
     };
     let candidate = comp.layers.iter().enumerate().find(|(_, l)| {
         drawn(l)
+            && !l.switches.guide
             // A solid acting as an adjustment has set its own colour
             // aside — it shows what is under it, so it hides nothing.
             && !l.is_adjustment()
@@ -184,10 +184,7 @@ fn placement(layer: &Layer, lt: f64) -> Option<Affine> {
         &tr.orientation[1],
         &tr.orientation[2],
     ];
-    if props
-        .iter()
-        .any(|p| matches!(p.animation, Animation::Expression(_)))
-    {
+    if props.iter().any(|p| p.animation.has_expression()) {
         return None;
     }
     let flat = tr.rotation_x.value_at(lt) == 0.0
@@ -289,7 +286,7 @@ fn covers_frame(doc: &Document, comp: &Composition, layer: &Layer, t: f64) -> bo
 )]
 mod tests {
     use super::*;
-    use crate::anim::Property;
+    use crate::anim::{Animation, Property};
     use crate::model::{
         EffectInstance, EffectKey, EffectNamespace, EffectParam, LinearColour, MatteChannel,
         MatteRef, ProjectItem, SolidDef, Switches, TransformGroup,
@@ -408,11 +405,8 @@ mod tests {
 
     #[test]
     fn a_full_frame_opaque_solid_occludes_what_is_under_it() {
-        let (doc, mut comp) = scene();
+        let (doc, comp) = scene();
         assert_eq!(occluder_index(&doc, &comp, 1.0), Some(0));
-        comp.layers[0].graph.out_unwired = true;
-        assert_eq!(occluder_index(&doc, &comp, 1.0), None);
-        comp.layers[0].graph.out_unwired = false;
     }
 
     #[test]
@@ -486,6 +480,14 @@ mod tests {
                 "expression",
                 Box::new(|c| {
                     c.layers[0].transform.position_x.animation = Animation::Expression("32".into())
+                }),
+            ),
+            (
+                "expression under a lane",
+                Box::new(|c| {
+                    let x = &mut c.layers[0].transform.position_x;
+                    x.animation = Animation::Expression("32".into());
+                    *x = x.with_still_lane();
                 }),
             ),
             (

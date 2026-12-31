@@ -6,11 +6,11 @@ use super::*;
 /// no slate, no picture at all, since flagging a valid audio-only source as
 /// "missing" would be actively wrong. A clean video caches its exact rate and
 /// frame count, warming the on-disk frame index so the decoder open reuses it.
-pub(super) fn probe_item(src: &lumit_media::sequence::MediaSource) -> Probe {
+pub(crate) fn probe_item(src: &lumit_media::sequence::MediaSource) -> Probe {
     if !lumit_media::is_file(src.on_disk()) {
         return Probe::Slate;
     }
-    let Ok(probe) = lumit_media::probe::probe(src) else {
+    let Ok(probe) = crate::media_index::probe(src) else {
         return Probe::Slate;
     };
     let Some(video) = probe.video.as_ref() else {
@@ -32,6 +32,35 @@ pub(super) fn probe_item(src: &lumit_media::sequence::MediaSource) -> Probe {
 pub(super) fn note_frame(item: Uuid, probe: &Probe) {
     if let Probe::Ok { width, height, .. } = probe {
         lumit_core::fx::drivers::measure::note_footage_frame(item, *width, *height);
+    }
+}
+
+impl HeadlessRenderer {
+    pub(super) fn slate_unread(&mut self) -> bool {
+        let Some((item, path)) = self.pool.take_unread() else {
+            return false;
+        };
+        let probes = self.probes.get_mut();
+        let held = [&mut probes.originals, &mut probes.proxies]
+            .into_iter()
+            .filter_map(|held| held.get_mut(&item))
+            .find(|(src, _)| src.path == path);
+        let Some((_, probe)) = held else {
+            return false;
+        };
+        let &mut Probe::Ok {
+            frames: ..=1,
+            width,
+            height,
+            ..
+        } = probe
+        else {
+            return false;
+        };
+        *probe = Probe::Damaged { width, height };
+        lumit_media::sequence::note_still(&path);
+        crate::decode::SLATED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        true
     }
 }
 
@@ -145,11 +174,12 @@ impl SourceProbes for ProbeView<'_> {
     }
 }
 
-pub(super) fn seen(probe: Option<&Probe>) -> SourceProbe {
+pub(crate) fn seen(probe: Option<&Probe>) -> SourceProbe {
     match probe {
         None => SourceProbe::Unprobed,
         Some(Probe::NoVideo) => SourceProbe::AudioOnly,
         Some(Probe::Slate) => SourceProbe::Missing,
+        Some(&Probe::Damaged { width, height }) => SourceProbe::Damaged { width, height },
         Some(Probe::Ok {
             fps,
             frames,
@@ -182,7 +212,7 @@ fn shown_footage<'a>(
             LayerKind::Footage { item } if !out.iter().any(|(i, _)| i == item) => {
                 out.push((*item, l))
             }
-            LayerKind::Precomp { comp: id } if !path.contains(id) => {
+            LayerKind::Precomp { comp: id } if !lumit_core::nesting::stops(path, id) => {
                 if let Some(nested) = doc.comp(*id) {
                     let lt = lumit_core::time::layer_time(t, l.start_offset.0);
                     let st = lumit_core::model::nested_source_time(l, nested, lt);
@@ -235,7 +265,7 @@ pub(super) type Stills = Vec<(
     lumit_budget::Reservation,
 )>;
 
-pub(super) fn take_stills(stills: &mut Stills, pool: &mut DecodePool, jobs: &[CompJob]) {
+pub(super) fn take_stills(stills: &mut Stills, pool: &mut DecodePool, jobs: &[&CompJob]) {
     for (item, rx, held) in std::mem::take(stills) {
         let got = if jobs.iter().any(|j| j.item == item && !j.slate) {
             rx.recv().ok()

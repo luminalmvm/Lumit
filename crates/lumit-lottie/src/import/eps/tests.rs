@@ -143,7 +143,8 @@ fn a_clip_cuts_what_it_should_and_a_page_sized_one_is_dropped() {
         .find(|i| corners(i) == [150.0, 80.0, 170.0, 100.0]);
     assert!(whole.is_some(), "the box past the clip");
     let cut = art.iter().any(|i| corners(i) == [10.0, 10.0, 90.0, 90.0]);
-    assert!(cut || !layer.masks.is_empty(), "the clip");
+    assert!(cut, "the clip");
+    assert_eq!(art.len(), 3, "the page-sized clip leaves nothing");
 }
 
 #[test]
@@ -189,6 +190,22 @@ fn what_cannot_be_drawn_is_named_and_the_rest_still_comes() {
     );
     assert_eq!(told(&imported), ["-Picture", "-Text", "-wobble"]);
     assert_eq!(drawn(&imported).len(), 1);
+}
+
+#[test]
+fn raw_picture_bytes_end_where_the_drawing_goes_on() {
+    let pictures = [
+        "2 2 8 [2 0 0 2 0 0] currentfile image\nab)(",
+        "2 2 8 [2 0 0 2 0 0] {currentfile 2 string readstring pop} image\r\nab)(",
+        "(Binary) 4 StartData ab)(",
+        "2 2 8 [2 0 0 2 0 0] <~>>>>>~> image",
+    ];
+    for picture in pictures {
+        let imported = read(&format!("{picture}\n0 0 10 10 rectfill"));
+        assert_eq!(drawn(&imported).len(), 1, "{picture}");
+        let told = told(&imported);
+        assert!(told.iter().all(|t| t == "-Picture"), "{picture}: {told:?}");
+    }
 }
 
 #[test]
@@ -376,6 +393,44 @@ fn deep_nesting_stops_before_the_stack_runs_out() {
         }
     }
     assert!(fell.is_empty(), "{fell:#?}");
+}
+
+#[test]
+fn going_through_a_list_inside_itself_keeps_no_copies_past_the_limit() {
+    let deep = |make: &str, turn: &str| {
+        let open = format!("a {{ {turn} ").repeat(60);
+        let shut = "exit } forall ".repeat(60);
+        bring(
+            &eps(&format!("{make} {open} {shut} 0 0 9 9 rectfill")),
+            SvgLayers::Parts,
+        )
+    };
+    let table = "/a 60000 dict def 0 1 59999 { a exch 0 put } for";
+    let made = deep(table, "pop pop");
+    assert!(matches!(made, Err(LottieError::TooLarge(_))));
+    assert!(deep("/a 65535 array def", "pop").is_ok());
+
+    let live = read("/a [1 2 3] def a { a 2 9 put } forall /w exch def pop pop 0 0 w 5 rectfill");
+    assert_eq!(corners(drawn(&live)[0]), [0.0, 95.0, 9.0, 100.0]);
+}
+
+#[test]
+fn copies_made_over_and_over_count_towards_the_limit() {
+    let bodies = [
+        "0 0 moveto 30000 { 1 1 rlineto } repeat { gstate pop 0 0 moveto } loop",
+        "/t 1000000 array def /d << /Width 1 /Height 1 /BitsPerComponent 8 \
+         /MultipleDataSources true /DataSource t >> def t 0 { d image } put d image",
+    ];
+    let made = bodies.map(|body| bring(&eps(body), SvgLayers::Parts));
+    let counted = |made: &_| matches!(made, Err(LottieError::TooLarge(e)) if e.contains("bytes"));
+    assert!(made.iter().all(counted), "{made:?}");
+
+    let inks = |count: usize| {
+        let body = format!("[/DeviceN {count} array /DeviceGray {{ clear 0 }}] setcolorspace");
+        bring(&eps(&format!("{body} 0 0 9 9 rectfill")), SvgLayers::Parts)
+    };
+    assert!(inks(32).is_ok());
+    assert!(matches!(inks(300), Err(LottieError::BadEps(_))));
 }
 
 #[test]

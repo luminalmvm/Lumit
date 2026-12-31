@@ -3,16 +3,19 @@
 //! light drawn as one instanced quad, added into a half-float picture, then
 //! that picture added to the layer.
 
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::OnceLock;
 
 use rayon::join;
 
-use crate::{GpuContext, OwnShaders};
+use crate::GpuContext;
 
 use super::blur::BlurParams;
 use super::gaussian::{LINES, TILE};
 use super::lens_blur::{bind_layout, Slot};
 use super::lens_flare::detect::{DetectParams, DETECT_TILE, TILE_BYTES};
+use super::phys_draw::bind as entry;
 use super::{work_texture, work_texture_as, FxEngine};
 
 /// Floats in one instance, as `lumit_core::fx::flare::instances` packs it.
@@ -130,10 +133,9 @@ impl SpriteFlareFx {
     pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-sprite-flare"),
-            source: wgpu::ShaderSource::Wgsl(super::at_depth(
-                working,
-                include_str!("../fx_sprite_flare.wgsl"),
-            )),
+            source: wgpu::ShaderSource::Wgsl(
+                super::at_depth(working, include_str!("../fx_sprite_flare.wgsl")).into(),
+            ),
         });
         let draw_bgl = bind_layout(
             device,
@@ -161,7 +163,7 @@ impl SpriteFlareFx {
         };
         let draw_layout = layout(&draw_bgl);
         let draw = || {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("fx-sprite-flare-draw"),
                 layout: Some(&draw_layout),
                 vertex: wgpu::VertexState {
@@ -193,7 +195,7 @@ impl SpriteFlareFx {
             })
         };
         let compute = |bgl: &wgpu::BindGroupLayout, module: &wgpu::ShaderModule, entry: &str| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&layout(bgl)),
                 module,
@@ -240,7 +242,7 @@ impl SpriteFlareFx {
             c,
         );
         let soft_pipe = || {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some("blur_pass"),
                 layout: Some(&layout(&soft_bgl)),
                 module: &soft_module,
@@ -308,10 +310,6 @@ impl SpriteFlareFx {
 
 /// Built on first use: most projects never draw a Sprite flare.
 pub(super) type LazySpriteFlare = super::warm::Warm<SpriteFlareFx>;
-
-fn entry(binding: u32, resource: wgpu::BindingResource<'_>) -> wgpu::BindGroupEntry<'_> {
-    wgpu::BindGroupEntry { binding, resource }
-}
 
 impl FxEngine {
     /// The flare in `op` added to `src`, alpha untouched. With nothing to

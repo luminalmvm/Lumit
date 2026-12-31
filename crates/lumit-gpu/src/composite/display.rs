@@ -5,6 +5,7 @@
 
 use super::{Compositor, LayerUniform};
 use crate::GpuContext;
+use wgpu::BindingResource::{Sampler, TextureView};
 
 /// What a full-frame draw through `fs_seed` does to each pixel it copies.
 #[derive(Clone, Copy)]
@@ -69,40 +70,18 @@ impl Compositor {
             },
         );
         let white_view = self.white.create_view(&Default::default());
-        let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("composite-seed"),
-            layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(
-                        &from.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&white_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::TextureView(&white_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::TextureView(
-                        &self.black.create_view(&Default::default()),
-                    ),
-                },
+        let bind = ctx.bind_group(
+            "composite-seed",
+            &self.layout,
+            [
+                (0, TextureView(&from.create_view(&Default::default()))),
+                (1, Sampler(&self.sampler)),
+                (2, buffer.as_entire_binding()),
+                (3, TextureView(&white_view)),
+                (5, TextureView(&white_view)),
+                (4, TextureView(&self.black.create_view(&Default::default()))),
             ],
-        });
+        );
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("composite-seed"),
             color_attachments: &[Some(attachment)],
@@ -126,7 +105,7 @@ impl Compositor {
         frame: &wgpu::Texture,
         (width, height): (u32, u32),
     ) -> (wgpu::Texture, (wgpu::Buffer, wgpu::BindGroup)) {
-        let out = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        let out = ctx.make_texture(&wgpu::TextureDescriptor {
             label: Some("comp-frame"),
             size: frame.size(),
             mip_level_count: 1,
@@ -141,7 +120,7 @@ impl Compositor {
         let keep = self.seed_draw(
             ctx,
             encoder,
-            pipelines.seed.as_ref(),
+            pipelines.seed.as_deref(),
             frame,
             wgpu::RenderPassColorAttachment {
                 view: &view,

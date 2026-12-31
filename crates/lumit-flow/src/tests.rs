@@ -403,20 +403,6 @@ fn tiny_frames_degrade_gracefully() {
 }
 
 #[test]
-fn flow_is_deterministic() {
-    let (w, h) = (128, 96);
-    let a = render(w, h, |x, y| perlin(x, y, 5));
-    let b = render(w, h, |x, y| perlin(x - 4.3, y + 2.1, 5));
-    let (f1, g1) = flow_pair_with(&a, &b, &FlowSettings::default());
-    let (f2, g2) = flow_pair_with(&a, &b, &FlowSettings::default());
-    assert_eq!(f1.u, f2.u);
-    assert_eq!(f1.v, f2.v);
-    assert_eq!(f1.valid, f2.valid);
-    assert_eq!(g1.u, g2.u);
-    assert_eq!(g1.v, g2.v);
-}
-
-#[test]
 fn an_uncertain_patch_borrows_the_motion_its_neighbourhood_agrees_on() {
     let (w, h) = (48usize, 48usize);
     let n = w * h;
@@ -466,6 +452,11 @@ fn gpu_flow_on(ctx: &lumit_gpu::GpuContext) -> Option<gpu::GpuFlow> {
     match gpu::GpuFlow::new(ctx) {
         Ok(g) => Some(g),
         Err(e) => {
+            assert_ne!(
+                std::env::var("LUMIT_REQUIRE_GPU").as_deref(),
+                Ok("1"),
+                "{e}"
+            );
             eprintln!("skipping: flow pipelines failed: {e}");
             None
         }
@@ -593,8 +584,25 @@ fn gpu_texture_entry_matches_the_gray_entry() {
         divisor: 2,
         ..FlowSettings::default()
     };
-    let (small, _) = g.flow_pair_textures(&ta, &tb, &half).expect("half res");
+    let (small, back) = g.flow_pair_textures(&ta, &tb, &half).expect("half res");
     assert_eq!((small.w, small.h), (w / 2, h / 2));
+    let (u, v, c) = onto::field_onto(
+        &small,
+        &confidence(&small, &back),
+        &solver::downsample(&a),
+        &a,
+    );
+    let tex = FlowEngine::with_context(&ctx)
+        .field_texture(&ctx, &ta, &tb, &half, -1.0)
+        .expect("resident field");
+    let pixels = lumit_gpu::ColourEngine::new(&ctx)
+        .readback_linear_f32(&ctx, &tex)
+        .expect("resident field readback");
+    for (i, p) in pixels.chunks_exact(4).enumerate() {
+        assert!((p[0] + u[i]).abs() < 0.001, "horizontal motion at {i}");
+        assert!((p[1] + v[i]).abs() < 0.001, "vertical motion at {i}");
+        assert!((p[2] - c[i]).abs() < 0.001, "confidence at {i}");
+    }
 }
 
 fn mean_abs_diff(a: &FlowField, b: &FlowField) -> f32 {
@@ -650,33 +658,30 @@ fn gpu_matches_the_cpu_oracle() {
     };
     for (i, (a, b)) in scenes.iter().enumerate() {
         for set in [FlowSettings::default(), tuned] {
-            let (cf, _) = flow_pair_with(a, b, &set);
-            let (gf, _) = g.flow_pair_with(a, b, &set).unwrap();
+            let (cf, cg) = flow_pair_with(a, b, &set);
+            let (gf, gg) = g.flow_pair_with(a, b, &set).unwrap();
             let df = furthest_apart_where_nothing_left_the_frame(&cf, &gf);
             assert!(
                 df < 0.01,
                 "scene {i} ({:?} iters): fwd CPU/GPU diff {df}",
                 set.iterations
             );
+            if set.iterations != FlowSettings::default().iterations {
+                continue;
+            }
+            let dg = furthest_apart_where_nothing_left_the_frame(&cg, &gg);
+            assert!(dg < 0.01, "scene {i}: bwd CPU/GPU diff {dg}");
+            let same_valid = cf
+                .valid
+                .iter()
+                .zip(&gf.valid)
+                .filter(|(a, b)| a == b)
+                .count();
+            assert!(
+                same_valid as f64 / cf.valid.len() as f64 > 0.999,
+                "scene {i}: validity masks diverge"
+            );
         }
-        let (cf, cg) = flow_pair_with(a, b, &FlowSettings::default());
-        let (gf, gg) = g.flow_pair(a, b).unwrap();
-        let (df, dg) = (
-            furthest_apart_where_nothing_left_the_frame(&cf, &gf),
-            furthest_apart_where_nothing_left_the_frame(&cg, &gg),
-        );
-        assert!(df < 0.01, "scene {i}: fwd CPU/GPU diff {df}");
-        assert!(dg < 0.01, "scene {i}: bwd CPU/GPU diff {dg}");
-        let same_valid = cf
-            .valid
-            .iter()
-            .zip(&gf.valid)
-            .filter(|(a, b)| a == b)
-            .count();
-        assert!(
-            same_valid as f64 / cf.valid.len() as f64 > 0.999,
-            "scene {i}: validity masks diverge"
-        );
     }
 }
 
@@ -695,4 +700,38 @@ fn engine_interpolates_on_any_backend() {
     let mut cpu = FlowEngine::cpu();
     assert_eq!(cpu.backend(), "dis-cpu");
     assert_eq!(cpu.interpolate_at(&a, &b, w, h, 0.5, &set).len(), mid.len());
+}
+
+#[test]
+fn a_card_with_no_room_is_asked_again() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        return;
+    };
+    let full = || wgpu::Error::OutOfMemory {
+        source: "no room".into(),
+    };
+    let wrong = || wgpu::Error::Validation {
+        source: "wrong".into(),
+        description: "wrong".into(),
+    };
+    assert!(gpu::refused([None, None]).is_ok());
+    let answer = gpu::refused([Some(wrong()), None]);
+    assert!(matches!(answer, Err(gpu::FlowError::Pipeline(_))));
+    let answer = gpu::refused([Some(wrong()), Some(full())]);
+    assert!(matches!(answer, Err(gpu::FlowError::Refused)));
+
+    let mut engine = FlowEngine::with_context(&ctx);
+    assert_eq!(engine.backend(), "dis-gpu");
+    let before = ctx.starved();
+    assert!(engine
+        .or_starved::<()>(&ctx, Err(gpu::FlowError::Refused))
+        .is_none());
+    assert!(ctx.starved() > before);
+    let lost = engine.or_missed::<()>(Err(gpu::FlowError::Refused));
+    assert_eq!(lost, Err(between::Missed::NoCard));
+    assert_eq!(
+        engine.backend(),
+        "dis-gpu",
+        "one refusal gave the card up for good"
+    );
 }

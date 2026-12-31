@@ -140,7 +140,7 @@ pub fn transcode(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<(), String> {
-    let probe = lumit_media::probe::probe(source).map_err(|e| e.to_string())?;
+    let probe = crate::media_index::probe(source).map_err(|e| e.to_string())?;
     let video = probe
         .video
         .as_ref()
@@ -200,11 +200,11 @@ pub fn transcode(
         colour: ColourTags::default(),
         depth: lumit_media::encode::BitDepth::Eight,
     };
-    // The sound whole, because whoever reads this file has no other.
-    let sound = match &probe.audio {
-        Some(_) => lumit_media::audio::decode_all(source, SOUND_RATE).ok(),
-        None => None,
-    };
+    let sound = probe.audio.as_ref().and_then(|_| {
+        let mut sound = SoundReader::open(&SoundSource::file(source), SOUND_RATE).ok()?;
+        sound.read(0, 1, true).ok()?;
+        Some((sound, 0))
+    });
     let sound_settings = sound.as_ref().map(|_| AudioSettings {
         rate: SOUND_RATE,
         bit_rate: if parts.is_some() {
@@ -219,19 +219,18 @@ pub fn transcode(
         },
         channels: 2,
     });
-    // Every audio stream after the first, each read as the frames go by. A
-    // layer set to the microphone of a recording has to find it in the
-    // stand-in, in the place it has in the file.
+    // Every audio stream, each read as the frames go by. A layer set to the
+    // microphone of a recording has to find it in the stand-in, in the place
+    // it has in the file.
     let streams = match sound {
         Some(_) => probe.audio_streams().count() as u32,
         None => 0,
     };
-    let mut more_sound: Vec<(SoundReader, u64)> = (1..streams)
-        .map_while(|place| {
-            let stream = SoundSource::streams_of(source, &[place]);
-            Some((SoundReader::open(&stream, SOUND_RATE).ok()?, 0))
-        })
-        .collect();
+    let more_sound = (1..streams).map_while(|place| {
+        let stream = SoundSource::streams_of(source, &[place]);
+        Some((SoundReader::open(&stream, SOUND_RATE).ok()?, 0))
+    });
+    let mut sounds: Vec<(SoundReader, u64)> = sound.into_iter().chain(more_sound).collect();
     // A smaller one says what size it stands in for, which is the size it
     // is read at.
     let mut said = Metadata::new();
@@ -243,7 +242,7 @@ pub fn transcode(
         dest,
         Some(&settings),
         sound_settings.as_ref(),
-        more_sound.len(),
+        sounds.len().saturating_sub(1),
         &said,
     )
     .map_err(|e| e.to_string())?;
@@ -256,7 +255,6 @@ pub fn transcode(
     let empty = [0, 0, 0, if see_through { 0 } else { 255 }];
     let black: Vec<u8> = empty.repeat(first.rgba.len() / 4);
     let mut held = first.rgba;
-    let mut fed = 0usize;
     let read = |n: usize| {
         if n == 0 || !kept(n) || held_over(n) {
             return None;
@@ -295,28 +293,20 @@ pub fn transcode(
                 }
                 encoder.write_rgba(&held).map_err(|e| e.to_string())?;
             }
-            if let Some(sound) = &sound {
-                let upto =
-                    (((n + 1) as f64 / fps.max(1.0)) * f64::from(SOUND_RATE)).round() as usize;
-                let upto = (upto * 2).min(sound.samples.len());
-                if upto > fed {
+            let upto = (((n + 1) as f64 / fps.max(1.0)) * f64::from(SOUND_RATE)).round() as u64;
+            for (place, (reader, at)) in sounds.iter_mut().enumerate() {
+                let frames = usize::try_from(upto.saturating_sub(*at)).unwrap_or(0);
+                // A stream that stops decoding is silence from there on, as a
+                // stream that ends early is.
+                let read = match reader.read(*at, frames, true) {
+                    Ok((read, _)) => read,
+                    Err(_) => vec![0.0; frames * 2],
+                };
+                *at = upto;
+                if !read.is_empty() {
                     encoder
-                        .write_audio(&sound.samples[fed..upto])
+                        .write_audio_stream(place, &read)
                         .map_err(|e| e.to_string())?;
-                    fed = upto;
-                }
-                let upto = (((n + 1) as f64 / fps.max(1.0)) * f64::from(SOUND_RATE)).round() as u64;
-                for (place, (reader, at)) in more_sound.iter_mut().enumerate() {
-                    let frames = usize::try_from(upto.saturating_sub(*at)).unwrap_or(0);
-                    // A stream that stops decoding is silence from there on, as a
-                    // stream that ends early is.
-                    let (read, _) = reader.read(*at, frames, true).unwrap_or_default();
-                    *at = upto;
-                    if !read.is_empty() {
-                        encoder
-                            .write_audio_stream(place + 1, &read)
-                            .map_err(|e| e.to_string())?;
-                    }
                 }
             }
             progress(n + 1, total);
@@ -326,19 +316,14 @@ pub fn transcode(
     if !whole {
         return Ok(());
     }
-    if let Some(sound) = sound.as_ref().filter(|sound| sound.samples.len() > fed) {
-        encoder
-            .write_audio(&sound.samples[fed..])
-            .map_err(|e| e.to_string())?;
-    }
-    for (place, (reader, at)) in more_sound.iter_mut().enumerate() {
+    for (place, (reader, at)) in sounds.iter_mut().enumerate() {
         while let Ok((read, _)) = reader.read(*at, TAIL_FRAMES, true) {
             if read.is_empty() {
                 break;
             }
             *at += (read.len() / 2) as u64;
             encoder
-                .write_audio_stream(place + 1, &read)
+                .write_audio_stream(place, &read)
                 .map_err(|e| e.to_string())?;
         }
     }
@@ -550,6 +535,75 @@ mod tests {
                 assert!(alpha(6) < 5, "{path:?} {n}");
             }
         }
+    }
+
+    #[test]
+    fn a_stand_ins_sound_is_the_one_written_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let video = |codec| VideoSettings {
+            codec,
+            width: 320,
+            height: 240,
+            fps_num: 10,
+            fps_den: 1,
+            bit_rate: None,
+            max_rate: None,
+            cbr: false,
+            colour: ColourTags::default(),
+            depth: lumit_media::encode::BitDepth::Eight,
+        };
+        let audio = |rate, codec| AudioSettings {
+            rate,
+            bit_rate: STAND_IN_SOUND,
+            codec,
+            channels: 2,
+        };
+        let clip = |name: &str, video: VideoSettings, audio: AudioSettings, sound: &[f32]| {
+            let path = dir.path().join(name);
+            let mut enc =
+                Encoder::open(&path, Some(&video), Some(&audio), &Metadata::new()).unwrap();
+            for _ in 0..4 {
+                enc.write_rgba(&[90u8, 160, 200, 255].repeat(320 * 240))
+                    .unwrap();
+            }
+            enc.write_audio(sound).unwrap();
+            enc.finish().unwrap();
+            path
+        };
+        let mut state = 1u32;
+        let noise: Vec<f32> = (0..2 * 57_331)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                state as f32 / u32::MAX as f32 - 0.5
+            })
+            .collect();
+        let source = clip(
+            "shot.mov",
+            video(VideoCodec::ProRes422),
+            audio(44_100, AudioCodec::PcmS16),
+            &noise,
+        );
+        let whole = lumit_media::audio::decode_all(&source, SOUND_RATE).unwrap();
+        let written_whole = clip(
+            "whole.mp4",
+            video(VideoCodec::H264),
+            audio(SOUND_RATE, AudioCodec::Aac),
+            &whole.samples,
+        );
+        let made = dir.path().join("stand-in.mp4");
+        let go = AtomicBool::new(false);
+        transcode(&source, &made, None, Smaller::NOT, &go, &mut |_, _| {}).unwrap();
+
+        let heard = |path: &Path| {
+            lumit_media::audio::AudioReader::open(path, SOUND_RATE)
+                .unwrap()
+                .read(0, whole.frames() * 2, true)
+                .unwrap()
+                .0
+        };
+        let sound = heard(&made);
+        assert!(sound.len() * 10 > whole.samples.len() * 9);
+        assert!(sound == heard(&written_whole));
     }
 
     #[test]

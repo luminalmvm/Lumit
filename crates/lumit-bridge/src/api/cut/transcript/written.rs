@@ -124,5 +124,6 @@ pub(super) fn write_out(
         words,
     )
     .map_err(|e| BridgeError::ExportFailed(e.to_string()))?;
-    std::fs::write(path, bytes).map_err(|e| BridgeError::ExportFailed(e.to_string()))
+    lumit_ingress::files::write_whole(std::path::Path::new(&path), &bytes)
+        .map_err(|e| BridgeError::ExportFailed(e.to_string()))
 }

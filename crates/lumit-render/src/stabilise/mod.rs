@@ -34,9 +34,10 @@ use lumit_core::fx::effects::template::pictures;
 use lumit_core::model::{
     Document, EffectInstance, EffectValue, Fingerprint, Layer, LayerKind, ProjectItem,
 };
+use lumit_core::planes::sources::played;
 use lumit_core::sequence::ClipSource;
 use lumit_core::stabilise::analysis::{self, Analysis};
-use lumit_core::stabilise::resolve::{forward, reversed};
+use lumit_core::stabilise::resolve::{forward, forwards, reversed};
 use lumit_core::stabilise::rows::{choice, Reader};
 use lumit_core::stabilise::span::{reads, Reads};
 use lumit_track::exclude::ExclusionMask;
@@ -113,11 +114,6 @@ pub fn key_for(
         h.update(&rate.unwrap_or(0.0).to_le_bytes());
     }
     *h.finalize().as_bytes()
-}
-
-#[must_use]
-pub fn stabilise_effect(layer: &Layer) -> Option<&EffectInstance> {
-    forward(layer)
 }
 
 /// The job for `fx` on footage layer `layer`, reading the file at `path`.
@@ -219,7 +215,7 @@ pub fn asked_of(
     reads(&Reader {
         doc,
         comp,
-        layer,
+        layer: &played(layer, inst.id),
         inst,
     })
 }
@@ -230,6 +226,8 @@ fn job_in(
     layer: &Layer,
     fx: &EffectInstance,
 ) -> Option<Job> {
+    let layer = &*played(layer, fx.id);
+    let fx = layer.effects.iter().find(|e| e.id == fx.id)?;
     let reads = asked_of(doc, comp, layer, fx);
     match layer.kind {
         LayerKind::Footage { item: media } => {
@@ -368,13 +366,14 @@ fn instances(doc: &Document) -> Vec<Uuid> {
     for item in &doc.items {
         if let ProjectItem::Composition(comp) = item {
             for layer in &comp.layers {
-                out.extend(
-                    layer
-                        .effects
-                        .iter()
-                        .filter(|e| e.effect.match_name == MATCH_NAME)
-                        .map(|e| e.id),
-                );
+                let mut of = |stack: &[EffectInstance]| {
+                    let mine = stack.iter().filter(|e| e.effect.match_name == MATCH_NAME);
+                    out.extend(mine.map(|e| e.id));
+                };
+                of(&layer.effects);
+                if let LayerKind::Sequence { clips } = &layer.kind {
+                    clips.iter().for_each(|clip| of(&clip.effects));
+                }
             }
         }
     }
@@ -412,7 +411,7 @@ fn wanted(effect: Uuid, doc: &Arc<Document>, comp: Uuid, layer: Uuid) {
     let Some(layer) = comp.layers.iter().find(|l| l.id == layer) else {
         return;
     };
-    let Some(fx) = stabilise_effect(layer).filter(|fx| fx.id == effect) else {
+    let Some(fx) = forwards(layer).find(|fx| fx.id == effect) else {
         return;
     };
     if let Some(job) = job_in(doc, comp, layer, fx) {
@@ -516,7 +515,12 @@ fn drawn(doc: &Document, comp: Option<Uuid>) -> Vec<(Uuid, Uuid)> {
             continue;
         }
         read_by(&l.effects, cid, &mut comps, &mut layers);
-        for e in l.effects.iter().filter(|e| e.enabled) {
+        let clips = match &l.kind {
+            LayerKind::Sequence { clips } => clips.as_slice(),
+            _ => &[],
+        };
+        let worn = clips.iter().flat_map(|c| &c.effects);
+        for e in l.effects.iter().chain(worn).filter(|e| e.enabled) {
             if e.effect.match_name == MATCH_NAME && choice(e, "mode", 0) == MODE_REVERSE {
                 if let Some((target, via)) = reversed(doc, c, l, e) {
                     let inner = match via.map(|p| &p.kind) {
@@ -567,8 +571,17 @@ fn pending(of: &[(Uuid, Key)]) -> bool {
     })
 }
 
-pub fn hold_export(doc: &Arc<Document>, comp: Uuid, cancel: &AtomicBool) {
+#[must_use]
+pub fn hold_export(doc: &Arc<Document>, comp: Uuid, cancel: &AtomicBool) -> analysis::Held {
     let _ = wait_for(doc, Some(comp), &|| cancel.load(Ordering::Relaxed));
+    analysis::hold(&instances(doc))
+}
+
+fn forgotten(of: &[(Uuid, Key)]) -> bool {
+    of.iter().any(|(effect, key)| {
+        !queue().asked.contains_key(effect)
+            && analysis::filed(*effect).is_none_or(|f| f.key != *key)
+    })
 }
 
 /// Hold an export of `comp` (every comp, for `None`) until every Stabilise it
@@ -576,16 +589,23 @@ pub fn hold_export(doc: &Arc<Document>, comp: Uuid, cancel: &AtomicBool) {
 /// any that are missing, then waits. `false` when `stop` said to give up.
 pub fn wait_for(doc: &Arc<Document>, comp: Option<Uuid>, stop: &dyn Fn() -> bool) -> bool {
     let of = drawn(doc, comp);
-    let mut asked = Vec::new();
-    for job in open_jobs(doc, Some(&of)) {
-        asked.push((job.effect, job.key));
-        if analysis::filed(job.effect).is_none_or(|f| f.key != job.key) {
-            ask(job);
+    let ask_all = || {
+        let mut asked = Vec::new();
+        for job in open_jobs(doc, Some(&of)) {
+            asked.push((job.effect, job.key));
+            if analysis::filed(job.effect).is_none_or(|f| f.key != job.key) {
+                ask(job);
+            }
         }
-    }
+        asked
+    };
+    let mut asked = ask_all();
     loop {
         if !pending(&asked) {
-            return true;
+            if !forgotten(&asked) {
+                return true;
+            }
+            asked = ask_all();
         }
         if stop() {
             return false;
@@ -765,7 +785,7 @@ fn analyse(
         }
         let fp = FramePlane::new(&plane.luma, tw, th).map_err(AnalysisError::Tracking)?;
         tracker
-            .push(plane.n as i64, fp, None)
+            .push(plane.n as i64, fp)
             .map_err(AnalysisError::Tracking)?;
         let sig = frames::signature(&plane.luma, tw, th);
         if let Some(prev) = previous {
@@ -866,9 +886,7 @@ pub fn open_jobs(doc: &Arc<Document>, of: Option<&[(Uuid, Uuid)]>) -> Vec<Job> {
             if of.is_some_and(|of| !of.contains(&(comp.id, layer.id))) {
                 continue;
             }
-            if let Some(fx) = stabilise_effect(layer) {
-                out.extend(job_in(doc, comp, layer, fx));
-            }
+            out.extend(forwards(layer).filter_map(|fx| job_in(doc, comp, layer, fx)));
         }
     }
     out

@@ -4,6 +4,8 @@
 //! Each is drawn on the host, white with its coverage in alpha (white times
 //! alpha is the same picture premultiplied or not).
 
+use crate::fx::maths::smoothstep;
+
 /// What Sprite mode stamps: the Sprite layer's picture, or one of these.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SpriteShape {
@@ -163,11 +165,6 @@ fn cloud(x: u32, y: u32) -> f32 {
     let edge = 0.55 + 0.4 * f;
     let fall = 1.0 - smoothstep(edge - 0.35, edge, r);
     (fall * (0.65 + 0.35 * f)).clamp(0.0, 1.0)
-}
-
-fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
-    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 fn value_noise(x: f32, y: f32) -> f32 {

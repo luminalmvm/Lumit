@@ -113,38 +113,19 @@ pub(super) fn feed_effect_stack(
         )
     };
     for e in effects.iter().chain(drivers).filter(|e| e.enabled) {
-        h.update(&[match e.effect.namespace {
-            lumit_core::model::EffectNamespace::Builtin => 0,
-            lumit_core::model::EffectNamespace::Ofx => 1,
-            lumit_core::model::EffectNamespace::Lfx => 2,
-            lumit_core::model::EffectNamespace::Placeholder => 3,
-            // An audio plugin changes no pixel, so it never reaches a frame
-            // key in practice — it is here because the match is exhaustive and
-            // a silent `_` arm would give the next namespace somebody else's
-            // number.
-            lumit_core::model::EffectNamespace::Clap => 4,
-        }]);
-        h.update(e.effect.match_name.as_bytes());
-        h.update(&e.effect.version.to_le_bytes());
-        // The per-effect temporal opt-out (docs/impl/temporal-rerender.md
-        // §6): an effect flagged sample_temporally == false renders at the frame
-        // time (not the held/sample time) inside a temporal re-render below a
-        // Posterize/accumulation adjustment, so the flag is content. Feed only the
-        // non-default (false), so ordinary keys — every effect sampling, the
-        // overwhelming case — are unchanged, but toggling it off is never a stale
-        // cache hit.
-        if !e.sample_temporally {
-            h.update(b"no-temporal-sample/");
-        }
+        effect_key::header(h, e);
         // **An LFX effect's own files**: its shader, passes and version live
-        // in the extension, not the document, so editing the plugin must
-        // rename its frames. It is handed the layer time and its instance's
-        // seed as the Custom shader is, so both join the key too.
+        // in the extension, so editing the plugin must rename its frames.
+        // The instance supplies the shader's seed; its clock only matters
+        // when the shader reads it, or a static Precomp is named anew every frame.
         if e.effect.namespace == lumit_core::model::EffectNamespace::Lfx {
             h.update(b"lfx/");
-            h.update(&lumit_core::fx::lfx::render_term(&e.effect.match_name).to_le_bytes());
+            let (shader, reads_time) = lumit_core::fx::lfx::render_state(&e.effect.match_name);
+            h.update(&shader.to_le_bytes());
             h.update(e.id.as_bytes());
-            feed_f64(h, lt);
+            if reads_time {
+                feed_f64(h, lt);
+            }
         }
         if e.effect.namespace == lumit_core::model::EffectNamespace::Ofx
             && lumit_core::fx::builtins::def(&e.effect.match_name).is_none()
@@ -369,10 +350,9 @@ pub(super) fn feed_effect_stack(
         // at every frame from the in point, so all of what it reads is fed,
         // under the name its kept walks go by. Trails draw every frame from
         // the in point too.
-        if let Some(layer) = marker_layer.filter(|_| {
-            use lumit_core::fx::points::stepped::{carried, wanted};
-            wanted(comp, e) || carried(comp, e)
-        }) {
+        if let Some(layer) =
+            marker_layer.filter(|_| lumit_core::fx::points::stepped::carried(comp, e))
+        {
             use lumit_core::fx::points::stepped::{definition, target};
             h.update(b"stepped/");
             h.update(&definition(doc, comp, layer, e, target(comp, e)));
@@ -434,6 +414,9 @@ pub(super) fn feed_effect_stack(
                 let samples = row(Trail::SAMPLES_PARAM).unwrap_or(1.0).clamp(1.0, 256.0) as usize;
                 let step = row(Trail::STEP_PARAM).unwrap_or(0.0).max(0.0);
                 h.update(b"points-history/");
+                let clocks = GroupClocks::new(comp);
+                let starts = marker_layer.map_or(0.0, |l| l.start_offset.0.to_f64());
+                let _on = OnLayer::at(context.clone(), lt);
                 for k in 1..samples {
                     let when = lt - k as f64 * step;
                     if when < 0.0 {
@@ -451,6 +434,10 @@ pub(super) fn feed_effect_stack(
                             .layer_ref(lumit_core::fx::drivers::layer_points::SOURCE_PARAM)
                             .and_then(|id| comp.layers.iter().find(|l| l.id == id));
                         if let Some(far) = named {
+                            let reader = marker_layer.map(|l| l.id);
+                            let shown = clocks.comp_time_from(reader, far.id, when + starts);
+                            let when = lumit_core::time::layer_time(shown, far.start_offset.0);
+                            let _on = OnLayer::of(far, when);
                             feed_points_rows_at(
                                 h,
                                 &far.effects,
@@ -516,19 +503,15 @@ pub(super) fn feed_effect_stack(
                 let src = &*lumit_core::grade::groups::seen_at(doc, src, slt);
                 feed_source(h, doc, comp, src, slt, at, quality, stamper, visited)?;
                 if e.layer_source(m.row).folds_effects() {
-                    feed_effect_stack(
+                    effect_key::input(
                         h,
-                        src.switches.fx,
-                        &src.effects,
-                        Some((src, clocks.comp_time(src.id, at))),
+                        src,
                         comp,
                         doc,
-                        at,
-                        slt,
+                        (at, clocks.comp_time(src.id, at), slt),
                         quality,
                         stamper,
                         visited,
-                        false,
                     )?;
                 }
             }
@@ -558,19 +541,15 @@ pub(super) fn feed_effect_stack(
                 let slt = clocks.local_time(src, at);
                 let src = &*lumit_core::grade::groups::seen_at(doc, src, slt);
                 feed_source(h, doc, comp, src, slt, at, quality, stamper, visited)?;
-                feed_effect_stack(
+                effect_key::input(
                     h,
-                    src.switches.fx,
-                    &src.effects,
-                    Some((src, clocks.comp_time(src.id, at))),
+                    src,
                     comp,
                     doc,
-                    at,
-                    slt,
+                    (at, clocks.comp_time(src.id, at), slt),
                     quality,
                     stamper,
                     visited,
-                    false,
                 )?;
                 let tr = &src.transform;
                 let context = Arc::new(ExpressionContext {
@@ -621,19 +600,15 @@ pub(super) fn feed_effect_stack(
                     let src = &*lumit_core::grade::groups::seen_at(doc, src, slt);
                     feed_source(h, doc, comp, src, slt, at, quality, stamper, visited)?;
                     if e.layer_source("sprite_layer").folds_effects() {
-                        feed_effect_stack(
+                        effect_key::input(
                             h,
-                            src.switches.fx,
-                            &src.effects,
-                            Some((src, clocks.comp_time(src.id, at))),
+                            src,
                             comp,
                             doc,
-                            at,
-                            slt,
+                            (at, clocks.comp_time(src.id, at), slt),
                             quality,
                             stamper,
                             visited,
-                            false,
                         )?;
                     }
                 }
@@ -648,14 +623,20 @@ pub(super) fn feed_effect_stack(
             h.update(p.id.as_bytes());
             use lumit_core::model::EffectValue;
             match &p.value {
-                EffectValue::Float(v) => feed_f64(h, at(v)),
+                EffectValue::Float(v) => {
+                    feed_f64(h, at(v));
+                    for travelled in lumit_core::anim::travelled(e, p, lt, &context) {
+                        h.update(b"travelled/");
+                        feed_f64(h, travelled);
+                    }
+                }
                 EffectValue::Point(x, y) => {
                     feed_f64(h, at(x));
                     feed_f64(h, at(y));
                 }
                 EffectValue::Colour(c) => {
                     let mut v = c.each_ref().map(at);
-                    lumit_core::oklab::mix_keys(c, &mut v, lt, context.document.colour_mixing);
+                    lumit_core::oklab::mix_keys(c, &mut v, lt, context.document.colour_mixing, &at);
                     for ch in v {
                         feed_f64(h, ch);
                     }
@@ -791,59 +772,62 @@ pub(super) fn feed_effect_stack(
                         h.update(&[2]);
                         continue;
                     }
-                    match lref
-                        .as_ref()
-                        .and_then(|id| comp.layers.iter().find(|l| l.id == *id))
-                    {
+                    match lref.as_ref().and_then(|id| {
+                        comp.layers.iter().find(|l| {
+                            l.id == *id
+                                || lumit_core::sequence::list::picture_clip(l, *id, t).is_some()
+                        })
+                    }) {
                         Some(src) => {
                             h.update(&[1]);
                             h.update(src.id.as_bytes());
                             let clocks = GroupClocks::new(comp);
-                            h.update(&[u8::from(clocks.in_span(src, t))]);
-                            let slt = clocks.local_time(src, t);
-                            let src = &*lumit_core::grade::groups::seen_at(doc, src, slt);
-                            feed_source(h, doc, comp, src, slt, t, quality, stamper, visited)?;
-                            if !src.paint.is_empty() {
-                                crate::paint_key::feed(h, &src.paint, slt);
-                            }
-                            let comp_time = clocks.comp_time(src.id, t);
-                            feed_placement(h, doc, comp, src, slt, comp_time);
-                            if src.parent.is_some() {
-                                feed_parents(h, doc, comp, src, t, stamper);
-                            }
-                            h.update(&[u8::from(src.switches.three_d)]);
-                            // Layer-input source mode: None / Masks /
-                            // Effects and masks. The discriminant is content
-                            // (switching modes changes the sampled input), so it
-                            // joins the key.
-                            let mode = e.layer_source(&p.id);
-                            h.update(&[mode.key_byte()]);
-                            if mode.applies_masks() && !src.masks.is_empty() {
-                                matte::feed_masks(h, src, slt);
-                            }
-                            puppet_key::feed_puppet(h, src, slt);
-                            // Effects-and-masks input: the referenced layer is
-                            // consumed *after* its own stack, so that stack is
-                            // content. Fold it once — the nested call disables
-                            // further effect-refs, so the source's own
-                            // layer-inputs stay source-only, matching the render
-                            // (they resolve to passthrough) and bounding recursion.
-                            if allow_after_effects_refs && mode.folds_effects() {
-                                h.update(b"ref-fx/");
-                                for stack in [&src.effects, &src.styles] {
-                                    feed_effect_stack(
+                            let on = marker_layer.and_then(|l| clocks.on(l.id, t));
+                            let own = on.map(|on| (on.frame, clocks.on_clock(comp, Some(on))));
+                            let plain = (t, std::borrow::Cow::Borrowed(comp));
+                            for (t, comp) in std::iter::once(plain).chain(own) {
+                                let comp = &*comp;
+                                let clocks = GroupClocks::new(comp);
+                                h.update(&[u8::from(clocks.in_span(src, t))]);
+                                let slt = clocks.local_time(src, t);
+                                let src = &*lumit_core::grade::groups::seen_at(doc, src, slt);
+                                feed_source(h, doc, comp, src, slt, t, quality, stamper, visited)?;
+                                if !src.paint.is_empty() {
+                                    crate::paint_key::feed(h, doc, comp, src, slt);
+                                }
+                                let comp_time = clocks.comp_time(src.id, t);
+                                feed_placement(h, doc, comp, src, slt, comp_time);
+                                if src.parent.is_some() {
+                                    feed_parents(h, doc, comp, src, t, stamper);
+                                }
+                                h.update(&[u8::from(src.switches.three_d)]);
+                                // Layer-input source mode: None / Masks /
+                                // Effects and masks. The discriminant is content
+                                // (switching modes changes the sampled input), so it
+                                // joins the key.
+                                let mode = e.layer_source(&p.id);
+                                h.update(&[mode.key_byte()]);
+                                if mode.applies_masks() && !src.masks.is_empty() {
+                                    matte::feed_masks(h, doc, comp, src, slt);
+                                }
+                                puppet_key::feed_puppet(h, src, slt);
+                                // Effects-and-masks input: the referenced layer is
+                                // consumed *after* its own stack, so that stack is
+                                // content. Fold it once — the nested call disables
+                                // further effect-refs, so the source's own
+                                // layer-inputs stay source-only, matching the render
+                                // (they resolve to passthrough) and bounding recursion.
+                                if allow_after_effects_refs && mode.folds_effects() {
+                                    h.update(b"ref-fx/");
+                                    effect_key::input(
                                         h,
-                                        src.switches.fx,
-                                        stack,
-                                        Some((src, comp_time)),
+                                        src,
                                         comp,
                                         doc,
-                                        t,
-                                        slt,
+                                        (t, comp_time, slt),
                                         quality,
                                         stamper,
                                         visited,
-                                        false,
                                     )?;
                                 }
                             }
@@ -893,9 +877,9 @@ pub(super) fn feed_effect_stack(
                     }
                 }
                 // The stops as the render reads them at this time.
-                EffectValue::Gradient(stops) => {
-                    lumit_core::fx::colour_stops::ColourStops::sanitised(
-                        stops,
+                EffectValue::Gradient(ramp) => {
+                    lumit_core::fx::colour_stops::ColourStops::of(
+                        ramp,
                         lt,
                         context.document.colour_mixing,
                     )
@@ -969,6 +953,61 @@ pub(super) fn feed_effect_stack(
                 }
             }
         }
+    }
+    Some(())
+}
+
+pub(super) fn header(h: &mut blake3::Hasher, e: &lumit_core::model::EffectInstance) {
+    h.update(&[match e.effect.namespace {
+        lumit_core::model::EffectNamespace::Builtin => 0,
+        lumit_core::model::EffectNamespace::Ofx => 1,
+        lumit_core::model::EffectNamespace::Lfx => 2,
+        lumit_core::model::EffectNamespace::Placeholder => 3,
+
+        lumit_core::model::EffectNamespace::Clap => 4,
+    }]);
+    h.update(e.effect.match_name.as_bytes());
+    h.update(&e.effect.version.to_le_bytes());
+
+    if !e.sample_temporally {
+        h.update(b"no-temporal-sample/");
+    }
+    if lumit_core::sequence::effect_stack::is_intrinsic(e) {
+        h.update(b"clip-placement/");
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn input(
+    h: &mut blake3::Hasher,
+    src: &lumit_core::model::Layer,
+    comp: &super::Composition,
+    doc: &std::sync::Arc<super::Document>,
+    (t, own, lt): (f64, f64, f64),
+    quality: super::Quality,
+    stamper: &dyn super::SourceStamper,
+    visited: &mut Vec<uuid::Uuid>,
+) -> Option<()> {
+    if !src.switches.fx {
+        return Some(());
+    }
+    let effective = lumit_core::sequence::transition::read_at(doc, src, lt);
+    let source = effective.as_ref().unwrap_or(src);
+    for stack in [&source.effects, &source.styles] {
+        super::feed_effect_stack(
+            h,
+            true,
+            stack,
+            Some((source, own)),
+            comp,
+            doc,
+            t,
+            lt,
+            quality,
+            stamper,
+            visited,
+            false,
+        )?;
     }
     Some(())
 }

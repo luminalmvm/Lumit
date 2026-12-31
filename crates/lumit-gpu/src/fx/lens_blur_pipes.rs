@@ -1,6 +1,8 @@
-use crate::OwnShaders;
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::Mutex;
 
+use super::hologram::pipeline_layout;
 use super::lens_blur::{bind_layout, LensBlurFx, Slot};
 use super::lens_blur_rays::SCENE_LAYERS_MAX;
 use crate::compiling::Compiling;
@@ -9,24 +11,19 @@ impl LensBlurFx {
     pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-lens-blur"),
-            source: wgpu::ShaderSource::Wgsl(super::at_depth(
-                working,
-                include_str!("../fx_lens_blur.wgsl"),
-            )),
+            source: wgpu::ShaderSource::Wgsl(
+                super::at_depth(working, include_str!("../fx_lens_blur.wgsl")).into(),
+            ),
         });
         let layout = |label: &str, slots: &[(u32, Slot)], vis: wgpu::ShaderStages| {
             bind_layout(device, label, slots, vis)
         };
         let compute = |label: &'static str, entry: &'static str, slots: &[(u32, Slot)]| {
             let bgl = layout(label, slots, wgpu::ShaderStages::COMPUTE);
-            let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(label),
-                bind_group_layouts: &[&bgl],
-                push_constant_ranges: &[],
-            });
+            let pl = pipeline_layout(device, label, &bgl);
             let (device, module) = (device.clone(), module.clone());
             let pipe = Compiling::start(move || {
-                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some(label),
                     layout: Some(&pl),
                     module: &module,
@@ -97,14 +94,10 @@ impl LensBlurFx {
             ],
         );
         let gather_half = {
-            let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("fx-lens-blur-gather-half"),
-                bind_group_layouts: &[&gather.0],
-                push_constant_ranges: &[],
-            });
+            let pl = pipeline_layout(device, "fx-lens-blur-gather-half", &gather.0);
             let (device, module) = (device.clone(), module.clone());
             Compiling::start(move || {
-                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some("fx-lens-blur-gather-half"),
                     layout: Some(&pl),
                     module: &module,
@@ -180,6 +173,22 @@ impl LensBlurFx {
                 (4, Slot::Tex),
                 (43, Slot::Store(F::R32Float)),
                 (3, Slot::Uniform),
+            ],
+        );
+        let sprite_rows = compute(
+            "fx-lens-blur-sprite-rows",
+            "lb_sprite_rows",
+            &[(42, Slot::Tex), (51, Slot::StorageRw)],
+        );
+        let sprite_count = compute(
+            "fx-lens-blur-sprite-count",
+            "lb_sprite_count",
+            &[
+                (3, Slot::Uniform),
+                (12, Slot::Uniform),
+                (42, Slot::Tex),
+                (51, Slot::StorageRw),
+                (52, Slot::StorageRw),
             ],
         );
         let ray_min1 = compute(
@@ -282,21 +291,18 @@ impl LensBlurFx {
                 (42, Slot::Tex),
                 (44, Slot::Tex),
                 (45, Slot::Smooth),
+                (50, Slot::Spans),
             ],
             wgpu::ShaderStages::VERTEX_FRAGMENT,
         );
-        let sprite_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("fx-lens-blur-sprite"),
-            bind_group_layouts: &[&sprite_bgl],
-            push_constant_ranges: &[],
-        });
+        let sprite_pl = pipeline_layout(device, "fx-lens-blur-sprite", &sprite_bgl);
         let add = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::One,
             dst_factor: wgpu::BlendFactor::One,
             operation: wgpu::BlendOperation::Add,
         };
         let sprite = {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("fx-lens-blur-sprite"),
                 layout: Some(&sprite_pl),
                 vertex: wgpu::VertexState {
@@ -347,6 +353,8 @@ impl LensBlurFx {
                 ..Default::default()
             }),
             sprite_mask: done(sprite_mask),
+            sprite_rows: done(sprite_rows),
+            sprite_count: done(sprite_count),
             finish: done(finish),
             half_down: done(half_down),
             half_up: done(half_up),

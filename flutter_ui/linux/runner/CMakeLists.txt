@@ -28,16 +28,6 @@ target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
 # dlopen, for the tray (my_application.cc). Part of libc on newer systems.
 target_link_libraries(${BINARY_NAME} PRIVATE ${CMAKE_DL_LIBS})
 
-# The zero-copy Viewer bridge (viewer_texture_bridge.cc) imports engine
-# DMA-BUF frames into GL external textures via EGLImage, so it links EGL + GLESv2.
-# Resolved through pkg-config (Mesa ships egl.pc / glesv2.pc); the GTK stack
-# already pulls EGL transitively, but linking explicitly keeps the dependency
-# honest and the symbols (eglGetProcAddress, glGenTextures) available.
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(EGL REQUIRED IMPORTED_TARGET egl)
-pkg_check_modules(GLES REQUIRED IMPORTED_TARGET glesv2)
-target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::EGL PkgConfig::GLES)
-
 # An extension's panel is a web page (extension_views.cc), shown by WebKitGTK:
 # the GTK 3 build of it, since that is the GTK the Flutter embedder uses. It is
 # built as a library of its own and loaded when Lumit starts, so a machine

@@ -50,7 +50,7 @@ pub struct Scanlines {
     /// Lines (periods) per second; either direction. What it *produces*
     /// — the pattern's pixel offset this frame — is
     /// [`Scanlines::DERIVED_ROLL_PX`].
-    #[slider(label = "Roll speed", min = -30.0, max = 30.0, default = 0.0, unit = Raw)]
+    #[slider(label = "Roll frequency", min = -30.0, max = 30.0, default = 0.0, unit = Raw)]
     pub scanline_roll: f32,
 
     /// Alternates which half of each period darkens on odd periods: the classic
@@ -136,7 +136,8 @@ pub fn lit(y: u32, roll: f32, period: f32, interlace: bool, rows: [f32; 2]) -> f
             let row = ((y as f32 - top + (j as f32 + 0.5) / n) * span).floor() + 0.5;
             (at, nudge) = (row / span + top, 1e-4);
         }
-        let cell = (at + roll) / period + nudge;
+        let turns = (at + roll) / period;
+        let cell = turns + f32::max(nudge, turns.abs() * 5e-7);
         let odd = (cell.floor() as i64).rem_euclid(2) != 0;
         if (cell - cell.floor() < 0.5) != (interlace && odd) {
             lit += 1.0;

@@ -1,5 +1,5 @@
 //! Short-time Fourier analysis and overlap-add synthesis, streamed a block at
-//! a time or run over a whole span.
+//! a time, and the analysis alone over a whole span.
 //!
 //! # In plain terms
 //!
@@ -12,8 +12,8 @@
 //! scratch, so a frame costs no allocation. [`Framer`] is the streaming half:
 //! it takes interleaved blocks, hands the effect each windowed frame as it
 //! completes, and adds what comes back into the output, which runs exactly
-//! `n - 1` frames late. [`frame_at`] and [`overlap_add`] are the same
-//! framing over a whole span, for the analysis an effect does in its look.
+//! `n - 1` frames late. [`frame_at`] is the same framing over a whole span,
+//! for the analysis an effect does in its look.
 //! Frame `j` covers the same samples in both, so a statistic gathered over the
 //! span lines up with the frame the stream is about to process.
 //!
@@ -399,29 +399,13 @@ pub fn mono_frame_at(
     }
 }
 
-/// Add synthesised frame `j` (already windowed for synthesis) into a mono
-/// span, the part that falls outside it dropped. The inverse of
-/// [`frame_at`]: every frame of a span added back this way rebuilds it.
-pub fn overlap_add(span: &mut [f32], j: usize, hop: usize, frame: &[f32]) {
-    let start = (j * hop + hop) as i64 - frame.len() as i64;
-    for (i, x) in frame.iter().enumerate() {
-        let t = start + i as i64;
-        if t >= 0 {
-            if let Some(slot) = span.get_mut(t as usize) {
-                *slot += x;
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
 
-    /// **Untouched is unity**, streamed and over a whole span, at every rate a
-    /// bake runs at: a spectral effect at nought must be the sound it was
-    /// given, only later.
+    /// **Untouched is unity**, streamed, at every rate a bake runs at: a
+    /// spectral effect at nought must be the sound it was given, only later.
     #[test]
     fn an_untouched_spectrum_rebuilds_the_sound() {
         for rate in [44_100, 48_000, 96_000] {
@@ -450,25 +434,6 @@ mod tests {
                         "{rate}: frame {t} came back {got}, not {want}"
                     );
                 }
-            }
-
-            let hop = n / 4;
-            let window = sqrt_hann(n);
-            let scale = hann_overlap_scale(n, hop);
-            let mut span = vec![0.0; len];
-            let mut frame = vec![0.0; n];
-            for j in 0..frame_count(len, n, hop) {
-                frame_at(&input, 2, 1, j, hop, &window, &mut frame);
-                for (x, w) in frame.iter_mut().zip(&window) {
-                    *x *= w * scale;
-                }
-                overlap_add(&mut span, j, hop, &frame);
-            }
-            for t in 0..len {
-                assert!(
-                    (span[t] - input[t * 2 + 1]).abs() < 1e-5,
-                    "{rate}: span sample {t}"
-                );
             }
         }
     }

@@ -1,6 +1,7 @@
+use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::OnceLock;
 
-use crate::{GpuContext, OwnShaders};
+use crate::GpuContext;
 
 use super::{work_texture, FxEngine};
 
@@ -22,6 +23,7 @@ pub struct CameraSensorOp {
     pub low_pass: f32,
     pub dust: [[f32; 4]; 16],
     pub dust_depth: [f32; 16],
+    pub origin: [i32; 2],
     pub debayer: f32,
     pub kernel: [[[f32; 25]; 3]; 4],
     pub mix: f32,
@@ -50,7 +52,7 @@ struct Params {
     kernel: [f32; 300],
     low_pass: f32,
     debayer: f32,
-    _pad1: [u32; 2],
+    origin: [i32; 2],
 }
 
 pub(super) type LazyCameraSensor = OnceLock<[wgpu::ComputePipeline; 2]>;
@@ -62,12 +64,9 @@ pub(super) fn build(ctx: &GpuContext) -> [wgpu::ComputePipeline; 2] {
         include_str!("../fx_noise_core.wgsl"),
         include_str!("../fx_camera_sensor.wgsl")
     );
-    let module = device.own_shader(wgpu::ShaderModuleDescriptor {
-        label: Some("fx-camera-sensor"),
-        source: wgpu::ShaderSource::Wgsl(super::at_depth(ctx.working(), &source)),
-    });
+    let module = ctx.effect_shader("fx-camera-sensor", &source);
     ["camera_sensor", "debayer"].map(|entry| {
-        device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("fx-camera-sensor"),
             layout: None,
             module: &module,
@@ -76,7 +75,7 @@ pub(super) fn build(ctx: &GpuContext) -> [wgpu::ComputePipeline; 2] {
                 zero_initialize_workgroup_memory: false,
                 ..Default::default()
             },
-            cache: ctx.pipeline_cache(),
+            cache: None,
         })
     })
 }
@@ -121,7 +120,7 @@ impl FxEngine {
             kernel: bytemuck::cast(op.kernel),
             low_pass: op.low_pass,
             debayer: op.debayer,
-            _pad1: [0; 2],
+            origin: op.origin,
         };
         let ubuf = ctx
             .device

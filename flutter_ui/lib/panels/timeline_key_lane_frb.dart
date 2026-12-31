@@ -10,6 +10,9 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import '../l10n/strings.dart';
+import '../state/copies.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeLayerKind;
+import '../state/timecode.dart';
 import '../state/staged_edit.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -46,10 +49,18 @@ import 'package:lumit_flutter/state/group_clock.dart';
 /// a drag is one undo step; a move onto a neighbour is refused and the key
 /// simply stays where it was.
 class KeyLane extends StatefulWidget {
+  /// The layer and row the lane stands for, where it has them. The Effect
+  /// controls strip draws the same lane over a row's channels and has
+  /// neither.
+  final BridgeLayerEntry? entry;
+  final LayerFoldRow? row;
   final String rowId;
   final List<BridgeKeyframe> keys;
+  final List<BridgeKeyframe> summaryKeys;
   final TimelineAxis axis;
   final double fps;
+  final int fpsNum;
+  final int fpsDen;
   final bool magnet;
 
   /// How far this layer's bar has been moved by a drag in flight, in frames
@@ -62,7 +73,9 @@ class KeyLane extends StatefulWidget {
   /// Everything on the Timeline this lane's keys may land on (docs/07 §4.5),
   /// gathered once for the panel and handed down — the list is the same for
   /// every lane, so building it per lane would be the same work many times.
+  /// This lane's own keys are already left out of it.
   final List<SnapTarget> snapTargets;
+  final List<SnapTarget> Function()? readSnapTargets;
   final Set<String> selectedKeys;
 
   /// The keys of this lane that other people in a shared project have
@@ -95,18 +108,28 @@ class KeyLane extends StatefulWidget {
   final ProjectReference? project;
 
   final List<List<String>> Function()? staggerUnits;
+  final VoidCallback onChanged;
+
+  final ClipLane? band;
 
   const KeyLane({
+    this.band,
     super.key,
+    this.entry,
+    this.row,
     required this.rowId,
     required this.keys,
+    this.summaryKeys = const [],
     required this.axis,
     required this.fps,
+    required this.fpsNum,
+    required this.fpsDen,
     required this.magnet,
     required this.barShift,
     this.on,
     this.ownShift = 0,
     required this.snapTargets,
+    this.readSnapTargets,
     required this.selectedKeys,
     this.others = const {},
     required this.stretch,
@@ -116,6 +139,7 @@ class KeyLane extends StatefulWidget {
     this.onStageKeys,
     this.project,
     this.staggerUnits,
+    required this.onChanged,
   });
 
   @override
@@ -123,16 +147,30 @@ class KeyLane extends StatefulWidget {
 }
 
 /// Past this many keys a lane stops building a widget per key and takes the
-/// hit-strip below instead: an imported After Effects camera arrives with a
-/// baked key per frame — thousands per property. Hand-keyed lanes stay under
-/// this and keep the per-key widgets, whose keys the tests drive by name.
+/// hit-strip below instead. An imported After Effects camera arrives with a
+/// baked key per frame — thousands per property — and a `Positioned` +
+/// `MouseRegion` + `GestureDetector` per key made every rebuild, layout and
+/// hit-test of the panel pay for all of them (the ~10 fps "camera twirled
+/// open" report). Hand-keyed lanes stay under this and keep the per-key
+/// widgets, whose keys the tests drive by name.
 const int keyLaneSlotBudget = 64;
 
-class _KeyLaneState extends State<KeyLane> {
+class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
+  late final _motion = AnimationController(vsync: this, value: 1);
+  List<double> _lastFrames = const [];
+  List<double> _before = const [];
+  Set<int> _lastSelection = const {};
+  Set<int> _beforeSelection = const {};
+  String? _lastRow;
+  int? _lastClipStart;
+  bool _direct = false;
+
   int? _dragging;
   int _slot = 0;
   double? _near;
   List<KeyPlace> _places = const [];
+  final _keySnap = PlayheadSnap();
+  List<SnapTarget>? _gestureTargets;
 
   /// Where each key draws, in lane pixels, for the frame being built — what
   /// the dense strip resolves a pointer against. In key order, which is
@@ -232,6 +270,7 @@ class _KeyLaneState extends State<KeyLane> {
   void dispose() {
     _stopScroll();
     _escape.dispose();
+    _motion.dispose();
     _hoverIx.dispose();
     _tick.cancel();
     if (_dragging != null) {
@@ -303,9 +342,13 @@ class _KeyLaneState extends State<KeyLane> {
     _pickedAtStart = !widget.selectedKeys.contains('${widget.rowId}#$i');
     if (_pickedAtStart) widget.onSelectKey(i, _additive);
     setState(() {
+      _gestureTargets = widget.readSnapTargets?.call();
       _dragging = i;
       _slot = _places.take(place).where((p) => p.index == i).length;
       _near = clockIn(widget.on) == null ? null : _places[place].frame;
+      _keySnap.begin(
+          laneKeyFrame(widget.keys[i], widget.fps, widget.on, _near) +
+              widget.barShift);
       _deltaPx = 0;
       // Captured now so the set cannot change underneath the drag, exactly as
       // the block stretch captures its own.
@@ -363,23 +406,25 @@ class _KeyLaneState extends State<KeyLane> {
     final perFrame = widget.axis.perFrame;
     final moved = perFrame <= 0 ? base : base + _deltaPx / perFrame;
     final clamped = moved.clamp(0.0, widget.axis.frames.toDouble());
-    final own = laneKeyFrames(widget.keys, widget.fps, widget.on).toSet();
-    final snapped = snapFrame(
+    final own = {
+      for (final frame in laneKeyFrames(widget.keys, widget.fps, widget.on))
+        frame + widget.barShift,
+    };
+    final enabled = widget.magnet && !snapSuspended(controlPressed: ctrlHeld());
+    _caught = _keySnap.update(
       frame: clamped,
-      // This lane's own keys are dropped: a key snapping to itself would be
-      // pinned where it started, and a neighbour already on the same frame is
-      // not a place worth being taken to either.
-      targets: widget.snapTargets
-          .where((t) => t.kind != SnapKind.keyframe || !own.contains(t.frame)),
+      targets: _gestureTargets ?? widget.snapTargets,
+      exclude: (target) => target.kind == SnapKind.keyframe && own.contains(target.frame),
       perFrame: perFrame,
-      // `Ctrl` held suspends snapping for as long as it is held, which is the
-      // way out when the wanted place is exactly where a snap will not allow.
-      magnet: widget.magnet &&
-          !snapSuspended(
-              controlPressed: ctrlHeld()),
+      includePlayhead: true,
+      wholeFrames: false,
+      enabled: enabled,
     );
-    _caught = snapped.caught;
-    return snapped.frame;
+    if (_deltaPx.abs() < 0.5) {
+      _caught = null;
+      return base;
+    }
+    return _caught?.frame ?? (enabled ? clamped.roundToDouble() : clamped);
   }
 
   /// Tell every lane how far the gesture has carried the selection (6.24).
@@ -421,6 +466,7 @@ class _KeyLaneState extends State<KeyLane> {
     setState(() {
       _dragging = null;
       _near = null;
+      _gestureTargets = null;
       _deltaPx = 0;
       _caught = null;
     });
@@ -437,11 +483,13 @@ class _KeyLaneState extends State<KeyLane> {
   void _commit(int index) {
     _stopScroll();
     final moved = widget.stretch.value;
+    if (moved != null) _direct = true;
     final wasClick = _deltaPx == 0;
     widget.stretch.value = null;
     setState(() {
       _dragging = null;
       _near = null;
+      _gestureTargets = null;
       _deltaPx = 0;
       _caught = null;
     });
@@ -509,6 +557,50 @@ class _KeyLaneState extends State<KeyLane> {
     _xs = [for (final f in frames) widget.axis.xOf(f)];
     final caught = _caught;
     final dragging = _dragging;
+    final selected = {
+      if (widget.selectedKeys.isNotEmpty)
+        for (final (i,p) in places.indexed)
+          if (widget.selectedKeys.contains('${widget.rowId}#${p.index}')) i,
+    };
+    final direct = dense || dragging != null || widget.stretch.value != null || widget.barShift != 0;
+    final spec = ThemeScope.of(context).motion.makeWay;
+    final start = widget.band?.clip.startFrame;
+    final animate = !direct && !_direct && !spec.isStill &&
+        _lastRow == widget.rowId && _lastClipStart == start;
+    _lastClipStart = start;
+    if (!animate) {
+      if (_motion.isAnimating) _motion.value = 1;
+    } else if (!listEquals(frames, _lastFrames) || !setEquals(selected, _lastSelection)) {
+      _before = _lastFrames;
+      _beforeSelection = _lastSelection;
+      _motion.duration = spec.duration;
+      _motion.forward(from: 0);
+    }
+    _lastRow = widget.rowId;
+    _lastFrames = dense ? const [] : frames;
+    _lastSelection = selected;
+    _direct = direct;
+    final band = widget.band;
+    final height = t.density.laneRow / (band?.count ?? 1);
+    final top = (band?.slot ?? 0) * height;
+    final tint = band == null ? null : switch (shownClipLabel(band.clip)) {
+      final label? => t.labelColour(label),
+      null => widget.entry?.info.kind == BridgeLayerKind.audio
+          ? timelineAudioTint(t, band.label) : t.labelColour(band.label),
+    };
+    final owned = band == null ? null : switch (clockIn(widget.on)) {
+      final clock? => () {
+          final spans = clock.spansOrEdge(
+              band.clip.startFrame.toDouble(), band.clip.endFrame.toDouble());
+          return (spans.first.from, spans.last.to);
+        }(),
+      null => (band.clip.startFrame.toDouble(), band.clip.endFrame.toDouble()),
+    };
+    Widget hint(Widget child) => band == null ? child : LumitTooltip(
+      message: '${shownClipName(band.clip)} · ${timecodeOfRate(owned!.$1.floorNear, widget.fpsNum, widget.fpsDen)}',
+      maxWidth: 320,
+      child: child,
+    );
     // **Every child of this Stack carries a key**, and the keys stay the same
     // whether or not a snap has been caught.
     //
@@ -518,32 +610,46 @@ class _KeyLaneState extends State<KeyLane> {
     // destroyed while it holds a pointer ends its drag.
     return Stack(
       children: [
+        if (widget.summaryKeys.isNotEmpty)
+          Positioned.fill(
+            key: const ValueKey<String>('tl-lane-summary'),
+            top: top,
+            bottom: t.density.laneRow - top - height,
+            child: KeySummary(
+              keys: widget.summaryKeys,
+              fps: widget.fps,
+              shift: widget.barShift,
+              axis: widget.axis,
+            ),
+          ),
         Positioned.fill(
           key: const ValueKey<String>('tl-lane-diamonds'),
+          top: top,
+          bottom: t.density.laneRow - top - height,
           child: CustomPaint(
             painter: LaneKeysPainter(
               frames: frames,
-              selected: {
-                if (widget.selectedKeys.isNotEmpty)
-                  for (final (at, p) in places.indexed)
-                    if (widget.selectedKeys
-                        .contains('${widget.rowId}#${p.index}'))
-                      at,
-              },
-              unseen: {
-                for (final (at, p) in places.indexed)
-                  if (!p.shown) at,
-              },
+              ownership: owned == null || tint == null ? null : (
+                start: owned.$1 + widget.barShift,
+                end: owned.$2 + widget.barShift,
+                tint: tint,
+              ),
+              half: height < 12 ? height * 0.39 : laneKeyHalf,
+              selected: selected,
+              motion: _motion.isAnimating ? _motion : null,
+              before: _before,
+              beforeSelection: _beforeSelection,
               axis: widget.axis,
               colour: t.animated,
               chosen: t.textPrimary,
-              corner: t.m.keyCorner,
+              corner: t.m.keyCorner.clamp(0.0, height * 0.14),
               hovered: dense ? null : _hovered,
               hoverOf: dense ? _hoverIx : null,
               // The same size and the same shapes in both modes: a key says
               // its interpolation wherever it is drawn, and says it at the
               // size it is aimed at.
               shapes: [for (final p in places) keyShapeOf(widget.keys[p.index])],
+                unseen: {for(final (i,p) in places.indexed) if(!p.shown) i},
               rings: [
                 if (widget.others.isNotEmpty)
                   for (final (at, p) in places.indexed)
@@ -572,7 +678,9 @@ class _KeyLaneState extends State<KeyLane> {
           // handlers resolve which key from the pointer.
           Positioned.fill(
             key: ValueKey<String>('tl-key-strip-${widget.rowId}'),
-            child: MouseRegion(
+            top: top,
+            bottom: t.density.laneRow - top - height,
+            child: hint(MouseRegion(
               hitTestBehavior: HitTestBehavior.deferToChild,
               cursor: SystemMouseCursors.resizeLeftRight,
               onHover: (d) => _hoverIx.value = _nearestKey(d.localPosition.dx),
@@ -603,17 +711,17 @@ class _KeyLaneState extends State<KeyLane> {
                 },
                 child: _KeyStripHit(xs: _xs),
               ),
-            ),
+            )),
           )
         else
           for (final (i, p) in places.indexed)
             Positioned(
               key: ValueKey<String>('tl-key-slot-${widget.rowId}#${p.name}'),
               left: _xs[i] - _reach(i, -1),
-              top: 0,
+              top: top,
               width: _reach(i, -1) + _reach(i, 1),
-              height: t.density.laneRow,
-              child: MouseRegion(
+              height: height,
+              child: hint(MouseRegion(
                 cursor: SystemMouseCursors.resizeLeftRight,
                 // The grab slot is the hover target too: what brightens is
                 // exactly what a press would take (P5).
@@ -651,7 +759,7 @@ class _KeyLaneState extends State<KeyLane> {
                     _abandon();
                   },
                 ),
-              ),
+              )),
             ),
         // The live readout, while the pointer is down: what frame the key has
         // reached and what it holds there (§4.2). Last in the stack so it is
@@ -756,41 +864,20 @@ class _RenderKeyStripHit extends RenderBox {
 /// by the half-pixel a 1px stroke needs to sit inside one row of pixels rather
 /// than straddle two, gives both halves the identical crisp line.
 ///
-/// [blanks] are stretches to leave unruled, as (top, bottom) pairs from the
-/// top down: an open sequence view is one table cell, not six rows of one.
-///
 /// [moves] are the stretches a layer drag has slid, as (top, bottom, shift)
 /// ([LayerDragState.seamMoves]). A seam is the foot of the row above it, so
 /// it goes wherever that row has gone. [lifted] is the card in hand, which
 /// the seams stand clear of wherever they are.
 List<double> rowSeamOffsets({
-  required double step,
+  required List<double> stops,
   required double height,
   double phase = 0,
   double origin = 0,
-  List<(double, double)> blanks = const [],
   List<(double, double, double)> moves = const [],
   (double, double)? lifted,
 }) {
-  if (step <= 0) return const [];
-  // A seam slid into view started outside it, so look that much further.
-  var reach = 0.0;
-  for (final m in moves) {
-    if (m.$3.abs() > reach) reach = m.$3.abs();
-  }
   final ys = <double>[];
-  final first = phase + step;
-  var blank = 0;
-  for (var base = first - (reach / step).ceil() * step;
-      base <= height + reach;
-      base += step) {
-    // Strictly inside a blank, so the seams that *bound* an open view stay:
-    // the row still has a top and a bottom, it simply has no rules through
-    // its middle.
-    while (blank < blanks.length && base >= blanks[blank].$2 - 0.5) {
-      blank++;
-    }
-    if (blank < blanks.length && base > blanks[blank].$1 + 0.5) continue;
+  for (final base in stops) {
     var y = base;
     for (final m in moves) {
       if (base > m.$1 + 0.5 && base < m.$2 + 0.5) {
@@ -798,14 +885,22 @@ List<double> rowSeamOffsets({
         break;
       }
     }
-    if (y == base && (base < first - 0.5 || base > height)) continue;
-    if (y < 0 || y > height) continue;
     if (lifted != null && y > lifted.$1 + 0.5 && y < lifted.$2 - 0.5) continue;
-    // Rounded **where the seam will be seen**, not where it is drawn. [origin]
-    // is the painter's own top edge in the panel's pixels — the negated scroll
-    // offset for a painter riding the scrolled content, zero for one pinned to
-    // the panel. Both halves of the Timeline then put a seam on the same
-    // physical pixel for any offset.
+    y += phase;
+    if (y < 0) continue;
+    if (y > height) {
+      if (moves.isEmpty) break;
+      continue;
+    }
+    // Rounded **where the seam will be seen**, not where it is drawn.
+    // [origin] is the painter's own top edge in the panel's pixels — the
+    // negated scroll offset for a painter riding the scrolled content, zero
+    // for one pinned to the panel. Both halves of the Timeline then put a
+    // seam on the same physical pixel for any offset: the lane side used to
+    // round in content space, so a fractional scroll offset — which is what
+    // clamping to a fractional maxScrollExtent after a panel-height drag
+    // leaves behind — slid its lines up to half a pixel off the outline's
+    // (owner, 2026-08-31: "the divider lines ... not match up").
     ys.add((y + origin).roundToDouble() - origin - 0.5);
   }
   return ys;
@@ -819,11 +914,8 @@ List<double> rowSeamOffsets({
 /// keyframe marquee under it — and because the bars fill their whole row, so
 /// the seam has to land on top of them to be seen at all.
 class RowDividerPainter extends CustomPainter {
-  final double step;
+  final List<double> stops;
   final Color colour;
-
-  /// Vertical stretches to leave alone, as (top, bottom) pairs.
-  final List<(double, double)> blanks;
 
   /// How far the first seam sits above the top edge — the outline's overlay
   /// is pinned to the panel rather than to the scrolled rows, so it carries
@@ -841,43 +933,38 @@ class RowDividerPainter extends CustomPainter {
   final (double, double)? lifted;
 
   const RowDividerPainter({
-    required this.step,
+    required this.stops,
     required this.colour,
     this.phase = 0,
     this.origin = 0,
-    this.blanks = const [],
     this.moves = const [],
     this.lifted,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (step <= 0) return;
+    if (stops.isEmpty || colour.a == 0) return;
     final paint = Paint()
       ..color = colour
       ..strokeWidth = 1;
     for (final y in rowSeamOffsets(
-        step: step,
+        stops: stops,
         height: size.height,
         phase: phase,
         origin: origin,
-        blanks: blanks,
         moves: moves,
         lifted: lifted)) {
       canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
     }
   }
 
-  /// The blanks are compared **by value**, not by identity: they are rebuilt
-  /// fresh on every build.
   @override
   bool shouldRepaint(RowDividerPainter old) =>
-      old.step != step ||
       old.colour != colour ||
       old.phase != phase ||
       old.origin != origin ||
       old.lifted != lifted ||
-      !listEquals(old.blanks, blanks) ||
+      !listEquals(old.stops, stops) ||
       !listEquals(old.moves, moves);
 
   /// Never absorbs a pointer: a background painter's default would eat the
@@ -1064,7 +1151,6 @@ List<Widget> channelKeyMenuRows(
   required List<GraphChannel> Function() channels,
   required Set<String> Function(List<GraphChannel>) picked,
   required int count,
-  required VoidCallback onChanged,
   required ProjectReference? project,
   required double fps,
   required int fpsNum,
@@ -1082,7 +1168,6 @@ List<Widget> channelKeyMenuRows(
       void Function(List<GraphChannel> channels, Set<String> keys) write) {
     final now = channels();
     write(now, picked(now));
-    onChanged();
   }
 
   void interp(BridgeSideInterp side, {bool inSide = true, bool outSide = true}) =>
@@ -1138,10 +1223,8 @@ List<Widget> channelKeyMenuRows(
     },
     onPasteEase: () {
       final c = channels();
-      if (pasteEaseOnSelection(
-          project: project, channels: c, selectedKeys: picked(c))) {
-        onChanged();
-      }
+      pasteEaseOnSelection(
+          project: project, channels: c, selectedKeys: picked(c));
     },
     onDelete: onDelete,
   );

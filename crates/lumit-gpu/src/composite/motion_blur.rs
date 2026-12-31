@@ -2,7 +2,7 @@
 //! averaged (docs/06 §4).
 
 use super::gas_soft::Front;
-use super::pipelines::ATTACHMENTS_KEPT;
+use super::pipelines::SCRATCH_KEPT;
 use super::{scaled_size, Blend, CompositeLayer, Compositor, LayerUniform, MbSample, Region};
 use crate::GpuContext;
 use glam::{vec2, vec4, Mat4, Vec2, Vec4};
@@ -143,6 +143,7 @@ impl Compositor {
                 // the 1/N weight is applied later, in f32, by the add pass.
                 params: [1.0, 0.0, 0.0, 0.0],
                 target: [tw as f32, th as f32, -1.0, f32::from(premultiplied)],
+                cut: [0.0, 0.0, 0.0, crate::same_read::kind(texture.format())],
                 origin: [x0 as f32, y0 as f32, 0.0, 0.0],
                 ..Default::default()
             };
@@ -235,7 +236,7 @@ impl Compositor {
             view_formats: &[],
         };
         let temp_msaa = (aa_samples > 1).then(|| {
-            self.attachment(
+            ctx.scratch.get(
                 ctx,
                 &wgpu::TextureDescriptor {
                     label: Some("mb-temp-msaa"),
@@ -326,9 +327,9 @@ impl Compositor {
         };
         let mut encoder = ctx.encoder("mb-average");
         let (sum, spare, weight) = if one_pass {
-            let sum = self.attachment(ctx, &sum_desc);
+            let sum = ctx.scratch.get(ctx, &sum_desc);
             encoder = place(encoder, &sum.create_view(&Default::default()), &offsets);
-            (sum, None, weight_frac)
+            (Some(sum), None, weight_frac)
         } else {
             let [accum_a, accum_b, temp] = self.mb_scratch(ctx, tw, th);
             let temp_view = temp.create_view(&Default::default());
@@ -413,10 +414,16 @@ impl Compositor {
             } else {
                 (accum_b, accum_a)
             };
-            (sum, Some([other, temp]), 1.0)
+            (None, Some([sum, other, temp]), 1.0)
         };
         // Resolve the fp32 sum back to the working format.
-        let sum_view = sum.create_view(&Default::default());
+        let sum_view = if let Some(texture) = sum.as_deref() {
+            texture.create_view(&Default::default())
+        } else if let Some([texture, ..]) = spare.as_ref() {
+            texture.create_view(&Default::default())
+        } else {
+            return (target, region);
+        };
         let rbuf = full_uniform(weight);
         let copy_bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("mb-resolve"),
@@ -459,11 +466,13 @@ impl Compositor {
         }
         drop(encoder);
         if let Some(msaa) = temp_msaa {
-            self.give_back(ctx, msaa);
+            ctx.scratch.put(ctx, msaa);
         }
-        match spare {
-            Some([other, temp]) => self.keep_mb_scratch(ctx, [sum, other, temp]),
-            None => self.give_back(ctx, sum),
+        if let Some(tex) = sum {
+            ctx.scratch.put(ctx, tex);
+        }
+        if let Some(textures) = spare {
+            self.keep_mb_scratch(ctx, textures);
         }
         (target, region)
     }
@@ -482,8 +491,12 @@ impl Compositor {
         if let Some(kept) = kept {
             return kept;
         }
+        self.make_mb_scratch(ctx, tw, th)
+    }
+
+    fn make_mb_scratch(&self, ctx: &GpuContext, tw: u32, th: u32) -> [wgpu::Texture; 3] {
         let make = |label: &str, format: wgpu::TextureFormat| {
-            ctx.device.create_texture(&wgpu::TextureDescriptor {
+            ctx.make_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
                 size: wgpu::Extent3d {
                     width: tw,
@@ -518,7 +531,7 @@ impl Compositor {
         let Ok(mut kept) = self.mb_kept.lock() else {
             return;
         };
-        while kept.len() >= ATTACHMENTS_KEPT {
+        while kept.len() >= SCRATCH_KEPT {
             kept.remove(0);
         }
         let mut held = ctx.ledger().reserve(lumit_budget::Tier::Vram, bytes).ok();

@@ -16,9 +16,57 @@
 use uuid::Uuid;
 
 use super::geometry::{transform_path, Affine};
-use super::modifier::{ModifierKind, Repeater, ShapeEntry, ShapeGroup};
+use super::modifier::{ModifierKind, Repeater, ShapeEntry, ShapeGroup, MAX_COPIES_DRAWN};
 use super::ShapeItem;
-use crate::anim::{Animation, Property};
+use crate::anim::Animation;
+
+const MAX_COPIES_MADE: usize = 10_000;
+
+#[must_use]
+pub fn fits(entries: &[ShapeEntry], only: Option<Uuid>, t: f64) -> bool {
+    let acted = match only.map(|id| path_to(entries, id)) {
+        None => entries,
+        Some(None) => return true,
+        Some(Some(mut path)) => {
+            if let Some(last) = path.last_mut() {
+                *last += 1;
+            }
+            prefix_of(entries, &path)
+        }
+    };
+    let copies = copies_of(acted, t);
+    let made = copies.iter().map(|(_, n)| n - 1);
+    copies.iter().all(|(_, n)| *n <= MAX_COPIES_DRAWN)
+        && made.fold(0, usize::saturating_add) <= MAX_COPIES_MADE
+}
+
+fn copies_of(entries: &[ShapeEntry], t: f64) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for (at, entry) in entries.iter().enumerate() {
+        match entry {
+            ShapeEntry::Item(_) => out.push((at, 1)),
+            ShapeEntry::Group(g) => {
+                out.extend(copies_of(&g.entries, t).into_iter().map(|(_, n)| (at, n)));
+            }
+            ShapeEntry::Modifier(m) => {
+                let ModifierKind::Repeat(repeater) = &m.kind else {
+                    continue;
+                };
+                let copies = repeater.copies_at(t).len();
+                let from = reach(entries, at);
+                let first = out.partition_point(|(place, _)| *place < from);
+                if first == out.len() {
+                    out.push((at, copies));
+                    continue;
+                }
+                for (_, n) in &mut out[first..] {
+                    *n = n.saturating_mul(copies);
+                }
+            }
+        }
+    }
+    out
+}
 
 #[must_use]
 pub fn expanded(entries: &[ShapeEntry], id: Uuid, t: f64) -> Option<Vec<ShapeEntry>> {
@@ -326,12 +374,12 @@ fn baked_item(item: &ShapeItem, (m, fade): &(Affine, f64), n: usize) -> ShapeIte
         key.path = transform_path(&key.path, m);
     }
     let scale = m.scale();
-    scaled(&mut out.stroke_width, scale);
+    out.stroke_width.animation.scale_values(scale);
     for dash in &mut out.dashes {
-        scaled(dash, scale);
+        dash.animation.scale_values(scale);
     }
-    scaled(&mut out.dash_offset, scale);
-    scaled(&mut out.opacity, *fade);
+    out.dash_offset.animation.scale_values(scale);
+    out.opacity.animation.scale_values(*fade);
     // The ramp's two points go with the copy, where both stand still; a
     // keyed point has no one place to move.
     let mut points = vec![
@@ -354,10 +402,76 @@ fn baked_item(item: &ShapeItem, (m, fade): &(Affine, f64), n: usize) -> ShapeIte
     out
 }
 
-/// `p` multiplied by `k`, every key of it. An expression is left to say its
-/// own number.
-fn scaled(p: &mut Property, k: f64) {
-    if let Some(by) = crate::anim::remapped(&p.animation, k, 0.0) {
-        p.animation = by;
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::shape::modifier::items;
+    use crate::shape::tests::{item, modifier, square, with};
+
+    fn repeats(copies: u32) -> ModifierKind {
+        let numbers = serde_json::json!({ "copies": copies, "position_x": 6.0 });
+        ModifierKind::Repeat(serde_json::from_value(numbers).unwrap())
+    }
+
+    fn grid(counts: &[u32]) -> Vec<ShapeEntry> {
+        let art = item(square(0.0, 0.0, 4.0));
+        with(art, counts.iter().map(|n| repeats(*n)).collect())
+    }
+
+    fn rows(across: u32, down: u32) -> Vec<ShapeEntry> {
+        let row = ShapeGroup::new("Row", grid(&[across]));
+        vec![ShapeEntry::Group(row), modifier(repeats(down))]
+    }
+
+    #[test]
+    fn copies_past_the_most_drawn_do_not_fit() {
+        for (counts, fit) in [
+            (&[100][..], true),
+            (&[30, 30][..], true),
+            (&[10, 100][..], true),
+            (&[11, 100][..], false),
+            (&[100, 100, 100][..], false),
+        ] {
+            assert_eq!(fits(&grid(counts), None, 0.0), fit, "{counts:?}");
+        }
+        assert!(fits(&rows(25, 40), None, 0.0));
+        assert!(!fits(&rows(26, 40), None, 0.0));
+
+        let stacked = grid(&[100, 100, 100]);
+        for (at, fit) in [(1, true), (2, false), (3, false)] {
+            let ShapeEntry::Modifier(m) = &stacked[at] else {
+                continue;
+            };
+            assert_eq!(fits(&stacked, Some(m.id), 0.0), fit, "repeater {at}");
+        }
+        assert!(fits(&stacked, Some(Uuid::now_v7()), 0.0));
+        assert!(!fits(&stacked[1..], None, 0.0), "layers of nothing");
+    }
+
+    #[test]
+    fn a_great_many_shapes_copied_do_not_fit() {
+        let many = |shapes: usize| {
+            let mut out = vec![ShapeEntry::Item(item(square(0.0, 0.0, 4.0))); shapes];
+            out.push(modifier(repeats(100)));
+            out
+        };
+        assert!(fits(&many(100), None, 0.0));
+        assert!(!fits(&many(102), None, 0.0));
+        let mut still = many(MAX_COPIES_MADE + 1);
+        still.pop();
+        still.push(modifier(repeats(1)));
+        assert!(fits(&still, None, 0.0));
+    }
+
+    #[test]
+    fn the_copies_counted_are_the_copies_made() {
+        let mut beside = rows(3, 2);
+        beside.extend(grid(&[4]));
+        for contents in [grid(&[3, 2]), rows(3, 2), beside] {
+            let counted: usize = copies_of(&contents, 0.0).iter().map(|(_, n)| n).sum();
+            assert_eq!(items(&all_expanded(&contents, 0.0)).len(), counted);
+        }
+        assert_eq!(split_all(&rows(3, 2), 0.0).len(), 6);
     }
 }

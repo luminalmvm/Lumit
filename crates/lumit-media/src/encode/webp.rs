@@ -17,6 +17,11 @@ use rsmpeg::swscale::SwsContext;
 use std::ffi::CString;
 use std::path::Path;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub fn in_this_build() -> bool {
+    AVCodec::find_encoder_by_name(c"libwebp_anim").is_some()
+}
+
 /// The browser build has no FFmpeg, so nothing is ever written this way there.
 #[cfg(target_arch = "wasm32")]
 pub struct WebpEncoder(std::convert::Infallible);
@@ -156,7 +161,7 @@ impl WebpEncoder {
         self.next_pts += 1;
 
         self.video.send_frame(Some(&dst))?;
-        drain_packets(&mut self.video, &mut self.output, 0)
+        drain_packets(&mut self.video, &mut self.output, 0, false)
     }
 
     /// Flush the encoder and close the file. The whole animation comes out
@@ -167,7 +172,7 @@ impl WebpEncoder {
         }
         self.finished = true;
         self.video.send_frame(None)?;
-        drain_packets(&mut self.video, &mut self.output, 0)?;
+        drain_packets(&mut self.video, &mut self.output, 0, true)?;
         self.output
             .write_trailer()
             .map_err(at("finishing the file"))?;

@@ -80,10 +80,19 @@ impl LinearWipe {
         let (sin, cos) = self.angle.to_radians().sin_cos();
         cpu::LinearWipeParams {
             normal: [sin, -cos],
+            region: [0.0; 4],
             completion: (self.completion / 100.0).clamp(0.0, 1.0),
             // One pixel is the finest edge: a slanted or moving one is still smooth.
             band: self.feather.max(1.0),
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
+        }
+    }
+
+    #[must_use]
+    pub fn packed_in(p: Params<'_>) -> cpu::LinearWipeParams {
+        cpu::LinearWipeParams {
+            region: crate::fx::schema::frame_rect(p).unwrap_or_default(),
+            ..Self::read(p).packed()
         }
     }
 }
@@ -96,6 +105,6 @@ impl EffectDef for LinearWipeDef {
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        cpu::linear_wipe(rgba, w, h, &LinearWipe::read(p).packed());
+        cpu::linear_wipe(rgba, w, h, &LinearWipe::packed_in(p));
     }
 }

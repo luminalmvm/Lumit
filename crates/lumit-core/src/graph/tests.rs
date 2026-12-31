@@ -248,17 +248,8 @@ fn a_number_wire_may_land_on_the_layer_outs_volume() {
 fn a_graph_round_trips_through_json() {
     let (mut graph, _) = wiggle_into_blur();
     graph
-        .layout
-        .push((NodeRef::Driver(graph.nodes[0].id), [12.5, -3.0]));
-    graph
         .widths
         .push((NodeRef::Driver(graph.nodes[0].id), 240.0));
-    graph.edges.push(Edge {
-        from: OutputRef::SourceMatte,
-        to: InputRef::Matte {
-            effect: Uuid::now_v7(),
-        },
-    });
     graph.looks.set_colour(NodeRef::Source, 3);
     graph
         .looks

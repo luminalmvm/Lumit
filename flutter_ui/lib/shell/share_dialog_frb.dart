@@ -2330,12 +2330,9 @@ class _ShareDialogState extends State<_ShareDialog> {
             when !share.writable &&
                 hosting &&
                 !(share.online?.tooLarge ?? false) =>
-          HouseButton(
-            key: const ValueKey('share-online-pro'),
-            small: true,
-            onPressed: () => unawaited(
-                showProWindow(context, focus: ProFeature.online)),
-            child: Text(l10n.shareCloudSee, style: t.small),
+          const ProSee(
+            key: ValueKey('share-online-pro'),
+            focus: ProFeature.online,
           ),
         // Only the host makes a new invite, so only the others can need one,
         // and seldom: nothing is wrong with an invite because a line is down.
@@ -2937,7 +2934,7 @@ class _ShareDialogState extends State<_ShareDialog> {
               height: 2,
               child: moving
                   ? HouseProgressBar(
-                      fraction: move.done / move.total, height: 2, fill: proSweep)
+                      fraction: move.done / move.total, height: 2, pro: true)
                   : null,
             ),
           ],
@@ -3465,12 +3462,7 @@ class _Veil extends StatelessWidget {
             Positioned.fill(
               child: Padding(
                 padding: inset,
-                child: _Ink(
-                  amount: hidden,
-                  colour: theme.theme.textSecondary,
-                  // The drift is a loop, so only Full plays it.
-                  still: !theme.motion.carries,
-                ),
+                child: _Ink(amount: hidden, colour: theme.theme.textSecondary),
               ),
             ),
         ],
@@ -3484,13 +3476,8 @@ class _Veil extends StatelessWidget {
 class _Ink extends StatefulWidget {
   final double amount;
   final Color colour;
-  final bool still;
 
-  const _Ink({
-    required this.amount,
-    required this.colour,
-    required this.still,
-  });
+  const _Ink({required this.amount, required this.colour});
 
   @override
   State<_Ink> createState() => _InkState();
@@ -3501,9 +3488,13 @@ class _InkState extends State<_Ink> with SingleTickerProviderStateMixin {
       AnimationController(vsync: this, duration: _inkLoop);
 
   @override
-  void initState() {
-    super.initState();
-    if (!widget.still) _loop.repeat();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (loops(context)) {
+      if (!_loop.isAnimating) _loop.repeat();
+    } else {
+      _loop.stop();
+    }
   }
 
   @override

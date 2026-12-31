@@ -53,17 +53,6 @@ fn nothing_enabled_leaves_the_picture_alone() {
 }
 
 #[test]
-fn only_block_shift_is_on_by_default() {
-    let p = defaults();
-    assert!(p.shift_on);
-    assert!(!p.time_on, "changing by itself must be asked for");
-    let plan = p.plan(64, 32, STILL);
-    assert!(plan.shift.is_some());
-    assert!(plan.sort.is_none() && plan.shapes.is_none() && plan.blur.is_none());
-    assert!(plan.grain.is_none() && plan.warp.is_none() && plan.split.is_none());
-}
-
-#[test]
 fn blocks_move_toward_the_middle_by_default() {
     let p = defaults();
     let blocks = p.blocks(1920, 1080, 0, 1.0);
@@ -148,6 +137,21 @@ fn time_changes_the_glitch_only_when_asked() {
         ..on
     };
     assert!(calm.plan(320, 200, later).is_identity());
+}
+
+#[test]
+fn a_warp_speed_that_starts_at_zero_still_travels() {
+    let mut e = crate::fx::builtins::instantiate("tv_signal").expect("TV signal");
+    for p in &mut e.params {
+        match (p.id.as_str(), &mut p.value) {
+            ("warp_on", EffectValue::Bool(on)) => *on = true,
+            ("warp_speed", EffectValue::Float(speed)) => {
+                speed.animation = crate::anim::Animation::Expression("time * 2".into());
+            }
+            _ => {}
+        }
+    }
+    assert!(TvSignalDef.moves_with_time(&e));
 }
 
 #[test]
@@ -492,6 +496,8 @@ fn compression_flattens_a_damaged_block_to_its_plane() {
         damaged: 1.0,
         detail: 0.0,
         levels: 256,
+        lead: [0; 2],
+        skip: [0; 2],
     };
     let (w, h) = (16u32, 8u32);
     let mut img = Vec::new();

@@ -18,7 +18,10 @@
 //! Pure arithmetic on whichever thread runs the transcription. No IO, no
 //! clocks, nothing shared.
 
-use super::{mel::HOP, tokens::Tokens};
+use super::{
+    mel::{reflect, HOP},
+    tokens::Tokens,
+};
 
 const PER_SECOND: f64 = 50.0;
 const MEDIAN: usize = 7;
@@ -147,21 +150,11 @@ fn cost(attention: &Attention<'_>, used: usize, wanted: usize) -> Vec<f32> {
 /// The median of the [`MEDIAN`] values around `at`, the row reflected at
 /// its ends.
 fn median(row: &[f32], at: usize) -> f32 {
-    let len = row.len() as isize;
     let half = (MEDIAN / 2) as isize;
     let mut window = [0.0f32; MEDIAN];
     for (k, slot) in window.iter_mut().enumerate() {
-        let mut i = at as isize + k as isize - half;
-        if i < 0 {
-            i = -i;
-        }
-        if i >= len {
-            i = 2 * (len - 1) - i;
-        }
-        *slot = row
-            .get(i.clamp(0, len - 1) as usize)
-            .copied()
-            .unwrap_or(0.0);
+        let i = reflect(at as isize + k as isize - half, row.len());
+        *slot = row.get(i).copied().unwrap_or(0.0);
     }
     window.sort_by(f32::total_cmp);
     window[MEDIAN / 2]

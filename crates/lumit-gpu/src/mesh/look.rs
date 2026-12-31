@@ -65,7 +65,8 @@ pub(super) mod uses {
     pub const ENVIRONMENT: u32 = 32;
     pub const AREA: u32 = 64;
     pub const SHADOWS: u32 = 128;
-    pub const NAMES: [(u32, &str); 8] = [
+    pub const MANY: u32 = 256;
+    pub const NAMES: [(u32, &str); 9] = [
         (PICTURES, "PICTURES"),
         (NORMALS, "NORMALS"),
         (PROJECTOR, "PROJECTOR"),
@@ -74,6 +75,7 @@ pub(super) mod uses {
         (ENVIRONMENT, "ENVIRONMENT"),
         (AREA, "AREA"),
         (SHADOWS, "SHADOWS"),
+        (MANY, "MANY"),
     ];
 }
 
@@ -111,6 +113,9 @@ impl Kept {
         if !textures {
             uv[1][3] = 0.0;
             uv[3][3] = 0.0;
+        }
+        if pictures[0].is_some() {
+            uv[1][3] = 2.0;
         }
         // A layer's normals were read as a picture, so the shader puts back
         // the encoding a normal map is stored in.

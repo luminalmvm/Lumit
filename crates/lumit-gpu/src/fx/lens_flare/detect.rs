@@ -1,4 +1,7 @@
-use crate::OwnShaders;
+use crate::fx::hologram::pipeline_layout;
+use crate::fx::lens_blur::{bind_layout, Slot};
+use crate::own_shader::OwnShaders;
+use crate::pipeline_cache::DevicePipelines as _;
 /// Detection tile side — must equal `lens_flare::DETECT_TILE` (pinned by
 /// the same test).
 pub(in crate::fx) const DETECT_TILE: u32 = 16;
@@ -34,47 +37,14 @@ pub(in crate::fx) fn depth_pass(
         label: Some("fx-lens-flare-depth"),
         source: wgpu::ShaderSource::Wgsl(include_str!("../../fx_lens_flare_depth.wgsl").into()),
     });
-    let entry = |binding: u32, ty: wgpu::BindingType| wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::COMPUTE,
-        ty,
-        count: None,
-    };
-    let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("fx-lens-flare-depth"),
-        entries: &[
-            entry(
-                0,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-            ),
-            entry(
-                1,
-                wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Storage { read_only: false },
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-            ),
-            entry(
-                2,
-                wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-            ),
-        ],
-    });
-    let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("fx-lens-flare-depth"),
-        bind_group_layouts: &[&bgl],
-        push_constant_ranges: &[],
-    });
-    let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+    let bgl = bind_layout(
+        device,
+        "fx-lens-flare-depth",
+        &[(0, Slot::Tex), (1, Slot::StorageRw), (2, Slot::Uniform)],
+        wgpu::ShaderStages::COMPUTE,
+    );
+    let pl = pipeline_layout(device, "fx-lens-flare-depth", &bgl);
+    let pipe = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some("fx-lens-flare-depth"),
         layout: Some(&pl),
         module: &module,

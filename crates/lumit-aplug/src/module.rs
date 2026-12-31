@@ -51,7 +51,7 @@ pub enum ModuleError {
     BadPath,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ModuleEntry {
     pub id: String,
     pub name: String,
@@ -243,6 +243,8 @@ impl Drop for Module {
     }
 }
 
+pub(crate) const LONGEST_TEXT: usize = 4096;
+
 /// A C string the plugin owns, as one of ours. Empty for null and for anything
 /// that is not UTF-8 — a report line, never a failure.
 ///
@@ -256,12 +258,24 @@ pub unsafe fn text(pointer: *const c_char) -> String {
     if pointer.is_null() {
         return String::new();
     }
-    // SAFETY: the caller has a CLAP contract that this is nul-terminated and
-    // lives as long as the module.
-    unsafe { CStr::from_ptr(pointer) }
-        .to_str()
-        .unwrap_or_default()
-        .to_owned()
+    let mut chars = Vec::new();
+    while chars.len() < LONGEST_TEXT {
+        // SAFETY: the caller has a CLAP contract that this is nul-terminated and
+        // lives as long as the module, and no nul has been reached yet.
+        let next = unsafe { *pointer.add(chars.len()) };
+        if next == 0 {
+            break;
+        }
+        chars.push(next);
+    }
+    text_in(&chars)
+}
+
+#[must_use]
+pub fn text_in(chars: &[c_char]) -> String {
+    let used = chars.iter().take_while(|c| **c != 0);
+    let bytes = used.map(|c| c.to_ne_bytes()[0]).collect();
+    String::from_utf8(bytes).unwrap_or_default()
 }
 
 /// A null-terminated array of C strings, as ours.

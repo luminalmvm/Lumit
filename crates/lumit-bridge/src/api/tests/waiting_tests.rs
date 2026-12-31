@@ -6,28 +6,44 @@ use std::time::{Duration, Instant};
 use crate::api::export::{export_poll, BridgeExportSpec, BridgeExportState};
 use crate::api::state::BridgeOpened;
 use lumit_core::connections::allowed;
-use lumit_core::model::{Document, EffectValue, FileParam, ProxyRef};
+use lumit_core::model::{Document, EffectValue, FileParam, LayerKind, ProxyRef};
 use lumit_core::template::{author, data::Table, feed, ControlKind, Target, Template};
 use lumit_media::{index::tests_support::fixture, sequence::MediaSource};
 use lumit_project::connections::{forget, picked};
 use serde_json::json;
+
+mod routes;
 
 const CHILD: &str = "LUMIT_WAITING_FILES";
 const LOG: &str = "LUMIT_TOUCHED";
 const AWAY: &str = r"\\host.invalid\media";
 const MODEL_FOLDER: &str = r"\\.\C:\folder";
 
-const FOOTAGE: [&str; 8] = [
+const FOOTAGE: [&str; 16] = [
     "guarded-clip.mp4",
     "guarded-run.0001.png",
     "guarded-sound.wav",
     "guarded-art.psd",
     "guarded-art.ai",
     "guarded-model.gltf",
+    routes::MODELS_READ[0],
+    routes::MODELS_READ[1],
+    routes::MODELS_READ[2],
+    routes::MODELS_READ[3],
+    routes::MODELS_READ[4],
+    "guarded-smoke.vdb",
     MODELS[0],
     MODELS[1],
+    MODELS[2],
+    MODELS[3],
 ];
-const MODELS: [&str; 2] = ["guarded-scene.blend", "guarded-worn.fbx"];
+const MODELS: [&str; 4] = [
+    "guarded-scene.blend",
+    "guarded-shape.abc",
+    OLD,
+    "guarded-worn.fbx",
+];
+const OLD: &str = "guarded-stored.stl";
 const EFFECTS: [(&str, &str); 5] = [
     ("lut", "guarded-look.cube"),
     ("ocio_file", "guarded-grade.cdl"),
@@ -146,11 +162,14 @@ fn check() {
     let _ = proxy(&queued, &folder);
     wait_for_proxies();
     asked.extend(seen.next());
-    asked.retain(|path| path.contains("host.invalid"));
+    asked.retain(|path| path.contains(r"\\host.invalid"));
     asked.sort();
     asked.dedup();
     assert!(asked.is_empty(), "{asked:#?}");
     assert!(!followed);
+    let mut asked = routes::kept_exports(&folder, &mut seen);
+    asked.retain(|path| path.contains(r"\\host.invalid"));
+    assert!(asked.is_empty(), "{asked:#?}");
     chosen_folders();
     assert!(!started.exists());
     conversions(&folder, &started);
@@ -167,7 +186,7 @@ fn stand_in(folder: &Path, started: &Path) -> String {
     let program = folder.join("blender");
     let script = format!(
         "#!/bin/sh\n[ \"$1\" = --version ] && echo 'Blender 5.0.0' && exit\n\
-         for out; do case \"$out\" in *.blend|*.fbx) file=\"$out\";; esac; done\n\
+         for out; do case \"$out\" in *.blend|*.abc|*.stl|*.fbx) file=\"$out\";; esac; done\n\
          echo \"${{file##*/}}\" >> '{}'\nprintf glTF > \"$out\"\n",
         started.display()
     );
@@ -225,7 +244,7 @@ fn conversions(folder: &Path, started: &Path) {
     assert_eq!(starts(), [MODELS[0]]);
     project.close().unwrap();
     let project = opened(&scene);
-    assert_eq!(project.waiting_conversions().unwrap(), [near(MODELS[1])]);
+    assert_eq!(project.waiting_conversions().unwrap(), both[1..]);
     project.close().unwrap();
     save("changed by somebody else");
     let project = opened(&scene);
@@ -313,36 +332,42 @@ fn write_files(near: &Path) {
     {
         let file = near.join(name);
         if !file.exists() {
-            std::fs::write(file, "guarded").unwrap();
+            std::fs::write(file, name).unwrap();
         }
     }
     let mut worn = b"Kaydara FBX Binary  \0\x1a\0".to_vec();
     worn.extend(7400_u32.to_le_bytes());
-    std::fs::write(near.join(MODELS[1]), worn).unwrap();
+    std::fs::write(near.join(MODELS[3]), worn).unwrap();
+    std::fs::write(near.join(OLD), "solid a\nendsolid a\n").unwrap();
+    routes::write_models(near);
     std::fs::write(near.join(ROWS), format!("Logo\n{CELL}\n")).unwrap();
-    let model = |texture: &str| {
-        json!({
-            "asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
-            "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0}]}],
-            "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}],
-            "textures": [{"source": 0}], "images": [{"uri": texture}],
-            "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
-                "min": [0, 0, 0], "max": [0, 0, 0]}],
-            "bufferViews": [{"buffer": 0, "byteLength": 36}],
-            "buffers": [{"byteLength": 36,
-                "uri": format!("data:application/octet-stream;base64,{}", "A".repeat(48))}]
-        })
-        .to_string()
-    };
-    std::fs::write(near.join("guarded-model.gltf"), model(TEXTURE)).unwrap();
+    std::fs::write(near.join("guarded-model.gltf"), gltf(TEXTURE)).unwrap();
     let up = format!(r"..\..\UNC\host.invalid\media\{TEXTURE}");
-    std::fs::write(Path::new(MODEL_FOLDER).join("model.gltf"), model(&up)).unwrap();
+    std::fs::write(Path::new(MODEL_FOLDER).join("model.gltf"), gltf(&up)).unwrap();
+}
+
+fn gltf(texture: &str) -> String {
+    json!({
+        "asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0}]}],
+        "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}],
+        "textures": [{"source": 0}], "images": [{"uri": texture}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+            "min": [0, 0, 0], "max": [0, 0, 0]}],
+        "bufferViews": [{"buffer": 0, "byteLength": 36}],
+        "buffers": [{"byteLength": 36,
+            "uri": format!("data:application/octet-stream;base64,{}", "A".repeat(48))}]
+    })
+    .to_string()
 }
 
 fn footage(path: &str) -> FootageItem {
     let mut item = json!({
         "id": Uuid::now_v7(), "name": path, "media": {"relative_path": path}
     });
+    if lumit_scene::opens_either_way(path) && !path.ends_with(OLD) {
+        item["interpretation"] = json!({"read_by_lumit": true});
+    }
     if path.contains(".0001.") {
         item["sequence"] = json!({"frame_rate": lumit_core::time::FrameRate::FPS_25});
     }
@@ -417,9 +442,15 @@ fn write_project(folder: &Path, at: &dyn Fn(&str) -> String) -> PathBuf {
         }
         solid.commit(Op::Batch { ops }).unwrap();
         scene
-            .add_footage_layer(&FootageReference::new(project.id, id), false, None, None)
+            .add_footage_layer(&FootageReference::new(project.id, id), None, None)
             .unwrap();
     }
+    let doc = document(&project);
+    let layers = &doc.comp(scene.id).unwrap().layers;
+    let models = layers.iter();
+    let models = models.filter(|layer| matches!(layer.kind, LayerKind::Model { .. }));
+    let known = FOOTAGE.iter().filter(|name| lumit_scene::is_model(name));
+    assert_eq!(models.count(), known.count());
     let effects = EFFECTS
         .iter()
         .map(|(effect, name)| {
@@ -484,6 +515,13 @@ fn run(folder: &Path, at: &dyn Fn(&str) -> String, model: &Path, near: bool) -> 
         let _ = item.get_proxy();
         let _ = item.share_state();
         let _ = item.make_proxy();
+        let _ = item.timeline_source();
+        let _ = item.guess_alpha();
+        let _ = item.guess_pulldown();
+        let _ = item.audio_streams();
+        let _ = item.blender_state();
+        let _ = item.get_model_missing();
+        let _ = item.reload();
     }
     wait_for_proxies();
     let _ = crate::footage::lacking(&document(&project), scene.id);
@@ -540,7 +578,8 @@ fn run(folder: &Path, at: &dyn Fn(&str) -> String, model: &Path, near: bool) -> 
     lumit_render::model::set_file_access();
     let _ = lumit_scene::dependants(model);
     let limits = lumit_ingress::Limits::MODEL;
-    let _ = lumit_scene::read(model, limits, folder, &stop);
+    let _ = lumit_scene::read(model, true, limits, folder, &stop);
+    routes::named_inside(folder, at);
     let mut placed = footage("model.gltf");
     placed.media.absolute_path = model.to_string_lossy().into_owned();
     let id = placed.id;
@@ -551,9 +590,11 @@ fn run(folder: &Path, at: &dyn Fn(&str) -> String, model: &Path, near: bool) -> 
     let layer = scene.get_layers().unwrap().remove(0);
     layer.commit(add).unwrap();
     let placed = FootageReference::new(project.id, id);
-    let _ = scene.add_footage_layer(&placed, false, None, None);
+    let _ = scene.add_footage_layer(&placed, None, None);
     let out = folder.join("model.png");
     let _ = crate::render::save_frame(&document(&project), scene.id, 0, 0.1, &out, &stop);
+
+    routes::others(&project, &scene, folder, at, near);
 
     let _ = crate::autosave::sweep_one(project.id, 2);
     let _ = project.restore_journal(text("scene.lum"), None);

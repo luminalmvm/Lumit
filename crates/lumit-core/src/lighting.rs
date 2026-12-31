@@ -383,10 +383,6 @@ fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// How many layers cast shadows in one frame. Beyond this the rest cast
-/// none: a budget, as the lights' is.
-pub const MAX_SHADOW_CASTERS: usize = 16;
-
 /// Rays closer to the surface than this many comp pixels meet nothing, so a
 /// card lying on a floor does not shade the floor it sits in.
 const SHADOW_GAP: f32 = 0.5;
@@ -461,13 +457,7 @@ pub fn caster_square(
 ) -> Vec<Vec<f32>> {
     let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() / 255.0;
     let [x0, y0, cw, ch] = place;
-    let texel = |x: i64, y: i64| -> [f32; 4] {
-        let x = x.clamp(0, i64::from(w) - 1) as usize;
-        let y = y.clamp(0, i64::from(h) - 1) as usize;
-        let i = (y * w as usize + x) * 4;
-        rgba.get(i..i + 4)
-            .map_or([0.0; 4], |p| [p[0], p[1], p[2], p[3]])
-    };
+    let texel = |x, y| texel_of(rgba, w, h, x, y);
     let mut first = vec![0.0f32; (size * size * 4) as usize];
     if w > 0 && h > 0 {
         for y in y0..(y0 + ch).min(size) {
@@ -515,6 +505,15 @@ pub fn caster_square(
     levels
 }
 
+fn texel_of(level: &[f32], w: u32, h: u32, x: i64, y: i64) -> [f32; 4] {
+    let x = x.clamp(0, i64::from(w) - 1) as usize;
+    let y = y.clamp(0, i64::from(h) - 1) as usize;
+    let i = (y * w as usize + x) * 4;
+    level
+        .get(i..i + 4)
+        .map_or([0.0; 4], |p| [p[0], p[1], p[2], p[3]])
+}
+
 /// Bilinear between texel centres at `(x, y)` in texels, the edges held.
 fn bilinear(texel: &impl Fn(i64, i64) -> [f32; 4], x: f32, y: f32) -> [f32; 4] {
     let (x, y) = (x - 0.5, y - 0.5);
@@ -548,15 +547,8 @@ impl ShadowCaster {
         let k1 = (k0 + 1).min(last);
         let at = |k: usize| {
             let n = (self.size >> k).max(1);
-            let level = self.levels.get(k);
-            let texel = |x: i64, y: i64| -> [f32; 4] {
-                let x = x.clamp(0, i64::from(n) - 1) as usize;
-                let y = y.clamp(0, i64::from(n) - 1) as usize;
-                let i = (y * n as usize + x) * 4;
-                level
-                    .and_then(|l| l.get(i..i + 4))
-                    .map_or([0.0; 4], |p| [p[0], p[1], p[2], p[3]])
-            };
+            let level = self.levels.get(k).map_or(&[][..], Vec::as_slice);
+            let texel = |x, y| texel_of(level, n, n, x, y);
             bilinear(&texel, uv[0] * n as f32, uv[1] * n as f32)
         };
         let (a, b) = (at(k0), at(k1));
@@ -586,7 +578,7 @@ pub(crate) fn transmitted(
     if reach < 1e-6 {
         return through;
     }
-    for (i, c) in casters.iter().enumerate().take(MAX_SHADOW_CASTERS) {
+    for (i, c) in casters.iter().enumerate() {
         if own == Some(i) {
             continue;
         }

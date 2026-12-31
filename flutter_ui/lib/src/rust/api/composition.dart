@@ -13,12 +13,29 @@ import 'cache.dart';
 import 'captions.dart';
 import 'comp_graph.dart';
 import 'composition/groups.dart';
+import 'composition/layer_edit.dart';
+import 'composition/timeline_model.dart';
 import 'cut.dart';
+import 'cut/attributes.dart';
+import 'cut/fold.dart';
+import 'cut/fold/decompose.dart';
 import 'cut/multicam.dart';
+import 'cut/place.dart';
+import 'cut/place/graphics.dart';
+import 'cut/place/graphics/native.dart';
+import 'cut/place/timeline.dart';
+import 'cut/recording.dart';
+import 'cut/selection.dart';
+import 'cut/silence.dart';
 import 'cut/transcript.dart';
 import 'effect.dart';
 import 'effect/dynamic_side.dart';
 import 'export.dart';
+import 'export/check.dart';
+import 'export/files.dart';
+import 'export/forecast.dart';
+import 'export/opens.dart';
+import 'export/preview.dart';
 import 'folder.dart';
 import 'footage.dart';
 import 'grade_lut.dart';
@@ -29,6 +46,9 @@ import 'graph.dart';
 import 'graph_looks.dart';
 import 'import.dart';
 import 'layer.dart';
+import 'layer/clip_transform.dart';
+import 'layer/editorial_clips.dart';
+import 'layer/property_edit.dart';
 import 'mixer.dart';
 import 'model.dart';
 import 'model_patch.dart';
@@ -37,11 +57,15 @@ import 'multicam.dart';
 import 'orient.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
+import 'palettes.dart';
 import 'particle_design.dart';
+import 'place.dart';
 import 'planes.dart';
 import 'precomp_camera.dart';
+import 'project.dart';
 import 'project_item.dart';
 import 'remote.dart';
+import 'retime.dart';
 import 'roto.dart';
 import 'routes.dart';
 import 'shape.dart';
@@ -61,8 +85,8 @@ import 'vector.dart';
 import 'wire_tie.dart';
 import 'wireframes.dart';
 
-// These functions are ignored because they are not marked as `pub`: `add_at`, `add_graph_group`, `bridge_marker`, `colour_view_pair`, `commit_slide`, `commit_spans`, `commit_travels`, `commit`, `composition`, `core_marker`, `core_markers`, `dispatch`, `document`, `footage_layers`, `footage_span_and_size`, `graph_of`, `has_picture`, `held_at_zero`, `insert_row`, `marked_stretch`, `place_footage`, `project`, `runs_as_video`, `to_engine`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `bridge_marker`, `colour_view_pair`, `commit_spans`, `commit`, `composition`, `core_marker`, `core_markers`, `document`, `held_at_zero`, `insert_row`, `project`, `read`, `to_engine`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `id`, `new`, `project_id`
 
 /// Every blend mode, in the order the Timeline's dropdown shows them. The index
@@ -108,6 +132,33 @@ class BridgeAnimatedMaskPath {
           mask == other.mask &&
           vertices == other.vertices &&
           artShift == other.artShift;
+}
+
+class BridgeCompClock {
+  final int frames;
+  final int startFrame;
+  final int trimmed;
+
+  const BridgeCompClock({
+    required this.frames,
+    required this.startFrame,
+    required this.trimmed,
+  });
+
+  static Future<BridgeCompClock> default_() =>
+      BridgeLib.instance.api.crateApiCompositionBridgeCompClockDefault();
+
+  @override
+  int get hashCode => frames.hashCode ^ startFrame.hashCode ^ trimmed.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeCompClock &&
+          runtimeType == other.runtimeType &&
+          frames == other.frames &&
+          startFrame == other.startFrame &&
+          trimmed == other.trimmed;
 }
 
 /// What the flowchart draws round one composition: the comps that place it
@@ -173,6 +224,7 @@ class BridgeCompModel {
   /// The frame the comp's clock reads at its first frame: its Start
   /// timecode at its own rate. Every clock face adds it; nothing else does.
   final int startFrame;
+  final int trimmed;
 
   /// The comp's rate as a plain number, for panels that map seconds to
   /// pixels (the waveform lane) without a bridge call per paint.
@@ -221,6 +273,7 @@ class BridgeCompModel {
   const BridgeCompModel({
     required this.durationFrames,
     required this.startFrame,
+    required this.trimmed,
     required this.fps,
     required this.fpsNum,
     required this.fpsDen,
@@ -236,6 +289,7 @@ class BridgeCompModel {
   int get hashCode =>
       durationFrames.hashCode ^
       startFrame.hashCode ^
+      trimmed.hashCode ^
       fps.hashCode ^
       fpsNum.hashCode ^
       fpsDen.hashCode ^
@@ -253,6 +307,7 @@ class BridgeCompModel {
           runtimeType == other.runtimeType &&
           durationFrames == other.durationFrames &&
           startFrame == other.startFrame &&
+          trimmed == other.trimmed &&
           fps == other.fps &&
           fpsNum == other.fpsNum &&
           fpsDen == other.fpsDen &&
@@ -410,14 +465,16 @@ enum BridgeGroupSwitch {
 class BridgeLayerEntry {
   final LayerReference layer;
   final BridgeLayerInfo info;
+  final BridgeLayerInfo? cutInfo;
 
   const BridgeLayerEntry({
     required this.layer,
     required this.info,
+    this.cutInfo,
   });
 
   @override
-  int get hashCode => layer.hashCode ^ info.hashCode;
+  int get hashCode => layer.hashCode ^ info.hashCode ^ cutInfo.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -425,7 +482,8 @@ class BridgeLayerEntry {
       other is BridgeLayerEntry &&
           runtimeType == other.runtimeType &&
           layer == other.layer &&
-          info == other.info;
+          info == other.info &&
+          cutInfo == other.cutInfo;
 }
 
 /// One **layer group** as the Timeline draws it: the header row's
@@ -651,6 +709,16 @@ class BridgePrecomposeGroup {
           whole == other.whole;
 }
 
+enum BridgeShuttleAudio {
+  speech,
+  spectral,
+  variSpeed,
+  ;
+
+  static Future<BridgeShuttleAudio> default_() =>
+      BridgeLib.instance.api.crateApiCompositionBridgeShuttleAudioDefault();
+}
+
 class CompositionReference {
   final UuidValue internalproject;
   final UuidValue internalid;
@@ -733,18 +801,6 @@ class CompositionReference {
   /// A video marked with In and Out on the source side brings only that
   /// stretch, its In on the composition's start.
   ///
-  /// `as_sequence` is Settings ▸ Interface ▸ Editing ▸ *Video arrives as a
-  /// Sequence layer*, forwarded by the frontend. On, media that
-  /// **runs** — a video stream longer than a single frame — arrives as a
-  /// one-clip Sequence layer, ready to be cut on its own row; a still image
-  /// never does, because there is nothing in one frame to cut. Off, and for
-  /// stills either way, this is the plain Footage layer it always was.
-  ///
-  /// It is one call rather than "add, then convert" so the choice is one
-  /// undo step and one funnel: every route into a comp — a drop, a
-  /// double-click, a menu — comes through here and cannot disagree with the
-  /// others about what a video import becomes.
-  ///
   /// `arrival` is the setting beside it, *Several audio streams arrive as*:
   /// what a file with more than one audio stream becomes. Left out, it is
   /// the first stream on the one layer, as a file with one stream arrives.
@@ -753,51 +809,11 @@ class CompositionReference {
   /// step.
   void addFootageLayer(
           {required FootageReference footage,
-          required bool asSequence,
           int? row,
           BridgeStreamsArrival? arrival}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceAddFootageLayer(
-              that: this,
-              footage: footage,
-              asSequence: asSequence,
-              row: row,
-              arrival: arrival);
-
-  /// Place `footage` in this composition as new layers, the first given on
-  /// top, as one undo step.
-  ///
-  /// They start at frame `start_frame`, the drop's time or the playhead, held
-  /// inside the comp; `None` is frame 0. `end_to_end` lays them one after
-  /// another from there, each starting where the one before it ends, as
-  /// Premiere and Vegas lay a multi-item drop. The composition grows to the
-  /// last one's end if it runs past it, as a cut does. Without it they all
-  /// start together, as After Effects stacks them. A still outside such a
-  /// run ends with the comp.
-  ///
-  /// Each layer is what [`Self::add_footage_layer`] makes of its item, with
-  /// `as_sequence` and `arrival` as there. The first 3D model in a comp with
-  /// no lights brings an Ambient light and a Key light with it, in the same
-  /// undo step, named by `light_names` (ambient, then key) when given.
-  /// Answers the layers made from the items.
-  List<LayerReference> addFootageLayers(
-          {required List<FootageReference> footage,
-          required bool asSequence,
-          int? row,
-          BridgeStreamsArrival? arrival,
-          required bool endToEnd,
-          List<String>? lightNames,
-          int? startFrame}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceAddFootageLayers(
-              that: this,
-              footage: footage,
-              asSequence: asSequence,
-              row: row,
-              arrival: arrival,
-              endToEnd: endToEnd,
-              lightNames: lightNames,
-              startFrame: startFrame);
+              that: this, footage: footage, row: row, arrival: arrival);
 
   /// Append the built-in effect named `name` to a group header's stack — the
   /// group arm of `LayerReference::add_effect`, and the same road every
@@ -862,18 +878,11 @@ class CompositionReference {
       .crateApiCompositionCompositionReferenceAddNullLayer(
           that: this, row: row);
 
-  /// Place another composition into this one as a Precomp layer.
-  ///
-  /// Refuses to nest a comp inside itself, or inside any comp it holds
-  /// however deep, so A inside B inside A is refused as well. The walk
-  /// visits each comp once, so it costs one pass over the comps below.
-  /// The render still guards against a loop a hand-edited file brings,
-  /// and the Hierarchy panel bounds its own recursion.
   LayerReference addPrecompLayer(
-          {required CompositionReference comp, int? row}) =>
+          {required CompositionReference comp, int? row, int? startFrame}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceAddPrecompLayer(
-              that: this, comp: comp, row: row);
+              that: this, comp: comp, row: row, startFrame: startFrame);
 
   LayerReference addSceneLayer({required BridgeLayerKind kind, int? row}) =>
       BridgeLib.instance.api
@@ -897,13 +906,6 @@ class CompositionReference {
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceAddShapeLayer(
               that: this, name: name, contents: contents);
-
-  /// Place a solid from the Project panel as a Solid layer at `row`,
-  /// centred and as long as this composition, as a dropped composition is.
-  LayerReference addSolidItemLayer({required SolidReference solid, int? row}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceAddSolidItemLayer(
-              that: this, solid: solid, row: row);
 
   /// Add a Solid layer backed by a fresh SolidDef filed in the Solids
   /// auto-folder — one batch, one undo step, matching the egui frontend. The
@@ -939,7 +941,7 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceAddTextLayerAt(
               that: this, document: document, x: x, y: y);
 
-  /// Whether this composition names an addon this machine has not got, which
+  /// The addon this export needs and this machine has not got, by its id, which
   /// is the one refusal the export pre-flight makes that a person can act on.
   ///
   /// The dialogue asks after a refusal, to tell that one from the encoder's:
@@ -947,10 +949,9 @@ class CompositionReference {
   /// Asked of the document, not of the machine, because the machine's answer
   /// is a different question: a machine with no addons at all is the usual
   /// one, and it refuses nothing until a layer asks for a model (§6.3).
-  bool addonNeeded() =>
+  String? addonNeeded({required BridgeExportSpec spec}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceAddonNeeded(
-        that: this,
-      );
+          that: this, spec: spec);
 
   /// The **shape every animated mask is actually showing** at `frame`, so the
   /// Viewer can draw a keyed mask's wireframe where the picture has it rather
@@ -973,53 +974,53 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceAnimatedMaskPathsAt(
               that: this, frame: frame);
 
-  /// Hear the mix toward `frame` (fractional) at the speed of the drag,
-  /// the pitch following: call it on every move of a dragged playhead. The
-  /// transport stays stopped and the clock does not move. Before the mix
-  /// is loaded it asks for it and is silent until it lands.
-  void audioJog({required double frame}) =>
-      BridgeLib.instance.api.crateApiCompositionCompositionReferenceAudioJog(
-          that: this, frame: frame);
+  LayerReference? artworkLayer(
+          {required UuidValue layer, required UuidValue clip}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceArtworkLayer(
+              that: this, layer: layer, clip: clip);
 
-  /// The drag is over: the jog fades out.
-  void audioJogEnd() =>
-      BridgeLib.instance.api.crateApiCompositionCompositionReferenceAudioJogEnd(
-        that: this,
-      );
+  BridgeAttributeSheet attributeSheet(
+          {required AttributeCopy source,
+          required BridgeAttributeTargets targets}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceAttributeSheet(
+              that: this, source: source, targets: targets);
 
-  /// This comp's **mix** summarised over `[start_seconds, end_seconds)` of
-  /// comp time, in `buckets` buckets - what the Timeline's Sound mix row
-  /// draws: every layer through its fader, the master and the limiter, the
-  /// sound that actually leaves the machine.
-  ///
-  /// Answered off the mix the engine is holding, so it is exact for the
-  /// comp being played and costs no second mixer. Each ask reads what is
-  /// loaded and then asks for a prepare, which the signature turns into
-  /// nothing when the comp sounds as it did: reading first is the whole
-  /// trick, because a prepare marks the worker busy before it has anything
-  /// to show and the row would never see an answer otherwise. Where the mix
-  /// is not loaded at all - nothing prepared yet, another comp in the
-  /// engine, no device - the answer is **empty** and the row asks again
-  /// shortly. One band, like a plain wave: the stack's filters want the
-  /// samples, and a mix keeps none.
+  void audioFinishEffectPreview(
+          {required UuidValue effect, required bool committed}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceAudioFinishEffectPreview(
+              that: this, effect: effect, committed: committed);
+
+  /// Reads the prepared mix for this document snapshot. A silent mix has
+  /// zero peaks. A mix still being prepared returns an empty response so
+  /// the waveform can retry without keeping peaks from the previous edit.
   ///
   /// With `bus`, a Bus layer's lane instead: what is routed to it through
   /// each source's fader and send level, before its own rack and fader.
-  /// Empty when that bus is not in the mix.
+  /// Empty when that bus no longer exists.
   ///
   /// Not `#[frb(sync)]`: a wide window walks a fair stretch of the plan.
   Future<BridgeAudioPeaks> audioMixPeaks(
           {required double startSeconds,
           required double endSeconds,
           required int buckets,
-          UuidValue? bus}) =>
+          UuidValue? bus,
+          String? expectedStamp}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceAudioMixPeaks(
               that: this,
               startSeconds: startSeconds,
               endSeconds: endSeconds,
               buckets: buckets,
-              bus: bus);
+              bus: bus,
+              expectedStamp: expectedStamp);
+
+  Future<String?> audioMixStamp() => BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceAudioMixStamp(
+        that: this,
+      );
 
   /// Start playing this comp's audio from `start` seconds.
   void audioPlay({required double start}) =>
@@ -1036,6 +1037,19 @@ class CompositionReference {
         that: this,
       );
 
+  bool audioPreviewEffect(
+          {required UuidValue effect,
+          required String param,
+          required double value}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceAudioPreviewEffect(
+              that: this, effect: effect, param: param, value: value);
+
+  /// Open the output and pre-read audio at the restored playhead on a worker.
+  void audioPrime({required double seconds}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceAudioPrime(
+          that: this, seconds: seconds);
+
   /// Hear `frame` without playing: one short burst of this comp's mix from
   /// that frame on, which is what dragging the playhead with Ctrl held
   /// sounds like.
@@ -1046,9 +1060,24 @@ class CompositionReference {
   /// sound. How long a burst lasts is the engine's to decide. During
   /// playback it does nothing, and before the mix is loaded it asks for the
   /// mix and is silent until that arrives.
-  void audioScrub({required int frame}) =>
+  void audioScrub({required int frame, required bool dragging}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceAudioScrub(
-          that: this, frame: frame);
+          that: this, frame: frame, dragging: dragging);
+
+  BridgeSidechainMonitor? audioSidechainMonitor() => BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceAudioSidechainMonitor(
+        that: this,
+      );
+
+  List<BridgeSidechainAssignment> audioSidechains() => BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceAudioSidechains(
+        that: this,
+      );
+
+  void audioStopSidechainMonitor() => BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceAudioStopSidechainMonitor(
+        that: this,
+      );
 
   /// Temperature, Tint, Lift and Gain that take the cast out of shot
   /// `layer`/`clip` at `frame` and set its black and white points, read off
@@ -1174,6 +1203,38 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceClearLook(
           that: this, id: id, option: option);
 
+  Future<List<BridgeSwatch>> coloursInUse({required int frame}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceColoursInUse(
+              that: this, frame: frame);
+
+  Future<List<BridgeSwatch>> coloursOfFrame(
+          {required int frame, required int count, List<String>? colourView}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceColoursOfFrame(
+              that: this, frame: frame, count: count, colourView: colourView);
+
+  int compositionUseCount() => BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCompositionUseCount(
+        that: this,
+      );
+
+  AttributeCopy copyAttributes(
+          {required BridgeAttributeTargets targets, required int frame}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCopyAttributes(
+              that: this, targets: targets, frame: frame);
+
+  String copyLayers({required List<UuidValue> layers}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceCopyLayers(
+          that: this, layers: layers);
+
+  BridgeArtworkPlacement createArtwork(
+          {required BridgeArtwork artwork, BridgeArtworkSpan? span}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCreateArtwork(
+              that: this, artwork: artwork, span: span);
+
   /// A caption layer showing what `source` says, at the top of the stack,
   /// styled as `look`. The source's footage must be transcribed first. One
   /// undo step.
@@ -1190,6 +1251,21 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceCreateLayerGroup(
               that: this, name: name, before: before);
 
+  Future<LayerReference> createScopedCaptions(
+          {required List<UuidValue> rows,
+          required List<UuidValue> clips,
+          (BridgeRational, BridgeRational)? region,
+          required BridgeCaptionOptions options,
+          required BridgeTextDocument look}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCreateScopedCaptions(
+              that: this,
+              rows: rows,
+              clips: clips,
+              region: region,
+              options: options,
+              look: look);
+
   /// **Crop comp to region of interest**: the comp's frame becomes
   /// `region`, and every unparented layer moves back by its corner so the
   /// picture inside it stays put.
@@ -1203,11 +1279,12 @@ class CompositionReference {
       .crateApiCompositionCompositionReferenceCropToRegion(
           that: this, region: region);
 
-  /// **Takes.** A clip's takes are numbered with the one it shows as
-  /// nought and the rest in the order T steps through them, as
-  /// `BridgeClip::takes` lists them. A linked clip playing the same media
-  /// takes the same change. Add `footage` to `clip` as a take, from its
-  /// marked In or its start, and show it.
+  CompositionReference? cutAddNodeGraph(
+          {required UuidValue clip, required String name}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutAddNodeGraph(
+              that: this, clip: clip, name: name);
+
   BridgeCutResult cutAddTake(
           {required UuidValue clip, required FootageReference footage}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutAddTake(
@@ -1278,8 +1355,6 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutDelete(
           that: this, clips: clips, ripple: ripple, linked: linked);
 
-  /// Take away take number `take` of `clip`. Taking away the one shown
-  /// shows the next.
   BridgeCutResult cutDeleteTake({required UuidValue clip, required int take}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceCutDeleteTake(
@@ -1314,17 +1389,34 @@ class CompositionReference {
               linked: linked,
               how: how);
 
+  BridgeCutResult cutEditRegion(
+          {required int startFrame,
+          required int endFrame,
+          required bool audioOnly,
+          required bool copy,
+          required bool remove,
+          required bool ripple}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutEditRegion(
+              that: this,
+              startFrame: startFrame,
+              endFrame: endFrame,
+              audioOnly: audioOnly,
+              copy: copy,
+              remove: remove,
+              ripple: ripple);
+
   /// **Fit to fill**: put the source from `source_in` to `source_out` over
-  /// the work area at whatever speed fills it, as Overwrite would, on
-  /// `target` as [`Self::cut_place`] takes it. `Nothing` with no work area.
+  /// the destination span at whatever speed fills it, as Overwrite would, on
+  /// `target` as [`Self::cut_place`] takes it. Defaults to the work area when the caller provides no span.
   BridgeCutResult cutFitToFill(
           {LayerReference? target,
           required FootageReference footage,
           required BridgeRational sourceIn,
           required BridgeRational sourceOut,
           required bool linked,
-          required bool withPicture,
-          BridgeStreamsArrival? arrival}) =>
+          BridgeStreamsArrival? arrival,
+          BridgeSpan? destination}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceCutFitToFill(
               that: this,
@@ -1333,8 +1425,8 @@ class CompositionReference {
               sourceIn: sourceIn,
               sourceOut: sourceOut,
               linked: linked,
-              withPicture: withPicture,
-              arrival: arrival);
+              arrival: arrival,
+              destination: destination);
 
   /// **Flatten**: each named multicam clip, and with `linked` its other
   /// half, becomes the footage clips its angle plays across its span.
@@ -1342,6 +1434,14 @@ class CompositionReference {
           {required List<UuidValue> clips, required bool linked}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutFlatten(
           that: this, clips: clips, linked: linked);
+
+  BridgeCompositionEdit cutFoldSelection(
+          {required List<UuidValue> clips,
+          required bool linked,
+          required String name}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutFoldSelection(
+              that: this, clips: clips, linked: linked, name: name);
 
   /// **Freeze frame** on a clip: hold the frame it shows at `at_frame` for
   /// `hold_frames`, as a clip of its own between its two halves, with what
@@ -1371,6 +1471,34 @@ class CompositionReference {
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceCutHearAngle(
               that: this, clip: clip, angle: angle, on_: on_);
+
+  BridgeGraphicPlacement cutInsertAdjustment(
+          {UuidValue? target, required int startFrame, int? endFrame}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutInsertAdjustment(
+              that: this,
+              target: target,
+              startFrame: startFrame,
+              endFrame: endFrame);
+
+  BridgeGraphicPlacement cutInsertSolid(
+          {required BridgeSolidDef definition,
+          UuidValue? target,
+          required int startFrame,
+          int? endFrame}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutInsertSolid(
+              that: this,
+              definition: definition,
+              target: target,
+              startFrame: startFrame,
+              endFrame: endFrame);
+
+  BridgeGraphicPlacement cutInsertTemplate(
+          {required UuidValue template, required BridgeArtworkSpan span}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutInsertTemplate(
+              that: this, template: template, span: span);
 
   /// **Join**: wherever two named clips meet and the later carries
   /// straight on from the earlier, they become one clip, as before a cut
@@ -1427,8 +1555,44 @@ class CompositionReference {
           linked: linked,
           how: how);
 
-  /// Show each clip's next take, or with `back` the one before, round
-  /// from the last to the first. `Nothing` when none holds another.
+  BridgeCompositionEdit cutMoveAcrossComposition(
+          {required UuidValue occurrence,
+          required List<UuidValue> clips,
+          List<UuidValue>? layers,
+          required bool into,
+          required bool linked,
+          required int frame}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutMoveAcrossComposition(
+              that: this,
+              occurrence: occurrence,
+              clips: clips,
+              layers: layers,
+              into: into,
+              linked: linked,
+              frame: frame);
+
+  BridgeCutResult cutMoveToNewSoundLayer(
+          {required UuidValue clip,
+          required int byFrames,
+          required bool linked,
+          required BridgeCutMove how}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutMoveToNewSoundLayer(
+              that: this,
+              clip: clip,
+              byFrames: byFrames,
+              linked: linked,
+              how: how);
+
+  int cutNestedFrame(
+          {required UuidValue layer,
+          required UuidValue clip,
+          required int frame}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutNestedFrame(
+              that: this, layer: layer, clip: clip, frame: frame);
+
   BridgeCutResult cutNextTake(
           {required List<UuidValue> clips, required bool back}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutNextTake(
@@ -1484,15 +1648,6 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutPaste(
           that: this, atFrame: atFrame, target: target);
 
-  /// **Paste attributes**: give each of `clips` the effects, fx switch,
-  /// gain, opacity, blend mode and fades of the first clip copied, and its
-  /// speed line laid along each one's length. `Nothing` when nothing is
-  /// copied in this project.
-  BridgeCutResult cutPasteAttributes({required List<UuidValue> clips}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceCutPasteAttributes(
-              that: this, clips: clips);
-
   /// Put a span of a footage item down at `at_frame`: the Cut workspace's
   /// insert and overwrite, and the drop from its Source viewer.
   ///
@@ -1503,17 +1658,6 @@ class CompositionReference {
   /// later to make room, a clip on the target that the point falls inside
   /// is cut there first, and layers of other kinds that start at or after
   /// the point move too. Without it the clip overwrites what it lands on.
-  ///
-  /// **Picture and sound are two linked clips.** With `linked`, a file
-  /// holding both also puts its sound down as a clip on an audio-only
-  /// Sequence layer: the one this picture layer's clips are already linked
-  /// to, else the first with room, else a new one at the bottom of the
-  /// stack. The picture clip is then silent, so the sound is heard from the
-  /// linked clip alone. With `with_picture` the picture clip keeps its sound
-  /// and no sound clip is made. A picture layer whose audible switch is off
-  /// keeps its sound on linked clips whichever is asked. A file with no
-  /// picture, or any file placed on an audio-only target, puts down its
-  /// sound alone.
   ///
   /// **A file with several audio streams** arrives as `arrival` says: its
   /// first stream as a file with one does, which is also what leaving it
@@ -1527,7 +1671,6 @@ class CompositionReference {
           required int atFrame,
           required bool insert,
           required bool linked,
-          required bool withPicture,
           BridgeStreamsArrival? arrival}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutPlace(
           that: this,
@@ -1538,7 +1681,6 @@ class CompositionReference {
           atFrame: atFrame,
           insert: insert,
           linked: linked,
-          withPicture: withPicture,
           arrival: arrival);
 
   /// Put the whole of `comp` down at `at_frame` as one clip, the drop of a
@@ -1565,7 +1707,6 @@ class CompositionReference {
           required BridgeRational sourceOut,
           required int atFrame,
           required bool insert,
-          required bool withPicture,
           UuidValue? picture,
           UuidValue? sound}) =>
       BridgeLib.instance.api
@@ -1577,9 +1718,21 @@ class CompositionReference {
               sourceOut: sourceOut,
               atFrame: atFrame,
               insert: insert,
-              withPicture: withPicture,
               picture: picture,
               sound: sound);
+
+  BridgeRecordingPlacement cutPlaceRecording(
+          {required RecordedAudio take,
+          required LayerReference target,
+          required int atFrame,
+          required String name}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutPlaceRecording(
+              that: this,
+              take: take,
+              target: target,
+              atFrame: atFrame,
+              name: name);
 
   /// **Place rows** in Cut: one clip of the graphics template `template`
   /// for each of `rows` of its data, one after another from `at_frame` on a
@@ -1612,7 +1765,6 @@ class CompositionReference {
           required int atFrame,
           required bool insert,
           required bool linked,
-          required bool withPicture,
           BridgeStreamsArrival? arrival}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceCutPlaceWords(
@@ -1623,7 +1775,6 @@ class CompositionReference {
               atFrame: atFrame,
               insert: insert,
               linked: linked,
-              withPicture: withPicture,
               arrival: arrival);
 
   /// Razor: cut every clip under `at_frame` on `layers`, or on every
@@ -1661,24 +1812,12 @@ class CompositionReference {
               layers: layers,
               ripple: ripple);
 
-  /// **Replace**: put the source from `source_in` over `clip`, which keeps
-  /// its row, its place, its length and the dissolves either side of it.
-  /// `Limit` when the file runs out first.
-  BridgeCutResult cutReplace(
-          {required UuidValue clip,
-          required FootageReference footage,
-          required BridgeRational sourceIn,
-          required bool linked,
-          required bool withPicture,
-          BridgeStreamsArrival? arrival}) =>
-      BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutReplace(
-          that: this,
-          clip: clip,
-          footage: footage,
-          sourceIn: sourceIn,
-          linked: linked,
-          withPicture: withPicture,
-          arrival: arrival);
+  /// Insert a clipboard selection at the playhead, splitting every unlocked sequence row.
+  BridgeCutPaste cutRipplePaste(
+          {required int atFrame, LayerReference? target}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutRipplePaste(
+              that: this, atFrame: atFrame, target: target);
 
   /// Roll an edit point to `to_frame`: the clip on one side trims as the
   /// clip on the other extends, and nothing else moves.
@@ -1698,8 +1837,11 @@ class CompositionReference {
           toFrame: toFrame,
           linked: linked);
 
-  /// Show take number `take` of `clip`. `Nothing` for take nought or one
-  /// it does not hold.
+  BridgeCutResult cutSetLink(
+          {required List<UuidValue> clips, required bool linked}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutSetLink(
+          that: this, clips: clips, linked: linked);
+
   BridgeCutResult cutSetTake({required UuidValue clip, required int take}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutSetTake(
           that: this, clip: clip, take: take);
@@ -1784,25 +1926,6 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceCutStepAngle(
               that: this, atFrame: atFrame, forward: forward, switch_: switch_);
 
-  /// Stretch a clip so its edges land on `start_frame` and `end_frame`: it
-  /// plays the same stretch of source at whatever speed that takes. With
-  /// `ripple` everything after it follows its change of length, and with
-  /// `linked` the clips linked to it stretch with it. On a picture layer it
-  /// is refused where it would cover a neighbour.
-  BridgeCutResult cutStretch(
-          {required UuidValue clip,
-          required int startFrame,
-          required int endFrame,
-          required bool ripple,
-          required bool linked}) =>
-      BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutStretch(
-          that: this,
-          clip: clip,
-          startFrame: startFrame,
-          endFrame: endFrame,
-          ripple: ripple,
-          linked: linked);
-
   /// **Switch angle**: the named multicam clips switch to `angle` whole, or
   /// with none named the one under `at_frame`. No cut.
   BridgeCutResult cutSwitchAngle(
@@ -1817,6 +1940,11 @@ class CompositionReference {
               atFrame: atFrame,
               angle: angle,
               switch_: switch_);
+
+  CompositionReference cutTimelineFromSource({required String name}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutTimelineFromSource(
+              that: this, name: name);
 
   /// **Cut to an angle**: cut the multicam clip under `at_frame` there, with
   /// its linked halves, and switch the piece after the cut to `angle`. The
@@ -1986,13 +2114,17 @@ class CompositionReference {
           overlap: overlap,
           transition: transition);
 
-  BridgeCutResult cutTrimTo(
-          {required List<UuidValue> clips,
-          required int frame,
-          required bool start,
+  (BridgeCutResult, int) cutTrimSpan(
+          {required int playhead,
+          required bool before,
+          required List<LayerReference> layers,
           required bool ripple}) =>
-      BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutTrimTo(
-          that: this, clips: clips, frame: frame, start: start, ripple: ripple);
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutTrimSpan(
+          that: this,
+          playhead: playhead,
+          before: before,
+          layers: layers,
+          ripple: ripple);
 
   BridgeGroupDelete deleteLayerGroup({required UuidValue group}) =>
       BridgeLib.instance.api
@@ -2025,6 +2157,16 @@ class CompositionReference {
         that: this,
       );
 
+  List<UuidValue> drawnModels() =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceDrawnModels(
+        that: this,
+      );
+
+  Future<List<(double, double)>> dropSizes(
+          {required List<ItemReference> items, required List<String> paths}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceDropSizes(
+          that: this, items: items, paths: paths);
+
   /// **Duplicate**: a copy of this comp under a free name ("Scene copy"),
   /// filed beside it, keeping everything it holds: layers, node graph,
   /// positions, markers and work area.
@@ -2051,6 +2193,51 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceDurationFrames(
         that: this,
       );
+
+  (bool, int) durationInfo() => BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceDurationInfo(
+        that: this,
+      );
+
+  LayerReference? editArtworkLayer(
+          {required UuidValue layer, required UuidValue clip}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceEditArtworkLayer(
+              that: this, layer: layer, clip: clip);
+
+  List<LayerReference> editLayers(
+          {required List<UuidValue> layers,
+          required BridgeLayerEdit action,
+          int? revision}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceEditLayers(
+          that: this, layers: layers, action: action, revision: revision);
+
+  BridgeSelectionOutcome editSelection(
+          {required BridgeSelectionEdit action, int? revision}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceEditSelection(
+              that: this, action: action, revision: revision);
+
+  Stream<BridgeSampleFrame> encodedPreview(
+          {required BridgeExportSpec spec, required bool playback}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceEncodedPreview(
+              that: this, spec: spec, playback: playback);
+
+  List<UuidValue> expandGraphInstance(
+          {LayerReference? layer,
+          required UuidValue effect,
+          required bool grouped,
+          required double x,
+          required double y}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExpandGraphInstance(
+              that: this,
+              layer: layer,
+              effect: effect,
+              grouped: grouped,
+              x: x,
+              y: y);
 
   /// Write effect `node` of shot `layer`/`clip`, its rows read at comp
   /// `frame`, to `path` as a CDL: a decision list when `path` ends `.cdl`,
@@ -2096,6 +2283,32 @@ class CompositionReference {
               hostClip: hostClip,
               frame: frame);
 
+  Future<BridgeExportFaults> exportFaults(
+          {required BridgeExportSpec spec,
+          required String path,
+          int? except}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportFaults(
+              that: this, spec: spec, path: path, except: except);
+
+  Future<BridgeExportForecast?> exportForecast(
+          {required BridgeExportSpec spec}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportForecast(
+              that: this, spec: spec);
+
+  BridgeExportForecast? exportForecastKnown({required BridgeExportSpec spec}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportForecastKnown(
+              that: this, spec: spec);
+
+  List<bool> exportFromOneRender(
+          {required BridgeExportSpec lead,
+          required List<BridgeExportSpec> others}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportFromOneRender(
+              that: this, lead: lead, others: others);
+
   /// Write one shot's grade to `path` as a `.cube` of `size` points a side
   /// (17, 33 or 65), read at comp `frame`, which is moved inside the shot.
   ///
@@ -2122,6 +2335,37 @@ class CompositionReference {
               size: size,
               space: space);
 
+  bool exportHasEdits({required int id}) => BridgeLib.instance.api
+      .crateApiCompositionCompositionReferenceExportHasEdits(
+          that: this, id: id);
+
+  bool exportIsDefault({required BridgeExportOpening opening}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportIsDefault(
+              that: this, opening: opening);
+
+  BridgeExportList? exportLast() =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceExportLast(
+        that: this,
+      );
+
+  BridgeExportOpening? exportOpening() => BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportOpening(
+        that: this,
+      );
+
+  Future<void> exportRemember(
+          {required BridgeExportOpening opening, required bool asDefault}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportRemember(
+              that: this, opening: opening, asDefault: asDefault);
+
+  Future<bool> exportSeeThrough(
+          {required BridgeExportSpec spec, required int frame}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportSeeThrough(
+              that: this, spec: spec, frame: frame);
+
   /// Refuse a spec the chosen format cannot honour, in the dialogue's own
   /// words — empty when the spec is exportable.
   ///
@@ -2137,6 +2381,11 @@ class CompositionReference {
       .instance.api
       .crateApiCompositionCompositionReferenceExportSpecCheck(
           that: this, spec: spec);
+
+  Future<BridgeRenderedFrame?> exportStill(
+          {required int frame, required int maxEdge, required int ticket}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceExportStill(
+          that: this, frame: frame, maxEdge: maxEdge, ticket: ticket);
 
   /// Write the grade kept with the still at `still`, called `name`, to
   /// `path` as a `.cube`, as [`Self::export_grade_lut`] writes a shot's. Its
@@ -2156,7 +2405,13 @@ class CompositionReference {
               size: size,
               space: space);
 
-  /// Slide each of the given layers by its own travel, as one
+  String exportUntaken(
+          {required BridgeExportSpec spec, required String path}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportUntaken(
+              that: this, spec: spec, path: path);
+
+  /// Slide each of the given layers by its own number of frames, as one
   /// batch: what releasing a Ctrl+Alt drag on a selection's bar commits,
   /// which fans the bars out rather than moving them together. Each layer
   /// is held at comp zero on its own, so a fan dragged into the wall
@@ -2189,6 +2444,14 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceFireGraphAction(
               that: this, effect: effect, param: param);
 
+  Future<List<BridgeClipLanding>> footageLandings(
+          {required BridgeSelectionEdit action,
+          required int revision,
+          PendingMedia? pending}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceFootageLandings(
+              that: this, action: action, revision: revision, pending: pending);
+
   /// This composition's rate as a plain number, for turning frames into
   /// seconds. Falls back to 60 for a comp with a nonsense rate rather than
   /// dividing by zero.
@@ -2202,6 +2465,11 @@ class CompositionReference {
   int frameAtTime({required BridgeRational time}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceFrameAtTime(
           that: this, time: time);
+
+  BridgeCompClock frameClock() =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceFrameClock(
+        that: this,
+      );
 
   String freeLayerName({required String name}) => BridgeLib.instance.api
       .crateApiCompositionCompositionReferenceFreeLayerName(
@@ -2254,12 +2522,6 @@ class CompositionReference {
         that: this,
       );
 
-  /// The whole comp as the panels draw it, in ONE crossing: every
-  /// layer's handle and its full [`BridgeLayerInfo`] (switches, blend, span
-  /// as frames, transform, every effect's every value), plus the comp's
-  /// length. This is the Dart read model's refresh: read once per document
-  /// change, never per widget rebuild — so selecting a layer, or any other
-  /// pure-interface change, costs zero bridge calls.
   BridgeCompModel getModel() =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceGetModel(
         that: this,
@@ -2529,6 +2791,16 @@ class CompositionReference {
         that: this,
       );
 
+  Future<void> keepExportList({required BridgeExportList list}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceKeepExportList(
+              that: this, list: list);
+
+  List<BridgeLayerEntry> layerOverview() => BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceLayerOverview(
+        that: this,
+      );
+
   /// Whether the comp's lights fall as After Effects' do, lighting a layer
   /// from black, rather than adding to the picture.
   bool lightingLikeAfterEffects() => BridgeLib.instance.api
@@ -2548,6 +2820,12 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceLoudnessTarget(
         that: this,
       );
+
+  CompositionReference makeGraphIndependent(
+          {LayerReference? layer, required UuidValue effect}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceMakeGraphIndependent(
+              that: this, layer: layer, effect: effect);
 
   BridgeAutomationMode masterAutomationMode() => BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceMasterAutomationMode(
@@ -2745,27 +3023,43 @@ class CompositionReference {
           .crateApiCompositionCompositionReferencePasteGraphBoxes(
               that: this, text: text, x: x, y: y);
 
-  /// Paste layers copied by [`crate::api::layer::LayerReference::copy_layer`]
-  /// into this composition, at the top of the stack in the order given, top
-  /// first. One undo step.
+  /// Paste a layer copied by [`crate::api::layer::LayerReference::copy_layer`]
+  /// into this composition, at the top of the stack.
   ///
-  /// `at_frame` is where the first of them to start puts its **in point**:
-  /// the playhead, in the ordinary case. The rest keep their distance from
-  /// it. `None` keeps the times they were copied at, which is the setting
-  /// for putting the same layers at the same moment in a second comp.
+  /// `at_frame` is where the layer's **in point** lands: the playhead, in the
+  /// ordinary case. `None` keeps the time it was copied at, which is the
+  /// setting for putting the same layer at the same moment in a second comp —
+  /// the two paste behaviours the owner asked for, decided by the caller
+  /// rather than by a mode this end has to remember.
   ///
-  /// Each layer moves as one: in point, out point and `start_offset` shift
-  /// together (the `[` key's rule), so its keyframes and the source frames it
-  /// shows travel with it.
+  /// Whichever is chosen, the layer moves as one: in point, out point and
+  /// `start_offset` all shift together (`lumit_core::edit_layer_span`'s
+  /// `MoveIn`, the same rule the `[` key follows), so its keyframes and the
+  /// source frames it shows travel with it rather than sliding against it.
   ///
-  /// Every pasted layer gets a fresh id and fresh effect ids. A parent or
-  /// track matte that was copied too becomes the pasted one. Any other is
-  /// kept only when it still names a layer in *this* comp, and dropped
-  /// otherwise rather than left dangling.
-  List<LayerReference> pasteLayers(
-          {required List<String> texts, int? atFrame}) =>
-      BridgeLib.instance.api.crateApiCompositionCompositionReferencePasteLayers(
-          that: this, texts: texts, atFrame: atFrame);
+  /// **What is not copied is a reference to something that is not here.** The
+  /// pasted layer gets a fresh id and fresh effect ids — two layers sharing an
+  /// id would make every op that names one ambiguous — and its parent and
+  /// track matte are kept only when they still name a layer in *this* comp.
+  /// A parent that came from another composition is dropped rather than left
+  /// dangling: a layer parented to nothing visible would be a puzzle, and
+  /// re-parenting is one drag.
+  LayerReference pasteLayer({required String text, int? atFrame}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferencePasteLayer(
+          that: this, text: text, atFrame: atFrame);
+
+  bool pasteSelectedAttributes(
+          {required AttributeCopy source,
+          required BridgeAttributeTargets targets,
+          required int revision,
+          required BridgeAttributeOptions options}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferencePasteSelectedAttributes(
+              that: this,
+              source: source,
+              targets: targets,
+              revision: revision,
+              options: options);
 
   /// Where the circle at (`x`, `y`) with `radius`, comp pixels, sits on
   /// hue curve `curve` (its row id) of `node`, for the curve editor to put
@@ -2851,6 +3145,12 @@ class CompositionReference {
           .crateApiCompositionCompositionReferencePlaceDataRows(
               that: this, template: template, rows: rows, atFrame: atFrame);
 
+  List<LayerReference> placeItems(
+          {required List<ItemReference> items,
+          required BridgeLayerPlacement placement}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferencePlaceItems(
+          that: this, items: items, placement: placement);
+
   /// Play from `from` at this comp's own rate, with sound.
   ///
   /// The frontend calls this and then paints whatever frames arrive: each one
@@ -2876,14 +3176,15 @@ class CompositionReference {
   /// so a ping-pong turns at the end minus one.
   ///
   /// `speed` is how many times the comp's rate the leg runs at, 1 for
-  /// ordinary playback and 2, 4 or 8 for the J and L shuttle. A faster leg
-  /// keeps time by skipping frames, either way, heard through the jog.
+  /// ordinary playback.
   ///
   /// `slow` is how many times slower than the comp's rate the leg plays,
   /// 1 for its own: the Viewer's playback speed. Every frame is shown, and
   /// the sound is slowed with its pitch kept.
   ///
-  /// `until` ends the leg at the work area's boundary.
+  /// `until` is the frame the leg ends on, the end of the work area going
+  /// forwards and its start going back. Nothing past it is composited.
+  /// `None` runs to the end of the composition.
   void play(
           {required int from,
           required double scale,
@@ -2891,6 +3192,7 @@ class CompositionReference {
           required int view,
           required bool reverse,
           required int speed,
+          BridgeShuttleAudio? shuttleAudio,
           required int slow,
           int? until,
           int? loopFrom}) =>
@@ -2902,6 +3204,7 @@ class CompositionReference {
           view: view,
           reverse: reverse,
           speed: speed,
+          shuttleAudio: shuttleAudio,
           slow: slow,
           until: until,
           loopFrom: loopFrom);
@@ -2947,8 +3250,12 @@ class CompositionReference {
   /// its parent chain ([`crate::edits::link_copies`]), so the picture does
   /// not change. [`Self::precompose_splits_links`] says beforehand whether
   /// there will be any.
-  /// `group` moves the group, or only what it holds when not `whole`,
-  /// with their settings into a composition of the same duration.
+  /// `group` names the layer group being pre-composed, when the command came
+  /// from a group header's *Pre-compose group*: the header's
+  /// effect stack moves onto the new Precomp layer — where it means exactly
+  /// what it meant, because a live group renders as that precompose already —
+  /// and the emptied band is ungrouped in the same batch, so one undo puts
+  /// the band, its wardrobe and the layers all back.
   LayerReference precompose(
           {required List<UuidValue> layerIds,
           required String name,
@@ -2983,9 +3290,7 @@ class CompositionReference {
   /// A clip goes in whole, its place kept, **after its crossfade is baked
   /// into its stored fade seconds**: the mixer finds a join only by scanning
   /// a layer's own clip list, and each clip stands alone on its layer from
-  /// here on. A plain Audio layer is split as the one clip
-  /// [`LayerReference::convert_to_sequenced`] would make; a retimed one
-  /// moves whole, because a retimed clip is silent (docs/09 §7).
+  /// here on.
   ///
   /// The row's rack is **copied on to each clip layer** with fresh
   /// instance ids, and the row's own Precomp layer is left with none. A
@@ -3000,14 +3305,6 @@ class CompositionReference {
   /// the parent's other sound before the pack and has to go on silencing it
   /// after. Audio-only is also what keeps it out of the picture's own solo
   /// count, which a soloed layer that draws nothing would else blank.
-  ///
-  /// One undo group around the two commits, because one Ctrl-Z has to put
-  /// the layers *and* the Sound mix row back: the pack and the clearing are
-  /// halves of the same act, and either alone leaves a comp that reads wrong.
-  /// The set is every layer that reads as `BridgeLayerKind::Audio` or `Bus`, which is
-  /// exactly what the Timeline's fold takes, so what is packed is what the
-  /// user sees folded under the row. The new comps start unmixed, and there
-  /// is no road back from a precomp to a mix.
   LayerReference precomposeSoundMix({required String name}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferencePrecomposeSoundMix(
@@ -3022,6 +3319,30 @@ class CompositionReference {
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferencePrecomposeSplitsLinks(
               that: this, layerIds: layerIds, leaveAttributes: leaveAttributes);
+
+  Future<UnpackDrag?> prepareUnpack({required BridgeUnpack action}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferencePrepareUnpack(
+              that: this, action: action);
+
+  void previewSelection(
+          {required int frame,
+          required double scale,
+          required int revision,
+          required BridgeSelectionEdit action}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferencePreviewSelection(
+              that: this,
+              frame: frame,
+              scale: scale,
+              revision: revision,
+              action: action);
+
+  Future<BridgeCutResult> previewTranscriptCut(
+          {required List<BridgeFrameSpan> spans}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferencePreviewTranscriptCut(
+              that: this, spans: spans);
 
   /// **Export rows**: queue one export for each of `rows`, written into
   /// `folder` under `pattern`, folded under one heading in the queue. With
@@ -3068,6 +3389,17 @@ class CompositionReference {
           required bool start}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceQueueExport(
           that: this, spec: spec, path: path, start: start);
+
+  BridgeArtworkRead? readArtwork(
+          {required UuidValue layer, required UuidValue clip, int? revision}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceReadArtwork(
+          that: this, layer: layer, clip: clip, revision: revision);
+
+  BridgeTimelineRead readTimeline(
+          {int? since, BridgeTimelineControls? controls}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceReadTimeline(
+              that: this, since: since, controls: controls);
 
   /// **Reload**: read the linked file again.
   Future<void> reloadData({required String folder}) =>
@@ -3162,6 +3494,171 @@ class CompositionReference {
           view: view,
           active: active);
 
+  void renderFrameWithClipRetime(
+          {required int frame,
+          required double scale,
+          required LayerReference layer,
+          required UuidValue clip,
+          required BridgeScalar retime}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceRenderFrameWithClipRetime(
+              that: this,
+              frame: frame,
+              scale: scale,
+              layer: layer,
+              clip: clip,
+              retime: retime);
+
+  void renderFrameWithDriverPreview(
+          {required int frame,
+          required double scale,
+          required LayerReference layer,
+          required List<BridgeEffectInstance> drivers,
+          (UuidValue, UuidValue)? occurrence}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceRenderFrameWithDriverPreview(
+              that: this,
+              frame: frame,
+              scale: scale,
+              layer: layer,
+              drivers: drivers,
+              occurrence: occurrence);
+
+  void renderFrameWithGraphPreview(
+          {required int frame,
+          required double scale,
+          required List<BridgeEffectInstance> instances,
+          CompositionReference? within}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceRenderFrameWithGraphPreview(
+              that: this,
+              frame: frame,
+              scale: scale,
+              instances: instances,
+              within: within);
+
+  void renderFrameWithMaskPreview(
+          {required int frame,
+          required double scale,
+          required LayerReference layer,
+          required List<BridgeMask> masks,
+          (UuidValue, UuidValue)? occurrence}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceRenderFrameWithMaskPreview(
+              that: this,
+              frame: frame,
+              scale: scale,
+              layer: layer,
+              masks: masks,
+              occurrence: occurrence);
+
+  void renderFrameWithPaintPreview(
+          {required int frame,
+          required double scale,
+          required LayerReference layer,
+          required List<BridgeStroke> strokes,
+          (UuidValue, UuidValue)? occurrence}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceRenderFrameWithPaintPreview(
+              that: this,
+              frame: frame,
+              scale: scale,
+              layer: layer,
+              strokes: strokes,
+              occurrence: occurrence);
+
+  void renderFrameWithPreview(
+          {required int frame,
+          required double scale,
+          required LayerReference layer,
+          required List<BridgeEffectInstance> effects,
+          (UuidValue, UuidValue)? occurrence}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceRenderFrameWithPreview(
+              that: this,
+              frame: frame,
+              scale: scale,
+              layer: layer,
+              effects: effects,
+              occurrence: occurrence);
+
+  void renderFrameWithRetime(
+          {required int frame,
+          required double scale,
+          required LayerReference layer,
+          required BridgeScalar retime}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceRenderFrameWithRetime(
+              that: this,
+              frame: frame,
+              scale: scale,
+              layer: layer,
+              retime: retime);
+
+  void renderFrameWithShapePreview(
+          {required int frame,
+          required double scale,
+          required LayerReference layer,
+          required List<BridgeShapeEntry> contents,
+          BridgeTransform? transform,
+          (UuidValue, UuidValue)? occurrence}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceRenderFrameWithShapePreview(
+              that: this,
+              frame: frame,
+              scale: scale,
+              layer: layer,
+              contents: contents,
+              transform: transform,
+              occurrence: occurrence);
+
+  void renderFrameWithSolidPreview(
+          {required int frame,
+          required double scale,
+          required LayerReference layer,
+          required BridgeColourRgba colour,
+          required bool allLayers}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceRenderFrameWithSolidPreview(
+              that: this,
+              frame: frame,
+              scale: scale,
+              layer: layer,
+              colour: colour,
+              allLayers: allLayers);
+
+  void renderFrameWithTextPreview(
+          {required int frame,
+          required double scale,
+          required LayerReference layer,
+          required BridgeTextDocument document,
+          (UuidValue, UuidValue)? occurrence}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceRenderFrameWithTextPreview(
+              that: this,
+              frame: frame,
+              scale: scale,
+              layer: layer,
+              document: document,
+              occurrence: occurrence);
+
+  void renderFrameWithTransformPreview(
+          {required int frame,
+          required double scale,
+          required LayerReference layer,
+          required BridgeTransform transform,
+          UuidValue? clip,
+          (UuidValue, UuidValue)? occurrence}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceRenderFrameWithTransformPreview(
+              that: this,
+              frame: frame,
+              scale: scale,
+              layer: layer,
+              transform: transform,
+              clip: clip,
+              occurrence: occurrence);
+
   /// Ask for up to eight scope traces of `frame`, all from the one picture and
   /// each its own reply: 0 luma waveform, 1 RGB waveform, 2 vectorscope, 3 RGB
   /// histogram, 4 parade, 5 luma histogram, 6 CIE xy, 7 vectorscope at 2x.
@@ -3184,6 +3681,9 @@ class CompositionReference {
   void renderStagedAt({required int frame}) => BridgeLib.instance.api
       .crateApiCompositionCompositionReferenceRenderStagedAt(
           that: this, frame: frame);
+
+  bool restartExport({required int id}) => BridgeLib.instance.api
+      .crateApiCompositionCompositionReferenceRestartExport(that: this, id: id);
 
   /// Whether `layer` may send or output to `bus` without the sound going
   /// round in a circle, for a menu to ask before it offers the bus.
@@ -3255,6 +3755,27 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceSaveGraphGroup(
               that: this, name: name, colour: colour, nodes: nodes);
 
+  CompositionReference saveGraphSelection(
+          {required List<UuidValue> nodes, required String name}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceSaveGraphSelection(
+              that: this, nodes: nodes, name: name);
+
+  Future<BridgeLibraryTemplate> saveLibraryAsset(
+          {required String path,
+          required String name,
+          required List<UuidValue> clips,
+          required List<UuidValue> layers,
+          required bool linked}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceSaveLibraryAsset(
+              that: this,
+              path: path,
+              name: name,
+              clips: clips,
+              layers: layers,
+              linked: linked);
+
   /// **Save a starting file**: a CSV with a column for each control and the
   /// template's own values as its first row, so the names always match.
   Future<void> saveStartingData({required String path}) =>
@@ -3273,10 +3794,23 @@ class CompositionReference {
   Future<String> saveTemplate(
           {required String name,
           required String group,
-          required bool packFonts}) =>
+          required bool packFonts,
+          BridgeTemplatePreview? preview}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceSaveTemplate(
-              that: this, name: name, group: group, packFonts: packFonts);
+              that: this,
+              name: name,
+              group: group,
+              packFonts: packFonts,
+              preview: preview);
+
+  Future<SilenceScan> scanSilence({required List<UuidValue> clips}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceScanSilence(
+          that: this, clips: clips);
+
+  void setAutomaticDuration({required bool automatic}) => BridgeLib.instance.api
+      .crateApiCompositionCompositionReferenceSetAutomaticDuration(
+          that: this, automatic: automatic);
 
   /// Set this composition's background colour — one op, one undo step. A
   /// document edit that reaches the export, unlike the Viewer's preview-only
@@ -3556,12 +4090,11 @@ class CompositionReference {
   /// crosses as seconds, so the comp keeps its real length and every layer keeps
   /// its own timing — the comp shows more (or fewer) frames per second and
   /// nothing plays faster.
-  void setSettings({required BridgeCompSettings settings}) =>
+  void setSettings(
+          {required BridgeCompSettings settings, bool? scaleContents}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceSetSettings(
-          that: this, settings: settings);
+          that: this, settings: settings, scaleContents: scaleContents);
 
-  /// Set or clear the mix mark as part of the step before it. The Audio
-  /// timeline writes it after its first edit and skips a comp already marked.
   void setSoundMix({required bool mixed}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceSetSoundMix(
           that: this, mixed: mixed);
@@ -3800,14 +4333,16 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceSlideLayers(
           that: this, layerIds: layerIds, delta: delta, nudgeTicks: nudgeTicks);
 
-  /// Whether this comp has been **mixed** (docs/impl/audio-timeline.md §2):
-  /// false until the first edit is made in the Audio timeline, and false
-  /// again once the mix is converted to a precomp. The layer Timeline stands
-  /// its Sound mix row on this and folds the Audio layers under it.
   bool soundMix() =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceSoundMix(
         that: this,
       );
+
+  List<LayerReference> splitTimelineLayers(
+          {required List<LayerReference> layers, required int frame}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceSplitTimelineLayers(
+              that: this, layers: layers, frame: frame);
 
   /// Stagger the given layers in the order given: the first starts on the
   /// earliest in point among them and each after it `step` frames later
@@ -3818,6 +4353,12 @@ class CompositionReference {
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceStaggerLayers(
               that: this, layerIds: layerIds, step: step);
+
+  Future<CutRecording> startCutRecording(
+          {required LayerReference target, String? device}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceStartCutRecording(
+              that: this, target: target, device: device);
 
   /// Start writing this composition to `path`.
   ///
@@ -3930,6 +4471,11 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceTimeOfFrame(
           that: this, frame: frame);
 
+  Future<BridgeSourceSound> timelineSound({required List<UuidValue> layers}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceTimelineSound(
+              that: this, layers: layers);
+
   /// The comp times of the `count` frames running from `first`, in **one**
   /// crossing: the same answers as calling [`Self::time_of_frame`] once per
   /// frame, for the price of one call instead of `count`.
@@ -3965,10 +4511,16 @@ class CompositionReference {
           {required UuidValue first,
           required UuidValue second,
           required String kind,
-          int? look}) =>
+          int? look,
+          String? settings}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceTransitionBetween(
-              that: this, first: first, second: second, kind: kind, look: look);
+              that: this,
+              first: first,
+              second: second,
+              kind: kind,
+              look: look,
+              settings: settings);
 
   /// **Trim comp to work area**: the comp becomes as long as its work
   /// area, and everything on the timeline slides back with it.
@@ -3982,8 +4534,6 @@ class CompositionReference {
         that: this,
       );
 
-  /// Take a group's fold away. Every layer it held stays exactly where and
-  /// what it was; only the band goes.
   void ungroup({required UuidValue group}) => BridgeLib.instance.api
       .crateApiCompositionCompositionReferenceUngroup(that: this, group: group);
 
@@ -4003,6 +4553,11 @@ class CompositionReference {
         that: this,
       );
 
+  Future<BridgeCutResult> unpackComposition({required BridgeUnpack action}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceUnpackComposition(
+              that: this, action: action);
+
   /// The names of the 3D models this comp draws, precomps included, that
   /// can't be read right now. An export leaves them out, or draws the last
   /// version read. Reads any not read yet beside the caller, so never from a
@@ -4011,6 +4566,10 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceUnreadModels(
         that: this,
       );
+
+  bool updateExportSnapshot({required int id}) => BridgeLib.instance.api
+      .crateApiCompositionCompositionReferenceUpdateExportSnapshot(
+          that: this, id: id);
 
   /// Write this comp to `path` as `settings` ask, with any pictures set to
   /// go beside it, and remember both for the next time. Answers the files

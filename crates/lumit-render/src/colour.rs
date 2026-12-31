@@ -32,10 +32,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use lumit_colour::{
-    bake::bake, bake::Artefact, bake::Shaper, bake::Stage, op::Chain, op::Direction, op::Op,
-    resolve::LoadedConfig,
+    bake::bake, bake::check_steps, bake::Artefact, bake::Shaper, bake::Stage,
+    config::CONFIG_FILE_BYTES, op::Chain, op::Direction, op::Op, resolve::LoadedConfig,
+    resolve::RESOLVE,
 };
 use lumit_core::model::{Document, WorkingSpace};
+use lumit_ingress::{Budget, IngressError, Limits};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Edge {
@@ -386,7 +388,10 @@ impl ColourState {
             return;
         };
         let path = media.on_disk().to_owned();
-        let bytes = std::fs::read(&path).ok();
+        let bytes = match lumit_ingress::read_capped(Path::new(&path), CONFIG_FILE_BYTES) {
+            Err(IngressError::FileTooLarge { .. }) => Some(Vec::new()),
+            read => read.ok(),
+        };
         // The LUT list belongs to the config already loaded, which is the only
         // list there is until this one is parsed: an edited LUT changes this
         // hash, the parse below hands back the list again, and a *changed* list
@@ -463,6 +468,15 @@ pub fn config_files(path: &Path) -> Vec<std::path::PathBuf> {
         .unwrap_or_default()
 }
 
+const ACROSS_NAMES: Limits = Limits {
+    bytes: 64 << 30,
+    items: 2_000_000,
+    work: 8 << 20,
+    ..RESOLVE
+};
+
+type Resolved = Result<Chain, lumit_colour::error::ColourError>;
+
 fn load(path: &str, hash: u64, present: bool, working: WorkingSpace) -> Loaded {
     let empty = |problem: String, refusal: Refusal| Loaded {
         path: path.to_string(),
@@ -495,7 +509,18 @@ fn load(path: &str, hash: u64, present: bool, working: WorkingSpace) -> Loaded {
     // whole file for those would lose the views people actually use, so each
     // name refuses on its own and says why where it is offered.
     let mut problems = BTreeMap::new();
-    let mut note = |item: Item, result: Result<Chain, lumit_colour::error::ColourError>| {
+    let mut left = ACROSS_NAMES;
+    let mut note = |item: Item, resolve: &dyn Fn(&mut Budget) -> Resolved| {
+        let mut spent = Budget::new(Limits {
+            bytes: RESOLVE.bytes.min(left.bytes),
+            items: RESOLVE.items.min(left.items),
+            work: RESOLVE.work.min(left.work),
+            ..RESOLVE
+        });
+        let result = resolve(&mut spent).and_then(|chain| check_steps(&chain));
+        left.bytes -= spent.spent_bytes();
+        left.items -= spent.spent_items();
+        left.work -= spent.spent_work();
         if let Err(e) = result {
             problems.insert(item, (e.to_string(), Refusal::from_error(&e, None)));
         }
@@ -505,17 +530,23 @@ fn load(path: &str, hash: u64, present: bool, working: WorkingSpace) -> Loaded {
         if !seen.insert(name) {
             continue;
         }
-        note(Item::Input(name.clone()), loaded.from_space(name));
-        note(Item::Output(name.clone()), loaded.to_space(name));
+        note(Item::Input(name.clone()), &|spent| {
+            loaded.convert_within(Some(name), None, spent)
+        });
+        note(Item::Output(name.clone()), &|spent| {
+            loaded.convert_within(None, Some(name), spent)
+        });
     }
     for (display, view) in lumit_colour::resolve::all_views(&loaded.config) {
         note(
             Item::View(display.to_string(), view.name.clone()),
-            loaded.display_view(display, &view.name),
+            &|spent| loaded.display_view_within(None, display, &view.name, spent),
         );
     }
     for name in loaded.config.look_names() {
-        note(Item::Look(name.to_string()), loaded.looks(name));
+        note(Item::Look(name.to_string()), &|spent| {
+            loaded.looks_within(name, spent)
+        });
     }
     // A `scene_linear` the config cannot place against Rec.709 is taken as
     // Rec.709, which is what compose-through always meant; the matrix is
@@ -623,11 +654,27 @@ pub fn tables(artefact: &Artefact) -> lumit_gpu::OcioTables {
 }
 
 #[must_use]
-pub fn footage_colour_space(doc: &Document, kind: &lumit_core::model::LayerKind) -> Option<String> {
-    let lumit_core::model::LayerKind::Footage { item } = kind else {
-        return None;
-    };
-    match doc.item(*item) {
+pub fn footage_colour_space(
+    doc: &Document,
+    kind: &lumit_core::model::LayerKind,
+    lt: f64,
+) -> Option<String> {
+    use lumit_core::{model::LayerKind, sequence::ClipSource};
+    match kind {
+        LayerKind::Footage { item } => item_colour_space(doc, *item),
+        LayerKind::Sequence { clips } => {
+            match lumit_core::sequence::active_clip(clips, lt)?.source {
+                ClipSource::Footage(item) => item_colour_space(doc, item),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+#[must_use]
+pub fn item_colour_space(doc: &Document, item: uuid::Uuid) -> Option<String> {
+    match doc.item(item) {
         Some(lumit_core::model::ProjectItem::Footage(f)) if f.interpretation.preserve_rgb => {
             Some(PRESERVED.to_string())
         }

@@ -402,7 +402,7 @@ pub struct PhysicalEmitter {
     pub emitter_orbit_radius: f32,
 
     #[slider(
-        label = "Emitter orbit speed",
+        label = "Emitter orbit frequency",
         min = -5.0,
         max = 5.0,
         default = 0.0,

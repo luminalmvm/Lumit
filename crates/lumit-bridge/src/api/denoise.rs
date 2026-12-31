@@ -434,29 +434,27 @@ fn press_sound(
     if param != LEARN {
         return Err(BridgeError::InvalidParam);
     }
-    let (layer, effect, frame) = (*layer, fx.id, frame.unwrap_or(0));
+    let (layer, effect, frame) = (layer.clone(), fx.id, frame.unwrap_or(0));
     let key = key(&layer, effect);
     if !begin(key, Asked::Learn) {
         return Err(BridgeError::AnalysisBusy);
     }
-    std::thread::Builder::new()
-        .name("noise learn".to_owned())
-        .spawn(move || {
-            let learned = learn_sound(&layer, effect, frame);
-            let busy = end(key, Asked::Learn);
-            set_status(key, |s| {
-                s.busy = busy;
-                s.failure = u32::from(learned.is_err());
-                if learned.is_ok() {
-                    s.generation = next_generation();
-                }
-            });
-        })
-        .map_err(|_| {
-            let busy = end(key, Asked::Learn);
-            set_status(key, |s| s.busy = busy);
-            BridgeError::AnalysisBusy
-        })?;
+    lumit_render::drawing_thread::start("noise learn", move || {
+        let learned = learn_sound(&layer, effect, frame);
+        let busy = end(key, Asked::Learn);
+        set_status(key, |s| {
+            s.busy = busy;
+            s.failure = u32::from(learned.is_err());
+            if learned.is_ok() {
+                s.generation = next_generation();
+            }
+        });
+    })
+    .map_err(|_| {
+        let busy = end(key, Asked::Learn);
+        set_status(key, |s| s.busy = busy);
+        BridgeError::AnalysisBusy
+    })?;
     Ok(())
 }
 
@@ -536,7 +534,7 @@ fn press(
         return Err(BridgeError::InvalidParam);
     }
     let frame = frame.unwrap_or(0);
-    let (layer, effect) = (*layer, fx.id);
+    let (layer, effect) = (layer.clone(), fx.id);
     let key = key(&layer, effect);
     if !begin(key, Asked::Learn) {
         return Err(BridgeError::AnalysisBusy);
@@ -767,7 +765,12 @@ fn find(layer: &lumit_core::model::Layer, effect: Uuid) -> Option<EffectInstance
 /// no transform, mask or matte, and with `effect` and everything after it
 /// switched off, on the layer's stack or a clip's rack. `None` with no
 /// graphics adapter or nothing drawn.
-fn effect_input(layer: &LayerReference, effect: Uuid, frame: u64) -> Option<(Vec<f32>, u32, u32)> {
+#[frb(ignore)]
+pub(crate) fn effect_input(
+    layer: &LayerReference,
+    effect: Uuid,
+    frame: u64,
+) -> Option<(Vec<f32>, u32, u32)> {
     let project = layer.project().ok()?;
     let doc = project.read().ok()?.store.snapshot();
     let comp = layer.composition().ok()?;
@@ -832,6 +835,10 @@ fn effect_input(layer: &LayerReference, effect: Uuid, frame: u64) -> Option<(Vec
     scratch_comp.width = w;
     scratch_comp.height = h;
     scratch_comp.layers = vec![solo];
+    scratch_comp
+        .groups
+        .iter_mut()
+        .for_each(|g| g.effects.clear());
     let mut scratch = Document::clone(&doc);
     scratch
         .items

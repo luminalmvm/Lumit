@@ -16,6 +16,8 @@ import 'package:flutter/foundation.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeCameraPose;
 import 'package:lumit_flutter/src/rust/api/model.dart' show BridgeModelDisplay;
 import 'package:uuid/uuid.dart';
+import '../src/rust/api/footage.dart' show BridgeMediaInfo;
+import '../src/rust/api/template/library_source.dart' show LibrarySource;
 
 import 'dock.dart';
 import 'viewer_view.dart'
@@ -82,7 +84,17 @@ class ViewerSurface {
   String? compId;
 
   /// The footage item a footage view shows, or the layer a layer view shows.
-  String? itemId;
+  String? _itemId;
+  String? get itemId => _itemId;
+  set itemId(String? value) {
+    _itemId = value;
+    library = null;
+    sourceWaveform = false;
+  }
+
+  ({String name, String path, bool package, LibrarySource source, BridgeMediaInfo facts})? library;
+  Object? get sourceKey => library?.source ?? itemId;
+  bool get previewingPackage => library?.package ?? false;
 
   /// Locked to what it is showing: opening something else must not steal it
   /// (docs/07 §2.6).
@@ -95,6 +107,7 @@ class ViewerSurface {
   /// Not written down anywhere: where a clip was left mid-scrub is not project
   /// content, and a view opens at its start.
   int sourceFrame = 0;
+  bool sourceWaveform = false;
 
   /// The In and Out marks on a footage view, in the item's own frames: the
   /// stretch that Insert and Overwrite place. Out is the last frame kept.
@@ -175,6 +188,7 @@ class ViewerSurface {
   /// angle viewer keeps its grid's size here too, in screen pixels.
   (int, int) canvas = (0, 0);
   double canvasShare = 1;
+  double? panelScale;
 
   /// How this view shows models in a fixed or custom view, and through the
   /// comp's own camera. Null until picked, which is shaded in a light of the
@@ -192,7 +206,7 @@ class ViewerSurface {
     required this.engineId,
     this.mode = ViewMode.composition,
     this.compId,
-    this.itemId,
+    String? itemId,
     this.locked = false,
     this.magnification,
     this.panX = 0,
@@ -207,7 +221,7 @@ class ViewerSurface {
     this.ground,
     this.axes,
     this.resolution = PreviewResolution.half,
-  });
+  }) : _itemId = itemId;
 
   /// What the project remembers about this view. The display half rides in the
   /// workspace beside the layout; this is the half that is a reference to
@@ -529,7 +543,7 @@ class ViewerViews extends ChangeNotifier {
       mode: seed?.mode ?? ViewMode.composition,
       compId: seed?.compId,
       itemId: seed?.itemId,
-    );
+    )..library = seed?.library;
     views.add(made);
     return made;
   }

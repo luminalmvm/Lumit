@@ -20,6 +20,7 @@ use crate::fx::{
     schema::ParamGroup,
 };
 use crate::model::{Composition, Document, EffectInstance, Layer, LayerKind};
+use crate::planes::sources::played;
 use crate::stabilise::analysis::Filed;
 use crate::stabilise::motion::{Mat3, IDENTITY};
 use crate::stabilise::plan::{plan_for, FrameMap, Plan, PlanRows};
@@ -388,10 +389,6 @@ pub const DROPPED_KEY: &str = "stabilise_dropped";
 /// is read as empty.
 pub const DROPPED_FOR_KEY: &str = "stabilise_dropped_for";
 
-fn hex(key: &[u8; 32]) -> String {
-    key.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 /// The track ids `inst` has had dropped from the analysis whose points key is
 /// `points`, ascending. Empty for a list made under another analysis.
 #[must_use]
@@ -400,7 +397,7 @@ pub fn dropped(inst: &EffectInstance, points: &[u8; 32]) -> Vec<u32> {
         .extra
         .get(DROPPED_FOR_KEY)
         .and_then(|v| v.as_str())
-        .is_some_and(|k| k == hex(points));
+        .is_some_and(|k| k == hex::encode(points));
     if !mine {
         return Vec::new();
     }
@@ -443,7 +440,7 @@ pub fn with_dropped(inst: &EffectInstance, ids: &[u32], points: &[u8; 32]) -> Ef
         );
         out.extra.insert(
             DROPPED_FOR_KEY.to_string(),
-            serde_json::Value::String(hex(points)),
+            serde_json::Value::String(hex::encode(points)),
         );
     }
     out
@@ -621,7 +618,7 @@ pub fn needed_scale(
     planned_held(&Reader {
         doc,
         comp,
-        layer,
+        layer: &played(layer, inst.id),
         inst,
     })
     .map(|p| (p.plan.framed.needed, p.plan.framed.short))
@@ -640,7 +637,7 @@ pub fn reversing<'a>(
     let (target, _) = reversed(doc, comp, layer, inst)?;
     let fx = forward(target)?;
     let ready = crate::stabilise::analysis::filed(fx.id)
-        .is_some_and(|f| Some(f.source) == source_of(target));
+        .is_some_and(|f| Some(f.source) == source_of(&played(target, fx.id)));
     Some((target, fx, ready))
 }
 
@@ -659,7 +656,7 @@ pub fn dropping(
     let p = planned(&Reader {
         doc,
         comp,
-        layer,
+        layer: &played(layer, inst.id),
         inst,
     })?;
     let mut out = dropped(inst, &p.filed.points);
@@ -692,6 +689,7 @@ impl EffectDef for StabiliseDef {
         let (Some(comp), Some(layer)) = (comp, layer) else {
             return push_map(push, &IDENTITY, 1.0, [0.0; 2], false);
         };
+        let layer = &*played(layer, cx.inst.id);
         let reader = Reader {
             doc,
             comp,

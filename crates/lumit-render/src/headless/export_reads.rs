@@ -39,9 +39,11 @@ impl HeadlessRenderer {
         frame: u64,
         quality: Quality,
     ) -> Result<(Vec<f32>, u32, u32), String> {
-        let (pending, w, h) =
-            self.start_preview_wide(doc, comp_id, frame, quality, Present::LinearF32)?;
-        self.finish_preview_linear(pending).map(|px| (px, w, h))
+        self.whole(|r| {
+            let (pending, w, h) =
+                r.start_preview_wide(doc, comp_id, frame, quality, Present::LinearF32)?;
+            r.finish_preview_linear(pending).map(|px| (px, w, h))
+        })
     }
 
     pub(crate) fn start_preview_wide(

@@ -73,6 +73,7 @@ pub fn pan_gains(pan: f64) -> [f32; 2] {
 /// sweep to disagree about which sample they landed on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GainEnvelope {
+    pub phase: u32,
     /// Frames per control point (≥ 1).
     pub stride: u32,
     /// `[left, right]` gains at control points 0, stride, 2×stride, …;
@@ -92,6 +93,7 @@ impl GainEnvelope {
     /// at the ends).
     #[must_use]
     pub fn gain_at(&self, idx: usize) -> [f32; 2] {
+        let idx = idx.saturating_add(self.phase as usize);
         for run in &self.exact {
             if let Some(g) = idx.checked_sub(run.from).and_then(|at| run.gains.get(at)) {
                 return *g;
@@ -122,10 +124,6 @@ pub struct PlacedAudio<'a> {
     /// Control-rate gain curve for an animated Volume or Pan, indexed on
     /// placed frames (0 = this source's first audible frame).
     pub envelope: Option<GainEnvelope>,
-}
-
-pub fn mix_stereo(sources: &[PlacedAudio], total_frames: usize) -> Vec<f32> {
-    mix_stereo_at(sources, total_frames, 1.0)
 }
 
 /// Sum `sources` into a fresh `total_frames`-long interleaved stereo buffer.
@@ -202,10 +200,11 @@ pub fn add_placed(out: &mut [f32], src: &PlacedAudio) {
 /// mean. An odd trailing sample (a buffer that is not whole stereo frames) is
 /// dropped rather than guessed at.
 pub fn downmix_to_mono(interleaved: &[f32]) -> Vec<f32> {
-    interleaved
-        .chunks_exact(2)
-        .map(|f| (f[0] + f[1]) * 0.5)
-        .collect()
+    mono_samples(interleaved).collect()
+}
+
+pub fn mono_samples(interleaved: &[f32]) -> impl Iterator<Item = f32> + '_ {
+    interleaved.chunks_exact(2).map(|f| (f[0] + f[1]) * 0.5)
 }
 
 /// Where one layer's decoded audio lands on the comp strip. The footage
@@ -238,33 +237,6 @@ pub fn place_on_timeline(
     Some((out_start, src_start, len))
 }
 
-/// Down-sample interleaved-stereo PCM to `buckets` `(min, max)` pairs of the
-/// mono mixdown — the timeline waveform. Each bucket spans an equal slice of
-/// the audio; empty input or zero buckets yields an empty result. Pure, so the
-/// waveform is a plain deterministic test like everything else here.
-pub fn waveform_peaks(interleaved: &[f32], buckets: usize) -> Vec<(f32, f32)> {
-    let frames = interleaved.len() / 2;
-    if frames == 0 || buckets == 0 {
-        return Vec::new();
-    }
-    let mut out = Vec::with_capacity(buckets);
-    for b in 0..buckets {
-        let start = b * frames / buckets;
-        let end = (((b + 1) * frames / buckets).max(start + 1)).min(frames);
-        let (mut lo, mut hi) = (f32::MAX, f32::MIN);
-        for i in start..end {
-            let m = 0.5 * (interleaved[i * 2] + interleaved[i * 2 + 1]);
-            lo = lo.min(m);
-            hi = hi.max(m);
-        }
-        if lo > hi {
-            (lo, hi) = (0.0, 0.0);
-        }
-        out.push((lo, hi));
-    }
-    out
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
@@ -285,7 +257,7 @@ mod tests {
             gain: [1.0, 1.0],
             envelope: None,
         };
-        let out = mix_stereo(&[placed], 3 * rate as usize);
+        let out = mix_stereo_at(&[placed], 3 * rate as usize, 1.0);
         assert!(
             out[..rate as usize * 2].iter().all(|s| *s == 0.0),
             "no audio before the in-point"
@@ -327,7 +299,7 @@ mod tests {
             gain: [1.0, 1.0],
             envelope: None,
         };
-        let out = mix_stereo(&[placed], 2 * rate as usize);
+        let out = mix_stereo_at(&[placed], 2 * rate as usize, 1.0);
         assert_eq!(out.len(), 2 * rate as usize * 2);
         assert!(
             out.iter().all(|s| (*s - 0.5).abs() < 1e-6),
@@ -338,7 +310,7 @@ mod tests {
     #[test]
     fn gain_scales_the_source() {
         let s = tone(2, 0.8);
-        let out = mix_stereo(
+        let out = mix_stereo_at(
             &[PlacedAudio {
                 start_frame: 0,
                 samples: &s,
@@ -346,6 +318,7 @@ mod tests {
                 envelope: None,
             }],
             2,
+            1.0,
         );
         assert!(out.iter().all(|v| (v - 0.4).abs() < 1e-6));
     }
@@ -386,7 +359,7 @@ mod tests {
     fn master_limiter_holds_minus_0_3_dbfs_both_polarities() {
         let hot_pos = tone(2, 1.5);
         let hot_neg = tone(2, -1.5);
-        let out_pos = mix_stereo(
+        let out_pos = mix_stereo_at(
             &[PlacedAudio {
                 start_frame: 0,
                 samples: &hot_pos,
@@ -394,8 +367,9 @@ mod tests {
                 envelope: None,
             }],
             2,
+            1.0,
         );
-        let out_neg = mix_stereo(
+        let out_neg = mix_stereo_at(
             &[PlacedAudio {
                 start_frame: 0,
                 samples: &hot_neg,
@@ -403,6 +377,7 @@ mod tests {
                 envelope: None,
             }],
             2,
+            1.0,
         );
         assert!(out_pos.iter().all(|v| (v - MASTER_CEILING).abs() < 1e-6));
         assert!(out_neg.iter().all(|v| (v + MASTER_CEILING).abs() < 1e-6));

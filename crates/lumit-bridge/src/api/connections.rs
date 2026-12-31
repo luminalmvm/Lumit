@@ -23,9 +23,13 @@ pub fn known_computers() -> Vec<String> {
 
 pub fn start_computers(chosen: Vec<String>) {
     let export = crate::export::defaults_get().folder;
-    let extensions = lumit_project::plugins::PluginPrefs::load_default().extension_folders;
+    let plugins = lumit_project::plugins::PluginPrefs::load_default();
+    let folders = plugins
+        .extension_folders
+        .iter()
+        .chain(&plugins.audio_folders);
     let chosen = chosen.iter().chain([&export]).map(String::as_str);
-    connections::start(chosen.chain(extensions.iter().filter_map(|folder| folder.to_str())));
+    connections::start(chosen.chain(folders.filter_map(|folder| folder.to_str())));
 }
 
 pub fn forget_computer(name: String) -> Result<Vec<String>, BridgeError> {
@@ -50,6 +54,11 @@ pub fn picked_files(paths: Vec<String>) -> Result<(), BridgeError> {
     let files = paths.iter().map(Path::new);
     files.for_each(super::blender::picked);
     Ok(())
+}
+
+#[frb(sync)]
+pub fn may_open(path: String) -> bool {
+    lumit_core::connections::allowed(&path)
 }
 
 pub fn readable_files(paths: Vec<String>) -> Vec<String> {

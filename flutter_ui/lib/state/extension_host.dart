@@ -356,8 +356,9 @@ class ExtensionHost with WidgetsBindingObserver {
     try {
       ended = [
         for (final item in exportQueueList())
-          if (item.state is BridgeExportQueueState_Done ||
-              item.state is BridgeExportQueueState_Failed)
+          if (!item.facts.earlier &&
+              (item.state is BridgeExportQueueState_Done ||
+                  item.state is BridgeExportQueueState_Failed))
             item,
       ];
     } catch (_) {
@@ -437,7 +438,7 @@ class ExtensionHost with WidgetsBindingObserver {
 
   void _pollWatch() {
     final folder = _watched;
-    if (folder == null) return;
+    if (folder == null || !mayOpen(path: folder)) return;
     final List<FileSystemEntity> listed;
     try {
       listed = Directory(folder).listSync(followLinks: false);
@@ -863,14 +864,8 @@ const String _bootstrap = r'''
       call.reject(error);
     }
   };
-  let send;
-  if (webview2) {
-    webview2.addEventListener('message', (event) => receive(event.data));
-    send = (message) => webview2.postMessage(message);
-  } else {
-    Object.defineProperty(window, '__lumitDeliver', { value: receive });
-    send = (message) => webkit.postMessage(JSON.stringify({ key: __KEY__, message }));
-  }
+  Object.defineProperty(window, '__lumitDeliver', { value: receive });
+  const send = (message) => (webview2 || webkit).postMessage(JSON.stringify({ key: __KEY__, message }));
   window.lumit = Object.freeze({
     call(method, params) {
       return new Promise((resolve, reject) => {

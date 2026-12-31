@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/panels/caption_styles.dart';
 import 'package:lumit_flutter/panels/captions_panel_frb.dart';
 import 'package:lumit_flutter/panels/text_animator_rows_frb.dart';
@@ -21,7 +22,7 @@ void main() {
   setUpAll(initEngineForTests);
 
   group('Captions', () {
-    test('a saved style keeps the whole look', () {
+    test('a saved style keeps the whole look', () async {
       final p = freshProject();
       final comp = p.state.project!.newComposition(name: 'Scene');
       final layer = comp.addTextLayer();
@@ -63,7 +64,7 @@ void main() {
       final workspace = p.uiState.workspace;
       final was = workspace.captionStyles;
       addTearDown(() => workspace.setCaptionStyles(was));
-      saveCaptionStyle(workspace, 'Mine', layer);
+      await saveCaptionStyle(workspace, 'Mine', layer);
       final look = savedCaptionStyles(workspace)
           .singleWhere((style) => style.name == 'Mine')
           .look;
@@ -199,7 +200,7 @@ void main() {
       expect(texts(), ['One cats and a cats', 'A cats again']);
 
       await tester.tap(
-          find.byKey(ValueKey<int>(layer.captions()!.cues.last.index)));
+          find.byKey(ValueKey('caption-row-${layer.captions()!.cues.last.index}')));
       await tester.pump(const Duration(milliseconds: 400));
       FocusManager.instance.primaryFocus?.unfocus();
       layer.removeCues(cues: [layer.captions()!.cues.last.index]);
@@ -213,8 +214,87 @@ void main() {
       expect(p.uiState.captionSelection.cues,
           {layer.captions()!.cues.single.index});
 
-      cutSelectionFrb(p.state, p.uiState);
+      expect(cutSelectionFrb(p.state, p.uiState), isTrue);
+      expect(layer.captions()?.cues ?? [], isEmpty);
       expect(comp.getLayers(), hasLength(1));
+    });
+
+    testWidgets('an open box keeps to its caption while others edit the list',
+        (tester) async {
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'Scene');
+      p.uiState.setSelectedComp(comp);
+      final dir = Directory.systemTemp.createTempSync('lumit-captions-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final srt = File('${dir.path}/captions.srt')
+        ..writeAsStringSync([
+          for (final (i, line) in ['One', 'Two', 'Three', 'Four'].indexed)
+            '${i + 1}\n00:00:0$i,000 --> 00:00:0$i,900\n$line\n',
+        ].join('\n'));
+      final layer = comp.importCaptions(
+          path: srt.path,
+          name: 'Captions',
+          look: captionLook(CaptionStyle.plain, height: 1080));
+      p.uiState.model.refresh();
+      p.uiState.selectedLayer.value = layer;
+      p.uiState.activePane.value = Panel.captions.pane();
+      const size = Size(900, 500);
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(hostPanel(
+          size: size,
+          state: p.state,
+          uiState: p.uiState,
+          child: const CaptionsPanelFrb()));
+      await tester.pump();
+      List<String> texts() => [for (final c in layer.captions()!.cues) c.text];
+      Future<void> theirs(void Function() edit) async {
+        edit();
+        p.state.notifyDocumentChanged();
+        p.uiState.captionTracks.reread(layer);
+        p.uiState.model.refresh();
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+
+      final box = find.byKey(const ValueKey('caption-typing'));
+      Future<void> type(int cue, String text) async {
+        p.uiState.captionSelection.choose(layer.internallayerId, {cue});
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        await tester.enterText(box, text);
+        await tester.pump();
+      }
+
+      await type(2, 'Third');
+      await theirs(() => layer.removeCues(cues: [0]));
+      expect(p.uiState.captionSelection.cues, {1});
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(texts(), ['Two', 'Third', 'Four']);
+
+      await type(1, 'Third again');
+      await theirs(() => layer.setCueText(cue: 1, text: 'Three'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(texts(), ['Two', 'Three', 'Four']);
+      expect(p.state.notice.value?.message, l10n.speechWordsChanged);
+
+      await type(1, 'Gone');
+      await theirs(() => layer.removeCues(cues: [1]));
+      expect(box, findsNothing);
+      expect(texts(), ['Two', 'Four']);
+
+      p.uiState.captionSelection.choose(layer.internallayerId, {1});
+      p.uiState.setSelectedComp(p.state.project!.newComposition(name: 'Away'));
+      await tester.pump();
+      await theirs(() => layer.removeCues(cues: [0]));
+      p.uiState.setSelectedComp(comp);
+      p.uiState.model.refresh();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(p.uiState.captionSelection.cues, {0});
     });
   }, skip: !engineAvailable);
 }

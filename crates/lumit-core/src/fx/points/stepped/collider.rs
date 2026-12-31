@@ -1,14 +1,7 @@
 use crate::camera::Place;
-use crate::expression::ExpressionContext;
-use crate::fx::points::Contact;
+use crate::expression::{space, ExpressionContext, OnLayer};
 use crate::mask::MaskPolyline;
 use crate::model::{Composition, Document, Layer, LayerKind};
-
-const MAX_HITS: usize = 4;
-
-/// How far off a surface a particle is left after hitting it, px, so its
-/// next move does not start on the surface.
-const NUDGE: f32 = 1e-3;
 
 #[derive(Debug, Clone)]
 pub struct Collider {
@@ -16,29 +9,16 @@ pub struct Collider {
     /// collider's own for a surface.
     edges: Vec<[[f32; 2]; 2]>,
     /// The collider layer's own pixels to this layer's, in 3D.
-    pub(super) to_layer: Place,
-    pub(super) from_layer: Place,
+    to_layer: Place,
+    from_layer: Place,
     surface: bool,
     grid: Grid,
 }
 
 impl Collider {
     /// `target`'s shapes and masks at comp time `t`, seen from `owner`'s
-    /// pixels. A layer with neither collides with its rectangle.
-    #[must_use]
-    pub fn of(
-        doc: &Document,
-        comp: &Composition,
-        owner: &Layer,
-        target: &Layer,
-        t: f64,
-        context: &ExpressionContext,
-    ) -> Self {
-        Self::seen(doc, comp, owner, target, t, context, false)
-    }
-
-    /// As [`Collider::of`], but a 3D layer facing the way this one does is a
-    /// surface too, as a simulation in 3D wants.
+    /// pixels. A layer with neither collides with its rectangle. Two 3D layers
+    /// meet at a surface even where they face the same way.
     #[must_use]
     pub fn of_in_3d(
         doc: &Document,
@@ -48,21 +28,15 @@ impl Collider {
         t: f64,
         context: &ExpressionContext,
     ) -> Self {
-        let in_3d = owner.switches.three_d && target.switches.three_d;
-        Self::seen(doc, comp, owner, target, t, context, in_3d)
-    }
-
-    fn seen(
-        doc: &Document,
-        comp: &Composition,
-        owner: &Layer,
-        target: &Layer,
-        t: f64,
-        context: &ExpressionContext,
-        always_surface: bool,
-    ) -> Self {
         use crate::fx::drivers::measure;
-        let lt = crate::time::layer_time(t, target.start_offset.0);
+        let at = space::clock(comp, context.layer, t);
+        let shown = at(target);
+        let lt = crate::time::layer_time(shown, target.start_offset.0);
+        let own = ExpressionContext {
+            comp: Some(comp.id),
+            ..context.clone()
+        };
+        let _on = OnLayer::reading(own, target, shown);
         let mut lines: Vec<MaskPolyline> = target
             .masks
             .iter()
@@ -72,7 +46,7 @@ impl Collider {
             lines.push(crate::shape::outline_at(contents, lt));
         }
         if lines.iter().all(MaskPolyline::is_empty) {
-            if let Some([l, t0, r, b]) = measure::layer_rect(doc, comp, target, t, context) {
+            if let Some([l, t0, r, b]) = measure::layer_rect(doc, comp, target, shown, context) {
                 let points = [[l, t0], [r, t0], [r, b], [l, b], [l, t0]];
                 let points: Vec<[f32; 2]> =
                     points.iter().map(|p| [p[0] as f32, p[1] as f32]).collect();
@@ -85,10 +59,9 @@ impl Collider {
                 });
             }
         }
-        let read = crate::expression::space::reader(context, comp.id, |_| t);
-        let world = |l: &Layer| {
-            crate::expression::space::space(&context.document, comp, l, &|_| t, &read).world
-        };
+        let in_3d = owner.switches.three_d && target.switches.three_d;
+        let read = space::reader(context, comp.id, &at);
+        let world = |l: &Layer| space::space(context, comp, l, &at, &read).world;
         let owner = world(owner);
         let Some(back) = owner.invert() else {
             return Collider::new(Vec::new(), owner, false);
@@ -101,7 +74,7 @@ impl Collider {
             m[2][0] * m[0][1] - m[0][0] * m[2][1],
             m[0][0] * m[1][1] - m[1][0] * m[0][1],
         ];
-        let surface = always_surface || n[0].hypot(n[1]) > 1e-6 * n[2].abs();
+        let surface = in_3d || n[0].hypot(n[1]) > 1e-6 * n[2].abs();
         let place = |p: [f32; 2]| {
             if surface {
                 return p;
@@ -177,9 +150,9 @@ impl Collider {
         context: &ExpressionContext,
         y: f64,
     ) -> Self {
-        let read = crate::expression::space::reader(context, comp.id, |_| t);
-        let world =
-            crate::expression::space::space(&context.document, comp, owner, &|_| t, &read).world;
+        let at = space::clock(comp, context.layer, t);
+        let read = space::reader(context, comp.id, &at);
+        let world = space::space(context, comp, owner, &at, &read).world;
         let floor = Place {
             m: [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]],
             t: (0.0, y, 0.0),
@@ -216,134 +189,6 @@ impl Collider {
         let g = &self.grid;
         (g.origin, g.cell, g.size, &g.starts, &g.items)
     }
-
-    pub(super) fn hit(
-        &self,
-        contact: Contact,
-        keep: f32,
-        slip: f32,
-        from: [f32; 3],
-        to: [f32; 3],
-        vel: [f32; 3],
-    ) -> Hit {
-        let (mut from, mut to, mut vel) = (from, to, vel);
-        // Walls are across and down only, so depth carries on as it was.
-        let slip = [slip, slip, if self.surface { slip } else { 1.0 }];
-        for _ in 0..MAX_HITS {
-            let Some((s, n)) = self.first(from, to) else {
-                return Hit::Clear(to, vel);
-            };
-            let at: [f32; 3] = std::array::from_fn(|k| from[k] + (to[k] - from[k]) * s);
-            let off: [f32; 3] = std::array::from_fn(|k| at[k] + n[k] * NUDGE);
-            let keep = match contact {
-                Contact::Kill => return Hit::Gone(off),
-                Contact::Stick => return Hit::Held(off),
-                Contact::Bounce => keep,
-                Contact::Slide => 0.0,
-            };
-            // Along the surface it keeps all but the friction, and off it the
-            // bounciness, turned round.
-            let turn = |d: [f32; 3]| -> [f32; 3] {
-                let dn = d[0] * n[0] + d[1] * n[1] + d[2] * n[2];
-                std::array::from_fn(|k| (d[k] - dn * n[k]) * slip[k] - dn * keep * n[k])
-            };
-            vel = turn(vel);
-            let rest = turn(std::array::from_fn(|k| to[k] - at[k]));
-            from = off;
-            to = std::array::from_fn(|k| off[k] + rest[k]);
-        }
-        // Still hitting things: it stops where it last came off.
-        Hit::Clear(from, vel)
-    }
-
-    /// The first thing the move from `a` to `b` hits: how far along the move,
-    /// and the normal on `a`'s side.
-    fn first(&self, a: [f32; 3], b: [f32; 3]) -> Option<(f32, [f32; 3])> {
-        if self.surface {
-            return self.through(a, b);
-        }
-        let (a, b) = ([a[0], a[1]], [b[0], b[1]]);
-        let cross = |p: [f32; 2], q: [f32; 2]| p[0] * q[1] - p[1] * q[0];
-        let r = [b[0] - a[0], b[1] - a[1]];
-        let mut best: Option<(f32, usize)> = None;
-        self.grid.near(a, b, |i| {
-            let [c, d] = self.edges[i];
-            let w = [d[0] - c[0], d[1] - c[1]];
-            let den = cross(r, w);
-            if den.abs() < 1e-12 {
-                return;
-            }
-            let qp = [c[0] - a[0], c[1] - a[1]];
-            let s = cross(qp, w) / den;
-            let u = cross(qp, r) / den;
-            if (0.0..=1.0).contains(&s)
-                && (0.0..=1.0).contains(&u)
-                && best.is_none_or(|(t, j)| s < t || (s == t && i < j))
-            {
-                best = Some((s, i));
-            }
-        });
-        let (s, i) = best?;
-        let [c, d] = self.edges[i];
-        let len = (d[0] - c[0]).hypot(d[1] - c[1]);
-        let mut n = [-(d[1] - c[1]) / len, (d[0] - c[0]) / len];
-        if (a[0] - c[0]) * n[0] + (a[1] - c[1]) * n[1] < 0.0 {
-            n = [-n[0], -n[1]];
-        }
-        Some((s, [n[0], n[1], 0.0]))
-    }
-
-    /// Where the move from `a` to `b` passes through the surface's shapes:
-    /// how far along the move, and the surface's normal on `a`'s side.
-    fn through(&self, a: [f32; 3], b: [f32; 3]) -> Option<(f32, [f32; 3])> {
-        // In the collider's own pixels its card is where z is nought.
-        let (p, q) = (
-            self.from_layer.point(wide(a)),
-            self.from_layer.point(wide(b)),
-        );
-        if !((p.2 > 0.0 && q.2 <= 0.0) || (p.2 < 0.0 && q.2 >= 0.0)) {
-            return None;
-        }
-        let s = p.2 / (p.2 - q.2);
-        let at = [p.0 + (q.0 - p.0) * s, p.1 + (q.1 - p.1) * s];
-        if !self.inside([at[0] as f32, at[1] as f32]) {
-            return None;
-        }
-        let z = self.from_layer.m[2];
-        let len = (z[0] * z[0] + z[1] * z[1] + z[2] * z[2]).sqrt() * p.2.signum();
-        Some((s as f32, z.map(|v| (v / len) as f32)))
-    }
-
-    /// Whether `p`, in the collider's own pixels, is inside its shapes,
-    /// even-odd.
-    fn inside(&self, p: [f32; 2]) -> bool {
-        if self.grid.span(p, p).is_none() {
-            return false;
-        }
-        let mut odd = false;
-        for [c, d] in &self.edges {
-            if (c[1] > p[1]) != (d[1] > p[1])
-                && p[0] < c[0] + (p[1] - c[1]) / (d[1] - c[1]) * (d[0] - c[0])
-            {
-                odd = !odd;
-            }
-        }
-        odd
-    }
-}
-
-pub(super) fn wide(p: [f32; 3]) -> (f64, f64, f64) {
-    (f64::from(p[0]), f64::from(p[1]), f64::from(p[2]))
-}
-
-pub(super) fn narrow(p: (f64, f64, f64)) -> [f32; 3] {
-    [p.0 as f32, p.1 as f32, p.2 as f32]
-}
-
-pub(super) enum Hit {
-    Clear([f32; 3], [f32; 3]),
-    Held([f32; 3]),
-    Gone([f32; 3]),
 }
 
 #[derive(Debug, Clone, Default)]
@@ -432,20 +277,5 @@ impl Grid {
             Some(lo.max(0.0) as usize..hi.min(last) as usize + 1)
         };
         Some((axis(0)?, axis(1)?))
-    }
-
-    /// Hands `f` each edge near the move from `a` to `b`, perhaps twice.
-    fn near(&self, a: [f32; 2], b: [f32; 2], mut f: impl FnMut(usize)) {
-        let Some((x, y)) = self.span(a, b) else {
-            return;
-        };
-        for cy in y {
-            for cx in x.clone() {
-                let c = cy * self.size[0] + cx;
-                for &i in &self.items[self.starts[c] as usize..self.starts[c + 1] as usize] {
-                    f(i as usize);
-                }
-            }
-        }
     }
 }
