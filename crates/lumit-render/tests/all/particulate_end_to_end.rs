@@ -886,3 +886,85 @@ fn a_view_of_particles_in_the_scene_covers_the_frame_at_every_preview_size() {
         "the particles are {near:?} nearer than white, whole and at half size"
     );
 }
+
+#[test]
+fn large_fast_sprites_and_flakes_draw_the_same_in_short_jobs() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    for (shape, size, lens) in [(2, 400.0, 0), (2, 60.0, 1), (1, 30.0, 0), (1, 60.0, 1)] {
+        let mut fx =
+            lumit_core::fx::builtins::instantiate_for_raster("particulate", 1920.0, 1080.0)
+                .expect("particulate is a built-in");
+        for (id, v) in [
+            ("seed", EffectValue::Seed(7)),
+            ("emitter_position_y", f(540.0)),
+            ("turbulence", f(0.0)),
+            ("weight", f(0.0)),
+            ("particle_speed", f(6.0)),
+            ("particle_shape", EffectValue::Choice(shape)),
+            ("particle_size", f(size)),
+            ("physical_rate", f(40.0)),
+            ("depth_of_field", EffectValue::Choice(lens)),
+            ("sprite_shape", EffectValue::Choice(1)),
+            ("lens_f_stop", f(1.0)),
+            ("composite_on_original", EffectValue::Bool(false)),
+        ] {
+            set(&mut fx, id, v);
+        }
+        let (doc, comp) = project(vec![fx]);
+        let mut doc = Arc::unwrap_or_clone(doc);
+        let c = doc.comp_mut(comp).unwrap();
+        c.motion_blur.enabled = true;
+        c.layers[0].switches.motion_blur = true;
+        let doc = Arc::new(doc);
+        let mut draw = |cut| {
+            lumit_gpu::test_support::cut_draws_at(cut);
+            let drawn = r.render_preview_linear(&doc, comp, 60, Default::default());
+            lumit_gpu::test_support::cut_draws_at(None);
+            drawn.expect("the particles render").0
+        };
+        let whole = draw(None);
+        assert!(whole.iter().any(|v| *v > 0.0), "shape {shape} shows");
+        assert!(whole == draw(Some(2_000_000.0)), "shape {shape} at {size}");
+    }
+}
+
+#[test]
+fn a_kill_field_takes_particles_with_and_without_converge() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    for converge in [false, true] {
+        let mut light = |kind| {
+            let mut fx =
+                lumit_core::fx::builtins::instantiate_for_raster("particulate", 1920.0, 1080.0)
+                    .expect("particulate is a built-in");
+            for (id, v) in [
+                ("seed", EffectValue::Seed(7)),
+                ("particle_life", f(5.0)),
+                ("converge_on", EffectValue::Bool(converge)),
+                ("force_kind", EffectValue::Choice(kind)),
+                ("force_radius", f(4000.0)),
+                ("composite_on_original", EffectValue::Bool(false)),
+            ] {
+                set(&mut fx, id, v);
+            }
+            let (doc, comp) = project(vec![fx]);
+            let drawn = r.render_preview_linear(&doc, comp, 60, Default::default());
+            let (pixels, ..) = drawn.expect("the particles render");
+            pixels
+                .chunks_exact(4)
+                .map(|p| f64::from(p[0] + p[1] + p[2]))
+                .sum::<f64>()
+        };
+        let (free, killed) = (light(0), light(7));
+        assert!(free > 0.0, "converge {converge}: nothing drawn");
+        assert!(
+            killed < free * 0.1,
+            "converge {converge}: {killed} of {free} is left"
+        );
+    }
+}

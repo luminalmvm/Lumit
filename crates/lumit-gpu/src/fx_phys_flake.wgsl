@@ -20,6 +20,9 @@ struct PhysFlakeTask {
 
 @group(0) @binding(30) var<storage, read> phys_shapes: array<vec2<f32>>;
 @group(0) @binding(31) var phys_sprite: texture_2d<f32>;
+@group(0) @binding(32) var<storage, read_write> phys_costs: array<vec2<f32>>;
+
+var<workgroup> phys_lane_costs: array<f32, 64>;
 
 const PHYS_SHAPE_TEXELS: u32 = 5456u;
 const PHYS_TAPS: u32 = 16u;
@@ -529,20 +532,81 @@ fn phys_sprite_quad(job: PhysFlakeTask, x: f32, y: f32, along: vec2<f32>, side: 
     }
 }
 
+fn phys_flake_cost(job: PhysFlakeTask) -> f32 {
+    if (job.n == 0u) {
+        return 0.0;
+    }
+    let sprite = phys_look.cells.x != 0u;
+    let looks = min(job.n, 16u);
+    let rim = f32(phys_level_rim(job.level));
+    let dims = vec2<f32>(f32(phys_level_dim(phys_view.size.x, job.level)), f32(phys_level_dim(phys_view.size.y, job.level)));
+    var sum = 0.0;
+    for (var i = 0u; i < looks; i = i + 1u) {
+        let f = (f32(i) + 0.5) / f32(looks);
+        let eye = phys_eye_at(mix(job.u0, job.u1, f));
+        let pos = mix(job.p0, job.p1, f);
+        let c = phys_project(pos, eye);
+        if (c.z < 0.01) {
+            continue;
+        }
+        let at = c.xy * job.scale + rim;
+        var most = 0.0;
+        var box = vec2<f32>(0.0);
+        var each = 1.0;
+        if (job.point != 0u) {
+            box = vec2<f32>(f32(phys_reach(job.rl, phys_view.step.z > 0.5, 1.0)) * 1.9 + 1.0);
+        } else {
+            let pa = phys_project(job.ta * job.half + pos, eye);
+            let pb = phys_project(job.tb * job.half + pos, eye);
+            let taps = phys_taps(job.level, at.x, at.y, job.blur, 0.0);
+            each = f32(taps.n);
+            box = (abs(pa.xy - c.xy) + abs(pb.xy - c.xy)) * job.scale * 1.25 + 2.0 * (job.blur * taps.grow + max(job.blur * 0.7, 0.7) + 1.0);
+            if (!sprite && taps.n == 1u) {
+                most = min(4.0 * box.x * box.y, 4.0 * PHYS_FLAKE_MOST) * f32(max(PHYS_LANES / job.n, 1u));
+            }
+        }
+        let size = clamp(at + box, vec2<f32>(0.0), dims) - clamp(at - box, vec2<f32>(0.0), dims);
+        sum = sum + size.x * size.y * each + most;
+    }
+    let cost = sum * (f32(job.n) / f32(looks));
+    return select(1.0, cost + 1.0, phys_finite(cost));
+}
+
+@compute @workgroup_size(64)
+fn phys_flake_costs(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>, @builtin(local_invocation_index) lane: u32) {
+    let k = phys_index(wg, groups, lane);
+    var cost = 0.0;
+    if (k < phys_pick.count) {
+        cost = phys_flake_cost(phys_flake_prepare(phys_pick.first + k));
+    }
+    phys_lane_costs[lane] = cost;
+    workgroupBarrier();
+    if (lane == 0u) {
+        var out = vec2<f32>(0.0);
+        for (var i = 0u; i < 64u; i = i + 1u) {
+            out = vec2<f32>(out.x + phys_lane_costs[i], max(out.y, phys_lane_costs[i]));
+        }
+        phys_costs[k / PHYS_LANES] = out;
+    }
+}
+
 @compute @workgroup_size(64)
 fn phys_flakes(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>, @builtin(local_invocation_index) lane: u32) {
-    let k = phys_index(wg, groups, 0u) / PHYS_LANES;
-    if (k >= phys_pick.count) {
+    let piece = phys_index(wg, groups, 0u) / PHYS_LANES + phys_pick.pieces.y;
+    if (piece >= phys_pick.pieces.z) {
         return;
     }
-    let job = phys_flake_prepare(phys_pick.first + k);
+    let job = phys_flake_prepare(phys_pick.first + piece % phys_pick.count);
+    let band = piece / phys_pick.count;
     if (lane == 0u && job.n > 0u && job.level > 0u) {
         atomicMax(&phys_light[phys_tail() + job.level], 1u);
     }
-    let lanes = max(PHYS_LANES / max(job.n, 1u), 1u);
-    let first = lane % lanes;
+    let least = max(PHYS_LANES / max(job.n, 1u), 1u);
+    let turns = min(phys_pick.pieces.x, 1u << firstLeadingBit(max(job.n / PHYS_LANES, 1u)));
+    let lanes = least * (phys_pick.pieces.x / turns);
+    let first = lane % least + least * (band / turns);
     let rim = f32(phys_level_rim(job.level));
-    for (var i = lane / lanes; i < job.n; i = i + PHYS_LANES) {
+    for (var i = lane / least + PHYS_LANES * (band % turns); i < job.n; i = i + PHYS_LANES * turns) {
         let f = (f32(i) + 0.5) / f32(job.n);
         let eye = phys_eye_at(mix(job.u0, job.u1, f));
         let pos = mix(job.p0, job.p1, f);
