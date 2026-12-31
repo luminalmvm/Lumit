@@ -378,7 +378,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     chooseBlender(path: path);
     ui.requestFrame();
     // The old answer stays until the new one lands, so the line doesn't blink.
-    setState(() => _blender = findBlender());
+    setState(() {
+      _blender = findBlender();
+    });
   }
 
   /// Whether this build has put [_wantedRow] on a row yet. A name can be on a
@@ -1296,10 +1298,10 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       builder: (context, result) {
         final found = result.data;
         final description = switch ((result.connectionState, found)) {
-          (ConnectionState.done, null) => l10n.settingsBlenderNotFound,
-          (ConnectionState.done, BridgeBlender(addon: true)) => l10n.blendAddon,
-          (ConnectionState.done, final blender?) =>
+          (_, BridgeBlender(addon: true)) => l10n.blendAddon,
+          (_, final blender?) =>
             l10n.settingsBlenderFound(blender.version, blender.path),
+          (ConnectionState.done, null) => l10n.settingsBlenderNotFound,
           _ => '',
         };
         final current = found == null
