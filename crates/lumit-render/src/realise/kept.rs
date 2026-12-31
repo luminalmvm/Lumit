@@ -76,6 +76,7 @@ impl Realiser<'_> {
         let seed = seed?;
         let mut h = blake3::Hasher::new();
         h.update(b"below/1/");
+        h.update(&[u8::from(lumit_gpu::same_read::asked())]);
         h.update(&seed.to_le_bytes());
         h.update(format!("{camera:?}").as_bytes());
         h.update(&width.to_le_bytes());
@@ -152,6 +153,8 @@ impl Realiser<'_> {
             u8::from(l.three_d),
             u8::from(l.ends_run),
             u8::from(l.display_blend),
+            u8::from(l.reads.source),
+            u8::from(l.reads.placed),
         ]);
         h.update(format!("{:?}|{:?}", l.blend, l.pre).as_bytes());
     }
@@ -321,7 +324,7 @@ impl Realiser<'_> {
         let sizes = [w, h, d.tex_w, d.tex_h].map(u32::to_le_bytes).concat();
         let place = d.place.as_ref().map(|p| (p.placed, p.ground, p.part));
         let lie = format!("{:?}", (place, d.natural, d.room(), of));
-        let working = format!("{:?}", self.ctx.working());
+        let working = format!("{:?}{}", self.ctx.working(), lumit_gpu::same_read::asked());
         let made = crate::cache::folded(b"moment/", made, &sizes);
         let made = crate::cache::folded(b"place/", made, lie.as_bytes());
         Some(crate::cache::folded(b"working/", made, working.as_bytes()))
@@ -479,6 +482,7 @@ impl Realiser<'_> {
             return held;
         }
         let marks = self.nested_marks();
+        let _afresh = key.map(|_| lumit_gpu::same_read::start_afresh());
         let made = self.realise_moment(camera, (width, height), background, draws);
         if let Some(key) =
             key.filter(|_| !crate::cancel::requested() && self.nested_marks() == marks)

@@ -644,6 +644,7 @@ type DeferredRenderPipeline = OnFirstUse<wgpu::RenderPipeline>;
 /// on its first draw at this working format.
 struct LinearisePair {
     plain: DeferredRenderPipeline,
+    table: DeferredRenderPipeline,
     decode: DeferredRenderPipeline,
     ocio: DeferredRenderPipeline,
 }
@@ -955,6 +956,7 @@ mod pace;
 mod pacing;
 pub mod pipeline_cache;
 pub mod readback;
+pub mod same_read;
 pub mod scope;
 #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
 pub mod shared_linux;

@@ -496,5 +496,6 @@ pub(super) fn wrap(
         flow_below,
         before: None,
         in_scene: None,
+        reads: Default::default(),
     })
 }

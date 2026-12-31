@@ -139,6 +139,8 @@ pub struct ManifestEffect {
     /// Drawn over the composite below, with the layer it sits on as its shape.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub backdrop: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub same_read: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interface: Option<ManifestInterface>,
 }
@@ -201,6 +203,7 @@ pub(crate) fn lfx_effect(extension: &str, effect: &ManifestEffect, shader: Strin
             },
         }),
         backdrop: effect.backdrop,
+        same_read: effect.same_read,
         shader,
     }
 }

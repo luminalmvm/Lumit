@@ -13,6 +13,7 @@ impl ColourEngine {
         let (layout, entry) = match ocio {
             Some(_) => (&self.ocio_pipeline_layout, "fs_ocio_alpha_in"),
             None if codes => (&self.pipeline_layout, "fs_decode_alpha_in"),
+            None if crate::same_read::tabled(src) => (&self.pipeline_layout, "fs_table_alpha_in"),
             None => (&self.pipeline_layout, "fs_copy_alpha_in"),
         };
         let format = ctx.working();

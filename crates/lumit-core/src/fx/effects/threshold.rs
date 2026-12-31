@@ -91,6 +91,10 @@ impl EffectDef for ThresholdDef {
         &<Threshold as EffectMetadata>::SCHEMA
     }
 
+    fn wants_same_read(&self) -> bool {
+        true
+    }
+
     fn apply_cpu(&self, rgba: &mut [f32], _w: u32, _h: u32, p: Params<'_>) {
         let (level, hw, mix) = Threshold::read(p).packed();
         cpu::threshold(rgba, level, hw, mix);

@@ -38,6 +38,7 @@ mod precomp_retime_end_to_end;
 mod proxy_resolution;
 mod psd_layers_end_to_end;
 mod roto_end_to_end;
+mod same_read;
 mod scene_passes;
 mod shake_still;
 mod sim_end_to_end;

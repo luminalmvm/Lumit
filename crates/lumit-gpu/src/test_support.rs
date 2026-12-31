@@ -50,6 +50,16 @@ pub(crate) fn cut() -> Option<f64> {
     CUT.get()
 }
 
+static CARDS_OWN_READ: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn keep_the_cards_own_read(on: bool) {
+    CARDS_OWN_READ.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn cards_own_read() -> bool {
+    CARDS_OWN_READ.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn starve_frames(frames: u32) {
     STARVED.set(frames);
 }
