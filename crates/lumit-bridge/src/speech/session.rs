@@ -5,8 +5,9 @@ use lumit_ml::speech::timing::Timing;
 use lumit_ml::store::Installed;
 use std::{
     sync::{mpsc, OnceLock},
-    time::{Duration, Instant},
+    time::Duration,
 };
+use web_time::Instant;
 
 const KEEP: Duration = Duration::from_secs(5 * 60);
 type Task = Box<dyn FnOnce(&mut Session) + Send>;

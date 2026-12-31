@@ -26,7 +26,7 @@ impl LumitBridgeState {
         project_id: Uuid,
         journal: &SharedJournal,
     ) {
-        let started = frame_trace::enabled().then(std::time::Instant::now);
+        let started = frame_trace::enabled().then(web_time::Instant::now);
         #[cfg(feature = "media")]
         crate::audio::revised(&document_change.doc);
 
