@@ -257,15 +257,14 @@ void main() {
           return open;
         }
 
-        String? why() => tester
-            .widget<EffectParamRowFrb>(
-                find.byKey(ValueKey<String>('$prefix$id-band')))
-            .disabledReason;
+        final band = find.byKey(ValueKey<String>('$prefix$id-band'));
+        String? why() => tester.widget<EffectParamRowFrb>(band).disabledReason;
 
         expect(await opens('events'), isTrue);
         expect(await opens('band'), isFalse,
             reason: 'beat markers have no band to listen to');
         expect(why(), l10n.tipGreyedUnlessIs('Events', ''));
+        expect(await drawnBright(tester, band), isFalse);
 
         final drivers = p.layer.getGraphDrivers();
         drivers.single
@@ -273,7 +272,8 @@ void main() {
         p.layer.setGraph(
             drivers: drivers, wiring: p.layer.getGraph().wiring);
         p.uiState.model.refresh();
-        await tester.pumpAndSettle();
+        await tester.pump();
+        expect(await drawnBright(tester, band), isTrue);
         expect(await opens('band'), isTrue);
         expect(why(), isNull);
       });

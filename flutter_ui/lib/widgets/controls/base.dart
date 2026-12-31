@@ -39,12 +39,15 @@ class ThemeScope extends InheritedWidget {
 
   final WireStyle wireStyle;
 
+  final bool dimmed;
+
   const ThemeScope({
     super.key,
     required this.theme,
     required this.animationLevel,
     required this.showTooltips,
     this.wireStyle = WireStyle.curved,
+    this.dimmed = false,
     required super.child,
   });
 
@@ -58,12 +61,38 @@ class ThemeScope extends InheritedWidget {
 
   Motion get motion => Motion.of(theme.shape, animationLevel);
 
+  Color? glyph(Color? colour) => dimmed &&
+          (colour == theme.textPrimary ||
+              colour == theme.textMuted ||
+              colour == theme.animated)
+      ? theme.textDisabled
+      : colour;
+
   @override
   bool updateShouldNotify(ThemeScope old) =>
       old.theme != theme ||
       old.animationLevel != animationLevel ||
       old.showTooltips != showTooltips ||
-      old.wireStyle != wireStyle;
+      old.wireStyle != wireStyle ||
+      old.dimmed != dimmed;
+}
+
+class Dimmed extends StatelessWidget {
+  final Widget child;
+  const Dimmed({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = ThemeScope.of(context);
+    return ThemeScope(
+      theme: scope.theme.dimmed,
+      animationLevel: scope.animationLevel,
+      showTooltips: scope.showTooltips,
+      wireStyle: scope.wireStyle,
+      dimmed: true,
+      child: child,
+    );
+  }
 }
 
 /// The outermost overlay in the window [context] is drawn in. A popped-out
