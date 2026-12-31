@@ -136,8 +136,9 @@ impl CompositionReference {
         source: LayerReference,
         options: BridgeCaptionOptions,
         look: BridgeTextDocument,
+        placement: Option<String>,
     ) -> Result<LayerReference, BridgeError> {
-        crate::captioning::make::create(self, source.layer_id, options, look)
+        crate::captioning::make::create(self, source.layer_id, options, (look, placement))
     }
 
     pub fn create_scoped_captions(
@@ -147,6 +148,7 @@ impl CompositionReference {
         region: Option<(BridgeRational, BridgeRational)>,
         options: BridgeCaptionOptions,
         look: BridgeTextDocument,
+        placement: Option<String>,
     ) -> Result<LayerReference, BridgeError> {
         let region = region
             .map(|(a, b)| {
@@ -158,7 +160,7 @@ impl CompositionReference {
                 Ok((a, b))
             })
             .transpose()?;
-        crate::captioning::make::scoped(self, rows, clips, region, options, look)
+        crate::captioning::make::scoped(self, rows, clips, region, options, (look, placement))
     }
 
     /// A caption layer from an `.srt` or `.vtt` file, styled as `look`. One
@@ -169,8 +171,9 @@ impl CompositionReference {
         path: String,
         name: String,
         look: BridgeTextDocument,
+        placement: Option<String>,
     ) -> Result<LayerReference, BridgeError> {
-        crate::captioning::make::import(self, path, name, look)
+        crate::captioning::make::import(self, path, name, (look, placement))
     }
 
     /// The usual caption limits for `language`, for a dialog to start from.

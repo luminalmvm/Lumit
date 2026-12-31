@@ -1240,10 +1240,15 @@ class CompositionReference {
   LayerReference createCaptions(
           {required LayerReference source,
           required BridgeCaptionOptions options,
-          required BridgeTextDocument look}) =>
+          required BridgeTextDocument look,
+          String? placement}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceCreateCaptions(
-              that: this, source: source, options: options, look: look);
+              that: this,
+              source: source,
+              options: options,
+              look: look,
+              placement: placement);
 
   UuidValue createLayerGroup({required String name, UuidValue? before}) =>
       BridgeLib.instance.api
@@ -1255,7 +1260,8 @@ class CompositionReference {
           required List<UuidValue> clips,
           (BridgeRational, BridgeRational)? region,
           required BridgeCaptionOptions options,
-          required BridgeTextDocument look}) =>
+          required BridgeTextDocument look,
+          String? placement}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceCreateScopedCaptions(
               that: this,
@@ -1263,7 +1269,8 @@ class CompositionReference {
               clips: clips,
               region: region,
               options: options,
-              look: look);
+              look: look,
+              placement: placement);
 
   /// **Crop comp to region of interest**: the comp's frame becomes
   /// `region`, and every unparented layer moves back by its corner so the
@@ -2760,10 +2767,15 @@ class CompositionReference {
   LayerReference importCaptions(
           {required String path,
           required String name,
-          required BridgeTextDocument look}) =>
+          required BridgeTextDocument look,
+          String? placement}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceImportCaptions(
-              that: this, path: path, name: name, look: look);
+              that: this,
+              path: path,
+              name: name,
+              look: look,
+              placement: placement);
 
   /// Insert a saved graph group at canvas point `(x, y)`: **one commit**, so
   /// one undo step however many boxes and wires it carries.

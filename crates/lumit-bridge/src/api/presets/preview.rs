@@ -127,7 +127,7 @@ impl PresetStage {
                 "sample.vtt",
                 b"WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nLumit <00:00:00.700>in <00:00:01.100>motion\n",
                 "Lumit".into(),
-                look,
+                (look, None),
             )?;
         } else {
             let first = project.import_footage(plate(false)?)?;

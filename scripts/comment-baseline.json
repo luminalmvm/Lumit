@@ -265,7 +265,7 @@
   "crates/lumit-bridge/src/beats.rs": 112,
   "crates/lumit-bridge/src/captioning/edit.rs": 13,
   "crates/lumit-bridge/src/captioning/files.rs": 2,
-  "crates/lumit-bridge/src/captioning/make.rs": 6,
+  "crates/lumit-bridge/src/captioning/make.rs": 4,
   "crates/lumit-bridge/src/cdl.rs": 16,
   "crates/lumit-bridge/src/claim.rs": 32,
   "crates/lumit-bridge/src/cli.rs": 61,
