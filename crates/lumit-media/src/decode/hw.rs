@@ -674,10 +674,6 @@ pub(super) fn to_software_layout(
     Ok(out)
 }
 
-#[cfg(all(
-    any(feature = "desktop-vulkan", test),
-    any(windows, target_os = "linux")
-))]
 pub(super) fn flat(frame: &AVFrame) -> Option<Vec<u8>> {
     let mut out = vec![0; frame.image_get_buffer_size(1).ok()?];
     frame.image_copy_to_buffer(&mut out, 1).ok()?;
