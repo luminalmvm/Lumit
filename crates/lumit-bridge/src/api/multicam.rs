@@ -144,7 +144,7 @@ pub(crate) fn clip_angle(doc: &Document, clip: &Clip) -> Option<BridgeClipAngle>
 #[cfg(feature = "media")]
 #[frb(ignore)]
 fn angle_time(
-    state: &crate::api::state::LumitBridgeState,
+    project: Option<&std::path::Path>,
     doc: &Document,
     angle: &lumit_core::model::Layer,
     t: Rational,
@@ -166,7 +166,7 @@ fn angle_time(
         return None;
     };
     let at = clip.source_at(lt)?;
-    let src = FootageReference::resolve_source(state, f)?;
+    let src = FootageReference::source_at(project, f)?;
     let info = crate::probe::ensure_probed(src.clone())?;
     let video = info.video.as_ref()?;
     let (num, den) = (
@@ -190,12 +190,12 @@ fn angle_time(
 #[cfg(not(feature = "media"))]
 #[frb(ignore)]
 fn angle_time(
-    state: &crate::api::state::LumitBridgeState,
+    project: Option<&std::path::Path>,
     doc: &Document,
     angle: &lumit_core::model::Layer,
     t: Rational,
 ) -> Option<BridgeAngleTime> {
-    let _ = (state, doc, angle, t);
+    let _ = (project, doc, angle, t);
     None
 }
 
@@ -258,9 +258,7 @@ impl CompositionReference {
         frame: i64,
         timecodes: bool,
     ) -> Result<Option<BridgeMulticamAt>, BridgeError> {
-        let proj = self.project()?;
-        let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let doc = state.store.snapshot();
+        let (doc, path) = crate::api::state::lookup::snapshot(&*self.project()?)?;
         let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
         let t = comp
             .frame_rate
@@ -277,7 +275,7 @@ impl CompositionReference {
         };
         let times = if timecodes {
             multicam::offered(mc)
-                .map(|angle| angle_time(&state, &doc, angle, under.time))
+                .map(|angle| angle_time(path.as_deref(), &doc, angle, under.time))
                 .collect()
         } else {
             Vec::new()
