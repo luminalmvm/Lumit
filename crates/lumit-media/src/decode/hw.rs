@@ -111,6 +111,12 @@ pub(super) fn attach(
                     "codec has no Vulkan Video decoder".into(),
                 ));
             }
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            if !super::vulkan::renderer_device::has_switched_on(device, par.codec_id) {
+                return Err(MediaError::Ffmpeg(
+                    "the card's decoder for this format is switched off".into(),
+                ));
+            }
             // SAFETY: this is our unopened context. FFmpeg owns the terminated
             // format list for the duration of each invocation.
             #[allow(unsafe_code)]
@@ -505,6 +511,11 @@ impl VideoDecoder {
             };
         }
         if !self.hardware {
+            if device_type(&self.decoder) == Some(ffi::AV_HWDEVICE_TYPE_VULKAN) {
+                return Err(MediaError::Ffmpeg(
+                    "Vulkan decoder returned no GPU image".into(),
+                ));
+            }
             retire(self.device.as_deref());
             return Ok(frame);
         }

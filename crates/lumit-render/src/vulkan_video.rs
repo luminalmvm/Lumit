@@ -189,6 +189,17 @@ mod tests {
     }
 
     #[test]
+    fn h264_in_slices_keeps_every_slice() -> Result<(), Box<dyn std::error::Error>> {
+        let x264 = "slices=8:keyint=20:bframes=4:b-pyramid=normal";
+        let encode = "-frames:v 24 -c:v libx264 -pix_fmt yuv420p -x264-params";
+        agrees_with_the_processor(
+            "slices.mp4",
+            "mandelbrot=s=640x360:r=30",
+            encode.split(' ').chain([x264]),
+        )
+    }
+
+    #[test]
     fn prores_plays_where_the_card_refuses_its_shaders() -> Result<(), Box<dyn std::error::Error>> {
         let clear = "4 -vf format=rgba,colorchannelmixer=ar=0.5:aa=0 -pix_fmt yuva444p10le";
         for format in ["2 -pix_fmt yuv422p10le", clear] {
