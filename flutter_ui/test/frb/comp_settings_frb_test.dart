@@ -248,6 +248,33 @@ void main() {
   group('Starting a composition on tracks (frb)', () {
     setUpAll(initEngineForTests);
 
+    testWidgets('New composition shuts with the project it was for',
+        (tester) async {
+      final p = freshProject();
+      await tester.pumpWidget(hostPanel(
+        child: Builder(
+          builder: (context) => GestureDetector(
+            key: const ValueKey('open'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => p.state.newComposition(context),
+            child: const SizedBox(width: 200, height: 40),
+          ),
+        ),
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(1000, 800),
+      ));
+      await tester.tap(find.byKey(const ValueKey('open')));
+      await tester.pumpAndSettle();
+      final create = find.byKey(const ValueKey('comp-apply'));
+      expect(create, findsOneWidget);
+
+      await tester.runAsync(() => p.state.newProject(ask: false));
+      await tester.pumpAndSettle();
+      expect(create, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('the tick is remembered, and only it changes the workspace',
         (tester) async {
       tester.view.physicalSize = const Size(1000, 800);
