@@ -615,17 +615,117 @@ class UserWorkspace {
 /// Write [text] to [file] whole or not at all: into a file beside it, which
 /// then takes its place. Writing straight into it empties it first, so a full
 /// disk or a crash part of the way through left no settings at all.
-void writeWhole(File file, String text) {
-  final next = File('${file.path}.next');
+void writeWhole(File file, String text, {int tries = _freeTries}) {
+  _dropAside(file);
+  final next = _beside(file, 'next');
   next.writeAsStringSync(text, flush: true);
   try {
-    next.renameSync(file.path);
+    whenFree(() => next.renameSync(file.path), tries: tries);
   } on FileSystemException {
-    // Something has the file open and will not let it be replaced: written
-    // straight into it, as it was before, rather than not at all.
-    file.writeAsStringSync(text, flush: true);
-    next.deleteSync();
+    try {
+      // Windows only refuses while something else has the file open.
+      if (Platform.isWindows) rethrow;
+      file.writeAsStringSync(text, flush: true);
+    } finally {
+      next.deleteSync();
+    }
   }
+}
+
+const int _freeTries = 40;
+const Duration _freeWait = Duration(milliseconds: 5);
+
+bool _mayPass(Object error) =>
+    Platform.isWindows &&
+    (error is FileSystemException || error is FormatException);
+
+bool _damaged(Object error) =>
+    error is! FileSystemException || error.osError == null;
+
+T whenFree<T>(T Function() use, {int tries = _freeTries}) {
+  for (; tries > 0; tries--) {
+    try {
+      return use();
+    } catch (error) {
+      if (!_mayPass(error)) rethrow;
+      sleep(_freeWait);
+    }
+  }
+  return use();
+}
+
+@visibleForTesting
+int besideOwner = kIsWeb ? 0 : pid;
+
+File _beside(File file, String end) => File('${file.path}.$besideOwner.$end');
+
+final _besideName = RegExp(r'\.json\.\d+\.(aside|next)$');
+
+void _sweepBeside(Directory folder) {
+  final old = DateTime.now().subtract(const Duration(days: 1));
+  try {
+    for (final file in folder.listSync().whereType<File>()) {
+      if (!_besideName.hasMatch(file.path)) continue;
+      if (file.lastModifiedSync().isBefore(old)) file.deleteSync();
+    }
+  } on FileSystemException {
+    return;
+  }
+}
+
+final Map<String, _Aside> _aside = {};
+final Map<String, int> _newer = {};
+
+void _dropAside(File file) {
+  _newer.update(file.path, (n) => n + 1, ifAbsent: () => 1);
+  try {
+    _aside[file.path]?.part.deleteSync();
+  } on FileSystemException {
+    return;
+  }
+}
+
+void deleteWhole(File file) {
+  _dropAside(file);
+  file.deleteSync();
+}
+
+class _Aside {
+  final File part;
+  final Completer<void> over = Completer();
+
+  _Aside(this.part);
+}
+
+/// [writeWhole] without the wait. False if [file] is newer.
+Future<bool> writeAside(File file, String text) async {
+  final path = file.path;
+  final newer = _newer[path];
+  bool late() => _newer[path] != newer;
+  for (var before = _aside[path]; before != null; before = _aside[path]) {
+    await before.over.future;
+  }
+  if (late()) return false;
+  final own = _aside[path] = _Aside(_beside(file, 'aside'));
+  try {
+    await own.part.writeAsString(text, flush: true);
+    for (var tries = _freeTries; !late(); tries--) {
+      try {
+        await own.part.rename(path);
+        break;
+      } on FileSystemException catch (error) {
+        if (tries <= 0 || !_mayPass(error)) rethrow;
+        await Future<void>.delayed(_freeWait);
+      }
+    }
+  } on FileSystemException {
+    if (!late()) rethrow;
+  } finally {
+    await own.part.delete().then((_) {}, onError: (_) {});
+    _aside.remove(path);
+    own.over.complete();
+  }
+  return !late();
 }
 
 void setAside(File file, String Function() said) {
@@ -3041,8 +3141,7 @@ class Workspace extends ChangeNotifier {
   /// that something tried once last month stops leading an empty palette.
   static const int maxPaletteRecents = 20;
 
-  /// Remember that the palette ran [label]. Persisted straight away, like a
-  /// project's path, and without notifying: nothing on screen is watching this.
+  /// Remember that the palette ran [label]. Nothing on screen watches this.
   void noteCommandRun(String label) {
     paletteRecents
       ..remove(label)
@@ -3050,7 +3149,7 @@ class Workspace extends ChangeNotifier {
     if (paletteRecents.length > maxPaletteRecents) {
       paletteRecents.removeRange(maxPaletteRecents, paletteRecents.length);
     }
-    save();
+    _saveSoon();
   }
 
   /// Remember [session] for the project at [path], so the next open restores
@@ -3059,14 +3158,20 @@ class Workspace extends ChangeNotifier {
   void rememberSession(String path, SavedSession session) {
     if (sessions[path] == session) return;
     sessions[path] = session;
-    _sessionSoon?.cancel();
-    _sessionSoon = Timer(const Duration(seconds: 1), save);
+    _saveSoon();
   }
 
   Timer? _sessionSoon;
 
-  void flushSession() {
-    if (_sessionSoon != null) save();
+  void _saveSoon() {
+    _sessionSoon?.cancel();
+    _sessionSoon = Timer(const Duration(seconds: 1), save);
+  }
+
+  Future<void> flushSession() async {
+    if (_sessionSoon != null || _owed || _saving != null) {
+      await save(tries: 200);
+    }
   }
 
   SavedSession? sessionFor(String path) => sessions[path];
@@ -3654,6 +3759,7 @@ class Workspace extends ChangeNotifier {
     loadUserWorkspaces();
     _readThemes();
     tickMatchingPreset();
+    _sweepBeside(storeFile().parent);
     try {
       final f = storeFile();
       if (!f.existsSync()) {
@@ -3666,7 +3772,7 @@ class Workspace extends ChangeNotifier {
         usageNoticeSeen = false;
         return;
       }
-      final j = jsonDecode(f.readAsStringSync());
+      final j = whenFree(() => jsonDecode(f.readAsStringSync()));
       if (j is Map<String, dynamic>) {
         _keysRead = {
           ...j.keys,
@@ -3678,8 +3784,8 @@ class Workspace extends ChangeNotifier {
         // The settings stop holding them, so this happens once.
         if (moved || _merged) save();
       }
-    } catch (_) {
-      setAside(storeFile(), () => l10n.settingsReset);
+    } catch (error) {
+      if (_damaged(error)) setAside(storeFile(), () => l10n.settingsReset);
     } finally {
       _readyLooks();
       _onFile = _asRead(toJson());
@@ -3855,35 +3961,44 @@ class Workspace extends ChangeNotifier {
       _themesKept != null && _themesKeptFor == themesFolder();
 
   bool _backgroundSaves = false;
-  bool _pendingSave = false;
+  bool _owed = false;
+  int _pendingTries = 0;
   Future<void>? _saving;
 
-  Future<void> save() {
+  Future<void> save({int tries = _freeTries}) {
     _sessionSoon?.cancel();
     _sessionSoon = null;
     if (!_backgroundSaves) {
       try {
-        _onFile = _write(_snapshot());
-      } catch (_) {}
+        _onFile = _write(_snapshot(tries));
+        _owed = false;
+      } catch (_) {
+        _owed = true;
+      }
       return Future.value();
     }
-    _pendingSave = true;
+    _pendingTries = max(_pendingTries, tries);
     return _saving ??= Future.microtask(_writePending);
   }
 
-  _WorkspaceWrite _snapshot() => (
+  _WorkspaceWrite _snapshot(int tries) => (
     path: storeFile().path,
     current: toJson(),
     previous: _onFile,
     keysRead: _keysRead,
+    tries: tries,
   );
 
   Future<void> _writePending() async {
-    while (_pendingSave) {
-      _pendingSave = false;
+    while (_pendingTries > 0) {
+      final tries = _pendingTries;
+      _pendingTries = 0;
       try {
-        _onFile = await compute(_write, _snapshot());
-      } catch (_) {}
+        _onFile = await compute(_write, _snapshot(tries));
+        _owed = false;
+      } catch (_) {
+        _owed = true;
+      }
     }
     _saving = null;
   }
@@ -3892,30 +4007,55 @@ class Workspace extends ChangeNotifier {
     final f = File(update.path);
     f.parent.createSync(recursive: true);
     final mine = _asRead(update.current);
-    RandomAccessFile? lock;
+    final lock = File('${f.path}.lock');
+    final held = _claim(lock, update.tries);
     try {
-      lock = File('${update.path}.lock').openSync(mode: FileMode.append)
-        ..lockSync(FileLock.blockingExclusive);
-    } on FileSystemException {
-      lock?.closeSync();
-      lock = null;
-    }
-    try {
-      var whole = mine;
-      if (update.previous case final was? when f.existsSync()) {
-        try {
-          if (jsonDecode(f.readAsStringSync())
-              case final Map<String, dynamic> file) {
-            whole = _withOtherWindows(mine, was, file, update.keysRead);
-          }
-        } on FormatException {
-          whole = mine;
-        }
-      }
-      writeWhole(f, const JsonEncoder.withIndent('  ').convert(whole));
+      final was = update.previous;
+      final there =
+          was != null && f.existsSync() ? _onDisk(f, update.tries) : null;
+      final whole = was != null && there is Map<String, dynamic>
+          ? _withOtherWindows(mine, was, there, update.keysRead)
+          : mine;
+      writeWhole(f, const JsonEncoder.withIndent('  ').convert(whole),
+          tries: update.tries);
       return mine;
     } finally {
-      lock?.closeSync();
+      if (held) _release(lock);
+    }
+  }
+
+  static bool _claim(File lock, int tries) {
+    for (; tries > 0 && !kIsWeb; tries--) {
+      try {
+        lock.createSync(exclusive: true);
+        return true;
+      } on FileSystemException {
+        final old = DateTime.now().subtract(const Duration(seconds: 10));
+        try {
+          if (lock.lastModifiedSync().isBefore(old)) lock.deleteSync();
+        } on FileSystemException {
+          // Whoever held it has just let go, or still has it.
+        }
+        sleep(_freeWait);
+      }
+    }
+    return false;
+  }
+
+  static void _release(File lock) {
+    try {
+      whenFree(lock.deleteSync);
+    } on FileSystemException {
+      // A later save clears it.
+    }
+  }
+
+  static Object? _onDisk(File f, int tries) {
+    try {
+      return whenFree(() => jsonDecode(f.readAsStringSync()), tries: tries);
+    } catch (error) {
+      if (_damaged(error)) return null;
+      rethrow;
     }
   }
 
@@ -4063,4 +4203,5 @@ typedef _WorkspaceWrite = ({
   Map<String, dynamic> current,
   Map<String, dynamic>? previous,
   Set<String> keysRead,
+  int tries,
 });

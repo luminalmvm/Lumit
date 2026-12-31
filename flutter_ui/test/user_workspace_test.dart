@@ -139,7 +139,7 @@ void main() {
     test('a failed change of capitals keeps the saved workspace', () {
       final w = _workspace('user-workspace-rename');
       w.saveWorkspaceAs('Mine');
-      Directory('${Workspace.userWorkspaceFile('MINE').path}.next').createSync();
+      Directory('${Workspace.userWorkspaceFile('MINE').path}.$pid.next').createSync();
       expect(w.renameUserWorkspace('Mine', 'MINE'), 'Mine');
       expect(w.activeUserWorkspace, 'Mine');
       expect(_reopened().userWorkspaces.single.name, 'Mine');

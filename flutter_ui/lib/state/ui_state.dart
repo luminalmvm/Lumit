@@ -606,7 +606,7 @@ class LumitUiState extends ChangeNotifier {
     // so they open where they were next time rather than being put back.
     windowsQuitting = true;
     rememberSession();
-    await workspace.save();
+    await workspace.save(tries: 200);
   }
 
   late final UsageData usage = UsageData(
