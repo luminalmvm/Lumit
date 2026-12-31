@@ -103,17 +103,17 @@ mod tests {
             "{}{}",
             include_str!("same_read.wgsl"),
             r"
-@group(0) @binding(0) var from: texture_2d<f32>;
-@group(0) @binding(1) var smooth_: sampler;
-@group(0) @binding(2) var card: texture_storage_2d<rgba16float, write>;
-@group(0) @binding(3) var same: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(0) var picture: texture_2d<f32>;
+@group(0) @binding(1) var linear_: sampler;
+@group(0) @binding(2) var own: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(3) var shared_: texture_storage_2d<rgba16float, write>;
 @compute @workgroup_size(8, 8)
 fn both(@builtin(global_invocation_id) at: vec3<u32>) {
     let n = at.x + at.y * 256u;
     let uv = vec2<f32>(vec2<u32>(n * 7919u, n * 104729u) % vec2<u32>(8191u, 8179u)) / 8185.0;
-    let read = textureSampleLevel(from, smooth_, uv, 0.0);
-    textureStore(card, at.xy, read);
-    textureStore(same, at.xy, texel_as_nvidia(from, smooth_, uv, EIGHT, read));
+    let by_card = textureSampleLevel(picture, linear_, uv, 0.0);
+    textureStore(own, at.xy, by_card);
+    textureStore(shared_, at.xy, texel_as_nvidia(picture, linear_, uv, EIGHT, by_card));
 }"
         );
         let nvidia = crate::adapter_ids().is_some_and(|(vendor, _)| vendor == NVIDIA);
