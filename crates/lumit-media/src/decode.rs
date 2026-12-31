@@ -54,6 +54,8 @@ pub mod depth;
 #[cfg(not(target_arch = "wasm32"))]
 mod float;
 #[cfg(not(target_arch = "wasm32"))]
+mod restart;
+#[cfg(not(target_arch = "wasm32"))]
 mod scaler;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod thumbnail;

@@ -129,6 +129,9 @@ pub fn media_device(ctx: &GpuContext) -> Result<renderer_device::MediaDevice, Me
 }
 
 #[cfg(test)]
+mod every_clip;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use lumit_media::decode::vulkan::{colour::VulkanColour, VulkanVideoDecoder};
@@ -219,6 +222,17 @@ mod tests {
     }
 
     #[test]
+    fn h264_jumps_right_to_an_open_keyframe() -> Result<(), Box<dyn std::error::Error>> {
+        let x264 = "tff=1:bframes=3:ref=6:keyint=25:open-gop=1";
+        let encode = "-frames:v 150 -c:v libx264 -pix_fmt yuv420p -x264-params";
+        agrees_with_the_processor(
+            "open.mp4",
+            "testsrc2=s=640x368:r=30",
+            encode.split(' ').chain([x264]),
+        )
+    }
+
+    #[test]
     fn prores_plays_where_the_card_refuses_its_shaders() -> Result<(), Box<dyn std::error::Error>> {
         let clear = "4 -vf format=rgba,colorchannelmixer=ar=0.5:aa=0 -pix_fmt yuva444p10le";
         for format in ["2 -pix_fmt yuv422p10le", clear] {
@@ -297,7 +311,9 @@ mod tests {
         let mut resident = VulkanVideoDecoder::open(&path, index.clone(), &device).ok();
         let mut converter = VulkanColour::default();
         let colour = lumit_gpu::ColourEngine::new(&ctx);
-        for n in 0..index.frame_count() {
+        let count = index.frame_count();
+        let jumps = (0..30).map(|i| (i * 7919 + 3 * i * i) % count);
+        for n in (0..count).chain(jumps) {
             let expected = reference.frame_rgba(n, None)?.narrowed();
             let solid = expected.rgba.chunks_exact(4).all(|p| p[3] == 255);
             assert_eq!(solid, !clear, "frame {n} transparency");

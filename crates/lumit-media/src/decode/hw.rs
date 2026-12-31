@@ -176,7 +176,7 @@ fn open_vulkan(
     open_context(codec, par, Decoder::Vulkan, Some(shared), false)
 }
 
-fn open_context(
+pub(super) fn open_context(
     codec: &AVCodec,
     par: &AVCodecParameters,
     backend: Decoder,
@@ -593,7 +593,7 @@ impl VideoDecoder {
         Ok(())
     }
 
-    fn stream(&self) -> Result<(AVCodecParameters, AVCodecRef<'static>), MediaError> {
+    pub(super) fn stream(&self) -> Result<(AVCodecParameters, AVCodecRef<'static>), MediaError> {
         let (par, codec) = self
             .input
             .streams()

@@ -17,6 +17,7 @@ pub(super) struct Damage {
     ahead: Option<AVFrame>,
     ended: bool,
     begins: usize,
+    pub(super) jumped: bool,
     pub(super) stood_in: bool,
 }
 
@@ -26,6 +27,7 @@ impl Damage {
         self.in_a_row = 0;
         self.ahead = None;
         self.ended = false;
+        self.jumped = true;
     }
 }
 
@@ -248,6 +250,7 @@ impl VideoDecoder {
             }
             let packet = self.next_packet()?;
             if let Some(packet) = &packet {
+                self.restart_on(packet)?;
                 *skipped |= self.pass_over(packet.pts, want_pts);
             }
             if let Err(e) = self.decoder.send_packet(packet.as_ref()) {
