@@ -37,18 +37,19 @@ fn vulkan_encoding(windows: bool, vendor: u32) -> bool {
     !(windows && vendor == AMD)
 }
 
-fn misreads(card: &vk::PhysicalDeviceProperties, codec: vk::VideoCodecOperationFlagsKHR) -> bool {
+fn reads_right(
+    card: &vk::PhysicalDeviceProperties,
+    codec: vk::VideoCodecOperationFlagsKHR,
+) -> bool {
+    let nvidia = card.vendor_id == NVIDIA;
     let driver = card.driver_version;
     let version = (driver >> 22, (driver >> 14) & 0xff, (driver >> 6) & 0xff);
     match codec {
-        vk::VideoCodecOperationFlagsKHR::DECODE_H264 => card.vendor_id == NVIDIA,
-        vk::VideoCodecOperationFlagsKHR::DECODE_AV1 if cfg!(windows) => {
-            [NVIDIA, AMD].contains(&card.vendor_id)
-        }
+        vk::VideoCodecOperationFlagsKHR::DECODE_H264 => !nvidia,
         vk::VideoCodecOperationFlagsKHR::DECODE_AV1 => {
-            card.vendor_id == NVIDIA && version < (621, 73, 4)
+            nvidia && !cfg!(windows) && version >= (621, 73, 4)
         }
-        _ => false,
+        _ => true,
     }
 }
 
@@ -153,7 +154,7 @@ pub(crate) fn open(
             ];
             let mut operations = vk::VideoCodecOperationFlagsKHR::empty();
             for (name, codec) in codecs {
-                if has_video && supports(name) && !misreads(&props, codec) {
+                if has_video && supports(name) && reads_right(&props, codec) {
                     if !extensions.contains(&name) {
                         extensions.push(name);
                     }
@@ -484,22 +485,23 @@ mod tests {
     }
 
     #[test]
-    fn av1_goes_through_vulkan_only_where_the_driver_reads_it_right() {
+    fn av1_goes_through_vulkan_only_where_it_was_seen_to_read_right() {
         let card = |vendor_id, major: u32, minor: u32, patch: u32| vk::PhysicalDeviceProperties {
             vendor_id,
             driver_version: major << 22 | minor << 14 | patch << 6,
             ..Default::default()
         };
+        let (old, fixed) = (card(NVIDIA, 621, 73, 3), card(NVIDIA, 621, 73, 4));
+        let (radeon, arc) = (card(AMD, 2, 0, 0), card(0x8086, 0, 405, 0));
         let av1 = vk::VideoCodecOperationFlagsKHR::DECODE_AV1;
-        assert!(misreads(&card(NVIDIA, 617, 14, 0), av1));
-        assert!(misreads(&card(NVIDIA, 621, 73, 3), av1));
-        assert_eq!(misreads(&card(NVIDIA, 621, 73, 4), av1), cfg!(windows));
-        assert_eq!(misreads(&card(AMD, 2, 0, 0), av1), cfg!(windows));
-        let hevc = vk::VideoCodecOperationFlagsKHR::DECODE_H265;
-        assert!(!misreads(&card(NVIDIA, 617, 14, 0), hevc));
-        assert!(!misreads(&card(AMD, 2, 0, 0), hevc));
+        assert_eq!(reads_right(&fixed, av1), !cfg!(windows));
+        for card in [&old, &radeon, &arc] {
+            assert!(!reads_right(card, av1));
+        }
         let h264 = vk::VideoCodecOperationFlagsKHR::DECODE_H264;
-        assert!(misreads(&card(NVIDIA, 621, 73, 4), h264));
-        assert!(!misreads(&card(AMD, 2, 0, 0), h264));
+        assert!(!reads_right(&fixed, h264));
+        assert!(reads_right(&radeon, h264));
+        let hevc = vk::VideoCodecOperationFlagsKHR::DECODE_H265;
+        assert!(reads_right(&old, hevc) && reads_right(&radeon, hevc));
     }
 }
