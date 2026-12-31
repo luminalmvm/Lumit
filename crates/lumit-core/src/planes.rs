@@ -48,14 +48,7 @@ pub const CLIP_FRAMES_DEFAULT: u32 = 1;
 
 #[must_use]
 pub fn has_clip_frames(fx: &EffectInstance) -> bool {
-    use crate::fx::schema::ParamKind;
-    fx.effect.namespace == crate::model::EffectNamespace::Builtin
-        && crate::fx::builtins::schema(&fx.effect.match_name).is_some_and(|schema| {
-            schema.params.iter().any(|param| {
-                param.id == "frames"
-                    && matches!(param.kind, ParamKind::Choice { options, .. } if options == FRAMES_OPTIONS)
-            })
-        })
+    task_of(fx).is_some()
 }
 
 pub fn seed_clip_frames(fx: &mut EffectInstance) {
@@ -84,8 +77,7 @@ pub enum AnalysisSpan {
 /// Seconds rather than frames: this crate knows when a layer is on screen and
 /// not how fast its media runs, so the caller picks the frames.
 ///
-/// ponytail: only the two ends are mapped, so a Retime that runs backwards
-/// and forwards again inside the span is limited to what its ends show.
+/// A layer Retime without a clip is still limited to its two ends.
 #[must_use]
 pub fn source_span(
     fx: &EffectInstance,
@@ -406,11 +398,13 @@ mod tests {
             secs(2).0,
         );
         let mut matte = instantiate(REMOVE_BACKGROUND).expect("declared");
+        let brush = instantiate(crate::roto::ROTO_BRUSH).expect("declared");
+        assert!(!has_clip_frames(&brush));
         seed_clip_frames(&mut matte);
         clip.effects.push(matte.clone());
         clip.effects.push(fx.clone());
         layer.kind = crate::model::LayerKind::Sequence {
-            clips: vec![clip].into(),
+            clips: vec![clip.clone()].into(),
         };
         let span = |comp: &Composition| analysis_span(&fx, Some(&layer), comp);
         assert_eq!(
@@ -424,5 +418,23 @@ mod tests {
         assert_eq!(span(&comp), AnalysisSpan::Bounded(10.0, 10.96));
         comp.work_area = None;
         assert_eq!(span(&comp), AnalysisSpan::All);
+        use crate::anim::{Animation, Keyframe, Property, SideInterp};
+        let key = |at, value| Keyframe {
+            time: secs(at).0,
+            value,
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Linear,
+        };
+        clip.retime = Some(Property {
+            animation: Animation::Keyframed(vec![key(0, 10.0), key(1, 11.0), key(2, 10.0)]),
+            extra: Default::default(),
+        });
+        layer.kind = crate::model::LayerKind::Sequence {
+            clips: vec![clip].into(),
+        };
+        assert_eq!(
+            analysis_span(&matte, Some(&layer), &comp),
+            AnalysisSpan::Bounded(10.0, 11.0)
+        );
     }
 }

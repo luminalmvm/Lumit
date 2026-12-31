@@ -46,7 +46,11 @@ impl LayerReference {
     ) -> Result<Uuid, BridgeError> {
         source(self, placement(&self.item()?, clip)?)?;
         let stroke = super::stroke_of(&points, radius, kind, frame)?;
-        let mut instance = self.fresh_clip_effect(clip, ROTO_BRUSH)?;
+        let (width, height) = self.clip_picture_size(clip)?;
+        let mut instance =
+            lumit_core::fx::builtins::instantiate_for_raster(ROTO_BRUSH, width, height)
+                .ok_or(BridgeError::UnknownEffectName)?;
+        lumit_core::fx::builtins::point_self_layer_params_at(&mut instance, self.id());
         instance.roto = Some(RotoBlock {
             base_frame: Some(frame),
             strokes: vec![stroke],
