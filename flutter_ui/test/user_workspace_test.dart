@@ -57,6 +57,21 @@ void main() {
     expect(restored.paletteRecents, contains('Undo'));
   });
 
+  test('a layout is kept where its lock cannot be taken', () async {
+    final home = Directory.systemTemp.createTempSync('workspace-unlocked-');
+    Workspace.storeOverride = '${home.path}${Platform.pathSeparator}workspace.json';
+    addTearDown(() {
+      Workspace.storeOverride = null;
+      home.deleteSync(recursive: true);
+    });
+    Directory('${Workspace.storeOverride}.lock').createSync();
+
+    final editor = Workspace.open()..applyWorkspacePreset(WorkspacePreset.cut);
+    await editor.save();
+
+    expect((Workspace()..load()).activePreset, WorkspacePreset.cut);
+  });
+
   test('Cut retains reordered panels across page switches and reopening', () {
     final w = _workspace('cut-reopen')..applyWorkspacePreset(WorkspacePreset.cut);
     setPanelVisible(w.dock, Panel.captions, true);

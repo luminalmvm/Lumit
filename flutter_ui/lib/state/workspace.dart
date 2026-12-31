@@ -3892,9 +3892,15 @@ class Workspace extends ChangeNotifier {
     final f = File(update.path);
     f.parent.createSync(recursive: true);
     final mine = _asRead(update.current);
-    final lock = File('${update.path}.lock').openSync(mode: FileMode.append);
+    RandomAccessFile? lock;
     try {
-      lock.lockSync(FileLock.blockingExclusive);
+      lock = File('${update.path}.lock').openSync(mode: FileMode.append)
+        ..lockSync(FileLock.blockingExclusive);
+    } on FileSystemException {
+      lock?.closeSync();
+      lock = null;
+    }
+    try {
       var whole = mine;
       if (update.previous case final was? when f.existsSync()) {
         try {
@@ -3909,7 +3915,7 @@ class Workspace extends ChangeNotifier {
       writeWhole(f, const JsonEncoder.withIndent('  ').convert(whole));
       return mine;
     } finally {
-      lock.closeSync();
+      lock?.closeSync();
     }
   }
 
