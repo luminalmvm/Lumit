@@ -101,3 +101,44 @@ fn same_samples(a: &AVFrame, b: &AVFrame) -> bool {
         x.iter().zip(&y).all(|(p, q)| p.abs_diff(*q) <= 1)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_decoder_that_gave_a_wrong_frame_is_not_offered_that_kind_again() {
+        let codec = ffi::AV_CODEC_ID_AV1;
+        let (wrong, right) = (ffi::AV_PIX_FMT_YUV444P12LE, ffi::AV_PIX_FMT_YUV444P10LE);
+        assert!(!refused(Decoder::Vaapi, codec, wrong));
+        judge((Decoder::Vaapi, codec, wrong), false);
+        judge((Decoder::Vaapi, codec, wrong), true);
+        judge((Decoder::Vaapi, codec, right), true);
+        assert!(refused(Decoder::Vaapi, codec, wrong));
+        assert!(!refused(Decoder::Vaapi, codec, right));
+        assert!(!refused(Decoder::Nvdec, codec, wrong));
+    }
+
+    #[test]
+    fn one_step_apart_is_the_same_picture_at_any_depth() -> Result<(), Box<dyn std::error::Error>> {
+        let ten = |sample: u16| -> Result<AVFrame, rsmpeg::error::RsmpegError> {
+            let mut frame = AVFrame::new();
+            frame.set_format(ffi::AV_PIX_FMT_GRAY10LE);
+            frame.set_width(16);
+            frame.set_height(16);
+            frame.alloc_buffer()?;
+            let stride = usize::try_from(frame.linesize[0]).unwrap_or(0);
+            // SAFETY: the plane was just allocated with 16 rows of `stride`.
+            #[allow(unsafe_code)]
+            let plane = unsafe { std::slice::from_raw_parts_mut(frame.data[0], stride * 16) };
+            for word in plane.chunks_exact_mut(2) {
+                word.copy_from_slice(&sample.to_le_bytes());
+            }
+            Ok(frame)
+        };
+        let low = ten(0x00ff)?;
+        assert!(same_samples(&low, &ten(0x0100)?));
+        assert!(!same_samples(&low, &ten(0x0101)?));
+        Ok(())
+    }
+}
