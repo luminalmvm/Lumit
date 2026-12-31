@@ -13,12 +13,14 @@ Pitch shift is an **Audio** effect.
 
 ## What it does
 
-Raise a voice or tune a recording without changing its speed or moving the end of the layer.
-Set **Semitones** to 12 for an octave up or -12 for an octave down.
-To tune 440 Hz to 442 Hz, leave **Semitones** at zero and set **Cents** to 7.85.
-Near an octave, Pitch shift gradually compensates for changes in vocal resonance
-and retains more of the original hiss of consonants. Large shifts can still soften
-attacks and change the character of a voice.
+Raises or lowers the pitch of a sound and keeps its length and timing. Set **Semitones** to
+12 for an octave up or -12 for an octave down. The two controls add together: to tune 440 Hz
+to 442 Hz, leave **Semitones** at 0 and set **Cents** to 7.85. With both at 0 the sound
+passes through untouched.
+
+From about five semitones, the effect starts to hold the resonances of a voice, its breath
+and its consonants where they were. At an octave it holds them fully. Large shifts soften
+attacks and blur low notes.
 
 ## Parameters
 
@@ -33,12 +35,12 @@ attacks and change the character of a voice.
 
 ## What each control does
 
-- **Semitones** sets the interval in half steps.
-- **Cents** adds fine tuning. One hundred cents equals one semitone.
+- **Semitones**: how far the pitch moves, in semitones. 12 is an octave.
+- **Cents**: fine tuning added to Semitones. 100 is a semitone.
 
 ## Related
 
-- [Tremolo](/effects/audio/tremolo/)
+- [Vibrato](/effects/audio/vibrato/)
 - [Chorus](/effects/audio/chorus/)
 - [Audio](/use/audio/)
 - [Audio effects](/effects/#audio)
