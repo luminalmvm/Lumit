@@ -159,6 +159,10 @@ impl EffectDef for PixelSortDef {
         &<PixelSort as EffectMetadata>::SCHEMA
     }
 
+    fn wants_same_read(&self) -> bool {
+        true
+    }
+
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
         cpu::pixel_sort(rgba, w, h, &PixelSort::read(p).packed());
     }

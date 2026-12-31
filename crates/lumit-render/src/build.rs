@@ -2576,6 +2576,7 @@ fn comp_walk(
             flow_below: Vec::new(),
             before: None,
             in_scene: None,
+            reads: Default::default(),
         });
     };
     // The open unit while the walk is inside a live span: the span's start
@@ -2901,6 +2902,7 @@ fn comp_walk(
                         shadow_sides,
                         ..shading::shading_material(comp, layer, t_comp, &context)
                     },
+                    reads: Default::default(),
                     in_scene: crate::realise::scene::carried(
                         doc,
                         comp,
@@ -3766,6 +3768,7 @@ fn comp_walk(
                         )
                     },
                     in_scene: None,
+                    reads: Default::default(),
                 }));
                 continue;
             }
@@ -4087,6 +4090,7 @@ fn comp_walk(
             accumulation_below,
             flow_below,
             before,
+            reads: Default::default(),
             in_scene: crate::realise::scene::carried(
                 doc,
                 comp,
@@ -4123,6 +4127,9 @@ fn comp_walk(
         crate::haze::add(&mut draws, doc, comp, t_comp, pixels_by_layer);
         crate::environment::add(&mut draws, doc, comp, t_comp, pixels_by_layer);
         blending::stamp(&mut draws, comp);
+    }
+    if let Some(known) = crate::same_read::known(doc) {
+        known.stamp(&mut draws, comp.id);
     }
     draws
 }
@@ -4355,6 +4362,7 @@ pub(crate) fn read_draw(
         flow_below: Vec::new(),
         before: None,
         in_scene: None,
+        reads: Default::default(),
     }
 }
 

@@ -358,6 +358,10 @@ pub fn frame_key_at(
         lumit_core::model::ColourDepth::Sixteen => k.0,
         depth => folded(b"depth/", k.0, &depth.bits().to_le_bytes()),
     })
+    .map(|key| match crate::same_read::known(doc) {
+        Some(known) => known.name(doc, comp, key),
+        None => key,
+    })
 }
 
 pub(crate) fn folded(tag: &[u8], key: u128, extra: &[u8]) -> u128 {

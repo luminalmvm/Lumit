@@ -64,6 +64,7 @@ pub mod retime;
 pub mod ribbon;
 pub mod roto;
 pub mod routes;
+pub mod same_read;
 pub mod scene_layer;
 pub mod sequence;
 pub mod shadow_size;

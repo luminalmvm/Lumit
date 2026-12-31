@@ -191,7 +191,8 @@ impl super::Realiser<'_> {
             }
             self.upload_raster(&rgba, w, h, format, colour_space, premultiply)
         };
-        let read = (w, h, format, colour_space.clone(), raw, premultiply, None);
+        let same = (!raw && lumit_gpu::same_read::asked()).then_some(1);
+        let read = (w, h, format, colour_space.clone(), raw, premultiply, same);
         self.kept_picture((pixels, name), read, upload)
     }
 
@@ -285,7 +286,8 @@ impl super::Realiser<'_> {
         colour_space: &Option<String>,
         premultiply: bool,
     ) -> wgpu::Texture {
-        let read = (w, h, format, colour_space.clone(), false, premultiply, None);
+        let same = lumit_gpu::same_read::asked().then_some(1);
+        let read = (w, h, format, colour_space.clone(), false, premultiply, same);
         self.kept_picture((rgba, rgba.name()), read, || {
             self.upload_raster(&self.made(rgba), w, h, format, colour_space, premultiply)
         })

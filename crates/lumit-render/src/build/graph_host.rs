@@ -101,6 +101,7 @@ pub(super) fn graph_comp_draw(
         flow_below: Vec::new(),
         before: None,
         in_scene: None,
+        reads: Default::default(),
     }
 }
 

@@ -76,6 +76,10 @@ impl EffectDef for PosterizeDef {
         &<Posterize as EffectMetadata>::SCHEMA
     }
 
+    fn wants_same_read(&self) -> bool {
+        true
+    }
+
     fn apply_cpu(&self, rgba: &mut [f32], _w: u32, _h: u32, p: Params<'_>) {
         let (n, mix) = Posterize::read(p).packed();
         cpu::posterize(rgba, n, mix);

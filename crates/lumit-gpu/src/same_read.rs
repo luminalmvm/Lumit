@@ -1,13 +1,43 @@
+use std::cell::Cell;
+
 const AMD: u32 = 0x1002;
 
+thread_local! {
+    static ASKED: Cell<bool> = const { Cell::new(false) };
+}
+
 #[must_use]
-pub(crate) fn wanted() -> bool {
+pub fn wanted() -> bool {
     crate::adapter_ids().is_some_and(|(vendor, _)| vendor == AMD)
+}
+
+#[must_use]
+pub fn asked() -> bool {
+    ASKED.get() && wanted()
+}
+
+#[must_use]
+pub fn ask(on: bool) -> Asked {
+    Asked(ASKED.replace(on || ASKED.get()))
+}
+
+#[must_use]
+pub fn start_afresh() -> Asked {
+    Asked(ASKED.replace(false))
+}
+
+pub struct Asked(bool);
+
+impl Drop for Asked {
+    fn drop(&mut self) {
+        ASKED.set(self.0);
+    }
 }
 
 #[must_use]
 pub(crate) fn kind(format: wgpu::TextureFormat) -> f32 {
     match format {
+        _ if !asked() => 0.0,
         wgpu::TextureFormat::Rgba16Float => 1.0,
         wgpu::TextureFormat::Rgba8UnormSrgb | wgpu::TextureFormat::Bgra8UnormSrgb => 2.0,
         _ => 0.0,
@@ -16,7 +46,7 @@ pub(crate) fn kind(format: wgpu::TextureFormat) -> f32 {
 
 #[must_use]
 pub(crate) fn tabled(picture: &wgpu::Texture) -> bool {
-    wanted() && kind(picture.format()) == 2.0
+    kind(picture.format()) == 2.0
 }
 
 pub(crate) fn with(shader: wgpu::ShaderModuleDescriptor<'_>) -> wgpu::ShaderModuleDescriptor<'_> {
@@ -145,6 +175,7 @@ fn both(@builtin(global_invocation_id) at: vec3<u32>) {
         if !known {
             return;
         }
+        let _asked = super::ask(true);
         let engine = ctx.colour();
         let ramp: Vec<u8> = (0..=255u8).flat_map(|b| [b, b, b, 255]).collect();
         let src = engine.upload_srgb8(&ctx, &ramp, 256, 1);

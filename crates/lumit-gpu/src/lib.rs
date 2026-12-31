@@ -956,7 +956,7 @@ mod pace;
 mod pacing;
 pub mod pipeline_cache;
 pub mod readback;
-mod same_read;
+pub mod same_read;
 pub mod scope;
 #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
 pub mod shared_linux;
