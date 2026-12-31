@@ -1,3 +1,6 @@
+use std::borrow::Cow;
+use std::sync::Arc;
+
 use uuid::Uuid;
 
 pub mod colours;
@@ -6,11 +9,13 @@ pub mod retime;
 pub mod shapes;
 
 use crate::anim::Property;
+use crate::expression::ExpressionContext;
 use crate::fx::builtins;
 use crate::fx::drivers::{audio_level::SOURCE_LAYER, expression, frequency_band, hit_shape};
 use crate::fx::schema::ParamKind;
 use crate::graph::{Edge, InputRef, LayerGraph, NodeRef, OutputRef};
-use crate::model::{Composition, EffectInstance, EffectValue, Layer, LayerKind};
+use crate::model::{Composition, EffectInstance, EffectValue, Layer, LayerKind, TransformGroup};
+use crate::sequence::{effect_stack::is_intrinsic, geometry::read_group};
 
 pub const ROOM_KEY: &str = "reaction_room";
 
@@ -437,6 +442,49 @@ pub fn keeps_room(e: &EffectInstance) -> bool {
     e.effect.match_name == "transform" && e.extra.contains_key(ROOM_KEY)
 }
 
+struct Home<'a> {
+    effect: &'a EffectInstance,
+    transform: &'a TransformGroup,
+    since: f64,
+}
+
+fn home(context: &ExpressionContext, effect: Uuid) -> Option<Home<'_>> {
+    let comp = context.document.comp(context.comp?)?;
+    let layer = comp.layers.iter().find(|l| Some(l.id) == context.layer)?;
+    if let Some(effect) = layer.effects.iter().find(|e| e.id == effect) {
+        return Some(Home {
+            effect,
+            transform: &layer.transform,
+            since: 0.0,
+        });
+    }
+    let LayerKind::Sequence { clips } = &layer.kind else {
+        return None;
+    };
+    clips.iter().find_map(|clip| {
+        let placed = clip.placement.as_deref().map(|p| &p.transform);
+        Some(Home {
+            effect: clip.effects.iter().find(|e| e.id == effect)?,
+            transform: placed.unwrap_or(&layer.transform),
+            since: clip.place_start.to_f64(),
+        })
+    })
+}
+
+#[must_use]
+pub(crate) fn turn(e: &EffectInstance, context: &Arc<ExpressionContext>, lt: f64) -> [f64; 2] {
+    let told = e.extra.get(ROOM_KEY).and_then(|told| told.as_array());
+    let Some([Some(x), Some(y)]) = told.map(|at| [0, 1].map(|i| at.get(i)?.as_f64())) else {
+        return [0.0; 2];
+    };
+    let Some(home) = home(context, e.id) else {
+        return [0.0; 2];
+    };
+    let now = |p: &Property| p.value_at_with_context(lt - home.since, Arc::clone(context));
+    let anchor = home.transform;
+    [now(&anchor.anchor_x) - x, now(&anchor.anchor_y) - y]
+}
+
 pub fn react_transform(
     comp: &Composition,
     layer: &Layer,
@@ -453,13 +501,15 @@ pub fn react_transform(
     let mut effects = layer.effects.clone();
     if !effects.iter().any(|e| e.enabled && keeps_room(e)) {
         let mut made = builtins::instantiate("transform").ok_or(ReactionError::NotBuilt)?;
-        let anchor =
-            [&layer.transform.anchor_x, &layer.transform.anchor_y].map(|p| p.value_at(ask.at));
+        let own = effects.iter().find(|e| is_intrinsic(e)).map(read_group);
+        let own = own.map_or(Cow::Borrowed(&layer.transform), Cow::Owned);
+        let anchor = [&own.anchor_x, &own.anchor_y].map(|p| p.value_at(ask.at));
         for (axis, at) in ["x", "y"].iter().zip(anchor) {
             set_number(&mut made, &format!("anchor_{axis}"), at)?;
             set_number(&mut made, &format!("position_{axis}"), at)?;
         }
-        made.extra.insert(ROOM_KEY.to_owned(), true.into());
+        made.extra
+            .insert(ROOM_KEY.to_owned(), serde_json::json!(anchor));
         effects.push(made);
     }
     let moved = effects

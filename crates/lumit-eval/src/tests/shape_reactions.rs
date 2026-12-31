@@ -9,7 +9,12 @@ fn a_reacting_shape_is_named_by_the_sound_and_the_moment() {
         fn stamp(&self, item: Uuid, lt: f64, native: bool) -> Option<(String, u64)> {
             StubStamper.stamp(item, lt, native)
         }
-        fn mix_fingerprint(&self, _: &Arc<Document>, _: &Composition) -> Option<u64> {
+        fn heard_fingerprint(
+            &self,
+            _: &Arc<Document>,
+            _: &Composition,
+            _: Option<Uuid>,
+        ) -> Option<u64> {
             Some(self.0)
         }
     }

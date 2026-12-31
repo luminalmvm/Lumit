@@ -10,6 +10,7 @@ import '../widgets/controls.dart';
 import 'fx_section.dart' show fxEnableMark;
 import 'graph_panel.dart';
 import 'node_menus.dart' show graphPortWord;
+import 'reaction_marks.dart' show shapeRowLabel;
 
 const double graphShaderThumbHeight = 56;
 const double graphFootPad = 6;
@@ -563,7 +564,10 @@ class GraphNodeCard extends StatelessWidget {
               padding: const EdgeInsets.only(left: graphRowInset),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: Text(engineLabel(input.label),
+                child: Text(
+                    input.id.startsWith('shape.')
+                        ? shapeRowLabel(input.id, input.label)
+                        : engineLabel(input.label),
                     key: ValueKey<String>(
                         'graph-port-$_key-in-${input.id}'),
                     style:

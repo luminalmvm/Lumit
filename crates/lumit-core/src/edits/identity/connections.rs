@@ -3,6 +3,7 @@ use crate::comp_graph::CompGraph;
 use crate::fx::effects::template::{self, Held};
 use crate::graph::{InputRef, NodeRef, OutputRef};
 use crate::model::{Composition, EffectInstance, Layer};
+use crate::reactions::retime::relink;
 use crate::template::{Control, Target};
 
 impl Pass<'_> {
@@ -24,6 +25,7 @@ impl Pass<'_> {
         }
 
         self.stack_connections(&mut layer.graph);
+        relink(layer.retime.as_mut(), &mut |value| self.value(value));
     }
 
     pub(super) fn stack_connections(&self, graph: &mut crate::graph::LayerGraph) {

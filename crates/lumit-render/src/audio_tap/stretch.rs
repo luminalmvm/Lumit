@@ -5,7 +5,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use lumit_core::fx::effects::audio_spectrum::sound::{Blocks, Channel, Reach, Stretch};
 use uuid::Uuid;
 
-use super::{filtered, mix_fingerprint, DocumentAudio, TAP_RATE, TOUCH};
+use super::{mix_fingerprint, DocumentAudio, TAP_RATE, TOUCH};
 
 const CHUNK: i64 = 1 << 20;
 
@@ -39,9 +39,12 @@ impl DocumentAudio<'_> {
         if layer.is_none() && clip.is_none() {
             return (end > 0.0).then_some((0.0, end));
         }
-        let held = self.jobs_of(layer);
-        let (a, b) = filtered(&held, layer, clip)
+        let (a, b) = self
+            .jobs()
             .iter()
+            .filter(|job| {
+                layer.is_none_or(|id| job.layer == id) && clip.is_none_or(|id| job.clip == Some(id))
+            })
             .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), job| {
                 (a.min(job.in_s), b.max(job.out_s))
             });
@@ -80,8 +83,8 @@ impl DocumentAudio<'_> {
         } = want;
         let (first, last) = self.frames(layer, clip, reach)?;
         let mixed = self.sum(
-            (layer, clip),
-            &filtered(&self.jobs_of(layer), layer, clip),
+            &self.filtered(layer, clip),
+            layer.is_none() && clip.is_none(),
             first,
             last,
         )?;
@@ -105,8 +108,8 @@ impl DocumentAudio<'_> {
             let end = (at + CHUNK).min(last);
             mono.clear();
             match self.sum(
-                (layer, clip),
-                &filtered(&self.jobs_of(layer), layer, clip),
+                &self.filtered(layer, clip),
+                layer.is_none() && clip.is_none(),
                 at,
                 end,
             ) {

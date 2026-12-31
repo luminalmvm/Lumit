@@ -12,7 +12,7 @@ use crate::fx::drivers::driven_param;
 use crate::fx::drivers::hit_shape::Side;
 use crate::fx::registry::AudioTap;
 use crate::graph::LayerGraph;
-use crate::model::{Composition, Document, EffectInstance, Layer, LayerKind};
+use crate::model::{Composition, Document, EffectInstance, EffectValue, Layer, LayerKind};
 use crate::time::{CompTime, FrameRate, Rational};
 
 pub mod clip;
@@ -247,6 +247,31 @@ impl Recipe {
         map.animation = Animation::Keyframed(keys);
         map.extra.insert(KEY.to_owned(), self.written());
         Some(map)
+    }
+}
+
+pub(crate) fn relink(map: Option<&mut Property>, link: &mut dyn FnMut(&mut EffectValue)) {
+    let Some(map) = map else {
+        return;
+    };
+    let Some(mut told) = Recipe::read(map) else {
+        return;
+    };
+    let before = told.clone();
+    for row in told.graph.nodes.iter_mut().flat_map(|n| &mut n.params) {
+        link(&mut row.value);
+    }
+    if told != before {
+        map.extra.insert(KEY.to_owned(), told.written());
+    }
+}
+
+pub(crate) fn relink_layer(layer: &mut Layer, link: &mut dyn FnMut(&mut EffectValue)) {
+    relink(layer.retime.as_mut(), link);
+    if let LayerKind::Sequence { clips } = &mut layer.kind {
+        for clip in clips {
+            relink(clip.retime.as_mut(), link);
+        }
     }
 }
 

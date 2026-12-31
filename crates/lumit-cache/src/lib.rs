@@ -324,6 +324,29 @@ impl<K: Eq + Hash + Clone, V: ByteSized> ByteLru<K, V> {
         true
     }
 
+    pub fn keep(&mut self, key: K, value: V) {
+        let bytes = value.byte_size();
+        self.remove(&key);
+        self.tick += 1;
+        while !self.map.is_empty() && self.used.saturating_add(bytes) > self.budget {
+            let Some(victim) = self.victim() else {
+                break;
+            };
+            self.evict(&victim);
+        }
+        self.map.insert(
+            key,
+            Entry {
+                value,
+                bytes,
+                last_used: self.tick,
+                cost: 1,
+            },
+        );
+        self.used += bytes;
+        self.resync();
+    }
+
     pub fn remove(&mut self, key: &K) -> Option<V> {
         let entry = self.map.remove(key)?;
         self.used -= entry.bytes;

@@ -132,7 +132,9 @@ A colour takes three reactions, and its own colour is where each one starts:
 | **Step** | Goes to the next listed colour on each hit, then back to its own. |
 
 **Colours** holds the list, up to 12. Click a colour to change it, drag it to move it along the
-list, and right-click it to remove it. The plus adds one.
+list, and right-click it for **Move earlier**, **Move later** and **Remove**. With the
+keyboard, `Tab` to a colour, then `Enter` opens it and `Shift+F10` opens the menu. The plus
+adds one.
 
 For a visualiser that already reacts, apply one of the
 [Visualisers](/use/presets/#visualisers) presets.
@@ -153,6 +155,8 @@ nothing. The bar on the right is the result.
   would take it. A drag is one undo step.
 - Hold `Shift` to move the box from anywhere, however small it is.
 - Drag with the right button to draw a new box.
+- **From**, **To**, **Floor** and **Ceiling** under the spectrum are the four sides of the
+  box, to type or drag.
 - **Kick**, **Bass**, **Mid** and **Treble** set the range.
 - Drag the line inside the box to set the **Threshold**, on a reaction that counts hits.
 - Scroll to zoom in on a frequency, drag beside the box to move along, and double-click to
@@ -162,7 +166,7 @@ nothing. The bar on the right is the result.
 | Control | What it sets |
 | --- | --- |
 | **Reaction** | Which reaction it is. A change keeps the range, the amount and the starting value. |
-| **Listens to** | The layer or [Bus](/use/audio/) it hears, or **Whole composition**. A Bus is heard as everything routed and sent to it, at its own Volume. [Audio effects](/use/audio/#audio-effects) are heard, except by a reaction on an audio effect. |
+| **Listens to** | The layer or [Bus](/use/audio/) it hears, or **Whole composition**. A layer or Bus picked here is heard even when it is muted, and a Bus is heard as everything routed and sent to it, at its own Volume. [Audio effects](/use/audio/#audio-effects) are heard, except by a reaction on an audio effect. |
 | **Amount** | How far the row moves. |
 | **Starts at** | The value in silence, on Retime and on a reaction made before rows kept their own number. |
 | **Speed** | How many waves, wanders, flashes or bounces a second. **Strobe** stops at a quarter of the composition's frame rate. |
@@ -175,10 +179,11 @@ nothing. The bar on the right is the result.
 are ordinary ones. Once they are rewired by hand, Reaction reads **Custom** and only the range
 is set here. A range with keyframes is changed in the Node panel.
 
-On **Position**, **Scale**, **Rotation** and **Opacity** the reaction goes through a
-[Transform](/effects/utility/transform/) effect it adds to the end of the stack, turning about
-the layer's anchor, so the layer's own keyframes still count. This Transform keeps what it
-moves past the layer's edges. It moves the layer's picture, so layers parented to it stay
+On **Position**, **Scale**, **Rotation** and **Opacity**, a layer's or a clip's, the reaction
+goes through a [Transform](/effects/utility/transform/) effect it adds to the end of the stack,
+turning about the anchor, so the row's own keyframes still count. On these rows Amount is in
+the layer's own pixels, before its scale and rotation. This Transform keeps what it moves past
+the layer's edges. It moves the layer's picture, so layers parented to it stay
 where they are. To move them together, precompose them and add the reaction to that layer.
 
 ### Points on the picture

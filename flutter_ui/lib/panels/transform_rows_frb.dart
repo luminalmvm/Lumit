@@ -23,6 +23,7 @@ import 'animation_lanes.dart';
 // An animated property is not draggable at all —
 // writing a static value over a curve would delete it — and says so instead.
 
+import '../state/effect_target.dart' show StackGraphReference;
 import '../state/preview_throttle.dart';
 import 'dart:math' as math;
 
@@ -1073,11 +1074,11 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
             )),
           ControlMark(
               transformControlRow(widget.layer.internallayerId, group)),
-          if (widget.placement == null && widget.artwork == null)
+          if (widget.artwork == null)
             ReactionMark(
               key: ValueKey<String>(
                   '${widget.keyPrefix}-reacts-${group.axes.first.prop.name}'),
-              layer: widget.layer,
+              layer: _reactsOn,
               params: [
                 for (final (_, rows)
                     in _reactionRows([for (final a in group.axes) a.prop]))
@@ -1874,13 +1875,14 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       // No socket on a transform, so Wiggle is written as an expression on
       // every axis of the row, as one op. A tenth of a turn for a rotation, a
       // tenth of the row's own range otherwise.
-      drive: widget.artwork != null || widget.placement != null ||
-          group.colour
+      drive: widget.artwork != null || group.colour
           ? null
           : DriveRow(
-              layer: widget.layer,
+              layer: _reactsOn,
               moves: _drawsItself(context) ? _reactionRows(props) : const [],
-              wiggle: expression.isNotEmpty ? null : () {
+              wiggle: expression.isNotEmpty || widget.placement != null
+                  ? null
+                  : () {
                 final language = newExpressionLanguage(context);
                 final amount = _turnsIn3d(group) ||
                         props.first == BridgeTransformProp.rotation
@@ -1903,6 +1905,11 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
             ),
     );
   }
+
+  LayerReference get _reactsOn => switch (widget.placement) {
+        final clip? => widget.layer.forGraph(clip.id),
+        null => widget.layer,
+      };
 
   bool _drawsItself(BuildContext context) {
     final entry = Provider.of<LumitUiState>(context, listen: false)

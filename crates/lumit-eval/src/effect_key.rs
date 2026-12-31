@@ -762,12 +762,8 @@ pub(super) fn feed_effect_stack(
                     if p.id == "audio" && crate::graph_host_key::is_spectrum(e) {
                         crate::graph_host_key::feed_clock(h, comp, t);
                     }
-                    let mix = (e.effect.namespace == lumit_core::model::EffectNamespace::Builtin
-                        && (crate::graph_host_key::is_spectrum(e)
-                            || lumit_core::fx::drivers::audio_level::LISTENERS
-                                .contains(&e.effect.match_name.as_str()))
-                        && p.id == "audio")
-                        .then(|| stamper.mix_fingerprint(doc, comp))
+                    let mix = (p.id == "audio")
+                        .then(|| crate::graph_host_key::sound_of(doc, comp, e, stamper))
                         .flatten()
                         .or_else(|| points_stamp(doc, comp, marker_layer, e, &p.id, t));
                     if let Some(sig) = mix {

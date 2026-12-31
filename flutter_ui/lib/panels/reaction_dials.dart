@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer/reactions.dart';
@@ -41,6 +42,7 @@ typedef ReactionDial = ({
   double speed,
   int decimals,
   double min,
+  bool live,
 });
 
 List<ReactionDial> reactionDials(
@@ -63,6 +65,7 @@ List<ReactionDial> reactionDials(
         speed: math.max(amount.abs() / 100, 0.01),
         decimals: 2,
         min: -1e6,
+        live: !retime,
       ),
     if (base != null)
       (
@@ -73,6 +76,7 @@ List<ReactionDial> reactionDials(
         speed: 0.1,
         decimals: 2,
         min: -1e6,
+        live: !retime,
       ),
     if (speed != null)
       (
@@ -83,6 +87,7 @@ List<ReactionDial> reactionDials(
         speed: 0.1,
         decimals: 1,
         min: 0,
+        live: !retime,
       ),
     if (steps != null)
       (
@@ -93,6 +98,7 @@ List<ReactionDial> reactionDials(
         speed: 0.1,
         decimals: 0,
         min: 2,
+        live: !retime,
       ),
     if (shape != null)
       for (final (dial, label, value) in [
@@ -107,6 +113,7 @@ List<ReactionDial> reactionDials(
           speed: 0.01,
           decimals: 2,
           min: 0,
+          live: !retime,
         ),
   ];
 }
@@ -142,6 +149,7 @@ class ReactionDialControl extends StatelessWidget {
       const SizedBox(width: 6),
       _HitCurve(
           key: ValueKey<String>('$keyPrefix-curve-${side.name}'),
+          label: dial.label,
           curve: held,
           falls: side == BridgeHitSide.release,
           onChanged: (to) => onBend(side, to)),
@@ -150,12 +158,14 @@ class ReactionDialControl extends StatelessWidget {
 }
 
 class _HitCurve extends StatelessWidget {
+  final String label;
   final BridgeScalar curve;
   final bool falls;
   final ValueChanged<BridgeScalar> onChanged;
 
   const _HitCurve(
       {super.key,
+      required this.label,
       required this.curve,
       required this.falls,
       required this.onChanged});
@@ -165,29 +175,39 @@ class _HitCurve extends StatelessWidget {
     final t = ThemeScope.of(context).theme;
     final keys = [...keysOf(curve)];
     final shown = easingCurveOfSpan(keys, 0);
+    void open() {
+      final box = context.findRenderObject() as RenderBox;
+      showEasingPopup(
+        context: context,
+        position: box.localToGlobal(Offset(0, box.size.height)),
+        initial: shown,
+        onApply: (to, sides) {
+          if (!context.mounted) return;
+          easeSpan(keys, 0, to, sides);
+          onChanged(BridgeScalar.keyframed(List.of(keys)));
+        },
+      );
+    }
+
     return LumitTooltip(
       message: l10n.reactionCurve,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapUp: (details) => showEasingPopup(
-            context: context,
-            position: details.globalPosition,
-            initial: shown,
-            onApply: (to, sides) {
-              if (!context.mounted) return;
-              easeSpan(keys, 0, to, sides);
-              onChanged(BridgeScalar.keyframed(List.of(keys)));
-            },
-          ),
-          child: Transform.flip(
-            flipY: falls,
-            child: CustomPaint(
-              size: const Size(36, 18),
-              painter: shown == null
-                  ? null
-                  : EasingTilePainter(curve: shown, theme: t, current: true),
+      child: Semantics(
+        button: true,
+        label: '$label, ${l10n.reactionCurve}',
+        excludeSemantics: true,
+        onTap: open,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: ControlTap(
+            onTap: open,
+            child: Transform.flip(
+              flipY: falls,
+              child: CustomPaint(
+                size: const Size(36, 18),
+                painter: shown == null
+                    ? null
+                    : EasingTilePainter(curve: shown, theme: t, current: true),
+              ),
             ),
           ),
         ),
@@ -195,6 +215,14 @@ class _HitCurve extends StatelessWidget {
     );
   }
 }
+
+Widget reactionHeld(bool held, Widget child) => ExcludeFocus(
+      excluding: held,
+      child: IgnorePointer(
+        ignoring: held,
+        child: Opacity(opacity: held ? 0.4 : 1, child: child),
+      ),
+    );
 
 class ReactionNumber extends StatelessWidget {
   final ReactionDial dial;
@@ -213,6 +241,7 @@ class ReactionNumber extends StatelessWidget {
         speed: dial.speed,
         decimals: dial.decimals,
         suffix: dial.suffix,
+        stageLive: dial.live,
         onChanged: (v) => onChanged(v.toDouble()),
       );
 }
@@ -236,6 +265,8 @@ class ReactionColours extends StatefulWidget {
 
 class _ReactionColoursState extends State<ReactionColours> {
   (int, PickedColour)? _staged;
+  final _pickers = List.generate(
+      _mostColours, (_) => GlobalKey<ColourPickerTapState>());
 
   void _put(int at, PickedColour to) {
     setState(() => _staged = null);
@@ -251,6 +282,21 @@ class _ReactionColoursState extends State<ReactionColours> {
         position: where,
         width: 150,
         rows: (close) => [
+          for (final (id, label, to) in [
+            ('earlier', l10n.reactionColourEarlier, at - 1),
+            ('later', l10n.reactionColourLater, at + 1),
+          ])
+            MenuRow(
+              key: ValueKey<String>('${widget.keyPrefix}-colour-$id'),
+              enabled: to >= 0 && to < widget.colours.length,
+              onPressed: () {
+                close(null);
+                _move(at, to > at ? to + 1 : to);
+              },
+              child: MenuLabel(label,
+                  enabled: to >= 0 && to < widget.colours.length),
+            ),
+          const MenuDivider(),
           MenuRow(
             key: ValueKey<String>('${widget.keyPrefix}-colour-remove'),
             enabled: widget.colours.length > 1,
@@ -264,21 +310,47 @@ class _ReactionColoursState extends State<ReactionColours> {
         ],
       );
 
+  KeyEventResult _onKey(BuildContext chip, int at, KeyEvent event) {
+    final key = event.logicalKey;
+    final asks = key == LogicalKeyboardKey.contextMenu ||
+        key == LogicalKeyboardKey.f10 &&
+            HardwareKeyboard.instance.isShiftPressed;
+    final box = chip.findRenderObject();
+    if (event is! KeyDownEvent || !asks || box is! RenderBox) {
+      return KeyEventResult.ignored;
+    }
+    _menu(at, box.localToGlobal(Offset(0, box.size.height)));
+    return KeyEventResult.handled;
+  }
+
   Widget _chip(int at) {
     final c = widget.colours[at];
     final now = switch (_staged) {
       (final i, final to) when i == at => to,
       _ => PickedColour(c.r, c.g, c.b),
     };
-    final chip = ColourSwatchButton(
-      key: ValueKey<String>('${widget.keyPrefix}-colour-$at'),
-      colour: now.clipped,
-      initial: now,
-      scale: ColourScale.unit,
-      linear: true,
-      rowMenu: true,
-      onPreview: (to) => setState(() => _staged = (at, to)),
-      onPicked: (to) => _put(at, to),
+    Widget swatch([GlobalKey<ColourPickerTapState>? picker]) =>
+        ColourSwatchButton(
+          key: ValueKey<String>('${widget.keyPrefix}-colour-$at'),
+          picker: picker,
+          colour: now.clipped,
+          initial: now,
+          scale: ColourScale.unit,
+          linear: true,
+          rowMenu: true,
+          onPreview: (to) => setState(() => _staged = (at, to)),
+          onPicked: (to) => _put(at, to),
+        );
+    final chip = Semantics(
+      button: true,
+      label: '${l10n.reactionColours}, ${at + 1}',
+      value: '#${formatHex(now.onScreen.clipped)}',
+      child: ControlTap(
+        onTap: () => _pickers[at].currentState?.open(),
+        onSecondaryTapUp:
+            widget.one ? null : (d) => _menu(at, d.globalPosition),
+        child: swatch(_pickers[at]),
+      ),
     );
     if (widget.one) return chip;
     return DragTarget<int>(
@@ -287,12 +359,14 @@ class _ReactionColoursState extends State<ReactionColours> {
           _move(d.data, d.data < at ? at + 1 : at),
       builder: (context, over, _) => Opacity(
         opacity: over.isEmpty ? 1 : 0.5,
-        child: GestureDetector(
-          onSecondaryTapUp: (d) => _menu(at, d.globalPosition),
+        child: Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onKeyEvent: (_, event) => _onKey(context, at, event),
           child: Draggable<int>(
             data: at,
             maxSimultaneousDrags: 1,
-            feedback: IgnorePointer(child: chip),
+            feedback: IgnorePointer(child: swatch()),
             child: chip,
           ),
         ),

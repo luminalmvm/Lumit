@@ -749,8 +749,9 @@ impl Eval<'_> {
                 subs.push((NodeRef::Driver(node), ParamId::new(socket), v));
             }
         }
-        let context = self.context_at(t);
-        let own = crate::reactions::live::own(self.graph, self.stack, &context, inst, t);
+        let own = crate::reactions::live::adds(self.graph, inst)
+            .then(|| self.context_at(t))
+            .and_then(|on| crate::reactions::live::own(self.graph, self.stack, &on, inst, t));
         if let Some((socket, v)) = own {
             subs.push((NodeRef::Driver(node), ParamId::new(socket), v));
         }

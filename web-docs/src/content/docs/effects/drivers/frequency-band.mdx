@@ -22,8 +22,8 @@ reads the layer's time.
 
 Every value is worked out from the start of the sound, so scrubbing and exporting give the
 same numbers. A sound is read the first time a wire asks for it, and only the layer or clip
-**Source** names. A layer's and a clip's [audio effects](/use/audio/#audio-effects) are not
-heard.
+**Source** names. [Audio effects](/use/audio/#audio-effects) are heard, except when it drives
+an audio effect or a Volume, which hears the sound before them.
 
 **Drive with ▸ Audio reaction** adds one with the rest of the boxes a reaction needs. See
 [Audio reactions](/use/effects/#audio-reactions), whose window sets the range over a live
@@ -58,7 +58,7 @@ In the Effect Controls panel:
 - **Source**: **This comp** hears the mix through the master fader. **Layer** and **Clip**
   hear one layer or one clip before the master fader. This comp reads every sound in the
   composition, so naming a layer is quicker.
-- **Audio**: the layer **Layer** and **Clip** listen to.
+- **Audio**: the layer **Layer** and **Clip** listen to. It is heard even when it is muted.
 - **Clip**: the clip **Clip** listens to.
 - **From** and **To**: the range, in hertz. A kick sits around 40 to 120, a voice around 300
   to 3000 and a hi-hat above 6000.

@@ -220,7 +220,7 @@ mod tests {
     fn a_visualiser_fits_a_tall_frame() {
         let text = &visualisers()[0].1;
         let mut effects = crate::preset::from_json(text).unwrap().effects;
-        crate::fx::particle_presets::fit(text, &mut effects, (1080, 1920), (1080, 1920));
+        crate::fx::particle_presets::fit(text, &mut effects, (1080, 1920), [1080.0, 1920.0]);
         let at = |id: &str| effects[0].float_at(id, 0.0).unwrap();
         assert!((at("from_x") - 135.0).abs() < 1.0, "{}", at("from_x"));
         assert!((at("to_x") - 945.0).abs() < 1.0, "{}", at("to_x"));

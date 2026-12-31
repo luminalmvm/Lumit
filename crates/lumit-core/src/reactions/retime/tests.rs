@@ -253,3 +253,19 @@ fn a_stretched_clip_gives_back_the_stretched_clip() {
         }
     }
 }
+
+#[test]
+fn a_copied_retime_reaction_hears_the_copy() {
+    let mut comp = scene();
+    let sound = footage(&mut comp, None);
+    let layer = footage(&mut comp, None);
+    let hears = Change::React(Reaction::Gate, Hearing::Layer(sound.id));
+    let made = baked(&changed(&layer, &comp, hears), &comp, &layer);
+    let copies = crate::edits::identity::layers(&[&sound, &made]);
+    let heard = |layer: &Layer| {
+        let nodes = Recipe::of(layer).unwrap().graph.nodes;
+        nodes.iter().find_map(|n| n.layer_ref("audio"))
+    };
+    assert_eq!(heard(&made), Some(sound.id));
+    assert_eq!(heard(&copies[1]), Some(copies[0].id));
+}

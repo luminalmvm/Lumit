@@ -37,7 +37,7 @@
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use crate::mix::jobs::AudioJob;
 use lumit_audio::beat::BandAnalysis;
@@ -114,8 +114,6 @@ pub struct DocumentAudio<'a> {
     /// frame, and only when something actually asks for the mix.
     jobs: std::sync::OnceLock<Arc<Vec<crate::mix::jobs::AudioJob>>>,
     strips: Mutex<Vec<ranges::Strip>>,
-    racked: Mutex<Vec<(racked::Strip, racked::Slot)>>,
-    named: Mutex<Vec<(Uuid, Arc<Vec<AudioJob>>)>>,
 }
 
 impl<'a> DocumentAudio<'a> {
@@ -133,8 +131,6 @@ impl<'a> DocumentAudio<'a> {
             pre_duck: false,
             jobs: std::sync::OnceLock::new(),
             strips: Mutex::default(),
-            racked: Mutex::default(),
-            named: Mutex::default(),
         }
     }
 
@@ -166,14 +162,21 @@ impl<'a> DocumentAudio<'a> {
         self.jobs.get_or_init(|| {
             let mut jobs =
                 crate::headless::AudioJobsBuilder::folded().audio_jobs(self.doc, self.comp);
-            self.before_ducks(&mut jobs);
+            if self.pre_duck {
+                for job in &mut jobs {
+                    job.driven = None;
+                    for c in &mut job.carriers {
+                        c.driven = None;
+                    }
+                }
+            }
             Arc::new(jobs)
         })
     }
 
     fn analysed(&self, layer: Option<Uuid>, clip: Option<Uuid>) -> Option<Arc<BandAnalysis>> {
         let key = (
-            self.print(&self.jobs_of(layer).iter().collect::<Vec<_>>(), true),
+            fingerprint(self.doc, self.comp, self.jobs(), true),
             self.pre_duck,
             layer,
             clip,
@@ -189,9 +192,10 @@ impl<'a> DocumentAudio<'a> {
         }
         // The lock is let go for the mixdown, as it is for a decode.
         let frames = (self.comp.duration.0.to_f64() * f64::from(TAP_RATE)).round() as i64;
-        let held = self.jobs_of(layer);
-        let jobs = filtered(&held, layer, clip);
-        let analysed = self.analyse((layer, clip), &jobs, frames).map(Arc::new);
+        let jobs = self.filtered(layer, clip);
+        let analysed = self
+            .analyse(&jobs, layer.is_none() && clip.is_none(), frames)
+            .map(Arc::new);
         if let Ok(mut cache) = ANALYSED.lock() {
             let touched = TOUCH.fetch_add(1, Ordering::Relaxed);
             cache.insert(key, (touched, analysed.clone()));
@@ -222,48 +226,91 @@ impl<'a> DocumentAudio<'a> {
 }
 
 impl DocumentAudio<'_> {
-    fn before_ducks(&self, jobs: &mut [AudioJob]) {
-        if !self.pre_duck {
-            return;
-        }
-        for job in jobs {
-            racked::without_racks(job);
-            job.driven = None;
-            for c in &mut job.carriers {
-                c.driven = None;
-            }
-        }
+    fn filtered(&self, layer: Option<Uuid>, clip: Option<Uuid>) -> Vec<&AudioJob> {
+        self.jobs()
+            .iter()
+            .filter(|job| {
+                layer.is_none_or(|id| job.layer == id) && clip.is_none_or(|id| job.clip == Some(id))
+            })
+            .collect()
     }
 
-    fn jobs_of(&self, layer: Option<Uuid>) -> Arc<Vec<AudioJob>> {
-        let bused = self.comp.layers.iter().any(|l| l.is_bus());
-        let Some(layer) = layer.filter(|_| bused) else {
-            return Arc::clone(self.jobs());
-        };
-        let held = || self.named.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, jobs)) = held().iter().find(|(id, _)| *id == layer) {
-            return Arc::clone(jobs);
-        }
-        let mut jobs = crate::headless::AudioJobsBuilder::heard_out_of(self.doc, self.comp, layer);
-        self.before_ducks(&mut jobs);
-        let jobs = Arc::new(jobs);
-        held().push((layer, Arc::clone(&jobs)));
-        jobs
-    }
-
-    fn analyse(
-        &self,
-        strip: racked::Strip,
-        jobs: &[&AudioJob],
-        frames: i64,
-    ) -> Option<BandAnalysis> {
+    fn analyse(&self, jobs: &[&AudioJob], master: bool, frames: i64) -> Option<BandAnalysis> {
         if jobs.is_empty() || frames <= 0 {
             return None;
         }
-        let heard = std::cell::Cell::new(false);
-        let mono = self.blocks(strip, jobs, (0, frames), &heard).flatten();
+        let block = lumit_audio::stream::BLOCK_SECONDS * TAP_RATE as usize;
+        let mut heard = false;
+        let mono = (0..frames).step_by(block).flat_map(|first| {
+            let last = first.saturating_add(block as i64).min(frames);
+            match self.sum(jobs, master, first, last) {
+                Some(samples) => {
+                    heard = true;
+                    lumit_audio::mix::downmix_to_mono(&samples)
+                }
+                None => vec![0.0; (last - first) as usize],
+            }
+        });
         let result = lumit_audio::beat::analyse_band_samples(mono, TAP_RATE);
-        heard.get().then_some(result)
+        heard.then_some(result)
+    }
+
+    /// The comp's mix over output frames `[first, last)` at [`TAP_RATE`], or
+    /// the part one strip, or one clip of one strip, adds: the jobs placed at
+    /// their gains, summed through the master fader. `None` where nothing
+    /// sounds.
+    ///
+    /// Each clip is clipped to the window **before** its Volume is baked, so a
+    /// five-minute track costs a window's arithmetic per frame rather than a
+    /// track's.
+    fn sum(&self, jobs: &[&AudioJob], master: bool, first: i64, last: i64) -> Option<Vec<f32>> {
+        let window = usize::try_from(last.checked_sub(first)?).ok()?;
+        if window == 0 {
+            return None;
+        }
+        let sound = |job: &AudioJob| crate::mix::waveform::source(&job.sound);
+        let pieces = if CACHE_ONLY.get() {
+            crate::mix::window::decoded_pieces(jobs, first, last, TAP_RATE, &sound)?
+        } else {
+            crate::mix::window::pieces(jobs, first, last, TAP_RATE, &sound)
+        };
+        let placed: Vec<_> = pieces.iter().map(|p| p.placed(first)).collect();
+        if placed.is_empty() {
+            return None;
+        }
+        // The whole mix goes through the comp's master fader, as a listener
+        // hears it. One layer or one clip is heard as its own strip, ahead of
+        // the master, so a trim on the sum never moves a driver told to hear it.
+        if !master {
+            return Some(lumit_audio::mix::sum_stereo(&placed, window));
+        }
+        if self.comp.master_keys.is_none() {
+            return Some(lumit_audio::mix::mix_stereo_at(
+                &placed,
+                window,
+                lumit_audio::mix::db_to_gain(self.comp.master_volume_db),
+            ));
+        }
+        const STRIDE: usize = TAP_RATE as usize / 100;
+        let level = self.comp.master_level();
+        let gain = |frame: usize| {
+            let t = (first + frame as i64) as f64 / f64::from(TAP_RATE);
+            lumit_audio::mix::db_to_gain(level.value_at(t))
+        };
+        let mut mixed = lumit_audio::mix::sum_stereo(&placed, window);
+        for (step, run) in mixed.chunks_mut(STRIDE * 2).enumerate() {
+            let (a, b) = (gain(step * STRIDE), gain((step + 1) * STRIDE));
+            for (i, frame) in run.chunks_mut(2).enumerate() {
+                let g = a + (b - a) * i as f32 / STRIDE as f32;
+                for s in frame {
+                    *s = (*s * g).clamp(
+                        -lumit_audio::mix::MASTER_CEILING,
+                        lumit_audio::mix::MASTER_CEILING,
+                    );
+                }
+            }
+        }
+        Some(mixed)
     }
 }
 
@@ -318,8 +365,8 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
             ((centre + half) * rate).ceil() as i64,
         );
         let mixed = self.sum(
-            (layer, clip),
-            &filtered(&self.jobs_of(layer), layer, clip),
+            &self.filtered(layer, clip),
+            layer.is_none() && clip.is_none(),
             first,
             last,
         )?;
@@ -400,43 +447,31 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
     }
 }
 
-fn filtered(jobs: &[AudioJob], layer: Option<Uuid>, clip: Option<Uuid>) -> Vec<&AudioJob> {
-    jobs.iter()
-        .filter(|job| {
-            layer.is_none_or(|id| job.layer == id) && clip.is_none_or(|id| job.clip == Some(id))
-        })
-        .collect()
-}
-
-fn routed(comp: &Composition) -> Option<u64> {
-    comp.layers.iter().any(|l| l.is_bus()).then(|| {
-        let mut h = blake3::Hasher::new();
-        for l in &comp.layers {
-            let desk = (l.switches.audible, l.switches.solo, &l.audio_routes);
-            let fader = (&l.volume_db, &l.pan, l.audio_gain_db, &l.start_offset);
-            h.update(format!("{:?}", (l.id, desk, fader, &l.graph)).as_bytes());
-        }
-        let mut first = [0u8; 8];
-        first.copy_from_slice(&h.finalize().as_bytes()[..8]);
-        u64::from_le_bytes(first)
+#[must_use]
+pub fn mix_fingerprint(doc: &Arc<Document>, comp: &Composition) -> u64 {
+    held::fingerprint(doc, comp, None, || {
+        let (jobs, files) = crate::headless::AudioJobsBuilder::folded_with_files(doc, comp);
+        (fingerprint(doc, comp, &jobs, true), files)
     })
 }
 
 #[must_use]
-pub fn mix_fingerprint(doc: &Arc<Document>, comp: &Composition) -> u64 {
-    held::fingerprint(doc, comp, || {
-        let (jobs, files) = crate::headless::AudioJobsBuilder::folded_with_files(doc, comp);
-        let mix = fingerprint(doc, comp, jobs.iter(), true);
-        (routed(comp).map_or(mix, |routes| mix ^ routes), files)
+pub fn heard_fingerprint(doc: &Arc<Document>, comp: &Composition, layer: Option<Uuid>) -> u64 {
+    held::fingerprint(doc, comp, Some(layer), || {
+        let (jobs, files) = crate::headless::AudioJobsBuilder::heard(doc, comp, layer);
+        (racked::fingerprint(doc, comp, layer, &jobs), files)
     })
 }
 
-fn fingerprint<'j>(
-    doc: &Arc<Document>,
-    comp: &Composition,
-    jobs: impl Iterator<Item = &'j AudioJob> + Clone,
-    master: bool,
-) -> u64 {
+fn feed_ears(h: &mut blake3::Hasher, driven: &crate::mix::jobs::DrivenVolume, alone: bool) {
+    let Some(comp) = driven.doc.comp(driven.comp) else {
+        return;
+    };
+    let tap = DocumentAudio::pre_duck(&driven.doc, comp, 0.0);
+    racked::feed_ears(h, &tap, &driven.graph, alone);
+}
+
+fn fingerprint(doc: &Arc<Document>, comp: &Composition, jobs: &[AudioJob], master: bool) -> u64 {
     let mut h = blake3::Hasher::new();
     if master {
         h.update(&comp.master_volume_db.to_bits().to_le_bytes());
@@ -446,7 +481,7 @@ fn fingerprint<'j>(
     }
     let mut sources = DefaultHasher::new();
     comp.duration.0.hash(&mut sources);
-    for job in jobs.clone() {
+    for job in jobs {
         job.sound.hash(&mut sources);
         h.update(job.layer.as_bytes());
         if let Some(clip) = job.clip {
@@ -482,6 +517,10 @@ fn fingerprint<'j>(
         for wired in job.carriers.iter().filter_map(|c| c.driven.as_ref()) {
             h.update(format!("{:?}", wired.graph).as_bytes());
         }
+        let carried = job.carriers.iter().filter_map(|c| c.driven.as_ref());
+        for driven in job.driven.iter().chain(carried) {
+            feed_ears(&mut h, driven, !master);
+        }
         let buses = job.carriers.iter().filter_map(|c| c.retime.as_ref());
         for bus in buses.clone() {
             for v in [bus.zero_s, bus.span.0, bus.span.1] {
@@ -500,8 +539,7 @@ fn fingerprint<'j>(
         }
     }
     h.update(&sources.finish().to_le_bytes());
-    racked::hash(jobs.clone(), &mut h);
-    if jobs.clone().any(AudioJob::expressed) {
+    if jobs.iter().any(crate::mix::jobs::AudioJob::expressed) {
         h.update(&project_digest(doc));
     }
     let mut first = [0u8; 8];
@@ -815,15 +853,11 @@ mod tests {
         let doc = Arc::new(layer);
         let comp = doc.comp(inner).expect("comp");
         let tap = DocumentAudio::new(&doc, comp, 2.0);
-        let jobs = filtered(tap.jobs(), None, None);
-        let full = tap
-            .sum((None, None), &jobs, 0, i64::from(TAP_RATE) * 5)
-            .unwrap();
+        let jobs = tap.filtered(None, None);
+        let full = tap.sum(&jobs, true, 0, i64::from(TAP_RATE) * 5).unwrap();
         let from = 2 * TAP_RATE as usize - 731;
         let to = from + 6000;
-        let window = tap
-            .sum((None, None), &jobs, from as i64, to as i64)
-            .unwrap();
+        let window = tap.sum(&jobs, true, from as i64, to as i64).unwrap();
         assert!(window == full[from * 2..to * 2]);
         let mono = lumit_audio::mix::downmix_to_mono(&full);
         let bands = lumit_audio::beat::analyse_bands(&mono, TAP_RATE);

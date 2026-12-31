@@ -8,6 +8,7 @@ pub enum BandRange<'a> {
     Moving {
         until: f64,
         at: &'a dyn Fn(f64) -> (f64, f64),
+        named: Option<u64>,
     },
 }
 
@@ -97,9 +98,16 @@ impl Walk {
     }
 }
 
-type Run = ([u64; 4], Arc<[Walk]>);
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Shaped {
+    Still([u64; 4]),
+    Keyed(u64),
+}
 
-const MOST_RUNS: usize = 4;
+type Run = (Shaped, Arc<[Walk]>);
+
+const EVERY: usize = 64;
+const MOST_RUNS: usize = 16;
 
 #[derive(Debug, Clone, Default)]
 pub struct Runs(Arc<Mutex<Vec<Run>>>);
@@ -117,12 +125,8 @@ impl BandTrack {
 
     #[must_use]
     pub fn bytes(&self) -> usize {
-        let runs = self.runs.0.lock().unwrap_or_else(PoisonError::into_inner);
-        std::mem::size_of_val::<[f32]>(&self.db)
-            + runs
-                .iter()
-                .map(|(_, run)| std::mem::size_of_val::<[Walk]>(run))
-                .sum::<usize>()
+        let run = self.db.len().div_ceil(EVERY) * std::mem::size_of::<Walk>();
+        std::mem::size_of_val::<[f32]>(&self.db) + MOST_RUNS * run
     }
 
     fn time(&self, i: usize) -> f64 {
@@ -137,27 +141,49 @@ impl BandTrack {
         }
     }
 
-    fn run(&self, shape: Shape) -> Arc<[Walk]> {
-        let key = [shape.floor, shape.ceiling, shape.threshold, shape.decay].map(f64::to_bits);
-        let mut runs = self.runs.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, run)) = runs.iter().find(|(k, _)| *k == key) {
+    fn walk(
+        &self,
+        walk: &mut Walk,
+        steps: std::ops::Range<usize>,
+        shape_at: &mut dyn FnMut(f64) -> Shape,
+    ) {
+        for i in steps {
+            let t = self.time(i);
+            walk.step(self.first, t, f64::from(self.db[i]), shape_at(t));
+        }
+    }
+
+    fn run(&self, key: Shaped, shape_at: &mut dyn FnMut(f64) -> Shape) -> Arc<[Walk]> {
+        let held = || self.runs.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, run)) = held().iter().find(|(k, _)| *k == key) {
             return Arc::clone(run);
         }
         let mut walk = self.start();
-        let made: Arc<[Walk]> = self
-            .db
-            .iter()
-            .enumerate()
-            .map(|(i, db)| {
-                walk.step(self.first, self.time(i), f64::from(*db), shape);
-                walk
+        let made: Arc<[Walk]> = (0..self.db.len())
+            .step_by(EVERY)
+            .map(|from| {
+                let before = walk;
+                self.walk(&mut walk, from..(from + EVERY).min(self.db.len()), shape_at);
+                before
             })
             .collect();
+        let mut runs = held();
         if runs.len() >= MOST_RUNS {
             runs.remove(0);
         }
         runs.push((key, Arc::clone(&made)));
         made
+    }
+
+    fn held(&self, until: f64, key: Shaped, shape_at: &mut dyn FnMut(f64) -> Shape) -> Reading {
+        if self.nothing(until) {
+            return Reading::default();
+        }
+        let whole = self.whole(until);
+        let from = whole / EVERY;
+        let mut walk = self.run(key, shape_at)[from];
+        self.walk(&mut walk, from * EVERY..whole + 1, shape_at);
+        self.finish(walk, until, shape_at)
     }
 
     fn nothing(&self, until: f64) -> bool {
@@ -205,20 +231,24 @@ pub fn follow(track: &BandTrack, until: f64, shape_at: &mut dyn FnMut(f64) -> Sh
         return Reading::default();
     }
     let mut walk = track.start();
-    for (i, db) in track.db.iter().enumerate().take(track.whole(until) + 1) {
-        let t = track.time(i);
-        walk.step(track.first, t, f64::from(*db), shape_at(t));
-    }
+    track.walk(&mut walk, 0..track.whole(until) + 1, shape_at);
     track.finish(walk, until, shape_at)
 }
 
 #[must_use]
+pub fn follow_keyed(
+    track: &BandTrack,
+    until: f64,
+    named: u64,
+    shape_at: &mut dyn FnMut(f64) -> Shape,
+) -> Reading {
+    track.held(until, Shaped::Keyed(named), shape_at)
+}
+
+#[must_use]
 pub fn follow_still(track: &BandTrack, until: f64, shape: Shape) -> Reading {
-    if track.nothing(until) {
-        return Reading::default();
-    }
-    let walk = track.run(shape)[track.whole(until)];
-    track.finish(walk, until, &mut |_| shape)
+    let key = [shape.floor, shape.ceiling, shape.threshold, shape.decay].map(f64::to_bits);
+    track.held(until, Shaped::Still(key), &mut |_| shape)
 }
 
 const SILENT_DB: f32 = -120.0;

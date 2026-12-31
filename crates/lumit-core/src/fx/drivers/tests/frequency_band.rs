@@ -93,3 +93,50 @@ fn a_keyed_range_is_read_at_each_moment() {
         [1.0, 1.0, 1.0]
     );
 }
+
+struct Kept(BandTrack);
+
+impl AudioTap for Kept {
+    fn samples(&self, _: Uuid, _: f64, _: f64, _: &mut Vec<f32>) -> Option<f64> {
+        None
+    }
+
+    fn band_track(&self, _: &BandWant<'_>) -> Option<BandTrack> {
+        Some(self.0.clone())
+    }
+}
+
+#[test]
+fn keyed_rows_read_the_same_from_a_kept_track_in_any_order() {
+    let mut node = inst("frequency_band");
+    let key = |time: i64, value: f64| Keyframe {
+        time: Rational::new(time, 1).unwrap(),
+        value,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    for p in &mut node.params {
+        let to = match p.id.as_str() {
+            "threshold" => 90.0,
+            "decay" => 1.0,
+            _ => continue,
+        };
+        if let crate::model::EffectValue::Float(v) = &mut p.value {
+            v.animation = Animation::Keyframed(vec![key(0, 10.0 * to / 90.0), key(4, to)]);
+        }
+    }
+    let range = BandRange::Fixed(40.0, 120.0);
+    let want = BandWant {
+        layer: None,
+        clip: None,
+        range,
+    };
+    let kept = Kept(Knocks.band_track(&want).unwrap());
+    for t in [2.1, 0.5, 1.1, 3.0, 1.5, 2.1] {
+        for port in ["level", "gate", "count", "total", "since"] {
+            let context = staged(Vec::new(), LayerGraph::default());
+            let got = driver_out(&node, port, t, context, Some(&kept));
+            assert_eq!(got, read(&node, port, t), "{port} at {t}");
+        }
+    }
+}

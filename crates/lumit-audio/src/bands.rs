@@ -132,62 +132,83 @@ impl Measure {
     }
 }
 
-impl BandSpectrogram {
+pub struct Listener {
+    grid: BandSpectrogram,
+    long: Measure,
+    short: Measure,
+    frame: Vec<f32>,
+    filled: usize,
+    heard: bool,
+}
+
+impl Listener {
     #[must_use]
-    pub fn analyse(mono: impl IntoIterator<Item = f32>, rate: u32) -> Self {
+    pub fn new(rate: u32) -> Self {
         let rate = rate.max(1);
-        let cells = cells(rate);
         let mut planner = RealFftPlanner::<f32>::new();
-        let mut long = Measure::new(&mut planner, LONG);
-        let mut short = Measure::new(&mut planner, SHORT);
-        let (fine, coarse) = (
-            f64::from(rate) / LONG as f64,
-            f64::from(rate) / SHORT as f64,
-        );
-        let mut values = Vec::new();
-        let mut steps = 0;
-        let mut frame = vec![0f32; LONG];
-        let mut filled = LONG / 2;
-        let mut heard = 0usize;
-        let padded = mono
-            .into_iter()
-            .inspect(|_| heard += 1)
-            .chain(std::iter::repeat_n(0.0, LONG / 2));
-        for sample in padded {
-            frame[filled] = sample;
-            filled += 1;
-            if filled < LONG {
-                continue;
-            }
-            filled -= HOP;
-            steps += 1;
-            let middle = &frame[(LONG - SHORT) / 2..(LONG + SHORT) / 2];
-            if frame.iter().all(|v| *v == 0.0) || !long.take(&frame) || !short.take(middle) {
-                values.resize(steps * cells.len(), 0);
-            } else {
-                values.extend(cells.iter().map(|cell| {
-                    pack(if cell.long {
-                        long.between(cell.low, cell.high, fine)
-                    } else {
-                        short.between(cell.low, cell.high, coarse)
-                    })
-                }));
-            }
-            frame.copy_within(HOP.., 0);
-        }
-        if heard == 0 {
-            steps = 0;
-            values.clear();
-        }
-        values.shrink_to_fit();
         Self {
-            rate,
-            cells,
-            steps,
-            values,
+            grid: BandSpectrogram {
+                rate,
+                cells: cells(rate),
+                steps: 0,
+                values: Vec::new(),
+            },
+            long: Measure::new(&mut planner, LONG),
+            short: Measure::new(&mut planner, SHORT),
+            frame: vec![0f32; LONG],
+            filled: LONG / 2,
+            heard: false,
         }
     }
 
+    pub fn hear(&mut self, mono: &[f32]) {
+        self.heard |= !mono.is_empty();
+        let mut rest = mono;
+        while !rest.is_empty() {
+            let (now, later) = rest.split_at(rest.len().min(LONG - self.filled));
+            self.frame[self.filled..self.filled + now.len()].copy_from_slice(now);
+            self.filled += now.len();
+            rest = later;
+            if self.filled == LONG {
+                self.step();
+            }
+        }
+    }
+
+    fn step(&mut self) {
+        let Self {
+            grid, long, short, ..
+        } = self;
+        let rate = f64::from(grid.rate);
+        let (fine, coarse) = (rate / LONG as f64, rate / SHORT as f64);
+        grid.steps += 1;
+        let middle = &self.frame[(LONG - SHORT) / 2..(LONG + SHORT) / 2];
+        if self.frame.iter().all(|v| *v == 0.0) || !long.take(&self.frame) || !short.take(middle) {
+            grid.values.resize(grid.steps * grid.cells.len(), 0);
+        } else {
+            grid.values.extend(grid.cells.iter().map(|cell| {
+                pack(if cell.long {
+                    long.between(cell.low, cell.high, fine)
+                } else {
+                    short.between(cell.low, cell.high, coarse)
+                })
+            }));
+        }
+        self.frame.copy_within(HOP.., 0);
+        self.filled -= HOP;
+    }
+
+    #[must_use]
+    pub fn finish(mut self) -> BandSpectrogram {
+        if self.heard {
+            self.hear(&[0.0; LONG / 2]);
+        }
+        self.grid.values.shrink_to_fit();
+        self.grid
+    }
+}
+
+impl BandSpectrogram {
     #[must_use]
     pub fn steps(&self) -> usize {
         self.steps

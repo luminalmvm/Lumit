@@ -2,11 +2,14 @@
 
 use lumit_core::anim::Property;
 use lumit_core::edits::{new_comp_ops, CompSettings};
+use lumit_core::graph::{Edge, InputRef, LayerGraph, NodeRef, OutputRef};
 use lumit_core::mask::{BezierPath, Vertex};
 use lumit_core::model::{
     Document, EffectValue, LayerKind, LinearColour, ProjectItem, SolidDef, TransformGroup,
 };
 use lumit_core::ops::{apply, Op};
+use lumit_core::sequence::geometry::{PicturePlacement, Sizing};
+use lumit_core::sequence::{Clip, ClipSource};
 use lumit_core::shape::{modifier::ShapeEntry, ShapeItem};
 use lumit_render::headless::HeadlessRenderer;
 use std::sync::Arc;
@@ -216,15 +219,21 @@ fn effect_room_keeps_what_an_effect_moves_past_the_art() {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum On {
+    Solid,
+    Precomp,
+    Clip,
+}
+
 #[test]
-fn a_reactions_transform_keeps_a_solid_past_its_edges() {
+fn a_reactions_transform_keeps_a_picture_past_its_edges() {
     if HeadlessRenderer::shared().is_err() {
         lumit_gpu::no_adapter();
         return;
     }
-    let grown = |marked: bool| {
+    let grown = |on: On, marked: bool| {
         let (mut doc, comp) = solid_scene();
-        let layer = &mut doc.comp_mut(comp).unwrap().layers[0];
         let mut transform = lumit_core::fx::builtins::instantiate("transform").unwrap();
         for p in &mut transform.params {
             let value = match p.id.as_str() {
@@ -238,19 +247,75 @@ fn a_reactions_transform_keeps_a_solid_past_its_edges() {
             let key = lumit_core::reactions::ROOM_KEY.to_owned();
             transform.extra.insert(key, true.into());
         }
-        layer.effects = vec![transform];
+        let small = CompSettings {
+            width: 80,
+            height: 80,
+            ..CompSettings::default()
+        };
+        let (inner, ops) = new_comp_ops(&doc, small, None);
+        for op in &ops {
+            apply(&mut doc, op).unwrap();
+        }
+        let mut full = doc.comp(comp).unwrap().layers[0].clone();
+        for p in [
+            &mut full.transform.position_x,
+            &mut full.transform.position_y,
+        ] {
+            *p = Property::fixed(40.0);
+        }
+        doc.comp_mut(inner).unwrap().layers.insert(0, full);
+        let layer = &mut doc.comp_mut(comp).unwrap().layers[0];
+        match on {
+            On::Solid => layer.effects = vec![transform],
+            On::Precomp => {
+                layer.kind = LayerKind::Precomp { comp: inner };
+                layer.effects = vec![transform];
+            }
+            On::Clip => {
+                let r = |n: i64| lumit_core::time::Rational::new(n, 1).unwrap();
+                let source = ClipSource::Comp(inner);
+                let mut clip = Clip::new(source, r(0), r(1), r(0), r(1));
+                let frame = (f64::from(SIZE), f64::from(SIZE));
+                let placed = PicturePlacement::new((80.0, 80.0), frame, Sizing::Original);
+                clip.placement = Some(Box::new(placed));
+                let still = lumit_core::fx::builtins::instantiate("math").unwrap();
+                clip.graph = Some(Box::new(LayerGraph {
+                    edges: vec![Edge {
+                        from: OutputRef::Driver {
+                            node: still.id,
+                            port: "value".into(),
+                        },
+                        to: InputRef::Param {
+                            node: NodeRef::Effect(transform.id),
+                            port: "rotation".into(),
+                        },
+                    }],
+                    nodes: vec![still],
+                    ..Default::default()
+                }));
+                clip.effects = vec![transform];
+                layer.kind = LayerKind::Sequence {
+                    clips: vec![clip].into(),
+                };
+                layer.transform = TransformGroup::default();
+            }
+        }
         lit(doc, comp, 0).unwrap()
     };
-    assert_eq!(grown(false), (120, 120, 199, 199));
-    let (left, top, right, bottom) = grown(true);
-    for (edge, at) in [(left, 100), (top, 100), (right, 219), (bottom, 219)] {
-        assert!(edge.abs_diff(at) <= 1, "{left} {top} {right} {bottom}");
+    for on in [On::Solid, On::Precomp, On::Clip] {
+        assert_eq!(grown(on, false), (120, 120, 199, 199), "{on:?}");
+        let (left, top, right, bottom) = grown(on, true);
+        for (edge, at) in [(left, 100), (top, 100), (right, 219), (bottom, 219)] {
+            assert!(
+                edge.abs_diff(at) <= 1,
+                "{on:?} {left} {top} {right} {bottom}"
+            );
+        }
     }
 }
 
 #[test]
 fn a_wire_on_a_stroke_draws_it_wider_around_the_same_middle() {
-    use lumit_core::graph::{Edge, InputRef, NodeRef, OutputRef};
     use lumit_core::reactions::shapes;
     if HeadlessRenderer::shared().is_err() {
         lumit_gpu::no_adapter();

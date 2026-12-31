@@ -44,7 +44,9 @@ use crate::fx::{
     registry::Signature, schema::EffectSchema, schema::EnabledCond, schema::EnabledWhen,
     schema::Port, schema::PortType,
 };
+use crate::model::{EffectInstance, EffectValue};
 use lumit_fx_macros::Effect;
+use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
@@ -114,6 +116,13 @@ pub const AUDIO_LEVEL_ENABLED_WHEN: &[EnabledWhen] = &[
 ];
 
 pub const LISTENERS: [&str; 3] = ["audio_level", "beat_trigger", "frequency_band"];
+
+#[must_use]
+pub fn heard_by(node: &EffectInstance) -> Option<Uuid> {
+    let whole = matches!(node.param("source"),
+        Some(EffectValue::Choice(source)) if *source == SOURCE_THIS_COMP);
+    node.layer_ref("audio").filter(|_| !whole)
+}
 
 pub const SOURCE_OPTIONS: [&str; 3] = ["This comp", "Layer", "Clip"];
 pub const SOURCE_THIS_COMP: u32 = 0;

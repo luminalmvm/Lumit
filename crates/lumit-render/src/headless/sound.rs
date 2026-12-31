@@ -126,25 +126,6 @@ impl AudioJobsBuilder {
         }
     }
 
-    pub(crate) fn heard_out_of(
-        doc: &Arc<Document>,
-        comp: &Composition,
-        layer: Uuid,
-    ) -> Vec<AudioJob> {
-        let mut builder = Self {
-            end: Some(layer),
-            ..Self::folded()
-        };
-        let mut jobs = builder.audio_jobs(doc, comp);
-        for job in &mut jobs {
-            if job.layer != layer {
-                job.layer = layer;
-                job.clip = None;
-            }
-        }
-        jobs
-    }
-
     pub(crate) fn folded_with_files(
         doc: &Arc<Document>,
         comp: &Composition,
@@ -156,12 +137,48 @@ impl AudioJobsBuilder {
             asked: Some(Default::default()),
             ..Self::folded()
         };
-        let mut jobs = builder.audio_jobs(doc, comp);
-        if comp.layers.iter().any(lumit_core::model::Layer::is_bus) {
-            builder.fold = false;
-            jobs.extend(builder.audio_jobs(doc, comp));
+        let jobs = builder.audio_jobs(doc, comp);
+        (jobs, builder.asked)
+    }
+
+    pub(crate) fn heard(
+        doc: &Arc<Document>,
+        comp: &Composition,
+        layer: Option<Uuid>,
+    ) -> (
+        Vec<AudioJob>,
+        Option<std::collections::HashSet<SoundSource>>,
+    ) {
+        let mut builder = Self {
+            asked: Some(Default::default()),
+            heard: layer,
+            end: layer,
+            ..Self::folded()
+        };
+        let mut jobs = builder.jobs(doc, comp);
+        for job in &mut jobs {
+            if let Some(layer) = layer.filter(|id| job.layer != *id) {
+                (job.layer, job.clip) = (layer, None);
+            }
+        }
+        let mut rows = comp.layers.iter();
+        if rows.any(|l| !l.audio_routes.sidechains.is_empty()) {
+            (builder.fold, builder.end) = (false, None);
+            builder.jobs(doc, comp);
         }
         (jobs, builder.asked)
+    }
+
+    pub(crate) fn on_desk(
+        doc: &Arc<Document>,
+        comp: &Composition,
+        layer: Option<Uuid>,
+    ) -> Vec<AudioJob> {
+        let mut builder = Self {
+            heard: layer,
+            ..Self::default()
+        };
+        builder.jobs(doc, comp)
     }
 
     pub fn audio_jobs(&mut self, doc: &Arc<Document>, comp: &Composition) -> Vec<AudioJob> {

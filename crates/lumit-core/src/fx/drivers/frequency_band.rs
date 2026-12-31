@@ -1,5 +1,6 @@
 pub mod track;
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 use crate::anim::Animation;
@@ -15,7 +16,7 @@ use crate::group::retime::GroupClocks;
 use crate::model::EffectValue;
 use lumit_fx_macros::Effect;
 
-use track::{follow, follow_still, BandRange, BandWant, Reading, Shape};
+use track::{follow, follow_keyed, follow_still, BandRange, BandWant, Reading, Shape};
 
 pub const MATCH_NAME: &str = "frequency_band";
 
@@ -184,6 +185,27 @@ fn reading(cx: &DriverCx<'_>, p: &FrequencyBand) -> (Reading, f64) {
         let (a, b) = (row(0, t), row(1, t));
         (a.min(b), a.max(b))
     };
+    let frame = 1.0 / comp.frame_rate.fps().max(1.0);
+    let named = |rows: std::ops::Range<usize>| {
+        let mut h = DefaultHasher::new();
+        for v in [start, delay, frame] {
+            v.to_bits().hash(&mut h);
+        }
+        for i in rows {
+            let (id, value) = (MOVING_ROWS[i], typed[i]);
+            match cx.inst.param(id) {
+                Some(EffectValue::Float(v)) if moving[i] => {
+                    if v.animation.has_expression() {
+                        return None;
+                    }
+                    format!("{:?}", v.animation).hash(&mut h);
+                }
+                _ if (cx.sample_input)(id, lt).is_some() => return None,
+                _ => value.to_bits().hash(&mut h),
+            }
+        }
+        retimed.is_none().then(|| h.finish())
+    };
     let want = BandWant {
         layer,
         clip,
@@ -191,6 +213,7 @@ fn reading(cx: &DriverCx<'_>, p: &FrequencyBand) -> (Reading, f64) {
             BandRange::Moving {
                 until: now - delay,
                 at: &range,
+                named: named(0..2),
             }
         } else {
             let (low, high) = range(now);
@@ -206,19 +229,21 @@ fn reading(cx: &DriverCx<'_>, p: &FrequencyBand) -> (Reading, f64) {
         threshold: row(4, t) / 100.0,
         decay: row(5, t),
     };
-    let still = shape(now);
-    let frame = 1.0 / comp.frame_rate.fps().max(1.0);
-    let mut held = (f64::NEG_INFINITY, still);
     let found = if moving[2..].contains(&true) {
-        follow(&track, now - delay, &mut |t| {
-            if t >= held.0 + frame {
-                let at = ((t + delay) / frame + 1e-6).floor() * frame - delay;
-                held = (at, shape(at));
+        let mut held = (f64::NAN, shape(now));
+        let mut on_frame = |t: f64| {
+            let at = ((t + delay) / frame + 1e-6).floor();
+            if at != held.0 {
+                held = (at, shape(at * frame - delay));
             }
             held.1
-        })
+        };
+        match named(2..6) {
+            Some(name) => follow_keyed(&track, now - delay, name, &mut on_frame),
+            None => follow(&track, now - delay, &mut on_frame),
+        }
     } else {
-        follow_still(&track, now - delay, still)
+        follow_still(&track, now - delay, shape(now))
     };
     let since = found
         .opened

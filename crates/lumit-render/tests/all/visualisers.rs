@@ -16,7 +16,7 @@ const RATE: u32 = 48_000;
 const KICKS: [f64; 3] = [0.5, 1.0, 1.5];
 
 fn beat() -> PathBuf {
-    let path = std::env::temp_dir().join("lumit-visualiser-beat.wav");
+    let path = std::env::temp_dir().join(format!("lumit-visualiser-{}.wav", Uuid::now_v7()));
     let frames = RATE * 2;
     let data = frames * 2;
     let mut bytes = Vec::with_capacity(44 + data as usize);
@@ -75,7 +75,7 @@ fn scene(text: &str, sound: Option<&PathBuf>, (w, h): (u32, u32)) -> (Arc<Docume
     let mut solid = base_layer("Solid".into(), LayerKind::Solid { def }, span, place);
     let wiring = lumit_core::preset::from_json(text).unwrap().wiring.unwrap();
     let mut set = lumit_core::preset::group_instantiated(&wiring, [0.0, 0.0]);
-    lumit_core::fx::particle_presets::fit(text, &mut set.effects, (w, h), (w, h));
+    lumit_core::fx::particle_presets::fit(text, &mut set.effects, (w, h), [w, h].map(f64::from));
     solid.effects = set.effects;
     solid.graph.nodes = set.nodes;
     solid.graph.edges = set.edges;
@@ -123,8 +123,8 @@ fn every_visualiser_answers_the_kick() {
     let path = beat();
     let out = std::env::var_os("LUMIT_VISUALISER_OUT").map(PathBuf::from);
     for (name, text, _) in visualisers() {
-        let (doc, comp) = scene(&text, Some(&path), (1920, 1080));
-        let (quiet, silent) = scene(&text, None, (1920, 1080));
+        let (doc, comp) = scene(&text, Some(&path), (960, 540));
+        let (quiet, silent) = scene(&text, None, (960, 540));
         let fps = doc.comp(comp).unwrap().frame_rate.fps();
         let at = |secs: f64| (secs * fps).round() as u64;
         let frame = |r: &mut HeadlessRenderer, doc: &Arc<Document>, comp, secs| {
@@ -147,4 +147,5 @@ fn every_visualiser_answers_the_kick() {
         assert!(light(&hit) > light(&before) * 1.1, "{name}");
         assert!(light(&hit) > light(&none) * 1.2, "{name}");
     }
+    let _ = std::fs::remove_file(path);
 }

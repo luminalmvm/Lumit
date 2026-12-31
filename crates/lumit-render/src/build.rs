@@ -3109,6 +3109,7 @@ fn comp_walk(
                             let frame = lp.map_or((0, None), |p| (p.source_frame, p.blend));
                             extras(own, (lt, frame_lt), Some(own), frame)
                                 .onto(d, resolve(own, lt, &[]));
+                            room::give(comp, own, d);
                             if let Some(lp) = lp {
                                 let (w, h) = (lp.width, lp.height);
                                 let temporal = lp.temporal.iter();
@@ -3842,6 +3843,7 @@ fn comp_walk(
                 (source_frame, plane_blend(pixels_by_layer, layer.id)),
             )
             .onto(d, resolve(inner, lt, &[]));
+            room::give(comp, inner, d);
             if let Some(lp) = pixels_by_layer.get(&layer.id) {
                 d.neighbours = lp
                     .temporal
@@ -3954,8 +3956,15 @@ fn comp_walk(
         let placed = lift(drawn(layer, lt, &context));
         let pre = parent_world_placement(comp, layer, t_comp, context.clone());
         let texels = room::texels(&source);
+        let raster = room::raster(placed, pre);
+        let raster = match &picture.placement {
+            Some(p) if picture.inner.is_none() && lumit_core::fx::room::wanted(layer) => {
+                p.under(raster)
+            }
+            _ => raster,
+        };
         let effect_room =
-            texels.and_then(|at| room::of(comp, layer, at, natural, room::raster(placed, pre)));
+            room::spare(layer, &source).and_then(|at| room::of(comp, layer, at, natural, raster));
         if let Some(r) = &effect_room {
             fx.set_room(r.texels);
         }

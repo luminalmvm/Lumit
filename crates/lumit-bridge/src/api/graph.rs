@@ -741,16 +741,12 @@ fn shape_ports(layer: &Layer) -> Vec<BridgePort> {
         else {
             continue;
         };
-        let (Some((_, value)), Some(ty)) = (shapes::parse(port), shapes::port_type(port)) else {
+        let Some(ty) = shapes::port_type(port) else {
             continue;
         };
-        let value = value.replace('_', " ");
         ports.push(BridgePort {
             id: port.clone(),
-            label: match shapes::name_of(layer, port) {
-                Some(name) => format!("{name} · {value}"),
-                None => value,
-            },
+            label: shapes::name_of(layer, port).unwrap_or_default().to_owned(),
             port_type: match ty {
                 PortType::Colour => BridgePortType::Colour,
                 _ => BridgePortType::Number,

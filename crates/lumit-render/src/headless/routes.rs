@@ -57,7 +57,7 @@ impl Routes {
             let routes = &l.audio_routes;
             let named = named == Some(l.id);
             let last = end == Some(l.id);
-            let solo = l.switches.solo && (l.audio_only || sounds(l));
+            let solo = last || l.switches.solo && (l.audio_only || sounds(l));
             edges.push(Edges {
                 out: routes.output.filter(|_| !last).and_then(|id| bus(id, me)),
                 sends: (routes.sends.iter().filter(|_| !last))

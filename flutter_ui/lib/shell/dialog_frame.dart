@@ -780,14 +780,12 @@ Widget dialogDropdown<T>(
   /// Why an option cannot be chosen: disabled, never hidden.
   String? Function(T)? disabledReason,
   Widget? face,
-  Widget? Function(T)? mark,
 }) =>
     SizedBox(
       width: width,
       height: dialogControlHeight,
       child: BareDropdown<T>(
         face: face,
-        mark: mark,
         key: ValueKey<String>(id),
         value: value,
         options: options,

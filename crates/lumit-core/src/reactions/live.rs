@@ -12,7 +12,7 @@ use crate::fx::drivers::frequency_band;
 use crate::fx::drivers::hit_shape::{self, Side};
 use crate::fx::params::Value;
 use crate::graph::{InputRef, LayerGraph, NodeRef, OutputRef};
-use crate::model::{Composition, EffectInstance, EffectValue, LayerKind};
+use crate::model::{Composition, EffectInstance, EffectValue};
 
 const MARK: &str = "reaction";
 pub(super) const SHAPE: &str = "shape";
@@ -51,9 +51,31 @@ pub(super) fn mark(node: &mut EffectInstance, reaction: Reaction, part: &str) {
     node.extra.insert(MARK.to_owned(), told);
 }
 
-#[must_use]
-pub fn adds(node: &EffectInstance) -> bool {
+fn adding(node: &EffectInstance) -> bool {
     marked(node).is_some_and(|(_, part)| part == super::OWN || part == colours::PART)
+}
+
+fn only_row<'a>(graph: &'a LayerGraph, adder: &EffectInstance) -> Option<(NodeRef, &'a String)> {
+    let mut rows = graph
+        .edges
+        .iter()
+        .filter_map(|e| match (&e.from, &e.to) {
+            (
+                OutputRef::Driver { node, .. },
+                InputRef::Param {
+                    node: on @ (NodeRef::Effect(_) | NodeRef::Source),
+                    port,
+                },
+            ) if *node == adder.id => Some((*on, port)),
+            _ => None,
+        })
+        .filter(|_| adding(adder));
+    rows.next().filter(|_| rows.next().is_none())
+}
+
+#[must_use]
+pub fn adds(graph: &LayerGraph, node: &EffectInstance) -> bool {
+    only_row(graph, node).is_some()
 }
 
 #[must_use]
@@ -64,32 +86,18 @@ pub fn own(
     adder: &EffectInstance,
     t: f64,
 ) -> Option<(&'static str, Value)> {
-    if !adds(adder) {
-        return None;
-    }
-    let (on, port) = graph.edges.iter().find_map(|e| match (&e.from, &e.to) {
-        (
-            OutputRef::Driver { node, .. },
-            InputRef::Param {
-                node: on @ (NodeRef::Effect(_) | NodeRef::Source),
-                port,
-            },
-        ) if *node == adder.id => Some((*on, port)),
-        _ => None,
-    })?;
-    let held = || {
-        let comp = context.document.comp(context.comp?)?;
-        comp.layers.iter().find(|l| Some(l.id) == context.layer)
-    };
+    let (on, port) = only_row(graph, adder)?;
     let NodeRef::Effect(effect) = on else {
-        let own = shapes::own(held()?, port, t, context)?;
+        let comp = context.document.comp(context.comp?)?;
+        let layer = comp.layers.iter().find(|l| Some(l.id) == context.layer)?;
+        let own = shapes::own(layer, port, t, context)?;
         let socket = match own {
             Value::Colour(_) => START,
             _ => "b",
         };
         return Some((socket, own));
     };
-    let value = |e: &EffectInstance| match e.param(port)? {
+    let value = |e: &EffectInstance, t: f64| match e.param(port)? {
         EffectValue::Colour(_) => {
             let own = e.colour_in(port, t, context)?;
             Some((START, Value::Colour(own.map(|v| v as f32))))
@@ -100,16 +108,10 @@ pub fn own(
         }
     };
     if let Some(boxes) = stack {
-        return boxes.iter().find(|e| e.id == effect).and_then(value);
+        return value(boxes.iter().find(|e| e.id == effect)?, t);
     }
-    let layer = held()?;
-    let clips = match &layer.kind {
-        LayerKind::Sequence { clips } => clips.as_slice(),
-        _ => &[],
-    };
-    let clips = clips.iter().flat_map(|c| &c.effects);
-    let mut all = layer.effects.iter().chain(clips);
-    all.find(|e| e.id == effect).and_then(value)
+    let home = super::home(context, effect)?;
+    value(home.effect, t - home.since)
 }
 
 fn marked(node: &EffectInstance) -> Option<(Reaction, &str)> {
@@ -241,7 +243,8 @@ fn find(graph: &LayerGraph, effect: Uuid, port: &str) -> Option<Found> {
     let mut chain = above(graph, tail);
     let band = band_in(graph, &chain)?;
     chain.retain(|id| *id != band);
-    let reaction = graph.node(tail).and_then(marked).map(|(kind, _)| kind);
+    let ending = graph.node(tail).filter(|n| !adding(n) || adds(graph, n));
+    let reaction = ending.and_then(marked).map(|(kind, _)| kind);
     let ours = |id: &Uuid| {
         graph
             .node(*id)
@@ -477,6 +480,11 @@ pub fn remove(graph: &LayerGraph, effect: Uuid, port: &str) -> Result<LayerGraph
     let tails = found.rows.iter().map(|(_, from)| *from).collect();
     clear(&mut next, tails);
     Ok(next)
+}
+
+pub(super) fn forget(graph: &mut LayerGraph, mut idle: Vec<Uuid>) {
+    idle.retain(|id| graph.node(*id).and_then(marked).is_some());
+    clear(graph, idle);
 }
 
 fn clear(graph: &mut LayerGraph, mut idle: Vec<Uuid>) {

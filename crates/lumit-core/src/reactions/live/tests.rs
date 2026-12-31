@@ -102,3 +102,22 @@ fn a_bent_shape_is_kept_drawn_and_refused_when_it_does_not_start_and_end_in_plac
     let (_, fx, pulse) = wired(Reaction::Pulse);
     assert!(bend(&pulse, fx.id, "scale_x", Side::Attack, &attack).is_err());
 }
+
+#[test]
+fn a_box_that_feeds_a_second_row_keeps_its_own_number() {
+    let (_, fx, mut graph) = wired(Reaction::Pulse);
+    let into = |port: &str| InputRef::Param {
+        node: NodeRef::Effect(fx.id),
+        port: port.to_owned(),
+    };
+    let wire = graph.edges.iter().find(|e| e.to == into("scale_x"));
+    let mut second = wire.unwrap().clone();
+    let OutputRef::Driver { node, .. } = second.from.clone() else {
+        unreachable!("a driver feeds the row");
+    };
+    assert!(adds(&graph, graph.node(node).unwrap()));
+    second.to = into("rotation");
+    graph.edges.push(second);
+    assert!(!adds(&graph, graph.node(node).unwrap()));
+    assert_eq!(live(&graph, fx.id, "scale_x").unwrap().reaction, None);
+}

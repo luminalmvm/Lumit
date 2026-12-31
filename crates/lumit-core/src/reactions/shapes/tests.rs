@@ -113,3 +113,22 @@ fn every_wire_follows_a_copied_shape() {
     });
     assert_eq!(parse(&wire), Some((copy, "fill_colour")));
 }
+
+#[test]
+fn a_deleted_shape_takes_its_reaction_and_undo_brings_both_back() {
+    let (mut comp, id) = drawn();
+    reacting(&mut comp, &port(id, "opacity"), Reaction::Pulse);
+    let (scene, was) = (comp.id, comp.layers[0].clone());
+    let mut doc = Document::new();
+    doc.items.push(ProjectItem::Composition(comp.into()));
+    let gone = crate::ops::Op::SetShapeContents {
+        comp: scene,
+        layer: was.id,
+        contents: Vec::new(),
+    };
+    let back = crate::ops::apply(&mut doc, &gone).unwrap();
+    let left = &doc.comp(scene).unwrap().layers[0].graph;
+    assert!(left.nodes.is_empty() && left.edges.is_empty());
+    crate::ops::apply(&mut doc, &back).unwrap();
+    assert_eq!(doc.comp(scene).unwrap().layers[0], was);
+}

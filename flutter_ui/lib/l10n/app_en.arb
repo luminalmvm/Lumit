@@ -25901,95 +25901,110 @@
   },
   "reactionKind": "Reaction",
   "@reactionKind": {
-    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: the label of the list of reactions, Pulse, Bounce and the rest."
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: the label of the list of reactions, Pulse, Bounce and the rest."
   },
   "reactionCustom": "Custom",
   "@reactionCustom": {
-    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: what the list of reactions reads when the boxes in the node graph were rewired by hand."
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: what the list of reactions reads when the boxes in the node graph were rewired by hand."
   },
   "reactionSound": "Listens to",
   "@reactionSound": {
-    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: the label of the list of layers whose sound it hears."
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: the label of the list of layers whose sound it hears."
   },
   "reactionOneClip": "One clip",
   "@reactionOneClip": {
-    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: what the list of sounds reads when one clip was picked in the node graph."
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: what the list of sounds reads when one clip was picked in the node graph."
   },
   "reactionNoSound": "Nothing",
   "@reactionNoSound": {
-    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: what the list of sounds reads when the layer it heard is gone."
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: what the list of sounds reads when the layer it heard is gone."
   },
   "reactionAmount": "Amount",
   "@reactionAmount": {
-    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: how far the row moves."
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: how far the row moves."
   },
   "reactionStartsAt": "Starts at",
   "@reactionStartsAt": {
-    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: the value the row has in silence."
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: the value the row has in silence."
   },
   "reactionSpeed": "Speed",
   "@reactionSpeed": {
-    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: how many waves, wanders, flashes or bounces a second."
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: how many waves, wanders, flashes or bounces a second."
   },
   "reactionSteps": "Steps",
   "@reactionSteps": {
-    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: how many steps before it starts again."
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: how many steps before it starts again."
   },
   "reactionSmooth": "Fall",
   "@reactionSmooth": {
-    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: how slowly the level falls after a sound, in seconds."
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: how slowly the level falls after a sound, in seconds."
   },
   "reactionThreshold": "Threshold",
   "@reactionThreshold": {
-    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: how loud a hit has to be, as a share of the box."
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: how loud a hit has to be, as a share of the box."
   },
   "reactionPerSecond": "/s",
   "@reactionPerSecond": {
-    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: the unit after a number counted each second. Keep it short."
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: the unit after a number counted each second. Keep it short."
   },
   "reactionKick": "Kick",
   "@reactionKick": {
-    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: a button that sets the range to a kick drum, 40 to 120 Hz."
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a button that sets the range to a kick drum, 40 to 120 Hz."
   },
   "reactionBass": "Bass",
   "@reactionBass": {
-    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: a button that sets the range to the low sounds."
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a button that sets the range to the low sounds."
   },
   "reactionMid": "Mid",
   "@reactionMid": {
-    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: a button that sets the range to the middle sounds, voices among them."
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a button that sets the range to the middle sounds, voices among them."
   },
   "reactionTreble": "Treble",
   "@reactionTreble": {
-    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: a button that sets the range to the high sounds."
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a button that sets the range to the high sounds."
   },
   "reactionPlay": "Play",
   "@reactionPlay": {
-    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: the play button, read out by a screen reader."
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: the play button, read out by a screen reader."
   },
   "reactionPause": "Pause",
   "@reactionPause": {
-    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: the pause button, read out by a screen reader."
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: the pause button, read out by a screen reader."
   },
-  "reactionKeyed": "The range is animated. Change its keyframes in the Node panel.",
+  "reactionKeyed": "The range has keyframes",
   "@reactionKeyed": {
-    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: a line under the spectrum when the range has keyframes or is wired, so the box cannot be dragged."
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a line under the spectrum when the range has keyframes or is wired, so the box cannot be dragged."
+  },
+  "reactionListening": "Listening…",
+  "@reactionListening": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a line under the spectrum while the sound is read for the first time."
+  },
+  "reactionSpectrum": "Spectrum, {range}",
+  "@reactionSpectrum": {
+    "description": "The audio reaction window: the drawing of the sound by frequency, read out by a screen reader. {range} is what the reaction listens to, such as 40 to 120 Hz.",
+    "placeholders": {
+      "range": { "type": "String" }
+    }
+  },
+  "reactionLevel": "Level",
+  "@reactionLevel": {
+    "description": "The audio reaction window: the bar beside the spectrum that shows how loud the range is, read out by a screen reader."
   },
   "reactionSilent": "No sound here to listen to.",
   "@reactionSilent": {
-    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: a line under the spectrum when the chosen layer has no sound."
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a line under the spectrum when the chosen layer has no sound."
   },
-  "reactionShared": "Other rows use this range too, and follow what you change here.",
+  "reactionShared": "Shared with other rows",
   "@reactionShared": {
-    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: a line under the spectrum when the Frequency band feeds more than this reaction."
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a line under the spectrum when the Frequency band feeds more than this reaction."
   },
   "reactionRemove": "Remove reaction",
   "@reactionRemove": {
-    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: a button that takes the reaction off the row."
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a button that takes the reaction off the row."
   },
   "reactionShowNodes": "Show in Graph",
   "@reactionShowNodes": {
-    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: a button that shows the boxes in the Graph panel."
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a button that shows the boxes in the Graph panel."
   },
   "reactionUpdate": "Update",
   "@reactionUpdate": {
@@ -25999,7 +26014,7 @@
   "@reactionWriting": {
     "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a line under the spectrum, and a notice, while the sound is read and the Retime keyframes are written."
   },
-  "reactionUpdateWhen": "Listen again after changing the sound or the layer's timing",
+  "reactionUpdateWhen": "Listen again",
   "@reactionUpdateWhen": {
     "description": "Tooltip of the Update button in the audio reaction window, shown for a reaction on Retime."
   },
@@ -26015,9 +26030,17 @@
   "@reactionColourAdd": {
     "description": "Tooltip of the button at the end of a reaction's list of colours."
   },
+  "reactionColourEarlier": "Move earlier",
+  "@reactionColourEarlier": {
+    "description": "Menu of one colour in a reaction's list: swaps it with the one before it."
+  },
+  "reactionColourLater": "Move later",
+  "@reactionColourLater": {
+    "description": "Menu of one colour in a reaction's list: swaps it with the one after it."
+  },
   "reactionColourRemove": "Remove",
   "@reactionColourRemove": {
-    "description": "Right-click menu of one colour in a reaction's list: takes it off the list."
+    "description": "Menu of one colour in a reaction's list: takes it off the list."
   },
   "bandCopyRange": "Copy range",
   "@bandCopyRange": {

@@ -10,7 +10,7 @@ use crate::fx::drivers::driven_source_values;
 use crate::fx::params::Value;
 use crate::fx::registry::AudioTap;
 use crate::fx::schema::PortType;
-use crate::graph::{InputRef, LayerGraph, NodeRef};
+use crate::graph::{Edge, InputRef, LayerGraph, NodeRef, OutputRef};
 use crate::group::retime::GroupClocks;
 use crate::model::{Composition, Document, Layer, LayerKind};
 use crate::shape::contents_bounds;
@@ -226,16 +226,42 @@ fn contents(layer: &Layer) -> Option<&[ShapeEntry]> {
     }
 }
 
+fn named(entries: &[ShapeEntry], id: Uuid) -> Option<&str> {
+    entries.iter().find_map(|entry| match entry {
+        ShapeEntry::Item(i) => (i.id == id).then_some(i.name.as_str()),
+        ShapeEntry::Modifier(m) => (m.id == id).then_some(m.name.as_str()),
+        ShapeEntry::Group(g) => named(&g.entries, id),
+    })
+}
+
 #[must_use]
 pub fn name_of<'a>(layer: &'a Layer, port: &str) -> Option<&'a str> {
-    fn named(entries: &[ShapeEntry], id: Uuid) -> Option<&str> {
-        entries.iter().find_map(|entry| match entry {
-            ShapeEntry::Item(i) => (i.id == id).then_some(i.name.as_str()),
-            ShapeEntry::Modifier(m) => (m.id == id).then_some(m.name.as_str()),
-            ShapeEntry::Group(g) => named(&g.entries, id),
-        })
-    }
     named(contents(layer)?, parse(port)?.0)
+}
+
+pub(crate) fn prune(layer: &mut Layer) -> Option<LayerGraph> {
+    let LayerKind::Shape { contents } = &layer.kind else {
+        return None;
+    };
+    let gone = |e: &Edge| {
+        let shape = lands(&e.to).and_then(parse);
+        shape.is_some_and(|(id, _)| named(contents, id).is_none())
+    };
+    let graph = &mut layer.graph;
+    let fed = graph.edges.iter().filter(|e| gone(e));
+    let idle: Vec<Uuid> = fed
+        .filter_map(|e| match &e.from {
+            OutputRef::Driver { node, .. } => Some(*node),
+            _ => None,
+        })
+        .collect();
+    if idle.is_empty() {
+        return None;
+    }
+    let before = graph.clone();
+    graph.edges.retain(|e| !gone(e));
+    super::live::forget(graph, idle);
+    Some(before)
 }
 
 pub(super) fn own(

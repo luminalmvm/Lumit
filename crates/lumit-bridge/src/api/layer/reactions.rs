@@ -218,7 +218,7 @@ fn listed(
         if let Some(now) = live::live(graph, *effect, port) {
             found.push(BridgeReacting {
                 room: target.is_some_and(reactions::keeps_room),
-                adds: tail.is_some_and(live::adds),
+                adds: tail.is_some_and(|n| live::adds(graph, n)),
                 ..BridgeReacting::of(graph, *effect, now)
             });
         }

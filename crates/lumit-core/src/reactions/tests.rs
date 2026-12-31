@@ -143,3 +143,66 @@ fn each_reaction_moves_as_its_name_says() {
         "{strobe:?}"
     );
 }
+
+#[test]
+fn a_moved_anchor_takes_the_turning_point_with_it_on_a_layer_and_a_clip() {
+    use crate::sequence::{geometry::PicturePlacement, Clip, ClipSource};
+    let mut comp = scene();
+    let ask = Ask {
+        reaction: Reaction::Pulse,
+        hearing: Hearing::Comp,
+        amount: None,
+        at: 0.0,
+    };
+    let mut layer = crate::edits::null_layer(&comp);
+    layer.kind = LayerKind::Solid {
+        def: Uuid::now_v7(),
+    };
+    let (effects, _) = react_transform(&comp, &layer, &["rotation"], ask).unwrap();
+    let still = [&layer.transform.anchor_x, &layer.transform.anchor_y].map(|p| p.value_at(0.0));
+    let transform = effects.last().unwrap().clone();
+
+    let mut row = layer.clone();
+    row.id = Uuid::now_v7();
+    let r = |n: i64| Rational::new(n, 1).unwrap();
+    let mut clip = Clip::new(ClipSource::Solid(Uuid::now_v7()), r(0), r(4), r(3), r(4));
+    let mut placed = PicturePlacement::new((64.0, 64.0), (64.0, 64.0), Default::default());
+    let key = |time: i64, value| crate::anim::Keyframe {
+        time: r(time),
+        value,
+        interp_in: crate::anim::SideInterp::Linear,
+        interp_out: crate::anim::SideInterp::Linear,
+    };
+    let keys = vec![key(0, still[0]), key(2, still[0] + 20.0)];
+    placed.transform.anchor_x.animation = crate::anim::Animation::Keyframed(keys);
+    placed.transform.anchor_y = Property::fixed(still[1]);
+    clip.placement = Some(Box::new(placed));
+    let mut on_clip = transform.clone();
+    on_clip.id = Uuid::now_v7();
+    clip.effects = vec![on_clip.clone()];
+    row.kind = LayerKind::Sequence {
+        clips: vec![clip].into(),
+    };
+
+    layer.effects = effects;
+    layer.transform.anchor_x = Property::fixed(still[0] + 30.0);
+    let (first, second) = (layer.id, row.id);
+    comp.layers = vec![layer, row];
+    let id = comp.id;
+    let mut document = Document::new();
+    document.items.push(ProjectItem::Composition(comp.into()));
+    let document = Arc::new(document);
+    let shift = |layer, e: &EffectInstance, t| {
+        let context = Arc::new(ExpressionContext {
+            document: Arc::clone(&document),
+            comp: Some(id),
+            layer: Some(layer),
+            comp_time: t,
+            current_depth: 0,
+            inputs: None,
+        });
+        turn(e, &context, t)
+    };
+    assert_eq!(shift(first, &transform, 1.0), [30.0, 0.0]);
+    assert_eq!(shift(second, &on_clip, 4.0), [10.0, 0.0]);
+}

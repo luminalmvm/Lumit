@@ -17,6 +17,7 @@ import 'package:uuid/uuid.dart';
 
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
+import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../shell/dialog_frame.dart';
 import '../state/dock.dart';
@@ -172,6 +173,9 @@ class _ReactionWindowState extends State<ReactionWindow> {
       now = widget.layer.reactionOn(
           effect: widget.effect, param: widget.param, frame: _frame);
     } catch (_) {}
+    if (now?.hears != _now?.hears || now?.hearsClip != _now?.hearsClip) {
+      _heard = null;
+    }
     _now = now;
     if (now == null || _held.isNotEmpty || _writing > 0) return;
     _band = now.band;
@@ -213,7 +217,7 @@ class _ReactionWindowState extends State<ReactionWindow> {
       if (!mounted) return;
       setState(() => _heard = heard);
     } while (_again);
-    _asking = false;
+    if (mounted) setState(() => _asking = false);
   }
 
   void _write(void Function() write) {
@@ -291,11 +295,15 @@ class _ReactionWindowState extends State<ReactionWindow> {
 
   bool get _retime => _now?.retime ?? false;
 
-  bool get _fixed =>
-      (_now?.keyed ?? true) ||
-      (widget.ui.model.byId(widget.layer.internallayerId)?.info.switches
-              .locked ??
-          false);
+  bool get _locked =>
+      widget.ui.model
+          .byId(widget.layer.internallayerId)
+          ?.info
+          .switches
+          .locked ??
+      false;
+
+  bool get _fixed => (_now?.keyed ?? true) || _locked;
 
   double _x(double hz) => math.log(hz / _low) / math.log(_high / _low) * _wide;
   double _hz(double x) => _low * math.pow(_high / _low, x / _wide).toDouble();
@@ -447,15 +455,73 @@ class _ReactionWindowState extends State<ReactionWindow> {
   void _range(double from, double to) {
     final band = _band;
     if (band == null || _fixed) return;
-    _band = BridgeBand(
-        id: band.id,
-        from: from,
-        to: to,
-        floor: band.floor,
-        ceiling: band.ceiling,
-        threshold: band.threshold);
+    _band = _with(band, from: from, to: to);
     _keep();
   }
+
+  BridgeBand _with(BridgeBand b,
+          {double? from,
+          double? to,
+          double? floor,
+          double? ceiling,
+          double? threshold}) =>
+      BridgeBand(
+          id: b.id,
+          from: from ?? b.from,
+          to: to ?? b.to,
+          floor: floor ?? b.floor,
+          ceiling: ceiling ?? b.ceiling,
+          threshold: threshold ?? b.threshold);
+
+  Widget _edge(LumitTheme t, _Hold edge, String name, double value,
+      (double, double) within, BridgeBand Function(double) put) {
+    final hertz = edge == _Hold.left || edge == _Hold.right;
+    return Expanded(
+      child: MergeSemantics(
+        child: Row(children: [
+          Flexible(
+            child: Text(engineLabel(name),
+                style: t.small.copyWith(color: t.textMuted),
+                overflow: TextOverflow.ellipsis),
+          ),
+          const SizedBox(width: 4),
+          DragValueField(
+            key: ValueKey<String>('reaction-${name.toLowerCase()}'),
+            value: value,
+            min: within.$1,
+            max: within.$2,
+            speed: hertz ? math.max(value / 100, 1) : 0.5,
+            suffix: hertz ? ' Hz' : ' dB',
+            stageLive: false,
+            onChangeStart: () => _grabAt(Offset.zero, {edge}),
+            onChangeLive: (v) => _draft(put(v.toDouble())),
+            onChangeEnd: (v) {
+              _draft(put(v.toDouble()));
+              _drop();
+            },
+            onDragCancel: () => _drop(keep: false),
+            onChanged: (v) {
+              _band = put(v.toDouble());
+              _keep();
+            },
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _edges(LumitTheme t, BridgeBand b) => reactionHeld(
+      _fixed,
+      Row(children: [
+        _edge(t, _Hold.left, 'From', b.from, (_lowest, b.to / 1.05),
+            (v) => _with(b, from: v)),
+        _edge(t, _Hold.right, 'To', b.to, (b.from * 1.05, _highest),
+            (v) => _with(b, to: v)),
+        _edge(t, _Hold.floor, 'Floor', b.floor, (-60, b.ceiling - 1),
+            (v) => _with(b, floor: v)),
+        _edge(t, _Hold.ceiling, 'Ceiling', b.ceiling, (b.floor + 1, 0),
+            (v) => _with(b, ceiling: v)),
+      ]));
 
   Widget _plot(LumitTheme t) => LayoutBuilder(builder: (context, box) {
         _wide = math.max(box.maxWidth, 1);
@@ -571,13 +637,7 @@ class _ReactionWindowState extends State<ReactionWindow> {
   void _setThreshold(double v) {
     final b = _band;
     if (b == null) return;
-    _draft(BridgeBand(
-        id: b.id,
-        from: b.from,
-        to: b.to,
-        floor: b.floor,
-        ceiling: b.ceiling,
-        threshold: v));
+    _draft(_with(b, threshold: v));
   }
 
   void _setDecay(double v) {
@@ -599,7 +659,7 @@ class _ReactionWindowState extends State<ReactionWindow> {
         value: heard,
         options: names.keys.toList(),
         label: (id) => names[id] ?? '',
-        onChanged: _fixed && !now.keyed
+        onChanged: _locked
             ? null
             : (id) {
                 if (id == 'clip' || id == heard) return;
@@ -630,18 +690,20 @@ class _ReactionWindowState extends State<ReactionWindow> {
           Text(names[now.reaction ?? ''] ?? ''),
         ]),
         mark: (id) => glyph.LumitIcon(reactionGlyph(id)),
-        onChanged: (id) {
-          if (id.isEmpty || id == now.reaction) return;
-          if (_retime) {
-            _bake(BridgeRetimeChange.swap(reaction: id));
-            return;
-          }
-          _write(() => widget.layer.swapReaction(
-              effect: now.effect,
-              param: widget.param,
-              reaction: id,
-              frame: _frame));
-        });
+        onChanged: _locked
+            ? null
+            : (id) {
+                if (id.isEmpty || id == now.reaction) return;
+                if (_retime) {
+                  _bake(BridgeRetimeChange.swap(reaction: id));
+                  return;
+                }
+                _write(() => widget.layer.swapReaction(
+                    effect: now.effect,
+                    param: widget.param,
+                    reaction: id,
+                    frame: _frame));
+              });
   }
 
   @override
@@ -656,6 +718,7 @@ class _ReactionWindowState extends State<ReactionWindow> {
             labelColumn: _labels);
     final playing = widget.ui.playing.value;
     final (says, warns) = switch (_heard) {
+      null when _asking && _writing == 0 => (l10n.reactionListening, false),
       _ when now.keyed => (l10n.reactionKeyed, false),
       BridgeHeard(sounds: false) => (l10n.reactionSilent, true),
       _ when _writing > 0 => (l10n.reactionWriting, false),
@@ -681,11 +744,24 @@ class _ReactionWindowState extends State<ReactionWindow> {
                 child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(child: _plot(t)),
+                      Expanded(
+                        child: Semantics(
+                          image: true,
+                          label: l10n.reactionSpectrum(bandName(band)),
+                          excludeSemantics: true,
+                          child: _plot(t),
+                        ),
+                      ),
                       const SizedBox(width: 8),
-                      _levelMeter(t),
+                      Semantics(
+                        label: l10n.reactionLevel,
+                        value: '${((_heard?.level ?? 0) * 100).round()}%',
+                        child: _levelMeter(t),
+                      ),
                     ]),
               ),
+              const SizedBox(height: 6),
+              _edges(t, band),
               const SizedBox(height: 6),
               Row(children: [
                 HouseButton(
@@ -739,35 +815,39 @@ class _ReactionWindowState extends State<ReactionWindow> {
                   shape: now.shape))
                 row(
                     dial.label,
-                    ReactionDialControl(dial,
-                        shape: now.shape,
-                        keyPrefix: 'reaction',
-                        onChanged: (v) => _tune(dial.dial, v),
-                        onBend: _bend)),
+                    reactionHeld(
+                        _locked,
+                        ReactionDialControl(dial,
+                            shape: now.shape,
+                            keyPrefix: 'reaction',
+                            onChanged: (v) => _tune(dial.dial, v),
+                            onBend: _bend))),
               if (now.colours.isNotEmpty)
                 row(
                     l10n.reactionColours,
-                    ReactionColours(
-                      colours: now.colours,
-                      one: now.reaction == 'gate',
-                      keyPrefix: 'reaction',
-                      onChanged: (to) => _write(() => widget.layer
-                          .paintReaction(
-                              effect: now.effect,
-                              param: widget.param,
-                              colours: to)),
-                    )),
+                    reactionHeld(
+                        _locked,
+                        ReactionColours(
+                          colours: now.colours,
+                          one: now.reaction == 'gate',
+                          keyPrefix: 'reaction',
+                          onChanged: (to) => _write(() => widget.layer
+                              .paintReaction(
+                                  effect: now.effect,
+                                  param: widget.param,
+                                  colours: to)),
+                        ))),
               if (!_uses || now.reaction == null)
                 row(l10n.reactionSmooth,
-                    IgnorePointer(
-                        ignoring: _fixed,
-                        child: _slider('reaction-decay', _decay, 2,
+                    reactionHeld(
+                        _fixed,
+                        _slider('reaction-decay', _decay, 2,
                             suffix: ' s', decimals: 2, live: _setDecay))),
               if (_uses)
                 row(l10n.reactionThreshold,
-                    IgnorePointer(
-                        ignoring: _fixed,
-                        child: _slider(
+                    reactionHeld(
+                        _fixed,
+                        _slider(
                             'reaction-threshold', band.threshold, 100,
                             suffix: '%', live: _setThreshold))),
             ],
@@ -778,7 +858,7 @@ class _ReactionWindowState extends State<ReactionWindow> {
             keyPrefix: 'reaction',
             leading: HouseButton(
               key: const ValueKey('reaction-remove'),
-              onPressed: _writing > 0
+              onPressed: _writing > 0 || _locked
                   ? null
                   : () => _write(() => now.retime
                       ? widget.layer.removeRetimeReaction(
@@ -793,7 +873,7 @@ class _ReactionWindowState extends State<ReactionWindow> {
                   message: l10n.reactionUpdateWhen,
                   child: HouseButton(
                     key: const ValueKey('reaction-update'),
-                    onPressed: _writing > 0
+                    onPressed: _writing > 0 || _locked
                         ? null
                         : () => _bake(const BridgeRetimeChange.again()),
                     child: Text(l10n.reactionUpdate),

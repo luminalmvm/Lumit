@@ -67,7 +67,7 @@ fn a_bus_is_heard_as_what_is_routed_and_sent_to_it() {
     };
     let named = |doc: &lumit_core::model::Document| {
         let doc = Arc::new(doc.clone());
-        super::super::mix_fingerprint(&doc, doc.comp(comp_id).unwrap())
+        super::super::heard_fingerprint(&doc, doc.comp(comp_id).unwrap(), Some(bus_id))
     };
     doc.comp_mut(comp_id).unwrap().layers.push(bus);
     assert_eq!(loudest(&doc, bus_id), None);
@@ -110,6 +110,75 @@ fn a_bus_is_heard_as_what_is_routed_and_sent_to_it() {
 
     layers(&mut doc, &|l: &mut [lumit_core::model::Layer]| {
         l[2].switches.audible = false;
+        l[1].switches.solo = true;
     });
-    assert_eq!(loudest(&doc, bus_id), None);
+    assert!((loudest(&doc, bus_id).unwrap() - (whole - 24.0)).abs() < 0.1);
+    layers(&mut doc, &|l: &mut [lumit_core::model::Layer]| {
+        l[2].effects.clear()
+    });
+    assert!((loudest(&doc, bus_id).unwrap() - (whole - 24.0)).abs() < 0.1);
+}
+
+#[test]
+fn a_named_layer_is_heard_while_muted_and_its_fader_renames_the_frame() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some(path) = tone(dir.path()) else {
+        return;
+    };
+    let (mut doc, comp_id, rows) = doc_with_audio_layers(&path, 1);
+    let told = |doc: &lumit_core::model::Document| {
+        let doc = Arc::new(doc.clone());
+        let comp = doc.comp(comp_id).unwrap();
+        let track = DocumentAudio::new(&doc, comp, 0.5).band_track(&want(rows[0], 20.0, 20_000.0));
+        let loudest = track.map(|t| t.db.iter().copied().fold(f32::MIN, f32::max));
+        let name = super::super::heard_fingerprint(&doc, comp, Some(rows[0]));
+        (loudest.unwrap_or(f32::MIN), name)
+    };
+    let (loud, _) = told(&doc);
+    doc.comp_mut(comp_id).unwrap().layers[0].switches.audible = false;
+    let (muted, name) = told(&doc);
+    assert_eq!(muted, loud);
+    doc.comp_mut(comp_id).unwrap().layers[0].volume_db = lumit_core::anim::Property::fixed(-6.0);
+    let (quieter, renamed) = told(&doc);
+    assert!(quieter < loud - 3.0, "{quieter} {loud}");
+    assert_ne!(renamed, name);
+}
+
+#[test]
+fn a_stopped_listen_goes_on_and_hears_the_same_with_audio_effects_or_without() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some(path) = tone(dir.path()) else {
+        return;
+    };
+    let (mut doc, comp_id, _) = doc_with_audio_layers(&path, 2);
+    let late = &mut doc.comp_mut(comp_id).unwrap().layers[1];
+    let at = |s: i64| lumit_core::time::CompTime(lumit_core::time::Rational::new(s, 1).unwrap());
+    (late.in_point, late.out_point, late.start_offset) = (at(3), at(4), at(3));
+    let mut turned = doc.clone();
+    turned.comp_mut(comp_id).unwrap().layers[0].effects =
+        vec![lumit_core::fx::builtins::instantiate("audio_gain").unwrap()];
+    for doc in [doc, turned] {
+        stopped(&Arc::new(doc), comp_id);
+    }
+}
+
+fn stopped(doc: &Arc<lumit_core::model::Document>, comp_id: Uuid) {
+    let tap = DocumentAudio::new(doc, doc.comp(comp_id).unwrap(), 0.5);
+    let (_, jobs) = tap.strip_of(None, None);
+    let mut whole = tap.ear(&jobs).unwrap();
+    assert!(tap.hear(&mut whole, (None, None), &jobs));
+
+    let mut stops = 0;
+    let heard = loop {
+        let asked = std::cell::Cell::new(false);
+        let _scope = crate::cancel::Scope::when(Box::new(move || asked.replace(true)));
+        if let Some(heard) = tap.heard(None, None) {
+            break heard;
+        }
+        stops += 1;
+        assert!(stops < 20, "every try gets further");
+    };
+    assert!(stops > 0);
+    let all = |grid: &BandSpectrogram| grid.track_db(20.0, 20_000.0);
+    assert_eq!(all(&heard.grid), all(&whole.listener.finish()));
 }

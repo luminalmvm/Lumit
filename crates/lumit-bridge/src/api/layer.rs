@@ -1165,6 +1165,7 @@ pub struct BridgeLayerInfo {
     pub caption_row: bool,
     #[frb(default = "const []")]
     pub reactions: Vec<reactions::BridgeReacting>,
+    #[frb(default = "const []")]
     pub linked_colours: Vec<crate::api::palettes::BridgeColourSpot>,
     pub has_timeline_span: bool,
     pub name: String,

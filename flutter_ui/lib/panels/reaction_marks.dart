@@ -23,27 +23,30 @@ import 'reaction_window.dart';
 
 const String retimeSpeed = 'speed';
 
-String shapePort(UuidValue id, ShapeValue value) {
-  final name = value.name.replaceAllMapped(
-      RegExp('[A-Z]'), (m) => '_${m[0]!.toLowerCase()}');
-  return 'shape.$id.$name';
+String _shapeValueId(ShapeValue value) => value.name.replaceAllMapped(
+    RegExp('[A-Z]'), (m) => '_${m[0]!.toLowerCase()}');
+
+String shapePort(UuidValue id, ShapeValue value) =>
+    'shape.$id.${_shapeValueId(value)}';
+
+String shapeRowLabel(String port, String name) {
+  final value = port.split('.').last;
+  final own = ShapeValue.values.where((v) => _shapeValueId(v) == value);
+  final label = own.isEmpty ? value : shapeValueLabel(own.first);
+  return name.isEmpty ? label : '$name · $label';
 }
 
 String _shapeRow(List<BridgeShapeEntry> contents, String port) {
   final id = port.split('.').elementAtOrNull(1);
-  final value = ShapeValue.values
-      .where((v) => port.endsWith('.${shapePort(retimeSubject(), v).split('.').last}'))
-      .firstOrNull;
-  final label = value == null ? port : shapeValueLabel(value);
   for (final entry in contents) {
     final (at, name) = switch (entry.kind) {
       BridgeShapeEntryKind_Item(:final field0) => (field0.id, field0.name),
       BridgeShapeEntryKind_Modifier(:final field0) => (field0.id, field0.name),
       _ => (null, ''),
     };
-    if ('$at' == id && name.isNotEmpty) return '$name · $label';
+    if ('$at' == id) return shapeRowLabel(port, name);
   }
-  return label;
+  return shapeRowLabel(port, '');
 }
 
 List<BridgeReacting> reactionsOf(LumitUiState ui, LayerReference layer) =>
@@ -204,6 +207,12 @@ class ReactionsBox extends StatelessWidget {
     final param = r.params.first;
     final name = '${r.effect}-$param';
     final band = r.band;
+    final held = ui.model
+            .byId(layer.internallayerId)
+            ?.info
+            .switches
+            .locked ??
+        false;
     final loose = levelledReactions.contains(r.reaction) || r.reaction == null;
     void open() => showReactionWindow(context,
         layer: layer, effect: r.effect, param: param);
@@ -234,7 +243,7 @@ class ReactionsBox extends StatelessWidget {
             child: Text(t.propertyCase(label),
                 style: t.body, overflow: TextOverflow.ellipsis),
           ),
-          control: control,
+          control: reactionHeld(held, control),
         );
     return [
       SizedBox(
@@ -274,12 +283,15 @@ class ReactionsBox extends StatelessWidget {
               small: true,
               frameless: true,
               padding: const EdgeInsets.all(1),
-              onPressed: () => _write(
-                  context,
-                  () => retime
-                      ? layer.removeRetimeReaction(
-                          linked: carriesSound(ui, layer))
-                      : layer.removeReaction(effect: r.effect, param: param)),
+              onPressed: held
+                  ? null
+                  : () => _write(
+                      context,
+                      () => retime
+                          ? layer.removeRetimeReaction(
+                              linked: carriesSound(ui, layer))
+                          : layer.removeReaction(
+                              effect: r.effect, param: param)),
               child: glyph.LumitIcon(LumitIcons.close,
                   size: 12, colour: t.textMuted),
             ),
@@ -351,6 +363,7 @@ class ReactionsBox extends StatelessWidget {
               speed: 0.01,
               decimals: 2,
               suffix: ' s',
+              stageLive: !retime,
               onChanged: (v) => shape(v.toDouble(), band.threshold),
             )),
       if (band != null && !levelledReactions.contains(r.reaction))
@@ -364,6 +377,7 @@ class ReactionsBox extends StatelessWidget {
               speed: 0.5,
               decimals: 0,
               suffix: '%',
+              stageLive: !retime,
               onChanged: (v) => shape(r.decay, v.toDouble()),
             )),
     ];

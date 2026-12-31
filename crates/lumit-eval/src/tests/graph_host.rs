@@ -12,6 +12,14 @@ fn a_graph_on_a_layer_is_named_by_the_layers_sound_and_masks() {
         fn mix_fingerprint(&self, _: &Arc<Document>, comp: &Composition) -> Option<u64> {
             Some(if comp.graph.is_some() { 0 } else { self.0 })
         }
+        fn heard_fingerprint(
+            &self,
+            doc: &Arc<Document>,
+            comp: &Composition,
+            _: Option<Uuid>,
+        ) -> Option<u64> {
+            self.mix_fingerprint(doc, comp)
+        }
     }
     let masks = vec![
         lumit_core::mask::Mask::ellipse(8.0, 8.0, 4.0, 4.0),

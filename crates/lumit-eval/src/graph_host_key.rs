@@ -1,7 +1,10 @@
 use std::sync::Arc;
 
 use lumit_core::comp_graph::{CompGraph, GraphNode};
-use lumit_core::fx::drivers::audio_level::LISTENERS;
+use lumit_core::fx::drivers::{
+    audio_level::{heard_by, LISTENERS},
+    frequency_band,
+};
 use lumit_core::fx::effects::audio_spectrum::MATCH_NAME;
 use lumit_core::model::{Composition, Document, EffectInstance, EffectNamespace, Layer};
 use uuid::Uuid;
@@ -24,6 +27,23 @@ pub(super) fn feed_clock(h: &mut blake3::Hasher, comp: &Composition, t: f64) {
     feed_f64(h, t);
 }
 
+fn is_band(e: &EffectInstance) -> bool {
+    e.effect.namespace == EffectNamespace::Builtin
+        && e.effect.match_name == frequency_band::MATCH_NAME
+}
+
+pub(super) fn sound_of(
+    doc: &Arc<Document>,
+    comp: &Composition,
+    e: &EffectInstance,
+    stamper: &dyn SourceStamper,
+) -> Option<u64> {
+    if is_band(e) {
+        return stamper.heard_fingerprint(doc, comp, heard_by(e));
+    }
+    hears(e).then(|| stamper.mix_fingerprint(doc, comp))?
+}
+
 pub(super) fn feed(
     h: &mut blake3::Hasher,
     doc: &Arc<Document>,
@@ -39,13 +59,20 @@ pub(super) fn feed(
         return;
     }
     h.update(b"host-sound/");
-    if let Some(mix) = stamper.mix_fingerprint(doc, comp) {
+    let mixed = listeners.iter().any(|e| !is_band(e));
+    if let Some(mix) = mixed.then(|| stamper.mix_fingerprint(doc, comp)).flatten() {
         h.update(&mix.to_le_bytes());
     }
     feed_clock(h, comp, t);
     for e in listeners {
         if let Some(id) = e.layer_ref("audio") {
             h.update(id.as_bytes());
+        }
+        if let Some(sound) = is_band(e)
+            .then(|| sound_of(doc, comp, e, stamper))
+            .flatten()
+        {
+            h.update(&sound.to_le_bytes());
         }
         if !is_spectrum(e) {
             continue;

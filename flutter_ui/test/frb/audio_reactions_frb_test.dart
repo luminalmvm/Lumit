@@ -10,7 +10,8 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/effect_param_row_frb.dart';
 import 'package:lumit_flutter/panels/graph_panel.dart';
-import 'package:lumit_flutter/panels/layer_fold_frb.dart' show ShapeValue;
+import 'package:lumit_flutter/panels/layer_fold_frb.dart'
+    show ShapeValue, isGradientStopValue;
 import 'package:lumit_flutter/panels/reaction_marks.dart';
 import 'package:lumit_flutter/panels/reaction_window.dart';
 import 'package:lumit_flutter/panels/retime_commands.dart';
@@ -22,6 +23,7 @@ import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/layer/reactions.dart';
 import 'package:lumit_flutter/src/rust/api/layer/reactions/retimed.dart';
+import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/timeline_columns.dart' show ValueColumn;
 import 'package:lumit_flutter/widgets/controls.dart';
 import 'package:uuid/uuid.dart';
@@ -338,6 +340,79 @@ void main() {
     expect(band().from, lessThan(moved.from));
   });
 
+  testWidgets('a side of the box is typed, in one undo step', (tester) async {
+    final p = await reacting(tester, 'pulse');
+    BridgeBand band() => p.layer.frequencyBands(frame: 0).single;
+    final was = band();
+    for (final (side, typed, reads) in [
+      ('from', '60', () => band().from),
+      ('ceiling', '-20', () => band().ceiling),
+    ]) {
+      final field = find.byKey(ValueKey<String>('reaction-$side'));
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.descendant(of: field, matching: find.byType(EditableText)),
+          typed);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(reads(), double.parse(typed));
+    }
+    p.state.project!.undo();
+    p.state.project!.undo();
+    expect(band(), was);
+  });
+
+  testWidgets('a placed clip reacts from its own Scale row', (tester) async {
+    final p = scene();
+    final comp = p.uiState.selectedComp!;
+    final shot = p.state.project!.newComposition(name: 'Shot')..addSolidLayer();
+    comp.addSequenceLayer();
+    expect(comp.cutPlaceComp(comp: shot, atFrame: 0), BridgeCutResult.done);
+    p.uiState.model.refresh();
+    final row = p.uiState.model.layers
+        .firstWhere((e) => e.info.clips.isNotEmpty)
+        .layer;
+    p.uiState.selectTimelineClip(row, row.getClips().single.id);
+    p.uiState.activePane.value = Panel.effectControls.pane();
+    await mount(tester, p, const EffectControlsPanelFrb());
+    await tester.tapAt(tester.getCenter(find.text('Scale').first),
+        buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await choose(tester, [
+      'param-menu-drive',
+      'param-menu-react-scale_x-scale_y',
+      'param-menu-react-scale_x-scale_y-pulse',
+      'param-menu-react-scale_x-scale_y-pulse-comp',
+      'reaction-close',
+    ]);
+    expect(row.getEffects(), isEmpty);
+    final made = row.getClips().single.reactions.single;
+    expect((made.room, made.reaction), (true, 'pulse'));
+    await tester.tap(find
+        .descendant(
+            of: find.byWidgetPredicate(
+                (w) => w is ReactionMark && w.params.contains('scale_x')),
+            matching: find.byType(HoverMark))
+        .first);
+    await tester.pumpAndSettle();
+    expect(find.byType(ReactionWindow), findsOneWidget);
+    await choose(tester, ['reaction-close']);
+    p.state.project!.undo();
+    expect(row.getClips().single.reactions, isEmpty);
+  });
+
+  test('the engine knows every shape value a saved reaction can name', () {
+    final known =
+        File('../crates/lumit-core/src/reactions/shapes.rs').readAsStringSync();
+    final id = UuidValue.fromString(const Uuid().v4());
+    for (final value in ShapeValue.values) {
+      if (value == ShapeValue.path || isGradientStopValue(value)) continue;
+      final name = shapePort(id, value).split('.').last;
+      expect(known, contains('"$name"'), reason: value.name);
+    }
+  });
+
   testWidgets('the right button draws the box anew, in one undo step',
       (tester) async {
     final p = await reacting(tester, 'pulse');
@@ -560,6 +635,19 @@ void main() {
     await hand.moveTo(onto);
     await tester.pump();
     await hand.up();
+    await tester.pumpAndSettle();
+    expect(now()!.colours.take(2), [first[1], first[0]]);
+    Focus.of(tester.element(chip)).requestFocus();
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.f10);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pumpAndSettle();
+    await choose(tester, ['$box-colour-later']);
+    expect(now()!.colours.take(2), [first[0], first[1]]);
+    p.state.project!.undo();
+    p.state.notifyDocumentChanged();
+    p.uiState.model.refresh();
     await tester.pumpAndSettle();
     expect(now()!.colours.take(2), [first[1], first[0]]);
     await tester.tapAt(tester.getCenter(chip), buttons: kSecondaryButton);
