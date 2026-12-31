@@ -1,6 +1,4 @@
-use i_overlay::core::fill_rule::FillRule;
 use i_overlay::core::overlay_rule::OverlayRule;
-use i_overlay::float::single::SingleFloatOverlay;
 
 use super::ends::StrokeEnds;
 use super::raster::{runs, Art};
@@ -63,9 +61,7 @@ pub fn with_stroke(
 }
 
 fn cleaned(contours: Vec<Vec<[f64; 2]>>) -> Vec<Vec<[f64; 2]>> {
-    let none: Vec<Vec<[f64; 2]>> = Vec::new();
-    let clean = contours.overlay(&none, OverlayRule::Subject, FillRule::NonZero);
-    clean.into_iter().flatten().collect()
+    super::join::joined(&contours, &[], OverlayRule::Subject)
 }
 
 /// The outlines of `contents` at `t`, in the order they're painted. A run with a fill gives its fill's
