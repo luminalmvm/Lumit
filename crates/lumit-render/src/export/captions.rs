@@ -269,7 +269,6 @@ pub(super) fn write_files(
     comp: Uuid,
     out: &Path,
     spec: &ExportSpec,
-    earlier: &mut super::earlier::Earlier,
     stop: &dyn Fn() -> bool,
 ) -> Result<Vec<PathBuf>, String> {
     let mut written: Vec<PathBuf> = Vec::new();
@@ -278,7 +277,6 @@ pub(super) fn write_files(
         return Ok(written);
     }
     for (path, text) in files {
-        earlier.set_aside([path.clone()]);
         if let Err(e) = lumit_ingress::files::write(&path, text.as_bytes()) {
             for done in &written {
                 let _ = lumit_ingress::files::remove_file(done);
