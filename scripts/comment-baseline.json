@@ -1363,7 +1363,7 @@
   "crates/lumit-media/src/decode/hw.rs": 33,
   "crates/lumit-media/src/decode/scaler.rs": 19,
   "crates/lumit-media/src/decode/tests.rs": 13,
-  "crates/lumit-media/src/encode.rs": 179,
+  "crates/lumit-media/src/encode.rs": 169,
   "crates/lumit-media/src/encode/context.rs": 30,
   "crates/lumit-media/src/encode/gif.rs": 30,
   "crates/lumit-media/src/encode/images.rs": 19,
