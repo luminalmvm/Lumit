@@ -2815,46 +2815,35 @@ class TransparencyGridPainter extends CustomPainter {
 
   static const double _square = 8;
 
-  static final _pattern = _checker();
-
-  static dartui.ImageShader _checker() {
-    final recorder = dartui.PictureRecorder();
-    final canvas = Canvas(recorder);
-    final ink = Paint()..color = LumitTheme.opaqueWhite;
-    canvas.drawRect(const Rect.fromLTWH(0, 0, 1, 1), ink);
-    canvas.drawRect(const Rect.fromLTWH(1, 1, 1, 1), ink);
-    final grid = recorder.endRecording();
-    final tile = grid.toImageSync(2, 2);
-    grid.dispose();
-    final shader = dartui.ImageShader(
-      tile,
-      TileMode.repeated,
-      TileMode.repeated,
-      Matrix4.diagonal3Values(_square, _square, 1).storage,
-      filterQuality: FilterQuality.none,
-    );
-    tile.dispose();
-    return shader;
-  }
-
   @override
   void paint(Canvas canvas, Size size) {
     final area = checkerArea(picture, size);
     if (area.isEmpty) return;
     canvas.drawRect(area, Paint()..color = theme.surface1);
-    final origin = Offset(
-      picture.left % (2 * _square),
-      picture.top % (2 * _square),
-    );
-    canvas.save();
-    canvas.translate(origin.dx, origin.dy);
-    canvas.drawRect(
-      area.shift(-origin),
-      Paint()
-        ..shader = _pattern
-        ..colorFilter = ColorFilter.mode(theme.surface2, BlendMode.srcIn),
-    );
-    canvas.restore();
+    Paint squares(double left) => Paint()
+      ..isAntiAlias = false
+      ..shader = dartui.Gradient.linear(
+        Offset(left, 0),
+        Offset(left + 2 * _square, 0),
+        [
+          theme.surface2,
+          theme.surface2,
+          theme.surface2.withAlpha(0),
+          theme.surface2.withAlpha(0),
+        ],
+        const [0, 0.5, 0.5, 1],
+        TileMode.repeated,
+      );
+    final rows = [squares(picture.left), squares(picture.left + _square)];
+    final first = ((area.top - picture.top) / _square).floor();
+    final end = ((area.bottom - picture.top) / _square).ceil();
+    for (var row = first; row < end; row++) {
+      final top = picture.top + row * _square;
+      canvas.drawRect(
+        Rect.fromLTWH(area.left, top, area.width, _square).intersect(area),
+        rows[row % 2],
+      );
+    }
   }
 
   @override
