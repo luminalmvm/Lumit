@@ -1,28 +1,13 @@
-// Caption styles: the looks that come with Lumit, the ones a person saves,
-// putting one on a caption layer, and the tile that shows each.
-//
-// A style is nothing but a text document: font, fill, outline, plate and the
-// animators that follow the words. Putting one on a caption layer writes that
-// document and keeps the layer's box width, its place and its captions, so a
-// restyle never loses a word's timing.
-
 import 'dart:math' as math;
 import 'dart:typed_data' show Float32List;
 
-import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/assets/style.dart';
 import 'package:lumit_flutter/src/rust/api/captions.dart';
-import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
-import 'package:lumit_flutter/src/rust/api/layer.dart';
-import 'package:lumit_flutter/src/rust/api/project.dart';
 
 import '../l10n/strings.dart';
 import '../state/text_documents.dart';
-import '../state/workspace.dart';
-import '../widgets/controls.dart';
-import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'text_animation_presets.dart';
 import 'text_animator_rows_frb.dart';
 
@@ -44,7 +29,7 @@ enum CaptionStyle {
         karaoke => l10n.captionStyleKaraoke,
         pop => l10n.captionStylePop,
         wordBox => l10n.captionStyleWordBox,
-        oneWord => l10n.captionStyleOneWord,
+        oneWord => l10n.presetLargePop,
       };
 }
 
@@ -123,102 +108,17 @@ BridgeTextAnimator _emphasis(CaptionStyle style) {
       fillB: const BridgeScalar.static_(-0.9));
 }
 
-class SavedCaptionStyle {
-  final String name;
-  final BridgeTextDocument look;
-
-  final bool single;
-  const SavedCaptionStyle(this.name, this.look, {this.single = false});
-}
-
-class CaptionLookChoice {
-  final CaptionStyle? builtIn;
-  final SavedCaptionStyle? saved;
-  const CaptionLookChoice.builtIn(CaptionStyle this.builtIn) : saved = null;
-  const CaptionLookChoice.saved(SavedCaptionStyle this.saved) : builtIn = null;
-
-  String get key => builtIn?.name ?? 'saved:${saved!.name}';
-  String get title => builtIn?.title ?? saved!.name;
-
-  bool get single =>
-      builtIn == CaptionStyle.oneWord || (saved?.single ?? false);
-
-  BridgeTextDocument look({required int height}) =>
-      saved?.look ?? captionLook(builtIn!, height: height);
-}
-
-List<CaptionLookChoice> captionLookChoices(Workspace workspace) => [
-      for (final style in CaptionStyle.values) CaptionLookChoice.builtIn(style),
-      for (final saved in savedCaptionStyles(workspace))
-        CaptionLookChoice.saved(saved),
-    ];
-
-CaptionLookChoice captionLookChoice(Workspace workspace, String? key) {
-  for (final choice in captionLookChoices(workspace)) {
-    if (choice.key == key) return choice;
-  }
-  return const CaptionLookChoice.builtIn(CaptionStyle.plain);
-}
-
-/// Restyle caption [layer] as [choice], as one undo step. Its box width, its
-/// place and its captions stay.
-void applyCaptionLook(
-  ProjectReference? project,
-  CompositionReference comp,
-  LayerReference layer,
-  CaptionLookChoice choice,
-) {
-  final now = layer.getText();
-  final captions = layer.captions();
-  if (now == null || captions == null) return;
-  var limits = captions.limits;
-  if (choice.single) {
-    limits = limits.copyWith(words: 1, lines: 1);
-  }
-  final look = choice.look(height: comp.getSettings().height);
-  final leading = look.style.leading ?? look.size * 1.2;
-  final document = look.copyWith(
-    text: now.text,
-    paragraph: look.paragraph.copyWith(
-      boxWidth: now.paragraph.boxWidth,
-      boxHeight: leading * limits.lines,
-      vertical: BridgeVerticalAlign.bottom,
-    ),
-  );
-  asOneUndoStep(project, () {
-    layer.setText(document: document);
-    if (limits != captions.limits) {
-      layer.setCaptionLimits(limits: limits, rebuild: true);
-    }
-  }, name: 'Edit captions');
-}
-
-/// The key of the look [document] is wearing, when it is exactly one of
-/// [choices], for the tile to outline. Size, font, colours and animators
-/// count; the box does not, since every layer's is its own.
-String? captionLookKeyOf(
-    BridgeTextDocument document, List<CaptionLookChoice> choices,
-    {required int height}) {
-  final worn = _lookKey(document);
-  for (final choice in choices) {
-    final candidate=choice.look(height:height);
-    if(_lookKey(candidate)==worn && candidate.animators.length==document.animators.length &&
-       candidate.animators.indexed.every((pair)=>pair.$2.selector.mode==document.animators[pair.$1].selector.mode && pair.$2.name==document.animators[pair.$1].name)){return choice.key;}
-  }
-  return null;
-}
-
-String _lookKey(BridgeTextDocument d) => _encodeLook(d).toString();
-
 extension CaptionLimitsCopy on BridgeCaptionLimits {
   BridgeCaptionLimits shortest(num seconds) {
     final ms = (seconds * 1000).round();
-    return copyWith(minDurationMs: ms, maxDurationMs: maxDurationMs < ms ? ms : null);
+    return copyWith(
+        minDurationMs: ms, maxDurationMs: maxDurationMs < ms ? ms : null);
   }
 
   BridgeCaptionLimits longest(num seconds) {
     final ms = (seconds * 1000).round();
-    return copyWith(maxDurationMs: ms, minDurationMs: minDurationMs > ms ? ms : null);
+    return copyWith(
+        maxDurationMs: ms, minDurationMs: minDurationMs > ms ? ms : null);
   }
 
   BridgeCaptionLimits copyWith({
@@ -255,67 +155,38 @@ extension CaptionLimitsCopy on BridgeCaptionLimits {
       );
 }
 
-const _origin=BridgeRational(num:0,den:1);
-final _motions=Expando<Map<String,List<BridgeTextAnimator>>>();
+const _origin = BridgeRational(num: 0, den: 1);
 
-Future<void> loadCaptionStyles(Workspace workspace, {Map? additional}) async {
-  final cache=_motions[workspace]??={};
-  final keys=workspace.captionStyles.map((s)=>s['motion']).whereType<String>().toSet();
-  if(additional?['motion'] case final String key)keys.add(key);
-  cache.removeWhere((key,_)=>!keys.contains(key));
-  for(final key in keys){
-    if(!cache.containsKey(key)){
-      try {
-        cache[key]=await textAnimatorsFromJson(json:key,at:_origin);
-      } catch (_) {
-        continue;
-      }
-    }
-  }
-}
-
-BridgeTextDocument storedCaptionLook(Workspace workspace,Map<String,dynamic> raw) =>
-    _decodeLook(raw['look'] as Map<String,dynamic>).copyWith(animators:_motions[workspace]?[raw['motion']]);
-
-List<SavedCaptionStyle> savedCaptionStyles(Workspace workspace) => [
-      for (final raw in workspace.captionStyles)
-        if (raw['name'] case final String name)
-          if (raw['look'] is Map<String, dynamic>)
-            SavedCaptionStyle(name, storedCaptionLook(workspace,raw),
-                single: raw['single'] == true),
-    ];
-
-Future<void> saveCaptionStyle(Workspace workspace, String name, LayerReference layer) async {
-  final look = layer.getText();
-  if (look == null) return;
-  final motion=await textAnimatorsToJson(animators:look.animators,from:_origin);
-  (_motions[workspace]??={})[motion]=look.animators;
-  workspace.setCaptionStyles([
-    for (final raw in workspace.captionStyles)
-      if (raw['name'] != name) raw,
+Future<Map<String, dynamic>> encodeTextStyle(
+  BridgeTextDocument document, {
+  bool appearance = true,
+  bool animators = true,
+  String? placement,
+}) async =>
     {
-      'name': name,
-      'single': layer.captions()?.limits.words == 1,
-      'motion':motion,
-      'look': _encodeLook(look),
-    },
-  ]);
+      if (appearance) 'look': _encodeLook(document),
+      'group': !animators || document.animators.isEmpty
+          ? 'typography'
+          : document.animators.any((a) => [a.selector, ...a.selectors]
+                  .any((s) => s.mode != BridgeSelectorMode.range))
+              ? 'captions'
+              : 'animated',
+      if (animators)
+        'motion': await textAnimatorsToJson(
+            animators: document.animators, from: _origin),
+      if (placement != null) 'placement': placement,
+    };
+
+Future<BridgeTextDocument> decodeTextStyle(
+    Map<String, dynamic> style, int height) async {
+  final look = style['look'] == null
+      ? captionLook(CaptionStyle.plain, height: height)
+      : _decodeLook(style['look'] as Map<String, dynamic>);
+  final motion = style['motion'] as String?;
+  if (motion == null) return look;
+  return look.copyWith(
+      animators: await textAnimatorsFromJson(json: motion, at: _origin));
 }
-
-void renameCaptionStyle(Workspace workspace, String from, String to) =>
-    workspace.setCaptionStyles([
-      for (final raw in workspace.captionStyles)
-        if (raw['name'] == from)
-          {...raw, 'name': to}
-        else if (raw['name'] != to)
-          raw,
-    ]);
-
-void deleteCaptionStyle(Workspace workspace, String name) =>
-    workspace.setCaptionStyles([
-      for (final raw in workspace.captionStyles)
-        if (raw['name'] != name) raw,
-    ]);
 
 List<double> _rgba(BridgeColourRgba c) => [c.r, c.g, c.b, c.a];
 BridgeColourRgba _colour(Object? raw, BridgeColourRgba fallback) =>
@@ -343,6 +214,15 @@ Map<String, dynamic> _encodeLook(BridgeTextDocument d) {
     'size': d.size,
     'fill': _rgba(d.fill),
     'align': d.paragraph.align.name,
+    'vertical': d.paragraph.vertical.name,
+    'orientation': d.paragraph.orientation.name,
+    'justify': d.paragraph.justify,
+    'shrink': d.paragraph.shrink,
+    'indent_left': d.paragraph.indentLeft,
+    'indent_right': d.paragraph.indentRight,
+    'indent_first': d.paragraph.indentFirst,
+    'space_before': d.paragraph.spaceBefore,
+    'space_after': d.paragraph.spaceAfter,
     'style': {
       'family': s.family,
       if (s.emojiFamily != null) 'emojiFamily': s.emojiFamily,
@@ -453,8 +333,8 @@ BridgeTextDocument _decodeLook(Map<String, dynamic> j) {
         total: flag(raw, 'total', fresh.total),
         bounceLast: flag(raw, 'bounce_last', fresh.bounceLast));
     for (final value in TextAnimatorValue.values.where(isSelectorValue)) {
-      out = selectorWithScalar(out, value,
-          _scalarOf(raw[value.name], textAnimatorDefault(value)));
+      out = selectorWithScalar(
+          out, value, _scalarOf(raw[value.name], textAnimatorDefault(value)));
     }
     return out;
   }
@@ -500,227 +380,17 @@ BridgeTextDocument _decodeLook(Map<String, dynamic> j) {
     style: style,
     paragraph: plainParagraphStyle.copyWith(
       align: named(BridgeTextAlign.values, j['align'], BridgeTextAlign.centre),
-      vertical: BridgeVerticalAlign.bottom,
+      vertical: named(BridgeVerticalAlign.values, j['vertical'],
+          BridgeVerticalAlign.bottom),
+      orientation: named(BridgeTextOrientation.values, j['orientation'],
+          plainParagraphStyle.orientation),
+      justify: flag(j, 'justify', false),
+      shrink: flag(j, 'shrink', false),
+      indentLeft: number(j, 'indent_left', 0),
+      indentRight: number(j, 'indent_right', 0),
+      indentFirst: number(j, 'indent_first', 0),
+      spaceBefore: number(j, 'space_before', 0),
+      spaceAfter: number(j, 'space_after', 0),
     ),
   );
-}
-
-class CaptionLookTile extends StatelessWidget {
-  final CaptionLookChoice choice;
-  final bool selected;
-  final VoidCallback onPressed;
-  final void Function(Offset at)? onMenu;
-  final double width;
-  const CaptionLookTile({
-    super.key,
-    required this.choice,
-    required this.selected,
-    required this.onPressed,
-    this.onMenu,
-    this.width = 96,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final t = ThemeScope.of(context).theme;
-    final radius = BorderRadius.circular(t.tokens.rAction);
-    return SizedBox(
-      width: width,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onPressed,
-        onSecondaryTapDown:
-            onMenu == null ? null : (d) => onMenu!(d.globalPosition),
-        child: HoverMark(
-          cursor: SystemMouseCursors.click,
-          builder: (context, lit) => Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AnimatedContainer(
-                duration: ThemeScope.of(context).motion.rowTrail.duration,
-                height: width * 9 / 16,
-                decoration: BoxDecoration(
-                  color: t.viewerSurround,
-                  borderRadius: radius,
-                ),
-                foregroundDecoration: t.m.pickRing(
-                        selected: selected, radius: t.tokens.rAction) ??
-                    BoxDecoration(
-                      borderRadius: radius,
-                      border: Border.all(
-                          color:
-                              Color.lerp(t.hairline, t.hairlineStrong, lit)!),
-                    ),
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                alignment: Alignment.center,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: CaptionStyleSample(
-                    look: choice.look(height: 1080),
-                    single: choice.single,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                choice.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: t.small.copyWith(
-                    color: selected
-                        ? t.textPrimary
-                        : Color.lerp(t.textMuted, t.textPrimary, lit)),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Which words of the sample an animator reaches: the first has been said,
-/// the second is being said, the third is still to come.
-bool _reaches(BridgeTextAnimator a, int word,int active) => switch (a.selector.mode) {
-      BridgeSelectorMode.range => true,
-      BridgeSelectorMode.current => word == active,
-      BridgeSelectorMode.said => word <= active,
-      BridgeSelectorMode.unsaid => word > active,
-      BridgeSelectorMode.emphasis ||
-      BridgeSelectorMode.captionIn ||
-      BridgeSelectorMode.captionOut => false,
-    };
-
-double _static(BridgeScalar s, double fallback) => switch (s) {
-      BridgeScalar_Static(:final field0) => field0,
-      BridgeScalar_Keyframed(:final field0) =>
-        field0.isEmpty ? fallback : field0.first.value,
-      _ => fallback,
-    };
-
-Color _colourOf(BridgeColourRgba c, [double alpha = 1]) => Color.from(
-    alpha: (c.a * alpha).clamp(0, 1),
-    red: c.r.clamp(0, 1),
-    green: c.g.clamp(0, 1),
-    blue: c.b.clamp(0, 1));
-
-class CaptionStyleSample extends StatelessWidget {
-  final BridgeTextDocument look;
-  final bool single;
-  final int active;
-  const CaptionStyleSample({super.key,required this.look, required this.single,this.active=1});
-
-  @override
-  Widget build(BuildContext context) {
-    final style = look.style;
-    final words = l10n.captionStyleSample.split(' ');
-    // The tile is a picture of the look, not of its size: one height for
-    // every sample, and a little larger for a word on its own.
-    final size = single ? 30.0 : 18.0;
-    final scale = size / (look.size <= 0 ? 1 : look.size);
-    final weight = switch (style.face.toLowerCase()) {
-      'black' => FontWeight.w900,
-      'bold' => FontWeight.w700,
-      'medium' => FontWeight.w500,
-      _ => FontWeight.w400,
-    };
-    final text = TextStyle(
-      fontFamily: 'Inter',
-      fontSize: size,
-      fontWeight: weight,
-      height: 1.2,
-      letterSpacing: style.tracking / 1000 * size,
-      decoration: TextDecoration.none,
-    );
-    Widget word(int index) {
-      var fill = look.fill;
-      var opacity = 1.0;
-      var grow = 1.0;
-      BridgeColourRgba? box;
-      var boxAlpha = 0.0;
-      for (final a in look.animators) {
-        if (!_reaches(a, index,active)) continue;
-        fill = BridgeColourRgba(
-          r: fill.r + _static(a.fillR, 0),
-          g: fill.g + _static(a.fillG, 0),
-          b: fill.b + _static(a.fillB, 0),
-          a: fill.a,
-        );
-        opacity *= _static(a.opacity, 100) / 100;
-        grow *= _static(a.scaleY, 100) / 100;
-        final boxOpacity = _static(a.boxOpacity, 0) / 100;
-        if (boxOpacity > 0) {
-          box = BridgeColourRgba(
-              r: _static(a.boxR, 1),
-              g: _static(a.boxG, 0.75),
-              b: _static(a.boxB, 0.15),
-              a: 1);
-          boxAlpha = boxOpacity;
-        }
-      }
-      var said = words[index];
-      if (style.caps == BridgeCaps.all) said = said.toUpperCase();
-      final strokeWidth = style.strokeWidth * scale;
-      final face = Text(said,
-          style: text.copyWith(
-              color: style.fillOn ? _colourOf(fill) : const Color(0x00000000)));
-      final outline = style.strokeOn && strokeWidth > 0
-          ? Text(said,
-              style: text.copyWith(
-                  foreground: Paint()
-                    ..style = PaintingStyle.stroke
-                    ..strokeJoin = StrokeJoin.round
-                    ..strokeWidth = strokeWidth * 2
-                    ..color = _colourOf(style.stroke)))
-          : null;
-      Widget drawn = Stack(children: [
-        if (outline != null && !style.strokeOver) outline,
-        face,
-        if (outline != null && style.strokeOver) outline,
-      ]);
-      if (box != null) {
-        drawn = DecoratedBox(
-          decoration: BoxDecoration(
-            color: _colourOf(box, boxAlpha),
-            borderRadius: BorderRadius.circular(size * 0.15),
-          ),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: size * 0.12),
-            child: drawn,
-          ),
-        );
-      }
-      return Opacity(
-        opacity: opacity.clamp(0, 1),
-        child: Transform.scale(scale: grow.clamp(0, 2), child: drawn),
-      );
-    }
-
-    Widget line = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: single
-          ? [word(1)]
-          : [
-              for (var i = 0; i < words.length && i < 3; i++) ...[
-                if (i > 0) SizedBox(width: size * 0.28),
-                word(i),
-              ],
-            ],
-    );
-    if (style.plateOn) {
-      line = DecoratedBox(
-        decoration: BoxDecoration(
-          color: _colourOf(style.plate),
-          borderRadius: BorderRadius.circular(style.plateRadius * scale),
-        ),
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-              horizontal: style.platePadding * scale,
-              vertical: style.platePadding * scale * 0.5),
-          child: line,
-        ),
-      );
-    }
-    return line;
-  }
 }

@@ -180,7 +180,7 @@ class _PresetPreviewState extends State<_PresetPreview> {
 
   void _measure(double width, double density) {
     final pixels = width * density;
-    final oversample = widget.item.kind == PresetKind.text ? 3 : 2;
+    final oversample = widget.item.usesText ? 3 : 2;
     final edge =
         widget.large ? 0 : (pixels * oversample / 64).ceil().clamp(2, 30) * 64;
     if (_pending == edge) return;
@@ -533,7 +533,7 @@ class _PresetPreviewState extends State<_PresetPreview> {
                   clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(
                       color: switch (widget.item.kind) {
-                        PresetKind.text => t.surface1,
+                        _ when widget.item.usesText => t.surface1,
                         PresetKind.models => t.surface3,
                         _ => t.viewerSurround,
                       },

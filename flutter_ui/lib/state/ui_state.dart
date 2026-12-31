@@ -778,6 +778,7 @@ class LumitUiState extends ChangeNotifier {
     if (activatePanelTab(split, panel)) workspace.touch();
   }
 
+  final presetCategoryRequest = ValueNotifier<String?>(null);
   final libraryPickRequest = ValueNotifier<String?>(null);
 
   void revealPanel(Panel panel) {
@@ -4314,6 +4315,7 @@ class LumitUiState extends ChangeNotifier {
     alignRequest.dispose();
     viewerCameraRequest.dispose();
     panelSearchRequest.dispose();
+    presetCategoryRequest.dispose();
     libraryPickRequest.dispose();
     selectAllRequest.dispose();
     super.dispose();

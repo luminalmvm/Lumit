@@ -1,6 +1,3 @@
-// The Captions panel: a caption layer's captions, a row each, in the order
-// they show, to read, retype, retime, split, join, find and restyle.
-//
 // It shows the selected layer when that is a caption layer, and the top
 // caption layer of the composition otherwise; a dropdown picks among several.
 // The captions are read when the document moves, never while drawing, and the
@@ -808,8 +805,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final comp = _ui.selectedComp;
-    if (comp == null) {
+    if (_ui.selectedComp == null) {
       return PlaceholderPanel(
         icon: LumitIcon.text,
         title: l10n.panelCaptions,
@@ -833,7 +829,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _bar(t, comp, entry, captions),
+        _bar(t, entry, captions),
         if (_replacing && (_findScope != null || _picks.isNotEmpty))
           Align(
               alignment: Alignment.centerLeft,
@@ -878,8 +874,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     );
   }
 
-  Widget _bar(LumitTheme t, CompositionReference comp, BridgeLayerEntry entry,
-      BridgeCaptions captions) {
+  Widget _bar(LumitTheme t, BridgeLayerEntry entry, BridgeCaptions captions) {
     final layer = entry.layer;
     final hasRows = _rows.isNotEmpty;
     const gap = SizedBox(width: 6);
@@ -895,7 +890,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
       color: t.surface1,
       padding: const EdgeInsets.symmetric(horizontal: 6),
       child: panelBar(
-        least: _layers.length > 1 ? 400 : 300,
+        least: _layers.length > 1 ? 380 : 280,
         child: Row(
           children: [
             if (_layers.length > 1) ...[
@@ -993,17 +988,6 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
                 hasRows ? (_) => _join() : null,
                 action: 'captions.merge'),
             gap,
-            captionsMark(
-                t,
-                'captions-style',
-                l10n.captionsStyle,
-                LumitIcons.paint,
-                (context) => unawaited(showCaptionStylePopover(context,
-                    app: _app,
-                    ui: _ui,
-                    comp: comp,
-                    layer: layer,
-                    onEdited: _edited))),
             captionsMark(
                 t,
                 'captions-limits',

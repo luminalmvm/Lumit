@@ -1,12 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:uuid/uuid.dart';
+import '../src/rust/api/assets.dart';
 import '../src/rust/api/clip_edits.dart';
 import '../src/rust/api/effect.dart';
 import '../src/rust/api/library.dart';
 import '../src/rust/api/presets.dart';
 import '../src/rust/api/presets/models.dart';
 import '../src/rust/api/template/library.dart';
-import '../state/ui_state.dart';
+import '../main.dart' show LumitState, LumitUiState;
 import '../state/workspace.dart';
 import '../l10n/strings.dart';
 import '../l10n/engine_labels.dart';
@@ -33,7 +35,7 @@ enum PresetKind {
   String get title => switch (this) {
         effects => l10n.tabEffectsAndPresets,
         animation => l10n.fxAnimation,
-        text => l10n.fxText,
+        text => l10n.presetTextCaptions,
         expressions => l10n.panelExpressions,
         nodes => l10n.workspaceNodes,
         transitions => l10n.presetBrowserTransitions,
@@ -81,21 +83,59 @@ class LibraryPreset {
         ? PresetKind.audio
         : fx.group.split('/').first == 'Looks'
             ? PresetKind.colour
-            : fx.hasAnimators == true
-                ? PresetKind.text
-                : fx.keyed
-                    ? PresetKind.animation
-                    : PresetKind.effects;
+            : fx.hasAnimators == true || fx.keyed
+                ? PresetKind.animation
+                : PresetKind.effects;
     return LibraryPreset(fx.name, 'preset:${fx.name}', kind,
         group: fx.group, file: fx, path: fx.path, builtIn: stock);
   }
 
   bool get animatorFile => id.startsWith('animator:');
+  bool get isTextStyle => kind == PresetKind.text;
+  bool get usesText =>
+      isTextStyle ||
+      animatorFile ||
+      file?.hasAnimators == true ||
+      data?['animators'] is String;
+
+  String get textGroup {
+    if (builtIn) {
+      return switch (CaptionStyle.values.byName(data!['caption'] as String)) {
+        CaptionStyle.plain || CaptionStyle.box => l10n.presetTypography,
+        CaptionStyle.reveal ||
+        CaptionStyle.pop ||
+        CaptionStyle.oneWord =>
+          l10n.presetAnimatedStyles,
+        _ => l10n.panelCaptions,
+      };
+    }
+    return switch (data?['style']?['group']) {
+      'typography' => l10n.presetTypography,
+      'animated' => l10n.presetAnimatedStyles,
+      _ => l10n.panelCaptions,
+    };
+  }
+
+  String? get textPlacement => data?['style']?['placement'] as String?;
+  bool get includesAppearance => builtIn || data?['style']?['look'] != null;
+  bool get includesAnimators => builtIn ||
+      data?['style']?['motion'] != null ||
+      data?['style']?['look']?['animators'] != null;
+
+  Future<BridgeTextDocument> textStyle(int height) async {
+    if (data?['style'] case final Map<String, dynamic> style) {
+      return decodeTextStyle(style, height);
+    }
+    return captionLook(CaptionStyle.values.byName(data!['caption'] as String),
+        height: height);
+  }
+
   bool matches(String needle) =>
       needle.isEmpty ||
       [
         name,
         kind.title,
+        if (isTextStyle) textGroup,
         group,
         if (template != null) ...template!.controls,
         if (kind == PresetKind.expressions) data?['code'] as String? ?? ''
@@ -116,7 +156,7 @@ extension PresetHistory on Workspace {
     final roots = <String, String>{};
     for (final folder in modelFolders) {
       final leaf = folder
-          .split(Platform.pathSeparator)
+          .split(Platform.isWindows ? RegExp(r'[/\\]') : '/')
           .lastWhere((part) => part.isNotEmpty, orElse: () => folder);
       var name = leaf;
       for (var i = 2; roots.containsKey(name); i++) {
@@ -174,19 +214,23 @@ class PresetLibrary {
     final groups = savedGroupsChanged.value;
     final held = _cache[ui];
     if (!refresh &&
+        ui.workspace.pendingCaptionStyles.isEmpty &&
         held != null &&
         held.presets == presets &&
         held.groups == groups) {
       return held.library;
     }
-    final library = _read();
+    final library = _read(ui.workspace);
     _cache[ui] = (presets: presets, groups: groups, library: library);
     return library;
   }
 
-  static Future<PresetLibrary> _read() async {
+  static Future<PresetLibrary> _read(Workspace ws) async {
     final index = await presetIndex();
     final root = index.root;
+    if (root != null && ws.pendingCaptionStyles.isNotEmpty) {
+      await _migrateStyles(ws, root);
+    }
     final entries = <LibraryPreset>[];
     for (final fx in index.effects) {
       entries.add(LibraryPreset.effect(fx,
@@ -212,7 +256,8 @@ class PresetLibrary {
           if (f is! File || !f.path.toLowerCase().endsWith('.json')) continue;
           final leaf = f.uri.pathSegments.last;
           final name = leaf.substring(0, leaf.length - 5);
-          entries.add(LibraryPreset(name, 'animator:$name', PresetKind.text,
+          entries.add(LibraryPreset(
+              name, 'animator:$name', PresetKind.animation,
               path: f.path));
         }
       } on FileSystemException {
@@ -244,7 +289,9 @@ class PresetLibrary {
               }
               if (kind == PresetKind.text &&
                   map['animators'] is! String &&
-                  map['style']?['look'] is! Map) {
+                  map['style']?['look'] is! Map &&
+                  map['style']?['motion'] is! String &&
+                  map['style']?['placement'] is! String) {
                 continue;
               }
               if (kind == PresetKind.expressions &&
@@ -252,6 +299,7 @@ class PresetLibrary {
                 continue;
               }
               if (kind == PresetKind.animation &&
+                  map['animators'] is! String &&
                   (map['rows'] is! List || map['values'] is! String)) {
                 continue;
               }
@@ -262,8 +310,15 @@ class PresetLibrary {
                 continue;
               }
               final name = map['name'] as String;
-              entries.add(LibraryPreset(name, 'item:${map['id']}', kind,
-                  group: group, data: map, path: f.path));
+              entries.add(LibraryPreset(
+                  name,
+                  'item:${map['id']}',
+                  kind == PresetKind.text && map['animators'] is String
+                      ? PresetKind.animation
+                      : kind,
+                  group: group,
+                  data: map,
+                  path: f.path));
             } catch (_) {}
           }
         } on FileSystemException {
@@ -306,19 +361,25 @@ class PresetLibrary {
               'code': e.value,
               'language': ws.savedExpressionLanguage(e.key).name
             }),
-      for (final s in ws.captionStyles)
-        if (s['name'] case final String name)
-          LibraryPreset(name, 'style:$name', PresetKind.text,
-              data: {'style': s}),
-      for (final c in CaptionStyle.values)
-        LibraryPreset(c.title, 'caption:${c.name}', PresetKind.text,
-            builtIn: true, data: {'caption': c.name}),
+      ...builtInStyles,
       for (final t in transitionKinds) ...transitionItems(t),
     ];
     return all;
   }
 
-  static Iterable<LibraryPreset> transitionItems(BridgeTransitionKind kind) sync* {
+  static Iterable<LibraryPreset> get builtInStyles => [
+        for (final c in CaptionStyle.values)
+          LibraryPreset(c.title, 'caption:${c.name}', PresetKind.text,
+              builtIn: true, data: {'caption': c.name}),
+      ];
+
+  List<LibraryPreset> get textStyles => [
+        ...builtInStyles,
+        ...disk.where((p) => p.isTextStyle),
+      ];
+
+  static Iterable<LibraryPreset> transitionItems(
+      BridgeTransitionKind kind) sync* {
     for (var i = 0; i < kind.looks.length || i == 0; i++) {
       final look = kind.looks.length > 1 ? i : null;
       final name = look == null ? kindLabel(kind) : engineLabel(kind.looks[i]);
@@ -376,3 +437,76 @@ Future<void> exportPresetPack(
     await tmp.delete(recursive: true);
   }
 }
+
+Future<void> writeTextPreset(
+    File file, String id, String name, Map<String, dynamic> style) async {
+  final next = File('${file.path}.${const Uuid().v4()}.next');
+  try {
+    await file.parent.create(recursive: true);
+    await next.writeAsString(
+        jsonEncode({
+          'version': 1,
+          'kind': PresetKind.text.name,
+          'id': id,
+          'name': name,
+          'style': style,
+        }),
+        flush: true);
+    await next.rename(file.path);
+  } finally {
+    if (await next.exists()) await next.delete();
+  }
+}
+
+Future<void> _migrateStyles(Workspace ws, String root) async {
+  final pending = ws.pendingCaptionStyles;
+  if (pending.isEmpty) return;
+  for (final entry in pending.toList()) {
+    final name = entry['name'];
+    if (name is! String || entry['look'] is! Map) continue;
+    final id =
+        const Uuid().v5(Namespace.nil.value, 'caption:${jsonEncode(entry)}');
+    final file = File('$root/$id.lumprop');
+    try {
+      if (!await file.exists()) {
+        await writeTextPreset(
+            file,
+            id,
+            name,
+            {...entry}
+              ..remove('name')
+              ..remove('single'));
+      } else {
+        final saved = jsonDecode(await file.readAsString());
+        if (saved['id'] != id || saved['style']?['look'] is! Map) continue;
+      }
+    } catch (_) {
+      continue;
+    }
+    if (!pending.remove(entry)) continue;
+    if (ws.captionSettings['style'] == 'saved:$name') {
+      ws.captionSettings['style'] = 'item:$id';
+    }
+    ws.renamedPreset('style:$name', 'item:$id');
+  }
+}
+
+Future<List<LibraryPreset>> textPresets(LumitState app, LumitUiState ui) async {
+  try {
+    final library = await PresetLibrary.read(ui);
+    final items = library.textStyles;
+    final ws = ui.workspace;
+    return [
+      ...items.where((p) => p.starred(ws)),
+      ...items.where((p) => !p.builtIn && !p.starred(ws)),
+      ...items.where((p) => p.builtIn && !p.starred(ws)),
+    ];
+  } catch (_) {
+    app.postNotice(l10n.presetBrowserFailed);
+    return PresetLibrary.builtInStyles.toList();
+  }
+}
+
+LibraryPreset chosenTextPreset(List<LibraryPreset> styles, String? id) =>
+    styles.where((p) => p.id == id || p.id == 'caption:$id').firstOrNull ??
+    styles.firstWhere((p) => p.id == 'caption:plain');

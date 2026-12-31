@@ -15,6 +15,8 @@ import '../l10n/strings.dart';
 import '../panels/audio_streams_menu_frb.dart' show audioStreamLabel;
 import '../panels/caption_layers.dart';
 import '../panels/caption_styles.dart';
+import '../panels/preset_library.dart';
+import '../panels/effects_presets_panel_frb.dart' show TextStylePicker, browseTextPresets;
 import '../state/file_dialogs.dart';
 import '../state/workspace.dart';
 import '../theme/theme.dart';
@@ -247,9 +249,9 @@ Future<void> createCaptionsFrb(
   final app = context.read<LumitState>();
   final ui = context.read<LumitUiState>();
   final comp = ui.selectedComp;
-  await loadCaptionStyles(ui.workspace);
-  if (!context.mounted) return;
   if (comp == null) return;
+  final styles = await textPresets(app, ui);
+  if (!context.mounted || ui.selectedComp != comp) return;
   List<FootageReference> heard;
   try {
     if (source == null) {
@@ -295,7 +297,8 @@ Future<void> createCaptionsFrb(
       subject: sourceName,
       start: CaptionSettings.remembered(ui.workspace, comp),
       usual: (language) => _usual(comp, language),
-      workspace: ui.workspace,
+      ui: ui,
+      styles: styles,
       languages: languages,
       routes: routes,
       hears: unheard.isNotEmpty,
@@ -331,7 +334,7 @@ Future<void> createCaptionsFrb(
   } catch (_) {}
   if (language.isEmpty) language = settings.language;
   final named = languages.where((l) => l.code == language).firstOrNull?.name;
-  final choice = captionLookChoice(ui.workspace, settings.style);
+  final choice = chosenTextPreset(styles, settings.style);
   try {
     final options = BridgeCaptionOptions(
       limits: settings.limits,
@@ -340,23 +343,27 @@ Future<void> createCaptionsFrb(
           : l10n.captionsLayerNamed(named),
       fillers: settings.fillers,
     );
-    final look = choice.look(height: comp.getSettings().height);
+    final look = await choice.textStyle(comp.getSettings().height);
+    if (ui.selectedComp != comp) return;
     final layer = source != null
-        ? comp.createCaptions(source: source, options: options, look: look)
+        ? comp.createCaptions(source: source, options: options, look: look,
+            placement: choice.textPlacement)
         : await comp.createScopedCaptions(
             rows: const [],
             clips: const [],
             region: null,
             options: options,
-            look: look);
-    _landed(app, ui, comp, layer);
+            look: look,
+            placement: choice.textPlacement);
+    _landed(app, ui, comp, layer, choice);
   } catch (_) {
     app.postNotice(l10n.captionsCreateFailed, error: true);
   }
 }
 
 void _landed(LumitState app, LumitUiState ui, CompositionReference comp,
-    LayerReference layer) {
+    LayerReference layer, LibraryPreset style) {
+  ui.workspace.usedPreset(style.id);
   app.notifyDocumentChanged();
   ui.model.refresh();
   if (ui.selectedComp != comp) return;
@@ -368,22 +375,24 @@ Future<void> importCaptionsFrb(BuildContext context, {String? path}) async {
   final app = context.read<LumitState>();
   final ui = context.read<LumitUiState>();
   final comp = ui.selectedComp;
-  await loadCaptionStyles(ui.workspace);
-  if (!context.mounted) return;
   if (comp == null) return;
+  final styles = await textPresets(app, ui);
+  if (!context.mounted || ui.selectedComp != comp) return;
   final picked = path ?? await pickCaptionsToOpen();
   if (picked == null) return;
   final file = picked.split(RegExp(r'[\\/]')).last;
   final dot = file.lastIndexOf('.');
-  final choice = captionLookChoice(
-      ui.workspace, ui.workspace.captionSettings['style'] as String?);
+  final choice = chosenTextPreset(styles, ui.workspace.captionSettings['style'] as String?);
   try {
+    final look = await choice.textStyle(comp.getSettings().height);
+    if (ui.selectedComp != comp) return;
     final layer = comp.importCaptions(
       path: picked,
       name: dot > 0 ? file.substring(0, dot) : file,
-      look: choice.look(height: comp.getSettings().height),
+      look: look,
+      placement: choice.textPlacement,
     );
-    _landed(app, ui, comp, layer);
+    _landed(app, ui, comp, layer, choice);
   } catch (_) {
     app.postNotice(l10n.captionsImportFailed(file), error: true);
   }
@@ -395,7 +404,8 @@ class CreateCaptionsBody extends StatefulWidget {
   final String subject;
   final CaptionSettings start;
   final BridgeCaptionLimits Function(String language) usual;
-  final Workspace workspace;
+  final LumitUiState ui;
+  final List<LibraryPreset> styles;
   final List<BridgeLanguage> languages;
   final List<BridgeSpeechRoute> routes;
 
@@ -409,7 +419,8 @@ class CreateCaptionsBody extends StatefulWidget {
     required this.subject,
     required this.start,
     required this.usual,
-    required this.workspace,
+    required this.ui,
+    required this.styles,
     required this.languages,
     this.routes = const [],
     required this.hears,
@@ -426,7 +437,7 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
   late String _language = widget.start.language;
   late int _speakers = widget.start.speakers;
   late bool _separate = widget.start.separateOverlap;
-  late String _style = widget.start.style;
+  late String _style = chosenTextPreset(widget.styles, widget.start.style).id;
   late BridgeCaptionLimits _limits = widget.start.limits;
   late bool _fillers = widget.start.fillers;
   late bool _translate = widget.start.translate && widget.ready.translates;
@@ -438,7 +449,7 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
     super.initState();
     if (widget.routes.isNotEmpty) {
       _choices = SpeechChoices(
-          widget.routes, _language, widget.workspace.interface.speechModel);
+          widget.routes, _language, widget.ui.workspace.interface.speechModel);
       if (!_translate) _language = _choices!.language;
     }
     _updatePrompt();
@@ -452,7 +463,7 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
       return;
     }
     final id = speechPackFor(
-      model: widget.workspace.interface.speechModel,
+      model: widget.ui.workspace.interface.speechModel,
       language: _language,
       translate: _translate,
     );
@@ -502,21 +513,6 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
     });
   }
 
-  /// One word reads a word at a time on one line, and moving off it goes
-  /// back to the language's usual.
-  void _pickStyle(CaptionLookChoice choice) {
-    final was = captionLookChoice(widget.workspace, _style);
-    setState(() {
-      _style = choice.key;
-      if (choice.single) {
-        _limits = _limits.copyWith(words: 1, lines: 1);
-      } else if (was.single) {
-        final usual = widget.usual(_language);
-        _limits = _limits.copyWith(words: usual.words, lines: usual.lines);
-      }
-    });
-  }
-
   Widget _number(
     LumitTheme t, {
     required String id,
@@ -563,7 +559,6 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
     final w = widget;
     Widget row(String label, Widget control) =>
         dialogRow(t, label, control, labelColumn: _labels);
-    final choices = captionLookChoices(w.workspace);
     const speakers = [0, 1, 2, 3, 4, 5, 6, 7, 8];
     const words = [0, 1, 2, 3, 4, 5, 6, 8, 10];
     final seconds = l10n.unitSymbolSeconds;
@@ -789,20 +784,15 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
                       ),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            for (final choice in choices)
-                              CaptionLookTile(
-                                key: ValueKey<String>(
-                                    'captions-style-${choice.key}'),
-                                choice: choice,
-                                width: 72,
-                                selected: choice.key == _style,
-                                onPressed: () => _pickStyle(choice),
-                              ),
-                          ],
+                        child: TextStylePicker(
+                          ui: w.ui,
+                          items: w.styles,
+                          selected: _style,
+                          onPick: (item) => setState(() => _style = item.id),
+                          onBrowse: () {
+                            w.onClose(null);
+                            browseTextPresets(w.ui);
+                          },
                         ),
                       ),
                     ],

@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
+import '../src/rust/api/assets.dart' show BridgeTextAlign;
+import '../src/rust/api/assets/style.dart' show BridgeVerticalAlign;
 import '../src/rust/api/audio.dart' show audioStop;
 import '../src/rust/api/composition.dart';
 import '../src/rust/api/effect.dart';
@@ -12,6 +14,7 @@ import '../src/rust/api/layer.dart';
 import '../src/rust/api/presets/preview.dart';
 import '../main.dart' show LumitState, LumitUiState;
 import '../state/effect_target.dart';
+import '../state/text_documents.dart';
 import 'caption_styles.dart' show CaptionStyle;
 import 'preset_actions.dart';
 import 'preset_library.dart';
@@ -50,12 +53,18 @@ extension PreviewType on LibraryPreset {
       return t.posterFrame
           .clamp(0, math.max(0, (t.seconds * t.framesPerSecond).round() - 1));
     }
-    return sampleFrame(
-        data?['caption'] == CaptionStyle.highlight.name ? .75 : .5);
+    if (!usesText) return sampleFrame(.5);
+    final style = CaptionStyle.values.asNameMap()[data?['caption']];
+    return sampleFrame(switch (style) {
+      CaptionStyle.reveal => .28,
+      CaptionStyle.pop || CaptionStyle.karaoke => .5,
+      CaptionStyle.wordBox => .44,
+      _ => .75,
+    });
   }
 
   PresetScene get scene => switch (kind) {
-        PresetKind.text => PresetScene.text,
+        _ when usesText => PresetScene.text,
         PresetKind.transitions => PresetScene.transition,
         PresetKind.nodes when composition => PresetScene.graph,
         _ => PresetScene.picture,
@@ -77,7 +86,7 @@ class PresetSample {
     final path = item.path;
     final stat = path == null ? null : await File(path).stat();
     return jsonEncode([
-      8,
+      item.usesText ? 11 : 8,
       item.id,
       item.data,
       path,
@@ -117,7 +126,7 @@ class PresetSample {
       }
       return;
     }
-    if (item.kind == PresetKind.animation) {
+    if (item.kind == PresetKind.animation && !item.usesText) {
       layers.first.setTransforms(
           props: const [BridgeTransformProp.scaleX, BridgeTransformProp.scaleY],
           values: const [BridgeScalar.static_(54), BridgeScalar.static_(54)]);
@@ -126,17 +135,21 @@ class PresetSample {
     final applied = await _apply(stage, comp, item,
         [for (final layer in layers) (layer: layer, clip: transition ? layer.getClips().last.id : null)], transition ? 30 : 0, const []);
     if (_closed || !applied) return;
-    if (item.kind == PresetKind.text) {
-      if (item.data?['caption'] == CaptionStyle.oneWord.name ||
-          item.data?['style']?['single'] == true) {
-        final count = layers.first.captions()!.cues.single.words.length;
-        for (var i = 1; i < count; i++) {
-          layers.first.splitCue(cue: i - 1, atWord: 1);
-        }
+    if (item.usesText && item.textPlacement == null) {
+      final sample = layers.first.getText();
+      if (sample == null) return;
+      final paragraph = sample.paragraph;
+      if (paragraph.align != BridgeTextAlign.centre ||
+          paragraph.vertical != BridgeVerticalAlign.bottom) {
+        layers.first.setText(document: sample.copyWith(
+            paragraph: paragraph.copyWith(
+                align: BridgeTextAlign.centre,
+                vertical: BridgeVerticalAlign.bottom)));
       }
-      final height = comp.getSettings().height;
-      final size = layers.first.getText()?.size ?? 64;
-      final zoom = (height * .16 / size).clamp(1.0, 3.8) * 100;
+      final settings = comp.getSettings();
+      final height = settings.height;
+      final size = sample.size;
+      final zoom = (height * .19 / size).clamp(.05, 3.1) * 100;
       layers.first.setTransforms(props: const [
         BridgeTransformProp.anchorY,
         BridgeTransformProp.scaleX,

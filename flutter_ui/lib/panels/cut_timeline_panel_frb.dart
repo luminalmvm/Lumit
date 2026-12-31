@@ -3500,6 +3500,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
           _row(close, 'ctl-head-rename', l10n.rename,
               () => _startRename(track),
               action: 'layer.rename'),
+          if (ui != null && isCaptionLayer(track.entry))
+            _row(close, 'ctl-head-save-style', l10n.presetSaveCaption,
+                () => saveTextStylePreset(context, ui, layer)),
           if (ui != null && comp != null)
             ..._syncAngleRows(close, ui, comp, track),
           const MenuDivider(),
@@ -3669,6 +3672,10 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final text = title?.getText();
     await openCutClipMenu(ui, comp, track, clip, frame, global,
         extra: (close) => [
+          if (text != null)
+            _row(close, 'ctl-title-save-style',
+                timed || isCaptionLayer(track.entry) ? l10n.presetSaveCaption : l10n.presetBrowserText,
+                () => saveTextStylePreset(context, ui, title!)),
           if (text != null && text.text.trim().isNotEmpty) ...[
             _row(close, 'ctl-title-timing', l10n.speechWordTiming, () {
               if (!timed) {

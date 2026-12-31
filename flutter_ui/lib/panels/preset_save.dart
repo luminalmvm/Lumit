@@ -284,41 +284,63 @@ Future<(String, bool, bool, bool)?> _ask(
   required bool hasKeys,
   required bool hasAnimators,
 }) async {
-  var effects = hasEffects && ws.presetSaveEffects;
-  var keys = hasKeys && ws.presetSaveKeys;
-  var animators = hasAnimators && ws.presetSaveAnimators;
+  final answer = await _chooseParts(context, l10n.presetSaveTitle, suggested, {
+    if (hasEffects) 'effects': (l10n.presetPartEffects, ws.presetSaveEffects),
+    if (hasKeys) 'keys': (l10n.presetPartTransformKeys, ws.presetSaveKeys),
+    if (hasAnimators) 'animators': (l10n.presetPartTextAnimators, ws.presetSaveAnimators),
+  });
+  if (answer == null) return null;
+  final (name, selected) = answer;
+  final effects = selected.contains('effects');
+  final keys = selected.contains('keys');
+  final animators = selected.contains('animators');
+  if (hasEffects || hasKeys || hasAnimators) {
+    ws.setPresetSaveParts(
+      effects: hasEffects ? effects : ws.presetSaveEffects,
+      keys: hasKeys ? keys : ws.presetSaveKeys,
+      animators: hasAnimators ? animators : ws.presetSaveAnimators,
+    );
+  }
+  return (name, effects, keys, animators);
+}
+
+Future<({String name, bool appearance, bool animators, bool placement})?>
+    askTextStyleParts(BuildContext context) async {
+  final answer = await _chooseParts(context, l10n.captionsSaveStyleTitle, '', {
+    'appearance': (l10n.presetPartTextAppearance, true),
+    'animators': (l10n.textAnimatorsSection, true),
+    'placement': (l10n.presetPartPlacement, true),
+  });
+  if (answer == null) return null;
+  final (name, selected) = answer;
+  return (
+    name: name,
+    appearance: selected.contains('appearance'),
+    animators: selected.contains('animators'),
+    placement: selected.contains('placement'),
+  );
+}
+
+Future<(String, Set<String>)?> _chooseParts(
+  BuildContext context,
+  String title,
+  String? suggested,
+  Map<String, (String, bool)> parts,
+) async {
+  final selected = {for (final part in parts.entries) if (part.value.$2) part.key};
   final name = TextEditingController(text: suggested ?? '');
   name.selection =
       TextSelection(baseOffset: 0, extentOffset: name.text.length);
-  final asked = await showLumitModal<(String, bool, bool, bool)>(
+  final asked = await showLumitModal<(String, Set<String>)>(
     context: context,
     builder: (close) => ListenableBuilder(
       listenable: name,
       builder: (_, __) => StatefulBuilder(builder: (context, set) {
       final t = ThemeScope.of(context).theme;
-      Widget tick(String key, String label, bool on, ValueChanged<bool> flip) =>
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 3),
-            child: HouseCheckbox(
-              key: ValueKey<String>(key),
-              value: on,
-              label: label,
-              onChanged: (v) => set(() => flip(v)),
-            ),
-          );
-      final ticks = hasEffects || hasKeys || hasAnimators;
-      final ok = (!ticks || effects || keys || animators) &&
+      final ok = (parts.isEmpty || selected.isNotEmpty) &&
           (suggested == null || name.text.trim().isNotEmpty);
       void save() {
-        if (!ok) return;
-        if (ticks) {
-          ws.setPresetSaveParts(
-            effects: hasEffects ? effects : ws.presetSaveEffects,
-            keys: hasKeys ? keys : ws.presetSaveKeys,
-            animators: hasAnimators ? animators : ws.presetSaveAnimators,
-          );
-        }
-        close((name.text.trim(), effects, keys, animators));
+        if (ok) close((name.text.trim(), selected));
       }
 
       return dialogEnter(
@@ -327,7 +349,7 @@ Future<(String, bool, bool, bool)?> _ask(
           width: 320,
           children: [
             dialogTitleBar(t,
-                title: l10n.presetSaveTitle,
+                title: title,
                 onClose: () => close(null),
                 keyPrefix: 'preset-save'),
             Padding(
@@ -349,16 +371,24 @@ Future<(String, bool, bool, bool)?> _ask(
                       ),
                       labelColumn: 48,
                     ),
-                  if (suggested != null && ticks) const SizedBox(height: 8),
-                  if (hasEffects)
-                    tick('preset-part-effects', l10n.presetPartEffects,
-                        effects, (v) => effects = v),
-                  if (hasKeys)
-                    tick('preset-part-keys', l10n.presetPartTransformKeys,
-                        keys, (v) => keys = v),
-                  if (hasAnimators)
-                    tick('preset-part-animators', l10n.presetPartTextAnimators,
-                        animators, (v) => animators = v),
+                  if (suggested != null && parts.isNotEmpty)
+                    const SizedBox(height: 8),
+                  for (final part in parts.entries)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: HouseCheckbox(
+                        key: ValueKey('preset-part-${part.key}'),
+                        value: selected.contains(part.key),
+                        label: part.value.$1,
+                        onChanged: (v) => set(() {
+                          if (v) {
+                            selected.add(part.key);
+                          } else {
+                            selected.remove(part.key);
+                          }
+                        }),
+                      ),
+                    ),
                 ],
               ),
             ),

@@ -104,6 +104,7 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
     final pick = targets.firstOrNull;
     final art = pick == null ? null : presetArtwork(ui, pick);
     final text = art?.layer ?? (pick?.clip == null ? pick?.layer : null);
+    final caption = pick != null && isCaptionLayer(ui.model.byId(pick.layer.internallayerId));
     final selected = ui.cutOverlap.value?.clip ?? pick?.clip;
     final clip =
         selected == null ? null : ui.model.placement(selected.toString())?.clip;
@@ -131,9 +132,11 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
         expression == null ? null : () => saveExpressionPreset(context, ui, expression),
         null
       ),
+      if (art?.info.kind == BridgeLayerKind.text && !caption)
+        (l10n.presetTitleGenerator, () => saveGraphicsTemplate(context, art!.source), null),
       if (text?.getText() != null)
         (
-          l10n.presetBrowserText,
+          caption ? l10n.presetSaveCaption : l10n.presetBrowserText,
           () => saveTextStylePreset(context, ui, text!),
           null
         ),
@@ -490,6 +493,19 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
           (i) => _item(t, ui, items[i], 0, dragSelection, preview: true));
     }
 
+    void textGroups(List<LibraryPreset> items, String parent, int depth) {
+      final groups = <String,List<LibraryPreset>>{};
+      for (final item in items) {
+        (groups[item.textGroup] ??= []).add(item);
+      }
+      for (final entry in groups.entries) {
+        final key = '$parent:${entry.key}';
+        rows.add(_heading(t, group:key, label:entry.key, open:!_shut.contains(key),
+            count:entry.value.length, depth:depth));
+        if (!_shut.contains(key)) faces(entry.value, depth);
+      }
+    }
+
     if (_scope != 0 || needle.isNotEmpty) {
       faces(shown, 0);
     } else {
@@ -516,7 +532,11 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
             depth: depth,
             library: parent));
         if (!open) return;
-        faces(children, depth);
+        if (_kind == PresetKind.text && parent.isEmpty) {
+          textGroups(children, key, depth+1);
+        } else {
+          faces(children, depth);
+        }
         for (final g in groups.where(
             (g) => _EffectsPresetsPanelFrbState._parentOf(g) == parent)) {
           folder(g, depth + 1);
@@ -576,7 +596,13 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
             label: kind.title,
             count: stock.length,
             open: !_shut.contains(key)));
-        if (!_shut.contains(key)) faces(stock, 0);
+        if (!_shut.contains(key)) {
+          if (_kind == PresetKind.text) {
+            textGroups(stock, key, 1);
+          } else {
+            faces(stock, 0);
+          }
+        }
       }
     }
     _pruneTiles();
@@ -832,8 +858,6 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
       ws.saveExpression(name, ws.savedExpressions[item.name]!,
           ws.savedExpressionLanguage(item.name));
       ws.deleteExpression(item.name);
-    } else if (item.kind == PresetKind.text) {
-      renameCaptionStyle(ws, item.name, name);
     }
     if (item.path == null || item.animatorFile) {
       ws.renamedPreset(item.id, '${item.id.split(':').first}:$name');
