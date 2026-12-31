@@ -924,7 +924,7 @@ fn hear(run: &mut Run) {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     if left.is_none() {
-                        item.tries.folders.clear();
+                        item.tries.keep_out_of_reach();
                     }
                     item.left = left;
                     item.fault = fault;
@@ -939,12 +939,7 @@ fn hear(run: &mut Run) {
                         seconds: item.started.map_or(0, |at| {
                             u32::try_from(at.elapsed().as_secs()).unwrap_or(u32::MAX)
                         }),
-                        bytes: super::also::paths(&item.out_path, &item.spec.also)
-                            .into_iter()
-                            .map(|(path, _)| path)
-                            .chain(std::iter::once(item.out_path.clone()))
-                            .map(|path| std::fs::metadata(path).map_or(0, |m| m.len()))
-                            .sum(),
+                        bytes: super::also::bytes(&item.out_path, &item.spec.also),
                     },
                 };
                 // A remote export says how it ended through its own news,

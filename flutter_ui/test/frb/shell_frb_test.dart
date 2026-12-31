@@ -520,20 +520,21 @@ void main() {
         uiState: after.uiState,
         size: const Size(700, 600),
       ));
-      final choice = showRecoveryDialogFrb(
+      RecoveryChoice? chosen;
+      unawaited(showRecoveryDialogFrb(
         context: opener.currentContext!,
         state: after.state,
         projectPath: left!,
         crashed: true,
         neverSaved: true,
-      );
+      ).then((choice) => chosen = choice));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('recover-autosave')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('recover-journal')));
       List<Object> comps() =>
           [for (final comp in after.state.comps()) comp.$1.internalid];
-      await settleFrb(tester, until: () => comps().isNotEmpty);
-      expect(await choice, RecoveryChoice.journal);
+      await settleFrb(tester, until: () => chosen != null);
+      expect(chosen, RecoveryChoice.journal);
       expect(comps(), [scene]);
       expect(after.state.project!.path(), isNull);
       expect(after.state.holdsUnsaved, isTrue);
