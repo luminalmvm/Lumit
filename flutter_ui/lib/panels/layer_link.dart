@@ -129,7 +129,8 @@ class _LinkDrag extends ChangeNotifier {
   Rect? get _view {
     final box = rows?.context.findRenderObject();
     return box is RenderBox && box.attached
-        ? box.localToGlobal(Offset.zero) & box.size
+        ? MatrixUtils.transformRect(
+            box.getTransformTo(null), Offset.zero & box.size)
         : null;
   }
 
