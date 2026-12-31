@@ -370,6 +370,7 @@ class Bar extends StatefulWidget {
   final CompositionReference comp;
   final BridgeLayerEntry entry;
   final TimelineAxis axis;
+  final ScrollController? hScroll;
   final bool razor;
 
   /// Read when the razor is clicked, not captured when the bar is built.
@@ -440,6 +441,7 @@ class Bar extends StatefulWidget {
     required this.comp,
     required this.entry,
     required this.axis,
+    this.hScroll,
     required this.razor,
     required this.selected,
     required this.playheadFrame,
@@ -1096,6 +1098,7 @@ class _BarState extends State<Bar> {
                               child: CustomPaint(
                                 painter: SequenceGapsPainter(
                                   clips: info.clips,
+                                  scroll: _animateSpan || shift != 0 ? null : widget.hScroll,
                                   axis: widget.axis,
                                   left: left - shift * widget.axis.perFrame,
                                   ink: t.surface0,
@@ -1690,6 +1693,8 @@ void paintSummaryFrames(Canvas canvas, Rect band, TimelineAxis axis,
       min(band.height / 2 - 1.5, band.width / 2 - 2));
   if (half < 1.5) return;
   final inset = min(half + 3, band.width / 2);
+  final left = band.left + inset;
+  final right = max(left, band.right - inset);
   final view = canvas.getLocalClipBounds().inflate(inset + half).intersect(band);
   if (view.isEmpty) return;
   final first = axis.frameAtExact(view.left) - shift - precisionErrorTolerance;
@@ -1712,7 +1717,7 @@ void paintSummaryFrames(Canvas canvas, Rect band, TimelineAxis axis,
   for (var i = lo; i < frames.length; i++) {
     final frame = frames[i];
     if (frame > last) break;
-    final x = axis.xOf(frame + shift).clamp(band.left + inset, band.right - inset);
+    final x = axis.xOf(frame + shift).clamp(left, right);
     if (x - previous < half * 2 + 1) continue;
     canvas.drawPath(keyMarkPath(
         i < shapes.length ? shapes[i] : (KeyShape.diamond, KeyShape.diamond),

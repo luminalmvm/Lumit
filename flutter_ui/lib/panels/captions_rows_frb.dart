@@ -378,8 +378,10 @@ class _CaptionRowViewState extends State<CaptionRowView> {
         onTap: () => split(index),
         child: HoverMark(
           builder: (_, light) => Center(
-            child: ToggleGlyph(LumitIcons.razor, size: _splitWidth,
-                colour: t.accent.withValues(alpha: light)),
+            child: light == 0
+                ? null
+                : ToggleGlyph(LumitIcons.razor, size: _splitWidth,
+                    colour: t.accent.withValues(alpha: light)),
           ),
         ),
       ),

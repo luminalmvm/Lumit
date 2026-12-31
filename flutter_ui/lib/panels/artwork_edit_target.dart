@@ -156,22 +156,33 @@ class ArtworkEditTargets {
   final ArtworkCopies copies = ArtworkCopies();
   int _seek = 0;
   final ValueListenable<int> programme;
-  ArtworkEditTargets(this.scopeAt, this.programme);
+  final bool Function(UuidValue) controlsShown;
+  ArtworkEditTargets(this.scopeAt, this.programme, this.controlsShown);
 
   void leaveComposition(CompositionReference? next) {
     _seek++;
     _targets.clear();
+    _last = null;
     _revision = null;
     copies.bind(next?.internalproject);
   }
 
   void followPlayhead() {
     if (_targets.isEmpty) return;
+    _releaseHidden();
     final frame = programme.value;
     for (final target in _targets.values.nonNulls.toList(growable: false)) {
       if (frame != programme.value) break;
       target._sourceFrame.value = target._timing.sourceFrame(frame: frame);
     }
+  }
+
+  ClipSelection? _last;
+  bool _queued = false;
+
+  void _releaseHidden() {
+    if (_targets.length < 2) return;
+    _targets.removeWhere((pick, _) => pick != _last && !controlsShown(pick.clip));
   }
 
   (CompositionReference, int?)? _revision;
@@ -198,7 +209,16 @@ class ArtworkEditTargets {
       _revision = revision;
       _targets.clear();
     }
-    return _targets.putIfAbsent(pick, () => _read(host, model, pick));
+    _last = pick;
+    final target = _targets.putIfAbsent(pick, () => _read(host, model, pick));
+    if (!_queued && _targets.length > 1) {
+      _queued = true;
+      scheduleMicrotask(() {
+        _queued = false;
+        _releaseHidden();
+      });
+    }
+    return target;
   }
 
   ArtworkEditTarget? _read(

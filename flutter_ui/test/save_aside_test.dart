@@ -53,10 +53,15 @@ void main() {
           f.uri.pathSegments.last,
       ];
 
+  Workspace opened() {
+    Workspace().save();
+    return Workspace.open();
+  }
+
   test('a session is saved without the window waiting', () async {
-    final w = Workspace()..save();
+    final w = opened();
     w.paletteRecents.add('One');
-    final done = w.saveAside();
+    final done = w.save();
     expect(recents(), isEmpty, reason: 'the call came back before the write');
     await done;
     expect(recents(), ['One']);
@@ -64,17 +69,17 @@ void main() {
   });
 
   test('a newer save is never replaced by an older one', () async {
-    final w = Workspace()..save();
+    final w = opened();
     for (var i = 0; i < 40; i++) {
       w.paletteRecents
         ..clear()
         ..add('older $i');
-      final older = w.saveAside();
+      final older = w.save();
       await Future<void>.delayed(Duration(microseconds: i * 200));
       w.paletteRecents
         ..clear()
         ..add('newer $i');
-      w.save();
+      await w.save();
       expect(recents(), ['newer $i']);
       await older;
       expect(recents(), ['newer $i']);
@@ -83,13 +88,13 @@ void main() {
   });
 
   test('saves at once finish in order', () async {
-    final w = Workspace()..save();
+    final w = opened();
     final all = <Future<void>>[];
     for (var i = 0; i < 10; i++) {
       w.paletteRecents
         ..clear()
         ..add('$i');
-      all.add(w.saveAside());
+      all.add(w.save());
     }
     await Future.wait(all);
     expect(recents(), ['9']);
@@ -108,12 +113,12 @@ void main() {
   });
 
   test("another window's change is kept", () async {
-    final w = Workspace()..load();
-    w.save();
+    final w = Workspace.open();
+    await w.save();
     final file = jsonDecode(store.readAsStringSync()) as Map<String, dynamic>;
     store.writeAsStringSync(jsonEncode({...file, 'share_usage': false}));
     w.paletteRecents.add('One');
-    await w.saveAside();
+    await w.save();
     expect(recents(), ['One']);
     expect((jsonDecode(store.readAsStringSync()) as Map)['share_usage'], false);
   });
@@ -142,13 +147,13 @@ void main() {
 
   test('two windows saving at once keep both changes', () async {
     Workspace().save();
-    final (one, two) = (Workspace()..load(), Workspace()..load());
+    final (one, two) = (Workspace.open(), Workspace.open());
     for (var i = 0; i < 20; i++) {
       one.paletteRecents
         ..clear()
         ..add('$i');
       two.sessions['p$i'] = SavedSession(frame: i);
-      await Future.wait([one.saveAside(), two.saveAside()]);
+      await Future.wait([one.save(), two.save()]);
       expect(recents(), contains('$i'));
       final j = jsonDecode(store.readAsStringSync()) as Map;
       expect((j['sessions'] as Map).keys, contains('p$i'));
@@ -167,6 +172,17 @@ void main() {
     expect(files(), unorderedEquals(['mine.7.aside', 'workspace.json.8.aside']));
   });
 
+  test('a lock a crash left never holds up a save for good', () async {
+    final w = opened();
+    final lock = File('${store.path}.lock')..createSync();
+    w.paletteRecents.add('One');
+    await w.save();
+    expect(recents(), ['One']);
+    lock.setLastModifiedSync(DateTime.now().subtract(const Duration(minutes: 1)));
+    await w.save();
+    expect(files(), ['workspace.json']);
+  });
+
   test('a deleted file stays deleted', () async {
     for (var i = 0; i < 20; i++) {
       final counts = File('${folder.path}/counts.json')
@@ -182,15 +198,15 @@ void main() {
   test('a first save makes the folder', () async {
     Workspace.storeOverride = '${folder.path}/new/workspace.json';
     store = Workspace.storeFile();
-    final w = Workspace()..paletteRecents.add('One');
-    await w.saveAside();
+    final w = Workspace.open()..paletteRecents.add('One');
+    await w.save();
     expect(recents(), ['One']);
   });
 
-  test('quitting straight after a command keeps it', () {
-    final w = Workspace()..save();
+  test('quitting straight after a command keeps it', () async {
+    final w = opened();
     w.noteCommandRun('One');
-    w.flushSession();
+    await w.flushSession();
     expect(recents(), ['One']);
   });
 
@@ -202,48 +218,45 @@ void main() {
   }
 
   test('a save waits for whoever is reading the settings', () async {
-    final w = Workspace()..save();
+    final w = opened();
     final was = store.readAsStringSync();
     var read = await readFor(60);
-    w
-      ..paletteRecents.add('One')
-      ..save();
+    w.paletteRecents.add('One');
+    await w.save();
     expect(await read, was);
     expect(recents(), ['One']);
 
     final then = store.readAsStringSync();
     read = await readFor(60);
     w.paletteRecents.add('Two');
-    await w.saveAside();
+    await w.save();
     expect(await read, then);
     expect(recents(), ['One', 'Two']);
     expect(files(), ['workspace.json']);
   });
 
   test('a save that is never let through is made at quitting', () async {
-    final w = Workspace()..save();
+    final w = opened();
     final was = store.readAsStringSync();
-    final read = await readFor(700);
-    w
-      ..paletteRecents.add('One')
-      ..save();
+    final read = await readFor(1100);
+    w.paletteRecents.add('One');
+    await w.save();
     expect(store.readAsStringSync(), was);
     expect(files(), ['workspace.json']);
-    w.flushSession();
+    await w.flushSession();
     expect(recents(), ['One']);
     expect(await read, was);
     expect(files(), ['workspace.json']);
   }, skip: Platform.isWindows ? false : 'only Windows refuses');
 
-  test('a save that failed is made at quitting', () {
-    final w = Workspace()..save();
+  test('a save that failed is made at quitting', () async {
+    final w = opened();
     final blocked = Directory('${store.path}.$pid.next')..createSync();
-    w
-      ..paletteRecents.add('One')
-      ..save();
+    w.paletteRecents.add('One');
+    await w.save();
     expect(recents(), isEmpty);
     blocked.deleteSync();
-    w.flushSession();
+    await w.flushSession();
     expect(recents(), ['One']);
   });
 

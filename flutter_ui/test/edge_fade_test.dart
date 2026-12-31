@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show ShaderMaskLayer;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/theme/theme.dart';
@@ -35,13 +36,14 @@ void main() {
     await t.drag(find.byType(ListView), const Offset(0, -200));
     await t.pumpAndSettle();
     expect(find.descendant(of: find.byType(ListView), matching: find.text('0')), findsNothing);
-    expect(find.byType(ShaderMask), findsOneWidget);
-    expect(find.ancestor(of: find.text('Search'), matching: find.byType(ShaderMask)), findsNothing);
+    final ends = find.byType(EdgeFade);
+    expect(t.renderObject(ends.first).debugLayer, isNull);
+    expect(t.renderObject(ends.last).debugLayer, isA<ShaderMaskLayer>());
   });
 
   testWidgets('a scroll view still fades at its own ends', (t) async {
     await t.pumpWidget(frame(EdgeFade(axis: Axis.vertical, child: list(40))));
     await t.pump();
-    expect(find.byType(ShaderMask), findsOneWidget);
+    expect(t.renderObject(find.byType(EdgeFade)).debugLayer, isA<ShaderMaskLayer>());
   });
 }

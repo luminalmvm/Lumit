@@ -7,7 +7,7 @@ class MainFlutterWindow: NSWindow {
   // The zero-copy Viewer bridge: the 'lumit/viewer_texture' channel and the
   // IOSurface textures registered on it. Every window's views draw from the one
   // engine, so one serves all.
-  private var viewerTextureBridge: ViewerTextureBridge?
+  private(set) var viewerTextureBridge: ViewerTextureBridge?
 
   /// The name AppKit files this window's frame under in the user's defaults.
   private static let savedFrameName = "LumitMainWindow"

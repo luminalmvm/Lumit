@@ -24,7 +24,7 @@ Future<ui.Image?> _still(CompositionReference comp, int frame, int edge,
       .whenComplete(() => here = true);
   return frameRead == null || frameRead.width == 0
       ? null
-      : decodeExportFrame(frameRead);
+      : decodeExportFrame(frameRead.rgba, frameRead.width, frameRead.height);
 }
 
 List<int> coarseFirst(List<int> frames) => {

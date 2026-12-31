@@ -533,6 +533,13 @@ class _AssetTileState extends State<_AssetTile>
 
   /// A picture or a strip, with what lies over it.
   Widget _well(LumitTheme t, double seconds, Widget Function(Size) inside) {
+    final usage = seconds > 0 && widget.used.isNotEmpty
+        ? IgnorePointer(
+            child: CustomPaint(
+              painter: _PartsPainter(widget.used, seconds, t.textPrimary, t.surface0),
+            ),
+          )
+        : null;
     final picture = LayoutBuilder(builder: (context, box) {
       final width = box.maxWidth;
       final range = _region;
@@ -568,13 +575,7 @@ class _AssetTileState extends State<_AssetTile>
                       color: t.surface0,
                       child: Stack(fit: StackFit.expand, children: [
                         inside(box.biggest),
-                        if (seconds > 0 && widget.used.isNotEmpty)
-                          IgnorePointer(
-                              child: CustomPaint(
-                                  painter: _PartsPainter(used: [
-                            for (final part in widget.used)
-                              (part.from / seconds, part.to / seconds)
-                          ], ink: t.textPrimary, ground: t.surface0))),
+                        if (usage != null) usage,
                         if (at != null && (count > 1 || audio))
                           Positioned(
                               left: (width - 1) * at,
@@ -765,12 +766,13 @@ class _AssetTileState extends State<_AssetTile>
         Expanded(child: _well(t, seconds, (box) => _still(t, seconds, box))),
         SizedBox(
             height: _captionHeight,
-            child: LayoutBuilder(
-                builder: (context, box) => Row(children: [
+            child: LayoutSelector<bool>(
+                select: (box) => seconds > 0 && !missing && box.maxWidth >= 128,
+                builder: (context, duration) => Row(children: [
                       _icon(t),
                       const SizedBox(width: 6),
                       Expanded(child: widget.title),
-                      if (seconds > 0 && !missing && box.maxWidth >= 128) ...[
+                      if (duration) ...[
                         const SizedBox(width: 6),
                         Text(_duration(seconds),
                             textDirection: TextDirection.ltr,
@@ -849,8 +851,13 @@ class _AssetTileState extends State<_AssetTile>
         width: width,
         child: Text(text ?? '',
             style: meta, maxLines: 1, overflow: TextOverflow.ellipsis));
-    return LayoutBuilder(
-        builder: (context, box) => Padding(
+    return LayoutSelector<({bool detail, bool size, bool duration})>(
+        select: (box) => (
+          detail: widget.detail.isNotEmpty && box.maxWidth >= 220,
+          size: box.maxWidth >= 380,
+          duration: box.maxWidth >= (widget.twirl == null ? 180 : 260),
+        ),
+        builder: (context, show) => Padding(
             padding: const EdgeInsets.symmetric(horizontal: projectRowPadding),
             child: Row(children: [
               if (widget.twirl case final twirl?) twirl,
@@ -860,15 +867,15 @@ class _AssetTileState extends State<_AssetTile>
               if (missing)
                 Text(l10n.projectItemMissing,
                     style: meta.copyWith(color: t.warning))
-              else if (widget.detail.isNotEmpty && box.maxWidth >= 220)
+              else if (show.detail)
                 Text(widget.detail, style: meta)
-              else if (box.maxWidth >= 380) ...[
+              else if (show.size) ...[
                 const SizedBox(width: projectRowGap),
                 cell(74, cells?.size),
                 cell(56, fps == null ? null : '$fps ${l10n.unitFps}'),
               ],
               const SizedBox(width: projectRowGap),
-              if (box.maxWidth >= (widget.twirl == null ? 180 : 260))
+              if (show.duration)
                 SizedBox(
                     width: 40,
                     child: seconds > 0 && !missing
@@ -935,28 +942,39 @@ class _RangeDrag extends HorizontalDragGestureRecognizer {
 }
 
 class _PartsPainter extends CustomPainter {
-  final List<(double, double)> used;
+  _PartsPainter(this.used, this.seconds, this.ink, this.ground);
+
+  final List<_Range> used;
+  final double seconds;
   final Color ink, ground;
-  const _PartsPainter(
-      {required this.used, required this.ink, required this.ground});
+  late final _lines = Float32List(used.length * 4);
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint();
-    for (final (from, to) in used) {
-      final line = Rect.fromLTRB(from.clamp(0, 1) * size.width, size.height - 2,
-          to.clamp(0, 1) * size.width, size.height);
-      if (line.width <= 0) continue;
-      canvas
-        ..drawRect(
-            line.translate(0, -1), paint..color = ground.withValues(alpha: .5))
-        ..drawRect(line, paint..color = ink.withValues(alpha: .85));
+    final scale = size.width / seconds;
+    var n = 0;
+    for (final part in used) {
+      if (part.from >= seconds) break;
+      _lines[n++] = part.from * scale;
+      _lines[n++] = size.height - 2;
+      _lines[n++] = math.min(part.to, seconds) * scale;
+      _lines[n++] = size.height - 2;
     }
+    if (n == 0) return;
+    final lines = n == _lines.length ? _lines : Float32List.sublistView(_lines, 0, n);
+    final pen = Paint()..strokeWidth = 2;
+    canvas
+      ..save()
+      ..drawRawPoints(ui.PointMode.lines, lines, pen..color = ground.withValues(alpha: .5))
+      ..translate(0, 1)
+      ..drawRawPoints(ui.PointMode.lines, lines, pen..color = ink.withValues(alpha: .85))
+      ..restore();
   }
 
   @override
   bool shouldRepaint(_PartsPainter old) =>
-      old.ink != ink || old.ground != ground || !listEquals(old.used, used);
+      old.ink != ink || old.ground != ground || old.seconds != seconds ||
+      !listEquals(old.used, used);
 }
 
 class _FilmPainter extends CustomPainter {

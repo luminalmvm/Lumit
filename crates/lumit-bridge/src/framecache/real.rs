@@ -280,72 +280,99 @@ pub(crate) fn private_bytes() -> u64 {
 }
 
 #[cfg(windows)]
-thread_local! {
-    static ADAPTER: std::cell::RefCell<Option<((u32, u32), windows::Win32::Graphics::Dxgi::IDXGIAdapter3)>> =
-        const { std::cell::RefCell::new(None) };
+struct VideoMemoryAdapter {
+    adapter: windows::Win32::Graphics::Dxgi::IDXGIAdapter3,
+    luid: (i32, u32),
+    dedicated: u64,
+}
+
+#[cfg(windows)]
+impl VideoMemoryAdapter {
+    fn open() -> Option<Self> {
+        use windows::core::Interface;
+        use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
+
+        let ids = lumit_gpu::adapter_ids()?;
+        // SAFETY: plain COM creation and enumeration; every result is
+        // checked before it is read, and enumeration stops at the first
+        // index DXGI refuses.
+        unsafe {
+            let factory = CreateDXGIFactory1::<IDXGIFactory1>().ok()?;
+            let mut index = 0;
+            while let Ok(adapter) = factory.EnumAdapters1(index) {
+                index += 1;
+                let Ok(desc) = adapter.GetDesc1() else {
+                    continue;
+                };
+                if (desc.VendorId, desc.DeviceId) == ids {
+                    return Some(Self {
+                        adapter: adapter.cast().ok()?,
+                        luid: (desc.AdapterLuid.HighPart, desc.AdapterLuid.LowPart),
+                        dedicated: desc.DedicatedVideoMemory as u64,
+                    });
+                }
+            }
+        }
+        None
+    }
+
+    fn usage(&self) -> Option<((u64, u64), (u64, u64))> {
+        use windows::Win32::Graphics::Dxgi::{
+            DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL,
+            DXGI_QUERY_VIDEO_MEMORY_INFO,
+        };
+        let adapter = &self.adapter;
+        let mut local = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+        let mut shared = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+        // SAFETY: the adapter is a live interface this thread holds, and
+        // each out value is a zeroed struct of the type the call writes.
+        unsafe {
+            adapter
+                .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut local)
+                .ok()?;
+            adapter
+                .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &mut shared)
+                .ok()?;
+        }
+        let others = others::card_used_by_all(self.luid)
+            .map_or(0, |all| all.saturating_sub(local.CurrentUsage));
+        let dedicated = self.dedicated;
+        let room = if super::gpu::unified() {
+            dedicated.max(local.Budget)
+        } else {
+            dedicated
+        }
+        .saturating_sub(others);
+        Some((
+            (local.CurrentUsage, local.Budget.min(room)),
+            (shared.CurrentUsage, shared.Budget),
+        ))
+    }
 }
 
 pub(crate) fn card_usage() -> Option<((u64, u64), (u64, u64))> {
     #[cfg(windows)]
     {
-        use windows::core::Interface;
-        use windows::Win32::Graphics::Dxgi::{
-            CreateDXGIFactory1, IDXGIAdapter3, IDXGIFactory1, DXGI_MEMORY_SEGMENT_GROUP_LOCAL,
-            DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO,
+        use std::sync::Arc;
+        static CARD: Mutex<Option<Arc<VideoMemoryAdapter>>> = Mutex::new(None);
+        let held = || CARD.lock().unwrap_or_else(|p| p.into_inner());
+        let current = held().clone();
+        let card = match current {
+            Some(card) => card,
+            None => {
+                let opened = Arc::new(VideoMemoryAdapter::open()?);
+                let mut cache = held();
+                cache.get_or_insert_with(|| opened.clone()).clone()
+            }
         };
-        let ids = lumit_gpu::adapter_ids()?;
-        ADAPTER.with_borrow_mut(|held| {
-            if held.as_ref().is_none_or(|(at, _)| *at != ids) {
-                // SAFETY: plain COM creation and enumeration; every result is
-                // checked before it is read, and enumeration stops at the first
-                // index DXGI refuses.
-                *held = unsafe {
-                    let factory = CreateDXGIFactory1::<IDXGIFactory1>().ok()?;
-                    let mut index = 0;
-                    let mut found = None;
-                    while let Ok(adapter) = factory.EnumAdapters1(index) {
-                        index += 1;
-                        let Ok(desc) = adapter.GetDesc1() else {
-                            continue;
-                        };
-                        if (desc.VendorId, desc.DeviceId) == ids {
-                            found = adapter.cast::<IDXGIAdapter3>().ok();
-                            break;
-                        }
-                    }
-                    found.map(|adapter| (ids, adapter))
-                };
+        let usage = card.usage();
+        if usage.is_none() {
+            let mut cache = held();
+            if cache.as_ref().is_some_and(|old| Arc::ptr_eq(old, &card)) {
+                *cache = None;
             }
-            let (_, adapter) = held.as_ref()?;
-            // SAFETY: the adapter is a live interface this thread holds.
-            let desc = unsafe { adapter.GetDesc1() }.ok()?;
-            let mut local = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
-            let mut shared = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
-            // SAFETY: the adapter is a live interface this thread holds, and
-            // each out value is a zeroed struct of the type the call writes.
-            unsafe {
-                adapter
-                    .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut local)
-                    .ok()?;
-                adapter
-                    .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &mut shared)
-                    .ok()?;
-            }
-            let others =
-                others::card_used_by_all((desc.AdapterLuid.HighPart, desc.AdapterLuid.LowPart))
-                    .map_or(0, |all| all.saturating_sub(local.CurrentUsage));
-            let dedicated = desc.DedicatedVideoMemory as u64;
-            let room = if super::gpu::unified() {
-                dedicated.max(local.Budget)
-            } else {
-                dedicated
-            }
-            .saturating_sub(others);
-            Some((
-                (local.CurrentUsage, local.Budget.min(room)),
-                (shared.CurrentUsage, shared.Budget),
-            ))
-        })
+        }
+        usage
     }
     #[cfg(not(windows))]
     {
@@ -360,7 +387,6 @@ mod tests {
         let _cache = crate::framecache::test_guard();
         assert!(super::private_bytes() > 0);
         let _ = super::card_usage();
-        super::ADAPTER.take();
         let _ = super::os_short(1 << 30, 0);
     }
 }

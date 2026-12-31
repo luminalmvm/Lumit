@@ -53,6 +53,7 @@ import '../state/timecode.dart';
 import '../state/viewer_views.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../widgets/layout_selector.dart';
 import '../widgets/measured_list.dart';
 import '../widgets/drag_escape.dart';
 import '../widgets/escape_ladder.dart';
@@ -2715,8 +2716,9 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         ]),
       );
 
-  Widget _page(LumitTheme t) => LayoutBuilder(builder: (context, box) {
-        final width = math.min(_pageWidth, box.maxWidth - 2 * _pagePad);
+  Widget _page(LumitTheme t) => LayoutSelector<double>(
+      select: (box) => math.min(_pageWidth, box.maxWidth - 2 * _pagePad),
+      builder: (context, width) {
         if (width <= 0) return const SizedBox.shrink();
         final layout = _layoutFor(t, width);
         final colours = TranscriptPaint(

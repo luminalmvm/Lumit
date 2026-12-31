@@ -366,6 +366,7 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
     if (identical(ui, _ui)) return;
     _unbind();
     _ui = ui;
+    _open.value = ui.workspace.fxKeyStrip ? 1 : 0;
     // Delete takes the picked keys while this panel is focused, chained in
     // front of the panel's own claim on its effects: a key is finer than the
     // effect it sits on, and nothing picked here falls through.
@@ -376,7 +377,10 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
   @override
   void didUpdateWidget(FxKeyStripHost old) {
     super.didUpdateWidget(old);
-    if (old.of != widget.of) _deselectAll();
+    if (old.of != widget.of || old.on != widget.on) {
+      _deselectAll();
+      _stretch.value = null;
+    }
   }
 
   void _unbind() {
@@ -391,6 +395,7 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
     _unbind();
     _open.dispose();
     _selected.dispose();
+    _stretch.dispose();
     super.dispose();
   }
 
@@ -412,9 +417,11 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
 
   void _carryPicks(
       String rowKey, List<BridgeScalar> was, List<BridgeScalar> now) {
-    final before = rowKeysOf(was), after = rowKeysOf(now);
+    if (_selection.isEmpty) return;
     final picked = _byRow(_selection)[rowKey];
-    if (picked == null || before.length == after.length) return;
+    if (picked == null) return;
+    final before = rowKeysOf(was), after = rowKeysOf(now);
+    if (before.length == after.length) return;
     _selection.removeAll([for (final i in picked) '$rowKey#$i']);
     for (final i in picked.where((i) => i < before.length)) {
       final at = after.indexWhere((k) => k.time == before[i].time);
@@ -1270,12 +1277,33 @@ class FxKeyLane extends StatefulWidget {
   State<FxKeyLane> createState() => _FxKeyLaneState();
 }
 
-class _FxKeyLaneState extends State<FxKeyLane> {
+class _FxKeyLaneState extends State<FxKeyLane>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => widget.animated;
+
   _LaneEntry? _entry;
   _FxKeyStripHostState? _host;
 
   Offset? _down;
   int _downButtons = 0;
+
+  @override
+  void didUpdateWidget(FxKeyLane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.animated != widget.animated) updateKeepAlive();
+    if (oldWidget.rowKey != widget.rowKey) {
+      _detach(oldWidget.rowKey);
+      _down = null;
+    }
+  }
+
+  void _detach(String key) {
+    final old = _entry;
+    if (old != null) _host?._unregister(key, old);
+    _entry = null;
+    _host = null;
+  }
 
   void _tell(FxKeyStripScope scope) {
     final old = _entry;
@@ -1290,8 +1318,7 @@ class _FxKeyLaneState extends State<FxKeyLane> {
 
   @override
   void dispose() {
-    final old = _entry;
-    if (old != null) _host?._unregister(widget.rowKey, old);
+    _detach(widget.rowKey);
     super.dispose();
   }
 
@@ -1356,6 +1383,7 @@ class _FxKeyLaneState extends State<FxKeyLane> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final scope = FxKeyStripScope.maybeOf(context);
     if (scope == null || scope.width <= 0) return const SizedBox.shrink();
     _tell(scope);
