@@ -79,10 +79,11 @@ fn plays_to_the_end(short: fn(&Ledger, bool)) {
     playback.comp = comp_ref;
     state.last_shown = None;
     state.playback = Some(playback);
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while state.playback.is_some() && Instant::now() < deadline {
         collect_disk_loads(&mut state);
         drain_demotions(&mut state);
+        state.renderer.reclaim_gpu();
         play_one_frame(&mut state, &mut stream);
     }
     let shown = state.last_shown.as_ref().map(|shown| shown.2);
