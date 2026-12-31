@@ -28,7 +28,7 @@ use lumit_core::model::{Composition, Fingerprint, LayerKind, ProjectItem};
 use lumit_core::track::LinkState;
 use uuid::Uuid;
 
-use crate::api::{layer::LayerReference, state::PROJECTS, BridgeError};
+use crate::api::{layer::LayerReference, BridgeError};
 
 /// The Camera track effect's two Action parameters, by the ids its schema
 /// declares (`crates/lumit-core/src/fx/effects/camera_track.rs`). Spelled once,
@@ -408,12 +408,7 @@ pub(crate) fn media_source_in(
     project: Uuid,
     media: Uuid,
 ) -> Result<(lumit_media::sequence::MediaSource, Fingerprint), BridgeError> {
-    let projects = PROJECTS.read().map_err(|_| BridgeError::ReadFailed)?;
-    let project = projects
-        .get(&project)
-        .ok_or(BridgeError::InvalidProject)?
-        .clone();
-    drop(projects);
+    let project = crate::api::state::lookup::project(project)?;
     let state = project.read().map_err(|_| BridgeError::ReadFailed)?;
     let doc = state.store.snapshot();
     let footage = doc

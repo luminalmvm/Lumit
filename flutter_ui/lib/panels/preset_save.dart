@@ -292,7 +292,9 @@ Future<(String, bool, bool, bool)?> _ask(
       TextSelection(baseOffset: 0, extentOffset: name.text.length);
   final asked = await showLumitModal<(String, bool, bool, bool)>(
     context: context,
-    builder: (close) => StatefulBuilder(builder: (context, set) {
+    builder: (close) => ListenableBuilder(
+      listenable: name,
+      builder: (_, __) => StatefulBuilder(builder: (context, set) {
       final t = ThemeScope.of(context).theme;
       Widget tick(String key, String label, bool on, ValueChanged<bool> flip) =>
           Padding(
@@ -380,7 +382,7 @@ Future<(String, bool, bool, bool)?> _ask(
           ],
         ),
       );
-    }),
+    })),
   );
   name.dispose();
   return asked;
@@ -395,7 +397,7 @@ Future<void> saveBuiltInTransform(BuildContext context,LayerReference target) as
   if(path==null)return;
   try {
     final text=target.saveTransformPreset(name:path.split(RegExp(r'[/\\]')).last.replaceAll('.lumfx',''));
-    await File(path).writeAsString(text);
+    writeWhole(File(path),text);
     ui.presetsChanged.value++;
   } catch (_) {
     app.postNotice(l10n.particleSaveFailed,error:true);

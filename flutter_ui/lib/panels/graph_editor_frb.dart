@@ -1234,7 +1234,11 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   /// tremor.
   void _middleMove(PointerMoveEvent event) {
     final drag = _middle;
-    if (drag == null || event.buttons & kMiddleMouseButton == 0) return;
+    if (!mounted ||
+        drag == null ||
+        event.buttons & kMiddleMouseButton == 0) {
+      return;
+    }
     final d = event.delta;
     if (d.dx != 0) {
       if (drag.zoom) {

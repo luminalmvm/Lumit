@@ -119,7 +119,7 @@ final Map<String, Object?> shippedSettings = () {
     'settings-wireframe-drags': p.wireframeDrags,
     'settings-decode-at-shown-size': p.decodeAtShownSize,
     'settings-caps-lock-suspends': p.capsLockSuspends,
-    'settings-hardware-decode': p.hardwareDecode,
+    'settings-video-decoder': p.videoDecoder,
     'settings-plugins-on-card': true,
   };
 }();

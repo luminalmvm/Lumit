@@ -11,7 +11,7 @@ impl OwnShaders for wgpu::Device {
         // SAFETY: bounds are still checked, and every loop in a shader Lumit ships ends. The loop guard is a memory access each time round on Metal; `custom_shader.rs` keeps it for shaders Lumit didn't write.
         #[allow(unsafe_code)]
         unsafe {
-            self.create_shader_module_trusted(shader, checks)
+            self.create_shader_module_trusted(crate::same_read::with(shader), checks)
         }
     }
 }

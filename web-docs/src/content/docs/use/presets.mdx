@@ -7,7 +7,9 @@ sidebar:
 
 import Shot from "../../../components/Shot.astro";
 
-Open **Window ▸ Panels ▸ Presets**. Click a preset to select it in the library.
+The **Presets** panel lists them by [type](/panels/effects-presets/#in-presets). In the
+**Compositing** workspace, click **Presets** in the stack at the right. In a workspace
+without it, choose **Window ▸ Panels ▸ Presets**. Click a preset to select it in the library.
 Right-click its picture or name for its menu. Arrow keys move the selection.
 Use **F2** to rename one of your presets.
 
@@ -18,6 +20,8 @@ in both thumbnail and list view.
 
 Double-click or press **Enter** to apply a preset to the selection, or
 drag it to its destination. You can also find presets in the command palette.
+
+<Shot file="presets-panel-preview.webp" caption="The Presets panel in Thumbnail view: My presets in their groups, then the presets that come with Lumit, with one playing under the pointer." />
 
 ## Preview a preset
 
@@ -49,7 +53,10 @@ Each plays up to five seconds. Click Stop to end the audition early.
 inside it, under **3D models**. Nothing is copied, and the files stay where they are. Add as
 many folders as you like. Each lists up to 5,000 models, eight folders deep. Hidden folders,
 links to other folders, VDB volumes and models that only [Blender](/use/importing/#3d-models)
-opens are left out. A new file is listed the next time the panel opens.
+opens are left out. A new file is listed the next time the panel opens, or at once with
+**Refresh** on the **3D models** heading.
+
+<Shot file="presets-models.webp" caption="3D models in Thumbnail view, with the crate turning under the pointer." />
 
 In **Thumbnail view**, hover a model to turn it, and move sideways to turn it yourself. The
 first time a model is on screen, and the first time it turns, Lumit reads the file and keeps
@@ -82,8 +89,8 @@ Choose **Generators** to find it again. Search also matches exposed controls and
 | A node graph canvas | A nested Node graph box for a graph, or a Read box for a layer composition |
 | A picture clip, layer or Effect controls | A graph with a picture Input becomes a Node graph effect |
 
-Double-click to place at the playhead. NLE creates a clip. In a layer composition on Edit,
-Lumit places a layer. With a node graph open or no composition selected, it opens the generator.
+Double-click to place at the playhead. NLE creates a clip, and Compositing places a layer.
+With a node graph open or no composition selected, it opens the generator.
 Use **Apply as effect** on a graph's menu to process a single selected picture.
 
 The project keeps its own copy. Placing the same version again reuses that copy.
@@ -193,11 +200,13 @@ A preset that carries transform keys or animators wears a key mark in the panel.
 
 ## Presets that come with Lumit
 
-They are in groups of their own under **Saved presets**. **Film**, **Lens** and
-**Particles** are covered on the pages of [Film](/effects/stylise/film/), the lens effects
-and [Particulate](/effects/generate/particulate/).
+They are listed under their type, below **My presets**. A search for *film*, *lens*,
+*looks*, *stylise* or *particles* finds each set. The presets of
+[Film](/effects/stylise/film/), the [Lens stack](/use/lens/) and the presets of
+[Particulate](/effects/generate/particulate/) are under **Effects**, and are covered on
+those pages.
 
-**Looks** holds colour grades, which are also in the [Grade panel](/panels/grade/#look):
+Six colour grades are under **Colour**, and in the [Grade panel](/panels/grade/#look):
 
 | Preset | What it does |
 | --- | --- |
@@ -208,7 +217,7 @@ and [Particulate](/effects/generate/particulate/).
 | **Solarised** | A black and white picture with its bright parts turned negative. |
 | **X-ray** | A pale blue negative. |
 
-**Stylise** holds stacks of effects:
+Three stacks of effects are under **Effects**:
 
 | Preset | What it does |
 | --- | --- |
@@ -236,5 +245,5 @@ Files saved outside the default preset library folder don't appear in the Preset
 ## Related
 
 - [Effects](/use/effects/)
-- [Presets](/panels/effects-presets/)
+- [Effects and Presets panels](/panels/effects-presets/)
 - [Layers](/use/layers/)

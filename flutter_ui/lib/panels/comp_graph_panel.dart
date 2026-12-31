@@ -54,13 +54,15 @@ import '../state/dock.dart';
 import '../state/drag_payloads.dart';
 import 'template_place.dart';
 import 'preset_actions.dart';
-import '../state/keymap.dart' show claimWheel, wheelDelta;
+import '../state/keymap.dart' show claimWheel;
 import '../state/staged_edit.dart';
 import '../state/timeline_columns.dart' show ValueColumn;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/marquee.dart';
+import '../widgets/outlived.dart';
 import 'node_menus.dart';
+import 'graph_camera.dart';
 import 'graph_instance_actions.dart';
 import 'effect_param_row_frb.dart'
     show
@@ -333,7 +335,10 @@ class CompGraphPanel extends StatefulWidget {
 }
 
 class _CompGraphPanelState extends State<CompGraphPanel>
-    with GraphGroups<CompGraphPanel>, GraphTies<CompGraphPanel> {
+    with
+        GraphGroups<CompGraphPanel>,
+        GraphTies<CompGraphPanel>,
+        Outlived<CompGraphPanel> {
   LumitUiState? _ui;
 
   /// The held graph. Read when the comp or the document changes, never in a
@@ -370,8 +375,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
   final Map<String, UuidValue> _selection = {};
 
   String? _renaming;
-  Offset _pan = Offset.zero;
-  double _zoom = 1;
+  final _camera = GraphCamera();
   bool _autoWire = true;
   bool _heal = true;
   bool _snapToGrid = true;
@@ -501,6 +505,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
 
   @override
   void dispose() {
+    _camera.dispose();
     _marquee.dispose();
     _unbind();
     _preview.cancel();
@@ -1752,7 +1757,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
   }
 
   @override
-  double get tieZoom => _zoom;
+  double get tieZoom => _camera.zoom;
 
   List<(TieWire, BridgeCompEdge, BridgePortType)> _tieWires(
           GraphLayout layout) =>
@@ -1786,7 +1791,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
   bool get groupSnaps => _snapToGrid;
 
   @override
-  double get groupZoom => _zoom;
+  double get groupZoom => _camera.zoom;
 
   @override
   LumitUiState? get groupUi => _ui;
@@ -2219,7 +2224,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     return null;
   }
 
-  Offset _toCanvas(Offset local) => (local - _pan) / _zoom;
+  Offset _toCanvas(Offset local) => _camera.toCanvas(local);
 
   void _down(PointerDownEvent event, GraphLayout layout) {
     // A press in a name or a note being typed leaves the keyboard there.
@@ -2245,7 +2250,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     // **A box's left or right edge drags its width**, as on the layer
     // canvas; a socket on the edge still wins the press.
     if (socket == null && event.buttons == kPrimaryMouseButton) {
-      if (graphEdgeAt(layout, at, _zoom) case final edge?) {
+      if (graphEdgeAt(layout, at, _camera.zoom) case final edge?) {
         setState(() => _edgeDrag = GraphEdgeDrag(
             edge.box.key, edge.left, at.dx, edge.box.rect,
             open: edge.box.hasControls));
@@ -2317,7 +2322,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     }
 
     if (event.buttons == kMiddleMouseButton) {
-      setState(() => _panFrom = _pan - event.localPosition);
+      _panFrom = _camera.pan - event.localPosition;
       return;
     }
     // A right-click on empty ground opens a menu, or the console, on
@@ -2396,7 +2401,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
   }
 
   void _move(PointerMoveEvent event, GraphLayout layout) {
-    if (canvasDropped) return;
+    if (!mounted || canvasDropped) return;
     final at = _toCanvas(event.localPosition);
     final past = _wentPast(event.localPosition);
     if (_edgeDrag case final edge?) {
@@ -2446,7 +2451,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     }
     if (_panFrom case final from?) {
       _viewMoved = true;
-      setState(() => _pan = from + event.localPosition);
+      _camera.pan = from + event.localPosition;
     }
   }
 
@@ -2559,7 +2564,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
       _marquee.end();
       return;
     }
-    setState(() => _panFrom = null);
+    _panFrom = null;
   }
 
   void _frameAll(Size viewport, GraphLayout layout, {double maxZoom = 2}) =>
@@ -2576,10 +2581,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
 
   void _frame(({Offset pan, double zoom})? view) {
     if (view == null) return;
-    setState(() {
-      _zoom = view.zoom;
-      _pan = view.pan;
-    });
+    _camera.value = view;
   }
 
   /// Framing asked for by hand, which the panel's own resizes then leave be.
@@ -2589,15 +2591,8 @@ class _CompGraphPanelState extends State<CompGraphPanel>
   }
 
   void _wheel(PointerScrollEvent event) {
-    final was = _zoom;
-    final next = (was * (wheelDelta(event) > 0 ? 0.9 : 1.1)).clamp(0.2, 2.0);
-    if (next == was) return;
-    final anchor = (event.localPosition - _pan) / was;
+    if (!_camera.wheel(event)) return;
     _viewMoved = true;
-    setState(() {
-      _zoom = next;
-      _pan = event.localPosition - anchor * next;
-    });
   }
 
   BridgeCompEdge? _projectWire(GraphLayout layout, Offset global) {
@@ -2702,15 +2697,44 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     }
     final layout = _layout();
     _boxRects = {for (final box in layout.boxes) box.key: box.rect};
+    final cards = <Widget>[
+      for (final box in layout.boxes)
+        Positioned(
+          key: ValueKey(box.key),
+          left: box.rect.left,
+          top: box.rect.top,
+          width: box.rect.width,
+          height: box.rect.height,
+          child: GraphNodeCard(
+            box: box,
+            selected: _selection.containsKey(box.key),
+            exposed: _graph!.wiring.exposed
+                .any((e) => compNodeKey(e) == box.key),
+            onOwnPress: () => _claimed = true,
+            onExpose: () => _toggleExposed(box.key),
+            onBypass: () =>
+                _toggleBypass(box.key, box.card.enabled),
+            renaming: _renaming == box.key,
+            onStartRename: () =>
+                setState(() => _renaming = box.key),
+            onRenamed: (name) => _rename(box.key, name),
+            onRenameCancelled: () =>
+                setState(() => _renaming = null),
+            paramRow: (param) => _paramRow(box.key, param),
+            foot: _shaderThumb(box.key),
+            snap: _flight?.snap?.node == box.key
+                ? _flight!.snap
+                : null,
+          ),
+        ),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _toolbarMenu(t, layout),
         if (groupShelf(t) case final shelf?) shelf,
         Expanded(
-          child: LayoutBuilder(
-            builder: (context, box) => _canvas(t, layout, box.biggest),
-          ),
+          child: _camera.viewport((size) => _canvas(t, layout, size, cards)),
         ),
       ],
     );
@@ -2796,19 +2820,16 @@ class _CompGraphPanelState extends State<CompGraphPanel>
                         _frameByHand(() => _frameAll(_viewport, layout))),
               ],
             ),
-            Text(
-              l10n.graphZoom((_zoom * 100).round()),
-              key: const ValueKey('comp-graph-zoom'),
-              style: t.mono.copyWith(fontSize: 10, color: t.textMuted),
-            ),
+            _camera.label(t, const ValueKey('comp-graph-zoom')),
           ],
         ),
       );
 
-  Widget _canvas(LumitTheme t, GraphLayout layout, Size size) {
+  Widget _canvas(
+      LumitTheme t, GraphLayout layout, Size size, List<Widget> cards) {
     _viewport = size;
     final cut = GraphCutFade.cuts(
-        size, [for (final b in layout.boxes) b.rect], _pan, _zoom);
+        size, layout.boxes.map((b) => b.rect), _camera.pan, _camera.zoom);
     if (layout.boxes.isNotEmpty &&
         (_frameNext || (!_viewMoved && _framedFor != size))) {
       _frameNext = false;
@@ -2903,7 +2924,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
             final at = _toCanvas(e.localPosition);
             tieHover(at, _wiresOf(layout));
             final edge = layout.socketAt(at) == null &&
-                graphEdgeAt(layout, at, _zoom) != null;
+                graphEdgeAt(layout, at, _camera.zoom) != null;
             if (edge != _edgeHover) setState(() => _edgeHover = edge);
           },
           onPointerSignal: (event) => claimWheel(event, _wheel),
@@ -2928,8 +2949,8 @@ class _CompGraphPanelState extends State<CompGraphPanel>
                       child: CustomPaint(
                         key: const ValueKey('comp-graph-ground'),
                         painter: GraphGroundPainter(
-                          pan: _pan,
-                          zoom: _zoom,
+                          pan: _camera.pan,
+                          zoom: _camera.zoom,
                           grid: t.m.line,
                           ground: t.m.sunk,
                         ),
@@ -2963,53 +2984,20 @@ class _CompGraphPanelState extends State<CompGraphPanel>
                                 ? (_flight!.end, _flight!.from.at)
                                 : (_flight!.from.at, _flight!.end),
                         dragged: t.textPrimary,
-                        pan: _pan,
-                        zoom: _zoom,
+                        pan: _camera.pan,
+                        zoom: _camera.zoom,
                         wireStyle: ThemeScope.of(context).wireStyle,
                       ),
                     ),
                   ),
                   Positioned.fill(
-                    child: Transform(
-                      transform: Matrix4.identity()
-                        ..setEntry(0, 3, _pan.dx)
-                        ..setEntry(1, 3, _pan.dy)
-                        ..setEntry(0, 0, _zoom)
-                        ..setEntry(1, 1, _zoom),
-                      child: GraphBoxStack(
+                    child: _camera.transform(
+                      GraphBoxStack(
                         children: [
                           ..._repeatFrames(t),
                           ...groupWashes(t, () => _claimed = true),
                           ...graphNotes(t, () => _claimed = true),
-                          for (final box in layout.boxes)
-                            Positioned(
-                              key: ValueKey(box.key),
-                              left: box.rect.left,
-                              top: box.rect.top,
-                              width: box.rect.width,
-                              height: box.rect.height,
-                              child: GraphNodeCard(
-                                box: box,
-                                selected: _selection.containsKey(box.key),
-                                exposed: _graph!.wiring.exposed
-                                    .any((e) => compNodeKey(e) == box.key),
-                                onOwnPress: () => _claimed = true,
-                                onExpose: () => _toggleExposed(box.key),
-                                onBypass: () =>
-                                    _toggleBypass(box.key, box.card.enabled),
-                                renaming: _renaming == box.key,
-                                onStartRename: () =>
-                                    setState(() => _renaming = box.key),
-                                onRenamed: (name) => _rename(box.key, name),
-                                onRenameCancelled: () =>
-                                    setState(() => _renaming = null),
-                                paramRow: (param) => _paramRow(box.key, param),
-                                foot: _shaderThumb(box.key),
-                                snap: _flight?.snap?.node == box.key
-                                    ? _flight!.snap
-                                    : null,
-                              ),
-                            ),
+                          ...cards,
                         ],
                       ),
                     ),
@@ -3023,7 +3011,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
       ),
       handPanLayer(_ui!.tools, t, (d) {
         _viewMoved = true;
-        setState(() => _pan += d);
+        _camera.pan += d;
       }),
       graphEdgeCursor(_edgeHover || _edgeDrag != null),
         ],

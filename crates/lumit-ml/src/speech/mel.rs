@@ -105,7 +105,7 @@ impl Mel {
 
 /// An index walked off either end of `len` samples, reflected back in
 /// without repeating the edge sample, as numpy's reflect padding does.
-fn reflect(index: isize, len: usize) -> usize {
+pub(super) fn reflect(index: isize, len: usize) -> usize {
     let len = len as isize;
     let mut i = index;
     if i < 0 {

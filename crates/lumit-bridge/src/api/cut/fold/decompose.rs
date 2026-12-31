@@ -1,10 +1,10 @@
 use super::*;
 use crate::api::template::media_library::{self, Unpacked};
-use lumit_core::edits::layers::{has_default_track_name, track_names};
+use lumit_core::edits::layers::{has_default_track_name, let_go, track_names};
 use lumit_core::group::{order::GroupOrder, retime::active};
 use lumit_core::model::Document;
 use lumit_core::sequence::transfer::{placement::Placement, Clock};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 #[frb(non_opaque)]
@@ -257,6 +257,7 @@ impl Landing {
             });
         }
         ops.extend(placements);
+        let mut gone = BTreeSet::new();
         for (i, id) in replaced {
             let layer = &target.layers[i];
             if let LayerKind::Sequence { clips } = &layer.kind {
@@ -269,11 +270,13 @@ impl Landing {
                     continue;
                 }
             }
-            ops.push(Op::RemoveLayer {
-                comp: target.id,
-                layer: layer.id,
-            });
+            gone.insert(layer.id);
         }
+        ops.extend(let_go(target, &gone));
+        ops.extend(gone.into_iter().map(|layer| Op::RemoveLayer {
+            comp: target.id,
+            layer,
+        }));
         Ok(())
     }
 
@@ -529,12 +532,13 @@ impl CompositionReference {
         ops: Vec<Op>,
         files: Vec<std::path::PathBuf>,
     ) -> Result<BridgeCutResult, BridgeError> {
+        let op = crate::freed::over(self.project_id(), doc, Op::Batch { ops })?;
         let handle = self.project()?;
         let current = handle
             .write()
             .map_err(|_| BridgeError::WriteFailed)?
             .store
-            .commit_if_current(doc, Op::Batch { ops })
+            .commit_if_current(doc, op)
             .map_err(BridgeError::OpError)?;
         if !current {
             return Ok(BridgeCutResult::Stale);

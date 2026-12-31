@@ -95,7 +95,7 @@ Future<void> showLayerMenuFrb(
   return showMenuEntriesAt(
     context,
     position,
-    layerMenuEntries(context, app, ui, entry,
+    layerMenuEntries(lastingContext(context), app, ui, entry,
         onRename: onRename, view: view, at: position),
   );
 }

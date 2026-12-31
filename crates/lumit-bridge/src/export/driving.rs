@@ -73,7 +73,7 @@ struct Item {
     /// between two frames.
     paused: bool,
     armed: bool,
-    started: Option<std::time::Instant>,
+    started: Option<web_time::Instant>,
     /// Edits made to `doc` when the item starts, and not before: one row's
     /// version of a graphics template. So many rows queued together share
     /// one snapshot, and are not each a project in memory. Empty for every
@@ -232,7 +232,10 @@ fn launch(
     let delivery = lumit_render::export::apply_render_overrides(doc, &spec.render_options());
     let doc = delivery.as_ref().unwrap_or(doc);
     let composition = doc.comp(comp).ok_or("export: unknown composition")?;
-    let audio = lumit_render::headless::AudioJobsBuilder::new().audio_jobs(doc, composition);
+    let audio = lumit_render::drawing_thread::within(|| {
+        lumit_render::headless::AudioJobsBuilder::new().audio_jobs(doc, composition)
+    })
+    .unwrap_or_default();
     #[cfg(target_arch = "wasm32")]
     let handle = super::web::start(doc.clone(), comp, &audio, out_path, spec, &codec)?;
     #[cfg(not(target_arch = "wasm32"))]
@@ -424,6 +427,7 @@ pub(super) fn queue_list() -> Vec<super::QueueRow> {
                 ..item.facts.clone()
             },
             kept: !matches!(item.source, Source::Finished),
+            clock: finished::clock(item),
             held: item.paused,
             armed: item.armed,
             activity: activity::read(&guard, item),
@@ -759,7 +763,7 @@ fn pump(run: &mut Run) {
         match launched {
             Ok(()) => {
                 run.queue[index].state = ItemState::Running;
-                run.queue[index].started = Some(std::time::Instant::now());
+                run.queue[index].started = Some(web_time::Instant::now());
                 run.current = Some(id);
             }
             Err(error) => run.queue[index].state = ItemState::Failed(error),
@@ -920,7 +924,7 @@ fn hear(run: &mut Run) {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     if left.is_none() {
-                        item.tries.folders.clear();
+                        item.tries.keep_out_of_reach();
                     }
                     item.left = left;
                     item.fault = fault;
@@ -935,12 +939,7 @@ fn hear(run: &mut Run) {
                         seconds: item.started.map_or(0, |at| {
                             u32::try_from(at.elapsed().as_secs()).unwrap_or(u32::MAX)
                         }),
-                        bytes: super::also::paths(&item.out_path, &item.spec.also)
-                            .into_iter()
-                            .map(|(path, _)| path)
-                            .chain(std::iter::once(item.out_path.clone()))
-                            .map(|path| std::fs::metadata(path).map_or(0, |m| m.len()))
-                            .sum(),
+                        bytes: super::also::bytes(&item.out_path, &item.spec.also),
                     },
                 };
                 // A remote export says how it ended through its own news,

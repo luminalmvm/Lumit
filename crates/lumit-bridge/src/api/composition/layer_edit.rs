@@ -403,6 +403,7 @@ impl CompositionReference {
             } else {
                 Op::Batch { ops: plan.ops }
             };
+            let op = crate::freed::over(self.project, &doc, op)?;
             let current = project
                 .write()
                 .map_err(|_| BridgeError::WriteFailed)?

@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::Arc;
-use std::time::Instant;
+use web_time::Instant;
 
 use lumit_core::model::Document;
 use lumit_media::encode::sequence_frame_path;

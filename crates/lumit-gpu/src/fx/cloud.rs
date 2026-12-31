@@ -198,6 +198,8 @@ pub(super) struct CloudSlot {
     nonce: AtomicU64,
     running: Mutex<Option<cache::Running>>,
     deferred: AtomicBool,
+    in_turns: AtomicBool,
+    attempt: AtomicU64,
     generation: AtomicU64,
     substitutions: AtomicU64,
 }
@@ -205,6 +207,13 @@ pub(super) struct CloudSlot {
 impl CloudSlot {
     pub(super) fn set_deferred(&self, deferred: bool) {
         self.deferred.store(deferred, Ordering::Relaxed);
+    }
+
+    pub(super) fn set_in_turns(&self, in_turns: bool) {
+        if in_turns && !self.in_turns.swap(in_turns, Ordering::Relaxed) {
+            self.attempt.fetch_add(1, Ordering::Relaxed);
+        }
+        self.in_turns.store(in_turns, Ordering::Relaxed);
     }
 
     pub(super) fn generation(&self) -> u64 {

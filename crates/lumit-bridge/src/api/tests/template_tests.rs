@@ -159,6 +159,10 @@ fn the_picture_into_a_grade_leaves_out_what_comes_after_it() {
 
 #[test]
 fn a_picture_the_card_ran_out_on_is_drawn_whole_before_it_is_used() {
+    lumit_render::drawing_thread::within(draws_again_when_starved).expect("drawn");
+}
+
+fn draws_again_when_starved() {
     let _solves = track_store_test();
     if crate::render::with_ready(|_| ()).is_none() {
         lumit_gpu::no_adapter();

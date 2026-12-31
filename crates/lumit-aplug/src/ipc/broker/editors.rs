@@ -55,11 +55,23 @@ struct Pending {
     replies: Replies,
     receive: Receiver<EditorResult>,
     timeout: Duration,
+    opening: bool,
 }
 
 impl Pending {
-    fn wait(&self) -> Result<EditorStatus, Fault> {
-        match self.receive.recv_timeout(self.timeout) {
+    fn wait_while(&self, mut still: impl FnMut() -> bool) -> Result<EditorStatus, Fault> {
+        loop {
+            match self.wait(self.timeout) {
+                Err(Fault::Timeout) if self.opening && still() => {}
+                Err(Fault::Timeout) => return self.wait(Duration::ZERO),
+                result => return result,
+            }
+        }
+    }
+
+    fn wait(&self, timeout: Duration) -> Result<EditorStatus, Fault> {
+        match self.receive.recv_timeout(timeout) {
+            Ok(Ok(status)) if self.opening && !status.visible => Err(Fault::Busy),
             Ok(Ok(status)) => Ok(status),
             Ok(Err(message)) => Err(Fault::Refused(message)),
             Err(RecvTimeoutError::Disconnected) => Err(Fault::Gone),
@@ -80,7 +92,9 @@ impl Pending {
             return Err(BrokerError::NoHandshake);
         }
         let status = result.map_err(|fault| {
-            broker.strike(!matches!(fault, Fault::Refused(_)));
+            if fault != Fault::Busy {
+                broker.strike(!matches!(fault, Fault::Refused(_)));
+            }
             broker.fault_error(&fault)
         })?;
         if let (Some(record), Some(state)) =
@@ -128,7 +142,8 @@ impl Broker {
             .unwrap_or_else(PoisonError::into_inner)
             .insert(request, send);
         let mut timeout = self.config.quirks.control_timeout;
-        if matches!(command, EditorCommand::Show { .. }) {
+        let opening = matches!(command, EditorCommand::Show { .. });
+        if opening {
             #[cfg(windows)]
             unsafe {
                 windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(
@@ -150,6 +165,7 @@ impl Broker {
             replies,
             receive,
             timeout,
+            opening,
         })
     }
 
@@ -159,7 +175,10 @@ impl Broker {
         command: EditorCommand,
     ) -> Result<EditorStatus, BrokerError> {
         let pending = self.begin_editor(instance, command)?;
-        let result = pending.wait();
+        let result = pending.wait_while(|| {
+            self.editor(instance, EditorCommand::Opening)
+                .is_ok_and(|status| status.visible)
+        });
         pending.complete(self, result)
     }
 
@@ -198,7 +217,57 @@ impl Broker {
         command: EditorCommand,
     ) -> Result<EditorStatus, BrokerError> {
         let pending = broker.with(|broker| broker.begin_editor(instance, command))?;
-        let result = pending.wait();
+        let result = pending.wait_while(|| {
+            Self::editor_shared(broker, instance, EditorCommand::Opening)
+                .is_ok_and(|status| status.visible)
+        });
         broker.with(|broker| pending.complete(broker, result))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn opening() -> (SyncSender<EditorResult>, Pending) {
+        let (send, receive) = mpsc::sync_channel(1);
+        let pending = Pending {
+            instance: 0,
+            replies: Replies::default(),
+            receive,
+            timeout: Duration::from_millis(5),
+            opening: true,
+        };
+        (send, pending)
+    }
+
+    #[test]
+    fn an_editor_behind_its_own_window_is_waited_for_until_it_opens() {
+        let (send, pending) = opening();
+        let mut asked = 0;
+        let shown = pending.wait_while(|| {
+            asked += 1;
+            if asked == 3 {
+                let _ = send.send(Ok(EditorStatus {
+                    visible: true,
+                    ..Default::default()
+                }));
+            }
+            true
+        });
+        assert!(shown.is_ok_and(|status| status.visible));
+        assert_eq!(asked, 3);
+    }
+
+    #[test]
+    fn an_editor_that_has_stopped_answering_is_not_waited_for_again() {
+        let (_send, pending) = opening();
+        let mut asked = 0;
+        let shown = pending.wait_while(|| {
+            asked += 1;
+            false
+        });
+        assert!(matches!(shown, Err(Fault::Timeout)));
+        assert_eq!(asked, 1);
     }
 }

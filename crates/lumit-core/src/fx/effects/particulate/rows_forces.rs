@@ -1,4 +1,5 @@
 use super::rows_motion::PhysicalMotion;
+use crate::fx::effects::when;
 use crate::fx::phys::panel::PanelForce;
 use crate::fx::schema::{EnabledCond, EnabledWhen};
 
@@ -46,21 +47,15 @@ impl PhysicalMotion {
     }
 }
 
-const fn on_any(param: &'static str, on: &'static str) -> EnabledWhen {
-    EnabledWhen {
-        param,
-        on,
-        cond: EnabledCond::ChoiceIsNot(0),
-    }
-}
+const ANY: EnabledCond = EnabledCond::ChoiceIsNot(0);
 
 pub const FORCE_WHEN: &[EnabledWhen] = &[
-    on_any("force_2_direction", "force_2_kind"),
-    on_any("force_2_tilt", "force_2_kind"),
-    on_any("force_2_strength", "force_2_kind"),
-    on_any("force_2_falloff", "force_2_kind"),
-    on_any("force_3_direction", "force_3_kind"),
-    on_any("force_3_tilt", "force_3_kind"),
-    on_any("force_3_strength", "force_3_kind"),
-    on_any("force_3_falloff", "force_3_kind"),
+    when("force_2_direction", "force_2_kind", ANY),
+    when("force_2_tilt", "force_2_kind", ANY),
+    when("force_2_strength", "force_2_kind", ANY),
+    when("force_2_falloff", "force_2_kind", ANY),
+    when("force_3_direction", "force_3_kind", ANY),
+    when("force_3_tilt", "force_3_kind", ANY),
+    when("force_3_strength", "force_3_kind", ANY),
+    when("force_3_falloff", "force_3_kind", ANY),
 ];

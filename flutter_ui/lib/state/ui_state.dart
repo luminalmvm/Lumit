@@ -9,13 +9,14 @@
 import 'dart:async';
 import '../panels/media_placement.dart' show libraryPath, importLibraryFiles;
 import '../src/rust/api/export.dart' show exportQueueFlush, BridgeExportSpec;
+import 'export_plan.dart' show cutTo;
 import 'dart:convert';
 import 'dart:io' show exit;
 import 'dart:math' show max;
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/foundation.dart'
-    show ValueListenable, kIsWeb, listEquals, mapEquals;
+    show ValueListenable, kIsWeb, listEquals, mapEquals, setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
@@ -25,6 +26,7 @@ import '../src/rust/api/layer/property_edit.dart';
 import 'property_changes.dart';
 import 'package:lumit_flutter/panels/easing_curve.dart'
     show ApplyEasing, EasingCurve;
+import 'package:lumit_flutter/panels/effect_commands.dart' show isAudioPlugin;
 import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
     show effectLabelOf;
 import 'package:lumit_flutter/panels/fx_section.dart' show FxSelection;
@@ -93,7 +95,7 @@ import 'package:lumit_flutter/src/rust/api/shell.dart'
         setDiscordStatus,
         setDragResolutionLimit,
         setFullResDragPreviews,
-        setHardwareDecode,
+        setVideoDecoder,
         setLargestPicture,
         setWireframeDrags;
 import 'package:lumit_flutter/src/rust/api/shell.dart' as shell
@@ -151,6 +153,7 @@ import 'package:lumit_flutter/state/profiles.dart';
 import 'package:lumit_flutter/state/relay_door.dart';
 import 'package:lumit_flutter/state/render_timings.dart';
 import 'package:lumit_flutter/state/reviews.dart';
+import 'package:lumit_flutter/state/script_files.dart';
 import 'package:lumit_flutter/state/settings.dart';
 import 'package:lumit_flutter/state/stabilise_progress.dart';
 import 'package:lumit_flutter/state/template_controls.dart';
@@ -603,7 +606,7 @@ class LumitUiState extends ChangeNotifier {
     // so they open where they were next time rather than being put back.
     windowsQuitting = true;
     rememberSession();
-    workspace.save();
+    await workspace.save(tries: 200);
   }
 
   late final UsageData usage = UsageData(
@@ -651,7 +654,7 @@ class LumitUiState extends ChangeNotifier {
     // asking for a rebuild in the middle of a build.
     scheduleMicrotask(() {
       if (_addonsDone) return;
-      model.refresh();
+      model.reread();
       solveLanded.value++;
       requestFrame();
       // The sound too: a mix already loaded was made without the model, and
@@ -673,6 +676,7 @@ class LumitUiState extends ChangeNotifier {
   late final ExtensionService extensions;
 
   late final ControlSurfaces surfaces = ControlSurfaces(this, _app);
+  late final ScriptFiles scripts = ScriptFiles(workspace);
 
   bool extensionShown(String id) =>
       panesIn(split).contains(extensions.pane(id));
@@ -749,11 +753,9 @@ class LumitUiState extends ChangeNotifier {
     // Nothing focused yet: the first pane is where a cycle begins, whichever
     // way it was asked to go.
     final next = at < 0 ? panes.first : panes[(at + by) % panes.length];
-    activatePanelTab(split, next.panel, pane: next);
+    final changed = activatePanelTab(split, next.panel, pane: next);
     activePane.value = next;
-    // Which tab a group fronts is part of the arrangement, and the arrangement
-    // persists — `touch` both redraws the dock and writes it down.
-    workspace.touch();
+    if (changed) saveLayout();
     return true;
   }
 
@@ -773,7 +775,7 @@ class LumitUiState extends ChangeNotifier {
   /// (docs/impl/ui-performance.md §4.4).
   void frontPanel(Panel panel) {
     if (!panelVisible(split, panel)) return;
-    if (activatePanelTab(split, panel)) workspace.touch();
+    if (activatePanelTab(split, panel)) saveLayout();
   }
 
   final libraryPickRequest = ValueNotifier<String?>(null);
@@ -1451,9 +1453,8 @@ class LumitUiState extends ChangeNotifier {
     return false;
   }
 
-  double _scaleOf(ViewerSurface view) => views.isViewport(view)
-      ? view.resolution.scaleFor(_panelScale) * view.canvasShare
-      : _compResolution.scaleFor(_panelScale);
+  double _scaleOf(ViewerSurface view) =>
+      _scaleFor(view) * (views.isViewport(view) ? view.canvasShare : 1);
 
   void _playFrom(CompositionReference comp, int frame) {
     final lead = (playing.value ? _surfaceOf(_lead) : null) ??
@@ -1523,6 +1524,9 @@ class LumitUiState extends ChangeNotifier {
       playheadFrame.value = from;
     }
     if (settle) _settleBeside();
+    if (model.heldLayers.any((l) => l.info.effects.any(isAudioPlugin))) {
+      model.reread();
+    }
   }
 
   /// The views still showing the run's pictures are asked for again.
@@ -1643,10 +1647,18 @@ class LumitUiState extends ChangeNotifier {
     }
   }
 
+  bool get _frameBlocked =>
+      _followingExport || playing.value || viewerSuspended.value;
+
+  void requestViewerFrame(ViewerSurface view, {bool force = false}) {
+    if (_frameBlocked || !identical(_surfaceOf(view.engineId), view)) return;
+    _releaseClosedViews();
+    _askForView(view, force: force);
+  }
+
   void requestFrame({int? changed}) {
     _askedFor.remove(changed);
-    if (_followingExport || playing.value) return;
-    if (viewerSuspended.value) return;
+    if (_frameBlocked) return;
     _releaseClosedViews();
     // **The view being worked in is asked whatever it last asked for.** This
     // is the explicit ask: something moved, or a caller wants the frame made
@@ -1774,7 +1786,7 @@ class LumitUiState extends ChangeNotifier {
     if (facts == null || facts.width == 0 || facts.height == 0) return;
     final frames = framesOf(facts);
     final frame = view.sourceFrame.clamp(0, frames - 1);
-    final scale = viewerScale;
+    final scale = _scaleFor(view);
     final stamp = '${view.sourceKey}/$frame/$scale/${model.heldRevision}/'
         '${facts.width}/${facts.height}/'
         '${view.look.stops}/${view.look.toneMap}/${view.colourView}';
@@ -1825,7 +1837,7 @@ class LumitUiState extends ChangeNotifier {
           : null;
     }
     if (project == null) return null;
-    final uuid = UuidValue.withValidation(id);
+    final uuid = UuidValue.withFormatValidation(id);
     if (uuid == _selectedComp?.internalid) return _selectedComp;
     return CompositionReference(
       internalproject: project.internalid,
@@ -2261,15 +2273,16 @@ class LumitUiState extends ChangeNotifier {
     // A workspace of the user's own keeps the arrangement they drag it into
     // (docs/07 §1.4); a preset's factory layout is not theirs to overwrite.
     workspace.rememberActiveWorkspaceLayout();
-    workspace.keepPresetDock(moved: true);
     _rememberSetupDock();
-    workspace.save();
     rememberSession();
+    workspace.save();
   }
 
   void panelsChanged() {
+    _forgetClosedViewers();
+    _rememberSetupDock();
+    rememberSession();
     workspace.touch();
-    saveLayout();
   }
 
   /// The displays there are, the primary one first, as the runner last said.
@@ -2428,7 +2441,11 @@ class LumitUiState extends ChangeNotifier {
   /// The fronted comp as the panels draw it — refreshed by one bridge
   /// call when the engine reports a change, read by everything else for free.
   final CompModel model = CompModel();
-  late final artworkTargets = ArtworkEditTargets((revision) => PropertyScope(_app, model, revision, _stageClipCurves), playheadFrame);
+  late final artworkTargets = ArtworkEditTargets(
+    (revision) => PropertyScope(_app, model, revision, _stageClipCurves),
+    playheadFrame,
+    model.showsControls,
+  );
 
   ArtworkEditTarget? heldArtwork(String clipId) {
     final pick = cutClip.value;
@@ -2460,6 +2477,7 @@ class LumitUiState extends ChangeNotifier {
   /// engine drops their pooled shared targets, and the runner unregisters.
   void _releaseClosedViews() {
     for (final engineId in views.takeClosed()) {
+      _askedFor.remove(engineId);
       _controllers.remove(engineId)?.dispose();
       _pushedCamera.remove(engineId);
       _pushedLooks.remove(engineId);
@@ -2595,7 +2613,7 @@ class LumitUiState extends ChangeNotifier {
     var layerName = '';
     try {
       compName = _selectedComp?.getSettings().name ?? '';
-      layerName = layer.getInfo().name;
+      layerName = graphSourceName(layer);
     } catch (_) {
     }
     shaderGraphNode.value = null;
@@ -3327,9 +3345,10 @@ class LumitUiState extends ChangeNotifier {
   /// resolution ([previewResolution]). Resolving them here means a change to
   /// either is in force on the very next render request, with nothing to keep
   /// in step.
-  double get viewerScale => previewResolution.scaleFor(_panelScale);
+  double get viewerScale => _scaleFor(views.active);
 
-  double _panelScale = 1.0;
+  double _scaleFor(ViewerSurface? view) =>
+      _resolutionFor(view).scaleFor(view?.panelScale ?? 1);
 
   /// Called by the Viewer as it lays out. Clamped to (0, 1]: rendering *above*
   /// comp resolution would cost more for no visible gain, and a zero or negative
@@ -3340,25 +3359,18 @@ class LumitUiState extends ChangeNotifier {
   /// itself out, and the first layout of a session happens at whatever size the
   /// window opened at — so the first frame stayed at that scale until something
   /// else moved, because growing a panel is neither an edit nor a move of the
-  /// playhead and nothing else asks. Compared at 1 % granularity, which is how
-  /// the engine keys a frame's scale: a smaller difference would name a frame
-  /// already in hand.
+  /// playhead and nothing else asks.
   ///
   /// A fixed tier is left alone: it is a raster reduction the user chose, and
   /// the panel's size has no say in it.
-  ///
-  /// [settled] is false while the Viewer's zoom is in flight. A flight is dozens
-  /// of layouts, and a frame asked for at each of them is dozens of frames
-  /// nobody ever sees.
-  void reportViewerScale(double scale, {bool settled = true}) {
-    if (!scale.isFinite || scale <= 0) return;
-    final was = _panelScale;
-    _panelScale = scale > 1.0 ? 1.0 : scale;
-    if (!settled || previewResolution.fraction != null) return;
-    if ((_panelScale * 100).round() == (was * 100).round()) return;
-    // After this frame, not during it: this runs from the Viewer's layout, and
-    // a render request made there would rebuild the tree it is measuring.
-    WidgetsBinding.instance.addPostFrameCallback((_) => requestFrame());
+  bool reportViewerScale(double scale, {ViewerSurface? view}) {
+    if (!scale.isFinite || scale <= 0) return false;
+    final target = view ?? views.active;
+    if (target == null) return false;
+    final was = target.panelScale ?? 1.0;
+    final next = scale > 1.0 ? 1.0 : scale;
+    target.panelScale = next;
+    return next != was && _resolutionFor(target) == PreviewResolution.auto;
   }
 
   /// The preview resolution of each composition, by id (docs/07 §2.2
@@ -3376,12 +3388,14 @@ class LumitUiState extends ChangeNotifier {
   ///
   /// A 3D viewport in front has a tier of its own, Half until it is given
   /// another, so it never slows the Viewer beside it.
-  PreviewResolution get previewResolution => previewResolutionOf(activeViewId);
+  PreviewResolution get previewResolution => _resolutionFor(views.active);
 
   /// The tier Viewer view [viewId] draws at: a 3D viewport's own, and the
   /// comp's for every other view.
-  PreviewResolution previewResolutionOf(int viewId) {
-    final view = _surfaceOf(viewId);
+  PreviewResolution previewResolutionOf(int viewId) =>
+      _resolutionFor(_surfaceOf(viewId));
+
+  PreviewResolution _resolutionFor(ViewerSurface? view) {
     if (view != null && views.isViewport(view)) return view.resolution;
     return _compResolution;
   }
@@ -3534,7 +3548,7 @@ class LumitUiState extends ChangeNotifier {
         u: u,
         v: v,
         window: dropperWindow,
-        scale: viewerScale,
+        scale: _scaleFor(_surfaceOf(view)),
         layer: arm.sampleLayer,
         partIds: arm.reads == DropperReads.part,
         view: view,
@@ -3590,7 +3604,7 @@ class LumitUiState extends ChangeNotifier {
 
   LumitUiState(LumitState state, {Workspace? workspace})
       : _app = state,
-        workspace = workspace ?? (Workspace()..load()) {
+        workspace = workspace ?? Workspace.open() {
     // The language, before anything is built: `t` is a plain global
     // (l10n/strings.dart), so it has to hold the right strings by the time the
     // first widget asks for one. Registered ahead of `notifyListeners` below so
@@ -3654,6 +3668,7 @@ class LumitUiState extends ChangeNotifier {
     // And the same for the comp the model itself is bound to: it can be undone
     // out of existence while it is the one being looked at.
     model.addListener(_frontLiveCompIfFrontedOneHasGone);
+    model.addListener(_carryTimeSelection);
     // A project being adopted — opened, or made new — is where the saved
     // session is put back. The engine state is the only thing that knows a
     // document has been swapped underneath us. The document loaded *now* is
@@ -3709,6 +3724,7 @@ class LumitUiState extends ChangeNotifier {
       // believed to have none is asked after on coming back to it, at most
       // once in five minutes. What was waiting on Pro follows the account.
       onResume: () {
+        scripts.refresh();
         unawaited(keyLayout.refresh());
         final now = DateTime.now();
         if (!account.signedIn ||
@@ -3719,7 +3735,7 @@ class LumitUiState extends ChangeNotifier {
         _proAsked = now;
         unawaited(account.refreshAccount());
       },
-      onExitRequested: () async {
+      onExitRequested: () => answerQuit(() async {
         rememberSession();
         if (_app.busyCancel.value != null) {
           unawaited(showWindow());
@@ -3738,8 +3754,9 @@ class LumitUiState extends ChangeNotifier {
         await _app.stopExporting?.call();
         await _leave();
         return AppExitResponse.exit;
-      },
+      }),
     );
+    unawaited(listenForQuit());
     // The keymap: restored from the workspace if the user has changed one,
     // otherwise the engine's shipped defaults. Held here because
     // every keypress goes through it and the settings page edits it, so it
@@ -3748,7 +3765,7 @@ class LumitUiState extends ChangeNotifier {
       ..playing = () => playing.value || sourcePlaying.value;
     extensions = ExtensionService(this.workspace);
     extensions.onPluginsFound = () {
-      model.refresh();
+      model.reread();
       notifyListeners();
       requestFrame();
       _soundAgain();
@@ -3778,11 +3795,12 @@ class LumitUiState extends ChangeNotifier {
     setWireframeDrags(on_: perf.wireframeDrags);
     shell.setDecodeAtShownSize(on_: perf.decodeAtShownSize);
     followCapsLock();
-    setHardwareDecode(on_: perf.hardwareDecode);
+    setVideoDecoder(mode: perf.videoDecoder);
     final largest = perf.largestPicture;
     if (largest != null) setLargestPicture(side: largest);
     pushDiscordStatus();
     if (this.workspace.liveEndpoint) applyLiveEndpoint();
+    scripts.start();
     surfaces.start();
     // Which output Lumit is heard through. Same arrangement as the budgets: the
     // engine holds the live choice with no store behind it, so the settings
@@ -3830,6 +3848,9 @@ class LumitUiState extends ChangeNotifier {
       }
       _primeFirstAudio();
       _restoreHistoryPlayhead();
+      for (final view in views.views) {
+        if (view.mode == ViewMode.footage) requestViewerFrame(view);
+      }
     });
     sub = state.onWorkerResponse.listen((msg) {
       // The opening card waits for the first frame and its bar follows that
@@ -4139,9 +4160,18 @@ class LumitUiState extends ChangeNotifier {
     }
   }
 
+  (CompositionReference?, int)? _noted;
+
   /// Tell the others in a shared project what this person has open. The share
   /// state keeps it and sends it once the project is shared.
   void _look() {
+    final now = (_selectedComp, playheadFrame.value);
+    if (now != _noted) {
+      _noted = now;
+      if (now.$1 case final comp?) {
+        _app.project?.notePlayhead(comp: comp.internalid, frame: now.$2);
+      }
+    }
     final share = _app.share;
     share.look(
         comp: _selectedComp,
@@ -4251,6 +4281,7 @@ class LumitUiState extends ChangeNotifier {
     captionSelection.dispose();
     _captionTracks?.dispose();
     _lifecycle.dispose();
+    scripts.dispose();
     _clock.dispose();
     reviews.dispose();
     portfolio.dispose();
@@ -4495,7 +4526,7 @@ class LumitUiState extends ChangeNotifier {
     for (final entry in views.paneViews.entries) {
       if (!entry.value.contains(view.id)) continue;
       final pane = entry.key;
-      if (activatePanelTab(split, pane.panel, pane: pane)) workspace.touch();
+      if (activatePanelTab(split, pane.panel, pane: pane)) saveLayout();
       activePane.value = pane;
       return;
     }
@@ -4709,7 +4740,7 @@ class LumitUiState extends ChangeNotifier {
     if (project == null || id == null || view.angles) return null;
     return FootageReference(
       internalproject: project.internalid,
-      internalid: UuidValue.withValidation(id),
+      internalid: UuidValue.withFormatValidation(id),
     );
   }
 
@@ -4848,7 +4879,6 @@ class LumitUiState extends ChangeNotifier {
       if (!entry.value.contains(source.id) || entry.value.length != 2) continue;
       views.setLayout(entry.key, ViewLayout.one);
       saveLayout();
-      rememberSession();
       requestFrame();
       return;
     }
@@ -4877,7 +4907,6 @@ class LumitUiState extends ChangeNotifier {
     views.front(beside.id);
     views.touch();
     saveLayout();
-    rememberSession();
     requestFrame();
   }
 
@@ -5490,6 +5519,7 @@ class LumitUiState extends ChangeNotifier {
   }
 
   void clearTimelineClips() {
+    if (timelineClipIds.value.isNotEmpty) _app.sendHeldTyping();
     clipGraph.value = null;
     cutOverlap.value = null;
     _timelineSelection.replace(const [], null);
@@ -5497,6 +5527,11 @@ class LumitUiState extends ChangeNotifier {
 
   void selectTimelineClips(Set<String> ids, {String? primary,
       bool selectLayer = true, ClipSelectionScope? scope}) {
+    final previous = timelineClipIds.value;
+    if (previous.isNotEmpty &&
+        (cutClip.value?.clip.toString() != primary || !setEquals(previous, ids))) {
+      _app.sendHeldTyping();
+    }
     final origin = scope ?? (_timelineSelection.ids.value.contains(primary)
         ? _timelineSelection.scope
         : null) ?? ClipSelectionScope.allTracks;
@@ -5584,6 +5619,20 @@ class LumitUiState extends ChangeNotifier {
       activePanel == Panel.cutTimeline ||
       activePanel == Panel.audioTimeline;
 
+  (UuidValue?, int) _trimmed = (null, 0);
+
+  void _carryTimeSelection() {
+    final was = _trimmed;
+    final now = _trimmed = (selectedComp?.internalid, model.trimmed);
+    final held = cutTimeSelection.value;
+    if (was.$1 != now.$1 || was.$2 == now.$2 || held?.comp != now.$1) return;
+    final by = was.$2 - now.$2;
+    final kept = cutTo((held!.start + by, held.end + by), model.durationFrames);
+    cutTimeSelection.value = kept == null
+        ? null
+        : (comp: held.comp, start: kept.$1, end: kept.$2);
+  }
+
   ({UuidValue comp, int start, int end})? get activeCutTimeSelection {
     final selection = cutTimeSelection.value;
     if (selection?.comp != selectedComp?.internalid) {
@@ -5625,7 +5674,7 @@ class LumitUiState extends ChangeNotifier {
     if (project == null || id == null || !view.angles) return null;
     return CompositionReference(
       internalproject: project.internalid,
-      internalid: UuidValue.withValidation(id),
+      internalid: UuidValue.withFormatValidation(id),
     );
   }
 
@@ -5694,7 +5743,7 @@ class LumitUiState extends ChangeNotifier {
     if (width <= 0 || height <= 0) return;
     final frame = anglesFollowing(view)?.frame ?? view.sourceFrame;
     final page = multicam.page.value;
-    final scale = viewerScale;
+    final scale = _scaleFor(view);
     final stamp = 'angles/${view.itemId}/$frame/$page/$scale/$width/$height/'
         '${model.heldRevision}';
     if (!force && _askedFor[view.engineId] == stamp) return;
@@ -6724,8 +6773,7 @@ class LumitUiState extends ChangeNotifier {
     return activeViewId;
   }
 
-  double get measuredScale =>
-      previewResolutionOf(measuredViewId).scaleFor(_panelScale);
+  double get measuredScale => _scaleFor(_surfaceOf(measuredViewId));
 
   bool isViewport(int viewId) {
     final view = _surfaceOf(viewId);
@@ -7039,7 +7087,12 @@ class LumitUiState extends ChangeNotifier {
     // Restoring moves the fronted comp and the selection, and each of those
     // moves would be written back — over the very session being read.
     if (_restoring || _app.awaitingRecovery) return;
-    final path = _app.project?.path();
+    final String? path;
+    try {
+      path = _app.project?.path();
+    } catch (_) {
+      return;
+    }
     if (path == null) return;
     workspace.rememberSession(path, session());
   }

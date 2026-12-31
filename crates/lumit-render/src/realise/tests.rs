@@ -64,6 +64,7 @@ fn draw(rgba: &std::sync::Arc<Vec<u8>>) -> CompLayerDraw {
         flow_below: Vec::new(),
         before: None,
         in_scene: None,
+        reads: Default::default(),
     }
 }
 
@@ -395,7 +396,7 @@ fn a_frame_drawn_again_measures_its_motion_once() {
     );
     let mut l = draw(&now);
     l.neighbours = vec![(1, then, W, H)];
-    let motion = crate::decode::FlowFieldData::From(now);
+    let motion = crate::decode::FlowFieldData::From(now, 1.0);
     let comp = uuid::Uuid::now_v7();
     let drawn = |frame: u64| {
         flow.borrow_mut().next_frame((comp, frame));

@@ -86,17 +86,6 @@ impl Voice {
         })
     }
 
-    /// The voice in `mono`, one channel at [`RATE`], as a signal of the same
-    /// length lined up with it sample for sample.
-    ///
-    /// # Errors
-    ///
-    /// As [`Voice::isolate`].
-    pub fn enhance(&mut self, mono: &[f32]) -> Result<Vec<f32>, MlError> {
-        let mut outs = self.isolate(vec![mono.to_vec()], &AtomicBool::new(false))?;
-        Ok(outs.pop().unwrap_or_default())
-    }
-
     /// The voice in each of `channels`, all at [`RATE`] and all the same
     /// length, each lined up with its input sample for sample. The channels
     /// are handed back with their voice written over them, so the answer
@@ -299,9 +288,13 @@ mod tests {
             })
             .collect();
 
-        let heard = voice.enhance(&noisy).unwrap();
+        let mut enhance = || {
+            let outs = voice.isolate(vec![noisy.clone()], &AtomicBool::new(false));
+            outs.unwrap().pop().unwrap()
+        };
+        let heard = enhance();
         assert_eq!(heard.len(), noisy.len(), "as long as its input");
-        assert_eq!(voice.enhance(&noisy).unwrap(), heard, "the same twice");
+        assert_eq!(enhance(), heard, "the same twice");
 
         let hiss_before = level(&noisy, &inside, false);
         let hiss_after = level(&heard, &inside, false);

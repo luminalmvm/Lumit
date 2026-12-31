@@ -54,6 +54,9 @@ use crate::ipc::broker::{launch::Probe, Broker, BrokerConfig, BrokerError, DESCR
 use crate::schema::schema_of;
 
 mod cache;
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod forwarding;
 pub mod late;
 
 use late::Late;
@@ -262,13 +265,26 @@ impl PluginHost for Gated {
         source: Frame16,
         neighbours: &[(i32, Frame16)],
     ) -> Rendering {
+        self.render_inputs(inst, time, params, source, neighbours, None)
+    }
+
+    fn render_inputs(
+        &self,
+        inst: Uuid,
+        time: f64,
+        params: &ParamSnapshot,
+        source: Frame16,
+        neighbours: &[(i32, Frame16)],
+        target: Option<Frame16>,
+    ) -> Rendering {
         if is_disabled(&self.identifier) {
             return Rendering {
                 frame: source,
                 error: Some(DISABLED_REASON.to_owned()),
             };
         }
-        self.inner.render(inst, time, params, source, neighbours)
+        self.inner
+            .render_inputs(inst, time, params, source, neighbours, target)
     }
 
     fn frames_needed(&self, inst: Uuid, time: f64, params: &ParamSnapshot) -> Option<Vec<i32>> {
@@ -326,14 +342,7 @@ pub fn scan(
     options: &ScanOptions,
     register: &mut dyn FnMut(&'static dyn EffectDef) -> bool,
 ) -> ScanOutcome {
-    scan_reporting(options, register, &mut |_, _, _| {})
-}
-
-pub fn scan_reporting(
-    options: &ScanOptions,
-    register: &mut dyn FnMut(&'static dyn EffectDef) -> bool,
-    bundle: &mut dyn FnMut(&std::path::Path, usize, usize),
-) -> ScanOutcome {
+    let bundle: &mut dyn FnMut(&std::path::Path, usize, usize) = &mut |_, _, _| {};
     let (mut outcome, late) = start(options, register, bundle);
     let rest = late.finish(register, bundle);
     outcome.late = rest.late;
@@ -428,15 +437,16 @@ pub fn start(
             let answer = match Probe::start(BrokerConfig::new(path, SCAN_FRAME)) {
                 Ok(probe) => match probe.wait(deadline, Some(idle)) {
                     Some(Err(BrokerError::NoHandshake)) => Answer::Later(None),
-                    Some(described) => Answer::Now(described.map(Box::new)),
+                    Some(described) => Answer::Now(described.map(Box::new), probe.connected()),
                     None => {
+                        let connected = probe.connected();
                         if let Ok(mut silent) = silent.lock() {
                             silent.insert(vendor);
                         }
-                        Answer::Later(Some(probe))
+                        Answer::Later(Some((probe, connected)))
                     }
                 },
-                Err(error) => Answer::Now(Err(error)),
+                Err(error) => Answer::Now(Err(error), false),
             };
             let _ = tx.send(answer);
         };
@@ -458,7 +468,7 @@ pub fn start(
             }
             Scan::Cached(broker) => *broker,
             Scan::Asked(rx, before, slow) => match rx.recv().unwrap_or(Answer::Later(None)) {
-                Answer::Now(Ok(broker)) => {
+                Answer::Now(Ok(broker), _) => {
                     if let Some(cache) = &mut cache {
                         cache.record(binary, &broker, before);
                     }
@@ -467,20 +477,26 @@ pub fn start(
                     }
                     *broker
                 }
-                Answer::Now(Err(error)) => {
+                Answer::Now(Err(error), connected) => {
+                    if let Some((list, changed)) = &mut known {
+                        *changed |= connected && list.connected(binary);
+                    }
                     outcome.skipped.push(skip_line(binary, &error.to_string()));
                     continue;
                 }
                 Answer::Later(probe) => {
-                    if let (Some(_), Some((list, changed))) = (&probe, &mut known) {
-                        *changed |= list.set_aside(binary, before);
+                    if let (Some((_, connected)), Some((list, changed))) = (&probe, &mut known) {
+                        *changed |= (*connected || !options.again)
+                            && list.set_aside(binary, before, *connected);
                     }
                     let held = late.waiting.iter().filter(|w| w.probe.is_some()).count();
                     late.waiting.push(late::Waiting {
                         binary: binary.clone(),
                         before,
                         vendor: vendor(binary),
-                        probe: probe.filter(|_| held < late::HELD_AT_MOST),
+                        probe: probe
+                            .map(|(probe, _)| probe)
+                            .filter(|_| held < late::HELD_AT_MOST),
                         slow,
                     });
                     continue;
@@ -530,7 +546,12 @@ struct KnownEmpty {
     bundles: BTreeMap<String, (u64, u128)>,
     slow: BTreeMap<String, (u64, u128)>,
     slow_build: String,
+    unconnected: BTreeMap<String, ((u64, u128), u8)>,
+    #[serde(skip)]
+    counted: BTreeSet<String>,
 }
+
+const UNCONNECTED_AT_MOST: u8 = 2;
 
 impl KnownEmpty {
     fn load(file: &std::path::Path) -> Self {
@@ -546,6 +567,7 @@ impl KnownEmpty {
         if known.slow_build != build {
             known.slow_build = build;
             known.slow.clear();
+            known.unconnected.clear();
         }
         known
     }
@@ -572,21 +594,44 @@ impl KnownEmpty {
         }
     }
 
-    fn set_aside(&mut self, binary: &std::path::Path, stamp: Option<(u64, u128)>) -> bool {
+    fn set_aside(
+        &mut self,
+        binary: &std::path::Path,
+        stamp: Option<(u64, u128)>,
+        connected: bool,
+    ) -> bool {
         let Some(stamp) = stamp else { return false };
         let name = binary.to_string_lossy().into_owned();
-        self.slow.insert(name, stamp) != Some(stamp)
+        if connected {
+            let was_unconnected = self.connected(binary);
+            return self.slow.insert(name, stamp) != Some(stamp) || was_unconnected;
+        }
+        if !self.counted.insert(name.clone()) {
+            return false;
+        }
+        let before = self.unconnected.get(&name).filter(|(was, _)| *was == stamp);
+        let starts = before.map_or(0, |(_, starts)| *starts) + 1;
+        let now = (stamp, starts.min(UNCONNECTED_AT_MOST));
+        self.unconnected.insert(name, now) != Some(now)
+    }
+
+    fn connected(&mut self, binary: &std::path::Path) -> bool {
+        let name = binary.to_string_lossy();
+        self.unconnected.remove(name.as_ref()).is_some()
     }
 
     fn answered(&mut self, binary: &std::path::Path) -> bool {
-        self.slow
-            .remove(&binary.to_string_lossy().into_owned())
-            .is_some()
+        let was_unconnected = self.connected(binary);
+        let name = binary.to_string_lossy();
+        self.slow.remove(name.as_ref()).is_some() || was_unconnected
     }
 
     fn slow_holds(&self, binary: &std::path::Path) -> bool {
-        stamp(binary)
-            .is_some_and(|now| self.slow.get(&binary.to_string_lossy().into_owned()) == Some(&now))
+        let name = binary.to_string_lossy();
+        stamp(binary).is_some_and(|now| {
+            self.slow.get(name.as_ref()) == Some(&now)
+                || self.unconnected.get(name.as_ref()) == Some(&(now, UNCONNECTED_AT_MOST))
+        })
     }
 }
 
@@ -617,8 +662,8 @@ fn stamp(binary: &std::path::Path) -> Option<(u64, u128)> {
 }
 
 enum Answer {
-    Now(Result<Box<Broker>, BrokerError>),
-    Later(Option<Probe>),
+    Now(Result<Box<Broker>, BrokerError>, bool),
+    Later(Option<(Probe, bool)>),
 }
 
 enum Scan {
@@ -742,6 +787,18 @@ impl PluginHost for Absent {
             frame: source,
             error: Some("the plugin's bundle could not be opened".to_owned()),
         }
+    }
+
+    fn render_inputs(
+        &self,
+        inst: Uuid,
+        time: f64,
+        params: &ParamSnapshot,
+        source: Frame16,
+        neighbours: &[(i32, Frame16)],
+        _: Option<Frame16>,
+    ) -> Rendering {
+        self.render(inst, time, params, source, neighbours)
     }
 
     fn frames_needed(&self, _: Uuid, _: f64, _: &ParamSnapshot) -> Option<Vec<i32>> {
@@ -882,6 +939,40 @@ mod known_empty_tests {
             !KnownEmpty::load(&file).holds(&binary),
             "another version's list is dropped"
         );
+    }
+
+    #[test]
+    fn a_program_that_does_not_connect_at_two_starts_in_a_row_is_slow_until_it_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let binary = dir.path().join("late.ofx");
+        std::fs::write(&binary, b"one").unwrap();
+        let file = dir.path().join("known.json");
+        let start = |connected: &[bool]| {
+            let mut list = KnownEmpty::load(&file);
+            for connected in connected {
+                list.set_aside(&binary, super::stamp(&binary), *connected);
+            }
+            list.save(&file);
+            KnownEmpty::load(&file)
+        };
+        assert!(!start(&[false, false]).slow_holds(&binary), "one start");
+        let mut list = KnownEmpty::load(&file);
+        assert!(list.connected(&binary));
+        list.save(&file);
+        assert!(!start(&[false]).slow_holds(&binary), "not in a row");
+        assert!(start(&[false]).slow_holds(&binary));
+        assert!(start(&[false]).slow_holds(&binary));
+
+        let mut list = KnownEmpty::load(&file);
+        assert!(list.connected(&binary));
+        assert!(!list.slow_holds(&binary));
+        list.save(&file);
+        assert!(start(&[true]).slow_holds(&binary), "it connected and hung");
+        assert!(KnownEmpty::load(&file).answered(&binary));
+
+        start(&[false]);
+        std::fs::write(&binary, b"changed").unwrap();
+        assert!(!start(&[false]).slow_holds(&binary), "a changed plug-in");
     }
 
     #[test]

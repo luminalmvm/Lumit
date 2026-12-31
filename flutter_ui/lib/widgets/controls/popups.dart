@@ -17,6 +17,7 @@ import 'package:flutter/rendering.dart'
         BoxHitTestEntry,
         BoxHitTestResult,
         RenderMetaData,
+        RenderParagraph,
         RenderPointerListener,
         RenderProxyBox;
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
@@ -205,6 +206,17 @@ Offset overlayLocal(BuildContext context, Offset windowPoint) {
       : windowPoint;
 }
 
+BuildContext lastingContext(BuildContext context) {
+  final overlay = Overlay.of(context);
+  final above = <BuildContext>[context];
+  context.visitAncestorElements((element) {
+    if (element == overlay.context) return false;
+    above.add(element);
+    return true;
+  });
+  return above.reversed.firstWhere((c) => Overlay.maybeOf(c) == overlay);
+}
+
 Offset lineAnchor(RenderBox box) {
   final at = box.localToGlobal(Offset.zero);
   return at.dy < 200 ? at + Offset(0, box.size.height + 4) : at;
@@ -310,6 +322,13 @@ Future<T?> showLumitPopup<T>({
     _popupEscapeRelease = EscapeLadder.register(EscapeRung.popup, _popupEscape);
   }
 
+  Widget? built;
+  Widget content() {
+    final last = built;
+    if (last != null && !context.mounted) return last;
+    return built = builder(close);
+  }
+
   entry = OverlayEntry(
     // LayoutBuilder, not MediaQuery: what matters is the room the overlay
     // actually has, and the two disagree wherever a MediaQuery has been
@@ -349,7 +368,7 @@ Future<T?> showLumitPopup<T>({
                       child: ValueListenableBuilder<bool>(
                         valueListenable: flipped,
                         child: RepaintBoundary(
-                            key: ghost, child: builder(close)),
+                            key: ghost, child: content()),
                         builder: (_, up, child) => _PopupEntrance(
                           flyout: depth > 0,
                           still: takesOver,
@@ -605,6 +624,7 @@ class _PopupLayout extends SingleChildLayoutDelegate {
 /// the one thing Flutter's own Tooltip cannot do.
 class LumitTooltip extends StatelessWidget {
   final String message;
+  final bool onlyWhenClipped;
 
   /// The keymap action the control runs, when it has one. Its chord is shown
   /// after the message, read from the keymap as the tip appears, so a rebound
@@ -623,6 +643,7 @@ class LumitTooltip extends StatelessWidget {
   const LumitTooltip(
       {super.key,
       required this.message,
+      this.onlyWhenClipped = false,
       this.action,
       this.maxWidth,
       this.body,
@@ -634,6 +655,7 @@ class LumitTooltip extends StatelessWidget {
     if (!scope.showTooltips) return child;
     return _HoverTip(
         message: message,
+        onlyWhenClipped: onlyWhenClipped,
         action: action,
         maxWidth: maxWidth,
         body: body,
@@ -643,12 +665,14 @@ class LumitTooltip extends StatelessWidget {
 
 class _HoverTip extends StatefulWidget {
   final String message;
+  final bool onlyWhenClipped;
   final String? action;
   final double? maxWidth;
   final Widget? body;
   final Widget child;
   const _HoverTip(
       {required this.message,
+      required this.onlyWhenClipped,
       this.action,
       this.maxWidth,
       this.body,
@@ -702,6 +726,13 @@ class _HoverTipState extends State<_HoverTip> {
     if (!mounted || _entry != null || _pressed) return;
     final box = context.findRenderObject() as RenderBox?;
     if (box == null || !box.attached) return;
+    if (widget.onlyWhenClipped) {
+      RenderBox? line = box;
+      while (line is RenderProxyBox) {
+        line = line.child;
+      }
+      if (line is! RenderParagraph || !line.didExceedMaxLines) return;
+    }
     // In the overlay's own space, or the UI scale puts the tip further from
     // its control the further the control is from the window's corner.
     final origin = overlayLocal(

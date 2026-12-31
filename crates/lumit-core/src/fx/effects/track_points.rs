@@ -20,11 +20,11 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::camera_track::{DENSITY_DEFAULT, DENSITY_OPTIONS};
-use crate::fx::points::{self, DrawStyle, PointsStream, Projection, RenderMode};
+use crate::fx::effects::vary_points::{group, POINTS_OUT};
+use crate::fx::points::{self, DrawStyle, PointsStream, Projection};
 use crate::fx::{
     params::ParamId, params::Params, params::Value, registry::EffectDef, registry::EffectMetadata,
     registry::ResolveCx, registry::Signature, schema::EffectSchema, schema::ParamGroup,
-    schema::Port, schema::PortType,
 };
 use crate::model::{EffectInstance, Layer, LayerKind};
 use crate::planes::sources::played;
@@ -34,25 +34,9 @@ use lumit_fx_macros::Effect;
 /// compare against it.
 pub const MATCH_NAME: &str = "track_points";
 
-const POINTS_OUT: &[Port] = &[Port::new("points", "Points", PortType::Points)];
-
 pub const MODE_OPTIONS: &[&str] = &["Features", "Blobs"];
 
 const MODE_BLOBS: u32 = 1;
-
-const fn group(
-    label: &'static str,
-    params: &'static [&'static str],
-    visible_when: Option<(&'static str, &'static [u32])>,
-) -> ParamGroup {
-    ParamGroup {
-        label,
-        params,
-        collapsed: false,
-        visible_when,
-        visible_when_lens_elements: None,
-    }
-}
 
 pub const TRACK_POINTS_GROUPS: &[ParamGroup] = &[
     group(
@@ -435,12 +419,7 @@ impl TrackPoints {
 
     #[must_use]
     pub fn draw_style(self) -> DrawStyle {
-        DrawStyle {
-            mode: RenderMode::Disc,
-            feather: (self.feather / 100.0).clamp(0.0, 1.0),
-            streak_seconds: 0.0,
-            mix: (self.mix / 100.0).clamp(0.0, 1.0),
-        }
+        DrawStyle::disc(self.feather, self.mix)
     }
 }
 

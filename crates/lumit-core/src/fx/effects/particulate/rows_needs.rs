@@ -1,13 +1,10 @@
+use crate::fx::effects::when;
 use crate::fx::phys::material::{DUST, LIGHT, WISP};
 use crate::fx::schema::{EnabledCond, EnabledWhen};
 
 const SET: EnabledCond = EnabledCond::NotNought;
 const ON: EnabledCond = EnabledCond::BoolIs(true);
 const STRIKE: EnabledCond = EnabledCond::ChoiceIs(2);
-
-const fn when(param: &'static str, on: &'static str, cond: EnabledCond) -> EnabledWhen {
-    EnabledWhen { param, on, cond }
-}
 
 pub const NEEDS: &[EnabledWhen] = &[
     when("zoom", "persistence", SET),

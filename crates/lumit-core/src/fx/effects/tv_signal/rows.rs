@@ -1,3 +1,4 @@
+use crate::fx::effects::when;
 use crate::fx::schema::{EnabledCond, EnabledWhen, ParamGroup};
 use crate::model::BlendMode;
 
@@ -242,10 +243,6 @@ pub const GROUPS: &[ParamGroup] = &[
         ],
     ),
 ];
-
-const fn when(param: &'static str, on: &'static str, cond: EnabledCond) -> EnabledWhen {
-    EnabledWhen { param, on, cond }
-}
 
 const fn is(param: &'static str, on: &'static str, v: u32) -> EnabledWhen {
     when(param, on, EnabledCond::ChoiceIs(v))

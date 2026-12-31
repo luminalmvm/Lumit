@@ -102,6 +102,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
 
   LumitUiState? _keysUi;
   bool Function()? _priorDelete;
+  late final KeyEventCallback _tileKeys = _onTileKey;
+  late final bool Function() _tileDelete = _deleteClaim;
 
   final List<List<LibraryPreset>> _tileGrids = [];
   final Map<int, int> _gridColumns = {};
@@ -559,6 +561,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
     int depth = 0,
     String? library,
     int? count,
+    Widget? end,
   }) {
     final strip = HoverMark(
         builder: (context, lit) => GestureDetector(
@@ -594,6 +597,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
                           color: Color.lerp(_inLibrary ? t.textSecondary : t.textMuted, t.textPrimary, lit)),
                       overflow: TextOverflow.ellipsis),
                 ),
+                if (end != null)
+                  Padding(padding: const EdgeInsetsDirectional.only(end: 5), child: end),
                 if (count != null) Text('$count',style: t.small.copyWith(color:t.textMuted)),
               ],
             ),
@@ -645,6 +650,12 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
         }
 
         return [
+          if (key.startsWith(_PresetBrowser._modelsKey))
+            MenuRow(
+              key: const ValueKey('preset-models-refresh-folder'),
+              onPressed: () => run(_readModelsAgain),
+              child: Text(l10n.assetsRefresh),
+            ),
           if (_modelRoot(key) case final folder?) ...[
             MenuRow(
               key: const ValueKey('preset-models-reveal'),
@@ -1151,12 +1162,11 @@ class _EffectRow extends StatelessWidget {
                     // asks for a re-prepare — the switched-off list is part
                     // of the mix signature, and the rebake is what actually
                     // silences it (AP5).
-                    if (audio) {
-                      Provider.of<LumitUiState>(context, listen: false)
-                          .selectedComp
-                          ?.audioPrepare();
-                    }
+                    final ui =
+                        Provider.of<LumitUiState>(context, listen: false);
+                    if (audio) ui.selectedComp?.audioPrepare();
                     effectSchema.forget();
+                    ui.model.reread();
                     onCatalogueChanged();
                   },
                   child: MenuLabel(l10n.switchPluginOff),

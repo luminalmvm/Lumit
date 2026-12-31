@@ -79,6 +79,7 @@ fn build_vulkan() -> Result<(), Box<dyn std::error::Error>> {
     compiler.include(output).try_compile("lumit_vulkan_media")?;
     println!("cargo:rerun-if-changed={shader}");
     println!("cargo:rerun-if-changed=src/decode/vulkan/calls.hpp");
+    println!("cargo:rerun-if-changed=src/decode/vulkan/av1.hpp");
     println!("cargo:rerun-if-changed=src/decode/vulkan/convert.cc");
     println!("cargo:rerun-if-changed=src/decode/vulkan/device.cc");
     println!("cargo:rerun-if-changed=src/encode/vulkan.cc");

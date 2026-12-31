@@ -45,11 +45,9 @@ pub fn write(cues: &[Cue], language: &str) -> String {
     out
 }
 
-fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
+#[must_use]
+pub fn escape(text: &str) -> String {
+    super::vtt::escape(text).replace('"', "&quot;")
 }
 
 pub fn read(text: &str) -> Result<Vec<Cue>, CaptionsError> {

@@ -8,9 +8,20 @@
 
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/src/rust/api/cache.dart';
+import 'package:lumit_flutter/src/rust/api/shell.dart' show BridgeVideoDecoder;
 import 'package:lumit_flutter/icons/icon_style.dart' show IconSet;
 import 'package:lumit_flutter/theme/theme.dart'
     show LabelCase, WireStyle;
+
+String videoDecoderLabel(BridgeVideoDecoder decoder) => switch (decoder) {
+      BridgeVideoDecoder.automatic => l10n.videoDecoderAutomatic,
+      BridgeVideoDecoder.vulkan => l10n.videoDecoderVulkan,
+      BridgeVideoDecoder.nvdec => l10n.videoDecoderNvdec,
+      BridgeVideoDecoder.direct3D11 => l10n.videoDecoderDirect3d11,
+      BridgeVideoDecoder.vaapi => l10n.videoDecoderVaapi,
+      BridgeVideoDecoder.videoToolbox => l10n.videoDecoderVideoToolbox,
+      BridgeVideoDecoder.software => l10n.videoDecoderSoftware,
+    };
 
 const adaptiveResolutionLimits = [0, 1, 2, 4, 8, 16];
 
@@ -104,10 +115,7 @@ class PerformanceSettings {
   /// shown. Export always decodes at full size. On by default.
   bool decodeAtShownSize;
 
-  /// Whether footage is decoded by the graphics card's video unit. On by
-  /// default. Off is slower, and is the way out when a graphics driver
-  /// misbehaves with it.
-  bool hardwareDecode;
+  BridgeVideoDecoder videoDecoder;
 
   /// The widest and tallest picture the engine makes, in pixels. Null means
   /// the engine's default, as for [cacheBudgetBytes].
@@ -144,7 +152,7 @@ class PerformanceSettings {
     this.wireframeDrags = false,
     this.capsLockSuspends = true,
     this.decodeAtShownSize = true,
-    this.hardwareDecode = true,
+    this.videoDecoder = BridgeVideoDecoder.automatic,
     this.largestPicture,
   });
 
@@ -162,7 +170,7 @@ class PerformanceSettings {
         'wireframe_drags': wireframeDrags,
         'caps_lock_suspends_viewer': capsLockSuspends,
         'decode_at_shown_size': decodeAtShownSize,
-        'hardware_decode': hardwareDecode,
+        'video_decoder': videoDecoder.name,
         if (largestPicture != null) 'largest_picture': largestPicture,
       };
 
@@ -199,7 +207,12 @@ class PerformanceSettings {
         // the old one, which is not a choice anybody made.
         capsLockSuspends: j['caps_lock_suspends_viewer'] != false,
         decodeAtShownSize: j['decode_at_shown_size'] != false,
-        hardwareDecode: j['hardware_decode'] != false,
+        videoDecoder: BridgeVideoDecoder.values.firstWhere(
+          (mode) => mode.name == j['video_decoder'],
+          orElse: () => j['hardware_decode'] == false
+              ? BridgeVideoDecoder.software
+              : BridgeVideoDecoder.automatic,
+        ),
         largestPicture: _positiveInt(j['largest_picture']),
       );
 }

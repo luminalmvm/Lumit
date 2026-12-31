@@ -3,6 +3,7 @@ import '../widgets/tab_wheel.dart';
 import '../state/os_keys.dart';
 import 'dart:async';
 import 'dart:math';
+import 'dart:ui' show PointMode;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
@@ -5101,7 +5102,7 @@ List<(int, int, int)> cacheBarRuns(List<int> tiers) {
 /// here — and the **preview divisor** the found picture was made at, `1` full
 /// through `4` quarter, `0` when nothing is held. One split, named once, so
 /// the painter and anything asking the bar a question read the same halves;
-/// `framecache::bar::storage_of` is its opposite number in Rust.
+/// `framecache::bar::pack` is its opposite number in Rust.
 int cacheStorageOf(int byte) => byte & 0x0f;
 int cacheDivisorOf(int byte) => byte >> 4;
 
@@ -5418,23 +5419,34 @@ class SequenceGapsPainter extends CustomPainter {
   final double left;
   final Color ink;
 
-  const SequenceGapsPainter({
+  final ScrollController? scroll;
+
+  SequenceGapsPainter({
     required this.clips,
     required this.axis,
     required this.left,
     required this.ink,
-  });
+    this.scroll,
+  }) : super(repaint: scroll);
 
   @override
   void paint(Canvas canvas, Size size) {
     if (clips.isEmpty) return;
     final paint = Paint()..color = ink;
-    final view = canvas.getLocalClipBounds().intersect(Offset.zero & size);
+    var view = canvas.getLocalClipBounds().intersect(Offset.zero & size);
+    final position = scroll?.positions.firstOrNull;
+    if (position != null && position.hasContentDimensions) {
+      final width = position.viewportDimension;
+      final start = axis.viewLeft(position.pixels, width) - left;
+      view = view.intersect(Rect.fromLTWH(start - 1, 0, width + 2, size.height));
+    }
     if (view.isEmpty) return;
     final ordered = TimelineClipWindow.of(clips);
     final (first, last) = ordered.window(
         axis.frameAtExact(left + view.left - 1).floor(),
         axis.frameAtExact(left + view.right + 1).ceil());
+    final cuts = last - first > 8 ? Float32List((last - first) * 4) : null;
+    var n = 0;
     var x = view.left;
     for (var i = first; i < last; i++) {
       final clip = ordered.clips[i];
@@ -5443,11 +5455,21 @@ class SequenceGapsPainter extends CustomPainter {
       if (start > x) {
         canvas.drawRect(Rect.fromLTRB(x, 0, start, size.height), paint);
       }
-      if (start > 0) {
-        canvas.drawLine(Offset(start, 0), Offset(start, size.height), paint);
+      if (start > 0 && start >= view.left - 1) {
+        if (cuts == null) {
+          canvas.drawLine(Offset(start, 0), Offset(start, size.height), paint);
+        } else {
+          cuts[n++] = start;
+          cuts[n++] = 0;
+          cuts[n++] = start;
+          cuts[n++] = size.height;
+        }
       }
       final end = axis.xOf(clip.endFrame) - left;
       if (end > x) x = end;
+    }
+    if (cuts != null && n > 0) {
+      canvas.drawRawPoints(PointMode.lines, Float32List.sublistView(cuts, 0, n), paint);
     }
     if (x < view.right) {
       canvas.drawRect(Rect.fromLTRB(x, 0, view.right, size.height), paint);
@@ -5456,7 +5478,7 @@ class SequenceGapsPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(SequenceGapsPainter old) =>
-      old.clips != clips || old.axis != axis || old.left != left || old.ink != ink;
+      old.scroll != scroll || old.clips != clips || old.axis != axis || old.left != left || old.ink != ink;
 
   @override
   bool? hitTest(Offset position) => false;

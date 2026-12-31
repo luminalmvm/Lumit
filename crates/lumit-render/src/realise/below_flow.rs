@@ -71,7 +71,7 @@ impl Realiser<'_> {
         if carried != [true; 2] {
             return self.measure_flow(now, then, 1.0);
         }
-        let known = self.flow?.borrow_mut().neighbours.field(now, then);
+        let known = self.flow?.borrow_mut().neighbours.field((now, then), 1.0);
         if known.is_some() {
             return known;
         }
@@ -88,9 +88,9 @@ impl Realiser<'_> {
         let mut held = self.flow?.borrow_mut();
         let store = &mut held.neighbours;
         if let Some((back, frames)) = back.zip(ahead) {
-            store.keep_rebuilt(&self.ctx, [then, now], &back, frames);
+            store.keep_rebuilt(&self.ctx, [then, now], (&back, 1.0), frames);
         }
-        store.keep_rebuilt(&self.ctx, between, &on, 0);
+        store.keep_rebuilt(&self.ctx, between, (&on, 1.0), 0);
         Some(on)
     }
 
@@ -134,9 +134,9 @@ impl Realiser<'_> {
             (w > 0 && h > 0)
                 .then(|| lumit_gpu::fx::common::upload_flow_texels(&self.ctx, &f.texels, w, h))
         };
-        let now = match field {
+        let (now, share) = match field {
             FlowFieldData::Measured(f) => return upload(f),
-            FlowFieldData::From(now) => now,
+            FlowFieldData::From(now, share) => (now, *share),
         };
         let (_, then, w, h) = l.neighbours.iter().find(|n| n.0 == offset)?;
         let picture = |rgba: &Arc<Vec<u8>>| {
@@ -144,10 +144,10 @@ impl Realiser<'_> {
         };
         let (from, to) = (picture(now), picture(then));
         let store = || self.flow?.try_borrow_mut().ok();
-        if let Some(field) = store().and_then(|mut f| f.neighbours.field(&from, &to)) {
+        if let Some(field) = store().and_then(|mut f| f.neighbours.field((&from, &to), share)) {
             return Some(field);
         }
-        let field = match self.measure_flow(&from, &to, 1.0) {
+        let field = match self.measure_flow(&from, &to, share) {
             Some(field) => field,
             None if self.measures_on_card() => return None,
             None => {
@@ -155,11 +155,13 @@ impl Realiser<'_> {
                     return None;
                 };
                 let size = (*w as usize, *h as usize);
-                upload(&neighbour_fields::on_processor(*format, now, then, size))?
+                let leg = neighbour_fields::on_processor(*format, now, then, size);
+                upload(leg.scaled(share).as_ref().unwrap_or(&leg))?
             }
         };
         if let Some(mut flow) = store() {
-            flow.neighbours.keep_field(&self.ctx, [&from, &to], &field);
+            flow.neighbours
+                .keep_field(&self.ctx, [&from, &to], (&field, share));
         }
         Some(field)
     }

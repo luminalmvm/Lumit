@@ -26,6 +26,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/assets.dart' show BridgeColourRgba;
 import 'package:lumit_flutter/src/rust/api/colour.dart'
     show BridgeColourItem, BridgeColourSummary;
@@ -3671,7 +3672,15 @@ List<BridgeParamInfo> cachedListParameters(String effect) =>
 /// An extension's compositing rows come after its own rows: it declares them
 /// before the rows its shader derives.
 List<BridgeParamInfo> instanceParameters(BridgeEffectInstanceInfo info) {
-  var rows = [...cachedListParameters(info.name), ...info.derivedParams];
+  var rows = [...cachedListParameters(info.name)];
+  for (final row in info.derivedParams) {
+    final index = row.derived ? -1 : rows.indexWhere((p) => p.id == row.id);
+    if (index < 0) {
+      rows.add(row);
+    } else {
+      rows[index] = row;
+    }
+  }
   if (info.name.startsWith('lfx:')) rows = blendAfterOwnRows(rows);
   if (info.rowLabels.isEmpty) return rows;
   final names = {for (final l in info.rowLabels) l.id: l.label};
@@ -5099,7 +5108,15 @@ class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
     super.dispose();
   }
 
-  void _redraw() => setState(() => _fault = _faultNow());
+  void _redraw() {
+    final String? fault;
+    try {
+      fault = _faultNow();
+    } on BridgeError {
+      return;
+    }
+    setState(() => _fault = fault);
+  }
 
   // Held per time and document, so a rebuild at the same frame asks nothing.
   double get _value => sampledExpression(

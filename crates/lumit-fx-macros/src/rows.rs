@@ -94,6 +94,7 @@ pub(crate) fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
     };
 
     let mut schemas = Vec::new();
+    let mut ids = Vec::new();
     let mut id_consts = Vec::new();
     let mut readers = Vec::new();
     for field in fields {
@@ -116,6 +117,7 @@ pub(crate) fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
         });
         let read = &param.read;
         readers.push(quote! { #name: #read });
+        ids.push(param.id);
     }
     let n = schemas.len();
 
@@ -124,6 +126,7 @@ pub(crate) fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
             #(#id_consts)*
 
             pub const ROWS: [::lumit_core::fx::schema::ParamSchema; #n] = [#(#schemas),*];
+            pub const IDS: [&'static str; #n] = [#(#ids),*];
 
             pub fn read(p: ::lumit_core::fx::params::Params<'_>) -> Self {
                 let _ = &p;

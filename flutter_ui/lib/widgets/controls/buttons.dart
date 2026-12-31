@@ -157,6 +157,10 @@ class _HouseButtonState extends State<HouseButton> {
     super.dispose();
   }
 
+  void _release() {
+    if (mounted) setState(() => _down = false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final scope = ThemeScope.of(context);
@@ -247,9 +251,9 @@ class _HouseButtonState extends State<HouseButton> {
                 }
               }
             : null,
-        onPointerUp: enabled ? (_) => setState(() => _down = false) : null,
+        onPointerUp: enabled ? (_) => _release() : null,
         onPointerCancel:
-            enabled ? (_) => setState(() => _down = false) : null,
+            enabled ? (_) => _release() : null,
         child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onPressed,

@@ -753,7 +753,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
                 dragStartBehavior: DragStartBehavior.down,
                 onVerticalDragStart: (d) => setState(() {
                   _markedKey = entry.key;
-                  _markedFrom = d.globalPosition.dy + _scroll.offset;
+                  _markedFrom = d.localPosition.dy + _scroll.offset;
                   _markedTo = index;
                 }),
                 onVerticalDragUpdate: (d) {
@@ -770,7 +770,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
                           .clamp(position.minScrollExtent, position.maxScrollExtent));
                     }
                   }
-                  final travel = d.globalPosition.dy + _scroll.offset - _markedFrom;
+                  final travel = d.localPosition.dy + _scroll.offset - _markedFrom;
                   final next = (at + (travel / (widget.docked ? _dockedHeight : exportQueueRow)).round())
                       .clamp(_waitFrom, _doneFrom - 1);
                   if (next != _markedTo) setState(() => _markedTo = next);
@@ -1825,7 +1825,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
             if (seconds > 0) clockTime(seconds),
             if (bytes > 0) fileSize(bytes),
           ].join(' · '),
-        BridgeExportQueueState_Failed(:final error) => error == 'cancelled' ? l10n.exportCancelled : error,
+        BridgeExportQueueState_Failed(:final error) => exportErrorWords(error),
       };
 
   static String _leaf(String path) => path.split(RegExp(r'[/\\]')).last;

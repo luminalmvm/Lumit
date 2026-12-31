@@ -354,6 +354,33 @@ fn choosing_an_output_closes_the_stream_and_repeating_it_does_not() {
     assert!(!devices().2, "the system default is never a fallback");
 }
 
+#[test]
+fn choosing_an_output_while_playing_goes_on_with_the_same_sound() {
+    let _held = state_tests();
+    let (doc, comp) = bare();
+    {
+        let mut st = lock();
+        st.playing = true;
+        st.loaded_comp = Some(comp.id);
+        st.worker_busy = true;
+        st.pending_prepare = Some((comp.id, Arc::clone(&doc), 0));
+    }
+    set_device(Some("Some device that is not here".to_owned()));
+    let (playing, start, next) = {
+        let mut st = lock();
+        st.worker_busy = false;
+        (
+            std::mem::take(&mut st.playing),
+            st.pending_start.take(),
+            st.pending_prepare.take(),
+        )
+    };
+    set_device(None);
+    assert!(playing);
+    assert_eq!(start, Some(0.0));
+    assert!(next.is_some_and(|(id, of, _)| id == comp.id && Arc::ptr_eq(&of, &doc)));
+}
+
 /// A stand-in audio plugin: it multiplies by its one row and then **hard
 /// clips**, which is what makes it useful for the order-of-stages test —
 /// a plain gain would commute with the fader and prove nothing about where

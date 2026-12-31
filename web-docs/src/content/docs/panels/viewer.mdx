@@ -24,7 +24,7 @@ The panel's name and the composition's sit at the left. Four pickers sit at the 
 | **Preview quality** | The **preview resolution**, full, half, third, quarter or auto, and the **playback** behaviour, every frame or adaptive. |
 | **Playback speed** | How fast playback runs: **1×**, **0.5×** or **0.25×**. See [Preview and playback](/use/preview/#playback-speed). |
 | **Playback FPS** | The upper-right badge shows the rate at which the Viewer draws new frames during desktop composition playback. On Windows and Linux this follows the latest frame interval and shows the recent peak gap. |
-| **Colour pipeline** | The display transform the picture is shown through. Where the project loads a colour configuration it grows a section per display, each of its views a row. **Tone mapping** sits under them while **Edit ▸ Settings ▸ Viewer ▸ Show the tone map button** is on, and **Project settings…** at the foot. |
+| **Colour pipeline** | The display transform the picture is shown through. Where the project loads a colour configuration it grows a section per display, each of its views a row. **Tone mapping** sits under them while **Edit ▸ Settings ▸ Viewer ▸ Show Tone mapping** is on, and **Project settings…** at the foot. |
 
 The magnification's list holds **Fit**, 25%, 50%, 100%, 200% and 400%. Fit follows the panel
 as it is resized, with its percentage beside it.
@@ -113,7 +113,7 @@ bottom strip to arrange the strips.
 | The 3D view | The rows its click opens. |
 | The snapshot marks | **Take snapshot**, **Show snapshot**, **Clear snapshot**. |
 | The exposure mark | **Reset exposure**. |
-| The transport | **Play** or **Pause**, **To start**, **To work area start**, **Previous frame**, **Next frame**, **To work area end**, **To end**, **Loop ▸**, **Playback speed ▸**, **Mute**. |
+| The transport | **Play** or **Pause**, **To start**, **To work area start**, **Previous frame**, **Next frame**, **To work area end**, **To end**, **Loop ▸**, **Playback speed ▸**, **Mute**. With a time selection the two work area rows read **To time selection start** and **To time selection end**. In NLE and Audio they are absent without one. |
 | The clock | **Copy time**, **Copy frame number**, then the transport's rows. |
 | The loop mark | **Loop**, **Play once**, **Ping-pong**. |
 | The reading | **Composition background…**, **Composition settings…**. |
@@ -308,8 +308,9 @@ speed, gets none. **Guides ▸ Layer controls** hides the marks.
 - A keyed half takes a key at the playhead.
 - The drag is one undo step.
 - The [Gradient](/effects/generate/gradient/) effect's Start and End are joined by a line.
-  So are the two points of a shape's gradient, while one of its rows is selected. Both snap
-  as a path's points do. See [Gradient fills](/use/shapes/#gradient-fills).
+  So are the two points of a shape's gradient, while one of its rows is selected. On a
+  Linear or Radial gradient that line carries its colours as rings. Both snap as a path's
+  points do. See [Gradient fills](/use/shapes/#gradient-fills).
 
 A selected [Mesh warp](/effects/distortion/mesh-warp/#in-the-viewer) draws its grid over
 the layer the same way, and its points and handles drag.

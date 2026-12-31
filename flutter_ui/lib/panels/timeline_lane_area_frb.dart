@@ -988,6 +988,7 @@ class LayerArea extends StatelessWidget {
                                                 'tl-bar-${rows[i].id}'),
                                             comp: comp,
                                             entry: rows[i].entry,
+                                            hScroll: hScroll,
                                             axis: axis,
                                             razor: razor,
                                             selected: mine.selected,

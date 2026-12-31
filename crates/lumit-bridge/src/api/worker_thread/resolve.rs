@@ -4,8 +4,10 @@ use super::*;
 use std::{
     io::{Read, Write},
     net::{TcpListener, TcpStream},
-    sync::mpsc,
-    time::Duration,
+    path::Path,
+    sync::atomic::{AtomicUsize, Ordering},
+    sync::{mpsc, Arc},
+    time::{Duration, Instant},
 };
 #[cfg(windows)]
 use windows::{
@@ -404,6 +406,103 @@ impl Drop for Written {
     }
 }
 
+struct Connected(Arc<AtomicUsize>);
+impl Drop for Connected {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+fn publish(
+    folder: &Path,
+    record: &Path,
+    contents: &str,
+    saved: &Path,
+    identity: uuid::Uuid,
+) -> std::io::Result<()> {
+    std::fs::create_dir_all(folder)?;
+    if std::fs::read_to_string(record).unwrap_or_default() != contents {
+        std::fs::write(record, contents)?;
+    }
+    // One last-known location per document, retained when the editor
+    // closes. Live connections still use the process-scoped record.
+    let location = folder.join(format!("{identity}.location"));
+    let previous = std::fs::read_to_string(&location).unwrap_or_default();
+    let mut paths = vec![saved.to_string_lossy().into_owned()];
+    for path in previous.lines() {
+        if !path.is_empty() && !paths.iter().any(|p| p == path) {
+            paths.push(path.to_owned());
+        }
+    }
+    std::fs::write(location, paths.join("\n"))
+}
+
+fn endpoint(project: &ProjectReference, folder: &Path) -> std::io::Result<()> {
+    let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+    listener.set_nonblocking(true)?;
+    let port = listener.local_addr()?.port();
+    let written = Written(folder.join(format!("{}-{}.txt", std::process::id(), project.id)));
+    let token = lumit_peer::Token::generate()
+        .map_err(std::io::Error::other)?
+        .as_name();
+    let mut published = String::new();
+    let mut unwritten: Option<Instant> = None;
+    let mut unheard = false;
+    let connections = Arc::new(AtomicUsize::new(0));
+    while let Ok(owner) = project.state() {
+        let saved = owner
+            .read()
+            .ok()
+            .and_then(|s| s.path.clone().map(|path| (path, s.store.snapshot().id)));
+        drop(owner);
+        if let Some((saved, identity)) = saved {
+            let contents = format!(
+                "{}\n{}\n{}\n{}\n{}\n",
+                port,
+                token,
+                std::process::id(),
+                saved.display(),
+                identity
+            );
+            let due = unwritten.is_none_or(|at| at.elapsed() >= Duration::from_millis(500));
+            if contents != published && due {
+                match publish(folder, &written.0, &contents, &saved, identity) {
+                    Ok(()) => {
+                        published = contents;
+                        unwritten = None;
+                    }
+                    Err(error) => {
+                        if unwritten.is_none() {
+                            note!("Resolve preview endpoint: {error}");
+                        }
+                        unwritten = Some(Instant::now());
+                    }
+                }
+            }
+        }
+        match listener.accept() {
+            Ok((stream, _)) if connections.load(Ordering::Relaxed) < 8 => {
+                connections.fetch_add(1, Ordering::Relaxed);
+                let connected = Connected(connections.clone());
+                let (project, token) = (project.clone(), token.clone());
+                let _ = std::thread::Builder::new().spawn(move || {
+                    let _connected = connected;
+                    let _ = serve(stream, project, token);
+                });
+            }
+            Ok(_) => {}
+            Err(error) => {
+                if error.kind() != std::io::ErrorKind::WouldBlock && !unheard {
+                    note!("Resolve preview endpoint: {error}");
+                    unheard = true;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn start(project: ProjectReference) {
     if !installed() {
         return;
@@ -412,71 +511,7 @@ pub(super) fn start(project: ProjectReference) {
     // the project's worker sender alive while idle, so closing a project frees
     // its renderer normally.
     std::thread::spawn(move || {
-        let run = || -> std::io::Result<()> {
-            let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
-            listener.set_nonblocking(true)?;
-            let folder = folder()?;
-            std::fs::create_dir_all(&folder)?;
-            let path = folder.join(format!("{}-{}.txt", std::process::id(), project.id));
-            let _written = Written(path.clone());
-            let token = lumit_peer::Token::generate()
-                .map_err(std::io::Error::other)?
-                .as_name();
-            let mut published = String::new();
-            let connections = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-            while let Ok(owner) = project.state() {
-                let saved = owner
-                    .read()
-                    .ok()
-                    .and_then(|s| s.path.clone().map(|path| (path, s.store.snapshot().id)));
-                drop(owner);
-                if let Some((saved, identity)) = saved {
-                    let contents = format!(
-                        "{}\n{}\n{}\n{}\n{}\n",
-                        listener.local_addr()?.port(),
-                        token,
-                        std::process::id(),
-                        saved.display(),
-                        identity
-                    );
-                    if contents != published {
-                        std::fs::write(&path, &contents)?;
-                        // One last-known location per document, retained when the editor
-                        // closes. Live connections still use the process-scoped record.
-                        let location = folder.join(format!("{identity}.location"));
-                        let previous = std::fs::read_to_string(&location).unwrap_or_default();
-                        let mut paths = vec![saved.to_string_lossy().into_owned()];
-                        for path in previous.lines() {
-                            if !path.is_empty() && !paths.iter().any(|p| p == path) {
-                                paths.push(path.to_owned());
-                            }
-                        }
-                        std::fs::write(location, paths.join("\n"))?;
-                        published = contents;
-                    }
-                }
-                match listener.accept() {
-                    Ok((stream, _))
-                        if connections.load(std::sync::atomic::Ordering::Relaxed) < 8 =>
-                    {
-                        let (project, token, count) =
-                            (project.clone(), token.clone(), connections.clone());
-                        count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        std::thread::spawn(move || {
-                            let _ = serve(stream, project, token);
-                            count.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
-                        });
-                    }
-                    Ok(_) => {}
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(Duration::from_millis(50))
-                    }
-                    Err(e) => return Err(e),
-                }
-            }
-            Ok(())
-        };
-        if let Err(error) = run() {
+        if let Err(error) = folder().and_then(|folder| endpoint(&project, &folder)) {
             note!("Resolve preview endpoint: {error}");
         }
     });
@@ -578,5 +613,72 @@ mod tests {
         project.undo().expect("undo duration");
         assert_eq!(reference.composition().unwrap().duration, before.duration);
         project.close().expect("close");
+    }
+
+    #[test]
+    fn a_place_that_cannot_be_written_does_not_end_the_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("links");
+        let project = crate::api::state::LumitBridgeState::new_project(None).unwrap();
+        let comp = project.new_composition("Scene".into(), None).unwrap();
+        let saved = dir.path().join("scene.lum").to_string_lossy().into_owned();
+        project.save(saved).unwrap();
+        let identity = project.state().unwrap().read().unwrap().store.snapshot().id;
+        let location = folder.join(format!("{identity}.location"));
+        std::fs::create_dir_all(&location).unwrap();
+        let record = folder.join(format!("{}-{}.txt", std::process::id(), project.id));
+
+        let soon = |done: &dyn Fn() -> bool| {
+            let started = Instant::now();
+            while !done() {
+                if started.elapsed() > Duration::from_secs(5) {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            true
+        };
+        std::thread::scope(|scope| {
+            let link = scope.spawn(|| endpoint(&project, &folder));
+            let compositions = || {
+                let record = std::fs::read_to_string(&record).ok()?;
+                let mut lines = record.lines();
+                let port: u16 = lines.next()?.parse().ok()?;
+                let token = lines.next()?;
+                let mut stream = TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).ok()?;
+                stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
+                let protocol: u32 = if cfg!(windows) { 4 } else { 3 };
+                let mut asked = (token.len() as u32).to_le_bytes().to_vec();
+                asked.extend(token.as_bytes());
+                asked.extend(protocol.to_le_bytes());
+                asked.extend(1u32.to_le_bytes());
+                stream.write_all(&asked).ok()?;
+                let mut header = [0; 24];
+                stream.read_exact(&mut header).ok()?;
+                let mut answer = vec![0; 36];
+                stream.read_exact(&mut answer).ok()?;
+                String::from_utf8(answer).ok()
+            };
+            let answered = soon(&|| compositions() == Some(comp.id.to_string()));
+            let _ = std::fs::remove_dir(&location);
+            let remembered = soon(&|| location.is_file());
+            project.close().unwrap();
+            link.join().unwrap().unwrap();
+            assert!(answered, "the link ended");
+            assert!(remembered, "the place was not written once it could be");
+        });
+        assert!(!record.exists());
+    }
+
+    #[test]
+    fn a_connection_that_ends_early_leaves_its_place() {
+        let connections = Arc::new(AtomicUsize::new(1));
+        let connected = Connected(connections.clone());
+        let ended = std::thread::spawn(move || {
+            let _connected = connected;
+            panic!("a connection that ends early");
+        });
+        assert!(ended.join().is_err());
+        assert_eq!(connections.load(Ordering::Relaxed), 0);
     }
 }

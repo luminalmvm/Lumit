@@ -1,29 +1,65 @@
 use std::path::Path;
-use std::sync::Arc;
 
+use wasm_bindgen::prelude::wasm_bindgen;
+use wasm_bindgen::JsValue;
+
+use crate::audio::resample::Resampler;
 use crate::audio::{AudioBuffer, AudioReader};
 use crate::MediaError;
 
-fn sound_at(path: &Path, stream: u32, rate: u32) -> Result<Arc<[f32]>, MediaError> {
-    super::sound_at(path, stream, rate).ok_or(MediaError::NoStreams)
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(catch, js_namespace = lumitMedia, js_name = sound)]
+    fn page_sound(path: &str, stream: u32, first: f64, out: &mut [f32]) -> Result<(), JsValue>;
 }
 
 pub(crate) fn decode_all(path: &Path, target_rate: u32) -> Result<AudioBuffer, MediaError> {
+    let sound = Sound::open(path, 0, target_rate)?;
     Ok(AudioBuffer {
         rate: target_rate,
-        samples: sound_at(path, 0, target_rate)?.to_vec(),
+        samples: sound.part(0, sound.frames()),
     })
 }
 
-/// One reader of a file's sound. It is all in memory, so every frame of it
-/// is as near as any other.
+/// One reader of a file's sound. The page holds all of it, so every frame of
+/// it is as near as any other.
 pub(crate) struct Sound {
-    samples: Arc<[f32]>,
+    path: String,
+    stream: u32,
+    held: u64,
+    resampler: Option<Resampler>,
 }
 
 impl Sound {
+    fn open(path: &Path, stream: u32, rate: u32) -> Result<Self, MediaError> {
+        let (from, held) = super::sound(path, stream).ok_or(MediaError::NoStreams)?;
+        Ok(Self {
+            path: path.to_string_lossy().into_owned(),
+            stream,
+            held,
+            resampler: (from != rate).then(|| Resampler::new(from, rate)).flatten(),
+        })
+    }
+
     fn frames(&self) -> u64 {
-        (self.samples.len() / 2) as u64
+        self.resampler
+            .as_ref()
+            .map_or(self.held, |resampler| resampler.made_of(self.held))
+    }
+
+    fn part(&self, start: u64, count: u64) -> Vec<f32> {
+        let read = |first: u64, end: u64| {
+            let mut out = vec![0.0; end.saturating_sub(first) as usize * 2];
+            let _ = page_sound(&self.path, self.stream, first as f64, &mut out);
+            out
+        };
+        match &self.resampler {
+            Some(resampler) => resampler.part(self.held, start, count, read),
+            None => {
+                let start = start.min(self.held);
+                read(start, start.saturating_add(count).min(self.held))
+            }
+        }
     }
 }
 
@@ -33,9 +69,7 @@ impl AudioReader {
     }
 
     pub fn open_stream(path: &Path, stream: u32, target_rate: u32) -> Result<Self, MediaError> {
-        Ok(Self(Sound {
-            samples: sound_at(path, stream, target_rate)?,
-        }))
+        Sound::open(path, stream, target_rate).map(Self)
     }
 
     #[must_use]
@@ -56,15 +90,7 @@ impl AudioReader {
         frames: usize,
         _exact: bool,
     ) -> Result<(Vec<f32>, bool), MediaError> {
-        let start = start.min(self.0.frames());
-        let end = start.saturating_add(frames as u64).min(self.0.frames());
-        let out = self
-            .0
-            .samples
-            .get(start as usize * 2..end as usize * 2)
-            .unwrap_or_default()
-            .to_vec();
-        Ok((out, true))
+        Ok((self.0.part(start, frames as u64), true))
     }
 
     pub fn length(&mut self) -> Result<u64, MediaError> {

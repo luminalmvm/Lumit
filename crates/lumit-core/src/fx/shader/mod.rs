@@ -29,7 +29,7 @@
 //! text, validates it and builds the pipeline; this module is the half that
 //! works everywhere, and is where the refusals a person can act on are decided.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{OnceLock, RwLock};
 
 use super::effects::custom_shader::COMP_SCALE;
@@ -522,6 +522,23 @@ fn cache() -> &'static ProgramCache {
 #[must_use]
 pub fn program_by_hash(source_hash: u64) -> Option<&'static ShaderProgram> {
     cache().read().ok()?.get(&source_hash)?.clone().ok()
+}
+
+static STRUCK: RwLock<BTreeMap<u64, u32>> = RwLock::new(BTreeMap::new());
+
+pub fn strike(source_hash: u64) {
+    if let Ok(mut struck) = STRUCK.write() {
+        let strikes = struck.entry(source_hash).or_default();
+        *strikes += 1;
+        crate::fx::lfx::note_turned_off(*strikes == crate::fx::lfx::STRIKES_OFF);
+    }
+}
+
+#[must_use]
+pub fn switched_off(source_hash: u64) -> bool {
+    STRUCK.read().is_ok_and(|struck| {
+        (struck.get(&source_hash)).is_some_and(|n| *n >= crate::fx::lfx::STRIKES_OFF)
+    })
 }
 
 pub fn build(source: &str) -> Result<ShaderProgram, ShaderRefusal> {

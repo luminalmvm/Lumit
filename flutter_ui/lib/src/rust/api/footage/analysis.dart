@@ -25,7 +25,7 @@ abstract class TimelineSource implements RustOpaqueInterface {
   Future<(BridgeAnalysisStatus, Uint32List, bool)> colorStripRun(
       {required int page, required int pages, required bool background});
 
-  Future<(BridgeAnalysisStatus, WaveformSource?)> openWaveformSource(
+  Future<(BridgeAnalysisStatus, BridgeWaveformWindow?)> openWaveformSource(
       {required int first,
       required int last,
       required List<int> streams,
@@ -49,4 +49,28 @@ enum BridgeAnalysisStatus {
   failed,
   retired,
   ;
+}
+
+class BridgeWaveformWindow {
+  final int first;
+  final int last;
+  final WaveformSource source;
+
+  const BridgeWaveformWindow({
+    required this.first,
+    required this.last,
+    required this.source,
+  });
+
+  @override
+  int get hashCode => first.hashCode ^ last.hashCode ^ source.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeWaveformWindow &&
+          runtimeType == other.runtimeType &&
+          first == other.first &&
+          last == other.last &&
+          source == other.source;
 }

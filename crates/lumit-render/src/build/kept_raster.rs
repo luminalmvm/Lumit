@@ -418,7 +418,10 @@ pub(crate) fn shape_art<'c>(
                 (right - left, bottom - top),
                 (nw as f32, nh as f32),
                 (origin.0 - dx as f32, origin.1 - dy as f32),
-                [corner[0] + left, corner[1] + top],
+                [
+                    corner[0].saturating_add(left),
+                    corner[1].saturating_add(top),
+                ],
             )
         }
         None => ((x0, y0, x1, y1), (w, h), natural, origin, corner),

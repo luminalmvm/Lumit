@@ -30,6 +30,27 @@ void main() {
   setUpAll(initTestSignals);
   tearDownAll(removeTestSignals);
 
+  test('Export comparison delivers the requested pictures in order', () async {
+    final session = freshProject();
+    final comp = session.state.project!.newComposition(name: 'Compare');
+    comp.addSolidLayer();
+    for (final (rate, playback, expected) in [
+      (0.0, false, [(43, 1)]),
+      (0.0, true, [(41, 1), (42, 1), (43, 1)]),
+      (comp.fps() / 2, true, [(41, 2), (43, 1)]),
+      (comp.fps() * 2, true, [(41, 1), (42, 1), (43, 1)]),
+    ]) {
+      final spec = plainSpec(start: 41, end: 44, fps: rate);
+      final shown = <(int, int)>[];
+      await for (final sample in comp.encodedPreview(spec: spec, playback: playback)) {
+        shown.add((spec.rangeStartFrame + sample.offset, sample.duration));
+        expect(sample.rgba.length, sample.width * sample.height * 4);
+        expect(sample.rgba[3], 255);
+      }
+      expect(shown, expected);
+    }
+  });
+
   test('refreshing a queued edit cannot substitute a different composition', () {
     final session = freshProject();
     final project = session.state.project!;
@@ -111,7 +132,7 @@ void main() {
         for (var i = 0; i < 6000; i++) {
           final rows = exportQueueList();
           if (rows.every((r) => r.state is BridgeExportQueueState_Done)) {
-            return [for (final r in rows) r.path.split('/').last];
+            return [for (final r in rows) File(r.path).uri.pathSegments.last];
           }
           await Future<void>.delayed(const Duration(milliseconds: 10));
         }

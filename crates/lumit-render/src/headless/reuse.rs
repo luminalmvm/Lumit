@@ -14,6 +14,7 @@ impl HeadlessRenderer {
     }
 
     pub fn aside(&mut self, aside: bool) {
+        lumit_media::aside(aside);
         if let Some(parts) = self.parts.as_ref() {
             parts.fx_cache.borrow_mut().set_aside(aside);
         }

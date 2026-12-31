@@ -289,11 +289,6 @@ pub fn bolt(
     Some(out)
 }
 
-#[must_use]
-pub fn fresh(s: &ArcSettings, seed: u32, flash: i32) -> Option<std::sync::Arc<Vec<Segment>>> {
-    bolt(s, seed, flash, &|| false).map(std::sync::Arc::new)
-}
-
 fn forks(s: &ArcSettings, sl: u32, nd: f64, rough: f64, fw: f64, out: &mut Vec<Segment>) {
     let mains: Vec<Segment> = out
         .iter()
@@ -366,7 +361,7 @@ fn forks(s: &ArcSettings, sl: u32, nd: f64, rough: f64, fw: f64, out: &mut Vec<S
             .collect();
         let mut qi = 0usize;
         let (mut p, mut d, mut trav) = (fk.pos, fk.dir, 0.0f64);
-        while trav < fk.len {
+        while trav < fk.len && attrs.len() < MAX_SEGMENTS {
             let step = next(&mut st) + 0.5;
             let g = gauss3(&mut st);
             let kink = if next(&mut st) < 0.1 { 0.7 } else { 0.28 };

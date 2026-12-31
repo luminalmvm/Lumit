@@ -14,6 +14,23 @@ fn a_read_the_device_is_lost_under_fails() {
     assert!(read.is_some_and(|mut read| read.wait(&ctx).is_err()));
 }
 
+#[test]
+fn a_card_at_rest_keeps_no_upload_buffers() {
+    let Some(ctx) = crate::test_support::lease() else {
+        no_adapter();
+        return;
+    };
+    let held = || ctx.ledger().used(lumit_budget::Tier::Ram);
+    ctx.rest();
+    let before = held();
+    let picture = ColourEngine::new(&ctx).upload_display8(&ctx, &[0; 4], 1, 1, false);
+    assert!(picture.is_some());
+    ctx.settle();
+    assert!(held() > before, "the buffer is kept for the next upload");
+    ctx.rest();
+    assert_eq!(held(), before);
+}
+
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 #[test]

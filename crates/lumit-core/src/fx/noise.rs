@@ -76,9 +76,7 @@ const fn wrap_z(z: i32, cycle: i32) -> i32 {
     if cycle <= 0 {
         z
     } else {
-        // Rust's `%` keeps the sign of the dividend; a negative depth must still
-        // land in 0..cycle.
-        ((z % cycle) + cycle) % cycle
+        z.rem_euclid(cycle)
     }
 }
 
@@ -110,7 +108,9 @@ pub fn value3(seed: u32, channel: u32, x: f32, y: f32, z: f32, cycle: i32) -> f3
     let (u, v, w) = (smooth(x - xf), smooth(y - yf), smooth(z - zf));
     let z0 = wrap_z(iz, cycle);
     let z1 = wrap_z(iz.wrapping_add(1), cycle);
-    let corner = |dx: i32, dy: i32, zz: i32| hash01(seed, channel, ix + dx, iy + dy, zz);
+    let corner = |dx: i32, dy: i32, zz: i32| {
+        hash01(seed, channel, ix.wrapping_add(dx), iy.wrapping_add(dy), zz)
+    };
     let x00 = lerp(corner(0, 0, z0), corner(1, 0, z0), u);
     let x10 = lerp(corner(0, 1, z0), corner(1, 1, z0), u);
     let x01 = lerp(corner(0, 0, z1), corner(1, 0, z1), u);
@@ -139,7 +139,7 @@ pub fn perlin3(seed: u32, channel: u32, x: f32, y: f32, z: f32, cycle: i32) -> f
     let z0 = wrap_z(iz, cycle);
     let z1 = wrap_z(iz.wrapping_add(1), cycle);
     let corner = |dx: i32, dy: i32, dz: i32, zz: i32| {
-        let idx = lattice_hash(seed, channel, ix + dx, iy + dy, zz) % 12;
+        let idx = lattice_hash(seed, channel, ix.wrapping_add(dx), iy.wrapping_add(dy), zz) % 12;
         grad_dot(idx, fx - dx as f32, fy - dy as f32, fz - dz as f32)
     };
     let x00 = lerp(corner(0, 0, 0, z0), corner(1, 0, 0, z0), u);

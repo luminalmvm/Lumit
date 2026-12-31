@@ -12,6 +12,17 @@ enum Target {
 }
 
 impl Op {
+    pub(crate) fn each(&self, visit: &mut dyn FnMut(&Op)) {
+        match self {
+            Self::Batch { ops } => ops.iter().for_each(|op| op.each(visit)),
+            op => visit(op),
+        }
+    }
+
+    pub(crate) fn sets_a_layer(&self) -> bool {
+        matches!(self.target(), Target::Layer(..))
+    }
+
     fn target(&self) -> Target {
         match self {
             Self::AddItem { .. }

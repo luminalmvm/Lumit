@@ -3,6 +3,7 @@
 // Off and Auto when absent, so an older settings file behaves as it did.
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/src/rust/api/shell.dart' show BridgeVideoDecoder;
 import 'package:lumit_flutter/state/settings.dart';
 
 void main() {
@@ -13,6 +14,11 @@ void main() {
     expect(p.wireframeDrags, isFalse);
     expect(p.capsLockSuspends, isTrue);
     expect(p.decodeAtShownSize, isTrue);
+    expect(p.videoDecoder, BridgeVideoDecoder.automatic);
+    expect(
+        PerformanceSettings.fromJson(const {'hardware_decode': false})
+            .videoDecoder,
+        BridgeVideoDecoder.software);
   });
 
   test('preview caching defaults to on and keeps an explicit off setting', () {
@@ -28,6 +34,7 @@ void main() {
         dragResolutionLimit: 8,
         wireframeDrags: true,
         capsLockSuspends: false,
+        videoDecoder: BridgeVideoDecoder.vulkan,
         decodeAtShownSize: false);
     final back = PerformanceSettings.fromJson(p.toJson());
     expect(back.dragResolutionLimit, 8);
@@ -36,6 +43,7 @@ void main() {
     expect(back.wireframeDrags, isTrue);
     expect(back.capsLockSuspends, isFalse);
     expect(back.decodeAtShownSize, isFalse);
+    expect(back.videoDecoder, BridgeVideoDecoder.vulkan);
     expect(
         PerformanceSettings.fromJson(const {'drag_resolution_limit': 3})
             .dragResolutionLimit,

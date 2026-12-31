@@ -13,6 +13,7 @@ import '../state/effect_target.dart' show StackGraphReference;
 import '../state/layer_bounds.dart' show meshKindOf;
 import '../state/timeline_columns.dart';
 import '../widgets/controls.dart';
+import '../widgets/outlived.dart';
 import '../widgets/share_marks.dart';
 import 'artwork_target.dart';
 import 'clip_artwork_binding.dart';
@@ -89,10 +90,10 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
     final t = ThemeScope.of(context).theme;
     final pick = selectedViewerClip(ui);
     if (pick != null) {
-      final owner = ui.model.byId(pick.layer.internallayerId, placement: true);
-      final clip = owner?.info.clips.where((clip) => clip.id == pick.clip).firstOrNull;
-      if (owner != null && clip != null && (clip.placementTransform != null || clip.artworkLabel != null)) {
-        final placement = clip;
+      final target = ui.model.placement(pick.clip.toString());
+      if (target != null && target.entry.layer == pick.layer &&
+          (target.clip.placementTransform != null || target.clip.artworkLabel != null)) {
+        final placement = target.clip;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -102,17 +103,15 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
                 panel: Panel.properties,
                 spanStart: placement.startFrame,
                 spanFrames: placement.endFrame - placement.startFrame,
-                child: ListView(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  children: [
-                    ClipArtworkControls(
-                      key: ValueKey(pick),
-                      comp: comp,
-                      row: owner,
-                      clip: placement,
-                      onChanged: ui.model.refresh,
-                    ),
-                  ],
+                on: comp,
+                of: pick,
+                child: ClipPropertyList(
+                  properties: ClipArtworkControls(
+                    comp: comp,
+                    row: target.entry,
+                    clip: placement,
+                    onChanged: ui.model.refresh,
+                  ),
                 ),
               ),
             ),
@@ -166,7 +165,8 @@ class LayerPropertySections extends StatefulWidget {
   State<LayerPropertySections> createState() => _LayerPropertySectionsState();
 }
 
-class _LayerPropertySectionsState extends State<LayerPropertySections> {
+class _LayerPropertySectionsState extends State<LayerPropertySections>
+    with Outlived {
   late final LumitUiState _ui =
       Provider.of<LumitUiState>(context, listen: false);
   late final Set<String> _shut = _ui.folds.effectsShut;
@@ -214,6 +214,21 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
           for (final name in names)
             if (fold[name] case final card?) card,
         ];
+    final text = filter == null || filter.isEmpty
+        ? textPropertySections(
+            layer: layer,
+            comp: comp,
+            playheadFrame: playhead,
+            onSeek: seek,
+            onChanged: widget.onChanged,
+            isOpen: _isOpen,
+            toggle: _toggle,
+            showFormatting: info.textSource != null && (showProperties || info.captionRow),
+            solid: meshKindOf(info) == BridgeLayerKind.model,
+            scope: id.toString(),
+            artwork: artwork,
+          )
+        : null;
     final sections = <Widget>[
       if (showTransform) TransformCard(
         key: ValueKey<String>('tf-card-$id'),
@@ -289,19 +304,9 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
         ),
       ),
       ],
-      if (filter == null || filter.isEmpty) ...textPropertySections(
-        layer: layer,
-        comp: comp,
-        playheadFrame: playhead,
-        onSeek: seek,
-        onChanged: widget.onChanged,
-        isOpen: _isOpen,
-        toggle: _toggle,
-        showFormatting: info.textSource != null && (showProperties || info.captionRow),
-        solid: meshKindOf(info) == BridgeLayerKind.model,
-        scope: id.toString(),
-        artwork: artwork,
-      ),
+      ...?text?.formatting,
+    ];
+    final following = <Widget>[
       if (showProperties) ...cards(const [
         'animation',
         'parts',
@@ -312,10 +317,25 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
         'audio',
       ]),
     ];
-    if (artwork == null && filter == null) {
-      return ListView(padding: const EdgeInsets.symmetric(vertical: 4), children: sections);
+    final locked = info.switches.locked;
+    if (artwork != null) {
+      return ReadOnlyRows(
+        locked: locked,
+        child: SliverMainAxisGroup(slivers: [
+          if (sections.isNotEmpty) SliverList.list(children: sections),
+          if (text != null) text.animators,
+          if (following.isNotEmpty) SliverList.list(children: following),
+        ]),
+      );
     }
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: sections);
+    if (text != null) sections.add(text.animators);
+    sections.addAll(following);
+    return ReadOnlyRows(
+      locked: locked,
+      child: filter == null
+          ? ListView(padding: const EdgeInsets.symmetric(vertical: 4), children: sections)
+          : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: sections),
+    );
   }
 
   Map<String, Widget> _foldCards(
@@ -434,7 +454,7 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
 
     Widget card(String name, String title, String path,
             List<LayerFoldRow> under, int top) =>
-        FxSection(
+        ReadOnlyRows(locked: false, child: FxSection(
           key: ValueKey<String>('$name-card-$id'),
           title: title,
           onSelect: name == 'masks' ? () => pick(path) : null,
@@ -458,7 +478,7 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
               ),
           ],
           rows: [for (final each in under) row(each, top)],
-        );
+        ));
 
     final out = <String, Widget>{};
     for (var i = 0; i < rows.length; i++) {

@@ -17,6 +17,7 @@ pub(super) struct Damage {
     ahead: Option<AVFrame>,
     ended: bool,
     begins: usize,
+    pub(super) jumped: bool,
     pub(super) stood_in: bool,
 }
 
@@ -26,11 +27,13 @@ impl Damage {
         self.in_a_row = 0;
         self.ahead = None;
         self.ended = false;
+        self.jumped = true;
     }
 }
 
 pub(super) struct Walk {
     sought: bool,
+    pub(super) skipped: bool,
     landing: bool,
     pub(super) dropped: Option<(i64, AVFrame)>,
     pub(super) before: Option<AVFrame>,
@@ -41,6 +44,7 @@ impl Walk {
         Self {
             sought,
             landing: sought,
+            skipped: false,
             dropped: None,
             before: None,
         }
@@ -48,21 +52,41 @@ impl Walk {
 }
 
 impl VideoDecoder {
-    pub(super) fn decode_exact_once(&mut self, n: usize) -> Result<AVFrame, MediaError> {
-        self.decode_exact_until(n, || false)
-    }
-
     pub(super) fn decode_exact_until(
         &mut self,
         n: usize,
         interrupted: impl Fn() -> bool,
     ) -> Result<AVFrame, MediaError> {
+        loop {
+            match self.decode_exact_once(n, &interrupted) {
+                Ok(frame) => return Ok(frame),
+                Err(MediaError::Interrupted) => return Err(MediaError::Interrupted),
+                Err(err)
+                    if !self.keep_surface
+                        && !self.decoder.hw_device_ctx.is_null()
+                        && self.index.pts_of_frame(n).is_some() =>
+                {
+                    if interrupted() {
+                        return Err(MediaError::Interrupted);
+                    }
+                    self.fallback(&err)?;
+                }
+                Err(err) => return Err(err),
+            }
+        }
+    }
+
+    fn decode_exact_once(
+        &mut self,
+        n: usize,
+        interrupted: &impl Fn() -> bool,
+    ) -> Result<AVFrame, MediaError> {
         let n = n.max(self.damage.begins);
         let first = self.index.first_keyframe().filter(|&first| first > n);
-        match (self.decode_near(n, &interrupted), first) {
+        match (self.decode_near(n, interrupted), first) {
             (Err(MediaError::Interrupted), _) => Err(MediaError::Interrupted),
             (Err(_), Some(first)) => {
-                let frame = self.decode_near(first, &interrupted)?;
+                let frame = self.decode_near(first, interrupted)?;
                 self.damage.begins = first;
                 Ok(frame)
             }
@@ -203,6 +227,7 @@ impl VideoDecoder {
         &mut self,
         want_pts: i64,
         interrupted: &impl Fn() -> bool,
+        skipped: &mut bool,
     ) -> Result<AVFrame, MediaError> {
         if let Some(frame) = self.damage.ahead.take() {
             return Ok(frame);
@@ -225,12 +250,11 @@ impl VideoDecoder {
             }
             let packet = self.next_packet()?;
             if let Some(packet) = &packet {
-                self.pass_over(packet.pts, want_pts);
+                self.restart_on(packet)?;
+                *skipped |= self.pass_over(packet.pts, want_pts);
             }
             if let Err(e) = self.decoder.send_packet(packet.as_ref()) {
                 self.carry_on(e)?;
-            } else if let Some(packet) = packet {
-                self.retain_reference_packet(packet);
             }
         }
     }

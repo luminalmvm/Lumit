@@ -1,4 +1,5 @@
-import 'package:lumit_flutter/widgets/controls.dart' show lumitModalOpen;
+import 'package:lumit_flutter/widgets/controls.dart'
+    show dismissProjectModals, lumitModalOpen;
 import '../src/rust/api/folder.dart' show FolderReference;
 import 'dart:async';
 import 'dart:io' show Directory, File, exit;
@@ -21,7 +22,9 @@ import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/share.dart' as bridge_share;
 import 'package:lumit_flutter/src/rust/api/share.dart'
     hide joinSharedProject, shareDefaultPort, shareLinkIn, shareRelayPort;
+import 'package:lumit_flutter/src/rust/api/shell.dart' show neverSavedLeft;
 import 'package:lumit_flutter/src/rust/api/state.dart';
+import 'package:lumit_flutter/state/faults.dart' show recordFault;
 import 'package:lumit_flutter/state/file_dialogs.dart';
 import 'package:lumit_flutter/state/palettes.dart' show SamePalette;
 import 'package:lumit_flutter/state/settings.dart';
@@ -356,19 +359,46 @@ class LumitState extends ChangeNotifier {
 
   /// How the shell offers back the edits a crash left behind, for the project
   /// at a path. Null until there is a window to ask in.
-  Future<void> Function(String path)? _offerRecovery;
+  Future<Object?> Function(String path, {bool neverSaved})? _offerRecovery;
   Completer<void>? _waitingForRecoveryDialog;
   ProjectReference? _recoveringProject;
   bool get awaitingRecovery =>
       project != null && identical(project, _recoveringProject);
 
-  set offerRecovery(Future<void> Function(String path) prompt) {
+  set offerRecovery(
+      Future<Object?> Function(String path, {bool neverSaved}) prompt) {
     _offerRecovery = prompt;
     _waitingForRecoveryDialog?.complete();
     _waitingForRecoveryDialog = null;
   }
 
   bool recoveryPending = false;
+
+  VoidCallback? leaveWelcome;
+
+  Future<void> offerNeverSaved() async {
+    try {
+      final left = await neverSavedLeft();
+      if (left == null) return;
+      if (_offerRecovery == null) {
+        await (_waitingForRecoveryDialog ??= Completer<void>()).future;
+      }
+      while (opening.value) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      if (recoveryPending || holdsUnsaved || project?.path() != null) return;
+      recoveryPending = true;
+      try {
+        await WidgetsBinding.instance.endOfFrame;
+        await _offerRecovery?.call(left, neverSaved: true);
+      } finally {
+        recoveryPending = false;
+      }
+      if (holdsUnsaved) leaveWelcome?.call();
+    } catch (error, stack) {
+      recordFault('never-saved project not offered: $error', stack);
+    }
+  }
 
   VoidCallback? leavingProject;
 
@@ -1457,6 +1487,7 @@ class LumitState extends ChangeNotifier {
     // idempotent, so the open path pays nothing for the repeat.
     final previous = project;
     if (previous != null && previous.internalid != opened.internalid) {
+      dismissProjectModals();
       previous.close();
     }
     // The engine stops sharing a project that is replaced or closed.

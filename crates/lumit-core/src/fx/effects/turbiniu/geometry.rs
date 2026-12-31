@@ -4,6 +4,7 @@ use rayon::prelude::*;
 
 use crate::fx::{
     cpu::{curve_at, curve_table, CURVE_TABLE},
+    maths::smoothstep,
     params::CurvePoints,
 };
 use crate::mask::MaskPolyline;
@@ -225,11 +226,6 @@ impl Guide {
             self.feather.max(0.0) * self.feather_ramp.at(t),
         )
     }
-}
-
-fn smoothstep(lo: f32, hi: f32, x: f32) -> f32 {
-    let t = ((x - lo) / (hi - lo)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 fn grain(field: &Perlin, x: f32, lap: f32, line: usize, salt: f32) -> f32 {

@@ -58,6 +58,22 @@ void main() {
     expect(released, [7]);
   });
 
+  test('one texture gone before it is opened leaves the next to be shown', () async {
+    var registers = 0;
+    const channel = MethodChannel(ViewerTextureController.channelName);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'register') return null;
+      if (++registers == 1) throw PlatformException(code: 'gone');
+      return 7;
+    });
+    final controller = ViewerTextureController(channel: channel);
+
+    expect(await controller.ensureRegistered(1, 640, 360), isNull);
+    expect(await controller.ensureRegistered(2, 640, 360), 7);
+    expect(controller.available, isTrue);
+  });
+
   test('a runner that never reports a draw is flagged, not switched off',
       () async {
     final controller =

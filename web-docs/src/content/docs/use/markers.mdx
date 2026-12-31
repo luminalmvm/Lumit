@@ -84,7 +84,7 @@ editor in the marker's colour.
 | Action | How |
 | --- | --- |
 | Make a region | Right-click the flag: **Make region**. It starts one second long. |
-| Make one over the work area | `R` in the [NLE timeline](/use/cutting/) |
+| Make one over a time selection | `Shift+M` in the [NLE timeline](/use/cutting/#view), with the time selected |
 | Resize | Drag the handle at the region's end, or set **Duration** in *Edit marker…* |
 | Move | Drag the flag |
 | Remove | Right-click the flag: **Remove region**, or set **Duration** to 0 |
@@ -92,15 +92,29 @@ editor in the marker's colour.
 A region is at least one frame long and stops at the composition's end. Layer markers and
 beat markers have no region.
 
+A right-click on a region's flag adds these rows to its menu.
+
+| Row | Where | What it does |
+| --- | --- | --- |
+| **Select region range** | NLE | Makes the region the time selection and puts the playhead at its start. |
+| **Ripple cut region** | NLE | Copies what the region covers and closes the gap. |
+| **Select clips in region** | NLE | Selects every clip the region touches. |
+| **Zoom to region** | NLE | Fits the region in the timeline. |
+| **Set work area to region** | Compositing, Audio | Sets the work area to the region. |
+| **Loop region** | All three | Plays the region over and over. Greyed on a region one frame long. |
+| **Export region** | All three | Opens the [Export workspace](/use/export/) on the region alone. |
+
+<Shot file="markers-region-menu-nle.webp" caption="A region's right-click menu in the NLE timeline." />
+
 ## Snapping
 
 With the **magnet** on, a dragged bar, keyframe, work-area edge or marker snaps to the
 markers, the [beat grid](#beat-grid), the playhead, layer ends, the edit points inside
 Sequence layers, keyframes and work-area edges. `Ctrl` suspends it.
 
-On the ruler of the Timeline, the NLE timeline and the Audio timeline, holding `Shift` while
-dragging the playhead lands it on the nearest of the same targets. Holding `Ctrl` (`Cmd` on
-macOS) [sounds the mix](/use/audio/#scrubbing) as the playhead moves.
+On the ruler of the Timeline, the NLE timeline and the Audio timeline, a dragged playhead
+catches on the same targets as it crosses them. Hold `Shift` to drag past them freely. Holding
+`Ctrl` (`Cmd` on macOS) [sounds the mix](/use/audio/#scrubbing) as the playhead moves.
 
 ## Numbered markers
 

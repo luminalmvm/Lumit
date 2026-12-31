@@ -326,3 +326,79 @@ fn cropping_a_node_graph_moves_its_effect_points() {
         ]
     );
 }
+
+#[test]
+fn undoing_a_new_size_puts_the_clips_showing_it_back_as_they_were() {
+    use crate::sequence::geometry::{PicturePlacement, Sizing};
+    use crate::sequence::{Clip, ClipSource};
+    let shown = test_comp();
+    let shown_size = (f64::from(shown.width), f64::from(shown.height));
+    let solid = SolidDef {
+        id: Uuid::now_v7(),
+        name: "Solid".into(),
+        colour: LinearColour([1.0; 4]),
+        width: 1920,
+        height: 1080,
+        extra: serde_json::Map::new(),
+    };
+    let mut row = test_layer(Uuid::now_v7());
+    let one = crate::time::Rational::ONE;
+    let clip = |source, start: i64, canvas: Option<(f64, f64)>| {
+        let start = crate::time::Rational::new(start, 1).unwrap();
+        let mut clip = Clip::new(source, crate::time::Rational::ZERO, one, start, one);
+        clip.placement =
+            canvas.map(|canvas| Box::new(PicturePlacement::new(shown_size, canvas, Sizing::Fit)));
+        clip
+    };
+    let (comp_id, solid_id) = (shown.id, solid.id);
+    let sources = [ClipSource::Comp(comp_id), ClipSource::Solid(solid_id)];
+    let clips = sources.into_iter().zip([0, 3]).flat_map(|(source, at)| {
+        [
+            clip(source, at, None),
+            clip(source, at + 1, Some(shown_size)),
+            clip(source, at + 2, Some((640.0, 248.0))),
+        ]
+    });
+    row.kind = LayerKind::Sequence {
+        clips: clips.collect::<Vec<_>>().into(),
+    };
+    row.switches.locked = true;
+    let mut outer = test_comp();
+    outer.id = Uuid::now_v7();
+    outer.layers = vec![row];
+    let mut doc = Document::new();
+    doc.items = vec![
+        ProjectItem::Composition(shown.into()),
+        ProjectItem::Composition(outer.into()),
+        ProjectItem::Solid(solid),
+    ];
+    let store = DocumentStore::new(doc);
+    let resizes = [
+        Op::CropCompToRegion {
+            comp: comp_id,
+            x: 0.0,
+            y: 471.0,
+            width: 1920,
+            height: 138,
+        },
+        Op::SetSolidDef {
+            def: solid_id,
+            name: "Solid".into(),
+            colour: LinearColour([1.0; 4]),
+            width: 700,
+            height: 138,
+        },
+    ];
+    for resize in resizes {
+        let before = json(&store.snapshot());
+        store.commit(resize).unwrap();
+        let after = json(&store.snapshot());
+        assert_ne!(before, after);
+        for _ in 0..2 {
+            store.undo().unwrap();
+            assert_eq!(json(&store.snapshot()), before);
+            store.redo().unwrap();
+            assert_eq!(json(&store.snapshot()), after);
+        }
+    }
+}

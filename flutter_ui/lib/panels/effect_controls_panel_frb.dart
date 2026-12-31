@@ -69,6 +69,7 @@ import '../state/file_dialogs.dart';
 import '../l10n/strings.dart';
 import '../widgets/controls.dart';
 import '../widgets/curve_editor.dart';
+import '../widgets/outlived.dart';
 import 'cut_kinds.dart';
 import 'clip_curve_clock.dart';
 import 'clip_artwork_controls.dart';
@@ -149,7 +150,8 @@ class EffectControlsPanelFrb extends StatefulWidget {
   State<EffectControlsPanelFrb> createState() => _EffectControlsPanelFrbState();
 }
 
-class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
+class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
+    with Outlived {
   /// The drag in progress, and the writes that end it. Shared with the
   /// Timeline's fold-out, which shows the same rows.
   final EffectStackEditor _effects = EffectStackEditor();
@@ -708,7 +710,15 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   void _readSelectedArtwork() {
     final ui = _boundUi;
     final comp = ui?.selectedComp;
-    if (ui == null || comp == null || !editsSeveralClips(ui)) return;
+    if (ui == null || comp == null) return;
+    final pick = ui.cutClip.value;
+    if (pick != null && !editsSeveralClips(ui)) {
+      final clip = ui.model.placement(pick.clip.toString())?.clip;
+      if (clip != null && clipHasAuthoredLayer(clip)) {
+        ui.artworkTargets.read(comp, ui.model, pick);
+      }
+      return;
+    }
     for (final p in selectedEffectClips(ui)) {
       if (clipHasAuthoredLayer(p.clip)) {
         ui.artworkTargets.read(comp, ui.model, (layer: p.entry.layer, clip: p.clip.id));
@@ -1105,9 +1115,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   fit: StackFit.expand,
                   children: [...previous, if (current != null) current],
                 ),
-                child: KeyedSubtree(
-                  key: ValueKey<String>(
-                      onClip ? 'fx-subject-${pick.clip}' : 'fx-subject-layer'),
+                child: RepaintBoundary(
+                  key: ValueKey<bool>(onClip),
                   child: onClip
                       ? _clipBody(context, comp, pick.layer, pick.clip)
                       : _body(context, comp, shown!),
@@ -1280,14 +1289,17 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                 on: comp,
                 spanStart: first,
                 spanFrames: length < 1 ? 1 : length,
-                child: ListView(
-                  key: const ValueKey('fx-overlap-ground'),
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  children: [
-                    _clipEffectCard(
-                        context, ui, comp, layer, clipId, fx, 0, changed,
-                        stack: [fx], hideRows: swept),
-                  ],
+                child: ReadOnlyRows(
+                  locked: entry.info.switches.locked,
+                  child: ListView(
+                    key: const ValueKey('fx-overlap-ground'),
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    children: [
+                      _clipEffectCard(
+                          context, ui, comp, layer, clipId, fx, 0, changed,
+                          stack: [fx], hideRows: swept),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1313,10 +1325,12 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     return ListenableBuilder(
       listenable: ui.model,
       builder: (context, _) {
-        final entry = ui.model.byId(layer.internallayerId, placement: true);
-        final clip = entry?.info.clips.where((c) => c.id == clipId).firstOrNull;
-        if (entry == null || clip == null) return const SizedBox.shrink();
-        final stack = _clipRead.read((entry: entry, clip: clip));
+        final placement = ui.model.placement(clipId.toString());
+        if (placement == null || placement.entry.layer != layer) {
+          return const SizedBox.shrink();
+        }
+        final (:entry, :clip) = placement;
+        final stack = _clipRead.read(placement);
         final applied = stack.where((fx) => !fx.transformCrop && clip.isAppliedEffect(fx.id)).toList();
         final first = clip.startFrame.toInt();
         final length = clip.endFrame.toInt() - first;
@@ -1350,7 +1364,9 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                 ],
                 changed);
 
-        return Column(
+        return ReadOnlyRows(
+          locked: entry.info.switches.locked,
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _Header(
@@ -1360,7 +1376,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
               onMenu: stackMenu,
             ),
             if (entry.info.kind != BridgeLayerKind.audio)
-              _ClipBlendRow(
+              lockedRow(entry.info.switches.locked, _ClipBlendRow(
                 blend: clip.blend,
                 onChanged: (index) {
                   try {
@@ -1369,12 +1385,13 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   }
                   changed();
                 },
-              ),
+              )),
             Expanded(
               // The keyframe strip spans the clip, and the keys cross on the
               // comp's clock, so its lanes need no offset.
               child: FxKeyStripHost(
                 on: comp,
+                of: target,
                 spanStart: span.$1,
                 spanFrames: span.$2,
                 child: ProjectGraphDrop(target: target,
@@ -1393,23 +1410,25 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   child: GestureDetector(
                     behavior: HitTestBehavior.translucent,
                     onSecondaryTapUp: (d) => stackMenu(d.globalPosition),
-                    child: ListView(
+                    child: ClipPropertyList(
                       key: const ValueKey('fx-clip-ground'),
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      children: [
+                      before: [
                         if (copyCard != null) copyCard,
                         if (entry.info.kind == BridgeLayerKind.audio)
                           AudioControls(comp: comp, entry: entry, clip: clip,
                               filter: _filter.needle, onChanged: changed),
-                        if ((clip.placementTransform != null || clip.artworkLabel != null) && copy == null)
-                          ClipArtworkControls(
-                            key: ValueKey(('clip-artwork', clipId)),
-                            comp: comp,
-                            row: entry,
-                            clip: clip,
-                            onChanged: changed,
-                            effectFilter: _filter.needle,
-                          ),
+                      ],
+                      properties: copy == null && (clip.placementTransform != null ||
+                              clip.artworkLabel != null)
+                          ? ClipArtworkControls(
+                              comp: comp,
+                              row: entry,
+                              clip: clip,
+                              onChanged: changed,
+                              effectFilter: _filter.needle,
+                            )
+                          : null,
+                      after: [
                         if (applied.isEmpty) _EmptyStack(onAdd: addToClip)
                         else ...[
                           _groupHeading(context, 'clip-effects', l10n.clipEffectsHeading),
@@ -1428,7 +1447,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
               ),
             ),
           ],
-        );
+        ));
       },
     );
   }
@@ -1945,7 +1964,9 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         onAdd: addToLayer,
         layer: layer);
 
-    return Column(
+    return ReadOnlyRows(
+      locked: info.switches.locked,
+      child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SameCard(
@@ -2176,7 +2197,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
           ),
         ),
       ],
-    );
+    ));
   }
 
   Widget _boxedCard(
@@ -4384,7 +4405,7 @@ List<Widget> effectRowsFor({
       pressed: 0,
     )._paramRows(null, '', info.id, values, hide: hide);
 
-class _ParamGroupSection extends StatelessWidget {
+class _ParamGroupSection extends StatelessWidget implements FoldsItsOwnRows {
   final String label;
   final bool open;
   final VoidCallback onToggle;
@@ -4406,7 +4427,10 @@ class _ParamGroupSection extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) {
+    final locked = ReadOnlyRows.of(context);
+    final onReset = locked ? null : this.onReset;
+    return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // The shared header row, so a group's twirl sits in the stopwatch
@@ -4447,11 +4471,12 @@ class _ParamGroupSection extends StatelessWidget {
             open: open,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: rows,
+              children: [for (final row in rows) lockedRow(locked, row)],
             ),
           ),
         ],
       );
+  }
 }
 
 class _SwapPair extends StatefulWidget {
