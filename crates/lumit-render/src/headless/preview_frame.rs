@@ -22,6 +22,11 @@ impl HeadlessRenderer {
         viewer.stage(&self.gpu, &prepared.texture, &mut self.viewer_readers)
     }
 
+    #[must_use]
+    pub fn window_draws_it(&self) -> bool {
+        lumit_gpu::desktop_device::window_draws(&self.gpu)
+    }
+
     pub fn show_vulkan(
         &self,
         staged: crate::vulkan_viewer::StagedFrame,

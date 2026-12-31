@@ -10,9 +10,10 @@ import Shot from "../../../components/Shot.astro";
 Audio plays in preview, and exporting will retain audio unless specifically turned off.
 Buses, solo, gain, automation and loudness are on [Mixing](/use/mixing/).
 
-The **Audio** workspace arranges Lumit for sound: the [Mixer](/panels/audio/#mixer) on the left,
-the [Audio panel](/panels/audio/#audio-panel) on the right, and the
-[Audio timeline](/panels/audio/#audio-timeline) across the bottom.
+The **Audio** workspace arranges Lumit for sound: the
+[Audio timeline](/panels/audio/#audio-timeline) under the Viewer, and the
+[Mixer](/panels/audio/#mixer) and the [Audio panel](/panels/audio/#audio-panel) as tabs in the
+column on the right.
 
 ## What is heard
 
@@ -56,8 +57,8 @@ turns the original's audible switch off. With a clip selected, **Layer ▸ Audio
 audio** takes the sound of that placement onto a linked sound clip. Other clips on the same
 layer keep playing as before. Select the header to detach the whole layer. The command is
 also on a layer's right-click menu in the
-Timeline and in **Layer ▸ Audio**. A layer with no sound is **refused**, and the status
-line says so.
+Timeline and in **Layer ▸ Audio**. A layer with no sound is **refused**, and a notice
+says so.
 
 ## Volume and Pan
 
@@ -120,6 +121,7 @@ The chip's choice belongs to the layer and is not saved with the project.
 | **Style** | **Plain** draws one wave. **Frequency** splits it into low, mid and high bands. A lane whose chip has not been clicked follows it. |
 | **Anchor** | **Centre** draws the wave about the middle of the row. **Bottom** draws it up from the bottom. |
 | **Scale** | How the height follows the level: **Linear**, **Square root** or **Logarithmic**. **Square root** to begin with. |
+| **Channels** | **Separate** draws a row for each channel where there is room. **Combined** draws one waveform with the peaks of both. **Separate** to begin with. |
 
 A wave is drawn after its clip's gain and its layer's Gain, and a column that reaches full
 scale is drawn in the error colour. Zoomed in past one sample to a pixel, the samples are
@@ -231,7 +233,7 @@ Placing markers by tapping during playback.
 An audio effect is an entry in a layer's effect stack. **Effect ▸ Audio** adds one to the
 selected layer, and [Effect controls](/panels/effect-controls/) lists a layer's audio
 effects under an **Audio** heading at the foot of the stack. A clip can carry audio effects
-of its own, added in the [Audio timeline](/panels/audio/#a-clips-header).
+of its own, added in the [Audio timeline](/panels/audio/#audio-timeline).
 
 - A clip's audio effects run before its layer's, and both run before Volume and Pan.
 - On a Sequence layer the layer's audio effects process the sum of its clips.

@@ -135,9 +135,6 @@ impl Cache {
             self.used = self.used.saturating_sub(old.bytes.len());
         }
         self.evict_until_fits(bytes);
-        if !self.account.takes(self.used, bytes) {
-            return;
-        }
         self.clock += 1;
         let clock = self.clock;
         self.map.insert(

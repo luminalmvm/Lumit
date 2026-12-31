@@ -1267,11 +1267,13 @@ class _LumitAppViewState extends State<LumitAppView> {
         final ids = ui.selectedLayerIds;
         final entries = [
           for (final entry in ui.model.layers)
-            if (ids.contains(entry.layer.internallayerId)) entry,
+            if (ids.contains(entry.layer.internallayerId) &&
+                !entry.info.switches.locked)
+              entry,
         ];
-        if (comp == null || entries.isEmpty) {
+        if (comp == null || ids.isEmpty) {
           handled = false;
-        } else {
+        } else if (entries.isNotEmpty) {
           comp.setSwitchOnLayers(
             clicked: entries.first.layer.internallayerId,
             layers: [for (final e in entries) e.layer.internallayerId],

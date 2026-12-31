@@ -372,6 +372,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
 
   @override
   void setState(VoidCallback fn) {
+    if (!mounted) return;
     super.setState(fn);
     if ((widget.wipe == null && !widget.wipeLead) || _placeQueued) return;
     _placeQueued = true;

@@ -60,6 +60,7 @@ import '../state/timeline_columns.dart' show ValueColumn;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/marquee.dart';
+import '../widgets/outlived.dart';
 import 'node_menus.dart';
 import 'graph_camera.dart';
 import 'graph_instance_actions.dart';
@@ -334,7 +335,10 @@ class CompGraphPanel extends StatefulWidget {
 }
 
 class _CompGraphPanelState extends State<CompGraphPanel>
-    with GraphGroups<CompGraphPanel>, GraphTies<CompGraphPanel> {
+    with
+        GraphGroups<CompGraphPanel>,
+        GraphTies<CompGraphPanel>,
+        Outlived<CompGraphPanel> {
   LumitUiState? _ui;
 
   /// The held graph. Read when the comp or the document changes, never in a
@@ -2397,7 +2401,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
   }
 
   void _move(PointerMoveEvent event, GraphLayout layout) {
-    if (canvasDropped) return;
+    if (!mounted || canvasDropped) return;
     final at = _toCanvas(event.localPosition);
     final past = _wentPast(event.localPosition);
     if (_edgeDrag case final edge?) {

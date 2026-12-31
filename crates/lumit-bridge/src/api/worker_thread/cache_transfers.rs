@@ -122,6 +122,9 @@ pub(super) fn collect_disk_loads(state: &mut WorkerState) {
         let Some(want) = state.disk_wanted.remove(&key) else {
             continue;
         };
+        if let Some(playback) = &mut state.playback {
+            playback.pressure.arrived = Some(key);
+        }
         let Some(frame) = result else {
             continue;
         };

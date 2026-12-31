@@ -305,6 +305,58 @@ pub(crate) fn open(
     Ok((pair, queues))
 }
 
+pub(crate) fn reopen(
+    adapter: &wgpu::Adapter,
+    lost: &wgpu::Device,
+) -> Option<(wgpu::Device, wgpu::Queue)> {
+    const ANSWER_NS: u64 = 2_000_000_000;
+    type Vulkan = wgpu::hal::api::Vulkan;
+    let descriptor = wgpu::DeviceDescriptor {
+        required_features: lost.features(),
+        required_limits: lost.limits(),
+        memory_hints: crate::device::memory_hints(adapter),
+        ..Default::default()
+    };
+    let keep = lost.clone();
+    // SAFETY: the new device keeps `lost`, which owns the Vulkan device, and
+    // the two submit to its queue under one lock.
+    unsafe {
+        let open = adapter.as_hal::<Vulkan, _, _>(|adapter| {
+            lost.as_hal::<Vulkan, _, _>(|device| {
+                let (adapter, device) = (adapter?, device?);
+                let raw = device.raw_device();
+                let lock = std::sync::Arc::clone(device.share_queue_with_embedder());
+                let fence = raw.create_fence(&vk::FenceCreateInfo::default(), None);
+                let fence = fence.ok()?;
+                lock.lock_external();
+                let sent = raw.queue_submit(device.raw_queue(), &[], fence);
+                lock.unlock_external();
+                let answered = sent.and_then(|()| raw.wait_for_fences(&[fence], true, ANSWER_NS));
+                if answered != Err(vk::Result::TIMEOUT) {
+                    raw.destroy_fence(fence, None);
+                }
+                answered.ok()?;
+                let open = adapter
+                    .device_from_raw(
+                        raw.clone(),
+                        Some(Box::new(move || drop(keep))),
+                        device.enabled_device_extensions(),
+                        descriptor.required_features,
+                        &descriptor.memory_hints,
+                        device.queue_family_index(),
+                        device.queue_index(),
+                    )
+                    .ok()?;
+                open.device.share_queue_lock(lock);
+                Some(open)
+            })
+        })?;
+        adapter
+            .create_device_from_hal::<Vulkan>(open, &descriptor, None)
+            .ok()
+    }
+}
+
 #[derive(Clone, Copy)]
 struct LocalHeap {
     index: usize,

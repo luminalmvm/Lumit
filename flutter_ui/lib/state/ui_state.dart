@@ -1837,7 +1837,7 @@ class LumitUiState extends ChangeNotifier {
           : null;
     }
     if (project == null) return null;
-    final uuid = UuidValue.withValidation(id);
+    final uuid = UuidValue.withFormatValidation(id);
     if (uuid == _selectedComp?.internalid) return _selectedComp;
     return CompositionReference(
       internalproject: project.internalid,
@@ -4157,9 +4157,18 @@ class LumitUiState extends ChangeNotifier {
     }
   }
 
+  (CompositionReference?, int)? _noted;
+
   /// Tell the others in a shared project what this person has open. The share
   /// state keeps it and sends it once the project is shared.
   void _look() {
+    final now = (_selectedComp, playheadFrame.value);
+    if (now != _noted) {
+      _noted = now;
+      if (now.$1 case final comp?) {
+        _app.project?.notePlayhead(comp: comp.internalid, frame: now.$2);
+      }
+    }
     final share = _app.share;
     share.look(
         comp: _selectedComp,
@@ -4728,7 +4737,7 @@ class LumitUiState extends ChangeNotifier {
     if (project == null || id == null || view.angles) return null;
     return FootageReference(
       internalproject: project.internalid,
-      internalid: UuidValue.withValidation(id),
+      internalid: UuidValue.withFormatValidation(id),
     );
   }
 
@@ -5662,7 +5671,7 @@ class LumitUiState extends ChangeNotifier {
     if (project == null || id == null || !view.angles) return null;
     return CompositionReference(
       internalproject: project.internalid,
-      internalid: UuidValue.withValidation(id),
+      internalid: UuidValue.withFormatValidation(id),
     );
   }
 

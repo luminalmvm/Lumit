@@ -995,7 +995,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
       _past || _pressAt == null || (at - _pressAt!).distance > 3;
 
   void _move(PointerMoveEvent event, List<_Box> boxes) {
-    if (_editorPress || canvasDropped) return;
+    if (!mounted || _editorPress || canvasDropped) return;
     final at = _toCanvas(event.localPosition);
     final past = _wentPast(event.localPosition);
     if (_flight case final flight?) {

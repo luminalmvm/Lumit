@@ -134,8 +134,8 @@ class _AudioControlsState extends State<AudioControls> {
       ]
     ];
     if (rows.isEmpty) return const SizedBox.shrink();
-    return IgnorePointer(
-        ignoring: info.switches.locked,
+    return ReadOnlyRows(
+        locked: info.switches.locked,
         child: FxSection(
             title: l10n.attrAudio,
             open: open || needle.isNotEmpty,

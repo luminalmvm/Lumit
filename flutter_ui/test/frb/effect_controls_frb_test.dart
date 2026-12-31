@@ -23,6 +23,7 @@ import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
         EffectParamRowFrb;
 import 'package:lumit_flutter/state/dropper.dart' show DropperSample;
 import 'package:lumit_flutter/theme/theme.dart';
+import 'package:lumit_flutter/widgets/controls.dart' show DragValueField;
 import 'package:lumit_flutter/widgets/dashed_outline.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -143,6 +144,38 @@ void main() {
         );
       });
     }
+
+    testWidgets('a locked layer can be read and folded but not changed',
+        (tester) async {
+      tester.view.physicalSize = const Size(900, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final p = withLayer();
+      p.layer.addEffect(name: 'blur');
+      p.layer.setSwitch(switch_: BridgeLayerSwitch.locked, on_: true);
+      p.uiState.model.refresh();
+      final id = p.layer.getEffects().single.id();
+      await mount(tester, p);
+      final revision = p.uiState.model.heldRevision;
+
+      final fields = find.byType(DragValueField);
+      expect(fields, findsAtLeastNWidgets(3));
+      for (var i = 0; i < fields.evaluate().length; i++) {
+        await tester.drag(fields.at(i), const Offset(40, 0),
+            warnIfMissed: false);
+        await tester.pump();
+        expect(tester.takeException(), isNull, reason: 'field $i');
+      }
+      p.uiState.model.refresh();
+      expect(p.uiState.model.heldRevision, revision);
+
+      final radius = find.text('Radius').hitTestable();
+      expect(find.text('Radius'), findsOneWidget);
+      expect(radius, findsNothing);
+      await tester.tap(find.byKey(ValueKey<String>('fx-twirl-$id')));
+      await tester.pumpAndSettle();
+      expect(find.text('Radius'), findsNothing);
+    });
 
     testWidgets('clip and layer effects keep their owner through selection, paste and undo',
         (tester) async {

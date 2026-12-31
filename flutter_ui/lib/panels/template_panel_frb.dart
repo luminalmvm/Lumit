@@ -1133,7 +1133,7 @@ class _TemplatePanelFrbState extends State<TemplatePanelFrb> {
           }
         },
         onPointerUp: (_) {
-          if (_narrowTo == id) _press(id);
+          if (_narrowTo == id && mounted) _press(id);
           _narrowTo = null;
         },
         child: GestureDetector(

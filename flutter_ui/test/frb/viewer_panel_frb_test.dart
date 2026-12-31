@@ -2419,9 +2419,11 @@ void main() {
       expect(last[1].x, after[1].x);
     });
 
-    testWidgets("a shape layer's points can be swept up and dragged",
+    for (final over in ['empty space', 'another layer']) {
+    testWidgets("a shape layer's points can be swept up from $over and dragged",
         (tester) async {
       final p = withLayer();
+      p.comp.addSolidLayer();
       final item = UuidValue.fromString(const Uuid().v4());
       final shape = p.comp.addShapeLayer(
         name: 'Square',
@@ -2493,8 +2495,9 @@ void main() {
       // art is drawn: this layer's box starts at the art's own corner,
       // so a point at art (400, 200) is at composition (400, 200).
       final panel = tester.getRect(find.byKey(const ValueKey('viewer-stage')));
-      final gesture =
-          await tester.startGesture(panel.topLeft + const Offset(2, 2));
+      final gesture = await tester.startGesture(over == 'another layer'
+          ? onScreen(100, 100)
+          : panel.topLeft + const Offset(2, 2));
       await tester.pump();
       await gesture.moveTo(onScreen(500, 250));
       await tester.pump();
@@ -2504,6 +2507,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(shape.getShapeContents().items.single.vertices.first.x, before.first.x,
           reason: 'a sweep only chooses; nothing has moved yet');
+      expect(p.uiState.selectedLayerIds, {shape.internallayerId});
 
       final drag = await tester.startGesture(onScreen(400, 200));
       await tester.pump();
@@ -2525,6 +2529,7 @@ void main() {
       expect(after[0].y, closeTo(before[0].y, 0.001),
           reason: 'a horizontal drag moves nothing vertically');
     });
+    }
 
     /// **Two undo steps for a whole typing session, and no more.**
     ///

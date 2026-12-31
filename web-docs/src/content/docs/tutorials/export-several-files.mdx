@@ -1,0 +1,61 @@
+---
+title: Exporting several files at once
+description: Write a full-size video, a vertical one and a small one from the same composition in one press.
+sidebar:
+  order: 6.5
+---
+
+import Shot from "../../../components/Shot.astro";
+
+One export can write [several files](/use/export/#files), each with its own size, shape and
+name. The composition here is 1920×1080 and called *Launch*, with a clip that fills it.
+
+**1. Open Export.** Front the composition and choose **File ▸ Export…**, or press `Ctrl+M`.
+The list at the top of the panel has one file.
+
+**2. Set up the first file.** In the **Preset** box, choose **YouTube**, under **Post**. The
+file is *Launch.mp4*, at the composition's size.
+
+**3. Add a vertical file.** Under the list, click **Add a file** and choose **Vertical**. The
+list has a second file, *Launch Vertical.mp4*, at 1080×1920, and the settings below are its
+own.
+
+**4. Fill the frame.** A line above the buttons reads **Black bars in Launch Vertical.mp4**.
+Click **Fill** on it. The sides of the picture are cut off and the bars are gone.
+
+<Shot file="export-several-files-fill.webp" caption="The vertical file picked, with the line about its black bars above the buttons." eager/>
+
+**5. Add a small file.** Click **Add a file** again and choose **YouTube**. Open the
+**Picture** section, and beside **Bit rate** choose **Max size**. Type the largest size the
+file may be, in MB. It starts at 10.
+
+<Shot file="export-several-files-max-size.webp" caption="Picture open on the third file, with Max size at 10 MB." />
+
+**6. Name it.** Double-click the third file and type `{`. A list of the words a name can hold
+opens. Choose `{comp}`, the composition's name, type a space and *small*, and press `Enter`. The
+file reads *Launch small.mp4*.
+
+**7. Choose the folder.** Open the folder box at the foot of the panel, choose **Browse…** and
+pick a folder. The line under it reads **3 files**, about how long they take and the space free on the
+drive.
+
+**8. Export them.** Press **Export**, or `Ctrl+Enter`. The queue beside the Viewer shows the
+export, and each file in the list shows how far it has got.
+
+**9. Pause it.** Press **Pause** under the Viewer to stop between two frames, and **Resume** to
+go on. After an edit to the composition the button reads **Resume with edits**, and the frames
+the edit changed are drawn again.
+
+<Shot file="export-several-files-paused.webp" caption="The export paused, with Resume under the Viewer." />
+
+**10. Find the files.** When the strip under the Viewer reads **Export complete**, press **Show
+in folder**.
+
+If the drive fills up or Lumit closes partway, the export reads **Stopped**. Press **Carry on**
+to go on from the frames already written.
+
+## Related
+
+- [Exporting](/use/export/)
+- [Exporting on your other computer](/tutorials/export-on-another-computer/)
+- [Lower thirds from a spreadsheet](/tutorials/lower-thirds-from-a-spreadsheet/)

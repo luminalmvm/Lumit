@@ -401,6 +401,7 @@ class ExportSettingsBody extends StatefulWidget {
 class _ExportDialogState extends State<ExportSettingsBody>
     implements ExportPage {
   final ScrollController _scroll = ScrollController();
+  late final bool Function(KeyEvent) _exportKeys = _exportKey;
 
   String _preset = '';
   List<BridgeExportPresetEntry> _presets = const [];
@@ -608,7 +609,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
   @override
   void initState() {
     super.initState();
-    if (widget.list != null) HardwareKeyboard.instance.addHandler(_exportKey);
+    if (widget.list != null) HardwareKeyboard.instance.addHandler(_exportKeys);
     try {
       final settings = widget.comp.getSettings();
       _compName = settings.name;
@@ -1066,7 +1067,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
 
   @override
   void dispose() {
-    HardwareKeyboard.instance.removeHandler(_exportKey);
+    HardwareKeyboard.instance.removeHandler(_exportKeys);
     if (_waiting != null) widget.list?.busy = false;
     _refreshTimer?.cancel();
     _lookTimer?.cancel();

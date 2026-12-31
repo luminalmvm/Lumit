@@ -78,7 +78,7 @@ extension EffectTargetStack on EffectTarget {
   String get cropPath => '$path/crop';
 
   BridgeEffectInstanceInfo get emptyCrop => BridgeEffectInstanceInfo(
-    id: UuidValue.fromString(const Uuid().v5((clip ?? layer.internallayerId).toString(), 'crop')),
+    id: UuidValue.fromString(const Uuid().v5(Namespace.nil.value, '${clip ?? layer.internallayerId}/crop')),
     name: 'crop', transformCrop: true, enabled: true, audio: false, values: const [],
     linkedPairs: const [], derivedParams: const [], hiddenRows: const [], disabledRows: const [],
     hideDisabledRows: false,

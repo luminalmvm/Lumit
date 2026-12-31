@@ -31,7 +31,7 @@ export const subjects = [
   {
     label: "Projects and media",
     guides: ["projects", "backup", "importing", "image-sequences", "proxies", "compositions"],
-    tutorials: ["after-effects-import"],
+    tutorials: ["after-effects-import", "use-it-in-another-project"],
   },
   {
     label: "Layers",
@@ -46,7 +46,7 @@ export const subjects = [
       "camera",
       "lens",
     ],
-    tutorials: ["a-lens-for-the-comp", "depth-of-field-from-a-depth-pass", "depth-in-scene", "lens-scatter", "camera-move", "blender-camera"],
+    tutorials: ["a-lens-for-the-comp", "depth-of-field-from-a-depth-pass", "depth-in-scene", "lens-scatter", "camera-move", "3d-model", "blender-camera"],
   },
   {
     label: "Animation",
@@ -56,7 +56,7 @@ export const subjects = [
   {
     label: "Cutting",
     guides: ["cutting", "sequence-layers", "multicam", "editing-by-transcript"],
-    tutorials: ["cut-to-the-beat", "transitions", "multicam-interview", "editing-by-transcript"],
+    tutorials: ["cut-then-composite", "cut-to-the-beat", "transitions", "multicam-interview", "editing-by-transcript"],
   },
   {
     label: "Text, shapes and paint",
@@ -70,6 +70,7 @@ export const subjects = [
       "lower-thirds-from-a-spreadsheet",
       "shape-modifiers",
       "shape-morph",
+      "gradients-on-the-canvas",
       "a-line-between-layers",
       "puppet",
     ],
@@ -96,6 +97,8 @@ export const subjects = [
       "node-graph-composition",
       "custom-shader",
       "mesh-warp",
+      "tv-signal",
+      "film-strip",
       "holographic-foil",
       "hologram-sticker",
       "particle-designer",
@@ -103,12 +106,14 @@ export const subjects = [
       "particle-smoke",
       "particle-camera",
       "particle-strands",
+      "fire",
+      "cloudy-sky",
     ],
   },
   {
     label: "Colour",
     guides: ["colour-management", "grading", "control-surfaces"],
-    tutorials: ["grade-a-scene", "colour-chart", "3d-qualifier"],
+    tutorials: ["grade-a-scene", "colour-palettes", "colour-chart", "3d-qualifier"],
   },
   {
     label: "Audio",
@@ -125,7 +130,7 @@ export const subjects = [
       "portfolio",
       "resolve-link",
     ],
-    tutorials: ["export-on-another-computer", "shared-project", "resolve-link"],
+    tutorials: ["export-several-files", "export-on-another-computer", "shared-project", "resolve-link"],
   },
   {
     label: "The application",
