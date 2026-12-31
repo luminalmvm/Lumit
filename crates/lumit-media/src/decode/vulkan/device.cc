@@ -5,6 +5,7 @@ extern "C" {
 #include <libavutil/hwcontext_vulkan.h>
 }
 #include "calls.hpp"
+#include "av1.hpp"
 
 namespace lumit_vk {
 #define LUMIT_VK_CALL(name) PFN_##name name{};
@@ -18,6 +19,10 @@ struct DeviceLease {
   void (*release)(void*);
   VkPhysicalDeviceVideoMaintenance1FeaturesKHR maintenance{
       VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VIDEO_MAINTENANCE_1_FEATURES_KHR};
+#ifdef VK_KHR_video_maintenance2
+  VkPhysicalDeviceVideoMaintenance2FeaturesKHR inline_params{
+      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VIDEO_MAINTENANCE_2_FEATURES_KHR};
+#endif
   std::vector<const char*> instance_extensions, device_extensions;
   VkPhysicalDeviceVulkan11Features features11{};
   VkPhysicalDeviceVulkan12Features features12{};
@@ -59,7 +64,9 @@ extern "C" int lumit_vk_attach_device(
     const VkPhysicalDeviceVulkan13Features* features13, bool expect_assume,
     const char* const* instance_ext, size_t instance_count,
     const char* const* device_ext, size_t device_count, uint32_t graphics,
-    uint32_t decode, uint32_t operations, uint32_t encode, uint32_t encode_operations, void* owner, void (*release)(void*)) {
+    uint32_t decode, uint32_t* decode_operations, bool guard_av1, uint32_t encode,
+    uint32_t encode_operations, void* owner, void (*release)(void*)) {
+  auto& operations = *decode_operations;
   auto* ctx = reinterpret_cast<AVHWDeviceContext*>(ref->data);
   auto* hw = static_cast<AVVulkanDeviceContext*>(ctx->hwctx);
   DeviceLease* lease = new (std::nothrow) DeviceLease(owner, release);
@@ -96,9 +103,18 @@ extern "C" int lumit_vk_attach_device(
   lease->features11.pNext = &lease->features12;
   lease->features12.pNext = &lease->features13;
   lease->features13.pNext = nullptr;
+  if (guard_av1) {
+#ifdef VK_KHR_video_maintenance2
+    lease->inline_params.videoMaintenance2 = VK_TRUE;
+    lease->features13.pNext = &lease->inline_params;
+    if (!lumit_vk::av1::attach(*hw))
+#endif
+      operations &= ~VK_VIDEO_CODEC_OPERATION_DECODE_AV1_BIT_KHR;
+  }
 #ifdef VK_KHR_shader_expect_assume
   if (expect_assume) {
     lease->expect.shaderExpectAssume = VK_TRUE;
+    lease->expect.pNext = lease->features13.pNext;
     lease->features13.pNext = &lease->expect;
   }
 #endif

@@ -4,17 +4,28 @@ use ash::vk;
 use std::ffi::CStr;
 
 #[repr(C)]
-struct Vp9Features {
+struct VideoFeature<const TYPE: i32> {
     s_type: vk::StructureType,
     p_next: *mut std::ffi::c_void,
-    video_decode_vp9: vk::Bool32,
+    enabled: vk::Bool32,
 }
 
-unsafe impl vk::TaggedStructure for Vp9Features {
-    const STRUCTURE_TYPE: vk::StructureType = vk::StructureType::from_raw(1_000_514_000);
+impl<const TYPE: i32> VideoFeature<TYPE> {
+    fn new() -> Self {
+        Self {
+            s_type: vk::StructureType::from_raw(TYPE),
+            p_next: std::ptr::null_mut(),
+            enabled: vk::FALSE,
+        }
+    }
 }
+
+type Vp9Features = VideoFeature<1_000_514_000>;
+type VideoMaintenance2 = VideoFeature<1_000_586_000>;
 unsafe impl vk::ExtendsPhysicalDeviceFeatures2 for Vp9Features {}
 unsafe impl vk::ExtendsDeviceCreateInfo for Vp9Features {}
+unsafe impl vk::ExtendsPhysicalDeviceFeatures2 for VideoMaintenance2 {}
+unsafe impl vk::ExtendsDeviceCreateInfo for VideoMaintenance2 {}
 
 const NVIDIA: u32 = 0x10de;
 
@@ -24,6 +35,7 @@ pub struct VideoQueues {
     pub graphics_family: u32,
     pub decode_family: u32,
     pub decode_operations: u32,
+    pub guard_av1: bool,
     pub encode_family: u32,
     pub encode_operations: u32,
     pub core_features: vk::PhysicalDeviceFeatures,
@@ -33,17 +45,18 @@ pub struct VideoQueues {
 
 const AMD: u32 = 0x1002;
 
-fn misorders_h264(vendor: u32, device: u32, driver: u32) -> bool {
-    if vendor != NVIDIA || !matches!(device >> 8, 0x2b | 0x2c | 0x2d | 0x2f) {
-        return false;
-    }
+fn needs_video_workarounds(vendor: u32, driver: u32) -> bool {
     let version = (driver >> 22, (driver >> 14) & 0xff, (driver >> 6) & 0xff);
     let fixed = if cfg!(windows) {
         (621, 61, 0)
     } else {
         (621, 73, 4)
     };
-    version < fixed
+    vendor == NVIDIA && version < fixed
+}
+
+fn misorders_h264(vendor: u32, device: u32, driver: u32) -> bool {
+    needs_video_workarounds(vendor, driver) && matches!(device >> 8, 0x2b | 0x2c | 0x2d | 0x2f)
 }
 
 fn vulkan_encoding(windows: bool, vendor: u32) -> bool {
@@ -151,27 +164,38 @@ pub(crate) fn open(
             ];
             let mut operations = vk::VideoCodecOperationFlagsKHR::empty();
             let skip_h264 = misorders_h264(props.vendor_id, props.device_id, props.driver_version);
+            let guard_av1 = needs_video_workarounds(props.vendor_id, props.driver_version);
+            let inline_name = c"VK_KHR_video_maintenance2";
+            let mut inline = VideoMaintenance2::new();
             for (name, codec) in codecs {
-                if skip_h264 && codec == vk::VideoCodecOperationFlagsKHR::DECODE_H264 {
+                if !has_video
+                    || !supports(name)
+                    || (skip_h264 && codec == vk::VideoCodecOperationFlagsKHR::DECODE_H264)
+                {
                     continue;
                 }
-                if has_video && supports(name) {
-                    if !extensions.contains(&name) {
-                        extensions.push(name);
+                if guard_av1 && codec == vk::VideoCodecOperationFlagsKHR::DECODE_AV1 {
+                    if !supports(inline_name) {
+                        continue;
                     }
-                    operations |= codec;
+                    let mut probe = vk::PhysicalDeviceFeatures2::default().push_next(&mut inline);
+                    instance.get_physical_device_features2(physical, &mut probe);
+                    if inline.enabled == vk::FALSE {
+                        continue;
+                    }
+                    extensions.push(inline_name);
                 }
+                if !extensions.contains(&name) {
+                    extensions.push(name);
+                }
+                operations |= codec;
             }
             let vp9_name = c"VK_KHR_video_decode_vp9";
-            let mut vp9 = Vp9Features {
-                s_type: <Vp9Features as vk::TaggedStructure>::STRUCTURE_TYPE,
-                p_next: std::ptr::null_mut(),
-                video_decode_vp9: vk::FALSE,
-            };
+            let mut vp9 = Vp9Features::new();
             if has_video && supports(vp9_name) {
                 let mut probe = vk::PhysicalDeviceFeatures2::default().push_next(&mut vp9);
                 instance.get_physical_device_features2(physical, &mut probe);
-                if vp9.video_decode_vp9 != vk::FALSE {
+                if vp9.enabled != vk::FALSE {
                     extensions.push(vp9_name);
                     operations |= vk::VideoCodecOperationFlagsKHR::from_raw(0x8);
                 }
@@ -273,7 +297,10 @@ pub(crate) fn open(
             if !encode_ops.is_empty() {
                 base = base.push_next(&mut maintenance);
             }
-            if vp9.video_decode_vp9 != vk::FALSE {
+            if inline.enabled != vk::FALSE {
+                base = base.push_next(&mut inline);
+            }
+            if vp9.enabled != vk::FALSE {
                 base = base.push_next(&mut vp9);
             }
             let info = requested.add_to_device_create(base);
@@ -289,6 +316,7 @@ pub(crate) fn open(
                 graphics_family: graphics as u32,
                 decode_family: decode as u32,
                 decode_operations: (video[decode].video_codec_operations & operations).as_raw(),
+                guard_av1: inline.enabled != vk::FALSE,
                 encode_family: encode as u32,
                 encode_operations: (video[encode].video_codec_operations & encode_ops).as_raw(),
                 core_features,

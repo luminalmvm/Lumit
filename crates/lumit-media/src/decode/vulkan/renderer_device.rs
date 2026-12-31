@@ -99,6 +99,7 @@ pub struct Handles<'a> {
     pub graphics_family: u32,
     pub decode_family: u32,
     pub decode_operations: u32,
+    pub guard_av1: bool,
     pub encode_family: u32,
     pub encode_operations: u32,
 }
@@ -121,7 +122,8 @@ extern "C" {
         device_count: usize,
         graphics: u32,
         decode: u32,
-        operations: u32,
+        operations: *mut u32,
+        guard_av1: bool,
         encode: u32,
         encode_operations: u32,
         owner: *mut c_void,
@@ -153,6 +155,7 @@ pub unsafe fn attach<T: Send + Sync + 'static>(
     let names = |ext: &[&CStr]| ext.iter().map(|name| name.as_ptr()).collect::<Vec<_>>();
     let instance_ext = names(handles.instance_extensions);
     let device_ext = names(handles.device_extensions);
+    let mut operations = handles.decode_operations;
     let status = unsafe {
         lumit_vk_attach_device(
             device.as_mut_ptr(),
@@ -171,7 +174,8 @@ pub unsafe fn attach<T: Send + Sync + 'static>(
             device_ext.len(),
             handles.graphics_family,
             handles.decode_family,
-            handles.decode_operations,
+            &mut operations,
+            handles.guard_av1,
             handles.encode_family,
             handles.encode_operations,
             Box::into_raw(Box::new(owner)).cast(),
@@ -183,5 +187,5 @@ pub unsafe fn attach<T: Send + Sync + 'static>(
             "initialize FFmpeg on the render device: {status}"
         )));
     }
-    Ok(opening.finish(device, handles.decode_operations))
+    Ok(opening.finish(device, operations))
 }

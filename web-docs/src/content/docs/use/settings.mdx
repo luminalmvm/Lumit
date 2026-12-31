@@ -429,6 +429,9 @@ What the Export page opens on.
   **Automatic** tries Vulkan Video first on Windows and Linux when the card and driver
   support the footage. It can then use NVIDIA NVDEC, Direct3D 11 on Windows or VA-API on
   Linux. On macOS, Lumit uses VideoToolbox for 10-bit 4:2:0 footage.
+  On affected NVIDIA drivers, Lumit corrects how Vulkan reads tiled AV1 footage to
+  prevent repeated pictures. If the driver lacks the required support, **Automatic**
+  tries NVDEC next.
   Choose a specific decoder to try only that hardware path, or **Software** to use the
   processor. Lumit uses the processor if the chosen decoder cannot read the footage
   or the graphics card is short of memory.
