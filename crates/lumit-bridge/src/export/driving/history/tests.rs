@@ -263,8 +263,34 @@ fn an_export_that_landed_as_the_app_ended_comes_back_done() {
 }
 
 #[test]
+fn a_drive_that_is_still_out_is_waited_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("drive").join(".lumit-export-1");
+    let here = dir.path().join(".lumit-export-2");
+    std::fs::create_dir(&here).unwrap();
+    std::fs::write(here.join(".frames"), b"not frames").unwrap();
+    let (doc, comp) = project();
+    let failed = ItemState::Failed("Input/output error".into());
+    let mut row = item(9_003, &doc, comp, failed);
+    row.tries.folders = vec![out.clone(), here];
+    super::super::slot().lock().unwrap().queue.push(row);
+    super::super::carry::look_again();
+    let folders = {
+        let run = super::super::slot().lock().unwrap();
+        let item = run.queue.iter().find(|item| item.id == 9_003).unwrap();
+        item.tries.folders.clone()
+    };
+    super::super::queue_remove(9_003);
+    assert_eq!(folders, [out]);
+}
+
+#[cfg(feature = "media")]
+#[test]
 fn an_export_is_looked_for_again_once_its_drive_is_back() {
     let dir = tempfile::tempdir().unwrap();
+    let away = dir.path().join("away");
+    std::fs::create_dir_all(away.join(".lumit-export-1")).unwrap();
+    std::fs::write(away.join(".lumit-export-1/shot.mp4"), b"finished").unwrap();
     let drive = dir.path().join("drive");
     let folder = drive.join(".lumit-export-1");
     let shot = drive.join("shot.mp4");
@@ -282,10 +308,17 @@ fn an_export_is_looked_for_again_once_its_drive_is_back() {
         (item.tries.folders.len(), item.state.clone())
     };
     assert!(matches!(look(), (1, ItemState::Failed(_))));
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("shot.mp4"), b"finished").unwrap();
-    assert!(matches!(look(), (0, ItemState::Done { bytes: 8, .. })));
+    std::fs::rename(&away, &drive).unwrap();
+    let mut back = look();
+    for _ in 0..500 {
+        if back.0 == 0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        back = look();
+    }
     super::super::queue_remove(9_002);
+    assert!(matches!(back, (0, ItemState::Done { bytes: 8, .. })));
 
     let mut gone = super::super::carry::Tries {
         folders: vec![folder.clone()],
