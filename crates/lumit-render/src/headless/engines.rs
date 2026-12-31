@@ -26,6 +26,17 @@ impl Engines {
 
     /// Wait for the card to finish with everything the last project dropped.
     pub fn settle(&self) {
+        self.gpu.ctx.settle();
+    }
+
+    pub fn rest(&self) {
+        for fx in self.gpu.fx.initialised() {
+            crate::gpufx_phys::let_go(fx);
+            crate::gpufx_timewarp::let_go(fx);
+            lumit_gpu::fx::denoise::DenoiseKernels::let_go(fx);
+            lumit_gpu::fx::clone_deformer::CloneDeformerKernels::let_go(fx);
+        }
+        crate::sim::start_again(&self.gpu.ctx);
         self.gpu.ctx.rest();
     }
 }
@@ -48,13 +59,6 @@ impl HeadlessRenderer {
         if let Some(effects) = std::sync::Arc::get_mut(&mut parts.fx) {
             effects.drop_project_textures();
         }
-        for fx in parts.fx.initialised() {
-            crate::gpufx_phys::let_go(fx);
-            crate::gpufx_timewarp::let_go(fx);
-            lumit_gpu::fx::denoise::DenoiseKernels::let_go(fx);
-            lumit_gpu::fx::clone_deformer::CloneDeformerKernels::let_go(fx);
-        }
-        crate::sim::start_again(&self.gpu);
         parts.compositor.drop_attachment(&self.gpu);
         parts.colour.drop_pack_room();
         Some(Engines {

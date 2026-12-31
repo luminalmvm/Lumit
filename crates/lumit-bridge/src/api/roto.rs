@@ -658,8 +658,7 @@ pub(crate) fn media_rate(
     (project, media): Source,
 ) -> Result<(f64, usize, (u32, u32)), BridgeError> {
     let project = crate::api::state::lookup::project(project)?;
-    let state = project.read().map_err(|_| BridgeError::ReadFailed)?;
-    let doc = state.store.snapshot();
+    let (doc, path) = crate::api::state::lookup::snapshot(&project)?;
     // A comp's own rate, length and size, for a Precomp layer.
     if let Some(comp) = doc.comp(media) {
         let frames = comp
@@ -679,7 +678,7 @@ pub(crate) fn media_rate(
 
     #[cfg(feature = "media")]
     {
-        let src = crate::api::footage::FootageReference::resolve_source(&state, footage)
+        let src = crate::api::footage::FootageReference::source_at(path.as_deref(), footage)
             .ok_or(BridgeError::NotFootage)?;
         let info = crate::probe::ensure_probed(&src).ok_or(BridgeError::NotFootage)?;
         let video = info.video.as_ref().ok_or(BridgeError::NotFootage)?;
@@ -695,7 +694,7 @@ pub(crate) fn media_rate(
     // strokes against frames no build with a decoder agrees about.
     #[cfg(not(feature = "media"))]
     {
-        let _ = footage;
+        let _ = (footage, path);
         Err(BridgeError::NotFootage)
     }
 }

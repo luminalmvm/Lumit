@@ -111,6 +111,12 @@ pub(super) fn attach(
                     "codec has no Vulkan Video decoder".into(),
                 ));
             }
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            if !super::vulkan::renderer_device::has_switched_on(device, par.codec_id) {
+                return Err(MediaError::Ffmpeg(
+                    "the card's decoder for this format is switched off".into(),
+                ));
+            }
             // SAFETY: this is our unopened context. FFmpeg owns the terminated
             // format list for the duration of each invocation.
             #[allow(unsafe_code)]
@@ -468,7 +474,7 @@ fn surface_format(frame: &AVFrame) -> Option<ffi::AVPixelFormat> {
     }
 }
 
-fn device_type(ctx: &AVCodecContext) -> Option<ffi::AVHWDeviceType> {
+pub(super) fn device_type(ctx: &AVCodecContext) -> Option<ffi::AVHWDeviceType> {
     let device = ctx.hw_device_ctx;
     if device.is_null() {
         return None;
@@ -505,6 +511,11 @@ impl VideoDecoder {
             };
         }
         if !self.hardware {
+            if device_type(&self.decoder) == Some(ffi::AV_HWDEVICE_TYPE_VULKAN) {
+                return Err(MediaError::Ffmpeg(
+                    "Vulkan decoder returned no GPU image".into(),
+                ));
+            }
             retire(self.device.as_deref());
             return Ok(frame);
         }
@@ -714,28 +725,6 @@ impl VideoDecoder {
             return Ok(());
         }
         self.reopen(Some(HwKind::Private), false)
-    }
-
-    pub(super) fn reopen(
-        &mut self,
-        kind: Option<HwKind>,
-        single_frame: bool,
-    ) -> Result<(), MediaError> {
-        let (par, codec) = self
-            .input
-            .streams()
-            .iter()
-            .find(|s| s.index == self.stream_index)
-            .map(|s| (s.codecpar().clone(), crate::alpha::decoder(s)))
-            .ok_or(MediaError::NoStreams)?;
-        let codec = codec.ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
-        (self.decoder, self.device) = open_codec_ctx(&codec, &par, kind, single_frame)?;
-        self.next_sequential = None;
-        self.last = None;
-        self.reference_packet = None;
-        self.spare.clear();
-        self.hardware = false;
-        Ok(())
     }
 }
 

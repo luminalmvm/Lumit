@@ -129,6 +129,8 @@ pub fn media_device(ctx: &GpuContext) -> Result<renderer_device::MediaDevice, Me
 
 #[cfg(test)]
 mod tests {
+    mod every_clip;
+
     use super::*;
     use lumit_media::decode::vulkan::{colour::VulkanColour, VulkanVideoDecoder};
     use std::path::PathBuf;
@@ -185,7 +187,33 @@ mod tests {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let x264 = "keyint=250:scenecut=0:ref=3:weightp=0";
         let encode = "-frames:v 40 -c:v libx264 -bf 0 -pix_fmt yuv420p -x264-params";
-        agrees_with_the_processor("wraps.mp4", encode.split(' ').chain([x264]))
+        agrees_with_the_processor(
+            "wraps.mp4",
+            "testsrc2=s=256x144:r=30",
+            encode.split(' ').chain([x264]),
+        )
+    }
+
+    #[test]
+    fn h264_in_slices_keeps_every_slice() -> Result<(), Box<dyn std::error::Error>> {
+        let x264 = "slices=8:keyint=20:bframes=4:b-pyramid=normal";
+        let encode = "-frames:v 24 -c:v libx264 -pix_fmt yuv420p -x264-params";
+        agrees_with_the_processor(
+            "slices.mp4",
+            "mandelbrot=s=640x360:r=30",
+            encode.split(' ').chain([x264]),
+        )
+    }
+
+    #[test]
+    fn h264_jumps_right_to_an_open_keyframe() -> Result<(), Box<dyn std::error::Error>> {
+        let x264 = "tff=1:bframes=3:ref=6:keyint=25:open-gop=1";
+        let encode = "-frames:v 150 -c:v libx264 -pix_fmt yuv420p -x264-params";
+        agrees_with_the_processor(
+            "open.mp4",
+            "testsrc2=s=640x368:r=30",
+            encode.split(' ').chain([x264]),
+        )
     }
 
     #[test]
@@ -193,13 +221,14 @@ mod tests {
         let clear = "4 -vf format=rgba,colorchannelmixer=ar=0.5:aa=0 -pix_fmt yuva444p10le";
         for format in ["2 -pix_fmt yuv422p10le", clear] {
             let encode = format!("-frames:v 8 -c:v prores_ks -profile:v {format}");
-            agrees_with_the_processor("shaders.mov", encode.split(' '))?;
+            agrees_with_the_processor("shaders.mov", "testsrc2=s=256x144:r=30", encode.split(' '))?;
         }
         Ok(())
     }
 
     fn agrees_with_the_processor<'a>(
         name: &str,
+        source: &str,
         encode: impl Iterator<Item = &'a str> + Clone,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let Ok(ctx) = GpuContext::headless() else {
@@ -215,7 +244,6 @@ mod tests {
             eprintln!("skipping: no ffmpeg CLI");
             return Ok(());
         };
-        let source = "testsrc2=s=256x144:r=30";
         let clear = encode.clone().any(|word| word == "yuva444p10le");
         let made = std::process::Command::new(ffmpeg)
             .args(["-v", "error", "-f", "lavfi", "-i", source])
@@ -229,7 +257,9 @@ mod tests {
         let mut resident = VulkanVideoDecoder::open(&path, index.clone(), &device.reference()).ok();
         let mut converter = VulkanColour::default();
         let colour = lumit_gpu::ColourEngine::new(&ctx);
-        for n in 0..index.frame_count() {
+        let count = index.frame_count();
+        let jumps = (0..30).map(|i| (i * 7919 + 3 * i * i) % count);
+        for n in (0..count).chain(jumps) {
             let expected = reference.frame_rgba(n, None)?.narrowed();
             let solid = expected.rgba.chunks_exact(4).all(|p| p[3] == 255);
             assert_eq!(solid, !clear, "frame {n} transparency");

@@ -175,9 +175,7 @@ impl FootageReference {
     pub(crate) fn snapshot(
         &self,
     ) -> Result<(Arc<lumit_core::model::Document>, Option<PathBuf>), BridgeError> {
-        let proj = self.project()?;
-        let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        Ok((proj.store.snapshot(), proj.path.clone()))
+        crate::api::state::lookup::snapshot(&*self.project()?)
     }
 
     /// [`Self::resolve_in`] for the open project.

@@ -485,7 +485,7 @@ pub(super) fn worker_loop(
             .filter(|state| !state.renderer.device_lost())
             .and_then(|state| state.renderer.into_engines())
         {
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(windows)]
             set.settle();
             viewer_engines::park(set);
         }

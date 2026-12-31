@@ -897,7 +897,7 @@ fn a_closed_project_leaves_no_particles_on_the_card() {
         "the walks are kept while the project is open"
     );
     let engines = r.into_engines().unwrap();
-    engines.settle();
+    engines.rest();
     assert_eq!(held(), [0, 0]);
 }
 

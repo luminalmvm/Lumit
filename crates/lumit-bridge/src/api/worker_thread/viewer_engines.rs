@@ -65,6 +65,25 @@ pub(super) fn park(set: Engines) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+const REST_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
+
+#[cfg(not(target_arch = "wasm32"))]
+fn rest() {
+    let mut pool = devices();
+    if pool.building {
+        return;
+    }
+    let Some(set) = pool.parked.take() else {
+        return;
+    };
+    pool.building = true;
+    drop(pool);
+    let _turn = Building;
+    set.rest();
+    park(set);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 #[frb(ignore)]
 pub(in crate::api) fn prepare_viewer_engines() -> bool {
     let mut pool = devices();
@@ -145,7 +164,7 @@ pub(super) fn schedule(
     stream: WorkerResponseStream,
     epochs: std::sync::Arc<WorkerEpochs>,
 ) {
-    use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
+    use std::sync::mpsc::{sync_channel, RecvTimeoutError, SyncSender, TrySendError};
 
     struct Session(
         ProjectReference,
@@ -166,7 +185,11 @@ pub(super) fn schedule(
     if let Some((current, mailbox)) = owner.as_mut() {
         if *current != id && ProjectReference::new(*current).state().is_ok() {
             drop(owner);
-            let _ = lumit_render::drawing_thread::start("lumit-viewer", move || session.run());
+            let _ = lumit_render::drawing_thread::start("lumit-viewer", move || {
+                session.run();
+                std::thread::sleep(REST_AFTER);
+                rest();
+            });
             return;
         }
         match mailbox.try_send(session) {
@@ -180,8 +203,17 @@ pub(super) fn schedule(
     let (tx, rx) = sync_channel::<Session>(1);
     match lumit_render::drawing_thread::start("lumit-viewer", move || {
         session.run();
-        while let Ok(next) = rx.recv() {
-            next.run()
+        loop {
+            let next = rx.recv_timeout(REST_AFTER).or_else(|why| {
+                if why == RecvTimeoutError::Timeout {
+                    rest();
+                }
+                rx.recv()
+            });
+            match next {
+                Ok(next) => next.run(),
+                Err(_) => break,
+            }
         }
     }) {
         Ok(_) => *owner = Some((id, tx)),

@@ -56,6 +56,56 @@ fn a_still_is_written_under_the_name_it_was_given() {
 }
 
 #[test]
+fn what_has_an_exports_name_is_always_whole() {
+    let (doc, comp) = solid_doc(32, 16);
+    let dir = tempfile::tempdir().unwrap();
+    let whole = |file: &[u8]| match file {
+        [b'G', b'I', b'F', .., end] => *end == b';',
+        [b'R', b'I', b'F', b'F', a, b, c, d, rest @ ..] => {
+            u32::from_le_bytes([*a, *b, *c, *d]) as usize == rest.len()
+        }
+        _ => file == b"the finished export",
+    };
+    'formats: for (format, name) in [
+        (ExportFormat::Gif, "shot.gif"),
+        (ExportFormat::Webp { lossless: false }, "shot.webp"),
+    ] {
+        let out = dir.path().join(name);
+        for stop in [true, false] {
+            std::fs::write(&out, b"the finished export").unwrap();
+            let made = spec(format, 32, 16);
+            let handle = start(Arc::clone(&doc), comp, Vec::new(), out.clone(), made);
+            let done = loop {
+                let event = handle.events.recv().unwrap();
+                match std::fs::read(&out) {
+                    Ok(there) => assert!(whole(&there), "{name}: {} bytes", there.len()),
+                    Err(e) => assert_ne!(e.kind(), std::io::ErrorKind::NotFound, "{name}"),
+                }
+                match event {
+                    ExportEvent::Encoder(_) if stop => handle.cancel(),
+                    ExportEvent::Failed(e) if e == "cancelled" => break false,
+                    ExportEvent::Failed(e) if e.starts_with("export renderer:") => {
+                        lumit_gpu::no_adapter();
+                        return;
+                    }
+                    ExportEvent::Failed(e) if e.contains("in this FFmpeg build") => {
+                        eprintln!("skipped {name}: {e}");
+                        continue 'formats;
+                    }
+                    ExportEvent::Failed(e) => panic!("{name}: {e}"),
+                    ExportEvent::Done(_) => break true,
+                    _ => {}
+                }
+            };
+            assert_eq!(done, !stop);
+            let kept = std::fs::read(&out).unwrap() == b"the finished export";
+            assert_eq!(kept, stop, "{name}");
+        }
+        assert!(names(dir.path()).iter().all(|n| n.starts_with("shot.")));
+    }
+}
+
+#[test]
 fn stems_alone_leave_the_file_they_are_named_after() {
     let (doc, id) = solid_doc(32, 16);
     let mut doc = Document::clone(&doc);

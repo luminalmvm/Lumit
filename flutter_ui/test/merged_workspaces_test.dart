@@ -352,7 +352,7 @@ void main() {
       settings['dock'] = theirs;
       (settings['preset_docks'] as _Json).remove('effects');
     });
-    final blocked = Directory('${Workspace.userWorkspaceFile('Effects').path}.next')
+    final blocked = Directory('${Workspace.userWorkspaceFile('Effects').path}.$pid.next')
       ..createSync();
     final w = load();
     expect(_places(w.dock), _places(theirs));
@@ -464,7 +464,7 @@ void main() {
 
   test('one that can\'t be written is tried again', () {
     final (load, settings) = _from('0.12.1', 'arranged');
-    final blocked = Directory('${Workspace.userWorkspaceFile('Effects').path}.next')
+    final blocked = Directory('${Workspace.userWorkspaceFile('Effects').path}.$pid.next')
       ..createSync();
     final w = load();
     final effects = _places((settings['preset_docks'] as _Json)['effects']);
