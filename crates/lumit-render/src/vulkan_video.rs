@@ -128,6 +128,9 @@ pub fn media_device(ctx: &GpuContext) -> Result<renderer_device::MediaDevice, Me
 }
 
 #[cfg(test)]
+mod every_clip;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use lumit_media::decode::vulkan::{colour::VulkanColour, VulkanVideoDecoder};
