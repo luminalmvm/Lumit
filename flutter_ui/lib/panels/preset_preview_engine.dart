@@ -48,17 +48,22 @@ extension PreviewType on LibraryPreset {
         : (position * 59).round();
   }
 
-  int get posterFrame {
+  int posterFrame(String text) {
     final t = template;
     if (t != null) {
       return t.posterFrame
           .clamp(0, math.max(0, (t.seconds * t.framesPerSecond).round() - 1));
     }
     if (!usesText) return sampleFrame(.5);
+    if (captionWords == 1) {
+      final words = text.isEmpty ? 2 : text.split(' ').length;
+      return (60 / words).ceil() - 1;
+    }
     final style = CaptionStyle.values.asNameMap()[data?['caption']];
     return sampleFrame(switch (style) {
       CaptionStyle.reveal => .28,
-      CaptionStyle.pop || CaptionStyle.karaoke => .5,
+      CaptionStyle.pop => .58,
+      CaptionStyle.karaoke => .5,
       CaptionStyle.wordBox => .44,
       _ => .75,
     });
@@ -88,7 +93,7 @@ class PresetSample {
     final path = item.path;
     final stat = path == null ? null : await File(path).stat();
     return jsonEncode([
-      item.usesText ? 12 : 8,
+      item.usesText ? 13 : 8,
       if (item.usesText && text.isNotEmpty) {'text': text},
       item.id,
       item.data,

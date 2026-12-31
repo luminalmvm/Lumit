@@ -478,7 +478,7 @@ class _PresetPreviewState extends State<_PresetPreview> {
       if (picture == null && !_model) {
         embedded = false;
         final sample = _sample ??= PresetSample(p, edge, text: text);
-        picture = await sample.image(frame < 0 ? p.posterFrame : frame);
+        picture = await sample.image(frame < 0 ? p.posterFrame(text) : frame);
         _curve = sample.curve;
         _graph = sample.graph;
       }
