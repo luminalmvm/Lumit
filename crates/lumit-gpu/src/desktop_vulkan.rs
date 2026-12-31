@@ -37,6 +37,22 @@ fn vulkan_encoding(windows: bool, vendor: u32) -> bool {
     !(windows && vendor == AMD)
 }
 
+fn misorders_references(
+    card: &vk::PhysicalDeviceProperties,
+    codec: vk::VideoCodecOperationFlagsKHR,
+) -> bool {
+    let driver = card.driver_version;
+    let version = (driver >> 22, (driver >> 14) & 0xff, (driver >> 6) & 0xff);
+    let av1_works = if cfg!(windows) {
+        (621, 61, 0)
+    } else {
+        (621, 73, 4)
+    };
+    card.vendor_id == NVIDIA
+        && (codec == vk::VideoCodecOperationFlagsKHR::DECODE_H264
+            || codec == vk::VideoCodecOperationFlagsKHR::DECODE_AV1 && version < av1_works)
+}
+
 pub(crate) fn open(
     adapter: &wgpu::Adapter,
     descriptor: &wgpu::DeviceDescriptor<'_>,
@@ -137,11 +153,8 @@ pub(crate) fn open(
                 ),
             ];
             let mut operations = vk::VideoCodecOperationFlagsKHR::empty();
-            let misorders_references = |codec| {
-                props.vendor_id == NVIDIA && codec == vk::VideoCodecOperationFlagsKHR::DECODE_H264
-            };
             for (name, codec) in codecs {
-                if has_video && supports(name) && !misorders_references(codec) {
+                if has_video && supports(name) && !misorders_references(&props, codec) {
                     if !extensions.contains(&name) {
                         extensions.push(name);
                     }
@@ -469,5 +482,21 @@ mod tests {
             assert!(vulkan_encoding(true, vendor));
             assert!(vulkan_encoding(false, vendor));
         }
+    }
+
+    #[test]
+    fn nvidia_reads_av1_through_vulkan_only_once_its_driver_is_fixed() {
+        let card = |vendor_id, major: u32, minor: u32, patch: u32| vk::PhysicalDeviceProperties {
+            vendor_id,
+            driver_version: major << 22 | minor << 14 | patch << 6,
+            ..Default::default()
+        };
+        let av1 = vk::VideoCodecOperationFlagsKHR::DECODE_AV1;
+        assert!(misorders_references(&card(NVIDIA, 617, 14, 0), av1));
+        assert!(misorders_references(&card(NVIDIA, 621, 60, 0), av1));
+        assert!(!misorders_references(&card(NVIDIA, 621, 73, 4), av1));
+        assert!(!misorders_references(&card(AMD, 1, 0, 0), av1));
+        let hevc = vk::VideoCodecOperationFlagsKHR::DECODE_H265;
+        assert!(!misorders_references(&card(NVIDIA, 617, 14, 0), hevc));
     }
 }
