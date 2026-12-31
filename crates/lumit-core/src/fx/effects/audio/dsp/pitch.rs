@@ -8,13 +8,6 @@ const ARRIVING_GAIN: f32 = 3.0;
 
 const UNWIND_PER_HOP: f32 = PI / 24.0;
 
-const RESONANCE_BAND: usize = 16;
-const RESONANCE_BANDS: usize = 32;
-
-const HISS_FROM_BIN: usize = 64;
-const HISS_BAND: usize = 32;
-const HISS_FLATNESS: (f32, f32) = (0.3, 0.5);
-
 pub struct PitchShifter {
     frames: Framer,
     shift: Shift,
@@ -87,7 +80,6 @@ struct Shift {
     power: Vec<f32>,
     last_power: Vec<f32>,
     turn: Vec<f32>,
-    hiss: Vec<f32>,
     attack: bool,
     active: bool,
 }
@@ -104,7 +96,6 @@ impl Shift {
             power: vec![0.0; bins],
             last_power: vec![0.0; bins],
             turn: vec![0.0; bins],
-            hiss: vec![0.0; bins.saturating_sub(HISS_FROM_BIN).div_ceil(HISS_BAND)],
             attack: false,
             fft,
             active,
@@ -122,7 +113,6 @@ impl Shift {
         for ((power, l), r) in self.power.iter_mut().zip(&self.bins[0]).zip(&self.bins[1]) {
             *power = l.norm_sqr() + r.norm_sqr();
         }
-        let resonances = Resonances::new(&self.power, change);
         let loudest = self.power.iter().copied().fold(0.0, f32::max);
         let floor = (loudest * 1e-8).max(1e-18);
 
@@ -139,7 +129,7 @@ impl Shift {
             let over_last = k == 0 || p > self.power[k - 1];
             if p > floor && over_last && p >= self.power[k + 1] {
                 if let Some(before) = peak {
-                    self.carry(start..lowest, before, change, &resonances);
+                    self.carry(start..lowest, before, change);
                     start = lowest;
                 }
                 peak = Some(k);
@@ -147,13 +137,8 @@ impl Shift {
             }
         }
         match peak {
-            Some(last) => self.carry(start..end, last, change, &resonances),
+            Some(last) => self.carry(start..end, last, change),
             None => self.turn.fill(0.0),
-        }
-        if resonances.amount > 0.0 {
-            self.keep_hiss(resonances.amount);
-        } else {
-            self.hiss.fill(0.0);
         }
         for (out, frame) in self.out.iter_mut().zip(channels) {
             self.fft.inverse(out, frame);
@@ -169,30 +154,31 @@ impl Shift {
         }
     }
 
-    fn carry(
-        &mut self,
-        region: std::ops::Range<usize>,
-        k: usize,
-        change: f32,
-        resonances: &Resonances,
-    ) {
+    fn carry(&mut self, region: std::ops::Range<usize>, k: usize, change: f32) {
         let delta = if k == 0 {
             0.0
         } else {
             (k as f32 + self.off_centre(k)) * change
         };
+        let late = (self.attack && k > 0 && change != 0.0)
+            .then(|| self.arriving(region.clone()))
+            .flatten();
         let turn = if k == 0 {
             0.0
         } else if change == 0.0 {
             let left = self.turn[k];
             left - left.clamp(-UNWIND_PER_HOP, UNWIND_PER_HOP)
-        } else if let Some(late) = self.attack.then(|| self.arriving(region.clone())).flatten() {
+        } else if let Some(late) = late {
             -TAU * delta * late
         } else {
             self.turn[k] + FRAC_PI_2 * delta
         };
         let turn = turn - TAU * (turn / TAU).round();
         self.turn[region.clone()].fill(turn);
+        if let (Some(late), true) = (late, change > 0.0) {
+            self.spread(region, 1.0 + change, late + 0.5);
+            return;
+        }
         let by = delta.round() as isize;
         let target = k as isize + by;
         let top = self.power.len() as isize - 1;
@@ -200,12 +186,27 @@ impl Shift {
             return;
         }
         let half_turn = if by % 2 == 0 { 0.0 } else { PI };
-        let rotation = C::from_polar(resonances.gain(k, target as usize), turn + half_turn);
+        let rotation = C::cis(turn + half_turn);
         let from = region.start.max(usize::try_from(-by).unwrap_or(0));
         let until = region.end.min(usize::try_from(top - by).unwrap_or(0));
         for (out, bins) in self.out.iter_mut().zip(&self.bins) {
             for i in from..until {
                 out[i.wrapping_add_signed(by)] += bins[i] * rotation;
+            }
+        }
+    }
+
+    fn spread(&mut self, region: std::ops::Range<usize>, ratio: f32, at: f32) {
+        let last = self.power.len() - 1;
+        let moved = |k: usize| ((k as f32 * ratio).ceil() as usize).min(last);
+        let step = C::cis(TAU * at);
+        for target in moved(region.start)..moved(region.end) {
+            let from = target as f32 / ratio;
+            let i = from as usize;
+            let part = from - i as f32;
+            let rotation = C::cis(-TAU * at * (target - i) as f32);
+            for (out, bins) in self.out.iter_mut().zip(&self.bins) {
+                out[target] += (bins[i] * (1.0 - part) + bins[i + 1] * step * part) * rotation;
             }
         }
     }
@@ -247,110 +248,6 @@ impl Shift {
             }
         }
         Some(-(-slope).arg() / TAU)
-    }
-
-    fn keep_hiss(&mut self, amount: f32) {
-        let (none, all) = HISS_FLATNESS;
-        for (held, band) in self
-            .hiss
-            .iter_mut()
-            .zip(self.power[HISS_FROM_BIN..].chunks(HISS_BAND))
-        {
-            let count = band.len() as f32;
-            let mean = band.iter().sum::<f32>() / count + 1e-18;
-            let logs = band.iter().map(|p| (p / mean + 1e-9).ln()).sum::<f32>() / count;
-            let hiss = ((logs.exp() - none) / (all - none)).clamp(0.0, 1.0);
-            *held += (hiss - *held) * 0.5;
-        }
-        for k in HISS_FROM_BIN..self.power.len() {
-            let x = (k - HISS_FROM_BIN) as f32 / HISS_BAND as f32 - 0.5;
-            let i = x.max(0.0) as usize;
-            let next = (i + 1).min(self.hiss.len() - 1);
-            let f = (x - i as f32).max(0.0);
-            let hiss = self.hiss[i] * (1.0 - f) + self.hiss[next] * f;
-            let kept = amount * hiss * ((k - HISS_FROM_BIN) as f32 / HISS_FROM_BIN as f32).min(1.0);
-            let moved = 1.0 - kept;
-            let level = 1.0 / (kept * kept + moved * moved).sqrt();
-            for (out, bins) in self.out.iter_mut().zip(&self.bins) {
-                out[k] = (out[k] * moved + bins[k] * kept) * level;
-            }
-        }
-    }
-}
-
-struct Resonances {
-    levels: [f32; RESONANCE_BANDS],
-    amount: f32,
-    level: f32,
-}
-
-impl Resonances {
-    fn new(power: &[f32], change: f32) -> Self {
-        let mut raw = [0.0_f32; RESONANCE_BANDS];
-        let mut levels = raw;
-        let amount = if change < 0.0 {
-            (-change - 0.25) * 4.0
-        } else {
-            (change - 0.35) / 0.65
-        };
-        let mut amount = amount.clamp(0.0, 1.0);
-        if amount > 0.0 {
-            let mut total = 0.0;
-            let mut strongest = 0.0_f32;
-            let mut last = 0.0;
-            for (slot, band) in raw.iter_mut().zip(power.chunks(RESONANCE_BAND)) {
-                let energy = band.iter().sum::<f32>();
-                total += energy;
-                strongest = strongest.max(energy + last);
-                last = energy;
-                *slot = energy.sqrt();
-            }
-            amount *= ((1.0 - strongest / total.max(1e-14)) * 12.0).clamp(0.0, 1.0);
-            if total < 1e-14 {
-                amount = 0.0;
-            }
-            for (i, level) in levels.iter_mut().enumerate() {
-                *level = 0.6 * raw[i]
-                    + 0.2 * (raw[i.saturating_sub(1)] + raw[(i + 1).min(RESONANCE_BANDS - 1)])
-                    + 0.003 * total.sqrt();
-            }
-        }
-        let mut held = Self {
-            levels,
-            amount,
-            level: 1.0,
-        };
-        if amount > 0.0 {
-            let (mut came, mut goes) = (0.0, 0.0);
-            for (i, energy) in raw.iter().map(|level| level * level).enumerate() {
-                let k = i * RESONANCE_BAND + RESONANCE_BAND / 2;
-                let to = (k as f32 * (1.0 + change)) as usize;
-                if to < power.len() {
-                    came += energy;
-                    goes += energy * held.gain(k, to).powi(2);
-                }
-            }
-            held.level = (came / goes.max(1e-14)).sqrt().clamp(0.5, 2.0);
-        }
-        held
-    }
-
-    fn at(&self, k: usize) -> f32 {
-        let x = k.saturating_sub(RESONANCE_BAND / 2);
-        let i = x / RESONANCE_BAND;
-        let f = (x % RESONANCE_BAND) as f32 / RESONANCE_BAND as f32;
-        self.levels[i] * (1.0 - f) + self.levels[i + 1] * f
-    }
-
-    fn gain(&self, k: usize, to: usize) -> f32 {
-        if self.amount == 0.0 {
-            return 1.0;
-        }
-        if k.max(to) >= RESONANCE_BAND * (RESONANCE_BANDS - 1) {
-            return self.level;
-        }
-        let ratio = (self.at(to) / self.at(k)).clamp(0.35, 2.4);
-        self.level * (1.0 + self.amount * (ratio - 1.0))
     }
 }
 
@@ -412,6 +309,49 @@ mod tests {
             }
             let mean = heard.iter().map(|x| f64::from(*x)).sum::<f64>() / heard.len() as f64;
             assert!((mean - 0.05).abs() < 0.002, "{semitones}: {mean}");
+        }
+    }
+
+    #[test]
+    fn breath_moves_as_far_as_the_voice() {
+        let mut seed = 1_u32;
+        let mut last = [0.0_f64; 2];
+        let input: Vec<f32> = (0..RATE as usize)
+            .flat_map(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let white = f64::from(seed) / f64::from(u32::MAX) - 0.5;
+                let now = white + 1.7 * last[0] - 0.9 * last[1];
+                last = [now, last[0]];
+                [(now * 0.1) as f32; 2]
+            })
+            .collect();
+        let crossings = |samples: &[f32]| {
+            let turns = samples
+                .windows(3)
+                .step_by(2)
+                .filter(|x| (x[0] < 0.0) != (x[2] < 0.0));
+            turns.count() as f64
+        };
+        let before = crossings(&input);
+        for semitones in [-12.0, 7.0, 12.0] {
+            let by = (crossings(&moved(&input, |_| semitones)) / before).log2() * 12.0;
+            assert!((by - semitones).abs() < 1.5, "{semitones} moved it {by}");
+        }
+    }
+
+    #[test]
+    fn a_click_an_octave_up_stays_sharp() {
+        let mut input = vec![0.0; RATE as usize];
+        let hits = [12_344, 30_720, 41_000];
+        for hit in hits {
+            input[hit..hit + 2].fill(0.8);
+        }
+        let out = moved(&input, |_| 12.0);
+        for hit in hits {
+            let energy =
+                |reach: usize| -> f32 { out[hit - reach..hit + reach].iter().map(|x| x * x).sum() };
+            let sharp = energy(240) / energy(4_000);
+            assert!(sharp > 0.9, "{hit}: {sharp}");
         }
     }
 
