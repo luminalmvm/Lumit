@@ -14,7 +14,9 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
+import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
+import 'effect_param_row_frb.dart' show instanceParameters;
 import 'shader_editor.dart' show InstanceHome, editExpressionOn;
 
 enum DriveKind { wiggle, audioLevel, beatTrigger, colourCycle, expression }
@@ -65,6 +67,7 @@ bool stageDrive({
   double? outLow,
   double? outHigh,
   bool colour = false,
+  UuidValue? ears,
 }) {
   final BridgeLayerGraph graph;
   final drivers = <BridgeEffectInstance>[];
@@ -75,8 +78,8 @@ bool stageDrive({
     return d;
   }
 
-  BridgeOutputRef out(BridgeEffectInstance from, String port) =>
-      BridgeOutputRef.driver(node: from.id(), port: port);
+  BridgeOutputRef out(UuidValue from, String port) =>
+      BridgeOutputRef.driver(node: from, port: port);
   BridgeInputRef into(BridgeEffectInstance to, String port) =>
       BridgeInputRef.param(node: BridgeNodeRef.driver(to.id()), port: port);
   BridgeEffectValue number(double v) =>
@@ -94,15 +97,20 @@ bool stageDrive({
         add.setValue(id: 'operation', value: const BridgeEffectValue.choice(0));
         add.setValue(id: 'b', value: number(current));
         edges
-          ..add(BridgeGraphEdge(from: out(wiggle, 'value'), to: into(add, 'a')))
-          ..add(BridgeGraphEdge(from: out(add, 'value'), to: target));
+          ..add(BridgeGraphEdge(from: out(wiggle.id(), 'value'), to: into(add, 'a')))
+          ..add(BridgeGraphEdge(from: out(add.id(), 'value'), to: target));
       case DriveKind.audioLevel:
       case DriveKind.beatTrigger:
-        final ears = mint(kind == DriveKind.audioLevel ? 'audio_level' : 'beat_trigger');
-        if (listenTo != null) {
-          ears.setValue(id: 'audio', value: BridgeEffectValue.layer(listenTo));
-          ears.setValue(
-              id: 'source', value: const BridgeEffectValue.choice(_sourceLayer));
+        if (ears == null) {
+          final made = mint(
+              kind == DriveKind.audioLevel ? 'audio_level' : 'beat_trigger');
+          if (listenTo != null) {
+            made.setValue(id: 'audio', value: BridgeEffectValue.layer(listenTo));
+            made.setValue(
+                id: 'source',
+                value: const BridgeEffectValue.choice(_sourceLayer));
+          }
+          ears = made.id();
         }
         final remap = mint('remap');
         if (kind == DriveKind.audioLevel) {
@@ -120,18 +128,18 @@ bool stageDrive({
             to: into(remap, 'value')));
         if (kind == DriveKind.audioLevel) {
           final smooth = mint('smooth');
-          edges.add(BridgeGraphEdge(from: out(remap, 'value'), to: into(smooth, 'value')));
+          edges.add(BridgeGraphEdge(from: out(remap.id(), 'value'), to: into(smooth, 'value')));
           last = smooth;
           fromPort = 'value';
         }
-        edges.add(BridgeGraphEdge(from: out(last, fromPort), to: target));
+        edges.add(BridgeGraphEdge(from: out(last.id(), fromPort), to: target));
       case DriveKind.colourCycle:
         final cycle = mint('colour_cycle');
-        edges.add(BridgeGraphEdge(from: out(cycle, 'colour'), to: target));
+        edges.add(BridgeGraphEdge(from: out(cycle.id(), 'colour'), to: target));
       case DriveKind.expression:
         final expression = mint('expression');
         edges.add(BridgeGraphEdge(
-            from: out(expression, colour ? 'colour' : 'value'), to: target));
+            from: out(expression.id(), colour ? 'colour' : 'value'), to: target));
     }
     final kept = [...graph.wiring.edges]..removeWhere((e) => e.to == target);
     layer.setGraph(
@@ -200,34 +208,379 @@ bool removeDriveFrom(LayerReference layer, BridgeInputRef target) {
         }
       }
     }
-    bool kept(BridgeNodeRef n) =>
-        n is! BridgeNodeRef_Driver || !gone.contains(n.field0);
-    layer.setGraph(
-      drivers: [
-        for (final d in layer.getGraphDrivers())
-          if (!gone.contains(d.id())) d,
+    _commit(layer, graph.wiring, edges, gone: gone);
+  } catch (_) {
+    return false;
+  }
+  return true;
+}
+
+void _commit(LayerReference layer, BridgeGraphWiring now,
+    List<BridgeGraphEdge> edges,
+    {Set<UuidValue> gone = const {}, (UuidValue, double, double)? range}) {
+  bool kept(BridgeNodeRef n) =>
+      n is! BridgeNodeRef_Driver || !gone.contains(n.field0);
+  final drivers = [
+    for (final d in layer.getGraphDrivers())
+      if (!gone.contains(d.id())) d,
+  ];
+  if (range case (final remap, final low, final high)) {
+    for (final d in drivers) {
+      if (d.id() != remap) continue;
+      for (final (id, v) in [('out_low', low), ('out_high', high)]) {
+        d.setValue(id: id, value: BridgeEffectValue.float(BridgeScalar.static_(v)));
+      }
+    }
+  }
+  layer.setGraph(
+    drivers: drivers,
+    wiring: BridgeGraphWiring(
+      edges: edges,
+      layout: [for (final p in now.layout) if (kept(p.node)) p],
+      exposed: [for (final n in now.exposed) if (kept(n)) n],
+      groups: [
+        for (final g in now.groups)
+          if (g.members.any(kept))
+            BridgeNodeGroup(
+              name: g.name,
+              colour: g.colour,
+              members: [for (final m in g.members) if (kept(m)) m],
+            ),
       ],
-      wiring: BridgeGraphWiring(
-        edges: edges,
-        layout: [for (final p in graph.wiring.layout) if (kept(p.node)) p],
-        exposed: [for (final n in graph.wiring.exposed) if (kept(n)) n],
-        groups: [
-          for (final g in graph.wiring.groups)
-            if (g.members.any(kept))
-              BridgeNodeGroup(
-                name: g.name,
-                colour: g.colour,
-                members: [for (final m in g.members) if (kept(m)) m],
+      outUnwired: now.outUnwired,
+    ),
+  );
+}
+
+typedef DriverEnd = ({BridgeGraphEdge wire, String label});
+typedef DriverTarget = ({
+  BridgeInputRef to,
+  String box,
+  String row,
+  bool driven,
+});
+typedef _RowRange = ({double low, double high, double start});
+
+const passingDrivers = {'remap', 'smooth'};
+
+Map<UuidValue, List<DriverEnd>> driverEnds(BridgeLayerGraph graph) {
+  final names = _boxNames(graph);
+  Iterable<DriverEnd> from(UuidValue driver, Set<UuidValue> seen) sync* {
+    if (!seen.add(driver)) return;
+    for (final wire in graph.wiring.edges) {
+      if (!_leaves(wire.from, driver)) continue;
+      if (_passedTo(graph, wire.to) case final next?) {
+        yield* from(next, seen);
+      } else if (wire.to case BridgeInputRef_Param(:final node, :final port)) {
+        final row =
+            _box(graph, node)?.inputs.where((p) => p.id == port).firstOrNull;
+        yield (
+          wire: wire,
+          label: '${names[node]} › ${engineLabel(row?.label ?? port)}',
+        );
+      }
+    }
+  }
+
+  return {
+    for (final n in graph.nodes)
+      if (n.node case BridgeNodeRef_Driver(:final field0))
+        field0: [...from(field0, {})],
+  };
+}
+
+Map<UuidValue, UuidValue> driverHosts(BridgeLayerGraph graph) {
+  UuidValue? fedBy(UuidValue id, [int hops = 0]) {
+    final node = BridgeNodeRef.driver(id);
+    if (hops > graph.nodes.length ||
+        !passingDrivers.contains(_box(graph, node)?.matchName)) {
+      return hops == 0 ? null : id;
+    }
+    return switch (
+        wiredInto(graph, BridgeInputRef.param(node: node, port: 'value'))) {
+      BridgeOutputRef_Driver(node: final from) => fedBy(from, hops + 1),
+      _ => null,
+    };
+  }
+
+  return {
+    for (final n in graph.nodes)
+      if (n.node case BridgeNodeRef_Driver(:final field0))
+        if (fedBy(field0) case final host?) field0: host,
+  };
+}
+
+List<DriverTarget> driverTargets(BridgeLayerGraph graph, UuidValue driver,
+    BridgeGraphEdge? wire, Set<String> hiddenRows) {
+  final tail = _box(graph, BridgeNodeRef.driver(_tailOf(graph, driver, wire)));
+  if (tail == null) return const [];
+  final heard = {tail.node};
+  for (var grew = true; grew;) {
+    final before = heard.length;
+    for (final e in graph.wiring.edges) {
+      if (heard.contains(_into(e.to))) heard.add(_outOf(e.from));
+    }
+    grew = heard.length > before;
+  }
+  final types = {for (final o in tail.outputs) o.portType};
+  final names = _boxNames(graph);
+  return [
+    for (final n in graph.nodes)
+      if (!heard.contains(n.node))
+        for (final p in n.inputs)
+          if (types.contains(p.portType) &&
+              (n.node is! BridgeNodeRef_Out || p.id == 'volume') &&
+              (wire?.to == BridgeInputRef.param(node: n.node, port: p.id) ||
+                  !hiddenRows.contains('${_idOf(n.node)}/${p.id}')))
+            if (BridgeInputRef.param(node: n.node, port: p.id) case final to)
+              (
+                to: to,
+                box: names[n.node]!,
+                row: engineLabel(p.label),
+                driven: p.wired && to != wire?.to,
               ),
-        ],
-        outUnwired: graph.wiring.outUnwired,
-      ),
+  ];
+}
+
+bool driveTo({
+  required LayerReference layer,
+  required UuidValue driver,
+  required BridgeGraphEdge? wire,
+  required BridgeInputRef? to,
+  required double Function(BridgeScalar) read,
+}) {
+  try {
+    final graph = layer.getGraph();
+    final edges = [
+      for (final e in graph.wiring.edges)
+        if (e != wire && e.to != to) e,
+    ];
+    if (to == null) {
+      final gone = <UuidValue>{};
+      var from = wire?.from;
+      while (from is BridgeOutputRef_Driver) {
+        final id = from.node;
+        final on = BridgeNodeRef.driver(id);
+        if (id == driver ||
+            !passingDrivers.contains(_box(graph, on)?.matchName) ||
+            edges.any((e) => _leaves(e.from, id))) {
+          break;
+        }
+        gone.add(id);
+        from = wiredInto(graph, BridgeInputRef.param(node: on, port: 'value'));
+        edges.removeWhere((e) => _lands(e.to, on));
+      }
+      _commit(layer, graph.wiring, edges, gone: gone);
+      return true;
+    }
+    final tail = _box(graph, BridgeNodeRef.driver(_tailOf(graph, driver, wire)))!;
+    final type = switch (to) {
+      BridgeInputRef_Param(:final node, :final port) =>
+        _box(graph, node)!.inputs.firstWhere((p) => p.id == port).portType,
+      _ => null,
+    };
+    final range = _rangeOf(layer, to, read);
+    final kind = switch (tail.matchName) {
+      'audio_level' => DriveKind.audioLevel,
+      'beat_trigger' => DriveKind.beatTrigger,
+      _ => null,
+    };
+    if (kind != null && wire == null && type == BridgePortType.number) {
+      return stageDrive(
+        layer: layer,
+        target: to,
+        kind: kind,
+        current: range.start,
+        low: range.low,
+        high: range.high,
+        ears: _idOf(tail.node),
+      );
+    }
+    final ports = [
+      for (final o in tail.outputs)
+        if (o.portType == type) o.id,
+    ];
+    final held = switch (wire?.from) {
+      BridgeOutputRef_Driver(:final port) when ports.contains(port) => port,
+      _ => ports.first,
+    };
+    final from = BridgeOutputRef.driver(node: _idOf(tail.node)!, port: held);
+    _commit(
+      layer,
+      graph.wiring,
+      [...edges, BridgeGraphEdge(from: from, to: to)],
+      range: _refitted(layer, graph, from,
+          wire == null ? null : _rangeOf(layer, wire.to, read), range),
     );
   } catch (_) {
     return false;
   }
   return true;
 }
+
+void addDriver(LayerReference layer, String name) => layer.setGraph(
+      drivers: [...layer.getGraphDrivers(), layer.newDriver(name: name)],
+      wiring: layer.getGraph().wiring,
+    );
+
+bool removeDriver(LayerReference layer, UuidValue driver) {
+  try {
+    final graph = layer.getGraph();
+    final on = BridgeNodeRef.driver(driver);
+    final feed = passingDrivers.contains(_box(graph, on)?.matchName)
+        ? wiredInto(graph, BridgeInputRef.param(node: on, port: 'value'))
+        : null;
+    final gone = {driver};
+    for (final pending = [if (feed == null) driver]; pending.isNotEmpty;) {
+      final at = pending.removeLast();
+      for (final e in graph.wiring.edges) {
+        if (!_leaves(e.from, at)) continue;
+        if (_passedTo(graph, e.to) case final next? when gone.add(next)) {
+          pending.add(next);
+        }
+      }
+    }
+    _commit(
+      layer,
+      graph.wiring,
+      [
+        for (final e in graph.wiring.edges)
+          if (!gone.any((id) => _lands(e.to, BridgeNodeRef.driver(id))))
+            if (!gone.any((id) => _leaves(e.from, id)))
+              e
+            else if (feed != null)
+              BridgeGraphEdge(from: feed, to: e.to),
+      ],
+      gone: gone,
+    );
+  } catch (_) {
+    return false;
+  }
+  return true;
+}
+
+BridgeGraphNode? _box(BridgeLayerGraph graph, BridgeNodeRef node) =>
+    graph.nodes.where((n) => n.node == node).firstOrNull;
+
+Map<BridgeNodeRef, String> _boxNames(BridgeLayerGraph graph) {
+  final seen = <String, int>{};
+  return {
+    for (final n in graph.nodes)
+      if (n.customName ?? engineLabel(n.label) case final name)
+        n.node: switch (seen.update(name, (at) => at + 1, ifAbsent: () => 1)) {
+          1 => name,
+          final at => '$name $at',
+        },
+  };
+}
+
+UuidValue? _passedTo(BridgeLayerGraph graph, BridgeInputRef to) => switch (to) {
+      BridgeInputRef_Param(
+        node: final BridgeNodeRef_Driver on,
+        port: 'value'
+      )
+          when passingDrivers.contains(_box(graph, on)?.matchName) =>
+        on.field0,
+      _ => null,
+    };
+
+UuidValue _tailOf(
+    BridgeLayerGraph graph, UuidValue driver, BridgeGraphEdge? wire) {
+  if (wire?.from case BridgeOutputRef_Driver(:final node)) return node;
+  var at = driver;
+  for (final _ in graph.nodes) {
+    at = graph.wiring.edges
+            .where((e) => _leaves(e.from, at))
+            .map((e) => _passedTo(graph, e.to))
+            .nonNulls
+            .firstOrNull ??
+        at;
+  }
+  return at;
+}
+
+_RowRange _rangeOf(LayerReference layer, BridgeInputRef to,
+    double Function(BridgeScalar) read) {
+  if (to case BridgeInputRef_Param(:final node, :final port)) {
+    final stack = switch (node) {
+      BridgeNodeRef_Effect() => layer.getEffects(),
+      BridgeNodeRef_Driver() => layer.getGraphDrivers(),
+      _ => const <BridgeEffectInstance>[],
+    };
+    for (final instance in stack) {
+      if (instance.id() != _idOf(node)) continue;
+      final info = instance.getInfo();
+      final row = instanceParameters(info).where((p) => p.id == port).firstOrNull;
+      if (row == null) break;
+      final (low, high) = driveRange(row.kind);
+      final rest = switch (instance.getValue(id: port)) {
+        BridgeEffectValue_Float(:final field0) => read(field0),
+        _ => low,
+      };
+      return (low: low, high: high, start: rest < high ? rest : low);
+    }
+  }
+  return (low: 0, high: 100, start: 0);
+}
+
+(UuidValue, double, double)? _refitted(
+    LayerReference layer,
+    BridgeLayerGraph graph,
+    BridgeOutputRef from,
+    _RowRange? was,
+    _RowRange now) {
+  BridgeOutputRef? at = from;
+  while (at is BridgeOutputRef_Driver) {
+    final id = at.node;
+    final box = _box(graph, BridgeNodeRef.driver(id));
+    if (!passingDrivers.contains(box?.matchName) ||
+        graph.wiring.edges.where((e) => _leaves(e.from, id)).length > 1) {
+      return null;
+    }
+    if (box!.matchName == 'smooth') {
+      at = wiredInto(graph, BridgeInputRef.param(node: box.node, port: 'value'));
+      continue;
+    }
+    final remap = layer.getGraphDrivers().firstWhere((d) => d.id() == id);
+    double? moved(String row) {
+      final held = switch (remap.getValue(id: row)) {
+        BridgeEffectValue_Float(field0: BridgeScalar_Static(:final field0)) =>
+          field0,
+        _ => null,
+      };
+      if (held == null || was == null || was.high == was.low) return null;
+      if (held == was.start) return now.start;
+      final share = (held - was.low) / (was.high - was.low);
+      return double.parse(
+          (now.low + share * (now.high - now.low)).toStringAsFixed(4));
+    }
+
+    if (was == null) return (id, now.start, now.high);
+    final (low, high) = (moved('out_low'), moved('out_high'));
+    return low == null || high == null ? null : (id, low, high);
+  }
+  return null;
+}
+
+UuidValue? _idOf(BridgeNodeRef node) => switch (node) {
+      BridgeNodeRef_Effect(:final field0) => field0,
+      BridgeNodeRef_Driver(:final field0) => field0,
+      _ => null,
+    };
+
+BridgeNodeRef _into(BridgeInputRef to) => switch (to) {
+      BridgeInputRef_Param(:final node) => node,
+      BridgeInputRef_Matte(:final effect) => BridgeNodeRef.effect(effect),
+    };
+
+BridgeNodeRef _outOf(BridgeOutputRef from) => switch (from) {
+      BridgeOutputRef_Driver(:final node) => BridgeNodeRef.driver(node),
+      BridgeOutputRef_SourceMatte() => const BridgeNodeRef.source(),
+      BridgeOutputRef_EffectData(:final effect) ||
+      BridgeOutputRef_EffectOutput(:final effect) ||
+      BridgeOutputRef_EffectKey(:final effect) =>
+        BridgeNodeRef.effect(effect),
+    };
 
 bool _lands(BridgeInputRef to, BridgeNodeRef on) => switch (to) {
       BridgeInputRef_Param(:final node) => node == on,

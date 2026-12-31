@@ -195,6 +195,8 @@ class HouseProgressBar extends StatelessWidget {
 
   final bool sheen;
 
+  final Color? colour;
+
   const HouseProgressBar({
     super.key,
     required this.fraction,
@@ -202,6 +204,7 @@ class HouseProgressBar extends StatelessWidget {
     this.eased = true,
     this.pro = false,
     this.sheen = true,
+    this.colour,
   });
 
   @override
@@ -237,7 +240,7 @@ class HouseProgressBar extends StatelessWidget {
         child: Container(
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-              color: t.m.inkAt(0.55), borderRadius: radius),
+              color: colour ?? t.m.inkAt(0.55), borderRadius: radius),
           child: sheen && eased && fraction > 0 && fraction < 1
               ? _Sheen(colour: t.m.inkAt(0.3))
               : null,

@@ -17617,6 +17617,10 @@
   "@fxDrivers": {
     "description": "Category heading for the nodes that make a value rather than a picture."
   },
+  "fxDrives": "Drives",
+  "@fxDrives": {
+    "description": "Effect controls: the row under a driver that names the parameter it is wired to, with a menu to change it."
+  },
   "fxInHigh": "In high",
   "@fxInHigh": {
     "description": "Effect controls — the top of the range the Remap driver's number arrives in."
