@@ -2,7 +2,8 @@ use crate::api::{
     composition::CompositionReference, export::BridgeExportSpec, state::BridgeRenderedFrame,
     BridgeError,
 };
-use flutter_rust_bridge::frb;
+use crate::frb_generated::StreamSink;
+use flutter_rust_bridge::{for_generated::DcoCodec, frb};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
@@ -20,6 +21,14 @@ pub fn cancel_encoded_preview() {
 }
 
 #[frb(non_opaque)]
+pub struct BridgeSampleFrame {
+    pub offset: u32,
+    pub duration: u32,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
 pub struct BridgeExportMonitor {
     pub comp: Option<uuid::Uuid>,
     pub image: Option<BridgeRenderedFrame>,
@@ -51,16 +60,17 @@ impl CompositionReference {
         &self,
         spec: BridgeExportSpec,
         playback: bool,
-    ) -> Result<Vec<BridgeRenderedFrame>, BridgeError> {
+        sink: StreamSink<BridgeSampleFrame, DcoCodec>,
+    ) -> Result<(), BridgeError> {
         #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
         {
             if crate::export::export_running() {
-                return Ok(Vec::new());
+                return Ok(());
             }
             let mut spec = spec;
             let doc = self.document()?;
             let Some(comp) = doc.comp(self.id()) else {
-                return Ok(Vec::new());
+                return Ok(());
             };
             spec.include_audio = false;
             spec.also.clear();
@@ -77,7 +87,11 @@ impl CompositionReference {
                     old.store(true, Ordering::Release);
                 }
             }
-            let frames = crate::render::with_ready(|renderer| {
+            let stop = cancel.clone();
+            let asked = crate::render::asked::Asked::until(self.project_id(), move || {
+                stop.load(Ordering::Acquire)
+            });
+            let draw = |renderer: &mut lumit_render::headless::HeadlessRenderer| {
                 if cancel.load(Ordering::Acquire) {
                     return None;
                 }
@@ -90,11 +104,13 @@ impl CompositionReference {
                     &cancel,
                 )
                 .ok()
-            })
-            .flatten();
-            let decode = || -> Option<Vec<BridgeRenderedFrame>> {
+            };
+            let frames = asked.during(|| crate::render::with_ready(draw)).flatten();
+            let decode = || -> Option<()> {
                 let frames = frames?;
                 let total = frames.len();
+                let (start, end) = spec.range?;
+                let (start, end) = (start as u64, end as u64);
                 if cancel.load(Ordering::Acquire) {
                     return None;
                 }
@@ -104,44 +120,52 @@ impl CompositionReference {
                 if decoder.frame_count() < total {
                     return None;
                 }
-                let mut images = Vec::new();
+                let mut last = None;
                 let first = if playback { 0 } else { total.saturating_sub(1) };
                 let mut bytes = 0usize;
-                for (n, at) in frames.into_iter().enumerate().skip(first) {
+                for (n, at) in frames.iter().copied().enumerate().skip(first) {
                     if cancel.load(Ordering::Acquire) {
                         return None;
                     }
-                    if images
-                        .last()
-                        .is_some_and(|p: &BridgeRenderedFrame| p.frame == at)
-                    {
+                    if last == Some(at) {
                         continue;
                     }
                     let decoded = decoder.frame_rgba(n, None).ok()?;
                     let (width, height) = (decoded.width, decoded.height);
                     let rgba = crate::media::srgb8(decoded);
                     bytes = bytes.saturating_add(rgba.len());
-                    images.push(BridgeRenderedFrame {
-                        frame: at,
+                    if cancel.load(Ordering::Acquire) {
+                        return None;
+                    }
+                    let until = frames[n + 1..]
+                        .iter()
+                        .copied()
+                        .find(|&next| next > at)
+                        .unwrap_or(end);
+                    sink.add(BridgeSampleFrame {
+                        offset: u32::try_from(at.checked_sub(start)?).ok()?,
+                        duration: u32::try_from(until.checked_sub(at)?).ok()?,
                         width,
                         height,
                         rgba,
-                    });
+                    })
+                    .ok()?;
+                    last = Some(at);
                     if bytes >= 96 * 1024 * 1024 {
                         break;
                     }
                 }
-                Some(images)
+                Some(())
             };
-            let images = decode().unwrap_or_default();
+            let _ = decode();
             let _ = std::fs::remove_file(path);
             let _ = std::fs::remove_dir(dir);
-            Ok(images)
+            Ok(())
         }
         #[cfg(any(not(feature = "media"), target_arch = "wasm32"))]
         {
-            let _ = (spec, playback);
-            Ok(Vec::new())
+            let _ = (spec, playback, sink);
+            Ok(())
         }
     }
 }

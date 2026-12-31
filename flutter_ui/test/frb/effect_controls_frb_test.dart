@@ -117,6 +117,34 @@ void main() {
           reason: 'a row per declared parameter, labelled from the schema');
     });
 
+    for (final clear in [false, true]) {
+      testWidgets('a typed value stays on the clip that owned the field (clear: $clear)',
+          (tester) async {
+        final p = withLayer();
+        final layer = p.layer;
+        final ui = p.uiState;
+        layer.cutClipAt(frame: 40);
+        final clips = layer.getClips();
+        ui.model.refresh();
+        ui.selectTimelineClip(layer, clips.first.id);
+        ui.activePane.value = Panel.effectControls.pane();
+        await mount(tester, p);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('tf-opacity')));
+        await tester.pump();
+        await tester.enterText(find.byType(EditableText).first, '40');
+        if (clear) ui.clearTimelineClips();
+        ui.selectTimelineClip(layer, clips.last.id);
+        await tester.pumpAndSettle();
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+        expect(
+          layer.getClips().map((c) => c.placementTransform!.transform.opacity),
+          [const BridgeScalar.static_(40), const BridgeScalar.static_(100)],
+        );
+      });
+    }
+
     testWidgets('a locked layer can be read and folded but not changed',
         (tester) async {
       tester.view.physicalSize = const Size(900, 3000);

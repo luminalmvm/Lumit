@@ -416,13 +416,12 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     // that was never zoomed is `dispose` — which builds a ticker against a
     // widget that has already left the tree, and throws.
     _zoomMotion = AnimationController(vsync: this)
-      ..addListener(() => setState(() {}))
       ..addStatusListener((status) {
         // The picture is rendered at the size it is *shown* at, so the frame in
         // hand is the wrong resolution once the magnification has changed.
         // Asked for at the end rather than per tick: a render per frame of a
         // 120 ms animation is a render per frame for no visible gain.
-        if (status == AnimationStatus.completed) _boundUi?.requestFrame();
+        if (status == AnimationStatus.completed) _afterLayout();
       });
   }
 
@@ -484,8 +483,9 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     playheadDragged(false);
     _returnPicture();
     _unbind();
-    _changes?.cancel();
+    _resize?.cancel();
     _zoomMotion.dispose();
+    _shownPercent.dispose();
     _dropBoxes.dispose();
     _snapshot?.dispose();
     _snapshotViews.remove(widget.view.engineId);
@@ -590,11 +590,17 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     });
     if (!fly || _zoomFlight.isStill) {
       _zoomMotion.value = 1;
-      _boundUi?.requestFrame();
+      _afterLayout();
       return;
     }
     _zoomMotion.duration = _zoomFlight.duration;
     _zoomMotion.forward(from: 0);
+  }
+
+  void _afterLayout() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _onPlayheadChanged();
+    });
   }
 
   /// Something changed the document: tell the engine, which decides what to do
@@ -602,7 +608,9 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
   /// itself, so there is no local shortcut to take.
   void _onDocumentChanged() {
     _facts = null;
-    _boundUi?.requestFrame();
+    final ui = _boundUi;
+    if (ui == null) return;
+    ui.requestViewerFrame(widget.view, force: ui.views.active == widget.view);
   }
 
   /// What this panel has to ask the *engine* about the composition, as against
@@ -645,6 +653,10 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     if (ui == null) return;
     ui.playheadFrame.removeListener(_onPlayheadChanged);
     ui.viewerZoomRequest.removeListener(_onZoomRequest);
+    _changes?.cancel();
+    _changes = null;
+    _askedFor = null;
+    _boundUi = null;
   }
 
   /// The View menu, a chord or the command palette asked for a magnification
@@ -683,23 +695,20 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     // (docs/impl/multi-viewer.md §3.6). It has no playhead, no layers and no
     // transport, so it takes none of the chrome below.
     if (widget.view.mode == ViewMode.footage) {
-      return FootageStageFrb(view: widget.view);
+      _unbind();
+      return FootageStageFrb(
+        view: widget.view,
+        onScale: (scale) => _fitChanged(ui, scale),
+      );
     }
     if (!identical(_boundUi, ui)) {
       _unbind();
       _boundUi = ui;
       ui.playheadFrame.addListener(_onPlayheadChanged);
       ui.viewerZoomRequest.addListener(_onZoomRequest);
-      _changes?.cancel();
       _changes = Provider.of<LumitState>(context, listen: false)
           .onChange
           .listen((_) => _onDocumentChanged());
-      // The frame under the playhead as it stands: without this the Viewer
-      // shows nothing at all until something moves the playhead. After the
-      // frame, so the scale this asks at is the one just measured.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _onPlayheadChanged();
-      });
     }
     // **This view's own composition**, not the one: with several views on
     // screen each shows what it is bound to, and only the active one is
@@ -715,9 +724,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     if (_askedFor != comp.internalid) {
       _askedFor = comp.internalid;
       _facts = null;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _onPlayheadChanged();
-      });
+      _afterLayout();
     }
 
     final facts = _factsOf(comp);
@@ -784,7 +791,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
             name: settings.name,
             host: _menus,
             zoom: _zoom,
-            shownScale: _shownScale,
+            shownPercent: _shownPercent,
             look: ui.viewerLook,
             showToneMap: ui.workspace.interface.showToneMap,
             onToneMap: ui.toggleViewerToneMap,
@@ -846,7 +853,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
               ? const []
               : viewerPickers(
                   zoom: _zoom,
-                  shownScale: _shownScale,
+                  shownPercent: _shownPercent,
                   look: ui.viewerLook,
                   showToneMap: ui.workspace.interface.showToneMap,
                   onToneMap: ui.toggleViewerToneMap,
@@ -859,7 +866,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
       ),
     );
 
-    final stage = LayoutBuilder(
+    Widget pictureStage() => LayoutBuilder(
       key: const ValueKey('viewer-stage'),
       builder: (context, constraints) {
         final size = facts.size;
@@ -1035,6 +1042,10 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     // The strips above and below the picture, in whichever arrangement is set:
     // the drawing's header above and bar below, or the one gathered strip at
     // the top or at the bottom.
+    final stage = AnimatedBuilder(
+      animation: _zoomMotion,
+      builder: (_, child) => pictureStage(),
+    );
     final above = <Widget>[
       if (header != null) header,
       if (!split && (arrangement == ViewerBars.top || deck)) bar
@@ -1355,29 +1366,37 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
       LumitUiState state, Rect fitted, BridgeCompSize size, double fit) {
     if (size.width == 0) return;
     final shown = fitted.width / size.width;
-    if (shown != _shownScale) {
-      _shownScale = shown;
-      // The bar and the header are built *above* the layout builder that
-      // measures the picture, so the magnification they read is last frame's.
-      // Nothing else redraws them when only the panel's size changed, and the
-      // percentage in the readout would sit at whatever it was until a frame
-      // happened to arrive. After the frame, never during it: this runs inside
-      // a layout, where a `setState` is an assertion rather than a rebuild.
-      // A zoom in flight already rebuilds the panel every tick, so it needs
-      // no second build, and the tick it lands on is not in flight.
-      if (!_zoomMotion.isAnimating) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) setState(() {});
-        });
+    _shownScale = shown;
+    final percent = shown * 100;
+    if (percent != _shownPercent.value) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _shownPercent.value = percent;
+      });
+    }
+    _fitChanged(state, _shownScale > fit ? _shownScale : fit,
+        settled: !_zoomMotion.isAnimating);
+  }
+
+  Timer? _resize;
+
+  void _fitChanged(LumitUiState state, double scale, {bool settled = true}) {
+    final view = widget.view;
+    final first = view.panelScale == null;
+    if (!state.reportViewerScale(scale, view: view)) return;
+    final moving = _resize?.isActive ?? false;
+    _resize?.cancel();
+    if (!settled) return;
+    void draw() {
+      if (mounted && identical(view, widget.view)) {
+        state.requestViewerFrame(view);
       }
     }
-    state.reportViewerScale(
-      _shownScale > fit ? _shownScale : fit,
-      // A zoom in flight lays out on every tick of it. The scale it passes
-      // through on the way is not one to ask the engine for a frame at;
-      // the one it lands on is.
-      settled: !_zoomMotion.isAnimating,
-    );
+
+    if (!moving) WidgetsBinding.instance.addPostFrameCallback((_) => draw());
+    if (first) return;
+    _resize = Timer(const Duration(milliseconds: 50), () {
+      if (moving) draw();
+    });
   }
 
   /// The magnification actually on screen, last time the picture was laid out.
@@ -1385,6 +1404,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
   /// Kept because the bar is built outside the layout builder that measures it,
   /// and a zoom has to know where it is flying *from*.
   double _shownScale = 1;
+  final _shownPercent = ValueNotifier<double>(100);
 
   /// How much of the stage the rulers are standing on: [viewerRulerBand] down
   /// the top and left edges while they are up, nothing at all otherwise.
@@ -1408,7 +1428,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
   /// happens the instant they make it, with no round trip to wait on. What
   /// happens next — which frame to render, whether the one in flight is now
   /// worthless — is the engine's to decide.
-  void _onPlayheadChanged() => _boundUi?.requestFrame();
+  void _onPlayheadChanged() => _boundUi?.requestViewerFrame(widget.view);
 
   /// Move the playhead, taking the sound with it.
   void _seek(CompositionReference comp, LumitUiState state, int frame) {
@@ -1495,8 +1515,9 @@ Future<void> showViewerBackgroundPicker({
 /// the same pixels at the same quality as everything else.
 class FootageStageFrb extends StatelessWidget {
   final ViewerSurface view;
+  final ValueChanged<double> onScale;
 
-  const FootageStageFrb({super.key, required this.view});
+  const FootageStageFrb({super.key, required this.view, required this.onScale});
 
   @override
   Widget build(BuildContext context) {
@@ -1616,8 +1637,7 @@ class FootageStageFrb extends StatelessWidget {
           } else {
             final drawn = _fitted(box, facts);
             if (facts.width > 0) {
-              WidgetsBinding.instance.addPostFrameCallback(
-                  (_) => ui.reportViewerScale(drawn.width / facts.width));
+              onScale(drawn.width / facts.width);
             }
             final image = SizedBox.fromSize(
               size: drawn,

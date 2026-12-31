@@ -33,6 +33,10 @@ pub enum SourceProbe {
     /// and leads to the relink flow.
     Missing,
     Failed,
+    Damaged {
+        width: u32,
+        height: u32,
+    },
 }
 
 impl SourceProbe {
@@ -55,7 +59,18 @@ impl SourceProbe {
     /// missing would be actively wrong.
     #[must_use]
     pub fn slates(self) -> bool {
-        matches!(self, SourceProbe::Missing | SourceProbe::Failed)
+        !matches!(
+            self,
+            SourceProbe::Video { .. } | SourceProbe::AudioOnly | SourceProbe::Unprobed
+        )
+    }
+
+    #[must_use]
+    pub fn slate_size(self, comp: &lumit_core::model::Composition) -> (u32, u32) {
+        match self {
+            SourceProbe::Damaged { width, height } => (width, height),
+            _ => (comp.width, comp.height),
+        }
     }
 
     #[must_use]

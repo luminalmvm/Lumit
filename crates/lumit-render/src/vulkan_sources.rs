@@ -1,6 +1,7 @@
 use crate::decode::{CompJob, CompLayerPixels, Cut};
 use crate::vulkan_video::{media_device, sampled_texture};
 use lumit_gpu::GpuContext;
+use lumit_media::decode::backend;
 use lumit_media::decode::vulkan::{
     colour::VulkanColour, renderer_device::MediaDevice, VulkanVideoDecoder,
 };
@@ -19,6 +20,10 @@ mod temporal;
 const MAX_IDLE_STREAMS: usize = 4;
 const PARALLEL_OPENS: usize = 3;
 type ReaderKey = (Uuid, usize, bool);
+
+fn vulkan_enabled() -> bool {
+    backend::preference().allows(backend::Decoder::Vulkan)
+}
 
 pub(crate) fn single_frame(job: &CompJob) -> Option<(&MediaSource, usize, Option<u32>)> {
     (job.blend.is_none() && job.cuts.is_empty() && job.temporal.is_empty()).then_some((
@@ -169,7 +174,7 @@ impl VideoSources {
         at: u64,
         imminent: bool,
     ) -> bool {
-        if self.device.is_none() {
+        if self.device.is_none() || !vulkan_enabled() {
             return false;
         }
         let reader = (job.layer, instance, outgoing);
@@ -220,7 +225,7 @@ impl VideoSources {
         if self.device.is_none() {
             return Vec::new();
         }
-        let idle_limit = if ctx.vram_pressure().should_trim() {
+        let idle_limit = if !vulkan_enabled() || ctx.vram_pressure().should_trim() {
             if let Some(cache) = &mut self.temporal_frames {
                 cache.clear();
             }
@@ -525,10 +530,7 @@ impl VideoSources {
 
 pub(crate) fn eligible_jobs(jobs: &[CompJob]) -> HashSet<(Uuid, u64)> {
     let mut eligible = HashSet::new();
-    if jobs.is_empty()
-        || !lumit_media::decode::hardware_decode_enabled()
-        || crate::build::outlines_only()
-    {
+    if jobs.is_empty() || !vulkan_enabled() || crate::build::outlines_only() {
         return eligible;
     }
     for job in jobs {

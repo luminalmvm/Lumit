@@ -35,6 +35,7 @@ import 'export/check.dart';
 import 'export/files.dart';
 import 'export/forecast.dart';
 import 'export/opens.dart';
+import 'export/preview.dart';
 import 'folder.dart';
 import 'footage.dart';
 import 'grade_lut.dart';
@@ -2224,7 +2225,7 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceEditSelection(
               that: this, action: action, revision: revision);
 
-  Future<List<BridgeRenderedFrame>> encodedPreview(
+  Stream<BridgeSampleFrame> encodedPreview(
           {required BridgeExportSpec spec, required bool playback}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceEncodedPreview(
@@ -2389,9 +2390,9 @@ class CompositionReference {
           that: this, spec: spec);
 
   Future<BridgeRenderedFrame?> exportStill(
-          {required int frame, required int maxEdge}) =>
+          {required int frame, required int maxEdge, required int ticket}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceExportStill(
-          that: this, frame: frame, maxEdge: maxEdge);
+          that: this, frame: frame, maxEdge: maxEdge, ticket: ticket);
 
   /// Write the grade kept with the still at `still`, called `name`, to
   /// `path` as a `.cube`, as [`Self::export_grade_lut`] writes a shot's. Its

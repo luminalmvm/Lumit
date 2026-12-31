@@ -193,7 +193,7 @@ void main() {
     /// **The seam stops at the floor** — the owner's own gesture. Dragging the
     /// boundary between Project and Viewer all the way to the left used to
     /// take the Project panel down to a sliver, which is where it crashed.
-    testWidgets('dragging a seam past a panel\'s floor is refused',
+    testWidgets('a seam follows the pointer back from a panel\'s minimum',
         (tester) async {
       final root = DockSplit(DockAxis.horizontal,
           [DockPane(Panel.project), DockPane(Panel.viewer)], [0.5, 0.5]);
@@ -209,13 +209,16 @@ void main() {
           showTooltips: false,
           child: Overlay(initialEntries: [
             OverlayEntry(
-              builder: (context) => DockWidget(
-                root: root,
-                buildPanel: (context, pane) => SizedBox.expand(
-                    key: ValueKey<String>('pane-${pane.panel.name}')),
-                onLayoutChanged: () {},
-                activePanel: ValueNotifier<PaneId?>(null),
-                maximised: ValueNotifier<PaneId?>(null),
+              builder: (context) => Transform.scale(
+                scale: 1.25,
+                child: DockWidget(
+                  root: root,
+                  buildPanel: (context, pane) => SizedBox.expand(
+                      key: ValueKey<String>('pane-${pane.panel.name}')),
+                  onLayoutChanged: () {},
+                  activePanel: ValueNotifier<PaneId?>(null),
+                  maximised: ValueNotifier<PaneId?>(null),
+                ),
               ),
             ),
           ]),
@@ -225,14 +228,25 @@ void main() {
 
       final pane = find.byKey(const ValueKey<String>('pane-project'));
       final seam = tester.getRect(pane).centerRight.translate(4, 0);
-      // Far further than the panel could ever give — one drag, so the refusal
-      // is not something a slower gesture could creep past.
-      await tester.dragFrom(seam, const Offset(-900, 0));
-      await tester.pump();
+      final width = tester.getRect(pane).width;
+      final gesture =
+          await tester.startGesture(seam, kind: PointerDeviceKind.mouse);
+      for (var i = 0; i < 12; i++) {
+        await gesture.moveBy(const Offset(-60, 0));
+        await tester.pump();
+      }
 
       expect(tester.getRect(pane).width,
-          greaterThanOrEqualTo(panelMinWidth(Panel.project)),
+          greaterThanOrEqualTo(panelMinWidth(Panel.project) * 1.25 - .001),
           reason: 'the seam will not shrink a panel past its own minimum');
+      await gesture.moveTo(seam - const Offset(80, 0));
+      await tester.pump();
+      expect(tester.getRect(pane).width, closeTo(width - 80, 1));
+      await gesture.moveTo(seam);
+      await gesture.up();
+      await tester.pump();
+      expect(tester.getRect(pane).width, closeTo(width, 1),
+          reason: 'bringing the pointer back restores the original split');
     });
   });
 

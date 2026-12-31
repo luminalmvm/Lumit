@@ -4,17 +4,28 @@ use ash::vk;
 use std::ffi::CStr;
 
 #[repr(C)]
-struct Vp9Features {
+struct VideoFeature<const TYPE: i32> {
     s_type: vk::StructureType,
     p_next: *mut std::ffi::c_void,
-    video_decode_vp9: vk::Bool32,
+    enabled: vk::Bool32,
 }
 
-unsafe impl vk::TaggedStructure for Vp9Features {
-    const STRUCTURE_TYPE: vk::StructureType = vk::StructureType::from_raw(1_000_514_000);
+impl<const TYPE: i32> VideoFeature<TYPE> {
+    fn new() -> Self {
+        Self {
+            s_type: vk::StructureType::from_raw(TYPE),
+            p_next: std::ptr::null_mut(),
+            enabled: vk::FALSE,
+        }
+    }
 }
+
+type Vp9Features = VideoFeature<1_000_514_000>;
+type VideoMaintenance2 = VideoFeature<1_000_586_000>;
 unsafe impl vk::ExtendsPhysicalDeviceFeatures2 for Vp9Features {}
 unsafe impl vk::ExtendsDeviceCreateInfo for Vp9Features {}
+unsafe impl vk::ExtendsPhysicalDeviceFeatures2 for VideoMaintenance2 {}
+unsafe impl vk::ExtendsDeviceCreateInfo for VideoMaintenance2 {}
 
 const NVIDIA: u32 = 0x10de;
 
@@ -24,6 +35,7 @@ pub struct VideoQueues {
     pub graphics_family: u32,
     pub decode_family: u32,
     pub decode_operations: u32,
+    pub guard_av1: bool,
     pub encode_family: u32,
     pub encode_operations: u32,
     pub core_features: vk::PhysicalDeviceFeatures,
@@ -33,6 +45,16 @@ pub struct VideoQueues {
 
 const AMD: u32 = 0x1002;
 
+fn needs_video_workarounds(vendor: u32, driver: u32) -> bool {
+    let version = (driver >> 22, (driver >> 14) & 0xff, (driver >> 6) & 0xff);
+    let fixed = !cfg!(windows) && version >= (621, 73, 4);
+    vendor == NVIDIA && !fixed
+}
+
+fn misorders_h264(vendor: u32, device: u32, driver: u32) -> bool {
+    needs_video_workarounds(vendor, driver) && matches!(device >> 8, 0x2b | 0x2c | 0x2d | 0x2f)
+}
+
 fn vulkan_encoding(windows: bool, vendor: u32) -> bool {
     !(windows && vendor == AMD)
 }
@@ -41,14 +63,11 @@ fn reads_right(
     card: &vk::PhysicalDeviceProperties,
     codec: vk::VideoCodecOperationFlagsKHR,
 ) -> bool {
-    let nvidia = card.vendor_id == NVIDIA;
-    let driver = card.driver_version;
-    let version = (driver >> 22, (driver >> 14) & 0xff, (driver >> 6) & 0xff);
     match codec {
-        vk::VideoCodecOperationFlagsKHR::DECODE_H264 => !nvidia,
-        vk::VideoCodecOperationFlagsKHR::DECODE_AV1 => {
-            nvidia && !cfg!(windows) && version >= (621, 73, 4)
+        vk::VideoCodecOperationFlagsKHR::DECODE_H264 => {
+            !misorders_h264(card.vendor_id, card.device_id, card.driver_version)
         }
+        vk::VideoCodecOperationFlagsKHR::DECODE_AV1 => card.vendor_id == NVIDIA,
         _ => true,
     }
 }
@@ -153,24 +172,35 @@ pub(crate) fn open(
                 ),
             ];
             let mut operations = vk::VideoCodecOperationFlagsKHR::empty();
+            let guard_av1 = needs_video_workarounds(props.vendor_id, props.driver_version);
+            let inline_name = c"VK_KHR_video_maintenance2";
+            let mut inline = VideoMaintenance2::new();
             for (name, codec) in codecs {
-                if has_video && supports(name) && reads_right(&props, codec) {
-                    if !extensions.contains(&name) {
-                        extensions.push(name);
-                    }
-                    operations |= codec;
+                if !has_video || !supports(name) || !reads_right(&props, codec) {
+                    continue;
                 }
+                if guard_av1 && codec == vk::VideoCodecOperationFlagsKHR::DECODE_AV1 {
+                    if !supports(inline_name) {
+                        continue;
+                    }
+                    let mut probe = vk::PhysicalDeviceFeatures2::default().push_next(&mut inline);
+                    instance.get_physical_device_features2(physical, &mut probe);
+                    if inline.enabled == vk::FALSE {
+                        continue;
+                    }
+                    extensions.push(inline_name);
+                }
+                if !extensions.contains(&name) {
+                    extensions.push(name);
+                }
+                operations |= codec;
             }
             let vp9_name = c"VK_KHR_video_decode_vp9";
-            let mut vp9 = Vp9Features {
-                s_type: <Vp9Features as vk::TaggedStructure>::STRUCTURE_TYPE,
-                p_next: std::ptr::null_mut(),
-                video_decode_vp9: vk::FALSE,
-            };
+            let mut vp9 = Vp9Features::new();
             if has_video && supports(vp9_name) {
                 let mut probe = vk::PhysicalDeviceFeatures2::default().push_next(&mut vp9);
                 instance.get_physical_device_features2(physical, &mut probe);
-                if vp9.video_decode_vp9 != vk::FALSE {
+                if vp9.enabled != vk::FALSE {
                     extensions.push(vp9_name);
                     operations |= vk::VideoCodecOperationFlagsKHR::from_raw(0x8);
                 }
@@ -272,7 +302,10 @@ pub(crate) fn open(
             if !encode_ops.is_empty() {
                 base = base.push_next(&mut maintenance);
             }
-            if vp9.video_decode_vp9 != vk::FALSE {
+            if inline.enabled != vk::FALSE {
+                base = base.push_next(&mut inline);
+            }
+            if vp9.enabled != vk::FALSE {
                 base = base.push_next(&mut vp9);
             }
             let info = requested.add_to_device_create(base);
@@ -288,6 +321,7 @@ pub(crate) fn open(
                 graphics_family: graphics as u32,
                 decode_family: decode as u32,
                 decode_operations: (video[decode].video_codec_operations & operations).as_raw(),
+                guard_av1: inline.enabled != vk::FALSE,
                 encode_family: encode as u32,
                 encode_operations: (video[encode].video_codec_operations & encode_ops).as_raw(),
                 core_features,
@@ -436,6 +470,18 @@ impl crate::GpuContext {
         }
     }
 
+    pub(crate) fn release_empty_blocks(&self) {
+        // SAFETY: The allocator belongs to this device and only drains wholly unused blocks.
+        unsafe {
+            self.device
+                .as_hal::<wgpu::hal::api::Vulkan, _, _>(|device| {
+                    if let Some(device) = device {
+                        device.release_empty_blocks();
+                    }
+                });
+        }
+    }
+
     #[must_use]
     pub fn card_memory(&self) -> Option<CardMemory> {
         let heap = self.video_queues.as_ref()?.local_heap?;
@@ -475,6 +521,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_affected_blackwell_drivers_misorder_h264_references() {
+        let version = |major: u32, minor: u32, patch: u32| major << 22 | minor << 14 | patch << 6;
+        let old = version(620, 70, 6);
+        for id in [0x2b85, 0x2c02, 0x2d05, 0x2f04] {
+            assert!(misorders_h264(NVIDIA, id, old));
+            assert!(misorders_h264(NVIDIA, id, version(621, 73, 3)));
+            assert_eq!(
+                misorders_h264(NVIDIA, id, version(621, 73, 4)),
+                cfg!(windows)
+            );
+            assert!(!misorders_h264(AMD, id, old));
+        }
+        assert!(!misorders_h264(NVIDIA, 0x2704, old));
+        assert!(!misorders_h264(NVIDIA, 0x2208, old));
+    }
+
+    #[test]
     fn amd_on_windows_never_encodes_through_vulkan() {
         assert!(!vulkan_encoding(true, AMD));
         assert!(vulkan_encoding(false, AMD));
@@ -485,23 +548,53 @@ mod tests {
     }
 
     #[test]
+    fn a_card_at_rest_keeps_no_empty_blocks() {
+        let Some(ctx) = crate::test_support::lease() else {
+            return;
+        };
+        let live = || {
+            // SAFETY: only the device's own counters are read.
+            let counts = unsafe {
+                ctx.device.as_hal::<wgpu::hal::api::Vulkan, _, _>(|device| {
+                    device.map(|device| device.memory_object_activity())
+                })
+            };
+            counts.map(|(made, freed)| made - freed)
+        };
+        ctx.rest();
+        let Some(before) = live() else { return };
+        let picture = crate::scratch::work_texture_desc(1024, 1024, crate::WORKING_FORMAT, "test");
+        let pictures: Vec<_> = (0..16)
+            .map(|_| ctx.device.create_texture(&picture))
+            .collect();
+        assert!(live() > Some(before));
+        drop(pictures);
+        ctx.settle();
+        assert!(
+            live() > Some(before),
+            "an empty block is kept for the next picture"
+        );
+        ctx.rest();
+        assert_eq!(live(), Some(before));
+    }
+
+    #[test]
     fn av1_goes_through_vulkan_only_where_it_was_seen_to_read_right() {
-        let card = |vendor_id, major: u32, minor: u32, patch: u32| vk::PhysicalDeviceProperties {
+        let card = |vendor_id, device_id| vk::PhysicalDeviceProperties {
             vendor_id,
-            driver_version: major << 22 | minor << 14 | patch << 6,
+            device_id,
+            driver_version: 620 << 22 | 70 << 14 | 6 << 6,
             ..Default::default()
         };
-        let (old, fixed) = (card(NVIDIA, 621, 73, 3), card(NVIDIA, 621, 73, 4));
-        let (radeon, arc) = (card(AMD, 2, 0, 0), card(0x8086, 0, 405, 0));
+        let (blackwell, ada) = (card(NVIDIA, 0x2c02), card(NVIDIA, 0x2704));
+        let (radeon, arc) = (card(AMD, 0x164e), card(0x8086, 0x56a0));
         let av1 = vk::VideoCodecOperationFlagsKHR::DECODE_AV1;
-        assert_eq!(reads_right(&fixed, av1), !cfg!(windows));
-        for card in [&old, &radeon, &arc] {
-            assert!(!reads_right(card, av1));
-        }
+        assert!(reads_right(&blackwell, av1) && reads_right(&ada, av1));
+        assert!(!reads_right(&radeon, av1) && !reads_right(&arc, av1));
         let h264 = vk::VideoCodecOperationFlagsKHR::DECODE_H264;
-        assert!(!reads_right(&fixed, h264));
-        assert!(reads_right(&radeon, h264));
+        assert!(!reads_right(&blackwell, h264));
+        assert!(reads_right(&ada, h264) && reads_right(&radeon, h264));
         let hevc = vk::VideoCodecOperationFlagsKHR::DECODE_H265;
-        assert!(reads_right(&old, hevc) && reads_right(&radeon, hevc));
+        assert!(reads_right(&blackwell, hevc) && reads_right(&radeon, hevc));
     }
 }

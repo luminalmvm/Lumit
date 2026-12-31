@@ -617,6 +617,7 @@ class FxSection extends StatelessWidget {
   final List<BridgeKeyframe> summaryKeys;
 
   final bool inList;
+  final bool sliver;
 
   const FxSection({
     super.key,
@@ -642,7 +643,8 @@ class FxSection extends StatelessWidget {
     this.enabled = true,
     this.summaryKeys = const [],
     this.inList = false,
-  });
+    this.sliver = false,
+  }) : assert(!sliver || dragKey == null);
 
   @override
   Widget build(BuildContext context) {
@@ -660,44 +662,44 @@ class FxSection extends StatelessWidget {
     final share = scope == null ? null : ShareRows.maybeOf(context);
     final named = share != null && share.active ? share : null;
     final holders = named == null ? theirs : named.under(scope!);
-    final column = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (holders.isNotEmpty)
-          DecoratedBox(
+    final head = holders.isEmpty
+        ? heading
+        : DecoratedBox(
             position: DecorationPosition.foreground,
             decoration: TheirBar(
               [for (final c in holders) t.personColour(c)],
               tint: 0.12,
             ),
             child: heading,
-          )
-        else
-          heading,
+          );
+    Widget line(int i) {
+      final child = named == null ? rows[i] : named.row('$scope/#$i', rows[i]);
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(10, 2, 10, 3),
+        child: Opacity(
+            opacity: enabled ? 1 : 0.5, child: lockedRow(locked, child)),
+      );
+    }
+    if (sliver) {
+      return SliverList.builder(
+        itemCount: rows.length + 1,
+        itemBuilder: (_, i) =>
+            i == 0 ? head : OpenReveal(open: open, child: line(i - 1)),
+      );
+    }
+    final card = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        head,
         OpenReveal(
           open: open,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (var i = 0; i < rows.length; i++)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 2, 10, 3),
-                  child: Opacity(
-                    opacity: enabled ? 1 : 0.5,
-                    child: lockedRow(
-                        locked,
-                        named == null
-                            ? rows[i]
-                            : named.row('$scope/#$i', rows[i])),
-                  ),
-                ),
-            ],
+            children: List.generate(rows.length, line),
           ),
         ),
       ],
     );
-
-    final card = column;
     final key = dragKey;
     final dropped = onDropped;
     if (key == null || dropped == null || locked) return card;

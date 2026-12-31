@@ -269,6 +269,7 @@ fn offer_bundles(installed: &[Installed]) {
         paths,
         disabled: lumit_project::plugins::PluginPrefs::load_default().disabled,
         hosting: lumit_ofx::discover::Hosting::Broker,
+        again: true,
         ..lumit_ofx::discover::ScanOptions::standard()
     };
     lumit_ofx::discover::scan(&options, &mut lumit_render::gpufx::ofx::register);

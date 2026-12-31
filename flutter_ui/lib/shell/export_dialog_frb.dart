@@ -627,9 +627,9 @@ class _ExportDialogState extends State<ExportSettingsBody>
         }
       }
       _compTarget = widget.comp.loudnessTarget();
-      _hasBus = widget.comp
-          .getLayers()
-          .any((l) => l.getInfo().kind == BridgeLayerKind.bus);
+      final layers = widget.host?.model.layersFor(widget.comp) ??
+          widget.comp.layerOverview();
+      _hasBus = layers.any((entry) => entry.info.kind == BridgeLayerKind.bus);
     } catch (_) {
       // A comp that cannot be read leaves the placeholder defaults; the export
       // itself will refuse with the engine's own words.
@@ -1073,6 +1073,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
     _lookTimer?.cancel();
     _forecastTimer?.cancel();
     cancelExportForecast();
+    cancelExportSeeThrough();
     final host = widget.host;
     if (host?.exportSession case final session?) {
       if (identical(session.page, this)) session.page = null;

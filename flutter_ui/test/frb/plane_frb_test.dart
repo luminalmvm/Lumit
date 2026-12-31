@@ -15,8 +15,11 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/panels/camera_track_display_frb.dart'
+    show TrackSpanBar;
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/plane_display_frb.dart';
+import 'package:lumit_flutter/panels/status_poller.dart' show statusPoll;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/planes.dart';
 
@@ -159,5 +162,98 @@ void main() {
       expect(asked[0], 3);
     });
 
+    testWidgets('a matte found on disk refreshes the Viewer once',
+        (tester) async {
+      final p = withLayer('remove_background');
+      final effect = p.layer.getEffects().single.id();
+      final pressed = ValueNotifier<int>(0);
+      addTearDown(pressed.dispose);
+      var landed = 0;
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        child: Column(
+          children: [
+            ValueListenableBuilder<int>(
+              valueListenable: p.uiState.solveLanded,
+              builder: (context, value, _) => Text('$value'),
+            ),
+            ValueListenableBuilder<int>(
+              valueListenable: pressed,
+              builder: (context, n, _) => PlaneDisplayFrb(
+                card: PlaneCard.matte,
+                layer: p.layer,
+                effectId: effect,
+                onChanged: () {
+                  landed++;
+                  p.uiState.model.refresh();
+                },
+                pressed: n,
+                fetch: () => n == 0
+                    ? read(stage: BridgePlaneStage.idle)
+                    : read(
+                        stage: BridgePlaneStage.done,
+                        firstFrame: 20,
+                        lastFrame: 29,
+                        clipFrames: 80,
+                      ),
+              ),
+            ),
+          ],
+        ),
+      ));
+      await tester.pump();
+      final before = p.uiState.solveLanded.value;
+      pressed.value++;
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(landed, 1);
+      expect(p.uiState.solveLanded.value, before + 1);
+      pressed.notifyListeners();
+      await tester.pump();
+      expect(landed, 1);
+      pressed.value++;
+      await tester.pump(statusPoll);
+      expect(landed, 1);
+      expect(p.uiState.solveLanded.value, before + 1);
+    });
+
+    testWidgets('the bar counts the frames asked for and goes when they are read',
+        (tester) async {
+      final p = withLayer('remove_background');
+      var calls = 0;
+      var landed = 0;
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        child: PlaneDisplayFrb(
+          card: PlaneCard.matte,
+          layer: p.layer,
+          effectId: p.layer.getEffects().single.id(),
+          onChanged: () => landed++,
+          pressed: 1,
+          fetch: () {
+            calls++;
+            if (calls == 1) {
+              return read(stage: BridgePlaneStage.solving, done: 3, total: 10);
+            }
+            return read(
+              stage: BridgePlaneStage.done,
+              firstFrame: 20,
+              lastFrame: 29,
+              clipFrames: 80,
+            );
+          },
+        ),
+      ));
+      await tester.pump();
+      final bar = tester.widget<TrackSpanBar>(find.byType(TrackSpanBar));
+      expect((bar.analysed, bar.total), (3, 10));
+      await tester.pump(statusPoll);
+      expect(find.byType(TrackSpanBar), findsNothing);
+      expect(landed, 1);
+      await tester.pump(statusPoll);
+      expect(calls, 2);
+    });
   }, skip: !engineAvailable);
 }

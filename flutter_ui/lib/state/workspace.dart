@@ -654,10 +654,6 @@ T whenFree<T>(T Function() use, {int tries = _freeTries}) {
   return use();
 }
 
-String _readFree(String path) => whenFree(File(path).readAsStringSync);
-
-Future<String> _readAside(File file) => compute(_readFree, file.path);
-
 @visibleForTesting
 int besideOwner = kIsWeb ? 0 : pid;
 
@@ -701,8 +697,8 @@ class _Aside {
   _Aside(this.part);
 }
 
-/// [writeWhole] without the wait. False if [file] is newer, or not [over].
-Future<bool> writeAside(File file, String text, {String? over}) async {
+/// [writeWhole] without the wait. False if [file] is newer.
+Future<bool> writeAside(File file, String text) async {
   final path = file.path;
   final newer = _newer[path];
   bool late() => _newer[path] != newer;
@@ -713,7 +709,6 @@ Future<bool> writeAside(File file, String text, {String? over}) async {
   final own = _aside[path] = _Aside(_beside(file, 'aside'));
   try {
     await own.part.writeAsString(text, flush: true);
-    if (over != null && await _readAside(file) != over) return false;
     for (var tries = _freeTries; !late(); tries--) {
       try {
         await own.part.rename(path);
@@ -1846,6 +1841,10 @@ class Workspace extends ChangeNotifier {
   Workspace() {
     recompose();
   }
+
+  factory Workspace.open() => Workspace()
+    ..load()
+    .._backgroundSaves = !kIsWeb;
 
   /// A workspace as a new install has it, never loaded and never drawn, so
   /// its fields are the shipped defaults. Building the theme would reset the
@@ -3174,45 +3173,13 @@ class Workspace extends ChangeNotifier {
 
   void _saveSoon() {
     _sessionSoon?.cancel();
-    _sessionSoon = Timer(const Duration(seconds: 1), saveAside);
+    _sessionSoon = Timer(const Duration(seconds: 1), save);
   }
 
-  Future<void> _saving = Future.value();
-
-  ({String text, Map<String, dynamic> mine})? _landing;
-
-  Future<void> saveAside() => _saving = _saving.then((_) => _saveAside());
-
-  Future<void> _saveAside() async {
-    final soon = _sessionSoon;
-    try {
-      final f = storeFile();
-      for (var tries = 0; tries < 3; tries++) {
-        final was = _onFile;
-        final there =
-            was != null && await f.exists() ? await _readAside(f) : null;
-        if (!identical(was, _onFile)) continue;
-        final mine = _asRead(toJson());
-        final text = _whole(mine, there);
-        _landing = (text: text, mine: mine);
-        if (await writeAside(f, text, over: there)) {
-          _onFile = mine;
-          _owed = false;
-          if (identical(_sessionSoon, soon)) _sessionSoon = null;
-          return;
-        }
-        if (!identical(was, _onFile)) return;
-      }
-      save();
-    } catch (_) {
-      save();
-    } finally {
-      _landing = null;
+  Future<void> flushSession() async {
+    if (_sessionSoon != null || _owed || _saving != null) {
+      await save(tries: 200);
     }
-  }
-
-  void flushSession() {
-    if (_sessionSoon != null || _owed) save(tries: 200);
   }
 
   SavedSession? sessionFor(String path) => sessions[path];
@@ -3841,8 +3808,8 @@ class Workspace extends ChangeNotifier {
   static Map<String, dynamic> _asRead(Map<String, dynamic> json) =>
       jsonDecode(jsonEncode(json)) as Map<String, dynamic>;
 
-  Map<String, dynamic> _withOtherWindows(Map<String, dynamic> mine,
-      Map<String, dynamic> was, Map<String, dynamic> file) {
+  static Map<String, dynamic> _withOtherWindows(Map<String, dynamic> mine,
+      Map<String, dynamic> was, Map<String, dynamic> file, Set<String> keysRead) {
     const inside = {'interface', 'performance', 'asset_browser', 'workspaces'};
     return {
       for (final MapEntry(:key, :value) in mine.entries)
@@ -3854,7 +3821,7 @@ class Workspace extends ChangeNotifier {
             final Map<String, dynamic> there
           )
               when inside.contains(key) =>
-            _withOtherWindows(now, then, there),
+            _withOtherWindows(now, then, there, keysRead),
           _ when jsonEncode(value) == jsonEncode(was[key]) => file[key],
           (
             final Map<String, dynamic> now,
@@ -3882,7 +3849,7 @@ class Workspace extends ChangeNotifier {
       for (final MapEntry(:key, :value) in file.entries)
         if (!mine.containsKey(key) &&
             !was.containsKey(key) &&
-            !_keysRead.contains(key))
+            !keysRead.contains(key))
           key: value,
     };
   }
@@ -4001,52 +3968,103 @@ class Workspace extends ChangeNotifier {
   bool get _keepingThemes =>
       _themesKept != null && _themesKeptFor == themesFolder();
 
+  bool _backgroundSaves = false;
   bool _owed = false;
+  int _pendingTries = 0;
+  Future<void>? _saving;
 
-  void save({int tries = _freeTries}) {
+  Future<void> save({int tries = _freeTries}) {
     _sessionSoon?.cancel();
     _sessionSoon = null;
+    if (!_backgroundSaves) {
+      try {
+        _onFile = _write(_snapshot(tries));
+        _owed = false;
+      } catch (_) {
+        _owed = true;
+      }
+      return Future.value();
+    }
+    _pendingTries = max(_pendingTries, tries);
+    return _saving ??= Future.microtask(_writePending);
+  }
+
+  _WorkspaceWrite _snapshot(int tries) => (
+    path: storeFile().path,
+    current: toJson(),
+    previous: _onFile,
+    keysRead: _keysRead,
+    tries: tries,
+  );
+
+  Future<void> _writePending() async {
+    while (_pendingTries > 0) {
+      final tries = _pendingTries;
+      _pendingTries = 0;
+      try {
+        _onFile = await compute(_write, _snapshot(tries));
+        _owed = false;
+      } catch (_) {
+        _owed = true;
+      }
+    }
+    _saving = null;
+  }
+
+  static Map<String, dynamic> _write(_WorkspaceWrite update) {
+    final f = File(update.path);
+    f.parent.createSync(recursive: true);
+    final mine = _asRead(update.current);
+    final lock = File('${f.path}.lock');
+    final held = _claim(lock, update.tries);
     try {
-      final f = storeFile();
-      f.parent.createSync(recursive: true);
-      final mine = _asRead(toJson());
-      final there = _onFile != null && f.existsSync() ? _onDisk(f, tries) : null;
-      writeWhole(f, _whole(mine, there), tries: tries);
-      _onFile = mine;
-      _owed = false;
-    } catch (_) {
-      // The session keeps working without it, and the next save has it too.
-      _owed = true;
+      final was = update.previous;
+      final there =
+          was != null && f.existsSync() ? _onDisk(f, update.tries) : null;
+      final whole = was != null && there is Map<String, dynamic>
+          ? _withOtherWindows(mine, was, there, update.keysRead)
+          : mine;
+      writeWhole(f, const JsonEncoder.withIndent('  ').convert(whole),
+          tries: update.tries);
+      return mine;
+    } finally {
+      if (held) _release(lock);
     }
   }
 
-  static String? _onDisk(File f, int tries) {
+  static bool _claim(File lock, int tries) {
+    for (; tries > 0 && !kIsWeb; tries--) {
+      try {
+        lock.createSync(exclusive: true);
+        return true;
+      } on FileSystemException {
+        final old = DateTime.now().subtract(const Duration(seconds: 10));
+        try {
+          if (lock.lastModifiedSync().isBefore(old)) lock.deleteSync();
+        } on FileSystemException {
+          // Whoever held it has just let go, or still has it.
+        }
+        sleep(_freeWait);
+      }
+    }
+    return false;
+  }
+
+  static void _release(File lock) {
     try {
-      return whenFree(() {
-        final text = f.readAsStringSync();
-        jsonDecode(text);
-        return text;
-      }, tries: tries);
+      whenFree(lock.deleteSync);
+    } on FileSystemException {
+      // A later save clears it.
+    }
+  }
+
+  static Object? _onDisk(File f, int tries) {
+    try {
+      return whenFree(() => jsonDecode(f.readAsStringSync()), tries: tries);
     } catch (error) {
       if (_damaged(error)) return null;
       rethrow;
     }
-  }
-
-  String _whole(Map<String, dynamic> mine, String? there) {
-    final landed = there != null && there == _landing?.text;
-    final was = landed ? _landing?.mine : _onFile;
-    var whole = mine;
-    if (was != null && there != null) {
-      try {
-        if (jsonDecode(there) case final Map<String, dynamic> file) {
-          whole = _withOtherWindows(mine, was, file);
-        }
-      } on FormatException {
-        // Nothing there to keep.
-      }
-    }
-    return const JsonEncoder.withIndent('  ').convert(whole);
   }
 
   // --- Project thumbnails ---------------------------------------------------
@@ -4187,3 +4205,11 @@ class ThemeChoice {
   @override
   int get hashCode => Object.hash(scheme, customName);
 }
+
+typedef _WorkspaceWrite = ({
+  String path,
+  Map<String, dynamic> current,
+  Map<String, dynamic>? previous,
+  Set<String> keysRead,
+  int tries,
+});

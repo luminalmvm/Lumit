@@ -224,7 +224,9 @@ impl LayerReference {
                 _ => None,
             }
         };
-        Ok((seeded.params.iter())
+        let mut defaults: Vec<_> = seeded
+            .params
+            .iter()
             .filter_map(|p| {
                 let v =
                     fixed(&seeded, &p.id).filter(|v| fixed(&plain, &p.id).as_ref() != Some(v))?;
@@ -242,7 +244,16 @@ impl LayerReference {
                     value,
                 })
             })
-            .collect())
+            .collect();
+        if lumit_core::planes::sources::wearing(&layer, effect).is_some()
+            && lumit_core::planes::has_clip_frames(&seeded)
+        {
+            defaults.push(BridgeParamValue {
+                id: "frames".into(),
+                value: BridgeEffectValue::Choice(lumit_core::planes::CLIP_FRAMES_DEFAULT),
+            });
+        }
+        Ok(defaults)
     }
 
     /// A `.lumfx` document of the chosen parts of this layer: the effects named

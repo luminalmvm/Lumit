@@ -241,7 +241,7 @@ pub(super) fn still_size(
     let measure = !moving && (!recent || state.renderer.batched_frame_timings());
     if !measure
         && crate::profiling::wanted()
-        && crate::preview_size::measured_later(comp, view, scale)
+        && (crate::preview_size::measured_later(comp, view, scale) || crate::profiling::owed())
     {
         state.pending_measure = Some((comp, req.frame, quality));
     }
@@ -365,6 +365,7 @@ pub(super) fn measure(state: &mut WorkerState) {
     let (view, scale) = (state.view_id(), quality.display_scale);
     let revision = revision(state).0;
     match crate::preview_size::measure_lull(comp, view, scale, revision) {
+        _ if crate::profiling::owed() => {}
         None => {
             state.pending_measure = None;
             return;

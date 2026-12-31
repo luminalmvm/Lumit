@@ -9,7 +9,7 @@ import 'paragraph_panel_frb.dart';
 import 'text_animator_rows_frb.dart';
 import 'text_panel_frb.dart';
 
-List<Widget> textPropertySections({
+({List<Widget> formatting, Widget animators}) textPropertySections({
   required LayerReference layer,
   required CompositionReference comp,
   required int playheadFrame,
@@ -22,7 +22,8 @@ List<Widget> textPropertySections({
   ClipArtworkBinding? artwork,
   String? scope,
 }) =>
-    [
+    (
+      formatting: [
       if (showFormatting) TextPanelFrb(
         artwork: artwork,
         showClipWords: false,
@@ -44,8 +45,10 @@ List<Widget> textPropertySections({
           rows: rows,
         ),
       ),
-      TextAnimatorRowsFrb(
-        key: ValueKey('anim-card-${layer.internallayerId}'),
+      ],
+      animators: TextAnimatorRowsFrb(
+        sliver: artwork != null,
+        key: artwork == null ? ValueKey('anim-card-${layer.internallayerId}') : null,
         layer: layer,
         comp: comp,
         artwork: artwork,
@@ -57,4 +60,4 @@ List<Widget> textPropertySections({
         onToggle: () => toggle('animators'),
         renameScope: scope ?? 'properties',
       ),
-    ];
+    );

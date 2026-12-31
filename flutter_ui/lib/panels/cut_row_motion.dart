@@ -22,7 +22,17 @@ class CutRowMotion {
   Curve _curve = Curves.linear;
   Object? _owner;
 
-  double get _left => 1 - _curve.transform(clock.value);
+  bool get turning => clock.isAnimating && _angles.isNotEmpty;
+
+  double _sample = -1;
+  double _remaining = 0;
+  double get _left {
+    if (_sample != clock.value) {
+      _sample = clock.value;
+      _remaining = 1 - _curve.transform(_sample);
+    }
+    return _remaining;
+  }
   double get width => _width + (_oldWidth - _width) * _left;
   double offset(String id) => (_landing[id] ?? 0) + (_shift[id] ?? 0) * _left;
   double angle(String id) {
@@ -127,6 +137,7 @@ class CutRowMotion {
       return;
     }
     _curve = spec.curve;
+    _sample = -1;
     clock.duration = spec.duration;
     clock.forward(from: 0);
   }

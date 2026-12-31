@@ -46,7 +46,8 @@ void main() {
     await settleFrb(tester, minRounds: 8);
     await tester.tap(
         find.byKey(ValueKey<String>('tl-twirl-${layer.internallayerId}')));
-    await tester.pump();
+    await settleFrb(tester,
+        until: () => find.text('Audio').evaluate().isNotEmpty);
     await tester.tap(find.text('Audio'));
     await tester.pump();
 
@@ -94,7 +95,8 @@ void main() {
     await settleFrb(tester, minRounds: 8);
     final id = layer.internallayerId;
     await tester.tap(find.byKey(ValueKey<String>('tl-twirl-$id')));
-    await tester.pump();
+    await settleFrb(tester,
+        until: () => find.text('Audio').evaluate().isNotEmpty);
     await tester.tap(find.text('Audio'));
     await tester.pump();
     await tester.tap(find.text('Waveform'));
@@ -159,7 +161,8 @@ void main() {
     final id = layer.internallayerId;
 
     await tester.tap(find.byKey(ValueKey<String>('tl-twirl-$id')));
-    await tester.pump();
+    await settleFrb(tester,
+        until: () => find.text('Audio').evaluate().isNotEmpty);
     await tester.tap(find.text('Audio'));
     await tester.pump();
     await tester.tap(find.text('Waveform'));
