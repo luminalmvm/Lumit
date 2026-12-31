@@ -10773,6 +10773,10 @@
   "@menuFull": {
     "description": "Menu item."
   },
+  "menuFullWhenPaused": "Full when paused",
+  "@menuFullWhenPaused": {
+    "description": "Tick under the preview resolutions, and a setting: draw the frame at full resolution whenever playback is stopped, while playback keeps the resolution chosen above it."
+  },
   "menuHalf": "Half",
   "@menuHalf": {
     "description": "Menu item."

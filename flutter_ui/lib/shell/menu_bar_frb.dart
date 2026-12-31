@@ -2213,6 +2213,13 @@ List<MenuSection> lumitMenus(
                   action: resolution.action,
                   checked: () => ui.previewResolution == resolution,
                 ),
+              MenuEntry.divider(),
+              MenuEntry.toggle(
+                l10n.menuFullWhenPaused,
+                () => ui.setFullWhenPaused(
+                    !ui.workspace.performance.fullWhenPaused),
+                checked: () => ui.workspace.performance.fullWhenPaused,
+              ),
             ]),
             MenuEntry.divider(),
             // The marks over the picture (docs/07 §2.2 items 5–6). All three are

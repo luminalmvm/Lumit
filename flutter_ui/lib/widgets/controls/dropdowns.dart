@@ -204,6 +204,8 @@ class BareDropdown<T> extends StatelessWidget {
   /// take down whatever [onPreview] put up. It runs before [onChanged].
   final VoidCallback? onPreviewEnd;
 
+  final List<Widget> Function(VoidCallback close)? after;
+
   const BareDropdown({
     super.key,
     required this.value,
@@ -226,6 +228,7 @@ class BareDropdown<T> extends StatelessWidget {
     this.spoken,
     this.onPreview,
     this.onPreviewEnd,
+    this.after,
   });
 
   @override
@@ -365,6 +368,7 @@ class BareDropdown<T> extends StatelessWidget {
                   ),
                 ),
             ],
+            ...?after?.call(() => close(null)),
           ],
         ),
       );

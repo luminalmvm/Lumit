@@ -39,7 +39,7 @@ pub(super) fn ready(
     stream: &mut WorkerResponseStream,
     req: &RenderCompRequest,
     document: &Document,
-    divisor: u32,
+    (scale, divisor): (f32, u32),
     cacheable: bool,
 ) -> bool {
     if state.playback.is_some()
@@ -53,7 +53,7 @@ pub(super) fn ready(
         watch.push(state.epochs.lane(PREVIEW_LANE).token());
     }
     let since = shown_since(state);
-    let quality = super::still_quality(req.scale / divisor as f32);
+    let quality = super::still_quality(scale / divisor as f32);
     let comp = req.comp.id;
     let wants = wanted(state, document, comp, req.frame, quality);
     let (steps, scrubbing) = steps(req, comp, &wants);
@@ -62,7 +62,7 @@ pub(super) fn ready(
     }
     let missing = missing(state, &wants);
     let queued = ask(state, &wants, &steps);
-    let dear = scrubbing && dear(comp, req.view, req.scale / divisor as f32);
+    let dear = scrubbing && dear(comp, req.view, scale / divisor as f32);
     if !scrubbing || (missing.is_empty() && !dear) || !queued {
         return true;
     }

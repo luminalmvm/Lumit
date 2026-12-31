@@ -115,6 +115,7 @@ final Map<String, Object?> shippedSettings = () {
     'settings-notify-exports': w.notifyExports,
     'settings-playback-mode': p.playback,
     'settings-full-res-drags': p.fullResDragPreviews,
+    'settings-full-when-paused': p.fullWhenPaused,
     'settings-drag-limit': p.dragResolutionLimit,
     'settings-wireframe-drags': p.wireframeDrags,
     'settings-decode-at-shown-size': p.decodeAtShownSize,

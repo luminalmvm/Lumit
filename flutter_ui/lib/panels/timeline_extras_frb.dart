@@ -1724,7 +1724,7 @@ class _TimelineCacheBarState extends State<TimelineCacheBar> {
     TickerMode.valuesOf(context);
     final axis = widget.axis;
     final frames = axis is TimelineAxis ? axis.outputFrames : axis.frames;
-    final scale = Provider.of<LumitUiState>(context, listen: false).viewerScale;
+    final scale = Provider.of<LumitUiState>(context, listen: false).playbackScale;
     if (_readFrames != frames || _readScale != scale) {
       _runs = frames <= 0
           ? const []
