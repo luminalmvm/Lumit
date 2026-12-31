@@ -69,6 +69,12 @@ impl Control {
         }
     }
 
+    fn writes_in(&self, folder: &Folder) {
+        if let Ok(mut state) = self.state.lock() {
+            state.folder = Some(folder.path().to_path_buf());
+        }
+    }
+
     fn update(&self, change: impl FnOnce(&mut Activity)) {
         if let Ok(mut state) = self.state.lock() {
             if state.doc.is_none() {
@@ -426,6 +432,7 @@ fn check(doc: &Document, comp_id: Uuid, path: &Path, spec: &ExportSpec) -> Resul
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn once(
     doc: &Arc<Document>,
     comp_id: Uuid,
@@ -434,12 +441,14 @@ pub(super) fn once(
     spec: &ExportSpec,
     tx: &Sender<ExportEvent>,
     cancel: &AtomicBool,
+    control: &Control,
 ) -> Result<(), String> {
     let (dir, name) = place(path)?;
     check(doc, comp_id, path, spec)?;
     own_footage::check(doc, comp_id, audio, path, spec)?;
     folder::clear_left(dir, false);
     let folder = Folder::beside(dir)?;
+    control.writes_in(&folder);
     let staged = folder.path().join(name);
     let stop = || cancel.load(Ordering::Relaxed);
     captions::write_files(doc, comp_id, &staged, spec, &stop)?;
@@ -489,9 +498,7 @@ pub(super) fn run(
                 return Err(why);
             }
         };
-        if let Ok(mut state) = control.state.lock() {
-            state.folder = Some(folder.path().to_path_buf());
-        }
+        control.writes_in(&folder);
         let staged = folder.path().join(name);
         let mut pass = Pass {
             control,

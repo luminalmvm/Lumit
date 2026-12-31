@@ -76,26 +76,27 @@ impl Folder {
     }
 
     pub(super) fn deliver(mut self, chosen: &Path) -> Result<(), String> {
-        let dir = chosen.parent().unwrap_or_else(|| Path::new(""));
         if let Some(lock) = self.lock.take() {
             let _ = lock.set_len(1);
         }
         let _ = std::fs::remove_file(self.path().join(FRAMES));
-        let files = std::fs::remove_file(self.path().join(LOCK))
-            .and_then(|()| std::fs::read_dir(self.path()))
-            .and_then(|files| {
-                files
-                    .map(|file| file.map(|f| (f.path(), dir.join(f.file_name()))))
-                    .collect::<io::Result<Vec<_>>>()
-            });
-        let mut moves = match files {
-            Ok(moves) => moves,
-            Err(e) => return self.keep(chosen, e.to_string()),
-        };
-        moves.sort_by_key(|(_, to)| to.file_name() == chosen.file_name());
+        let moves =
+            std::fs::remove_file(self.path().join(LOCK)).and_then(|()| moves(self.path(), chosen));
+        match moves {
+            Ok(moves) => self.place(&moves, chosen, |_, to| settled(to)),
+            Err(e) => self.keep(chosen, e.to_string()),
+        }
+    }
+
+    fn place(
+        self,
+        moves: &[(PathBuf, PathBuf)],
+        chosen: &Path,
+        ready: impl Fn(&Path, &Path) -> io::Result<()>,
+    ) -> Result<(), String> {
         let refused = moves
             .iter()
-            .find_map(|(_, to)| settled(to).err().map(|e| (to, e)))
+            .find_map(|(from, to)| ready(from, to).err().map(|e| (to, e)))
             .or_else(|| {
                 moves
                     .iter()
@@ -105,7 +106,7 @@ impl Folder {
             return Ok(());
         };
         let why = could_not_replace(target, &why);
-        if let [(from, to)] = moves.as_slice() {
+        if let [(from, to)] = moves {
             let kept = free_name(to);
             if rename(from, &kept).is_ok() {
                 return Err(format!("{why}. The export was saved as {}", name(&kept)));
@@ -120,6 +121,43 @@ impl Folder {
         let kept = rename(&hidden, &kept).map_or(hidden, |()| kept);
         Err(format!("{why}. The finished files are in {}", name(&kept)))
     }
+}
+
+fn moves(folder: &Path, chosen: &Path) -> io::Result<Vec<(PathBuf, PathBuf)>> {
+    let dir = chosen.parent().unwrap_or_else(|| Path::new(""));
+    let mut moves = std::fs::read_dir(folder)?
+        .map(|file| file.map(|f| (f.path(), dir.join(f.file_name()))))
+        .collect::<io::Result<Vec<_>>>()?;
+    moves.sort_by_key(|(_, to)| to.file_name() == chosen.file_name());
+    Ok(moves)
+}
+
+pub fn finish_moving(folder: &Path, chosen: &Path, over: bool) -> Option<Result<(), String>> {
+    let ours = folder.file_name()?.to_string_lossy().starts_with(PREFIX);
+    if !ours || folder.join(FRAMES).exists() {
+        return None;
+    }
+    match std::fs::metadata(folder.join(LOCK)) {
+        Ok(lock) if lock.len() > 0 => std::fs::remove_file(folder.join(LOCK)).ok()?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        _ => return None,
+    }
+    let moves = moves(folder, chosen).ok()?;
+    if moves.is_empty() {
+        let _ = std::fs::remove_dir(folder);
+        return None;
+    }
+    let folder = Folder {
+        lock: None,
+        folder: folder.to_path_buf(),
+    };
+    let at = |path: &Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    Some(folder.place(&moves, chosen, |from, to| {
+        if to.exists() && (!over || at(to) > at(from)) {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        settled(to)
+    }))
 }
 
 pub(super) fn could_not_replace(target: &Path, why: &io::Error) -> String {
@@ -242,6 +280,56 @@ mod tests {
         assert_eq!(left(dir.path()), ["shot.mp4", "shot_1.mp4"]);
         let kept = std::fs::read(dir.path().join("shot_1.mp4")).unwrap();
         assert_eq!(kept, b"finished");
+    }
+
+    #[test]
+    fn an_export_ended_while_its_files_were_moving_is_finished_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let chosen = dir.path().join("shot.png");
+        let ended = |lock: Option<&[u8]>, names: &[&str]| {
+            let mut folder = finished(dir.path(), names);
+            folder.lock.take();
+            match lock {
+                Some(lock) => std::fs::write(folder.path().join(LOCK), lock).unwrap(),
+                None => std::fs::remove_file(folder.path().join(LOCK)).unwrap(),
+            }
+            std::mem::take(&mut folder.folder)
+        };
+        let stills = ["shot.00002.png", "shot.00003.png"];
+
+        let half = ended(Some(b""), &stills);
+        assert!(finish_moving(&half, &chosen, false).is_none());
+        std::fs::remove_dir_all(half).unwrap();
+
+        std::fs::write(dir.path().join("shot.00001.png"), b"finished").unwrap();
+        let whole = ended(Some(b"1"), &stills);
+        finish_moving(&whole, &chosen, false).unwrap().unwrap();
+        let three = ["shot.00001.png", "shot.00002.png", "shot.00003.png"];
+        assert_eq!(left(dir.path()), three);
+
+        std::fs::write(dir.path().join("shot.00002.png"), b"somebody's").unwrap();
+        let late = ended(None, &stills);
+        let why = finish_moving(&late, &chosen, false).unwrap().unwrap_err();
+        assert!(why.contains("are in shot_1"), "{why}");
+        let kept = std::fs::read(dir.path().join("shot.00002.png")).unwrap();
+        assert_eq!(kept, b"somebody's");
+        assert_eq!(left(&dir.path().join("shot_1")), stills);
+
+        let again = ended(None, &stills);
+        let was = SystemTime::now() - KEPT;
+        for name in stills {
+            let old = File::options().write(true).open(again.join(name)).unwrap();
+            old.set_modified(was).unwrap();
+        }
+        assert!(finish_moving(&again, &chosen, true).unwrap().is_err());
+        assert_eq!(left(&dir.path().join("shot_2")), stills);
+
+        let again = ended(None, &stills);
+        finish_moving(&again, &chosen, true).unwrap().unwrap();
+        let kept = std::fs::read(dir.path().join("shot.00002.png")).unwrap();
+        assert_eq!(kept, b"finished");
+        assert!(finish_moving(&ended(None, &[]), &chosen, true).is_none());
+        assert_eq!(left(dir.path()).len(), 5);
     }
 
     #[test]

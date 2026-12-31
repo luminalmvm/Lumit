@@ -127,6 +127,7 @@ impl HostLog {
     /// The log for the project `id`, and the edits it already holds. `fresh`
     /// is a host starting on a new invite, which nobody is coming back to, so
     /// whatever was kept under the last one goes.
+    #[allow(clippy::disallowed_methods)]
     pub(crate) fn open(id: Uuid, fresh: bool) -> Option<(Self, Vec<Pair>)> {
         let path = file("host", id)?;
         prune(id);

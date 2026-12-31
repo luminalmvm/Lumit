@@ -881,6 +881,7 @@ const IDLE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// `wanted` makes the folder if it is not there. `None` when there is no
 /// folder to take or the lock was refused. Nothing outside `root` is removed,
 /// and no link is followed out of it.
+#[allow(clippy::disallowed_methods)]
 pub fn hold_read_out(root: &Path, doc_id: Uuid, wanted: bool) -> Option<File> {
     if wanted {
         fs::create_dir_all(root).ok()?;

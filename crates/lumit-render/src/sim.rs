@@ -552,7 +552,7 @@ pub fn timed_steps(
     live.ledger.frame = 0;
     let mut best = f64::INFINITY;
     for k in 0..warm + runs {
-        let begun = std::time::Instant::now();
+        let begun = web_time::Instant::now();
         now = frame_on(&fx, &ctx, &src, &mut live, &now)?;
         ctx.device.poll(wgpu::Maintain::Wait);
         if k >= warm {

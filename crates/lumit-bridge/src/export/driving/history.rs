@@ -119,17 +119,6 @@ impl Queue {
             let folders = &job.tries.folders;
             stopped.extend(folders.iter().filter_map(|f| Some(f.parent()?.to_owned())));
             let ended = matches!(job.state, ItemState::Done { .. } | ItemState::Failed(_));
-            if let (Some(doc), false) = (&doc, folders.is_empty()) {
-                before.push(Before {
-                    id: run.next_id,
-                    doc: doc.clone(),
-                    version: job.version.clone(),
-                    comp: job.comp,
-                    spec: job.spec.clone(),
-                    path: job.path.clone(),
-                    folders: folders.clone(),
-                });
-            }
             run.queue.push(Item {
                 id: run.next_id,
                 relinks: Vec::new(),
@@ -160,6 +149,9 @@ impl Queue {
                 tries: job.tries,
                 fault: None,
             });
+            let row = run.queue.last();
+            let row = row.filter(|row| !row.tries.folders.is_empty());
+            before.extend(row.and_then(|row| Before::of(row, interrupted)));
             run.next_id += 1;
         }
         (before, stopped)
