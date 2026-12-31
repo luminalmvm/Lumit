@@ -205,7 +205,7 @@ Future<List<String>> droppedPaths(List<XFile> files) async {
   return paths;
 }
 
-Future<String?> pickOtioToOpen() async => (await openFile(
+Future<String?> pickOtioToOpen() async => (await _openFile(
       acceptedTypeGroups: [XTypeGroup(label: l10n.otioFileType, extensions: ['otio'])],
     ))?.path;
 

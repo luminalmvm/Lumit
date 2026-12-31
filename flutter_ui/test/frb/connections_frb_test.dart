@@ -21,6 +21,7 @@ import 'package:lumit_flutter/src/rust/api/extensions.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/state/extension_host.dart';
+import 'package:lumit_flutter/state/file_dialogs.dart' show pickOtioToOpen;
 import 'package:lumit_flutter/state/media_library.dart';
 import 'package:lumit_flutter/state/workspace.dart';
 import 'package:lumit_flutter/theme/theme.dart';
@@ -407,5 +408,18 @@ void main() {
     await settleFrb(tester, until: () => dropped != null);
     expect((dropped! as TimelineFiles).paths, [away]);
     expect(await tester.runAsync(knownComputers), contains('drop.invalid'));
+  }, skip: !engineAvailable);
+
+  testWidgets('a timeline picked from another computer allows it',
+      (tester) async {
+    freshProject();
+    const away = r'\\edit.invalid\s\cut.otio';
+    await tester.runAsync(() => forgetComputer(name: 'edit.invalid'));
+    addTearDown(() => forgetComputer(name: 'edit.invalid'));
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/file_selector'),
+        (_) async => [away]);
+    expect(await tester.runAsync(pickOtioToOpen), away);
+    expect(await tester.runAsync(knownComputers), contains('edit.invalid'));
   }, skip: !engineAvailable);
 }
