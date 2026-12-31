@@ -23,6 +23,7 @@ import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/layer/reactions.dart';
 import 'package:lumit_flutter/src/rust/api/layer/reactions/retimed.dart';
+import 'package:lumit_flutter/state/copies.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/timeline_columns.dart' show ValueColumn;
 import 'package:lumit_flutter/widgets/controls.dart';
@@ -397,6 +398,11 @@ void main() {
         .first);
     await tester.pumpAndSettle();
     expect(find.byType(ReactionWindow), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byType(ReactionWindow),
+            matching: find.text(shownClipName(row.getClips().single))),
+        findsOneWidget);
     await choose(tester, ['reaction-close']);
     p.state.project!.undo();
     expect(row.getClips().single.reactions, isEmpty);

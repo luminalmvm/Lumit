@@ -20,6 +20,7 @@ import '../icons/lumit_icons.dart';
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../shell/dialog_frame.dart';
+import '../state/copies.dart';
 import '../state/dock.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -673,6 +674,14 @@ class _ReactionWindowState extends State<ReactionWindow> {
               });
   }
 
+  String get _subject {
+    final model = widget.ui.model;
+    final clip = model.placement('${widget.layer.graphClip}')?.clip;
+    if (clip != null) return shownClipName(clip);
+    final info = model.byId(widget.layer.internallayerId)?.info;
+    return info == null ? '' : shownLayerName(info);
+  }
+
   Widget _kind(LumitTheme t, BridgeReaction now) {
     final names = {
       if (now.reaction == null) '': l10n.reactionCustom,
@@ -729,9 +738,7 @@ class _ReactionWindowState extends State<ReactionWindow> {
       children: [
         dialogTitleBar(t,
             title: l10n.reactionMenu,
-            subject:
-                widget.ui.model.byId(widget.layer.internallayerId)?.info.name ??
-                    '',
+            subject: _subject,
             onClose: widget.onClose,
             keyPrefix: 'reaction'),
         Expanded(
