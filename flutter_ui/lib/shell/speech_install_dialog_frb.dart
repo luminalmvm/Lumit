@@ -220,6 +220,7 @@ Future<BridgeTranscribeOptions?> showSpeechInstallDialog(
   final service = context.read<LumitUiState>().addons;
   final done = await showLumitModal<bool>(
     context: context,
+    ofProject: false,
     id: 'speech-install',
     builder: (close) =>
         SpeechInstallBody(service: service, onClose: close, options: options),

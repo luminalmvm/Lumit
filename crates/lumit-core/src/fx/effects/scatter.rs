@@ -15,15 +15,13 @@
 //! documented empty stream rather than a guess. An effect below it in the
 //! stack does get the stream, made on the card as the op is drawn.
 
-use crate::fx::points::{self, DrawStyle, PointsStream, Projection, RenderMode};
+use crate::fx::effects::vary_points::POINTS_OUT;
+use crate::fx::points::{self, DrawStyle, PointsStream, Projection};
 use crate::fx::{
     params::ParamId, params::Params, params::Value, registry::EffectDef, registry::EffectMetadata,
     registry::ResolveCx, registry::Signature, schema::EffectSchema, schema::ParamGroup,
-    schema::Port, schema::PortType,
 };
 use lumit_fx_macros::Effect;
-
-const POINTS_OUT: &[Port] = &[Port::new("points", "Points", PortType::Points)];
 
 const fn group(label: &'static str, params: &'static [&'static str]) -> ParamGroup {
     ParamGroup {
@@ -245,37 +243,15 @@ impl Scatter {
         invert: bool,
         projection: Projection,
     ) -> PointsStream {
-        let all = self.candidates(w, h, px_scale, projection);
-        let mut out = PointsStream {
-            projection,
-            px_scale,
-            ..PointsStream::default()
-        };
-        for i in 0..all.len() {
-            let at = all.position[i];
-            if !self.accepts(Self::field_at(at, w, h, rgba, invert), all.id[i]) {
-                continue;
-            }
-            out.position.push(at);
-            out.speed.push(all.speed[i]);
-            out.age.push(all.age[i]);
-            out.life.push(all.life[i]);
-            out.size.push(all.size[i]);
-            out.rotation.push(all.rotation[i]);
-            out.colour.push(all.colour[i]);
-            out.id.push(all.id[i]);
-        }
+        let mut out = self.candidates(w, h, px_scale, projection);
+        let (at, id) = (out.position.clone(), out.id.clone());
+        out.retain(|i| self.accepts(Self::field_at(at[i], w, h, rgba, invert), id[i]));
         out
     }
 
     #[must_use]
     pub fn draw_style(self) -> DrawStyle {
-        DrawStyle {
-            mode: RenderMode::Disc,
-            feather: (self.feather / 100.0).clamp(0.0, 1.0),
-            streak_seconds: 0.0,
-            mix: (self.mix / 100.0).clamp(0.0, 1.0),
-        }
+        DrawStyle::disc(self.feather, self.mix)
     }
 }
 

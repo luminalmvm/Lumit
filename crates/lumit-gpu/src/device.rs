@@ -413,6 +413,7 @@ pub fn first_viewer_frame() -> Option<Opening> {
 pub(crate) fn descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'static> {
     let mut features = wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
         | wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
+        | wgpu::Features::INDIRECT_FIRST_INSTANCE
         | wgpu::Features::FLOAT32_FILTERABLE;
     if !adapter
         .get_texture_format_features(wgpu::TextureFormat::Rgba32Float)
@@ -440,7 +441,7 @@ pub(crate) fn descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'sta
     }
 }
 
-fn memory_hints(adapter: &wgpu::Adapter) -> wgpu::MemoryHints {
+pub(crate) fn memory_hints(adapter: &wgpu::Adapter) -> wgpu::MemoryHints {
     const SMALL_CARD_BUDGET: u64 = 4 << 30;
     const SMALL_BLOCK: u64 = 8 << 20;
     const SHARED_BLOCK: u64 = 64 << 20;
@@ -485,6 +486,7 @@ pub(crate) fn widest_texture(adapter: &wgpu::Adapter) -> wgpu::Limits {
 }
 
 pub(crate) const NO_ROOM: &str = "Not enough memory";
+const GONE: &str = "Device with '' label is invalid";
 
 /// What went wrong on the card while it was watched ([`crate::GpuContext::faults`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -528,6 +530,10 @@ impl crate::GpuContext {
         let (full, refused): (Option<wgpu::Error>, Option<wgpu::Error>) = (None, None);
         #[cfg(target_os = "macos")]
         self.notice_refused_work();
+        let gone = |e: &wgpu::Error| crate::error_chain(e).contains(GONE);
+        if full.as_ref().is_some_and(gone) || refused.as_ref().is_some_and(gone) {
+            self.lost.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         if self.device_lost() {
             return Some(Fault::Starved("the graphics device was lost".into()));
         }
@@ -645,18 +651,44 @@ struct WebDevice {
     adapter: wgpu::Adapter,
     device: wgpu::Device,
     queue: wgpu::Queue,
+    lost: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[cfg(target_arch = "wasm32")]
-static WEB_DEVICE: std::sync::OnceLock<WebDevice> = std::sync::OnceLock::new();
+static WEB_DEVICE: std::sync::Mutex<Option<WebDevice>> = std::sync::Mutex::new(None);
+
+#[cfg(target_arch = "wasm32")]
+fn web_device_held() -> std::sync::MutexGuard<'static, Option<WebDevice>> {
+    WEB_DEVICE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[cfg(target_arch = "wasm32")]
+#[must_use]
+pub fn web_device_ready() -> bool {
+    web_device_held().is_some()
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn lose_web_device() {
+    let Some(web) = web_device_held().take() else {
+        return;
+    };
+    let said = "lumit-gpu: device lost in the browser";
+    note!("{said}");
+    crate::diagnose(said);
+    web.lost.store(true, std::sync::atomic::Ordering::Relaxed);
+    CANVASES.with(|canvases| canvases.borrow_mut().clear());
+}
 
 /// Ask the browser for its graphics card. WebGPU answers with promises, and
-/// the page's one thread can't wait for those in place, so this runs once,
-/// awaited, before the first context is made. Every context then shares the
-/// one device, as a browser tab would want.
+/// the page's one thread can't wait for those in place, so this is awaited
+/// before the first context is made, and again after the browser takes the
+/// device away. Every context shares the one device.
 #[cfg(target_arch = "wasm32")]
 pub async fn prepare_web() -> Result<(), GpuError> {
-    if WEB_DEVICE.get().is_some() {
+    if web_device_ready() {
         return Ok(());
     }
     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
@@ -674,19 +706,34 @@ pub async fn prepare_web() -> Result<(), GpuError> {
         .request_device(&descriptor(&adapter), None)
         .await
         .map_err(|e| GpuError::Device(e.to_string()))?;
-    let _ = WEB_DEVICE.set(WebDevice {
+    *web_device_held() = Some(WebDevice {
         instance,
         adapter,
         device,
         queue,
+        lost: Default::default(),
     });
     Ok(())
 }
 
 #[cfg(target_arch = "wasm32")]
-pub(crate) fn web_device() -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue), GpuError> {
-    let web = WEB_DEVICE.get().ok_or(GpuError::NoAdapter)?;
-    Ok((web.adapter.clone(), web.device.clone(), web.queue.clone()))
+pub(crate) fn web_device() -> Result<
+    (
+        wgpu::Adapter,
+        wgpu::Device,
+        wgpu::Queue,
+        std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ),
+    GpuError,
+> {
+    let held = web_device_held();
+    let web = held.as_ref().ok_or(GpuError::NoAdapter)?;
+    Ok((
+        web.adapter.clone(),
+        web.device.clone(),
+        web.queue.clone(),
+        std::sync::Arc::clone(&web.lost),
+    ))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -703,6 +750,20 @@ thread_local! {
     static SHOWN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
+#[cfg(target_arch = "wasm32")]
+fn has_texture(canvas: &web_sys::OffscreenCanvas) -> bool {
+    use wasm_bindgen::JsCast;
+    let texture = || {
+        let context = canvas.get_context("webgpu").ok()??;
+        let ask = js_sys::Reflect::get(&context, &"getCurrentTexture".into()).ok()?;
+        ask.dyn_into::<js_sys::Function>()
+            .ok()?
+            .call0(&context)
+            .ok()
+    };
+    texture().is_some()
+}
+
 /// Put `picture` on view `view`'s canvas and leave it for the page as an
 /// `ImageBitmap` at `globalThis.lumitViewer[view]`, where the front end takes
 /// it. The picture stays on the card the whole way. Answers a number that
@@ -713,7 +774,11 @@ pub fn show_on_canvas(
     picture: &wgpu::Texture,
     view: u32,
 ) -> Result<u64, String> {
-    let web = WEB_DEVICE.get().ok_or("no graphics card")?;
+    if ctx.device_lost() {
+        return Err("the graphics card was lost".into());
+    }
+    let held = web_device_held();
+    let web = held.as_ref().ok_or("no graphics card")?;
     let (width, height) = (picture.width(), picture.height());
     let format = picture.format().remove_srgb_suffix();
     CANVASES.with(|canvases| {
@@ -758,6 +823,12 @@ pub fn show_on_canvas(
             shown.config.height = height;
             shown.config.format = format;
             shown.surface.configure(&ctx.device, &shown.config);
+        }
+        if !has_texture(&shown.canvas) {
+            shown.surface.configure(&ctx.device, &shown.config);
+            if !has_texture(&shown.canvas) {
+                return Err("the canvas has no texture".into());
+            }
         }
         let target = shown
             .surface

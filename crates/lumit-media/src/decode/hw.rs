@@ -27,7 +27,17 @@ pub(super) enum HwKind<'a> {
     Cuda,
 }
 
+const ON_VIDEO_HARDWARE: [ffi::AVCodecID; 4] = [
+    ffi::AV_CODEC_ID_H264,
+    ffi::AV_CODEC_ID_HEVC,
+    ffi::AV_CODEC_ID_AV1,
+    ffi::AV_CODEC_ID_VP9,
+];
+
 fn offers_vulkan(codec: &AVCodec) -> bool {
+    if !ON_VIDEO_HARDWARE.contains(&codec.id) {
+        return false;
+    }
     #[allow(clippy::unnecessary_cast)]
     let device_ctx = ffi::AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as i32;
     (0..).map_while(|i| codec.hw_config(i)).any(|config| {
@@ -99,6 +109,12 @@ pub(super) fn attach(
             if !offers_vulkan(codec) {
                 return Err(MediaError::Ffmpeg(
                     "codec has no Vulkan Video decoder".into(),
+                ));
+            }
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            if !super::vulkan::renderer_device::has_switched_on(device, par.codec_id) {
+                return Err(MediaError::Ffmpeg(
+                    "the card's decoder for this format is switched off".into(),
                 ));
             }
             // SAFETY: this is our unopened context. FFmpeg owns the terminated
@@ -458,7 +474,7 @@ fn surface_format(frame: &AVFrame) -> Option<ffi::AVPixelFormat> {
     }
 }
 
-fn device_type(ctx: &AVCodecContext) -> Option<ffi::AVHWDeviceType> {
+pub(super) fn device_type(ctx: &AVCodecContext) -> Option<ffi::AVHWDeviceType> {
     let device = ctx.hw_device_ctx;
     if device.is_null() {
         return None;
@@ -495,6 +511,11 @@ impl VideoDecoder {
             };
         }
         if !self.hardware {
+            if device_type(&self.decoder) == Some(ffi::AV_HWDEVICE_TYPE_VULKAN) {
+                return Err(MediaError::Ffmpeg(
+                    "Vulkan decoder returned no GPU image".into(),
+                ));
+            }
             retire(self.device.as_deref());
             return Ok(frame);
         }
@@ -704,28 +725,6 @@ impl VideoDecoder {
             return Ok(());
         }
         self.reopen(Some(HwKind::Private), false)
-    }
-
-    pub(super) fn reopen(
-        &mut self,
-        kind: Option<HwKind>,
-        single_frame: bool,
-    ) -> Result<(), MediaError> {
-        let (par, codec) = self
-            .input
-            .streams()
-            .iter()
-            .find(|s| s.index == self.stream_index)
-            .map(|s| (s.codecpar().clone(), crate::alpha::decoder(s)))
-            .ok_or(MediaError::NoStreams)?;
-        let codec = codec.ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
-        (self.decoder, self.device) = open_codec_ctx(&codec, &par, kind, single_frame)?;
-        self.next_sequential = None;
-        self.last = None;
-        self.reference_packet = None;
-        self.spare.clear();
-        self.hardware = false;
-        Ok(())
     }
 }
 

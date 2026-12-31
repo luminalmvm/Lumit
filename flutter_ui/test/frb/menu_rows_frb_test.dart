@@ -171,6 +171,35 @@ void main() {
           staticOf(now.positionZ).abs(), closeTo(staticOf(was.anchorX), 0.01));
     });
 
+    testWidgets('deleting a parent keeps its layer where the playhead shows it',
+        (tester) async {
+      final p = withComp();
+      final parent = p.comp.addSolidLayer(), child = p.comp.addSolidLayer();
+      child.setParent(parent: parent.internallayerId, frame: 0);
+      BridgeKeyframe key(int second, double value) => BridgeKeyframe(
+          time: BridgeRational(num: second, den: 1),
+          value: value,
+          interpIn: const BridgeSideInterp.linear(),
+          interpOut: const BridgeSideInterp.linear());
+      parent.setTransform(
+          prop: BridgeTransformProp.positionX,
+          value: BridgeScalar.keyframed([key(0, 100), key(2, 700)]));
+      p.uiState.model.refresh();
+      for (final frame in [0, 30, 45]) {
+        p.uiState.scrubTo(frame);
+        child.setParent(frame: frame);
+        final byHand = staticOf(child.getTransform().positionX);
+        p.state.project!.undo();
+        p.uiState.model.refresh();
+        expect(deleteLayersFrb(p.state, p.uiState, [parent]), isTrue);
+        expect(child.getParent(), isNull);
+        expect(staticOf(child.getTransform().positionX), byHand);
+        p.state.project!.undo();
+        p.uiState.model.refresh();
+        expect(child.getParent(), parent.internallayerId);
+      }
+    });
+
     testWidgets('Layer ▸ Transform ▸ Flip horizontally flips all of them',
         (tester) async {
       final p = withComp();

@@ -990,6 +990,8 @@ pub enum Op {
     SetCompStart {
         comp: Uuid,
         start: CompTime,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trimmed: Option<CompTime>,
     },
     SetCompMulticam {
         comp: Uuid,
@@ -2631,7 +2633,11 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
         // document: the batch's inverse is exact and its all-or-nothing
         // rollback is the one already written, so a command that reshapes a
         // whole comp adds no new way for the document to go wrong.
-        Op::SetCompStart { comp, start } => comp_presentation::set_start(doc, *comp, *start),
+        Op::SetCompStart {
+            comp,
+            start,
+            trimmed,
+        } => comp_presentation::set_start(doc, *comp, *start, *trimmed),
         Op::SetCompMulticam { comp, multicam } => crate::multicam::set_mark(doc, *comp, multicam),
         Op::SetCompTemplate { comp, template } => {
             crate::template::set_template(doc, *comp, template)
@@ -2671,13 +2677,13 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 width: std::mem::replace(&mut s.width, *width),
                 height: std::mem::replace(&mut s.height, *height),
             };
-            crate::sequence::geometry::resize_source(
+            let restore = crate::sequence::geometry::resize_source(
                 doc,
                 crate::sequence::ClipSource::Solid(*def),
                 old_size,
                 (f64::from(*width), f64::from(*height)),
             );
-            Ok(inverse)
+            Ok(followed_by(inverse, restore))
         }
         Op::RenameLayer { comp, layer, name } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
@@ -2694,6 +2700,14 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             })
         }
     }
+}
+
+fn followed_by(op: Op, more: Vec<Op>) -> Op {
+    if more.is_empty() {
+        return op;
+    }
+    let ops = std::iter::once(op).chain(more).collect();
+    Op::Batch { ops }
 }
 
 /// The ops that make a folder — the Project panel's bottom-bar **Folder**

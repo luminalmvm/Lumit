@@ -1,4 +1,5 @@
 use lumit_core::fx::temporal::shutter::Open;
+use lumit_core::group::retime::Moment;
 use lumit_core::model::{Composition, Layer};
 use lumit_core::sequence::{Clip, ClipSource};
 use uuid::Uuid;
@@ -13,7 +14,7 @@ pub(super) fn plan(
     layer: &Layer,
     clip: &Clip,
     ((t, sample_t, lt), shutter): ((f64, f64, f64), &[Open]),
-    moments: &[f64],
+    (moments, ahead): (&[f64], &[f64]),
     jobs: &mut Vec<CompJob>,
     visited: &mut Vec<Uuid>,
 ) {
@@ -54,6 +55,8 @@ pub(super) fn plan(
     let open = shutter.iter().filter(|open| !open.held);
     let mut mixed = open.map(|open| open.local).chain(passed);
     let between = nested_times(&mut mixed);
+    let ahead = nested_times(&mut ahead.iter().copied());
+    let ahead: Vec<Moment> = ahead.into_iter().map(Moment::plain).collect();
     let mut nested_moments = nested_times(&mut moments.iter().copied());
     nested_moments.extend(&between);
     if sample_t == t
@@ -69,6 +72,7 @@ pub(super) fn plan(
     let frame_st = |filed| clip.nested_time(nested, clocks.local_time(layer, filed));
     let ctx = &PlanContext {
         between: &between,
+        ahead: &ahead,
         filed: ctx.filed.map(frame_st),
         inputs: None,
         ..*ctx

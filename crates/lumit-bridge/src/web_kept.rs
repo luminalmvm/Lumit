@@ -19,6 +19,16 @@ fn kept(path: &str) -> bool {
 }
 
 #[wasm_bindgen]
+pub async fn lumit_web_card_lost() -> bool {
+    lumit_gpu::device::lose_web_device();
+    let back = lumit_gpu::device::prepare_web().await.is_ok();
+    if back {
+        crate::turns::wake();
+    }
+    back
+}
+
+#[wasm_bindgen]
 pub fn lumit_web_changed() -> Vec<String> {
     let mut changed = files::take_changed();
     changed.retain(|path| kept(path));

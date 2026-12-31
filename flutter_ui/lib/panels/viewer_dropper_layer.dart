@@ -335,6 +335,7 @@ class _DropperLayerState extends State<DropperLayer> {
   /// already in hand — so the engine is only asked when that window has run out
   /// of pixels under the pointer.
   void _moved(Offset local, Offset global) {
+    if (!mounted) return;
     _noteOverlayPosition(global);
     setState(() => _cursor = local);
     final arm = widget.uiState.dropper.value;

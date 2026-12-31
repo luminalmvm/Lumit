@@ -41,16 +41,10 @@ fn hue_sweep(t: f32) -> Rgb {
     let i = scaled.floor() as usize;
     let f = scaled - i as f32;
     let (a, b) = (STOPS[i], STOPS[(i + 1).min(STOPS.len() - 1)]);
-    [
-        (a[0] as f32 + (b[0] as f32 - a[0] as f32) * f) as u8,
-        (a[1] as f32 + (b[1] as f32 - a[1] as f32) * f) as u8,
-        (a[2] as f32 + (b[2] as f32 - a[2] as f32) * f) as u8,
-    ]
+    std::array::from_fn(|c| (a[c] as f32 + (b[c] as f32 - a[c] as f32) * f) as u8)
 }
 
-#[must_use]
-pub fn sample(x: u32, y: u32, w: u32, h: u32) -> Rgb {
-    let (w, h) = (w.max(1), h.max(1));
+fn sample(x: u32, y: u32, w: u32, h: u32) -> Rgb {
     let fx = x as f32 / w as f32;
     let fy = y as f32 / h as f32;
     let col = ((fx * 7.0) as usize).min(6);

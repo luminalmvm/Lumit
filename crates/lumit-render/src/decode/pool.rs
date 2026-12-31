@@ -443,7 +443,7 @@ fn combine_pair(
     flow: Option<&lumit_core::retime::FlowParams>,
     stood_in: u64,
 ) -> Result<Arc<Vec<u8>>, String> {
-    let Some((ceil, w)) = blend else {
+    let Some((ceil, w)) = blend.filter(|&(ceil, _)| ceil != a.frame) else {
         return Ok(a.rgba);
     };
     let req2 = Request {
@@ -506,7 +506,7 @@ fn combine_pair(
         job.item,
         a.frame,
         ceil,
-        || deep_pair::grays(&a, &b, (fw, fh), &set),
+        || neighbour_fields::grays(a.format, &a.rgba, &b.rgba, (fw, fh), &set),
         &set,
         true,
     )?;

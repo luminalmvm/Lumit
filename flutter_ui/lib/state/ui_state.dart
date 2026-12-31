@@ -9,6 +9,7 @@
 import 'dart:async';
 import '../panels/media_placement.dart' show libraryPath, importLibraryFiles;
 import '../src/rust/api/export.dart' show exportQueueFlush, BridgeExportSpec;
+import 'export_plan.dart' show cutTo;
 import 'dart:convert';
 import 'dart:io' show exit;
 import 'dart:math' show max;
@@ -604,7 +605,7 @@ class LumitUiState extends ChangeNotifier {
     // so they open where they were next time rather than being put back.
     windowsQuitting = true;
     rememberSession();
-    workspace.save();
+    workspace.save(tries: 200);
   }
 
   late final UsageData usage = UsageData(
@@ -1829,7 +1830,7 @@ class LumitUiState extends ChangeNotifier {
           : null;
     }
     if (project == null) return null;
-    final uuid = UuidValue.withValidation(id);
+    final uuid = UuidValue.withFormatValidation(id);
     if (uuid == _selectedComp?.internalid) return _selectedComp;
     return CompositionReference(
       internalproject: project.internalid,
@@ -3658,6 +3659,7 @@ class LumitUiState extends ChangeNotifier {
     // And the same for the comp the model itself is bound to: it can be undone
     // out of existence while it is the one being looked at.
     model.addListener(_frontLiveCompIfFrontedOneHasGone);
+    model.addListener(_carryTimeSelection);
     // A project being adopted — opened, or made new — is where the saved
     // session is put back. The engine state is the only thing that knows a
     // document has been swapped underneath us. The document loaded *now* is
@@ -3723,7 +3725,7 @@ class LumitUiState extends ChangeNotifier {
         _proAsked = now;
         unawaited(account.refreshAccount());
       },
-      onExitRequested: () async {
+      onExitRequested: () => answerQuit(() async {
         rememberSession();
         if (_app.busyCancel.value != null) {
           unawaited(showWindow());
@@ -3742,8 +3744,9 @@ class LumitUiState extends ChangeNotifier {
         await _app.stopExporting?.call();
         await _leave();
         return AppExitResponse.exit;
-      },
+      }),
     );
+    unawaited(listenForQuit());
     // The keymap: restored from the workspace if the user has changed one,
     // otherwise the engine's shipped defaults. Held here because
     // every keypress goes through it and the settings page edits it, so it
@@ -4143,9 +4146,18 @@ class LumitUiState extends ChangeNotifier {
     }
   }
 
+  (CompositionReference?, int)? _noted;
+
   /// Tell the others in a shared project what this person has open. The share
   /// state keeps it and sends it once the project is shared.
   void _look() {
+    final now = (_selectedComp, playheadFrame.value);
+    if (now != _noted) {
+      _noted = now;
+      if (now.$1 case final comp?) {
+        _app.project?.notePlayhead(comp: comp.internalid, frame: now.$2);
+      }
+    }
     final share = _app.share;
     share.look(
         comp: _selectedComp,
@@ -4713,7 +4725,7 @@ class LumitUiState extends ChangeNotifier {
     if (project == null || id == null || view.angles) return null;
     return FootageReference(
       internalproject: project.internalid,
-      internalid: UuidValue.withValidation(id),
+      internalid: UuidValue.withFormatValidation(id),
     );
   }
 
@@ -5588,6 +5600,20 @@ class LumitUiState extends ChangeNotifier {
       activePanel == Panel.cutTimeline ||
       activePanel == Panel.audioTimeline;
 
+  (UuidValue?, int) _trimmed = (null, 0);
+
+  void _carryTimeSelection() {
+    final was = _trimmed;
+    final now = _trimmed = (selectedComp?.internalid, model.trimmed);
+    final held = cutTimeSelection.value;
+    if (was.$1 != now.$1 || was.$2 == now.$2 || held?.comp != now.$1) return;
+    final by = was.$2 - now.$2;
+    final kept = cutTo((held!.start + by, held.end + by), model.durationFrames);
+    cutTimeSelection.value = kept == null
+        ? null
+        : (comp: held.comp, start: kept.$1, end: kept.$2);
+  }
+
   ({UuidValue comp, int start, int end})? get activeCutTimeSelection {
     final selection = cutTimeSelection.value;
     if (selection?.comp != selectedComp?.internalid) {
@@ -5629,7 +5655,7 @@ class LumitUiState extends ChangeNotifier {
     if (project == null || id == null || !view.angles) return null;
     return CompositionReference(
       internalproject: project.internalid,
-      internalid: UuidValue.withValidation(id),
+      internalid: UuidValue.withFormatValidation(id),
     );
   }
 
@@ -7043,7 +7069,12 @@ class LumitUiState extends ChangeNotifier {
     // Restoring moves the fronted comp and the selection, and each of those
     // moves would be written back — over the very session being read.
     if (_restoring || _app.awaitingRecovery) return;
-    final path = _app.project?.path();
+    final String? path;
+    try {
+      path = _app.project?.path();
+    } catch (_) {
+      return;
+    }
     if (path == null) return;
     workspace.rememberSession(path, session());
   }

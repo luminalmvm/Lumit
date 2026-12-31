@@ -13,6 +13,7 @@ import 'package:lumit_flutter/src/rust/api/colour.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/state/dropper.dart';
 import 'package:lumit_flutter/state/grade_target.dart';
+import 'package:lumit_flutter/widgets/ui_scale.dart';
 
 import 'frb_test_support.dart';
 
@@ -200,45 +201,49 @@ void main() {
         isNot(const BridgeEffectValue.float(BridgeScalar.static_(0.5))));
   });
 
-  testWidgets('a neutral pick reads the picture, not its own preview',
-      (tester) async {
-    final p = freshProject();
-    final comp = p.state.project!.newComposition(name: 'Scene');
-    final layer = comp.addSolidLayer();
-    p.uiState
-      ..setSelectedComp(comp)
-      ..setSelection([layer])
-      ..grade.page.value = GradePage.adjust;
-    p.uiState.model.refresh();
-    const size = Size(480, 760);
-    await tester.pumpWidget(hostPanel(
-        child: const GradePanelFrb(),
-        state: p.state,
-        uiState: p.uiState,
-        size: size));
-    await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('dropper-grade-neutral')));
-    await tester.pump(const Duration(milliseconds: 500));
+  for (final closed in [false, true]) {
+    testWidgets(
+        'a neutral pick reads the picture, not its own preview'
+        '${closed ? ', with the panel closed' : ''}', (tester) async {
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'Scene');
+      final layer = comp.addSolidLayer();
+      p.uiState
+        ..setSelectedComp(comp)
+        ..setSelection([layer])
+        ..grade.page.value = GradePage.adjust;
+      p.uiState.model.refresh();
+      const size = Size(480, 760);
+      await tester.pumpWidget(hostPanel(
+          child: const GradePanelFrb(),
+          state: p.state,
+          uiState: p.uiState,
+          size: size));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('dropper-grade-neutral')));
+      await tester.pump(const Duration(milliseconds: 500));
 
-    const sample = DropperSample(
-        r: 0.6, g: 0.5, b: 0.4, depth: 0, x: 0, y: 0, xFrac: 0, yFrac: 0, region: 1);
-    p.uiState.dropper.value!
-      ..onPreview!(sample)
-      ..onPick(sample);
-    await tester.pump(const Duration(milliseconds: 500));
+      if (closed) await tester.pumpWidget(const SizedBox());
+      const sample = DropperSample(
+          r: 0.6, g: 0.5, b: 0.4, depth: 0, x: 0, y: 0, xFrac: 0, yFrac: 0, region: 1);
+      p.uiState.dropper.value!
+        ..onPreview!(sample)
+        ..onPick(sample);
+      await tester.pump(const Duration(milliseconds: 500));
 
-    final want =
-        whiteBalanceFor(r: 0.6, g: 0.5, b: 0.4, temperature: 0, tint: 0);
-    final values = layer.getEffects().single.getInfo().values;
-    double held(String id) =>
-        switch (values.firstWhere((v) => v.id == id).value) {
-          BridgeEffectValue_Float(field0: BridgeScalar_Static(:final field0)) =>
-            field0,
-          _ => double.nan,
-        };
-    expect(held('temperature'), closeTo(want.temperature, 0.01));
-    expect(held('tint'), closeTo(want.tint, 0.01));
-  });
+      final want =
+          whiteBalanceFor(r: 0.6, g: 0.5, b: 0.4, temperature: 0, tint: 0);
+      final values = layer.getEffects().single.getInfo().values;
+      double held(String id) =>
+          switch (values.firstWhere((v) => v.id == id).value) {
+            BridgeEffectValue_Float(field0: BridgeScalar_Static(:final field0)) =>
+              field0,
+            _ => double.nan,
+          };
+      expect(held('temperature'), closeTo(want.temperature, 0.01));
+      expect(held('tint'), closeTo(want.tint, 0.01));
+    });
+  }
 
   testWidgets('a window dragged in the Viewer keeps an expression on it',
       (tester) async {
@@ -294,6 +299,58 @@ void main() {
         };
     expect(at('win1_x'), isA<BridgeScalar_Expression>());
     expect(at('win1_y'), isNot(const BridgeScalar.static_(300)));
+  });
+
+  testWidgets('a window handle stays under the pointer when the interface is '
+      'scaled', (tester) async {
+    final p = freshProject();
+    final comp = p.state.project!.newComposition(name: 'Scene');
+    final layer = comp.addSolidLayer();
+    layer.addEffect(name: 'correction');
+    final stack = layer.getEffects();
+    stack.single
+        .setValue(id: 'win1_shape', value: const BridgeEffectValue.choice(1));
+    for (final (id, v) in [('x', 300.0), ('y', 200.0), ('w', 200.0), ('h', 160.0)]) {
+      stack.single.setValue(
+          id: 'win1_$id',
+          value: BridgeEffectValue.float(BridgeScalar.static_(v)));
+    }
+    layer.setEffects(effects: stack);
+    p.uiState
+      ..setSelectedComp(comp)
+      ..setSelection([layer]);
+    p.uiState.model.refresh();
+    p.uiState.grade
+      ..shot.value = GradeShot(layer)
+      ..window.value = 1;
+    const size = Size(800, 600);
+    await tester.pumpWidget(hostPanel(
+        child: UiScaleView(
+            scale: 1.0,
+            child: Stack(children: [
+              ViewerGradeWindows(
+                  uiState: p.uiState,
+                  comp: comp,
+                  fitted: Offset.zero & size,
+                  compSize: size,
+                  mapOf: (_) => null),
+            ])),
+        state: p.state,
+        uiState: p.uiState,
+        size: size));
+    await tester.pump();
+    for (final (name, by) in [
+      ('centre', const Offset(60, 40)),
+      ('edge-x1', const Offset(50, 0)),
+      ('edge-y1', const Offset(0, 30)),
+    ]) {
+      final grip = find.byKey(ValueKey('viewer-window-1-$name'));
+      final from = tester.getCenter(grip);
+      await tester.drag(grip, by);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect((tester.getCenter(grip) - from - by).distance, lessThan(0.5),
+          reason: name);
+    }
   });
 
   testWidgets('Delete on a window point is not left for the layer',

@@ -140,7 +140,7 @@ pub(crate) fn kept_in<T>(
     })
 }
 
-fn state_name(walk: &[u8; 32], frame: i64) -> u128 {
+pub(crate) fn state_name(walk: &[u8; 32], frame: i64) -> u128 {
     let mut h = blake3::Hasher::new();
     h.update(walk);
     h.update(&frame.to_le_bytes());
@@ -492,6 +492,17 @@ pub(crate) fn hand_over(ctx: &GpuContext, work: &mut u64, more: u64) {
 pub fn let_go() {
     if let Ok(mut stores) = STORES.lock() {
         stores.clear();
+    }
+}
+
+pub(crate) struct DropAfterCard;
+
+impl Drop for DropAfterCard {
+    fn drop(&mut self) {
+        if let Ok(mut stores) = STORES.lock() {
+            stores.retain(|s| s.card.strong_count() > 0);
+        }
+        phys_air::let_go_of_closed();
     }
 }
 

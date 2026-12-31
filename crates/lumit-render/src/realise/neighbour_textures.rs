@@ -396,6 +396,7 @@ struct KeptResident {
 
 struct KeptField {
     between: [wgpu::Texture; 2],
+    share: f32,
     field: wgpu::Texture,
     held: lumit_budget::Reservation,
     last: u64,
@@ -497,10 +498,11 @@ impl NeighbourTextures {
 
     pub(super) fn field(
         &mut self,
-        now: &wgpu::Texture,
-        then: &wgpu::Texture,
+        (now, then): (&wgpu::Texture, &wgpu::Texture),
+        share: f32,
     ) -> Option<wgpu::Texture> {
-        let mut fields = self.fields.iter_mut();
+        let same = |f: &&mut KeptField| f.share.to_bits() == share.to_bits();
+        let mut fields = self.fields.iter_mut().filter(same);
         let f = fields.find(|f| f.between[0] == *now && f.between[1] == *then)?;
         f.last = f.last.max(self.frame);
         Some(f.field.clone())
@@ -510,11 +512,11 @@ impl NeighbourTextures {
         &mut self,
         ctx: &lumit_gpu::GpuContext,
         between: [&wgpu::Texture; 2],
-        field: &wgpu::Texture,
+        (field, share): (&wgpu::Texture, f32),
     ) {
         let kept = |t: &&wgpu::Texture| self.kept.iter().any(|k| k.picture == **t);
         if between.iter().all(kept) {
-            self.keep_rebuilt(ctx, between, field, 1);
+            self.keep_rebuilt(ctx, between, (field, share), 1);
         }
     }
 
@@ -522,7 +524,7 @@ impl NeighbourTextures {
         &mut self,
         ctx: &lumit_gpu::GpuContext,
         between: [&wgpu::Texture; 2],
-        field: &wgpu::Texture,
+        (field, share): (&wgpu::Texture, f32),
         frames: u64,
     ) {
         let bytes = lumit_gpu::texture_bytes(field.format(), field.width(), field.height());
@@ -534,6 +536,7 @@ impl NeighbourTextures {
         if let Some(held) = ctx.ledger().try_reserve(lumit_budget::Tier::Vram, bytes) {
             self.fields.push(KeptField {
                 between: between.map(Clone::clone),
+                share,
                 field: field.clone(),
                 held,
                 last: self.frame + frames,

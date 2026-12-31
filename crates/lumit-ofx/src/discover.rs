@@ -342,14 +342,7 @@ pub fn scan(
     options: &ScanOptions,
     register: &mut dyn FnMut(&'static dyn EffectDef) -> bool,
 ) -> ScanOutcome {
-    scan_reporting(options, register, &mut |_, _, _| {})
-}
-
-pub fn scan_reporting(
-    options: &ScanOptions,
-    register: &mut dyn FnMut(&'static dyn EffectDef) -> bool,
-    bundle: &mut dyn FnMut(&std::path::Path, usize, usize),
-) -> ScanOutcome {
+    let bundle: &mut dyn FnMut(&std::path::Path, usize, usize) = &mut |_, _, _| {};
     let (mut outcome, late) = start(options, register, bundle);
     let rest = late.finish(register, bundle);
     outcome.late = rest.late;

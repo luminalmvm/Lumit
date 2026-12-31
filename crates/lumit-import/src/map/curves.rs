@@ -35,6 +35,8 @@
 //! After Effects draws the line between the points as a natural cubic spline,
 //! and Lumit's Curves draws a clamped one.
 
+use crate::aep::rifx::{u16_at, u32_at};
+
 /// How long the blob is. Every part below is at a fixed offset inside it, so a
 /// blob of any other length is not this format and is refused outright.
 const BLOB_LEN: usize = 1644;
@@ -118,14 +120,6 @@ pub(crate) fn from_hex(text: &str) -> Option<Vec<u8>> {
         .chunks_exact(2)
         .map(|pair| Some(digit(pair[0])? << 4 | digit(pair[1])?))
         .collect()
-}
-
-fn u16_at(bytes: &[u8], at: usize) -> Option<u16> {
-    Some(u16::from_be_bytes(bytes.get(at..at + 2)?.try_into().ok()?))
-}
-
-fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
 }
 
 #[cfg(test)]

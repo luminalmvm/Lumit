@@ -389,10 +389,6 @@ pub const DROPPED_KEY: &str = "stabilise_dropped";
 /// is read as empty.
 pub const DROPPED_FOR_KEY: &str = "stabilise_dropped_for";
 
-fn hex(key: &[u8; 32]) -> String {
-    key.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 /// The track ids `inst` has had dropped from the analysis whose points key is
 /// `points`, ascending. Empty for a list made under another analysis.
 #[must_use]
@@ -401,7 +397,7 @@ pub fn dropped(inst: &EffectInstance, points: &[u8; 32]) -> Vec<u32> {
         .extra
         .get(DROPPED_FOR_KEY)
         .and_then(|v| v.as_str())
-        .is_some_and(|k| k == hex(points));
+        .is_some_and(|k| k == hex::encode(points));
     if !mine {
         return Vec::new();
     }
@@ -444,7 +440,7 @@ pub fn with_dropped(inst: &EffectInstance, ids: &[u32], points: &[u8; 32]) -> Ef
         );
         out.extra.insert(
             DROPPED_FOR_KEY.to_string(),
-            serde_json::Value::String(hex(points)),
+            serde_json::Value::String(hex::encode(points)),
         );
     }
     out

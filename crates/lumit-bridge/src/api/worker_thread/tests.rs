@@ -4,6 +4,12 @@ use std::sync::mpsc::channel;
 use uuid::Uuid;
 
 mod fill_tests;
+#[cfg(any(
+    feature = "desktop-vulkan",
+    feature = "shared-texture-linux",
+    feature = "shared-texture-macos"
+))]
+mod short_tests;
 
 #[test]
 fn a_dequeued_seek_survives_its_own_send() {
@@ -180,9 +186,9 @@ fn two_views_of_one_comp_never_trade_frames() {
     crate::framecache::bar::want(comp, 4, 1000);
     let quiet = state.epochs.any.token();
     super::publish_cache_bar(&mut state, &mut stream, &quiet);
-    let strip = crate::framecache::bar::read(comp, 4, 1000);
+    let strip = crate::framecache::bar::read_packed(comp, 4, 1000);
     assert_eq!(
-        crate::framecache::bar::storage_of(strip[0]),
+        strip[0] & 0x0F,
         2,
         "the bar reads the frame the active Top view shows"
     );

@@ -1,7 +1,9 @@
 use super::{Document, Op, ProjectItem, Uuid};
 use crate::comp_graph::GraphNode;
+use crate::edits::layers::let_go as let_go_of_layers;
 use crate::fx::effects::template::{let_go, pictures};
 use crate::model::{dependencies as dep, layer_names_item, EffectInstance, LayerKind};
+use std::collections::BTreeSet;
 
 pub(super) fn plan(doc: &Document, item: Uuid) -> Option<Vec<Op>> {
     doc.item(item)?;
@@ -31,6 +33,7 @@ pub(super) fn plan(doc: &Document, item: Uuid) -> Option<Vec<Op>> {
         ProjectItem::Composition(c) if !gone.contains(&c.id) => Some(c),
         _ => None,
     }) {
+        let mut emptied = BTreeSet::new();
         for layer in &comp.layers {
             let removed = if let LayerKind::Sequence { clips } = &layer.kind {
                 if !clips
@@ -85,6 +88,7 @@ pub(super) fn plan(doc: &Document, item: Uuid) -> Option<Vec<Op>> {
                 gone.iter().any(|id| layer_names_item(layer, *id))
             };
             if removed {
+                emptied.insert(layer.id);
                 ops.push(Op::RemoveLayer {
                     comp: comp.id,
                     layer: layer.id,
@@ -131,6 +135,7 @@ pub(super) fn plan(doc: &Document, item: Uuid) -> Option<Vec<Op>> {
                 });
             }
         }
+        ops.extend(let_go_of_layers(comp, &emptied));
         for group in &comp.groups {
             if let Some(effects) = kept_effects(&group.effects) {
                 ops.push(Op::SetGroupEffects {

@@ -160,24 +160,7 @@ pub struct PhysicalReflect {
     pub surface_in_floor_glow: f32,
 }
 
-pub const REFLECT_ROWS: &[&str] = &[
-    "reflections",
-    "reflect_in",
-    "reflection_strength",
-    "fresnel",
-    "reflection_falloff",
-    "mirror_blur",
-    "mirror_streaks",
-    "mirror_haze",
-    "surface",
-    "puddles",
-    "surface_size",
-    "surface_sets",
-    "invert_surface",
-    "surface_black",
-    "surface_white",
-    "surface_in_floor_glow",
-];
+pub const REFLECT_ROWS: &[&str] = &PhysicalReflect::IDS;
 
 impl PhysicalReflect {
     pub fn apply(&self, s: &mut Settings, metres: impl Fn(f32) -> f32) {

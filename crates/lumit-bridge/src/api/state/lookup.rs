@@ -22,6 +22,14 @@ fn healed(state: Arc<State>) -> Arc<State> {
 }
 
 #[frb(ignore)]
+pub(crate) fn snapshot(
+    project: &State,
+) -> Result<(Arc<lumit_core::model::Document>, Option<std::path::PathBuf>), BridgeError> {
+    let state = project.read().map_err(|_| BridgeError::ReadFailed)?;
+    Ok((state.store.snapshot(), state.path.clone()))
+}
+
+#[frb(ignore)]
 pub(crate) fn project(id: Uuid) -> Result<Arc<State>, BridgeError> {
     if PROJECTS.is_poisoned() {
         PROJECTS.clear_poison();

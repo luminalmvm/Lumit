@@ -545,6 +545,8 @@ mod tests {
             folder: "/films".into(),
             span: "wholeComp".into(),
             over: false,
+            trimmed: 0,
+            frames: 0,
         };
         let (one, two) = (Uuid::now_v7(), Uuid::now_v7());
         keep_at(&path, one, list("first"));

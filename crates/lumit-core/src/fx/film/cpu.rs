@@ -6,7 +6,7 @@ use super::{Spread, Stage};
 use crate::fx::cpu::glow::{glow_exponential, glow_gaussian, glow_gaussian_plan, glow_octaves};
 use crate::fx::effects::film::{FilmFrame, FilmKernel, Shown};
 use crate::fx::noise::hash01;
-use crate::fx::optics::sensor::dust_at;
+use crate::fx::optics::sensor::{dust_at, mul};
 
 /// Film over a premultiplied scene-linear picture, in place.
 pub fn film(rgba: &mut [f32], w: u32, h: u32, f: &FilmFrame) {
@@ -235,10 +235,6 @@ pub fn pixel(e: [f32; 3], corr: [f32; 3], n: [f32; 3], k: &FilmKernel, t: &[f32]
         }
     };
     in_gamut(out)
-}
-
-fn mul(m: &[[f32; 3]; 3], v: [f32; 3]) -> [f32; 3] {
-    [0, 1, 2].map(|r| m[r][0] * v[0] + m[r][1] * v[1] + m[r][2] * v[2])
 }
 
 /// The gate's place and the Mix: the developed picture moved by the weave,

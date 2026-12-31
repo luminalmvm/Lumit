@@ -71,12 +71,21 @@ The arrows button sorts by name, type, size, date and more, and sets the directi
 
 ## Library
 
+The **Library** holds footage, compositions and node graphs for any project. Presets, styles,
+fonts and LUTs are in the [Library window](/use/library/).
+
+<Shot file="project-library.webp" caption="Library in the Project panel, with a saved composition and two files."/>
+
 Choose **Add** at the bottom of Library to add material or save a selection as a composition.
-**Add files** keeps references to the original files. **Copy into Library** stores
+**Add files…** keeps references to the original files. **Copy into Library…** stores
 a separate copy in your profile. Identical copies with the same extension share disk
-space. **Connect folder** browses a folder on disk and follows changes while you have
+space. **Connect folder…** browses a folder on disk and follows changes while you have
 it open. A link icon beside the folder name marks the connection. Subfolders use the
 ordinary folder icon. Connecting a folder does not import everything in it into a project.
+**Show Library folder** opens the folder the copies are kept in.
+
+With **Information** on, the details of a selected file at the foot of the panel read
+**Library copy** or **Referenced file**, and those of a connected folder **Connected folder**. The arrows button sorts by **Name**, **Type**, **Recently added** or **Recently used**.
 
 Drag items from Project onto **Library**, or use **Add to Library** on the item menu.
 You can also drop files and folders from your computer. Create folders inside Library
@@ -95,13 +104,13 @@ The [filmstrip](#previewing-footage) and Source share In and Out marks.
 Library keeps them until you clear them or close Lumit.
 
 To change the source of a project item, select that footage in Project, switch to Library and use **Replace
-footage** on the replacement. This changes every use of the selected footage in
+footage…** on the replacement. This changes every use of the selected footage in
 the project.
 
 ### Saving an edit
 
 To save part of a timeline, select the clips or layers and choose **Save selection
-to Library** from **Add** in Library or by right-clicking empty space in
+to Library…** from **Add** in Library or by right-clicking empty space in
 Project. You can also drag a selection onto Library. Include the parents and
 mattes the layers need. Linked selection applies as it does on the timeline.
 The first piece starts at zero in the saved composition.
@@ -113,7 +122,7 @@ short edit can copy the whole recording. The box is off at first. After that it
 stays as it was the last time you saved.
 
 To save a whole composition, right-click it in Project. **Add to Library**
-keeps a snapshot linked to the original footage. **Copy into Library** includes
+keeps a snapshot linked to the original footage. **Copy into Library…** includes
 copies of the footage.
 
 Drag a composition from Project or Library onto either timeline to nest it.
@@ -121,6 +130,37 @@ Hold `Alt` as you drop to unpack its layers and clips at the drop point instead.
 Their spacing stays the same. You can edit the pieces independently and undo
 the insertion in one step. See [Decompose in place](/use/cutting/#clips-as-compositions)
 for an instance already on the timeline.
+
+### An item's menu
+
+Right-click an item in Library. A command acts on every selected item, except where the table says one. An item inside a
+connected folder has no rows after **Add to Library**.
+
+<Shot file="project-library-menu.webp" caption="The menu on a file in Library."/>
+
+| Command | On | Does |
+| --- | --- | --- |
+| **Open**, **Preview** | One folder, or one item | Goes into the folder, or plays the item in the source view. |
+| **Pin folder**, **Unpin folder** | One folder | Shows it at the top of **Folders**, or returns it to its usual place. |
+| **Show in folder** | Anything with a file or folder on disk | Opens the folder the clicked item is in. |
+| **Replace footage…** | One file, with a footage item selected in Project | Points that footage item at this file, after asking. |
+| **Clear In and Out** | Files with a marked part | Removes the mark. |
+| **Add to project**, **Insert at playhead** | Files, compositions and node graphs | Brings the item into Project, or places it in the open composition as well. Several files go together. Of several compositions or node graphs, only the one clicked. |
+| **Add to Library** | Files and folders in a connected folder | Gives them an entry in Library of their own. |
+| **Add to favourites**, **Remove from favourites** | Everything | Lists the item under **Favourites**, or takes it off. |
+| **Rename…**, **Tags…** | One item | Changes its name, or the words search finds it by. |
+| **Locate file…** | One item Library holds no copy of | Points the entry at a file or folder that has moved. |
+| **Set poster frame** | One file whose picture the pointer has moved across | Keeps the frame on show as its picture. |
+| **Reset poster frame** | One item with a poster frame set | Takes the poster frame off. |
+| **Copy into Library…** | Referenced files | Stores a copy and uses it in place of the reference. |
+| **Move to folder** | Everything | Files it in a folder in Library. |
+| **Remove from Library**, **Disconnect folder** | Everything, or a connected folder | Takes the entry out, after asking. Files on disk stay. A saved composition or node graph is deleted. |
+
+**Add** at the bottom of Library, an icon in a narrow panel, has **Add files…**, **Copy into
+Library…**, **Connect folder…**, **New folder**, **Show Library folder** and **Save selection
+to Library…**. Right-click empty space in Library for the same list with **Refresh** and
+**Information**.
+Inside a connected folder there are only **Refresh** and **Information**.
 
 ## Project list
 
@@ -387,6 +427,7 @@ table says one row.
 | **Update all** | The **Graphics templates** folder, while the library has a newer version of one in it | Updates each of them. |
 | **Open** | One composition | Fronts it. |
 | **Save as preset…** | One composition or node graph | Saves a [generator](/use/presets/#generators) in Presets. |
+| **Nest in new composition** | One composition | Makes a composition with this one inside it and opens it in the NLE timeline. |
 | **Composition settings…** | One composition | Opens the composition's [settings](/use/compositions/#the-settings). |
 | **Set compositions…** | Compositions | [Changes several](/use/compositions/#change-several-at-once) at once. |
 | **Multicam** | One composition | Makes it a [multicam comp](/use/multicam/), or an ordinary composition again. |
@@ -411,6 +452,10 @@ table says one row.
 | **Get a stand-in**, **Fetch the original** | Footage in a shared project | See [Projects](/use/projects/#footage-someone-has-not-got). |
 | **Rename** | One row | Edits the name in place. |
 | **Copy**, **Paste**, **Duplicate** | Every row | See [Copies](#copies). |
+| **Add to Library**, **Copy into Library…** | Every row. Solids have the first only | Adds the item to [Library](#library), or adds it with a copy of its footage. |
+| **Reveal in Library** | An item that is in Library | Opens Library on it. |
+| **Add to favourites**, **Remove from favourites** | Every row | Lists the item under **Favourites**, or takes it off. |
+| **Set poster frame** | An item whose picture the pointer has moved across | Keeps the frame on show as its picture. |
 | **Move to folder**, **Move to root** | Every row | Files the row. **Move to folder** is absent from a project with no folders, and **Move to root** from rows already at the top level. |
 | **Label** | Every row | Tags the row with a colour. |
 | **Delete** | Every row | Deletes the items. See [Deleting](#deleting). |
@@ -425,6 +470,7 @@ Right-click the empty space in the tree, or the bottom bar.
 | --- | --- |
 | **New composition**, **New node graph**, **New folder** | Makes one. |
 | **Import…**, **Import folder…** | See [Importing media](/use/importing/#import-files). |
+| **Save selection to Library…** | [Saves](#saving-an-edit) the clips or layers selected on the timeline. Absent with none selected. |
 | **Paste** | Pastes what was copied in the panel. |
 | **Select all** | Selects every row the tree is showing. |
 | **Sort by** | Sorts by a column, or goes back to **Project order**. |
@@ -476,3 +522,4 @@ The bar's controls are marks, named by their tooltips.
 - [Proxies](/use/proxies/)
 - [Compositions](/use/compositions/)
 - [Projects](/use/projects/)
+- [Using a title in another project](/tutorials/use-it-in-another-project/)

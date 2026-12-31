@@ -139,6 +139,7 @@ impl CompositionReference {
             fps_num: comp.frame_rate.num(),
             fps_den: comp.frame_rate.den(),
             start_frame: comp.frame_rate.frame_at(comp.start_timecode()),
+            trimmed: comp.frame_rate.frame_at(comp.trimmed()),
             motion_blur_enabled: comp.motion_blur.enabled,
             background: comp.background.0,
             is_node_graph: comp.graph.is_some(),

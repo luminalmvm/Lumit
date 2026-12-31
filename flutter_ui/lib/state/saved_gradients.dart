@@ -5,6 +5,7 @@ import 'package:lumit_flutter/panels/gradient_ramp.dart';
 import 'package:lumit_flutter/state/platform.dart'
     if (dart.library.js_interop) 'package:lumit_flutter/state/platform_web.dart';
 
+import '../l10n/strings.dart';
 import 'workspace.dart';
 
 abstract final class SavedGradients {
@@ -39,7 +40,7 @@ abstract final class SavedGradients {
           if (GradientRamp.fromJson(entry) case final ramp?) ramp,
       ];
     } catch (_) {
-      setAside(file);
+      setAside(file, () => l10n.gradientsReset);
       return [];
     }
   }

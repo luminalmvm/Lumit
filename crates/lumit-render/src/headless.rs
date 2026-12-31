@@ -272,6 +272,7 @@ pub struct HeadlessRenderer {
     shared_dmabuf: Vec<(u32, lumit_gpu::shared_linux::SharedDmabuf)>,
     #[cfg(all(target_os = "macos", feature = "shared-texture-macos"))]
     shared_iosurface: Vec<(u32, lumit_gpu::shared_metal::SharedIoSurface)>,
+    _kept: crate::sim::DropAfterCard,
 }
 
 /// How many differently-sized Viewer targets to keep alive **per view**.
@@ -605,10 +606,10 @@ pub struct PrefetchWant {
 
 /// A frame composited and display-encoded but not yet shown, still on the
 /// graphics card — the payload of the playback scheduler's ring buffer
-/// (docs/impl/playback-scheduler.md §5). Rendering and presenting used to be
-/// one call (`render_to_shared`); splitting them is what lets the worker
-/// render frames AHEAD of the clock and present each one only when it is due,
-/// so one slow frame spends the slack the cheap frames before it banked.
+/// (docs/impl/playback-scheduler.md §5). Rendering and presenting are two
+/// calls, which is what lets the worker render frames AHEAD of the clock and
+/// present each one only when it is due, so one slow frame spends the slack
+/// the cheap frames before it banked.
 /// Holding one costs its texture's VRAM and nothing else; dropping it frees
 /// that. It is only valid on the renderer that made it.
 #[derive(Clone)]

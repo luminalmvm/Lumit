@@ -4,6 +4,7 @@ use super::coating::{coating_reflectance, FlareSurface, COATING_DESIGN_NM, MGF2_
 use super::params::{focus_shift_mm, FlareExtras, FlareLight, LensFlareParams, NO_BOUNCE};
 use super::spectral::{SpectralBand, SPECTRAL_SUB};
 use super::trace::{light_direction, reflect3, trace_splat_spectral, Lean};
+use crate::fx::maths::smoothstep;
 
 pub const BARREL_TRACED: u32 = 1;
 pub const BARREL: u32 = u32::MAX - 1;
@@ -183,11 +184,6 @@ pub fn barrel_rgb(amount: f32, coating: f32) -> [f32; 3] {
     let r = [610.0, 550.0, 465.0].map(|nm| coating_reflectance(0.6, 1.0, 1.52, MGF2_N, d_nm, nm));
     let mean = ((r[0] + r[1] + r[2]) / 3.0).max(1e-6);
     r.map(|v| amount * BARREL_GAIN * (1.0 + coating * BARREL_TINT * ((v / mean).min(2.0) - 1.0)))
-}
-
-fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
-    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 pub fn barrel_strength(q: f32) -> f32 {

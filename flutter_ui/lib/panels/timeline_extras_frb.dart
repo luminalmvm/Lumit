@@ -5101,7 +5101,7 @@ List<(int, int, int)> cacheBarRuns(List<int> tiers) {
 /// here — and the **preview divisor** the found picture was made at, `1` full
 /// through `4` quarter, `0` when nothing is held. One split, named once, so
 /// the painter and anything asking the bar a question read the same halves;
-/// `framecache::bar::storage_of` is its opposite number in Rust.
+/// `framecache::bar::pack` is its opposite number in Rust.
 int cacheStorageOf(int byte) => byte & 0x0f;
 int cacheDivisorOf(int byte) => byte >> 4;
 

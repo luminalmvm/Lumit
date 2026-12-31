@@ -5,6 +5,8 @@ sidebar:
   order: 9.67
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 The particle designer is a window that holds one
 [Particulate](/effects/generate/particulate/): its systems and the
 preset library on the left, a looping preview in the middle and the rows on the right.
@@ -12,11 +14,15 @@ preset library on the left, a looping preview in the middle and the rows on the 
 The preview uses the same [particle wires](/panels/viewer/#particle-wires) as the Viewer.
 Follow the arrows around a Vortex or along a Wind as you turn its axis.
 
+<Shot file="particle-designer-window.webp" caption="The particle designer on a fountain of two systems: Systems and Library on the left, the preview over its life strip, and the Emitter tab's rows." />
+
 ## Opening it
 
 - **Design** on the effect's heading in [Effect controls](/panels/effect-controls/) opens
   the system picked in its **Systems** list.
 - **Design…** on a system's right-click menu opens that system.
+
+Both open it for a Particulate on a clip too, and **Use** then writes to the clip.
 
 Nothing else in Lumit takes a click while the window is open. The Viewer draws each change
 as it is made, with the [particle wires](/panels/viewer/#particle-wires) of the picked
@@ -97,7 +103,7 @@ out, as it is there.
 
 | Tab | Groups |
 | --- | --- |
-| **Emitter** | Overall, Follow and Mask path, Emitter, Timing, Emitter motion, Converge, Pattern, Circle and sphere, Shot, Arc, Layer emission, Seed. |
+| **Emitter** | Overall, Follow and Mask path, Strands, Emitter, Grid, Timing, Emitter motion, Converge, Pattern, Circle and sphere, Shot, Arc, Layer emission, Seed. |
 | **Particle** | Particle, Grain, Burning, Splitting, Shed grains, Ribbons, Patchy fade, Particle shape, Flakes, Sprite, Rotation, Over life, Variation, Trails, Event, Second event. |
 | **Motion** | Motion, Wind, Turbulence, the three forces, Edges, Flock, Atmosphere, Floor, Layers to hit. |
 | **Look** | Colour mixing, Particle blend, Reflections, Floor glow, Lit particles, Colour and light, Heat, Twinkle, By speed, Composite on original, Compositing. |
@@ -107,7 +113,7 @@ out, as it is there.
 On a system that is not the first, a tab lists the system's own rows and then the rows
 every system shares, which are set on the first.
 
-Engine and Bake are not in the window.
+Bake is not in the window.
 
 The tab that is open carries two marks:
 
@@ -148,6 +154,8 @@ Each variant is drawn as a tile first. One that draws almost nothing where the s
 particles, or turns mostly white, is replaced from another seed, up to four times, and then
 left out.
 
+<Shot file="particle-designer-mutate.webp" caption="Mutate over the preview, with nine variants of the picked system." />
+
 ## Comparing
 
 **A/B** keeps the rows as they stand as **A** and carries on in **B**. **A** and **B**
@@ -164,5 +172,5 @@ preset applied to the whole effect, turn it off.
 - [Design a particle system](/tutorials/particle-designer/)
 - [Particulate](/effects/generate/particulate/)
 - [Effect presets](/use/presets/)
-- [Effects & presets](/panels/effects-presets/)
+- [Effects and Presets panels](/panels/effects-presets/)
 - [The Viewer](/panels/viewer/#particle-wires)

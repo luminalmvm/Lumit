@@ -299,6 +299,7 @@ fn trimming_a_comp_to_its_work_area_round_trips() {
         t(2, 1),
         "the clock still reads what it read: the first frame is 2 s"
     );
+    assert_eq!(c.trimmed(), t(2, 1));
 
     let Some(crate::anim::Animation::Keyframed(keys)) = &c.master_keys else {
         panic!("the master keys stay");

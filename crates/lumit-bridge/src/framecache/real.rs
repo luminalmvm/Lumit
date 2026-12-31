@@ -11,6 +11,7 @@ mod others;
 
 const EVERY: Duration = Duration::from_millis(20);
 const HOLD: Duration = Duration::from_secs(10);
+const GIVE_BACK_EVERY: Duration = Duration::from_secs(1);
 const CARD_MARGIN: u64 = 160 << 20;
 
 #[derive(Default)]
@@ -46,7 +47,12 @@ static REAL: Mutex<Real> = Mutex::new(Real {
 });
 
 pub(crate) fn note_floor() {
-    let _ = FLOOR.compare_exchange(0, private_bytes(), Ordering::Relaxed, Ordering::Relaxed);
+    let _ = FLOOR.compare_exchange(
+        0,
+        private_bytes().max(footprint()),
+        Ordering::Relaxed,
+        Ordering::Relaxed,
+    );
 }
 
 pub(crate) fn follow(renderer: &mut HeadlessRenderer) {
@@ -66,6 +72,7 @@ pub(crate) fn follow(renderer: &mut HeadlessRenderer) {
         if wanted > 0 {
             shed_card(renderer, wanted);
         }
+        give_back(renderer, now);
         return;
     }
     let card = card_usage().map(|(local, shared)| {
@@ -127,6 +134,83 @@ pub(crate) fn follow(renderer: &mut HeadlessRenderer) {
     }
     if gave_way {
         REAL.lock().unwrap_or_else(|p| p.into_inner()).vram.at = None;
+    }
+}
+
+fn give_back(renderer: &mut HeadlessRenderer, now: Instant) {
+    static CHECKED: Mutex<Option<Instant>> = Mutex::new(None);
+    {
+        let mut checked = CHECKED.lock().unwrap_or_else(|p| p.into_inner());
+        if checked.is_some_and(|at| now.duration_since(at) < GIVE_BACK_EVERY) {
+            return;
+        }
+        *checked = Some(now);
+    }
+    let held = footprint();
+    if held > 0 {
+        keep_within(renderer, held, crate::api::system::memory_critical(), now);
+    }
+}
+
+fn keep_within(renderer: &mut HeadlessRenderer, held: u64, critical: bool, now: Instant) {
+    let ledger = std::sync::Arc::clone(renderer.ledger());
+    let tiers: &[Tier] = if renderer.unified_memory() {
+        &[Tier::Ram, Tier::Vram]
+    } else {
+        &[Tier::Ram]
+    };
+    let limit = tiers
+        .iter()
+        .fold(FLOOR.load(Ordering::Relaxed), |sum, tier| {
+            sum.saturating_add(ledger.budget(*tier))
+        });
+    let most = {
+        let mut real = REAL.lock().unwrap_or_else(|p| p.into_inner());
+        real.ram.follow(held, now)
+    };
+    let over = held.saturating_sub(limit);
+    let mut owed = over.saturating_sub(super::account::shed(over));
+    if owed > 0 {
+        owed = owed.saturating_sub(renderer.shed_ram());
+    }
+    if tiers.contains(&Tier::Vram) {
+        let frames = renderer.frame_texture_stats().0 as u64;
+        let owed = if critical { owed.max(frames / 2) } else { owed };
+        if owed > 0 && frames > 0 {
+            shed_card(renderer, owed.min(frames));
+        }
+    }
+    let room = if critical {
+        0
+    } else {
+        limit.saturating_sub(most)
+    };
+    for tier in tiers {
+        ledger.leave_caches(*tier, room);
+    }
+}
+
+fn footprint() -> u64 {
+    #[cfg(target_os = "macos")]
+    {
+        // SAFETY: a zeroed struct of the flavour asked for, for this process;
+        // the result is checked before it is read.
+        unsafe {
+            let mut usage: libc::rusage_info_v4 = std::mem::zeroed();
+            let asked = libc::proc_pid_rusage(
+                libc::getpid(),
+                libc::RUSAGE_INFO_V4,
+                std::ptr::from_mut(&mut usage).cast(),
+            );
+            if asked == 0 {
+                return usage.ri_phys_footprint;
+            }
+        }
+        0
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        0
     }
 }
 
@@ -278,5 +362,85 @@ mod tests {
         let _ = super::card_usage();
         super::ADAPTER.take();
         let _ = super::os_short(1 << 30, 0);
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod mac_tests {
+    use super::*;
+    use lumit_render::headless::{FrameProvenance, Promotion};
+
+    const PICTURE: u64 = 64 * 32 * 4;
+
+    fn show(renderer: &mut HeadlessRenderer, frame: u64) {
+        let shown = renderer.upload_frame_texture(Promotion {
+            key: u128::from(frame),
+            bgra: false,
+            width: 64,
+            height: 32,
+            bytes: &[7; PICTURE as usize],
+            cost_ms: 1,
+            provenance: FrameProvenance {
+                comp: uuid::Uuid::nil(),
+                frame,
+                scale_q: 0,
+                quality: lumit_render::plan::Quality::default(),
+            },
+            kept_below: true,
+        });
+        assert!(shown.is_some());
+    }
+
+    #[test]
+    fn a_mac_at_its_share_of_memory_stops_keeping_more_pictures() {
+        const EIGHT_GB: u64 = 8 << 30;
+        let _cache = crate::framecache::test_guard();
+        assert!(footprint() > 0);
+        let Ok(mut renderer) = HeadlessRenderer::new() else {
+            return;
+        };
+        if !renderer.unified_memory() {
+            return;
+        }
+        crate::framecache::clear();
+        let (vram, ram) = lumit_budget::budgets_for(0, EIGHT_GB, true);
+        renderer.set_memory_budgets(vram, ram);
+        renderer.ledger().join_process();
+        let limit = vram + ram + FLOOR.load(Ordering::Relaxed);
+        let kept = |renderer: &HeadlessRenderer| renderer.frame_texture_stats().2;
+        let mut now = Instant::now() + 2 * HOLD;
+
+        for frame in 0..16 {
+            show(&mut renderer, frame);
+        }
+        keep_within(&mut renderer, limit / 2, false, now);
+        assert_eq!(kept(&renderer), 16);
+
+        keep_within(&mut renderer, limit + 2 * PICTURE, false, now);
+        let left = kept(&renderer);
+        assert!((1..16).contains(&left), "{left} pictures left");
+        let held = renderer.ledger().held(Tier::Vram);
+        for second in 0..8 {
+            now += GIVE_BACK_EVERY;
+            show(&mut renderer, 100 + second);
+            keep_within(&mut renderer, limit, false, now);
+            let more = renderer.ledger().held(Tier::Vram).saturating_sub(held);
+            assert!(more < 2 * PICTURE, "{more} bytes more after {second} s");
+        }
+
+        now += 2 * HOLD;
+        keep_within(&mut renderer, limit / 2, false, now);
+        let left = kept(&renderer);
+        for frame in 200..204 {
+            show(&mut renderer, frame);
+        }
+        assert_eq!(kept(&renderer), left + 4);
+
+        keep_within(&mut renderer, limit / 2, true, now);
+        assert!(kept(&renderer) <= left.div_ceil(2) + 2);
+        for tier in [Tier::Ram, Tier::Vram] {
+            renderer.ledger().leave_caches(tier, u64::MAX);
+        }
     }
 }

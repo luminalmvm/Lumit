@@ -1,4 +1,10 @@
+use lumit_core::model::LinearColour;
+use lumit_core::pixels::srgb_decode;
+use lumit_core::shape::ink::Eight;
+use lumit_core::shape::letters::Contours;
 use zeno::{Command, Mask, Transform};
+
+const WIDEST_MASK: f32 = 16_000.0;
 
 pub(super) fn over(px: &mut [u8], colour: [u8; 3], alpha: f32) {
     let under = f32::from(px[3]) / 255.0;
@@ -19,6 +25,11 @@ pub(super) fn over(px: &mut [u8], colour: [u8; 3], alpha: f32) {
     }
 }
 
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss
+)]
 pub(super) fn paint<'s>(
     rgba: &mut [u8],
     (w, h): (u32, u32),
@@ -32,43 +43,45 @@ pub(super) fn paint<'s>(
     if alpha <= 0.0 {
         return None;
     }
-    let (mask, at) = Mask::new(path)
+    let style = style.into();
+    let bounds = zeno::bounds(path, style, Some(matrix));
+    let within = |v: f32, most: u32| (v as i64).clamp(0, i64::from(most)) as u32;
+    let rect = [
+        within(bounds.min.x.floor(), w),
+        within(bounds.min.y.floor(), h),
+        within(bounds.max.x.ceil(), w),
+        within(bounds.max.y.ceil(), h),
+    ];
+    let [x0, y0, x1, y1] = rect;
+    if x0 >= x1 || y0 >= y1 {
+        return Some(rect);
+    }
+    if bounds.width().max(bounds.height()) > WIDEST_MASK {
+        let mut shaped = Vec::new();
+        zeno::apply(path, style, Some(matrix), &mut shaped);
+        let mut contours = Contours::new((w, h));
+        super::window::collect(&mut contours, &shaped);
+        let [r, g, b] = [colour[0], colour[1], colour[2]].map(srgb_decode);
+        contours.lay::<Eight, 4>(rgba, LinearColour([r, g, b, 1.0]), alpha);
+        return Some(rect);
+    }
+    let (mask, _) = Mask::new(path)
         .style(style)
         .transform(Some(matrix))
+        .offset((-(x0 as f32), -(y0 as f32)))
+        .size(x1 - x0, y1 - y0)
         .render();
-    #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)] // clipped to the raster
-    let rect = [
-        at.left.clamp(0, w as i32) as u32,
-        at.top.clamp(0, h as i32) as u32,
-        (i64::from(at.left) + i64::from(at.width)).clamp(0, i64::from(w)) as u32,
-        (i64::from(at.top) + i64::from(at.height)).clamp(0, i64::from(h)) as u32,
-    ];
-    for row in 0..at.height {
-        let Some(y) = i64::from(at.top)
-            .checked_add(i64::from(row))
-            .filter(|y| (0..i64::from(h)).contains(y))
-        else {
-            continue;
+    for (y, coverages) in (y0 as usize..).zip(mask.chunks_exact((x1 - x0) as usize)) {
+        let from = (y * w as usize + x0 as usize) * 4;
+        let Some(row) = rgba.get_mut(from..) else {
+            break;
         };
-        for col in 0..at.width {
-            let x = i64::from(at.left) + i64::from(col);
-            if x < 0 || x >= i64::from(w) {
-                continue;
-            }
-            let coverage = mask
-                .get((row * at.width + col) as usize)
-                .copied()
-                .unwrap_or(0);
-            if coverage == 0 {
-                continue;
-            }
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let i = (y as usize * w as usize + x as usize) * 4;
-            if let Some(px) = rgba.get_mut(i..i + 4) {
+        for (px, coverage) in row.chunks_exact_mut(4).zip(coverages) {
+            if *coverage > 0 {
                 over(
                     px,
                     [colour[0], colour[1], colour[2]],
-                    f32::from(coverage) / 255.0 * alpha,
+                    f32::from(*coverage) / 255.0 * alpha,
                 );
             }
         }
@@ -100,3 +113,7 @@ pub(super) fn lay_whole(
         }
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod large_tests;

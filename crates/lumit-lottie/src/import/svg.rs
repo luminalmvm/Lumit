@@ -9,8 +9,7 @@ use lumit_core::edits::base_layer;
 use lumit_core::mask::Mask;
 use lumit_core::model::blending::CompBlending;
 use lumit_core::model::{
-    BlendMode, Composition, Folder, Layer, LayerKind, LinearColour, MotionBlur, ProjectItem,
-    TransformGroup,
+    BlendMode, Composition, Layer, LayerKind, LinearColour, MotionBlur, ProjectItem, TransformGroup,
 };
 use lumit_core::shape::modifier::{ShapeEntry, ShapeGroup};
 use lumit_core::time::Rational;
@@ -18,8 +17,8 @@ use lumit_import::report::{ItemPath, Outcome, Reason, ReportRow};
 use lumit_ingress::{Budget, IngressError};
 use uuid::Uuid;
 
-use super::layers::shift;
-use super::{Imported, LIMITS};
+use super::shapes::affine;
+use super::{filed, Imported, LIMITS};
 use crate::LottieError;
 use clips::{clip_masks, inside_all, Clips};
 use paths::{path_entries, path_shapes, shape_label};
@@ -34,15 +33,10 @@ mod pictures;
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SvgLayers {
-    #[default]
     Parts,
     Paths,
-}
-
-pub fn import(bytes: &[u8], source: &Path) -> Result<Imported, LottieError> {
-    import_as(bytes, source, SvgLayers::Parts)
 }
 
 pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Imported, LottieError> {
@@ -209,19 +203,8 @@ fn build(
         extra: serde_json::Map::new(),
     };
     let main = comp.id;
-    let mut items = vec![ProjectItem::Composition(comp.into())];
-    let children: Vec<Uuid> = cx.made.iter().map(ProjectItem::id).collect();
-    items.append(&mut cx.made);
-    if !children.is_empty() {
-        items.push(ProjectItem::Folder(Folder {
-            id: Uuid::now_v7(),
-            name: stem,
-            children,
-            extra: serde_json::Map::new(),
-        }));
-    }
     Ok(Imported {
-        items,
+        items: filed(comp, cx.made, stem),
         main,
         files: cx.files,
         report: cx.report,
@@ -567,8 +550,8 @@ fn shape_layer(cx: &Sx, name: String, contents: Vec<ShapeEntry>, mut masks: Vec<
     let origin = lumit_core::shape::contents_bounds(&contents, 0.0).map(|(x, y, ..)| (-x, -y));
     let mut transform = TransformGroup::default();
     if let Some((x, y)) = origin {
-        shift(&mut transform.anchor_x, x);
-        shift(&mut transform.anchor_y, y);
+        affine(&mut transform.anchor_x, 1.0, x);
+        affine(&mut transform.anchor_y, 1.0, y);
         for vertex in masks.iter_mut().flat_map(|m| &mut m.path.vertices) {
             vertex.pos.0 += x;
             vertex.pos.1 += y;

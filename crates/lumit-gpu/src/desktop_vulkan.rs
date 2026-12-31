@@ -37,6 +37,22 @@ fn vulkan_encoding(windows: bool, vendor: u32) -> bool {
     !(windows && vendor == AMD)
 }
 
+fn reads_right(
+    card: &vk::PhysicalDeviceProperties,
+    codec: vk::VideoCodecOperationFlagsKHR,
+) -> bool {
+    let nvidia = card.vendor_id == NVIDIA;
+    let driver = card.driver_version;
+    let version = (driver >> 22, (driver >> 14) & 0xff, (driver >> 6) & 0xff);
+    match codec {
+        vk::VideoCodecOperationFlagsKHR::DECODE_H264 => !nvidia,
+        vk::VideoCodecOperationFlagsKHR::DECODE_AV1 => {
+            nvidia && !cfg!(windows) && version >= (621, 73, 4)
+        }
+        _ => true,
+    }
+}
+
 pub(crate) fn open(
     adapter: &wgpu::Adapter,
     descriptor: &wgpu::DeviceDescriptor<'_>,
@@ -137,11 +153,8 @@ pub(crate) fn open(
                 ),
             ];
             let mut operations = vk::VideoCodecOperationFlagsKHR::empty();
-            let misorders_references = |codec| {
-                props.vendor_id == NVIDIA && codec == vk::VideoCodecOperationFlagsKHR::DECODE_H264
-            };
             for (name, codec) in codecs {
-                if has_video && supports(name) && !misorders_references(codec) {
+                if has_video && supports(name) && reads_right(&props, codec) {
                     if !extensions.contains(&name) {
                         extensions.push(name);
                     }
@@ -305,6 +318,58 @@ pub(crate) fn open(
     Ok((pair, queues))
 }
 
+pub(crate) fn reopen(
+    adapter: &wgpu::Adapter,
+    lost: &wgpu::Device,
+) -> Option<(wgpu::Device, wgpu::Queue)> {
+    const ANSWER_NS: u64 = 2_000_000_000;
+    type Vulkan = wgpu::hal::api::Vulkan;
+    let descriptor = wgpu::DeviceDescriptor {
+        required_features: lost.features(),
+        required_limits: lost.limits(),
+        memory_hints: crate::device::memory_hints(adapter),
+        ..Default::default()
+    };
+    let keep = lost.clone();
+    // SAFETY: the new device keeps `lost`, which owns the Vulkan device, and
+    // the two submit to its queue under one lock.
+    unsafe {
+        let open = adapter.as_hal::<Vulkan, _, _>(|adapter| {
+            lost.as_hal::<Vulkan, _, _>(|device| {
+                let (adapter, device) = (adapter?, device?);
+                let raw = device.raw_device();
+                let lock = std::sync::Arc::clone(device.share_queue_with_embedder());
+                let fence = raw.create_fence(&vk::FenceCreateInfo::default(), None);
+                let fence = fence.ok()?;
+                lock.lock_external();
+                let sent = raw.queue_submit(device.raw_queue(), &[], fence);
+                lock.unlock_external();
+                let answered = sent.and_then(|()| raw.wait_for_fences(&[fence], true, ANSWER_NS));
+                if answered != Err(vk::Result::TIMEOUT) {
+                    raw.destroy_fence(fence, None);
+                }
+                answered.ok()?;
+                let open = adapter
+                    .device_from_raw(
+                        raw.clone(),
+                        Some(Box::new(move || drop(keep))),
+                        device.enabled_device_extensions(),
+                        descriptor.required_features,
+                        &descriptor.memory_hints,
+                        device.queue_family_index(),
+                        device.queue_index(),
+                    )
+                    .ok()?;
+                open.device.share_queue_lock(lock);
+                Some(open)
+            })
+        })?;
+        adapter
+            .create_device_from_hal::<Vulkan>(open, &descriptor, None)
+            .ok()
+    }
+}
+
 #[derive(Clone, Copy)]
 struct LocalHeap {
     index: usize,
@@ -417,5 +482,26 @@ mod tests {
             assert!(vulkan_encoding(true, vendor));
             assert!(vulkan_encoding(false, vendor));
         }
+    }
+
+    #[test]
+    fn av1_goes_through_vulkan_only_where_it_was_seen_to_read_right() {
+        let card = |vendor_id, major: u32, minor: u32, patch: u32| vk::PhysicalDeviceProperties {
+            vendor_id,
+            driver_version: major << 22 | minor << 14 | patch << 6,
+            ..Default::default()
+        };
+        let (old, fixed) = (card(NVIDIA, 621, 73, 3), card(NVIDIA, 621, 73, 4));
+        let (radeon, arc) = (card(AMD, 2, 0, 0), card(0x8086, 0, 405, 0));
+        let av1 = vk::VideoCodecOperationFlagsKHR::DECODE_AV1;
+        assert_eq!(reads_right(&fixed, av1), !cfg!(windows));
+        for card in [&old, &radeon, &arc] {
+            assert!(!reads_right(card, av1));
+        }
+        let h264 = vk::VideoCodecOperationFlagsKHR::DECODE_H264;
+        assert!(!reads_right(&fixed, h264));
+        assert!(reads_right(&radeon, h264));
+        let hevc = vk::VideoCodecOperationFlagsKHR::DECODE_H265;
+        assert!(reads_right(&old, hevc) && reads_right(&radeon, hevc));
     }
 }

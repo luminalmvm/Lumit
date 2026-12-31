@@ -22,6 +22,11 @@ impl HeadlessRenderer {
         viewer.stage(&self.gpu, &prepared.texture, &mut self.viewer_readers)
     }
 
+    #[must_use]
+    pub fn window_draws_it(&self) -> bool {
+        lumit_gpu::desktop_device::window_draws(&self.gpu)
+    }
+
     pub fn show_vulkan(
         &self,
         staged: crate::vulkan_viewer::StagedFrame,
@@ -58,6 +63,9 @@ impl HeadlessRenderer {
     pub fn set_exact_playback_render(&mut self, exact: bool) {
         self.set_deferred_flare_bakes(!exact);
         self.exact_playback_render = exact;
+        if let Some(parts) = self.parts.as_ref() {
+            parts.fx.set_light_in_turns(exact);
+        }
     }
 
     pub(super) fn preview_display_texture_fmt(

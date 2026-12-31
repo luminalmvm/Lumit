@@ -13,7 +13,7 @@ use lumit_core::model::{EffectInstance, EffectValue};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
-use super::effects::{find_effect, set_param, Change, Which};
+use super::effects::{find_effect, rows_of, set_param, Change, Which};
 use super::{bad, commit, find_comp, find_layer};
 use crate::{Host, ScriptError};
 
@@ -43,12 +43,11 @@ pub(super) fn drive(host: &dyn Host, a: DriveArgs) -> Result<Value, ScriptError>
     let comp = find_comp(&doc, &a.comp)?;
     let layer = find_layer(comp, &a.layer)?;
     let target_effect = &layer.effects[find_effect(layer, &a.effect)?];
-    let row = fx::builtins::def(&target_effect.effect.match_name)
-        .and_then(|def| {
-            let rows = || (def.schema().params.iter()).chain(def.derived(target_effect));
-            let label = fx::names::label_now(rows().map(|p| p.label), &a.param);
-            rows().find(|p| p.id == a.param || p.label.eq_ignore_ascii_case(label))
-        })
+    let rows = rows_of(target_effect);
+    let label = fx::names::label_now(rows.iter().map(|p| p.label), &a.param);
+    let row = rows
+        .into_iter()
+        .find(|p| p.id == a.param || p.label.eq_ignore_ascii_case(label))
         .ok_or_else(|| bad(format!("The effect has no control {}.", a.param)))?;
     let port = row.id.to_owned();
     // The number the control shows now, which Wiggle wobbles about and a

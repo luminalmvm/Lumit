@@ -19,8 +19,8 @@ impl HeadlessRenderer {
         self.whole(|r| r.render_preview(doc, comp_id, frame, Quality::default(), scale))
     }
 
-    /// Composite and display-encode one frame WITHOUT showing it — the render
-    /// half of [`Self::render_to_shared`], split out so the playback scheduler
+    /// Composite and display-encode one frame WITHOUT showing it, which
+    /// [`Self::present_prepared`] does, so the playback scheduler
     /// can render ahead of the clock into its ring and present each frame only
     /// when it is due (docs/impl/playback-scheduler.md §5). `bgra` chooses the
     /// channel order the eventual present needs (true on the Windows

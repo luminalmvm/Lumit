@@ -41,6 +41,14 @@ void dismissModalsIn(OverlayState? overlay) {
   }
 }
 
+final List<VoidCallback> _projectModals = [];
+
+void dismissProjectModals() {
+  for (final dismiss in [..._projectModals]) {
+    dismiss();
+  }
+}
+
 /// How small a window can be and still hold a dialogue: the main window's
 /// own least size.
 const Size _roomForDialogue = Size(840, 560);
@@ -101,6 +109,7 @@ Future<T?> showLumitModal<T>({
   bool dimBackground = true,
   bool modeless = false,
   bool still = false,
+  bool ofProject = true,
 }) {
   if (!modeless && !inLumitPopup(context)) closeLumitPopups();
   final overlay = _overlayFor(context);
@@ -141,6 +150,7 @@ Future<T?> showLumitModal<T>({
           scale: scope.motion.modalScale,
           scrim: modeless || !dimBackground ? null : scope.theme.scrim);
     }
+    _projectModals.remove(dismiss);
     _modalsIn[overlay]?.remove(dismiss);
     if (_modalsIn[overlay]?.isEmpty ?? false) _modalsIn.remove(overlay);
     // Removing from a window that has gone does nothing, which is right.
@@ -153,6 +163,7 @@ Future<T?> showLumitModal<T>({
 
   dismiss = () => close(null);
   if (!modeless) (_modalsIn[overlay] ??= []).add(dismiss);
+  if (ofProject) _projectModals.add(dismiss);
 
   entry = OverlayEntry(
     // The entry's **own** context, not the caller's. The window outlives

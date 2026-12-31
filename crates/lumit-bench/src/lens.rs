@@ -51,7 +51,7 @@ const ROWS: [(Option<&str>, &str, &[&str], u32); 10] = [
     (None, "Lens aberrations", &["lens_aberrations"], 0),
 ];
 
-const FULL: Quality = Quality {
+pub(crate) const FULL: Quality = Quality {
     draft: false,
     auto_res: false,
     display_scale: 1.0,
@@ -134,8 +134,9 @@ fn build(w: u32, h: u32, ids: &[&str], quality: u32) -> Result<(Arc<Document>, U
     let mut doc = Document::new();
     let span = rat(SPAN_S, 1);
     let (fw, fh) = (f64::from(w), f64::from(h));
-    let plate = solid(&mut doc, "Plate", w, h, [0.18, 0.18, 0.18, 1.0]);
-    let dot = solid(&mut doc, "Point", 12, 12, [6.0, 5.0, 4.0, 1.0]);
+    let (plate, dot) = (id(&format!("Plate {w}")), id("Point 12"));
+    solid(&mut doc, plate, "Plate", w, h, [0.18, 0.18, 0.18, 1.0]);
+    solid(&mut doc, dot, "Point", 12, 12, [6.0, 5.0, 4.0, 1.0]);
 
     let mut depth = layer("Depth", LayerKind::Solid { def: plate }, span);
     depth.transform = lumit_core::edits::centred_transform(fw, fh, w, h);
@@ -254,8 +255,7 @@ fn dof_size(w: u32, h: u32, focus_m: f32, far_m: f32) -> f32 {
     }
 }
 
-fn solid(doc: &mut Document, name: &str, w: u32, h: u32, colour: [f32; 4]) -> Uuid {
-    let def = id(&format!("{name} {w}"));
+pub(crate) fn solid(doc: &mut Document, def: Uuid, name: &str, w: u32, h: u32, colour: [f32; 4]) {
     doc.items.push(ProjectItem::Solid(SolidDef {
         id: def,
         name: name.into(),
@@ -264,7 +264,6 @@ fn solid(doc: &mut Document, name: &str, w: u32, h: u32, colour: [f32; 4]) -> Uu
         height: h,
         extra: serde_json::Map::new(),
     }));
-    def
 }
 
 fn effect(name: &str, w: f64, h: f64) -> Result<EffectInstance, String> {

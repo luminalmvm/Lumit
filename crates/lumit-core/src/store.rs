@@ -12,7 +12,7 @@ use arc_swap::{ArcSwap, ArcSwapOption};
 use packed::Packed;
 use parking_lot::Mutex;
 use std::borrow::Cow;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 
 struct JournalEntry {
@@ -231,6 +231,7 @@ pub struct DocumentStore {
     /// freshens on this instead of re-reading the world per rebuild.
     revision: std::sync::atomic::AtomicU64,
     staging: stage::Staging,
+    playheads: Mutex<HashMap<uuid::Uuid, i64>>,
 }
 
 fn changes_nothing(op: &Op, inverse: &Op) -> bool {
@@ -256,7 +257,18 @@ impl DocumentStore {
             on_change: ArcSwapOption::empty(),
             revision: std::sync::atomic::AtomicU64::new(opened << 32),
             staging: stage::Staging::default(),
+            playheads: Mutex::default(),
         }
+    }
+
+    pub fn note_playhead(&self, comp: uuid::Uuid, frame: i64) {
+        self.playheads.lock().insert(comp, frame);
+    }
+
+    pub fn playhead_time(&self, comp: &crate::model::Composition) -> crate::time::CompTime {
+        let frame = self.playheads.lock().get(&comp.id).copied();
+        let time = frame.and_then(|n| comp.frame_rate.time_of_frame(n).ok());
+        time.unwrap_or(crate::time::CompTime(crate::time::Rational::ZERO))
     }
 
     /// A number that moves with every snapshot published. Equal numbers mean

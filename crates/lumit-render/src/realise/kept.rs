@@ -519,7 +519,7 @@ impl Realiser<'_> {
             return make();
         };
         if let Some(held) = (!self.timing())
-            .then(|| self.fx_cache.borrow_mut().kept(key))
+            .then(|| self.fx_cache.borrow_mut().held(&key))
             .flatten()
         {
             return held;

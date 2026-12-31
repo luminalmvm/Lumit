@@ -2692,6 +2692,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   }
 
   void _move(PointerMoveEvent event) {
+    if (!mounted) return;
     if (_gainHeld != null) {
       _gainMove(_pointOnLanes(event.position) ?? event.localPosition, event.delta.dy);
       return;
@@ -2732,6 +2733,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   }
 
   void _up(PointerUpEvent event, LumitUiState ui) {
+    if (!mounted) return;
     if (_gainHeld != null) {
       _gainUp();
       return;
@@ -2831,6 +2833,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   }
 
   void _cancel() {
+    if (!mounted) return;
     _gainHeld = null;
     _gainLive.value = null;
     _escape.end();
@@ -4687,12 +4690,12 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
               key: const ValueKey('ctl-head-edge'),
               behavior: HitTestBehavior.opaque,
               onHorizontalDragStart: (d) =>
-                  _startSizing(width, d.globalPosition.dx),
+                  _startSizing(width, d.localPosition.dx),
               onHorizontalDragUpdate: (d) {
                 final from = _sizeFrom;
                 if (from == null) return;
                 setState(() => _settings.cutHeadWidth =
-                    (from.size + d.globalPosition.dx - from.at)
+                    (from.size + d.localPosition.dx - from.at)
                         .clamp(120.0, 480.0));
               },
               onHorizontalDragEnd: (_) {
@@ -4961,12 +4964,12 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                   _finishDivider();
                   _queueRefresh();
                 },
-                onVerticalDragStart: (d) => _dividerStart = (d.globalPosition.dy, video.viewport),
+                onVerticalDragStart: (d) => _dividerStart = (d.localPosition.dy, video.viewport),
                 onVerticalDragUpdate: (d) {
                   final start = _dividerStart;
                   if (start == null || height == handle) return;
                   final free = height - handle, margin = min(24.0, free / 2);
-                  final pixels = (start.$2 + d.globalPosition.dy - start.$1)
+                  final pixels = (start.$2 + d.localPosition.dy - start.$1)
                       .clamp(margin, free - margin);
                   setState(() => _settings.cutVideoFraction = pixels / free);
                   _queueRefresh();
@@ -5131,9 +5134,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
               behavior: HitTestBehavior.opaque,
               dragStartBehavior: DragStartBehavior.down,
               onVerticalDragStart: (d) =>
-                  _startSizing(_heightOf(track) - (_wordRows.contains(track.id) ? captionSpeechHeight : 0), d.globalPosition.dy),
+                  _startSizing(_heightOf(track) - (_wordRows.contains(track.id) ? captionSpeechHeight : 0), d.localPosition.dy),
               onVerticalDragUpdate: (d) =>
-                  _resizeTrack(track, d.globalPosition.dy, growsUp),
+                  _resizeTrack(track, d.localPosition.dy, growsUp),
               // Written down once, when the edge is let go.
               onVerticalDragEnd: (_) {
                 _endSizing();

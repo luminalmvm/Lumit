@@ -176,9 +176,7 @@ fn picture_key(d: &CompLayerDraw, input: Option<u128>) -> Option<u128> {
             hash.update(b);
         });
     }
-    Some(u128::from_le_bytes(
-        hash.finalize().as_bytes()[..16].try_into().ok()?,
-    ))
+    Some(crate::extrude::name_of(&hash))
 }
 
 pub(crate) fn peel(layers: &[CompLayerDraw]) -> (Option<&EnvironmentDraw>, &[CompLayerDraw]) {
@@ -225,14 +223,13 @@ impl Realiser<'_> {
             hash.update(&self.fx_store_key(k, &source.source).to_le_bytes());
             hash.update(&tw.to_le_bytes());
             hash.update(&th.to_le_bytes());
-            let mut name = [0u8; 16];
-            name.copy_from_slice(&hash.finalize().as_bytes()[..16]);
-            u128::from_le_bytes(name)
+            crate::extrude::name_of(&hash)
         });
         let maps = match key.and_then(|k| self.fx.kept_environment(k)) {
             Some(maps) => maps,
             None => {
                 let picture = self.realise(None, w, h, [0.0; 4], std::slice::from_ref(source));
+                let key = key.filter(|_| !crate::cancel::requested());
                 self.fx.environment(&self.ctx, key, &picture)
             }
         };

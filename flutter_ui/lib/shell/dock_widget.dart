@@ -2147,10 +2147,11 @@ class _TabStripState extends State<_TabStrip> {
     super.dispose();
   }
 
-  void _front(int i) {
+  void _front(PaneId pane) {
+    final i = widget.tabs.children.indexWhere((child) => child.id == pane);
+    if (i < 0) return;
     widget.tabs.active = i;
-    _DockScope.of(context)?.widget.activePanel.value =
-        widget.tabs.children[i].id;
+    _DockScope.of(context)?.widget.activePanel.value = pane;
     widget.onChanged();
   }
 
@@ -2305,17 +2306,18 @@ class _TabStripState extends State<_TabStrip> {
             final row = Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                for (var i = 0; i < widget.tabs.children.length; i++)
+                for (final (i, DockPane(id: pane))
+                    in widget.tabs.children.indexed)
                   _TabPill(
-                    key: widget.drag.tabKeys.putIfAbsent(widget.tabs.children[i].id, GlobalKey.new),
-                    pane: widget.tabs.children[i].id,
-                    title: paneTitle(widget.tabs.children[i].id),
+                    key: widget.drag.tabKeys.putIfAbsent(pane, GlobalKey.new),
+                    pane: pane,
+                    title: paneTitle(pane),
                     compactTitle: caps[i] == null ? null : _compactName(i),
                     active: i == widget.front,
                     word: caps[i],
                     drag: widget.drag,
                     onMenu: menu,
-                    onPressed: () => _front(i),
+                    onPressed: () => _front(pane),
                   ),
               ],
             );
@@ -2380,10 +2382,10 @@ class _TabStripState extends State<_TabStrip> {
 const double _tabMarkWidth = 24;
 
 List<Widget> _tabRows(DockTabs tabs, int front, VoidCallback close,
-        void Function(int) pick) =>
+        void Function(PaneId) pick) =>
     [
       for (final (i, child) in tabs.children.indexed)
-        commandRow(paneTitle(child.id), () => pick(i), close,
+        commandRow(paneTitle(child.id), () => pick(child.id), close,
             id: 'dock-tabs-${child.id.panel.name}', ticked: i == front),
     ];
 
@@ -2731,9 +2733,11 @@ void _showPaneMenu(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (listTabs && group != null && group.children.length > 1) ...[
-              ..._tabRows(group, group.active, () => close(null), (i) {
+              ..._tabRows(group, group.active, () => close(null), (id) {
+                final i = group.children.indexWhere((child) => child.id == id);
+                if (i < 0) return;
                 group.active = i;
-                dock.widget.activePanel.value = group.children[i].id;
+                dock.widget.activePanel.value = id;
                 onGroupChanged?.call();
               }),
               const MenuDivider(),

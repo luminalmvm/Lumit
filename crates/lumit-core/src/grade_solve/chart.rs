@@ -10,6 +10,7 @@
 use super::{percentile, RowValue, Rows, SolveError};
 use crate::fx::cpu;
 use crate::fx::effects::correction::{maths, Correction};
+use crate::fx::optics::sensor::mul;
 use crate::linalg::{cholesky, cholesky_solve, Dense};
 
 pub const COLUMNS: usize = 6;
@@ -69,7 +70,7 @@ const RGB_XYZ: [[f64; 3]; 3] = [
     [0.212_672_9, 0.715_152_2, 0.072_175_0],
     [0.019_333_9, 0.119_192_0, 0.950_304_1],
 ];
-const XYZ_RGB: [[f64; 3]; 3] = [
+pub(crate) const XYZ_RGB: [[f64; 3]; 3] = [
     [3.240_454_2, -1.537_138_5, -0.498_531_4],
     [-0.969_266_0, 1.876_010_8, 0.041_556_0],
     [0.055_643_4, -0.204_025_9, 1.057_225_2],
@@ -280,11 +281,7 @@ pub fn chart_match(
     })
 }
 
-fn mul(m: &[[f32; 3]; 3], v: [f32; 3]) -> [f32; 3] {
-    m.map(|r| r[0] * v[0] + r[1] * v[1] + r[2] * v[2])
-}
-
-fn mul64(m: &[[f64; 3]; 3], v: [f64; 3]) -> [f64; 3] {
+pub(crate) fn mul64(m: &[[f64; 3]; 3], v: [f64; 3]) -> [f64; 3] {
     m.map(|r| r[0] * v[0] + r[1] * v[1] + r[2] * v[2])
 }
 

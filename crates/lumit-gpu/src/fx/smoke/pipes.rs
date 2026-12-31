@@ -1,4 +1,5 @@
 use super::{noise, solve};
+use crate::fx::phys_draw::entry;
 use crate::own_shader::OwnShaders as _;
 use crate::GpuContext;
 
@@ -39,15 +40,6 @@ pub(super) fn buffer_entry(binding: u32, read_only: bool) -> wgpu::BindGroupLayo
             min_binding_size: None,
         },
     )
-}
-
-fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::COMPUTE,
-        ty,
-        count: None,
-    }
 }
 
 fn entry_of(binding: u32) -> wgpu::BindGroupLayoutEntry {
