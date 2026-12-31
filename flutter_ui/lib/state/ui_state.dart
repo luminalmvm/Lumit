@@ -3848,6 +3848,9 @@ class LumitUiState extends ChangeNotifier {
       }
       _primeFirstAudio();
       _restoreHistoryPlayhead();
+      for (final view in views.views) {
+        if (view.mode == ViewMode.footage) requestViewerFrame(view);
+      }
     });
     sub = state.onWorkerResponse.listen((msg) {
       // The opening card waits for the first frame and its bar follows that
