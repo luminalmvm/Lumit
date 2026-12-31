@@ -75,7 +75,7 @@ fn project() -> (Arc<Document>, Uuid) {
 fn store(dir: &Path) -> Store {
     Store {
         dir: dir.to_owned(),
-        held: Vec::new(),
+        ..Store::default()
     }
 }
 
@@ -128,7 +128,7 @@ fn a_saved_queue_comes_back_without_its_broken_items() {
     std::fs::write(&file, saved.to_string()).unwrap();
 
     let mut back = run_with(Vec::new());
-    let (before, stopped) = store(dir.path()).load().install(&mut back);
+    let (before, stopped) = store(dir.path()).load().unwrap().install(&mut back);
     assert_eq!(names(&back), ["comp 1", "comp 2", "comp 3", "comp 4"]);
     assert_eq!(before.len(), 1);
     assert_eq!(before[0].folders, back.queue[1].tries.folders);
@@ -164,23 +164,42 @@ fn only_the_newest_finished_exports_are_kept() {
 }
 
 #[test]
-fn an_unreadable_queue_is_set_aside_and_the_next_one_saved() {
+fn a_damaged_queue_is_kept_with_its_snapshots_and_the_next_one_saved() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join(QUEUE);
-    std::fs::write(&file, b"{\"jobs\": [").unwrap();
-    let mut store = store(dir.path());
-    assert!(store.load().jobs.is_empty());
-    assert!(!file.exists() && dir.path().join(UNREADABLE).exists());
-
     let (doc, comp) = project();
     let run = run_with(vec![item(1, &doc, comp, ItemState::Waiting)]);
-    store.save(Queue::capture(&run)).unwrap();
-    assert_eq!(store.load().jobs.len(), 1);
+    let mut first = store(dir.path());
+    first.save(Queue::capture(&run)).unwrap();
+    let mut torn = std::fs::read(&file).unwrap();
+    torn.pop();
+    std::fs::write(&file, &torn).unwrap();
+
+    let mut second = store(dir.path());
+    assert!(second.load().unwrap().jobs.is_empty() && second.damaged);
+    assert_eq!(std::fs::read(dir.path().join(UNREADABLE)).unwrap(), torn);
+    second.save(Queue::capture(&run)).unwrap();
+    assert_eq!(snapshots(dir.path()), 2);
+
+    let mut third = store(dir.path());
+    assert!(third.load().unwrap().jobs.len() == 1 && !third.damaged);
     let backup = dir.path().join("edit.queued.lum.backup");
     std::fs::write(&backup, b"mine").unwrap();
-    store.save(Queue::default()).unwrap();
-    assert_eq!(snapshots(dir.path()), 0);
+    third.save(Queue::default()).unwrap();
+    let kept = dir.path().join(&first.held[0].1);
+    assert_eq!(snapshots(dir.path()), 1);
+    assert!(lumit_project::open(&kept).is_ok());
     assert_eq!(std::fs::read(backup).unwrap(), b"mine");
+}
+
+#[test]
+fn a_queue_that_cannot_be_read_for_now_stays_where_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join(QUEUE);
+    std::fs::create_dir(&file).unwrap();
+    let mut store = store(dir.path());
+    assert!(store.load().is_err() && !store.damaged);
+    assert!(file.exists() && !dir.path().join(UNREADABLE).exists());
 }
 
 #[test]
