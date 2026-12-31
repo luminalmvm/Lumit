@@ -1,5 +1,6 @@
 use std::process::{Child, Command};
 
+#[allow(clippy::disallowed_methods)]
 pub mod start;
 pub mod work;
 

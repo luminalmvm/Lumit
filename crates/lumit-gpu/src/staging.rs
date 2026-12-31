@@ -213,6 +213,10 @@ impl GpuContext {
         if self.ledger.pressure(lumit_budget::Tier::Ram) == lumit_budget::Pressure::Easy {
             return;
         }
+        self.drop_spare_staging();
+    }
+
+    fn drop_spare_staging(&self) {
         let spare = self.staging.lock().map(|mut ring| {
             let spare = std::mem::take(&mut ring.spare);
             let bytes: u64 = spare.iter().map(|c| c.buffer.size()).sum();
@@ -220,5 +224,12 @@ impl GpuContext {
             spare
         });
         drop(spare);
+    }
+
+    pub fn rest(&self) {
+        self.settle();
+        self.drop_spare_staging();
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        self.release_empty_blocks();
     }
 }

@@ -132,6 +132,7 @@ pub(super) fn collect_graph_jobs(
                     continue;
                 };
                 if probe.slates() {
+                    let (natural_w, natural_h) = probe.slate_size(comp);
                     jobs.push(CompJob {
                         channels: None,
                         layer: *id,
@@ -141,8 +142,8 @@ pub(super) fn collect_graph_jobs(
                         source: media_source(doc, *item, media),
                         source_frame: 0,
                         target_width: None,
-                        natural_w: comp.width,
-                        natural_h: comp.height,
+                        natural_w,
+                        natural_h,
                         blend: None,
                         flow: None,
                         temporal: Vec::new(),

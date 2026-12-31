@@ -789,6 +789,7 @@ pub(super) fn bake_walk(
     }
     let total = (end - first) as usize;
     report(Progress::Tracking { done: 0, total });
+    let _kept = super::DropAfterCard;
     let ctx = GpuContext::headless().map_err(|_| AnalysisError::Unreadable)?;
     let fx = FxEngine::new(&ctx);
     let mut live = fresh(&fx, &ctx, &src).ok_or(AnalysisError::TooBig)?;
@@ -847,7 +848,7 @@ pub fn timed(
     warm: i64,
     runs: i64,
 ) -> Option<(f64, f64)> {
-    use std::time::Instant;
+    use web_time::Instant;
     let src = Source::find(doc, comp, layer, effect, NO_CLONE)?;
     let ctx = GpuContext::headless().ok()?;
     let fx = FxEngine::new(&ctx);

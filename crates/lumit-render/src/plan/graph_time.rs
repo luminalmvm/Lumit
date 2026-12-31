@@ -251,6 +251,7 @@ fn file_job(ctx: &PlanContext<'_>, want: &Wanted, native: bool) -> Option<CompJo
         cuts: Vec::new(),
     };
     if probe.slates() {
+        (job.natural_w, job.natural_h) = probe.slate_size(within);
         return Some(job);
     }
     let (fps, width, height, frames) = probe.video()?;

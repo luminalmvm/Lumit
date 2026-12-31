@@ -470,6 +470,18 @@ impl crate::GpuContext {
         }
     }
 
+    pub(crate) fn release_empty_blocks(&self) {
+        // SAFETY: The allocator belongs to this device and only drains wholly unused blocks.
+        unsafe {
+            self.device
+                .as_hal::<wgpu::hal::api::Vulkan, _, _>(|device| {
+                    if let Some(device) = device {
+                        device.release_empty_blocks();
+                    }
+                });
+        }
+    }
+
     #[must_use]
     pub fn card_memory(&self) -> Option<CardMemory> {
         let heap = self.video_queues.as_ref()?.local_heap?;
@@ -533,6 +545,37 @@ mod tests {
             assert!(vulkan_encoding(true, vendor));
             assert!(vulkan_encoding(false, vendor));
         }
+    }
+
+    #[test]
+    fn a_card_at_rest_keeps_no_empty_blocks() {
+        let Some(ctx) = crate::test_support::lease() else {
+            return;
+        };
+        let live = || {
+            // SAFETY: only the device's own counters are read.
+            let counts = unsafe {
+                ctx.device.as_hal::<wgpu::hal::api::Vulkan, _, _>(|device| {
+                    device.map(|device| device.memory_object_activity())
+                })
+            };
+            counts.map(|(made, freed)| made - freed)
+        };
+        ctx.rest();
+        let Some(before) = live() else { return };
+        let picture = crate::scratch::work_texture_desc(1024, 1024, crate::WORKING_FORMAT, "test");
+        let pictures: Vec<_> = (0..16)
+            .map(|_| ctx.device.create_texture(&picture))
+            .collect();
+        assert!(live() > Some(before));
+        drop(pictures);
+        ctx.settle();
+        assert!(
+            live() > Some(before),
+            "an empty block is kept for the next picture"
+        );
+        ctx.rest();
+        assert_eq!(live(), Some(before));
     }
 
     #[test]

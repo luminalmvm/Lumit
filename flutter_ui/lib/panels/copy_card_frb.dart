@@ -46,6 +46,7 @@ import 'graph_panel.dart' show graphCompById, graphProjectItems;
 import 'layer_fold_frb.dart'
     show asOneUndoStep, clipFoldPrefix, effectPath, inputsPath;
 import 'param_row_menu.dart' show ParamRowExtras, axisName;
+import 'project_panel_frb.dart' show queuePicture;
 import 'timeline_extras_frb.dart' show showMenuAt;
 
 const String copyPlayIntro = 'play_intro';
@@ -304,14 +305,21 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
           case ItemReference_Footage(:final field0)
               when '${field0.internalid}' == id:
             _pictures[id] = (name: _nameOf(item), picture: null);
-            field0
-                .thumbnail(maxEdge: _wellPictureEdge, frame: 0)
-                .then((frame) {
-              if (!mounted || frame == null) return;
-              if (frame.width == 0 || frame.height == 0) return;
-              ui.decodeImageFromPixels(frame.rgba, frame.width, frame.height,
-                  ui.PixelFormat.rgba8888, (image) => _keepPicture(id, image));
-            }).catchError((Object _) {});
+            queuePicture((this, id), () async {
+              if (!mounted) return;
+              try {
+                final frame =
+                    await field0.thumbnail(maxEdge: _wellPictureEdge, frame: 0);
+                if (!mounted || frame == null) return;
+                if (frame.width == 0 || frame.height == 0) return;
+                ui.decodeImageFromPixels(
+                    frame.rgba,
+                    frame.width,
+                    frame.height,
+                    ui.PixelFormat.rgba8888,
+                    (image) => _keepPicture(id, image));
+              } catch (_) {}
+            });
           case ItemReference_Composition(:final field0)
               when '${field0.internalid}' == id:
             _pictures[id] = (name: _nameOf(item), picture: null);

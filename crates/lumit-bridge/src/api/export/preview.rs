@@ -77,7 +77,11 @@ impl CompositionReference {
                     old.store(true, Ordering::Release);
                 }
             }
-            let frames = crate::render::with_ready(|renderer| {
+            let stop = cancel.clone();
+            let asked = crate::render::asked::Asked::until(self.project_id(), move || {
+                stop.load(Ordering::Acquire)
+            });
+            let draw = |renderer: &mut lumit_render::headless::HeadlessRenderer| {
                 if cancel.load(Ordering::Acquire) {
                     return None;
                 }
@@ -90,8 +94,8 @@ impl CompositionReference {
                     &cancel,
                 )
                 .ok()
-            })
-            .flatten();
+            };
+            let frames = asked.during(|| crate::render::with_ready(draw)).flatten();
             let decode = || -> Option<Vec<BridgeRenderedFrame>> {
                 let frames = frames?;
                 let total = frames.len();

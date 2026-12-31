@@ -4,14 +4,24 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 
 import '../src/rust/api/composition.dart';
+import '../src/rust/api/export/strip.dart';
 import '../state/export_session.dart';
 
 typedef ExportStill = Future<ui.Image?> Function(
-    CompositionReference comp, int frame, int edge);
+    CompositionReference comp, int frame, int edge, Future<void> unwanted);
 
-Future<ui.Image?> _still(CompositionReference comp, int frame, int edge) async {
-  final frameRead =
-      await comp.exportStill(frame: frame, maxEdge: edge);
+int _tickets = 0;
+
+Future<ui.Image?> _still(CompositionReference comp, int frame, int edge,
+    Future<void> unwanted) async {
+  final ticket = _tickets = (_tickets + 1) & 0xffffffff;
+  var here = false;
+  unawaited(unwanted.then((_) {
+    if (!here) cancelExportStill(ticket: ticket);
+  }));
+  final frameRead = await comp
+      .exportStill(frame: frame, maxEdge: edge, ticket: ticket)
+      .whenComplete(() => here = true);
   return frameRead == null || frameRead.width == 0
       ? null
       : decodeExportFrame(frameRead);
@@ -33,6 +43,7 @@ class ExportStrip extends ChangeNotifier {
   final _fresh = <int>{};
   List<int> _frames = const [];
   (CompositionReference, int?, int)? _of;
+  Completer<void>? _asking;
   bool _busy = false;
   bool _gone = false;
 
@@ -49,10 +60,18 @@ class ExportStrip extends ChangeNotifier {
     final of = (comp, revision, edge);
     if (of == _of && listEquals(frames, _frames)) return;
     if (_of?.$1 != comp) _turnTo(comp);
-    if (_of != of) _fresh.clear();
+    if (_of != of) {
+      _fresh.clear();
+      _leave();
+    }
     _of = of;
     _frames = frames;
     unawaited(fill());
+  }
+
+  void _leave() {
+    _asking?.complete();
+    _asking = null;
   }
 
   Future<void> fill() async {
@@ -68,13 +87,15 @@ class ExportStrip extends ChangeNotifier {
         if (of == null || next == null) break;
         ui.Image? image;
         try {
-          image = await read(of.$1, next, of.$3);
+          final asking = _asking = Completer();
+          image = await read(of.$1, next, of.$3, asking.future);
         } catch (_) {}
         if (_gone || of != _of) {
           image?.dispose();
           missed.clear();
           continue;
         }
+        _asking = null;
         if (image == null) {
           missed.add(next);
           continue;
@@ -136,6 +157,7 @@ class ExportStrip extends ChangeNotifier {
   @override
   void dispose() {
     _gone = true;
+    _leave();
     for (final image in _kept.values.expand((of) => of.values)) {
       image.dispose();
     }

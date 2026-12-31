@@ -495,6 +495,17 @@ pub fn let_go() {
     }
 }
 
+pub(crate) struct DropAfterCard;
+
+impl Drop for DropAfterCard {
+    fn drop(&mut self) {
+        if let Ok(mut stores) = STORES.lock() {
+            stores.retain(|s| s.card.strong_count() > 0);
+        }
+        phys_air::let_go_of_closed();
+    }
+}
+
 pub(crate) fn start_again(ctx: &GpuContext) {
     let _ = with_store(ctx, |s| {
         s.clear_kept();
@@ -541,7 +552,7 @@ pub fn timed_steps(
     live.ledger.frame = 0;
     let mut best = f64::INFINITY;
     for k in 0..warm + runs {
-        let begun = std::time::Instant::now();
+        let begun = web_time::Instant::now();
         now = frame_on(&fx, &ctx, &src, &mut live, &now)?;
         ctx.device.poll(wgpu::Maintain::Wait);
         if k >= warm {

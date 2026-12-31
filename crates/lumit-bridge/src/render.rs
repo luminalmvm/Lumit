@@ -11,6 +11,9 @@
 //! Without the `render` feature this module is absent and
 //! [`crate::ffi::lumit_bridge_render_comp_frame`] always returns null.
 
+pub(crate) mod asked;
+
+use asked::Asked;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, PoisonError};
 use uuid::Uuid;
@@ -48,18 +51,28 @@ static RENDERER: Mutex<Slot> = Mutex::new(Slot::Uninit);
 static CLOSED: AtomicBool = AtomicBool::new(false);
 static RETURNED: Condvar = Condvar::new();
 
+const LOOK_AGAIN: std::time::Duration = std::time::Duration::from_millis(50);
+
 struct Acquired(Slot);
 
 impl Acquired {
-    fn take() -> Option<Self> {
+    fn take(asked: Option<&Asked>) -> Option<Self> {
         let thread = std::thread::current().id();
         let mut slot = RENDERER.lock().unwrap_or_else(PoisonError::into_inner);
+        let unwanted = || asked.is_some_and(Asked::unwanted);
         while let Slot::Busy(owner) = *slot {
-            if owner == thread || cfg!(target_arch = "wasm32") {
+            if owner == thread || cfg!(target_arch = "wasm32") || unwanted() {
                 return None;
             }
             crate::api::export::forecast::step_aside();
-            slot = RETURNED.wait(slot).unwrap_or_else(PoisonError::into_inner);
+            slot = RETURNED
+                .wait_timeout(slot, LOOK_AGAIN)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+        if unwanted() {
+            RETURNED.notify_one();
+            return None;
         }
         Some(Self(std::mem::replace(&mut *slot, Slot::Busy(thread))))
     }
@@ -152,11 +165,17 @@ pub(crate) fn preview_rung(scale: f32) -> f32 {
 pub(crate) fn with_ready<R: Send>(
     f: impl FnOnce(&mut lumit_render::headless::HeadlessRenderer) -> R + Send,
 ) -> Option<R> {
-    lumit_render::drawing_thread::within(|| ready(f)).flatten()
+    let asked = Asked::now();
+    crate::workers::aside(|| lumit_render::drawing_thread::within(|| ready(asked, f)).flatten())
 }
 
-fn ready<R>(f: impl FnOnce(&mut lumit_render::headless::HeadlessRenderer) -> R) -> Option<R> {
-    let mut renderer = Acquired::take()?;
+fn ready<R>(
+    asked: Option<Asked>,
+    f: impl FnOnce(&mut lumit_render::headless::HeadlessRenderer) -> R,
+) -> Option<R> {
+    let mut renderer = Acquired::take(asked.as_ref())?;
+    let _stop =
+        asked.map(|asked| lumit_render::cancel::Scope::when(Box::new(move || asked.unwanted())));
     let guard = &mut renderer.0;
     if matches!(&*guard, Slot::Ready(renderer, _) if renderer.device_lost())
         || matches!(&*guard, Slot::Failed(at) if at.elapsed() >= HARDWARE_RETRY)
