@@ -47,6 +47,8 @@ const ON_VIDEO_HARDWARE: [ffi::AVCodecID; 4] = [
     ffi::AV_CODEC_ID_VP9,
 ];
 
+const LEAST_SIDE: i32 = 64;
+
 fn offers_vulkan(codec: &AVCodec) -> bool {
     if !ON_VIDEO_HARDWARE.contains(&codec.id) {
         return false;
@@ -159,6 +161,11 @@ fn open_vulkan(
     if !device.supports(par.codec_id) {
         return Err(MediaError::Ffmpeg(
             "Vulkan decode unavailable for this stream".into(),
+        ));
+    }
+    if par.width.min(par.height) < LEAST_SIDE {
+        return Err(MediaError::Ffmpeg(
+            "the picture is too small for Vulkan decode".into(),
         ));
     }
     let alternate = vulkan_decoder(codec);

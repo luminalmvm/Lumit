@@ -446,12 +446,12 @@ mod mac_tests {
         keep_within(&mut renderer, limit + 2 * PICTURE, false, now);
         let left = kept(&renderer);
         assert!((1..16).contains(&left), "{left} pictures left");
-        let held = renderer.ledger().held(Tier::Vram);
+        let held = renderer.ledger().used(Tier::Vram);
         for second in 0..8 {
             now += GIVE_BACK_EVERY;
             show(&mut renderer, 100 + second);
             keep_within(&mut renderer, limit, false, now);
-            let more = renderer.ledger().held(Tier::Vram).saturating_sub(held);
+            let more = renderer.ledger().used(Tier::Vram).saturating_sub(held);
             assert!(more < 2 * PICTURE, "{more} bytes more after {second} s");
         }
 
