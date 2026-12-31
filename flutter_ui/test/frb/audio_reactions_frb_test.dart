@@ -502,6 +502,7 @@ void main() {
     expect(find.byType(ReactionWindow), findsOneWidget);
     await choose(tester, ['reaction-close']);
     expect(find.byType(ReactionsBox), findsOneWidget);
+    expect(find.text('Scale · Pulse'), findsOneWidget);
   });
 
   testWidgets('the window changes the reaction, its numbers, and removes it',

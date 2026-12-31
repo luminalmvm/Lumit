@@ -167,7 +167,16 @@ class ReactionsBox extends StatelessWidget {
     final names = {
       for (final p in [...cachedListParameters(fx.name), ...fx.derivedParams])
         p.id: engineLabel(p.label),
+      if (r.room) ...{
+        'scale_x': l10n.transformScaleX,
+        'scale_y': l10n.transformScaleY,
+      },
     };
+    if (r.room &&
+        r.params.length == 2 &&
+        r.params.every((id) => id.startsWith('scale_'))) {
+      return l10n.transformScale;
+    }
     final rows = r.params.map((id) => names[id] ?? id).join(', ');
     if (r.room) return rows;
     return '${fx.customName ?? effectLabelOf(fx.name)} · $rows';
