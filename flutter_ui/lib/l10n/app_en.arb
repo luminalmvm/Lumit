@@ -2788,7 +2788,7 @@
   },
   "rotoMatteReady": "Matte ready · {span}",
   "@rotoMatteReady": {
-    "description": "Roto brush has finished. The span gives the source frames with a matte.",
+    "description": "Roto brush or Remove background has finished. The span gives the source frames with a matte.",
     "placeholders": {
       "span": {
         "type": "String"
@@ -2797,7 +2797,7 @@
   },
   "rotoStoppedSpan": "Stopped · {span}",
   "@rotoStoppedSpan": {
-    "description": "Roto brush was cancelled. The span names the frames that kept their matte.",
+    "description": "Roto brush, Remove background or Depth was cancelled. The span names the frames that were kept.",
     "placeholders": {
       "span": {
         "type": "String"
@@ -25268,6 +25268,15 @@
       },
       "last": {
         "type": "int"
+      }
+    }
+  },
+  "planeDepthReady": "Depth ready · {span}",
+  "@planeDepthReady": {
+    "description": "Depth or Depth points has finished. The span gives the source frames with depth.",
+    "placeholders": {
+      "span": {
+        "type": "String"
       }
     }
   },
