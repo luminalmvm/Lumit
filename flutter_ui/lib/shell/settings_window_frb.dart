@@ -205,6 +205,7 @@ Future<void> showSettingsWindowFrb(BuildContext context,
   _SettingsWindowState._up?.widget.onClose();
   return showLumitModal<void>(
     context: context,
+    ofProject: false,
     id: 'settings',
     initialSize: settingsWindowSize,
     minSize: settingsMinSize,

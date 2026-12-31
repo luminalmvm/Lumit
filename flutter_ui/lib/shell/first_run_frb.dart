@@ -58,6 +58,7 @@ Future<void> maybeShowFirstRunFrb(BuildContext context, Workspace workspace,
   final ticks = _Ticks();
   final answer = await showLumitModal<FirstRunAnswer>(
     context: context,
+    ofProject: false,
     // An id, so a stray click beside the window doesn't skip the questions.
     id: 'first-run',
     initialSize: const Size(640, 480),
