@@ -443,6 +443,7 @@ impl HeadlessRenderer {
             + lumit_gpu::device::read_stand_ins()
             + crate::gpufx::ofx::missed()
             + crate::decode::model_turns()
+            + crate::decode::SLATED.load(std::sync::atomic::Ordering::Relaxed)
             + self.gpu.starved()
     }
 

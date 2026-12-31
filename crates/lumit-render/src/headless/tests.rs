@@ -708,6 +708,7 @@ mod neutral_export;
 
 mod cache;
 mod clip_shutter;
+mod damaged;
 mod depths;
 mod edges;
 mod film_strip;

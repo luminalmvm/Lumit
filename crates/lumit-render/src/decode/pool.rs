@@ -171,6 +171,11 @@ impl DecodePool {
         self.refuse_substitution = true;
     }
 
+    pub(crate) fn take_unread(&mut self) -> Option<(Uuid, std::path::PathBuf)> {
+        let unread = self.decoders.unread.take();
+        unread.filter(|_| !self.refuse_substitution)
+    }
+
     /// Hand a frame decoded ahead to the last layer of its comp frame that
     /// reads it, out of the cache, rather than copying it. Set on the pool an
     /// export renders through, which asks for each frame once: at 4K the copy
