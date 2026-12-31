@@ -43,14 +43,10 @@ fn misorders_references(
 ) -> bool {
     let driver = card.driver_version;
     let version = (driver >> 22, (driver >> 14) & 0xff, (driver >> 6) & 0xff);
-    let av1_works = if cfg!(windows) {
-        (621, 61, 0)
-    } else {
-        (621, 73, 4)
-    };
+    let av1_works = !cfg!(windows) && version >= (621, 73, 4);
     card.vendor_id == NVIDIA
         && (codec == vk::VideoCodecOperationFlagsKHR::DECODE_H264
-            || codec == vk::VideoCodecOperationFlagsKHR::DECODE_AV1 && version < av1_works)
+            || codec == vk::VideoCodecOperationFlagsKHR::DECODE_AV1 && !av1_works)
 }
 
 pub(crate) fn open(
@@ -485,7 +481,7 @@ mod tests {
     }
 
     #[test]
-    fn nvidia_reads_av1_through_vulkan_only_once_its_driver_is_fixed() {
+    fn nvidia_reads_av1_through_vulkan_only_where_a_fixed_driver_is_known() {
         let card = |vendor_id, major: u32, minor: u32, patch: u32| vk::PhysicalDeviceProperties {
             vendor_id,
             driver_version: major << 22 | minor << 14 | patch << 6,
@@ -493,8 +489,11 @@ mod tests {
         };
         let av1 = vk::VideoCodecOperationFlagsKHR::DECODE_AV1;
         assert!(misorders_references(&card(NVIDIA, 617, 14, 0), av1));
-        assert!(misorders_references(&card(NVIDIA, 621, 60, 0), av1));
-        assert!(!misorders_references(&card(NVIDIA, 621, 73, 4), av1));
+        assert!(misorders_references(&card(NVIDIA, 621, 73, 3), av1));
+        assert_eq!(
+            misorders_references(&card(NVIDIA, 621, 73, 4), av1),
+            cfg!(windows)
+        );
         assert!(!misorders_references(&card(AMD, 1, 0, 0), av1));
         let hevc = vk::VideoCodecOperationFlagsKHR::DECODE_H265;
         assert!(!misorders_references(&card(NVIDIA, 617, 14, 0), hevc));
