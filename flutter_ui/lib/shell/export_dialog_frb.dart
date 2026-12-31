@@ -1073,6 +1073,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
     _lookTimer?.cancel();
     _forecastTimer?.cancel();
     cancelExportForecast();
+    cancelExportSeeThrough();
     final host = widget.host;
     if (host?.exportSession case final session?) {
       if (identical(session.page, this)) session.page = null;

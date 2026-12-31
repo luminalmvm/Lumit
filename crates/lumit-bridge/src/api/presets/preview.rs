@@ -282,19 +282,17 @@ pub fn preset_image(
         .map_err(|_| BridgeError::ReadFailed)?
         .store
         .snapshot();
-    let picture = crate::render::preset_picture(
-        &document,
-        comp.id(),
-        frame,
-        edge,
-        crate::render::PreviewAlpha::Premultiplied,
-    )
-    .map(|(rgba, width, height)| BridgeRenderedFrame {
-        frame,
-        width,
-        height,
-        rgba,
-    });
+    let alpha = crate::render::PreviewAlpha::Premultiplied;
+    let asked = crate::render::asked::Asked::by(comp.project_id());
+    let draw = || crate::render::preset_picture(&document, comp.id(), frame, edge, alpha);
+    let picture = asked
+        .during(draw)
+        .map(|(rgba, width, height)| BridgeRenderedFrame {
+            frame,
+            width,
+            height,
+            rgba,
+        });
     if let Some(p) = &picture {
         CACHE.store(
             clear,

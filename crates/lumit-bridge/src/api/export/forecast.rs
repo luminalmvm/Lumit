@@ -122,7 +122,11 @@ impl CompositionReference {
             });
             stop(false);
             *NOW.lock().unwrap_or_else(PoisonError::into_inner) = Some(sampling.clone());
-            let found = crate::render::with_ready(|renderer| {
+            let stop = sampling.clone();
+            let asking = crate::render::asked::Asked::until(self.project_id(), move || {
+                stop.stop.load(Ordering::Acquire)
+            });
+            let draw = |renderer: &mut lumit_render::headless::HeadlessRenderer| {
                 sampling.drawing.store(true, Ordering::Release);
                 if sampling.stop.load(Ordering::Acquire) {
                     return Ok(None);
@@ -136,9 +140,13 @@ impl CompositionReference {
                     longer,
                     &sampling.stop,
                 )
-            });
+            };
+            let found = asking.during(|| crate::render::with_ready(draw));
             sampling.drawing.store(false, Ordering::Release);
             let _ = std::fs::remove_dir_all(dir);
+            if asking.unwanted() {
+                return Ok(None);
+            }
             let found = found
                 .transpose()
                 .map_err(BridgeError::ExportFailed)?

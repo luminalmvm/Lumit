@@ -138,7 +138,8 @@ pub(crate) fn thumb_decode(
     // Ask the decoder for the small picture rather than the whole one: an 8K
     // frame never lands in memory at full size. Portrait media comes back
     // taller than `max_edge`, which the box filter below still trims.
-    let decoded = small_frame(src, frame.max(0).unsigned_abs(), max_edge)?;
+    let at = frame.max(0).unsigned_abs();
+    let decoded = crate::workers::aside(|| small_frame(src, at, max_edge))?;
     let (width, height) = (decoded.width, decoded.height);
     let mut rgba = srgb8(decoded);
     for px in rgba.chunks_exact_mut(4) {
