@@ -78,6 +78,7 @@ import 'comp_graph_panel.dart' show CompBoxRows, CompGraphPanel, compBoxRows;
 import 'effect_commands.dart' show EffectCommands;
 import 'effect_param_row_frb.dart'
     show
+        disabledReasons,
         effectHeading,
         pressEffectAction,
         EffectParamRowFrb,
@@ -1658,6 +1659,9 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       valueColumn: const ValueColumn(graphControlColumn, graphRowInset),
       siblings: values,
       enabled: !held.disabled.contains(param),
+      disabledReason: held.disabled.contains(param)
+          ? disabledReasons(info.name, values)[param]
+          : null,
       onAction: (effect, param) => _pressParam(info, driver, effect, param),
     );
   }
