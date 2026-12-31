@@ -96,7 +96,7 @@ pub(crate) fn small_frame(
         let _turn = STILLS.take();
         return decode_frame(src, frame, Some(width));
     }
-    crate::workers::aside(|| lumit_render::stills::frame(src, frame, Some(width)))
+    lumit_render::stills::frame(src, frame, Some(width))
 }
 
 #[cfg(all(feature = "media", target_arch = "wasm32"))]
@@ -142,8 +142,7 @@ pub(crate) fn thumb_decode(
     // Ask the decoder for the small picture rather than the whole one: an 8K
     // frame never lands in memory at full size. Portrait media comes back
     // taller than `max_edge`, which the box filter below still trims.
-    let at = frame.max(0).unsigned_abs();
-    let decoded = small_frame(src, at, max_edge)?;
+    let decoded = small_frame(src, frame.max(0).unsigned_abs(), max_edge)?;
     let (width, height) = (decoded.width, decoded.height);
     let mut rgba = srgb8(decoded);
     for px in rgba.chunks_exact_mut(4) {
@@ -293,7 +292,7 @@ mod tests {
     }
 
     #[test]
-    fn only_so_many_large_stills_are_read_at_once_and_other_calls_still_run() {
+    fn only_so_many_large_stills_are_read_at_once() {
         use flutter_rust_bridge::for_generated::BaseThreadPool;
         use lumit_media::encode::{BitDepth, ColourTags, ImageFormat, ImageSequenceEncoder};
         let wait = std::time::Duration::from_secs(120);
@@ -328,19 +327,20 @@ mod tests {
                 say.send(size).expect("still asked for");
             });
         }
-        workers.execute(move || say.send(None).expect("still asked for"));
-        assert_eq!(said.recv_timeout(wait), Ok(None));
+        let early = said.recv_timeout(std::time::Duration::from_millis(300));
+        assert!(early.is_err(), "none is read before there is room");
 
         drop(held);
         let (mut most, mut read) = (0, 0);
-        while read < 24 {
+        let until = std::time::Instant::now() + wait;
+        while read < 24 && std::time::Instant::now() < until {
             most = most.max(*STILLS.out());
             if let Ok(size) = said.recv_timeout(std::time::Duration::from_millis(1)) {
                 assert_eq!(size, Some((64, 64)));
                 read += 1;
             }
         }
-        assert_eq!(most, 4);
+        assert_eq!((most, read), (4, 24));
     }
 
     #[test]

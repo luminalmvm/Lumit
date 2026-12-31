@@ -149,15 +149,9 @@ impl Turns {
     }
 
     pub(crate) fn take(&self) -> Turn<'_> {
-        let mut out = self.out();
-        if *out >= self.most {
-            drop(out);
-            out = aside(|| {
-                let full = |out: &mut usize| *out >= self.most;
-                let free = self.back.wait_while(self.out(), full);
-                free.unwrap_or_else(PoisonError::into_inner)
-            });
-        }
+        let full = |out: &mut usize| *out >= self.most;
+        let free = self.back.wait_while(self.out(), full);
+        let mut out = free.unwrap_or_else(PoisonError::into_inner);
         *out += 1;
         Turn(self)
     }
