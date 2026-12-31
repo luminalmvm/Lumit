@@ -127,7 +127,7 @@ impl PresetStage {
             crate::captioning::make::from_bytes(
                 &comp,
                 "sample.vtt",
-                b"WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nLumit <00:00:00.700>in <00:00:01.100>motion\n",
+                b"WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nCaption <00:00:01.000>here\n",
                 "Lumit".into(),
                 (look, None),
             )?;

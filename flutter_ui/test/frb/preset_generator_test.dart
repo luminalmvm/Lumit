@@ -1,7 +1,9 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/panels/graph_panel.dart' show graphCompById;
 import 'package:lumit_flutter/panels/preset_library.dart';
 import 'package:lumit_flutter/panels/preset_preview_engine.dart';
@@ -52,6 +54,7 @@ void main() {
       try {
         final scene = await stage.scene(kind: PresetScene.text);
         final words = scene.getLayers().single.captions()!.cues.single.words;
+        expect(words.map((w) => w.text).join(' '), l10n.presetPreviewDefault);
         expect(words.length, greaterThan(1));
         expect(words.any((word) => word.emphasis), isFalse);
         final sample = scene.getLayers().single;
@@ -78,17 +81,12 @@ void main() {
     });
   });
 
-  testWidgets('One word shows a single whole word in its picture',
+  testWidgets('One word shows its first word whole, then goes on to the last',
       (tester) async {
     await tester.runAsync(() async {
-      for (final text in ['', 'Ready for take two']) {
-        final item = LibraryPreset(
-            'One word', const Uuid().v4(), PresetKind.text,
-            data: const {'caption': 'oneWord'}, builtIn: true);
-        final sample = PresetSample(item, 256, text: text);
-        addTearDown(sample.dispose);
-        final image = await sample.image(item.posterFrame);
-        if (image == null) return;
+      Future<int?> width(PresetSample sample, int frame) async {
+        final image = await sample.image(frame);
+        if (image == null) return null;
         final pixels = (await image.toByteData())!;
         final columns = [
           for (var x = 0; x < image.width; x++)
@@ -98,15 +96,47 @@ void main() {
             ].any((alpha) => alpha > 128)
         ];
         final left = columns.indexOf(true), right = columns.lastIndexOf(true);
-        expect(left, greaterThan(0), reason: text);
-        expect(right, lessThan(image.width - 1), reason: text);
+        expect(left, greaterThan(0), reason: sample.text);
+        expect(right, lessThan(image.width - 1), reason: sample.text);
         var gap = 0, widest = 0;
         for (var x = left; x < right; x++) {
           gap = columns[x] ? 0 : gap + 1;
           if (gap > widest) widest = gap;
         }
-        expect(widest, lessThan(image.width ~/ 64), reason: text);
+        expect(widest, lessThan(image.width ~/ 64), reason: sample.text);
+        return right - left;
       }
+
+      for (final text in ['', 'Ready for take two', 'Every ${'a ' * 18}a']) {
+        final item = LibraryPreset(
+            'One word', const Uuid().v4(), PresetKind.text,
+            data: const {'caption': 'oneWord'}, builtIn: true);
+        final sample = PresetSample(item, 256, text: text);
+        addTearDown(sample.dispose);
+        final still = await width(sample, item.posterFrame(text));
+        final last = await width(sample, 59);
+        if (still == null || last == null) return;
+        expect(still, greaterThan(last * 1.2), reason: text);
+      }
+    });
+  });
+
+  testWidgets('no two built-in caption styles share a picture', (tester) async {
+    await tester.runAsync(() async {
+      final seen = <String, Uint8List>{};
+      for (final item in PresetLibrary.builtInStyles) {
+        final sample = PresetSample(item, 256);
+        addTearDown(sample.dispose);
+        final image = await sample.image(item.posterFrame(''));
+        if (image == null) return;
+        final pixels = (await image.toByteData())!.buffer.asUint8List();
+        for (final other in seen.entries) {
+          expect(listEquals(pixels, other.value), isFalse,
+              reason: '${item.name} looks like ${other.key}');
+        }
+        seen[item.name] = pixels;
+      }
+      expect(seen, hasLength(8));
     });
   });
 

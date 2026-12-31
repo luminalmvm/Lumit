@@ -40545,9 +40545,9 @@
   "@presetPreviewText": {
     "description": "Label for the sample words displayed in text and caption preset previews."
   },
-  "presetPreviewDefault": "Lumit in motion",
+  "presetPreviewDefault": "Caption here",
   "@presetPreviewDefault": {
-    "description": "Placeholder showing the default sample when the preview text field is empty."
+    "description": "Placeholder showing the default sample when the preview text field is empty. Leave this in English: it matches the words drawn in the previews."
   },
   "presetBrowseText": "Browse presets",
   "@presetBrowseText": {
