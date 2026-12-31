@@ -4,6 +4,7 @@ description: "Breaks the picture up like a failing television signal, with shift
 ---
 
 import Compare from "../../../../components/Compare.astro";
+import Shot from "../../../../components/Shot.astro";
 
 TV signal is a **Distortion** effect.
 
@@ -27,8 +28,8 @@ one before it left:
 7. **Line warp** slides each row of pixels sideways.
 8. **Channel split** moves, mirrors, inverts or hides red, green and blue.
 
-A new TV signal has only **Block shift** on. Turn on **Enabled** under a heading to see its
-controls.
+A new TV signal has only **Block shift** on. Tick the box beside another heading to turn it on
+and open it to see its controls. **Enabled**, the first of them, turns it off again.
 
 **Glitch amount** scales every stage at once, so two keyframes bring the whole glitch in and out.
 **Mix** in a stage blends its result with the picture it was given.
@@ -40,6 +41,8 @@ stage's own **Seed** to change only that stage.
 
 Pick a preset from **Presets** in the effect's menu. Its keyframes start at the playhead. **Seed**
 stays as it was, and every other control the preset doesn't set goes back to its default.
+
+<Shot file="tv-signal-presets.webp" caption="Eight presets on one frame. Top: Hit, Cyberpunk, Singularity and Barcode. Bottom: Overdrive, Neon tear, VHS and Data error." />
 
 These hit once and end on the clean picture:
 
@@ -205,7 +208,7 @@ These last as long as the effect does:
 | **Waves** | Slider | 0 to 100; up to 10000 | 12 | - |
 | **Distance** | Slider | 0 to 500; higher | 40 | Pixels at composition size |
 | **Phase** | Slider | -100 to 100; any value by typing | 0 | - |
-| **Speed** | Slider | -10 to 10; down to -1000 and up to 1000 | 0 | - |
+| **Frequency** | Slider | -10 to 10; down to -1000 and up to 1000 | 0 | - |
 | **Line warp › Seed** | Seed | Any whole number | A fresh random seed per instance | - |
 | **Line warp › Mix** | Slider | 0 to 100 | 100 | Per cent |
 | **Channel split › Enabled** | Checkbox | On or off | Off | - |
@@ -245,7 +248,7 @@ In the Effect Controls panel:
 - **Block blur** groups **Enabled**, **Blur size**, **Block count**, **Base width**, **Width variation**, **Base height**, **Height variation**, **Seed**, **Mix**, and starts closed.
 - **Compression** groups **Enabled**, **Block size**, **Damaged blocks**, **Detail kept**, **Colour levels**, **Seed**, **Mix**, and starts closed.
 - **Grain** groups **Enabled**, **Grain size**, **Strength**, **Detail layers**, **Roughness**, **Colour**, **Seed**, and starts closed.
-- **Line warp** groups **Enabled**, **Waves**, **Distance**, **Phase**, **Speed**, **Seed**, **Mix**, and starts closed.
+- **Line warp** groups **Enabled**, **Waves**, **Distance**, **Phase**, **Frequency**, **Seed**, **Mix**, and starts closed.
 - **Channel split** groups **Enabled**, **Red across**, **Red down**, **Invert red**, **Hide red**, **Mirror red across**, **Mirror red down**, **Green across**, **Green down**, **Invert green**, **Hide green**, **Mirror green across**, **Mirror green down**, **Blue across**, **Blue down**, **Invert blue**, **Hide blue**, **Mirror blue across**, **Mirror blue down**, **Pulse**, **Gate**, **Mix**, and starts closed.
 - **Changes per second** is editable while **Change by itself** is on.
 - **Rhythm** is editable while **Change by itself** is on.
@@ -345,7 +348,7 @@ In the Effect Controls panel:
 - **Waves** is editable while **Line warp › Enabled** is on.
 - **Distance** is editable while **Line warp › Enabled** is on.
 - **Phase** is editable while **Line warp › Enabled** is on.
-- **Speed** is editable while **Line warp › Enabled** is on.
+- **Frequency** is editable while **Line warp › Enabled** is on.
 - **Line warp › Seed** is editable while **Line warp › Enabled** is on.
 - **Line warp › Mix** is editable while **Line warp › Enabled** is on.
 - **Red across** is editable while **Channel split › Enabled** is on.
@@ -434,7 +437,7 @@ In the Effect Controls panel:
 ### Line warp
 
 - **Waves** is how many waves run down the picture and **Distance** how far the rows slide.
-- **Phase** moves the waves. **Speed** moves them on its own, in waves per second.
+- **Phase** moves the waves. **Frequency** moves them on its own, in waves per second.
 
 ### Channel split
 
@@ -442,8 +445,15 @@ In the Effect Controls panel:
 - **Pulse** picks one checkbox to flip while **Gate** is 1. Use hold keyframes on Gate for sharp
   cuts.
 
+### Matte
+
+**Matte** and **Invert** drive the strength of the whole effect from another layer's
+brightness; see [Effects](/use/effects/#matte). **Channel** is the channel of the Matte layer
+that is read.
+
 ## Related
 
+- [A glitch on a cut](/tutorials/tv-signal/)
 - [Block glitch](/effects/distortion/block-glitch/)
 - [Pixel sort](/effects/stylise/pixel-sort/)
 - [RGB split](/effects/distortion/rgb-split/)

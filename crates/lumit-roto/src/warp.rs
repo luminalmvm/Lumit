@@ -129,16 +129,8 @@ pub fn warp_and_seed(
 ///
 /// The frame's own strokes are stamped on top afterwards by the caller, which
 /// is how the user outranks the machine.
-pub fn mask_seeds(mask: &[f32], width: u32, height: u32, out: &mut Seeds) -> Result<(), RotoError> {
-    check_plane(mask.len(), 1, width, height)?;
-    if out.width() != width || out.height() != height {
-        return Err(RotoError::SizeMismatch {
-            a_width: width,
-            a_height: height,
-            b_width: out.width(),
-            b_height: out.height(),
-        });
-    }
+pub fn mask_seeds(mask: &[f32], out: &mut Seeds) -> Result<(), RotoError> {
+    check_plane(mask.len(), 1, out.width(), out.height())?;
     out.clear();
     for (i, coverage) in mask.iter().enumerate() {
         if *coverage > WARP_FG {

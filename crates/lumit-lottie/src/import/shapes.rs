@@ -38,7 +38,7 @@ use lumit_core::shape::ShapeItem;
 use lumit_import::report::{ItemPath, Outcome, Reason};
 use serde_json::Value;
 
-use super::read::{num, on, text};
+use super::read::{named, num, on, text};
 use super::{keys, layers, paints, Cx, MAX_DEPTH};
 use crate::LottieError;
 
@@ -194,10 +194,7 @@ fn walk<'v>(
             continue;
         }
         let ty = text(node, "ty").unwrap_or_default();
-        let name = text(node, "nm")
-            .filter(|n| !n.trim().is_empty())
-            .unwrap_or_else(|| label(ty))
-            .to_owned();
+        let name = named(node).unwrap_or_else(|| label(ty)).to_owned();
         let here = path.property(&name);
         match ty {
             "gr" => group(cx, &here, &name, node, at, nodes, frame, &mut level)?,
@@ -503,11 +500,8 @@ fn shape(
         }
         carry(&mut path, &chain);
         if reversed {
-            path.vertices.reverse();
+            path = lumit_core::shape::morph::reversed(&path);
             path.vertices.rotate_right(1);
-            for v in &mut path.vertices {
-                std::mem::swap(&mut v.tan_in, &mut v.tan_out);
-            }
         }
         path
     };
@@ -647,6 +641,11 @@ pub(super) fn affine(p: &mut Property, a: f64, b: f64) {
                         *speed *= a;
                     }
                 }
+            }
+        }
+        Animation::Layered(_) => {
+            if let Some(next) = lumit_core::anim::remapped(&p.animation, a, b) {
+                p.animation = next;
             }
         }
         Animation::Expression(_) => {}

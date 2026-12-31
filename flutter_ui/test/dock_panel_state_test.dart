@@ -21,8 +21,6 @@ Finder _tab(String title) => find.text(LumitTheme.dark().kickerCase(title));
 
 int _scrollBodyBuilds = 0;
 
-int taps = 0;
-
 class _ScrollBody extends StatefulWidget {
   final ScrollController controller;
   const _ScrollBody(this.controller);
@@ -44,25 +42,6 @@ class _ScrollBodyState extends State<_ScrollBody> {
         for (var i = 0; i < 60; i++)
           SizedBox(height: 30, child: Text('row $i')),
       ],
-    );
-  }
-}
-
-class _DragCounter extends StatefulWidget {
-  final void Function() onDrag;
-  const _DragCounter(this.onDrag);
-
-  @override
-  State<_DragCounter> createState() => _DragCounterState();
-}
-
-class _DragCounterState extends State<_DragCounter> {
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onHorizontalDragUpdate: (_) => widget.onDrag(),
-      child: const SizedBox.expand(child: Text('drag me')),
     );
   }
 }
@@ -132,6 +111,38 @@ void main() {
     expect(_scrollBodyBuilds, buildsBefore,
         reason: 'pane A body was not reconstructed');
     expect(controller.offset, 120, reason: 'the scroll offset survived');
+  });
+
+  testWidgets('a pane made too narrow and wide again keeps its State',
+      (tester) async {
+    final controller = ScrollController(keepScrollOffset: false);
+    addTearDown(controller.dispose);
+    Future<void> at(double width) => tester.pumpWidget(Directionality(
+          textDirection: TextDirection.ltr,
+          child: ThemeScope(
+            theme: LumitTheme.dark(),
+            animationLevel: AnimationLevel.none,
+            showTooltips: false,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: width,
+                height: 300,
+                child:
+                    PanelFloor(minWidth: 200, child: _ScrollBody(controller)),
+              ),
+            ),
+          ),
+        ));
+
+    await at(300);
+    controller.jumpTo(120);
+    final before = tester.state(find.byType(_ScrollBody));
+    for (final width in [150.0, 300.0]) {
+      await at(width);
+      expect(identical(tester.state(find.byType(_ScrollBody)), before), isTrue);
+      expect(controller.offset, 120);
+    }
   });
 
   /// Airyzz's rule (663b6cc, restored after a merge overwrote it): invisible

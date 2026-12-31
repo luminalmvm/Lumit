@@ -13,7 +13,7 @@
 // interpolating the second way spins backwards through the whole circle. So
 // dragging past the top keeps counting, and the dial shows the remainder while
 // the value keeps the turns. This mirrors how the value is stored — degrees,
-// no wrapping — and is why the field beside it can read "0x+90.0°".
+// no wrapping — and is why the field beside it can read "0" and "90.0°".
 
 import 'dart:math' as math;
 
@@ -214,7 +214,7 @@ class _DialPainter extends CustomPainter {
       old.face != face;
 }
 
-/// An angle as **turns and degrees** — the `2x +30°` pair every editor shows for
+/// An angle as **turns and degrees** — the `2` and `30°` pair every editor shows for
 /// a rotation, drawn as two fields side by side.
 ///
 /// **Why a rotation needs two boxes.** 30° and 390° are the same picture but not
@@ -229,7 +229,7 @@ class _DialPainter extends CustomPainter {
 /// serialises and interpolates as the single angle it always was, and two
 /// independently keyed halves could disagree about where the rotation is.
 /// Typing 400 into the degrees box therefore rolls over of its own accord — the
-/// value becomes 400 and redraws as `1x +40°`.
+/// value becomes 400 and redraws as `1` and `40°`.
 class TurnsAndDegreesField extends StatefulWidget {
   final double degrees;
 
@@ -264,7 +264,9 @@ class TurnsAndDegreesField extends StatefulWidget {
     this.setExpression,
   });
 
-  static const double width = 30 + 3 + 54;
+  static const double width = valueCellWidth;
+  static const double _turns = 27;
+  static const double _gap = 3;
 
   /// The whole turns in an angle, toward zero — so −370° reads as −1 turn and
   /// −10°, which is how it is spoken.
@@ -298,7 +300,7 @@ class _TurnsAndDegreesFieldState extends State<TurnsAndDegreesField> {
       mainAxisSize: MainAxisSize.min,
       children: [
         SizedBox(
-          width: 30,
+          width: TurnsAndDegreesField._turns,
           child: DragValueField(
             key: ValueKey<String>('angle-turns-${widget.keyName}'),
             value: turns,
@@ -306,7 +308,6 @@ class _TurnsAndDegreesFieldState extends State<TurnsAndDegreesField> {
             max: 10000,
             speed: 1,
             decimals: 0,
-            suffix: 'x',
             onChanged: (v) => onCommit(v.toDouble() * 360 + rest),
             onChangeStart: () {
               _dragRest = rest;
@@ -334,9 +335,11 @@ class _TurnsAndDegreesFieldState extends State<TurnsAndDegreesField> {
             setExpression: widget.setExpression,
           ),
         ),
-        const SizedBox(width: 3),
+        const SizedBox(width: TurnsAndDegreesField._gap),
         Flexible(child: SizedBox(
-          width: 54,
+          width: TurnsAndDegreesField.width -
+              TurnsAndDegreesField._turns -
+              TurnsAndDegreesField._gap,
           child: DragValueField(
             key: ValueKey<String>('angle-degrees-${widget.keyName}'),
             value: rest,

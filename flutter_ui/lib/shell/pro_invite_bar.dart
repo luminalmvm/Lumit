@@ -6,12 +6,8 @@ import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../state/ui_state.dart';
-import '../widgets/border_beam.dart';
-import '../widgets/controls.dart';
+import '../widgets/pro_button.dart';
 import 'pro_window.dart' show showProWindow;
-import 'profile_chip.dart';
-
-const double proBarHeight = 50;
 
 class ProInviteBar extends StatelessWidget {
   const ProInviteBar({super.key});
@@ -24,38 +20,31 @@ class ProInviteBar extends StatelessWidget {
       listenable: account,
       builder: (context, _) => account.pro
           ? const SizedBox.shrink()
-          : const Padding(
-              padding: EdgeInsets.only(top: 22),
+          : Padding(
+              padding: const EdgeInsets.only(top: 22),
               child: Center(
-                child: FractionallySizedBox(widthFactor: 0.4, child: _Bar()),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minWidth: 208),
+                  child: SizedBox(
+                    height: 44,
+                    child: ProButton(
+                      key: const ValueKey('pro-invite-bar'),
+                      onPressed: () => unawaited(showProWindow(context)),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Center(
+                        widthFactor: 1,
+                        child: Text(
+                          l10n.proBuy,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
-    );
-  }
-}
-
-class _Bar extends StatelessWidget {
-  const _Bar();
-
-  @override
-  Widget build(BuildContext context) {
-    final t = ThemeScope.of(context).theme;
-    return BorderBeam(
-      radius: t.m.rMd,
-      child: HouseCard(
-        key: const ValueKey('pro-invite-bar'),
-        onTap: () => unawaited(showProWindow(context)),
-        height: proBarHeight,
-        alignment: Alignment.center,
-        child: proSwept(
-          Text(
-            l10n.proBuy,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: t.bodyStrong.copyWith(color: t.textPrimary, fontSize: 13),
-          ),
-        ),
-      ),
     );
   }
 }

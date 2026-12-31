@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use super::geometry::shoelace;
 use super::raster::Pressed;
 use crate::anim::{Animation, Property};
 use crate::paint::{is_static_full, is_static_zero};
@@ -375,7 +376,6 @@ impl Pen {
     }
 
     fn corner(&self, p: Point, d0: Point, d1: Point, r: f64, out: &mut Vec<Vec<Point>>) {
-        use std::f64::consts::{PI, TAU};
         let cross = d0.0 * d1.1 - d0.1 * d1.0;
         let dot = d0.0 * d1.0 + d0.1 * d1.1;
         if cross.abs() <= 1e-12 && dot > 0.0 {
@@ -400,13 +400,7 @@ impl Pen {
             BEVEL => out.push(wound(vec![p, a, b])),
             _ => {
                 let from = n0.1.atan2(n0.0);
-                let mut sweep = n1.1.atan2(n1.0) - from;
-                if sweep > PI {
-                    sweep -= TAU;
-                } else if sweep < -PI {
-                    sweep += TAU;
-                }
-                let to = from + sweep;
+                let to = from - side * cross.abs().atan2(dot);
                 out.push(arc(p, r, from.min(to), from.max(to)));
             }
         }
@@ -500,22 +494,21 @@ fn arc(c: Point, r: f64, from: f64, to: f64) -> Vec<Point> {
     wound(out)
 }
 
-fn arc_steps(r: f64, sweep: f64) -> usize {
+pub(super) fn arc_step(r: f64) -> f64 {
     let step = if r <= ARC_TOLERANCE_PX {
         std::f64::consts::FRAC_PI_2
     } else {
         2.0 * (1.0 - ARC_TOLERANCE_PX / r).acos()
     };
-    ((sweep.abs() / step.max(1e-3)).ceil() as usize).clamp(2, 256)
+    step.max(1e-3)
+}
+
+fn arc_steps(r: f64, sweep: f64) -> usize {
+    ((sweep.abs() / arc_step(r)).ceil() as usize).clamp(2, 256)
 }
 
 fn wound(mut polygon: Vec<Point>) -> Vec<Point> {
-    let mut area = 0.0;
-    for i in 0..polygon.len() {
-        let (a, b) = (polygon[i], polygon[(i + 1) % polygon.len()]);
-        area += a.0 * b.1 - b.0 * a.1;
-    }
-    if area < 0.0 {
+    if shoelace(&polygon) < 0.0 {
         polygon.reverse();
     }
     polygon

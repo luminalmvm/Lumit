@@ -171,15 +171,16 @@ Future<LayerReference?> newLightFrb({
         shadowDiffusion: 0,
       );
   final ui = Provider.of<LumitUiState>(context, listen: false);
-  final layers = comp.getModel().layers;
+  final layers = ui.model.layersFor(comp);
   // An environment starts from the selected layer, when that's footage or a
   // precomp. Anything else selected is more likely to be there to be lit.
   final selected = ui.selectedLayer.value?.internallayerId;
   final picture = layers.where((l) =>
       l.layer.internallayerId == selected &&
       (l.info.kind == BridgeLayerKind.footage ||
-          l.info.kind == BridgeLayerKind.precomp) &&
-      canSurround(l));
+          l.info.kind == BridgeLayerKind.precomp ||
+          l.info.kind == BridgeLayerKind.sequence) &&
+      canSurround(ui, l));
   if (start.settings.source == null && picture.isNotEmpty) {
     start.settings = lightSettingsWith(start.settings, source: (selected,));
   }
@@ -345,7 +346,7 @@ class _LightSettingsBodyState extends State<_LightSettingsBody> {
                   value: _s.source,
                   empty: l10n.none,
                   missing: l10n.missingLayer,
-                  offered: canSurround,
+                  offered: (l) => canSurround(context.read<LumitUiState>(), l),
                   onChanged: (id) => setState(() =>
                       _v.settings = lightSettingsWith(_s, source: (id,))),
                 )),

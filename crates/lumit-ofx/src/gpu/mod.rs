@@ -434,12 +434,7 @@ pub(crate) struct DeviceImages {
     render: GpuRender,
     buffers: Vec<usize>,
     output: Option<usize>,
-}
-
-/// A GPU fault as the render's error, which the broker answers with a CPU
-/// render of the same frame.
-fn gpu_error(why: String) -> RenderError {
-    RenderError::Gpu(why)
+    complete: std::cell::Cell<bool>,
 }
 
 impl DeviceImages {
@@ -449,8 +444,8 @@ impl DeviceImages {
         let device = CARD
             .get()
             .and_then(|card| card.device(render.api))
-            .ok_or_else(|| gpu_error("the graphics card is not open".to_owned()))?;
-        device.prepare().map_err(gpu_error)?;
+            .ok_or_else(|| RenderError::Gpu("the graphics card is not open".to_owned()))?;
+        device.prepare().map_err(RenderError::Gpu)?;
         // Off the instance for the copies, so no host lock is held across the
         // driver, and back on whatever happened.
         let (mut images, mut images_at) = take_all_images(handle)?;
@@ -459,6 +454,7 @@ impl DeviceImages {
             render,
             buffers: Vec::new(),
             output: None,
+            complete: std::cell::Cell::new(false),
         };
         let mut uploaded = Ok(());
         for (name, image) in &mut images {
@@ -474,7 +470,7 @@ impl DeviceImages {
             }
         }
         set_images(handle, images, images_at)?;
-        uploaded.map_err(gpu_error)?;
+        uploaded.map_err(RenderError::Gpu)?;
         Ok(frames)
     }
 
@@ -484,6 +480,10 @@ impl DeviceImages {
         if image.order() != RowOrder::BottomUp {
             return Err("a top-down image cannot go to the card".to_owned());
         }
+        if let Some(at) = image.external {
+            image.set_device(Some(at));
+            return Ok(at);
+        }
         let at = self.device.alloc(image.bytes().len())?;
         self.buffers.push(at);
         self.device.upload(at, image.bytes())?;
@@ -492,9 +492,10 @@ impl DeviceImages {
     }
 
     pub(crate) fn download(&self, handle: Handle) -> Result<(), RenderError> {
-        self.device.finish().map_err(gpu_error)?;
+        self.device.finish().map_err(RenderError::Gpu)?;
         let (mut images, mut images_at) = take_all_images(handle)?;
         let read = match (self.output, images.get_mut(OUTPUT_CLIP)) {
+            (Some(_), Some(output)) if output.external.is_some() => Ok(()),
             (Some(at), Some(output)) => self.device.download(at, output.bytes_mut()),
             _ => Err("the output never went to the card".to_owned()),
         };
@@ -502,14 +503,17 @@ impl DeviceImages {
             image.set_device(None);
         }
         set_images(handle, images, images_at)?;
-        read.map_err(gpu_error)
+        self.complete.set(read.is_ok());
+        read.map_err(RenderError::Gpu)
     }
 }
 
 impl Drop for DeviceImages {
     fn drop(&mut self) {
         // A failed render may still have work queued on these buffers.
-        let _ = self.device.finish();
+        if !self.complete.get() {
+            let _ = self.device.finish();
+        }
         for at in self.buffers.drain(..) {
             self.device.free(at);
         }

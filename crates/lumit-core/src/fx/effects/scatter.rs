@@ -15,16 +15,13 @@
 //! documented empty stream rather than a guess. An effect below it in the
 //! stack does get the stream, made on the card as the op is drawn.
 
-use crate::fx::points::{self, DrawStyle, PointsStream, Projection, RenderMode};
+use crate::fx::effects::vary_points::POINTS_OUT;
+use crate::fx::points::{self, DrawStyle, PointsStream, Projection};
 use crate::fx::{
     params::ParamId, params::Params, params::Value, registry::EffectDef, registry::EffectMetadata,
     registry::ResolveCx, registry::Signature, schema::EffectSchema, schema::ParamGroup,
-    schema::Port, schema::PortType,
 };
 use lumit_fx_macros::Effect;
-use rayon::prelude::*;
-
-const POINTS_OUT: &[Port] = &[Port::new("points", "Points", PortType::Points)];
 
 const fn group(label: &'static str, params: &'static [&'static str]) -> ParamGroup {
     ParamGroup {
@@ -50,8 +47,6 @@ pub const SCATTER_GROUPS: &[ParamGroup] = &[
 pub const DENSITY_CELL: f32 = 100.0 * 100.0;
 
 mod attr {
-    pub const PLACE_U: u32 = 0;
-    pub const PLACE_V: u32 = 1;
     /// **The acceptance die** — the number the alpha under the candidate has
     /// to beat. Deliberately 16 and not 2: it is the one die the WGSL draw
     /// re-rolls for itself (`A_ACCEPT` in `fx_particulate.wgsl`), so it sits
@@ -177,39 +172,25 @@ impl Scatter {
     /// reference draws and what a stack consumer will read.
     #[must_use]
     pub fn candidates(self, w: u32, h: u32, px_scale: f32, projection: Projection) -> PointsStream {
-        let n = self.candidate_count(w, h, px_scale);
-        let size = self.size.max(0.0);
-        let a = self.colour[3];
-        let colour = [
-            self.colour[0] * a,
-            self.colour[1] * a,
-            self.colour[2] * a,
-            a,
-        ];
-        let place = |i| {
-            [
-                points::closed::draw(self.seed, i, attr::PLACE_U) * w as f32,
-                points::closed::draw(self.seed, i, attr::PLACE_V) * h as f32,
-                0.0,
-            ]
-        };
-        PointsStream {
-            position: (0..n as u32)
-                .into_par_iter()
-                .with_min_len(2048)
-                .map(|i| place(u64::from(i)))
-                .collect(),
-            speed: vec![[0.0; 3]; n],
-            age: vec![0.0; n],
-            life: vec![1.0; n],
-            size: vec![size; n],
-            rotation: vec![0.0; n],
-            colour: vec![colour; n],
-            id: (0..n as u64).collect(),
-            projection,
-            px_scale,
-            ..PointsStream::default()
+        self.candidates_in([0.0, 0.0, w as f32, h as f32], (w, h), px_scale, projection)
+    }
+
+    #[must_use]
+    pub fn candidates_in(
+        self,
+        frame: [f32; 4],
+        raster: (u32, u32),
+        px_scale: f32,
+        projection: Projection,
+    ) -> PointsStream {
+        points::thrown::Throw {
+            seed: self.seed,
+            count: self.candidate_count(frame[2] as u32, frame[3] as u32, px_scale),
+            cap: self.max_points.clamp(0, points::CAP_HARD as i32) as usize,
+            size: self.size,
+            colour: self.colour,
         }
+        .over(frame, raster, px_scale, projection)
     }
 
     /// Whether candidate `id` stands where the field reads `field`.
@@ -262,37 +243,15 @@ impl Scatter {
         invert: bool,
         projection: Projection,
     ) -> PointsStream {
-        let all = self.candidates(w, h, px_scale, projection);
-        let mut out = PointsStream {
-            projection,
-            px_scale,
-            ..PointsStream::default()
-        };
-        for i in 0..all.len() {
-            let at = all.position[i];
-            if !self.accepts(Self::field_at(at, w, h, rgba, invert), all.id[i]) {
-                continue;
-            }
-            out.position.push(at);
-            out.speed.push(all.speed[i]);
-            out.age.push(all.age[i]);
-            out.life.push(all.life[i]);
-            out.size.push(all.size[i]);
-            out.rotation.push(all.rotation[i]);
-            out.colour.push(all.colour[i]);
-            out.id.push(all.id[i]);
-        }
+        let mut out = self.candidates(w, h, px_scale, projection);
+        let (at, id) = (out.position.clone(), out.id.clone());
+        out.retain(|i| self.accepts(Self::field_at(at[i], w, h, rgba, invert), id[i]));
         out
     }
 
     #[must_use]
     pub fn draw_style(self) -> DrawStyle {
-        DrawStyle {
-            mode: RenderMode::Disc,
-            feather: (self.feather / 100.0).clamp(0.0, 1.0),
-            streak_seconds: 0.0,
-            mix: (self.mix / 100.0).clamp(0.0, 1.0),
-        }
+        DrawStyle::disc(self.feather, self.mix)
     }
 }
 

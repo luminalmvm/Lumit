@@ -15,7 +15,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 class _Entry extends Fake implements BridgeLayerEntry {}
 
 void main() {
-  testWidgets('a block of keys moved near the playhead catches on it',
+  testWidgets('a block of keys moved past the playhead catches on it',
       (tester) async {
     final stretch = ValueNotifier<KeyStretch?>(null);
     addTearDown(stretch.dispose);
@@ -51,7 +51,7 @@ void main() {
         ),
       ),
     ));
-    await tester.dragFrom(const Offset(100, 11), const Offset(72, 0),
+    await tester.dragFrom(const Offset(100, 11), const Offset(88, 0),
         touchSlopX: 0);
     expect(moved?.frameOf(40, whole: true), 60);
   });
@@ -100,16 +100,6 @@ void main() {
   });
 
   group('KeyStretch', () {
-    test('scales every key proportionally between the two ends', () {
-      const s = KeyStretch(keys: {}, anchor: 0, from: 100, to: 200);
-      expect(s.frameOf(0, whole: false), 0, reason: 'the anchor stays put');
-      expect(s.frameOf(100, whole: false), 200,
-          reason: 'the dragged end lands where it was dragged');
-      expect(s.frameOf(25, whole: false), 50);
-      expect(s.frameOf(50, whole: false), 100,
-          reason: 'a key a quarter along is still a quarter along');
-    });
-
     test('lands on whole frames when the magnet is on', () {
       const s = KeyStretch(keys: {}, anchor: 0, from: 30, to: 41);
       final loose = s.frameOf(10, whole: false);

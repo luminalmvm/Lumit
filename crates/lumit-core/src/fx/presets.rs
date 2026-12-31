@@ -53,6 +53,9 @@ pub fn apply(inst: &mut EffectInstance, preset: &EffectPreset, at: Rational, ras
         crate::fx::builtins::instantiate_for_raster(&inst.effect.match_name, raster.0, raster.1)
     {
         apply_over(inst, preset, at, &fresh);
+        if let Some(def) = crate::fx::builtins::def(&inst.effect.match_name) {
+            def.fit_after(None, inst, &|| raster);
+        }
     }
 }
 

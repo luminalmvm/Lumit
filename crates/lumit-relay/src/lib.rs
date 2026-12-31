@@ -22,6 +22,8 @@
 //! has one that accepts, one for each connection while it says which it is,
 //! one for each host, and two for each guest being passed on.
 
+#![allow(clippy::disallowed_methods)]
+
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hasher};
 use std::io::{self, ErrorKind, Read, Write};

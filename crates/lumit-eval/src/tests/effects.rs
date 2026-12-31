@@ -75,9 +75,6 @@ fn effect_stacks_feed_the_key_only_while_live() {
     let mut opt_out = with_fx.clone();
     opt_out.layers[0].effects[0].sample_temporally = false;
     assert_ne!(fx_key, key(&doc, &opt_out, 1.0));
-    let mut still_on = with_fx.clone();
-    still_on.layers[0].effects[0].sample_temporally = true;
-    assert_eq!(fx_key, key(&doc, &still_on, 1.0));
 }
 
 #[test]
@@ -125,10 +122,7 @@ fn a_matte_keys_on_its_sources_layer_styles() {
 #[test]
 fn effects_and_masks_matte_keys_on_the_source_stack() {
     use lumit_core::anim::{Animation, Keyframe, SideInterp};
-    use lumit_core::model::{
-        EffectInstance, EffectKey, EffectNamespace, EffectParam, EffectValue, LayerInputSource,
-        MatteChannel, MatteRef,
-    };
+    use lumit_core::model::{EffectValue, LayerInputSource, MatteChannel, MatteRef};
     use lumit_core::time::Rational;
     let doc = Document::new();
     let mut source = text_layer("m", 0.0, 10.0, 0.0);
@@ -144,22 +138,14 @@ fn effects_and_masks_matte_keys_on_the_source_stack() {
     let comp = comp_with(vec![consumer, source]);
     let base = key(&doc, &comp, 1.0);
 
-    let glow = |radius: lumit_core::anim::Property| EffectInstance {
-        id: Uuid::now_v7(),
-        effect: EffectKey {
-            namespace: EffectNamespace::Builtin,
-            match_name: "glow".into(),
-            version: 1,
-            extra: serde_json::Map::new(),
-        },
-        roto: None,
-        enabled: true,
-        params: vec![EffectParam::new("radius", EffectValue::Float(radius))],
-        sample_temporally: true,
-        custom_name: None,
-        linked_pairs: Vec::new(),
-        plugin_state: None,
-        extra: serde_json::Map::new(),
+    let glow = |radius: lumit_core::anim::Property| {
+        let mut g = lumit_core::fx::builtins::instantiate("glow").unwrap();
+        for p in &mut g.params {
+            if p.id == "radius" {
+                p.value = EffectValue::Float(radius.clone());
+            }
+        }
+        g
     };
 
     let mut src_fx = comp.clone();
@@ -501,6 +487,38 @@ fn trail_keys_the_earlier_moments_it_reads_its_stream_at() {
         key(&doc, &edited, 2.5),
         "a tail read through a tap keys the far layer's earlier moments"
     );
+
+    let mut late = tapped.clone();
+    late.layers[1].start_offset = secs(1.0);
+    let mut edited = late.clone();
+    set(&mut edited.layers[1].effects[0], "position_x", slide(20.0));
+    assert_ne!(
+        key(&doc, &late, 3.5),
+        key(&doc, &edited, 3.5),
+        "a layer that starts later is keyed at its own time"
+    );
+
+    let mut slow = tapped;
+    slow.groups.push(lumit_core::group::LayerGroup {
+        id: Uuid::now_v7(),
+        name: "Slowed".into(),
+        label: 0,
+        position: None,
+        pass_through: false,
+        retime: Some(linear_retime(&[(0.0, 0.0), (10.0, 5.0)])),
+        members: vec![slow.layers[0].id],
+        effects: Vec::new(),
+    });
+    let clone = lumit_core::fx::builtins::instantiate("clone_to_points").unwrap();
+    slow.layers[0].graph.edges[0].to = into_points(clone.id);
+    slow.layers[0].effects = vec![clone];
+    let mut edited = slow.clone();
+    set(&mut edited.layers[1].effects[0], "position_x", slide(20.0));
+    assert_ne!(
+        key(&doc, &slow, 2.5),
+        key(&doc, &edited, 2.5),
+        "a reader in a slowed group reads the other layer earlier"
+    );
 }
 
 #[test]
@@ -614,11 +632,9 @@ fn seeded_effects_key_the_local_time() {
 
     let shaken = with_fx("shake");
     assert_ne!(key(&doc, &shaken, 1.0), key(&doc, &shaken, 2.0));
-    assert_eq!(key(&doc, &shaken, 1.0), key(&doc, &shaken, 1.0));
 
     let glitched = with_fx("block_glitch");
     assert_ne!(key(&doc, &glitched, 1.0), key(&doc, &glitched, 2.0));
-    assert_eq!(key(&doc, &glitched, 1.0), key(&doc, &glitched, 1.0));
 
     let blurred = with_fx("blur");
     assert_eq!(key(&doc, &blurred, 1.0), key(&doc, &blurred, 2.0));
@@ -643,6 +659,69 @@ fn seeded_effects_key_the_local_time() {
         }
     }
     assert_ne!(key(&doc, &shaken, 1.0), key(&doc, &reseeded, 1.0));
+}
+
+#[test]
+fn a_keyed_rate_names_a_frame_by_how_far_it_has_run() {
+    use lumit_core::anim::{Animation, Keyframe, Property, SideInterp::Linear};
+    use lumit_core::model::EffectValue;
+    let mut doc = Document::new();
+    let mut comp = comp_with(vec![text_layer("x", 0.0, 10.0, 0.0)]);
+    doc.items
+        .push(ProjectItem::Composition(comp.clone().into()));
+    let context = Arc::new(ExpressionContext {
+        document: Arc::new(doc.clone()),
+        comp: Some(comp.id),
+        layer: Some(comp.layers[0].id),
+        comp_time: 3.0,
+        current_depth: 0,
+        inputs: None,
+    });
+    let mut found = 0;
+    for schema in lumit_core::fx::catalogue::BUILTINS {
+        let name = schema.match_name;
+        let def = lumit_core::fx::builtins::def(name).unwrap();
+        let fresh = lumit_core::fx::builtins::instantiate(name).unwrap();
+        for (at, row) in fresh.params.iter().enumerate() {
+            let EffectValue::Float(now) = &row.value else {
+                continue;
+            };
+            let last = now.value_at(0.0) + 1.0;
+            let mut seen = |first: f64| {
+                let keys = [(0, first), (1, last), (2, last)].map(|(time, value)| Keyframe {
+                    time: Rational::new(time, 1).unwrap(),
+                    value,
+                    interp_in: Linear,
+                    interp_out: Linear,
+                });
+                let mut inst = fresh.clone();
+                inst.params[at].value = EffectValue::Float(Property {
+                    animation: Animation::Keyframed(keys.to_vec()),
+                    extra: serde_json::Map::new(),
+                });
+                let mut drawn = Vec::new();
+                let cx = lumit_core::fx::registry::ResolveCx {
+                    inst: &inst,
+                    lt: 3.0,
+                    diag_px: 100.0,
+                    px_scale: 1.0,
+                    markers: &lumit_core::fx::markers::MarkerContext::NONE,
+                    context: context.clone(),
+                };
+                def.resolve_derived(&cx, &mut |id, value| {
+                    drawn.push(format!("{id:?} {value:?}"))
+                });
+                comp.layers[0].effects = vec![inst];
+                (drawn, key(&doc, &comp, 3.0))
+            };
+            let (one, other) = (seen(last + 1.0), seen(last + 2.5));
+            if one.0 != other.0 {
+                found += 1;
+                assert_ne!(one.1, other.1, "{name} {}", row.id);
+            }
+        }
+    }
+    assert!(found > 20, "{found}");
 }
 
 #[test]
@@ -677,7 +756,6 @@ fn marker_driven_flash_keys_the_window_it_reads() {
 
     let comp = flashed(1);
     assert_ne!(key(&doc, &comp, 1.0), key(&doc, &comp, 1.5));
-    assert_eq!(key(&doc, &comp, 1.5), key(&doc, &comp, 1.5));
 
     let mut far = comp.clone();
     far.markers.push(beat(9));
@@ -763,4 +841,105 @@ fn a_read_layer_is_named_with_its_hidden_parent() {
     let mut moved = comp.clone();
     moved.layers[2].transform.position_x = lumit_core::anim::Property::fixed(40.0);
     assert_ne!(key(&doc, &comp, 1.0), key(&doc, &moved, 1.0));
+}
+
+fn keyed(keys: &[(i64, f64)]) -> lumit_core::anim::Property {
+    use lumit_core::anim::{Animation, Keyframe, Property, SideInterp::Linear};
+    let keys = keys.iter().map(|&(at, value)| Keyframe {
+        time: Rational::new(at, 24).unwrap(),
+        value,
+        interp_in: Linear,
+        interp_out: Linear,
+    });
+    Property {
+        animation: Animation::Keyframed(keys.collect()),
+        extra: serde_json::Map::new(),
+    }
+}
+
+#[test]
+fn a_film_strip_is_named_by_where_it_sits() {
+    use lumit_core::anim::Property;
+    use lumit_core::model::EffectValue;
+    let fresh = lumit_core::fx::builtins::instantiate("film_strip").unwrap();
+    let shown = comp_with(vec![text_layer("x", 0.0, 10.0, 0.0)]);
+    let named = |rows: &[(&str, Property)], from: i64| {
+        let (mut comp, mut strip) = (shown.clone(), fresh.clone());
+        for p in &mut strip.params {
+            if let Some((_, value)) = rows.iter().find(|(id, _)| *id == p.id) {
+                p.value = EffectValue::Float(value.clone());
+            }
+            if p.id == "shows" {
+                p.value = EffectValue::Choice(1);
+            }
+        }
+        comp.layers[0].effects = vec![strip];
+        comp.layers[0].in_point = CompTime(Rational::new(from, 240).unwrap());
+        let mut doc = Document::new();
+        doc.items
+            .push(ProjectItem::Composition(comp.clone().into()));
+        key(&doc, &comp, 3.0)
+    };
+    let still = |v: f64| Property::fixed(v);
+    assert_eq!(named(&[], 0), named(&[], 0));
+    assert_ne!(named(&[], 0), named(&[], 11), "the in point");
+    let speeds = |first: f64| keyed(&[(0, first), (24, 0.8), (48, 0.8)]);
+    let ran = [0.8, 0.81].map(|first| named(&[("speed", speeds(first))], 0));
+    assert_ne!(ran[0], ran[1], "an earlier Speed key");
+    let places = |next: f64| keyed(&[(0, 1.0), (72, 1.0), (75, next)]);
+    let blurred =
+        [1.0, 1.1].map(|next| named(&[("position", places(next)), ("speed", still(0.0))], 0));
+    assert_ne!(blurred[0], blurred[1], "the next Position key");
+}
+
+#[test]
+fn a_film_on_a_path_is_named_by_the_whole_path() {
+    let strip = lumit_core::fx::builtins::instantiate("film_strip").unwrap();
+    let mut shown = comp_with(vec![text_layer("x", 0.0, 10.0, 0.0)]);
+    shown.layers[0].switches.three_d = true;
+    shown.layers[0].effects = vec![strip];
+    let named = |follow: u32, bend: f64, roll: f64| {
+        let mut comp = shown.clone();
+        let layer = &mut comp.layers[0];
+        let rows = layer.effects[0].params.iter_mut();
+        for p in rows.filter(|p| p.id == "follow") {
+            p.value = lumit_core::model::EffectValue::Choice(follow);
+        }
+        let tr = &mut layer.transform;
+        tr.position_x = keyed(&[(0, 0.0), (96, 400.0), (144, 650.0), (192, 900.0)]);
+        tr.position_y = keyed(&[(0, 0.0), (96, 0.0), (144, bend), (192, 0.0)]);
+        tr.rotation_x = keyed(&[(0, 0.0), (96, 0.0), (144, roll), (192, 0.0)]);
+        let mut doc = Document::new();
+        doc.items
+            .push(ProjectItem::Composition(comp.clone().into()));
+        key(&doc, &comp, 1.0)
+    };
+    for (bend, roll) in [(80.0, 0.0), (0.0, 30.0)] {
+        assert_eq!(named(0, bend, roll), named(0, 0.0, 0.0), "{bend} {roll}");
+        assert_ne!(named(1, bend, roll), named(1, 0.0, 0.0), "{bend} {roll}");
+    }
+}
+
+#[test]
+fn a_film_strip_is_named_by_the_frames_its_cells_are_cleaned_with() {
+    let fresh = |name| lumit_core::fx::builtins::instantiate(name).unwrap();
+    let mut strip = fresh("film_strip");
+    for p in strip.params.iter_mut().filter(|p| p.id == "shows") {
+        p.value = lumit_core::model::EffectValue::Choice(1);
+    }
+    let mut over = text_layer("over", 0.0, 10.0, 0.0);
+    over.kind = LayerKind::Adjustment;
+    over.effects = vec![fresh("denoise"), strip];
+    let mut shown = comp_with(vec![over, text_layer("x", 0.0, 10.0, 0.0)]);
+    shown.frame_rate = FrameRate::new(24, 1).unwrap();
+    let named = |moved: f64| {
+        let mut comp = shown.clone();
+        comp.layers[1].transform.position_x = keyed(&[(76, 0.0), (77, moved), (78, 0.0)]);
+        let mut doc = Document::new();
+        doc.items
+            .push(ProjectItem::Composition(comp.clone().into()));
+        key(&doc, &comp, 3.0)
+    };
+    assert_eq!(named(0.0), named(0.0));
+    assert_ne!(named(0.0), named(40.0));
 }

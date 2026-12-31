@@ -107,7 +107,6 @@ struct MeshCopy {
 
 struct Casters {
     casters_head: vec4<f32>,
-    casters: array<Caster, 16>,
 };
 @group(3) @binding(0) var<uniform> p: Casters;
 @group(3) @binding(1) var squares: texture_2d_array<f32>;
@@ -123,6 +122,8 @@ struct Casters {
 @group(3) @binding(9) var<uniform> environment: Environment;
 @group(3) @binding(10) var cloud_maps: texture_2d_array<f32>;
 @group(3) @binding(11) var<uniform> cloud_shades: CloudShades;
+@group(3) @binding(12) var<storage, read> casters: array<Caster>;
+@group(3) @binding(13) var<storage, read> caster_bins: array<u32>;
 
 struct VertexIn {
     @location(0) position: vec3<f32>,
@@ -336,6 +337,9 @@ fn shade(in: VsOut, front: bool) -> vec4<f32> {
         occlusion = textureSample(occlusion_tex, occlusion_samp, slot_uv(mat.slots[3], in)).r;
         glow = textureSample(emissive_tex, emissive_samp, slot_uv(mat.slots[4], in)).rgb;
         shown = textureSample(opacity_tex, base_samp, seen.xy).rgb;
+        if (!projecting && mat.slots[0].row1.w > 1.5 && mat.mode.x > 0.5) {
+            read = vec4<f32>(read.rgb / max(read.a, 1e-4), read.a);
+        }
     }
     var base = mat.base_colour * in.colour * read;
     // `seen.z` is how much of the picture a point keeps. All of it is shaded as
@@ -374,6 +378,8 @@ fn shade(in: VsOut, front: bool) -> vec4<f32> {
         alpha = 1.0;
     } else if (mode == 0u) {
         alpha = 1.0;
+    } else if (alpha <= 0.0 && mat.mode.y < 0.0) {
+        discard;
     }
     let emissive = mat.emissive.rgb * glow;
     let look = u32(frame.flags.y + 0.5);

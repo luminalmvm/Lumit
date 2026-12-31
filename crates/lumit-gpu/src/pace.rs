@@ -142,6 +142,18 @@ pub(crate) fn sent(size: (u32, u32), shared: bool, marches: u64) -> Vec<[u32; 4]
     tiles(size, (most_at_once(shared) / marches.max(1)).max(256))
 }
 
+pub(crate) fn bands((w, h): (u32, u32), shared: bool) -> Vec<[u32; 2]> {
+    let most: u64 = if shared { 1 << 22 } else { 1 << 25 };
+    #[cfg(any(test, feature = "test-fixtures"))]
+    let most = crate::test_support::cut().map_or(most, |cut| cut as u64);
+    let (across, down) = (u64::from(w.div_ceil(8)) * 64, h.div_ceil(8));
+    let rows = (most / across.max(1)).clamp(1, u64::from(down.max(1))) as u32;
+    (0..down)
+        .step_by(rows as usize)
+        .map(|from| [from, rows.min(down - from)])
+        .collect()
+}
+
 pub(crate) fn tiles((w, h): (u32, u32), each: u64) -> Vec<[u32; 4]> {
     if u64::from(w) * u64::from(h) <= each {
         return vec![[0, 0, w, h]];
@@ -210,6 +222,30 @@ mod tests {
                 assert!(pace.each(shared, marches) * marches <= cap);
             }
         }
+    }
+
+    #[test]
+    fn bands_cover_the_picture_once() {
+        for size in [
+            (1920, 1080),
+            (3840, 2160),
+            (7680, 4320),
+            (8192, 8192),
+            (1, 1),
+        ] {
+            for shared in [true, false] {
+                let got = bands(size, shared);
+                let mut at = 0;
+                for [from, rows] in got {
+                    assert_eq!(from, at);
+                    assert!(u64::from(rows * 8) * u64::from(size.0) <= 1 << 25);
+                    at += rows;
+                }
+                assert_eq!(at, size.1.div_ceil(8));
+            }
+        }
+        assert_eq!(bands((1920, 1080), true).len(), 1);
+        assert!(bands((7680, 4320), true).len() >= 8);
     }
 
     #[test]

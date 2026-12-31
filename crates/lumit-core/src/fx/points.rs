@@ -32,7 +32,7 @@
 //!    it since. All four — gravity, wind through drag, drag, turbulence as a
 //!    displacement — were chosen *because* they can be integrated on paper;
 //!    that is the selection criterion, not a styling choice.
-//! 3. **The reference draw** ([`draw_discs`]). The CPU oracle for the picture:
+//! 3. **The reference draw** ([`raster::draw_stream`]). The CPU oracle for the picture:
 //!    a feathered disc stamped per particle, which is the shape the GPU's
 //!    instanced quad has to agree with (docs/08 §1.6).
 //!
@@ -65,6 +65,7 @@ pub mod raster;
 pub mod schedule;
 pub mod stepped;
 mod stream;
+pub(crate) mod thrown;
 pub mod trails;
 
 /// Max particles' default: the cap a fresh instance declares, and the
@@ -351,6 +352,17 @@ pub struct DrawStyle {
     /// run as a second pass: for a premultiplied `over`, scaling the source's
     /// coverage by the Mix **is** the dissolve, exactly.
     pub mix: f32,
+}
+
+impl DrawStyle {
+    pub(crate) fn disc(feather: f32, mix: f32) -> Self {
+        Self {
+            mode: RenderMode::Disc,
+            feather: (feather / 100.0).clamp(0.0, 1.0),
+            streak_seconds: 0.0,
+            mix: (mix / 100.0).clamp(0.0, 1.0),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -677,10 +689,13 @@ pub fn layer_path(
     context: &crate::expression::ExpressionContext,
 ) -> MaskPolyline {
     use crate::model::LayerKind;
-    let comp = &*crate::group::retime::stilled(comp, t);
-    let here = |l: &crate::model::Layer| comp.layers.iter().find(|own| own.id == l.id);
-    let (owner, target) = (here(owner).unwrap_or(owner), here(target).unwrap_or(target));
-    let lt = crate::time::layer_time(t, target.start_offset.0);
+    let at = crate::expression::space::clock(comp, None, t);
+    let lt = crate::time::layer_time(at(target), target.start_offset.0);
+    let own = crate::expression::ExpressionContext {
+        comp: Some(comp.id),
+        ..context.clone()
+    };
+    let _on = crate::expression::OnLayer::reading(own, target, at(target));
     let line = match &target.kind {
         LayerKind::Shape { contents } => crate::shape::outline_at(contents, lt),
         _ => crate::mask::mask_path_at(&target.masks, None, true, lt),
@@ -688,9 +703,9 @@ pub fn layer_path(
     if target.id == owner.id || line.is_empty() {
         return line;
     }
-    let read = crate::expression::space::reader(context, comp.id, |_| t);
+    let read = crate::expression::space::reader(context, comp.id, &at);
     let world = |l: &crate::model::Layer| {
-        crate::expression::space::space(&context.document, comp, l, &|_| t, &read).world
+        crate::expression::space::space(context, comp, l, &at, &read).world
     };
     let Some(back) = world(owner).invert() else {
         return MaskPolyline::default();

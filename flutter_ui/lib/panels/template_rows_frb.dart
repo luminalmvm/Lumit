@@ -19,7 +19,7 @@ import '../widgets/angle_dial.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
 import 'effect_param_row_frb.dart'
-    show DropperButton, effectCellWidth, withUnitRider;
+    show DropperButton, withUnitRider;
 import 'fx_section.dart' show fxRowHeight;
 
 sealed class TemplateLine {
@@ -249,7 +249,7 @@ class TemplateValue extends StatelessWidget {
           onSet: onSet,
         ),
       BridgeControlValue_Tick(:final field0) => SizedBox(
-          width: effectCellWidth,
+          width: valueCellWidth,
           child: Align(
             alignment: AlignmentDirectional.centerStart,
             child: HouseCheckbox(
@@ -262,7 +262,7 @@ class TemplateValue extends StatelessWidget {
       BridgeControlValue_Choice(:final field0) => control.options.isEmpty
           ? Text('—', style: t.small)
           : SizedBox(
-              width: effectCellWidth + 40,
+              width: choiceCellWidth,
               child: BareDropdown<int>(
                 key: ValueKey<String>('template-choice-${control.id}'),
                 value: field0 < control.options.length ? field0 : 0,
@@ -326,7 +326,7 @@ class TemplateValue extends StatelessWidget {
     void set(num next) => onSet(
         BridgeControlValue.number(next.toDouble().clamp(low, high).toDouble()));
     final field = SizedBox(
-      width: effectCellWidth,
+      width: valueCellWidth,
       child: DragValueField(
         key: ValueKey<String>('template-number-${control.id}'),
         value: value.clamp(low, high),
@@ -365,7 +365,7 @@ class TemplateValue extends StatelessWidget {
       control.unit,
       LayoutBuilder(
           builder: (context, box) =>
-              box.maxWidth < effectCellWidth + 6 + 78 ? field : both),
+              box.maxWidth < valueCellWidth + 6 + 78 ? field : both),
     );
   }
 
@@ -379,7 +379,7 @@ class TemplateValue extends StatelessWidget {
         ));
     Widget field(int axis) => Flexible(
           child: SizedBox(
-            width: effectCellWidth,
+            width: valueCellWidth,
             child: DragValueField(
               key: ValueKey<String>('template-point-${control.id}-$axis'),
               value: at(axis),
@@ -440,7 +440,7 @@ class _AngleValueState extends State<_AngleValue> {
     return LayoutBuilder(
       builder: (context, box) => box.maxWidth < TurnsAndDegreesField.width
           ? SizedBox(
-              width: effectCellWidth,
+              width: valueCellWidth,
               child: DragValueField(
                 key: ValueKey<String>('template-angle-${widget.id}'),
                 value: widget.degrees,
@@ -709,7 +709,7 @@ class _FontValueState extends State<_FontValue> {
       runSpacing: 2,
       children: [
         SizedBox(
-          width: effectCellWidth + 40,
+          width: choiceCellWidth,
           child: BareSearchDropdown(
             key: ValueKey<String>('template-family-${widget.id}'),
             value: names.indexOf(family),
@@ -722,7 +722,7 @@ class _FontValueState extends State<_FontValue> {
           ),
         ),
         SizedBox(
-          width: effectCellWidth,
+          width: valueCellWidth,
           child: BareDropdown<String>(
             key: ValueKey<String>('template-face-${widget.id}'),
             value: shown,

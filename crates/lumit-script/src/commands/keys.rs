@@ -76,6 +76,7 @@ pub(super) const PROPERTIES: &[(&str, &[TransformProp])] = &[
 /// comp's clock, or an expression.
 pub(super) fn animation_json(property: &Property, offset: Rational) -> Value {
     match &property.animation {
+        Animation::Layered(stack) => json!({"stack": stack, "offset": exact(offset)}),
         Animation::Static(value) => json!(value),
         Animation::Keyframed(keys) => keys
             .iter()
@@ -110,6 +111,7 @@ fn side_json(side: SideInterp) -> Value {
             "direction": ease.direction,
             "amplitude": ease.amplitude,
             "period": ease.period,
+            "damping": ease.damping,
         }),
     }
 }
@@ -174,6 +176,7 @@ pub(super) struct Dynamic {
     direction: EaseDirection,
     amplitude: Option<f64>,
     period: Option<f64>,
+    damping: Option<f64>,
 }
 
 impl Side {
@@ -197,6 +200,7 @@ impl Side {
                 SideInterp::Dynamic(DynamicEase {
                     amplitude: d.amplitude.unwrap_or(ease.amplitude),
                     period: d.period.unwrap_or(ease.period),
+                    damping: d.damping.unwrap_or(ease.damping),
                     ..ease
                 })
             }
@@ -388,6 +392,7 @@ pub(super) fn layer_keys(host: &dyn Host, a: KeysArgs) -> Result<Value, ScriptEr
         }
     };
 
+    let language = a.expression.is_some().then_some(Language::JavaScript);
     let animations: Vec<Animation> = match (a.value, a.keys, a.expression) {
         (Some(value), None, None) => {
             axes(&value)?;
@@ -406,19 +411,7 @@ pub(super) fn layer_keys(host: &dyn Host, a: KeysArgs) -> Result<Value, ScriptEr
             } else {
                 channels.len()
             };
-            let mut ops = Vec::new();
-            for channel in channels.iter().take(used) {
-                ops.extend(edits::transform_ops(
-                    comp.id,
-                    layer,
-                    *channel,
-                    Animation::Expression(text.clone()),
-                    Some(Language::JavaScript),
-                ));
-            }
-            let id = layer.id;
-            commit(store, ops)?;
-            return layer_now(store, comp.id, id);
+            vec![Animation::Expression(text); used]
         }
         _ => return Err(bad("Give a value, keys or an expression.")),
     };
@@ -426,7 +419,7 @@ pub(super) fn layer_keys(host: &dyn Host, a: KeysArgs) -> Result<Value, ScriptEr
     let mut ops = Vec::new();
     for (channel, animation) in channels.iter().zip(animations) {
         ops.extend(edits::transform_ops(
-            comp.id, layer, *channel, animation, None,
+            comp.id, layer, *channel, animation, language,
         ));
     }
     let id = layer.id;

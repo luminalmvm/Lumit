@@ -531,14 +531,7 @@ impl Remote {
     }
 
     pub(super) fn follow_queue(&self, rows: &[crate::export::QueueRow]) {
-        let account = self.account.lock().map(|a| a.clone()).unwrap_or_default();
-        let live: Vec<Job> = self.jobs.lock().map_or_else(
-            |_| Vec::new(),
-            |jobs| {
-                let ours = jobs.values().filter(|j| !j.sent && j.account == account);
-                ours.filter(|j| !j.stage.ended()).cloned().collect()
-            },
-        );
+        let live = self.mine(|j| !j.sent && !j.stage.ended());
         let queued = self.queued.lock().map(|q| q.clone()).unwrap_or_default();
         for job in live.iter().filter(|j| queued.contains(&j.job)) {
             let id = job.job;
@@ -854,5 +847,6 @@ pub(super) fn read_job_document(folder: &Path, schema: &str) -> Option<Document>
     let value = lumit_project::migrate(value, schema);
     let mut doc: Document = serde_json::from_value(value).ok()?;
     lumit_project::forward_migrate(&mut doc).ok()?;
+    lumit_project::keep_older_looks(&mut doc, schema);
     Some(doc)
 }

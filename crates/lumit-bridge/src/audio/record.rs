@@ -15,7 +15,7 @@
 use crate::api::mixer::BridgeMixTarget;
 use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
 use lumit_core::mixer::AutomationMode;
-use lumit_core::model::Document;
+use lumit_core::model::{Document, Layer};
 use lumit_core::ops::Op;
 use lumit_core::time::{CompTime, Rational};
 use std::sync::{Arc, RwLock};
@@ -122,23 +122,34 @@ fn pass_op(doc: &Document, comp: Uuid, track: &Track, rate: u32) -> Option<Op> {
     points.sort_by(|a, b| a.0.total_cmp(&b.0));
     points.dedup_by(|a, b| a.0 == b.0);
     let points = thin(&points, tol);
-    match track.target {
+    layer_op(l, comp, track.target, |old| {
+        splice(old, &points, trim, tol, rate)
+    })
+}
+
+fn layer_op(
+    l: &Layer,
+    comp: Uuid,
+    target: BridgeMixTarget,
+    keyed: impl FnOnce(&Animation) -> Option<Animation>,
+) -> Option<Op> {
+    match target {
         BridgeMixTarget::Volume { layer } => Some(Op::SetLayerVolume {
             comp,
             layer,
-            animation: splice(&l.volume_db.animation, &points, trim, tol, rate)?,
+            animation: keyed(&l.volume_db.animation)?,
             slot: None,
         }),
         BridgeMixTarget::Pan { layer } => Some(Op::SetLayerPan {
             comp,
             layer,
-            animation: splice(&l.pan.animation, &points, trim, tol, rate)?,
+            animation: keyed(&l.pan.animation)?,
             slot: None,
         }),
         BridgeMixTarget::Send { layer, bus } => {
             let mut routes = l.audio_routes.clone();
             let send = routes.sends.iter_mut().find(|s| s.bus == bus)?;
-            let keys = splice(&send.level_db.animation, &points, trim, tol, rate)?;
+            let keys = keyed(&send.level_db.animation)?;
             send.level_db.set_animation(keys);
             Some(Op::SetLayerRoutes {
                 comp,
@@ -457,32 +468,7 @@ pub(crate) fn value_op(
         t.checked_add(l.start_offset.0)
             .is_ok_and(|t| t == shown || !clocked && c.frame_rate.frame_at(CompTime(t)) == frame)
     };
-    match target {
-        BridgeMixTarget::Volume { layer } => Some(Op::SetLayerVolume {
-            comp,
-            layer,
-            animation: key_at(&l.volume_db.animation, at, value, on_frame)?,
-            slot: None,
-        }),
-        BridgeMixTarget::Pan { layer } => Some(Op::SetLayerPan {
-            comp,
-            layer,
-            animation: key_at(&l.pan.animation, at, value, on_frame)?,
-            slot: None,
-        }),
-        BridgeMixTarget::Send { layer, bus } => {
-            let mut routes = l.audio_routes.clone();
-            let send = routes.sends.iter_mut().find(|s| s.bus == bus)?;
-            let keys = key_at(&send.level_db.animation, at, value, on_frame)?;
-            send.level_db.set_animation(keys);
-            Some(Op::SetLayerRoutes {
-                comp,
-                layer,
-                routes,
-            })
-        }
-        BridgeMixTarget::Master => None,
-    }
+    layer_op(l, comp, target, |old| key_at(old, at, value, on_frame))
 }
 
 fn held(now: f64, value: f64) -> bool {
@@ -496,6 +482,7 @@ fn key_at(
     on_frame: impl Fn(Rational) -> bool,
 ) -> Option<Animation> {
     match old {
+        Animation::Layered(stack) => Some(old.with_base(key_at(&stack.base, t, value, on_frame)?)),
         Animation::Static(now) if held(*now, value) => None,
         Animation::Static(_) => Some(Animation::Static(value)),
         Animation::Keyframed(keys)

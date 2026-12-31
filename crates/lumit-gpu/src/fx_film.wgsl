@@ -53,6 +53,7 @@ struct Params {
     grain_x: f32,
     dust: array<vec4<f32>, 16>,
     dust_depth: array<vec4<f32>, 4>,
+    origin: vec4<i32>,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -206,13 +207,14 @@ fn film_noise(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let own = sqrt(p.grain_colour);
     let mono = sqrt(1.0 - p.grain_colour);
-    let gx = i32(floor(f32(xy.x) * p.grain_x));
+    let at = xy - p.origin.xy;
+    let gx = i32(floor(f32(at.x) * p.grain_x));
     var n = vec3<f32>(0.0);
     if (own > 0.0) {
-        n = own * vec3<f32>(normal(0u, gx, xy.y), normal(1u, gx, xy.y), normal(2u, gx, xy.y));
+        n = own * vec3<f32>(normal(0u, gx, at.y), normal(1u, gx, at.y), normal(2u, gx, at.y));
     }
     if (mono > 0.0) {
-        n += mono * normal(3u, gx, xy.y);
+        n += mono * normal(3u, gx, at.y);
     }
     textureStore(dst, xy, vec4<f32>(n, 1.0));
 }

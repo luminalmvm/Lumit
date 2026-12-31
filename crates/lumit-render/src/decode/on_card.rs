@@ -31,31 +31,16 @@ pub(super) struct Target {
     pub(super) ledger: Option<Arc<Ledger>>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) yuv: super::video::Video,
-    #[cfg(all(windows, feature = "vulkan-video"))]
-    video: Option<Arc<lumit_gpu::video::VideoDevice>>,
 }
 
 #[derive(Clone, Default)]
 pub(crate) struct Card {
     pub(crate) ledger: Option<Arc<Ledger>>,
-    #[cfg(all(windows, feature = "vulkan-video"))]
-    video: Option<Arc<lumit_gpu::video::VideoDevice>>,
 }
 
 impl Card {
     pub(crate) fn follow(&mut self, ctx: &lumit_gpu::GpuContext) -> bool {
         self.ledger = Some(ctx.ledger()).filter(|l| !l.exports()).cloned();
-        #[cfg(all(windows, feature = "vulkan-video"))]
-        {
-            let video = ctx.video_device();
-            let same = match (&self.video, &video) {
-                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
-                (a, b) => a.is_none() && b.is_none(),
-            };
-            self.video = video;
-            !same
-        }
-        #[cfg(not(all(windows, feature = "vulkan-video")))]
         false
     }
 }
@@ -63,31 +48,6 @@ impl Card {
 impl super::DecodePool {
     pub(super) fn use_card(&mut self, ctx: &lumit_gpu::GpuContext) {
         self.account_against(Arc::clone(ctx.ledger()));
-        #[cfg(all(windows, feature = "vulkan-video"))]
-        {
-            self.decoders.target.video = ctx.video_device();
-        }
-    }
-}
-
-impl Target {
-    fn open_decoder(
-        &self,
-        source: &MediaSource,
-        index: FrameIndex,
-    ) -> Result<VideoDecoder, lumit_media::MediaError> {
-        #[cfg(all(windows, feature = "shared-texture"))]
-        {
-            let adapter = || lumit_gpu::adapter_ids().and_then(lumit_gpu::shared::decoder_adapter);
-            #[cfg(feature = "vulkan-video")]
-            if let Some(device) = &self.video {
-                return VideoDecoder::open_on_video(source, index, adapter, Arc::clone(device));
-            }
-            if lumit_gpu::adapter_ids().is_some() {
-                return VideoDecoder::open_on_adapter(source, index, adapter);
-            }
-        }
-        VideoDecoder::open(source, index)
     }
 }
 
@@ -113,6 +73,14 @@ impl std::ops::DerefMut for Opened {
 
 pub(super) fn before_open(decoders: &mut super::OpenDecoders, item: Uuid) {
     refresh(decoders);
+    #[cfg(not(target_arch = "wasm32"))]
+    if decoders
+        .open
+        .get(&item)
+        .is_some_and(|(_, opened)| opened.fallback.is_none() && !opened.uses_current_preference())
+    {
+        decoders.open.remove(&item);
+    }
     if !decoders.open.contains_key(&item) {
         decoders.make_room(1);
     }
@@ -148,7 +116,7 @@ pub(super) fn open(
     index: FrameIndex,
 ) -> Result<Opened, lumit_media::MediaError> {
     let Some(card) = target.ledger.as_ref().filter(|card| !card.exports()) else {
-        let decoder = target.open_decoder(source, index)?;
+        let decoder = VideoDecoder::open(source, index)?;
         return Ok(Opened {
             decoder,
             held: None,
@@ -157,7 +125,7 @@ pub(super) fn open(
     };
     let mut wanted = 0;
     if !short() {
-        let decoder = target.open_decoder(source, index.clone())?;
+        let decoder = VideoDecoder::open(source, index.clone())?;
         let bytes = decoder.card_bytes();
         if bytes == 0 {
             return Ok(on_host(card, decoder));
@@ -209,10 +177,6 @@ impl super::OpenDecoders {
     pub(crate) fn on_card(card: &Card) -> Self {
         let mut decoders = Self::default();
         decoders.target.ledger = card.ledger.clone();
-        #[cfg(all(windows, feature = "vulkan-video"))]
-        {
-            decoders.target.video = card.video.clone();
-        }
         decoders
     }
 }

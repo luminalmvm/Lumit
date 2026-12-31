@@ -3,6 +3,7 @@ use lumit_core::oklab;
 use lumit_core::shape::colour;
 use lumit_core::shape::ends::{StrokeEnds, BUTT, MITRE};
 use lumit_core::shape::gradient::{StrokeGradient, LINEAR, RADIAL};
+use lumit_core::shape::GradientStop;
 
 fn square(x: f64) -> ShapeItem {
     let path = BezierPath {
@@ -119,6 +120,9 @@ fn a_shapes_gradients_are_exported_as_they_are_drawn() {
         end_y: Property::fixed(10.0),
         start_opacity: Property::fixed(100.0),
         end_opacity: Property::fixed(100.0),
+        start_position: Property::zero(),
+        end_position: Property::fixed(100.0),
+        midpoints: lumit_core::shape::gradient::middles(),
         highlight: Property::zero(),
         highlight_angle: Property::zero(),
         stops: Vec::new(),
@@ -148,6 +152,41 @@ fn a_shapes_gradients_are_exported_as_they_are_drawn() {
         if ty == "gf" {
             assert_eq!(ramp["h"]["k"], 50);
             assert_eq!(ramp["a"]["k"], 90);
+        }
+    }
+}
+
+#[test]
+fn a_ramp_has_one_count_of_colours_while_a_stop_passes_a_moved_end() {
+    let mut item = square(10.0);
+    item.fill = Some(solid(RED));
+    item.gradient = RADIAL;
+    item.gradient_colour = Some(solid(BLUE));
+    item.gradient_end_x = Property::fixed(80.0);
+    item.gradient_start_position = Property::fixed(20.0);
+    item.gradient_stops = vec![GradientStop {
+        position: keyed(vec![
+            key(0.0, 0.0, SideInterp::Linear, SideInterp::Linear),
+            key(1.0, 50.0, SideInterp::Linear, SideInterp::Linear),
+        ]),
+        colour: solid(BLUE),
+        opacity: Property::fixed(100.0),
+        midpoint: 20.0,
+    }];
+    item.gradient_midpoints = [80.0, 100.0];
+    let bytes = exported(vec![ShapeEntry::Item(item)], Format::Lottie);
+    let json: Value = serde_json::from_slice(&bytes).unwrap();
+    let group = json["layers"][0]["shapes"][0]["it"].as_array().unwrap();
+    let ramp = &group.iter().find(|i| i["ty"] == "gf").unwrap()["g"];
+    let count = ramp["p"].as_u64().unwrap() as usize;
+    let keys = ramp["k"]["k"].as_array().unwrap();
+    assert!(keys.len() > 1);
+    for colours in keys.iter().filter_map(|k| k["s"].as_array()) {
+        assert_eq!(colours.len(), keys[0]["s"].as_array().unwrap().len());
+        let (stops, opacities) = colours.split_at(count * 4);
+        for (list, width) in [(stops, 4), (opacities, 2)] {
+            let places: Vec<f64> = list.chunks(width).map(|s| s[0].as_f64().unwrap()).collect();
+            assert!(places.len() > 1 && places.is_sorted(), "{places:?}");
         }
     }
 }

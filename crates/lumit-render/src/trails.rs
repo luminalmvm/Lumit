@@ -11,7 +11,7 @@
 //! start.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use lumit_core::expression::ExpressionContext;
 use lumit_core::fx::effects::particulate::Particulate as P;
@@ -30,8 +30,28 @@ use lumit_gpu::GpuContext;
 use crate::draw::{CompLayerDraw, DofInputDraw, LayerInputDraw};
 use crate::fxops::CachedTex;
 use crate::gpufx::AuxSlot;
+use crate::sim::state_name;
 
 type Tex = wgpu::Texture;
+
+pub(crate) fn on_own_clock(
+    doc: &Arc<lumit_core::model::Document>,
+    comp: &lumit_core::model::Composition,
+    layer: &lumit_core::model::Layer,
+    e: &lumit_core::model::EffectInstance,
+    clone: (u32, u32),
+    inset: [f32; 2],
+) -> (Trails, f64) {
+    let worn = lumit_core::planes::dressed::around(doc, comp.id, e.id);
+    let found = || {
+        let c = worn.comp(comp.id).filter(|_| !Arc::ptr_eq(&worn, doc))?;
+        let l = c.layers.iter().find(|l| l.id == layer.id)?;
+        let own = l.effects.iter().find(|own| own.id == e.id)?;
+        let on = l.start_offset.0.to_f64() - layer.start_offset.0.to_f64();
+        Some((carriage(&worn, c, l, own, clone, inset), on))
+    };
+    found().unwrap_or_else(|| (carriage(doc, comp, layer, e, clone, inset), 0.0))
+}
 
 pub(crate) fn carriage(
     doc: &Arc<lumit_core::model::Document>,
@@ -125,23 +145,37 @@ fn sprite_name(d: &DofInputDraw) -> Option<u128> {
         || d.roto_mattes.iter().any(Option::is_some)
         || d.planes.iter().any(Option::is_some)
         || !d.points_schedules.is_empty()
+        || !d.dof_inputs.is_empty()
+        || !d.mattes.is_empty()
     {
         return None;
     }
     let mut h = blake3::Hasher::new();
-    if let Some(nested) = &d.nested {
-        h.update(&nested.key?.to_le_bytes());
-        h.update(format!("{:?} {:?}", nested.background, nested.read).as_bytes());
-        for stroke in &nested.paint {
-            let ends = [&stroke.start, &stroke.end].map(|p| p.value_at(nested.paint_time));
-            h.update(format!("{ends:?} {stroke:?}").as_bytes());
+    match (&d.resident, &d.nested) {
+        (_, Some(nested)) => {
+            h.update(&nested.key?.to_le_bytes());
+            h.update(format!("{:?} {:?}", nested.background, nested.read).as_bytes());
+            for stroke in &nested.paint {
+                let ends = [&stroke.start, &stroke.end].map(|p| p.value_at(nested.paint_time));
+                h.update(format!("{ends:?} {stroke:?}").as_bytes());
+            }
+            if let Some((cover, w, height)) = &nested.mask_cov {
+                h.update(format!("mask {w} {height}").as_bytes());
+                h.update(cover);
+            }
         }
-        if let Some((cover, w, height)) = &nested.mask_cov {
-            h.update(format!("mask {w} {height}").as_bytes());
-            h.update(cover);
+        (Some(input), _) => {
+            h.update(&input.source_key.to_le_bytes());
+            h.update(input.coverage.as_deref().unwrap_or_default());
         }
-    } else {
-        h.update(&d.rgba);
+        (None, None) => match d.rgba.name() {
+            Some(key) => {
+                h.update(&key.to_le_bytes());
+            }
+            None => {
+                h.update(&d.rgba);
+            }
+        },
     }
     h.update(format!("{:?} {:?}", d.flare_lens_files, d.mask_paths).as_bytes());
     h.update(&d.tex_w.to_le_bytes());
@@ -172,6 +206,7 @@ const KEPT_BYTES: usize = 512 << 20;
 
 struct Store {
     ledger: Arc<lumit_budget::Ledger>,
+    card: Weak<std::sync::atomic::AtomicU64>,
     pictures: lumit_cache::ByteLru<u128, CachedTex>,
     latest: HashMap<[u8; 32], i64>,
 }
@@ -189,6 +224,7 @@ fn with_store<R>(ctx: &GpuContext, f: impl FnOnce(&mut Store) -> R) -> Option<R>
         pictures.account_against(Arc::clone(ctx.ledger()), lumit_budget::Tier::Vram);
         *slot = Some(Store {
             ledger: Arc::clone(ctx.ledger()),
+            card: ctx.card(),
             pictures,
             latest: HashMap::new(),
         });
@@ -196,13 +232,24 @@ fn with_store<R>(ctx: &GpuContext, f: impl FnOnce(&mut Store) -> R) -> Option<R>
     slot.as_mut().map(f)
 }
 
-fn name(walk: &[u8; 32], frame: i64) -> u128 {
-    let mut h = blake3::Hasher::new();
-    h.update(walk);
-    h.update(&frame.to_le_bytes());
-    let mut out = [0u8; 16];
-    out.copy_from_slice(&h.finalize().as_bytes()[..16]);
-    u128::from_le_bytes(out)
+fn drop_if(gone: impl Fn(&Store) -> bool) {
+    if let Ok(mut slot) = KEPT.lock() {
+        if slot.as_ref().is_some_and(gone) {
+            *slot = None;
+        }
+    }
+}
+
+pub(crate) fn let_go() {
+    drop_if(|_| true);
+}
+
+pub(crate) fn let_go_on(ctx: &GpuContext) {
+    drop_if(|s| Arc::ptr_eq(&s.ledger, ctx.ledger()));
+}
+
+pub(crate) fn let_go_of_closed() {
+    drop_if(|s| s.card.strong_count() == 0);
 }
 
 pub(crate) fn kept(ctx: &GpuContext, walk: &[u8; 32], frame: i64, from: i64) -> Option<(i64, Tex)> {
@@ -223,7 +270,7 @@ pub(crate) fn kept(ctx: &GpuContext, walk: &[u8; 32], frame: i64, from: i64) -> 
             if at < from {
                 return None;
             }
-            if let Some(t) = s.pictures.get(&name(walk, at)) {
+            if let Some(t) = s.pictures.get(&state_name(walk, at)) {
                 return Some((at, t.0.clone()));
             }
         }
@@ -241,11 +288,12 @@ pub(crate) fn keep(ctx: &GpuContext, walk: &[u8; 32], frame: i64, tex: &Tex, sti
         if !sticky {
             if let Some(old) = s.latest.insert(*walk, frame) {
                 if old != frame && old % KEEP_EVERY != 0 {
-                    s.pictures.remove(&name(walk, old));
+                    s.pictures.remove(&state_name(walk, old));
                 }
             }
         }
-        s.pictures.insert(name(walk, frame), CachedTex(tex.clone()))
+        s.pictures
+            .insert(state_name(walk, frame), CachedTex(tex.clone()))
     });
     // The store holds it past the frame now, so the frame stops paying for it.
     if taken == Some(true) {
@@ -290,7 +338,7 @@ fn frame_at(
             &layer.graph,
             effect,
             id,
-            lt,
+            (lt, lt),
             Arc::clone(&context),
             Some(&audio),
         )
@@ -653,7 +701,7 @@ mod tests {
                 width: 4,
                 height: 4,
                 background: [0.0; 4],
-                draws: Vec::new(),
+                draws: Default::default(),
                 camera: None,
                 key: Some(1),
                 px_per_metre: 1.0,
@@ -664,6 +712,7 @@ mod tests {
                 mask_cov: mask.map(|v| (Arc::new(vec![v; 16]).into(), 4, 4)),
             };
             sprite_name(&DofInputDraw {
+                resident: None,
                 rgba: Default::default(),
                 tex_w: 4,
                 tex_h: 4,
@@ -680,6 +729,8 @@ mod tests {
                 graph_fx: Vec::new(),
                 points_schedules: Vec::new(),
                 mask_paths: Vec::new(),
+                dof_inputs: Vec::new(),
+                mattes: Vec::new(),
                 moment: false,
             })
             .unwrap()

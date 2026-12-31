@@ -31,7 +31,7 @@ import '../state/grade_target.dart';
 import '../widgets/controls.dart';
 import 'effect_param_row_frb.dart'
     show EffectStackEditor, cachedListParameters, scalarValueAt;
-import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'viewer_animation.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'viewer_gizmo.dart' show sweptAbout;
 import 'viewer_grade.dart';
@@ -320,7 +320,8 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
       return was;
     }
     return BridgeEffectValue.float(was is BridgeEffectValue_Float
-        ? scalarWithValueAt(was.field0, v, _clocked, _ui.playheadFrame.value)
+        ? viewerValue(_ui, '${_g.shot.value?.layer.internallayerId}', was.field0, v,
+            _clocked, _ui.playheadFrame.value)
         : BridgeScalar.static_(v));
   }
 
@@ -763,9 +764,9 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
           onPanStart:
-              onStart == null ? null : (d) => onStart(d.globalPosition - _origin),
+              onStart == null ? null : (d) => onStart(_here(d.globalPosition)),
           onPanUpdate:
-              onMove == null ? null : (d) => onMove(d.globalPosition - _origin),
+              onMove == null ? null : (d) => onMove(_here(d.globalPosition)),
           onPanEnd: onEnd == null ? null : (_) => onEnd(),
           onPanCancel: onEnd == null ? null : _cancel,
           onSecondaryTapUp:
@@ -777,12 +778,10 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
     );
   }
 
-  /// Where this overlay's corner is on screen, so a handle's pointer reads
-  /// in the overlay's own frame however the handle has moved.
-  Offset get _origin {
-    final box = context.findRenderObject();
-    return box is RenderBox ? box.localToGlobal(Offset.zero) : Offset.zero;
-  }
+  /// A handle's pointer in the overlay's own frame, however the handle has
+  /// moved.
+  Offset _here(Offset pointer) =>
+      (context.findRenderObject()! as RenderBox).globalToLocal(pointer);
 }
 
 class _WindowsPainter extends CustomPainter {

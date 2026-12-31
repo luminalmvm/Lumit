@@ -63,7 +63,7 @@ pub(super) fn name(
 pub(super) fn clip_name(
     keys: &dyn NestedKeyer,
     (doc, comp): (&Arc<Document>, &Composition),
-    (layer, clips): (&Layer, &[lumit_core::sequence::Clip]),
+    (layer, clips): (&Layer, &lumit_core::sequence::list::Clips),
     (at, lt): (f64, f64),
 ) -> Option<u128> {
     use lumit_core::sequence::{shown_at, Shown};

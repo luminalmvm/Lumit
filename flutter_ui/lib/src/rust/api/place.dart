@@ -3,12 +3,93 @@
 
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
+import '../api.dart';
 import '../frb_generated.dart';
+import 'cut/place.dart';
+import 'effect.dart';
+import 'footage.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'streams.dart';
 
-// These functions are ignored because they are not marked as `pub`: `first_lights`, `light_layer`, `shift`, `stage_rows`
+// These functions are ignored because they are not marked as `pub`: `first_lights`, `key_light`, `light_layer`, `shift`, `stage_rows`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PendingFile`
 
-/// Keep what the first lights a comp gets are called, for when a row's edit
-/// brings them.
-void setFirstLightNames({required List<String> names}) =>
-    BridgeLib.instance.api.crateApiPlaceSetFirstLightNames(names: names);
+Future<BridgeTimelineMedia?> prepareTimelineMedia(
+        {required List<String> paths,
+        required List<BridgeSourceDrag> sources}) =>
+    BridgeLib.instance.api
+        .crateApiPlacePrepareTimelineMedia(paths: paths, sources: sources);
+
+class BridgeLayerPlacement {
+  final int? row;
+  final int? startFrame;
+  final (double, double)? position;
+  final BridgeStreamsArrival? arrival;
+  final List<String>? lightNames;
+  final bool endToEnd;
+  final bool audioOnly;
+  final List<BridgeSourceDrag>? sourceDrags;
+
+  const BridgeLayerPlacement({
+    this.row,
+    this.startFrame,
+    this.position,
+    this.arrival,
+    this.lightNames,
+    this.endToEnd = false,
+    this.audioOnly = false,
+    this.sourceDrags,
+  });
+
+  static Future<BridgeLayerPlacement> default_() =>
+      BridgeLib.instance.api.crateApiPlaceBridgeLayerPlacementDefault();
+
+  @override
+  int get hashCode =>
+      row.hashCode ^
+      startFrame.hashCode ^
+      position.hashCode ^
+      arrival.hashCode ^
+      lightNames.hashCode ^
+      endToEnd.hashCode ^
+      audioOnly.hashCode ^
+      sourceDrags.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeLayerPlacement &&
+          runtimeType == other.runtimeType &&
+          row == other.row &&
+          startFrame == other.startFrame &&
+          position == other.position &&
+          arrival == other.arrival &&
+          lightNames == other.lightNames &&
+          endToEnd == other.endToEnd &&
+          audioOnly == other.audioOnly &&
+          sourceDrags == other.sourceDrags;
+}
+
+class BridgeTimelineMedia {
+  final PendingMedia pending;
+  final Float64List seconds;
+  final List<BridgeSourceDrag> sources;
+
+  const BridgeTimelineMedia({
+    required this.pending,
+    required this.seconds,
+    required this.sources,
+  });
+
+  @override
+  int get hashCode => pending.hashCode ^ seconds.hashCode ^ sources.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeTimelineMedia &&
+          runtimeType == other.runtimeType &&
+          pending == other.pending &&
+          seconds == other.seconds &&
+          sources == other.sources;
+}

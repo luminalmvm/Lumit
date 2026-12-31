@@ -78,13 +78,14 @@ addons or extensions, and no updates. It also leaves out:
 - **File ▸ Export as ▸ On another computer…**.
 - **Help ▸ Lumit Pro…** and **Window ▸ Extensions**.
 - **Show in folder** and **Reload footage**.
+- [**Library**](/panels/project/#library) in the Project panel.
 - [Floating windows](/use/workspaces/#floating-windows), with **Move to new window**, and
   **Window ▸ Video monitor**.
 - `.hdr` pictures on import.
 
 An export has no **Browse…**: the browser asks where to save as the export starts. See
-[Exporting](/use/export/#in-the-browser). **Settings** has no Account or Addons page, and
-has a **Kept in this browser** row.
+[Exporting](/use/export/#in-the-browser). **Settings** has no Audio plugins, Account
+or Addons page, and has a **Kept in this browser** row.
 
 ## Building from source
 
@@ -119,16 +120,18 @@ running in the background** is on.
 On its first start Lumit opens **Set up Lumit**, once the
 [welcome screen](#the-welcome-screen) is left. The look is applied as it is chosen.
 
-<Shot file="install-first-run.webp" caption="Set up Lumit, before a workspace is picked." eager/>
+<Shot file="first-run-compositing.webp" caption="Set up Lumit, with Compositing picked." eager/>
 
-The **Workspace** cards pick the workspace Lumit opens in. None is picked to begin with, and
-**Continue** waits for one.
+The **Workspace** cards pick the workspace Lumit opens in. **Compositing** is picked to begin
+with.
 
 | Card | Opens |
 | --- | --- |
-| **Edit** | The Project panel, the Viewer, Effects & presets and the Timeline. |
-| **Cut** | The Project panel, the Viewer and the [Cut timeline](/use/cutting/). Footage arrives on Sequence layers. |
-| **Nodes** | The [Node graph](/use/nodes/), the Timeline, the Viewer and the Node panel. |
+| **Compositing** | The Project panel, the Viewer, Effects and the Timeline. |
+| **NLE** | The Project panel, the Viewer and the [NLE timeline](/use/cutting/). Footage arrives on Sequence layers. |
+| **Nodes** | The Graph panel, the Timeline, the Viewer and the Node panel. |
+
+Below the cards, Lumit's own choice in each row is marked **Recommended**.
 
 - **Shortcuts**: **Lumit**, **After Effects** or **Vegas**. **Vegas** also opens the Retime
   graph to speed, and turns on Vegas's clip drags and **Auto crossfade**.
@@ -146,7 +149,7 @@ was, and keeps the two ticks as they are set. **Continue** keeps the choices. Se
 The guided tour runs once after setup, and again from **Help ▸ Lumit tour**. Each step
 dims the window except one part and names it on a card: the Project panel, the Viewer,
 the tools, the Timeline's layers, columns, the buttons that show and hide columns, and
-properties, the graph editor, Effects & presets, Effect controls, the effect menus, the
+properties, the graph editor, Effects, Effect controls, the effect menus, the
 workspaces, the Node graph, its search and the Node panel.
 
 <Shot file="install-tour.webp" caption="The tour's first step, on the Project panel."/>

@@ -21,7 +21,7 @@ impl Realiser<'_> {
         eye: [f32; 3],
         camera: Option<lumit_core::model::CameraPose>,
         (casters, own, maps, environment): (
-            Option<&lumit_gpu::fx::lighting::ShadowCasters>,
+            Option<&lumit_gpu::fx::lighting::casters::ShadowCasters>,
             Option<usize>,
             Option<&lumit_gpu::mesh::shadow::ShadowMaps>,
             Option<&lumit_gpu::fx::environment::EnvironmentLight>,
@@ -158,7 +158,7 @@ pub(super) fn lighting_op(
     let origin = place_point(&place, 0.0, 0.0, 0.0);
     let du = place_dir(&place, nw / w as f32, 0.0, 0.0);
     let dv = place_dir(&place, 0.0, nh / h as f32, 0.0);
-    let front = unit(cross(dv, du));
+    let front = unit(glam::Vec3::from(dv).cross(du.into()).to_array());
     let towards_eye = if l.three_d {
         (0..3).map(|k| (eye[k] - origin[k]) * front[k]).sum::<f32>()
     } else {
@@ -177,12 +177,4 @@ pub(super) fn lighting_op(
         lights: l.lights.clone(),
         own_caster: None,
     })
-}
-
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
 }

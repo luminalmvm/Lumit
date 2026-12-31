@@ -28,6 +28,8 @@ bool audioMuted() => BridgeLib.instance.api.crateApiAudioAudioMuted();
 void audioSetOffsetMs({required int ms}) =>
     BridgeLib.instance.api.crateApiAudioAudioSetOffsetMs(ms: ms);
 
+void audioEndScrub() => BridgeLib.instance.api.crateApiAudioAudioEndScrub();
+
 void setPlayheadDragged({required bool held}) =>
     BridgeLib.instance.api.crateApiAudioSetPlayheadDragged(held: held);
 
@@ -87,8 +89,8 @@ Future<BridgeAudioDevices> listAudioDevices() =>
 /// Play through the output with this id; an empty string means the system
 /// default, which is what Lumit ships following.
 ///
-/// Sound stops until the next play: a stream cannot be moved from one device to
-/// another, so the open one is closed and the next mix opens the new one. The
+/// A stream cannot be moved from one device to another, so the open one is
+/// closed and the mix opens the new one, playing on if it was playing. The
 /// choice is the machine's, not the project's — the frontend stores it in the
 /// settings file and hands it over on every boot, which is a no-op when it has
 /// not changed.

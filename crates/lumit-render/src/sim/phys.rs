@@ -110,6 +110,12 @@ impl Store {
         self.maps.clear();
     }
 
+    pub(super) fn start_again(&mut self) {
+        self.ahead.clear();
+        self.live.clear();
+        self.scratch = Arc::default();
+    }
+
     fn map_named(&mut self, name: u128) -> Option<Map> {
         let at = self.maps.iter().position(|(n, _)| *n == name)?;
         let kept = self.maps.remove(at)?;
@@ -817,6 +823,7 @@ pub fn bake_walk(
     }
     let total = (end - first) as usize;
     report(Progress::Tracking { done: 0, total });
+    let _kept = super::DropAfterCard;
     let ctx = GpuContext::headless().map_err(|_| AnalysisError::Unreadable)?;
     let name = name_of(&src);
     let s = settings_at(&src, 0).ok_or(AnalysisError::Unreadable)?;

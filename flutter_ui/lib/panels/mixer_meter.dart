@@ -269,8 +269,8 @@ const List<(double, String)> _faderScale = [
   (-40, '40'),
 ];
 
-class _MixFaderState extends State<MixFader> with TickerProviderStateMixin {
-  late final HoverGlow _glow = HoverGlow(this, () => setState(() {}));
+class _MixFaderState extends State<MixFader> {
+  List<(double, TextPainter)> _marks = [];
   final DragEscape _escape = DragEscape();
   double _from = 0;
   double _travel = 0;
@@ -278,69 +278,77 @@ class _MixFaderState extends State<MixFader> with TickerProviderStateMixin {
   @override
   void dispose() {
     _escape.dispose();
-    _glow.dispose();
+    _disposeMarks();
     super.dispose();
+  }
+
+  void _disposeMarks() {
+    for (final (_, label) in _marks) {
+      label.dispose();
+    }
+    _marks = [];
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _disposeMarks();
+    final t = ThemeScope.of(context).theme;
+    final style = t.mono.copyWith(fontSize: 9, color: t.textMuted);
+    for (final (db, text) in _faderScale) {
+      final mark = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      _marks.add((db, mark));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final scope = ThemeScope.of(context);
-    final t = scope.theme;
-    final motion = scope.motion;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final throw_ = math.max(1.0, constraints.maxHeight - _knobHeight);
-        return MouseRegion(
-          cursor: SystemMouseCursors.resizeUpDown,
-          onEnter: (_) => _glow.mark(motion, over: true),
-          onExit: (_) => _glow.mark(motion, over: false),
-          child: GestureDetector(
-            supportedDevices: dragDevices,
-            behavior: HitTestBehavior.opaque,
-            dragStartBehavior: DragStartBehavior.down,
-            onVerticalDragStart: (_) {
-              _from = faderFraction(widget.db);
-              _travel = 0;
-              _glow.mark(motion, held: true);
-              _escape.begin(() {
-                _glow.mark(motion, held: false);
-                widget.onCancel();
-              });
-            },
-            onVerticalDragUpdate: (d) {
-              if (!_escape.running) return;
-              _travel += d.delta.dy * dragScale();
-              widget.onLive(faderDb(_from - _travel / throw_));
-            },
-            // The strip fed [db] every live tick, so what is showing is what
-            // the release commits.
-            onVerticalDragEnd: (_) {
-              _glow.mark(motion, held: false);
-              if (_escape.end()) widget.onCommit(widget.db);
-            },
-            onVerticalDragCancel: () {
-              _glow.mark(motion, held: false);
-              if (_escape.end()) widget.onCancel();
-            },
-            onDoubleTap: () => widget.onCommit(0.0),
-            child: SizedBox(
-              width: 26,
-              child: CustomPaint(
-                painter: _FaderPainter(
-                  db: widget.db,
-                  rail: t.m.inkAt(0.13),
-                  knob: widget.recording ? t.error : t.m.knob,
-                  notch: t.m.panel,
-                  ring: t.m.inkAt(0.3),
-                  shadows: t.m.knobShadow,
-                  tick: t.textMuted,
-                  label: t.mono.copyWith(fontSize: 9, color: t.textMuted),
-                ),
-              ),
+    final t = ThemeScope.of(context).theme;
+    return MouseRegion(
+      cursor: SystemMouseCursors.resizeUpDown,
+      child: GestureDetector(
+        supportedDevices: dragDevices,
+        behavior: HitTestBehavior.opaque,
+        dragStartBehavior: DragStartBehavior.down,
+        onVerticalDragStart: (_) {
+          _from = faderFraction(widget.db);
+          _travel = 0;
+          _escape.begin(widget.onCancel);
+        },
+        onVerticalDragUpdate: (d) {
+          if (!_escape.running) return;
+          _travel += d.delta.dy * dragScale();
+          final travel = math.max(1.0, context.size!.height - _knobHeight);
+          widget.onLive(faderDb(_from - _travel / travel));
+        },
+        // The strip fed [db] every live tick, so what is showing is what
+        // the release commits.
+        onVerticalDragEnd: (_) {
+          if (_escape.end()) widget.onCommit(widget.db);
+        },
+        onVerticalDragCancel: () {
+          if (_escape.end()) widget.onCancel();
+        },
+        onDoubleTap: () => widget.onCommit(0.0),
+        child: SizedBox(
+          width: 26,
+          child: CustomPaint(
+            painter: _FaderPainter(
+              db: widget.db,
+              rail: t.m.inkAt(0.13),
+              knob: widget.recording ? t.error : t.m.knob,
+              notch: t.m.panel,
+              ring: t.m.inkAt(0.3),
+              shadows: t.m.knobShadow,
+              tick: t.textMuted,
+              marks: _marks,
             ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }
@@ -349,7 +357,7 @@ class _FaderPainter extends CustomPainter {
   final double db;
   final Color rail, knob, notch, ring, tick;
   final List<BoxShadow> shadows;
-  final TextStyle label;
+  final List<(double, TextPainter)> marks;
 
   const _FaderPainter({
     required this.db,
@@ -359,7 +367,7 @@ class _FaderPainter extends CustomPainter {
     required this.notch,
     required this.shadows,
     required this.tick,
-    required this.label,
+    required this.marks,
   });
 
   @override
@@ -373,7 +381,7 @@ class _FaderPainter extends CustomPainter {
     // On a short strip the numbers would run into each other, so any too near
     // the last one printed gives way, working down from the top.
     var lastY = double.negativeInfinity;
-    for (final (db, text) in _faderScale) {
+    for (final (db, words) in marks) {
       final y = faderY(size.height, db);
       final unity = db == 0;
       canvas.drawRect(
@@ -382,10 +390,6 @@ class _FaderPainter extends CustomPainter {
       );
       if (y - lastY < 12) continue;
       lastY = y;
-      final words = TextPainter(
-        text: TextSpan(text: text, style: label),
-        textDirection: TextDirection.ltr,
-      )..layout();
       words.paint(canvas, Offset(x - 9 - words.width, y - words.height / 2));
     }
     final y = faderY(size.height, db);
@@ -414,6 +418,7 @@ class _FaderPainter extends CustomPainter {
   @override
   bool shouldRepaint(_FaderPainter old) =>
       old.db != db ||
+      old.marks != marks ||
       old.knob != knob ||
       old.ring != ring ||
       old.rail != rail ||

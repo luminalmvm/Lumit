@@ -45,7 +45,7 @@ the last first. **Zoom** stays.
 
 | Right-click on | Holds |
 | --- | --- |
-| A keyframe | **Linear**, **Easy ease**, **Easy ease in**, **Easy ease out**, **Hold**, **Bounce…**, **Elastic…**, **Back…**, **Tangents**, **Ease…**, **Keyframe speed…**, **Join handles**, **Reverse** and **Flip values** with several selected, **Copy**, **Paste**, **Copy ease**, **Paste ease**, **Delete keyframe**. |
+| A keyframe | **Linear**, **Easy ease**, **Easy ease in**, **Easy ease out**, **Hold**, **Bounce…**, **Elastic…**, **Back…**, **Tangents**, **Ease…**, **Keyframe speed…**, **Join handles**, **Reverse** and **Flip values** with several selected, **Copy**, **Paste**, **Copy ease**, **Paste ease**, **Delete keyframe**. In the speed and acceleration graphs, **Separate in and out** is first. |
 | A curve | **Add keyframe here**, **Linear**, **Easy ease**, **Hold**, **Bounce…**, **Elastic…** and **Back…** for the stretch between two keyframes, **Solo** and **Hide** with more than one curve, **Select keyframes**, **Copy**, **Paste**, **Reset**. |
 | A handle | **Flatten**, **Join handles**, **Linear**, **Keyframe speed…**, **Break handles**. |
 | The empty plot | **Add keyframe at playhead**, **Paste**, **Select all keyframes**, **Frame selected** (`F`), **Frame all** (`Shift+F`), **Auto fit**, the three graphs, the three scopes, **Show all curves** with any hidden, **Snap**. |
@@ -110,7 +110,7 @@ handle sent to Auto or Clamp and back to Free returns to the shape it had.
 | Action | How |
 | --- | --- |
 | Select | Click a keyframe. `Shift`+click adds it to the selection, and `Ctrl`+click adds or drops it. |
-| Select several | Drag a box over empty pane. `Shift` or `Ctrl` as the drag begins adds to the selection. |
+| Select several | Keys light up as you drag from empty pane. `Shift` or `Ctrl` as the drag begins adds to the selection. |
 | Deselect | Click empty pane. |
 | Move | Drag a selected keyframe. Every selected keyframe moves by the same amount. `Shift` keeps the drag to time or to value, whichever the pointer has moved further along. |
 | Add | Double-click the curve, or `Ctrl`+click it. The new keyframe holds the value the curve reads there. |
@@ -167,12 +167,14 @@ or back shape has none in any graph.
 
 **Edit ▸ Settings ▸ Shortcuts ▸ Dragging** changes `Alt` to `Ctrl`.
 
-In the speed graph each keyframe is two points, one for the speed coming in and one for
-the speed going out. Drag a point up or down to set that side's speed, and sideways to move
-the keyframe in time. `Shift` keeps the drag to one of the two, whichever the pointer has
-moved further along. Each point has one handle, which sets that side's influence.
+In the speed graph each keyframe is one point while its speed in and speed out are the same.
+Drag it up or down to set both, and sideways to move the keyframe in time. `Shift` keeps the
+drag to one of the two, whichever the pointer has moved further along. **Separate in and out**,
+on its right-click menu, splits it into two halves that move without each other, the left for
+the speed coming in and the right for the speed going out. Each side has one handle, which sets
+that side's influence. See [The speed graph](/use/graph-editor/#the-speed-graph).
 
-In the acceleration graph each keyframe has an in dot and an out dot. See
+In the acceleration graph a keyframe is two halves wherever its two sides differ. See
 [the graph editor](/use/graph-editor/#the-acceleration-graph).
 
 ## The selection box

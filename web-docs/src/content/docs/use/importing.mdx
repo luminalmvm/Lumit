@@ -38,16 +38,16 @@ runs at a time.
 
 **Insert footage…** imports files and places them in the open composition at the playhead,
 as one undo step. It is under **Layer ▸ New**, on the Viewer's and the Timeline's right-click
-menus, and on the [Cut timeline](/use/cutting/)'s.
+menus, and on the [NLE timeline](/use/cutting/)'s.
 
 - In the Timeline each file becomes a layer above the selected one. One still ends where the
   composition does. Several files lie end to end, stills at five seconds each. PSD, layered
   AI and Lottie files come in as compositions, and each of those starts at the playhead.
-- In the Cut timeline each file becomes a clip. **Layer ▸ New** uses whichever of the two
+- In the NLE timeline each file becomes a clip. **Layer ▸ New** uses whichever of the two
   timelines was active last.
 - A file already in the project is used again, not imported twice. PSD, AI and Lottie
   files come in afresh each time, and so does every file in the browser.
-- A file that can't be read is imported but not placed, and the status line names it. The
+- A file that can't be read is imported but not placed, and a notice names it. The
   rest are placed.
 
 ## Paste a picture
@@ -64,7 +64,7 @@ them.
 - With any other panel active and a composition open, each picture is also placed on a new
   layer at the playhead, above the selected layer, and the layers are selected. One picture
   ends where the composition does, and several lie end to end at five seconds each.
-- In the Cut timeline the picture is imported and not placed.
+- In the NLE timeline the picture is imported and not placed.
 
 PNG, JPEG, TIFF, OpenEXR, HDR, Targa, DPX, BMP, WebP, GIF and the Netpbm family are taken.
 Other files on the clipboard are left alone.
@@ -83,8 +83,8 @@ Timeline's and the Viewer's menus work.
 The dialogue's **Footage** filter lists the common formats: MP4, MOV, MKV, AVI, WebM,
 M4V, MPEG, TS, MTS, M2TS, WMV, FLV, 3GP, OGV, MXF and GIF; PNG, JPEG, TIFF, OpenEXR, HDR,
 Targa, DPX, BMP, WebP, PSD, AI and the Netpbm family; WAV, MP3, FLAC, AAC, M4A, OGG, Opus, AIFF
-and WMA; and the 3D models glTF, GLB, FBX and OBJ, plus OpenVDB volumes, Blender, USD, Alembic, PLY, STL and
-Collada files. It also lists [Lottie](#lottie-files) `.json` and `.lottie` files, and
+and WMA; and the 3D models glTF, GLB, FBX, OBJ, STL, PLY, Collada, Alembic and USD, plus OpenVDB volumes
+and Blender files. It also lists [Lottie](#lottie-files) `.json` and `.lottie` files, and
 [SVG and EPS](#svg-and-eps-files) files.
 
 The dialogue has three more filters. **Lumit project** shows `.lum` files, see
@@ -238,6 +238,9 @@ opens **Model settings**: **Up axis**, **Fit to comp**, and **Units**, the comp 
 each metre of the model, greyed while it is fitted. **Layer ▸ 3D ▸ Model settings** opens it again. In a comp with no
 lights, the first model also adds an **Ambient light** and a **Key light**.
 
+**Done** applies the settings in one undo step. **Cancel** leaves the settings as they
+were and keeps any files dropped into the project while the window was open.
+
 <Shot file="importing-model-settings.webp" caption="Model settings, with Units greyed while Fit to comp is ticked." eager/>
 
 A `.vdb` file imports the same way and draws through [Smoke and
@@ -261,6 +264,25 @@ on the layer, never in the file. **Textures** off leaves out the file's base col
 metal-rough pictures. **Base colour layer**, **Emission layer**, **Opacity layer** and
 **Normal layer** each take a layer of the comp as the picture on the model's own uvs. A
 Normal layer is read as a normal map saved to a PNG would be.
+
+**Edit** beside Base colour layer, or **Edit texture** on a material's menu, opens its
+picture as a composition to work in. The first time, it makes that composition with the
+file's picture at the bottom, or a solid in the Base colour where there is none, and sets it
+as the Base colour layer, hidden in the comp. With Textures off it starts from the Base colour
+too. The layer above the picture shows the lines of the model, where its faces sit. It is a
+[guide layer](/use/layers/#guide-layers), so it doesn't show on the model.
+
+<Shot file="importing-model-texture.webp" caption="Edit beside Base colour layer in Effect controls, and the model's lines over the picture it opens." />
+
+Where the Base colour layer is already a Precomp layer, Edit opens that composition. Any
+other layer is left as it is, and a notice says *The Base colour layer isn't a composition.*
+A material with no texture coordinates gets *Couldn't make a texture for this material.*
+
+The composition and its pictures are filed together in a folder named after the model, beside
+the model in the Project panel. On disk the pictures are kept in a `.textures` folder next to
+a saved project, or in Lumit's local textures folder for an unsaved project. See
+[Put a 3D model in a scene](/tutorials/3d-model/).
+
 **Projected from** names a Camera layer, and the Base colour layer is then read where that
 camera saw each point, not on the model's uvs. Where the camera can't see a point, behind it,
 outside its frame or hidden by another model on the same camera, the point keeps **Base
@@ -281,17 +303,48 @@ solid. A material's menu has **Presets** (Chrome, Gold, Brushed metal, Glass, Fr
 glass, Plastic, Rubber, Emissive, and any saved), **Save preset…** and **Reset**, which puts
 the file's values back. A preset starts from the file's values and turns Textures off.
 
-A `.blend`, USD (`.usd`, `.usdz`, `.usdc`, `.usda`), Alembic (`.abc`), PLY, STL or Collada
-(`.dae`) file opens through your own Blender, which turns it into a glTF in the cache. Its row
+Lumit reads STL, PLY, Collada (`.dae`), Alembic (`.abc`) and USD (`.usd`, `.usda`, `.usdc`,
+`.usdz`) files itself. An Alembic file
+keeps its moving points, transforms, cameras and face sets. A mesh whose faces change
+through the file stays at its first sample, and so does one whose movement would take more
+than 2 GB of memory. Curves, points and the older HDF5 kind of Alembic aren't read, and
+neither are the lights in an Alembic or Collada file. A
+Collada file keeps its materials, pictures, bones and animation, without morphs. A PLY needs
+faces, so a point cloud doesn't open. One of these files added to a project by an earlier version of Lumit
+keeps its converted copy, and opens through your Blender when there is one. Import the file
+again to have Lumit read it.
+
+A USD file opens with the other files it is made of: layers, references, payloads and the
+variants it has chosen. Meshes, cubes, spheres, cylinders, cones, capsules, planes, cameras,
+instances, skeletons, blend shapes and moving points come in, and so do materials made with
+**USD Preview Surface**. A material made any other way comes in plain grey under its own
+name, and a skewed part is straightened. These are left out, and the rest of the file still opens:
+
+- lights, curves, points, volumes, patches and text;
+- subdivision, creases and displacement;
+- visibility that changes over time, and instances that move on their own;
+- value clips, splines and in-between blend shapes;
+- a colour set on a group instead of a mesh, a mesh's own opacity, and a material given to a
+  collection or forced on from a parent;
+- the tiles of a tiled picture after the first, and a bias on a picture;
+- cylinders and capsules whose two ends differ, and instances made inactive;
+- parts marked as a proxy or a guide;
+- a change to a class made in a file between the one opened and the one that uses the class.
+
+A file it names that can't be found puts a `missing` badge on the row.
+
+A `.blend` file opens through Blender, which turns it into a glTF in the cache: your own Blender, or
+the [Blender import](/use/addons/#blender-import) addon when there is none. Its row
 wears a `converting` badge until then; click it to stop Blender, and click `stopped` to
 start again.
-An FBX Lumit can't read goes the same way. Saving the file again converts it again, and the
+An FBX, STL, PLY, Collada, Alembic or USD file Lumit can't read goes the same way. Saving the file again converts it again, and the
 layer keeps the old model until the new one is ready, or if it won't convert. Objects hidden in
-Blender are left out. With no Blender found the row wears `no 3D app`; click it to choose
-one in [Settings](/use/settings/#general). Blender 5 and later have no Collada importer. Two Blenders
+Blender are left out. With neither, the row wears `needs addon`; click it to install the addon. A model
+converted before keeps drawing without it. To use another Blender, choose it in
+[Settings](/use/settings/#general). Blender 5 and later have no Collada importer. Two Blenders
 run at once, and the rest wait.
 **Edit in 3D app**, under **Layer ▸ 3D** and on the item's right-click menu, opens a `.blend` in
-Blender.
+your own Blender, or the **3D app** row in Settings when you have none. On a phone or in the browser a `.blend` reads `unreadable`.
 
 A new Model layer casts shadows, on itself, on other models and on 3D layers, and takes
 theirs. Its **Casts shadows** and **Accepts shadows** rows work as on any 3D layer, and
@@ -361,14 +414,14 @@ opens on every selected footage item at once.
 | Setting | Does |
 | --- | --- |
 | **Render pass** | Which pass of a multi-pass EXR is shown. **Auto** picks the beauty pass. Cryptomatte passes are not listed. |
-| **Read as** | What the alpha channel is: *Straight*, *Premultiplied* against a matte colour, or *Ignore*. An EXR with alpha imports as *Premultiplied* against black. **Guess** reads it from the file's frames. |
+| **Read as** | What the alpha channel is: *Straight*, *Premultiplied* against a matte colour, or *Ignore*. An EXR with alpha imports as *Premultiplied* against black. A file exported from Lumit [says which it is](/use/export/#picture). **Guess** reads it from the file's frames. |
 | **Invert alpha** | Swaps opaque and clear. |
-| **Frame rate** | Plays the file's frames at another rate. The picture gets longer or shorter and its sound does not. *From file* in the list goes back to the file's own rate. A rate outside 0.01 to 999 fps is refused. |
+| **Frame rate** | Plays the file's frames at another rate. The picture gets longer or shorter and its sound does not. A [box with a list](/panels/effect-controls/#a-box-with-a-list), from 0.01 to 999 fps. *From file* in the list goes back to the file's own rate. |
 | **Start timecode** | The timecode of the first frame, which the source view counts from. |
 | **Separate fields** | Splits each interlaced frame into its two fields, at twice the rate. *Off*, *Upper field first* or *Lower field first*. The order the file declares is shown beside it as *From file*. |
 | **Preserve edges** | Fills a field's missing rows along the edges in the picture. |
 | **Remove pulldown** | Takes a 3:2 or 24Pa cadence out of interlaced video, at one of five phases each. **Guess** finds the cadence. Disabled while fields are not separated. |
-| **Pixel aspect ratio** | Widens or narrows the picture until its pixels are square. The list holds *Square pixels*, the D1/DV, HDV, DVCPRO HD and anamorphic 2:1 shapes, and the file's own as *From file*. The field beside it takes any ratio from 0.1 to 10, and the list then reads *Custom*. |
+| **Pixel aspect ratio** | Widens or narrows the picture until its pixels are square. A [box with a list](/panels/effect-controls/#a-box-with-a-list), from 0.1 to 10. The list holds *Square pixels*, the D1/DV, HDV, DVCPRO HD and anamorphic 2:1 shapes, and the file's own as *From file*. |
 | **Loop** | Plays the picture through more than once, up to 9999 times. |
 | **Colour space** | What the file arrived in, see [Colour management](/use/colour-management/). |
 | **Linear light** | Whether the file's numbers are already linear: *On*, *Off*, or *Automatic*, which is on for a floating-point file and off for any other. Read only with no colour space chosen. |
@@ -418,6 +471,9 @@ Until then the item's layers draw colour bars, its row in the
 [Project panel](/panels/project/#missing-files) wears a `missing` badge, and the
 [Viewer](/panels/viewer/) counts the missing files.
 
+A damaged picture that is still on disk draws colour bars too, and its row wears an
+`unreadable` badge. An export that shows it stops with an error.
+
 <Shot file="importing-missing-files.webp" caption="One file missing: colour bars in the Viewer, the count over them, and the badge on the file's row."/>
 
 ## Proxies
@@ -462,8 +518,9 @@ composition takes the scene's resolution, frame rate and frame range, and the fi
 The import is one undo step.
 
 A `.blend` is read by your own Blender, the **3D app** in
-[Settings](/use/settings/#general), which runs in the background until the composition
-opens. With no Blender found, nothing is imported.
+[Settings](/use/settings/#general), or by the [Blender import](/use/addons/#blender-import)
+addon. It runs in the background until the composition
+opens. With neither, nothing is imported and the addon's row in Settings opens.
 
 | In Blender | In the composition |
 | --- | --- |
@@ -493,7 +550,7 @@ opens. With no Blender found, nothing is imported.
 - Importing the file again makes another composition.
 
 A `.jsx` written by Blender's **Export: Adobe After Effects (.jsx)** add-on can be picked
-in place of the `.blend`, and needs no Blender on this computer. It holds the active camera
+in place of the `.blend`, and needs neither Blender nor the addon. It holds the active camera
 and what was selected, and a selected object that is not a camera or a light becomes a
 Null layer. It carries no depth of field and no area light size, and its planes and image
 planes are left out. Light falloff is right at the add-on's **Scale** of 100.
@@ -539,7 +596,7 @@ a composition's controllers as its controls, and a precomp layer's Essential Pro
 copy's values. A Dropdown Menu Control arrives as a Custom controls menu.
 
 Animation presets (`.ffx`) are imported from **Settings ▸ General ▸ After Effects
-presets**. See [Effects & presets](/panels/effects-presets/#after-effects-presets).
+presets**. See [Effects](/panels/effects-presets/#after-effects-presets).
 
 ### The import report
 
@@ -626,3 +683,4 @@ open project out as a folder ending `.lum-bundle`, and Lumit imports a zip of th
 - [Layers](/use/layers/)
 - [The Project panel](/panels/project/)
 - [Bringing in an After Effects project](/tutorials/after-effects-import/)
+- [Put a 3D model in a scene](/tutorials/3d-model/)

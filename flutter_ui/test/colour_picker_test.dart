@@ -306,6 +306,28 @@ void main() {
       expect([kept.r, kept.g, kept.b], [1, 0, 0]);
       expect(find.byKey(const Key('colour-picker-shelf-1')), findsOneWidget);
     });
+
+    testWidgets('the plus sits after the last colour until a row is full',
+        (tester) async {
+      await _openPicker(tester,
+          shelf: recording(
+              [for (var i = 0; i < 9; i++) swatch(i / 9, 0, 0)], []));
+      final add = find.byKey(const Key('colour-picker-shelf-add'));
+      final first = find.byKey(const Key('colour-picker-shelf-0'));
+      double below() =>
+          tester.getTopLeft(add).dy - tester.getTopLeft(first).dy;
+      expect(below(), 0);
+      expect(
+          tester.getTopLeft(add).dx -
+              tester
+                  .getTopRight(find.byKey(const Key('colour-picker-shelf-8')))
+                  .dx,
+          4);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      expect(below(), greaterThan(0));
+      expect(tester.getTopLeft(add).dx, tester.getTopLeft(first).dx);
+    });
   });
 
   testWidgets('a pick made after the row moved on is written by the new row',

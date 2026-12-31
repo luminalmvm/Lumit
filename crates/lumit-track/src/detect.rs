@@ -28,14 +28,9 @@ pub(crate) struct Scratch {
     pre: Vec<[f64; 3]>,
 }
 
-fn fit(v: &mut Vec<f32>, n: usize) {
+fn fit<T: Clone + Default>(v: &mut Vec<T>, n: usize) {
     v.clear();
-    v.resize(n, 0.0);
-}
-
-fn fit3(v: &mut Vec<[f64; 3]>, n: usize) {
-    v.clear();
-    v.resize(n, [0.0; 3]);
+    v.resize(n, T::default());
 }
 
 /// Write the frame's Shi–Tomasi min-eigenvalue response into `s.resp`, one value
@@ -83,8 +78,8 @@ pub(crate) fn response_map_into(s: &mut Scratch, p: &Plane, radius: usize) {
             gy[y * w + x] = ((bl + 2.0 * b + br) - (tl + 2.0 * t + tr)) / 8.0;
         }
     }
-    fit3(cols, w);
-    fit3(pre, w + 1);
+    fit(cols, w);
+    fit(pre, w + 1);
     let r = radius as i64;
     let row_of = |k: i64| (k.clamp(0, h as i64 - 1) as usize) * w;
     // The window on the first row. An edge row is counted once for every
@@ -165,6 +160,52 @@ impl BucketGrid {
     }
 }
 
+pub(crate) fn best_response(
+    resp: &[f32],
+    grid: &BucketGrid,
+    margin: usize,
+    masks: &[ExclusionMask],
+) -> f32 {
+    let mut xs = margin..grid.w.saturating_sub(margin);
+    let mut ys = margin..grid.h.saturating_sub(margin);
+    for mask in masks {
+        let (contours, inverted) = mask.outlines();
+        if !inverted {
+            continue;
+        }
+        let mut left = grid.w;
+        let mut top = grid.h;
+        let mut right = 0;
+        let mut bottom = 0;
+        for &[x, y] in contours.iter().flatten() {
+            left = left.min(x as usize);
+            top = top.min(y as usize);
+            right = right.max(x.ceil() as usize);
+            bottom = bottom.max(y.ceil() as usize);
+        }
+        xs = xs.start.max(left)..xs.end.min(right);
+        ys = ys.start.max(top)..ys.end.min(bottom);
+    }
+    if xs.is_empty() || ys.is_empty() {
+        return 0.0;
+    }
+    let mut best = 0.0_f32;
+    for y in ys {
+        let offset = y * grid.w;
+        let row = &resp[offset + xs.start..offset + xs.end];
+        if masks.is_empty() {
+            best = row.iter().copied().fold(best, f32::max);
+        } else {
+            for (i, &value) in row.iter().enumerate() {
+                if value > best && !excluded(masks, (xs.start + i) as f64, y as f64) {
+                    best = value;
+                }
+            }
+        }
+    }
+    best
+}
+
 /// Detect up to `want` new features in each named bucket.
 ///
 /// Deterministic ordering, exactly as docs/impl/tracking.md §2 pins it: buckets
@@ -230,4 +271,33 @@ pub(crate) fn detect(
         }
     }
     out
+}
+
+#[test]
+fn a_bright_corner_outside_the_search_box_does_not_hide_a_faint_one_inside(
+) -> Result<(), crate::TrackError> {
+    use crate::{FramePlane, TrackSettings, Tracker};
+
+    let area = vec![[12.0, 12.0], [40.0, 12.0], [40.0, 52.0], [12.0, 52.0]];
+    let track = |image: &[f32]| {
+        let mut tracker = Tracker::new(TrackSettings::default())
+            .with_masks(vec![ExclusionMask::from_points(area.clone(), true)]);
+        tracker.push(0, FramePlane::new(image, 96, 64)?)?;
+        Ok::<_, crate::TrackError>(tracker.finish())
+    };
+    let mut image = vec![0.0; 96 * 64];
+    for y in 24..40 {
+        image[y * 96 + 62..y * 96 + 78].fill(1.0);
+    }
+    assert!(track(&image)?.tracks().is_empty());
+    for y in 24..40 {
+        image[y * 96 + 18..y * 96 + 34].fill(0.02);
+    }
+    let both = track(&image)?;
+    assert!(!both.tracks().is_empty());
+    for y in 24..40 {
+        image[y * 96 + 62..y * 96 + 78].fill(0.0);
+    }
+    assert_eq!(both, track(&image)?);
+    Ok(())
 }

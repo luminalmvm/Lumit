@@ -1,4 +1,7 @@
+use crate::own_shader::OwnShaders as _;
 use std::sync::OnceLock;
+
+use wgpu::BindingResource::{Sampler, TextureView};
 
 use crate::GpuContext;
 
@@ -50,10 +53,12 @@ pub(super) type LazyLensAberrations = OnceLock<Built>;
 
 pub(super) fn build(ctx: &GpuContext) -> Built {
     let device = &ctx.device;
-    let module = ctx.effect_shader(
-        "fx-lens-aberrations",
-        include_str!("../fx_lens_aberrations.wgsl"),
-    );
+    let module = device.own_shader(wgpu::ShaderModuleDescriptor {
+        label: Some("fx-lens-aberrations"),
+        source: wgpu::ShaderSource::Wgsl(
+            super::at_depth(ctx.working(), include_str!("../fx_lens_aberrations.wgsl")).into(),
+        ),
+    });
     let pipeline =
         ctx.compute_pipeline_uncleared("fx-lens-aberrations", None, &module, "lens_aberrations");
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -112,38 +117,17 @@ impl FxEngine {
                 contents: bytemuck::bytes_of(&params),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
-        let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fx-lens-aberrations"),
-            layout: &pipeline.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(
-                        &src.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(
-                        &out.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: ubuf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::TextureView(
-                        &copies.create_view(&Default::default()),
-                    ),
-                },
+        let bind = ctx.bind_group(
+            "fx-lens-aberrations",
+            &pipeline.get_bind_group_layout(0),
+            [
+                (0, TextureView(&src.create_view(&Default::default()))),
+                (1, Sampler(sampler)),
+                (2, TextureView(&out.create_view(&Default::default()))),
+                (3, ubuf.as_entire_binding()),
+                (4, TextureView(&copies.create_view(&Default::default()))),
             ],
-        });
+        );
         let mut enc = ctx.encoder("fx-lens-aberrations");
         {
             let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {

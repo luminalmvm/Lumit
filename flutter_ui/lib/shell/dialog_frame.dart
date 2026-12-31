@@ -6,6 +6,8 @@
 // pinned by `export_metrics_test` / `comp_settings_metrics_test`. A value that
 // disagrees with the drawing is a defect (§12A.6).
 
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
@@ -63,6 +65,7 @@ class DialogFrame extends StatelessWidget {
   /// has the size, and a frame that fixed its own would win against the
   /// corner grip (the shape settings_window_frb.dart already uses).
   final double? width;
+  final bool docked;
   final List<Widget> children;
 
   /// Whether the frame casts its drop shadow. Off for a window whose colour
@@ -76,6 +79,7 @@ class DialogFrame extends StatelessWidget {
       {super.key,
       this.width,
       required this.children,
+      this.docked = false,
       this.shadow = true,
       this.wave});
 
@@ -83,6 +87,12 @@ class DialogFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final scope = ThemeScope.of(context);
     final t = scope.theme;
+    if (docked) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [Expanded(child: children.first), ...children.skip(1)],
+      );
+    }
     final column = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -437,12 +447,31 @@ Widget dialogFold(
   /// Null while the fold is held open, so the twirl does not pretend.
   required VoidCallback? onToggle,
   required List<Widget> rows,
-  required double readingAt,
+  double? readingAt,
   String reading = '',
   bool dimmed = false,
   Key? key,
-}) =>
-    Column(
+}) {
+  final heading = Text(
+    title,
+    overflow: TextOverflow.ellipsis,
+    style: t.body.copyWith(
+        color: dimmed
+            ? t.textDisabled
+            : open
+                ? t.textPrimary
+                : null),
+  );
+  final value = Padding(
+    padding: const EdgeInsetsDirectional.only(end: dialogPadding),
+    child: Text(
+      reading,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: dialogMono(t),
+    ),
+  );
+  return Column(
       key: key,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -472,32 +501,15 @@ Widget dialogFold(
                       ),
                     ),
                   ),
-                  SizedBox(
-                    width: readingAt,
-                    child: Text(
-                      title,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.body.copyWith(
-                          color: dimmed
-                              ? t.textDisabled
-                              : open
-                                  ? t.textPrimary
-                                  : null),
-                    ),
-                  ),
-                  if (!open)
+                  if (readingAt == null)
                     Expanded(
-                      child: Padding(
-                        padding: const EdgeInsetsDirectional.only(
-                            end: dialogPadding),
-                        child: Text(
-                          reading,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: dialogMono(t),
-                        ),
-                      ),
-                    ),
+                        child: Padding(
+                            padding: const EdgeInsetsDirectional.only(end: 8),
+                            child: heading))
+                  else
+                    SizedBox(width: readingAt, child: heading),
+                  if (!open)
+                    if (readingAt == null) value else Expanded(child: value),
                 ],
               ),
             ),
@@ -520,6 +532,7 @@ Widget dialogFold(
         ),
       ],
     );
+}
 
 /// One row: its name on the left in a fixed column, its control beside it.
 ///
@@ -669,6 +682,7 @@ Widget dialogGutter(
         bottom: ends,
         width: thickness,
         child: GestureDetector(
+          supportedDevices: dragDevices,
           behavior: HitTestBehavior.translucent,
           onVerticalDragUpdate: (drag) {
             if (!controller.hasClients) return;
@@ -754,6 +768,14 @@ Widget dialogDropdown<T>(
   required ValueChanged<T>? onChanged,
   double? width,
   String? Function(T)? group,
+  String? Function(T)? aside,
+  String Function(T)? words,
+  (List<T>, (T,)?) Function(List<String> terms)? find,
+  Widget? Function(T)? mark,
+  String? Function(T)? figure,
+  Object? Function(T)? section,
+  bool Function(T)? takes,
+  String Function(T)? spoken,
 
   /// Why an option cannot be chosen: disabled, never hidden.
   String? Function(T)? disabledReason,
@@ -768,6 +790,14 @@ Widget dialogDropdown<T>(
         label: label,
         onChanged: onChanged,
         group: group,
+        aside: aside,
+        words: words,
+        find: find,
+        mark: mark,
+        figure: figure,
+        section: section,
+        takes: takes,
+        spoken: spoken,
         disabledReason: disabledReason,
       ),
     );
@@ -780,33 +810,23 @@ class FittedText extends StatelessWidget {
   const FittedText(this.text, this.style, {super.key, this.lines = 1});
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-        builder: (context, box) {
-          final line = Text(text,
-              style: style, maxLines: lines, overflow: TextOverflow.ellipsis);
-          final painter = TextPainter(
-            text: TextSpan(text: text, style: style),
-            maxLines: lines,
-            textDirection: Directionality.of(context),
-            textScaler: MediaQuery.textScalerOf(context),
-          )..layout(maxWidth: box.maxWidth);
-          final cut = painter.didExceedMaxLines;
-          painter.dispose();
-          // The tip wraps: a name of any length on one line would lie
-          // across whatever is beside it.
-          return cut
-              ? LumitTooltip(message: text, maxWidth: 320, child: line)
-              : line;
-        },
+  Widget build(BuildContext context) => LumitTooltip(
+        message: text,
+        maxWidth: 320,
+        onlyWhenClipped: true,
+        child: Text(text,
+            style: style, maxLines: lines, overflow: TextOverflow.ellipsis),
       );
 }
+
+void takeTyping(BuildContext context) =>
+    Provider.of<LumitState?>(context, listen: false)?.sendHeldTyping();
 
 /// Enter presses a dialogue's default action wherever focus sits in it, and
 /// Escape is the modal's. The window takes focus as it opens, so the keyboard
 /// can say yes without having to find the button.
 Widget dialogEnter({required VoidCallback? onEnter, required Widget child}) =>
-    Focus(
-      autofocus: true,
+    _LastFocus(
       onKeyEvent: (node, event) {
         if (event is! KeyDownEvent || onEnter == null) {
           return KeyEventResult.ignored;
@@ -815,13 +835,47 @@ Widget dialogEnter({required VoidCallback? onEnter, required Widget child}) =>
             event.logicalKey != LogicalKeyboardKey.numpadEnter) {
           return KeyEventResult.ignored;
         }
-        Provider.of<LumitState?>(node.context!, listen: false)
-            ?.sendHeldTyping();
+        takeTyping(node.context!);
         onEnter();
         return KeyEventResult.handled;
       },
       child: child,
     );
+
+class _LastFocus extends StatefulWidget {
+  const _LastFocus({required this.onKeyEvent, required this.child});
+
+  final FocusOnKeyEventCallback onKeyEvent;
+  final Widget child;
+
+  @override
+  State<_LastFocus> createState() => _LastFocusState();
+}
+
+class _LastFocusState extends State<_LastFocus> {
+  final _node = FocusNode(debugLabel: 'dialog');
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback(
+        (_) => scheduleMicrotask(_focusUnlessAFieldHas));
+  }
+
+  void _focusUnlessAFieldHas() {
+    if (mounted) FocusScope.of(context).autofocus(_node);
+  }
+
+  @override
+  void dispose() {
+    _node.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(
+      focusNode: _node, onKeyEvent: widget.onKeyEvent, child: widget.child);
+}
 
 /// A short question with a button per answer, beside Cancel: the shape the
 /// unsaved-changes window has. The last answer is the default, focused on
@@ -833,13 +887,14 @@ Future<T?> askLumitChoice<T>({
   String question = '',
   required List<(String, T)> answers,
   bool stacked = false,
+  double width = 360,
 }) =>
     showLumitModal<T>(
       context: context,
       builder: (close) => Builder(builder: (context) {
         final t = ThemeScope.of(context).theme;
         return DialogFrame(
-          width: 360,
+          width: width,
           children: [
             dialogTitleBar(t,
                 title: title, onClose: () => close(null), keyPrefix: 'choice'),

@@ -12,22 +12,8 @@ pub fn placements_on_clocks(
     if layer.parent.is_none() {
         return Vec::new();
     }
-    let clocks = GroupClocks::new(comp);
-    if clocks.is_empty() {
-        return parent_placements(comp, layer, t, &context_reader(context, t), solves);
-    }
-    let chain = layer_parent_chain(comp, layer.id);
-    let ancestors = chain
-        .iter()
-        .rev()
-        .filter_map(|id| comp.layers.iter().find(|l| l.id == *id));
-    ancestors
-        .map(|a| {
-            let (at, own) = own_clock(&clocks, a, t, context);
-            let read = context_reader(&own, at);
-            (a.id, parent_placement(comp, a, at, &read, solves))
-        })
-        .collect()
+    let comp = &*crate::group::retime::stilled(comp, t);
+    parent_placements(comp, layer, t, &context_reader(context, t), solves)
 }
 
 #[must_use]

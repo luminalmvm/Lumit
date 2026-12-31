@@ -13,8 +13,8 @@ the camera was**, and returns a Camera layer that moves the way the real one did
 one or two points**, and hands you a [Corner pin](/effects/distortion/corner-pin/) keyed to
 it or keyframes on another layer's transform.
 
-Both are effects, applied to the layer holding the shot, and both keep working while you
-carry on editing.
+Both are effects, applied to the layer or the clip holding the shot, and both keep working
+while you carry on editing.
 
 One analysis runs at a time. **Analyse** pressed while another is running is refused.
 
@@ -24,15 +24,17 @@ and hands them out as points.
 [Bake points](/effects/points/bake-points/) writes a points stream to disk for every
 frame of its layer, and counts as the one analysis running. Its status reads *Not baked
 yet*, *Waiting to start*, *Baking frame 12 of 300*, *Bake stopped*, *The bake could not be
-made*, *Not enough video memory* or *Baked 300 frames*.
+made*, *Not enough video memory*, *Baked 300 frames*, or *200 of 300 frames baked* for a bake
+that reached its size limit first.
 
 ## Camera track
 
-1. Select the footage layer and apply **Effect ▸ Utility ▸ Camera track**.
+1. Select the footage layer, or the clip in a Sequence layer, and apply **Effect ▸ Utility ▸
+   Camera track**.
 2. Press **Analyse**. The status row counts the frames as they go, and **Cancel** stops it.
 
-**Animation ▸ Track camera** applies the effect to the selected Footage and Precomp layers
-and presses **Analyse**. On a layer that already has a Camera track it presses that one's
+**Animation ▸ Track camera** applies the effect to the selected Footage and Precomp layers,
+and to Sequence layers whose clips all play the same footage, and presses **Analyse**. On a layer that already has a Camera track it presses that one's
 **Analyse**. With several layers selected each gets the effect, and only the topmost starts
 analysing.
 
@@ -125,14 +127,15 @@ The points take clicks while the tracked layer is selected.
 
 - **Click** a point to select it.
 - **Shift-click** adds a point, or takes a selected one out.
-- **Drag a box** round several.
+- **Drag a box** round several. Points highlight as you drag. Press `Esc` to cancel.
 - **Right-click** a point, or anywhere with points selected, for the three buttons' rows,
   **Select all** and **Clear selection**.
 - `Esc` clears the selection.
 
 ## Planar track
 
-1. Select the footage layer and apply **Effect ▸ Utility ▸ Planar track**.
+1. Select the footage layer, or the clip in a Sequence layer, and apply **Effect ▸ Utility ▸
+   Planar track**.
 2. Set **Follow**, and place its geometry on the first frame to be tracked. That frame is
    the reference, and every later frame is measured against it.
 3. Mask out anything that crosses what is being followed. The layer's own masks still
@@ -154,6 +157,9 @@ The points take clicks while the tracked layer is selected.
 | **Two points** | two search boxes, each on its own | **Point 1**, **Point 2**, **Region size** |
 
 Two points need not be on one surface, or on one object.
+
+Lumit judges how much detail it can follow inside the surface or search boxes. A
+high-contrast object outside them or behind an exclusion mask does not affect that choice.
 
 ### What the buttons write
 
@@ -185,8 +191,9 @@ forward.
 that is not flat, or whose parts move against each other. Following points instead does not
 ask that question.
 
-The Planar track analyses a Footage layer or a Precomp layer. A Precomp layer's track
-lasts while the project is open.
+The Planar track analyses a Footage layer, a Precomp layer or a clip of footage. A Precomp
+layer's track lasts while the project is open. From a clip's track, both buttons write keys at
+the times the clip plays, at its speed.
 
 ### Placing the corners and points
 

@@ -13,8 +13,9 @@
 
 use crate::{patch_count, FlowField, Gray, PATCH, VR_ROUNDS};
 use lumit_gpu::compiling::kernels;
+use lumit_gpu::own_shader::OwnShaders;
+use lumit_gpu::pipeline_cache::DevicePipelines as _;
 use lumit_gpu::GpuContext;
-use lumit_gpu::OwnShaders;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -27,6 +28,30 @@ pub enum FlowError {
     DimensionMismatch,
     #[error("no room for the flow solver while an export runs")]
     NoRoom,
+    #[error("the graphics card had no memory left for the flow solver")]
+    Refused,
+}
+
+pub(crate) fn watched<T>(ctx: &GpuContext, make: impl FnOnce() -> T) -> Result<T, FlowError> {
+    for scope in [
+        wgpu::ErrorFilter::OutOfMemory,
+        wgpu::ErrorFilter::Validation,
+    ] {
+        ctx.device.push_error_scope(scope);
+    }
+    let made = make();
+    refused([(); 2].map(|()| pollster::block_on(ctx.device.pop_error_scope())))?;
+    Ok(made)
+}
+
+pub(crate) fn refused(faults: [Option<wgpu::Error>; 2]) -> Result<(), FlowError> {
+    let faults = || faults.iter().flatten();
+    if faults().any(|e| matches!(e, wgpu::Error::OutOfMemory { .. })) {
+        return Err(FlowError::Refused);
+    }
+    faults()
+        .next()
+        .map_or(Ok(()), |e| Err(FlowError::Pipeline(e.to_string())))
 }
 
 /// One uniform block per pyramid level (matches `Params` in dis.wgsl).
@@ -294,7 +319,7 @@ impl GpuFlow {
             });
         let luma =
             ctx.device
-                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                .cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some("dis-luma"),
                     layout: Some(&ctx.device.create_pipeline_layout(
                         &wgpu::PipelineLayoutDescriptor {
@@ -306,7 +331,7 @@ impl GpuFlow {
                     module: &luma_shader,
                     entry_point: Some("to_luma"),
                     compilation_options: Default::default(),
-                    cache: ctx.pipeline_cache(),
+                    cache: None,
                 });
         let card = crate::card::CardPipelines::new(&ctx);
         GpuFlow {
@@ -325,13 +350,8 @@ impl GpuFlow {
     }
 
     /// Both flow directions for a luma pair (A→B, B→A), matching the CPU
-    /// `flow_pair` bit-closely. Degenerate sizes return the same zeroed
+    /// `flow_pair_with` bit-closely. Degenerate sizes return the same zeroed
     /// fields the CPU does.
-    pub fn flow_pair(&mut self, a: &Gray, b: &Gray) -> Result<(FlowField, FlowField), FlowError> {
-        self.flow_pair_with(a, b, &crate::FlowSettings::default())
-    }
-
-    /// Both directions under explicit settings.
     ///
     /// Every knob the settings carry is expressed on the GPU: the pyramid
     /// floor shapes the plan, the iteration cap and the smoothing sigma ride
@@ -610,12 +630,14 @@ impl GpuFlow {
             .ctx
             .reserve_waiting(size, self.stop, self.may_yield)
             .map_err(|_| FlowError::NoRoom)?;
-        let staging = self.ctx.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("dis-staging"),
-            size,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
+        let staging = watched(&self.ctx, || {
+            self.ctx.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("dis-staging"),
+                size,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            })
+        })?;
         plan.staging = Some((staging, held));
         Ok(())
     }
@@ -933,9 +955,7 @@ impl GpuFlow {
             dir_binds,
         };
         let faults = [(); 2].map(|()| pollster::block_on(self.ctx.device.pop_error_scope()));
-        if let Some(e) = faults.into_iter().flatten().next() {
-            return Err(FlowError::Pipeline(e.to_string()));
-        }
+        refused(faults)?;
         Ok(plan)
     }
 }

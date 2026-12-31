@@ -217,13 +217,10 @@ class _ViewerTrackLayerState extends State<ViewerTrackLayer> {
     });
   }
 
-  void _marquee(Rect box, bool adding) {
-    setState(() {
-      if (!adding) _picked.clear();
-      for (final p in _points) {
-        if (box.contains(_at(p))) _picked.add(p.track);
-      }
-    });
+  Iterable<int> _pointsIn(Rect box) sync* {
+    for (final p in _points) {
+      if (box.contains(_at(p))) yield p.track;
+    }
   }
 
   Offset _affordanceAt(Size size) {
@@ -333,7 +330,13 @@ class _ViewerTrackLayerState extends State<ViewerTrackLayer> {
                 onSecondaryTapUp: _menu,
                 child: MarqueeSelect(
                   key: const ValueKey('viewer-track-marquee'),
-                  onSelect: _marquee,
+                  selected: () => _picked,
+                  hits: _pointsIn,
+                  onSelect: (ids) => setState(
+                    () => _picked
+                      ..clear()
+                      ..addAll(ids),
+                  ),
                   onClear: () => setState(_picked.clear),
                   onTapAt: _tapAt,
                 ),
@@ -341,20 +344,25 @@ class _ViewerTrackLayerState extends State<ViewerTrackLayer> {
             ),
           Positioned.fill(
             child: IgnorePointer(
-              child: CustomPaint(
-                key: const ValueKey('viewer-track-points'),
-                painter: TrackPointPainter(
-                  points: [
-                    for (final p in _points)
-                      (
-                        at: _at(p),
-                        depth: p.depth,
-                        picked: _picked.contains(p.track),
-                      ),
-                  ],
-                  picture: widget.fitted,
-                  dot: widget.mark,
-                  accent: widget.accent,
+              child: SelectionPaint<int>(
+                selected: {..._picked},
+                builder: (motion) => CustomPaint(
+                  key: const ValueKey('viewer-track-points'),
+                  painter: TrackPointPainter(
+                    motion: motion,
+                    points: [
+                      for (final p in _points)
+                        (
+                          id: p.track,
+                          at: _at(p),
+                          depth: p.depth,
+                          picked: _picked.contains(p.track),
+                        ),
+                    ],
+                    picture: widget.fitted,
+                    dot: widget.mark,
+                    accent: widget.accent,
+                  ),
                 ),
               ),
             ),
@@ -438,7 +446,7 @@ class _CreateBar extends StatelessWidget {
 /// rather than as a spray. The nearness itself arrives normalised over the
 /// cloud on this frame — the engine's decision, not this painter's.
 class TrackPointPainter extends CustomPainter {
-  final List<({Offset at, double depth, bool picked})> points;
+  final List<({int id, Offset at, double depth, bool picked})> points;
 
   /// The picture's rectangle: nothing is drawn outside it, for the reason the
   /// guides overlay clips too — at a high magnification most of the cloud is
@@ -447,12 +455,15 @@ class TrackPointPainter extends CustomPainter {
   final Color dot;
   final Color accent;
 
-  const TrackPointPainter({
+  final SelectionMotion<int> motion;
+
+  TrackPointPainter({
+    required this.motion,
     required this.points,
     required this.picture,
     required this.dot,
     required this.accent,
-  });
+  }) : super(repaint: motion);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -463,21 +474,21 @@ class TrackPointPainter extends CustomPainter {
     for (final p in points) {
       final near = p.depth.clamp(0.0, 1.0);
       final radius = _farDot + (_nearDot - _farDot) * near;
-      if (p.picked) {
-        canvas.drawCircle(p.at, radius, Paint()..color = accent);
+      final amount = motion.amount(p.id, p.picked);
+      final quiet = dot.withValues(alpha: 0.25 + 0.55 * near);
+      canvas.drawCircle(
+        p.at,
+        radius,
+        Paint()..color = Color.lerp(quiet, accent, amount)!,
+      );
+      if (amount > 0) {
         canvas.drawCircle(
           p.at,
           radius + 2.5,
           Paint()
-            ..color = accent
+            ..color = accent.withValues(alpha: accent.a * amount)
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1,
-        );
-      } else {
-        canvas.drawCircle(
-          p.at,
-          radius,
-          Paint()..color = dot.withValues(alpha: 0.25 + 0.55 * near),
         );
       }
     }

@@ -92,7 +92,7 @@ impl Schedule {
     ///
     /// O(frames since the in point) of scalar arithmetic — a 60 s comp at
     /// 60 fps is 3 600 iterations, microseconds — and a pure function of its
-    /// inputs, which is what lets a caller cache it ([`ScheduleCache`]).
+    /// inputs.
     pub fn scan(
         dt: f64,
         upto_frame: i64,
@@ -368,20 +368,19 @@ impl Schedule {
 
 type Ring = (u64, u32, [u32; 3]);
 
-type Wave = (RingWave, [f32; 2], f64, Arc<Rings>);
+type Wave = (RingWave, [f32; 2], f64, Rings);
 
 #[derive(Debug, Default)]
 pub struct Cloud {
     cell: f32,
     bins: std::collections::HashMap<(i32, i32), Vec<[f32; 2]>>,
     places: std::sync::RwLock<std::collections::HashMap<Ring, [f32; 2]>>,
-    waves: std::sync::RwLock<Vec<Wave>>,
+    waves: [std::sync::OnceLock<Wave>; 8],
 }
 
 impl Cloud {
     /// The bin size, px@comp.
     const CELL: f32 = 32.0;
-    const WAVES: usize = 8;
 
     /// The points at `positions` (px@comp).
     #[must_use]
@@ -423,8 +422,8 @@ impl Cloud {
         wave: &RingWave,
         frame: [f32; 2],
         t: f64,
-        make: impl FnOnce() -> Rings,
-    ) -> Arc<Rings> {
+        make: impl Fn() -> Rings,
+    ) -> Option<&Rings> {
         let wave = RingWave {
             minimum: 0.0,
             maximum: 0.0,
@@ -432,18 +431,10 @@ impl Cloud {
             spin: 0.0,
             ..*wave
         };
-        let same = |w: &&Wave| (w.0, w.1, w.2) == (wave, frame, t);
-        let known = self.waves.read().ok();
-        if let Some(found) = known.and_then(|ws| ws.iter().find(same).map(|w| Arc::clone(&w.3))) {
-            return found;
-        }
-        let made = Arc::new(make());
-        if let Ok(mut waves) = self.waves.write() {
-            if waves.len() < Self::WAVES {
-                waves.push((wave, frame, t, Arc::clone(&made)));
-            }
-        }
-        made
+        self.waves.iter().find_map(|slot| {
+            let held = slot.get_or_init(|| (wave, frame, t, make()));
+            ((held.0, held.1, held.2) == (wave, frame, t)).then_some(&held.3)
+        })
     }
 
     #[must_use]
@@ -552,10 +543,6 @@ pub struct PointsSchedule {
     /// distance in. Only the points effects a stack ends on are given any,
     /// and it is nought on every other layer.
     pub grow: [u32; 2],
-    /// The particles a Particulate that walks got to, in px@comp
-    /// ([`stepped`]). The card draws these instead of working its own
-    /// out from `schedule`. `None` everywhere else.
-    pub stepped: Option<PointsStream>,
     pub trails: Option<trails::Trails>,
     /// For a Clone deformer: the copies the Clone to points above stamped, as
     /// outlines, px@comp. Only the first Vector deformer under a Clone to
@@ -576,30 +563,6 @@ pub struct TextGlyph {
     /// Which word it is in and which line it is on, counted from 0.
     pub word: u32,
     pub line: u32,
-}
-
-/// One producer's cached birth scan (particulate.md §3.1,
-/// points-stream.md §3.3).
-///
-/// A single slot, because that is the shape both callers want: Particulate
-/// re-scans when its own rate curve or timing changes, and the driver walk
-/// memoises one stream per producer within one frame's walk. The key is the
-/// caller's — a hash of exactly the scan's inputs (the rate track, the in
-/// point, the comp rate) — and a key that changes is a scan that runs again.
-#[derive(Debug, Default)]
-pub struct ScheduleCache {
-    key: Option<u64>,
-    schedule: Schedule,
-}
-
-impl ScheduleCache {
-    pub fn get_or_scan(&mut self, key: u64, scan: impl FnOnce() -> Schedule) -> &Schedule {
-        if self.key != Some(key) {
-            self.schedule = scan();
-            self.key = Some(key);
-        }
-        &self.schedule
-    }
 }
 
 #[cfg(test)]

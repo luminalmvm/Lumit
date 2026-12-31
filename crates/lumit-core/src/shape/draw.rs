@@ -6,6 +6,7 @@ use super::geometry::Affine;
 use super::ink::{self, Ink};
 use super::modifier::{self, Lowered, ShapeEntry};
 use super::raster::{painter, runs, Art, Pressed, Ramp};
+use super::surface::Row;
 use super::{colour, gradient, morph, ShapeItem};
 use crate::mask::scan::{contour_rows, in_bands, Scan, Scratch};
 use crate::mask::BezierPath;
@@ -16,7 +17,7 @@ type Contours = Vec<Vec<(f64, f64)>>;
 
 const TOGETHER: usize = 64;
 
-struct Job {
+pub(super) struct Job {
     scan: Scan,
     colour: LinearColour,
     ramp: Option<Ramp>,
@@ -44,6 +45,25 @@ pub(super) fn contents<I: Ink<N>, const N: usize>(
     if w == 0 || h == 0 {
         return rgba;
     }
+    batches(
+        contents,
+        (w, h),
+        (min_x, min_y, max_x, max_y),
+        t,
+        mix,
+        |jobs| lay::<I, N>(&mut rgba, w, jobs),
+    );
+    rgba
+}
+
+pub(super) fn batches(
+    contents: &[ShapeEntry],
+    (w, h): (u32, u32),
+    (min_x, min_y, max_x, max_y): Box4,
+    t: f64,
+    mix: (bool, u32),
+    mut paint: impl FnMut(&[Job]),
+) {
     let page = Page {
         size: (w, h),
         corner: (min_x, min_y),
@@ -69,26 +89,58 @@ pub(super) fn contents<I: Ink<N>, const N: usize>(
     while let Some(first) = rest.first() {
         if heavy(first) {
             page.jobs(&items, first.clone(), &mut |job| {
-                lay::<I, N>(&mut rgba, w, &[job]);
+                paint(&[job]);
             });
             rest = &rest[1..];
             continue;
         }
         let light = rest.iter().take(TOGETHER).take_while(|run| !heavy(run));
         let (some, later) = rest.split_at(light.count());
-        lay::<I, N>(&mut rgba, w, &page.jobs_of(&items, some));
+        paint(&page.jobs_of(&items, some));
         rest = later;
     }
-    rgba
+}
+
+impl Job {
+    fn sparse(&self, from: u32, rows: &mut [Row], scratch: &mut Scratch) {
+        let flat = self.ramp.is_none() && self.field.is_none();
+        let paint = painter::<ink::Eight, 4>(
+            self.colour,
+            self.ramp.as_ref(),
+            self.field.as_ref(),
+            self.opacity,
+        );
+        let to = from + rows.len() as u32;
+        self.scan.spans(from, to, scratch, |y, x, cells| {
+            let row = &mut rows[y - from as usize];
+            row.fill(x, y, cells, flat, &paint);
+        });
+    }
+}
+
+fn touched(jobs: &[Job]) -> Option<(Range<u32>, usize)> {
+    let rows = jobs.iter().map(|job| job.scan.rows.clone());
+    let rows = rows.reduce(|a, b| a.start.min(b.start)..a.end.max(b.end))?;
+    Some((rows, jobs.iter().map(|job| job.scan.work()).sum()))
+}
+
+pub(super) fn sparse(rows: &mut [Row], w: u32, jobs: &[Job]) {
+    let Some((touched, work)) = touched(jobs) else {
+        return;
+    };
+    in_bands(1, touched, work, rows, |from, rows| {
+        let mut scratch = Scratch::new(w);
+        for job in jobs {
+            job.sparse(from, rows, &mut scratch);
+        }
+    });
 }
 
 fn lay<I: Ink<N>, const N: usize>(rgba: &mut [u8], w: u32, jobs: &[Job]) {
-    let rows = jobs.iter().map(|job| job.scan.rows.clone());
-    let Some(rows) = rows.reduce(|a, b| a.start.min(b.start)..a.end.max(b.end)) else {
+    let Some((rows, work)) = touched(jobs) else {
         return;
     };
-    let work = jobs.iter().map(|job| job.scan.work()).sum();
-    in_bands::<N>(w, rows, work, rgba, |from, dst| {
+    in_bands(w as usize * N, rows, work, rgba, |from, dst| {
         let mut scratch = Scratch::new(w);
         let to = from + (dst.len() / (w as usize * N)) as u32;
         for job in jobs {
@@ -165,7 +217,13 @@ impl Page {
             };
             if width > 0.0 {
                 let width = width * copy.scale();
-                let pieces = art.stroked(&placed, copy.scale(), t);
+                let mut lines = art.lines(&placed);
+                if let Some(pen) = item.pen {
+                    for p in lines.iter_mut().flatten() {
+                        *p = pen.stretch(*p);
+                    }
+                }
+                let pieces = art.stroked_from(lines, copy.scale(), t);
                 let (contours, reach) = self.outline(item, pieces, width);
                 let Some(scan) = Scan::new(&contours, size, true, ROWS) else {
                     continue;
@@ -187,6 +245,28 @@ impl Page {
     }
 
     fn outline(&self, item: &ShapeItem, pieces: Vec<Pressed>, width: f64) -> (Contours, f64) {
+        let Some(pen) = item.pen else {
+            return self.brushed(item, pieces, width);
+        };
+        let (sx, sy) = self.scale;
+        let fine = sx.max(sy) * pen.reach();
+        let [x0, y0, x1, y1] = self.clip;
+        let page = Page {
+            scale: (fine, fine),
+            clip: pen
+                .around([x0 / sx, y0 / sy, x1 / sx, y1 / sy])
+                .map(|v| v * fine),
+            ..*self
+        };
+        let (mut contours, reach) = page.brushed(item, pieces, width);
+        for p in contours.iter_mut().flatten() {
+            let (x, y) = pen.back((p.0 / fine, p.1 / fine));
+            *p = (x * sx, y * sy);
+        }
+        (contours, reach * pen.reach())
+    }
+
+    fn brushed(&self, item: &ShapeItem, pieces: Vec<Pressed>, width: f64) -> (Contours, f64) {
         let chosen = item.stroke_ends.as_deref().filter(|e| !e.is_round());
         let tapered = pieces.iter().any(|(_, pressures)| !pressures.is_empty());
         if chosen.is_some() || tapered {

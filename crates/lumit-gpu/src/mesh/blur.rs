@@ -12,34 +12,22 @@ pub(super) fn add_pipeline(
         dst_factor: wgpu::BlendFactor::One,
         operation: wgpu::BlendOperation::Add,
     };
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("mesh-add"),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: Some("vs_full"),
-            buffers: &[],
-            compilation_options: Default::default(),
+    crate::colour::single_target_pipeline(
+        device,
+        layout,
+        shader,
+        wgpu::ColorTargetState {
+            format: COLOUR,
+            blend: Some(wgpu::BlendState {
+                color: shares,
+                alpha: shares,
+            }),
+            write_mask: wgpu::ColorWrites::ALL,
         },
-        fragment: Some(wgpu::FragmentState {
-            module: shader,
-            entry_point: Some("fs_add"),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: COLOUR,
-                blend: Some(wgpu::BlendState {
-                    color: shares,
-                    alpha: shares,
-                }),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-            compilation_options: Default::default(),
-        }),
-        primitive: Default::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        multiview: None,
-        cache: None,
-    })
+        "mesh-add",
+        "vs_full",
+        "fs_add",
+    )
 }
 
 pub(super) struct Shutter {

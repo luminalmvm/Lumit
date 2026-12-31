@@ -1,3 +1,4 @@
+import 'animation_lanes.dart';
 // The graph editor's maths, all pure so it unit-tests without a widget tree
 // and never crosses the bridge from a build or a paint.
 //
@@ -16,6 +17,7 @@ import 'dart:collection' show SplayTreeMap;
 import 'dart:math' as math;
 import 'dart:ui' show Offset;
 
+import 'package:flutter/foundation.dart' show immutable;
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 
@@ -78,6 +80,7 @@ Map<String, String> keyIdsAfter(String rowId, List<BridgeKeyframe> rowKeys,
 }
 
 List<BridgeKeyframe> keysOf(BridgeScalar scalar) => switch (scalar) {
+      BridgeScalar_Layered(:final field0) => keysOf(field0),
       BridgeScalar_Keyframed(:final field0) => field0,
       BridgeScalar_Static() => const [],
       BridgeScalar_Expression() => const [],
@@ -152,7 +155,7 @@ class CubicSpan {
   double valueAt(double t) => _bezier(y, solveU(t));
 
   /// dv/dt at `t` — y′(u)/x′(u), floored so a 100%-influence handle reads as
-  /// "very fast" rather than infinite (anim.rs `speed_at`).
+  /// "very fast" rather than infinite.
   double speedAt(double t) {
     final u = solveU(t);
     final dx = _bezierDeriv(x, u);
@@ -263,21 +266,26 @@ BridgeSideInterp resolvedSide(List<BridgeKeyframe> keys, int index,
   };
 }
 
+int keyIndexAt(List<BridgeKeyframe> keys, double time, {bool after = false}) {
+  var lo = 0, hi = keys.length;
+  while (lo < hi) {
+    final mid = lo + ((hi - lo) >> 1);
+    final at = rationalSeconds(keys[mid].time);
+    if (at < time || (after && at == time)) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
 /// The span of a sorted key list holding `t` — the index of its first key, its
 /// two keys and their times. Callers have already handled `t` outside the
 /// keys, so a span always exists.
 (int, BridgeKeyframe, BridgeKeyframe, double, double) _spanAt(
     List<BridgeKeyframe> keys, double t) {
-  var idx = 0;
-  var hi = keys.length - 1;
-  while (hi - idx > 1) {
-    final mid = (idx + hi) >> 1;
-    if (t < rationalSeconds(keys[mid].time)) {
-      hi = mid;
-    } else {
-      idx = mid;
-    }
-  }
+  final idx = (keyIndexAt(keys, t, after: true) - 1).clamp(0, keys.length - 2);
   final a = keys[idx], b = keys[idx + 1];
   return (idx, a, b, rationalSeconds(a.time), rationalSeconds(b.time));
 }
@@ -328,6 +336,7 @@ double evaluateKeys(List<BridgeKeyframe> keys, double t) {
 }
 
 double evaluateScalar(BridgeScalar scalar, double t) => switch (scalar) {
+      final BridgeScalar_Layered stack => evaluateStack(stack,t),
       BridgeScalar_Static(:final field0) => field0,
       BridgeScalar_Keyframed(:final field0) => evaluateKeys(field0, t),
       // An expression has no curve to draw here: only the engine can run it,
@@ -347,7 +356,7 @@ bool dynamicAt(BridgeScalar scalar, double t) {
   return a.interpOut is BridgeSideInterp_Dynamic;
 }
 
-/// dv/dt at `t` seconds — the engine's `evaluate_speed`: 0 outside the keys
+/// dv/dt at `t` seconds, the slope of [evaluateKeys]: 0 outside the keys
 /// and across a hold span, the chord on a straight span, the exact derivative
 /// on a bezier one.
 double evaluateKeysSpeed(List<BridgeKeyframe> keys, double t) {
@@ -452,7 +461,7 @@ double? influenceForAcceleration(List<BridgeKeyframe> keys, int index,
       ? _keyAcceleration(chord, dt, s1, n, s2, r2, isOut: true)
       : _keyAcceleration(chord, dt, s1, r1, s2, n, isOut: false);
   final full = at(1);
-  if ((full * dt).abs() < 1e-12) return null;
+  if ((full * dt).abs() < 1e-6 * math.max(1, chord.abs())) return null;
   if ((isOut ? r2 : r1) > 1) return _influenceReaching(at, target);
   final squared = full / target;
   if (!(squared > 0)) return 1.0;
@@ -802,6 +811,170 @@ double sideSpeedAtKey(List<BridgeKeyframe> keys, int index,
   };
 }
 
+bool sameSpeed(double a, double b) =>
+    (a - b).abs() < math.max(1e-9, a.abs() * 1e-9);
+
+/// Far enough apart to draw as two points, so the key keeps the choice.
+double _nudged(double speed, [double by = 1e-8]) =>
+    speed + by * math.max(1, speed.abs());
+
+/// The speed's own rounding, as the acceleration it comes to at the key.
+double _accelerationSlack(List<BridgeKeyframe> keys, int index,
+    {required bool isOut}) {
+  final span = isOut ? index : index - 1;
+  if (!spanShapes(keys, span)) return 0;
+  final dt =
+      rationalSeconds(keys[span + 1].time) - rationalSeconds(keys[span].time);
+  final (b1, b2) = spanInfluences(sideInfluence(keys[span].interpOut),
+      sideInfluence(keys[span + 1].interpIn));
+  final b = isOut ? b1 : b2;
+  final speed = sideSpeedAtKey(keys, index, isOut: isOut).abs();
+  return dt <= 0 ? 0 : 1e-10 * math.max(1, speed) / (b * b * dt);
+}
+
+bool spanShapes(List<BridgeKeyframe> keys, int span) =>
+    span >= 0 &&
+    span + 1 < keys.length &&
+    keys[span].interpOut is! BridgeSideInterp_Hold &&
+    keys[span].interpOut is! BridgeSideInterp_Dynamic;
+
+bool sidesTogether(List<BridgeKeyframe> keys, int index,
+    {bool acceleration = false}) {
+  if (!spanShapes(keys, index - 1) || !spanShapes(keys, index)) return false;
+  return sidesLevel(keys, index, acceleration: acceleration);
+}
+
+bool sidesLevel(List<BridgeKeyframe> keys, int index,
+    {bool acceleration = false}) {
+  if (!acceleration) {
+    return sameSpeed(sideSpeedAtKey(keys, index, isOut: false),
+        sideSpeedAtKey(keys, index, isOut: true));
+  }
+  final into = sideAccelerationAtKey(keys, index, isOut: false);
+  final out = sideAccelerationAtKey(keys, index, isOut: true);
+  return (into - out).abs() <=
+      1e-6 * math.max(into.abs(), out.abs()) +
+          _accelerationSlack(keys, index, isOut: false) +
+          _accelerationSlack(keys, index, isOut: true);
+}
+
+BridgeKeyframe keyWithSidesApart(List<BridgeKeyframe> keys, int index,
+    {bool acceleration = false}) {
+  final ease = keyEaseOf(keys, index);
+  final turns = acceleration &&
+      sideAccelerationAtKey(keys, index, isOut: true).abs() > 1e-9;
+  final key = keys[index];
+  BridgeKeyframe apart(double speed, double influence) => BridgeKeyframe(
+        time: key.time,
+        value: key.value,
+        interpIn: key.interpIn,
+        interpOut: BridgeSideInterp.bezier(
+            BridgeBezierSide(speed: speed, influence: influence)),
+      );
+  bool parted(BridgeKeyframe key) => !sidesTogether(
+      [...keys]..[index] = key, index,
+      acceleration: acceleration);
+  final speed = ease.outSpeed!, influence = ease.outInfluence!;
+  if (turns) {
+    final eased = apart(speed, influence * (1 - 1e-5));
+    if (parted(eased)) return eased;
+  }
+  var by = 1e-8;
+  while (by < 1e-4 && !parted(apart(_nudged(speed, by), influence))) {
+    by *= 10;
+  }
+  return apart(_nudged(speed, by), influence);
+}
+
+BridgeKeyframe keyWithOneSpeed(List<BridgeKeyframe> keys, int index) {
+  final ease = keyEaseOf(keys, index);
+  final speed = (ease.inSpeed! + ease.outSpeed!) / 2;
+  return keyWithEase(
+      keys,
+      index,
+      KeyEase(
+          inSpeed: speed,
+          inInfluence: ease.inInfluence,
+          outSpeed: speed,
+          outInfluence: ease.outInfluence));
+}
+
+/// Two sides that turn the same way meet at their mean by influence. Two that
+/// turn opposite ways can only meet at one speed, where both turn as hard.
+BridgeKeyframe? keyWithOneAcceleration(List<BridgeKeyframe> keys, int index) {
+  if (!spanShapes(keys, index - 1) || !spanShapes(keys, index)) return null;
+  final into = sideAccelerationAtKey(keys, index, isOut: false);
+  final out = sideAccelerationAtKey(keys, index, isOut: true);
+  BridgeKeyframe? met;
+  if (into * out > 0) {
+    met = keyWithAcceleration(keys, index, (into + out) / 2);
+  } else {
+    final a = keys[index - 1], key = keys[index], b = keys[index + 1];
+    final before = rationalSeconds(key.time) - rationalSeconds(a.time);
+    final after = rationalSeconds(b.time) - rationalSeconds(key.time);
+    final (r1, into1) =
+        spanInfluences(sideInfluence(a.interpOut), sideInfluence(key.interpIn));
+    final (out2, r2) =
+        spanInfluences(sideInfluence(key.interpOut), sideInfluence(b.interpIn));
+    final w1 = 1 / (into1 * into1 * before), w2 = 1 / (out2 * out2 * after);
+    final s1 = sideSpeedAtKey(keys, index - 1, isOut: true);
+    final s2 = sideSpeedAtKey(keys, index + 1, isOut: false);
+    final shared = w2 * (1 - r2) + w1 * (1 - r1);
+    if (before <= 0 || after <= 0 || !shared.isFinite || shared < 1e-9) {
+      return null;
+    }
+    final speed = (w2 * ((b.value - key.value) / after - r2 * s2) +
+            w1 * ((key.value - a.value) / before - r1 * s1)) /
+        shared;
+    met = keyWithEase(
+        keys,
+        index,
+        KeyEase(
+            inSpeed: speed,
+            inInfluence: sideInfluence(key.interpIn),
+            outSpeed: speed,
+            outInfluence: sideInfluence(key.interpOut)));
+  }
+  if (met == null) return null;
+  final shaped = [...keys]..[index] = met;
+  return sidesTogether(shaped, index, acceleration: true) ? met : null;
+}
+
+/// The influence moves and the speed stays, as far as an influence can reach. A
+/// straight side has no influence to move, so its speed does.
+BridgeKeyframe? keyWithAcceleration(
+    List<BridgeKeyframe> keys, int index, double target,
+    {bool? isOut}) {
+  BridgeSideInterp? side(bool out, double target) {
+    final reach =
+        influenceForAcceleration(keys, index, isOut: out, target: target);
+    return reach == null
+        ? sideForAcceleration(keys, index, isOut: out, target: target)
+        : BridgeSideInterp.bezier(BridgeBezierSide(
+            speed: sideSpeedAtKey(keys, index, isOut: out), influence: reach));
+  }
+
+  BridgeKeyframe? shaped(double target) {
+    final into = isOut == true ? keys[index].interpIn : side(false, target);
+    final out = isOut == false ? keys[index].interpOut : side(true, target);
+    return into == null || out == null
+        ? null
+        : BridgeKeyframe(
+            time: keys[index].time,
+            value: keys[index].value,
+            interpIn: into,
+            interpOut: out);
+  }
+
+  final key = shaped(target);
+  if (key == null || isOut != null) return key;
+  final reached = [...keys]..[index] = key;
+  if (sidesLevel(reached, index, acceleration: true)) return key;
+  final into = sideAccelerationAtKey(reached, index, isOut: false);
+  final out = sideAccelerationAtKey(reached, index, isOut: true);
+  return shaped((into - target).abs() > (out - target).abs() ? into : out);
+}
+
 /// A side's influence, defaulting to ⅓ where the side is not a bezier —
 /// what a handle shows before its first drag. An automatic side keeps its own
 /// reach: the neighbours point the tangent, they do not lengthen it.
@@ -1086,32 +1259,40 @@ const double maxInfluence = 10.0;
 /// The same framing for the speed lens: every span side's speed at its keys,
 /// plus dense samples of the derivative (a bezier span's speed peaks between
 /// keys), padded 15% and always including 0 so the axis has its floor.
-(double, double) fitSpeedRange(List<List<BridgeKeyframe>> channels) =>
-    _fitRate(channels, sideSpeedAtKey, evaluateKeysSpeed);
+(double, double) fitSpeedRange(List<List<BridgeKeyframe>> channels,
+        {Iterable<double> samples = const [], (double,double)? window}) =>
+    _fitRate(channels, sideSpeedAtKey, evaluateKeysSpeed, samples,window);
 
 (double, double) fitAccelerationRange(List<List<BridgeKeyframe>> channels,
-        [(double, double)? window]) =>
-    _fitRate(channels, sideAccelerationAtKey, evaluateKeysAcceleration, window);
+        {Iterable<double> samples = const [], (double,double)? window}) =>
+    _fitRate(
+        channels, sideAccelerationAtKey, evaluateKeysAcceleration, samples,window);
 
 (double, double) _fitRate(
   List<List<BridgeKeyframe>> channels,
   double Function(List<BridgeKeyframe>, int, {required bool isOut}) atKey,
-  double Function(List<BridgeKeyframe>, double) along, [
-  (double, double)? window,
-]) {
-  final (w0, w1) = window ?? (double.negativeInfinity, double.infinity);
-  var lo = 0.0, hi = 0.0;
+  double Function(List<BridgeKeyframe>, double) along,
+  Iterable<double> samples,(double,double)? window,
+) {
+  final (w0,w1)=window??(double.negativeInfinity,double.infinity);
+  var lo = 0.0, hi = 0.0, fastest = 1.0;
   void grow(double v) {
     if (v < lo) lo = v;
     if (v > hi) hi = v;
   }
 
+  for (final v in samples) {
+    grow(v);
+  }
   for (final keys in channels) {
     for (var i = 0; i < keys.length; i++) {
       final t = rationalSeconds(keys[i].time);
       if (t < w0 || t > w1) continue;
-      grow(atKey(keys, i, isOut: true));
-      grow(atKey(keys, i, isOut: false));
+      for (final isOut in const [true, false]) {
+        grow(atKey(keys, i, isOut: isOut));
+        fastest =
+            math.max(fastest, sideSpeedAtKey(keys, i, isOut: isOut).abs());
+      }
     }
     if (keys.length >= 2) {
       final t0 = math.max(rationalSeconds(keys.first.time), w0);
@@ -1122,7 +1303,7 @@ const double maxInfluence = 10.0;
       }
     }
   }
-  final pad = ((hi - lo).abs() < 1e-9 ? 1.0 : hi - lo) * 0.15;
+  final pad = ((hi - lo).abs() < 1e-5 * fastest ? 1.0 : hi - lo) * 0.15;
   return (lo - pad, hi + pad);
 }
 
@@ -1166,7 +1347,8 @@ String easeToText(BridgeSideInterp side) => switch (side) {
             '(${_number(field0.speed)},${_number(field0.influence)})',
       BridgeSideInterp_Dynamic(:final field0) => '${field0.kind.name}'
           '(${_directionText[field0.direction]},'
-          '${_number(field0.amplitude)},${_number(field0.period)})',
+          '${_number(field0.amplitude)},${_number(field0.period)}'
+          '${field0.damping == 10 ? '' : ',${_number(field0.damping)}'})',
       _ => 'linear',
     };
 
@@ -1200,16 +1382,17 @@ BridgeSideInterp easeFromText(String text) {
     if (!cell.startsWith('${kind.name}(') || !cell.endsWith(')')) continue;
     final parts =
         cell.substring(kind.name.length + 1, cell.length - 1).split(',');
-    if (parts.length != 3) break;
+    if (parts.length != 3 && parts.length != 4) break;
     final direction = _directionText.entries
         .where((e) => e.value == parts[0])
         .firstOrNull
         ?.key;
     final amplitude = double.tryParse(parts[1]);
     final period = double.tryParse(parts[2]);
-    if (direction == null || amplitude == null || period == null) break;
+    final damping = parts.length == 4 ? double.tryParse(parts[3]) : 10.0;
+    if (direction == null || amplitude == null || period == null || damping == null || !damping.isFinite) break;
     return BridgeSideInterp.dynamic_(BridgeDynamicSide(
-        kind: kind, direction: direction, amplitude: amplitude, period: period));
+        kind: kind, direction: direction, amplitude: amplitude, period: period, damping: damping));
   }
   return const BridgeSideInterp.linear();
 }
@@ -1384,34 +1567,77 @@ const (double, double) envelopeDefaultRange = (-25.0, 125.0);
 /// is what makes its straight lines exactly straight (see [envelopeToKeys]).
 const double _chordInfluence = 1 / 3;
 
-/// The shape the speed takes between two envelope points, by Vegas's names.
-/// Fast changes most at the start, Slow most at the end, Smooth eases at
-/// both ends, Sharp at neither, and Hold keeps the first speed to the next
-/// point.
-enum SpeedCurve { linear, fast, slow, smooth, sharp, hold }
+/// The shape the speed takes between two envelope points: how far each point's
+/// handle reaches along the span, and the average share of the step from one
+/// speed to the next.
+///
+/// The named ones are Vegas's. Each has reaches of its own, which is how it is
+/// read back, so Fast, Slow and Hold sit just beside ⅓.
+@immutable
+class SpeedCurve {
+  final String name;
+  final double out, into, share;
 
-/// The influence each curve is written at, which is also how it is read back.
-/// Nothing else in a key can carry the choice, so each curve gets its own
-/// value. Fast, Slow and Hold sit just beside ⅓, where their speed is all but
-/// exactly the parabola (or flat line) the name promises.
-const Map<SpeedCurve, double> _curveInfluence = {
-  SpeedCurve.linear: _chordInfluence,
-  SpeedCurve.fast: 0.34,
-  SpeedCurve.slow: 0.35,
-  SpeedCurve.hold: 0.36,
-  SpeedCurve.smooth: 0.5,
-  SpeedCurve.sharp: 0.12,
-};
+  const SpeedCurve._(this.name, this.out, this.into, this.share);
 
-/// The curve a span is written in, read from the side leaving its first key.
-/// A side shaped some other way, in the Time lens, reads as Linear.
-SpeedCurve speedCurveOf(BridgeSideInterp side) {
-  if (side is! BridgeSideInterp_Bezier) return SpeedCurve.linear;
-  for (final MapEntry(:key, :value) in _curveInfluence.entries) {
-    if ((side.field0.influence - value).abs() < 0.002) return key;
+  static const linear =
+      SpeedCurve._('linear', _chordInfluence, _chordInfluence, 0.5);
+  static const fast = SpeedCurve._('fast', 0.34, 0.34, 2 / 3);
+  static const slow = SpeedCurve._('slow', 0.35, 0.35, 1 / 3);
+  static const hold = SpeedCurve._('hold', 0.36, 0.36, 0);
+  static const smooth = SpeedCurve._('smooth', 0.5, 0.5, 0.5);
+  static const sharp = SpeedCurve._('sharp', 0.12, 0.12, 0.5);
+  static const values = [linear, fast, slow, smooth, sharp, hold];
+
+  static SpeedCurve? _named(double out, double into) {
+    for (final curve in values) {
+      if ((out - curve.out).abs() < 0.002 && (into - curve.into).abs() < 0.002) {
+        return curve;
+      }
+    }
+    return (out - 0.6).abs() < 0.002 && (into - 0.6).abs() < 0.002
+        ? smooth
+        : null;
   }
-  if ((side.field0.influence - 0.6).abs() < 0.002) return SpeedCurve.smooth;
-  return SpeedCurve.linear;
+
+  /// The two reaches share the span and never pass each other, or the speed
+  /// would overshoot the two it runs between.
+  factory SpeedCurve._shaped(double out, double into, double lean) {
+    final share = into + lean.clamp(0.0, 1.0) * (1 - out - into);
+    final named = _named(out, into);
+    if (named != null && (named.share - share).abs() < 0.01) return named;
+    return SpeedCurve._(
+        'shaped', named == null ? out : out - 0.005, into, share);
+  }
+
+  bool get isShaped => name == 'shaped';
+
+  double get _lean {
+    final middle = 1 - out - into;
+    return middle < 1e-6 ? 0.5 : ((share - into) / middle).clamp(0.0, 1.0);
+  }
+
+  SpeedCurve withReach(double reach, {required bool isOut}) {
+    final to = reach.clamp(0.01, 0.99).toDouble();
+    final other = math.min(isOut ? into : out, 1 - to);
+    return isOut
+        ? SpeedCurve._shaped(to, other, _lean)
+        : SpeedCurve._shaped(other, to, _lean);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is SpeedCurve &&
+      other.name == name &&
+      other.out == out &&
+      other.into == into &&
+      other.share == share;
+
+  @override
+  int get hashCode => Object.hash(name, out, into, share);
+
+  @override
+  String toString() => 'SpeedCurve($name, $out, $into, $share)';
 }
 
 List<SpeedCurve> envelopeCurves(List<BridgeKeyframe> keys) => [
@@ -1421,8 +1647,24 @@ List<SpeedCurve> envelopeCurves(List<BridgeKeyframe> keys) => [
                     keys[i + 1].interpOut is BridgeSideInterp_Hold &&
                     _steady(keys, i)
             ? SpeedCurve.hold
-            : speedCurveOf(keys[i].interpOut),
+            : _curveOf(keys, i),
     ];
+
+SpeedCurve _curveOf(List<BridgeKeyframe> keys, int i) {
+  final a = keys[i], b = keys[i + 1];
+  if (a.interpOut is BridgeSideInterp_Dynamic) return SpeedCurve.linear;
+  var out = sideInfluence(a.interpOut), into = sideInfluence(b.interpIn);
+  if (SpeedCurve._named(out, into) case final named?) return named;
+  if (out + into > 1) (out, into) = (out / (out + into), into / (out + into));
+  final from = sideSpeedAtKey(keys, i, isOut: true);
+  final to = sideSpeedAtKey(keys, i + 1, isOut: false);
+  final dt = rationalSeconds(b.time) - rationalSeconds(a.time);
+  final middle = 1 - out - into;
+  final lean = dt <= 0 || middle < 1e-6 || (to - from).abs() < 1e-6
+      ? 0.5
+      : (((b.value - a.value) / dt - from) / (to - from) - into) / middle;
+  return SpeedCurve._shaped(out, into, lean);
+}
 
 bool _steady(List<BridgeKeyframe> keys, int i) {
   final (a, b) = (keys[i], keys[i + 1]);
@@ -1432,38 +1674,51 @@ bool _steady(List<BridgeKeyframe> keys, int i) {
       (sideSpeedAtKey(keys, i + 1, isOut: false) - chord).abs() < 1e-6;
 }
 
-/// How much of the step from one speed to the next a curve's span plays at,
-/// on average: the area under it. Fast is 2u − u², Slow u², Hold none of it.
-double _stepShare(SpeedCurve curve) => switch (curve) {
-      SpeedCurve.fast => 2 / 3,
-      SpeedCurve.slow => 1 / 3,
-      SpeedCurve.hold => 0,
-      _ => 0.5,
-    };
-
 /// The envelope's points for [keys]: the playback speed at each key, in per
 /// cent, where 100 is source rate and a negative value runs backwards.
 ///
-/// A key's two sides carry a speed each, and an envelope point is a key whose
-/// two agree ([envelopeToKeys] writes them that way). A channel shaped in the
-/// Time lens instead can disagree at a key; the point then reads the side
-/// facing *into* the clip — the outgoing speed, or the incoming one at the
-/// last key — because that is the speed the span it governs is played at.
+/// A key's two sides carry a speed each, and most envelope points are keys whose
+/// two agree. Where they do not, this is the speed leaving the point, or the one
+/// reaching it at the last key, and [envelopeArrivals] has the other.
 ///
 /// The last point after a Hold span arrives at the held speed, so its own
 /// is kept on its outgoing side, which plays nothing.
+double envelopeSpeedAtKey(List<BridgeKeyframe> keys, int i) =>
+    switch (keys[i].interpOut) {
+      BridgeSideInterp_Bezier(:final field0)
+          when i == keys.length - 1 &&
+              i > 0 &&
+              _curveOf(keys, i - 1) == SpeedCurve.hold =>
+        field0.speed,
+      _ => sideSpeedAtKey(keys, i, isOut: i < keys.length - 1),
+    } *
+    100;
+
 List<double> envelopeSpeeds(List<BridgeKeyframe> keys) => [
-      for (var i = 0; i < keys.length; i++)
-        switch (keys[i].interpOut) {
-          BridgeSideInterp_Bezier(:final field0)
-              when i == keys.length - 1 &&
-                  i > 0 &&
-                  speedCurveOf(keys[i - 1].interpOut) == SpeedCurve.hold =>
-            field0.speed,
-          _ => sideSpeedAtKey(keys, i, isOut: i < keys.length - 1),
-        } *
-            100,
+      for (var i = 0; i < keys.length; i++) envelopeSpeedAtKey(keys, i),
     ];
+
+/// The speed reaching each point: its own ([envelopeSpeeds]) unless its sides
+/// are apart. After a Hold it's its own too, as the point before sets the rest.
+List<double> envelopeArrivals(List<BridgeKeyframe> keys) {
+  final speeds = envelopeSpeeds(keys);
+  final curves = envelopeCurves(keys);
+  return [
+    for (var i = 0; i < keys.length; i++)
+      if (i == 0 || i == keys.length - 1 || curves[i - 1] == SpeedCurve.hold)
+        speeds[i]
+      else if (sideSpeedAtKey(keys, i, isOut: false) case final into
+          when !sameSpeed(into, speeds[i] / 100))
+        into * 100
+      else
+        speeds[i],
+  ];
+}
+
+bool envelopeApart(List<BridgeKeyframe> keys, int index) =>
+    index > 0 &&
+    index < keys.length - 1 &&
+    envelopeArrivals(keys)[index] != envelopeSpeeds(keys)[index];
 
 /// Keys carrying [speeds] (per cent, one per key), with the source positions
 /// re-integrated from them and the **first key pinned**.
@@ -1479,32 +1734,33 @@ List<double> envelopeSpeeds(List<BridgeKeyframe> keys) => [
 /// span. Setting a cubic's value change to exactly that, with its endpoint
 /// slopes at the two speeds and influence ⅓, makes the cubic's own derivative
 /// come out *exactly* that straight line — the u² term cancels. So the
-/// envelope is not a simplified view of the curve underneath; it is the same
-/// curve, read the other way round. (Substitute Δ/d = (m₀+m₁)/2 into a cubic
-/// Hermite's derivative and the quadratic coefficient is zero.) Fast and Slow
-/// move the area to two thirds and one third of the step, which leaves the
-/// parabola leaning the named way; Smooth and Sharp keep the half and lean
-/// on the influence instead.
+/// envelope is the same curve as the one underneath, read the other way round.
+/// Fast and Slow move the area to two thirds and one third of the step; Smooth
+/// and Sharp keep the half and lean on the influence instead.
 ///
-/// [curves], one per span, defaults to the curves [keys] are written in.
+/// [curves] and [arrivals] default to what [keys] have.
 List<BridgeKeyframe> envelopeToKeys(
     List<BridgeKeyframe> keys, List<double> speeds,
-    {List<SpeedCurve>? curves}) {
+    {List<SpeedCurve>? curves, List<double>? arrivals}) {
   if (keys.isEmpty || speeds.length != keys.length) return keys;
   final shapes = curves ?? envelopeCurves(keys);
   if (shapes.length != keys.length - 1) return keys;
+  final into = arrivals ??
+      (curves == null
+          ? _follow(keys, envelopeSpeeds(keys), envelopeArrivals(keys), speeds)
+          : speeds);
   // Every key's new source position first, so each side can be compared
   // against the chord of the span it governs.
   final values = <double>[keys.first.value];
   for (var i = 1; i < keys.length; i++) {
     final dt =
         rationalSeconds(keys[i].time) - rationalSeconds(keys[i - 1].time);
-    final from = speeds[i - 1], to = speeds[i];
+    final from = speeds[i - 1], to = into[i];
     // Non-positive only for keys sharing a time, which the editing ops
     // forbid; treated as no advance rather than as a reason to fail.
     values.add(dt > 0
         ? values[i - 1] +
-            (from + (to - from) * _stepShare(shapes[i - 1])) / 100 * dt
+            (from + (to - from) * shapes[i - 1].share) / 100 * dt
         : values[i - 1]);
   }
 
@@ -1517,8 +1773,8 @@ List<BridgeKeyframe> envelopeToKeys(
   BridgeSideInterp side(int s, {required bool isOut}) {
     final curve = shapes[s];
     // Hold arrives at the next point still at the speed it left with.
-    final at = isOut || curve == SpeedCurve.hold ? s : s + 1;
-    final speed = speeds[at] / 100;
+    final speed =
+        (isOut || curve == SpeedCurve.hold ? speeds[s] : into[s + 1]) / 100;
     if (curve == SpeedCurve.linear) {
       final dt =
           rationalSeconds(keys[s + 1].time) - rationalSeconds(keys[s].time);
@@ -1526,7 +1782,7 @@ List<BridgeKeyframe> envelopeToKeys(
       if ((speed - chord).abs() < 1e-9) return const BridgeSideInterp.linear();
     }
     return BridgeSideInterp.bezier(
-      BridgeBezierSide(speed: speed, influence: _curveInfluence[curve]!),
+      BridgeBezierSide(speed: speed, influence: isOut ? curve.out : curve.into),
     );
   }
 
@@ -1550,6 +1806,13 @@ List<BridgeKeyframe> envelopeToKeys(
   ];
 }
 
+List<double> _follow(List<BridgeKeyframe> keys, List<double> were,
+        List<double> into, List<double> speeds) =>
+    [
+      for (var i = 0; i < keys.length; i++)
+        into[i] == were[i] ? speeds[i] : into[i],
+    ];
+
 /// [source]'s speed line laid onto a clip [seconds] long that plays from
 /// [lowest] on, or back to it: every point at the same share of the length, keeping its
 /// speed and the curve after it. [timeAt] rounds a clip time the way the
@@ -1565,13 +1828,16 @@ List<BridgeKeyframe> envelopeStretchedOnto(
   final length = rationalSeconds(source.last.time) - from;
   if (length <= 0) return const [];
   final speeds = envelopeSpeeds(source);
+  final arrivals = envelopeArrivals(source);
   final curves = envelopeCurves(source);
   final keys = <BridgeKeyframe>[];
   final kept = <double>[];
+  final into = <double>[];
   final shapes = <SpeedCurve>[];
   for (var i = 0; i < source.length; i++) {
     final time = timeAt(
-        (rationalSeconds(source[i].time) - from) / length * seconds);
+        (rationalSeconds(source[i].time) - from) / length * seconds +
+            math.min(from, 0));
     // A short clip can round two points onto one time. The later goes, but
     // never the clip's own end, which takes the place of the one before it.
     if (keys.isNotEmpty &&
@@ -1579,6 +1845,7 @@ List<BridgeKeyframe> envelopeStretchedOnto(
       if (i < source.length - 1 || keys.length < 2) continue;
       keys.removeLast();
       kept.removeLast();
+      into.removeLast();
       shapes.removeLast();
     }
     if (keys.isNotEmpty) shapes.add(curves[i - 1]);
@@ -1589,9 +1856,10 @@ List<BridgeKeyframe> envelopeStretchedOnto(
       interpOut: const BridgeSideInterp.linear(),
     ));
     kept.add(speeds[i]);
+    into.add(arrivals[i]);
   }
   if (keys.length < 2) return const [];
-  final laid = envelopeToKeys(keys, kept, curves: shapes);
+  final laid = envelopeToKeys(keys, kept, curves: shapes, arrivals: into);
   final back = laid.first.value - laid.last.value;
   if (back <= 0) return laid;
   return [
@@ -1611,6 +1879,7 @@ List<BridgeKeyframe> envelopeStretchedOnto(
 List<BridgeKeyframe> thinEnvelope(List<BridgeKeyframe> keys) {
   if (keys.length < 3) return keys;
   final speeds = envelopeSpeeds(keys);
+  final arrivals = envelopeArrivals(keys);
   final curves = envelopeCurves(keys);
   final keep = <int>[0];
   for (var i = 1; i < keys.length - 1; i++) {
@@ -1624,8 +1893,10 @@ List<BridgeKeyframe> thinEnvelope(List<BridgeKeyframe> keys) {
     var bent = !linear;
     for (var j = a + 1; j <= i && !bent; j++) {
       final f = t1 > t0 ? (rationalSeconds(keys[j].time) - t0) / (t1 - t0) : 0;
-      final straight = speeds[a] + (speeds[i + 1] - speeds[a]) * f;
-      bent = (speeds[j] - straight).abs() > 0.01;
+      final straight = speeds[a] + (arrivals[i + 1] - speeds[a]) * f;
+      bent = math.max((speeds[j] - straight).abs(),
+              (arrivals[j] - straight).abs()) >
+          0.01;
     }
     if (bent) keep.add(i);
   }
@@ -1635,6 +1906,7 @@ List<BridgeKeyframe> thinEnvelope(List<BridgeKeyframe> keys) {
     [for (final i in keep) keys[i]],
     [for (final i in keep) speeds[i]],
     curves: [for (var k = 0; k + 1 < keep.length; k++) curves[keep[k + 1] - 1]],
+    arrivals: [for (final i in keep) arrivals[i]],
   );
 }
 
@@ -1645,6 +1917,7 @@ List<BridgeKeyframe> envelopeWithout(List<BridgeKeyframe> keys, int index) =>
             [...keys]..removeAt(index),
             [...envelopeSpeeds(keys)]..removeAt(index),
             curves: [...envelopeCurves(keys)]..removeAt(index),
+            arrivals: envelopeArrivals(keys)..removeAt(index),
           );
 
 /// The speed of [keys] at [seconds], in per cent. Read just inside the two end
@@ -1660,14 +1933,18 @@ double envelopeSpeedAt(List<BridgeKeyframe> keys, double seconds) {
 
 /// One side of a key once time runs the other way. A curve that was climbing
 /// through the key is falling through it now, so a stored speed changes sign.
-BridgeSideInterp turnedSide(BridgeSideInterp side, {bool retime = false}) =>
+BridgeSideInterp turnedSide(BridgeSideInterp side, BridgeSideInterp? across,
+        {bool retime = false}) =>
     switch (side) {
       BridgeSideInterp_Bezier(:final field0) => BridgeSideInterp.bezier(
           BridgeBezierSide(
               speed: -field0.speed,
-              influence: switch (retime ? speedCurveOf(side) : null) {
-                SpeedCurve.fast => _curveInfluence[SpeedCurve.slow]!,
-                SpeedCurve.slow => _curveInfluence[SpeedCurve.fast]!,
+              influence: switch (retime
+                  ? SpeedCurve._named(
+                      field0.influence, sideInfluence(across ?? side))
+                  : null) {
+                SpeedCurve.fast => SpeedCurve.slow.out,
+                SpeedCurve.slow => SpeedCurve.fast.out,
                 _ => field0.influence,
               })),
       _ => side,
@@ -1680,13 +1957,13 @@ BridgeSideInterp turnedSide(BridgeSideInterp side, {bool retime = false}) =>
       switch (key.interpOut) {
         BridgeSideInterp_Dynamic() => after == null
             ? const BridgeSideInterp.linear()
-            : turnedSide(after.interpIn, retime: retime),
-        final side => turnedSide(side, retime: retime),
+            : turnedSide(after.interpIn, null, retime: retime),
+        final side => turnedSide(side, after?.interpIn, retime: retime),
       },
       switch (before?.interpOut) {
         BridgeSideInterp_Dynamic(:final field0) =>
           BridgeSideInterp.dynamic_(reversedDynamicSide(field0)),
-        _ => turnedSide(key.interpIn, retime: retime),
+        _ => turnedSide(key.interpIn, before?.interpOut, retime: retime),
       },
     );
 
@@ -1733,6 +2010,7 @@ List<BridgeKeyframe> rampEnvelope(
   final end = to.clamp(first, last);
   if (end <= start) return keys;
   final speeds = envelopeSpeeds(keys);
+  final arrivals = envelopeArrivals(keys);
   final curves = envelopeCurves(keys);
   // A span's curve is the one its starting point carries, and a point within
   // half a thousandth of the ramp's ends stands for it.
@@ -1741,7 +2019,9 @@ List<BridgeKeyframe> rampEnvelope(
   while (spanEnd + 2 < keys.length && at(keys[spanEnd + 1]) <= end + near) {
     spanEnd++;
   }
-  final here = envelopeSpeedAt(keys, start);
+  final standing = keys.indexWhere((k) => (at(k) - start).abs() <= near);
+  final here =
+      standing < 0 ? envelopeSpeedAt(keys, start) : speeds[standing];
   BridgeKeyframe plain(double seconds) => BridgeKeyframe(
         time: timeOf(seconds),
         value: 0,
@@ -1750,18 +2030,22 @@ List<BridgeKeyframe> rampEnvelope(
       );
   final outKeys = <BridgeKeyframe>[];
   final outSpeeds = <double>[];
+  final outArrivals = <double>[];
   final outCurves = <SpeedCurve>[];
-  void point(BridgeKeyframe key, double speed, SpeedCurve? next) {
+  void point(BridgeKeyframe key, double speed, SpeedCurve? next,
+      [double? into]) {
     outKeys.add(key);
     outSpeeds.add(speed);
+    outArrivals.add(into ?? speed);
     if (next != null) outCurves.add(next);
   }
 
   for (var i = 0; i < keys.length && at(keys[i]) < start - near; i++) {
-    point(keys[i], speeds[i], curves[i]);
+    point(keys[i], speeds[i], curves[i], arrivals[i]);
   }
   final startsOnFirst = start <= first + near;
-  point(startsOnFirst ? keys.first : plain(start), here, curve);
+  point(startsOnFirst ? keys.first : plain(start), here, curve,
+      standing < 0 ? null : arrivals[standing]);
   final after = [
     for (var i = 1; i + 1 < keys.length; i++)
       if (at(keys[i]) > end + near) i,
@@ -1772,11 +2056,12 @@ List<BridgeKeyframe> rampEnvelope(
     point(plain(end), percent, after.isEmpty ? SpeedCurve.linear : curves[spanEnd]);
     for (var i = 0; i < after.length; i++) {
       final k = after[i];
-      point(keys[k], speeds[k], curves[k]);
+      point(keys[k], speeds[k], curves[k], arrivals[k]);
     }
     point(keys.last, after.isEmpty ? percent : speeds.last, null);
   }
-  return envelopeToKeys(outKeys, outSpeeds, curves: outCurves);
+  return envelopeToKeys(outKeys, outSpeeds,
+      curves: outCurves, arrivals: outArrivals);
 }
 
 /// [keys] back to one straight run at 100%, from the first key's moment to the
@@ -1796,8 +2081,36 @@ List<BridgeKeyframe> resetEnvelope(List<BridgeKeyframe> keys) {
 List<BridgeKeyframe> setEnvelopeCurve(
     List<BridgeKeyframe> keys, int span, SpeedCurve curve) {
   if (span < 0 || span + 1 >= keys.length) return keys;
+  final arrivals = envelopeArrivals(keys);
   final curves = envelopeCurves(keys)..[span] = curve;
-  return envelopeToKeys(keys, envelopeSpeeds(keys), curves: curves);
+  return envelopeToKeys(keys, envelopeSpeeds(keys),
+      curves: curves, arrivals: arrivals);
+}
+
+List<BridgeKeyframe> setEnvelopeReach(
+    List<BridgeKeyframe> keys, int index, double reach,
+    {required bool isOut}) {
+  final span = isOut ? index : index - 1;
+  if (span < 0 || span + 1 >= keys.length) return keys;
+  return setEnvelopeCurve(keys, span,
+      envelopeCurves(keys)[span].withReach(reach, isOut: isOut));
+}
+
+List<BridgeKeyframe> setEnvelopeApart(
+    List<BridgeKeyframe> keys, int index, bool apart) {
+  if (index <= 0 ||
+      index >= keys.length - 1 ||
+      apart == envelopeApart(keys, index)) {
+    return keys;
+  }
+  final speeds = envelopeSpeeds(keys);
+  final arrivals = envelopeArrivals(keys);
+  if (apart) {
+    speeds[index] = _nudged(speeds[index] / 100) * 100;
+  } else {
+    speeds[index] = arrivals[index] = (speeds[index] + arrivals[index]) / 2;
+  }
+  return envelopeToKeys(keys, speeds, arrivals: arrivals);
 }
 
 /// [keys] with the envelope point at [index] moved to [time], keeping the
@@ -1812,6 +2125,7 @@ List<BridgeKeyframe> moveEnvelopePoint(
     List<BridgeKeyframe> keys, int index, BridgeRational time) {
   if (index < 0 || index >= keys.length) return keys;
   final speeds = envelopeSpeeds(keys);
+  final arrivals = envelopeArrivals(keys);
   final moved = [
     for (var i = 0; i < keys.length; i++)
       if (i == index)
@@ -1824,12 +2138,12 @@ List<BridgeKeyframe> moveEnvelopePoint(
       else
         keys[i],
   ];
-  return envelopeToKeys(moved, speeds, curves: envelopeCurves(keys));
+  return envelopeToKeys(moved, speeds,
+      curves: envelopeCurves(keys), arrivals: arrivals);
 }
 
 /// [keys] with a point at [seconds] playing at [percent]: the point there, or
-/// a new one splitting the span it lands in, both halves keeping that span's
-/// curve. The other points keep their speeds.
+/// a new one splitting the span it lands in. The other points keep their speeds.
 List<BridgeKeyframe> envelopeWithSpeedAt(List<BridgeKeyframe> keys,
     double seconds, double percent, BridgeRational Function(double) timeOf) {
   if (keys.length < 2) return keys;
@@ -1839,28 +2153,74 @@ List<BridgeKeyframe> envelopeWithSpeedAt(List<BridgeKeyframe> keys,
   if (hit >= 0) return setEnvelopeSpeed(keys, hit, percent);
   if (seconds <= at(keys.first) || seconds >= at(keys.last)) return keys;
   final index = keys.indexWhere((k) => at(k) > seconds);
-  final speeds = envelopeSpeeds(keys)
-    ..insert(index, envelopeSpeedAt(keys, seconds))
-    ..[index] = percent;
+  return setEnvelopeSpeed(
+      envelopeWithPoint(keys, timeOf(seconds)), index, percent);
+}
+
+/// A span shaped by its handles is cut in two where the point goes. In one with
+/// a name, both halves keep the name.
+List<BridgeKeyframe> envelopeWithPoint(
+    List<BridgeKeyframe> keys, BridgeRational time) {
+  if (keys.length < 2) return keys;
+  final seconds = rationalSeconds(time);
+  final found = keys.indexWhere((k) => rationalSeconds(k.time) > seconds);
+  final index = found < 0 ? keys.length : found;
+  final inside = index > 0 && index < keys.length;
   final curves = envelopeCurves(keys);
-  curves.insert(index, curves[index - 1]);
-  final split = [...keys]..insert(
-      index,
-      BridgeKeyframe(
-        time: timeOf(seconds),
-        value: 0,
-        interpIn: const BridgeSideInterp.linear(),
-        interpOut: const BridgeSideInterp.linear(),
-      ));
-  return envelopeToKeys(split, speeds, curves: curves);
+  if (inside && curves[index - 1].isShaped) {
+    final cubic = _shapedSpan(keys, index - 1);
+    final cut = cubic == null ? null : _splitSpan(keys, index - 1, cubic, time);
+    if (cut != null) {
+      return [...keys]
+        ..[index - 1] = cut.$1
+        ..[index] = cut.$3
+        ..insert(index, cut.$2);
+    }
+  }
+  final speeds = envelopeSpeeds(keys);
+  final planted = inside
+      ? evaluateKeysSpeed(keys, seconds) * 100
+      : index == 0
+          ? speeds.first
+          : speeds.last;
+  return envelopeToKeys(
+    [...keys]..insert(
+        index,
+        BridgeKeyframe(
+          time: time,
+          value: 0,
+          interpIn: const BridgeSideInterp.linear(),
+          interpOut: const BridgeSideInterp.linear(),
+        )),
+    [...speeds]..insert(index, planted),
+    curves: [...curves]..insert(
+        inside ? index : math.min(index, curves.length),
+        inside ? curves[index - 1] : SpeedCurve.linear),
+    arrivals: envelopeArrivals(keys)..insert(index, planted),
+  );
 }
 
 List<BridgeKeyframe> setEnvelopeSpeed(
-    List<BridgeKeyframe> keys, int index, double percent) {
+    List<BridgeKeyframe> keys, int index, double percent,
+    {bool? isOut}) {
   if (index < 0 || index >= keys.length) return keys;
   final speeds = envelopeSpeeds(keys);
-  speeds[index] = percent;
-  return envelopeToKeys(keys, speeds);
+  final arrivals = envelopeArrivals(keys);
+  if (isOut != false) speeds[index] = percent;
+  if (isOut != true) arrivals[index] = percent;
+  return envelopeToKeys(keys, speeds, arrivals: arrivals);
+}
+
+List<BridgeKeyframe> envelopeWithSpanMoved(
+    List<BridgeKeyframe> keys, int span, double by) {
+  if (span < 0 || span + 1 >= keys.length) return keys;
+  final speeds = envelopeSpeeds(keys);
+  final arrivals = envelopeArrivals(keys);
+  if (arrivals[span] == speeds[span]) arrivals[span] += by;
+  speeds[span] += by;
+  if (arrivals[span + 1] == speeds[span + 1]) speeds[span + 1] += by;
+  arrivals[span + 1] += by;
+  return envelopeToKeys(keys, speeds, arrivals: arrivals);
 }
 
 /// The framing for an envelope: [envelopeDefaultRange], grown to hold every
@@ -1870,7 +2230,7 @@ List<BridgeKeyframe> setEnvelopeSpeed(
 (double, double) fitEnvelopeRange(List<List<BridgeKeyframe>> channels) {
   var (lo, hi) = envelopeDefaultRange;
   for (final keys in channels) {
-    for (final v in envelopeSpeeds(keys)) {
+    for (final v in [...envelopeSpeeds(keys), ...envelopeArrivals(keys)]) {
       if (v < lo) lo = v;
       if (v > hi) hi = v;
     }
@@ -1881,17 +2241,6 @@ List<BridgeKeyframe> setEnvelopeSpeed(
   final pad = (hi - lo) * 0.08;
   return (lo < dlo ? lo - pad : dlo, hi > dhi ? hi + pad : dhi);
 }
-
-/// The speed, in per cent, at which footage shows every one of its frames
-/// once: the comp's rate over the footage's, so 300 fps footage in a 24 fps
-/// comp is 8. Below it frames repeat, above it frames are skipped.
-///
-/// Null unless the footage is the faster of the two. Rates half a per cent
-/// apart count as the same, so 24 against 23.976 draws no guide beside 100%.
-double? everyFrameSpeed(double compFps, double footageFps) =>
-    compFps > 0 && footageFps > compFps * 1.005
-        ? compFps / footageFps * 100
-        : null;
 
 /// How near the every-frame guide a dragged point has to come to land on it,
 /// in pixels.
@@ -2007,7 +2356,7 @@ BridgeSideInterp inheritedSide(BridgeSideInterp? facing) => switch (facing) {
 List<BridgeKeyframe> rowKeysOf(Iterable<BridgeScalar> axes) {
   final keyed = [
     for (final axis in axes)
-      if (axis case BridgeScalar_Keyframed(:final field0)) field0,
+      if (axis.baseCurve case BridgeScalar_Keyframed(:final field0)) field0,
   ];
   if (keyed.isEmpty) return const [];
   final lead = keyed.first;
@@ -2217,8 +2566,8 @@ List<BridgeKeyframe> keysWithKeyOnCurve(
     BridgeKeyframe(
       time: time,
       value: mid.dy,
-      interpIn: side(slope(l2, mid), (mid.dx - l2.dx) / left),
-      interpOut: side(slope(mid, r1), (r1.dx - mid.dx) / right),
+      interpIn: side(slope(l2, r1), (mid.dx - l2.dx) / left),
+      interpOut: side(slope(l2, r1), (r1.dx - mid.dx) / right),
     ),
     BridgeKeyframe(
       time: b.time,
@@ -2263,3 +2612,8 @@ BridgeKeyframe keyframeAmong(
         : inheritedSide(after?.interpIn ?? carried),
   );
 }
+
+double? everyFrameSpeed(double compFps, double footageFps) =>
+    compFps > 0 && footageFps > compFps * 1.005
+        ? compFps / footageFps * 100
+        : null;

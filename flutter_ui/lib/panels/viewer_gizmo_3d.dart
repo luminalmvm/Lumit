@@ -568,11 +568,12 @@ class Gizmo3d {
 
   /// The part under [point]: a ring with the Rotation tool, otherwise a
   /// square before an arrow, as the squares sit between the arrows.
-  GizmoPick? pick(Offset point, {required bool turning}) {
+  GizmoPick? pick(Offset point, {required bool turning, int? only}) {
     GizmoPick? best;
     var nearest = gizmoReach;
     if (turning) {
       for (var i = 0; i < 3; i++) {
+        if (only != null && i != only) continue;
         for (final run in rings[i]) {
           for (var k = 0; k + 1 < run.length; k++) {
             final d = _toSegment(point, run[k], run[k + 1]);
@@ -829,6 +830,7 @@ void paintGizmo3d(
   GizmoPick? hot,
   GizmoPick? held,
   Color? tint,
+  int? only,
 }) {
   Color colourOf(int i) => tint ?? gizmoAxisColours[i];
   bool shows(GizmoKind kind, int axis) =>
@@ -845,7 +847,7 @@ void paintGizmo3d(
 
   if (turning) {
     for (var i = 0; i < 3; i++) {
-      if (!shows(GizmoKind.ring, i)) continue;
+      if (!shows(GizmoKind.ring, i) || (only != null && i != only)) continue;
       final width = lit(GizmoKind.ring, i) ? 3.0 : 1.6;
       for (final run in gizmo.rings[i]) {
         final path = Path()..addPolygon(run, false);

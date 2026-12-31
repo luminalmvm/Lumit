@@ -1,6 +1,5 @@
-// Installing an extension from a folder or a `.lfx` package: read what it
-// asks to be allowed, and agree or not. Nothing is copied before the person
-// agrees. Making a package lives here too.
+// Installing an extension from a `.lfx` package: read what it asks to be
+// allowed, and agree or not. Nothing is unpacked before the person agrees.
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -8,7 +7,6 @@ import 'package:lumit_flutter/src/rust/api/extensions.dart';
 
 import '../l10n/strings.dart';
 import '../state/extensions.dart';
-import '../state/file_dialogs.dart';
 import '../widgets/controls.dart';
 import 'dialog_frame.dart';
 
@@ -34,32 +32,6 @@ String extensionOutcomeText(BridgeExtensionOutcome outcome) =>
       BridgeExtensionOutcome_Failed() => l10n.extensionFailed,
     };
 
-Future<void> installExtensionFromFolder(
-    BuildContext context, LumitState app, ExtensionService service) async {
-  final folder = await pickFolder();
-  if (folder == null || !context.mounted) return;
-  final read = await service.inspect(folder);
-  if (!context.mounted) return;
-  if (read is! BridgeExtensionOutcome_Ready) {
-    return app.postNotice(extensionOutcomeText(read), error: true);
-  }
-  final agreed = await showLumitModal<bool>(
-    context: context,
-    id: 'extension-install',
-    builder: (close) =>
-        _InstallQuestion(extension: read.extension_, onChoose: close),
-  );
-  if (agreed != true) return;
-  _say(app, await service.install(folder));
-}
-
-Future<void> installExtensionFromPackage(
-    BuildContext context, LumitState app, ExtensionService service) async {
-  final path = await pickExtensionPackage();
-  if (path == null || !context.mounted) return;
-  await installExtensionPackage(context, app, service, path);
-}
-
 Future<void> installExtensionPackage(BuildContext context, LumitState app,
     ExtensionService service, String path) async {
   final read = await service.inspectPackage(path);
@@ -67,24 +39,15 @@ Future<void> installExtensionPackage(BuildContext context, LumitState app,
   if (read is! BridgeExtensionOutcome_Ready) {
     return app.postNotice(extensionOutcomeText(read), error: true);
   }
-  final own = service.scanFolders.own;
-  final into = ValueNotifier<String?>(own);
   final agreed = await showLumitModal<bool>(
     context: context,
+    ofProject: false,
     id: 'extension-install',
-    builder: (close) => _InstallQuestion(
-        extension: read.extension_, into: into, onChoose: close),
+    builder: (close) =>
+        _InstallQuestion(extension: read.extension_, onChoose: close),
   );
-  final folder = into.value;
-  into.dispose();
   if (agreed != true) return;
-  _say(
-      app,
-      await service.installPackage(path,
-          folder: folder == own ? null : folder));
-}
-
-void _say(LumitState app, BridgeExtensionOutcome outcome) {
+  final outcome = await service.installPackage(path);
   if (outcome case BridgeExtensionOutcome_Ready(extension_: final extension)) {
     app.postNotice(
         extension.panel
@@ -96,35 +59,11 @@ void _say(LumitState app, BridgeExtensionOutcome outcome) {
   }
 }
 
-Future<void> makeExtensionPackage(
-    LumitState app, ExtensionService service) async {
-  final folder = await pickFolder();
-  if (folder == null) return;
-  final read = await service.inspect(folder);
-  if (read is! BridgeExtensionOutcome_Ready) {
-    return app.postNotice(extensionOutcomeText(read), error: true);
-  }
-  final out =
-      await pickExtensionPackageSaveLocation('${read.extension_.id}.lfx');
-  if (out == null) return;
-  final outcome = await service.makePackage(folder, out);
-  if (outcome case BridgeExtensionOutcome_Ready(extension_: final extension)) {
-    app.postNotice(l10n.extensionPackageMade(extension.name), done: true);
-  } else {
-    app.postNotice(extensionOutcomeText(outcome), error: true);
-  }
-}
-
 class _InstallQuestion extends StatelessWidget {
   final BridgeExtension extension;
   final ValueChanged<bool?> onChoose;
 
-  /// Where a package goes, which the person may change. Null for a folder
-  /// install, which always goes into Lumit's own folder.
-  final ValueNotifier<String?>? into;
-
-  const _InstallQuestion(
-      {required this.extension, required this.onChoose, this.into});
+  const _InstallQuestion({required this.extension, required this.onChoose});
 
   @override
   Widget build(BuildContext context) {
@@ -179,32 +118,6 @@ class _InstallQuestion extends StatelessWidget {
                   point(l10n.extensionCanHosts(extension.hosts.join(', '))),
                 if (extension.panel) point(l10n.extensionCanPanel),
               ]),
-              if (into case final into?)
-                ValueListenableBuilder<String?>(
-                  valueListenable: into,
-                  builder: (context, folder, _) =>
-                      dialogGroup(t, l10n.extensionInstallsTo, [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(folder ?? '',
-                              key: const ValueKey('extension-install-folder'),
-                              style: t.small),
-                        ),
-                        const SizedBox(width: 8),
-                        HouseButton(
-                          key: const ValueKey('extension-install-change'),
-                          small: true,
-                          onPressed: () async {
-                            final picked = await pickFolder();
-                            if (picked != null) into.value = picked;
-                          },
-                          child: Text(l10n.changeEllipsis, style: t.small),
-                        ),
-                      ],
-                    ),
-                  ]),
-                ),
             ],
           ),
         ),

@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -10,7 +13,9 @@ import 'package:lumit_flutter/panels/text_animator_rows_frb.dart'
     show freshTextAnimator;
 import 'package:lumit_flutter/panels/text_animator_tools.dart'
     show writeTextAnimatorList;
+import 'package:lumit_flutter/panels/timeline_drop.dart';
 import 'package:lumit_flutter/panels/viewer_anchor.dart';
+import 'package:lumit_flutter/panels/viewer_item_drop.dart';
 import 'package:lumit_flutter/panels/viewer_gizmo.dart';
 import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
 import 'package:lumit_flutter/panels/viewer_puppet.dart';
@@ -20,8 +25,10 @@ import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:lumit_flutter/src/rust/api/text_keys.dart';
 import 'package:lumit_flutter/state/dock.dart';
+import 'package:lumit_flutter/state/drag_payloads.dart';
 import 'package:lumit_flutter/state/text_documents.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
@@ -50,6 +57,9 @@ BridgeShapeItem _square() => BridgeShapeItem(
       gradientEndY: _still0,
       gradientStartOpacity: _still100,
       gradientEndOpacity: _still100,
+      gradientStartPosition: const BridgeScalar.static_(0),
+      gradientEndPosition: _still100,
+      gradientMidpoints: Float64List(0),
       gradientHighlight: _still0,
       gradientHighlightAngle: _still0,
       gradientStops: const [],
@@ -58,6 +68,7 @@ BridgeShapeItem _square() => BridgeShapeItem(
       hidden: false,
       fillHidden: false,
       strokeHidden: false,
+      keepWidth: false,
       pathKeys: const [],
     );
 
@@ -105,6 +116,142 @@ void main() {
       expect(a.dy, closeTo(b.dy, 0.05));
     }
 
+    Future<void> until(WidgetTester tester, bool Function() done) async {
+      for (var round = 0; round < 100 && !done(); round++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+      }
+      expect(done(), isTrue);
+    }
+
+    testWidgets('what is dropped lands in the box shown under the pointer',
+        (tester) async {
+      final dir = Directory.systemTemp.createTempSync('lumit_drop');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final p = withComp();
+      final model = File('${dir.path}/wall.obj')
+        ..writeAsStringSync('v 0 0 0\nv 2 0 0\nv 2 1 0\nv 0 1 0\nf 1 2 3 4\n');
+      final inner = p.state.project!.newComposition(name: 'Inner');
+      await mount(tester, p);
+      final target =
+          tester.widget<TimelineDropTarget>(find.byType(TimelineDropTarget));
+      final at = tester.getCenter(find.byType(TimelineDropTarget)) +
+          const Offset(30, 20);
+      final drags = <Object>[
+        CompDragData(inner, 'Inner'),
+        TimelineFiles([model.path]),
+      ];
+      for (final data in drags) {
+        target.onMove(DragTargetDetails(data: data, offset: at));
+        List<Rect> shown() {
+          final outline = tester
+              .widgetList<CustomPaint>(find.byType(CustomPaint))
+              .map((w) => w.foregroundPainter)
+              .whereType<ItemDropOutline>()
+              .single;
+          return outline.boxes.on(outline.space);
+        }
+
+        await until(tester, () => shown().isNotEmpty);
+        final box = shown().single;
+        final before = p.comp.getLayers().length;
+        target.onAcceptWithDetails(DragTargetDetails(data: data, offset: at));
+        expect(shown(), isEmpty);
+        await until(tester, () => p.comp.getLayers().length > before);
+        p.uiState.model.refresh();
+        await tester.pump();
+        final layer = p.comp.getLayers().firstWhere((l) =>
+            l.getInfo().name == (data is CompDragData ? 'Inner' : 'wall.obj'));
+        final outline = boxOf(tester, layer).outline;
+        near(outline[0], box.topLeft);
+        near(outline[2], box.bottomRight);
+      }
+
+      File picture(String name) => File('${dir.path}/$name')
+        ..writeAsBytesSync([...'P6\n4 2\n255\n'.codeUnits, ...List.filled(24, 9)]);
+      final notes = File('${dir.path}/notes.pdf')..writeAsStringSync('no');
+      final sizes = await tester.runAsync(() => p.comp.dropSizes(
+              items: const [],
+              paths: [
+                picture('wide.ppm').path,
+                notes.path,
+                '${dir.path}/gone.png',
+                dir.path,
+                model.path
+              ]));
+      expect(sizes, hasLength(2));
+      expect(sizes!.first, (4.0, 2.0));
+      p.comp.addCameraLayer();
+      final filmed = await tester.runAsync(
+          () => p.comp.dropSizes(items: const [], paths: [model.path]));
+      expect(filmed, isEmpty);
+
+      p.uiState.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+      await tester.pump();
+      final cut =
+          tester.widget<TimelineDropTarget>(find.byType(TimelineDropTarget));
+      cut.onMove(
+          DragTargetDetails(data: CompDragData(inner, 'Inner'), offset: at));
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 200)));
+      await tester.pump();
+      final outline = tester
+          .widgetList<CustomPaint>(find.byType(CustomPaint))
+          .map((w) => w.foregroundPainter)
+          .whereType<ItemDropOutline>()
+          .single;
+      expect(outline.boxes.on(outline.space), isEmpty);
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('a file dropped on what covers the Viewer stays off it',
+        (tester) async {
+      final dir = Directory.systemTemp.createTempSync('lumit_drop');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final p = withComp();
+      final picture = File('${dir.path}/wide.ppm')
+        ..writeAsBytesSync([...'P6\n4 2\n255\n'.codeUnits, ...List.filled(24, 9)]);
+      p.uiState.model.refresh();
+      await tester.pumpWidget(hostPanel(
+        child: const Stack(children: [
+          Positioned.fill(child: ViewerPanelFrb()),
+          Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 200,
+              child: ColoredBox(color: Color(0xff000000))),
+        ]),
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(700, 500),
+      ));
+      await tester.pump();
+      Future<void> send(String method, Object? args) => TestDefaultBinaryMessengerBinding
+          .instance.defaultBinaryMessenger
+          .handlePlatformMessage(
+              'desktop_drop',
+              const StandardMethodCodec()
+                  .encodeMethodCall(MethodCall(method, args)),
+              (_) {});
+      final view = tester.getRect(find.byType(ViewerPanelFrb));
+      Future<void> drop(double x) async {
+        await send('entered', [view.left + x, view.center.dy]);
+        await send('updated', [view.left + x, view.center.dy + 1]);
+        await send('performOperation', [picture.path]);
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 300)));
+        await tester.pump();
+      }
+
+      await drop(100);
+      expect(p.comp.getLayers(), isEmpty);
+      await drop(400);
+      await until(tester, () => p.comp.getLayers().isNotEmpty);
+      expect(p.comp.getLayers().single.getInfo().name, 'wide.ppm');
+    });
+
     testWidgets('a keyed shape takes its box and its children with it',
         (tester) async {
       final p = withComp();
@@ -129,13 +276,13 @@ void main() {
       near(boxOf(tester, child).corners.first, childWas.corners.first + by);
       for (final (x, seen) in [(1050.0, shape.internallayerId), (550.0, null)]) {
         expect(
-            layerAtCompPoint(p.uiState, p.comp, 60, Offset(x, 300))
+            layerAtCompPoint(p.uiState, p.comp, p.comp.getModel().layers, p.comp.getSettings(), 60, Offset(x, 300))
                 ?.layer
                 .internallayerId,
             seen);
       }
 
-      setPannedBehind(now, Offset.zero, comp: p.comp, frame: 60);
+      setPannedBehind(p.uiState, now, Offset.zero, comp: p.comp, frame: 60);
       p.uiState.model.refresh();
       await tester.pump();
       near(boxOf(tester, shape).corners.first, now.corners.first);
@@ -181,11 +328,17 @@ void main() {
 
       final map = boxOf(tester, shape).map;
       final stage = tester.getTopLeft(find.byType(ViewerGizmoLayer));
-      near(tester.getCenter(mark(ShapeValue.gradientStartX)),
-          stage + map.toScreen(50, 120));
+      Finder ring(int stop) => find.byKey(
+          ValueKey<String>('viewer-ramp-stop-$row/gradientStops/$stop'));
+      near(tester.getCenter(ring(0)), stage + map.toScreen(50, 120));
+      near(tester.getCenter(ring(1)), stage + map.toScreen(140, 60));
 
       Future<TestGesture> pull(ShapeValue end) async {
-        final hand = await tester.startGesture(tester.getCenter(mark(end)),
+        final way = tester.getCenter(ring(1)) - tester.getCenter(ring(0));
+        final (at, out) = end == ShapeValue.gradientEndX
+            ? (tester.getCenter(ring(1)), way)
+            : (tester.getCenter(ring(0)), -way);
+        final hand = await tester.startGesture(at + out / out.distance * 15,
             kind: PointerDeviceKind.mouse);
         for (var i = 0; i < 4; i++) {
           await hand.moveBy(const Offset(5, 3));
@@ -194,10 +347,10 @@ void main() {
         return hand;
       }
 
-      final from = tester.getCenter(mark(ShapeValue.gradientEndX));
+      final from = tester.getCenter(ring(1));
       final to = map.layerOf(map.toScreen(140, 60) + const Offset(20, 12));
       final hand = await pull(ShapeValue.gradientEndX);
-      near(tester.getCenter(mark(ShapeValue.gradientEndX)),
+      near(tester.getCenter(ring(1)),
           from + const Offset(20, 12));
       await hand.up();
       await tester.pumpAndSettle();
@@ -219,8 +372,7 @@ void main() {
       await dropped.up();
       await tester.pumpAndSettle();
       expect(now().gradientStartX, item.gradientStartX);
-      near(tester.getCenter(mark(ShapeValue.gradientStartX)),
-          stage + map.toScreen(50, 120));
+      near(tester.getCenter(ring(0)), stage + map.toScreen(50, 120));
 
       shape.setShapeContents(
           contents: shape.getShapeContents().withItem(
@@ -232,8 +384,86 @@ void main() {
           at: null);
       p.uiState.model.refresh();
       await tester.pump();
-      near(tester.getCenter(mark(ShapeValue.gradientStartX)),
-          stage + map.toScreen(30, 120));
+      near(tester.getCenter(ring(0)), stage + map.toScreen(30, 120));
+    });
+
+    testWidgets("a gradient's stops slide along its line, right to the ends",
+        (tester) async {
+      final p = withComp();
+      const at = BridgeScalar.static_;
+      final item = shapeItemWith(_square(),
+          gradient: 1,
+          gradientColour: _square().fill,
+          gradientStartX: at(420),
+          gradientStartY: at(220),
+          gradientEndX: at(580),
+          gradientEndY: at(300),
+          gradientStops: [
+            BridgeGradientStop(
+                position: at(40),
+                colour: _square().fill!,
+                opacity: at(100),
+                midpoint: 50),
+          ]);
+      final shape = p.comp.addShapeLayer(name: 'Square', contents: [item]);
+      final id = '${shape.internallayerId}/contents/${item.id}/gradientStops';
+      p.uiState.selectedProperties.value = [id];
+      await mount(tester, p);
+      BridgeShapeItem now() => shape.getShapeContents().items.single;
+      double place() =>
+          (now().gradientStops.single.position as BridgeScalar_Static).field0;
+      Offset ring(int stop) => tester.getCenter(
+          find.byKey(ValueKey<String>('viewer-ramp-stop-$id/$stop')));
+      final start = ring(0), end = ring(1);
+      near(ring(2), Offset.lerp(start, end, 0.4)!);
+
+      Future<TestGesture> pull(int stop, Offset to) async {
+        final from = ring(stop);
+        final hand = await tester.startGesture(from,
+            kind: PointerDeviceKind.mouse);
+        for (final k in [0.3, 0.6, 1.0]) {
+          await hand.moveTo(Offset.lerp(from, to, k)!);
+          await tester.pump();
+        }
+        return hand;
+      }
+
+      final hand = await pull(2, end + const Offset(30, 40));
+      near(ring(2), end);
+      expect(p.uiState.rampInHand.value?.ramp?.between.single.position, 100);
+      expect(place(), 40, reason: 'nothing is written while it slides');
+      await hand.up();
+      await tester.pumpAndSettle();
+      expect(place(), 100);
+      p.state.project!.undo();
+      expect(place(), 40, reason: 'one step to undo');
+      p.uiState.model.refresh();
+      await tester.pump();
+
+      final gone = await pull(2, start);
+      near(ring(2), start);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await gone.up();
+      await tester.pumpAndSettle();
+      expect(place(), 40);
+      near(ring(2), Offset.lerp(start, end, 0.4)!);
+
+      await (await pull(0, Offset.lerp(start, end, 0.25)!)).up();
+      await tester.pumpAndSettle();
+      expect((now().gradientStartPosition as BridgeScalar_Static).field0,
+          closeTo(25, 0.1));
+      expect(now().gradientStartX, item.gradientStartX,
+          reason: 'the line stays where it is');
+
+      shape.setShapeContents(
+          contents: shape
+              .getShapeContents()
+              .withItem(item.id, (was) => shapeItemWith(was, gradient: 4)),
+          at: null);
+      p.uiState.model.refresh();
+      await tester.pump();
+      expect(find.byKey(ValueKey<String>('viewer-ramp-stop-$id/0')),
+          findsNothing);
     });
 
     testWidgets('a widening outline keeps the box round the picture',
@@ -285,7 +515,7 @@ void main() {
       await mount(tester, p);
       final was = boxOf(tester, layer);
 
-      setPannedBehind(was, const Offset(10, 10), comp: p.comp, frame: 0);
+      setPannedBehind(p.uiState, was, const Offset(10, 10), comp: p.comp, frame: 0);
       p.uiState.model.refresh();
       await tester.pump();
       final now = boxOf(tester, layer);

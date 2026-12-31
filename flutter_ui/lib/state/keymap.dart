@@ -18,7 +18,8 @@
 import 'dart:io' hide Platform;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart' show PointerScrollEvent;
+import 'package:flutter/gestures.dart'
+    show GestureBinding, PointerScrollEvent, PointerSignalEvent;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show SingleActivator;
 import 'package:flutter_rust_bridge/flutter_rust_bridge.dart';
@@ -280,6 +281,13 @@ bool chordAnswers(String chord, ChordAsked asked) {
 double wheelDelta(PointerScrollEvent event) {
   final d = event.scrollDelta;
   return d.dy.abs() >= d.dx.abs() ? d.dy : d.dx;
+}
+
+void claimWheel(
+    PointerSignalEvent event, void Function(PointerScrollEvent) then) {
+  if (event is! PointerScrollEvent) return;
+  GestureBinding.instance.pointerSignalResolver
+      .register(event, (_) => then(event));
 }
 
 /// The live keymap: the table Settings → Keymap draws, and the lookup every
@@ -774,7 +782,11 @@ class KeymapState extends ChangeNotifier {
   Future<void> restore() async {
     final stored = _workspace?.keymapJson;
     if (stored == null || stored.isEmpty) {
-      await loadPreset(BridgeKeymapPreset.lumit);
+      if (_workspace?.earlierShortcuts == true) {
+        _adopt(await keymapLoadEarlier());
+      } else {
+        await loadPreset(BridgeKeymapPreset.lumit);
+      }
     } else {
       await fromJson(stored, set: _workspace?.keymapSet);
     }
@@ -786,7 +798,10 @@ class KeymapState extends ChangeNotifier {
   /// the store.
   Future<void> _restore() async {
     final stored = _workspace?.keymapJson;
-    if (stored == null || stored.isEmpty) return;
+    if (stored == null || stored.isEmpty) {
+      if (_workspace?.earlierShortcuts == true) await restore();
+      return;
+    }
     try {
       await keymapFromJson(json: stored);
       refresh();

@@ -21,13 +21,15 @@ pub(crate) fn feed_lights(
 ) -> Option<()> {
     // A box of smoke is read from its whole walk, whose rows and sources all feed
     // this name. Its layer may have no picture for the rest of this walk to notice.
-    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
-    for layer in &comp.layers {
+    let dressed = lumit_core::planes::dressed::at(doc, comp, t);
+    let (seen_doc, seen) = dressed.as_ref().map_or((doc, comp), |(d, c)| (d, c));
+    let clocks = lumit_core::group::retime::GroupClocks::new(seen);
+    for layer in &seen.layers {
         if let Some(e) = lumit_core::fx::effects::smoke::on_layer(layer) {
             let lt = clocks.local_time(layer, t);
             h.update(b"smoke/");
             h.update(&lumit_core::fx::effects::smoke::definition(
-                doc, comp, layer, e,
+                seen_doc, seen, layer, e,
             ));
             lumit_core::feed_json::feed_json(h, e);
             lumit_core::feed_json::feed_json(h, &layer.transform);
@@ -39,9 +41,9 @@ pub(crate) fn feed_lights(
             lumit_core::feed_json::feed_json(h, e);
             lumit_core::feed_json::feed_json(h, &layer.transform);
             feed_f64(h, layer.source_time_at(lt));
-            if let Some(map) = lumit_core::fx::effects::cloud::coverage_map(comp, layer, e) {
+            if let Some(map) = lumit_core::fx::effects::cloud::coverage_map(seen, layer, e) {
                 let mt = clocks.local_time(map, t);
-                feed_layer(h, doc, comp, map, t, mt, quality, stamper, visited)?;
+                feed_layer(h, seen_doc, seen, map, t, mt, quality, stamper, visited)?;
             }
         }
     }
@@ -154,7 +156,6 @@ pub(crate) fn feed_view_then(
     h: &mut blake3::Hasher,
     doc: &Arc<Document>,
     (comp, seen_at): (&Composition, f64),
-    (clocked, lit_at): (&Composition, f64),
     stamper: &dyn SourceStamper,
 ) {
     let moves = |l: &lumit_core::model::Layer| {
@@ -163,7 +164,21 @@ pub(crate) fn feed_view_then(
     if comp.layers.iter().any(moves) {
         h.update(b"view-then/");
         crate::feed_camera(h, doc, comp, seen_at, stamper);
-        feed_lighting(h, doc, clocked, lit_at, stamper);
+        feed_lighting(h, doc, comp, seen_at, stamper);
+    }
+    feed_shadow_sides(h, doc, comp, seen_at);
+}
+
+pub(crate) fn feed_shadow_sides(
+    h: &mut blake3::Hasher,
+    doc: &Arc<Document>,
+    comp: &Composition,
+    t: f64,
+) {
+    if let Some([layers, haze]) = lumit_core::shadow_size::sides(doc, comp, t) {
+        h.update(b"shadow-sides");
+        h.update(&layers.to_le_bytes());
+        h.update(&haze.to_le_bytes());
     }
 }
 

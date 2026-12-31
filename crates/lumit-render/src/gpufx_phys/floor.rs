@@ -10,11 +10,11 @@ use crate::sim::Source;
 
 type V = [f32; 3];
 
-fn dot(a: V, b: V) -> f32 {
+pub(super) fn dot(a: V, b: V) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-fn cross(a: V, b: V) -> V {
+pub(super) fn cross(a: V, b: V) -> V {
     [
         a[1] * b[2] - a[2] * b[1],
         a[2] * b[0] - a[0] * b[2],
@@ -22,7 +22,7 @@ fn cross(a: V, b: V) -> V {
     ]
 }
 
-fn add(a: V, b: V, k: f32) -> V {
+pub(super) fn add(a: V, b: V, k: f32) -> V {
     [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]
 }
 

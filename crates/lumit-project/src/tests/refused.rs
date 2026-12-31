@@ -82,39 +82,11 @@ fn a_project_entry_that_decompresses_without_end_is_refused() {
 /// picture delivered quietly is the failure this codebase refuses to ship.
 #[test]
 fn a_composition_no_picture_could_be_is_refused_rather_than_opened() {
-    fn comp_sized(width: u32, height: u32) -> lumit_core::model::Composition {
-        lumit_core::model::Composition {
-            graph: None,
-            master_volume_db: 0.0,
-            master_keys: None,
-            master_automation: Default::default(),
-            loudness_target: None,
-            lighting: Default::default(),
-            blending: Default::default(),
-            sound_mix: false,
-            groups: Vec::new(),
-            beat_grid: None,
-            id: Uuid::now_v7(),
-            name: "Comp 1".into(),
-            width,
-            height,
-            frame_rate: lumit_core::time::FrameRate::new(25, 1).unwrap(),
-            duration: lumit_core::time::Duration(lumit_core::time::Rational::new(10, 1).unwrap()),
-            background: lumit_core::model::LinearColour::BLACK,
-            work_area: None,
-            layers: Vec::new(),
-            markers: Vec::new(),
-            motion_blur: Default::default(),
-            extra: serde_json::Map::new(),
-        }
-    }
-
     let dir = tempfile::tempdir().unwrap();
     let saved = |w: u32, h: u32, name: &str| {
-        let mut doc = Document::default();
-        doc.items.push(lumit_core::model::ProjectItem::Composition(
-            comp_sized(w, h).into(),
-        ));
+        let (mut doc, comp) = one_comp_document(0);
+        let comp = doc.comp_mut(comp).unwrap();
+        (comp.width, comp.height) = (w, h);
         let at = dir.path().join(name);
         save(&doc, &at).unwrap();
         at

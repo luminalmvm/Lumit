@@ -1,5 +1,26 @@
 use super::*;
 
+fn seen_keys(property: &lumit_core::anim::Property) -> Vec<lumit_core::anim::Keyframe> {
+    let (times, laned) = lumit_core::anim::lanes::key_times(&[property]);
+    match property.animation.base() {
+        _ if laned => property.keys_at(&times),
+        lumit_core::anim::Animation::Keyframed(keys) => keys.clone(),
+        _ => Vec::new(),
+    }
+}
+
+fn differs(a: f64, b: f64) -> bool {
+    ((a - b) * 1e3).round() != 0.0
+}
+
+fn lent(side: lumit_core::anim::SideInterp) -> lumit_core::anim::SideInterp {
+    use lumit_core::anim::SideInterp;
+    match side {
+        SideInterp::Bezier { speed, .. } if speed != 0.0 => SideInterp::Linear,
+        other => other,
+    }
+}
+
 /// The edits that take `tr`'s Orientation from `from` to `to` at the moment
 /// of a reparent. A still one is written as it is; a keyed one has every key
 /// turned by the same turn, so its whole move comes along, with all three
@@ -17,22 +38,21 @@ pub(super) fn orientation_edits(
     const AXES: [P; 3] = [P::OrientationX, P::OrientationY, P::OrientationZ];
 
     // The f64 maths is exact well past a thousandth; past that it is noise.
-    let differs = |a: f64, b: f64| ((a - b) * 1e3).round() != 0.0;
     if !(differs(from.0, to.0) || differs(from.1, to.1) || differs(from.2, to.2)) {
         return Vec::new();
     }
-    let lanes = tr.orientation.each_ref().map(|p| match &p.animation {
-        Animation::Keyframed(keys) => keys.as_slice(),
-        _ => &[],
-    });
-    let mut times: Vec<_> = lanes.iter().copied().flatten().map(|k| k.time).collect();
+    let lanes = tr.orientation.each_ref().map(seen_keys);
+    let mut times: Vec<_> = lanes.iter().flatten().map(|k| k.time).collect();
     times.sort();
     times.dedup();
     if times.is_empty() {
         let to = [to.0, to.1, to.2];
         return (0..3)
             .filter(|&i| differs(tr.orientation[i].value_at(0.0), to[i]))
-            .map(|i| (AXES[i], Animation::Static(to[i])))
+            .map(|i| {
+                let to = Animation::Static(to[i]);
+                (AXES[i], tr.orientation[i].seen_as(to, 0.0))
+            })
             .collect();
     }
     let turned: Vec<_> = times
@@ -46,10 +66,6 @@ pub(super) fn orientation_edits(
         .collect();
     // A key an angle didn't have borrows another's ease, but not its speed,
     // which belonged to that one angle.
-    let borrowed = |side: SideInterp| match side {
-        SideInterp::Bezier { speed, .. } if speed != 0.0 => SideInterp::Linear,
-        other => other,
-    };
     (0..3)
         .map(|i| {
             let keys = times
@@ -63,7 +79,7 @@ pub(super) fn orientation_edits(
                             .iter()
                             .find_map(|lane| lane.iter().find(|k| k.time == time))
                             .map_or((SideInterp::Linear, SideInterp::Linear), |k| {
-                                (borrowed(k.interp_in), borrowed(k.interp_out))
+                                (lent(k.interp_in), lent(k.interp_out))
                             }),
                     };
                     Keyframe {
@@ -74,7 +90,10 @@ pub(super) fn orientation_edits(
                     }
                 })
                 .collect();
-            (AXES[i], Animation::Keyframed(keys))
+            (
+                AXES[i],
+                tr.orientation[i].seen_as(Animation::Keyframed(keys), 0.0),
+            )
         })
         .collect()
 }
@@ -131,7 +150,7 @@ pub(super) fn reparented_eye(
         .transform
         .orientation
         .iter()
-        .any(|p| matches!(p.animation, Animation::Expression(_)));
+        .any(|p| p.animation.has_expression());
     let mut props = vec![P::PositionX, P::PositionY, P::PositionZ];
     if reorient {
         props.extend([P::OrientationX, P::OrientationY, P::OrientationZ]);
@@ -142,15 +161,18 @@ pub(super) fn reparented_eye(
         props.extend([P::PoiX, P::PoiY, P::PoiZ]);
     }
     let ae_order = layer.transform.after_effects_order;
+    let read_o = |lt: f64| {
+        layer
+            .transform
+            .orientation_at(lt, &|p| p.value_at_with_context(lt, context.clone()))
+    };
     let carried = |lt: f64| {
         let at = |prop: P| {
             layer
                 .prop(prop)
                 .map_or(0.0, |p| p.value_at_with_context(lt, context.clone()))
         };
-        let o = layer
-            .transform
-            .orientation_at(lt, &|p| p.value_at_with_context(lt, context.clone()));
+        let o = read_o(lt);
         let rows = (at(P::RotationX), at(P::RotationY), at(P::Rotation));
         let eye = carry.carry(Eye {
             position: (at(P::PositionX), at(P::PositionY), at(P::PositionZ)),
@@ -168,18 +190,17 @@ pub(super) fn reparented_eye(
         [p.0, p.1, p.2, r.0, r.1, r.2, poi.0, poi.1, poi.2]
     };
     let slot = |prop: P| props.iter().position(|p| *p == prop).unwrap_or(0);
-    // The f64 maths is exact well past a thousandth; past that it is noise.
-    let differs = |a: f64, b: f64| ((a - b) * 1e3).round() != 0.0;
 
-    let keys = |property: &lumit_core::anim::Property| match &property.animation {
-        Animation::Keyframed(keys) => keys.clone(),
-        _ => Vec::new(),
+    let still = |property: &lumit_core::anim::Property| {
+        let keyed = property.animation.has_expression() || !seen_keys(property).is_empty();
+        let fixed = matches!(property.animation.base(), Animation::Static(_)) && !keyed;
+        fixed.then(|| property.value_at(0.0))
     };
     let times_of = |props: &[P]| {
         let mut times: Vec<_> = props
             .iter()
             .filter_map(|&p| layer.prop(p))
-            .flat_map(keys)
+            .flat_map(seen_keys)
             .map(|k| k.time)
             .collect();
         times.sort();
@@ -190,11 +211,6 @@ pub(super) fn reparented_eye(
     // stretched parent bends it, the Orientation keeps its own keys and a
     // still one stays still.
     let lt = lumit_core::time::layer_time(t_comp, layer.start_offset.0);
-    let read_o = |lt: f64| {
-        layer
-            .transform
-            .orientation_at(lt, &|p| p.value_at_with_context(lt, context.clone()))
-    };
     let (from, to) = {
         let v = carried(lt);
         (read_o(lt), (v[3], v[4], v[5]))
@@ -217,28 +233,41 @@ pub(super) fn reparented_eye(
         .filter(|p| !(alike && matches!(p, P::OrientationX | P::OrientationY | P::OrientationZ)))
         .filter_map(|&p| Some((p, layer.prop(p)?)))
         .collect();
-    let lanes: Vec<Vec<Keyframe>> = channels.iter().map(|(_, p)| keys(p)).collect();
+    let lanes: Vec<Vec<Keyframe>> = channels.iter().map(|(_, p)| seen_keys(p)).collect();
     let mut times: Vec<_> = lanes.iter().flatten().map(|k| k.time).collect();
     times.sort();
     times.dedup();
 
+    let now = carried(lt);
+    let laned = channels
+        .iter()
+        .any(|(_, p)| matches!(p.animation, Animation::Layered(_)));
+    for (prop, property) in &channels {
+        let (i, seen) = (
+            slot(*prop),
+            property.value_at_with_context(lt, context.clone()),
+        );
+        if property.animation.has_expression() && differs(seen, now[i]) {
+            let gain = match i {
+                0..=2 => carry.m[i][i],
+                6..=8 => carry.m[i - 6][i - 6],
+                _ => 1.0,
+            };
+            let animation = property.corrected(gain, now[i], lt, context);
+            edits.extend(animation.map(|a| (*prop, a)));
+        }
+    }
     if times.is_empty() {
-        let now = carried(lt);
         for (prop, property) in &channels {
-            if let Animation::Static(v) = property.animation {
-                if differs(v, now[slot(*prop)]) {
-                    edits.push((*prop, Animation::Static(now[slot(*prop)])));
+            if let Some(v) = still(property) {
+                let to = now[slot(*prop)];
+                if differs(v, to) {
+                    edits.push((*prop, property.seen_as(Animation::Static(to), lt)));
                 }
             }
         }
         return edits;
     }
-    // A key already here lends its ease, unless that ease carries a speed of
-    // its own that belonged to the one axis.
-    let side = |side: SideInterp| match side {
-        SideInterp::Bezier { speed, .. } if speed != 0.0 => SideInterp::Linear,
-        other => other,
-    };
     let holds = |lane: &[Keyframe], time| {
         lane.iter()
             .rev()
@@ -270,7 +299,7 @@ pub(super) fn reparented_eye(
     };
     let values: Vec<_> = times.iter().map(|time| carried(time.to_f64())).collect();
     for ((prop, property), lane) in channels.iter().zip(&lanes) {
-        if matches!(property.animation, Animation::Expression(_)) {
+        if property.animation.has_expression() {
             continue;
         }
         let i = slot(*prop);
@@ -284,13 +313,13 @@ pub(super) fn reparented_eye(
                 } else if let Some(ease) = pointed(i, time, |k| k.interp_out) {
                     ease
                 } else {
-                    match here.map(|k| side(k.interp_out)) {
+                    match here.map(|k| lent(k.interp_out)) {
                         Some(SideInterp::Hold) | None => SideInterp::Linear,
                         Some(other) => other,
                     }
                 };
                 let interp_in = pointed(i, time, |k| k.interp_in)
-                    .unwrap_or_else(|| here.map_or(SideInterp::Linear, |k| side(k.interp_in)));
+                    .unwrap_or_else(|| here.map_or(SideInterp::Linear, |k| lent(k.interp_in)));
                 Keyframe {
                     time,
                     value: v[i],
@@ -299,11 +328,11 @@ pub(super) fn reparented_eye(
                 }
             })
             .collect();
-        if let Animation::Static(v) = property.animation {
+        if let Some(v) = still(property) {
             let first = new.first().map_or(v, |k| k.value);
             if new.iter().all(|k| !differs(k.value, first)) {
                 if differs(first, v) {
-                    edits.push((*prop, Animation::Static(first)));
+                    edits.push((*prop, property.seen_as(Animation::Static(first), lt)));
                 }
                 continue;
             }
@@ -312,7 +341,12 @@ pub(super) fn reparented_eye(
             .iter()
             .all(|k| !differs(k.value, property.value_at(k.time.to_f64())));
         if !same {
-            edits.push((*prop, Animation::Keyframed(new)));
+            let animation = property.seen_as(Animation::Keyframed(new), lt);
+            let animation = match laned && !(3..6).contains(&i) {
+                true => animation.landed(now[i], lt),
+                false => animation,
+            };
+            edits.push((*prop, animation));
         }
     }
     edits
@@ -324,10 +358,10 @@ pub(super) fn reparented_eye(
 /// a scale, which goes by its own ratio.
 pub(super) fn made_up(
     property: &lumit_core::anim::Property,
-    from: f64,
-    to: f64,
+    (from, to): (f64, f64),
     turns: bool,
     gain: Option<f64>,
+    (lt, context): (f64, &Arc<ExpressionContext>),
 ) -> Option<lumit_core::anim::Animation> {
     use lumit_core::anim::Animation;
 
@@ -342,9 +376,13 @@ pub(super) fn made_up(
         return None;
     }
     let gain = gain.unwrap_or((from + delta) / from);
+    let to = from + delta;
     match &property.animation {
         Animation::Static(v) => Some(Animation::Static(v + delta)),
-        keyed => lumit_core::anim::remapped(keyed, gain, from + delta - gain * from),
+        laned if laned.has_expression() => property.corrected(gain, to, lt, context),
+        keyed => {
+            lumit_core::anim::remapped(keyed, gain, to - gain * from).map(|a| a.landed(to, lt))
+        }
     }
 }
 

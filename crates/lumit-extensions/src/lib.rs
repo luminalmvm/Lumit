@@ -139,6 +139,8 @@ pub struct ManifestEffect {
     /// Drawn over the composite below, with the layer it sits on as its shape.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub backdrop: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub same_read: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interface: Option<ManifestInterface>,
 }
@@ -201,6 +203,7 @@ pub(crate) fn lfx_effect(extension: &str, effect: &ManifestEffect, shader: Strin
             },
         }),
         backdrop: effect.backdrop,
+        same_read: effect.same_read,
         shader,
     }
 }
@@ -423,9 +426,8 @@ fn overridden() -> Option<PathBuf> {
     OVERRIDE.lock().ok().and_then(|over| over.clone())
 }
 
-/// Lumit's own extensions folder, where an install goes unless the person
-/// picks another: what [`with_dir`] was last given, else the platform's own
-/// folder.
+/// Lumit's own extensions folder, where an install goes: what [`with_dir`]
+/// was last given, else the platform's own folder.
 #[must_use]
 pub fn dir() -> Option<PathBuf> {
     overridden().or_else(lumit_project::extensions_dir)
@@ -494,25 +496,6 @@ pub fn dirs() -> Vec<PathBuf> {
         }
     }
     all
-}
-
-/// Add `folder` to the ones scanned. False when it is scanned already.
-///
-/// # Errors
-/// A folder given by a relative path, or preferences that would not save.
-pub fn add_dir(folder: &Path) -> Result<bool, ExtensionError> {
-    if !folder.is_absolute() {
-        return Err(invalid("an extensions folder is given by its full path"));
-    }
-    if dirs().iter().any(|dir| dir == folder) {
-        return Ok(false);
-    }
-    let mut prefs = lumit_project::plugins::PluginPrefs::load_default();
-    prefs.extension_folders.push(folder.to_path_buf());
-    prefs
-        .save_default()
-        .map_err(|why| ExtensionError::Io(std::io::Error::other(why)))?;
-    Ok(true)
 }
 
 /// Stop scanning a folder the person added. Nothing in it is deleted. False
@@ -596,14 +579,6 @@ fn read_manifest(folder: &Path) -> Result<Manifest, ExtensionError> {
     parse(&fs::read_to_string(file)?)
 }
 
-/// What the extension in `folder` says about itself, judged, for the person
-/// to read before they agree to it. Nothing is copied.
-pub fn inspect(folder: &Path) -> Result<Manifest, ExtensionError> {
-    let manifest = read_manifest(folder)?;
-    check_files(&manifest, &|path| file_size(&folder.join(path)))?;
-    Ok(manifest)
-}
-
 /// Every extension installed, by id, from every folder in [`dirs`]; the
 /// first of an id wins. A folder with no manifest that reads, or one whose
 /// manifest names another id, is not one and is not listed.
@@ -667,37 +642,6 @@ pub fn bundles(installed: &Installed) -> Vec<PathBuf> {
     bundles.into_iter().collect()
 }
 
-struct Room {
-    files: usize,
-    bytes: u64,
-}
-
-/// Copy the files under `from` to `to`. Links are not followed and not
-/// copied, so nothing outside the folder comes with it.
-fn copy_tree(from: &Path, to: &Path, depth: usize, room: &mut Room) -> Result<(), ExtensionError> {
-    if depth > MAX_DEPTH {
-        return Err(ExtensionError::TooLarge);
-    }
-    fs::create_dir_all(to)?;
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
-        let kind = entry.file_type()?;
-        let (source, target) = (entry.path(), to.join(entry.file_name()));
-        if kind.is_dir() {
-            copy_tree(&source, &target, depth + 1, room)?;
-        } else if kind.is_file() {
-            let size = entry.metadata()?.len();
-            if room.files == 0 || size > room.bytes {
-                return Err(ExtensionError::TooLarge);
-            }
-            room.files -= 1;
-            room.bytes -= size;
-            fs::copy(&source, &target)?;
-        }
-    }
-    Ok(())
-}
-
 static LET_GO: Mutex<Option<fn(&Path)>> = Mutex::new(None);
 
 pub fn before_files_go(f: fn(&Path)) {
@@ -751,38 +695,6 @@ fn put_in_place(
     done.map(|()| place)
 }
 
-/// Install the extension in `folder` into Lumit's own folder, over one of
-/// the same id if there is one. Its files are copied, so the folder can go
-/// afterwards.
-pub fn install(folder: &Path) -> Result<Installed, ExtensionError> {
-    let _slot = SLOT.try_lock().map_err(|_| ExtensionError::Busy)?;
-    let manifest = inspect(folder)?;
-    let dir = dir().ok_or(ExtensionError::NoFolder)?;
-    let place = dir.join(&manifest.id);
-    // Installing an extension from where it is installed would copy it over
-    // itself. It is there already.
-    let same = |a: &Path, b: &Path| fs::canonicalize(a).ok() == fs::canonicalize(b).ok();
-    if place.exists() && same(folder, &place) {
-        return Ok(Installed {
-            manifest,
-            path: place,
-            broken: false,
-        });
-    }
-    let mut room = Room {
-        files: MAX_FILES,
-        bytes: MAX_BYTES,
-    };
-    let path = put_in_place(&dir, &manifest.id, |built| {
-        copy_tree(folder, built, 0, &mut room)
-    })?;
-    Ok(Installed {
-        manifest,
-        path,
-        broken: false,
-    })
-}
-
 /// Remove the extension `id` and its folder. Only from Lumit's own folder:
 /// one found first in the machine's or an added folder is someone else's to
 /// remove, and is left as it is.
@@ -806,8 +718,9 @@ pub fn remove(id: &str) -> Result<(), ExtensionError> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
-    use super::package::{install_package, pack, read_package};
+    use super::package::{gather, install_package, read_package, write_zip};
     use super::*;
+    use std::io::Write;
 
     fn manifest(change: impl Fn(&mut serde_json::Value)) -> String {
         let mut value = serde_json::json!({
@@ -834,6 +747,12 @@ mod tests {
         value.to_string()
     }
 
+    fn zipped(folder: &Path, out: &Path) {
+        let mut files = Vec::new();
+        gather(folder, "", 0, &mut files, &mut 0).unwrap();
+        write_zip(folder, &files, out).unwrap();
+    }
+
     /// An extension can ask only for what this Lumit knows how to refuse,
     /// can name only pages and shaders inside its own folder and sites by
     /// name, and carries only effects this Lumit can draw. The Tape sample
@@ -841,8 +760,10 @@ mod tests {
     #[test]
     fn a_manifest_that_reaches_past_its_folder_is_refused() {
         let tape = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/extensions/tape");
+        let tape_manifest = read_manifest(&tape).unwrap();
+        check_files(&tape_manifest, &|path| file_size(&tape.join(path))).unwrap();
         let installed = Installed {
-            manifest: inspect(&tape).unwrap(),
+            manifest: tape_manifest,
             path: tape,
             broken: false,
         };
@@ -933,23 +854,25 @@ mod tests {
         fs::create_dir_all(source.join("ui")).unwrap();
         fs::create_dir_all(&store).unwrap();
         with_dir(Some(store.clone()));
+        let made = root.join("timer.lfx");
+        let install = || {
+            zipped(&source, &made);
+            install_package(&made)
+        };
 
-        assert!(matches!(
-            install(&source),
-            Err(ExtensionError::NotAnExtension)
-        ));
+        assert!(matches!(install(), Err(ExtensionError::NotAnExtension)));
         fs::write(source.join(MANIFEST_FILE), manifest(|_| {})).unwrap();
-        assert!(install(&source).is_err(), "the page is not there yet");
+        assert!(install().is_err(), "the page is not there yet");
         fs::write(source.join("ui/index.html"), "one").unwrap();
         fs::write(source.join("ui/tape.html"), "deck").unwrap();
-        assert!(install(&source).is_err(), "the shader is not there yet");
+        assert!(install().is_err(), "the shader is not there yet");
         fs::write(
             source.join("tape.wgsl"),
             "fn shade(uv: vec2<f32>) -> vec4<f32> {}",
         )
         .unwrap();
         fs::write(source.join("ui/old.js"), "old").unwrap();
-        let installed = install(&source).unwrap();
+        let installed = install().unwrap();
         assert_eq!(installed.path, store.join("timer"));
         assert_eq!(scan(), std::slice::from_ref(&installed));
         let carried = effects(&installed);
@@ -958,18 +881,70 @@ mod tests {
 
         fs::remove_file(source.join("ui/old.js")).unwrap();
         fs::write(source.join("ui/index.html"), "two").unwrap();
-        install(&source).unwrap();
+        install().unwrap();
         let page = store.join("timer/ui/index.html");
         assert_eq!(fs::read_to_string(page).unwrap(), "two");
         assert!(!store.join("timer/ui/old.js").exists());
 
-        let made = root.join("timer.lfx");
-        fs::write(source.join("ui/index.html"), "three").unwrap();
-        assert_eq!(pack(&source, &made).unwrap().id, "timer");
-        assert_eq!(read_package(&made).unwrap().id, "timer");
-        install_package(&made, None).unwrap();
-        let page = store.join("timer/ui/index.html");
-        assert_eq!(fs::read_to_string(page).unwrap(), "three");
+        // Zipped by hand: what is in the folder or the folder itself, on a
+        // Mac, with PowerShell, and with tar.
+        for (page, top) in [
+            ("three", ""),
+            ("four", "timer/"),
+            ("five", "timer\\"),
+            ("six", "./"),
+        ] {
+            let slash = if top.ends_with('\\') { "\\" } else { "/" };
+            let mut zip = zip::ZipWriter::new(fs::File::create(&made).unwrap());
+            let options = zip::write::SimpleFileOptions::default();
+            zip.add_directory(format!("{top}ui"), options).unwrap();
+            let shader = fs::read_to_string(source.join("tape.wgsl")).unwrap();
+            for (name, text) in [
+                ("extension.json", manifest(|_| {}).as_str()),
+                (".DS_Store", "junk"),
+                ("ui/index.html", page),
+                ("ui/tape.html", "deck"),
+                ("tape.wgsl", shader.as_str()),
+            ] {
+                let name = format!("{top}{}", name.replace('/', slash));
+                zip.start_file(name, options).unwrap();
+                zip.write_all(text.as_bytes()).unwrap();
+            }
+            zip.start_file(format!("__MACOSX/{top}._extension.json"), options)
+                .unwrap();
+            zip.add_symlink(format!("{top}.venv/python"), "/usr/bin/python3", options)
+                .unwrap();
+            zip.finish().unwrap();
+            assert_eq!(read_package(&made).unwrap().id, "timer");
+            install_package(&made).unwrap();
+            let place = store.join("timer");
+            let kept = fs::read_to_string(place.join("ui/index.html")).unwrap();
+            assert_eq!(kept, page);
+            let files = fs::read_dir(place).unwrap().flatten();
+            let mut names: Vec<_> = files.map(|f| f.file_name()).collect();
+            names.sort();
+            assert_eq!(names, ["extension.json", "tape.wgsl", "ui"]);
+        }
+
+        let place = store.join("timer");
+        let beside = place.join("timer.lfx");
+        fs::copy(&made, &beside).unwrap();
+        let refused =
+            |path: &Path| matches!(install_package(path), Err(ExtensionError::Invalid(_)));
+        assert!(refused(&beside));
+        fs::write(place.join(MANIFEST_FILE), "{ half written").unwrap();
+        assert!(refused(&made));
+        assert!(beside.exists());
+        fs::remove_file(place.join(MANIFEST_FILE)).unwrap();
+        install_package(&made).unwrap();
+        assert!(!beside.exists());
+
+        fs::create_dir_all(store.join("by-hand")).unwrap();
+        let by_hand = manifest(|m| m["id"] = "by-hand".into());
+        fs::write(store.join("by-hand").join(MANIFEST_FILE), by_hand).unwrap();
+        let ids: Vec<_> = scan().into_iter().map(|e| e.manifest.id).collect();
+        assert_eq!(ids, ["by-hand", "timer"]);
+        remove("by-hand").unwrap();
 
         static GONE: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
         before_files_go(|place| GONE.lock().unwrap().push(place.to_owned()));

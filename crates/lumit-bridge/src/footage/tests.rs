@@ -54,6 +54,42 @@ fn two_guests_asking_at_once_are_given_one_whole_stand_in() {
 }
 
 #[test]
+fn news_is_taken_while_the_carrier_is_busy_and_its_queue_is_full() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(DocumentStore::new(Document::new()));
+    let (began, begun) = sync_channel(1);
+    let (release, held) = sync_channel::<()>(0);
+    let held = Mutex::new(held);
+    let tell: Tell = Arc::new(move |_| {
+        let _ = began.try_send(());
+        let _ = held.lock().unwrap().recv();
+    });
+    let project = Uuid::now_v7();
+    let carrier = Carrier::start_under(project, store, tell, Some(dir.path().join(SENT)));
+    let [first, second] = [1, 2].map(|n| Wanted::StandIn {
+        item: Uuid::from_u128(n),
+    });
+    carrier.told(News::Refused { wanted: first });
+    begun.recv_timeout(Duration::from_secs(20)).unwrap();
+    for _ in 0..=QUEUED {
+        carrier.note(0, serde_json::Value::Null);
+    }
+
+    let (telling, wanted) = (carrier.clone(), second.clone());
+    let (done, told) = sync_channel(1);
+    std::thread::spawn(move || {
+        telling.told(News::Refused { wanted });
+        let _ = done.send(());
+    });
+    let taken = told.recv_timeout(Duration::from_secs(5));
+    assert!(taken.is_ok(), "news waited for a carrier that was busy");
+    assert!(!carrier.was_refused(&second));
+    drop(release);
+    until("the news is read", || carrier.was_refused(&second));
+    Carrier::stop(project);
+}
+
+#[test]
 fn a_file_is_offered_when_the_clip_is_of_it() {
     let dir = tempfile::tempdir().unwrap();
     let mine = dir.path().join("mine.txt");
@@ -245,7 +281,7 @@ fn rig() -> Rig {
     let placed = project
         .import_footage(clip.to_string_lossy().into_owned())
         .unwrap();
-    comp.add_footage_layer(&placed, false, None, None).unwrap();
+    comp.add_footage_layer(&placed, None, None).unwrap();
     let (item, comp) = (placed.id, comp.id);
     let document = {
         let state = project.state().unwrap();

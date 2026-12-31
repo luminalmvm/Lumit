@@ -13,18 +13,12 @@ pub struct YuvFrame {
     pub down: u32,
     pub wide: bool,
     pub planes: [Vec<u8>; 3],
-    #[cfg(all(windows, feature = "vulkan-video"))]
-    pub video: Option<lumit_gpu::video::VideoFrame>,
     pub matrix: [i32; 7],
 }
 
 impl YuvFrame {
     #[must_use]
     pub fn is_whole(&self) -> bool {
-        #[cfg(all(windows, feature = "vulkan-video"))]
-        if self.video.is_some() {
-            return true;
-        }
         !self.planes[0].is_empty()
     }
 }
@@ -38,7 +32,7 @@ impl VideoDecoder {
         if self.turns != 0 || !self.index.interpret.is_plain() {
             return Ok(None);
         }
-        let frame = self.frame_for_planes(n)?;
+        let frame = self.frame_exact(n)?;
         let (w, h) = (frame.width, frame.height);
         if self
             .own
@@ -47,23 +41,6 @@ impl VideoDecoder {
             return Ok(None);
         }
         let (dst_w, dst_h) = scaled_size(w, h, target_width, None);
-        #[cfg(lumit_ffmpeg_vulkan)]
-        let frame = if frame.format == ffi::AV_PIX_FMT_VULKAN {
-            let sent = if (dst_w, dst_h) == (w, h) {
-                self.transfer_video(&frame)
-            } else {
-                Ok(None)
-            };
-            match sent {
-                Ok(Some(video)) => return Ok(Some(video)),
-                Ok(None) => self
-                    .download(n, frame)
-                    .or_else(|e| self.again_in_software(n, e))?,
-                Err(e) => self.again_in_software(n, e)?,
-            }
-        } else {
-            frame
-        };
         if (dst_w, dst_h) == (w, h) {
             return yuv_of(&frame, &frame);
         }
@@ -148,8 +125,6 @@ fn yuv_of(frame: &AVFrame, source: &AVFrame) -> Result<Option<YuvFrame>, MediaEr
         down,
         wide,
         planes,
-        #[cfg(all(windows, feature = "vulkan-video"))]
-        video: None,
         matrix: [m.grey, m.ky, m.oy, m.rv, m.gu, m.gv, m.bu],
     }))
 }

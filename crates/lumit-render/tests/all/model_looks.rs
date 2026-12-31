@@ -140,3 +140,95 @@ fn a_collapsed_model_takes_its_parents_light() {
     assert!(direct.iter().any(|&v| v > 8), "the light reaches the model");
     assert!(collapsed == direct);
 }
+
+#[test]
+fn a_texture_comp_shows_without_its_guides_and_keeps_its_soft_colour() {
+    use lumit_core::anim::Property;
+    use lumit_core::model::{EffectValue, LinearColour, SolidDef};
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (doc, parent) = project(&triangle(dir.path()));
+    let mut doc = (*doc).clone();
+    let LayerKind::Precomp { comp: inner } = doc.comp(parent).unwrap().layers[0].kind else {
+        panic!("project() places a precomp first");
+    };
+    let settings = CompSettings {
+        width: 64,
+        height: 64,
+        ..CompSettings::default()
+    };
+    let (texture, ops) = new_comp_ops(&doc, settings, None);
+    for op in &ops {
+        apply(&mut doc, op).unwrap();
+    }
+    let duration = doc.comp(inner).unwrap().duration.0;
+    let middle = lumit_core::edits::centred_transform(64.0, 64.0, 64, 64);
+    for colour in [[1.0, 1.0, 1.0, 1.0], [1.0, 0.0, 0.0, 1.0]] {
+        let def = SolidDef {
+            id: Uuid::now_v7(),
+            name: "plain".into(),
+            colour: LinearColour(colour),
+            width: 64,
+            height: 64,
+            extra: serde_json::Map::new(),
+        };
+        let kind = LayerKind::Solid { def: def.id };
+        doc.items.push(ProjectItem::Solid(def));
+        let layer = lumit_core::edits::base_layer("plain".into(), kind, duration, middle.clone());
+        doc.comp_mut(texture).unwrap().layers.insert(0, layer);
+    }
+    let kind = LayerKind::Precomp { comp: texture };
+    let mut source = lumit_core::edits::base_layer("texture".into(), kind, duration, middle);
+    source.switches.visible = false;
+    let mut rows =
+        lumit_core::fx::builtins::instantiate(lumit_core::model_material::MATCH_NAME).unwrap();
+    for p in &mut rows.params {
+        match p.id.as_str() {
+            "base_colour" => p.value = EffectValue::Colour([1.0; 4].map(Property::fixed)),
+            "base_colour_layer" => p.value = EffectValue::Layer(Some(source.id)),
+            _ => {}
+        }
+    }
+    let place = doc.comp_mut(inner).unwrap();
+    if let LayerKind::Model { settings, .. } = &mut place.layers[0].kind {
+        settings.materials = vec![Some(rows)];
+    }
+    place.layers.push(source);
+
+    let mut shown = |doc: &Document| {
+        let doc = Arc::new(doc.clone());
+        r.render_rgba(&doc, parent, 0, 1.0).expect("the render").0
+    };
+    let top = |doc: &mut Document, change: &dyn Fn(&mut lumit_core::model::Switches)| {
+        change(&mut doc.comp_mut(texture).unwrap().layers[0].switches);
+    };
+    let red = shown(&doc);
+    top(&mut doc, &|s| s.guide = true);
+    let guided = shown(&doc);
+    top(&mut doc, &|s| s.solo = true);
+    let soloed = shown(&doc);
+    top(&mut doc, &|s| (s.visible, s.solo) = (false, false));
+    let clean = shown(&doc);
+    assert!(clean.iter().any(|&v| v > 200), "the triangle is white");
+    assert!(red != clean, "the red solid covers it");
+    assert!(guided == clean && soloed == clean, "a guide stays off it");
+
+    let mut half = |doc: &mut Document, picture: f64, material: f64| {
+        let solid = &mut doc.comp_mut(texture).unwrap().layers[1];
+        solid.transform.opacity = Property::fixed(picture);
+        let model = &mut doc.comp_mut(inner).unwrap().layers[0];
+        if let LayerKind::Model { settings, .. } = &mut model.kind {
+            let rows = settings.materials[0].as_mut().unwrap();
+            let row = rows.params.iter_mut().find(|p| p.id == "opacity").unwrap();
+            row.value = EffectValue::Float(Property::fixed(material));
+        }
+        shown(doc)
+    };
+    let by_picture = half(&mut doc, 50.0, 99.9);
+    let by_material = half(&mut doc, 100.0, 50.0);
+    let off = by_picture.iter().zip(&by_material);
+    assert!(off.map(|(a, b)| a.abs_diff(*b)).max() <= Some(2));
+}

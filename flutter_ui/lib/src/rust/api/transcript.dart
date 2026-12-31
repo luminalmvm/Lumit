@@ -7,7 +7,13 @@ import '../frb_generated.dart';
 import 'effect.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+
+Future<void> unloadSpeechModel() =>
+    BridgeLib.instance.api.crateApiTranscriptUnloadSpeechModel();
+
+BridgeSpeechActivity? speechActivity() =>
+    BridgeLib.instance.api.crateApiTranscriptSpeechActivity();
 
 /// The languages the speech model can hear, in its own order.
 List<BridgeLanguage> transcriptionLanguages() =>
@@ -16,6 +22,43 @@ List<BridgeLanguage> transcriptionLanguages() =>
 /// What is installed for hearing speech.
 BridgeSpeechReady speechReady() =>
     BridgeLib.instance.api.crateApiTranscriptSpeechReady();
+
+List<BridgeSpeechRoute> speechRoutes() =>
+    BridgeLib.instance.api.crateApiTranscriptSpeechRoutes();
+
+String? speechPackFor(
+        {required String language,
+        required String model,
+        required bool translate,
+        String? aligner}) =>
+    BridgeLib.instance.api.crateApiTranscriptSpeechPackFor(
+        language: language,
+        model: model,
+        translate: translate,
+        aligner: aligner);
+
+List<String> speechCatalogue(
+        {required List<String> manifests,
+        required String language,
+        required String model,
+        required bool translate}) =>
+    BridgeLib.instance.api.crateApiTranscriptSpeechCatalogue(
+        manifests: manifests,
+        language: language,
+        model: model,
+        translate: translate);
+
+/// The speech models among the catalogue's `manifests`, in its order.
+List<BridgeSpeechModel> speechModels({required List<String> manifests}) =>
+    BridgeLib.instance.api.crateApiTranscriptSpeechModels(manifests: manifests);
+
+enum BridgeCorrection {
+  applied,
+  estimated,
+  unavailable,
+  cancelled,
+  ;
+}
 
 /// A language the speech model can hear.
 class BridgeLanguage {
@@ -64,6 +107,120 @@ class BridgeSpeaker {
           name == other.name;
 }
 
+class BridgeSpeechActivity {
+  final String name;
+  final String provider;
+  final int bytes;
+  final bool loading;
+  final bool alignment;
+  final bool detecting;
+  final bool idle;
+
+  const BridgeSpeechActivity({
+    required this.name,
+    required this.provider,
+    required this.bytes,
+    required this.loading,
+    required this.alignment,
+    required this.detecting,
+    required this.idle,
+  });
+
+  @override
+  int get hashCode =>
+      name.hashCode ^
+      provider.hashCode ^
+      bytes.hashCode ^
+      loading.hashCode ^
+      alignment.hashCode ^
+      detecting.hashCode ^
+      idle.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeSpeechActivity &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          provider == other.provider &&
+          bytes == other.bytes &&
+          loading == other.loading &&
+          alignment == other.alignment &&
+          detecting == other.detecting &&
+          idle == other.idle;
+}
+
+/// What a speech model is for.
+enum BridgeSpeechGroup {
+  recognition,
+  wordTiming,
+  speakers,
+  ;
+}
+
+/// One speech model of the catalogue.
+class BridgeSpeechModel {
+  final String id;
+  final String name;
+  final BridgeSpeechGroup group;
+
+  /// Bytes to download on this platform.
+  final int size;
+
+  /// The codes of the languages it hears, empty for one that hears no words.
+  final List<String> languages;
+  final bool installed;
+
+  /// The word timing models it works with, the recommended first, when it
+  /// must have one beside it.
+  final List<String> needs;
+
+  /// Takes words to expect.
+  final bool vocabulary;
+
+  /// Writes other languages down in English.
+  final bool translates;
+
+  const BridgeSpeechModel({
+    required this.id,
+    required this.name,
+    required this.group,
+    required this.size,
+    required this.languages,
+    required this.installed,
+    required this.needs,
+    required this.vocabulary,
+    required this.translates,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      name.hashCode ^
+      group.hashCode ^
+      size.hashCode ^
+      languages.hashCode ^
+      installed.hashCode ^
+      needs.hashCode ^
+      vocabulary.hashCode ^
+      translates.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeSpeechModel &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          group == other.group &&
+          size == other.size &&
+          languages == other.languages &&
+          installed == other.installed &&
+          needs == other.needs &&
+          vocabulary == other.vocabulary &&
+          translates == other.translates;
+}
+
 /// What is installed for hearing speech.
 class BridgeSpeechReady {
   /// The model runtime.
@@ -101,6 +258,41 @@ class BridgeSpeechReady {
           pack == other.pack &&
           speakers == other.speakers &&
           translates == other.translates;
+}
+
+class BridgeSpeechRoute {
+  final String language;
+  final List<String> models;
+  final List<String> aligners;
+  final List<String> nativeModels;
+  final String compact;
+
+  const BridgeSpeechRoute({
+    required this.language,
+    required this.models,
+    required this.aligners,
+    required this.nativeModels,
+    required this.compact,
+  });
+
+  @override
+  int get hashCode =>
+      language.hashCode ^
+      models.hashCode ^
+      aligners.hashCode ^
+      nativeModels.hashCode ^
+      compact.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeSpeechRoute &&
+          runtimeType == other.runtimeType &&
+          language == other.language &&
+          models == other.models &&
+          aligners == other.aligners &&
+          nativeModels == other.nativeModels &&
+          compact == other.compact;
 }
 
 /// One step of a transcription.
@@ -148,12 +340,19 @@ class BridgeTranscribeEvent {
 
 /// What a transcription is asked to do.
 class BridgeTranscribeOptions {
+  final String model;
+  final String? aligner;
+  final bool restart;
+  final BridgeRational? start;
+  final BridgeRational? end;
+
   /// A language code, or empty to have it heard.
   final String language;
 
   /// Nought tells speakers apart by ear, one puts every word to one
   /// speaker, more puts them to that many.
   final int speakers;
+  final bool? separateOverlap;
 
   /// Which audio stream of each file to hear, or `None` for its first.
   final int? stream;
@@ -170,8 +369,14 @@ class BridgeTranscribeOptions {
   final String vocabulary;
 
   const BridgeTranscribeOptions({
+    this.model = r"",
+    this.aligner,
+    this.restart = false,
+    this.start,
+    this.end,
     required this.language,
     required this.speakers,
+    this.separateOverlap,
     this.stream,
     required this.translate,
     required this.speakerName,
@@ -180,8 +385,14 @@ class BridgeTranscribeOptions {
 
   @override
   int get hashCode =>
+      model.hashCode ^
+      aligner.hashCode ^
+      restart.hashCode ^
+      start.hashCode ^
+      end.hashCode ^
       language.hashCode ^
       speakers.hashCode ^
+      separateOverlap.hashCode ^
       stream.hashCode ^
       translate.hashCode ^
       speakerName.hashCode ^
@@ -192,8 +403,14 @@ class BridgeTranscribeOptions {
       identical(this, other) ||
       other is BridgeTranscribeOptions &&
           runtimeType == other.runtimeType &&
+          model == other.model &&
+          aligner == other.aligner &&
+          restart == other.restart &&
+          start == other.start &&
+          end == other.end &&
           language == other.language &&
           speakers == other.speakers &&
+          separateOverlap == other.separateOverlap &&
           stream == other.stream &&
           translate == other.translate &&
           speakerName == other.speakerName &&
@@ -232,9 +449,12 @@ enum BridgeTranscribeStage {
 
   /// Hearing a file.
   listening,
+  correcting,
+  passage,
 
   /// Telling the voices apart.
   speakers,
+  separating,
 
   /// One file finished and landed.
   done,

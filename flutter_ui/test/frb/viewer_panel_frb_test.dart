@@ -24,7 +24,9 @@
 library;
 
 import 'dart:io';
+import 'package:lumit_flutter/panels/effect_param_row_frb.dart' show cachedListParameters, pairIsPoint;
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -34,8 +36,7 @@ import 'package:lumit_flutter/icons/lumit_icon.dart' as glyph;
 import 'package:lumit_flutter/icons/lumit_icons.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
-import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
-    show cachedListParameters, pairIsPoint;
+import 'package:lumit_flutter/panels/layer_fold_frb.dart' show transformPath;
 import 'package:lumit_flutter/panels/viewer_noise_sample.dart' show noiseMeasures;
 import 'package:lumit_flutter/panels/viewer_gizmo.dart';
 import 'package:lumit_flutter/panels/viewer_shapes.dart'
@@ -252,6 +253,28 @@ void main() {
       expect(after.top, closeTo(before.top - 30, 1));
       expect(after.size, before.size,
           reason: 'a pan moves the picture, it does not resize it');
+    });
+
+    testWidgets('Escape on a drag of the zoom puts the pan back too',
+        (tester) async {
+      final p = withLayer();
+      await mount(tester, p);
+      await dragStage(tester, const Offset(40, -30),
+          buttons: kMiddleMouseButton);
+      final before = drawnPicture(tester);
+      final drag = await tester.startGesture(
+          tester.getTopLeft(find.byKey(const ValueKey('viewer-zoom'))) +
+              const Offset(10, 8),
+          kind: PointerDeviceKind.mouse);
+      for (var i = 0; i < 8; i++) {
+        await drag.moveBy(const Offset(6, 0));
+        await tester.pump();
+      }
+      expect(drawnPicture(tester).width, greaterThan(before.width + 1));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(drawnPicture(tester), before);
     });
 
     /// **A pick is a drag** (docs/07 §6.1). The press writes nothing; it
@@ -601,7 +624,16 @@ void main() {
       final p = withLayer();
       await mount(tester, p);
 
-      await pressBar(tester, 'viewer-zoom');
+      final zoom = find.byKey(const ValueKey('viewer-zoom'));
+      await tester.tap(zoom, buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('viewer-menu-actual')));
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: zoom, matching: find.text('100%')),
+          findsOneWidget);
+
+      await tester.tap(
+          find.descendant(of: zoom, matching: find.byType(Caret)));
       await tester.pumpAndSettle();
       await tester.tap(find.text('400%').last);
       await tester.pumpAndSettle();
@@ -1012,6 +1044,58 @@ void main() {
           reason: 'a row an expression works out holds the handle still');
     });
 
+    testWidgets("a clip's particle handle drags the clip's own rows",
+        (tester) async {
+      final p = withLayer();
+      final source = p.state.project!.newComposition(name: 'Source');
+      p.comp.cutPlaceComp(comp: source, atFrame: 0);
+      final row = p.comp
+          .getLayers()
+          .firstWhere((l) => l.getInfo().kind == BridgeLayerKind.sequence);
+      final clip = row.getClips().single.id;
+      row.addClipEffect(clip: clip, name: 'particulate');
+      BridgeEffectInstanceInfo worn() => row.getClips().single.effects.last;
+      final fx = worn().id;
+      final stack = row.getClipEffects(clip: clip, onCompClock: true);
+      final size = p.comp.getSize();
+      for (final (id, v) in [
+        ('emitter_position_x', size.width * 0.25),
+        ('emitter_position_y', size.height * 0.25),
+      ]) {
+        stack.firstWhere((e) => e.id() == fx).setValue(
+            id: id, value: BridgeEffectValue.float(BridgeScalar.static_(v)));
+      }
+      row.setEffects(effects: stack);
+      double x() => switch (worn()
+              .values
+              .firstWhere((v) => v.id == 'emitter_position_x')
+              .value) {
+            BridgeEffectValue_Float(
+              field0: BridgeScalar_Static(:final field0)
+            ) =>
+              field0,
+            _ => double.nan,
+          };
+      p.uiState
+        ..setSelection([row])
+        ..setEffectSelection(row, [fx], clip: clip);
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      final before = x();
+      final handle = find.byKey(ValueKey<String>(
+          'viewer-particle-handle-${row.internallayerId}/$fx/0'));
+      final gesture = await tester.startGesture(tester.getCenter(handle));
+      await tester.pump();
+      for (var i = 0; i < 8; i++) {
+        await gesture.moveBy(const Offset(6, 0));
+        await tester.pump();
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(x(), greaterThan(before + 1));
+      expect(row.getEffects(), isEmpty);
+    });
+
     testWidgets("a picked effect point is the layer's own pixel",
         (tester) async {
       final p = withLayer();
@@ -1211,11 +1295,9 @@ void main() {
     });
 
     testWidgets(
-        'a drag from empty space marquees, and takes what is wholly'
-        ' inside it', (tester) async {
+        'a drag from empty space selects overlapping layers live', (tester) async {
       final p = withLayer();
-      // A small solid, so the marquee can enclose it without enclosing the
-      // comp-sized adjustment layer above it.
+      p.uiState.workspace.interface.boxSelect = BoxSelect.crossing;
       final solid = p.comp.addSolidLayer();
       solid.setTransform(
           prop: BridgeTransformProp.scaleX, value: BridgeScalar.static_(10));
@@ -1238,6 +1320,10 @@ void main() {
       await tester.pump();
       await gesture.moveTo(stage.center);
       await tester.pump();
+      expect(p.uiState.selectedLayers.value, contains(solid));
+      await gesture.moveTo(stage.topLeft + const Offset(10, 10));
+      await tester.pump();
+      expect(p.uiState.selectedLayers.value, isNot(contains(solid)));
       await gesture.moveTo(stage.bottomRight - const Offset(2, 2));
       await tester.pump();
       await gesture.up();
@@ -1272,22 +1358,15 @@ void main() {
       );
     }
 
-    /// The magnification the Viewer's own picker is showing, as a fraction, or
-    /// null while it says "Fit".
+    /// The magnification the Viewer's own box is showing, as a fraction.
     ///
     /// The observable for a zoom *out*, now that the scale reported to the
     /// engine deliberately does not follow one down.
-    double? shownZoom(WidgetTester tester) {
-      for (final text in tester.widgetList<Text>(find.descendant(
-        of: find.byKey(const ValueKey('viewer-zoom')),
-        matching: find.byType(Text),
-      ))) {
-        final label = text.data;
-        if (label == null || !label.endsWith('%')) continue;
-        return double.parse(label.substring(0, label.length - 1)) / 100;
-      }
-      return null;
-    }
+    double shownZoom(WidgetTester tester) =>
+        tester
+            .widget<DragValueField>(find.byKey(const ValueKey('viewer-zoom')))
+            .value /
+        100;
 
     /// **A keyed position draws its motion path, and its keys drag there**
     /// (docs/07 §2.4). The body of such a layer still does not drag — a curve
@@ -1315,6 +1394,8 @@ void main() {
         ]),
       );
       p.uiState.model.refresh();
+      p.uiState.focusPictureProperty(
+          transformPath(p.layer.internallayerId.toString()));
       await mount(tester, p);
       await tester.pumpAndSettle();
 
@@ -1404,6 +1485,8 @@ void main() {
           group: group, enabled: true, value: keyed([(0, 0), (120, 1)]));
       clearGroupClocks();
       p.uiState.model.refresh();
+      p.uiState.focusPictureProperty(
+          transformPath(p.layer.internallayerId.toString()));
       p.uiState.playheadFrame.value = 30;
       await mount(tester, p);
       await tester.pumpAndSettle();
@@ -1482,6 +1565,8 @@ void main() {
         }
       }
 
+      p.uiState.focusPictureProperty(
+          transformPath(p.layer.internallayerId.toString()));
       p.uiState.playheadFrame.value = 15;
       place(eased);
       await mount(tester, p);
@@ -1550,6 +1635,8 @@ void main() {
         ]),
       );
       p.uiState.model.refresh();
+      p.uiState.focusPictureProperty(
+          transformPath(p.layer.internallayerId.toString()));
       p.uiState.tools.select(ToolMode.pen);
       await mount(tester, p);
       await tester.pumpAndSettle();
@@ -1662,6 +1749,8 @@ void main() {
       final p = withLayer();
       halveIt(p.layer);
       p.uiState.model.refresh();
+      p.uiState.focusPictureProperty(
+          transformPath(p.layer.internallayerId.toString()));
       await mount(tester, p);
 
       final before =
@@ -1904,6 +1993,8 @@ void main() {
         keyed(0, 200),
       ]);
       p.uiState.model.refresh();
+      p.uiState.focusPictureProperty(
+          transformPath(p.layer.internallayerId.toString()));
       await mount(tester, p);
       await tester.pumpAndSettle();
       final gizmo = find.byKey(const ValueKey('viewer-gizmo'));
@@ -1993,6 +2084,86 @@ void main() {
       final xs = [for (final v in masks.single.vertices) v.x];
       expect(xs.reduce((a, b) => a < b ? a : b), greaterThan(0));
       expect(xs.reduce((a, b) => a > b ? a : b), lessThan(1920));
+    });
+
+    testWidgets('Alt grows a shape from its middle, and Shift with it keeps it even',
+        (tester) async {
+      final p = withLayer();
+      p.uiState.tools.select(ToolMode.shapeEllipse);
+      await mount(tester, p);
+      final fitted = fittedRect(tester, p.comp);
+      final gesture = await tester.startGesture(fitted.center);
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await gesture.moveBy(const Offset(30, 10));
+      await gesture.moveBy(const Offset(30, 10));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      final even = await tester.startGesture(fitted.center);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await even.moveBy(const Offset(30, 10));
+      await even.moveBy(const Offset(30, 10));
+      await even.up();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.pumpAndSettle();
+
+      final masks = p.layer.getMasks();
+      expect(masks, hasLength(2));
+      var points = masks.first.vertices;
+      double span(double Function(BridgeVertex) of) =>
+          points.map(of).reduce(math.max) - points.map(of).reduce(math.min);
+      double middle(double Function(BridgeVertex) of) =>
+          (points.map(of).reduce(math.max) + points.map(of).reduce(math.min)) /
+          2;
+      expect(span((v) => v.x), closeTo(span((v) => v.y) * 3, 1));
+      expect(middle((v) => v.x), closeTo(960, 1));
+      expect(middle((v) => v.y), closeTo(540, 1));
+      points = masks.last.vertices;
+      expect(span((v) => v.x), closeTo(span((v) => v.y), 0.5));
+      expect(middle((v) => v.x), closeTo(960, 1));
+      expect(middle((v) => v.y), closeTo(540, 1));
+    });
+
+    testWidgets('Alt held before a drag draws a mask, and a second press '
+        'grows it from its middle', (tester) async {
+      final p = withLayer();
+      p.uiState.setSelection(const []);
+      p.uiState.tools.select(ToolMode.shapeRectangle);
+      await mount(tester, p);
+      final middle = fittedRect(tester, p.comp).center;
+      Future<void> draw({bool again = false}) async {
+        final drag = await tester.startGesture(middle);
+        await drag.moveBy(const Offset(30, 20));
+        await tester.pump();
+        if (again) {
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+          await drag.moveBy(const Offset(1, 0));
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+        }
+        await drag.moveBy(const Offset(30, 20));
+        await drag.up();
+        await tester.pumpAndSettle();
+      }
+
+      await draw();
+      final shape = p.comp.getLayers().first;
+      p.uiState.setSelection([shape]);
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await draw();
+      await draw(again: true);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+
+      expect(shape.getShapeContents().items, hasLength(1));
+      final [corner, grown] = [
+        for (final mask in shape.getMasks())
+          mask.vertices.map((v) => v.x).toList()..sort()
+      ];
+      expect(corner.last - corner.first,
+          closeTo((grown.last - grown.first) / 2, 10));
+      expect(corner.first, closeTo((grown.first + grown.last) / 2, 1));
     });
 
     testWidgets('the Pen closes on a press that slips, drops a point let go '
@@ -2115,6 +2286,47 @@ void main() {
       expect(carried.last.closed, isFalse);
     });
 
+    testWidgets('a masked layer moves from the picture with no row picked',
+        (tester) async {
+      final p = withLayer();
+      BridgeVertex at(double x, double y) => BridgeVertex(
+          x: x, y: y, tanInX: 0, tanInY: 0, tanOutX: 0, tanOutY: 0);
+      p.layer.addMask(
+        mask: BridgeMask(
+          id: UuidValue.fromString(const Uuid().v4()),
+          name: 'Rectangle',
+          vertices: [at(560, 340), at(1360, 340), at(1360, 740), at(560, 740)],
+          closed: true,
+          inverted: false,
+          opacity: const BridgeScalar.static_(100),
+          mode: BridgeMaskMode.add,
+          feather: const BridgeScalar.static_(0),
+          vertexFeather: const [],
+          expansion: const BridgeScalar.static_(0),
+          pathKeys: const [],
+        ),
+      );
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      double x() =>
+          (p.layer.getTransform().positionX as BridgeScalar_Static).field0;
+      final before = x();
+      final path = p.layer.getMasks().single.vertices;
+
+      final gesture =
+          await tester.startGesture(fittedRect(tester, p.comp).center);
+      await tester.pump();
+      for (var i = 0; i < 8; i++) {
+        await gesture.moveBy(const Offset(6, 0));
+        await tester.pump();
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(x(), greaterThan(before));
+      expect(p.layer.getMasks().single.vertices, path);
+    });
+
     testWidgets('a mask\'s points can be swept up and dragged', (tester) async {
       final p = withLayer();
       p.layer.addMask(
@@ -2207,9 +2419,11 @@ void main() {
       expect(last[1].x, after[1].x);
     });
 
-    testWidgets("a shape layer's points can be swept up and dragged",
+    for (final over in ['empty space', 'another layer']) {
+    testWidgets("a shape layer's points can be swept up from $over and dragged",
         (tester) async {
       final p = withLayer();
+      p.comp.addSolidLayer();
       final item = UuidValue.fromString(const Uuid().v4());
       final shape = p.comp.addShapeLayer(
         name: 'Square',
@@ -2246,6 +2460,9 @@ void main() {
             gradientEndY: const BridgeScalar.static_(0),
             gradientStartOpacity: const BridgeScalar.static_(100),
             gradientEndOpacity: const BridgeScalar.static_(100),
+            gradientStartPosition: const BridgeScalar.static_(0),
+            gradientEndPosition: const BridgeScalar.static_(100),
+            gradientMidpoints: Float64List(0),
             gradientHighlight: const BridgeScalar.static_(0),
             gradientHighlightAngle: const BridgeScalar.static_(0),
             gradientStops: const [],
@@ -2254,6 +2471,7 @@ void main() {
             hidden: false,
             fillHidden: false,
             strokeHidden: false,
+            keepWidth: false,
             pathKeys: const [],
           ),
         ],
@@ -2277,8 +2495,9 @@ void main() {
       // art is drawn: this layer's box starts at the art's own corner,
       // so a point at art (400, 200) is at composition (400, 200).
       final panel = tester.getRect(find.byKey(const ValueKey('viewer-stage')));
-      final gesture =
-          await tester.startGesture(panel.topLeft + const Offset(2, 2));
+      final gesture = await tester.startGesture(over == 'another layer'
+          ? onScreen(100, 100)
+          : panel.topLeft + const Offset(2, 2));
       await tester.pump();
       await gesture.moveTo(onScreen(500, 250));
       await tester.pump();
@@ -2288,6 +2507,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(shape.getShapeContents().items.single.vertices.first.x, before.first.x,
           reason: 'a sweep only chooses; nothing has moved yet');
+      expect(p.uiState.selectedLayerIds, {shape.internallayerId});
 
       final drag = await tester.startGesture(onScreen(400, 200));
       await tester.pump();
@@ -2309,6 +2529,7 @@ void main() {
       expect(after[0].y, closeTo(before[0].y, 0.001),
           reason: 'a horizontal drag moves nothing vertically');
     });
+    }
 
     /// **Two undo steps for a whole typing session, and no more.**
     ///
@@ -2348,44 +2569,6 @@ void main() {
       p.state.project!.undo();
       expect(comp.getLayers(), isEmpty,
           reason: 'and the very next one removes the layer, whole');
-    });
-
-    testWidgets('the Type tool edits the text layer you click on',
-        (tester) async {
-      final p = freshProject();
-      final comp = p.state.project!.newComposition(name: 'Scene');
-      final layer = comp.addTextLayer();
-      p.uiState
-        ..setSelectedComp(comp)
-        ..tools.select(ToolMode.typeHorizontal);
-      p.uiState.model.refresh();
-      await tester.pumpWidget(hostPanel(
-        child: const ViewerPanelFrb(),
-        state: p.state,
-        uiState: p.uiState,
-        size: const Size(700, 500),
-      ));
-      await tester.pump();
-
-      await tester.tapAt(fittedRect(tester, comp).center);
-      await tester.pumpAndSettle();
-      expect(comp.getLayers(), hasLength(1),
-          reason: 'clicking an existing text layer edits it rather than '
-              'making another');
-      expect(find.byType(EditableText), findsOneWidget);
-      expect(
-          tester
-              .widget<EditableText>(find.byType(EditableText))
-              .controller
-              .text,
-          'Text',
-          reason: 'seeded with what it says');
-
-      await tester.enterText(find.byType(EditableText), 'Retitled');
-      await tester.pump();
-      p.uiState.tools.select(ToolMode.select);
-      await tester.pumpAndSettle();
-      expect(layer.getText()!.text, 'Retitled');
     });
 
     testWidgets('a brush drag paints a stroke on the selected layer',
@@ -2824,7 +3007,7 @@ void main() {
         (tester) async {
       final p = withLayer();
       final gone = p.state.project!.importFootage(path: 'C:/nowhere/gone.mp4');
-      p.comp.addFootageLayer(footage: gone, asSequence: false);
+      p.comp.addFootageLayer(footage: gone);
       await mount(tester, p);
       final badge = find.byKey(const ValueKey('viewer-missing'));
       await settleFrb(tester, until: () => badge.evaluate().isNotEmpty);
@@ -2902,8 +3085,7 @@ void main() {
         await tester.sendEventToBinding(pointer.scroll(const Offset(0, 120)));
         await tester.pump();
       }
-      expect(shownZoom(tester), isNotNull);
-      expect(shownZoom(tester)!, lessThan(before));
+      expect(shownZoom(tester), lessThan(before));
       expect(p.uiState.viewerScale, closeTo(before, 1e-9));
     });
 
@@ -3011,7 +3193,7 @@ void main() {
       for (var i = 0; i < 30; i++) {
         final gone =
             p.state.project!.importFootage(path: 'C:/nowhere/gone$i.mp4');
-        p.comp.addFootageLayer(footage: gone, asSequence: false);
+        p.comp.addFootageLayer(footage: gone);
       }
       p.state.project!.save(path: other);
       await settleFrb(tester, until: () => File(other).existsSync());

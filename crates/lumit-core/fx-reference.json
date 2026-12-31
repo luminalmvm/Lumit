@@ -1339,7 +1339,7 @@
         },
         {
           "id": "flicker_speed",
-          "label": "Speed",
+          "label": "Frequency",
           "kind": "float",
           "unit": "raw",
           "default": 8.0,
@@ -6251,6 +6251,44 @@
           "hard_min": 0.0
         },
         {
+          "id": "radius",
+          "label": "Radius",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 500.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "top_left",
+          "label": "Top left",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "top_right",
+          "label": "Top right",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "bottom_left",
+          "label": "Bottom left",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "bottom_right",
+          "label": "Bottom right",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
           "id": "mix",
           "label": "Mix",
           "kind": "float",
@@ -6327,7 +6365,19 @@
           "dividers_after": []
         }
       ],
-      "groups": [],
+      "groups": [
+        {
+          "label": "Round corners",
+          "params": [
+            "radius",
+            "top_left",
+            "top_right",
+            "bottom_left",
+            "bottom_right"
+          ],
+          "collapsed": false
+        }
+      ],
       "matte_role": "strength"
     },
     {
@@ -8237,7 +8287,7 @@
         },
         {
           "id": "speed",
-          "label": "Speed",
+          "label": "Frequency",
           "kind": "float",
           "unit": "raw",
           "default": 12.0,
@@ -8812,6 +8862,17 @@
           "hard_max": 64.0
         },
         {
+          "id": "mb_even",
+          "label": "Even spacing",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
           "id": "scale",
           "label": "Scale",
           "kind": "float",
@@ -9054,7 +9115,8 @@
           "params": [
             "motion_blur",
             "mb_amount",
-            "mb_samples"
+            "mb_samples",
+            "mb_even"
           ],
           "collapsed": true
         },
@@ -9081,6 +9143,18 @@
           "on": "motion_blur",
           "cond": "bool_is",
           "value": true
+        },
+        {
+          "param": "mb_even",
+          "on": "motion_blur",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "mb_even",
+          "on": "style",
+          "cond": "choice_is_not",
+          "value": 2
         }
       ],
       "matte": {
@@ -9865,7 +9939,7 @@
         },
         {
           "id": "scanline_roll",
-          "label": "Roll speed",
+          "label": "Roll frequency",
           "kind": "float",
           "unit": "raw",
           "default": 0.0,
@@ -12087,7 +12161,7 @@
         },
         {
           "id": "wave_speed",
-          "label": "Wave speed",
+          "label": "Wave frequency",
           "kind": "float",
           "unit": "raw",
           "default": 1.0,
@@ -12255,7 +12329,7 @@
         },
         {
           "id": "wave_speed",
-          "label": "Wave speed",
+          "label": "Wave frequency",
           "kind": "float",
           "unit": "raw",
           "default": 1.0,
@@ -16798,7 +16872,7 @@
         },
         {
           "id": "flicker_speed",
-          "label": "Flicker speed",
+          "label": "Flicker frequency",
           "kind": "float",
           "unit": "raw",
           "default": 12.0,
@@ -16862,7 +16936,7 @@
         },
         {
           "id": "distortion_speed",
-          "label": "Evolution speed",
+          "label": "Evolution frequency",
           "kind": "float",
           "unit": "raw",
           "default": 1.0,
@@ -20456,7 +20530,7 @@
         },
         {
           "id": "emitter_orbit_speed",
-          "label": "Emitter orbit speed",
+          "label": "Emitter orbit frequency",
           "kind": "float",
           "unit": "raw",
           "default": 0.0,
@@ -21782,7 +21856,7 @@
         },
         {
           "id": "flake_spin",
-          "label": "Flake turn speed",
+          "label": "Flake turn frequency",
           "kind": "float",
           "unit": "raw",
           "default": 0.7,
@@ -22203,7 +22277,7 @@
         },
         {
           "id": "turbulence_evolve",
-          "label": "Turbulence change speed",
+          "label": "Turbulence change frequency",
           "kind": "float",
           "unit": "raw",
           "default": 0.4,
@@ -34474,7 +34548,7 @@
         },
         {
           "id": "noise_speed",
-          "label": "Noise speed",
+          "label": "Noise frequency",
           "kind": "float",
           "unit": "raw",
           "default": 0.0,
@@ -35410,7 +35484,7 @@
         },
         {
           "id": "noise_speed",
-          "label": "Noise speed",
+          "label": "Noise frequency",
           "kind": "float",
           "unit": "raw",
           "default": 0.0,
@@ -36831,7 +36905,7 @@
         },
         {
           "id": "noise_speed",
-          "label": "Noise speed",
+          "label": "Noise frequency",
           "kind": "float",
           "unit": "raw",
           "default": 0.0,
@@ -37590,6 +37664,402 @@
         "meaning": "scales Decay per pixel: the trail dies away sooner where the matte is dark and reaches its full length where it is white, so the ghosts are genuinely shorter rather than faded back, while under Split colours it fades the split itself"
       },
       "matte_role": "own"
+    },
+    {
+      "slug": "film-strip",
+      "match_name": "film_strip",
+      "label": "Film strip",
+      "version": 1,
+      "category": "Temporal",
+      "category_slug": "temporal",
+      "params": [
+        {
+          "id": "format",
+          "label": "Format",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 2,
+          "options": [
+            "Super 8",
+            "16 mm",
+            "35 mm",
+            "70 mm"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "stock",
+          "label": "Stock",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Print",
+            "Slide",
+            "Negative"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "direction",
+          "label": "Direction",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Vertical",
+            "Horizontal"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "view",
+          "label": "Frames in view",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.9,
+          "slider_min": 0.25,
+          "slider_max": 4.0,
+          "hard_min": 0.25,
+          "hard_max": 12.0
+        },
+        {
+          "id": "follow",
+          "label": "Follow",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Off",
+            "Motion path"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "new_path",
+          "label": "New path",
+          "kind": "action",
+          "unit": "raw"
+        },
+        {
+          "id": "width",
+          "label": "Width",
+          "kind": "float",
+          "unit": "px",
+          "default": 300.0,
+          "slider_min": 20.0,
+          "slider_max": 2000.0,
+          "hard_min": 1.0,
+          "hard_max": 20000.0
+        },
+        {
+          "id": "lay",
+          "label": "Film",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Whole path",
+            "Flies along"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "length",
+          "label": "Length",
+          "kind": "float",
+          "unit": "frames",
+          "default": 9.0,
+          "slider_min": 0.5,
+          "slider_max": 32.0,
+          "hard_min": 0.5,
+          "hard_max": 200.0
+        },
+        {
+          "id": "twist",
+          "label": "Twist",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -6.0,
+          "slider_max": 6.0,
+          "hard_min": -6.0,
+          "hard_max": 6.0
+        },
+        {
+          "id": "turned",
+          "label": "Turn over",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "position",
+          "label": "Position",
+          "kind": "float",
+          "unit": "frames",
+          "default": 0.0,
+          "slider_min": -2.0,
+          "slider_max": 2.0,
+          "hard_min": -9999.0,
+          "hard_max": 9999.0
+        },
+        {
+          "id": "speed",
+          "label": "Speed",
+          "kind": "float",
+          "unit": "per_second",
+          "default": 0.8,
+          "slider_min": -5.0,
+          "slider_max": 5.0,
+          "hard_min": -48.0,
+          "hard_max": 48.0
+        },
+        {
+          "id": "movement",
+          "label": "Movement",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Smooth",
+            "Frame by frame"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "shows",
+          "label": "Each frame",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Its own moment",
+            "Plays the clip"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "step",
+          "label": "Step",
+          "kind": "int",
+          "unit": "frames",
+          "default": 3,
+          "slider_min": 0.0,
+          "slider_max": 24.0,
+          "hard_min": 0.0,
+          "hard_max": 24.0
+        },
+        {
+          "id": "fit",
+          "label": "Fit",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Fill",
+            "Whole picture"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "edge_printing",
+          "label": "Edge printing",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "text",
+          "label": "Text",
+          "kind": "text",
+          "unit": "raw",
+          "default": "LUMIT SAFETY FILM"
+        },
+        {
+          "id": "soundtrack",
+          "label": "Soundtrack",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "curl",
+          "label": "Curl",
+          "kind": "float",
+          "unit": "percent",
+          "default": 55.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "backlight",
+          "label": "Backlight",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 150.0,
+          "hard_min": 0.0,
+          "hard_max": 150.0
+        },
+        {
+          "id": "wear",
+          "label": "Wear",
+          "kind": "float",
+          "unit": "percent",
+          "default": 22.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "weave",
+          "label": "Weave",
+          "kind": "float",
+          "unit": "percent",
+          "default": 10.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "matte",
+          "label": "Matte",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "matte_invert",
+          "label": "Invert",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "matte_channel",
+          "label": "Channel",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Luminance",
+            "Alpha",
+            "Red",
+            "Green",
+            "Blue"
+          ],
+          "dividers_after": []
+        }
+      ],
+      "groups": [
+        {
+          "label": "Path",
+          "params": [
+            "follow",
+            "new_path",
+            "width",
+            "lay",
+            "length",
+            "twist",
+            "turned"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Run",
+          "params": [
+            "position",
+            "speed",
+            "movement"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Frames",
+          "params": [
+            "shows",
+            "step",
+            "fit"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Edges",
+          "params": [
+            "edge_printing",
+            "text",
+            "soundtrack"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Look",
+          "params": [
+            "curl",
+            "backlight",
+            "wear",
+            "weave"
+          ],
+          "collapsed": false
+        }
+      ],
+      "enabled_when": [
+        {
+          "param": "lay",
+          "on": "follow",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "twist",
+          "on": "follow",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "turned",
+          "on": "follow",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "length",
+          "on": "follow",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "length",
+          "on": "lay",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "text",
+          "on": "edge_printing",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "soundtrack",
+          "on": "direction",
+          "cond": "choice_is_not",
+          "value": 1
+        },
+        {
+          "param": "soundtrack",
+          "on": "format",
+          "cond": "choice_is_not",
+          "value": 0
+        }
+      ],
+      "matte_role": "strength"
     },
     {
       "slug": "time-loop",
@@ -48198,7 +48668,7 @@
         },
         {
           "id": "weave_speed",
-          "label": "Speed",
+          "label": "Frequency",
           "kind": "float",
           "unit": "raw",
           "default": 1.5,
@@ -50165,7 +50635,7 @@
         },
         {
           "id": "auto_tilt_speed",
-          "label": "Auto tilt speed (Hz)",
+          "label": "Auto tilt frequency (Hz)",
           "kind": "float",
           "unit": "raw",
           "default": 0.25,
@@ -52761,7 +53231,7 @@
         },
         {
           "id": "auto_tilt_speed",
-          "label": "Auto tilt speed (Hz)",
+          "label": "Auto tilt frequency (Hz)",
           "kind": "float",
           "unit": "raw",
           "default": 0.25,
@@ -55840,7 +56310,7 @@
         },
         {
           "id": "warp_speed",
-          "label": "Speed",
+          "label": "Frequency",
           "kind": "float",
           "unit": "raw",
           "default": 0.0,

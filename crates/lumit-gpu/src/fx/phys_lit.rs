@@ -1,11 +1,13 @@
+use crate::own_shader::OwnShaders as _;
 use wgpu::util::DeviceExt;
 
-use crate::{GpuContext, OwnShaders};
+use super::phys_draw::{bind, entry, READ, STORAGE};
+use super::phys_floor::spread;
+use crate::GpuContext;
 
 pub const MOST_LIGHTS: usize = 4;
 const SIDE: u32 = 32;
 const CELLS: u32 = SIDE * SIDE * SIDE;
-const LANES: u32 = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum LitKind {
@@ -109,24 +111,6 @@ pub struct HazeShadow {
     extent: wgpu::Buffer,
 }
 
-fn entry(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::COMPUTE,
-        ty: wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Storage { read_only },
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        },
-        count: None,
-    }
-}
-
-fn spread(threads: u32) -> (u32, u32) {
-    let g = threads.div_ceil(LANES).max(1);
-    (g.min(65_535), g.div_ceil(65_535))
-}
-
 impl HazeShadow {
     #[must_use]
     pub fn new(ctx: &GpuContext) -> Self {
@@ -144,21 +128,21 @@ impl HazeShadow {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fx-phys-dust"),
             entries: &[
-                entry(13, true),
-                entry(29, false),
-                entry(30, false),
-                entry(31, false),
-                entry(32, false),
+                entry(13, READ),
+                entry(29, STORAGE),
+                entry(30, STORAGE),
+                entry(31, STORAGE),
+                entry(32, STORAGE),
             ],
         });
         let reading = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fx-phys-dust-read"),
             entries: &[
-                entry(13, true),
-                entry(29, false),
-                entry(31, false),
-                entry(32, false),
-                entry(33, true),
+                entry(13, READ),
+                entry(29, STORAGE),
+                entry(31, STORAGE),
+                entry(32, STORAGE),
+                entry(33, READ),
             ],
         });
         let pipeline = |name: &'static str, layout: &wgpu::BindGroupLayout| {
@@ -217,26 +201,11 @@ impl HazeShadow {
                 label: Some("fx-phys-dust"),
                 layout,
                 entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 13,
-                        resource: state.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 29,
-                        resource: lit.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: sigma,
-                        resource: self.sigma.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 31,
-                        resource: self.blurred.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 32,
-                        resource: self.extent.as_entire_binding(),
-                    },
+                    bind(13, state.as_entire_binding()),
+                    bind(29, lit.as_entire_binding()),
+                    bind(sigma, self.sigma.as_entire_binding()),
+                    bind(31, self.blurred.as_entire_binding()),
+                    bind(32, self.extent.as_entire_binding()),
                 ],
             })
         };

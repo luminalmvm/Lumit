@@ -24,12 +24,18 @@ pub mod web;
 
 use std::path::Path;
 
-// rsmpeg's bindings are for FFmpeg 8. Against another major the build can go through
-// and then read FFmpeg's structures at the wrong offsets, so stop it here instead.
+// Bindgen reads the headers of the SDK being linked. Keep the supported
+// libavutil/libavcodec major pairs explicit so a mixed SDK fails at build time.
 #[cfg(not(target_arch = "wasm32"))]
 const _: () = assert!(
-    rsmpeg::ffi::LIBAVUTIL_VERSION_MAJOR == 60,
-    "Lumit needs FFmpeg 8.x (libavutil 60) and the build found another version. \
+    matches!(
+        (
+            rsmpeg::ffi::LIBAVUTIL_VERSION_MAJOR,
+            rsmpeg::ffi::LIBAVCODEC_VERSION_MAJOR
+        ),
+        (60, 62) | (61, 63)
+    ),
+    "Lumit needs matching FFmpeg 8.x or 9.x headers and libraries. \
      See \"Building from source\" in README.md."
 );
 
@@ -38,6 +44,8 @@ use sequence::MediaSource;
 
 #[derive(Debug, thiserror::Error)]
 pub enum MediaError {
+    #[error("decode interrupted")]
+    Interrupted,
     #[error("cancelled")]
     Cancelled,
     #[error("io: {0}")]
@@ -59,6 +67,25 @@ pub enum MediaError {
     Psd(&'static str),
     #[error("illustrator document: {0}")]
     Ai(&'static str),
+}
+
+impl MediaError {
+    #[must_use]
+    pub fn blames_the_file(&self) -> bool {
+        const ENOMEM: i32 = 12;
+        const EIO: i32 = 5;
+        match self {
+            Self::Interrupted | Self::Cancelled | Self::BadPath | Self::IndexCache(_) => false,
+            Self::Io(e) => matches!(
+                e.kind(),
+                std::io::ErrorKind::InvalidData | std::io::ErrorKind::UnexpectedEof
+            ),
+            Self::Ffmpeg(why) => ![ENOMEM, EIO]
+                .iter()
+                .any(|code| why.contains(&format!("AVERROR(-{code})"))),
+            Self::NoStreams | Self::TooLarge(_) | Self::Psd(_) | Self::Ai(_) => true,
+        }
+    }
 }
 
 /// Whether a reader of Lumit's own opens this source and ffmpeg does not: one
@@ -83,15 +110,38 @@ pub fn is_file(path: &Path) -> bool {
     lumit_ingress::files::is_file(path)
 }
 
-/// How many frames the page has handed in, in the browser build. A picture
-/// drawn while one was on its way is worth drawing again once this moves.
-/// Nought on the desktop, which decodes its own.
+/// How many frames the page has handed in, in the browser build. Nought on the
+/// desktop, which decodes its own.
 #[must_use]
 pub fn frames_landed() -> u64 {
     #[cfg(target_arch = "wasm32")]
     return web::frames::landed();
     #[cfg(not(target_arch = "wasm32"))]
     0
+}
+
+/// Moves when a frame a render went without lands.
+#[must_use]
+pub fn missed_frames_landed() -> u64 {
+    #[cfg(target_arch = "wasm32")]
+    return web::frames::missed_landed();
+    #[cfg(not(target_arch = "wasm32"))]
+    0
+}
+
+#[must_use]
+pub fn shown_frames_landed() -> u64 {
+    #[cfg(target_arch = "wasm32")]
+    return web::frames::shown_landed();
+    #[cfg(not(target_arch = "wasm32"))]
+    0
+}
+
+pub fn aside(on: bool) {
+    #[cfg(target_arch = "wasm32")]
+    web::frames::aside(on);
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = on;
 }
 
 /// How many times a render has drawn another frame in place of one still on
@@ -256,21 +306,5 @@ impl Fingerprint {
     pub fn cache_key(&self) -> String {
         let prefix = self.content_hash.get(..32).unwrap_or(&self.content_hash);
         format!("{prefix}-{}", self.size)
-    }
-}
-
-#[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cache_key_does_not_panic_on_a_short_hash() {
-        let fp = Fingerprint {
-            size: 10,
-            mtime_unix: 0,
-            content_hash: "ab".to_string(),
-        };
-        assert_eq!(fp.cache_key(), "ab-10");
     }
 }

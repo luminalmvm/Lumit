@@ -7,9 +7,8 @@ use super::{measure, ArenaPool, Eval, EVAL_BUDGET};
 use crate::expression::ExpressionContext;
 use crate::fx::markers::MarkerContext;
 use crate::fx::params::Value;
-use crate::fx::points::stepped::collider::Collider;
-use crate::fx::points::stepped::{definition, stream_at, Inputs};
-use crate::fx::points::{self, PointsStream};
+use crate::fx::points;
+use crate::fx::points::stepped::Inputs;
 use crate::fx::registry::{AudioTap, EffectDef, EffectMetadata};
 use crate::fx::resolved::resolve_into_arena;
 use crate::graph::{LayerGraph, NodeRef, OutputRef};
@@ -27,16 +26,14 @@ impl Eval<'_> {
     }
 
     /// Particulate `inst`'s rows, wires and outlines at layer time `lt` on
-    /// `layer`, with `target` as what it hits. A fresh walk of the wires at
-    /// that time, so nothing a walk at another time kept is read.
-    #[allow(clippy::too_many_arguments)]
+    /// `layer`. A fresh walk of the wires at that time, so nothing a walk at
+    /// another time kept is read.
     fn inputs_at(
         &self,
         effect: Uuid,
         inst: &EffectInstance,
         def: &'static dyn EffectDef,
         layer: &Layer,
-        target: Option<&Layer>,
         lt: f64,
         depth: u32,
     ) -> Option<Inputs> {
@@ -49,8 +46,9 @@ impl Eval<'_> {
         });
         let ev = Eval {
             graph: self.graph,
-            context: Arc::clone(&context),
+            context: context.moved(self.frame_t - lt),
             audio: self.audio,
+            frame_t: self.frame_t,
             projection: points::Projection::FLAT,
             budget: Cell::new(EVAL_BUDGET),
             streams: RefCell::new(Vec::new()),
@@ -88,36 +86,12 @@ impl Eval<'_> {
             .map_or([comp.width as f32, comp.height as f32], |r| {
                 [(r[2] - r[0]) as f32, (r[3] - r[1]) as f32]
             });
-        let collider = target.map(|target| Collider::of(doc, comp, layer, target, tc, &context));
-        Some(Inputs::new(rows, frame, path, collider))
-    }
-
-    /// Particulate's particles at layer time `t` on `layer`, walked from the
-    /// in point against `target`, if any ([`points::stepped`]). Each step is
-    /// a fresh walk of the wires at that step's own time, so nothing this walk
-    /// has kept for `t` is read at another.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn stepped(
-        &self,
-        effect: Uuid,
-        inst: &EffectInstance,
-        def: &'static dyn EffectDef,
-        layer: &Layer,
-        target: Option<&Layer>,
-        t: f64,
-        depth: u32,
-    ) -> Option<PointsStream> {
-        let doc = &self.context.document;
-        let comp = doc.comp(self.context.comp?)?;
-        let dt = 1.0 / comp.frame_rate.fps().max(1.0);
-        let at = |lt: f64| self.inputs_at(effect, inst, def, layer, target, lt, depth);
-        stream_at(definition(doc, comp, layer, inst, target), t, dt, &at)
+        Some(Inputs::new(rows, frame, path))
     }
 }
 
 /// Particulate `effect`'s rows at layer time `lt`, each read at that time with
-/// its wires, in px@comp, with no outline to hit. `None` when the effect is not
-/// on the context's layer.
+/// its wires, in px@comp. `None` when the effect is not on the context's layer.
 pub fn rows_at(
     graph: &LayerGraph,
     effect: Uuid,
@@ -136,6 +110,7 @@ pub fn rows_at(
         graph,
         context,
         audio,
+        frame_t: lt,
         projection: points::Projection::FLAT,
         budget: Cell::new(EVAL_BUDGET),
         streams: RefCell::new(Vec::new()),
@@ -146,5 +121,5 @@ pub fn rows_at(
         point: None,
         cloud: None,
     };
-    ev.inputs_at(effect, inst, def, layer, None, lt, 0)
+    ev.inputs_at(effect, inst, def, layer, lt, 0)
 }

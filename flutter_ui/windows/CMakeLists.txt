@@ -2,6 +2,13 @@
 cmake_minimum_required(VERSION 3.14)
 project(lumit_flutter LANGUAGES CXX)
 
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/prepare-crates.py"
+  RESULT_VARIABLE lumit_crates_result)
+if(NOT lumit_crates_result EQUAL 0)
+  message(FATAL_ERROR "Unable to prepare Lumit's patched Cargo dependencies")
+endif()
+
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
 set(BINARY_NAME "lumit")
@@ -32,12 +39,6 @@ set(CMAKE_CXX_FLAGS_PROFILE "${CMAKE_CXX_FLAGS_RELEASE}")
 # Use Unicode for all projects.
 add_definitions(-DUNICODE -D_UNICODE)
 
-# Visual Studio 18's standard library refuses <experimental/coroutine>, which
-# the webview_windows plugin still includes, and this is the switch its own
-# error names. A stopgap: the header is due to be removed outright, and the
-# plugin has to move to <coroutine>, or be replaced, before it is.
-add_definitions(-D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
-
 # Compilation settings that should be applied to most targets.
 #
 # Be cautious about adding new options here, as plugins use this function by
@@ -63,12 +64,18 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+set_property(TARGET desktop_drop_plugin PROPERTY SOURCES
+  "${CMAKE_CURRENT_SOURCE_DIR}/runner/file_drop.cpp")
+target_include_directories(desktop_drop_plugin PRIVATE
+  "$<TARGET_PROPERTY:desktop_drop_plugin,INTERFACE_INCLUDE_DIRECTORIES>")
+
 # The libraries ship in lib\ rather than beside the exe, so the install folder
 # is not a wall of DLLs. Windows only looks beside the exe for the ones named
 # in its import table, so those are delay-loaded instead: nothing asks for
 # them until main.cpp has added lib\ to the search path.
 target_link_libraries(${BINARY_NAME} PRIVATE delayimp)
 target_link_options(${BINARY_NAME} PRIVATE "/DELAYLOAD:flutter_windows.dll")
+target_link_options(${BINARY_NAME} PRIVATE "/STACK:8388608")
 foreach(plugin ${FLUTTER_PLUGIN_LIST})
   target_link_options(${BINARY_NAME} PRIVATE
     "/DELAYLOAD:$<TARGET_FILE_NAME:${plugin}_plugin>")
@@ -100,8 +107,7 @@ install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}
 install(FILES "runner/resources/app_icon.ico" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)
 
-install(FILES "${FLUTTER_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
-  COMPONENT Runtime)
+include("${CMAKE_CURRENT_SOURCE_DIR}/../native/vulkan/install_shell.cmake")
 
 if(PLUGIN_BUNDLED_LIBRARIES)
   install(FILES "${PLUGIN_BUNDLED_LIBRARIES}"

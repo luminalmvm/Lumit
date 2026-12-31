@@ -176,12 +176,7 @@ impl LumaFade {
 pub fn luma_fade_brightness(px: &[f32]) -> f32 {
     let y = px[0] * LUMA[0] + px[1] * LUMA[1] + px[2] * LUMA[2];
     let y = if px[3] > 0.0 { y / px[3] } else { 0.0 };
-    let y = y.clamp(0.0, 1.0);
-    if y <= 0.003_130_8 {
-        12.92 * y
-    } else {
-        1.055 * y.powf(1.0 / 2.4) - 0.055
-    }
+    crate::fx::cpu::gradient::display_value(y.clamp(0.0, 1.0))
 }
 
 /// The brightness the pattern gives the pixel at `x`, `y`, 0..1, or `None`
@@ -242,6 +237,10 @@ pub struct LumaFadeDef;
 impl EffectDef for LumaFadeDef {
     fn schema(&self) -> &'static EffectSchema {
         &<LumaFade as EffectMetadata>::SCHEMA
+    }
+
+    fn wants_same_read(&self) -> bool {
+        true
     }
 
     fn presets(&self) -> &'static [EffectPreset] {

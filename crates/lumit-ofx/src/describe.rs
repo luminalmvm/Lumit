@@ -34,7 +34,7 @@ use crate::ffi::{actions, param_types, prop_keys as keys, prop_values as values}
 use crate::handles::Handle;
 use crate::host::state;
 use crate::props::{PropValue, PropertySet};
-use crate::schema::schema_of;
+use crate::schema::{schema_of, strings};
 use crate::status::Status;
 use lumit_core::fx::schema::EffectSchema;
 
@@ -92,9 +92,7 @@ pub enum Context {
     General,
     /// No input: the plugin makes the picture, which replaces the layer's.
     Generator,
-    /// From one picture to another by a `Transition` control. The layer is
-    /// what it leaves and transparent is what it arrives at, so it reveals
-    /// whatever is under the layer, as Lumit's own wipes do.
+    /// From one picture to another by a `Transition` control.
     Transition,
 }
 
@@ -178,6 +176,14 @@ pub struct PluginDescriptor {
 }
 
 impl PluginDescriptor {
+    pub fn match_name(&self) -> String {
+        if self.contexts.first() == Some(&Context::Transition) && self.contexts.len() > 1 {
+            format!("ofx:transition:{}", self.identifier)
+        } else {
+            format!("ofx:{}", self.identifier)
+        }
+    }
+
     /// The parameters that have **no row in the schema**, and their OFX types.
     ///
     /// Three kinds land here, and none of them is a mistake: a custom
@@ -266,16 +272,18 @@ pub fn describe_bundle(bundle: &Bundle) -> ScanReport {
         if !plugin.is_supported_image_effect() {
             continue;
         }
-        match describe(plugin).and_then(|descriptor| {
-            let schema = schema_of(&descriptor)?;
-            Ok(DescribedPlugin { descriptor, schema })
-        }) {
-            Ok(described) => report.effects.push(described),
-            Err(reason) => report.rejected.push(Rejected {
-                identifier: plugin.identifier.clone(),
-                version: plugin.version,
-                reason,
-            }),
+        for result in describe_variants(plugin) {
+            match result.and_then(|descriptor| {
+                let schema = schema_of(&descriptor)?;
+                Ok(DescribedPlugin { descriptor, schema })
+            }) {
+                Ok(described) => report.effects.push(described),
+                Err(reason) => report.rejected.push(Rejected {
+                    identifier: plugin.identifier.clone(),
+                    version: plugin.version,
+                    reason,
+                }),
+            }
         }
     }
     report
@@ -302,6 +310,27 @@ pub fn describe_in(
     plugin: &PluginRef,
     only: Option<Context>,
 ) -> Result<PluginDescriptor, Rejection> {
+    describe_context(plugin, &describe_properties(plugin)?, only)
+}
+
+pub fn describe_variants(plugin: &PluginRef) -> Vec<Result<PluginDescriptor, Rejection>> {
+    let base = match describe_properties(plugin) {
+        Ok(base) => base,
+        Err(reason) => return vec![Err(reason)],
+    };
+    let primary = describe_context(plugin, &base, None);
+    let additional = primary.as_ref().is_ok_and(|d| {
+        d.contexts.first() != Some(&Context::Transition)
+            && d.contexts.contains(&Context::Transition)
+    });
+    let mut variants = vec![primary];
+    if additional {
+        variants.push(describe_context(plugin, &base, Some(Context::Transition)));
+    }
+    variants
+}
+
+fn describe_properties(plugin: &PluginRef) -> Result<PropertySet, Rejection> {
     match plugin.load_status {
         Some(Status::Ok) => {}
         other => return Err(Rejection::NotLoaded(other.unwrap_or(Status::ErrFatal))),
@@ -313,9 +342,14 @@ pub fn describe_in(
     let base = new_descriptor(base_property_set(plugin))?;
     let described = describe_base(plugin, base);
     release_descriptor(base);
-    let base_props = described?;
-
-    let declared = strings(&base_props, keys::SUPPORTED_CONTEXTS);
+    described
+}
+fn describe_context(
+    plugin: &PluginRef,
+    base_props: &PropertySet,
+    only: Option<Context>,
+) -> Result<PluginDescriptor, Rejection> {
+    let declared = strings(base_props, keys::SUPPORTED_CONTEXTS);
     let contexts: Vec<Context> = PREFERRED_CONTEXTS
         .into_iter()
         .filter(|context| declared.iter().any(|name| name == context.ofx_name()))
@@ -339,9 +373,7 @@ pub fn describe_in(
     // itself, plus the context: a plugin that reads its own grouping back
     // inside `describeInContext` must find it there.
     let mut context_props = base_props.clone();
-    if let Ok(value) = PropValue::string(context.ofx_name()) {
-        context_props.seed(keys::CONTEXT, value);
-    }
+    context_props.seed_string(keys::CONTEXT, context.ofx_name());
     let handle = new_descriptor(context_props)?;
     let described = describe_in_context(plugin, handle, context);
     let gathered = gather(handle);
@@ -354,7 +386,7 @@ pub fn describe_in(
     crate::gpu::note_declared(
         &plugin.identifier,
         plugin.version,
-        crate::gpu::GpuSupport::declared(&base_props),
+        crate::gpu::GpuSupport::declared(base_props),
     );
     Ok(PluginDescriptor {
         identifier: plugin.identifier.clone(),
@@ -363,7 +395,7 @@ pub fn describe_in(
             .get_string(keys::GROUPING, 0)
             .map(|text| text.to_string_lossy().into_owned())
             .unwrap_or_default(),
-        label: label_of(&base_props, &plugin.identifier),
+        label: label_of(base_props, &plugin.identifier),
         contexts,
         params,
         clips,
@@ -396,9 +428,7 @@ fn describe_in_context(
     // action**: it is destroyed the moment the plugin returns, so a plugin that
     // kept the handle finds a dead one rather than a live property set.
     let mut in_args = PropertySet::new();
-    if let Ok(value) = PropValue::string(context.ofx_name()) {
-        in_args.seed(keys::CONTEXT, value);
-    }
+    in_args.seed_string(keys::CONTEXT, context.ofx_name());
     let in_args = state().props.insert(in_args)?;
 
     let status = plugin.action(
@@ -453,49 +483,26 @@ fn label_of(props: &PropertySet, identifier: &str) -> String {
     identifier.to_owned()
 }
 
-fn strings(props: &PropertySet, key: &str) -> Vec<String> {
-    match props.get(key) {
-        Ok(PropValue::String(values)) => values
-            .iter()
-            .map(|value| value.to_string_lossy().into_owned())
-            .collect(),
-        _ => Vec::new(),
-    }
-}
-
 /// The properties a fresh effect descriptor starts with.
 ///
 /// Seeded rather than left empty because a plugin reads before it writes: the
 /// Support library asks a descriptor for its own name and context, and a host
 /// that answers "no such property" there has plugins that describe nothing.
 pub(crate) fn base_property_set(plugin: &PluginRef) -> PropertySet {
-    /// A NUL in one of these would be a NUL in the plugin's own identifier;
-    /// the property is then simply absent, which reads as "it never said".
-    fn seed_string(set: &mut PropertySet, key: &str, value: &str) {
-        if let Ok(value) = PropValue::string(value) {
-            set.seed(key, value);
-        }
-    }
-
     let mut set = PropertySet::new();
-    seed_string(&mut set, keys::TYPE, values::TYPE_IMAGE_EFFECT);
-    seed_string(&mut set, keys::NAME, &plugin.identifier);
-    seed_string(
-        &mut set,
-        keys::FILE_PATH,
-        &plugin.installed_at.to_string_lossy(),
-    );
-    seed_string(&mut set, keys::PLUGIN_DESCRIPTION, "");
-    seed_string(&mut set, keys::LABEL, "");
-    seed_string(&mut set, keys::SHORT_LABEL, "");
-    seed_string(&mut set, keys::LONG_LABEL, "");
-    seed_string(&mut set, keys::GROUPING, "");
+    set.seed_string(keys::TYPE, values::TYPE_IMAGE_EFFECT);
+    set.seed_string(keys::NAME, &plugin.identifier);
+    set.seed_string(keys::FILE_PATH, &plugin.installed_at.to_string_lossy());
+    set.seed_string(keys::PLUGIN_DESCRIPTION, "");
+    set.seed_string(keys::LABEL, "");
+    set.seed_string(keys::SHORT_LABEL, "");
+    set.seed_string(keys::LONG_LABEL, "");
+    set.seed_string(keys::GROUPING, "");
     // The spec's own default, and not the generous one: a plugin that never
     // says gets instance-safe, which is what the OFX header says it means, and
     // a string this host does not recognise is read as fully unsafe
     // (docs/13 §6: an undeclared effect is the pessimistic case).
-    seed_string(
-        &mut set,
+    set.seed_string(
         keys::PLUGIN_RENDER_THREAD_SAFETY,
         values::RENDER_THREAD_SAFETY_INSTANCE_SAFE,
     );

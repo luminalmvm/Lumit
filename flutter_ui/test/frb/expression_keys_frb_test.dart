@@ -2,6 +2,8 @@
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
+    show EffectParamRowExpression;
 import 'package:lumit_flutter/panels/expression_editor.dart' show axisAsKeys;
 import 'package:lumit_flutter/panels/expressions_panel_frb.dart';
 import 'package:lumit_flutter/panels/graph_channels.dart';
@@ -9,6 +11,7 @@ import 'package:lumit_flutter/panels/graph_edits.dart';
 import 'package:lumit_flutter/panels/graph_maths.dart' show easyEase;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/state/comp_time.dart' show clearCompTimeCache;
 
 import 'frb_test_support.dart';
 
@@ -22,6 +25,32 @@ void main() {
         interpIn: const BridgeSideInterp.linear(),
         interpOut: const BridgeSideInterp.linear(),
       );
+
+  testWidgets('a row stands still while its project closes', (tester) async {
+    final p = freshProject();
+    final comp = p.state.project!.newComposition(name: 'Scene');
+    final layer = comp.addSolidLayer();
+    p.uiState.setSelectedComp(comp);
+    p.uiState.playheadFrame.value = 5;
+    await tester.pumpWidget(hostPanel(
+      child: EffectParamRowExpression(
+        value: const BridgeScalar_Expression(
+            '50', BridgeExpressionLanguage.javaScript),
+        comp: comp,
+        layer: layer,
+        frame: 5,
+        set: (_) {},
+        setLive: (_) {},
+      ),
+      state: p.state,
+      uiState: p.uiState,
+    ));
+    p.state.project!.close();
+    clearCompTimeCache();
+    p.uiState.playheadFrame.value = 0;
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('Apply takes one undo step', (tester) async {
     final p = freshProject();
@@ -76,7 +105,7 @@ void main() {
     final p = freshProject();
     final comp = p.state.project!.newComposition(name: 'Scene');
     final footage = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
-    comp.addFootageLayer(footage: footage, asSequence: false);
+    comp.addFootageLayer(footage: footage);
     final layer = comp.getLayers().single;
     p.uiState.setSelectedComp(comp);
     layer.setTransform(

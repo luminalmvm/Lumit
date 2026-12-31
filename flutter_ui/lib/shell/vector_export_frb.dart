@@ -44,6 +44,7 @@ import '../widgets/controls.dart';
 import '../widgets/lottie_player.dart';
 import '../widgets/web_player.dart'
     if (dart.library.js_interop) '../widgets/web_player_web.dart';
+import 'comp_settings_frb.dart' show RateField, rateText;
 import 'dialog_frame.dart';
 import 'export_queue_frb.dart' show fileSize;
 import 'review_link_parts.dart' show reviewRowMenu;
@@ -193,6 +194,9 @@ class _VectorWindowState extends State<_VectorWindow>
   /// `setState` for the part files, whose extensions cannot call it.
   void _redraw(VoidCallback change) => setState(change);
 
+  late final VoidCallback _playheadMoved = _onPlayhead;
+  late final VoidCallback _shellPlaying = _onShellPlaying;
+
   /// The window's own keyboard. A control's node, so the shell's shortcuts
   /// stand down while it is held, as they do for any focused control; a
   /// click beside the window gives it up, and a click in it takes it back.
@@ -216,16 +220,16 @@ class _VectorWindowState extends State<_VectorWindow>
     });
     _project = widget.app.project;
     _changes = widget.app.onChange.listen(_changed);
-    widget.ui.playheadFrame.addListener(_onPlayhead);
-    widget.ui.playing.addListener(_onShellPlaying);
+    widget.ui.playheadFrame.addListener(_playheadMoved);
+    widget.ui.playing.addListener(_shellPlaying);
     _bind(widget.comp);
   }
 
   @override
   void dispose() {
     if (identical(_open, this)) _open = null;
-    widget.ui.playheadFrame.removeListener(_onPlayhead);
-    widget.ui.playing.removeListener(_onShellPlaying);
+    widget.ui.playheadFrame.removeListener(_playheadMoved);
+    widget.ui.playing.removeListener(_shellPlaying);
     _changes?.cancel();
     _debounce?.cancel();
     _clock.dispose();
@@ -247,11 +251,8 @@ class _VectorWindowState extends State<_VectorWindow>
     if (!_hasWorkArea && _settings.workArea) {
       _settings = _copy(_settings, workArea: false);
     }
-    // A rate or quality the controls don't offer becomes the one they show,
+    // A quality the controls don't offer becomes the one they show,
     // so the export uses what the window says.
-    if (!_rates.contains((_settings.fpsNum, _settings.fpsDen))) {
-      _settings = _copy(_settings, fpsNum: 0, fpsDen: 0);
-    }
     if (!_qualities.contains(_settings.imageQuality)) {
       _settings = _copy(_settings, imageQuality: 0);
     }
@@ -455,6 +456,7 @@ class _VectorWindowState extends State<_VectorWindow>
   bool get _canExport => _preview != null && _error == null;
 
   Future<void> _export() async {
+    takeTyping(context);
     final path = _path ??
         (kIsWeb
             ? '${_fileName(_compName)}.${_endings[_settings.format]}'
@@ -645,7 +647,7 @@ class _VectorWindowState extends State<_VectorWindow>
     final p = _preview;
     if (p == null) return '';
     return l10n.vectorFacts(_busy ? '–' : fileSize(p.size), p.frames,
-        _fpsText(p.fps), p.width, p.height);
+        rateText(p.fps), p.width, p.height);
   }
 
   Widget _compPicker(BuildContext context, LumitTheme t) => Align(
@@ -834,7 +836,7 @@ class _VectorWindowState extends State<_VectorWindow>
                   ),
                 ]),
               ),
-              _row(t, l10n.frameRate, _rateDropdown(t)),
+              _row(t, l10n.frameRate, _rateBox(t)),
               _row(
                 t,
                 l10n.exportSpan,
@@ -893,27 +895,33 @@ class _VectorWindowState extends State<_VectorWindow>
         ),
       );
 
-  List<(int, int)> get _rates {
+  Widget _rateBox(LumitTheme t) {
     final own = (_compSettings.fpsNum, _compSettings.fpsDen);
-    const usual = [(24, 1), (25, 1), (30, 1), (50, 1), (60, 1)];
-    return [(0, 0), ...usual, if (!usual.contains(own)) own];
-  }
-
-  Widget _rateDropdown(LumitTheme t) {
-    final own = (_compSettings.fpsNum, _compSettings.fpsDen);
-    final options = _rates;
-    var value = (_settings.fpsNum, _settings.fpsDen);
-    if (!options.contains(value)) value = (0, 0);
-    return dialogDropdown<(int, int)>(
-      t,
-      id: 'vector-rate',
-      value: value,
-      options: options,
-      label: (r) => r == (0, 0)
-          ? l10n.vectorRateComposition(_fpsText(own.$1 / own.$2))
-          : _fpsText(r.$1 / r.$2),
-      onChanged: (r) => _edit(_copy(_settings, fpsNum: r.$1, fpsDen: r.$2)),
-    );
+    final follows = _settings.fpsNum == 0;
+    return Row(children: [
+      Expanded(
+        child: SizedBox(
+          height: dialogControlHeight,
+          child: RateField(
+            key: const ValueKey('vector-rate'),
+            rate: follows ? own : (_settings.fpsNum, _settings.fpsDen),
+            word: ValueChoice.word(
+              l10n.sourceTextRateComp,
+              value: own.$1 / own.$2,
+              chosen: follows,
+              onPicked: () => _edit(_copy(_settings, fpsNum: 0, fpsDen: 0)),
+            ),
+            onChanged: (rate) =>
+                _edit(_copy(_settings, fpsNum: rate.$1, fpsDen: rate.$2)),
+            onSubmitted: () {
+              if (_canExport) unawaited(_export());
+            },
+          ),
+        ),
+      ),
+      const SizedBox(width: 6),
+      Text(l10n.unitFps, style: dialogMono(t)),
+    ]);
   }
 
   Widget _playersMenu(BuildContext context, LumitTheme t) {
@@ -994,9 +1002,6 @@ String _formatName(String format) => switch (format) {
       'svg' => l10n.vectorFormatSvg,
       _ => l10n.vectorFormatLottie,
     };
-
-String _fpsText(double fps) =>
-    fps == fps.roundToDouble() ? fps.round().toString() : fps.toStringAsFixed(2);
 
 String _withExtension(String path, String ext) {
   final slash = path.lastIndexOf(RegExp(r'[/\\]'));

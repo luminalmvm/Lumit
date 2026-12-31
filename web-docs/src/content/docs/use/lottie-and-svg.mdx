@@ -34,7 +34,8 @@ check follow every change to the composition.
   to it. A dotLottie always carries its pictures. **Lossless** keeps each picture as it is,
   and **JPEG 90**, **75** or **50** writes the pictures that have no see-through pixels as
   JPEG.
-- **Frame rate**: the composition's own, or 24, 25, 30, 50 or 60.
+- **Frame rate**: the composition's own, or any other from 0.001 to 10000 fps, in a
+  [box with a list](/panels/effect-controls/#a-box-with-a-list).
 - **Span**: the work area, when the composition has one, or the whole composition.
 - **Minify**: no names, and every number rounded to what can be seen.
 - **Players**: the players the check judges against: **Web**, **Web (canvas)**,
@@ -132,7 +133,7 @@ An SVG picked in **File ▸ Import footage** (`Ctrl+I`), or dropped on the windo
 composition of Shape layers in one undo step, at the drawing's own size and with the duration
 and frame rate of a new comp. It stays in the Project panel. The shapes stay vectors, and the
 composition [blends in display colours](/use/compositions/#the-settings), as a browser does.
-A file over 256 MB is refused.
+A file over 256 MB, or with more than 64 levels of nesting, is refused.
 
 **Import SVG** asks what becomes a layer, once for all the SVGs imported together. **Cancel**
 leaves the SVGs out and still imports the other files.

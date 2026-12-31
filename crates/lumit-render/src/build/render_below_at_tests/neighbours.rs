@@ -44,7 +44,8 @@ fn a_plugin_on_a_precomp_reads_the_nested_footage_a_frame_back() {
                 at(1, 2),
                 at(19, 2),
             ),
-        ],
+        ]
+        .into(),
     };
     let sequence = cut.clone();
     let (read, out) = (Uuid::now_v7(), Uuid::now_v7());
@@ -265,7 +266,8 @@ fn a_plugin_on_an_adjustment_reads_the_footage_below_a_frame_back() {
             at(94, 10),
             at(6, 10),
             at(94, 10),
-        )],
+        )]
+        .into(),
     };
     let gap_id = gap.id;
     let cut = comp_with(10, vec![adjust.clone(), gap]);

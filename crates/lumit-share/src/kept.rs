@@ -64,6 +64,12 @@ fn prune(mine: Uuid) {
     }
 }
 
+fn with_paths(op: &Op) -> Op {
+    let mut op = op.clone();
+    lumit_project::journal_queue::keep_paths(&mut op);
+    op
+}
+
 fn line(value: &impl Serialize) -> Option<String> {
     let mut line = serde_json::to_string(value).ok()?;
     line.push('\n');
@@ -121,6 +127,7 @@ impl HostLog {
     /// The log for the project `id`, and the edits it already holds. `fresh`
     /// is a host starting on a new invite, which nobody is coming back to, so
     /// whatever was kept under the last one goes.
+    #[allow(clippy::disallowed_methods)]
     pub(crate) fn open(id: Uuid, fresh: bool) -> Option<(Self, Vec<Pair>)> {
         let path = file("host", id)?;
         prune(id);
@@ -158,7 +165,7 @@ impl HostLog {
         let written = self
             .file
             .as_mut()
-            .zip(line(&(op, was)))
+            .zip(line(&(with_paths(op), was)))
             .is_some_and(|(file, line)| file.write_all(line.as_bytes()).is_ok());
         if written {
             self.count += 1;
@@ -211,11 +218,17 @@ pub fn forget(id: Uuid) {
 
 /// Where the copy `copy` keeps its own document from just before a return
 /// that held back or dropped any of its edits: the earliest such return the
-/// person has not dealt with, and then the latest.
-fn before(copy: Uuid) -> Option<[PathBuf; 2]> {
+/// person has not dealt with, and then each one after it.
+fn before(copy: Uuid) -> Option<[PathBuf; 10]> {
     let dir = lumit_project::shared_dir()?;
-    let file = |which: &str| dir.join(format!("before-{copy}{which}.lum"));
-    Some([file(""), file("-latest")])
+    Some(std::array::from_fn(|nth| {
+        let which = match nth {
+            0 => String::new(),
+            1 => "-latest".into(),
+            nth => format!("-{nth}"),
+        };
+        dir.join(format!("before-{copy}{which}.lum"))
+    }))
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -231,25 +244,29 @@ fn lost(path: &Path) -> PathBuf {
 }
 
 /// Keep `document`, a copy's own from just before such a return, and beside
-/// it what that return dropped. Two for each copy at most, so it is bounded.
-/// The first is left alone until the person has dealt with it: it holds what
-/// that return dropped, which the document before a later one does not.
-/// Each return after it is kept over the one before. It is saved as a
-/// project of its own: opened, it is nobody's copy of the shared one, and
-/// joins nothing.
+/// it what that return dropped. Ten for each copy at most, so it is bounded.
+/// Each is left alone until the person has dealt with it: it holds what that
+/// return dropped, which the document before a later one does not. Once
+/// there are ten, each return after is kept over the one before. It is saved
+/// as a project of its own: opened, it is nobody's copy of the shared one,
+/// and joins nothing.
 pub(crate) fn keep_before(document: &Document, refused: usize, dropped: &[Dropped]) -> Option<()> {
-    let [first, latest] = before(document.id)?;
-    let path = if first.is_file() { latest } else { first };
+    let paths = before(document.id)?;
+    let path = paths.iter().find(|path| !path.is_file()).or(paths.last())?;
     fs::create_dir_all(path.parent()?).ok()?;
     let mut own = document.clone();
     own.id = Uuid::now_v7();
-    // Gone first, so that what an earlier return dropped is never left
-    // beside this one's document.
-    let _ = fs::remove_file(lost(&path));
-    lumit_project::save(&own, &path).ok()?;
     let dropped = dropped.to_vec();
     let said = serde_json::to_vec(&Lost { refused, dropped }).ok()?;
-    fs::write(lost(&path), said).ok()
+    lumit_project::save(&own, path).ok()?;
+    let _ = fs::remove_file(lost(path));
+    fs::write(lost(path), said).ok()
+}
+
+pub(crate) fn keep_lost(lost: Vec<Arc<Document>>) {
+    for document in lost {
+        keep_before(&document, 0, &[]);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -268,7 +285,7 @@ pub struct BeforeReturn {
 
 /// The copy `copy` as it stood on this machine just before a return to a
 /// shared project that held back or dropped any of its edits
-/// ([`crate::Event::Back`]), newest first. There are two at most. They stay,
+/// ([`crate::Event::Back`]), newest first. There are ten at most. They stay,
 /// across Lumit closing, until [`forget_before_return`].
 #[must_use]
 pub fn before_returns(copy: Uuid) -> Vec<BeforeReturn> {

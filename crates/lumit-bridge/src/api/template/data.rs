@@ -123,7 +123,8 @@ impl CompositionReference {
     pub(crate) fn held_picture(&self, doc: &Document, file: &Path) -> Option<(Uuid, (u32, u32))> {
         let item = footage_at(doc, file)?;
         let comp = doc.comp(self.id)?;
-        let size = super::copy::picture_size(self.project, doc, comp, item).ok()?;
+        let size = crate::editorial_placement::sources::picture_size(self.project, doc, comp, item)
+            .ok()?;
         Some((item, size))
     }
 
@@ -331,7 +332,8 @@ impl CompositionReference {
         let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
         let template = comp.template().ok_or(BridgeError::InvalidComp)?;
         let table = feed::starting_table(&doc, comp, &template);
-        std::fs::write(path, data::to_csv(&table)).map_err(|_| BridgeError::WriteFailed)
+        lumit_ingress::files::write_whole(Path::new(&path), data::to_csv(&table).as_bytes())
+            .map_err(|_| BridgeError::WriteFailed)
     }
 }
 

@@ -45,6 +45,9 @@ class ZoomAnchor {
 /// ordinary scroll is never pulled back to where a zoom once was.
 class ZoomAnchoredScrollController extends ScrollController {
   ZoomAnchor? _anchor;
+  double? _pendingPixels;
+  double? get pendingPixels => _pendingPixels;
+  void holdPixels(double pixels) => _pendingPixels = pixels;
 
   void hold(ZoomAnchor anchor) => _anchor = anchor;
 
@@ -96,27 +99,23 @@ class _ZoomAnchoredScrollPosition extends ScrollPositionWithSingleContext {
 
   @override
   bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
-    final settled =
-        super.applyContentDimensions(minScrollExtent, maxScrollExtent);
     final anchor = owner.anchor;
-    if (anchor == null || anchor.frames <= 0 || !hasViewportDimension) {
-      return settled;
+    double? target;
+    if (owner._pendingPixels case final offset?) {
+      owner._pendingPixels = null;
+      target = offset.clamp(minScrollExtent, maxScrollExtent);
+    } else if (anchor != null && anchor.frames > 0 && hasViewportDimension) {
+      owner.release();
+      target = zoomAnchorOffset(
+        anchor,
+        viewportDimension: viewportDimension,
+        minScrollExtent: minScrollExtent,
+        maxScrollExtent: maxScrollExtent,
+      );
     }
-    // Spent whether or not it moves anything: an anchor left armed would be
-    // applied by the next unrelated layout — a window resize, say — and pull
-    // the view back to a zoom the reader has since scrolled away from.
-    owner.release();
-    final want = zoomAnchorOffset(
-      anchor,
-      viewportDimension: viewportDimension,
-      minScrollExtent: minScrollExtent,
-      maxScrollExtent: maxScrollExtent,
-    );
-    // A hair's difference is not worth another layout pass.
-    if ((want - pixels).abs() < 0.01) return settled;
-    correctPixels(want);
-    // False, so the viewport lays out again with the offset it now has. The
-    // anchor is spent, so that pass falls through to `super` and settles.
-    return false;
+    final moved = target != null && target != pixels;
+    if (moved) correctPixels(target);
+    return super.applyContentDimensions(minScrollExtent, maxScrollExtent) &&
+        !moved;
   }
 }

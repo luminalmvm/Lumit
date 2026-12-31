@@ -1,7 +1,10 @@
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use std::collections::HashMap;
 
 use crate::GpuContext;
 
+use super::lens_blur::{bind_layout, Slot};
 use super::{work_texture, FxEngine};
 
 /// The seed pass's workgroup width, the same 64 the kernel declares.
@@ -82,9 +85,7 @@ impl FxEngine {
             enc.copy_texture_to_texture(src.as_image_copy(), out.as_image_copy(), out.size());
             return out;
         }
-        let pipes = self
-            .points_field
-            .get_or_init(|| PointsFieldPipelines::new(ctx));
+        let pipes = &self.points_field;
         let seed_buf = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -250,50 +251,47 @@ pub(super) struct PointsFieldPipelines {
 }
 
 impl PointsFieldPipelines {
-    pub(super) fn new(ctx: &GpuContext) -> Self {
-        let module = ctx.effect_shader("fx-points-field", include_str!("../fx_pointsfield.wgsl"));
-        let entry = |binding: u32, ty: wgpu::BindingType| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::COMPUTE,
-            ty,
-            count: None,
+    pub(super) fn deferred(ctx: &GpuContext) -> super::OnFirstUse<Self> {
+        let device = ctx.device.clone();
+        let working = ctx.working();
+        std::sync::LazyLock::new(Box::new(move || Self::new(&device, working)))
+    }
+
+    fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
+            label: Some("fx-points-field"),
+            source: wgpu::ShaderSource::Wgsl(
+                super::at_depth(working, include_str!("../fx_pointsfield.wgsl")).into(),
+            ),
+        });
+        let layout = bind_layout(
+            device,
+            "fx-points-field-layout",
+            &[
+                (0, Slot::Uniform),
+                (1, Slot::Spans),
+                (2, Slot::Bits),
+                (3, Slot::Store(wgpu::TextureFormat::R32Uint)),
+                (4, Slot::Tex),
+                (5, Slot::Store(working)),
+            ],
+            wgpu::ShaderStages::COMPUTE,
+        );
+        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("fx-points-field-pl"),
+            bind_group_layouts: &[&layout],
+            push_constant_ranges: &[],
+        });
+        let compute = |entry: &str| {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(entry),
+                layout: Some(&pl),
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: None,
+            })
         };
-        let buffer = |ty: wgpu::BufferBindingType| wgpu::BindingType::Buffer {
-            ty,
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        };
-        let texture = |sample_type: wgpu::TextureSampleType| wgpu::BindingType::Texture {
-            sample_type,
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        };
-        let storage = |format: wgpu::TextureFormat| wgpu::BindingType::StorageTexture {
-            access: wgpu::StorageTextureAccess::WriteOnly,
-            format,
-            view_dimension: wgpu::TextureViewDimension::D2,
-        };
-        let layout = ctx
-            .device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("fx-points-field-layout"),
-                entries: &[
-                    entry(0, buffer(wgpu::BufferBindingType::Uniform)),
-                    entry(
-                        1,
-                        buffer(wgpu::BufferBindingType::Storage { read_only: true }),
-                    ),
-                    entry(2, texture(wgpu::TextureSampleType::Uint)),
-                    entry(3, storage(wgpu::TextureFormat::R32Uint)),
-                    entry(
-                        4,
-                        texture(wgpu::TextureSampleType::Float { filterable: false }),
-                    ),
-                    entry(5, storage(ctx.working())),
-                ],
-            });
-        let pl = ctx.effect_layout("fx-points-field-pl", &[&layout]);
-        let compute = |entry: &str| ctx.compute_pipeline(entry, Some(&pl), &module, entry);
         Self {
             seed: compute("pf_seed"),
             jump: compute("pf_jump"),

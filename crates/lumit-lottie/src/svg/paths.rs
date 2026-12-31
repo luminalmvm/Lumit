@@ -20,6 +20,7 @@ use lumit_core::shape::primitive::ShapePrimitive;
 use super::anim::{self, Clock, Ease, Seg, Value, LINEAR};
 use super::{Scope, Svg};
 use crate::fit::tolerance;
+use crate::lottie::value::padded;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum PathValue {
@@ -243,14 +244,8 @@ fn keyed_primitive(p: &ShapePrimitive, shift: f64) -> Option<PathValue> {
         &p.outer_roundness,
         &p.inner_roundness,
     ];
-    if props
-        .iter()
-        .any(|q| matches!(q.animation, lumit_core::anim::Animation::Expression(_)))
-    {
-        return None;
-    }
-    let track =
-        crate::keys::track(&props.iter().map(|q| super::curve(q)).collect::<Vec<_>>()).ok()?;
+    let curves: Option<Vec<_>> = props.iter().map(|q| super::curve(q)).collect();
+    let track = crate::keys::track(&curves?).ok()?;
     let shape = |v: &[f64]| -> BezierPath {
         let mut q = p.clone();
         let fields = [
@@ -400,31 +395,6 @@ fn curves_of(path: &BezierPath) -> PathValue {
     }
 }
 
-/// `path` with `count` vertices or more, the extra ones repeats of its last
-/// vertex joined by segments of no length, so it draws the same path.
-fn padded(path: &BezierPath, count: usize) -> BezierPath {
-    let mut out = path.clone();
-    let Some(last) = path.vertices.last().copied() else {
-        return out;
-    };
-    if count <= path.vertices.len() {
-        return out;
-    }
-    let still = lumit_core::mask::Vertex {
-        pos: last.pos,
-        tan_in: (0.0, 0.0),
-        tan_out: (0.0, 0.0),
-    };
-    if let Some(v) = out.vertices.last_mut() {
-        v.tan_out = (0.0, 0.0);
-    }
-    out.vertices.resize(count, still);
-    if let Some(v) = out.vertices.last_mut() {
-        v.tan_out = last.tan_out;
-    }
-    out
-}
-
 /// A morph between `keys`, its times moved `shift` onto the root clock.
 /// Each pair is resampled to its own larger vertex count, as
 /// `mask::lerp_paths` does, then padded to `most` so every value has the same
@@ -432,8 +402,7 @@ fn padded(path: &BezierPath, count: usize) -> BezierPath {
 /// both drawing its path. Each pair eases the way `mask::path_at` eases it:
 /// the keys' own sides on a ramp from 0 to 1.
 fn keyed(keys: &[PathKeyframe], most: usize, shift: f64) -> Value {
-    let shape =
-        |p: &BezierPath, n: usize| numbers(&padded(&lumit_core::mask::resample(p, n), most));
+    let shape = |p: &BezierPath, n| numbers(&padded(lumit_core::mask::resample(p, n), most));
     let mut segs = Vec::new();
     for pair in keys.windows(2) {
         let [a, b] = pair else {

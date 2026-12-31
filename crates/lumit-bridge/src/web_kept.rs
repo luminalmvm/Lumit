@@ -19,6 +19,16 @@ fn kept(path: &str) -> bool {
 }
 
 #[wasm_bindgen]
+pub async fn lumit_web_card_lost() -> bool {
+    lumit_gpu::device::lose_web_device();
+    let back = lumit_gpu::device::prepare_web().await.is_ok();
+    if back {
+        crate::turns::wake();
+    }
+    back
+}
+
+#[wasm_bindgen]
 pub fn lumit_web_changed() -> Vec<String> {
     let mut changed = files::take_changed();
     changed.retain(|path| kept(path));
@@ -48,12 +58,11 @@ pub fn lumit_web_used(projects: Vec<String>) -> Vec<String> {
             }
         }
     }
-    if let Ok(open) = crate::api::state::PROJECTS.read() {
-        let open = open
-            .values()
-            .filter_map(|p| Some(p.read().ok()?.store.snapshot()));
-        docs.extend(open);
-    }
+    let open = crate::api::state::lookup::open();
+    docs.extend(
+        open.iter()
+            .filter_map(|p| Some(p.read().ok()?.store.snapshot())),
+    );
     for doc in &docs {
         for item in &doc.items {
             if let lumit_core::model::ProjectItem::Footage(f) = item {

@@ -26,6 +26,7 @@ import '../icons/icons.dart' show iconSize;
 import '../icons/lumit_icon.dart';
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../state/palettes.dart';
 import '../state/workspace.dart';
 import '../theme/theme.dart';
 import 'controls.dart';
@@ -208,6 +209,7 @@ Future<void> showColourWellMenu(
   required ValueChanged<PickedColour> onPicked,
   PickedColour? resetTo,
   bool linear = false,
+  List<(String, String, VoidCallback)> more = const [],
 }) async {
   final paste =
       ColourClipboard.from(await ColourClipboard.read(), linear: linear);
@@ -241,6 +243,8 @@ Future<void> showColourWellMenu(
                   paste == null ? null : () => onPicked(paste)),
               row('hex', l10n.swatchCopyHex,
                   () => ColourClipboard.copyHex(current, linear: linear)),
+              if (more.isNotEmpty) const MenuDivider(),
+              for (final (id, label, run) in more) row(id, label, run),
             ],
           ),
         ),
@@ -407,8 +411,11 @@ Future<void> showColourPicker({
   double max = 1,
   List<Color> presets = const [],
   SwatchShelf? shelf,
+  PaletteChoice? palettes,
   bool linear = false,
   VoidCallback? onStart,
+  ValueNotifier<(Object, PickedColour)>? turned,
+  bool passes = false,
 }) async {
   shelf ??= SwatchShelf.open();
   PickedColour? unsettled;
@@ -484,9 +491,18 @@ Future<void> showColourPicker({
   try {
     workspace = Provider.of<LumitUiState>(context, listen: false).workspace;
   } catch (_) {}
+  palettes ??= PaletteChoice.open(workspace);
+  void turn() {
+    final (_, colour) = turned!.value;
+    last = linear ? colour.onScreen : colour;
+    live = false;
+  }
+
+  turned?.addListener(turn);
   await showLumitPopup<PickedColour>(
     context: context,
     position: position,
+    passes: passes,
     builder: (close) => FloatSurface(
       // No shadow: the eyedropper reads the screen right beside the picker,
       // and a shadow there would darken the colour it takes.
@@ -500,6 +516,7 @@ Future<void> showColourPicker({
           initial: initial,
           presets: presets,
           shelf: shelf,
+          palettes: palettes,
           recents: [
             for (final c in workspace?.recentColours ?? const <List<double>>[])
               PickedColour(c[0], c[1], c[2]),
@@ -509,6 +526,7 @@ Future<void> showColourPicker({
           min: min,
           max: max,
           linear: linear,
+          turned: turned,
           onPreview: onPreview!,
           onCommit: onCommit,
           onClose: () => close(null),
@@ -516,6 +534,7 @@ Future<void> showColourPicker({
       ),
     ),
   );
+  turned?.removeListener(turn);
   if (unsettled case final p?) settle(p);
   endStep();
 }
@@ -528,6 +547,8 @@ class ColourPickerTap extends StatefulWidget {
   final double min;
   final double max;
   final bool linear;
+  final RenderObject? Function()? beside;
+  final Object? subject;
   final Widget child;
 
   const ColourPickerTap({
@@ -539,37 +560,82 @@ class ColourPickerTap extends StatefulWidget {
     this.min = 0,
     this.max = 1,
     this.linear = false,
+    this.beside,
+    this.subject,
     required this.child,
   });
 
   @override
-  State<ColourPickerTap> createState() => _ColourPickerTapState();
+  State<ColourPickerTap> createState() => ColourPickerTapState();
 }
 
-class _ColourPickerTapState extends State<ColourPickerTap> {
+class ColourPickerTapState extends State<ColourPickerTap> {
   late ColourPickerTap _at = widget;
+  ValueNotifier<(Object, PickedColour)>? _turned;
+  late PickedColour _sent;
 
-  void _open() {
+  @override
+  void didUpdateWidget(ColourPickerTap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final turned = _turned;
+    if (turned == null || widget.subject == null) return;
+    final now = widget.initial;
+    if (widget.subject == oldWidget.subject &&
+        [now.r - _sent.r, now.g - _sent.g, now.b - _sent.b]
+            .every((d) => d.abs() < 1e-3)) {
+      return;
+    }
+    _sent = now;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_turned == turned) turned.value = (Object(), now);
+    });
+  }
+
+  Future<void> open() async {
     final box = context.findRenderObject();
-    if (box is! RenderBox) return;
-    showColourPicker(
+    if (box is! RenderBox || _turned != null) return;
+    _sent = widget.initial;
+    final turned = _turned = ValueNotifier((Object(), _sent));
+    await showColourPicker(
       context: context,
-      position: box.localToGlobal(Offset(0, box.size.height + 4)),
+      position: _beside() ?? box.localToGlobal(Offset(0, box.size.height + 4)),
       initial: widget.initial,
       scale: widget.scale,
       min: widget.min,
       max: widget.max,
       linear: widget.linear,
       onStart: () => _at = widget,
-      onPreview: widget.onPreview == null ? null : (p) => _at.onPreview!(p),
-      onCommit: (p) => _at.onPicked(p),
+      turned: turned,
+      passes: widget.subject != null,
+      onPreview: widget.onPreview == null
+          ? null
+          : (p) => _at.onPreview!(_sent = p),
+      onCommit: (p) => _at.onPicked(_sent = p),
     );
+    _turned = null;
+    turned.dispose();
+  }
+
+  Offset? _beside() {
+    final box = widget.beside?.call();
+    final overlay = Overlay.of(context).context.findRenderObject();
+    if (box is! RenderBox || overlay is! RenderBox) return null;
+    Offset at(Offset p) => box.localToGlobal(p, ancestor: overlay);
+    final wide = _pickerWidth + ThemeScope.of(context).theme.m.pad * 2;
+    final from = at(Offset.zero);
+    final right = at(Offset(box.size.width, 0)).dx + 4;
+    final left = from.dx - 4 - wide;
+    final x = right + wide <= overlay.size.width ? right : left;
+    if (x < 0) return null;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    return overlay.localToGlobal(Offset(rtl ? x + wide : x, from.dy));
   }
 
   @override
   Widget build(BuildContext context) => GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: _open,
+        onTap: () =>
+            _turned == null ? open() : closeLumitPopupsOver(context),
         child: widget.child,
       );
 }
@@ -613,8 +679,17 @@ class ColourSwatchButton extends StatelessWidget {
 
   final Size size;
 
+  final bool linked;
+
+  final GlobalKey<ColourPickerTapState>? picker;
+  final RenderObject? Function()? beside;
+  final Object? subject;
+
   const ColourSwatchButton({
     super.key,
+    this.picker,
+    this.beside,
+    this.subject,
     required this.colour,
     required this.onPicked,
     this.scale = ColourScale.bytes,
@@ -625,11 +700,15 @@ class ColourSwatchButton extends StatelessWidget {
     this.rowMenu = false,
     this.linear = false,
     this.size = const Size(28, 18),
+    this.linked = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
+    final shown = linear
+        ? (initial ?? PickedColour.of(colour)).onScreen.clipped
+        : colour;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onSecondaryTapDown: rowMenu
@@ -640,6 +719,9 @@ class ColourSwatchButton extends StatelessWidget {
               resetTo: resetTo,
               linear: linear),
       child: ColourPickerTap(
+        key: picker,
+        beside: beside,
+        subject: subject,
         initial: initial ?? PickedColour.of(colour),
         scale: scale,
         max: max,
@@ -652,17 +734,35 @@ class ColourSwatchButton extends StatelessWidget {
             width: size.width,
             height: size.height,
             decoration: BoxDecoration(
-              color: linear
-                  ? (initial ?? PickedColour.of(colour)).onScreen.clipped
-                  : colour,
+              color: shown,
               borderRadius: BorderRadius.circular(t.tokens.rSm),
               border: Border.all(color: swatchEdge(t, lit)),
             ),
+            child: linked ? PaletteMark(on: shown) : null,
           ),
         ),
       ),
     );
   }
+}
+
+Color inkOn(LumitTheme t, Color fill) {
+  final lit = t.textPrimary.computeLuminance() > t.surface0.computeLuminance();
+  final (light, dark) =
+      lit ? (t.textPrimary, t.surface0) : (t.surface0, t.textPrimary);
+  return fill.computeLuminance() > 0.3 ? dark : light;
+}
+
+class PaletteMark extends StatelessWidget {
+  final Color on;
+
+  const PaletteMark({super.key, required this.on});
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: LumitIcon(LumitIcons.link,
+            size: 12, colour: inkOn(ThemeScope.of(context).theme, on)),
+      );
 }
 
 /// A swatch's edge, lit by [lit] as the pointer comes over it. A swatch is a
@@ -675,6 +775,7 @@ class _ColourPickerBody extends StatefulWidget {
   final List<Color> presets;
 
   final SwatchShelf? shelf;
+  final PaletteChoice? palettes;
 
   /// The last colours applied through the picker, newest first, and where the
   /// one this picker closes on is sent to join them.
@@ -694,11 +795,13 @@ class _ColourPickerBody extends StatefulWidget {
   final ValueChanged<PickedColour> onCommit;
 
   final VoidCallback onClose;
+  final ValueNotifier<(Object, PickedColour)>? turned;
 
   const _ColourPickerBody({
     required this.initial,
     required this.presets,
     required this.shelf,
+    required this.palettes,
     required this.recents,
     required this.onApplied,
     required this.scale,
@@ -708,6 +811,7 @@ class _ColourPickerBody extends StatefulWidget {
     required this.onPreview,
     required this.onCommit,
     required this.onClose,
+    this.turned,
   });
 
   @override
@@ -730,6 +834,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
   /// parameter stores and what the numbers show — and because a channel above
   /// white has no place on a 0–1 value dial.
   late PickedColour _colour;
+  late PickedColour _was = widget.initial;
 
   /// Where the square and the strip put their rings, carried rather than
   /// worked back out of the channels, so a ring stays exactly where it was
@@ -737,6 +842,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
   /// rebuilding them would throw the ring to red or to the left-hand corner.
   late Hsv _ring;
   late double _gain;
+  late double _max = widget.max;
 
   late final TextEditingController _hexController;
   final FocusNode _hexFocus = FocusNode();
@@ -745,15 +851,23 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
   /// here as colours are kept and forgotten — so the strip redraws without
   /// asking the engine again.
   late List<BridgeSwatch> _shelf;
+  late List<KeptPalette> _palettes = widget.palettes?.project ?? const [];
+  late String? _palette = widget.palettes?.chosen;
 
   @override
   void initState() {
     super.initState();
     _shelf = widget.shelf?.swatches ?? const [];
+    widget.palettes?.library.then((kept) {
+      if (mounted && kept.isNotEmpty) {
+        setState(() => _palettes = [..._palettes, ...kept]);
+      }
+    });
     _colour = widget.initial;
     _ring = _colour.hsv;
     _gain = _colour.gain;
     _hexController = TextEditingController(text: formatHex(_colour.clipped));
+    widget.turned?.addListener(_turn);
     _hexFocus.addListener(() {
       if (!_hexFocus.hasFocus) _commitHex();
     });
@@ -764,10 +878,24 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
     // Closed on a colour other than the one it opened with, by Apply, Escape
     // or a click away: that colour was applied, so it joins the recent ones.
     // Cancel puts the first colour back, and so adds nothing.
-    if (_colour != widget.initial) widget.onApplied(_colour);
+    if (_colour != _was) widget.onApplied(_colour);
+    widget.turned?.removeListener(_turn);
     _hexController.dispose();
     _hexFocus.dispose();
     super.dispose();
+  }
+
+  void _turn() {
+    final (_, colour) = widget.turned!.value;
+    if (_colour != _was) widget.onApplied(_colour);
+    _hexTyped = false;
+    setState(() {
+      _was = _colour = widget.linear ? colour.onScreen : colour;
+      _max = [_max, _colour.r, _colour.g, _colour.b].reduce(math.max);
+      _gain = _colour.gain;
+      _ring = _ringFor(_colour);
+      _hexController.text = formatHex(_colour.clipped);
+    });
   }
 
   /// The ring for a colour arriving whole, keeping the carried hue for a grey
@@ -783,9 +911,9 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
 
   void _apply(PickedColour next, {required bool settled, required Hsv ring}) {
     final clamped = PickedColour(
-      next.r.clamp(widget.min, widget.max),
-      next.g.clamp(widget.min, widget.max),
-      next.b.clamp(widget.min, widget.max),
+      next.r.clamp(widget.min, _max),
+      next.g.clamp(widget.min, _max),
+      next.b.clamp(widget.min, _max),
     );
     setState(() {
       _ring = ring;
@@ -959,26 +1087,11 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
           const SizedBox(height: 8),
           _presetRow(t),
         ],
-        // The last eight colours applied anywhere, newest first.
-        if (widget.recents.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          LumitTooltip(
-            message: l10n.swatchRecent,
-            child: Wrap(
-              key: const Key('colour-picker-recent'),
-              spacing: 4,
-              runSpacing: 4,
-              children: [
-                for (final (i, colour) in widget.recents.indexed)
-                  _chip(t, Key('colour-picker-recent-$i'), colour),
-              ],
-            ),
-          ),
-        ],
-        if (widget.shelf != null) ...[
+        if (widget.recents.isNotEmpty || widget.shelf != null) ...[
           const SizedBox(height: 8),
           _shelfStrip(t),
         ],
+        if (_palettes.isNotEmpty) ..._paletteStrip(t),
         const SizedBox(height: 8),
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
@@ -989,8 +1102,8 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
               onPressed: () {
                 // Put back what the picker opened with: the live changes have
                 // already landed, so closing alone would keep them.
-                _colour = widget.initial;
-                widget.onCommit(widget.initial);
+                _colour = _was;
+                widget.onCommit(_was);
                 widget.onClose();
               },
               child: Text(l10n.cancel),
@@ -1024,7 +1137,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
               key: Key('colour-picker-$label'),
               value: _shown(channel),
               min: bytes ? 0 : _shown(widget.min),
-              max: bytes ? 255 : _shown(widget.max),
+              max: bytes ? 255 : _shown(_max),
               // A byte steps by one; a unit channel by a hundredth, so black to
               // white is a comfortable drag rather than a twitch.
               speed: bytes ? 1 : 0.01,
@@ -1060,10 +1173,10 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
               child: GestureDetector(
                 key: const Key('colour-picker-was'),
                 behavior: HitTestBehavior.opaque,
-                onTap: () => _setColour(widget.initial, settled: true),
+                onTap: () => _setColour(_was, settled: true),
                 child: SizedBox(
                   width: 28,
-                  child: ColoredBox(color: widget.initial.clipped),
+                  child: ColoredBox(color: _was.clipped),
                 ),
               ),
             ),
@@ -1149,17 +1262,21 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
     widget.shelf?.write(next);
   }
 
-  /// The project's colour shelf: the colours kept for this project, then the
-  /// plus that keeps the one being edited. A click applies a colour; a
-  /// right-click or a long press offers to forget it.
-  ///
-  /// A [Wrap] rather than a row, so a shelf longer than the picker is wide
-  /// flows onto a second line instead of running off the edge.
+  /// The last eight colours applied anywhere, newest first, the colours kept
+  /// for this project, then the plus that keeps the one being edited. A click
+  /// applies a colour; a right-click or a long press on a kept one offers to
+  /// forget it.
   Widget _shelfStrip(LumitTheme t) => Wrap(
         key: const Key('colour-picker-shelf'),
         spacing: 4,
         runSpacing: 4,
         children: [
+          for (final (i, colour) in widget.recents.indexed)
+            if (!_shelf.any((s) => PickedColour(s.r, s.g, s.b) == colour))
+              LumitTooltip(
+                message: l10n.swatchRecent,
+                child: _chip(t, Key('colour-picker-recent-$i'), colour),
+              ),
           for (var i = 0; i < _shelf.length; i++)
             _chip(
               t,
@@ -1167,40 +1284,41 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
               PickedColour(_shelf[i].r, _shelf[i].g, _shelf[i].b),
               onMenu: (at) => _forgetMenu(at, i),
             ),
-          LumitTooltip(
-            message: l10n.swatchKeep,
-            child: GestureDetector(
-              key: const Key('colour-picker-shelf-add'),
-              onTap: () => _writeShelf([
-                ..._shelf,
-                BridgeSwatch(
-                  r: _colour.r,
-                  g: _colour.g,
-                  b: _colour.b,
-                  a: 1,
-                  name: '',
-                ),
-              ]),
-              child: HoverMark(
-                swells: true,
-                builder: (context, lit) => Container(
-                  width: 18,
-                  height: 18,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: t.surface0,
-                    borderRadius: BorderRadius.circular(t.tokens.rSm),
-                    border: Border.all(color: swatchEdge(t, lit)),
+          if (widget.shelf != null)
+            LumitTooltip(
+              message: l10n.swatchKeep,
+              child: GestureDetector(
+                key: const Key('colour-picker-shelf-add'),
+                onTap: () => _writeShelf([
+                  ..._shelf,
+                  BridgeSwatch(
+                    r: _colour.r,
+                    g: _colour.g,
+                    b: _colour.b,
+                    a: 1,
+                    name: '',
                   ),
-                  // The symbol, like the '#' beside the hex field: a mark, not
-                  // a word, so it is not a translated string.
-                  child: Text('+',
-                      style: t.small.copyWith(
-                          color: Color.lerp(t.textMuted, t.textPrimary, lit))),
+                ]),
+                child: HoverMark(
+                  swells: true,
+                  builder: (context, lit) => Container(
+                    width: 18,
+                    height: 18,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: t.surface0,
+                      borderRadius: BorderRadius.circular(t.tokens.rSm),
+                      border: Border.all(color: swatchEdge(t, lit)),
+                    ),
+                    // The symbol, like the '#' beside the hex field: a mark, not
+                    // a word, so it is not a translated string.
+                    child: Text('+',
+                        style: t.small.copyWith(
+                            color: Color.lerp(t.textMuted, t.textPrimary, lit))),
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       );
 
@@ -1248,6 +1366,38 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
         ),
       ),
     );
+  }
+
+  List<Widget> _paletteStrip(LumitTheme t) {
+    final shown = _palettes.firstWhere((p) => p.key == _palette,
+        orElse: () => _palettes.first);
+    return [
+      const SizedBox(height: 8),
+      BareDropdown<KeptPalette>(
+        key: const Key('colour-picker-palette'),
+        value: shown,
+        options: _palettes,
+        label: (p) => p.name,
+        group: (p) => p.inLibrary ? l10n.assetsLibrary : l10n.panelProject,
+        onChanged: (p) {
+          setState(() => _palette = p.key);
+          widget.palettes?.choose(p.key);
+        },
+      ),
+      if (shown.colours.isNotEmpty) ...[
+        const SizedBox(height: 4),
+        Wrap(spacing: 4, runSpacing: 4, children: [
+          for (final (i, c) in shown.colours.indexed)
+            LumitTooltip(
+              message: c.name.isEmpty
+                  ? '#${formatHex(PickedColour(c.r, c.g, c.b).clipped)}'
+                  : c.name,
+              child: _chip(t, Key('colour-picker-palette-$i'),
+                  PickedColour(c.r, c.g, c.b)),
+            ),
+        ]),
+      ],
+    ];
   }
 
   Widget _presetRow(LumitTheme t) => Row(

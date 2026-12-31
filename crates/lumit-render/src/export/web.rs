@@ -29,6 +29,7 @@ const IN_FLIGHT: usize = 2;
 const WAIT: Duration = Duration::from_millis(4);
 
 pub struct WebExport {
+    analyses: Arc<crate::retained::ExportAnalyses>,
     doc: Arc<Document>,
     comp: Uuid,
     spec: ExportSpec,
@@ -37,9 +38,7 @@ pub struct WebExport {
     renderer: HeadlessRenderer,
     page: Page,
     name: PathBuf,
-    sound: Option<Vec<f32>>,
-    channels: usize,
-    fed: usize,
+    sound: Option<frame::Sound>,
     started: usize,
     written: usize,
     coming: VecDeque<lumit_gpu::PendingReadback>,
@@ -73,6 +72,7 @@ pub fn start(
     // throwaway snapshot, never on the project (docs/06 §7.2).
     let doc = apply_render_overrides(&doc, &spec.render_options()).unwrap_or(doc);
     let doc = super::captions::leave_out(&doc, comp, &spec).unwrap_or(doc);
+    let doc = super::rate::drawn(&doc, comp, &spec).unwrap_or(doc);
     let c = doc.comp(comp).ok_or("composition missing")?;
     if !matches!(spec.format, ExportFormat::Video(_)) {
         return Err(format!("export: unknown format '{codec}'"));
@@ -86,9 +86,10 @@ pub fn start(
         &span,
         &AtomicBool::new(false),
         &mut |_| {},
-    );
+    )?;
     let mut renderer = HeadlessRenderer::new().map_err(|e| format!("export renderer: {e}"))?;
     renderer.refuse_substitution();
+    renderer.keep_time(span.clock);
     renderer.sync_colour(&doc);
     spec.check_with_colour(renderer.colour())?;
     renderer.set_colour_output(spec.colour_space.ocio_name().map(str::to_owned));
@@ -124,8 +125,8 @@ pub fn start(
         total: span.total,
     });
     let export = WebExport {
+        analyses: crate::retained::ExportAnalyses::current(&doc).read_back(&doc),
         pack,
-        channels: usize::from(spec.audio_layout.channels()),
         doc,
         comp,
         spec,
@@ -134,7 +135,6 @@ pub fn start(
         page,
         name,
         sound,
-        fed: 0,
         started: 0,
         written: 0,
         coming: VecDeque::new(),
@@ -151,7 +151,8 @@ impl WebExport {
     /// One step: how long to leave it before the next, or `None` once the
     /// export has ended and said how.
     pub fn step(&mut self) -> Option<Duration> {
-        match self.advance() {
+        let analyses = self.analyses.clone();
+        match analyses.with(|| self.advance()) {
             Ok(Some(wait)) => Some(wait),
             Ok(None) => {
                 for (path, text) in &self.captions {
@@ -212,11 +213,14 @@ impl WebExport {
 
     fn start_frame(&mut self) -> Result<(), String> {
         let quality = self.spec.render.quality;
-        let src = self.span.source(self.started) as u64;
+        let src = self.span.drawn(self.started) as u64;
         let stand_ins = lumit_media::stand_ins();
+        lumit_media::aside(true);
         let coming = self
             .renderer
-            .start_preview(&self.doc, self.comp, src, quality)?;
+            .start_preview(&self.doc, self.comp, src, quality);
+        lumit_media::aside(false);
+        let coming = coming?;
         // A frame drawn while footage was still being decoded is never
         // written: it is drawn again once more has landed.
         if lumit_media::stand_ins() != stand_ins {
@@ -231,7 +235,7 @@ impl WebExport {
         // The page decodes the next frame's footage while this one comes
         // off the card.
         if self.started < self.span.total {
-            let next = self.span.source(self.started) as u64;
+            let next = self.span.drawn(self.started) as u64;
             for want in self
                 .renderer
                 .prefetch_wants(&self.doc, self.comp, next, quality)
@@ -243,14 +247,10 @@ impl WebExport {
     }
 
     fn feed(&mut self, through: usize) -> Result<(), String> {
-        let Some(sound) = &self.sound else {
-            return Ok(());
-        };
-        let upto = through.min(sound.len() / self.channels);
-        if upto > self.fed {
-            let samples = &sound[self.fed * self.channels..upto * self.channels];
-            self.page.sound(samples, self.fed)?;
-            self.fed = upto;
+        if let Some(sound) = &mut self.sound {
+            sound.through(through, &self.cancel, |samples, at| {
+                self.page.sound(samples, at)
+            })?;
         }
         Ok(())
     }

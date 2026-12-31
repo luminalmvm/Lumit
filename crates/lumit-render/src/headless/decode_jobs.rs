@@ -45,26 +45,22 @@ impl HeadlessRenderer {
         // read-back, using the same `scaled_size` rounding the composite target
         // used, so the two can never disagree.
         let (sw, sh) = scaled_size(cw, ch, scale);
-        if (sw, sh) == (shown.width(), shown.height()) {
-            return parts
-                .colour
-                .readback8(&self.gpu, &shown)
-                .map(|rgba| (rgba, sw, sh))
-                .map_err(|e| format!("headless preview: {e}"));
-        }
-        // Neutral, and it must stay so: `shown` is already display-encoded, and
-        // the Viewer's view was applied on the way there. Passing it again here
-        // would expose the picture twice.
-        let reduced = parts.colour.display_scaled(
-            &self.gpu,
-            &shown,
-            sw,
-            sh,
-            lumit_gpu::DisplayParams::NEUTRAL,
-        );
-        parts
-            .colour
-            .readback8(&self.gpu, &reduced)
+        let reduced;
+        let image = if (sw, sh) == (shown.width(), shown.height()) {
+            &shown
+        } else {
+            reduced = parts.colour.display_scaled(
+                &self.gpu,
+                &shown,
+                sw,
+                sh,
+                lumit_gpu::DisplayParams::NEUTRAL,
+            );
+            &reduced
+        };
+        let pixels = parts.colour.readback8(&self.gpu, image);
+        self.poll_frame_profile();
+        pixels
             .map(|rgba| (rgba, sw, sh))
             .map_err(|e| format!("headless preview: {e}"))
     }
@@ -81,51 +77,35 @@ impl HeadlessRenderer {
         quality: Quality,
     ) -> Result<lumit_gpu::PendingReadback, String> {
         self.start_preview_as(doc, comp_id, frame, quality, None)
-            .map(|(pending, _)| pending)
+            .map(|p| p.0)
     }
 
-    pub fn start_preview_as(
+    pub(crate) fn start_preview_as(
         &mut self,
         doc: &Arc<Document>,
         comp_id: Uuid,
         frame: u64,
         quality: Quality,
-        planes: Option<&lumit_gpu::yuv_pack::YuvWeights>,
+        weights: Option<&lumit_gpu::yuv_pack::YuvWeights>,
     ) -> Result<(lumit_gpu::PendingReadback, bool), String> {
-        let (shown, cw, ch) = self.preview_display_texture(doc, comp_id, frame, quality)?;
-        let Some(parts) = self.parts.as_ref() else {
-            return Err("headless preview: renderer is unavailable after an earlier fault".into());
-        };
+        let full = self.export_texture(doc, comp_id, frame, quality)?;
+        let parts = self.parts.as_ref().ok_or("headless preview: no renderer")?;
         let spare = self.spare_readback.take();
-        let start = |picture: &wgpu::Texture| {
-            let spare = match planes {
-                Some(weights) => {
-                    let started = parts
-                        .colour
-                        .start_yuv_readback(&self.gpu, picture, weights, spare);
-                    match started {
-                        Ok(pending) => return (pending, true),
-                        Err(spare) => spare,
-                    }
-                }
-                None => spare,
-            };
-            let pending = parts.colour.start_readback8_into(&self.gpu, picture, spare);
-            (pending, false)
+        let spare = if let Some(weights) = weights {
+            match parts
+                .colour
+                .start_yuv_readback(&self.gpu, &full, weights, spare)
+            {
+                Ok(pending) => return Ok((pending, true)),
+                Err(spare) => spare,
+            }
+        } else {
+            spare
         };
-        if (cw, ch) == (shown.width(), shown.height()) {
-            return Ok(start(&shown));
-        }
-        // A coarse tier composited smaller: brought back up on the card, as
-        // `render_preview` does at a scale of one.
-        let full = parts.colour.display_scaled(
-            &self.gpu,
-            &shown,
-            cw,
-            ch,
-            lumit_gpu::DisplayParams::NEUTRAL,
-        );
-        Ok(start(&full))
+        Ok((
+            parts.colour.start_readback8_into(&self.gpu, &full, spare),
+            false,
+        ))
     }
 
     /// The bytes of a read-back [`Self::start_preview`] started, waiting for
@@ -177,163 +157,12 @@ impl HeadlessRenderer {
         self.pool.keep(item, frame, target_width);
     }
 
-    pub fn drop_attachments(&mut self) {
-        if let Some(parts) = &self.parts {
-            parts.compositor.drop_attachment();
-            parts.colour.drop_pack_room();
-        }
-    }
-
     /// How many comp frames the interactive path has actually decoded. A live
     /// value drag must not move this — that is the whole promise of
     /// [`Self::render_preview`], and the preview tests assert it here.
     #[must_use]
     pub fn decoded_frames(&self) -> u64 {
         self.pool.comp_decodes()
-    }
-
-    /// The source decodes rendering `comp_id` at `frame` will perform — what a
-    /// decode-ahead thread does early so the render itself is a cache hit
-    /// (docs/impl/playback-scheduler.md §5, decode ∥ evaluate). Runs the same
-    /// plan the render will run, so the two cannot want different frames.
-    /// Slated (missing) media wants nothing — there is nothing to decode.
-    pub fn prefetch_wants(
-        &mut self,
-        doc: &Arc<Document>,
-        comp_id: Uuid,
-        frame: u64,
-        quality: Quality,
-    ) -> Vec<PrefetchWant> {
-        let Some(comp) = doc.comp(comp_id) else {
-            return Vec::new();
-        };
-        let fps = comp.frame_rate.fps().max(1.0);
-        let t = frame as f64 / fps;
-        let jobs = plan_comp_frame_held(
-            doc,
-            comp,
-            t,
-            quality,
-            &ProbeView {
-                doc,
-                probes: &self.probes,
-            },
-            None,
-        );
-        #[cfg(not(target_arch = "wasm32"))]
-        let raw = self.video_layers(doc, comp, t, &jobs, quality, super::Present::Rgba8);
-        #[cfg(target_arch = "wasm32")]
-        let raw = std::collections::HashSet::<Uuid>::new();
-        let mut wants = Vec::new();
-        let mut seen = std::collections::HashSet::new();
-        // A dissolve reads two files for one layer, so the clip under a job
-        // is wanted beside it. That is also what keeps the outgoing clip's
-        // stream open across the overlap, and what opens the incoming one
-        // ahead of it ([`Self::cut_wants`]).
-        for job in jobs
-            .iter()
-            .flat_map(|job| std::iter::once(job).chain(crate::overlap::under(job)))
-        {
-            if job.slate {
-                continue;
-            }
-            let mut want = |frame: usize| {
-                if !seen.insert((job.item, frame, job.target_width)) {
-                    return;
-                }
-                wants.push(PrefetchWant {
-                    item: job.item,
-                    source: job.source.clone(),
-                    frame,
-                    target_width: job.target_width,
-                    planes: raw
-                        .contains(&job.layer)
-                        .then_some((job.natural_w, job.natural_h)),
-                });
-            };
-            want(job.source_frame);
-            if let Some((ceil, _)) = job.blend {
-                want(ceil);
-            }
-            for &(_, neighbour) in &job.temporal {
-                want(neighbour);
-            }
-            for sample in &job.shutter {
-                want(sample.source_frame);
-                if let Some((ceil, _)) = sample.blend {
-                    want(ceil);
-                }
-            }
-        }
-        wants
-    }
-
-    pub fn cut_wants(
-        &mut self,
-        doc: &Arc<Document>,
-        comp_id: Uuid,
-        after: u64,
-        through: u64,
-        quality: Quality,
-    ) -> Vec<PrefetchWant> {
-        let Some(comp) = doc.comp(comp_id) else {
-            return Vec::new();
-        };
-        let fps = comp.frame_rate.fps().max(1.0);
-        let further = through as f64 + fps.round();
-        let mut starts: Vec<u64> = Vec::new();
-        let mut coming: Vec<&FootageItem> = Vec::new();
-        for layer in comp.layers.iter().filter(|l| !l.audio_only) {
-            let LayerKind::Sequence { clips } = &layer.kind else {
-                continue;
-            };
-            let offset = layer.start_offset.0.to_f64();
-            for clip in clips {
-                // The first comp frame at or after the clip's start. A leaf
-                // float, as every frame the plan is asked about is.
-                let first = ((clip.place_start.to_f64() + offset) * fps - 1e-6).ceil();
-                if first > after as f64 && first <= through as f64 {
-                    starts.push(first as u64);
-                } else if first > through as f64 && first <= further {
-                    let items = match clip.source {
-                        lumit_core::sequence::ClipSource::Footage(item) => vec![item],
-                        // A multicam clip opens its angle's files only.
-                        lumit_core::sequence::ClipSource::Comp(nested) => {
-                            lumit_core::multicam::angle_items(doc, clip).unwrap_or_else(|| {
-                                doc.comp(nested).map_or_else(Vec::new, |c| {
-                                    lumit_core::model::comp_footage_items(doc, c)
-                                })
-                            })
-                        }
-                        lumit_core::sequence::ClipSource::Solid(_) => Vec::new(),
-                    };
-                    for item in items {
-                        if let Some(ProjectItem::Footage(f)) = doc.item(item) {
-                            coming.push(f);
-                        }
-                    }
-                }
-            }
-        }
-        if let Ok(mut probes) = self.probes.try_borrow_mut() {
-            self.probe_ahead
-                .get_or_insert_with(ProbeAhead::start)
-                .turn(&mut probes, &coming);
-        }
-        starts.sort_unstable();
-        starts.dedup();
-        let mut wants = Vec::new();
-        for start in starts {
-            let playing = self.prefetch_wants(doc, comp_id, start - 1, quality);
-            for mut want in self.prefetch_wants(doc, comp_id, start, quality) {
-                if playing.iter().any(|p| p.item == want.item) {
-                    continue;
-                }
-                want.frame = want.frame.saturating_sub(1);
-                wants.push(want);
-            }
-        }
-        wants
     }
 
     #[must_use]
@@ -351,11 +180,6 @@ impl HeadlessRenderer {
     /// frame read from a source the item no longer reads is let go.
     pub fn preload_decoded(&mut self, done: crate::prefetch::Prefetched) {
         self.pool.file(done);
-    }
-
-    #[must_use]
-    pub fn decode_memory(&self) -> (usize, usize) {
-        self.pool.memory()
     }
 
     #[must_use]
@@ -421,6 +245,8 @@ impl HeadlessRenderer {
     /// Drop every cached decoded source frame and the retained pixels, keeping
     /// the open decoders (Settings → Clear cache).
     pub fn clear_decoded(&mut self) {
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        self.video_sources.clear_textures();
         self.pool.clear();
         self.retained = None;
     }

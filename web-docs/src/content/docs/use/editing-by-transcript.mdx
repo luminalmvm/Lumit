@@ -7,22 +7,52 @@ sidebar:
 
 import Shot from "../../../components/Shot.astro";
 
-The **Transcript panel** shows what the composition in the [Cut timeline](/use/cutting/) says,
+The **Transcript panel** shows what the composition in the [NLE timeline](/use/cutting/) says,
 as text. Deleting, moving or copying words cuts the composition to match. It is a tab beside
-the Project panel in the **Cut** workspace, and **Window ▸ Panels ▸ Transcript** in any other.
+the Project panel in the **NLE** workspace, and **Window ▸ Panels ▸ Transcript** in any other.
 
 <Shot file="transcript-panel.png" caption="The Transcript panel, with two speakers, pauses and filler words." eager/>
 
 ## Transcribing
 
-The panel reads the transcripts of the footage its clips play. A composition with none shows
-**Transcribe**, with the language and the number of speakers, up to four, beside it, both
-detected unless set. A composition with some footage still to do shows how many at the top,
-with **Transcribe**.
-Progress shows under the panel's strip, with **Cancel**. Each file's words appear as it
-finishes. When it fails the panel reads **Transcription failed**, with **Try again**.
-**··· ▸ Transcribe missing** does the same from the menu, and **··· ▸ Transcribe again**
-hears every file again.
+Choose **Transcribe** to hear the recordings in the current edit. Pick the language or leave
+**Detect** on. Choosing a language sets **Speech model** and **Word timing** together.
+**Recommended** marks the first choice for the language. **Compact** marks a smaller
+download. **Only match** means there is one supported choice. Unavailable combinations
+are dimmed. A change here applies to this transcription. If a pack is missing, Lumit
+offers to install it before it starts.
+
+For Cantonese, Macedonian, Malay, Persian, Filipino (Tagalog), Hindi, Indonesian,
+Thai or Turkish, choose the language explicitly. The Qwen3 speech models need a separate
+word aligner. Other speech models can use **Speech model timing** instead.
+
+Choose the audio stream for a recording with several microphones. Choose **One**
+for a single speaker or **Detect** to tell voices apart.
+
+When you select several recordings, Lumit transcribes them together. If you choose a
+separate word aligner, it times the words across the selection after transcription finishes.
+The Transcript panel dims while Lumit loads a model, transcribes speech or aligns words.
+The card shows the current step, model, recording and progress. You can keep editing the
+timeline while the transcript controls are unavailable.
+
+On a first pass, **Cancel** keeps passages with finished word timings. **Transcribe missing**
+resumes from the last saved passage. If you cancel before any words have been timed,
+that recording starts from the beginning next time.
+
+**Transcribe again** starts at the beginning, even after an interrupted pass.
+When a recording finishes, the new transcript replaces its previous words, manual
+timings and speaker assignments. **Undo** brings the previous transcript back.
+Cancelling leaves unfinished recordings unchanged. Cuts in the composition and
+transcripts on other audio streams stay in place.
+
+For a single recording the dialogue starts with its transcript language, and **One**
+if it shows one speaker. Choose **Detect** to check for more voices.
+**Transcription complete** confirms the new pass even when the words come back unchanged.
+
+To retry just a phrase, select the words from one recording and right-click **Transcribe
+selection**. Choose its language and leave **Source range** on the selection. Lumit replaces
+corrections and manual timings inside the selection and keeps those outside it. It listens just outside the
+selection to catch words at either end. Only the selected passage changes. Existing captions keep their own text and timings.
 
 <Shot file="use-editing-by-transcript-transcribe.webp" caption="The Transcript panel on a composition with no transcript." />
 
@@ -41,8 +71,9 @@ shows the same words. See [Captions](/use/captions/) for transcribing from the P
 | A line with a length on it | A **break**: a stretch with no transcribed speech, such as b-roll or music |
 | A thin upright line | An edit point between two clips |
 
-The word the playhead is on is lit. With **Follow** on, the page keeps that word in view
-while the composition plays. Scrolling the page stops following until playback starts again.
+The highlight follows when you hear each word. With **Follow** on, the page keeps that word in view
+while the composition plays. The page scrolls when the word nears an edge.
+Scrolling by hand stops following until playback starts again.
 On a narrow panel, **Follow**, **Fillers** and **Pauses** move from the strip into **···**.
 
 Only what is heard is shown: a muted track, a silenced clip or a stream the transcript did not
@@ -52,14 +83,20 @@ them best. A [multicam](/use/multicam/) clip says what its own angle says.
 ## Selecting
 
 Click a word to put the playhead on it. Drag across words to select them, `Shift`+click to
-extend, double-click for a word and triple-click for a paragraph. `Ctrl`+drag adds another
+extend and triple-click for a paragraph. `Ctrl`+drag adds another
 stretch. The arrow keys move a word or a line at a time, and `Shift` with them extends.
 `Ctrl`+`A` selects everything and `Esc` lets go of it.
 
-Selected words are drawn as a band across the Cut timeline, and their clips are picked
-there.
+Double-click a word to correct it, or double-click inside a selection to correct
+the whole phrase. The words must be consecutive in one recording. Press `Enter`
+to save or `Esc` to cancel. The playhead word has an underline while selected.
 
-<Shot file="use-editing-by-transcript-selection.webp" caption="Words selected in the Transcript panel, and their band across the Cut timeline." />
+Selecting one passage sets the NLE timeline region and picks its clips. Drag either
+end on the timeline to adjust the region by hand. This releases the word selection.
+Selecting separate passages keeps them in the Transcript panel so a timeline edit
+cannot take out the words between them.
+
+<Shot file="use-editing-by-transcript-selection.webp" caption="A word selected in the Transcript panel, and its region on the NLE timeline." />
 
 ## Editing
 
@@ -74,11 +111,18 @@ there.
 
 A cut takes the same stretch from every unlocked track, so picture, sound, music and b-roll
 stay together, and moves the layers after it as [a ripple](/use/cutting/#what-a-ripple-moves)
-does. A locked track is left as it is. A footage layer that is not a Sequence layer becomes
-one in the same step. Each edit is one undo step.
+does. A locked track stays in place. If you paste two separate quotes from the same
+take, each quote stays linked to its own sound. You can move one quote without
+moving the other. Each edit is one undo step.
 
-A cut falls in the silence between two words, on a whole frame. A sound clip's new end gets
-a 2 ms fade.
+In **Source**, use **Play selection** to hear the original passage. In **Composition**,
+right-click the selection and choose **Preview ripple delete** to hear both sides of the
+proposed join without changing the cut.
+
+Where there is room, the cut falls in the pause between words on a whole frame.
+If both ends of a short word round to the same frame, Lumit gives it one frame
+where it can keep the neighbouring words editable in the same clip. The original
+speech and caption timings stay precise. A sound clip's new end gets a 2 ms fade.
 
 Right-click the words for the same commands, **Speaker ▸** to say who says them, **Select
 paragraph** and **Copy as text**. **··· ▸ Copy all as text** copies the whole page.
@@ -87,11 +131,30 @@ paragraph** and **Copy as text**. **··· ▸ Copy all as text** copies the who
 
 ## Finding
 
-`Ctrl`+`F` searches the page. Matches cross word edges, and case and punctuation are
-ignored. The results bar shows how many there are: `F3` and `Shift`+`F3`, or `Enter` and
-`Shift`+`Enter`, go to the next and previous one. **Delete**, **Delete all** and **Select
-all** act on them, and **Replace** and **Replace all** correct the text of the matches that
-are whole words.
+`Ctrl`+`F` searches the page. Use **Match case**, **Whole word** and **In selection** to
+narrow the search. The outline shows the exact match, even within a word.
+A phrase can span a standalone punctuation mark. Include the mark in the query to match it explicitly.
+Step through results with `F3` and `Shift`+`F3` or `Enter` and `Shift`+`Enter`.
+**Replace** and **Replace all** correct the recording everywhere it is used. Before
+replacing several matches, check the number of source corrections and uses. A match across
+a cut that cannot be traced to one phrase is skipped. Clearing text leaves the sound and picture intact.
+
+For a display change on just one subtitle layer, edit it in [Captions](/use/captions/).
+During transcription Lumit saves a mono copy of the sound for quick access when
+correcting words, about 115 MB per hour. If a passage is missing from this cache,
+Lumit reads it from the original recording when needed. You can clear the copy in
+**Settings → Preview and cache → Timeline media cache**.
+
+A source correction updates the transcript wherever the footage appears. Existing captions stay as you edited them.
+Case and punctuation keep the word edges. When the words change, Lumit uses the
+word aligner to match the phrase to the recording. With **Speech model timing**,
+it uses a compatible installed aligner. Correcting a phrase never runs transcription.
+**Cancel** leaves the whole correction unapplied.
+
+If the aligner is unavailable or cannot place the words reliably, Lumit keeps
+the correction and marks it for **Review timing**. When the word count changes,
+it divides the original interval evenly among the new words.
+Right-click a word, choose **Word timing**, drag either edge and use **Play word** to check it.
 
 <Shot file="use-editing-by-transcript-find.webp" caption="The results bar for a search, with Replace open." />
 
@@ -102,21 +165,34 @@ button with its count, and the list holds the kinds switched on.
 
 | Kind | What it finds |
 | --- | --- |
-| **Hesitations** | *um*, *uh*, *er* and the like, and sounds the speech model heard but did not write |
+| **Hesitations** | *um*, *uh*, *er* and the like |
 | **Phrases** | *you know*, *I mean*, *like* and the like, when set off by a comma or a pause |
 | **Repeats** | A word, or two words, said twice in a row: the first time |
 | **Retakes** | A sentence one speaker starts again within 30 s: the earlier attempt |
 
 **Skip tight** leaves out a filler word that runs straight into the words beside it.
-**Keep** passes over one. **Delete** and **Delete all** take them out.
+Uncertain words stay out of automatic removal. **Keep** passes over one. **Delete** and **Delete all** take them out.
 
 <Shot file="use-editing-by-transcript-fillers.webp" caption="The filler words counted by kind, and marked on the page." />
 
 ### Pauses
 
 `Ctrl`+`Alt`+`P`, or **Pauses** on the strip, lists the pauses longer than **Longer than**.
-**Shorten** and **Shorten all** take out the middle of each, leaving **Shorten to** of the
-silence. **Delete all** takes them out whole. A break is never shortened this way.
+While this review is open, **Longer than** controls which pauses appear, even if
+**Show pauses** is off. Enter seconds to three decimal places. For example,
+`0.05` shows pauses longer than 50 milliseconds. A pause must contain at least
+one whole frame of silence to appear. Breaks between clips stay separate.
+
+**Delete all** removes every whole frame inside each matching pause in one edit.
+**Extract** closes the gaps. **Lift** leaves them open. A fraction of a frame can
+remain at either end because removing a frame that also contains speech would
+cut into a word. Undo restores all the pauses together.
+
+**Shorten** and **Shorten all** leave the pause as close to **Shorten to** as
+whole frames allow. Lumit centres the cut between words. At 30 fps, shortening
+a 0.33 s pause to 0.1 s leaves about 0.097 s. If two lengths are equally close,
+Lumit keeps the longer pause. Setting **Shorten to** to `0` uses the same cut
+boundaries as **Delete all**.
 
 <Shot file="use-editing-by-transcript-pauses.webp" caption="The pauses longer than a second, each with its length on the page." />
 
@@ -132,6 +208,23 @@ track the delete cut there. Only words cut out between two clips of the same fil
 <Shot file="use-editing-by-transcript-removed.webp" caption="Show removed words on, with two removed lines struck through where they were cut." />
 
 ## Speakers
+
+Choose **Detect** or set the number of speakers in the recording, up to 8.
+Lumit offers to install
+**Speaker Diarization** from Addons the first time you need it. Choose **One**
+for a single voice to skip speaker analysis entirely.
+
+**Separate overlapping speech** is on by default for multiple speakers. Lumit
+identifies turns first and can isolate up to 5 voices speaking at once.
+Words from different speakers can light up together. Coloured lines beside the text mark overlapping
+speech. Only a gap in all voices counts as a pause. Check short interruptions
+and quiet voices, especially where people sound alike.
+
+Right-click selected words and choose **Remove from transcript** to remove a
+mistaken transcription while leaving the recording alone. **Delete** and
+**Lift** edit the timeline and can affect everyone speaking in the same span.
+Lumit asks before cutting through another voice. Correct a speaker's words
+separately and use **Review timing** for uncertain edges.
 
 A speaker is **Speaker 1**, **Speaker 2** and so on until renamed. A speaker's name is
 double-clicked to rename it, everywhere it is used. **Speaker ▸** on the
@@ -197,7 +290,8 @@ words** keeps them. **Range** is **Whole**, the **Selection** or the **Work area
 ## Settings
 
 **··· ▸ Show pauses** shows or hides the pauses, and **··· ▸ Pause length** sets the shortest
-silence shown as one, from 0.1 to 3 s. **··· ▸ Text size**, `Ctrl`+`=` and `Ctrl`+`-`, or
+silence shown as one, from 0 to 10 seconds. Only pauses with room for an edit appear.
+**··· ▸ Text size**, `Ctrl`+`=` and `Ctrl`+`-`, or
 `Ctrl` with the wheel, size the page. All are kept with your profile.
 
 The panel's keys are rebound under **Transcript panel** on the

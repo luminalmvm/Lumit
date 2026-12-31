@@ -368,7 +368,7 @@ impl ProjectReference {
             let mut layer = lumit_core::edits::base_layer(
                 row.name.clone(),
                 LayerKind::Sequence {
-                    clips: row.clips.clone(),
+                    clips: row.clips.clone().into(),
                 },
                 plan.length,
                 transform,
@@ -878,7 +878,7 @@ impl ProjectReference {
                 unsynced: mine.0.iter().map(|f| f.name.clone()).collect(),
             });
         };
-        let mut clips = our_clips.clone();
+        let mut clips = our_clips.to_vec();
         let (mut synced, mut uncertain, mut unsynced) = (0, Vec::new(), Vec::new());
         for (f, d) in mine.0.iter().zip(refs.0) {
             let now = zero(our_clips, ours.start_offset.0, f.item);
@@ -921,24 +921,9 @@ impl ProjectReference {
             }
         }
         clips.sort_by_key(|c| c.place_start);
-        if clips != *our_clips {
-            // The row's span follows its clips and the comp grows to hold
-            // them, as every other clip edit does, in one undo step.
-            let end = lumit_core::sequence::clips_span(&clips)
-                .and_then(|(_, end)| end.checked_add(ours.start_offset.0).ok());
+        if clips != **our_clips {
             let layer = crate::api::layer::LayerReference::new(self.id, comp, layer);
-            let mut ops = layer.clip_ops(clips, ours.start_offset)?;
-            if let Some(end) = end.filter(|end| *end > mc.duration.0) {
-                ops.push(Op::SetCompSettings {
-                    comp,
-                    name: mc.name.clone(),
-                    width: mc.width,
-                    height: mc.height,
-                    frame_rate: mc.frame_rate,
-                    duration: Duration(whole_frames(mc.frame_rate, end)),
-                    background: mc.background,
-                });
-            }
+            let ops = layer.clip_ops(clips, ours.start_offset)?;
             state
                 .write()
                 .map_err(|_| BridgeError::WriteFailed)?

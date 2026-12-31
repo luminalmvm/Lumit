@@ -10,10 +10,13 @@
 // whole document written on a timer — opening one loses whatever happened after
 // it. The journal is the edits themselves, replayed onto the saved file, so it
 // recovers everything up to the moment things stopped. That is the whole reason
-// *Restore all changes* is the default, and the tooltips carry the difference
+// *Restore Changes* is the default, and the tooltips carry the difference
 // for anyone who wants it in words.
 
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
+import 'package:provider/provider.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/import.dart' show cancelImport;
 import 'package:lumit_flutter/src/rust/api/shell.dart';
@@ -52,37 +55,54 @@ Future<RecoveryChoice?> showRecoveryDialogFrb({
   required LumitState state,
   required String projectPath,
   bool crashed = false,
+  bool neverSaved = false,
 }) async {
+  void discard() {
+    if (neverSaved) {
+      unawaited(discardNeverSaved());
+    } else if (crashed) {
+      state.project?.discardJournal();
+    }
+  }
+
   final autosaves = listAutosaves(project: projectPath);
   if (autosaves.isEmpty && !crashed) return null;
   if (!context.mounted) return null;
 
+  final ui = context.read<LumitUiState>();
   if (crashed) state.recoveryPending = true;
   final choice = await showLumitModal<RecoveryChoice>(
     context: context,
     id: 'recovery',
     builder: (close) => _RecoveryDialog(
-        onChoose: close, hasAutosave: autosaves.isNotEmpty),
+        onChoose: close,
+        hasAutosave: autosaves.isNotEmpty,
+        hasFile: !neverSaved),
   );
   state.recoveryPending = false;
   if (choice == null) {
     // Closed without picking one. After a crash that is still an answer
     // other than restoring, so the edits go: left in the journal they would
     // sit under whatever is done next and come back on top of it.
-    if (crashed) state.project?.discardJournal();
+    if (!neverSaved) discard();
     return null;
   }
 
   switch (choice) {
     case RecoveryChoice.journal:
+    case RecoveryChoice.autosave when neverSaved:
       final project = state.project;
       if (project == null) break;
       BridgeRecovery? restored;
       try {
         restored = await state.withBusyCard(
           l10n.recoveryRestoring,
-          (progress) => project.restoreJournal(
-              projectPath: projectPath, onProgress: progress),
+          (progress) => neverSaved
+              ? project.restoreNeverSaved(
+                  autosave: choice == RecoveryChoice.autosave,
+                  onProgress: progress)
+              : project.restoreJournal(
+                  projectPath: projectPath, onProgress: progress),
           cancel: cancelImport,
           after: const Duration(milliseconds: 300),
         );
@@ -98,14 +118,16 @@ Future<RecoveryChoice?> showRecoveryDialogFrb({
             context: context,
             state: state,
             projectPath: projectPath,
-            crashed: crashed);
+            crashed: crashed,
+            neverSaved: neverSaved);
       }
+      if (!identical(state.project, project)) return null;
       if (restored.replayed < restored.found) {
         state.postNotice(l10n.recoveryPartial, error: true);
       }
       state.sharingLetGo();
-      state.handleChange(
-          ScopedChange(project: project, items: true, local: false));
+      state.handleChange(ScopedChange(project: project, items: true, local: false));
+      ui.restoreRecoveredSession();
       UsageData.note('stability', 'recovered');
     case RecoveryChoice.autosave:
       final before = state.project;
@@ -120,7 +142,7 @@ Future<RecoveryChoice?> showRecoveryDialogFrb({
       }
       UsageData.note('stability', 'recovered');
     case RecoveryChoice.discard:
-      if (crashed) state.project?.discardJournal();
+      discard();
   }
   state.notifyDocumentChanged();
   return choice;
@@ -131,7 +153,10 @@ class _RecoveryDialog extends StatelessWidget {
 
   final bool hasAutosave;
 
-  const _RecoveryDialog({required this.onChoose, this.hasAutosave = true});
+  final bool hasFile;
+
+  const _RecoveryDialog(
+      {required this.onChoose, this.hasAutosave = true, this.hasFile = true});
 
   @override
   Widget build(BuildContext context) {
@@ -156,7 +181,7 @@ class _RecoveryDialog extends StatelessWidget {
           stacked: true,
           actions: [
             _button(t, 'recover-discard', l10n.recoveryRestoreNone,
-                l10n.tipRecoverNone, RecoveryChoice.discard),
+                hasFile ? l10n.tipRecoverNone : null, RecoveryChoice.discard),
             if (hasAutosave)
               _button(t, 'recover-autosave', l10n.recoveryRestoreAutosave,
                   l10n.tipRecoverAutosave, RecoveryChoice.autosave),
@@ -173,19 +198,18 @@ class _RecoveryDialog extends StatelessWidget {
     LumitTheme t,
     String key,
     String label,
-    String tip,
+    String? tip,
     RecoveryChoice choice, {
     bool primary = false,
-  }) =>
-      LumitTooltip(
-        message: tip,
-        child: HouseButton(
-          key: ValueKey<String>(key),
-          primary: primary,
-          autofocus: primary,
-          padding: EdgeInsets.symmetric(horizontal: primary ? 16 : 12),
-          onPressed: () => onChoose(choice),
-          child: Text(label),
-        ),
-      );
+  }) {
+    final button = HouseButton(
+      key: ValueKey<String>(key),
+      primary: primary,
+      autofocus: primary,
+      padding: EdgeInsets.symmetric(horizontal: primary ? 16 : 12),
+      onPressed: () => onChoose(choice),
+      child: Text(label),
+    );
+    return tip == null ? button : LumitTooltip(message: tip, child: button);
+  }
 }

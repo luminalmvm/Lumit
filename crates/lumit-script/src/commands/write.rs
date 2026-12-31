@@ -552,6 +552,10 @@ pub(super) fn layer_write(host: &dyn Host, a: LayerWriteArgs) -> Result<Value, S
     if a.fields.contains_key("id") {
         return Err(bad("A layer keeps its id."));
     }
+    let retimed = a.fields.get("retime").is_some_and(|value| !value.is_null());
+    if retimed && matches!(old.kind, LayerKind::Sequence { .. }) {
+        return Err(bad("Each clip on a Sequence layer has its own Retime."));
+    }
     let anchored = sets_anchor(&a.fields);
     if a.recentre && (anchored || !matches!(old.kind, LayerKind::Text { .. })) {
         return Err(bad(
@@ -633,6 +637,7 @@ pub(super) fn comp_write(host: &dyn Host, a: CompWriteArgs) -> Result<Value, Scr
             "start_timecode" => Op::SetCompStart {
                 comp: comp.id,
                 start: patched(&comp.start_timecode(), patch, "start_timecode")?,
+                trimmed: None,
             },
             _ => {
                 return Err(bad(format!(

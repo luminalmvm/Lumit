@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
@@ -204,12 +204,16 @@ pub(crate) fn sources(doc: &Document, project_dir: &Path, all: bool) -> Vec<Pack
         };
         let first = file(f.id, &f.media)?;
         // A 3D model travels with its .bin, pictures and .mtl.
-        let files = if lumit_scene::is_model(&first) {
-            let rest = lumit_scene::dependants(&first);
-            std::iter::once(first).chain(rest).collect()
+        let mut files: Vec<PathBuf> = if lumit_scene::is_model(&first) {
+            let mut rest = lumit_scene::dependants(&first);
+            if let Some(dir) = first.parent().filter(|dir| read_out(doc, dir)) {
+                rest.retain(|file| lumit_scene::below(dir, file));
+            }
+            std::iter::once(first.clone()).chain(rest).collect()
         } else {
-            run_files(first, f.sequence.is_some())
+            run_files(first.clone(), f.sequence.is_some())
         };
+        files.retain(|file| *file == first || lumit_scene::leads_to_its_kind(file));
         Some(PackSource { item: f.id, files })
     });
     let proxies = doc.proxies.iter().filter_map(|(item, proxy)| {
@@ -228,13 +232,7 @@ pub(crate) fn sources(doc: &Document, project_dir: &Path, all: bool) -> Vec<Pack
         let dir = path.parent()?.to_path_buf();
         let tables = lumit_render::colour::config_files(&path)
             .into_iter()
-            .filter(|table| {
-                table.strip_prefix(&dir).is_ok_and(|below| {
-                    below
-                        .components()
-                        .all(|part| matches!(part, Component::Normal(_)))
-                })
-            });
+            .filter(|table| lumit_scene::below(&dir, table));
         Some(PackSource {
             item: id,
             files: std::iter::once(path).chain(tables).collect(),
@@ -278,9 +276,7 @@ pub(crate) fn run_files(first: PathBuf, sequence: bool) -> Vec<PathBuf> {
 /// for an autosave the project it was written beside, since an autosave
 /// carries the document and not the footage.
 pub(crate) fn archives(path: &Path) -> Vec<PathBuf> {
-    std::iter::once(path.to_path_buf())
-        .chain(lumit_project::pack::autosave_owner(path))
-        .collect()
+    lumit_project::pack::archives(path)
 }
 
 /// Where a document's packed footage is read out to on this machine. The
@@ -291,6 +287,11 @@ pub(crate) fn read_out_dir(doc_id: Uuid) -> PathBuf {
             .join("lumit-packed")
             .join(doc_id.to_string())
     })
+}
+
+fn read_out(doc: &Document, dir: &Path) -> bool {
+    let templates = lumit_project::templates_dir();
+    dir.starts_with(read_out_dir(doc.id)) || templates.is_some_and(|all| dir.starts_with(all))
 }
 
 pub(crate) fn read_here<'a>(
@@ -305,6 +306,27 @@ pub(crate) fn read_here<'a>(
         })
         .flatten();
     lumit_project::pack::read_copies(doc, &read_out_dir(doc.id), paths);
+}
+
+pub(crate) fn from_template(
+    doc: &mut Document,
+    archive: &Path,
+    project_dir: &Path,
+    report: impl FnMut(f64),
+) {
+    let template = doc.id;
+    let analyses = lumit_render::sent::files(doc);
+    doc.id = Uuid::now_v7();
+    for (id, path) in analyses {
+        if let Ok(bytes) = std::fs::read(path) {
+            let _ = lumit_render::sent::write(doc, id, &bytes);
+        }
+    }
+    doc.auto_pack = false;
+    if let Some(config) = doc.packed.remove(&packed_id(template)) {
+        doc.packed.insert(packed_id(doc.id), config);
+    }
+    restore(doc, archive, project_dir, report);
 }
 
 /// Point the packed items of a just-opened `doc` at files to read, copying

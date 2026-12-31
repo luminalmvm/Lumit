@@ -31,9 +31,9 @@ mod dotlottie;
 pub(crate) mod effects;
 mod layers;
 pub(crate) mod morph;
-mod shapes;
+pub(crate) mod shapes;
 mod text;
-mod value;
+pub(crate) mod value;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

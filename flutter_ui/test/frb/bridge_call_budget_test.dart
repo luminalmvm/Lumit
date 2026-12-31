@@ -13,6 +13,7 @@
 // of writing) so honest growth — a new column, another switch — does not trip
 // them, while another rebuild-the-world regression does.
 
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -25,6 +26,7 @@ import 'package:lumit_flutter/panels/graph_panel.dart';
 import 'package:lumit_flutter/panels/project_panel_frb.dart';
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
+import 'package:lumit_flutter/panels/layer_fold_frb.dart' show transformPath;
 import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/comp_graph.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -208,8 +210,10 @@ void main() {
       counter.counting = false;
       // ignore: avoid_print
       print('MARKER REBUILD COST ${counter.total} calls\n${counter.ranking()}');
+      final told = counter.calls['project_reference_note_playhead'] ?? 0;
+      expect(told, 10);
       expect(
-        counter.total,
+        counter.total - told,
         lessThan(4),
         reason: 'the ruler re-read the marker list on every rebuild:\n'
             '${counter.ranking()}',
@@ -810,13 +814,7 @@ void main() {
         ),
       );
       p.uiState.setSelectedComp(comp);
-      await tester.pumpWidget(hostPanel(
-        state: p.state,
-        uiState: p.uiState,
-        size: const Size(900, 600),
-        child: const ViewerPanelFrb(),
-      ));
-      await settleFrb(tester, minRounds: 8);
+      p.uiState.model.refresh();
 
       /// The Viewer's own question, asked the way the stage asks it: the held
       /// model and the outline set decide together, and thirty frames go by.
@@ -860,7 +858,6 @@ void main() {
       layer.toggleMaskPathKey(id: maskId, time: comp.timeOfFrame(frame: 0));
       layer.toggleMaskPathKey(id: maskId, time: comp.timeOfFrame(frame: 60));
       p.uiState.model.refresh();
-      await settleFrb(tester, minRounds: 4);
       expect(comp.animatedMaskPathsAt(frame: 17), isNotEmpty,
           reason: 'the path did not take keys, so the rest proves nothing');
       expect(
@@ -1320,6 +1317,8 @@ void main() {
       p.uiState.setSelectedComp(comp);
       p.uiState.setSelection([layer]);
       p.uiState.tools.select(ToolMode.select);
+      p.uiState.focusPictureProperty(
+          transformPath(layer.internallayerId.toString()));
 
       await tester.pumpWidget(hostPanel(
         state: p.state,
@@ -1715,6 +1714,39 @@ void main() {
           reason: counter.ranking());
     });
 
+    testWidgets('a Source view draws again when its footage is read another way',
+        (tester) async {
+      final p = freshProject();
+      final dir = Directory.systemTemp.createTempSync('lumit-source-view');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final clip = p.state.project!.importFootage(
+          path: (File('${dir.path}/wide.ppm')
+                ..writeAsBytesSync(
+                    [...'P6\n4 2\n255\n'.codeUnits, ...List.filled(24, 9)]))
+              .path);
+      p.uiState.setSelectedComp(p.state.project!.newComposition(name: 'A'));
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(900, 600),
+        child: const ViewerPanelFrb(),
+      ));
+      p.uiState
+        ..showSourceView()
+        ..openFootageView(clip);
+      await settleFrb(tester, until: () => p.uiState.itemFacts(clip) != null);
+      await settleFrb(tester, minRounds: 8);
+
+      counter
+        ..reset()
+        ..counting = true;
+      clip.setColourSpace(space: 'Raw');
+      await settleFrb(tester, minRounds: 8);
+      counter.counting = false;
+      expect(counter.calls['footage_reference_render_view'], 1,
+          reason: counter.ranking());
+    });
+
     /// **A path drag shows the picture it is making.**
     ///
     /// Dragging a point used to move the wireframe and leave the picture until
@@ -1761,6 +1793,9 @@ void main() {
             gradientEndY: const BridgeScalar.static_(0),
             gradientStartOpacity: const BridgeScalar.static_(100),
             gradientEndOpacity: const BridgeScalar.static_(100),
+            gradientStartPosition: const BridgeScalar.static_(0),
+            gradientEndPosition: const BridgeScalar.static_(100),
+            gradientMidpoints: Float64List(0),
             gradientHighlight: const BridgeScalar.static_(0),
             gradientHighlightAngle: const BridgeScalar.static_(0),
             gradientStops: const [],
@@ -1769,6 +1804,7 @@ void main() {
             hidden: false,
             fillHidden: false,
             strokeHidden: false,
+            keepWidth: false,
             pathKeys: const [],
           ),
         ],

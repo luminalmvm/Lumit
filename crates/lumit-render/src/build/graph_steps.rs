@@ -97,29 +97,19 @@ impl GraphLower<'_> {
                     (nested.width as f32, nested.height as f32),
                 )
             }
+            _ if let Some(lp) = self.pixels_by_layer.get(&id) => {
+                decoded::picture(lp, crate::colour::item_colour_space(self.doc, item))
+            }
+            LayerKind::Footage { .. } if scope.timed => return None,
             _ => {
-                // Footage comes from this graph's own map, which two layers
-                // applying it at two times do not share.
-                let (rgba, tex_w, tex_h, natural, format) = match self.pixels_by_layer.get(&id) {
-                    Some(lp) => (
-                        Arc::clone(&lp.rgba).into(),
-                        lp.width,
-                        lp.height,
-                        (lp.natural_w as f32, lp.natural_h as f32),
-                        lp.format,
-                    ),
-                    None if scope.timed && matches!(layer.kind, LayerKind::Footage { .. }) => {
-                        return None
-                    }
-                    None => (self.pixels_for)(&layer)?,
-                };
+                let (rgba, tex_w, tex_h, natural, format) = (self.pixels_for)(&layer)?;
                 (
                     DrawSource::Pixels {
                         rgba,
                         tex_w,
                         tex_h,
                         format,
-                        colour_space: crate::colour::footage_colour_space(self.doc, &layer.kind),
+                        colour_space: crate::colour::item_colour_space(self.doc, item),
                     },
                     natural,
                 )
@@ -137,7 +127,7 @@ impl GraphLower<'_> {
         nested: &lumit_core::model::Composition,
         picture: bool,
     ) -> Option<CompRead> {
-        if scope.path.contains(&nested.id) {
+        if lumit_core::nesting::stops(&scope.path, &nested.id) {
             return None;
         }
         let fps = nested.frame_rate.fps().max(1.0);
@@ -159,7 +149,7 @@ impl GraphLower<'_> {
         };
         let key = self
             .keys
-            .filter(|_| picture && forced.is_none())
+            .filter(|k| k.stores_pictures() && picture && forced.is_none())
             .filter(|_| {
                 !scope.timed
                     || !at.still()
@@ -235,7 +225,7 @@ impl GraphLower<'_> {
                 width: nested.width,
                 height: nested.height,
                 background: [0.0, 0.0, 0.0, 0.0],
-                draws: read.draws,
+                draws: Arc::new(read.draws),
                 camera: Some(read.camera),
                 key: None,
                 px_per_metre: nested.px_per_metre(read.t),
@@ -382,7 +372,7 @@ impl GraphLower<'_> {
         // hands on what it was given, which is the degrade a dangling
         // reference gets everywhere else.
         let Some(inner_comp) = lumit_core::fx::effects::node_graph::comp_of(inst)
-            .filter(|id| !scope.path.contains(id))
+            .filter(|id| !lumit_core::nesting::stops(&scope.path, id))
             .and_then(|id| self.doc.comp(id))
         else {
             return input;

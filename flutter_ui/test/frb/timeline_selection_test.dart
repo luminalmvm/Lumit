@@ -203,9 +203,11 @@ void main() {
       await openTransform(tester, layer);
 
       expect(opacityKeys(layer), hasLength(2));
-      final lane = tester.getRect(find.byKey(laneKeyOf(layer)));
+      final target = find.byKey(laneKeyOf(layer));
+      final lane = tester.getRect(target);
+      final x = tester.widget<KeyLane>(target).axis.xOf(900);
       await holding(tester, LogicalKeyboardKey.controlLeft, () async {
-        await tester.tapAt(Offset(lane.center.dx, lane.center.dy));
+        await tester.tapAt(Offset(lane.left + x, lane.center.dy));
         await tester.pumpAndSettle();
       });
 
@@ -252,6 +254,7 @@ void main() {
 
       final apply = p.uiState.easingApply.value;
       expect(apply, isNotNull, reason: 'lane view publishes the claim');
+      p.comp.addSolidLayer();
       apply!(easingPresets.firstWhere((e) => e.id == 'sineIn').curve,
           EaseSides.both);
       await tester.pumpAndSettle();

@@ -10,6 +10,7 @@ const GONE: &str = "Z:/definitely/not/here/gone.mp4";
 fn job(item: Uuid, frame: usize) -> CompJob {
     CompJob {
         layer: Uuid::now_v7(),
+        needs_host: true,
         at: 0.0,
         item,
         source: MediaSource::file(GONE),
@@ -21,6 +22,7 @@ fn job(item: Uuid, frame: usize) -> CompJob {
         flow: None,
         temporal: Vec::new(),
         flow_neighbours: Vec::new(),
+        share: 1.0,
         slate: false,
         channels: None,
         shutter: Vec::new(),
@@ -70,7 +72,8 @@ fn a_render_takes_the_frame_being_read_ahead_rather_than_reading_it_again() {
     let Ok(made) = made else {
         panic!("the frame came from the reader");
     };
-    assert!(made.layers[0].rgba.iter().all(|b| *b == 7));
+    let picture = made.layers[0].source.host().expect("pixels in memory");
+    assert!(picture.iter().all(|b| *b == 7));
     let _tx = reader.join().unwrap();
 
     let since = Instant::now();
@@ -88,4 +91,22 @@ fn a_render_takes_the_frame_being_read_ahead_rather_than_reading_it_again() {
     coming.close(stream);
     let none = pool.decode_comp(Uuid::now_v7(), 100, &[job(item, 100)], 0, &|_| {});
     assert!(none.is_err(), "a reader that has gone owes nothing");
+}
+
+#[test]
+fn a_picture_every_frame_reads_is_kept_while_the_frames_go_by() {
+    let item = Uuid::now_v7();
+    let mut pool = DecodePool::new();
+    pool.set_budget(4 * (64 + 16));
+    let land = |pool: &mut DecodePool, frame| {
+        let p = landing(item, frame);
+        pool.preload(p.item, &p.source, p.frame, p.target_width, p.decoded);
+    };
+    land(&mut pool, 100);
+    for frame in 1..9 {
+        land(&mut pool, frame);
+        let jobs = [job(item, frame), job(item, 100)];
+        let made = pool.decode_comp(Uuid::now_v7(), frame, &jobs, 0, &|_| {});
+        assert!(made.is_ok(), "{frame}");
+    }
 }

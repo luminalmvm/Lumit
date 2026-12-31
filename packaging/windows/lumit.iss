@@ -51,6 +51,11 @@ Compression=lzma2/ultra64
 ; releases is the same bytes in both installers and an update only fetches
 ; the rest (flutter_ui/lib/state/blockmap.dart). Costs about 0.5% in size.
 SolidCompression=no
+; For a signed build, make-installer.ps1 puts the signed uninstaller here.
+#ifdef Signed
+SignedUninstaller=yes
+SignedUninstallerDir=signing\uninstaller
+#endif
 
 [Files]
 ; The whole runner directory, recursively, which is how `lumit-ofx-broker.exe`,
@@ -63,7 +68,7 @@ SolidCompression=no
 ; The two exports that ask a laptop for its discrete card make the linker write
 ; lumit.lib and lumit.exp beside the exe. Neither is any use to a user.
 Source: "..\..\flutter_ui\build\windows\x64\runner\Release\*"; DestDir: "{app}"; \
-  Excludes: "lumit.lib,lumit.exp"; Flags: recursesubdirs ignoreversion
+  Excludes: "lumit.lib,lumit.exp,lib\ml\*,data\addons\*"; Flags: recursesubdirs ignoreversion
 ; The C++ runtime again, for lumit-cli, which looks for it in its own folder.
 ; Files with the same source are only packed once.
 Source: "..\..\flutter_ui\build\windows\x64\runner\Release\*140*.dll"; \

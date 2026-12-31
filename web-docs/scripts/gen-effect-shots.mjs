@@ -18,11 +18,12 @@
 // an image, and a throwaway encoder written for documentation tooling is exactly
 // the code that should not exist.
 //
-// The two committed inputs are one frame of a Counter-Strike 2 demo recorded and
+// Two of the committed inputs are one frame of a Counter-Strike 2 demo recorded and
 // rendered by the project owner: src/assets/effect-plate.jpg is the picture, and
 // src/assets/effect-depth.png is the depth pass the same render produced. The
 // depth pass is what makes Depth of field's figure a real one, and it stands in
-// for a second layer wherever an effect reads one.
+// for a second layer wherever an effect reads one. src/assets/effect-next.jpg is
+// a frame of a valley made in Lumit, the incoming shot for Move and Slices.
 //
 // Run:  npm run docs:effect-shots
 //       npm run docs:effect-shots -- --keep    (leave the working files behind)
@@ -41,6 +42,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const REPO = join(here, "../..");
 const PLATE = join(here, "../src/assets/effect-plate.jpg");
 const DEPTH = join(here, "../src/assets/effect-depth.png");
+const NEXT = join(here, "../src/assets/effect-next.jpg");
 // Gitignored, and preferred when present: see step 1 below for what they buy.
 const PLATE_CLIP = join(here, "../src/assets/effect-plate.mp4");
 const DEPTH_CLIP = join(here, "../src/assets/effect-depth.mp4");
@@ -139,6 +141,7 @@ mkdirSync(raws, { recursive: true });
 console.log("rendering one frame per effect (this takes a few minutes)");
 process.env.LUMIT_FX_EXAMPLES_CLIP = clip;
 process.env.LUMIT_FX_EXAMPLES_OUT = raws;
+process.env.LUMIT_FX_EXAMPLES_NEXT = NEXT;
 if (hasDepth) process.env.LUMIT_FX_EXAMPLES_DEPTH = depthClip;
 if (existsSync(LUT)) process.env.LUMIT_FX_EXAMPLES_LUT = LUT;
 run(

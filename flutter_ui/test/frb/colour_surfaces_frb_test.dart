@@ -26,6 +26,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
 import 'package:lumit_flutter/shell/export_dialog_frb.dart';
+import 'export_harness.dart';
 import 'package:lumit_flutter/shell/project_settings_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
@@ -35,8 +36,7 @@ import 'package:lumit_flutter/state/platform.dart'
     if (dart.library.js_interop) 'package:lumit_flutter/state/platform_web.dart';
 
 /// A small, complete config: four spaces, one display with one view, and the
-/// roles the resolution walk reads. The same fixture `colour_seam_frb_test`
-/// uses, so the two files agree about what "loaded" looks like.
+/// roles the resolution walk reads.
 const _config = '''
 ocio_profile_version: 1
 roles:

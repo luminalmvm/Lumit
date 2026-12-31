@@ -434,8 +434,11 @@ class Materials {
   Decoration wellEdge(
     Set<WidgetState> states, {
     PartStyle style = PartStyle.none,
+    Color? lit,
   }) {
-    final (colour, width) = states.contains(WidgetState.error)
+    final (colour, width) = lit != null
+        ? (lit, 1.0)
+        : states.contains(WidgetState.error)
         ? (t.error, 1.0)
         : states.contains(WidgetState.focused)
             ? (accentLine, 1.0)
@@ -561,20 +564,20 @@ class Materials {
       );
 
   BoxDecoration? pickRing({
+    double strength = 1,
     bool selected = false,
     bool error = false,
     double? radius,
-  }) =>
-      error || selected
-          ? BoxDecoration(
-              borderRadius: BorderRadius.circular(radius ?? rMd),
-              border: Border.all(
-                color: error ? t.error : inkAt(0.75),
-                width: 1.5,
-                strokeAlign: BorderSide.strokeAlignOutside,
-              ),
-            )
-          : null;
+  }) => error || selected
+      ? BoxDecoration(
+          borderRadius: BorderRadius.circular(radius ?? rMd),
+          border: Border.all(
+            color: error ? t.error : inkAt(0.75 * strength),
+            width: 1.5,
+            strokeAlign: BorderSide.strokeAlignOutside,
+          ),
+        )
+      : null;
 
   static const double glassBlur = 12;
 

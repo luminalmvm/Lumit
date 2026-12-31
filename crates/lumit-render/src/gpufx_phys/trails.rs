@@ -45,6 +45,11 @@ fn scene_name(src: &Source<'_>) -> [u8; 32] {
         let mut n = blake3::Hasher::new_derive_key("lumit physical trails scene 1");
         lumit_core::feed_json::feed_json(&mut n, src.comp);
         lumit_core::feed_json::feed_json(&mut n, &src.doc.colour_mixing);
+        if let Some(rate) = src.comp.motion_blur.drawn {
+            n.update(b"drawn/");
+            n.update(&rate.num().to_le_bytes());
+            n.update(&rate.den().to_le_bytes());
+        }
         let name = *n.finalize().as_bytes();
         if let Some(mut slot) = SCENE.lock().ok().filter(|_| own) {
             *slot = Some((Arc::downgrade(src.doc), src.comp.id, name));

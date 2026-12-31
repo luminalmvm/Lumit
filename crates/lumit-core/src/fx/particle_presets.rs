@@ -605,11 +605,9 @@ pub fn fit(
     text: &str,
     effects: &mut [crate::model::EffectInstance],
     comp: (u32, u32),
-    (w, h): (u32, u32),
+    size: [f64; 2],
 ) {
-    use crate::anim::Animation;
     use crate::model::EffectValue;
-    let size = [f64::from(w), f64::from(h)];
     let k = f64::from(comp.1) / MADE_FOR[1];
     if (k == 1.0 && size == MADE_FOR) || k <= 0.0 || !PRESETS.iter().any(|p| p.2 == text) {
         return;
@@ -630,15 +628,12 @@ pub fn fit(
             {
                 continue;
             }
-            super::builtins::scale_property(prop, k);
-            let Some(&(_, axis)) = PLACES.iter().find(|(id, _)| *id == p.id) else {
-                continue;
-            };
-            let by = (size[axis] - MADE_FOR[axis] * k) * 0.5;
-            match &mut prop.animation {
-                Animation::Static(v) => *v += by,
-                Animation::Keyframed(keys) => keys.iter_mut().for_each(|key| key.value += by),
-                Animation::Expression(_) => {}
+            let offset = PLACES
+                .iter()
+                .find(|(id, _)| *id == p.id)
+                .map_or(0.0, |&(_, axis)| (size[axis] - MADE_FOR[axis] * k) * 0.5);
+            if let Some(mapped) = crate::anim::remapped(&prop.animation, k, offset) {
+                prop.animation = mapped;
             }
         }
     }

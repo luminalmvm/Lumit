@@ -6,6 +6,7 @@
 // resolve inside this crate as well as outside it (docs/impl/effect-registry.md).
 extern crate self as lumit_core;
 
+pub mod analysis;
 pub mod anim;
 pub mod camera;
 pub mod camera_lens;
@@ -44,11 +45,13 @@ pub mod model_part;
 pub mod motion_path;
 pub mod multicam;
 pub mod naming;
+pub mod nesting;
 pub mod occlusion;
 pub mod oklab;
 pub mod ops;
 pub mod orient;
 pub mod paint;
+pub mod palette;
 pub mod pixels;
 pub mod planes;
 pub mod precomp_camera;
@@ -58,10 +61,13 @@ pub mod preset_parts;
 pub mod puppet;
 pub mod read_json;
 pub mod retime;
+pub mod ribbon;
 pub mod roto;
 pub mod routes;
+pub mod same_read;
 pub mod scene_layer;
 pub mod sequence;
+pub mod shadow_size;
 pub mod shape;
 pub mod shared;
 pub mod shown_size;

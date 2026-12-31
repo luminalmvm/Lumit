@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,7 +27,8 @@ void main() {
     Workspace.storeOverride = null;
   });
 
-  Widget host({String? id, Size? initialSize}) => Directionality(
+  Widget host({String? id, Size? initialSize, bool ofProject = true}) =>
+      Directionality(
         textDirection: TextDirection.ltr,
         child: ThemeScope(
           theme: LumitTheme.dark(),
@@ -41,6 +43,7 @@ void main() {
                     onTap: () => showLumitModal<void>(
                       context: context,
                       id: id,
+                      ofProject: ofProject,
                       initialSize: initialSize,
                       minSize: const Size(100, 80),
                       builder: (_) => const FloatSurface(
@@ -91,6 +94,23 @@ void main() {
 
     expect(tester.getCenter(body) - centred, const Offset(50, 30),
         reason: 'it opens where it was left');
+  });
+
+  testWidgets('a two-finger swipe neither moves nor sizes a window',
+      (tester) async {
+    await tester.pumpWidget(host(initialSize: const Size(300, 200)));
+    await open(tester);
+    final before = tester.getRect(body);
+    for (final target in [body, grip]) {
+      final at = tester.getCenter(target);
+      final pad = await tester.createGesture(kind: PointerDeviceKind.trackpad);
+      await pad.panZoomStart(at);
+      await pad.panZoomUpdate(at, pan: const Offset(60, 40));
+      await tester.pump();
+      await pad.panZoomEnd();
+      await tester.pump();
+      expect(tester.getRect(body), before);
+    }
   });
 
   testWidgets('a window closes the menu it opens over', (tester) async {
@@ -148,6 +168,53 @@ void main() {
   /// they have to be told a window is up — and told it is gone again
   /// however it left, including having its tree taken down under it. A count
   /// that stuck above zero would leave the keyboard dead for the session.
+  testWidgets('a window holds the keyboard while it is open, then gives it back',
+      (tester) async {
+    final behind = FocusNode(), inside = FocusNode();
+    addTearDown(behind.dispose);
+    addTearDown(inside.dispose);
+    late BuildContext under;
+    late void Function(void) close;
+    await tester.pumpWidget(Directionality(
+      textDirection: TextDirection.ltr,
+      child: ThemeScope(
+        theme: LumitTheme.dark(),
+        animationLevel: AnimationLevel.none,
+        showTooltips: false,
+        child: FocusScope(
+          autofocus: true,
+          child: Overlay(initialEntries: [
+            OverlayEntry(builder: (context) {
+              under = context;
+              return Focus(focusNode: behind, child: const Text('behind'));
+            }),
+          ]),
+        ),
+      ),
+    ));
+    behind.requestFocus();
+    await tester.pump();
+    unawaited(showLumitModal<void>(
+      context: under,
+      builder: (done) {
+        close = done;
+        return Focus(focusNode: inside, child: const Text('inside'));
+      },
+    ));
+    await tester.pump();
+    await tester.pump();
+    expect(behind.hasFocus, isFalse);
+
+    FocusManager.instance.primaryFocus!.nextFocus();
+    await tester.pump();
+    expect(inside.hasFocus, isTrue);
+
+    close(null);
+    await tester.pump();
+    await tester.pump();
+    expect(behind.hasFocus, isTrue);
+  });
+
   testWidgets('a window says it is open, and stops when it goes',
       (tester) async {
     await tester.pumpWidget(
@@ -230,5 +297,18 @@ void main() {
     expect(tester.takeException(), isNull,
         reason: 'the window draws off its own context, not the opener\'s');
     expect(body, findsOneWidget, reason: 'and it is still there');
+  });
+
+  testWidgets('a window goes with its project, and one of its own stays',
+      (tester) async {
+    for (final ofProject in [true, false]) {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(host(ofProject: ofProject));
+      await open(tester);
+      expect(body, findsOneWidget);
+      dismissProjectModals();
+      await tester.pump();
+      expect(body, ofProject ? findsNothing : findsOneWidget);
+    }
   });
 }

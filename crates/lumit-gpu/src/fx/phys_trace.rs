@@ -1,8 +1,10 @@
+use crate::own_shader::OwnShaders as _;
 use lumit_budget::{Reservation, Tier};
 use wgpu::util::DeviceExt;
 
+use super::phys_draw::{bind, entry, PICTURE, READ, STORAGE, UNIFORM};
 use super::phys_pipes::PhysPipes;
-use crate::{GpuContext, OwnShaders};
+use crate::GpuContext;
 
 const STORAGE_BUFFERS: u32 = 11;
 
@@ -39,29 +41,6 @@ pub struct TraceInputs<'a> {
     pub lit: &'a wgpu::Buffer,
     pub occluder: Option<&'a wgpu::Texture>,
 }
-
-fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::COMPUTE,
-        ty,
-        count: None,
-    }
-}
-
-fn buffer(ty: wgpu::BufferBindingType) -> wgpu::BindingType {
-    wgpu::BindingType::Buffer {
-        ty,
-        has_dynamic_offset: false,
-        min_binding_size: None,
-    }
-}
-
-const PICTURE: wgpu::BindingType = wgpu::BindingType::Texture {
-    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-    view_dimension: wgpu::TextureViewDimension::D2,
-    multisampled: false,
-};
 
 #[must_use]
 pub fn source(words: &str, parts: u32) -> String {
@@ -158,20 +137,16 @@ impl TracePipe {
             label: Some("fx-phys-trace"),
             source: wgpu::ShaderSource::Wgsl(source(words, parts).into()),
         });
-        let storage = buffer(wgpu::BufferBindingType::Storage { read_only: false });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fx-phys-trace"),
             entries: &[
-                entry(8, storage),
-                entry(9, storage),
-                entry(10, buffer(wgpu::BufferBindingType::Uniform)),
-                entry(14, buffer(wgpu::BufferBindingType::Uniform)),
+                entry(8, STORAGE),
+                entry(9, STORAGE),
+                entry(10, UNIFORM),
+                entry(14, UNIFORM),
                 entry(15, PICTURE),
                 entry(18, PICTURE),
-                entry(
-                    29,
-                    buffer(wgpu::BufferBindingType::Storage { read_only: true }),
-                ),
+                entry(29, READ),
             ],
         });
         let pipeline = super::phys_pipes::compile_with(
@@ -198,7 +173,6 @@ impl TracePipe {
             .occluder
             .unwrap_or(&self.blank)
             .create_view(&Default::default());
-        let bind = |binding, resource| wgpu::BindGroupEntry { binding, resource };
         ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-phys-trace"),
             layout: &self.layout,

@@ -266,7 +266,7 @@ pub struct TvSignal {
     pub warp_distance: f32,
     #[slider(label = "Phase", min = -100.0, max = 100.0, default = 0.0, unit = Raw)]
     pub warp_phase: f32,
-    #[slider(label = "Speed", min = -10.0, max = 10.0, default = 0.0, hard_min = -1000.0, hard_max = 1000.0, unit = Raw)]
+    #[slider(label = "Frequency", min = -10.0, max = 10.0, default = 0.0, hard_min = -1000.0, hard_max = 1000.0, unit = Raw)]
     pub warp_speed: f32,
     #[seed(label = "Seed")]
     pub warp_seed: u32,
@@ -324,21 +324,21 @@ impl TvSignal {
     pub const DERIVED_TIME: ParamId = ParamId::new("derived.time");
 
     #[must_use]
+    pub fn plan_of(p: Params<'_>, w: u32, h: u32) -> plan::Plan {
+        let frame = crate::fx::schema::frame_rect(p)
+            .map_or([0, 0, w as i32, h as i32], |r| r.map(|v| v.round() as i32));
+        let mut tv = Self::read(p);
+        tv.warp_speed = crate::fx::drivers::pace::pace(p, tv.warp_speed);
+        tv.plan_in(w, h, frame, Self::moment(p))
+    }
+
+    #[must_use]
     pub fn moment(p: Params<'_>) -> Moment {
         Moment {
             step: p.float(Self::DERIVED_STEP, 0.0) as i32,
             time: p.float(Self::DERIVED_TIME, 0.0),
         }
     }
-}
-
-fn moves_with_time(inst: &EffectInstance) -> bool {
-    let on = |id: &str| matches!(inst.param(id), Some(EffectValue::Bool(true)));
-    let travels = match inst.param("warp_speed") {
-        Some(EffectValue::Float(p)) => p.is_animated() || p.value_at(0.0) != 0.0,
-        _ => false,
-    };
-    on("time_on") || (on("warp_on") && travels)
 }
 
 pub struct TvSignalDef;
@@ -357,26 +357,30 @@ impl EffectDef for TvSignalDef {
     }
 
     fn moves_with_time(&self, inst: &EffectInstance) -> bool {
-        moves_with_time(inst)
+        let on = |id: &str| matches!(inst.param(id), Some(EffectValue::Bool(true)));
+        let travels = match inst.param("warp_speed") {
+            Some(EffectValue::Float(p)) => p.moves() || p.value_at(0.0) != 0.0,
+            _ => false,
+        };
+        on("time_on") || (on("warp_on") && travels)
     }
 
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
-        if !moves_with_time(cx.inst) {
+        if !self.moves_with_time(cx.inst) {
             return;
         }
-        let fl = |id: &str, or: f64| {
-            cx.inst
-                .float_at_with_context(id, cx.lt, cx.context.clone())
-                .unwrap_or(or)
-        };
-        let rate = fl("time_rate", 8.0).max(0.0);
-        let step = (cx.lt * rate).floor().clamp(-1e9, 1e9);
+        let rate = (cx.inst)
+            .mean_rate("time_rate", (0.0, cx.lt), cx.context.clone())
+            .unwrap_or(8.0)
+            .max(0.0);
+        let step = crate::time::ticks(cx.lt, rate).clamp(-1e9, 1e9);
         push(TvSignal::DERIVED_STEP, Value::Float(step as f32));
         push(TvSignal::DERIVED_TIME, Value::Float(cx.lt as f32));
+        crate::fx::drivers::pace::push_pace(cx, "warp_speed", push);
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        let plan = TvSignal::read(p).plan(w, h, TvSignal::moment(p));
+        let plan = TvSignal::plan_of(p, w, h);
         stages::run(rgba, w, h, &plan);
     }
 }

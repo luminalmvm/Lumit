@@ -114,7 +114,7 @@ pub(super) const TILE: u32 = 16;
 const ATLAS_COLS: u32 = 32;
 /// Block sizes the highlight sprites are drawn in, 1 to 128 px, as
 /// `fx_lens_blur.wgsl` has it.
-const SPRITE_LEVELS: u32 = 8;
+pub(super) const SPRITE_LEVELS: u32 = 8;
 /// The most work one submission holds. Windows resets the driver when one
 /// submission keeps the card for about two seconds, so a heavy frame goes in
 /// pieces: the gather in bands of rows, priced at its most samples a pixel, and
@@ -122,7 +122,8 @@ const SPRITE_LEVELS: u32 = 8;
 pub(super) const GATHER_SAMPLES_PER_SUBMIT: u64 = 400_000_000;
 /// The gather's most samples a pixel, as `fx_lens_blur.wgsl` caps them.
 pub(super) const GATHER_MAX_SAMPLES: u64 = 384;
-const SPRITES_PER_SUBMIT: u32 = 1 << 20;
+pub(super) const SPRITES_PER_SUBMIT: u32 = 1 << 20;
+pub(super) const ARGS_BYTES: u64 = 16;
 /// Tables kept on the card. One is about 12 MB.
 pub(super) const CACHE_CAP: usize = 4;
 
@@ -149,6 +150,8 @@ pub(super) struct LensBlurFx {
     pub(super) sprite: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
     pub(super) smoothly: wgpu::Sampler,
     pub(super) sprite_mask: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    pub(super) sprite_rows: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    pub(super) sprite_count: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     pub(super) finish: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     pub(super) half_down: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     pub(super) half_up: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
@@ -167,7 +170,7 @@ pub(super) struct LensBlurFx {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Slot {
+pub(crate) enum Slot {
     Tex,
     Filtered,
     Smooth,
@@ -329,7 +332,7 @@ pub(super) struct Atlas {
     data: LensBlurBakeData,
 }
 
-pub(super) fn bind_layout(
+pub(crate) fn bind_layout(
     device: &wgpu::Device,
     label: &str,
     slots: &[(u32, Slot)],
@@ -406,9 +409,7 @@ impl FxEngine {
         if op.mix == 0.0 && !op.display_depth && !op.zebra {
             return src.clone();
         }
-        let fx = self
-            .lens_blur
-            .get_or_init(|| LensBlurFx::new(&ctx.device, ctx.working()));
+        let fx = self.lens_blur.get_or_init(ctx);
         let Some(b) = fx.baked(ctx, op.bake_key, bake, &self.lens_blur_bakes) else {
             return src.clone();
         };
@@ -601,7 +602,7 @@ impl FxEngine {
                 ],
             )
         };
-        let sprite = |part: &wgpu::Buffer, mask: &wgpu::TextureView| {
+        let sprite = |part: &wgpu::Buffer, mask: &wgpu::TextureView, lit: &wgpu::Buffer| {
             bind(
                 &fx.sprite.0,
                 &[
@@ -613,6 +614,7 @@ impl FxEngine {
                     (42, T(mask)),
                     (44, T(&v_aperture)),
                     (45, wgpu::BindingResource::Sampler(&fx.smoothly)),
+                    (50, lit.as_entire_binding()),
                 ],
             )
         };
@@ -749,17 +751,13 @@ impl FxEngine {
         // Highlights go on after, so the smoothing leaves their edges sharp.
         let mut mask = None;
         if ray.is_none() && !op.display_depth {
-            let blocks: u32 = (0..SPRITE_LEVELS)
-                .take_while(|&l| l == 0 || (8 << l) as f32 <= op.max_span_px.ceil())
-                .map(|l| w.div_ceil(1 << l) * h.div_ceil(1 << l))
-                .sum();
             let seen = [&v_src, &v_info];
-            let lit = super::lens_blur_half::highlights(fx, ctx, (w, h), &ubuf, seen, &bind);
-            let v_mask = view(&lit);
-            mask = Some(lit);
-            for start in (0..blocks).step_by(SPRITES_PER_SUBMIT as usize) {
-                let at = part(start);
-                let group = sprite(&at, &v_mask);
+            let lit = super::lens_blur_half::highlights(fx, ctx, (w, h), op, &ubuf, seen, &bind);
+            let v_mask = view(&lit.mask);
+            mask = Some(lit.mask);
+            for i in 0..lit.draws {
+                let at = part(i * SPRITES_PER_SUBMIT);
+                let group = sprite(&at, &v_mask, &lit.blocks);
                 let mut enc = ctx.encoder("fx-lens-blur-sprites");
                 let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("fx-lens-blur-sprites"),
@@ -775,7 +773,7 @@ impl FxEngine {
                 });
                 rp.set_pipeline(&fx.sprite.1);
                 rp.set_bind_group(0, &group, &[]);
-                rp.draw(0..6, 0..SPRITES_PER_SUBMIT.min(blocks - start));
+                rp.draw_indirect(&lit.args, u64::from(i) * ARGS_BYTES);
                 drop(rp);
                 drop(enc);
                 ctx.flush();

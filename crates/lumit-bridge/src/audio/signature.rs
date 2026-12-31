@@ -9,7 +9,19 @@ pub(crate) fn jobs_signature(jobs: &[AudioJob], duration_s: f64, master_db: f64)
     jobs.len().hash(&mut h);
     duration_s.to_bits().hash(&mut h);
     master_db.to_bits().hash(&mut h);
+    let mut placed = std::collections::HashSet::new();
     for j in jobs {
+        if let Some(child) = &j.child {
+            if !placed.insert(std::sync::Arc::as_ptr(child)) {
+                continue;
+            }
+            if let Some(comp) = child.composition() {
+                comp.id.hash(&mut h);
+                jobs_signature(&child.jobs, comp.duration.0.to_f64(), comp.master_volume_db)
+                    .hash(&mut h);
+                desk_signature(comp, &child.jobs).hash(&mut h);
+            }
+        }
         // Which strip it sums into: the same sound moved to another row is
         // another desk.
         j.layer.hash(&mut h);
@@ -79,10 +91,13 @@ pub(crate) fn jobs_signature(jobs: &[AudioJob], duration_s: f64, master_db: f64)
 /// routing, sends, solo, solo safe, lower behind, Gain, Volume and Pan, a
 /// Bus layer's rack, and the comp's master keys and loudness target. Debug
 /// text where a field is a structure, as the chains are folded.
-pub(crate) fn desk_signature(comp: &lumit_core::model::Composition) -> u64 {
+pub(crate) fn desk_signature(comp: &lumit_core::model::Composition, jobs: &[AudioJob]) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    for l in &comp.layers {
+    let active: std::collections::HashSet<_> = jobs.iter().map(|job| job.layer).collect();
+    for l in comp.layers.iter().filter(|layer| {
+        layer.is_bus() || layer.audio_only || !layer.switches.audible || active.contains(&layer.id)
+    }) {
         l.id.hash(&mut h);
         l.is_bus().hash(&mut h);
         (l.switches.audible, l.switches.solo, l.switches.solo_safe).hash(&mut h);
@@ -141,6 +156,18 @@ fn hash_animation(
 ) {
     use std::hash::Hash;
     match a {
+        lumit_core::anim::Animation::Layered(stack) => {
+            hash_animation(h, &stack.base);
+            for lane in stack.lanes.iter().filter(|l| l.enabled) {
+                (lane.blend as u8).hash(h);
+                for curve in [&lane.value, &lane.weight] {
+                    hash_animation(h, &curve.animation);
+                    if !curve.extra.is_empty() {
+                        format!("{:?}", curve.extra).hash(h);
+                    }
+                }
+            }
+        }
         lumit_core::anim::Animation::Static(v) => v.to_bits().hash(h),
         lumit_core::anim::Animation::Keyframed(keys) => {
             keys.len().hash(h);

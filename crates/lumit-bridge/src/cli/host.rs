@@ -40,9 +40,6 @@ const SCRIPT_TIME: Duration = Duration::from_secs(60);
 pub struct Headless {
     store: Arc<DocumentStore>,
     path: RefCell<Option<PathBuf>>,
-    /// The file the project was opened from. A save copies the footage it
-    /// packs out of this one.
-    archive: Option<PathBuf>,
     /// The files this program is saving to, so Lumit does not open one of
     /// them meanwhile. Let go when the program ends.
     claims: RefCell<Vec<OpenClaim>>,
@@ -111,13 +108,19 @@ impl Headless {
             host.main = Some(info.comp);
             return Ok((host, missing));
         }
+        crate::claim::remember(&path);
         let (mut doc, _) = lumit_project::open(&path)
             .map_err(|e| format!("{} could not be opened: {e}.", path.display()))?;
-        let dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
+        let owner = lumit_project::pack::autosave_owner(&path);
+        let dir = owner
+            .as_deref()
+            .unwrap_or(&path)
+            .parent()
+            .unwrap_or(Path::new("."));
         // Packed footage first, so the resolver finds those items placed.
-        let read_out = read_out_packed(&mut doc, &path, &dir);
-        crate::script_collect::resolve(&mut doc, &dir);
-        let (_, missing) = lumit_project::resolve_all_media(&mut doc, &dir, &[]);
+        let read_out = read_out_packed(&mut doc, &path, dir);
+        crate::script_collect::resolve(&mut doc, dir);
+        let (_, missing) = lumit_project::resolve_all_media(&mut doc, dir, &[]);
         let host = Self::with(doc, Some(path), read_out);
         // What an open in Lumit reads back besides the document: the solves,
         // mattes and planes its analyses made, and where its simulations are
@@ -128,11 +131,11 @@ impl Headless {
     }
 
     fn with(doc: Document, path: Option<PathBuf>, read_out: Option<File>) -> Self {
+        crate::api::blender::use_addon();
         let store = Arc::new(DocumentStore::new(doc));
         Self {
             saved: Cell::new(path.is_some().then(|| store.revision())),
             store,
-            archive: path.clone(),
             path: RefCell::new(path),
             claims: RefCell::default(),
             exports: RefCell::default(),
@@ -181,12 +184,8 @@ impl Headless {
     /// Every comp in the project, in the Project panel's order.
     pub fn comps(&self) -> Vec<(Uuid, String)> {
         let doc = self.store.snapshot();
-        doc.items
-            .iter()
-            .filter_map(|item| match item {
-                ProjectItem::Composition(c) => Some((c.id, c.name.clone())),
-                _ => None,
-            })
+        doc.project_compositions()
+            .map(|c| (c.id, c.name.clone()))
             .collect()
     }
 
@@ -194,39 +193,28 @@ impl Headless {
     /// comp.
     pub fn find_comp(&self, key: Option<&str>) -> Result<(Uuid, String), String> {
         let doc = self.store.snapshot();
-        let comps: Vec<&Composition> = doc
-            .items
-            .iter()
-            .filter_map(|item| match item {
-                ProjectItem::Composition(c) => Some(&**c),
-                _ => None,
-            })
-            .collect();
-        let found = match key {
-            Some(key) => {
-                let id = Uuid::try_parse(key).ok();
-                comps
-                    .iter()
-                    .find(|c| Some(c.id) == id)
-                    .or_else(|| comps.iter().find(|c| c.name == key))
-                    .ok_or_else(|| format!("There is no comp called \"{key}\"."))?
+        if let Some(key) = key {
+            return doc
+                .project_composition(key)
+                .map(|c| (c.id, c.name.clone()))
+                .ok_or_else(|| format!("There is no comp called \"{key}\"."));
+        }
+        let comps: Vec<_> = doc.project_compositions().collect();
+        let found = match comps.as_slice() {
+            _ if self.main.is_some() => comps
+                .iter()
+                .find(|c| Some(c.id) == self.main)
+                .ok_or("The graphics template has no comp of its own.")?,
+            [only] => only,
+            [] => return Err("The project has no comp.".into()),
+            more => {
+                let names: Vec<&str> = more.iter().map(|c| c.name.as_str()).collect();
+                return Err(format!(
+                    "The project has {} comps. Name one with --comp: {}.",
+                    more.len(),
+                    names.join(", ")
+                ));
             }
-            None => match comps.as_slice() {
-                _ if self.main.is_some() => comps
-                    .iter()
-                    .find(|c| Some(c.id) == self.main)
-                    .ok_or("The graphics template has no comp of its own.")?,
-                [only] => only,
-                [] => return Err("The project has no comp.".into()),
-                more => {
-                    let names: Vec<&str> = more.iter().map(|c| c.name.as_str()).collect();
-                    return Err(format!(
-                        "The project has {} comps. Name one with --comp: {}.",
-                        more.len(),
-                        names.join(", ")
-                    ));
-                }
-            },
         };
         Ok((found.id, found.name.clone()))
     }
@@ -440,9 +428,7 @@ fn read_out_packed(doc: &mut Document, archive: &Path, dir: &Path) -> Option<Fil
         .parent()
         .and_then(|root| lumit_project::pack::hold_read_out(root, doc.id, !doc.packed.is_empty()));
     if !doc.packed.is_empty() {
-        let archives: Vec<PathBuf> = std::iter::once(archive.to_path_buf())
-            .chain(lumit_project::pack::autosave_owner(archive))
-            .collect();
+        let archives = crate::packing::archives(archive);
         // An item that could not be read out is left for the resolver.
         let _ = lumit_project::pack::restore_packed(doc, &archives, dir, &dest, &mut |_, _| true);
     }
@@ -545,7 +531,7 @@ impl Host for Headless {
             self,
             path,
             collect,
-            self.archive.as_deref(),
+            self.path().as_deref(),
             allowed,
             &super::interrupt::stop_flag(),
         )
@@ -556,19 +542,34 @@ impl Host for Headless {
         let revision = self.store.revision();
         self.claim(&target)?;
         let dir = target.parent().unwrap_or(Path::new("."));
-        let doc = lumit_project::rebase_for_save(&self.store.snapshot(), dir);
+        let failed =
+            |e| ScriptError::Failed(format!("{} could not be saved: {e}.", target.display()));
+        let (doc, _) =
+            lumit_project::publication::snapshot(&self.store.snapshot(), dir).map_err(failed)?;
+        if self.path().as_ref() == Some(&target) {
+            if let Some(kept) = crate::claim::keep_other(&target).map_err(failed)? {
+                note!(
+                    "{} had changed. That version is kept as {}",
+                    target.display(),
+                    kept.display()
+                );
+            }
+        }
         let saved = if doc.packed.is_empty() {
             lumit_project::save(&doc, &target)
         } else {
-            // What the project packs comes over from the file it was opened
-            // from. Nothing new is packed: that is a choice made in Lumit.
-            let previous = self.archive.as_deref();
-            lumit_project::pack::save_packed(&doc, &target, previous, &[], &mut |_, _| true)
-                .map(|_| ())
+            let previous = self.path();
+            lumit_project::pack::save_packed(
+                &doc,
+                &target,
+                previous.as_deref(),
+                &[],
+                &mut |_, _| true,
+            )
+            .map(|_| ())
         };
-        saved.map_err(|e| {
-            ScriptError::Failed(format!("{} could not be saved: {e}.", target.display()))
-        })?;
+        saved.map_err(failed)?;
+        crate::claim::remember(&target);
         *self.path.borrow_mut() = Some(target.clone());
         self.saved.set(Some(revision));
         Ok(target)
@@ -634,11 +635,10 @@ impl Host for Headless {
         // relinked.
         let doc = self.store.snapshot();
         let (layer, beside) = CompositionReference::footage_layers(
-            &self.bridge_state(),
+            &mut crate::editorial_placement::sources::Sources::new(self.path.borrow().clone()),
             &doc,
             comp,
             item,
-            false,
             false,
             BridgeStreamsArrival::First,
         )
@@ -649,6 +649,11 @@ impl Host for Headless {
             _ => ScriptError::Failed("That footage cannot be placed.".into()),
         })?;
         Ok(std::iter::once(layer).chain(beside).collect())
+    }
+
+    fn layer_has_audio(&self, doc: &lumit_core::model::Document, layer: &Layer) -> bool {
+        lumit_render::headless::AudioJobsBuilder::new()
+            .layer_has_audio(&std::sync::Arc::new(doc.clone()), layer)
     }
 
     fn export_start(&self, comp: Uuid, out: Option<&Path>) -> Result<u64, ScriptError> {
@@ -665,13 +670,12 @@ impl Host for Headless {
         out: Option<&Path>,
         options: lumit_script::ExportOptions,
     ) -> Result<u64, ScriptError> {
-        let spec = crate::script_export::settings(options)?;
-        let name = self
-            .store
-            .snapshot()
+        let doc = self.store.snapshot();
+        let found = doc
             .comp(comp)
-            .map(|c| c.name.clone())
             .ok_or_else(|| ScriptError::NotFound("There is no such comp.".into()))?;
+        let spec = crate::script_export::settings(options, Some(found), out)?;
+        let name = found.name.clone();
         let mut path = match out {
             Some(out) => std::path::absolute(out).unwrap_or_else(|_| out.to_path_buf()),
             None => self.export_path(&name, spec.format.extension()),
@@ -787,7 +791,7 @@ impl Host for Headless {
             .map(Path::to_path_buf)
             .unwrap_or_default();
         let (file, template) =
-            library::save_to_library(&doc, comp, name, group, pack_fonts, &beside)
+            library::save_to_library(&doc, comp, name, group, pack_fonts, &beside, None)
                 .map_err(crate::script::not_saved)?;
         // The project's copy wears the marks of the save, as in Lumit.
         self.store.commit(Op::SetCompTemplate {
@@ -911,10 +915,7 @@ impl Host for Headless {
     /// There is no Viewer here, so a project with one comp has that one open.
     fn active_comp(&self) -> Option<Uuid> {
         let doc = self.store.snapshot();
-        let mut comps = doc.items.iter().filter_map(|i| match i {
-            ProjectItem::Composition(c) => Some(c.id),
-            _ => None,
-        });
+        let mut comps = doc.project_compositions().map(|c| c.id);
         match (comps.next(), comps.next()) {
             (Some(only), None) => Some(only),
             _ => None,

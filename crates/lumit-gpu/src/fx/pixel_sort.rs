@@ -1,6 +1,8 @@
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 use wgpu::util::DeviceExt;
 
+use super::lens_blur::{bind_layout, Slot};
 use super::stylise::{PixelSortOp, PIXEL_SORT_MAX_SPAN};
 use super::{work_texture, work_texture_as, FxEngine};
 
@@ -18,7 +20,9 @@ struct Params {
     seed: u32,
     vertical: u32,
     reverse: u32,
-    pad0: u32,
+    phase: u32,
+    first_line: i32,
+    pad: [u32; 3],
 }
 
 const BLOCKS: u32 = 256;
@@ -37,6 +41,10 @@ struct Kernels {
     working: wgpu::TextureFormat,
 }
 
+#[cfg(any(
+    target_os = "macos",
+    all(feature = "desktop-vulkan", any(windows, target_os = "linux"))
+))]
 pub(super) fn build(ctx: &GpuContext) {
     drop(Kernels::new(ctx));
 }
@@ -50,39 +58,12 @@ impl Kernels {
                 include_str!("../fx_pixelsort.wgsl")
             ),
         );
-        let entry = |binding: u32, ty: wgpu::BindingType| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::COMPUTE,
-            ty,
-            count: None,
-        };
-        let read = |sample_type| wgpu::BindingType::Texture {
-            sample_type,
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        };
-        let write = |format| wgpu::BindingType::StorageTexture {
-            access: wgpu::StorageTextureAccess::WriteOnly,
-            format,
-            view_dimension: wgpu::TextureViewDimension::D2,
-        };
-        let picture = read(wgpu::TextureSampleType::Float { filterable: false });
-        let uniform = wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Uniform,
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        };
-        let pass = |label: &str, name: &str, entries: &[wgpu::BindGroupLayoutEntry]| {
-            let layout = ctx
-                .device
-                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                    label: Some(label),
-                    entries,
-                });
+        let pass = |label: &str, name: &str, slots: &[(u32, Slot)]| {
+            let layout = bind_layout(&ctx.device, label, slots, wgpu::ShaderStages::COMPUTE);
             let whole = ctx.effect_layout(label, &[&layout]);
             let pipe = ctx
                 .device
-                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                .cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some(label),
                     layout: Some(&whole),
                     module: &module,
@@ -91,7 +72,7 @@ impl Kernels {
                         zero_initialize_workgroup_memory: false,
                         ..Default::default()
                     },
-                    cache: ctx.pipeline_cache(),
+                    cache: None,
                 });
             Pass { layout, pipe }
         };
@@ -100,30 +81,26 @@ impl Kernels {
                 "fx-pixel-sort-keys",
                 "pixel_sort_keys",
                 &[
-                    entry(0, picture),
-                    entry(3, uniform),
-                    entry(4, picture),
-                    entry(5, write(KEYS)),
+                    (0, Slot::Tex),
+                    (3, Slot::Uniform),
+                    (4, Slot::Tex),
+                    (5, Slot::Store(KEYS)),
                 ],
             ),
             blocks: pass(
                 "fx-pixel-sort-blocks",
                 "pixel_sort_blocks",
-                &[
-                    entry(1, read(wgpu::TextureSampleType::Uint)),
-                    entry(3, uniform),
-                    entry(5, write(KEYS)),
-                ],
+                &[(1, Slot::Bits), (3, Slot::Uniform), (5, Slot::Store(KEYS))],
             ),
             place: pass(
                 "fx-pixel-sort",
                 "pixel_sort",
                 &[
-                    entry(0, picture),
-                    entry(1, read(wgpu::TextureSampleType::Uint)),
-                    entry(2, write(ctx.working())),
-                    entry(3, uniform),
-                    entry(6, read(wgpu::TextureSampleType::Uint)),
+                    (0, Slot::Tex),
+                    (1, Slot::Bits),
+                    (2, Slot::Store(ctx.working())),
+                    (3, Slot::Uniform),
+                    (6, Slot::Bits),
                 ],
             ),
             working: ctx.working(),
@@ -159,6 +136,10 @@ impl FxEngine {
         let blocks = sheet(runs * BLOCKS_TEXELS, "fx-pixel-sort-blocks");
         let [across, down] = [keys.width(), keys.height()];
         let out = work_texture(ctx, w, h, "fx-pixel-sort-out");
+        let stride = op.stride.clamp(1, PIXEL_SORT_MAX_SPAN);
+        let [x, y] = op.origin;
+        let (along, first_line) = if op.vertical { (y, x) } else { (x, y) };
+        let phase = (-along).rem_euclid(stride.cast_signed());
         let params = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -170,12 +151,14 @@ impl FxEngine {
                     matte_on: f32::from(matte.is_some()),
                     sort_by: op.sort_by,
                     span_mode: op.span_mode,
-                    stride: op.stride.clamp(1, PIXEL_SORT_MAX_SPAN),
+                    stride,
                     offset_scale: op.offset_scale,
                     seed: op.seed,
                     vertical: u32::from(op.vertical),
                     reverse: u32::from(op.reverse),
-                    pad0: 0,
+                    phase: phase.unsigned_abs(),
+                    first_line,
+                    pad: [0; 3],
                 }),
                 usage: wgpu::BufferUsages::UNIFORM,
             });

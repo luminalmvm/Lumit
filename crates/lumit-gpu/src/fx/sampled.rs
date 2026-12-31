@@ -1,8 +1,11 @@
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::OnceLock;
 
 use super::engine::{deferred, Pipeline};
+use super::lens_blur::{bind_layout, Slot};
 use super::FxEngine;
-use crate::{GpuContext, OwnShaders};
+use crate::GpuContext;
 
 pub(super) type LazySampled = OnceLock<Sampled>;
 
@@ -54,28 +57,12 @@ pub(super) struct Sampled {
     pub(super) datamosh: Kernel,
 }
 
-fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::COMPUTE,
-        ty,
-        count: None,
-    }
-}
-
-fn picture(binding: u32, filterable: bool) -> wgpu::BindGroupLayoutEntry {
-    entry(
-        binding,
-        wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Float { filterable },
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        },
-    )
-}
-
-pub(super) fn build(ctx: &GpuContext) {
-    let fx = Sampled::new(ctx);
+#[cfg(any(
+    test,
+    target_os = "macos",
+    all(feature = "desktop-vulkan", any(windows, target_os = "linux"))
+))]
+pub(super) fn build(fx: &Sampled) {
     for kernel in [
         &fx.blur_down,
         &fx.blur_across,
@@ -118,47 +105,27 @@ impl Sampled {
             deep => deep,
         };
         let layout = |format| {
-            ctx.device
-                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                    label: Some("fx-sampled"),
-                    entries: &[
-                        picture(0, true),
-                        picture(1, false),
-                        entry(
-                            2,
-                            wgpu::BindingType::StorageTexture {
-                                access: wgpu::StorageTextureAccess::WriteOnly,
-                                format,
-                                view_dimension: wgpu::TextureViewDimension::D2,
-                            },
-                        ),
-                        entry(
-                            3,
-                            wgpu::BindingType::Buffer {
-                                ty: wgpu::BufferBindingType::Uniform,
-                                has_dynamic_offset: false,
-                                min_binding_size: None,
-                            },
-                        ),
-                        picture(4, true),
-                        entry(
-                            5,
-                            wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                        ),
-                        picture(6, true),
-                    ],
-                })
+            bind_layout(
+                &ctx.device,
+                "fx-sampled",
+                &[
+                    (0, Slot::Filtered),
+                    (1, Slot::Tex),
+                    (2, Slot::Store(format)),
+                    (3, Slot::Uniform),
+                    (4, Slot::Filtered),
+                    (5, Slot::Smooth),
+                    (6, Slot::Filtered),
+                ],
+                wgpu::ShaderStages::COMPUTE,
+            )
         };
         let layouts = [layout(working), layout(aside)];
         let pipes = layouts
             .each_ref()
             .map(|l| ctx.effect_layout("fx-sampled", &[l]));
         let kernel = |source: &'static str, name: &'static str, to_aside: bool| {
-            let (device, pipe, cache) = (
-                ctx.device.clone(),
-                pipes[usize::from(to_aside)].clone(),
-                ctx.pipeline_cache().cloned(),
-            );
+            let (device, pipe) = (ctx.device.clone(), pipes[usize::from(to_aside)].clone());
             let format = if to_aside { aside } else { working };
             Kernel {
                 aside: to_aside,
@@ -169,11 +136,12 @@ impl Sampled {
                     _ => Fills::Dst,
                 },
                 pipeline: deferred(move || {
+                    let _asked = crate::same_read::ask(true);
                     let module = device.own_shader(wgpu::ShaderModuleDescriptor {
                         label: Some(name),
-                        source: wgpu::ShaderSource::Wgsl(super::at_depth(format, source)),
+                        source: wgpu::ShaderSource::Wgsl(super::at_depth(format, source).into()),
                     });
-                    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                         label: Some(name),
                         layout: Some(&pipe),
                         module: &module,
@@ -182,7 +150,7 @@ impl Sampled {
                             zero_initialize_workgroup_memory: false,
                             ..Default::default()
                         },
-                        cache: cache.as_ref(),
+                        cache: None,
                     })
                 }),
             }
@@ -352,7 +320,7 @@ mod tests {
         for bits in [8, 16, 32] {
             ctx.set_working_bits(bits);
             ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
-            build(&ctx);
+            build(&Sampled::new(&ctx));
             let refused = pollster::block_on(ctx.device.pop_error_scope());
             ctx.set_working_bits(16);
             assert!(refused.is_none(), "{bits}: {}", refused.unwrap());

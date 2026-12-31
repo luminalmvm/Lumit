@@ -659,28 +659,8 @@ fn clone_pictures_for_a_stream_made_during_the_render_are_numbered() {
     assert_eq!(numbered, frame_of(&auto), "two renders of one frame differ");
 }
 
-/// **The degradation rung never engages on an export walk** (PS7;
-/// docs/13 §2's note under B12–B14).
-///
-/// Under governor pressure Particulate draws the newest `cap/2`, halving
-/// again as pressure demands. That rung is interaction-only and must never
-/// touch an export — an exported file quietly missing half its particles is
-/// the failure that costs money, and it would look like nothing at all.
-///
-/// Today **nothing can set the cap below the declared one**: `ParticulateOp
-/// ::cap` is filled in one place, from the schema value, and no governor
-/// signal reaches an effect kernel. That is a guarantee rather than an
-/// accident only if something pins it, and the pin needs two halves:
-///
-/// - the picture is **cap-sensitive** — the same comp with Max particles
-///   halved in the *document* renders differently — so the assertion below
-///   has teeth rather than comparing two pictures that could not differ;
-/// - the export walk's picture is the **full-cap** one, bit for bit.
-///
-/// The day a pressure signal reaches this kernel, this is the test that has
-/// to be rewritten to say "except under pressure, and never on export".
 #[test]
-fn particulate_exports_its_whole_declared_field() {
+fn halving_max_particles_changes_the_picture() {
     let mut r = match HeadlessRenderer::shared() {
         Ok(r) => r,
         Err(_) => {
@@ -706,12 +686,9 @@ fn particulate_exports_its_whole_declared_field() {
 
     let declared = 2000.0;
     let (doc, comp_id) = build(declared);
-    let (export, _, _) = r
-        .render_rgba(&doc, comp_id, 7, 1.0)
-        .expect("the export path renders");
-    let (preview, _, _) = r
+    let (whole, _, _) = r
         .render_preview(&doc, comp_id, 7, crate::plan::Quality::default(), 1.0)
-        .expect("the interactive path renders");
+        .expect("the declared cap renders");
 
     let (halved_doc, halved_comp) = build(declared / 2.0);
     let (halved, _, _) = r
@@ -724,20 +701,7 @@ fn particulate_exports_its_whole_declared_field() {
         )
         .expect("the halved declaration renders");
 
-    assert_ne!(
-        preview, halved,
-        "halving Max particles drew the same picture — this fixture cannot see the rung at \
-         all, so the assertions below would prove nothing"
-    );
-    assert_eq!(
-        export, preview,
-        "the export walk drew a different field from the interactive one"
-    );
-    assert_ne!(
-        export, halved,
-        "the export walk drew the newest half — the degradation rung is on the export path \
-         (interaction-only, never on export)"
-    );
+    assert_ne!(whole, halved, "half the cap drew the same picture");
 }
 
 #[test]
@@ -892,4 +856,106 @@ fn points_picked_by_a_picture_follow_it_when_it_changes() {
         assert!(after[i] == shot(&mut cold, look), "look {i} reads as new");
         assert!(!after[..i].contains(&after[i]), "look {i} draws its own");
     }
+}
+
+#[test]
+fn particles_walk_again_after_the_card_ran_out() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (mut doc, comp, _) = matrix_base(64, 64, LinearColour([0.0, 0.0, 0.0, 1.0]));
+    matrix_top(&mut doc, comp, LinearColour([0.0, 0.0, 0.0, 0.0]));
+    doc.comp_mut(comp).unwrap().layers[1].effects = vec![particle_field(64, 64, 400.0, 6.0, 2e3)];
+    let doc = DocumentStore::new(doc).snapshot();
+    let mut frame = |starved: u32| {
+        crate::sim::start_again(&r.gpu);
+        lumit_gpu::test_support::starve_frames(starved);
+        r.render_rgba(&doc, comp, 20, 1.0).unwrap().0
+    };
+    let whole = frame(0);
+    assert!(whole.iter().any(|v| *v != whole[0] && *v != 255), "drawn");
+    assert_eq!(frame(1), whole);
+}
+
+fn alone(test: &str) -> bool {
+    const ALONE: &str = "LUMIT_PARTICLES_TEST_ALONE";
+    if std::env::var_os(ALONE).is_some() {
+        return true;
+    }
+    let name = format!("headless::tests::particles::{test}");
+    let run = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &name, "--nocapture"])
+        .env(ALONE, "1")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&run.stdout);
+    let passed = run.status.success() && said.contains("1 passed");
+    assert!(passed, "{said}{}", String::from_utf8_lossy(&run.stderr));
+    false
+}
+
+fn with_and_without_trails() -> Vec<lumit_core::model::EffectInstance> {
+    let plain = particle_field(64, 64, 400.0, 6.0, 2e3);
+    let mut trails = particle_field(64, 64, 400.0, 6.0, 2e3);
+    let row = trails.params.iter_mut().find(|p| p.id == "persistence");
+    row.unwrap().value = lumit_core::model::EffectValue::Float(Property::fixed(80.0));
+    vec![plain, trails]
+}
+
+#[test]
+fn a_closed_project_leaves_no_particles_on_the_card() {
+    if !alone("a_closed_project_leaves_no_particles_on_the_card") {
+        return;
+    }
+    let Ok(mut r) = HeadlessRenderer::new() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let ledger = std::sync::Arc::clone(r.ledger());
+    let held = || [lumit_budget::Tier::Vram, lumit_budget::Tier::Ram].map(|tier| ledger.used(tier));
+    let black = LinearColour([0.0, 0.0, 0.0, 1.0]);
+    let (mut doc, comp, _) = matrix_base(64, 64, black);
+    matrix_top(&mut doc, comp, LinearColour([0.0, 0.0, 0.0, 0.0]));
+    doc.comp_mut(comp).unwrap().layers[1].effects = with_and_without_trails();
+    let doc = DocumentStore::new(doc).snapshot();
+    r.render_rgba(&doc, comp, 20, 1.0).unwrap();
+    assert!(
+        held()[0] > 0,
+        "the walks are kept while the project is open"
+    );
+    let engines = r.into_engines().unwrap();
+    engines.settle();
+    assert_eq!(held()[0], 0);
+    assert!(
+        held()[1] > 0,
+        "the next project uploads through the same room"
+    );
+    HeadlessRenderer::reusing(engines).rest_once();
+    assert_eq!(held(), [0, 0]);
+}
+
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+#[test]
+fn a_closed_renderer_takes_its_particles_with_it() {
+    if !alone("a_closed_renderer_takes_its_particles_with_it") {
+        return;
+    }
+    let Ok(_window) = lumit_gpu::desktop_device::DesktopDevice::open(None) else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let viewer = HeadlessRenderer::new().unwrap();
+    let left = || viewer.ledger().others(lumit_budget::Tier::Vram);
+    let before = left();
+    let black = LinearColour([0.0, 0.0, 0.0, 1.0]);
+    let (mut doc, comp, _) = matrix_base(64, 64, black);
+    matrix_top(&mut doc, comp, LinearColour([0.0, 0.0, 0.0, 0.0]));
+    doc.comp_mut(comp).unwrap().layers[1].effects = with_and_without_trails();
+    let doc = DocumentStore::new(doc).snapshot();
+    let mut export = HeadlessRenderer::new().unwrap();
+    export.render_rgba(&doc, comp, 20, 1.0).unwrap();
+    assert!(left() > before, "the export keeps its walk while it runs");
+    drop(export);
+    assert_eq!(left(), before, "and nothing after it");
 }

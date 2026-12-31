@@ -65,11 +65,9 @@ Future<void> main() async {
 
   comp.addFootageLayer(
     footage: project.importFootage(path: '$fixtures/Gameplay.mp4'),
-    asSequence: false,
   );
   comp.addFootageLayer(
     footage: project.importFootage(path: '$fixtures/Title card.mp4'),
-    asSequence: false,
   );
   final title = comp.addTextLayer();
   title.setText(
@@ -136,7 +134,7 @@ Future<void> main() async {
   ui.setSelectedComp(comp);
   ui.playheadFrame.value = 48;
   ui.setSelection([gameplay]);
-  ui.workspace.applyWorkspacePreset(WorkspacePreset.effects);
+  ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
 
   runApp(shotRoot(LumitAppNew(state, ui, welcome: false)));
   await pause(2);

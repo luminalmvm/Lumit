@@ -55,7 +55,6 @@ use crate::model::{stored_camera_pose, CameraPose, Composition, Document, Layer,
 use crate::ops::Op;
 use crate::sequence::ClipSource;
 use crate::stabilise::motion::IDENTITY;
-use crate::stabilise::place::layer_to_comp;
 use crate::time::Rational;
 
 /// The match name of the Camera track effect — what marks a layer as *the*
@@ -491,7 +490,7 @@ fn tracked_source_at(
             match source {
                 ClipSource::Footage(item) => Some((item, st)),
                 ClipSource::Comp(nested) => descend(doc, nested, st, depth),
-                ClipSource::Solid(_) => None,
+                ClipSource::Solid(_) | ClipSource::Adjustment => None,
             }
         }
         _ => None,
@@ -524,7 +523,8 @@ pub fn wears_camera_track(layer: &Layer) -> bool {
 #[must_use]
 pub fn tracked_source_id(layer: &Layer) -> Option<Uuid> {
     if !wears_camera_track(layer) {
-        return None;
+        let mut clips = crate::planes::sources::on_clips(layer);
+        return tracked_source_id(&clips.find(wears_camera_track)?);
     }
     match layer.kind {
         LayerKind::Footage { item } => Some(item),
@@ -802,7 +802,7 @@ pub fn corner_pin_from_track(
     // once per frame rather than eight times.
     let mut keys: [Vec<Keyframe>; 8] = Default::default();
     for sample in samples {
-        let Some(quad) = placed::onto(&sample, |t| layer_to_comp(&doc, c, layer, t)) else {
+        let Some(quad) = placed::onto(&sample, |t| placed::to_comp(&doc, c, target, t)) else {
             continue;
         };
         for (slot, value) in keys
@@ -914,10 +914,9 @@ pub fn transform_from_track(
     // Position, Rotation and Scale are measured in the parent's own pixels.
     let parent = layer
         .parent
-        .filter(|_| !layer.is_3d())
-        .and_then(|id| c.layers.iter().find(|l| l.id == id));
+        .filter(|id| !layer.is_3d() && c.layers.iter().any(|l| l.id == *id));
     let within = |t| match parent {
-        Some(parent) => layer_to_comp(&doc, c, parent, t),
+        Some(parent) => placed::to_comp(&doc, c, parent, t),
         None => Some(IDENTITY),
     };
 

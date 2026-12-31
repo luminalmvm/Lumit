@@ -62,7 +62,7 @@ fn timed_lines(cue: &Cue) -> Vec<String> {
     timed.lines()
 }
 
-fn escape(text: &str) -> String {
+pub(super) fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -178,10 +178,10 @@ fn untag(line: &str) -> (String, Vec<Moment>, Option<String>) {
                 break;
             };
             let tag = &after[..close];
-            if let Some(name) = tag.strip_prefix("v ").or_else(|| tag.strip_prefix("v.")) {
-                let name = name.split_once(' ').map_or(name, |(_, n)| n).trim();
-                if !name.is_empty() {
-                    voice = Some(decode_entities(name));
+            let (kind, name) = tag.split_once(' ').unwrap_or((tag, ""));
+            if kind == "v" || kind.starts_with("v.") {
+                if !name.trim().is_empty() {
+                    voice = Some(decode_entities(name.trim()));
                 }
             } else if let Some(moment) = super::files::parse_stamp(tag) {
                 moments.push((letters(&text), moment));

@@ -226,14 +226,9 @@ fn paint(item: &mut ShapeItem, a: &ShapeItem, b: &ShapeItem, u: f64, t: f64) {
     item.stroke_hidden = false;
 }
 
-fn point_of(path: &BezierPath) -> BezierPath {
-    let n = path.vertices.len().max(1) as f64;
-    let (x, y) = path
-        .vertices
-        .iter()
-        .fold((0.0, 0.0), |(x, y), v| (x + v.pos.0 / n, y + v.pos.1 / n));
+pub fn point_of(path: &BezierPath) -> BezierPath {
     let still = Vertex {
-        pos: (x, y),
+        pos: centre(&path.vertices),
         tan_in: (0.0, 0.0),
         tan_out: (0.0, 0.0),
     };
@@ -282,7 +277,7 @@ fn even(path: &BezierPath, pieces: usize) -> BezierPath {
     crate::mask::split_segments(path, &counts)
 }
 
-fn reversed(path: &BezierPath) -> BezierPath {
+pub fn reversed(path: &BezierPath) -> BezierPath {
     BezierPath {
         vertices: path
             .vertices

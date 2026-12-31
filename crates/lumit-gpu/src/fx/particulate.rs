@@ -13,7 +13,8 @@
 //! artefact and two renders of one frame able to disagree. So: count, scan,
 //! place. Deterministic by construction (particulate.md §5).
 
-use crate::GpuContext;
+pub(super) mod pipelines;
+use crate::{stop, GpuContext};
 
 use super::particulate_params::ParticulateParams;
 use super::{work_texture, FxEngine};
@@ -221,9 +222,9 @@ impl FxEngine {
     /// original off draws over in place of its layer's picture. Cleared
     /// explicitly, as a pooled working texture holds whatever it last held.
     pub fn particulate_clear(&self, ctx: &GpuContext, w: u32, h: u32) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-particulate-clear");
+        let out = super::overwrite_texture(ctx, w, h, "fx-particulate-clear");
         let view = out.create_view(&Default::default());
-        ctx.fills(&out, w, h, &[]);
+
         let mut enc = ctx.encoder("fx-particulate-clear");
         drop(draw_pass(
             &mut enc,
@@ -263,44 +264,46 @@ impl FxEngine {
                 },
             );
         }
-        let Some(pass) = self.particulate_prepare(ctx, src, w, h, sprite, op) else {
+        let Some(pass) =
+            self.particulate_prepare(ctx, src, (w, h), sprite, op, laid(op, (w, h), 1.0, None))
+        else {
             return out;
         };
         let view = out.create_view(&Default::default());
         let mut enc = ctx.encoder("fx-particulate");
         pass.evaluate(self, &mut enc);
-        // **The cancellation point** (particulate.md §7) is here, between the
-        // evaluate and the draw: two passes, one boundary. No token reaches an
-        // effect kernel today — the export's flag is checked once a frame
-        // (`export::run`) — so the seam is named rather than faked, and a
-        // cancel lands on the frame this pass belongs to.
         if op.blend == 0 {
-            let mut rp = draw_pass(&mut enc, &view, wgpu::LoadOp::Load);
-            rp.set_pipeline(&self.particles.draw);
-            rp.set_bind_group(0, &pass.empty, &[]);
-            rp.set_bind_group(1, &pass.draw_bind, &[]);
-            rp.draw_indirect(&pass.args, 0);
-            drop(rp);
             drop(enc);
+            pass.lay(ctx, |enc, at, _| {
+                let mut rp = draw_pass(enc, &view, wgpu::LoadOp::Load);
+                rp.set_pipeline(&self.particulate.draw);
+                rp.set_bind_group(0, &pass.empty, &[]);
+                rp.set_bind_group(1, &pass.draw_bind, &[]);
+                rp.draw_indirect(&pass.args, at);
+            });
             return out;
         }
         // Any other mode: the particles meet each other on a clear layer of
         // their own, which then goes over the picture as one.
-        let blend = &self.particles.blend;
+        let blend = &self.particulate.blend;
         let add = op.blend == BLEND_ADD;
         let layer = if add {
-            let layer = work_texture(ctx, w, h, "fx-particulate-layer");
+            let layer = super::overwrite_texture(ctx, w, h, "fx-particulate-layer");
             let layer_view = layer.create_view(&Default::default());
-            let mut rp = draw_pass(
-                &mut enc,
-                &layer_view,
-                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-            );
-            rp.set_pipeline(&blend.draw_add);
-            rp.set_bind_group(0, &pass.empty, &[]);
-            rp.set_bind_group(1, &pass.draw_bind, &[]);
-            rp.draw_indirect(&pass.args, 0);
-            drop(rp);
+            drop(enc);
+            pass.lay(ctx, |enc, at, first| {
+                let load = if first {
+                    wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                } else {
+                    wgpu::LoadOp::Load
+                };
+                let mut rp = draw_pass(enc, &layer_view, load);
+                rp.set_pipeline(&blend.draw_add);
+                rp.set_bind_group(0, &pass.empty, &[]);
+                rp.set_bind_group(1, &pass.draw_bind, &[]);
+                rp.draw_indirect(&pass.args, at);
+            });
+            enc = ctx.encoder("fx-particulate");
             layer
         } else {
             self.particulate_tiles(
@@ -357,7 +360,7 @@ impl FxEngine {
         cap: u32,
         base: Option<&wgpu::Texture>,
     ) -> wgpu::Texture {
-        let blend = &self.particles.blend;
+        let blend = &self.particulate.blend;
         let tiles = ctx.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("fx-particulate-tiles"),
             size: wgpu::Extent3d {
@@ -514,7 +517,7 @@ impl FxEngine {
         h: u32,
         op: &ParticulateOp<'_>,
     ) -> Option<(u32, Vec<u32>)> {
-        let pass = self.particulate_prepare(ctx, src, w, h, None, op)?;
+        let pass = self.particulate_prepare(ctx, src, (w, h), None, op, 0.0)?;
         let stream_bytes = u64::from(op.cap) * STREAM_WORDS * 4;
         let staging = ctx.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("fx-particulate-readback"),
@@ -545,10 +548,10 @@ impl FxEngine {
         &self,
         ctx: &GpuContext,
         src: &wgpu::Texture,
-        w: u32,
-        h: u32,
+        (w, h): (u32, u32),
         sprite: Option<&wgpu::Texture>,
         op: &ParticulateOp<'_>,
+        each: f64,
     ) -> Option<ParticulatePass> {
         use wgpu::util::DeviceExt;
         // **The dispatch can never be illegal**, whatever a caller hands over
@@ -567,7 +570,24 @@ impl FxEngine {
         }
         let blocks = candidates.div_ceil(SCAN_BLOCK);
         let sprite_size = sprite.map_or((1.0, 1.0), |t| (t.width() as f32, t.height() as f32));
-        let u = ParticulateParams::of(op, (w, h), sprite_size, candidates);
+        let most = if op.sim.is_some() {
+            cap
+        } else {
+            candidates.min(cap)
+        };
+        let pile = if ctx
+            .device
+            .features()
+            .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE)
+        {
+            let fewest = f64::from(most.div_ceil(MOST_PILES));
+            (super::points_draw::pile(ctx) / each.max(1.0)).clamp(fewest, f64::from(most)) as u32
+        } else {
+            most
+        };
+        let piles = most.div_ceil(pile);
+        let mut u = ParticulateParams::of(op, (w, h), sprite_size, candidates);
+        u.pile = pile;
         let ubuf = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -627,7 +647,11 @@ impl FxEngine {
         });
         let args = ctx.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("fx-particulate-args"),
-            size: 16,
+            size: if piles > 1 {
+                16 * (u64::from(piles) + 1)
+            } else {
+                16
+            },
             usage: wgpu::BufferUsages::STORAGE
                 | wgpu::BufferUsages::INDIRECT
                 | wgpu::BufferUsages::COPY_SRC,
@@ -635,7 +659,7 @@ impl FxEngine {
         });
         let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-particulate-bind"),
-            layout: &self.particles.layout,
+            layout: &self.particulate.layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -679,7 +703,7 @@ impl FxEngine {
         });
         let draw_bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-particulate-draw-bind"),
-            layout: &self.particles.draw_layout,
+            layout: &self.particulate.draw_layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -705,7 +729,7 @@ impl FxEngine {
         });
         let empty = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-particulate-empty"),
-            layout: &self.particles.empty_layout,
+            layout: &self.particulate.empty_layout,
             entries: &[],
         });
         Some(ParticulatePass {
@@ -716,6 +740,7 @@ impl FxEngine {
             empty,
             stream,
             args,
+            piles,
             candidates,
             blocks,
             // The buffers the bind group points at, held so they outlive it.
@@ -723,6 +748,8 @@ impl FxEngine {
         })
     }
 }
+
+const MOST_PILES: u32 = 1024;
 
 pub(super) struct ParticulatePass {
     bind: wgpu::BindGroup,
@@ -732,12 +759,65 @@ pub(super) struct ParticulatePass {
     pub(super) empty: wgpu::BindGroup,
     pub(super) stream: wgpu::Buffer,
     pub(super) args: wgpu::Buffer,
+    piles: u32,
     candidates: u32,
     blocks: u32,
     _keep: [wgpu::Buffer; 6],
 }
 
+pub(super) fn laid(
+    op: &ParticulateOp<'_>,
+    (w, h): (u32, u32),
+    scale: f32,
+    lens: Option<([f32; 3], f32)>,
+) -> f64 {
+    let (w, h) = (f64::from(w), f64::from(h));
+    let near = match op.projection {
+        None => 1.0,
+        Some([_, _, m]) => {
+            let at = op.emitter_pos;
+            let depth = m[0] * at[0] + m[1] * at[1] + m[2] * at[2] + m[3];
+            if depth <= 1e-4 {
+                return w * h;
+            }
+            2.0 / f64::from(depth)
+        }
+    };
+    let curve = op.curves.iter().take(super::colour::CURVE_TABLE);
+    let curve = curve.fold(0.0f32, |most, c| most.max(*c));
+    let size = f64::from(op.size * (1.0 + op.size_jitter) * curve * scale) * near;
+    let blur = lens.map_or(0.0, |([x, zoom, focus], k)| {
+        f64::from(x) * (f64::from(zoom) + f64::from(focus.abs() * k) * near)
+    });
+    let wide = size + 2.0 * blur + 2.0;
+    let long = if op.tail_seconds > 0.0 {
+        wide + w.hypot(h)
+    } else {
+        wide
+    };
+    (wide * long).min(w * h)
+}
+
 impl ParticulatePass {
+    pub(super) fn lay(
+        &self,
+        ctx: &GpuContext,
+        draw: impl Fn(&mut wgpu::CommandEncoder, u64, bool),
+    ) {
+        for i in 0..self.piles {
+            if i > 0 {
+                ctx.flush();
+                if stop::stopping() {
+                    stop::cut_short(true);
+                    return;
+                }
+            }
+            let at = if self.piles > 1 { i + 1 } else { 0 };
+            let mut enc = ctx.encoder("fx-particulate-draw");
+            draw(&mut enc, 16 * u64::from(at), i == 0);
+        }
+    }
+
     /// Count, scan, place — the three kernels, in the one order that makes a
     /// compacted slot a function of the birth index rather than of which
     /// workgroup arrived first.
@@ -751,13 +831,13 @@ impl ParticulatePass {
             fx.sim_out_pass(&mut cp, &self.empty, out, self.cap);
             return;
         }
-        cp.set_pipeline(&fx.particles.alive);
+        cp.set_pipeline(&fx.particulate.alive);
         cp.dispatch_workgroups(self.candidates.div_ceil(EVAL_WORKGROUP), 1, 1);
-        cp.set_pipeline(&fx.particles.scan);
+        cp.set_pipeline(&fx.particulate.scan);
         cp.dispatch_workgroups(self.blocks, 1, 1);
-        cp.set_pipeline(&fx.particles.blocks);
+        cp.set_pipeline(&fx.particulate.blocks);
         cp.dispatch_workgroups(1, 1, 1);
-        cp.set_pipeline(&fx.particles.scatter);
+        cp.set_pipeline(&fx.particulate.scatter);
         cp.dispatch_workgroups(self.candidates.div_ceil(EVAL_WORKGROUP), 1, 1);
     }
 }

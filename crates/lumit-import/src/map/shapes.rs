@@ -18,7 +18,8 @@ use lumit_core::mask::{BezierPath, PathKeyframe, Vertex};
 use lumit_core::model::LinearColour;
 use lumit_core::shape::colour;
 use lumit_core::shape::ends::{StrokeEnds, MITRE_LIMIT};
-use lumit_core::shape::geometry::Affine;
+use lumit_core::shape::geometry::{segment_at, Affine};
+use lumit_core::shape::gradient::toward;
 use lumit_core::shape::modifier::{
     ModifierKind, Offset, Repeater, ShapeEntry, ShapeGroup, ShapeModifier, Trim,
 };
@@ -29,10 +30,11 @@ use crate::capture::Property;
 use crate::report::{ItemPath, Outcome, Reason};
 
 use super::fx_colour::affine;
-use super::props::{child, display_name, from_node, match_name_of, starting_value};
+use super::props::{child, display_name, from_node, group, match_name_of, starting_value};
 use super::shape_paths::{ellipse, rect, star, Bake, Op};
 use super::{linear_colour, Conv};
 
+mod frames;
 mod rectangle;
 
 pub(super) fn contents(
@@ -40,8 +42,17 @@ pub(super) fn contents(
     path: &ItemPath,
     props: &[Property],
 ) -> Vec<ShapeEntry> {
-    let root = child(props, "ADBE Root Vectors Group").map_or(&[][..], Property::children);
+    let root = group(props, "ADBE Root Vectors Group");
     let mut items = walk(conv, path, root, &[], &[]).items;
+    if std::mem::take(&mut conv.report.shape_keys_apart) {
+        conv.report.row(
+            path.clone(),
+            Outcome::Adjusted,
+            Reason::ShapeOperatorApproximated {
+                name: "Keyframes".into(),
+            },
+        );
+    }
     items.reverse();
     entries(items)
 }
@@ -280,11 +291,9 @@ fn walk(
         let make = match match_name_of(node) {
             "ADBE Vector Group" => {
                 let mut inner = chain.to_vec();
-                let transform =
-                    child(props, "ADBE Vector Transform Group").map_or(&[][..], Property::children);
+                let transform = group(props, "ADBE Vector Transform Group");
                 inner.insert(0, xf(conv, &here, transform));
-                let contents =
-                    child(props, "ADBE Vectors Group").map_or(&[][..], Property::children);
+                let contents = group(props, "ADBE Vectors Group");
                 let mut walked = walk(conv, &here, contents, &inner, &below(at));
                 let opacity = one(conv, &here, transform, "ADBE Vector Group Opacity", 100.0);
                 for art in &mut walked.items {
@@ -515,7 +524,7 @@ fn dashes(
     path: &ItemPath,
     props: &[Property],
 ) -> (Vec<LumProperty>, LumProperty) {
-    let list = child(props, "ADBE Vector Stroke Dashes").map_or(&[][..], Property::children);
+    let list = group(props, "ADBE Vector Stroke Dashes");
     let name = |kind: &str, n: u32| format!("ADBE Vector Stroke {kind} {n}");
     let ten = |name: String| {
         child(list, &name).is_some_and(|p| !keyed(list, &name) && starting_value(p).0 == Some(10.0))
@@ -536,16 +545,10 @@ fn dashes(
 }
 
 fn area(art: &Art) -> f64 {
-    let v = &art.item.path.vertices;
-    (0..v.len())
+    let path = &art.item.path;
+    (0..path.vertices.len())
         .map(|i| {
-            let (a, b) = (&v[i], &v[(i + 1) % v.len()]);
-            let ring = [
-                a.pos,
-                (a.pos.0 + a.tan_out.0, a.pos.1 + a.tan_out.1),
-                (b.pos.0 + b.tan_in.0, b.pos.1 + b.tan_in.1),
-                b.pos,
-            ];
+            let ring = segment_at(path, i);
             ring.windows(2)
                 .map(|p| p[0].0 * p[1].1 - p[1].0 * p[0].1)
                 .sum::<f64>()
@@ -677,13 +680,19 @@ fn paint(conv: &mut Conv<'_>, node: &Property, drawn: &Drawn, chain: &[Xf]) -> O
         item.gradient_colour = Some(colour::still(ramp.colour_at(1.0)));
         item.gradient_start_opacity = LumProperty::fixed(ramp.alpha_at(0.0) * 100.0);
         item.gradient_end_opacity = LumProperty::fixed(ramp.alpha_at(1.0) * 100.0);
-        item.gradient_stops = ramp
-            .inner()
-            .into_iter()
-            .map(|at| lumit_core::shape::GradientStop {
+        let inner = ramp.inner();
+        let middle = |at: f64| {
+            let next = inner.iter().copied().find(|n| *n > at).unwrap_or(1.0);
+            ramp.middle(at, next) * 100.0
+        };
+        item.gradient_midpoints[0] = middle(0.0);
+        item.gradient_stops = inner
+            .iter()
+            .map(|&at| lumit_core::shape::GradientStop {
                 position: LumProperty::fixed(at * 100.0),
                 colour: colour::still(ramp.colour_at(at)),
                 opacity: LumProperty::fixed(ramp.alpha_at(at) * 100.0),
+                midpoint: middle(at),
             })
             .collect();
         item.gradient = if still_value(props, "ADBE Vector Grad Type", 1.0) == 2.0 {
@@ -694,7 +703,7 @@ fn paint(conv: &mut Conv<'_>, node: &Property, drawn: &Drawn, chain: &[Xf]) -> O
         let start = point_of(props, "ADBE Vector Grad Start Pt").unwrap_or([0.0, 0.0]);
         let end = point_of(props, "ADBE Vector Grad End Pt").unwrap_or([100.0, 0.0]);
         let span = widen(None, chain);
-        let moved = |at: &dyn Fn(f64) -> f64| sampled(conv, span, at);
+        let mut moved = |at: &dyn Fn(f64) -> f64| sampled(conv, span, at);
         item.gradient_start_x = moved(&|t| place(chain, start, t).0);
         item.gradient_start_y = moved(&|t| place(chain, start, t).1);
         item.gradient_end_x = moved(&|t| place(chain, end, t).0);
@@ -707,8 +716,7 @@ fn paint(conv: &mut Conv<'_>, node: &Property, drawn: &Drawn, chain: &[Xf]) -> O
 }
 
 fn repeat(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> Repeater {
-    let transform =
-        child(props, "ADBE Vector Repeater Transform").map_or(&[][..], Property::children);
+    let transform = group(props, "ADBE Vector Repeater Transform");
     chosen(conv, path, props, "ADBE Vector Repeater Order", "Composite");
     let grown = child(transform, "ADBE Vector Repeater Scale").and_then(super::props::first_value);
     let axis = |i| grown.and_then(|value| super::props::axis_of(value, i));
@@ -760,7 +768,7 @@ fn repeat(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> Repeater 
     }
 }
 
-fn geometry(conv: &Conv<'_>, drawn: &Drawn) -> (BezierPath, Vec<PathKeyframe>) {
+fn geometry(conv: &mut Conv<'_>, drawn: &Drawn) -> (BezierPath, Vec<PathKeyframe>) {
     let at = |t: f64| shape_at(drawn, t);
     let Some((first, last)) = moving(drawn) else {
         return (at(0.0), Vec::new());
@@ -768,7 +776,9 @@ fn geometry(conv: &Conv<'_>, drawn: &Drawn) -> (BezierPath, Vec<PathKeyframe>) {
     if let Some(keys) = own_keys(drawn) {
         return (at(first.to_f64()), keys);
     }
-    let keys = frames(conv, first, last)
+    let still = at(first.to_f64());
+    let points = still.vertices.len().max(at(last.to_f64()).vertices.len()) + 1;
+    let keys = frames::frames(conv, (first, last), points)
         .into_iter()
         .map(|time| PathKeyframe {
             time,
@@ -777,7 +787,7 @@ fn geometry(conv: &Conv<'_>, drawn: &Drawn) -> (BezierPath, Vec<PathKeyframe>) {
             interp_out: SideInterp::Linear,
         })
         .collect();
-    (at(first.to_f64()), keys)
+    (still, keys)
 }
 
 fn own_keys(drawn: &Drawn) -> Option<Vec<PathKeyframe>> {
@@ -804,31 +814,15 @@ fn own_keys(drawn: &Drawn) -> Option<Vec<PathKeyframe>> {
     )
 }
 
-fn frames(conv: &Conv<'_>, first: Rational, last: Rational) -> Vec<Rational> {
-    let step = conv
-        .tb
-        .rate()
-        .frame_duration()
-        .map_or(Rational::ONE, |d| d.0);
-    let mut out = vec![first];
-    let mut t = first;
-    while t < last {
-        let Ok(next) = t.checked_add(step) else { break };
-        t = next.min(last);
-        out.push(t);
-    }
-    out
-}
-
 fn sampled(
-    conv: &Conv<'_>,
+    conv: &mut Conv<'_>,
     span: Option<(Rational, Rational)>,
     at: &dyn Fn(f64) -> f64,
 ) -> LumProperty {
-    let Some((first, last)) = span else {
+    let Some(span) = span else {
         return LumProperty::fixed(at(0.0));
     };
-    let keys = frames(conv, first, last)
+    let keys = frames::frames(conv, span, 1)
         .into_iter()
         .map(|time| Keyframe {
             time,
@@ -843,7 +837,7 @@ fn sampled(
     }
 }
 
-fn scaled(conv: &Conv<'_>, p: LumProperty, chain: &[Xf]) -> LumProperty {
+fn scaled(conv: &mut Conv<'_>, p: LumProperty, chain: &[Xf]) -> LumProperty {
     let moves = chain
         .iter()
         .flat_map(|g| &g.scale)
@@ -944,12 +938,9 @@ fn placed(drawn: &Drawn, mut path: BezierPath, t: f64) -> BezierPath {
         }
     }
     if drawn.reversed {
-        path.vertices.reverse();
+        path = lumit_core::shape::morph::reversed(&path);
         if path.closed && !path.vertices.is_empty() {
             path.vertices.rotate_right(1);
-        }
-        for v in &mut path.vertices {
-            std::mem::swap(&mut v.tan_in, &mut v.tan_out);
         }
     }
     path
@@ -1020,7 +1011,7 @@ fn xf(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> Xf {
 }
 
 /// One number, at After Effects' own default where the file leaves it out.
-fn one(
+pub(super) fn one(
     conv: &mut Conv<'_>,
     path: &ItemPath,
     props: &[Property],
@@ -1096,7 +1087,7 @@ fn baked_axis(
     from_node(conv, path, &still, axis, default)
 }
 
-fn still_value(props: &[Property], name: &str, default: f64) -> f64 {
+pub(super) fn still_value(props: &[Property], name: &str, default: f64) -> f64 {
     child(props, name)
         .and_then(|node| starting_value(node).0)
         .unwrap_or(default)
@@ -1159,12 +1150,18 @@ fn kept_still(conv: &mut Conv<'_>, path: &ItemPath) {
 /// A gradient as the reader hands it over: its colour stops and its opacity
 /// stops, each at positions of their own from 0 to 1.
 struct Ramp {
-    colours: Vec<(f64, Vec<f64>)>,
-    alphas: Vec<(f64, Vec<f64>)>,
+    colours: Track,
+    alphas: Track,
 }
 
-impl Ramp {
-    fn of(value: &serde_json::Value) -> Option<Self> {
+#[derive(Default)]
+struct Track {
+    stops: Vec<(f64, Vec<f64>)>,
+    middles: Vec<(f64, Vec<f64>)>,
+}
+
+impl Track {
+    fn of(value: &serde_json::Value, stops: &str, middles: &str) -> Self {
         let list = |key: &str| -> Vec<(f64, Vec<f64>)> {
             value
                 .get(key)
@@ -1185,29 +1182,92 @@ impl Ramp {
                 })
                 .unwrap_or_default()
         };
-        let mut ramp = Ramp {
-            colours: list("colours"),
-            alphas: list("alphas"),
+        let mut track = Track {
+            stops: list(stops),
+            middles: list(middles),
         };
-        ramp.colours.sort_by(|a, b| a.0.total_cmp(&b.0));
-        ramp.alphas.sort_by(|a, b| a.0.total_cmp(&b.0));
-        (!ramp.colours.is_empty()).then_some(ramp)
+        track.stops.sort_by(|a, b| a.0.total_cmp(&b.0));
+        track
+    }
+
+    fn middle_after(&self, at: f64) -> f64 {
+        self.middles
+            .iter()
+            .find(|(from, _)| (from - at).abs() < 1e-6)
+            .and_then(|(_, middle)| middle.first().copied())
+            .unwrap_or(0.5)
+    }
+
+    fn value_at(&self, at: f64, none: &[f64]) -> Vec<f64> {
+        let (Some(first), Some(last)) = (self.stops.first(), self.stops.last()) else {
+            return none.to_vec();
+        };
+        if at <= first.0 {
+            return first.1.clone();
+        }
+        for pair in self.stops.windows(2) {
+            let [(a, from), (b, to)] = pair else { continue };
+            if at <= *b {
+                let u = if b > a { (at - a) / (b - a) } else { 1.0 };
+                let u = toward(u, self.middle_after(*a));
+                return from.iter().zip(to).map(|(x, y)| x + (y - x) * u).collect();
+            }
+        }
+        last.1.clone()
+    }
+
+    fn middle(&self, from: f64, to: f64) -> Option<f64> {
+        let pair = self
+            .stops
+            .windows(2)
+            .find(|pair| pair[0].0 <= from + 1e-6 && pair[1].0 >= to - 1e-6)?;
+        let (a, b) = (pair[0].0, pair[1].0);
+        if pair[0].1 == pair[1].1 || to <= from {
+            return None;
+        }
+        let mid = self.middle_after(a);
+        if mid == 0.5 {
+            return Some(mid);
+        }
+        let (u, w) = ((from - a) / (b - a), (to - a) / (b - a));
+        let half = f64::midpoint(toward(u, mid), toward(w, mid));
+        Some(((toward(half, 1.0 - mid) - u) / (w - u)).clamp(0.0, 1.0))
+    }
+}
+
+impl Ramp {
+    fn of(value: &serde_json::Value) -> Option<Self> {
+        let ramp = Ramp {
+            colours: Track::of(value, "colours", "middles"),
+            alphas: Track::of(value, "alphas", "alpha_middles"),
+        };
+        (!ramp.colours.stops.is_empty()).then_some(ramp)
     }
 
     fn white_to_black() -> Self {
         Ramp {
-            colours: vec![(0.0, vec![1.0, 1.0, 1.0]), (1.0, vec![0.0, 0.0, 0.0])],
-            alphas: Vec::new(),
+            colours: Track {
+                stops: vec![(0.0, vec![1.0, 1.0, 1.0]), (1.0, vec![0.0, 0.0, 0.0])],
+                middles: Vec::new(),
+            },
+            alphas: Track::default(),
         }
     }
 
+    fn middle(&self, from: f64, to: f64) -> f64 {
+        self.colours
+            .middle(from, to)
+            .or_else(|| self.alphas.middle(from, to))
+            .unwrap_or(0.5)
+    }
+
     fn colour_at(&self, at: f64) -> LinearColour {
-        let c = between(&self.colours, at, &[1.0, 1.0, 1.0]);
-        linear_colour(Some(&c))
+        linear_colour(Some(&self.colours.value_at(at, &[1.0, 1.0, 1.0])))
     }
 
     fn alpha_at(&self, at: f64) -> f64 {
-        between(&self.alphas, at, &[1.0])
+        self.alphas
+            .value_at(at, &[1.0])
             .first()
             .copied()
             .unwrap_or(1.0)
@@ -1216,37 +1276,64 @@ impl Ramp {
     /// Every place strictly between the two ends where either list has a
     /// stop, as many as Lumit's gradient holds.
     fn inner(&self) -> Vec<f64> {
+        const MOST: usize = lumit_core::shape::MAX_GRADIENT_STOPS;
         let mut at: Vec<f64> = self
             .colours
+            .stops
             .iter()
-            .chain(&self.alphas)
+            .chain(&self.alphas.stops)
             .map(|(at, _)| *at)
             .filter(|at| *at > 0.0 && *at < 1.0)
             .collect();
         at.sort_by(f64::total_cmp);
         at.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
-        at.truncate(lumit_core::shape::MAX_GRADIENT_STOPS);
+        at.truncate(MOST);
+        let edges: Vec<f64> = [0.0].into_iter().chain(at.clone()).chain([1.0]).collect();
+        for span in edges.windows(2) {
+            let (from, to) = (span[0], span[1]);
+            let apart = self
+                .colours
+                .middle(from, to)
+                .zip(self.alphas.middle(from, to))
+                .is_some_and(|(a, b)| (a - b).abs() > 1e-3);
+            if apart && at.len() + 3 <= MOST {
+                at.extend([0.25, 0.5, 0.75].map(|u| from + (to - from) * u));
+            }
+        }
+        at.sort_by(f64::total_cmp);
         at
     }
 }
 
-/// The stops' values at `at`, straight between the two either side and held
-/// past the first and the last.
-fn between(stops: &[(f64, Vec<f64>)], at: f64, none: &[f64]) -> Vec<f64> {
-    let Some(first) = stops.first() else {
-        return none.to_vec();
-    };
-    if at <= first.0 {
-        return first.1.clone();
-    }
-    for pair in stops.windows(2) {
-        let [(a, from), (b, to)] = pair else { continue };
-        if at <= *b {
-            let u = if b > a { (at - a) / (b - a) } else { 1.0 };
-            return from.iter().zip(to).map(|(x, y)| x + (y - x) * u).collect();
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::{toward, Ramp};
+
+    #[test]
+    fn colours_and_opacities_each_keep_their_midpoints() {
+        for (middles, alpha_middles) in [(0.25, 0.5), (0.5, 0.8), (0.3, 0.7)] {
+            let ramp = Ramp::of(&serde_json::json!({
+                "colours": [[0.0, 0.0, 0.0, 0.0], [1.0, 1.0, 1.0, 1.0]],
+                "middles": [[0.0, middles]],
+                "alphas": [[0.0, 1.0], [0.4, 1.0], [0.6, 0.0], [1.0, 1.0]],
+                "alpha_middles": [[0.6, alpha_middles]],
+            }))
+            .unwrap();
+            let places: Vec<f64> = [0.0].into_iter().chain(ramp.inner()).chain([1.0]).collect();
+            for k in 0..=50 {
+                let at = f64::from(k) / 50.0;
+                let i = places
+                    .partition_point(|p| *p <= at)
+                    .clamp(1, places.len() - 1);
+                let (from, to) = (places[i - 1], places[i]);
+                let u = toward((at - from) / (to - from), ramp.middle(from, to));
+                let mix = |a: f64, b: f64| a + (b - a) * u;
+                let colour = |at| ramp.colours.value_at(at, &[])[0];
+                assert!((mix(colour(from), colour(to)) - colour(at)).abs() < 1e-9);
+                let faded = mix(ramp.alpha_at(from), ramp.alpha_at(to));
+                assert!((faded - ramp.alpha_at(at)).abs() < 0.1, "{at} {faded}");
+            }
         }
     }
-    stops
-        .last()
-        .map_or_else(|| none.to_vec(), |last| last.1.clone())
 }

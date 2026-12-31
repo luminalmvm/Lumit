@@ -286,7 +286,9 @@ fn an_export_waits_for_a_stabilise_read_through_a_graph_a_group_or_a_clip() {
     }
     clip.effects = vec![matte];
     let mut row = text_layer(0.0);
-    row.kind = LayerKind::Sequence { clips: vec![clip] };
+    row.kind = LayerKind::Sequence {
+        clips: vec![clip].into(),
+    };
     let in_a_clip = add(comp_with(10, vec![row, hidden]));
 
     for comp in [graph, on_a_layer, on_a_group] {
@@ -317,4 +319,80 @@ fn an_export_waits_for_an_analysis_that_is_out_of_date() {
     report(effect, Progress::Failed(AnalysisError::Unreadable));
     assert!(!pending(&[(effect, new)]), "a failed one is not waited for");
     analysis::retain(|id| *id != effect);
+}
+
+fn a_steadied_clip() -> (Arc<Document>, Uuid, Uuid) {
+    use crate::build::render_below_at_tests::{comp_with, text_layer};
+    use lumit_core::model::{FootageItem, MediaRef};
+
+    let item = Uuid::now_v7();
+    let mut doc = Document::new();
+    doc.items.push(ProjectItem::Footage(FootageItem {
+        sequence: None,
+        id: item,
+        name: "clip.mp4".into(),
+        media: MediaRef {
+            relative_path: "clip.mp4".into(),
+            absolute_path: "/media/clip.mp4".into(),
+            fingerprint: Some(Fingerprint {
+                size: 1,
+                mtime_secs: 0,
+                head_tail_hash: "stabilise".into(),
+            }),
+            extra: Default::default(),
+        },
+        extra: Default::default(),
+        colour_space: None,
+        source_layer: None,
+        interpretation: Default::default(),
+    }));
+    let mut layer = text_layer(0.0);
+    layer.kind = LayerKind::Footage { item };
+    layer.effects = vec![lumit_core::fx::builtins::instantiate(MATCH_NAME).unwrap()];
+    let effect = layer.effects[0].id;
+    let comp = comp_with(10, vec![layer]);
+    let id = comp.id;
+    doc.items.push(ProjectItem::Composition(comp.into()));
+    (Arc::new(doc), id, effect)
+}
+
+#[test]
+fn an_export_stays_steadied_after_its_project_closes() {
+    let (doc, comp, effect) = a_steadied_clip();
+    let (job, _) = job(12);
+    let (found, _) = analyse(job, &Arc::new(AtomicBool::new(false)), &|_| {}).unwrap();
+    analysis::publish(effect, [1; 32], Uuid::nil(), found);
+    let held = hold_export(&doc, comp, &AtomicBool::new(false));
+    forget_document(&doc);
+    assert!(analysis::filed(effect).is_some());
+    drop(held);
+    assert!(analysis::filed(effect).is_none());
+}
+
+#[test]
+fn an_export_asks_again_for_an_analysis_that_closing_stopped() {
+    let (doc, comp, effect) = a_steadied_clip();
+    let (hold, held) = std::sync::mpsc::channel::<()>();
+    let (mut before, _) = job(1);
+    before.effect = Uuid::now_v7();
+    before.open = Box::new(move || {
+        let _ = held.recv();
+        None
+    });
+    request(before);
+    std::thread::scope(|s| {
+        let export = s.spawn(|| wait_for(&doc, Some(comp), &|| false));
+        let asked = || queue().asked.contains_key(&effect);
+        let wait = || {
+            while !asked() && !export.is_finished() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        wait();
+        forget_document(&doc);
+        wait();
+        assert!(asked());
+        drop(hold);
+    });
+    forget_document(&doc);
 }

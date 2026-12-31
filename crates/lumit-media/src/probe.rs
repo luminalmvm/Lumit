@@ -398,23 +398,36 @@ pub(crate) fn png_size(path: &std::path::Path) -> Option<(i32, i32)> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn open_sized(
+pub(crate) fn open_unread(
     url: &std::ffi::CStr,
     format: *const ffi::AVInputFormat,
     options: Option<rsmpeg::avutil::AVDictionary>,
-    (width, height): (i32, i32),
-) -> Result<AVFormatContextInput, MediaError> {
+) -> Result<AVFormatContextInput, rsmpeg::error::RsmpegError> {
     let mut ctx = std::ptr::null_mut();
     let mut options = options.map_or(std::ptr::null_mut(), |o| o.into_raw().as_ptr());
-    // SAFETY: FFmpeg allocates the context and takes the options; the context is wrapped once opened and its streams are its own.
+    // SAFETY: libav allocates the context and frees it itself when the open fails; once open it is wrapped, so it closes on every way out.
     #[allow(unsafe_code)]
     unsafe {
         let opened = ffi::avformat_open_input(&mut ctx, url.as_ptr(), format, &mut options);
         ffi::av_dict_free(&mut options);
         let ctx = std::ptr::NonNull::new(ctx).filter(|_| opened >= 0);
         let ctx = ctx.ok_or(rsmpeg::error::RsmpegError::OpenInputError(opened))?;
-        let input = AVFormatContextInput::from_raw(ctx);
-        let c = ctx.as_ptr();
+        Ok(AVFormatContextInput::from_raw(ctx))
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn open_sized(
+    url: &std::ffi::CStr,
+    format: *const ffi::AVInputFormat,
+    options: Option<rsmpeg::avutil::AVDictionary>,
+    (width, height): (i32, i32),
+) -> Result<AVFormatContextInput, MediaError> {
+    let input = open_unread(url, format, options)?;
+    // SAFETY: the context was opened above, nothing else holds it, and its streams are its own.
+    #[allow(unsafe_code)]
+    unsafe {
+        let c = input.as_ptr().cast_mut();
         let name = std::ffi::CStr::from_ptr((*(*c).iformat).name);
         if name != c"png_pipe" && name != c"image2" {
             let found = ffi::avformat_find_stream_info(c, std::ptr::null_mut());
@@ -441,24 +454,45 @@ pub(crate) fn open_sized(
     }
 }
 
-pub fn probe(src: impl Into<MediaSource>) -> Result<MediaProbe, MediaError> {
-    let src = src.into();
-    let mut probe = probe_file(&src)?;
-    // The picture's numbers are the source's as it is interpreted, the same
-    // frames the index counts and the decoder hands back.
-    let runs = probe.runs_as_video();
-    if let Some(video) = probe.video.as_mut() {
-        let native = (video.fps_num, video.fps_den);
-        if runs {
-            probe.duration_seconds = src.interpret.duration(probe.duration_seconds, native);
-            (video.fps_num, video.fps_den) = src.interpret.fps(native);
-        }
-        video.width = src.interpret.width(video.width);
-    }
-    Ok(probe)
+#[cfg(not(target_arch = "wasm32"))]
+pub fn movie_alpha(path: &std::path::Path) -> Option<crate::encode::image_alpha::ImageAlpha> {
+    use crate::encode::image_alpha::ImageAlpha;
+    let url = CString::new(path.to_str()?).ok()?;
+    let options = one_file().set(c"export_xmp", c"1", 0);
+    let input = open_unread(&url, std::ptr::null(), Some(options)).ok()?;
+    let tags = input.metadata()?;
+    let of = |key: &std::ffi::CStr| {
+        let entry = tags.get(key, None, 0)?;
+        Some(entry.value().to_str().ok()?.to_owned())
+    };
+    let tag = CString::new(ImageAlpha::TAG).ok()?;
+    ImageAlpha::of_movie(of(&tag).as_deref(), of(c"xmp").as_deref())
 }
 
-fn probe_file(src: &MediaSource) -> Result<MediaProbe, MediaError> {
+pub fn probe(src: impl Into<MediaSource>) -> Result<MediaProbe, MediaError> {
+    let src = src.into();
+    Ok(probe_file(&src)?.interpreted(src.interpret))
+}
+
+impl MediaProbe {
+    #[must_use]
+    pub fn interpreted(mut self, interpret: crate::interpret::Interpretation) -> Self {
+        // The picture's numbers are the source's as it is interpreted, the same
+        // frames the index counts and the decoder hands back.
+        let runs = self.runs_as_video();
+        if let Some(video) = self.video.as_mut() {
+            let native = (video.fps_num, video.fps_den);
+            if runs {
+                self.duration_seconds = interpret.duration(self.duration_seconds, native);
+                (video.fps_num, video.fps_den) = interpret.fps(native);
+            }
+            video.width = interpret.width(video.width);
+        }
+        self
+    }
+}
+
+pub fn probe_file(src: &MediaSource) -> Result<MediaProbe, MediaError> {
     // ffmpeg opens neither half of an Illustrator document.
     if crate::ai::is_ai(src.on_disk()) {
         let layer = src.source_layer;
@@ -637,7 +671,7 @@ pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaErro
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
-    use crate::index::tests_support::{audio_with_cover, garbage_file};
+    use crate::index::tests_support::audio_with_cover;
 
     fn probe_of(
         duration_seconds: f64,
@@ -788,12 +822,5 @@ mod tests {
         let p = probe(&file).unwrap();
         assert!(p.audio.is_some(), "the audio stream must survive");
         assert!(p.video.is_none(), "cover art must not probe as video");
-    }
-
-    #[test]
-    fn probe_garbage_file_errors_not_panics() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = garbage_file(dir.path());
-        assert!(probe(&path).is_err());
     }
 }

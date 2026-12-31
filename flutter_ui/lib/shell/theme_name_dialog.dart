@@ -18,6 +18,7 @@ Future<String?> askThemeName(
   required String suggested,
   String? confirm,
   String? label,
+  Widget? belowField,
 }) async {
   final controller = TextEditingController(text: suggested);
   final name = await showLumitModal<String>(
@@ -30,6 +31,7 @@ Future<String?> askThemeName(
         width: double.infinity,
         autofocus: true,
         onSubmitted: close,
+        onCancelled: () => close(null),
       );
       return DialogFrame(
         width: 340,
@@ -44,6 +46,12 @@ Future<String?> askThemeName(
                 ? field
                 : dialogRow(t, label, field, labelColumn: 60),
           ),
+          if (belowField != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  dialogPadding, 0, dialogPadding, 10),
+              child: belowField,
+            ),
           dialogFooter(
             t,
             keyPrefix: 'theme-name',

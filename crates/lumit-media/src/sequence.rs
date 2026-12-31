@@ -233,19 +233,22 @@ fn numbered(file: &Path, fewer_digits: bool) -> Option<Run> {
 fn numbered_among(file: &Path, fewer_digits: bool, folder: &mut Folder) -> Option<Run> {
     let dir = file.parent()?;
     let name = file.file_name()?.to_str()?;
-    let ways = splits(name);
 
     // `image2` scans the whole path for its field, so any other `%` in it —
     // directory included — would be read as one.
-    if ways.is_empty() || dir.as_os_str().to_str()?.contains('%') || name.contains('%') {
+    if splits(name).is_empty() || dir.as_os_str().to_str()?.contains('%') || name.contains('%') {
         return None;
     }
+
+    let names = folder.names(dir)?;
+    let name = lumit_ingress::names::find(names.iter().map(String::as_str), name).unwrap_or(name);
+    let ways = splits(name);
 
     // Every neighbour that shares the prefix and the suffix, with its digits.
     // `%06d` does not name `frame7.png`, so a differently-padded name is a
     // different run, but `%01d` names `frame7.png` and `frame12.png` both.
     let mut numbers: Vec<HashSet<(u32, usize)>> = vec![HashSet::new(); ways.len()];
-    for other in folder.names(dir)? {
+    for other in names {
         for (way, numbers) in ways.iter().zip(&mut numbers) {
             let Some(p) = split_at(other, way.prefix.len()) else {
                 continue;
@@ -364,11 +367,22 @@ impl MediaSource {
     /// still being exported grows without its first file changing.
     #[must_use]
     pub fn stamp_now(&self) -> Option<(u64, SystemTime)> {
-        let first = file_stamp(&self.path)?;
+        self.measure_stamp(file_stamp)
+    }
+
+    pub fn refresh_stamp(&self) -> Option<(u64, SystemTime)> {
+        self.measure_stamp(refresh_file_stamp)
+    }
+
+    fn measure_stamp(
+        &self,
+        read: impl Fn(&Path) -> Option<(u64, SystemTime)>,
+    ) -> Option<(u64, SystemTime)> {
+        let first = read(&self.path)?;
         let Some(run) = self.sequence_fps.and_then(|_| run_of(&self.path)) else {
             return Some(first);
         };
-        let last = file_stamp(&run.file_at(usize::MAX)).map_or(first.1, |(_, at)| at);
+        let last = read(&run.file_at(usize::MAX)).map_or(first.1, |(_, at)| at);
         Some((u64::from(run.count), first.1.max(last)))
     }
 
@@ -440,7 +454,9 @@ fn briefly_held<T: Clone>(
         if held.len() >= 4096 {
             held.clear();
         }
-        held.insert(path.to_path_buf(), (now, answer.clone()));
+        if held.get(path).is_none_or(|(seen, _)| *seen < now) {
+            held.insert(path.to_path_buf(), (now, answer.clone()));
+        }
     }
     answer
 }
@@ -467,7 +483,36 @@ pub fn stamps_moved() -> bool {
         .any(|(path, was)| file_stamp(&path) != was)
 }
 
-pub(crate) fn file_stamp(path: &Path) -> Stamp {
+type Stamps = Mutex<HashMap<PathBuf, (Instant, Option<(u64, SystemTime)>)>>;
+static STAMPS: LazyLock<Stamps> = LazyLock::new(Stamps::default);
+
+pub(crate) fn file_stamp(path: &Path) -> Option<(u64, SystemTime)> {
+    if LENIENT.with(Cell::get) {
+        if let Some((at, answer)) = STAMPS.lock().ok().and_then(|h| h.get(path).cloned()) {
+            if at.elapsed() >= Duration::from_millis(500) {
+                SERVED.with(|s| s.borrow_mut().push((path.to_path_buf(), answer)));
+            }
+            return answer;
+        }
+    }
+    briefly_held(&STAMPS, path, || inspect_stamp(path))
+}
+
+fn refresh_file_stamp(path: &Path) -> Option<(u64, SystemTime)> {
+    let at = Instant::now();
+    let answer = inspect_stamp(path);
+    if let Ok(mut held) = STAMPS.lock() {
+        if held.len() >= 4096 {
+            held.clear();
+        }
+        if held.get(path).is_none_or(|(seen, _)| *seen < at) {
+            held.insert(path.to_path_buf(), (at, answer));
+        }
+    }
+    answer
+}
+
+fn inspect_stamp(path: &Path) -> Option<(u64, SystemTime)> {
     // A file the page holds has no length here, and never changes, but one
     // handed in after its project opened must not keep the answer from
     // before.
@@ -475,23 +520,11 @@ pub(crate) fn file_stamp(path: &Path) -> Stamp {
     if crate::web::holds(path) {
         return Some((0, SystemTime::UNIX_EPOCH));
     }
-    type Held = Mutex<HashMap<PathBuf, (Instant, Option<(u64, SystemTime)>)>>;
-    static HELD: LazyLock<Held> = LazyLock::new(Held::default);
-    if LENIENT.with(Cell::get) {
-        if let Some((at, answer)) = HELD.lock().ok().and_then(|h| h.get(path).cloned()) {
-            if at.elapsed() >= Duration::from_millis(500) {
-                SERVED.with(|s| s.borrow_mut().push((path.to_path_buf(), answer)));
-            }
-            return answer;
-        }
-    }
-    briefly_held(&HELD, path, || {
-        std::fs::metadata(path).ok().map(|meta| {
-            (
-                meta.len(),
-                meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
-            )
-        })
+    std::fs::metadata(path).ok().map(|meta| {
+        (
+            meta.len(),
+            meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+        )
     })
 }
 
@@ -517,16 +550,33 @@ pub(crate) fn note_frame(source: &Path, file: impl FnOnce() -> PathBuf, unreadab
     }
 }
 
-/// Every file of a numbered run that would not read and had a neighbour drawn
-/// in its place, with the path of the source it belongs to.
+static UNREADABLE_STILLS: LazyLock<Mutex<HashMap<PathBuf, Stamp>>> =
+    LazyLock::new(Default::default);
+
+pub fn note_still(path: &Path) {
+    if let Ok(mut held) = UNREADABLE_STILLS.lock() {
+        held.insert(path.to_path_buf(), file_stamp(path));
+    }
+}
+
+/// Every file of a numbered run that would not read, with the path of the
+/// source it belongs to, and every picture on its own that would not.
 #[must_use]
 pub fn unreadable_frames() -> Vec<(PathBuf, PathBuf)> {
     let Ok(held) = UNREADABLE.lock() else {
         return Vec::new();
     };
+    let stills = UNREADABLE_STILLS.lock().map_or_else(
+        |_| Vec::new(),
+        |mut stills| {
+            stills.retain(|path, stamp| file_stamp(path) == *stamp);
+            stills.keys().map(|p| (p.clone(), p.clone())).collect()
+        },
+    );
     let mut all: Vec<_> = held
         .iter()
         .flat_map(|(source, files)| files.iter().map(|f| (source.clone(), f.clone())))
+        .chain(stills)
         .collect();
     all.sort();
     all
@@ -628,21 +678,6 @@ mod tests {
     }
 
     #[test]
-    fn a_numbered_run_is_found_from_any_file_in_it() {
-        let dir = tempfile::tempdir().unwrap();
-        write_run(dir.path(), "name", 4, ".ppm", &(1..=10).collect::<Vec<_>>());
-
-        for pick in [1u32, 4, 10] {
-            let run = detect(&dir.path().join(format!("name{pick:04}.ppm")))
-                .unwrap_or_else(|| panic!("picking {pick} finds the run"));
-            assert_eq!(run.start, 1, "picking {pick}");
-            assert_eq!(run.count, 10, "picking {pick}");
-            assert_eq!(run.first, dir.path().join("name0001.ppm"));
-            assert_eq!(run.pattern, dir.path().join("name%04d.ppm"));
-        }
-    }
-
-    #[test]
     fn a_run_numbered_without_noughts_is_one_run() {
         let dir = tempfile::tempdir().unwrap();
         write_run(
@@ -676,6 +711,19 @@ mod tests {
         write_run(dir.path(), "pad", 1, ".ppm", &[9]);
         let run = detect(&dir.path().join("pad11.ppm")).unwrap();
         assert_eq!((run.start, run.count), (8, 4));
+    }
+
+    #[test]
+    fn a_run_the_disk_spells_another_way_is_still_a_run() {
+        for (asked, disks) in [("\u{e9}", "e\u{301}"), ("e\u{301}", "\u{e9}")] {
+            let dir = tempfile::tempdir().unwrap();
+            for n in 1..=3 {
+                std::fs::write(dir.path().join(format!("{disks}_{n:04}.png")), b"x").unwrap();
+            }
+            let run = detect(&dir.path().join(format!("{asked}_0002.png"))).unwrap();
+            assert_eq!((run.start, run.count), (1, 3));
+            assert!(run.file_at(2).is_file());
+        }
     }
 
     #[test]

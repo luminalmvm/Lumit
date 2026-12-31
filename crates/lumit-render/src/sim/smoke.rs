@@ -15,7 +15,7 @@ use lumit_core::fx::effects::smoke::numbers::{self, Physics};
 use lumit_core::fx::effects::smoke::{self, Grid, Smoke};
 use lumit_core::fx::points::stepped::sim::Ledger;
 use lumit_core::fx::registry::EffectMetadata;
-use lumit_core::model::{Document, Layer, LayerKind};
+use lumit_core::model::{Composition, Document, Layer, LayerKind};
 use lumit_gpu::fx::smoke::{
     EmitKind, SmokeEmit, SmokeParts, SmokeSolid, SmokeStep, SmokeWork, EMBERS,
 };
@@ -24,9 +24,8 @@ use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
 use uuid::Uuid;
 
-use super::{
-    bake, colliders::space, distances, state_name, with_store, Kept, Source, KEEP_EVERY, WALK_BYTES,
-};
+use super::colliders::{mat_rows, space};
+use super::{bake, distances, state_name, with_store, Kept, Source, KEEP_EVERY, WALK_BYTES};
 use crate::track::{AnalysisError, Progress};
 
 const MAX_SOLIDS: usize = 32;
@@ -68,14 +67,7 @@ pub(super) struct Live {
 }
 
 pub(crate) fn context(src: &Source<'_>, tc: f64) -> Arc<ExpressionContext> {
-    Arc::new(ExpressionContext {
-        document: Arc::clone(src.doc),
-        comp: Some(src.comp.id),
-        layer: Some(src.layer.id),
-        comp_time: tc,
-        current_depth: 0,
-        inputs: None,
-    })
+    src.context(tc)
 }
 
 fn rows_at(src: &Source<'_>, lt: f64) -> Option<Smoke> {
@@ -101,17 +93,12 @@ fn rows_at(src: &Source<'_>, lt: f64) -> Option<Smoke> {
 }
 
 /// The box's nought to one to comp pixels at comp time `tc`.
-pub(crate) fn box_place(src: &Source<'_>, tc: f64) -> Mat4 {
-    let size = smoke::box_size(src.doc, src.comp, src.layer);
-    let world = crate::placement::world_placement(src.comp, src.layer, tc, context(src, tc));
+pub(crate) fn box_place(src: &Source<'_>, comp: &Composition, tc: f64) -> Mat4 {
+    let size = smoke::box_size(src.doc, comp, src.layer);
+    let world = crate::placement::world_placement(comp, src.layer, tc, context(src, tc));
     Mat4::from_cols_array_2d(&world)
         * Mat4::from_translation(Vec3::new(0.0, 0.0, -size[2] * 0.5))
         * Mat4::from_scale(Vec3::from(size))
-}
-
-fn rows_of(m: Mat4) -> [[f32; 4]; 3] {
-    let r = m.transpose().to_cols_array_2d();
-    [r[0], r[1], r[2]]
 }
 
 /// How far in from a walked box's sides its gas thins out, a share of the box.
@@ -135,10 +122,11 @@ pub(crate) fn volumes(
         .filter_map(|l| {
             let inst = smoke::on_layer(l)?;
             let src = Source::find(doc, comp.id, l.id, inst.id, NO_CLONE)?;
+            let place = box_place(&src, comp, t);
+            let tc = t;
             let t = clocks.comp_time(l.id, t);
             let lt = t - l.start_offset.0.to_f64();
             let rows = rows_at(&src, lt)?;
-            let place = box_place(&src, t);
             let size = [place.x_axis, place.y_axis, place.z_axis].map(|a| a.truncate().length());
             let longest = size[0].max(size[1]).max(size[2]);
             let opacity = l
@@ -158,7 +146,7 @@ pub(crate) fn volumes(
                 layer: l.id,
                 effect: inst.id,
                 t: l.source_time_at(lt),
-                tc: t,
+                tc,
                 longest,
                 look: VolumeLook {
                     from_box: [
@@ -365,7 +353,7 @@ fn accepted(effect: Uuid) {
 /// The air's cells to comp pixels at comp time `tc`.
 fn cells_place(src: &Source<'_>, live: &Live, tc: f64) -> Mat4 {
     let cells = Vec3::from(live.work.air.map(|c| c as f32));
-    box_place(src, tc) * Mat4::from_scale(Vec3::ONE / cells.max(Vec3::ONE))
+    box_place(src, &src.on_own_clock(), tc) * Mat4::from_scale(Vec3::ONE / cells.max(Vec3::ONE))
 }
 
 /// A model's cells of distances to comp pixels at comp time `tc`.
@@ -375,7 +363,7 @@ fn model_place(src: &Source<'_>, layer: &Layer, d: &distances::Distances, tc: f6
         layer: Some(layer.id),
         ..(*context(src, tc)).clone()
     });
-    let world = crate::placement::world_placement(src.comp, layer, tc, own);
+    let world = crate::placement::world_placement(&src.on_own_clock(), layer, tc, own);
     Some(Mat4::from_cols_array_2d(&world) * place * d.cell_to_model)
 }
 
@@ -409,7 +397,8 @@ fn prepare_emit(
                 return Some(());
             }
             let room = space(from);
-            let world = crate::placement::world_placement(src.comp, room, tc, context(from, tc));
+            let world =
+                crate::placement::world_placement(&src.on_own_clock(), room, tc, context(from, tc));
             let to_cells = cells_to_comp.inverse() * Mat4::from_cols_array_2d(&world);
             for (k, system) in systems.iter().enumerate() {
                 let walked = super::phys::walked_at(ctx, system, lt, None)?;
@@ -419,7 +408,7 @@ fn prepare_emit(
                 let parts = SmokeParts {
                     state: &walked.work.state,
                     cap: walked.work.cap,
-                    to_cells: rows_of(to_cells * metres),
+                    to_cells: mat_rows(&(to_cells * metres)),
                 };
                 fx.smoke_splat(ctx, &live.work, &parts, k > 0);
             }
@@ -428,7 +417,7 @@ fn prepare_emit(
             let (_, d, at) = live.models.iter().find(|m| m.0 == layer.id)?;
             let cell_to_comp = model_place(src, layer, d, tc)?;
             step.emit[3] = EmitKind::Model as u32 as f32;
-            step.to_model = rows_of(cell_to_comp.inverse() * cells_to_comp);
+            step.to_model = mat_rows(&(cell_to_comp.inverse() * cells_to_comp));
             let [x, y, z] = d.cells.map(|c| c as f32);
             step.model_cells = [x, y, z, *at as f32];
         }
@@ -465,8 +454,9 @@ fn solids_at(
                     1,
                 )
             } else {
+                let comp = src.on_own_clock();
                 let at = |t: f64| {
-                    let w = crate::placement::world_placement(src.comp, l, t, context(src, t));
+                    let w = crate::placement::world_placement(&comp, l, t, context(src, t));
                     Mat4::from_cols_array_2d(&w)
                 };
                 let c = Collider::of_in_3d(src.doc, src.comp, src.layer, l, tc, &context(src, tc));
@@ -494,8 +484,8 @@ fn solids_at(
                 )
             };
             Some(SmokeSolid {
-                from_cell: rows_of(now.inverse() * now_cells),
-                was: rows_of(was_cells_inv * was * now.inverse() * now_cells),
+                from_cell: mat_rows(&(now.inverse() * now_cells)),
+                was: mat_rows(&(was_cells_inv * was * now.inverse() * now_cells)),
                 lo,
                 hi,
                 grid: cells,
@@ -799,6 +789,7 @@ pub(super) fn bake_walk(
     }
     let total = (end - first) as usize;
     report(Progress::Tracking { done: 0, total });
+    let _kept = super::DropAfterCard;
     let ctx = GpuContext::headless().map_err(|_| AnalysisError::Unreadable)?;
     let fx = FxEngine::new(&ctx);
     let mut live = fresh(&fx, &ctx, &src).ok_or(AnalysisError::TooBig)?;
@@ -857,7 +848,7 @@ pub fn timed(
     warm: i64,
     runs: i64,
 ) -> Option<(f64, f64)> {
-    use std::time::Instant;
+    use web_time::Instant;
     let src = Source::find(doc, comp, layer, effect, NO_CLONE)?;
     let ctx = GpuContext::headless().ok()?;
     let fx = FxEngine::new(&ctx);

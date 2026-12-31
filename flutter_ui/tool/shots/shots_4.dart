@@ -61,12 +61,10 @@ Future<void> main() async {
 
   comp.addFootageLayer(
     footage: project.importFootage(path: '$fixtures/Music.wav'),
-    asSequence: false,
   );
   for (final file in ['Gameplay.mp4', 'Title card.mp4']) {
     comp.addFootageLayer(
       footage: project.importFootage(path: '$fixtures/$file'),
-      asSequence: false,
     );
   }
   final title = comp.addTextLayer();
@@ -216,6 +214,7 @@ Future<void> main() async {
       hidden: false,
       fillHidden: false,
       strokeHidden: false,
+      keepWidth: false,
       id: _id(),
       name: 'Star',
       vertices: shapePath(
@@ -246,6 +245,9 @@ Future<void> main() async {
       gradientEndY: const BridgeScalar.static_(0),
       gradientStartOpacity: const BridgeScalar.static_(100),
       gradientEndOpacity: const BridgeScalar.static_(100),
+      gradientStartPosition: const BridgeScalar.static_(0),
+      gradientEndPosition: const BridgeScalar.static_(100),
+      gradientMidpoints: Float64List(0),
       gradientHighlight: const BridgeScalar.static_(0),
       gradientHighlightAngle: const BridgeScalar.static_(0),
       gradientStops: const [],
@@ -257,6 +259,7 @@ Future<void> main() async {
       hidden: false,
       fillHidden: false,
       strokeHidden: false,
+      keepWidth: false,
       id: _id(),
       name: 'Underline',
       vertices: shapePath(
@@ -283,6 +286,9 @@ Future<void> main() async {
       gradientEndY: const BridgeScalar.static_(0),
       gradientStartOpacity: const BridgeScalar.static_(100),
       gradientEndOpacity: const BridgeScalar.static_(100),
+      gradientStartPosition: const BridgeScalar.static_(0),
+      gradientEndPosition: const BridgeScalar.static_(100),
+      gradientMidpoints: Float64List(0),
       gradientHighlight: const BridgeScalar.static_(0),
       gradientHighlightAngle: const BridgeScalar.static_(0),
       gradientStops: const [],

@@ -28,6 +28,7 @@ import 'package:lumit_flutter/panels/shape_entries.dart';
 import 'package:lumit_flutter/src/rust/api/assets/style.dart';
 import 'package:uuid/uuid.dart';
 
+import 'film_draw.dart' show filmFollows;
 import 'scene_layers.dart';
 import 'text_documents.dart';
 
@@ -147,6 +148,25 @@ Size textLayerBounds(BridgeTextDocument document) {
         block.lines.first.baseline);
   }
   return Size(block.width, block.height);
+}
+
+typedef CaptionGeometry = ({Size raster, Rect? paragraph});
+
+CaptionGeometry? captionGeometry(BridgeTextDocument? style, String words) {
+  if (style == null) return null;
+  final p = style.paragraph;
+  final w = p.boxWidth, h = p.boxHeight;
+  final boxed = w != null && w > 0 && h != null && h > 0 &&
+      style.path == null && !isVerticalText(style);
+  final text = words.isEmpty ? 'Ag' : words;
+  if (!boxed) {
+    return (raster: textLayerBounds(style.copyWith(text: text)), paragraph: null);
+  }
+  final block = measuredText(style.copyWith(
+      paragraph: p.copyWith(vertical: BridgeVerticalAlign.top)),
+      text: p.shrink ? text : 'Ag');
+  final rect = Rect.fromLTWH(block.left, block.lines.first.baseline - block.ascent, w, h);
+  return (raster: Size(block.width, block.height), paragraph: rect);
 }
 
 /// Whether the engine draws [document] into the bigger box animators get:
@@ -516,14 +536,17 @@ class LayerBoundsCache extends ChangeNotifier {
       BridgeLayerKind.shape ||
       BridgeLayerKind.mesh =>
         true,
-      _ => entry.info.effects.isNotEmpty,
+      _ => entry.info.effects.isNotEmpty ||
+          entry.info.clips.any((c) => c.effects.isNotEmpty),
     };
     if (!model && !(entry.info.switches.threeD && drawn)) return null;
     _atRevision(revision);
     final id = entry.layer.internallayerId;
-    final moves = outlined &&
-        ((entry.info.modelRows?.moves ?? false) ||
-            entry.info.effects.any((fx) => fx.name == 'particulate'));
+    final moves = entry.info.effects.any(filmFollows) ||
+        outlined &&
+            ((entry.info.modelRows?.moves ?? false) ||
+                entry.info.clips.any((c) => c.effects.isNotEmpty) ||
+                entry.info.effects.any((fx) => fx.name == 'particulate'));
     final held = _boxes[id];
     if (held != null && (!moves || _boxFrames[id] == frame)) {
       return held.isEmpty ? null : held;
@@ -554,6 +577,7 @@ class LayerBoundsCache extends ChangeNotifier {
   }) {
     _atRevision(revision);
     final id = entry.layer.internallayerId;
+    if (entry.info.kind == BridgeLayerKind.sequence) return _compSize(compSize);
     // A shape layer is measured fresh every time: its box can move with the
     // *playhead* as well as with the document, and a cache keyed on the
     // revision alone would hand back yesterday's box while a keyed repeater

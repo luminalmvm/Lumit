@@ -714,9 +714,10 @@ impl EffectDef for DofProDef {
         let e = DofPro::read(cx.params);
         push("focus_out", Value::Float(e.focus_m));
         push("fstop_out", Value::Float(e.fstop));
-        let comp = cx.context.comp.and_then(|id| cx.context.document.comp(id));
-        let camera =
-            comp.and_then(|c| crate::fx::optics::state::camera_lens_text(c, cx.context.comp_time));
+        let scene = cx.context.scene();
+        let camera = scene
+            .as_ref()
+            .and_then(|(comp, t)| crate::fx::optics::state::camera_lens_text(comp, *t));
         let text = match crate::fx::lens::source_at(cx.inst, cx.lt, camera) {
             Some(crate::fx::lens::LensSource::Text(text)) => text,
             _ => crate::fx::lens_flare::coating::lens_entry(e.lens_model)

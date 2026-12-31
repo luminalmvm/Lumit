@@ -292,7 +292,7 @@ fn write_user_flare(
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or(name);
     let kept = own.filter(|own| same_file(own, &path));
-    std::fs::write(kept.unwrap_or(&path), design.to_json())
+    lumit_ingress::files::write_whole(kept.unwrap_or(&path), design.to_json().as_bytes())
         .and_then(|()| match (kept, own) {
             (Some(kept), _) => std::fs::rename(kept, &path),
             (None, Some(own)) => std::fs::remove_file(own),
@@ -369,7 +369,8 @@ pub fn import_flare(path: String) -> Result<String, BridgeError> {
 /// [`BridgeError::WriteFailed`] when the file cannot be written.
 pub fn export_flare(json: String, path: String) -> Result<(), BridgeError> {
     let design = Design::parse(&json).ok_or(BridgeError::ReadFailed)?;
-    std::fs::write(path, design.to_json()).map_err(|_| BridgeError::WriteFailed)
+    lumit_ingress::files::write_whole(std::path::Path::new(&path), design.to_json().as_bytes())
+        .map_err(|_| BridgeError::WriteFailed)
 }
 
 impl CompositionReference {
@@ -395,42 +396,19 @@ impl CompositionReference {
         };
         let comp = document.comp_mut(self.id).ok_or(BridgeError::InvalidComp)?;
         let longest = comp.width.max(comp.height).max(1);
-        // The flare may be on a layer, on a clip, or an Fx box in the comp's
-        // own graph. All of them are looked at, and only the one that matches
-        // is turned off.
-        let mut off = |i: &mut lumit_core::model::EffectInstance| {
-            if i.id == effect {
-                i.enabled = false;
-            }
-        };
-        for layer in &mut comp.layers {
-            layer.effects.iter_mut().for_each(&mut off);
-            if let lumit_core::model::LayerKind::Sequence { clips } = &mut layer.kind {
-                clips
-                    .iter_mut()
-                    .flat_map(|c| c.effects.iter_mut())
-                    .for_each(&mut off);
-            }
-        }
-        if let Some(graph) = comp.graph.as_mut() {
-            for node in &mut graph.nodes {
-                if let lumit_core::comp_graph::GraphNode::Fx(i) = node {
-                    off(i);
-                }
-            }
-        }
+        comp.effects_mut()
+            .filter(|e| e.id == effect)
+            .for_each(|e| e.enabled = false);
         let scale = (f64::from(max_edge.max(1)) / f64::from(longest)).clamp(1e-4, 1.0) as f32;
         let document = std::sync::Arc::new(document);
-        Ok(
-            crate::render::thumbnail(&document, self.id, frame, scale).map(
-                |(rgba, width, height)| BridgeRenderedFrame {
-                    frame,
-                    width,
-                    height,
-                    rgba,
-                },
-            ),
-        )
+        let asked = crate::render::asked::Asked::by(self.project_id());
+        let made = asked.during(|| crate::render::thumbnail(&document, self.id, frame, scale));
+        Ok(made.map(|(rgba, width, height)| BridgeRenderedFrame {
+            frame,
+            width,
+            height,
+            rgba,
+        }))
     }
 }
 

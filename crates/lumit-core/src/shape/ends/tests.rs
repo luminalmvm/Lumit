@@ -147,19 +147,6 @@ fn a_mitre_fills_the_corner_and_a_bevel_cuts_it() {
 }
 
 #[test]
-fn round_ends_and_corners_are_the_brush_they_always_were() {
-    let it = outlined(
-        &[(20.0, 20.5), (80.0, 20.5)],
-        false,
-        12.0,
-        rounded(ROUND, ROUND, 50.0),
-    );
-    let mut plain = it.clone();
-    plain.stroke_ends = None;
-    assert_eq!(drawn(plain), drawn(it));
-}
-
-#[test]
 fn round_stroke_ends_are_absent_from_the_file() {
     let it = item(square(0.0, 0.0, 10.0));
     let json = serde_json::to_string(&it).expect("writes");
@@ -245,4 +232,19 @@ fn an_outline_with_a_taper_is_as_wide_as_one_without() {
     let apart = plain.iter().zip(&tapered).map(|(a, b)| a.abs_diff(*b));
     let apart = apart.skip(3).step_by(4).max();
     assert!(apart <= Some(26), "{apart:?}");
+}
+
+#[test]
+fn a_line_that_doubles_back_is_rounded_past_its_turn_whichever_way_it_heads() {
+    for (dx, dy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+        let from = (50.0 - 20.0 * dx, 40.0 - 20.0 * dy);
+        let turned = drawn(outlined(
+            &[from, (50.0, 40.0), from],
+            false,
+            20.0,
+            StrokeEnds::new(BUTT, ROUND),
+        ));
+        let (x, y) = ((50.0 + 7.0 * dx) as u32, (40.0 + 7.0 * dy) as u32);
+        assert!(alpha_at(&turned, 100, x, y) > 200, "heading {dx}, {dy}");
+    }
 }

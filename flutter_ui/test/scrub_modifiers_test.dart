@@ -167,8 +167,8 @@ void main() {
         reason: 'all ten 10 px moves count, not only the last one');
   });
 
-  Future<int> dragClock(WidgetTester tester,
-      {required double px, LogicalKeyboardKey? modifier}) async {
+  testWidgets('the clock ticks one frame per four pixels, plain',
+      (tester) async {
     final live = <int>[];
     await tester.pumpWidget(_host(TimeReadout(
       key: const ValueKey('clock'),
@@ -192,19 +192,11 @@ void main() {
     await tester.pump();
     final before = live.isEmpty ? 10 : live.last;
 
-    if (modifier != null) await tester.sendKeyDownEvent(modifier);
-    await gesture.moveBy(Offset(px, 0));
+    await gesture.moveBy(const Offset(4, 0));
     await tester.pump();
-    if (modifier != null) await tester.sendKeyUpEvent(modifier);
-
     await gesture.up();
     await tester.pump();
-    return (live.isEmpty ? 10 : live.last) - before;
-  }
-
-  testWidgets('the clock ticks one frame per four pixels, plain',
-      (tester) async {
-    expect(await dragClock(tester, px: 4), 1);
+    expect(live.last - before, 1);
   });
 
   group('The floating ladder', () {

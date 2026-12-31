@@ -96,6 +96,8 @@ const ARM_STEP: u32 = 21u;
 const ATLAS_COLS: u32 = 32u;
 override HALVED: bool = false;
 const MASK_TILE: i32 = 32;
+const LISTED: u32 = 6u;
+const ROWS_AT: u32 = 8u;
 
 fn metres_at(xy: vec2<i32>) -> f32 {
     if (p.depth_bound == 0u) {
@@ -738,9 +740,44 @@ fn masked(base: vec2<i32>, b: i32, level: u32) -> bool {
     return false;
 }
 
-// One instance per block at every level, pixels first. A block sums the
-// blurred highlights in it whose own level is this one, and becomes a quad the
-// size of their kernel. A block with none collapses to nothing.
+fn row_starts(level: u32, tiles: vec2<u32>) -> u32 {
+    return ROWS_AT + level * (tiles.y + 1u + tiles.x * tiles.y);
+}
+
+fn block_at(ii: u32) -> vec3<i32> {
+    var level = 0u;
+    while (level + 1u < SPRITE_LEVELS && ii >= lit_rows[level + 1u]) {
+        level++;
+    }
+    let n = ii - lit_rows[level];
+    if (level >= LISTED) {
+        let bw = (p.w + (1u << level) - 1u) >> level;
+        return vec3<i32>(i32(n % bw) << level, i32(n / bw) << level, i32(level));
+    }
+    let tiles = textureDimensions(sprite_mask);
+    let side = u32(MASK_TILE) >> level;
+    let starts = row_starts(level, tiles);
+    var row = 0u;
+    var past = tiles.y;
+    while (past - row > 1u) {
+        let mid = (row + past) / 2u;
+        if (lit_rows[starts + mid] <= n / (side * side)) {
+            row = mid;
+        } else {
+            past = mid;
+        }
+    }
+    let wide = (lit_rows[starts + row + 1u] - lit_rows[starts + row]) * side;
+    let m = n - lit_rows[starts + row] * side * side;
+    let k = m % wide;
+    let tile = lit_rows[starts + tiles.y + 1u + row * tiles.x + k / side];
+    let at = vec2<u32>(tile * side + k % side, row * side + m / wide);
+    return vec3<i32>(vec2<i32>(at << vec2<u32>(level)), i32(level));
+}
+
+// One instance per block at every level, pixels first, of the tiles that have a
+// highlight. A block sums the blurred highlights in it whose own level is this
+// one, and becomes a quad the size of their kernel, or nothing if it has none.
 @vertex
 fn lb_sprite_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> SpriteOut {
     var out: SpriteOut;
@@ -749,20 +786,11 @@ fn lb_sprite_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32
     out.colour = vec4<f32>(0.0);
     out.at = vec4<f32>(0.0);
     out.src_px = vec2<f32>(0.0);
-    var n = ii + part.x;
-    var level = 0u;
-    var bw = p.w;
-    for (; level < SPRITE_LEVELS; level++) {
-        bw = (p.w + (1u << level) - 1u) >> level;
-        let bh = (p.h + (1u << level) - 1u) >> level;
-        if (n < bw * bh) {
-            break;
-        }
-        n -= bw * bh;
-    }
+    let block = block_at(ii + part.x);
+    let level = u32(block.z);
     let b = i32(1u << level);
-    let base = vec2<i32>(i32(n % bw), i32(n / bw)) * b;
-    if (!masked(base, b, level)) {
+    let base = block.xy;
+    if (level >= LISTED && !masked(base, b, level)) {
         return out;
     }
     var hi = vec4<f32>(0.0);
@@ -1788,6 +1816,9 @@ fn lb_ray_scene(@builtin(global_invocation_id) gid: vec3<u32>) {
 @group(0) @binding(41) var half_info: texture_2d<f32>;
 @group(0) @binding(42) var sprite_mask: texture_2d<f32>;
 @group(0) @binding(43) var sprite_mask_out: texture_storage_2d<r32float, write>;
+@group(0) @binding(50) var<storage, read> lit_rows: array<u32>;
+@group(0) @binding(51) var<storage, read_write> lit_out: array<u32>;
+@group(0) @binding(52) var<storage, read_write> draws: array<vec4<u32>>;
 
 var<workgroup> mask_bits: atomic<u32>;
 
@@ -1899,5 +1930,57 @@ fn lb_sprite_mask(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocatio
     workgroupBarrier();
     if (li == 0u) {
         textureStore(sprite_mask_out, vec2<i32>(wg.xy), vec4<f32>(f32(atomicLoad(&mask_bits))));
+    }
+}
+
+@compute @workgroup_size(6)
+fn lb_sprite_rows(
+    @builtin(workgroup_id) wg: vec3<u32>,
+    @builtin(local_invocation_index) level: u32,
+) {
+    let tiles = textureDimensions(sprite_mask);
+    let starts = row_starts(level, tiles);
+    let row = starts + tiles.y + 1u + wg.x * tiles.x;
+    var n = 0u;
+    for (var x = 0u; x < tiles.x; x++) {
+        if ((u32(textureLoad(sprite_mask, vec2<u32>(x, wg.x), 0).x) & (1u << level)) != 0u) {
+            lit_out[row + n] = x;
+            n++;
+        }
+    }
+    lit_out[starts + wg.x + 1u] = n;
+}
+
+var<workgroup> level_blocks: array<u32, 6>;
+
+@compute @workgroup_size(6)
+fn lb_sprite_count(@builtin(local_invocation_index) li: u32) {
+    let tiles = textureDimensions(sprite_mask);
+    let starts = row_starts(li, tiles);
+    let side = u32(MASK_TILE) >> li;
+    var n = 0u;
+    lit_out[starts] = 0u;
+    for (var y = 1u; y <= tiles.y; y++) {
+        n += lit_out[starts + y];
+        lit_out[starts + y] = n;
+    }
+    level_blocks[li] = n * side * side;
+    workgroupBarrier();
+    if (li != 0u) {
+        return;
+    }
+    var total = 0u;
+    for (var level = 0u; level < SPRITE_LEVELS; level++) {
+        lit_out[level] = total;
+        if (level < LISTED) {
+            total += level_blocks[level];
+        } else if (f32(8u << level) <= ceil(p.max_span)) {
+            total += ((p.w + (1u << level) - 1u) >> level) * ((p.h + (1u << level) - 1u) >> level);
+        }
+    }
+    let each = part.x;
+    for (var i = 0u; i < arrayLength(&draws); i++) {
+        let drawn = min(i * each, total);
+        draws[i] = vec4<u32>(6u, min(total - drawn, each), 0u, 0u);
     }
 }

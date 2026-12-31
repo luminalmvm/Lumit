@@ -21,14 +21,14 @@
 mod ae;
 mod ae_parts;
 mod essential;
-pub(crate) mod interp;
+mod interp;
 mod lex;
 pub(crate) mod linked;
 mod names;
 pub(crate) mod parse;
 mod path;
 
-use crate::expression::ExpressionContext;
+use crate::expression::{budget, ExpressionContext};
 use interp::{to_number, Interp, Value};
 pub(crate) use parse::Program;
 
@@ -299,7 +299,10 @@ fn finished<T>(
     vars: &[(&str, f64)],
     read: impl FnOnce(&mut Interp, Value) -> Result<T, String>,
 ) -> Result<T, String> {
-    let _running = interp::Running::begin();
+    let _running = budget::Running::begin();
+    if budget::too_deep() {
+        return Err(budget::TOO_DEEP.into());
+    }
     let mut interp = Interp::new(program, ae::Ae::new(context, slot, vars));
     let value = interp.run()?;
     let value = interp.plain(value).map_err(|abort| match abort {
@@ -313,7 +316,10 @@ pub(crate) fn run_path(
     program: &Program,
     context: &ExpressionContext,
 ) -> Result<crate::mask::BezierPath, String> {
-    let _running = interp::Running::begin();
+    let _running = budget::Running::begin();
+    if budget::too_deep() {
+        return Err(budget::TOO_DEEP.into());
+    }
     let mut interp = Interp::new(program, ae::Ae::new(context, Slot::default(), &[]));
     let value = interp.run()?;
     interp.path_of(value).map_err(|abort| match abort {

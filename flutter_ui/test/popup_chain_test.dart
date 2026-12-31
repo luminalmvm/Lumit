@@ -60,6 +60,68 @@ void main() {
 
   tearDown(closeLumitPopups);
 
+  testWidgets('a menu carries on when the row it opened from has gone',
+      (tester) async {
+    final row = ValueNotifier<bool>(true);
+    addTearDown(row.dispose);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(Directionality(
+      textDirection: TextDirection.ltr,
+      child: ThemeScope(
+        theme: LumitTheme.dark(),
+        animationLevel: AnimationLevel.none,
+        showTooltips: false,
+        child: Overlay(initialEntries: [
+          OverlayEntry(
+            builder: (_) => ValueListenableBuilder<bool>(
+              valueListenable: row,
+              builder: (_, on, __) => on
+                  ? const SizedBox(key: ValueKey('row'))
+                  : const SizedBox(),
+            ),
+          ),
+        ]),
+      ),
+    ));
+    final from = tester.element(find.byKey(const ValueKey('row')));
+    final chosen = <String>[];
+    showLumitPopup<String>(
+      context: from,
+      position: Offset.zero,
+      builder: (close) => SizedBox(
+        width: 100 + ThemeScope.of(from).theme.tokens.rSm,
+        child: Builder(
+          builder: (item) => HouseButton(
+            onPressed: () => showLumitPopup<String>(
+              context: item,
+              position: const Offset(120, 0),
+              builder: (_) => HouseButton(
+                onPressed: () => close('chosen'),
+                child: const Text('Choose'),
+              ),
+            ),
+            child: const Text('More'),
+          ),
+        ),
+      ),
+    ).then((v) => chosen.add(v ?? 'nothing'));
+    await tester.pump();
+
+    row.value = false;
+    await tester.pump();
+    expect(from.mounted, isFalse);
+    tester.view.physicalSize = const Size(900, 700);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('More'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Choose'));
+    await tester.pump();
+    expect(chosen, ['chosen']);
+    expect(lumitPopupOpen, isFalse);
+  });
+
   testWidgets('opening a second popup takes the first one down',
       (tester) async {
     await tester.pumpWidget(host());

@@ -10,7 +10,7 @@ import Shot from "../../../components/Shot.astro";
 Press `Ctrl+Space`, `Cmd+Space` on macOS, and the effects console opens at the pointer: a
 search row, a strip of groups and the matching rows.
 
-<Shot file="fx-console.webp" caption="The console with nothing typed: the search row, the strip of groups, and the saved presets." eager/>
+<Shot file="fx-console.webp" caption="The console with nothing typed: the search row, the strip of groups, and the presets." eager/>
 
 ## The search
 
@@ -34,9 +34,9 @@ Each row sits under its group's heading. With nothing typed the groups come in t
 
 | Rows | Choosing one |
 | --- | --- |
-| **Presets** | Applies the [saved preset](/use/presets/) to the selected layer |
-| Effects, by category | Applies the effect to the selected layer, or to the clip selected on it in the [Cut timeline](/use/cutting/#effects-and-blend-mode-on-a-clip) |
-| **Node graphs** | Applies the graph to the selected layer as the [Node graph](/effects/utility/node-graph/) effect |
+| **Presets** | Applies the [preset](/use/presets/) to every selected layer or clip it suits. A generator or a 3D model is placed at the playhead, and a palette is added to the project |
+| Effects, by category | Applies the effect to the selected layer, or to the clip selected on it in the [NLE timeline](/use/cutting/#effects-and-blend-mode-on-a-clip) |
+| **Node graphs** | Applies the graph to the selected layer or clip as the [Node graph](/effects/utility/node-graph/) effect. Listed while a layer or clip with a picture is selected |
 | **Compositions** | Opens the composition in the Timeline |
 
 With a search typed, the group holding the closest match comes first, and Compositions stay
@@ -50,8 +50,13 @@ group. Compositions have no place in the strip.
 here lands on the layer's node graph. The composition being edited is not offered under
 Node graphs.
 
-With several layers selected, only the primary layer gets the row. With none selected,
-nothing is applied.
+Presets of every [type](/panels/effects-presets/#in-presets) are listed, your own and those
+that come with Lumit.
+
+With several layers selected, an effect or a node graph goes on the primary layer alone, and
+a preset on all of them. With nothing selected, an effect is not applied. Generators, 3D models
+and palettes need no selection. Any other preset with nothing selected that it suits shows the
+notice **Select a compatible target**.
 
 ## A row's menu
 
@@ -60,10 +65,10 @@ Right-click a row:
 | Item | What it does |
 | --- | --- |
 | **Add to selected** | Runs the row. |
-| **Favourite** | Stars an effect or a preset, as its star in [Effects & presets](/panels/effects-presets/#favourites) does. |
+| **Favourite** | Stars an effect or a preset, as its star in [Effects](/panels/effects-presets/#favourites) does. |
 | **Manual page** | Opens the effect's page in this manual. |
-| **Rename…**, **Move to**, **Delete** | On a saved preset of your own. See [Effects & presets](/panels/effects-presets/#groups). |
-| **Show in folder** | On any saved preset. |
+| **Rename…**, **Move to**, **Delete** | On an effect stack of your own. See [Groups](/panels/effects-presets/#groups). |
+| **Show in folder** | On any preset kept as a file. |
 
 <Shot file="fx-console-row-menu.webp" caption="The menu on an effect's row." />
 
@@ -110,6 +115,7 @@ console is effects, presets, node graphs and compositions.
 ## Related
 
 - [Effects](/use/effects/)
-- [Effects & presets](/panels/effects-presets/)
+- [Effects and Presets panels](/panels/effects-presets/)
+- [Presets](/use/presets/)
 - [The node graph](/use/nodes/)
 - [Workspaces and panels](/use/workspaces/)

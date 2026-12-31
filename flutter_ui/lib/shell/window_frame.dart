@@ -168,6 +168,7 @@ class WindowDragArea extends StatelessWidget {
     final mac = window == null && macTopLine != null;
     if (!windowFrameDrawn && !mac) return child ?? const SizedBox.shrink();
     return GestureDetector(
+      supportedDevices: dragDevices,
       behavior: HitTestBehavior.opaque,
       onPanStart: (_) => _ask('drag', window: window),
       onDoubleTap: () =>
@@ -324,6 +325,7 @@ class FloatingResizeEdges extends StatelessWidget {
     Widget edge(String which, MouseCursor cursor) => MouseRegion(
           cursor: cursor,
           child: GestureDetector(
+            supportedDevices: dragDevices,
             behavior: HitTestBehavior.opaque,
             onPanStart: (_) => _channel.invokeMethod<void>(
                 'beginResize', {'window': window, 'edge': which}).ignore(),

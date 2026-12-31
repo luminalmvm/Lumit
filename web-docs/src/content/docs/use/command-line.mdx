@@ -47,18 +47,25 @@ lumit-cli export <project.lum or template.lumt> [--comp <name>]... [--all-comps]
 
 - **--comp**: a composition, by name or id. Needed when the project has more than one.
   Repeat it for more.
-- **--all-comps**: every composition in the project. Not with **--comp**.
-- **--preset**: a saved export preset, by the name the **Export** window shows. A name that
-  is not a preset stops the export and lists the presets.
+- **--all-comps** exports every composition shown in Project. A clip’s own titles
+  and shapes appear in the picture they belong to. Leave out **--comp** when
+  using this option.
+- **--preset**: a saved export preset, by the name the **Export** page shows. A name that
+  is not a preset stops the export and lists the presets. Names from earlier versions of Lumit
+  still work.
 - **--spec** reads one preset's settings from a JSON file in place of **--preset**.
-  `{"format":{"Audio":"Wav"},"audio_depth":"TwentyFour"}` writes a 24-bit WAV.
-- **--range**: the first and last frame to export, such as `0-119`. A first frame past the
-  composition's end fails.
-- **--out**: the file to write. The format's extension is added to a name that does not end
-  in it. With several compositions it is the folder they go in, which has to be there.
+  `{"format":{"Audio":"Wav"},"audio_depth":"TwentyFour"}` writes a 24-bit WAV, and
+  `{"format":{"VideoIn":{"codec":"H264","container":"Mkv","sound":"Pcm"}}}` an MKV of H.264 with
+  uncompressed sound.
+- **--range**: the first and last frame to export, such as `0-119`, counted as the
+  composition's ruler counts them from its **Start timecode**. A first frame outside the
+  composition fails.
+- **--out**: the file to write. A name ending in `.mp4`, `.mov`, `.mkv` or `.webm` is written as
+  that [container](/use/export/#container-and-codec) where it holds the format's codec. The format's
+  extension is added to any other name that does not end in it. With several compositions it is the folder they go in, which has to be there.
 - **--overwrite** lets a single composition replace the file named by **--out**.
 - **--captions**: what happens to caption layers. `burn` draws them into the picture, `srt`
-  or `vtt` writes them as a file beside it, and `embed` carries them inside an MP4 or MOV.
+  or `vtt` writes them as a file beside it, and `embed` carries them inside an MP4, MOV or MKV.
   Without it, the preset's choice. See [Captions](/use/captions/#subtitle-files).
 - **--format**: write a Lottie, a dotLottie or an animated SVG instead of a video. An
   **--out** ending in `.json`, `.lottie` or `.svg` does the same. It takes none of
@@ -79,7 +86,7 @@ lumit-cli export <project.lum or template.lumt> [--comp <name>]... [--all-comps]
 Without **--preset** or **--spec**, the file is an H.264 mp4 with sound, at the composition's own size and
 rate. Without **--range**, it covers the work area where one is set and the whole
 composition where it is not. Without **--out**, each file goes beside the project, named as
-the **Export** window names it, from the file name in **Settings ▸ Export** or else the
+the **Export** page names it, from the file name in **Settings ▸ Export** or else the
 composition's name, and numbered when that file is already there. Plugin effects the project
 uses are looked for first.
 
@@ -101,8 +108,10 @@ lumit-cli run <script.js> [--project <project.lum>] [--save | --save-as <file> [
 - **--project**: the project to open. Without it, a new empty one.
 - **--save**: save over the project when the script has finished. Needs **--project**.
 - **--save-as**: save it as this file instead. A name with no extension is given `.lum`.
+  Not with **--save**. A [packed project](/use/projects/#packed-projects) keeps its
+  footage in the new file, including on later saves. If you open an autosave, keep the
+  project beside its `autosaves` folder so Lumit can copy the packed footage.
 - **--overwrite** lets **--save-as** replace a file.
-  Not with **--save**.
 - **--arg**: text for the script, read as `lumit.args`. Repeat it for more. A file named this
   way can be read by the script.
 

@@ -19,7 +19,7 @@ use lumit_core::anim::Property;
 use lumit_core::model::LinearColour;
 use lumit_core::oklab;
 use lumit_core::shape::ends::{StrokeEnds, MITRE_LIMIT};
-use lumit_core::shape::geometry::Affine;
+use lumit_core::shape::geometry::{shoelace, Affine};
 use lumit_core::shape::gradient::{StrokeGradient, LINEAR, RADIAL};
 use lumit_core::shape::{GradientStop, ShapeItem, MAX_GRADIENT_STOPS};
 use lumit_import::report::ItemPath;
@@ -144,13 +144,7 @@ pub(super) fn winding(path: &lumit_core::mask::BezierPath) -> f64 {
             points.push((next.pos.0 + next.tan_in.0, next.pos.1 + next.tan_in.1));
         }
     }
-    let m = points.len();
-    (0..m)
-        .filter_map(|i| {
-            let (a, b) = (points.get(i)?, points.get((i + 1) % m)?);
-            Some(a.0 * b.1 - b.0 * a.1)
-        })
-        .sum()
+    shoelace(&points)
 }
 
 fn gradient(
@@ -192,6 +186,9 @@ fn gradient(
         end_y,
         start_opacity: number(4),
         end_opacity: number(ROW + 4),
+        start_position: Property::zero(),
+        end_position: Property::fixed(100.0),
+        midpoints: lumit_core::shape::gradient::middles(),
         highlight,
         highlight_angle,
         stops: (0..inside)
@@ -200,6 +197,7 @@ fn gradient(
                 position: number(at),
                 colour: channels(&track, at + 1, &clock),
                 opacity: number(at + 4),
+                midpoint: lumit_core::shape::gradient::middle(),
             })
             .collect(),
         mixing: oklab::CHOSEN_RGB,
@@ -302,7 +300,7 @@ impl Ramp {
     }
 
     fn of(flat: &[f64], count: usize) -> Ramp {
-        let split = (count * 4).min(flat.len());
+        let split = count.saturating_mul(4).min(flat.len());
         let (c, a) = flat.split_at(split);
         let mut colours: Vec<(f64, [f64; 3])> = c
             .chunks_exact(4)

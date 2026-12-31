@@ -1,27 +1,15 @@
 // The Audio timeline's **Master** track, pinned at the foot of the track list
 // on both halves of the table (docs/impl/audio-timeline.md §5).
 //
-// In the house style of the layer Timeline's Sound mix row: its lane draws
-// the comp's mix, the sound that leaves the machine, over the stretch of time
-// the lanes are showing, and its twirl opens a Volume lane over the master
-// fader. It is not a layer: no clips, no switches, no drag. Pinned rather
-// than stacked, so the block windows, the row seams and the drop arithmetic
-// never learn it exists, and the mix is on screen whatever the list is
-// scrolled to.
-//
 // The master's Volume is keyed in comp time, and its lane is the same lane
 // every track has, with the master's own automation mode.
-
-import 'dart:async';
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
-import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/mixer.dart';
 import 'package:provider/provider.dart';
-import 'package:uuid/uuid.dart';
 
 import '../icons/icons.dart';
 import '../icons/lumit_icon.dart' as glyph;
@@ -29,23 +17,35 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import '../state/timeline_columns.dart';
+import '../state/ui_state.dart';
 import '../widgets/controls.dart';
-import 'audio_timeline_live.dart';
-import 'audio_timeline_zoom.dart' show mixAsSamples, waveBuckets;
+import 'audio_loudness.dart';
+import 'audio_meters_feed.dart';
 import 'automation_lane.dart';
 import 'automation_mode_chip.dart';
 import 'automation_pass_line.dart' show AutomationPassFeed;
-import 'audio_timeline_keys_frb.dart' show laneSelection;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'loudness_commands.dart' show loudnessMenuRows;
-import 'sound_mix_row_frb.dart' show soundMixRows;
+import 'graph_maths.dart' show evaluateScalar;
+import 'mixer_live.dart' show mixerRelease, mixerTouch;
+import 'mixer_meter.dart' show DbWell, MeterBand;
+import 'timeline_disclosure.dart';
 import 'timeline_extras_frb.dart' show TimelineAxis, showMenuAt;
 import 'volume_band_frb.dart';
-import 'waveform_frb.dart';
+import 'timeline_snap.dart' show SnapTarget;
 
 /// The path the master's Volume lane keys are picked under, and the id its
 /// height is kept by.
 const String masterLaneId = 'master/volume';
+
+Set<int> _laneSelection(Set<String> selected, String laneId) {
+  final prefix = '$laneId#';
+  return {
+    for (final id in selected)
+      if (id.startsWith(prefix))
+        if (int.tryParse(id.substring(prefix.length)) case final i?) i,
+  };
+}
 
 class MasterTrack {
   bool open = false;
@@ -58,10 +58,6 @@ class MasterTrack {
   BridgeLoudnessTarget? loudness;
   int? _revision;
   CompositionReference? _comp;
-
-  final MixPeaks mix = MixPeaks();
-
-  BridgeAudioPeaks? get peaks => mix.peaks;
 
   bool get keyed => scalar is BridgeScalar_Keyframed;
 
@@ -80,26 +76,6 @@ class MasterTrack {
       // A comp that has gone keeps the last reading.
     }
   }
-
-  void refreshPeaks({
-    required CompositionReference comp,
-    required double viewStart,
-    required double viewEnd,
-    required double pixels,
-    required int? revision,
-    required VoidCallback onPeaks,
-    required VoidCallback retry,
-  }) =>
-      mix.refresh(
-          comp: comp,
-          viewStart: viewStart,
-          viewEnd: viewEnd,
-          pixels: pixels,
-          revision: revision,
-          onPeaks: onPeaks,
-          retry: retry);
-
-  void dispose() => mix.dispose();
 
   AutomationLane lane(double rowHeight, Map<String, int> rows) =>
       AutomationLane(
@@ -143,7 +119,8 @@ class MasterTrack {
     required ValueNotifier<Set<String>> picked,
     required void Function(String id, bool additive) onSelectKey,
     required AutomationPassFeed pass,
-    required WaveformStyle style,
+    List<SnapTarget> snapTargets = const [],
+    bool magnet = true,
     required VoidCallback onChanged,
   }) =>
       PinnedLane(
@@ -154,6 +131,8 @@ class MasterTrack {
           valueListenable: picked,
           builder: (context, selected, _) => AutomationLaneArea(
             key: const ValueKey<String>('atl-master-lane-area'),
+            snapTargets: snapTargets,
+            magnet: magnet,
             lane: lane,
             target: target(comp, playing),
             pass: pass,
@@ -162,15 +141,11 @@ class MasterTrack {
             fps: fps,
             fpsNum: fpsExact.$1,
             fpsDen: fpsExact.$2,
-            peaks: null,
-            style: style,
-            selected: laneSelection(selected, lane.id),
+            height: lane.height,
+            selected: _laneSelection(selected, lane.id),
             onSelectKey: (index, additive) =>
                 onSelectKey('${lane.id}#$index', additive),
-            onMarquee: (caught, additive) => picked.value = {
-              if (additive) ...picked.value,
-              for (final i in caught) '${lane.id}#$i',
-            },
+            marqueeSelection: picked,
             onChanged: onChanged,
           ),
         ),
@@ -233,112 +208,6 @@ class MasterTrack {
   }
 }
 
-/// A mix's picture over the lanes' window: the comp's whole mix, or with a
-/// [bus] the sum of what is routed to it. The mix changes with every edit, so
-/// the document revision is part of what it was fetched for.
-class MixPeaks {
-  final UuidValue? bus;
-
-  MixPeaks({this.bus});
-
-  BridgeAudioPeaks? peaks;
-  String? _peakKey;
-  String? _askKey;
-  int _asks = 0;
-  Timer? _retry;
-
-  /// An empty answer is the engine still preparing the mix, or a machine with
-  /// nothing to play it through: [retry] is asked after a moment, a handful of
-  /// times, then left until the window or the document moves. [onPeaks] runs
-  /// when a picture lands.
-  void refresh({
-    required CompositionReference comp,
-    required double viewStart,
-    required double viewEnd,
-    required double pixels,
-    required int? revision,
-    required VoidCallback onPeaks,
-    required VoidCallback retry,
-  }) {
-    final request = WaveformRequest.forView(
-        startSeconds: viewStart, endSeconds: viewEnd, pixels: pixels);
-    if (request == null) return;
-    final key = '${request.key}|$revision';
-    if (_peakKey == key) return;
-    if (_askKey != key) {
-      _asks = 0;
-      _askKey = key;
-    }
-    _peakKey = key;
-    busPeaks(
-      comp,
-      bus: bus,
-      startSeconds: request.startSeconds,
-      endSeconds: request.endSeconds,
-      buckets: waveBuckets(request),
-    ).then((got) async {
-      if (_peakKey != key || got == null) return;
-      if (got.buckets == 0) {
-        if (_asks >= 8) return;
-        _asks += 1;
-        _retry?.cancel();
-        _retry = Timer(const Duration(milliseconds: 400), () {
-          _retry = null;
-          if (_peakKey != key) return;
-          _peakKey = null;
-          retry();
-        });
-        return;
-      }
-      final drawn =
-          await mixAsSamples(got, request, (viewEnd - viewStart) / pixels);
-      if (_peakKey != key) return;
-      peaks = drawn;
-      onPeaks();
-    });
-  }
-
-  void dispose() {
-    _retry?.cancel();
-    _peakKey = 'closed';
-  }
-}
-
-/// Each of [buses]' mixes over the lanes' window, held in [mixes] by layer
-/// id. A bus that has left the list keeps nothing.
-void refreshBusMixes(
-  Map<String, MixPeaks> mixes,
-  Iterable<BridgeLayerEntry> buses, {
-  required CompositionReference comp,
-  required double viewStart,
-  required double viewEnd,
-  required double pixels,
-  required int? revision,
-  required VoidCallback onPeaks,
-  required VoidCallback retry,
-}) {
-  final live = <String>{};
-  for (final bus in buses) {
-    final id = bus.layer.internallayerId.toString();
-    live.add(id);
-    mixes
-        .putIfAbsent(id, () => MixPeaks(bus: bus.layer.internallayerId))
-        .refresh(
-            comp: comp,
-            viewStart: viewStart,
-            viewEnd: viewEnd,
-            pixels: pixels,
-            revision: revision,
-            onPeaks: onPeaks,
-            retry: retry);
-  }
-  mixes.removeWhere((id, mix) {
-    if (live.contains(id)) return false;
-    mix.dispose();
-    return true;
-  });
-}
-
 class MasterOutlineRow extends StatelessWidget {
   final bool open;
   final VoidCallback onToggleOpen;
@@ -364,43 +233,17 @@ class MasterOutlineRow extends StatelessWidget {
     final t = ThemeScope.of(context).theme;
     return Container(
       key: const ValueKey<String>('atl-master-row'),
-      height: t.density.laneRow * soundMixRows,
+      height: t.density.laneRow,
       decoration: BoxDecoration(
-        color: t.surface1,
-        border: Border(top: BorderSide(color: t.hairlineStrong)),
+        color: t.m.panel,
+        border: Border(top: BorderSide(color: t.m.lineStrong, width: t.m.edge)),
       ),
       padding: const EdgeInsets.only(left: outlineGap, right: 6),
       child: Row(
         children: [
-          const SizedBox(width: switchCellWidth * 3),
-          AutomationModeChip(
-              id: 'master', mode: mode, keyed: keyed, onPick: onMode),
-          const SizedBox(width: outlineGap),
-          LumitTooltip(
-            message: open ? l10n.tipHideProperties : l10n.tipProperties,
-            child: HoverMark(
-              builder: (context, lit) => GestureDetector(
-                key: const ValueKey<String>('atl-master-twirl'),
-                behavior: HitTestBehavior.opaque,
-                onTap: onToggleOpen,
-                child: SizedBox(
-                  width: 16,
-                  height: t.density.laneRow,
-                  child: Center(
-                    child: TwirlTurn(
-                      open: open,
-                      child: glyph.LumitIcon(
-                        open ? LumitIcons.collapse : LumitIcons.expand,
-                        size: iconSize,
-                        colour: open
-                            ? t.textPrimary
-                            : Color.lerp(t.textMuted, t.textPrimary, lit),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+          KeyedSubtree(
+            key: const ValueKey<String>('atl-master-twirl'),
+            child: timelineLayerTwirl(t, 'master', open, onToggleOpen),
           ),
           const SizedBox(width: 4),
           Expanded(
@@ -425,8 +268,77 @@ class MasterOutlineRow extends StatelessWidget {
               ),
             ),
           ),
+          const SizedBox(width: outlineGap),
+          AutomationModeChip(
+              id: 'master', mode: mode, keyed: keyed, onPick: onMode),
         ],
       ),
+    );
+  }
+}
+
+class MasterMonitor extends StatelessWidget {
+  const MasterMonitor({
+    super.key,
+    required this.track,
+    required this.feed,
+    required this.comp,
+    required this.ui,
+    required this.onChanged,
+  });
+
+  final MasterTrack track;
+  final AudioMeterFeed feed;
+  final CompositionReference comp;
+  final LumitUiState ui;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return Container(
+      height: t.density.laneRow,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        color: t.m.panel,
+        border: Border(top: BorderSide(color: t.m.lineStrong, width: t.m.edge)),
+      ),
+      child: LayoutBuilder(builder: (context, box) => Row(
+        children: [
+          ListenableBuilder(
+            listenable: Listenable.merge([
+              feed.positions,
+              if (track.keyed) ui.playheadFrame,
+            ]),
+            builder: (context, _) => DbWell(
+              db: feed.positions.value['']?.volumeDb ??
+                  evaluateScalar(track.scalar, ui.playheadFrame.value / ui.model.fps),
+              onCommit: (db) {
+                const target = BridgeMixTarget.master();
+                mixerTouch(comp, target, db);
+                mixerRelease(comp, target, ui);
+                onChanged();
+              },
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: SizedBox(
+                width: box.maxWidth >= 290 ? 160 : 90,
+                child: RotatedBox(
+                  quarterTurns: 1,
+                  child: MeterBand(stripId: '', feed: feed),
+                ),
+              ),
+            ),
+          ),
+          if (box.maxWidth >= 250)
+            LoudnessReadout(feed: feed, layout: LoudnessLayout.integrated,
+                target: track.loudness?.lufs),
+        ],
+      )),
     );
   }
 }

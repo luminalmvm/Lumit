@@ -276,10 +276,11 @@ impl Svg<'_> {
         let apart = keyed(&tr.position_x)
             && keyed(&tr.position_y)
             && matches!(Svg::layer_clock(scope, layer), Clock::Shift(_))
-            && crate::keys::track(&[super::curve(&tr.position_x), super::curve(&tr.position_y)])
-                .is_err();
+            && super::curve(&tr.position_x)
+                .zip(super::curve(&tr.position_y))
+                .is_some_and(|(x, y)| crate::keys::track(&[x, y]).is_err());
         let curved = tr.motion_path == MotionPath::Curved
-            && (keyed(&tr.position_x) || keyed(&tr.position_y));
+            && (tr.position_x.animation.is_keyed() || tr.position_y.animation.is_keyed());
         if curved {
             let flat = !layer.switches.three_d;
             let start = layer.start_offset.0.to_f64();
@@ -509,7 +510,7 @@ impl Svg<'_> {
             LayerKind::Footage { item } => self.picture(*item, place, out)?,
             LayerKind::Precomp { comp } => self.precomp(scope, layer, *comp, place, out)?,
             LayerKind::Shape { contents } => {
-                self.shape_layer(scope, layer, contents, place, out)?
+                self.shape_entries(scope, layer, contents, place, None, out)?
             }
             LayerKind::Text { document } => self.text_layer(scope, layer, document, place, out)?,
             _ => {}

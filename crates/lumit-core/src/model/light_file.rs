@@ -20,7 +20,7 @@ pub(super) struct LightDefFile {
     falloff_px: Property,
     #[serde(default)]
     two_node: bool,
-    #[serde(default = "LightDef::zero3")]
+    #[serde(default = "super::zero3")]
     point_of_interest: [Property; 3],
     #[serde(default)]
     casts_shadows: bool,
@@ -45,7 +45,7 @@ impl From<LightDefFile> for LightDef {
         let falloff = f.falloff.unwrap_or_else(|| {
             // A distance used to mean a smooth fade with no radius, and none
             // meant no falloff at all.
-            if f.falloff_px.is_animated() || f.falloff_px.value_at(0.0) > 0.0 {
+            if f.falloff_px.moves() || f.falloff_px.value_at(0.0) > 0.0 {
                 LightFalloff::Smooth
             } else {
                 LightFalloff::None
@@ -85,6 +85,6 @@ impl From<LightDefFile> for LightDef {
 }
 
 fn scaled(mut p: Property, by: f64) -> Property {
-    crate::fx::builtins::scale_property(&mut p, by);
+    p.animation.scale_values(by);
     p
 }

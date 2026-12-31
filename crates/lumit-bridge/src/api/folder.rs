@@ -4,7 +4,6 @@ use uuid::Uuid;
 
 use crate::api::{
     project_item::{item_reference, ItemReference},
-    state::PROJECTS,
     BridgeError,
 };
 
@@ -42,10 +41,7 @@ impl FolderReference {
     /// to draw the panel.
     #[frb(sync)]
     pub fn get_children(&self) -> Result<Vec<ItemReference>, BridgeError> {
-        let projects = PROJECTS.read().map_err(|_| BridgeError::ReadFailed)?;
-        let project = projects
-            .get(&self.project)
-            .ok_or(BridgeError::InvalidProject)?;
+        let project = crate::api::state::lookup::project(self.project)?;
         let p = project.read().map_err(|_| BridgeError::ReadFailed)?;
         let doc = p.store.snapshot();
 
@@ -60,6 +56,7 @@ impl FolderReference {
             .children
             .iter()
             .filter_map(|child| doc.item(*child))
+            .filter(|item| !item.is_private_artwork())
             .map(|item| item_reference(self.project, item))
             .collect())
     }

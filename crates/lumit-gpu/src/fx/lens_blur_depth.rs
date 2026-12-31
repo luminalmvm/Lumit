@@ -1,5 +1,8 @@
-use crate::{GpuContext, OwnShaders};
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
+use crate::GpuContext;
 
+use super::hologram::pipeline_layout;
 use super::lens_blur::{bind_layout, LensBlurOp, Slot};
 use super::work_texture_as;
 
@@ -90,12 +93,8 @@ impl DepthFx {
                 slots,
                 wgpu::ShaderStages::COMPUTE,
             );
-            let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("fx-lens-blur-depth"),
-                bind_group_layouts: &[&bgl],
-                push_constant_ranges: &[],
-            });
-            let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            let pl = pipeline_layout(device, "fx-lens-blur-depth", &bgl);
+            let pipe = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pl),
                 module: &module,

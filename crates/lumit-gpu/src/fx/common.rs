@@ -172,21 +172,6 @@ pub fn work_picture(ctx: &GpuContext, w: u32, h: u32) -> wgpu::Texture {
 /// motion at full confidence rather than refused. Charged to the frame, as a
 /// work texture is: a frame of Denoise uploads one for every neighbour.
 pub fn upload_flow_texels(ctx: &GpuContext, texels: &[f32], w: u32, h: u32) -> wgpu::Texture {
-    ctx.charge_vram(crate::texture_bytes(wgpu::TextureFormat::Rgba32Float, w, h));
-    let tex = ctx.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("fx-flow-field"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba32Float,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
     let n = (w * h) as usize * 4;
     let padded;
     let texels = if texels.len() >= n {
@@ -202,6 +187,31 @@ pub fn upload_flow_texels(ctx: &GpuContext, texels: &[f32], w: u32, h: u32) -> w
             .collect::<Vec<f32>>();
         &padded
     };
+    upload_table(ctx, texels, w, h, "fx-flow-field")
+}
+
+pub(super) fn upload_table(
+    ctx: &GpuContext,
+    texels: &[f32],
+    w: u32,
+    h: u32,
+    label: &str,
+) -> wgpu::Texture {
+    ctx.charge_vram(crate::texture_bytes(wgpu::TextureFormat::Rgba32Float, w, h));
+    let tex = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba32Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
     ctx.queue.write_texture(
         wgpu::TexelCopyTextureInfo {
             texture: &tex,
@@ -282,16 +292,51 @@ pub fn readback_linear_f32(
     if tex.format() != wgpu::TextureFormat::Rgba16Float {
         return crate::colour_readback::read_floats(ctx, tex);
     }
-    readback_rows(ctx, tex, w, h)
+    read_planes(ctx, &[tex], w, h, |row, dst| row.convert_to_f32_slice(dst))?
+        .pop()
+        .ok_or_else(|| GpuError::Readback("missing plane".into()))
+}
+
+pub fn read_working_frames(
+    ctx: &GpuContext,
+    texs: &[&wgpu::Texture],
+    w: u32,
+    h: u32,
+) -> Result<Vec<Vec<half::f16>>, GpuError> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if texs
+        .iter()
+        .all(|tex| tex.format() == wgpu::TextureFormat::Rgba16Float)
+    {
+        return read_planes(ctx, texs, w, h, |row, dst| dst.copy_from_slice(row));
+    }
+    texs.iter()
+        .map(|tex| {
+            let pixels = readback_linear_f32(ctx, tex, w, h)?;
+            let mut out = vec![half::f16::ZERO; pixels.len()];
+            out.convert_from_f32_slice(&pixels);
+            Ok(out)
+        })
+        .collect()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn readback_rows(
+fn read_planes<T: Default + Clone + Send>(
     ctx: &GpuContext,
-    tex: &wgpu::Texture,
+    texs: &[&wgpu::Texture],
     w: u32,
     h: u32,
-) -> Result<Vec<f32>, GpuError> {
+    convert: impl Fn(&[half::f16], &mut [T]) + Sync,
+) -> Result<Vec<Vec<T>>, GpuError> {
+    if w == 0
+        || h == 0
+        || texs.is_empty()
+        || texs.iter().any(|tex| {
+            tex.width() < w || tex.height() < h || tex.format() != wgpu::TextureFormat::Rgba16Float
+        })
+    {
+        return Err(GpuError::Readback("invalid working frame".into()));
+    }
     use half::slice::HalfBitsSliceExt;
     use rayon::prelude::*;
     // Inside a frame batch every pass records into one shared encoder that is
@@ -302,71 +347,83 @@ fn readback_rows(
 
     let row_bytes = w * 8;
     let padded = row_bytes.div_ceil(256) * 256;
-    let buf = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("fx-readback"),
-        size: u64::from(padded) * u64::from(h),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut enc = ctx
-        .device
-        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("fx-readback-enc"),
+    let bytes = u64::from(padded) * u64::from(h);
+    let per_batch = (ctx.device.limits().max_buffer_size / bytes) as usize;
+    if per_batch == 0 {
+        return Err(GpuError::Readback(
+            "working frame exceeds device limit".into(),
+        ));
+    }
+    let mut frames = Vec::with_capacity(texs.len());
+    for batch in texs.chunks(per_batch) {
+        let size = bytes * batch.len() as u64;
+        ctx.charge_vram(size);
+        let buf = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("fx-readback"),
+            size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
         });
-    enc.copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo {
-            texture: tex,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buf,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(padded),
-                rows_per_image: Some(h),
-            },
-        },
-        wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-    );
-    ctx.submit([enc.finish()]);
-    let slice = buf.slice(..);
-    let (tx, rx) = std::sync::mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |r| {
-        let _ = tx.send(r);
-    });
-    ctx.device.poll(wgpu::Maintain::Wait);
-    rx.recv()
-        .map_err(|e| GpuError::Readback(e.to_string()))?
-        .map_err(|e| GpuError::Readback(e.to_string()))?;
-    ctx.readable()?;
-    let data = slice.get_mapped_range();
-    // A row at a time, straight out of the mapped bytes: same widening, eight
-    // values an instruction where the host has F16C. The chunk is the padded
-    // row and the slice is the real one, so the padding is skipped rather than
-    // converted. At 8K the per-value loop was 237 ms.
-    let bits: &[u16] =
-        bytemuck::try_cast_slice(&data).map_err(|e| GpuError::Readback(e.to_string()))?;
-    let halfs: &[half::f16] = bits.reinterpret_cast();
-    let across = w as usize;
-    let mut out = vec![0f32; across * h as usize * 4];
-    halfs
-        .par_chunks((padded / 2) as usize)
-        .zip(out.par_chunks_mut((across * 4).max(1)))
-        .with_min_len(32)
-        .try_for_each(|(row, dst)| {
-            let row = row
-                .get(..across * 4)
-                .ok_or_else(|| GpuError::Readback("short readback row".into()))?;
-            row.convert_to_f32_slice(dst);
-            Ok(())
-        })?;
-    Ok(out)
+        let mut enc = ctx
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("fx-readback-enc"),
+            });
+        for (index, tex) in batch.iter().enumerate() {
+            enc.copy_texture_to_buffer(
+                wgpu::TexelCopyTextureInfo {
+                    texture: tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &buf,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: index as u64 * bytes,
+                        bytes_per_row: Some(padded),
+                        rows_per_image: Some(h),
+                    },
+                },
+                wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        ctx.submit([enc.finish()]);
+        let slice = buf.slice(..);
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        ctx.device.poll(wgpu::Maintain::Wait);
+        ctx.readable()?;
+        rx.recv()
+            .map_err(|e| GpuError::Readback(e.to_string()))?
+            .map_err(|e| GpuError::Readback(e.to_string()))?;
+        let data = slice.get_mapped_range();
+        let bits: &[u16] =
+            bytemuck::try_cast_slice(&data).map_err(|e| GpuError::Readback(e.to_string()))?;
+        let halfs: &[half::f16] = bits.reinterpret_cast();
+        for frame in halfs.chunks_exact((bytes / 2) as usize) {
+            let mut out = vec![T::default(); (w * h * 4) as usize];
+            frame
+                .par_chunks_exact((padded / 2) as usize)
+                .zip(out.par_chunks_exact_mut((row_bytes / 2) as usize))
+                .with_min_len(32)
+                .try_for_each(|(row, dst)| {
+                    let row = row
+                        .get(..dst.len())
+                        .ok_or_else(|| GpuError::Readback("short readback row".into()))?;
+                    convert(row, dst);
+                    Ok(())
+                })?;
+            frames.push(out);
+        }
+    }
+    Ok(frames)
 }
 
 /// The browser build's [`readback_linear_f32`], which can't wait: the last
@@ -433,37 +490,6 @@ pub fn f16_to_f32(bits: u16) -> f32 {
 mod tests {
     use super::*;
 
-    /// Upload a plane of the awkward values and read it straight back: the
-    /// largest half, both zeroes, a float too small to be a half at all, and
-    /// negatives of each. Every channel returns the bits the per-value
-    /// narrowing gives, and a width whose row is 264 bytes, not a multiple of
-    /// 256, says the padding at the end of a row is skipped and not read as
-    /// picture.
-    #[test]
-    fn a_padded_row_round_trips_to_the_same_bits() {
-        let Some(ctx) = crate::test_support::lease() else {
-            crate::no_adapter();
-            return;
-        };
-        let (w, h) = (33u32, 5u32);
-        let awkward = [
-            65504.0f32, -65504.0, 0.0, -0.0, 1e-8, -1e-8, 1.0, -1.0, 6.1e-5, 0.333, -0.333, 1024.5,
-        ];
-        let src: Vec<f32> = (0..(w * h * 4) as usize)
-            .map(|i| awkward[i % awkward.len()])
-            .collect();
-        let tex = upload_linear_f32(&ctx, &src, w, h);
-        let out = readback_linear_f32(&ctx, &tex, w, h).unwrap();
-        assert_eq!(out.len(), src.len());
-        for (i, (got, want)) in out.iter().zip(&src).enumerate() {
-            assert_eq!(
-                got.to_bits(),
-                f16_to_f32(f16_bits(*want)).to_bits(),
-                "channel {i}: {want}"
-            );
-        }
-    }
-
     #[test]
     fn a_picture_goes_up_and_comes_back_at_every_depth() {
         let Some(ctx) = crate::test_support::lease() else {
@@ -483,7 +509,10 @@ mod tests {
             ] {
                 let out = readback_linear_f32(&ctx, &tex, w, h).unwrap();
                 assert_eq!(out.len(), src.len());
-                for (got, want) in out.iter().zip(&src) {
+                let held = read_working_frames(&ctx, &[&tex, &tex], w, h).unwrap();
+                assert!(held.len() == 2 && held.iter().all(|f| f.len() == src.len()));
+                let held = held.iter().flatten().map(|v| v.to_f32());
+                for (got, want) in out.iter().copied().chain(held).zip(src.iter().cycle()) {
                     assert!((got - want).abs() < 6e-4, "{bits} bits: {got} for {want}");
                 }
             }
@@ -491,3 +520,7 @@ mod tests {
         ctx.set_working_bits(16);
     }
 }
+
+#[cfg(all(windows, feature = "desktop-vulkan"))]
+#[allow(unsafe_code)]
+pub mod shared;

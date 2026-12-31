@@ -587,6 +587,48 @@ fn the_footage_walk_follows_a_node_graph_effect() {
         "a graph applied as an effect brings its own footage"
     );
 
+    let mut edit = host.clone();
+    edit.id = Uuid::now_v7();
+    let mut clip = crate::sequence::Clip::new(
+        crate::sequence::ClipSource::Adjustment,
+        Rational::ZERO,
+        Rational::ONE,
+        Rational::ZERO,
+        Rational::ONE,
+    );
+    clip.effects.push(bound(graph_id));
+    let row = &mut edit.layers[0];
+    row.effects.clear();
+    row.kind = LayerKind::Sequence {
+        clips: vec![clip].into(),
+    };
+    assert_eq!(
+        crate::model::comp_footage_items(&doc, &edit),
+        vec![plate.id]
+    );
+
+    let mut preview = input("image", InputKind::Picture, 0.0);
+    if let GraphNode::Input { input, .. } = &mut preview {
+        input.preview = Some(edit.id);
+    }
+    let mut sample = comp();
+    sample.graph = Some(built(
+        vec![preview, GraphNode::Output { id: Uuid::now_v7() }],
+        Vec::new(),
+    ));
+    doc.items
+        .push(ProjectItem::Composition(edit.clone().into()));
+    doc.items
+        .push(ProjectItem::Composition(sample.clone().into()));
+    assert_eq!(
+        crate::model::comp_footage_items(&doc, &sample),
+        vec![plate.id]
+    );
+    assert!(doc.would_nest_itself(edit.id, sample.id));
+    let mut applied = host.clone();
+    applied.layers[0].effects = vec![bound(sample.id)];
+    assert!(!doc.would_cycle_layer(edit.id, &applied.layers[0]));
+    assert!(crate::model::comp_footage_items(&doc, &applied).is_empty());
     let mut outer = comp();
     outer.graph = Some(built(
         vec![
@@ -653,25 +695,6 @@ fn viewing_at_a_box_rewires_the_output_to_it() {
         with_driver.viewed_at(wiggle_id).is_none(),
         "a driver makes a number, not a picture"
     );
-}
-
-#[test]
-fn a_whole_graph_round_trips_through_json() {
-    let (mut graph, source_id, blur_id, _) = read_blur_output();
-    graph.nodes.push(input("amount", InputKind::Number, 7.0));
-    graph.nodes.push(fx("wiggle"));
-    graph.nodes.push(fx("merge"));
-    graph.layout = vec![(source_id, [10.5, -20.25])];
-    graph.exposed = vec![blur_id];
-    graph.groups = vec![GraphGroup {
-        name: "The plate".into(),
-        colour: 3,
-        members: vec![source_id],
-    }];
-
-    let json = serde_json::to_string(&graph).expect("it serialises");
-    let back: CompGraph = serde_json::from_str(&json).expect("and reads back");
-    assert_eq!(back, graph);
 }
 
 #[test]

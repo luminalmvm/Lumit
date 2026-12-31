@@ -97,59 +97,6 @@ impl<T: Send + Sync + 'static> Warming for Warm<T> {
 }
 
 impl super::FxEngine {
-    pub fn kernels_ahead(&self) -> Vec<Box<dyn FnOnce() + Send>> {
-        self.kernels
-            .iter()
-            .map(|kernel| -> Box<dyn FnOnce() + Send> {
-                let kernel = Arc::clone(kernel);
-                Box::new(move || kernel())
-            })
-            .collect()
-    }
-
-    #[must_use]
-    pub fn kernels_of_their_own() -> [fn(&crate::GpuContext); 23] {
-        use super::*;
-        [
-            |ctx| {
-                std::sync::LazyLock::force(&lighting::LightingFx::deferred(ctx));
-            },
-            |ctx| drop(crate::frame_pack::FramePacker::new(ctx)),
-            |ctx| drop(crate::yuv_pack::YuvPacker::new(ctx)),
-            |ctx| drop(environment::EnvironmentFx::new(&ctx.device)),
-            |ctx| drop(sprite_flare::SpriteFlareFx::new(&ctx.device, ctx.working())),
-            |ctx| drop(energy_line::EnergyLineFx::new(&ctx.device, ctx.working())),
-            |ctx| drop(minimax::MinimaxFx::new(ctx, &engine::shared_layout(ctx))),
-            |ctx| drop(grade_fx::GradeFx::new(ctx, &engine::shared_layout(ctx))),
-            |ctx| drop(correction::CorrectionFx::new(ctx)),
-            |ctx| drop(turbiniu::TurbiniuPipelines::new(ctx)),
-            |ctx| drop(depth_points::Pipeline::new(ctx)),
-            |ctx| drop(depth_in_scene::Pipeline::new(ctx)),
-            |ctx| volumetric::build(ctx),
-            |ctx| smoke::pipes::build(ctx),
-            |ctx| sampled::build(ctx),
-            |ctx| pixel_sort::build(ctx),
-            |ctx| median_net::build(ctx),
-            |ctx| drop(clone_cover::Kernel::new(ctx)),
-            |ctx| drop(clone_deformer::CloneDeformerKernels::new(ctx)),
-            |ctx| drop(tv_signal::TvSignalFx::new(ctx)),
-            |ctx| drop(shatter_burst::build(ctx, &engine::shared_layout(ctx))),
-            |ctx| drop(points_field::PointsFieldPipelines::new(ctx)),
-            |ctx| {
-                audio_spectrum::LazyAudioSpectrum::default().get(ctx);
-            },
-        ]
-    }
-
-    #[must_use]
-    pub fn slowest_kernels() -> [fn(&crate::GpuContext); 2] {
-        use super::*;
-        [
-            |ctx| hologram::HologramFx::new(&ctx.device, ctx.working()).build(),
-            |ctx| holographic_foil::HolographicFoilFx::new(&ctx.device, ctx.working()).build(),
-        ]
-    }
-
     #[must_use]
     pub fn effects_preparing(&self) -> bool {
         self.warms().iter().any(|w| w.pending())

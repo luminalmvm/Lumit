@@ -1,8 +1,3 @@
-// What the Audio timeline asks of the live mix: a lane or band moved while
-// the comp plays, the stretch a pass is writing, and the picture of a mix.
-// One function per call, so this file is the only place those calls meet
-// the panel.
-
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/mixer.dart';
@@ -91,18 +86,3 @@ String _laneIdOf(BridgeMixTarget target) => switch (target) {
     },
   );
 }
-
-/// The mix's peaks over a window of comp seconds: the whole mix with no
-/// [bus], else what is routed to the bus before its rack and fader.
-Future<BridgeAudioPeaks?> busPeaks(
-  CompositionReference comp, {
-  UuidValue? bus,
-  required double startSeconds,
-  required double endSeconds,
-  required int buckets,
-}) =>
-    comp.audioMixPeaks(
-        startSeconds: startSeconds,
-        endSeconds: endSeconds,
-        buckets: buckets,
-        bus: bus);

@@ -6,6 +6,7 @@
 //! volumetric walk draws the result, lit by the comp's lights, cut off by what is
 //! in front of it. The layer's own picture never shows.
 
+use super::when;
 use crate::fx::schema::{EnabledCond, EnabledWhen, ParamGroup};
 use crate::fx::{registry::EffectDef, registry::EffectMetadata, schema::EffectSchema};
 use crate::model::{Composition, Document, EffectInstance, EffectValue, Layer, LayerKind};
@@ -130,10 +131,6 @@ const GROUPS: &[ParamGroup] = &[
         ],
     ),
 ];
-
-const fn when(param: &'static str, on: &'static str, cond: EnabledCond) -> EnabledWhen {
-    EnabledWhen { param, on, cond }
-}
 
 /// A row only a walk reads, so it greys with Simulate off and on a volume file.
 const fn walk_row(param: &'static str) -> EnabledWhen {
@@ -804,6 +801,7 @@ pub fn keeps_own_comp(l: &Layer) -> bool {
             || (l.switches.fx && l.effects.iter().any(|e| e.enabled))))
         || on_layer(l).is_some()
         || crate::fx::effects::cloud::on_layer(l).is_some()
+        || crate::planes::dressed::holds_gas(l)
 }
 
 #[must_use]
@@ -920,16 +918,16 @@ pub fn definition(
     let mut hits = solid_layers(comp, inst, layer.id).peekable();
     let trails = matches!(inst.param("trail"), Some(EffectValue::Bool(true)));
     if hits.peek().is_some() || trails {
-        placed |= feed_place(comp, layer, &mut h);
+        placed |= feed_place(comp, layer, layer, &mut h);
     }
     for l in hits {
         placed |= feed_shape(doc, l, &mut h);
-        placed |= feed_place(comp, l, &mut h);
+        placed |= feed_place(comp, layer, l, &mut h);
     }
     if let Some(source) = emit_layer(comp, inst) {
-        placed |= feed_place(comp, layer, &mut h);
+        placed |= feed_place(comp, layer, layer, &mut h);
         placed |= feed_shape(doc, source, &mut h);
-        placed |= feed_place(comp, source, &mut h);
+        placed |= feed_place(comp, layer, source, &mut h);
         for e in source
             .effects
             .iter()
