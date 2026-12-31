@@ -3,54 +3,31 @@
 //! alpha unshifted, growing from the frame centre.
 
 use crate::fx::{
-    cpu, maths::normalise_tint_columns, params::Params, registry::EffectDef,
-    registry::EffectMetadata, schema::EffectSchema,
+    maths::normalise_tint_columns,
+    optics::fringe::{self, Fringe},
+    params::Params,
+    registry::EffectDef,
+    registry::EffectMetadata,
+    schema::EffectSchema,
+    schema::EnabledWhen,
 };
 use lumit_fx_macros::Effect;
 
-/// Which kernel a chromatic aberration instance draws through, and the numbers
-/// that kernel wants (docs/impl/effect-registry.md §2.4).
-///
-/// The same fork RGB split has — Wavelength is a quality tier running a
-/// different kernel, not a dial — but with this effect's own shapes:
-/// there is no angle (the offset is always radial) and no per-tap scale.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Fringe {
-    Classic {
-        /// Peak channel offset in raster pixels, reached at the corner distance
-        /// from the frame centre.
-        amount_px: f32,
-        /// The three taps' tints, normalised per channel.
-        tints: [[f32; 3]; 3],
-        /// 0..1.
-        mix: f32,
-    },
-    Spectral {
-        /// Peak spectral offset in raster pixels.
-        amount_px: f32,
-        /// Tap count, rounded from the Samples slider.
-        samples: i32,
-        /// The three picker colours driving the dispersion gradient (A1);
-        /// **not** normalised — the gradient reads them as authored.
-        tints: [[f32; 3]; 3],
-        /// 0..1.
-        mix: f32,
-    },
-}
+pub const CHROMATIC_ABERRATION_ENABLED_WHEN: &[EnabledWhen] =
+    &[EnabledWhen::switched("samples", "wavelength")];
 
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "chromatic_aberration",
     label = "Chromatic aberration",
     version = 1,
+    enabled_when = CHROMATIC_ABERRATION_ENABLED_WHEN,
     category = Distortion,
     cost = Cheap,
     // Amount is raw px@comp, not % diag, so a tight %-diag padding cannot be
     // declared statically across every comp resolution; full-frame is the safe
     // static bound.
     roi = FullFrame,
-    // The matte scales the displacement, inside the kernel (the owner's rule
-    // for mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "scales Amount per pixel: white fringes at the full Amount, grey less, \
@@ -59,13 +36,7 @@ pub enum Fringe {
 )]
 pub struct ChromaticAberration {
     /// px@comp (§2.3): peak channel offset, reached at the corner distance from
-    /// the frame centre. Open above. This effect has only the radial
-    /// shape and one purpose, so "how many pixels of fringe" is the honest
-    /// unit. Declared `Px`, so the resolve step scales it by the
-    /// §2.3 preview factor and
-    /// [`ResolvedStack::rescale_spatial`](crate::fx::params::ResolvedStack::
-    /// rescale_spatial) moves it again if the stack is reused at another size —
-    /// exactly what the old arm and `rescale_px` did between them.
+    /// the frame centre. Open above.
     #[slider(
         min = 0.0,
         max = 20.0,
@@ -74,6 +45,29 @@ pub struct ChromaticAberration {
         unit = Px
     )]
     pub amount: f32,
+
+    #[slider(label = "Red bias", min = 0.0, max = 200.0, default = 100.0, unit = Percent)]
+    pub red_bias: f32,
+
+    #[slider(label = "Blue bias", min = 0.0, max = 200.0, default = 100.0, unit = Percent)]
+    pub blue_bias: f32,
+
+    #[slider(min = 0.25, max = 4.0, default = 1.0, hard_min = 0.1, hard_max = 8.0, unit = Raw)]
+    pub falloff: f32,
+
+    #[slider(
+        label = "Clean centre",
+        min = 0.0,
+        max = 90.0,
+        default = 0.0,
+        hard_min = 0.0,
+        hard_max = 95.0,
+        unit = Percent
+    )]
+    pub centre: f32,
+
+    #[toggle(label = "Ignore camera lens", default = false)]
+    pub ignore_camera: bool,
 
     /// The three channel colours (P2), scene-linear RGBA (alpha ignored):
     /// the reusable three-colour picker tints the three radial taps. Defaults
@@ -111,14 +105,6 @@ pub struct ChromaticAberration {
 }
 
 impl ChromaticAberration {
-    /// Which kernel to run and what to hand it (docs/impl/effect-registry.md
-    /// §2.4).
-    ///
-    /// `amount` arrives already scaled by the §2.3 preview factor, so this only
-    /// floors it — the same `.max(0.0)` the old arm applied to the same product,
-    /// before the mode fork exactly as it was. The tap count is rounded in `f64`
-    /// because that is what the old arm did. Both render paths read this one
-    /// method, so the CPU reference and the WGSL kernel cannot drift apart.
     pub fn packed(self) -> Fringe {
         let rgb = |c: [f32; 4]| [c[0], c[1], c[2]];
         let amount_px = self.amount.max(0.0);
@@ -128,47 +114,40 @@ impl ChromaticAberration {
             rgb(self.channel_colour_3),
         ];
         let mix = (self.mix / 100.0).clamp(0.0, 1.0);
-        if self.wavelength {
-            Fringe::Spectral {
+        let f = if self.wavelength {
+            fringe::spectral(
                 amount_px,
-                samples: f64::from(self.samples).round() as i32,
+                f64::from(self.samples).round() as i32,
                 tints,
                 mix,
-            }
+            )
         } else {
-            Fringe::Classic {
-                amount_px,
-                // Normalised per channel, like RGB split's classic
-                // mode: only the misaligned fringes take the colours.
-                tints: normalise_tint_columns(tints),
-                mix,
-            }
-        }
+            fringe::classic(amount_px, normalise_tint_columns(tints), mix)
+        };
+        f.shaped(
+            self.falloff.clamp(0.1, 8.0),
+            (self.centre / 100.0).clamp(0.0, 0.95),
+            self.red_bias / 100.0,
+            self.blue_bias / 100.0,
+        )
     }
 }
 
 pub struct ChromaticAberrationDef;
 
 impl EffectDef for ChromaticAberrationDef {
+    fn follows_lens(
+        &self,
+        _: &crate::model::EffectInstance,
+    ) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
+        &[("amount", crate::fx::optics::state::LensRole::Fringe)]
+    }
+
     fn schema(&self) -> &'static EffectSchema {
         &<ChromaticAberration as EffectMetadata>::SCHEMA
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        match ChromaticAberration::read(p).packed() {
-            Fringe::Classic {
-                amount_px,
-                tints,
-                mix,
-            } => cpu::chromatic_aberration(rgba, w, h, amount_px, tints, mix),
-            // The radial spectral split: angle is meaningless when every offset
-            // grows from the centre, and the old arm passed 0.0.
-            Fringe::Spectral {
-                amount_px,
-                samples,
-                tints,
-                mix,
-            } => cpu::spectral_split(rgba, w, h, amount_px, 0.0, true, samples, tints, mix),
-        }
+        fringe::apply_cpu(rgba, w, h, &ChromaticAberration::read(p).packed(), &[]);
     }
 }

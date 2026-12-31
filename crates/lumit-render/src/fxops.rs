@@ -12,12 +12,16 @@ use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
 
 use crate::gpufx::{AuxData, AuxKind, AuxSlot};
+use framed::{frame_of, framed_in, lines_in, places_moved, slides, spread_room};
 
 mod combine;
+mod framed;
 pub mod layer_input;
 mod named;
 mod nested;
 mod op_clock;
+mod recurring;
+pub(crate) use recurring::bytes_of;
 mod repeats;
 
 type Tex = wgpu::Texture;
@@ -78,6 +82,15 @@ pub const TABLE_EFFECTS: [&str; 5] = [
 /// is dropped, which releases its GPU texture. Small on purpose: an unbounded
 /// cache turned every path a session ever touched into a permanent upload.
 const LUT_CACHE_MAX: usize = 8;
+
+#[must_use]
+pub fn cube_of(path: &str) -> Option<lumit_core::lut::Lut3d> {
+    let text = std::fs::read(path).ok()?;
+    match lumit_core::lut::parse_cube(&lumit_core::text_file::text_of(&text)).ok()? {
+        lumit_core::lut::Lut::Cube3d(cube) => Some(cube),
+        lumit_core::lut::Lut::Cube1d(_) => None,
+    }
+}
 
 /// The parsed-and-uploaded `.cube` files a render can bind, keyed by **path and
 /// last-modified time** and bounded to [`LUT_CACHE_MAX`] entries, most recently
@@ -196,11 +209,7 @@ impl LutCache {
         // A stale entry for this path (the file was edited) is replaced, not
         // kept alongside: the old grade is exactly what nobody wants back.
         self.entries.retain(|(p, _, _)| p != path);
-        let text = std::fs::read(path).ok()?;
-        let text = lumit_core::text_file::text_of(&text);
-        let lumit_core::lut::Lut::Cube3d(l) = lumit_core::lut::parse_cube(&text).ok()? else {
-            return None;
-        };
+        let l = cube_of(path)?;
         let loaded = LoadedLut {
             texture: lumit_gpu::fx::common::upload_lut_3d(ctx, l.size as u32, &l.data),
             size: l.size as u32,
@@ -280,6 +289,7 @@ pub struct FxCache {
     slice: lumit_cache::ByteLru<u128, CachedTex>,
     seen: std::collections::VecDeque<u128>,
     repeats: bool,
+    again: bool,
     /// Nested frames the decode planner was told are held for the frame being
     /// rendered ([`Self::pin_nested`]). A plan that skipped a nested
     /// comp's decodes on the strength of a lookup must find the texture still
@@ -289,7 +299,9 @@ pub struct FxCache {
     pins: std::collections::HashMap<u128, Tex>,
     carried: std::collections::HashMap<u128, Tex>,
     ahead: std::collections::HashMap<u128, Tex>,
-    ahead_bytes: usize,
+    ahead_meta: nested::AheadMeta,
+    in_frame: Option<nested::InFrame>,
+    recurring: recurring::Recurring,
     /// The planes tier's uploaded textures, by (effect instance, source
     /// frame, run) (docs/impl/addons.md §6.1).
     ///
@@ -325,10 +337,13 @@ impl FxCache {
             slice: lumit_cache::ByteLru::new(budget_bytes / 4),
             seen: std::collections::VecDeque::new(),
             repeats: false,
+            again: false,
             pins: std::collections::HashMap::new(),
             carried: std::collections::HashMap::new(),
             ahead: std::collections::HashMap::new(),
-            ahead_bytes: 0,
+            ahead_meta: nested::AheadMeta::default(),
+            in_frame: None,
+            recurring: recurring::Recurring::default(),
             planes: std::collections::HashMap::new(),
             runs: 0,
             hits: 0,
@@ -348,6 +363,7 @@ impl FxCache {
     pub fn account_against(&mut self, ledger: std::sync::Arc<lumit_budget::Ledger>) {
         self.slice
             .account_against(std::sync::Arc::clone(&ledger), lumit_budget::Tier::Vram);
+        self.ahead_meta.ledger = Some(ledger.clone());
         self.lru.account_against(ledger, lumit_budget::Tier::Vram);
     }
 
@@ -384,11 +400,18 @@ impl FxCache {
     /// happen; this gates inserts to committed, non-playback frames.
     pub fn keep_outputs(&mut self, keep: bool) {
         self.keep = keep;
+        if keep {
+            self.recurring.clear();
+        }
     }
 
     pub fn set_budget(&mut self, bytes: usize) {
         self.lru.set_budget(bytes - bytes / 4);
         self.slice.set_budget(bytes / 4);
+    }
+
+    pub(crate) fn enabled(&self) -> bool {
+        self.lru.budget_bytes() > 0
     }
 
     pub fn clear(&mut self) {
@@ -398,7 +421,8 @@ impl FxCache {
         self.pins.clear();
         self.carried.clear();
         self.ahead.clear();
-        self.ahead_bytes = 0;
+        self.ahead_meta.empty();
+        self.recurring.clear();
         // The planes as well: a user who asked for an empty cache meant all of
         // it, and these are textures on the card like any other.
         self.planes.clear();
@@ -430,9 +454,10 @@ impl FxCache {
         let carried = !self.carried.is_empty() || !self.ahead.is_empty();
         self.carried.clear();
         self.ahead.clear();
-        self.ahead_bytes = 0;
+        self.ahead_meta.empty();
         let sliced = self.slice.evict_cold_half();
-        self.lru.evict_cold_half() || carried || sliced
+        let recurring = self.recurring.clear();
+        self.lru.evict_cold_half() || carried || sliced || recurring
     }
 
     /// `(used_bytes, budget_bytes, entries)`.
@@ -476,7 +501,9 @@ pub fn nested_texture_key(frame_key: u128, render_scale: f32, samples: u32) -> u
     u128::from_le_bytes(k)
 }
 
+#[derive(Clone)]
 pub enum LayerInput {
+    Part(Tex, layer_input::Part),
     /// Nothing to read: the effect degrades to its labelled no-op.
     Absent,
     /// The effect's **own input** at its point in the stack. There is no
@@ -491,12 +518,13 @@ pub enum LayerInput {
     /// list carries one.
     EffectKey(uuid::Uuid),
     Texture(Tex),
+    Named(Tex, u128),
     /// Distance in metres rather than a picture: a 3D precomp's Scene depth
     /// or a Depth wire. With the precomp's 3D layers when rays are to meet
     /// them.
     Depth(
         Tex,
-        Option<std::sync::Arc<lumit_gpu::fx::lens_blur::SceneLayers>>,
+        Option<std::sync::Arc<lumit_gpu::fx::lens_blur_rays::SceneLayers>>,
     ),
     /// One op's whole list of layers, for an effect with more than one layer
     /// row. Each entry has the layer's own size beside it, px at composition
@@ -521,7 +549,10 @@ impl LayerInput {
             | LayerInput::EffectOutput(_)
             | LayerInput::EffectKey(_) => None,
             LayerInput::ThisLayer => Some(current),
-            LayerInput::Texture(t) | LayerInput::Depth(t, _) => Some(t),
+            LayerInput::Texture(t)
+            | LayerInput::Named(t, _)
+            | LayerInput::Depth(t, _)
+            | LayerInput::Part(t, _) => Some(t),
         }
     }
 
@@ -532,10 +563,14 @@ impl LayerInput {
             // An effect's output above is in the chain's own name already.
             LayerInput::Absent
             | LayerInput::ThisLayer
+            | LayerInput::Named(..)
             | LayerInput::EffectOutput(_)
             | LayerInput::EffectKey(_) => false,
             // A late list is pictures nothing names yet.
-            LayerInput::Texture(_) | LayerInput::Depth(..) | LayerInput::Late => true,
+            LayerInput::Texture(_)
+            | LayerInput::Depth(..)
+            | LayerInput::Part(..)
+            | LayerInput::Late => true,
             LayerInput::Several(list) => list.iter().any(|(l, _)| l.binds_a_picture()),
         }
     }
@@ -543,6 +578,7 @@ impl LayerInput {
 
 #[derive(Clone)]
 pub struct LayerPicture {
+    pub part: Option<layer_input::Part>,
     pub tex: Tex,
     /// The layer's own width and height, px at composition size. `None` for
     /// the effect's own input and for a picture nobody measured, which are
@@ -550,7 +586,8 @@ pub struct LayerPicture {
     pub size: Option<[f32; 2]>,
     /// Metres rather than a picture.
     pub depth: bool,
-    pub scene: Option<std::sync::Arc<lumit_gpu::fx::lens_blur::SceneLayers>>,
+    pub scene: Option<std::sync::Arc<lumit_gpu::fx::lens_blur_rays::SceneLayers>>,
+    pub name: Option<u128>,
 }
 
 /// The pictures a **background analysis** baked, carried into the op walk
@@ -560,32 +597,35 @@ pub struct LayerPicture {
 /// each with its own counter inside [`run_ops`] because each is enumerated by
 /// its own predicate. `None` in a slot is the effect's documented passthrough -
 /// outside the analysed span there is nothing, and holding a neighbour's answer
-/// would be a wrong answer wearing a right one's face.
-///
-/// One struct rather than a parameter apiece, and one entry point rather than a
-/// wrapper per tier: the note this replaces asked for exactly that the moment a
-/// second such list wanted the same treatment, and the planes tier is it.
+/// would be a wrong one.
 #[derive(Default, Clone, Copy)]
 pub struct Side<'a> {
+    pub(crate) auxiliary: Option<&'a crate::realise::auxiliary_cache::Picture<'a>>,
     /// One slot per `roto_brush` op, holding the matte its propagation filed
     /// for this layer's source frame.
     pub roto: &'a [Option<Tex>],
     /// One slot per planes-tier op (docs/impl/addons.md §6.1), holding the
     /// plane its analysis filed for this layer's source frame.
     pub planes: &'a [Option<Tex>],
-    /// Makes a [`LayerInput::Late`] list: handed which of the stack's
-    /// layer-input slots it is and how many points the op's stream holds, it
-    /// answers the rendered list. `None` leaves such a slot absent.
+    /// Makes a [`LayerInput::Late`] list from its layer-input slot and how many
+    /// points the op's stream holds. `None` leaves such a slot absent.
     pub late: Option<&'a dyn Fn(usize, usize) -> LayerInput>,
-    pub neighbour: Option<&'a dyn Fn(i32) -> Option<Tex>>,
+    pub neighbour: Option<lumit_gpu::fx::temporal::Fetching<'a>>,
+    pub names: &'a [Option<u128>],
+    pub from: usize,
+    pub most: Option<[u32; 2]>,
 }
 
 impl Side<'static> {
     pub const NONE: Side<'static> = Side {
+        auxiliary: None,
         roto: &[],
         planes: &[],
         late: None,
         neighbour: None,
+        most: None,
+        names: &[],
+        from: 0,
     };
 }
 
@@ -675,83 +715,6 @@ pub fn take_watched_points() -> Option<lumit_core::fx::points::PointsStream> {
 /// where a dispatch would have been and then takes the same road any op takes,
 /// the Mix seam and the matte dissolve included. An op with no closure in the
 /// list passes its picture through, exactly as a missing LUT does.
-/// The room an op that spreads past its picture is given, in texels on each
-/// side across and down, kept inside the widest texture there is.
-fn spread_room(
-    def: &dyn lumit_core::fx::registry::EffectDef,
-    p: lumit_core::fx::params::Params<'_>,
-    w: u32,
-    h: u32,
-    moved: [u32; 2],
-) -> [u32; 2] {
-    let (left, top) = (-(moved[0] as f32), -(moved[1] as f32));
-    let picture = [left, top, left + w as f32, top + h as f32];
-    let [across, down] = def.spread_px_within(p, picture);
-    let texels = |px: f32, n: u32| lumit_core::largest_picture::room(px.ceil() as u32, n);
-    [texels(across, w), texels(down, h)]
-}
-
-fn places_moved(
-    schema: &lumit_core::fx::schema::EffectSchema,
-    p: lumit_core::fx::params::Params<'_>,
-    by: [u32; 2],
-) -> Vec<(
-    lumit_core::fx::params::ParamId,
-    lumit_core::fx::params::Value,
-)> {
-    use lumit_core::fx::{params::ParamId, params::Value};
-    let slides: Vec<(ParamId, f32)> = schema
-        .place_pairs()
-        .flat_map(|pair| {
-            [
-                (ParamId::new(pair.x), by[0] as f32),
-                (ParamId::new(pair.y), by[1] as f32),
-            ]
-        })
-        .collect();
-    p.iter()
-        .map(
-            |(id, value)| match (value, slides.iter().find(|(place, _)| *place == id)) {
-                (Value::Float(v), Some((_, by))) => (id, Value::Float(v + by)),
-                _ => (id, value),
-            },
-        )
-        .collect()
-}
-
-/// Tell an op that lays something over the layer's own frame where that frame
-/// now sits, when an op before it grew the picture to spread into.
-///
-/// Mesh warp's grid and Cinematic bars are measured on the layer. On a picture
-/// a blur has grown by `by` on every side, the layer is the middle of it, so
-/// they are laid over that middle, not stretched over the room around it. An
-/// op that was already told a frame keeps it.
-fn framed_in(
-    schema: &lumit_core::fx::schema::EffectSchema,
-    entries: &mut Vec<(
-        lumit_core::fx::params::ParamId,
-        lumit_core::fx::params::Value,
-    )>,
-    by: [u32; 2],
-    w: u32,
-    h: u32,
-) {
-    use lumit_core::fx::{params::Value, schema::FRAME_RECT};
-    if !matches!(schema.match_name, "mesh_warp" | "cinematic_bars")
-        || entries.iter().any(|(id, _)| *id == FRAME_RECT)
-    {
-        return;
-    }
-    let (fw, fh) = (
-        w.saturating_sub(by[0] * 2).max(1),
-        h.saturating_sub(by[1] * 2).max(1),
-    );
-    entries.push((
-        FRAME_RECT,
-        Value::Vec4([by[0] as f32, by[1] as f32, fw as f32, fh as f32]),
-    ));
-}
-
 #[allow(clippy::too_many_arguments)]
 pub fn run_ops(
     fx: &FxEngine,
@@ -767,10 +730,10 @@ pub fn run_ops(
     flare_lens: &[Option<(u64, String)>],
     mattes: &[LayerInput],
     mask_paths: &[lumit_core::mask::MaskPolyline],
-    points_schedules: &[lumit_core::fx::points::PointsSchedule],
+    points_schedules: &[lumit_core::fx::points::schedule::PointsSchedule],
     side: &Side<'_>,
-    graphs: &[&dyn Fn(Tex, u32, u32) -> Tex],
-    mut timings: Option<&mut Vec<f32>>,
+    graphs: &[&dyn Fn(Tex, [u32; 4]) -> Tex],
+    mut timings: Option<&mut crate::profile::clock::LayerClock<'_>>,
     cache: Option<(&std::cell::RefCell<FxCache>, u128)>,
 ) -> Tex {
     let mut tex = tex;
@@ -782,40 +745,46 @@ pub fn run_ops(
     // size it was given, so this pair never moves and the walk is what it was.
     // The caller reads the finished size off the texture; a caller that cannot
     // take a wider one crops it back through `lumit_gpu::fx::fit_centred`.
-    let (mut w, mut h) = (w, h);
+    let (stamps, moved_by) = ((w, h), ops.room());
+    let (mut w, mut h) = (w + moved_by[0] * 2, h + moved_by[1] * 2);
     // How many texels the ops so far have spread or grown the picture by on
     // the left and top, and its size counting that. A later op's places are
     // moved this far in to stay on the picture where they were.
-    let mut moved = [0u32; 2];
+    let (inset, lean) = (ops.laid().inset, ops.laid().lean());
+    let laid = ops.laid().with_room(moved_by);
+    let (mut moved, mut tiled) = ([0, 1].map(|k| moved_by[k] + inset[k]), [0, 0]);
     let (mut spread_w, mut spread_h) = (w, h);
-    // The name of each op's output, before anything runs: the input's
-    // name, the raster, the flare substitution count, then op after op — so
-    // the k-th name covers ops 0..=k. `None` from the first op that binds
-    // something the name cannot cover (another layer's picture, the neighbour
-    // frames, the flow field) onwards: an output that depends on a picture
-    // nobody named must not be filed under a name that omits it.
+    // The name of each op's output: the input's name, the raster, the flare
+    // substitution count, then op after op. `None` from the first op that binds
+    // a picture the name cannot cover onwards.
     let subs_before = fx.flare_substitutions();
     let missed_before = crate::gpufx::ofx::missed();
-    let keys: Vec<Option<u128>> = cache.map_or_else(
-        || vec![None; ops.len()],
-        |(_, input_key)| {
-            op_keys(
-                input_key,
-                w,
-                h,
-                subs_before,
-                ops,
-                !neighbours.is_empty() || side.neighbour.is_some(),
-                tables,
-                layer_inputs,
-                flare_lens,
-                mattes,
-                mask_paths,
-                points_schedules,
-                side,
-            )
-        },
-    );
+    let active_cache = cache.filter(|(store, _)| store.borrow().enabled());
+    let refused_before = ctx.frames_undrawable();
+    let most = side
+        .most
+        .filter(|_| ops.iter().last().is_some_and(|op| op.def.spills()));
+    let mut keys: Vec<Option<u128>> = active_cache.map_or_else(Vec::new, |(_, input_key)| {
+        keys::op_keys(
+            input_key,
+            w,
+            h,
+            subs_before,
+            ops,
+            !neighbours.is_empty() || side.neighbour.is_some(),
+            tables,
+            layer_inputs,
+            flare_lens,
+            mattes,
+            mask_paths,
+            points_schedules,
+            side,
+        )
+    });
+    if let (Some(key), Some([across, down])) = (keys.last_mut(), most) {
+        let sides = [across.to_le_bytes(), down.to_le_bytes()].concat();
+        *key = key.map(|key| crate::cache::folded(b"trimmed/", key, &sides));
+    }
     // The longest held prefix, found from the *last* op backwards: an edit
     // to the last effect is the common case, and it is answered by the op
     // before it in one lookup.
@@ -852,8 +821,22 @@ pub fn run_ops(
         })
         .collect();
     let held_limit = outer_style::held_limit(ops, mattes, &kept_for, held_limit);
+    let own_at = crate::sim::maps::own_input_at(ops);
+    let held_limit = own_at.map_or(held_limit, |at| held_limit.min(at));
+    let mut own: Option<Tex> = None;
+    let mut own_name: Option<u128> = None;
+    let input_name = |i: usize, sides: [[u32; 2]; 3]| {
+        let (_, input_key) = cache.filter(|_| fx.flare_substitutions() == subs_before)?;
+        let key = match i.checked_sub(1) {
+            Some(before) => keys.get(before).copied().flatten()?,
+            None => input_key,
+        };
+        let sides = sides.as_flattened().iter().flat_map(|n| n.to_le_bytes());
+        let sides: Vec<u8> = sides.collect();
+        Some(crate::cache::folded(b"opinput/", key, &sides))
+    };
     let mut late_streams: Vec<(u32, lumit_core::fx::points::PointsStream)> = Vec::new();
-    if let Some((store, _)) = cache {
+    if let Some((store, _)) = active_cache {
         let mut store = store.borrow_mut();
         for i in (0..held_limit).rev() {
             let Some(key) = keys.get(i).copied().flatten() else {
@@ -876,6 +859,18 @@ pub fn run_ops(
                 break;
             }
         }
+    }
+    start = start.max(side.from);
+    if start == 0 && held_limit != 0 {
+        if let Some(held) = side.auxiliary.and_then(|picture| picture.held()) {
+            w = held.width();
+            h = held.height();
+            tex = held;
+            start = 1;
+        }
+    }
+    if start == 0 && moved_by != [0, 0] {
+        tex = lumit_gpu::fx::fit_centred(ctx, tex, w, h);
     }
     // Whether the pictures this walk makes are going into the cache. One that
     // is filed is read again on a later frame, so it is never handed back to
@@ -999,7 +994,7 @@ pub fn run_ops(
         // one the builder had to leave.
         let late_input = schedule.filter(|s| !s.late.is_empty()).and_then(|s| {
             let mut filled = s.clone();
-            let mut any = false;
+            let mut joined: Vec<usize> = Vec::new();
             for (entry, slot) in &s.late {
                 let Some((_, stream)) = late_streams.iter().find(|(k, _)| k == slot) else {
                     continue;
@@ -1008,7 +1003,12 @@ pub fn run_ops(
                 if filled.input.len() <= entry {
                     filled.input.resize(entry + 1, Default::default());
                 }
-                filled.input[entry] = stream.clone();
+                let n = joined.iter().filter(|e| **e == entry).count() as u64;
+                filled.input[entry].join(stream, n);
+                joined.push(entry);
+            }
+            joined.dedup();
+            for &entry in &joined {
                 // The drivers wired into this consumer's rows,
                 // which could not see the stream until now.
                 if let (0, Some(drive)) = (entry, &s.late_drive) {
@@ -1019,9 +1019,8 @@ pub fn run_ops(
                 if s.grow != [0, 0] {
                     filled.input[entry].projection = s.projection.unwrap_or_default();
                 }
-                any = true;
             }
-            any.then_some(filled)
+            (!joined.is_empty()).then_some(filled)
         });
         let schedule = late_input.as_ref().or(schedule);
         let asks = schedule.map(|s| s.grow).filter(|g| *g != [0, 0]);
@@ -1049,8 +1048,10 @@ pub fn run_ops(
         // may want a layer input *and* something else: Motion blur reads a
         // whole flow field and a Motion vectors layer, and a variant per pair
         // is the combinatorial seam the matte was kept out of.
+        let mut layer_name = None;
         let layer_input = if lumit_core::fx::moments::takes_layer_pictures(resolved.def) {
             let slot = layer_inputs.get(dof_i);
+            layer_name = side.names.get(dof_i).copied().flatten();
             dof_i += 1;
             slot
         } else {
@@ -1097,18 +1098,26 @@ pub fn run_ops(
             // `roto_i`, `graph_i` and `plane_i` were advanced above with the other per-op
             // slot reads, so nothing more is owed here.
             if let Some(into) = timings.as_mut() {
-                into.push(0.0);
+                into.held();
             }
             // What a held op spread or grew into is in its picture; later ops are that far in.
-            let [across, down] =
-                spread_room(resolved.def, resolved.params, spread_w, spread_h, moved);
-            let slid = places_moved(resolved.def.schema(), resolved.params, moved);
+            let [across, down] = spread_room(
+                resolved.def,
+                resolved.params,
+                spread_w,
+                spread_h,
+                moved,
+                tiled,
+                laid,
+            );
+            let slid = places_moved(resolved.def, resolved.params, moved);
             let [gw, gh] = resolved.def.grows(
                 lumit_core::fx::params::Params::new(&slid),
                 spread_w,
                 spread_h,
             );
             moved = [moved[0] + across + gw / 2, moved[1] + down + gh / 2];
+            tiled = [tiled[0] + gw / 2, tiled[1] + gh / 2];
             spread_w += across * 2 + gw;
             spread_h += down * 2 + gh;
             // A picture held from inside a run was made with its room.
@@ -1130,12 +1139,12 @@ pub fn run_ops(
                 unroomed = Some((w, h));
                 w = w.saturating_add(across.saturating_mul(2));
                 h = h.saturating_add(down.saturating_mul(2));
-                tex = lumit_gpu::fx::fit_centred(ctx, tex, w, h);
+                tex = combine::resize(ctx, tex, w, h, &mut spent);
             }
             (None, Some(before)) => {
                 unroomed = None;
                 (w, h) = before;
-                tex = lumit_gpu::fx::fit_centred(ctx, tex, w, h);
+                tex = combine::resize(ctx, tex, w, h, &mut spent);
             }
             _ => {}
         }
@@ -1144,11 +1153,18 @@ pub fn run_ops(
         // is grown the way Tile grows it, so the ops after it run on the wider
         // one and the composite places it by its centre. Zero for every other
         // op, and nothing happens.
-        let [across, down] = spread_room(resolved.def, resolved.params, w, h, moved);
+        let [across, down] = match most.filter(|_| i + 1 == ops.len()) {
+            Some([0, 0]) => [0, 0],
+            Some(most) => {
+                let room = spread_room(resolved.def, resolved.params, w, h, moved, tiled, laid);
+                [0, 1].map(|k| room[k].min((most[k] + inset[k]).saturating_sub(moved[k])))
+            }
+            None => spread_room(resolved.def, resolved.params, w, h, moved, tiled, laid),
+        };
         if [across, down] != [0, 0] {
             w += across * 2;
             h += down * 2;
-            tex = lumit_gpu::fx::fit_centred(ctx, tex, w, h);
+            tex = combine::resize(ctx, tex, w, h, &mut spent);
             moved = [moved[0] + across, moved[1] + down];
             spread_w += across * 2;
             spread_h += down * 2;
@@ -1166,22 +1182,17 @@ pub fn run_ops(
             .max(1e-6);
         let inset = [moved[0] as f32 / px_scale, moved[1] as f32 / px_scale];
         let moved_schedule = schedule.filter(|_| moved != [0, 0]).map(|s| {
-            let slid = |p: lumit_core::fx::points::Projection| {
-                let [mut x, mut y, w] = p.m;
-                for ((x, y), w) in x.iter_mut().zip(y.iter_mut()).zip(w) {
-                    *x += inset[0] * w;
-                    *y += inset[1] * w;
-                }
-                lumit_core::fx::points::Projection { m: [x, y, w] }
-            };
             let mut s = s.clone();
-            s.projection = Some(slid(s.projection.unwrap_or_default()));
+            if !crate::realise::scene::placed_in_scene(&resolved) {
+                s.projection = Some(s.projection.unwrap_or_default().moved_by(inset));
+            }
             for stream in &mut s.input {
-                stream.projection = slid(stream.projection);
+                stream.projection = stream.projection.moved_by(inset);
             }
             s
         });
-        let moved_paths: Vec<lumit_core::mask::MaskPolyline> = if moved == [0, 0] {
+        let still = moved == [0, 0] || slot.is_some() && !slides(resolved.def, false);
+        let moved_paths: Vec<lumit_core::mask::MaskPolyline> = if still {
             Vec::new()
         } else {
             mask_paths_of_op
@@ -1196,16 +1207,18 @@ pub fn run_ops(
                 })
                 .collect()
         };
-        let mask_paths_of_op = if moved == [0, 0] {
+        let mask_paths_of_op = if still {
             mask_paths_of_op
         } else {
             &moved_paths[..]
         };
         // A points op's places are read through the camera, which has moved.
-        let own_places = slot.is_none() || resolved.def.schema().match_name == "audio_spectrum";
-        let moved_places = (moved != [0, 0] && own_places).then(|| {
-            let mut entries = places_moved(resolved.def.schema(), resolved.params, moved);
-            framed_in(resolved.def.schema(), &mut entries, moved, w, h);
+        let (by, flat) = lines_in(&resolved, slot.is_none(), moved, unroomed, (w, h));
+        let placed_in = by != [0, 0] || lean != [0, 0];
+        let moved_places = (placed_in && slides(resolved.def, flat)).then(|| {
+            let mut entries = places_moved(resolved.def, resolved.params, by);
+            let frame = frame_of(resolved.def.schema(), by, tiled, (w, h), laid);
+            framed_in(&mut entries, frame);
             entries
         });
         let op_params = moved_places.as_ref().map_or(resolved.params, |entries| {
@@ -1218,6 +1231,11 @@ pub fn run_ops(
         // it.
         tex = run.begin(ctx, ops, i, tex, w, h, &mut spent);
         let given = tex.clone();
+        if own_at == Some(i) {
+            spent.take_if(|spent| *spent == tex);
+            own = Some(tex.clone());
+            own_name = input_name(i, [stamps.into(), [w, h], moved]);
+        }
         // Only a bound matte costs anything: the input texture is held (a
         // cheap handle clone) so the dissolve below has something to lerp
         // back towards, and nothing at all happens when the row is unset.
@@ -1272,17 +1290,14 @@ pub fn run_ops(
         // Rebound only when an op grows the raster, so that the dissolve
         // below reads a matte the same size as the picture it is dissolving.
         let mut grown_matte: Option<Tex> = None;
-        // Only a *profiled* render reads a clock here, and it reads it either
-        // side of a fence — see crate::profile on why an unfenced span would
-        // time the paperwork rather than the work. One reading per op, whether
-        // or not it draws, so the timings stay 1:1 with the resolve's own id
-        // list (`resolve_stack_temporal_named`).
-        let started = timings.as_ref().map(|_| web_time::Instant::now());
+        let started = timings.as_ref().map(|t| t.begin_effect(ctx));
+        let gpu_span = ctx.trace_span(schema.match_name);
         // The parameters come out of the stack's arena and the kernel out of
         // the GPU table, looked up by the effect's own name. An op with no
         // table entry (an orchestration-only effect) passes the texture through
         // — the convention a missing LUT or flow field already uses, never a
         // fault (engine crates do not panic, 14-ENGINEERING-RULES §4).
+        let mut lent: Option<Tex> = None;
         if let Some(gpu) = gpu.filter(|_| !run.layers()) {
             // The Blend row: anything but Normal runs the kernel at
             // Mix 100 and applies the blend and the Mix itself, afterwards and
@@ -1302,17 +1317,30 @@ pub fn run_ops(
             // stamped keeps the size it was made at, or every stamp would
             // show it shrunk into the wider raster. One that is read under
             // the points is read in place, and takes the room with the rest.
-            let (lw, lh) = match unroomed {
+            let stamped = (moved_by != [0, 0] && schedule.is_some()).then_some(stamps);
+            let (lw, lh) = match unroomed.or(stamped) {
                 Some(before) if !resolved.def.points_need_picture(params) => before,
                 _ => (w, h),
             };
             let fitted = |l: &LayerInput, size: Option<[f32; 2]>| {
+                let part = match l {
+                    LayerInput::Part(_, part) => Some(part.fitted(lw, lh)),
+                    _ => None,
+                };
                 l.texture(&tex).cloned().map(|t| LayerPicture {
-                    tex: lumit_gpu::fx::fit_centred(ctx, t, lw, lh),
+                    tex: match part {
+                        Some(_) => t,
+                        None => lumit_gpu::fx::fit_centred(ctx, t, lw, lh),
+                    },
+                    part,
                     size,
                     depth: matches!(l, LayerInput::Depth(..)),
                     scene: match l {
                         LayerInput::Depth(_, scene) => scene.clone(),
+                        _ => None,
+                    },
+                    name: match l {
+                        LayerInput::Named(_, name) => Some(*name),
                         _ => None,
                     },
                 })
@@ -1329,13 +1357,39 @@ pub fn run_ops(
                 _ => None,
             };
             let layer_input = late.as_ref().or(layer_input);
-            let layer_pictures: Vec<Option<LayerPicture>> = match layer_input {
+            let mut layer_pictures: Vec<Option<LayerPicture>> = match layer_input {
                 Some(LayerInput::Several(list)) => {
                     list.iter().map(|(l, size)| fitted(l, *size)).collect()
                 }
-                Some(l) => vec![fitted(l, None)],
+                Some(l) => {
+                    let named = |p: LayerPicture| LayerPicture {
+                        name: layer_name.or(p.name),
+                        ..p
+                    };
+                    vec![fitted(l, None).map(named)]
+                }
                 None => Vec::new(),
             };
+            if let Some(slot) = crate::sim::maps::own_slot(&resolved)
+                .and_then(|k| layer_pictures.get_mut(k))
+                .filter(|slot| slot.is_none())
+            {
+                let picture = LayerInput::Texture(own.clone().unwrap_or_else(|| tex.clone()));
+                let name = match own {
+                    Some(_) => own_name,
+                    None => input_name(i, [stamps.into(), [w, h], moved]),
+                };
+                *slot = fitted(&picture, None).map(|p| LayerPicture { name, ..p });
+            }
+            let flows = matches!(gpu.aux(), AuxKind::FlowField | AuxKind::FlowFields);
+            let grown = |list: &[(i32, Tex)]| -> Vec<(i32, Tex)> {
+                let fit = |t: &Tex| lumit_gpu::fx::fit_centred(ctx, t.clone(), w, h);
+                list.iter().map(|(o, t)| (*o, fit(t))).collect()
+            };
+            let room = (flows && (w, h) != stamps).then(|| (grown(neighbours), grown(flow_fields)));
+            let (neighbours, flow_fields) = room
+                .as_ref()
+                .map_or((neighbours, flow_fields), |(n, f)| (&n[..], &f[..]));
             let data = match gpu.aux() {
                 AuxKind::None => AuxData::None,
                 AuxKind::Lut => {
@@ -1377,7 +1431,8 @@ pub fn run_ops(
                 schedule,
                 resolved.instance,
                 resolved.lt,
-            );
+            )
+            .from_corner(ops.laid().corner);
             // Asked before the op draws, because its points are read off the
             // picture it is handed.
             if let Some(slot) = slot.filter(|s| late_wanted.contains(s)) {
@@ -1385,7 +1440,9 @@ pub fn run_ops(
                     late_streams.push((slot, stream));
                 }
             }
-            tex = gpu.run(fx, ctx, &tex, w, h, params, aux);
+            tex = crate::gpufx_headroom::run(gpu, fx, ctx, &tex, [across, down], w, h, params, aux);
+            let mut pictures = layer_pictures.into_iter().flatten().map(|p| p.tex);
+            lent = pictures.find(|p| *p == tex);
             // A raster grown about its middle. The passes below and every op
             // after this one read texel by texel, so what they compare against
             // (the Blend row's input, the generic matte's input, the matte) is
@@ -1394,7 +1451,10 @@ pub fn run_ops(
             // already matches, so the ordinary path is byte for byte what it was.
             if tex.width() != w || tex.height() != h {
                 let (gw, gh) = (tex.width().max(w) - w, tex.height().max(h) - h);
-                moved = [moved[0] + gw / 2, moved[1] + gh / 2];
+                if !crate::realise::scene::is_scene_op(&resolved) {
+                    moved = [moved[0] + gw / 2, moved[1] + gh / 2];
+                    tiled = [tiled[0] + gw / 2, tiled[1] + gh / 2];
+                }
                 (spread_w, spread_h) = (spread_w + gw, spread_h + gh);
                 (w, h) = (tex.width(), tex.height());
                 blend_input = blend_input.map(|t| lumit_gpu::fx::fit_centred(ctx, t, w, h));
@@ -1428,7 +1488,7 @@ pub fn run_ops(
                 .clamp(0.0, 1.0);
             let seam = mode != 0 || mix < 1.0;
             let input = seam.then(|| tex.clone());
-            let out = run(tex, w, h);
+            let out = run(tex, framed::within(moved, (w, h), lean));
             tex = match input {
                 Some(input) => fx.blend_mix(ctx, &input, &out, w, h, mode, mix),
                 None => out,
@@ -1458,19 +1518,7 @@ pub fn run_ops(
                 .choice(lumit_core::fx::effects::roto_brush::MODE_ID, 0)
                 == 1;
             tex = if view == 1 {
-                fx.set_matte(
-                    ctx,
-                    &plane,
-                    w,
-                    h,
-                    None,
-                    &lumit_gpu::fx::utility::SetMatteOp {
-                        channel: 0,
-                        combine: false,
-                        invert,
-                        mix: 1.0,
-                    },
-                )
+                fx.matte_prepare(ctx, &plane, w, h, 0, invert)
             } else {
                 fx.set_matte(
                     ctx,
@@ -1599,7 +1647,8 @@ pub fn run_ops(
         // costs nothing either: the next walk hits one op earlier and re-runs
         // a pass that draws nothing.
         let named = named.filter(|_| wanted.get(i).copied().unwrap_or(false));
-        if let (Some(key), true, true) = (named, filing, tex != given) {
+        let made_here = tex != given && lent.as_ref() != Some(&tex);
+        if let (Some(key), true, true) = (named, filing, made_here) {
             let bytes = intermediate_bytes(tex.width(), tex.height());
             if bytes <= room {
                 // Make room the way the store would, from the front: this
@@ -1618,6 +1667,7 @@ pub fn run_ops(
                     // holds right now.
                     if dropped != tex
                         && !kept.iter().any(|(_, k)| *k == dropped)
+                        && own.as_ref() != Some(&dropped)
                         && !run.holds(&dropped)
                     {
                         ctx.recycle(dropped);
@@ -1634,7 +1684,11 @@ pub fn run_ops(
         // is ever offered: never the layer's source, never one the cache gave us
         // or is about to take, and never one an op passed straight through.
         let done_with = spent.take();
-        if !queueing && tex != given && !keep {
+        if !queueing
+            && made_here
+            && !keep
+            && !(i == 0 && side.auxiliary.is_some_and(|p| p.keep(ctx, &tex)))
+        {
             spent = Some(tex.clone());
         }
         if let Some(done_with) = done_with {
@@ -1643,15 +1697,11 @@ pub fn run_ops(
             }
         }
 
+        drop(gpu_span);
         if let (Some(started), Some(into)) = (started, timings.as_mut()) {
-            // Same reason as the per-layer fence in `realise`: a frame's
-            // commands are batched, and timing a queue that has not been
-            // handed over would measure nothing. A measured frame gives the
-            // batching up, effect by effect.
-            ctx.flush();
-            ctx.device.poll(wgpu::Maintain::Wait);
-            into.push(started.elapsed().as_secs_f32() * 1000.0);
-        } else if ctx.unified_memory || ctx.vram_pressure() == lumit_budget::Pressure::Full {
+            into.end_effect(ctx, started);
+        }
+        if ctx.flush_is_due() || ctx.vram_pressure() == lumit_budget::Pressure::Full {
             // **Submission lifetime** (issue #132 finding 15). Handing a
             // texture back to the frame's pool is an engine-side promise; the
             // driver only stops holding what a recorded command still refers to
@@ -1661,8 +1711,7 @@ pub fn run_ops(
             // already full is the difference between finishing and not.
             //
             // So a frame at the ceiling gives its batching up, effect by
-            // effect — the same trade a measured frame makes above, and the
-            // same one the lens flare makes between its own batches. It costs
+            // effect — the same trade the lens flare makes between its own batches. It costs
             // round trips, which is a cost paid in time; it bounds what the
             // driver holds, which is the thing that has run out. **The picture
             // is identical either way**: submission order is the recording
@@ -1676,11 +1725,11 @@ pub fn run_ops(
         store.runs += ops.len().saturating_sub(start) as u64;
         // A frame asked to stop may hold a picture drawn short, such as a
         // trail that stopped walking, so nothing of it is filed.
-        if store.files()
-            && fx.flare_substitutions() == subs_before
+        let whole = fx.flare_substitutions() == subs_before
             && crate::gpufx::ofx::missed() == missed_before
-            && !crate::cancel::requested()
-        {
+            && ctx.frames_undrawable() == refused_before
+            && !crate::cancel::requested();
+        if store.files() && whole {
             for (key, out) in made {
                 // The picture leaves the frame that made it and joins the
                 // store, and its charge goes with it: the frame puts it down,
@@ -1699,242 +1748,7 @@ pub fn run_ops(
     tex
 }
 
-/// The content name of each op's output: `keys[k]` covers the input,
-/// the raster, the flare substitution count and ops `0..=k`, with
-/// each op's parameters and the identity of whatever rides beside it. `None`
-/// from the first op that binds a picture nobody named — another layer (a
-/// plate or a matte texture), neighbour frames, the flow field, a carriage
-/// a background analysis filed through to the end: the v1 rule is that such
-/// an op breaks the chain rather than being named by a guess.
-/// [`LayerInput::ThisLayer`] and [`LayerInput::Absent`] are functions of the
-/// chain itself, so they do not break it.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn op_keys(
-    input_key: u128,
-    w: u32,
-    h_px: u32,
-    flare_substitutions: u64,
-    ops: &lumit_core::fx::params::ResolvedStack,
-    // An op that takes neighbours and is handed none, as a Stabilise that
-    // does not fill is, reads nothing beyond its bag.
-    has_neighbours: bool,
-    tables: &[Option<ColourTable>],
-    layer_inputs: &[LayerInput],
-    flare_lens: &[Option<(u64, String)>],
-    mattes: &[LayerInput],
-    mask_paths: &[lumit_core::mask::MaskPolyline],
-    points_schedules: &[lumit_core::fx::points::PointsSchedule],
-    side: &Side<'_>,
-) -> Vec<Option<u128>> {
-    let mut h = blake3::Hasher::new();
-    h.update(b"fxcache/1/");
-    h.update(&input_key.to_le_bytes());
-    h.update(&w.to_le_bytes());
-    h.update(&h_px.to_le_bytes());
-    h.update(&flare_substitutions.to_le_bytes());
-    let (mut lut_i, mut dof_i, mut flare_i, mut matte_i, mut path_i) = (0, 0, 0, 0, 0);
-    let mut sched_i = 0usize;
-    let (mut roto_i, mut plane_i) = (0usize, 0usize);
-    let mut broken = false;
-    ops.iter()
-        .map(|resolved| {
-            let schema = resolved.def.schema();
-            broken |= crate::realise::scene::is_scene_op(&resolved);
-            op_clock::feed(&resolved, &mut h);
-            for _ in 0..schema.mask_path_count() {
-                if let Some(p) = mask_paths.get(path_i) {
-                    h.update(&[u8::from(p.closed)]);
-                    h.update(&p.feather.to_le_bytes());
-                    h.update(&p.expansion.to_le_bytes());
-                    for pt in &p.points {
-                        h.update(&pt[0].to_le_bytes());
-                        h.update(&pt[1].to_le_bytes());
-                    }
-                }
-                path_i += 1;
-            }
-            // The schedule names this op's output as surely as its parameters
-            // do: it carries the layer's clock and the whole history of the
-            // Emit rate track, neither of which is in the bag `feed_hash`
-            // walked. Without it a scrub would be answered from the cache with
-            // the previous frame's particles.
-            if lumit_core::fx::points::wants_carriage_of(resolved.def) {
-                if let Some(sched) = points_schedules.get(sched_i) {
-                    h.update(&sched.t.to_le_bytes());
-                    h.update(&sched.schedule.dt().to_le_bytes());
-                    h.update(&sched.schedule.first_frame().to_le_bytes());
-                    h.update(&sched.schedule.first_birth().to_le_bytes());
-                    for n in sched.schedule.counts() {
-                        h.update(&n.to_le_bytes());
-                    }
-                    // And the camera it draws its third axis through,
-                    // for exactly the same reason: move the comp's camera and
-                    // this op's picture moves, while nothing `feed_hash`
-                    // walked has changed at all.
-                    h.update(&[u8::from(sched.projection.is_some())]);
-                    // Trails draw every frame before this one, which the bag
-                    // does not name.
-                    if let Some(trails) = &sched.trails {
-                        h.update(&trails.key);
-                    }
-                    // A walked stream is the whole walk from the in point,
-                    // which the bag does not name either, so it is named by
-                    // what it came to.
-                    if let Some(s) = &sched.stepped {
-                        let numbers = s.position.iter().chain(&s.speed).flatten();
-                        let numbers = numbers.chain(s.colour.iter().flatten());
-                        for v in numbers.chain(&s.size).chain(&s.rotation) {
-                            h.update(&v.to_le_bytes());
-                        }
-                        for id in &s.id {
-                            h.update(&id.to_le_bytes());
-                        }
-                    }
-                    // **And the wire**. The stream itself is not hashed
-                    // and must not be — it is a pure function of the producer's
-                    // bag, the time and the camera, and the producer sits
-                    // strictly earlier in this stack, so it is already
-                    // inside this op's cumulative key. What is *not* is which
-                    // producer the wire names, or whether one is drawn at all:
-                    // cut the wire and nothing in the consumer's own bag moves.
-                    h.update(&sched.input_from.unwrap_or(u32::MAX).to_le_bytes());
-                    for from in &sched.ports_from {
-                        h.update(&from.to_le_bytes());
-                    }
-                    h.update(&(sched.input.len() as u32).to_le_bytes());
-                    broken |= sched.late_drive.is_some();
-                    named::columns(&sched.input, &mut h);
-                    // The Text layer two of the family read is another
-                    // layer's words, which nothing above has named.
-                    for g in &sched.text {
-                        for v in [g.origin, g.end, g.up].as_flattened() {
-                            h.update(&v.to_le_bytes());
-                        }
-                        h.update(&g.word.to_le_bytes());
-                        h.update(&g.line.to_le_bytes());
-                    }
-                    if let Some(label) = &sched.label {
-                        h.update(&serde_json::to_vec(label).unwrap_or_default());
-                    }
-                    // A Clone deformer's outlines are other layers' art.
-                    let mut outline = |contours: &[Vec<[f32; 2]>], extra: [f32; 2]| {
-                        for v in extra {
-                            h.update(&v.to_le_bytes());
-                        }
-                        for contour in contours {
-                            h.update(&(contour.len() as u32).to_le_bytes());
-                            for v in contour.as_flattened() {
-                                h.update(&v.to_le_bytes());
-                            }
-                        }
-                    };
-                    for copy in sched.clone_shapes.iter().flat_map(|s| &s.copies) {
-                        outline(&copy.contours, [copy.opacity; 2]);
-                    }
-                    if let Some(b) = &sched.boolean_shape {
-                        outline(&b.own, b.size);
-                        outline(&b.placed, [0.0; 2]);
-                    }
-                    for row in sched.projection.unwrap_or_default().m {
-                        for v in row {
-                            h.update(&v.to_le_bytes());
-                        }
-                    }
-                }
-                sched_i += 1;
-            }
-            if schema.matte.param().is_some() {
-                if let Some(matte) = mattes.get(matte_i) {
-                    broken |= matte.binds_a_picture();
-                    matte.feed(&mut h);
-                }
-                matte_i += 1;
-            }
-            // The layer-input list moved onto the schema's own predicate when
-            // Motion blur gained its Motion vectors row: an op
-            // may take a layer input beside any other aux, so it is no longer
-            // an AuxKind. A bound plate is a picture nobody named - it breaks
-            // the chain exactly as a bound matte does.
-            if lumit_core::fx::moments::takes_layer_pictures(resolved.def) {
-                if let Some(input) = layer_inputs.get(dof_i) {
-                    broken |= input.binds_a_picture();
-                    input.feed(&mut h);
-                }
-                dof_i += 1;
-            }
-            // A node graph's picture is not in this op's bag at all: it is a
-            // whole other comp, with its own boxes and its own footage. It
-            // breaks the chain for the same reason a bound plate does - an
-            // output that depends on a picture nobody named must not be filed
-            // under a name that omits it.
-            if schema.match_name == lumit_core::comp_graph::NODE_GRAPH {
-                broken = true;
-            }
-            // The two carriages that ride beside the bag, on the same
-            // predicates the walk counts them by. A matte a propagation filed
-            // and a plane an analysis filed are both pictures nobody named, and
-            // neither is the Analyse press that made them, so an output filed
-            // before a run landed would be handed back after it and the viewer
-            // would go on showing the unread picture. An empty slot names
-            // itself: with nothing bound the effect is a passthrough, which is
-            // exactly what the held output holds.
-            if schema.match_name == lumit_core::roto::ROTO_BRUSH {
-                if matches!(side.roto.get(roto_i), Some(Some(_))) {
-                    broken = true;
-                }
-                roto_i += 1;
-            }
-            if lumit_core::planes::task_of_name(schema.match_name).is_some() {
-                if matches!(side.planes.get(plane_i), Some(Some(_))) {
-                    broken = true;
-                }
-                plane_i += 1;
-            }
-            match crate::gpufx::gpu_effect(schema.match_name).map(|g| g.aux()) {
-                Some(AuxKind::Lut) => {
-                    match tables.get(lut_i) {
-                        Some(Some(ColourTable::Cube(lut))) => {
-                            h.update(lut.path.as_bytes());
-                            let mtime = lut
-                                .mtime
-                                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                                .map_or(0, |d| d.as_nanos());
-                            h.update(&mtime.to_le_bytes());
-                        }
-                        Some(Some(ColourTable::Ocio(o))) => {
-                            h.update(&o.identity.to_le_bytes());
-                        }
-                        _ => {}
-                    }
-                    lut_i += 1;
-                }
-                Some(AuxKind::LensFile) => {
-                    if let Some(Some((hash, _))) = flare_lens.get(flare_i) {
-                        h.update(&hash.to_le_bytes());
-                    }
-                    flare_i += 1;
-                }
-                // A plugin that failed passes its input through, which no
-                // name covers, so a plugin's op is never filed.
-                Some(AuxKind::Neighbours) => {
-                    let name = schema.match_name;
-                    broken |= has_neighbours
-                        || name.starts_with(lumit_core::fx::builtins::OFX_MATCH_PREFIX)
-                        || name.starts_with(lumit_core::fx::builtins::LFX_MATCH_PREFIX);
-                }
-                Some(AuxKind::FlowField) => broken = true,
-                Some(AuxKind::None) | None => {}
-                Some(_) => broken = true,
-            }
-            if broken {
-                return None;
-            }
-            let mut k = [0u8; 16];
-            k.copy_from_slice(&h.clone().finalize().as_bytes()[..16]);
-            Some(u128::from_le_bytes(k))
-        })
-        .collect()
-}
+pub(crate) mod keys;
 
 mod outer_style;
 #[cfg(test)]

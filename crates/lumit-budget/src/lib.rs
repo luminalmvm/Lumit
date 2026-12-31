@@ -1,43 +1,17 @@
 //! The resource governor's ledger: what the renderer is holding, and whether it
 //! may hold more (docs/13-PERFORMANCE-RULES.md §3).
 //!
-//! # In plain terms
-//!
-//! Every frame-sized thing the renderer makes — a decoded picture, an effect's
-//! intermediate, a shutter sample, a mask, a flow field — is tens or hundreds of
-//! megabytes, and until now each was allocated on its own judgement. Individually
-//! every one of them is reasonable. Together they are however many the project
-//! happens to ask for, and a project is a file: a comp at 8K with forty effects
-//! and a thirty-two-sample shutter is a thing somebody can build by accident on
-//! a Tuesday, and it is also a thing somebody can build on purpose.
-//!
-//! So there is one ledger, and everything frame-sized goes through it. Asking is
-//! `reserve`, which answers yes with a [`Reservation`] or no with a reason. The
-//! reservation is the memory: holding it is what makes the memory yours, dropping
-//! it is what gives it back, and there is no way to give it back twice or to
-//! forget. That is the whole mechanism.
-//!
 //! # The two things it is not
 //!
 //! **It is not an allocator.** It counts; it does not hand out bytes. A caller
 //! reserves and then allocates, and the ledger's honesty depends on the two
-//! agreeing — which is why `reserve_raster` exists, so the number reserved is
-//! computed by the same checked multiplication the allocation uses rather than
-//! by a second one that might round differently.
+//! agreeing.
 //!
 //! **It is not a promise that the memory exists.** A budget is a policy — 70% of
 //! the card, 60% of physical RAM — and the machine may still be short. What the
 //! ledger guarantees is that *Lumit* stops asking at its own ceiling rather than
 //! discovering the machine's, which is the difference between a calm refusal and
 //! a driver reset.
-//!
-//! # Why refusal is not the only answer
-//!
-//! A denied reservation is not usually a failure to report. It is the trigger
-//! for the degradation ladder (docs/13 §4): drop the preview tier, tile the
-//! frame, fall back to a CPU path. [`Ledger::pressure`] is what a caller reads to
-//! decide, and it is deliberately readable without reserving anything, so a
-//! kernel can trim its own work before it asks.
 //!
 //! # Thread role
 //!
@@ -51,8 +25,6 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
-
-use lumit_ingress::checked_raster_bytes;
 
 pub mod process;
 
@@ -88,21 +60,6 @@ pub enum BudgetError {
     /// free" tells somebody to lower the preview resolution.
     #[error("this needs {wanted} bytes of {} and {free} is free", tier.name())]
     Denied { tier: Tier, wanted: u64, free: u64 },
-
-    /// The sizes handed in did not multiply — a raster whose width times height
-    /// times depth does not fit in a `u64`, which is a number out of a file
-    /// rather than a picture.
-    #[error("the sizes do not make sense together")]
-    Overflow,
-}
-
-impl From<lumit_ingress::IngressError> for BudgetError {
-    fn from(_: lumit_ingress::IngressError) -> Self {
-        // Everything `checked_raster_bytes` can say is "these do not multiply";
-        // the byte and item ceilings are the reader's business, not the
-        // ledger's.
-        BudgetError::Overflow
-    }
 }
 
 /// What the ledger falls back to on a machine that **will not say** what it
@@ -115,11 +72,15 @@ impl From<lumit_ingress::IngressError> for BudgetError {
 /// the device. Two gigabytes of video memory is a 4K comp with a deep stack
 /// and room to spare, and is inside the smallest card anybody runs this on.
 /// Four gigabytes of system memory against the 16 GB reference machine is a
-/// quarter of it, beside a frame cache that has its own budget on top.
+/// quarter of it. A browser never answers and holds 4 GB in all, so less there.
 ///
 /// A machine that *does* answer never uses these: see [`budgets_for`].
 pub const DEFAULT_VRAM_BUDGET: u64 = 2 << 30;
-pub const DEFAULT_RAM_BUDGET: u64 = 4 << 30;
+pub const DEFAULT_RAM_BUDGET: u64 = if cfg!(target_arch = "wasm32") {
+    3 << 29
+} else {
+    4 << 30
+};
 
 /// The share of a reported pool the governor will spend, per docs/13 §3.
 ///
@@ -130,6 +91,13 @@ pub const DEFAULT_RAM_BUDGET: u64 = 4 << 30;
 #[must_use]
 pub fn vram_budget_for(reported_bytes: u64) -> u64 {
     reported_bytes.saturating_mul(70) / 100
+}
+
+#[must_use]
+pub fn preview_cache_limit(capacity: u64, free: u64, held: u64) -> u64 {
+    let reserve = capacity / 8;
+    let quantum = 64 << 20;
+    free.saturating_add(held).saturating_sub(reserve) / quantum * quantum
 }
 
 #[must_use]
@@ -153,16 +121,6 @@ pub const UNIFIED_CARD_FLOOR: u64 = 1 << 30;
 /// The pair of budgets a machine's own figures give, with the fallbacks applied
 /// where it would not answer (docs/13 §3).
 ///
-/// # In plain terms
-///
-/// Every reading the degradation ladder makes is a fraction of these two
-/// numbers, so getting them from the machine rather than from a constant is
-/// what makes the whole governor mean anything: a 24 GB card told it had 2 GB
-/// would declare itself full with 22 GB free and step down for no reason, and a
-/// 4 GB card told the same would hand out twice what it has and lose the
-/// device. One is merely slow; the other is the crash this is all here to
-/// prevent.
-///
 /// `reported_vram` and `physical_ram` are what the platform said, each **0**
 /// where it would not say — which is the honest answer a query gives rather
 /// than a guess, and the one case the fallbacks above exist for. Asking the
@@ -170,9 +128,7 @@ pub const UNIFIED_CARD_FLOOR: u64 = 1 << 30;
 /// adapter or a system call, and a crate whose whole content is arithmetic
 /// stays that way.
 ///
-/// `unified` means the card draws from system memory — every Apple Silicon Mac,
-/// any integrated adapter — where the two tiers are one pool, and spending 70%
-/// of it as well as 60% of it would be spending the same memory twice.
+/// `unified` means the card draws from system memory.
 #[must_use]
 pub fn budgets_for(reported_vram: u64, physical_ram: u64, unified: bool) -> (u64, u64) {
     let ram = ram_budget_for(physical_ram);
@@ -459,10 +415,6 @@ impl Ledger {
     /// dropped, or [`BudgetError::Denied`] naming what was wanted and what was
     /// free. A denial is the degradation ladder's trigger (docs/13 §4), not
     /// necessarily a failure to report.
-    ///
-    /// # Errors
-    ///
-    /// [`BudgetError::Denied`].
     pub fn reserve(self: &Arc<Self>, tier: Tier, bytes: u64) -> Result<Reservation, BudgetError> {
         self.meter(tier)
             .take(bytes)
@@ -472,30 +424,6 @@ impl Ledger {
             tier,
             bytes,
         })
-    }
-
-    /// [`Ledger::reserve`] for a raster, worked out by the same checked
-    /// multiplication the allocation will use.
-    ///
-    /// The pairing is the point: a caller that reserves `w * h * 4` and then
-    /// allocates `w * h * 8` has a ledger that lies, and a ledger that lies is
-    /// worse than none because it will confidently grant the frame that breaks
-    /// the machine.
-    ///
-    /// # Errors
-    ///
-    /// [`BudgetError::Overflow`] if the sizes do not multiply;
-    /// [`BudgetError::Denied`] if they do and there is no room.
-    pub fn reserve_raster(
-        self: &Arc<Self>,
-        tier: Tier,
-        width: u64,
-        height: u64,
-        channels: u64,
-        bytes_per_sample: u64,
-    ) -> Result<Reservation, BudgetError> {
-        let bytes = checked_raster_bytes(width, height, channels, bytes_per_sample)?;
-        self.reserve(tier, bytes)
     }
 
     /// Take `bytes` if they fit, and answer `None` rather than an error if they
@@ -543,7 +471,26 @@ impl Ledger {
 
     #[must_use]
     pub fn spare(&self, tier: Tier) -> u64 {
+        let kept_back = if self.meter(tier).shared() {
+            process::kept_back(tier)
+        } else {
+            0
+        };
+        self.spare_by_count(tier).saturating_sub(kept_back)
+    }
+
+    fn spare_by_count(&self, tier: Tier) -> u64 {
         (self.budget(tier).saturating_mul(85) / 100).saturating_sub(self.held(tier))
+    }
+
+    pub fn leave_caches(&self, tier: Tier, room: u64) {
+        if self.meter(tier).shared() {
+            let kept_back = match room {
+                0 => u64::MAX,
+                room => self.spare_by_count(tier).saturating_sub(room),
+            };
+            process::keep_back(tier, kept_back);
+        }
     }
 
     #[must_use]
@@ -575,11 +522,6 @@ impl Ledger {
     }
 
     /// How close to the ceiling this tier is, without reserving anything.
-    ///
-    /// Readable by a kernel that would rather trim its own work than be
-    /// refused — the particle system's cap rung is the first of those
-    /// (docs/13 §4 step 3). Deliberately cheap: two relaxed atomic loads, so
-    /// asking once per effect costs nothing measurable.
     #[must_use]
     pub fn pressure(&self, tier: Tier) -> Pressure {
         let (used, budget) = (self.held(tier), self.budget(tier));
@@ -598,12 +540,6 @@ impl Ledger {
         }
     }
 
-    /// Every number this ledger keeps, read in one go.
-    ///
-    /// For the status readout, which has to show all of them together or not at
-    /// all: "silent degradation is a bug" (docs/13 §4), and a reader that took
-    /// them one at a time would show a used figure from one moment against a
-    /// budget from another and could report an impossible state.
     #[must_use]
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
@@ -667,13 +603,6 @@ impl Pressure {
 
 /// Memory the ledger has granted, held until this is dropped.
 ///
-/// # In plain terms
-///
-/// This *is* the accounting. There is no "release" to call and no way to call it
-/// twice: the memory is given back when the value goes out of scope, including
-/// when that happens because something failed half way through, which is the
-/// case a hand-written release is always eventually missing.
-///
 /// Keep it beside the thing it paid for — in the same struct, in the same `Vec`
 /// — so that the two cannot be separated by a later edit. A reservation that
 /// outlives its allocation only makes the ledger pessimistic; one that dies
@@ -716,16 +645,23 @@ impl Reservation {
         if other.tier != self.tier {
             return Err(other);
         }
-        // Take the bytes across, then let `other` drop *empty*: a destructor
-        // giving back nought is a no-op, and dropping — rather than
-        // forgetting — is what releases its `Arc` on the ledger. `mem::forget`
-        // here leaked one strong count per fold, which is one per work texture
-        // per frame, and a ledger that could never be freed once its renderer
-        // was rebuilt.
+        // Take the bytes across, then let `other` drop *empty*: dropping —
+        // rather than forgetting — is what releases its `Arc` on the ledger.
         self.bytes = self.bytes.saturating_add(other.bytes);
         other.bytes = 0;
         drop(other);
         Ok(())
+    }
+
+    #[must_use]
+    pub fn split(&mut self, bytes: u64) -> Self {
+        let bytes = bytes.min(self.bytes);
+        self.bytes -= bytes;
+        Self {
+            ledger: Arc::clone(&self.ledger),
+            tier: self.tier,
+            bytes,
+        }
     }
 
     pub fn shrink_to(&mut self, bytes: u64) {
@@ -734,6 +670,15 @@ impl Reservation {
         };
         self.ledger.meter(self.tier).give_back(giving_back);
         self.bytes = bytes;
+    }
+
+    pub fn split_off(&mut self, bytes: u64) -> Option<Self> {
+        self.bytes = self.bytes.checked_sub(bytes)?;
+        Some(Self {
+            ledger: Arc::clone(&self.ledger),
+            tier: self.tier,
+            bytes,
+        })
     }
 }
 
@@ -745,12 +690,8 @@ impl Drop for Ledger {
             }
             process::unwant(meter.tier, meter.id());
         }
-        if self.exports.load(Ordering::Acquire) {
-            process::export(false);
-        }
-        for _ in 0..self.drawing.load(Ordering::Acquire) {
-            process::draw(false);
-        }
+        self.end_export();
+        self.stop_drawing();
     }
 }
 
@@ -843,20 +784,6 @@ mod tests {
             drop((one, two));
             assert_eq!(ledger.used(Tier::Vram), 0);
         }
-    }
-
-    #[test]
-    fn a_raster_is_reserved_by_the_arithmetic_that_will_allocate_it() {
-        let ledger = Ledger::with_budgets(1 << 30, 1 << 30);
-        let held = ledger.reserve_raster(Tier::Vram, 1920, 1080, 4, 2).unwrap();
-        assert_eq!(held.bytes(), 1920 * 1080 * 4 * 2);
-
-        assert_eq!(
-            ledger
-                .reserve_raster(Tier::Vram, u64::MAX, 2, 4, 4)
-                .unwrap_err(),
-            BudgetError::Overflow
-        );
     }
 
     #[test]

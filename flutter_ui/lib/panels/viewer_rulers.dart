@@ -25,6 +25,7 @@ import 'package:flutter/widgets.dart';
 
 import '../state/workspace.dart' show ViewerGuide;
 import '../widgets/controls.dart' show dragDevices;
+import '../widgets/drag_escape.dart';
 
 /// How deep a ruler strip is. Two rows of a 9px label with room to breathe, and
 /// the same 18 the Viewer's own pickers stand at (docs/07 §2.2).
@@ -47,12 +48,11 @@ const double viewerRulerLabelGap = 64;
 /// labelled ticks at least [viewerRulerLabelGap] apart on screen — measured in
 /// *pixels*, so the magnification is the precision control, exactly as it is
 /// for the Timeline's magnet.
-double viewerRulerStep(double viewScale,
-    {double minGapPx = viewerRulerLabelGap}) {
+double viewerRulerStep(double viewScale) {
   // A collapsed picture has no scale to divide by; 100 is a sane ruler for a
   // comp nobody can see, and nothing is drawn at that size anyway.
   if (!viewScale.isFinite || viewScale <= 0) return 100;
-  final wanted = minGapPx / viewScale;
+  final wanted = viewerRulerLabelGap / viewScale;
   if (!wanted.isFinite || wanted <= 0) return 100;
   final decade = math.pow(10, (math.log(wanted) / math.ln10).floor()).toDouble();
   for (final rung in const [1.0, 2.0, 5.0]) {
@@ -156,6 +156,20 @@ class _ViewerRulersState extends State<ViewerRulers> {
   /// session, and a session written per pointer sample is a file written sixty
   /// times a second.
   ({int? index, bool vertical, double at})? _drag;
+  final DragEscape _escape = DragEscape();
+
+  @override
+  void dispose() {
+    _escape.dispose();
+    super.dispose();
+  }
+
+  void _drop() => setState(() => _drag = null);
+
+  void _cancel() {
+    _escape.end();
+    _drop();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -245,8 +259,7 @@ class _ViewerRulersState extends State<ViewerRulers> {
               : (d) => _start(index, guide.vertical, d.globalPosition),
           onPanUpdate: widget.locked ? null : (d) => _move(d.globalPosition),
           onPanEnd: widget.locked ? null : (_) => _end(),
-          onPanCancel:
-              widget.locked ? null : () => setState(() => _drag = null),
+          onPanCancel: widget.locked ? null : _cancel,
         ),
       ),
     );
@@ -285,7 +298,7 @@ class _ViewerRulersState extends State<ViewerRulers> {
           onPanStart: (d) => _start(null, vertical, d.globalPosition),
           onPanUpdate: (d) => _move(d.globalPosition),
           onPanEnd: (_) => _end(),
-          onPanCancel: () => setState(() => _drag = null),
+          onPanCancel: _cancel,
         ),
       );
 
@@ -302,6 +315,7 @@ class _ViewerRulersState extends State<ViewerRulers> {
   }
 
   void _start(int? index, bool vertical, Offset global) {
+    _escape.begin(_drop);
     final at = _local(global);
     setState(() => _drag = (
           index: index,
@@ -332,13 +346,17 @@ class _ViewerRulersState extends State<ViewerRulers> {
   /// how a guide is deleted and how a drag started by accident costs nothing.
   void _end() {
     final drag = _drag;
-    setState(() => _drag = null);
+    _cancel();
     if (drag == null) return;
     final screen = viewerGuideScreen((at: drag.at, vertical: drag.vertical),
         picture: widget.picture, compSize: widget.compSize);
+    final band = widget.rulers ? viewerRulerBand : 0.0;
+    final stage = Offset.zero & (context.size ?? Size.infinite);
+    final seen = widget.picture.intersect(
+        Rect.fromLTRB(band, band, stage.right, stage.bottom));
     final inside = drag.vertical
-        ? screen >= widget.picture.left && screen <= widget.picture.right
-        : screen >= widget.picture.top && screen <= widget.picture.bottom;
+        ? screen >= seen.left && screen <= seen.right
+        : screen >= seen.top && screen <= seen.bottom;
     final out = [...widget.guides];
     if (drag.index == null) {
       if (!inside) return;

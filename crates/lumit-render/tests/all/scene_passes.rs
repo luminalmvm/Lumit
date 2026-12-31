@@ -165,6 +165,15 @@ fn part_ids_read_back_and_a_matte_keeps_its_part() {
         "lost parts leave the picture be"
     );
     let kept = matte(&mut r, &left.to_string());
+    let mut soloed = (project.0.clone(), project.1, project.2.clone());
+    soloed.2.switches.solo = true;
+    let e = effect(
+        "part_matte",
+        own,
+        &[("parts", EffectValue::Text(left.to_string()))],
+    );
+    let alone = drawn(&mut r, &soloed, vec![e], 0);
+    assert!(alone == kept, "soloed, it reads itself all the same");
     let whole = on_left.iter().filter(|&&k| kept[k * 4] == plain[k * 4]);
     assert!(
         whole.count() * 10 > on_left.len() * 8,
@@ -287,12 +296,31 @@ fn a_model_layer_hands_over_its_own_parts() {
     solid.effects = vec![effect("part_matte", own, &[("parts", text)])];
     hidden.id = own;
     doc.comp_mut(scene).unwrap().layers = vec![solid, hidden];
-    let cut_out = r.render_rgba(&Arc::new(doc), scene, 0, 1.0).unwrap().0;
+    let shown = Arc::new(doc.clone());
+    let cut_out = r.render_rgba(&shown, scene, 0, 1.0).unwrap().0;
     assert!(cut_out.chunks_exact(4).any(|p| p[0] > 16), "Left is kept");
     assert!(
         on_right.iter().all(|&k| cut_out[k * 4] == 0),
         "Right is cut"
     );
+
+    let comp = doc.comp(scene).unwrap().clone();
+    let asked = lumit_core::edits::Precompose {
+        layers: &[own],
+        name: String::new(),
+        leave_attributes: false,
+        adjust_duration: false,
+        group: None,
+        keep_group: true,
+        source_length: &|_| None,
+        source_size: &|_| None,
+    };
+    let (mut ops, _) = lumit_core::edits::precompose_ops(&doc, &comp, asked).unwrap();
+    lumit_render::passes::follow_link_copies(&doc, &comp, &mut ops);
+    let packed = lumit_core::ops::Op::Batch { ops };
+    lumit_core::ops::apply(&mut doc, &packed).unwrap();
+    let packed = r.render_rgba(&Arc::new(doc), scene, 0, 1.0).unwrap().0;
+    assert!(packed == cut_out, "the matte reads the model's copy");
 }
 
 /// A 2D layer cuts the 3D layers into groups, and the higher one covers the

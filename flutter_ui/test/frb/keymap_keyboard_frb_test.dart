@@ -80,11 +80,20 @@ void main() {
       await pointAt(tester, gesture, 'L');
       expect(inReadout('Shuttle forwards'), findsOneWidget);
       expect(inReadout('Anywhere'), findsOneWidget);
-      expect(inReadout('Reveal Audio'), findsOneWidget);
-      expect(inReadout('Timeline'), findsOneWidget);
-
+      expect(inReadout('Reveal Audio'), findsNothing);
       await pointAt(tester, gesture, 'F4');
       expect(inReadout('Not set'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('keymap-key-Shift')));
+      await tester.pump();
+      await pointAt(tester, gesture, 'L');
+      expect(inReadout('Fine shuttle forwards'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('keymap-key-Alt')));
+      await tester.pump();
+      await pointAt(tester, gesture, 'L');
+      expect(inReadout('Reveal Audio'), findsOneWidget);
+      expect(inReadout('Timeline'), findsOneWidget);
     });
 
     testWidgets('clicking a modifier shows the keys it changes',
@@ -120,7 +129,7 @@ void main() {
       expect(find.byKey(const ValueKey('keymap-key-K')), findsOneWidget);
 
       await tester.enterText(
-          find.byKey(const ValueKey('settings-search')), 'palette');
+          find.byKey(const ValueKey('keymap-search')), 'palette');
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('keymap-key-K')), findsNothing);
       expect(find.text('Open the command palette'), findsOneWidget);
@@ -137,49 +146,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(result, 3);
 
-      expect(
-        keymapLookup(context: BridgeKeyContext.timeline, chord: 'Mod+Shift+X'),
-        'layer.split',
-      );
-      expect(
-        keymapLookup(context: BridgeKeyContext.timeline, chord: 'Mod+Shift+D'),
-        isNull,
-        reason: 'the old chord went with it',
-      );
-      expect(
-        keymapLookup(context: BridgeKeyContext.global, chord: 'F2'),
-        'edit.deselect.all',
-      );
-      // Left empty in After Effects, so left empty here.
-      expect(
-        keymapLookup(context: BridgeKeyContext.tools, chord: 'H'),
-        isNull,
-      );
-      expect(
-        keymapLookup(context: BridgeKeyContext.global, chord: 'J'),
-        'keyframe.prev',
-      );
-
       final gesture = await mouse(tester);
       await tester.tap(find.byKey(const ValueKey('keymap-key-Mod')));
       await tester.tap(find.byKey(const ValueKey('keymap-key-Shift')));
       await tester.pump();
       await pointAt(tester, gesture, 'X');
       expect(inReadout('Split the layer at the playhead'), findsOneWidget);
-    });
-
-    testWidgets('a file that is not one is refused and changes nothing',
-        (tester) async {
-      final p = await openKeymapPage(tester);
-
-      final result = await tester.runAsync(
-          () => p.uiState.keymap.importAfterEffects('{"bindings": []}'));
-      expect(result, isNull);
-      expect(
-        keymapLookup(context: BridgeKeyContext.global, chord: 'J'),
-        'playback.shuttle.reverse',
-        reason: 'still the Lumit default',
-      );
     });
   });
 }

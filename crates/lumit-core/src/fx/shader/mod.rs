@@ -29,13 +29,15 @@
 //! text, validates it and builds the pipeline; this module is the half that
 //! works everywhere, and is where the refusals a person can act on are decided.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{OnceLock, RwLock};
 
+use super::effects::custom_shader::COMP_SCALE;
 use super::params::{ParamId, Params, Unit};
 use super::schema::{ParamKind, ParamSchema};
 
 pub mod compile;
+mod ending;
 pub mod graph;
 
 #[cfg(test)]
@@ -60,6 +62,10 @@ const SHADE_CALL: &str = "var c = shade(uv);";
 /// raster's size, and the same text is what keeps them the same to the bit:
 /// even a sum that comes out equal compiles to a picture a step apart.
 const OWN_PIXELS: &[(&str, &str)] = &[
+    (
+        "    let whole = vec2<f32>(textureDimensions(t));",
+        "    let whole = lumit_raster();",
+    ),
     (
         "    let f = uv * vec2<f32>(lumit.roi_size) + vec2<f32>(lumit.roi_offset) - vec2<f32>(0.5, 0.5);",
         "    let f = (uv * vec2<f32>(lumit.roi_size) + vec2<f32>(lumit.roi_offset)) * (vec2<f32>(textureDimensions(t)) / lumit_raster()) - vec2<f32>(0.5, 0.5);",
@@ -210,6 +216,7 @@ pub struct ShaderField {
     /// by any one of its terms. Empty is always. The panel greys the rows
     /// otherwise; the shader is not told.
     pub enabled_if: &'static [&'static [RowTerm]],
+    pub reads_input: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -265,6 +272,7 @@ fn n_u32(text: &str) -> Option<u32> {
 /// than a parse.
 #[derive(Debug)]
 pub struct ShaderProgram {
+    pub reads_time: bool,
     /// The 64-bit hash of the user's text **as the document holds it** — the
     /// pipeline cache's key, and the term the frame key folds (§2.4, §3.1).
     pub source_hash: u64,
@@ -359,7 +367,7 @@ impl std::fmt::Display for ShaderRefusal {
             ShaderRefusal::TooManyPrograms { limit } => write!(
                 f,
                 "this session has read {limit} different shaders, which is as many as Lumit \
-                 keeps; reopen the project to start again"
+                 keeps; restart Lumit to start again"
             ),
             ShaderRefusal::DuplicateId(id) => {
                 write!(f, "two parameters would both answer to `{id}`")
@@ -455,11 +463,6 @@ pub fn program_for(source: &str) -> Result<&'static ShaderProgram, ShaderRefusal
 }
 
 /// [`program_for`], against a cache and a ceiling the caller names.
-///
-/// Split out for the tests, and specifically so the ceiling can be reached
-/// without reaching the *real* one: the shipped cache is process-wide, and a
-/// test that filled it would leave every test scheduled after it unable to read
-/// a shader. A private cache with a ceiling of three exercises the same lines.
 pub(crate) fn program_in(
     cache: &ProgramCache,
     source: &str,
@@ -519,6 +522,23 @@ fn cache() -> &'static ProgramCache {
 #[must_use]
 pub fn program_by_hash(source_hash: u64) -> Option<&'static ShaderProgram> {
     cache().read().ok()?.get(&source_hash)?.clone().ok()
+}
+
+static STRUCK: RwLock<BTreeMap<u64, u32>> = RwLock::new(BTreeMap::new());
+
+pub fn strike(source_hash: u64) {
+    if let Ok(mut struck) = STRUCK.write() {
+        let strikes = struck.entry(source_hash).or_default();
+        *strikes += 1;
+        crate::fx::lfx::note_turned_off(*strikes == crate::fx::lfx::STRIKES_OFF);
+    }
+}
+
+#[must_use]
+pub fn switched_off(source_hash: u64) -> bool {
+    STRUCK.read().is_ok_and(|struck| {
+        (struck.get(&source_hash)).is_some_and(|n| *n >= crate::fx::lfx::STRIKES_OFF)
+    })
 }
 
 pub fn build(source: &str) -> Result<ShaderProgram, ShaderRefusal> {
@@ -626,8 +646,7 @@ fn build_with(source: &str, passes: &[&str]) -> Result<ShaderProgram, ShaderRefu
     let passes: Vec<(u64, String)> = passes
         .iter()
         .map(|name| {
-            let call = format!("var c = {name}(uv);");
-            let text = format!("{assembled}{}", epilogue.replace(SHADE_CALL, &call));
+            let text = format!("{assembled}{}", ending::of(&epilogue, name, passes));
             (hash64(text.as_bytes()), text)
         })
         .collect();
@@ -637,6 +656,9 @@ fn build_with(source: &str, passes: &[&str]) -> Result<ShaderProgram, ShaderRefu
     }
 
     Ok(ShaderProgram {
+        reads_time: code
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .any(|token| token == "time"),
         source_hash: hash64(source.as_bytes()),
         assembled,
         params: Box::leak(rows.into_boxed_slice()),
@@ -670,6 +692,7 @@ impl ShaderProgram {
     #[must_use]
     pub fn pack(&self, p: Params<'_>) -> Vec<u8> {
         let mut out = vec![0u8; self.params_size as usize];
+        let comp_scale = p.float(COMP_SCALE, 1.0).max(1e-6);
         for f in self.fields {
             let at = f.offset as usize;
             let mut put = |i: usize, bytes: [u8; 4]| {
@@ -678,9 +701,18 @@ impl ShaderProgram {
                 }
             };
             let id = |n: usize| ParamId::new(self.field_id(f, n));
+            let length = |n: usize| {
+                let v = p.float(id(n), f.default[n] as f32);
+                let scaled = f.params.get(n).is_some_and(|r| r.unit == Unit::Px);
+                if scaled && p.get(id(n)).is_some() {
+                    v / comp_scale
+                } else {
+                    v
+                }
+            };
             match f.ty {
                 WgslTy::F32 => {
-                    put(0, p.float(id(0), f.default[0] as f32).to_le_bytes());
+                    put(0, length(0).to_le_bytes());
                 }
                 WgslTy::I32 => {
                     put(0, p.int(id(0), f.default[0] as i32).to_le_bytes());
@@ -699,8 +731,8 @@ impl ShaderProgram {
                     put(0, v.to_le_bytes());
                 }
                 WgslTy::Vec2 => {
-                    put(0, p.float(id(0), f.default[0] as f32).to_le_bytes());
-                    put(1, p.float(id(1), f.default[1] as f32).to_le_bytes());
+                    put(0, length(0).to_le_bytes());
+                    put(1, length(1).to_le_bytes());
                 }
                 WgslTy::Vec4 => {
                     let d = [
@@ -718,6 +750,19 @@ impl ShaderProgram {
         out
     }
 
+    #[must_use]
+    pub fn reads_input(&self, p: Params<'_>) -> bool {
+        self.fields.iter().all(|f| {
+            let id = ParamId::new(self.field_id(f, 0));
+            let kind = f.params.first().map(|r| r.kind);
+            f.reads_input.is_none_or(|on| match kind {
+                Some(ParamKind::Choice { .. }) => p.choice(id, f.default[0] as u32) == on,
+                Some(ParamKind::Bool { .. }) => u32::from(p.bool(id, f.default[0] != 0.0)) == on,
+                _ => p.float(id, f.default[0] as f32) > on as f32,
+            })
+        })
+    }
+
     /// The id of a field's n-th row, falling back to the field's own name for a
     /// field whose annotation was skipped.
     fn field_id(&self, f: &ShaderField, n: usize) -> &str {
@@ -725,343 +770,8 @@ impl ShaderProgram {
     }
 }
 
-struct Decl {
-    kind: String,
-    name: String,
-    start: usize,
-    end: usize,
-    body: std::ops::Range<usize>,
-}
-
-/// Comments replaced by spaces, newlines kept — so scanning the result gives
-/// byte offsets into the original.
-fn blank_comments(source: &str) -> String {
-    let bytes = source.as_bytes();
-    let mut out = String::with_capacity(source.len());
-    let mut i = 0usize;
-    while i < bytes.len() {
-        let two = bytes.get(i..i + 2);
-        if two == Some(b"//") {
-            while i < bytes.len() && bytes.get(i) != Some(&b'\n') {
-                out.push(' ');
-                i += 1;
-            }
-        } else if two == Some(b"/*") {
-            let mut depth = 1usize;
-            out.push_str("  ");
-            i += 2;
-            while i < bytes.len() && depth > 0 {
-                match bytes.get(i..i + 2) {
-                    Some(b"/*") => {
-                        depth += 1;
-                        out.push_str("  ");
-                        i += 2;
-                    }
-                    Some(b"*/") => {
-                        depth -= 1;
-                        out.push_str("  ");
-                        i += 2;
-                    }
-                    _ => {
-                        let c = bytes.get(i).copied().unwrap_or(b' ');
-                        out.push(if c == b'\n' { '\n' } else { ' ' });
-                        i += 1;
-                    }
-                }
-            }
-        } else {
-            // Multi-byte characters are copied whole; a non-ASCII byte inside an
-            // identifier is naga's business, not the reader's.
-            let ch = source
-                .get(i..)
-                .and_then(|s| s.chars().next())
-                .unwrap_or(' ');
-            out.push(ch);
-            i += ch.len_utf8();
-        }
-    }
-    out
-}
-
-fn is_ident(c: char) -> bool {
-    c.is_ascii_alphanumeric() || c == '_'
-}
-
-/// Every declaration at module scope — brace depth nought — in `code`.
-///
-/// A hundred lines of nothing clever, and it must never panic: a malformed
-/// source is a source to refuse with a sentence, not a fault (docs/14 §4).
-fn module_scope_decls(code: &str) -> Vec<Decl> {
-    const KEYWORDS: &[&str] = &["fn", "var", "let", "const", "struct", "alias", "override"];
-    let chars: Vec<(usize, char)> = code.char_indices().collect();
-    let mut out = Vec::new();
-    let mut depth = 0i32;
-    let mut i = 0usize;
-    while i < chars.len() {
-        let (at, c) = chars[i];
-        match c {
-            '{' => {
-                depth += 1;
-                i += 1;
-                continue;
-            }
-            '}' => {
-                depth -= 1;
-                i += 1;
-                continue;
-            }
-            _ => {}
-        }
-        if depth != 0 || !is_ident(c) {
-            i += 1;
-            continue;
-        }
-        let start = i;
-        while i < chars.len() && is_ident(chars[i].1) {
-            i += 1;
-        }
-        let word: String = chars[start..i].iter().map(|(_, c)| *c).collect();
-        if !KEYWORDS.contains(&word.as_str()) {
-            continue;
-        }
-        // The declared name is the next identifier, past any `<…>` the
-        // declaration wears (`var<uniform> x`).
-        let mut j = i;
-        let mut angle = 0i32;
-        let mut name = String::new();
-        while j < chars.len() {
-            let ch = chars[j].1;
-            if ch == '<' {
-                angle += 1;
-            } else if ch == '>' {
-                angle -= 1;
-            } else if angle == 0 && is_ident(ch) {
-                let from = j;
-                while j < chars.len() && is_ident(chars[j].1) {
-                    j += 1;
-                }
-                name = chars[from..j].iter().map(|(_, c)| *c).collect();
-                break;
-            } else if angle == 0 && !ch.is_whitespace() {
-                break;
-            }
-            j += 1;
-        }
-        if name.is_empty() {
-            continue;
-        }
-        let mut body = 0usize..0usize;
-        let mut end = j;
-        if word == "struct" {
-            let mut k = j;
-            while k < chars.len() && chars[k].1 != '{' {
-                k += 1;
-            }
-            if k < chars.len() {
-                let open = chars[k].0 + 1;
-                let mut d = 1i32;
-                k += 1;
-                while k < chars.len() && d > 0 {
-                    match chars[k].1 {
-                        '{' => d += 1,
-                        '}' => d -= 1,
-                        _ => {}
-                    }
-                    k += 1;
-                }
-                let close = chars.get(k - 1).map_or(code.len(), |(o, _)| *o);
-                body = open..close.max(open);
-                // Swallow a trailing `;`, which WGSL allows after a struct.
-                let mut e = k;
-                while e < chars.len() && chars[e].1.is_whitespace() {
-                    e += 1;
-                }
-                if chars.get(e).map(|(_, c)| *c) == Some(';') {
-                    e += 1;
-                }
-                end = chars.get(e).map_or(code.len(), |(o, _)| *o);
-                i = k;
-            }
-        }
-        out.push(Decl {
-            kind: word,
-            name,
-            start: at,
-            end,
-            body,
-        });
-    }
-    out
-}
-
-struct Ann {
-    name: String,
-    args: Vec<String>,
-}
-
-fn annotations(doc: &str) -> (Vec<Ann>, String) {
-    let chars: Vec<char> = doc.chars().collect();
-    let mut anns = Vec::new();
-    let mut label = String::new();
-    let mut i = 0usize;
-    while i < chars.len() {
-        if chars[i] != '@' {
-            label.push(chars[i]);
-            i += 1;
-            continue;
-        }
-        let from = i + 1;
-        let mut j = from;
-        while j < chars.len() && is_ident(chars[j]) {
-            j += 1;
-        }
-        if j == from {
-            label.push('@');
-            i += 1;
-            continue;
-        }
-        let name: String = chars[from..j].iter().collect();
-        let mut args = Vec::new();
-        let mut k = j;
-        while k < chars.len() && chars[k] == ' ' {
-            k += 1;
-        }
-        if chars.get(k) == Some(&'(') {
-            let mut depth = 1i32;
-            let mut arg = String::new();
-            k += 1;
-            while k < chars.len() && depth > 0 {
-                let c = chars[k];
-                match c {
-                    '(' => {
-                        depth += 1;
-                        arg.push(c);
-                    }
-                    ')' => {
-                        depth -= 1;
-                        if depth > 0 {
-                            arg.push(c);
-                        }
-                    }
-                    ',' if depth == 1 => {
-                        args.push(arg.trim().trim_matches('"').to_owned());
-                        arg = String::new();
-                    }
-                    _ => arg.push(c),
-                }
-                k += 1;
-            }
-            if !arg.trim().is_empty() {
-                args.push(arg.trim().trim_matches('"').to_owned());
-            }
-            j = k;
-        }
-        anns.push(Ann { name, args });
-        i = j;
-    }
-    (anns, label.split_whitespace().collect::<Vec<_>>().join(" "))
-}
-
-pub(crate) fn humanise(name: &str) -> String {
-    let spaced = name.replace('_', " ");
-    let mut chars = spaced.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-        None => String::new(),
-    }
-}
-
-fn num(args: &[String], i: usize) -> Option<f64> {
-    args.get(i)?.trim().parse::<f64>().ok()
-}
-
-#[allow(clippy::type_complexity)]
-fn read_fields(body: &str) -> Result<(Vec<ShaderField>, Vec<String>), ShaderRefusal> {
-    let mut fields = Vec::new();
-    let mut notes = Vec::new();
-    let mut doc = String::new();
-    for line in body.lines() {
-        let t = line.trim();
-        if let Some(rest) = t.strip_prefix("///") {
-            doc.push(' ');
-            doc.push_str(rest);
-            continue;
-        }
-        if t.is_empty() || t.starts_with("//") {
-            continue;
-        }
-        let Some((name, ty_text)) = t.split_once(':') else {
-            doc.clear();
-            continue;
-        };
-        let name = name.trim();
-        if name.is_empty() || !name.chars().all(is_ident) {
-            doc.clear();
-            continue;
-        }
-        let ty_text = ty_text.trim().trim_end_matches(',').trim();
-        if ty_text.replace(char::is_whitespace, "") == "vec3<f32>" {
-            return Err(ShaderRefusal::Vec3Field(name.to_owned()));
-        }
-        let Some(ty) = WgslTy::parse(ty_text) else {
-            return Err(ShaderRefusal::UnknownType {
-                field: name.to_owned(),
-                ty: ty_text.to_owned(),
-            });
-        };
-        let (anns, label) = annotations(&doc);
-        doc.clear();
-        let label = if label.is_empty() {
-            humanise(name)
-        } else {
-            label
-        };
-        // A term that will not parse drops its whole rule, so the rows stay
-        // live rather than greyed for a typo.
-        let mut rules: Vec<&'static [RowTerm]> = Vec::new();
-        for ann in anns.iter().filter(|a| a.name == "enabled_if") {
-            match ann
-                .args
-                .iter()
-                .map(|a| RowTerm::parse(a))
-                .collect::<Option<Vec<_>>>()
-            {
-                Some(terms) if !terms.is_empty() => rules.push(Box::leak(terms.into_boxed_slice())),
-                _ => notes.push(format!(
-                    "`{name}`: `@enabled_if` takes input, !input, field=N or field!=N"
-                )),
-            }
-        }
-        let enabled_if: &'static [&'static [RowTerm]] = if rules.is_empty() {
-            &[]
-        } else {
-            Box::leak(rules.into_boxed_slice())
-        };
-        match derive_rows(name, ty, &anns, &label) {
-            Ok((params, default)) => fields.push(ShaderField {
-                name: leak(name),
-                ty,
-                offset: 0,
-                params: Box::leak(params.into_boxed_slice()),
-                default,
-                enabled_if,
-            }),
-            // A typo in a doc comment costs that row and nothing else (§2.2).
-            Err(why) => {
-                notes.push(format!("`{name}` was skipped: {why}"));
-                fields.push(ShaderField {
-                    name: leak(name),
-                    ty,
-                    offset: 0,
-                    params: &[],
-                    default: [0.0; 4],
-                    enabled_if,
-                });
-            }
-        }
-    }
-    Ok((fields, notes))
-}
+mod source;
+use source::{blank_comments, humanise, is_ident, module_scope_decls, num, read_fields, Ann};
 
 fn leak(text: &str) -> &'static str {
     Box::leak(text.to_owned().into_boxed_str())
@@ -1116,7 +826,7 @@ fn derive_rows(
                         label,
                         ParamKind::Slider {
                             default: d,
-                            range: (lo, hi),
+                            range: (lo.min(hi), lo.max(hi)),
                             log: false,
                         },
                         unit.unwrap_or(Unit::Raw),
@@ -1124,7 +834,7 @@ fn derive_rows(
                     [d, 0.0, 0.0, 0.0],
                 ));
             }
-            let (lo, hi) = match find("slider") {
+            let (lo, hi) = match find("slider").or_else(|| find("counter")) {
                 Some(a) => (
                     num(&a.args, 0).ok_or("`@slider` needs two numbers")?,
                     num(&a.args, 1).ok_or("`@slider` needs two numbers")?,

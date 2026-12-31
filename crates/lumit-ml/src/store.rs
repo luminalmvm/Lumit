@@ -22,7 +22,8 @@ use std::{
 
 use crate::{
     error::MlError,
-    manifest::{self, Arch, Manifest, Task, Unpack},
+    folder,
+    manifest::{self, Arch, Kind, Manifest, Task, Unpack},
     runtime, tarball,
 };
 
@@ -80,6 +81,14 @@ pub struct Installed {
     pub broken: bool,
 }
 
+impl Installed {
+    #[must_use]
+    pub fn program(&self) -> Option<PathBuf> {
+        let runs = &self.manifest.platform()?.runs;
+        (self.manifest.kind == Kind::Program && !self.broken).then(|| self.path.join(runs))
+    }
+}
+
 /// Every addon installed, by id, with the staging leftovers swept first.
 ///
 /// A folder with no readable `addon.json`, or one naming a different id, is
@@ -113,14 +122,24 @@ pub fn scan() -> Vec<Installed> {
 /// which the Addons page calls, is where a leftover goes (§9).
 #[must_use]
 pub fn snapshot() -> Arc<Vec<Installed>> {
+    snapshot_from(walk)
+}
+
+fn snapshot_from(walk: impl FnOnce() -> Vec<Installed>) -> Arc<Vec<Installed>> {
     if let Ok(held) = SNAPSHOT.read() {
         if let Some(listed) = held.as_ref() {
             return Arc::clone(listed);
         }
     }
+    let before = generation();
     let listed = Arc::new(walk());
     if let Ok(mut held) = SNAPSHOT.write() {
-        *held = Some(Arc::clone(&listed));
+        if let Some(refreshed_during_the_walk) = held.as_ref() {
+            return Arc::clone(refreshed_during_the_walk);
+        }
+        if generation() == before {
+            *held = Some(Arc::clone(&listed));
+        }
     }
     listed
 }
@@ -140,24 +159,40 @@ pub fn generation() -> u64 {
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn forget() {
+    GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     if let Ok(mut held) = SNAPSHOT.write() {
         *held = None;
     }
-    GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Throw away what an install that died halfway left behind.
 ///
-/// Only when nothing is installing: the slot is what tells a leftover from a
-/// job in progress, and the page lists while an install runs.
+/// Only when nothing is installing here, and only what is a day old: another
+/// Lumit may be halfway through an install of its own.
 fn sweep() {
     let Some(root) = dir() else {
         return;
     };
     if let Ok(_slot) = SLOT.try_lock() {
-        let _ = fs::remove_dir_all(root.join(STAGING));
+        let staging = root.join(STAGING);
+        let old = |left: &fs::DirEntry| {
+            let name = left.file_name();
+            let made = name
+                .to_str()
+                .and_then(|n| n.rsplit('-').next()?.parse().ok());
+            nonce().saturating_sub(made.unwrap_or(0)) > A_DAY
+        };
+        let listed = fs::read_dir(&staging).into_iter().flatten().flatten();
+        let old: Vec<_> = listed.filter(old).map(|left| left.path()).collect();
+        if old.is_empty() {
+            let _ = fs::remove_dir(staging);
+        } else {
+            let _ = clear_beside(old, staging);
+        }
     }
 }
+
+const A_DAY: u128 = 86_400_000_000_000;
 
 fn walk() -> Vec<Installed> {
     let Some(root) = dir() else {
@@ -217,6 +252,11 @@ pub fn find(task: Task) -> Option<Installed> {
 /// and a pack can change them without changing its version.
 #[must_use]
 pub fn identity(manifest: &Manifest) -> [u8; 32] {
+    identity_on(manifest, runtime::provider())
+}
+
+#[must_use]
+pub fn identity_on(manifest: &Manifest, provider: &str) -> [u8; 32] {
     let mut out = [0u8; 32];
     if let Some(platform) = manifest.platform() {
         for download in &platform.downloads {
@@ -227,7 +267,15 @@ pub fn identity(manifest: &Manifest) -> [u8; 32] {
     }
     let (provider, numbers) = match manifest.model.as_ref().map(|model| &model.arch) {
         Some(Arch::DeepFilter(names)) => (runtime::CPU, serde_json::to_string(names).ok()),
-        _ => (runtime::provider(), None),
+        Some(arch)
+            if matches!(
+                arch.task(),
+                Task::Speech | Task::Alignment | Task::Diarization
+            ) =>
+        {
+            (runtime::speech_provider(arch), None)
+        }
+        _ => (provider, None),
     };
     let mut fold = 0xcbf2_9ce4_8422_2325_u64;
     let parts = [manifest.id.as_str(), manifest.version.as_str(), provider];
@@ -277,7 +325,7 @@ pub fn installed_identity(task: Task) -> Option<[u8; 32]> {
             }
         }
     }
-    let answer = named_pack(task);
+    let answer = installed_identity_on(task, provider);
     // Taken again rather than held across the reading above: the first reading
     // of a run walks the addons folder, and no other thread may be made to
     // wait on that (14-ENGINEERING-RULES §1.3).
@@ -303,7 +351,8 @@ type Known = Option<(u64, &'static str, Vec<(Task, Option<[u8; 32]>)>)>;
 
 static KNOWN: Mutex<Known> = Mutex::new(None);
 
-fn named_pack(task: Task) -> Option<[u8; 32]> {
+#[must_use]
+pub fn installed_identity_on(task: Task, provider: &str) -> Option<[u8; 32]> {
     // A pack with nothing to run it paints nothing, so those frames are the
     // built-in engine's and have to be named as the built-in engine's. The
     // moment the runtime arrives the folder's generation moves and the key
@@ -311,7 +360,7 @@ fn named_pack(task: Task) -> Option<[u8; 32]> {
     if matches!(runtime::status(), runtime::RuntimeStatus::Missing) {
         return None;
     }
-    find(task).map(|installed| identity(&installed.manifest))
+    find(task).map(|installed| identity_on(&installed.manifest, provider))
 }
 
 fn read(path: &Path) -> Option<Installed> {
@@ -324,10 +373,18 @@ fn read(path: &Path) -> Option<Installed> {
     if manifest.id != id {
         return None;
     }
-    let broken = manifest
-        .expected()
-        .iter()
-        .any(|(name, size)| !file_is_there(&path.join(name), *size));
+    let missing_model = manifest.model.as_ref().is_some_and(|model| {
+        model
+            .arch
+            .files()
+            .iter()
+            .any(|name| !path.join(name).is_file())
+    });
+    let broken = missing_model
+        || manifest
+            .expected()
+            .iter()
+            .any(|(name, size)| !file_is_there(&path.join(name), *size));
     Some(Installed {
         manifest,
         path: path.to_path_buf(),
@@ -378,12 +435,26 @@ pub fn install(manifest_text: &str, files: &[PathBuf]) -> Result<Installed, MlEr
     let platform = manifest
         .platform()
         .ok_or_else(|| MlError::Invalid("this addon has nothing for this platform".into()))?;
-    if files.len() != platform.downloads.len() {
-        return Err(MlError::Invalid(format!(
-            "this addon needs {} files and {} were handed over",
-            platform.downloads.len(),
-            files.len()
-        )));
+    let incoming = platform.active().count();
+    let mut reuse = None;
+    if files.len() != incoming {
+        let base = platform.downloads.len();
+        if platform.cuda.is_none() || files.len() != incoming - base {
+            return Err(MlError::Invalid(format!(
+                "this addon needs {incoming} files and {} were handed over",
+                files.len()
+            )));
+        }
+        let mut current = read(&root.join(runtime::RUNTIME_ID)).ok_or(MlError::RuntimeMissing)?;
+        let installed = current.manifest.platform().ok_or(MlError::RuntimeMissing)?;
+        if current.manifest.version != manifest.version || installed.downloads != platform.downloads
+        {
+            return Err(MlError::RuntimeMissing);
+        }
+        for block in current.manifest.platforms.values_mut() {
+            block.cuda = None;
+        }
+        reuse = Some(current);
     }
 
     let staging = root
@@ -391,11 +462,19 @@ pub fn install(manifest_text: &str, files: &[PathBuf]) -> Result<Installed, MlEr
         .join(format!("{}-{}", manifest.id, nonce()));
     fs::create_dir_all(&staging).map_err(|e| MlError::Invalid(e.to_string()))?;
 
-    for (download, file) in platform.downloads.iter().zip(files) {
+    if let Some(current) = reuse {
+        for (name, _) in current.manifest.expected() {
+            if let Err(e) = fs::copy(current.path.join(&name), staging.join(name)) {
+                return Err(abandon(&staging, MlError::Invalid(e.to_string())));
+            }
+        }
+    }
+    for (download, file) in platform.active().skip(incoming - files.len()).zip(files) {
         let placed = match download.unpack {
-            Unpack::File => copy_file(file, download.size, &staging.join(&download.dest)),
+            Unpack::File => place_file(file, download.size, &staging.join(&download.dest)),
             Unpack::Zip => take_from_zip(file, download.size, &download.entries, &staging),
             Unpack::TarGz => tarball::take(file, download.size, &download.entries, &staging),
+            Unpack::Folder => folder::take(file, download.size, &platform.runs, &staging),
         };
         if let Err(why) = placed {
             return Err(abandon(&staging, why));
@@ -416,13 +495,13 @@ pub fn install(manifest_text: &str, files: &[PathBuf]) -> Result<Installed, MlEr
             .join(format!("{}-old-{}", manifest.id, nonce()))
     });
     if let Some(aside) = &aside {
-        if let Err(e) = fs::rename(&home, aside) {
+        if let Err(e) = lumit_ingress::files::rename(&home, aside) {
             return Err(abandon(&staging, MlError::Invalid(e.to_string())));
         }
     }
-    if let Err(e) = fs::rename(&staging, &home) {
+    if let Err(e) = lumit_ingress::files::rename(&staging, &home) {
         if let Some(aside) = &aside {
-            let _ = fs::rename(aside, &home);
+            let _ = lumit_ingress::files::rename(aside, &home);
         }
         return Err(abandon(&staging, MlError::Invalid(e.to_string())));
     }
@@ -455,7 +534,13 @@ pub fn remove(id: &str) -> Result<(), MlError> {
     if !home.is_dir() {
         return Err(MlError::NotInstalled);
     }
-    let gone = fs::remove_dir_all(&home).map_err(|e| MlError::Invalid(e.to_string()));
+    let program = read(&home).is_some_and(|installed| installed.manifest.kind == Kind::Program);
+    let gone = if program {
+        remove_beside(&home)
+    } else {
+        fs::remove_dir_all(&home)
+    }
+    .map_err(|e| MlError::Invalid(e.to_string()));
     // Whether or not it went: a half-deleted folder is not the one the
     // snapshot remembers either. Taken again here for the reason install takes
     // it again, on the thread that pressed the button.
@@ -464,7 +549,28 @@ pub fn remove(id: &str) -> Result<(), MlError> {
     gone
 }
 
-fn copy_file(from: &Path, size: u64, to: &Path) -> Result<(), MlError> {
+fn remove_beside(home: &Path) -> std::io::Result<()> {
+    let name = home.file_name().unwrap_or_default().to_string_lossy();
+    let staging = home.with_file_name(STAGING);
+    let aside = staging.join(format!("{name}-old-{}", nonce()));
+    fs::create_dir_all(&staging)?;
+    lumit_ingress::files::rename(home, &aside)?;
+    clear_beside(vec![aside], staging)
+}
+
+fn clear_beside(old: Vec<PathBuf>, staging: PathBuf) -> std::io::Result<()> {
+    std::thread::Builder::new()
+        .name("lumit-addon-remove".into())
+        .spawn(move || {
+            old.iter().for_each(|left| folder::clear(left));
+            let _ = fs::remove_dir(staging);
+        })
+        .map(|_| ())
+}
+
+/// Put a file into the folder being built, sharing its bytes where both are on
+/// one disk so a pack of several gigabytes never needs twice its size.
+fn place_file(from: &Path, size: u64, to: &Path) -> Result<(), MlError> {
     let meta = fs::metadata(from).map_err(|e| MlError::Invalid(e.to_string()))?;
     if meta.len() != size {
         return Err(MlError::Invalid(format!(
@@ -473,8 +579,8 @@ fn copy_file(from: &Path, size: u64, to: &Path) -> Result<(), MlError> {
             meta.len()
         )));
     }
-    fs::copy(from, to)
-        .map(|_| ())
+    fs::hard_link(from, to)
+        .or_else(|_| fs::copy(from, to).map(|_| ()))
         .map_err(|e| MlError::Invalid(e.to_string()))
 }
 
@@ -534,7 +640,7 @@ fn write_manifest(into: &Path, text: &str) -> Result<(), MlError> {
 /// staging folder itself goes too when nothing else is using it, so a refusal
 /// leaves the addons folder exactly as it found it.
 fn abandon(staging: &Path, why: MlError) -> MlError {
-    let _ = fs::remove_dir_all(staging);
+    folder::clear(staging);
     if let Some(parent) = staging.parent() {
         let _ = fs::remove_dir(parent);
     }
@@ -606,8 +712,9 @@ mod tests {
         with_dir(Some(root.path().to_path_buf()));
 
         let plain = a_file(downloads.path(), "m.onnx", 12);
-        let installed = install(&one_file("plain", 12), &[plain]).unwrap();
+        let installed = install(&one_file("plain", 12), std::slice::from_ref(&plain)).unwrap();
         assert!(!installed.broken);
+        fs::remove_file(&plain).unwrap();
         assert_eq!(
             held(&root.path().join("plain")),
             vec!["addon.json", "model.onnx"]
@@ -666,6 +773,27 @@ mod tests {
     }
 
     #[test]
+    fn a_scan_leaves_another_lumits_install_running() {
+        let _serial = serially();
+        let root = tempfile::tempdir().unwrap();
+        with_dir(Some(root.path().to_path_buf()));
+        let staging = root.path().join(STAGING);
+        let running = staging.join(format!("sam2-{}", nonce()));
+        let old = staging.join(format!("sam2-{}", nonce() - 2 * A_DAY));
+        for left in [&running, &old] {
+            fs::create_dir_all(left).unwrap();
+            fs::write(left.join("half.onnx"), b"half").unwrap();
+        }
+        assert!(scan().is_empty());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while old.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(running.join("half.onnx").exists() && !old.exists());
+        with_dir(None);
+    }
+
+    #[test]
     fn a_failure_part_way_leaves_the_old_install_alone() {
         let _serial = serially();
         let root = tempfile::tempdir().unwrap();
@@ -693,6 +821,27 @@ mod tests {
         let listed = scan();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].manifest.task(), Some(Task::Depth), "the old one");
+        with_dir(None);
+    }
+
+    #[test]
+    fn a_list_read_before_the_folder_changed_is_not_kept() {
+        let _serial = serially();
+        let downloads = tempfile::tempdir().unwrap();
+        for read_again_since in [true, false] {
+            let root = tempfile::tempdir().unwrap();
+            with_dir(Some(root.path().to_path_buf()));
+            let file = a_file(downloads.path(), "m.onnx", 12);
+            snapshot_from(|| {
+                let before = walk();
+                install(&one_file("depth-pack", 12), &[file]).unwrap();
+                if !read_again_since {
+                    forget();
+                }
+                before
+            });
+            assert_eq!(snapshot().len(), 1, "{read_again_since}");
+        }
         with_dir(None);
     }
 

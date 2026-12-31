@@ -1,6 +1,8 @@
+use std::collections::HashMap;
+
 use crate::GpuContext;
 
-use super::{work_texture, FxEngine};
+use super::{source_bounded_output, FxEngine};
 
 /// The most aperture blades the depth-of-field polygon test carries. Bounds the
 /// kernel's per-tap loop and the uniform's normal array.
@@ -8,8 +10,8 @@ use super::{work_texture, FxEngine};
 /// Declared here rather than imported: `lumit-core` is only a dev-dependency of
 /// this crate (the kernels take plain numbers and know nothing of the document
 /// model), so `lumit_core::fx::maths::MAX_BLADES` is out of reach in production code.
-/// `max_blades_matches_the_core_constant` in `fx::tests` — where lumit-core IS
-/// available — pins the two together so they cannot drift.
+/// Core's normals array is assigned straight into [`DofOp::blade_normals`], so
+/// the two cannot drift and still build.
 pub const MAX_BLADES: usize = 8;
 
 /// One resolved depth-of-field pass (docs/08 §3.22). The depth pass arrives as
@@ -37,14 +39,16 @@ pub struct DofOp {
     pub blade_count: u32,
     /// `cos²(π/N)`.
     pub apothem2: f32,
-    /// −1 star … 0 polygon … 1 circle. 1 is the default and takes the plain
-    /// `r² ≤ coc²` test — the aperture this effect has always gathered.
+    /// −1 star … 0 polygon … 1 circle, the default.
     pub roundness: f32,
     /// −1 centre-weighted … 0 flat disc … 1 rim-weighted.
     pub rim: f32,
     /// Tap-offset multipliers, both ≥ 1 and exactly one > 1, so the aperture can
     /// only shrink on one axis and never reaches outside the circle.
     pub aspect_scale: [f32; 2],
+    /// `lumit_core::fx::cpu::dof_reach`: how far up and down the aperture
+    /// reaches, as shares of its radius.
+    pub reach: [f32; 2],
     /// The tonal split level and the power its excess is raised to. A power of
     /// exactly 1 is the plain arithmetic mean and skips the split.
     pub threshold: f32,
@@ -77,7 +81,7 @@ pub struct DofOp {
 }
 
 /// The `dof` kernel's uniform. Layout mirrors `fx_dof.wgsl`'s `Params` field for
-/// field: seventeen floats and eleven `u32`s — 28 words, seven whole
+/// field: nineteen floats and nine `u32`s — 28 words, seven whole
 /// 16-byte rows — then the normals as an `array<vec4<f32>, 8>`. 240 bytes.
 ///
 /// **That word count is load-bearing.** An `array<vec4<f32>, N>` is 16-byte
@@ -116,20 +120,13 @@ struct DofParams {
     depth_channel: u32,
     use_focus_point: u32,
     repeat_edge: u32,
-    /// Whether the gather weights its taps at all, whether it splits them at the
-    /// threshold, and whether the aperture is the plain circle. All three are
-    /// decided host-side and once, because none of the neutral settings is an
-    /// IEEE identity: `Σ(c·w)/Σw` is not `Σc/n` when every `w` is 1,
-    /// `min(c,t) + max(c−t,0)` is not reliably `c`, and scaling both sides of a
-    /// comparison by `apothem2` can flip a boundary tap. The neutral settings
-    /// must take a genuinely different path, not multiply by one.
-    weighted: u32,
+    /// Whether the gather splits its taps at the threshold. Decided once, as
+    /// `min(c,t) + max(c−t,0)` is not reliably `c`.
     tonal: u32,
-    circle: u32,
-    /// 1 = stripes over what is in focus. It took the pad word that kept the
-    /// array below on a whole 16-byte row, so the count still holds.
+    /// 1 = stripes over what is in focus.
     zebra: u32,
-    /// Only `.xy` of each element is read.
+    reach: [f32; 2],
+    /// The normal, then 1 / x, or 0 for a blade that lies flat.
     blade_normals: [[f32; 4]; MAX_BLADES],
 }
 
@@ -137,7 +134,9 @@ struct DofParams {
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct AdjustParams {
     opacity: f32,
-    _pad: [f32; 3],
+    masked: u32,
+    _pad: [f32; 2],
+    background: [f32; 4],
 }
 
 /// The generic Matte dissolve's one number: 1 to invert the matte.
@@ -192,6 +191,32 @@ struct LutParams {
     domain_max: [f32; 4],
 }
 
+/// How many ways `dof` is compiled: three shapes, with and without Rim, with
+/// and without the tonal split.
+pub(super) const VERSIONS: usize = 12;
+
+/// The shader's fixed choices for a version.
+pub(super) fn constants(version: usize) -> HashMap<String, f64> {
+    [
+        ("SHAPE", version / 4),
+        ("RIM", version / 2 % 2),
+        ("TONAL", version % 2),
+    ]
+    .map(|(name, on)| (name.to_owned(), on as f64))
+    .into()
+}
+
+fn version_of(op: &DofOp) -> usize {
+    let shape = if op.roundness >= 1.0 {
+        0
+    } else if op.roundness == 0.0 {
+        1
+    } else {
+        2
+    };
+    4 * shape + 2 * usize::from(op.rim != 0.0) + usize::from(op.bokeh_power != 1.0)
+}
+
 impl FxEngine {
     /// Apply one depth-of-field lens blur to a linear working texture,
     /// returning a new texture of the same size. Backs the `dof` effect
@@ -211,17 +236,15 @@ impl FxEngine {
     /// sampled and the whole frame defocuses at `far_aperture`, so the caller may
     /// bind any same-size float texture in that slot.
     ///
-    /// **The aperture and the average are both shapeable, and every shaping
-    /// control is branched around at its neutral**: the aperture's
+    /// **The aperture and the average are both shapeable**: the aperture's
     /// **Roundness** reaches below zero into star shapes and **Deform** squeezes
     /// it on one axis — both leave it inscribed in the circle of the CoC radius,
     /// so `ceil(radius)` stays a correct bound on the taps and the effect's ROI
     /// stays honest — while **Concentration** weights the taps radially and
     /// **Remove edge leak** pulls back taps sitting across a depth
-    /// discontinuity. At Roundness 1, Concentration 0, edge leak 0 and Exposure
-    /// 0 the kernel takes the plain circle test and the plain unweighted,
-    /// unsplit sum, which is the box-weighted disc average this pass has always
-    /// computed — bit for bit, which is what the passthrough tests pin.
+    /// discontinuity. Each tap counts by how much of its pixel the aperture
+    /// covers. Whole rows are added at once, except for a star or Remove edge
+    /// leak, which go tap by tap.
     ///
     /// `display` selects the output view: 0 = Rendered (the blur above),
     /// 1 = Depth map (the post-invert, post-channel-pick depth as greyscale),
@@ -233,9 +256,8 @@ impl FxEngine {
     /// the referenced depth layer rendered in the working `rgba16float` format
     /// (the effect's real depth input), or the exact R32Float map the §1.6
     /// oracle uploads. `depth` is consumed exactly as `lumit_core::fx::cpu::dof`
-    /// (the CPU oracle) reads it and the tap set is identical, so the two agree.
-    /// Shares [`Self::mb_layout`] with Motion blur — the depth field is the one
-    /// extra sampled input over the two-input convention. Both apertures zero,
+    /// (the CPU oracle) reads it and the shares are the same, so the two agree.
+    /// Both apertures zero,
     /// a depth everywhere inside the sharp band, or a Mix of 0 are bit-exact
     /// passthroughs.
     pub fn dof(
@@ -248,16 +270,19 @@ impl FxEngine {
         op: &DofOp,
     ) -> wgpu::Texture {
         use wgpu::util::DeviceExt;
-        let out = work_texture(ctx, w, h, "fx-dof-out");
+        let out = source_bounded_output(ctx, src, w, h, "fx-dof-out");
         let mut blade_normals = [[0.0f32; 4]; MAX_BLADES];
         for (dst, n) in blade_normals.iter_mut().zip(op.blade_normals.iter()) {
-            dst[0] = n[0];
-            dst[1] = n[1];
+            let lies_flat = n[0].abs() < 3e-5;
+            *dst = [n[0], n[1], if lies_flat { 0.0 } else { 1.0 / n[0] }, 0.0];
         }
-        // Decided here, once, rather than per tap: see `DofParams::weighted`.
-        let weighted = op.rim != 0.0 || (op.remove_edge_leak > 0.0 && op.depth_bound);
         let tonal = op.bokeh_power != 1.0;
-        let circle = op.roundness >= 1.0 && op.aspect_scale == [1.0, 1.0];
+        let taps = op.roundness < 0.0 || (op.remove_edge_leak > 0.0 && op.depth_bound);
+        let (kernel, side) = if taps {
+            (&self.dof_taps, 8)
+        } else {
+            (&self.dof[version_of(op)], 16)
+        };
         let ubuf = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -287,10 +312,9 @@ impl FxEngine {
                     depth_channel: op.depth_channel,
                     use_focus_point: u32::from(op.use_focus_point),
                     repeat_edge: u32::from(op.repeat_edge),
-                    weighted: u32::from(weighted),
                     tonal: u32::from(tonal),
-                    circle: u32::from(circle),
                     zebra: u32::from(op.zebra),
+                    reach: op.reach,
                     blade_normals,
                 }),
                 usage: wgpu::BufferUsages::UNIFORM,
@@ -298,7 +322,7 @@ impl FxEngine {
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
         let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-dof-bind"),
-            layout: &self.mb_layout,
+            layout: &self.dof_layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -338,9 +362,9 @@ impl FxEngine {
                 label: Some("fx-dof-pass"),
                 timestamp_writes: None,
             });
-            cpass.set_pipeline(&self.dof);
+            cpass.set_pipeline(kernel);
             cpass.set_bind_group(0, &bind, &[]);
-            cpass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
+            cpass.dispatch_workgroups(w.div_ceil(side), h.div_ceil(side), 1);
         }
         drop(enc);
         out
@@ -377,7 +401,7 @@ impl FxEngine {
         domain_max: [f32; 3],
     ) -> wgpu::Texture {
         use wgpu::util::DeviceExt;
-        let out = work_texture(ctx, w, h, "fx-lut-out");
+        let out = source_bounded_output(ctx, src, w, h, "fx-lut-out");
         let ubuf = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -452,69 +476,28 @@ impl FxEngine {
         ctx: &GpuContext,
         below: &wgpu::Texture,
         processed: &wgpu::Texture,
-        coverage: &wgpu::Texture,
+        coverage: Option<&wgpu::Texture>,
         w: u32,
         h: u32,
         opacity: f32,
+        background: [f64; 4],
     ) -> wgpu::Texture {
-        use wgpu::util::DeviceExt;
-        let out = work_texture(ctx, w, h, "fx-adjust-out");
-        let ubuf = ctx
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("fx-adjust-params"),
-                contents: bytemuck::bytes_of(&AdjustParams {
-                    opacity,
-                    _pad: [0.0; 3],
-                }),
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
-        let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fx-adjust-bind"),
-            layout: &self.adjust_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(
-                        &below.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(
-                        &processed.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(
-                        &coverage.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(
-                        &out.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: ubuf.as_entire_binding(),
-                },
-            ],
-        });
-        let mut enc = ctx.encoder("fx-adjust-enc");
-        {
-            let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("fx-adjust-pass"),
-                timestamp_writes: None,
-            });
-            cpass.set_pipeline(&self.adjust);
-            cpass.set_bind_group(0, &bind, &[]);
-            cpass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
-        }
-        drop(enc);
-        out
+        self.three_input_pass(
+            ctx,
+            &self.adjust,
+            "fx-adjust-out",
+            below,
+            processed,
+            coverage.unwrap_or(below),
+            w,
+            h,
+            bytemuck::bytes_of(&AdjustParams {
+                opacity,
+                masked: u32::from(coverage.is_some()),
+                background: background.map(|v| v as f32),
+                _pad: [0.0; 2],
+            }),
+        )
     }
 
     /// The generic Matte dissolve (docs/08 §2.6): per-channel lerp from
@@ -538,64 +521,20 @@ impl FxEngine {
         h: u32,
         invert: bool,
     ) -> wgpu::Texture {
-        use wgpu::util::DeviceExt;
-        let out = work_texture(ctx, w, h, "fx-matte-mix-out");
-        let ubuf = ctx
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("fx-matte-mix-params"),
-                contents: bytemuck::bytes_of(&MatteMixParams {
-                    invert: f32::from(invert),
-                    _pad: [0.0; 3],
-                }),
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
-        let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fx-matte-mix-bind"),
-            layout: &self.adjust_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(
-                        &input.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(
-                        &processed.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(
-                        &matte.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(
-                        &out.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: ubuf.as_entire_binding(),
-                },
-            ],
-        });
-        let mut enc = ctx.encoder("fx-matte-mix-enc");
-        {
-            let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("fx-matte-mix-pass"),
-                timestamp_writes: None,
-            });
-            cpass.set_pipeline(&self.matte_mix);
-            cpass.set_bind_group(0, &bind, &[]);
-            cpass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
-        }
-        drop(enc);
-        out
+        self.three_input_pass(
+            ctx,
+            &self.matte_mix,
+            "fx-matte-mix-out",
+            input,
+            processed,
+            matte,
+            w,
+            h,
+            bytemuck::bytes_of(&MatteMixParams {
+                invert: f32::from(invert),
+                _pad: [0.0; 3],
+            }),
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -603,7 +542,7 @@ impl FxEngine {
         &self,
         ctx: &GpuContext,
         pipeline: &wgpu::ComputePipeline,
-        label: &str,
+        label: &'static str,
         a: &wgpu::Texture,
         b: &wgpu::Texture,
         c: &wgpu::Texture,
@@ -611,49 +550,35 @@ impl FxEngine {
         h: u32,
         params: &[u8],
     ) -> wgpu::Texture {
-        use wgpu::util::DeviceExt;
-        let out = work_texture(ctx, w, h, label);
-        let ubuf = ctx
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(label),
-                contents: params,
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
+        let out = source_bounded_output(ctx, a, w, h, label);
+        let ubuf = ctx.uniform_bytes(label, params);
         let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(label),
             layout: &self.adjust_layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(
-                        &a.create_view(&Default::default()),
-                    ),
+                    resource: wgpu::BindingResource::TextureView(&ctx.image_view(a)),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(
-                        &b.create_view(&Default::default()),
-                    ),
+                    resource: wgpu::BindingResource::TextureView(&ctx.image_view(b)),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::TextureView(
-                        &c.create_view(&Default::default()),
-                    ),
+                    resource: wgpu::BindingResource::TextureView(&ctx.image_view(c)),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
-                    resource: wgpu::BindingResource::TextureView(
-                        &out.create_view(&Default::default()),
-                    ),
+                    resource: wgpu::BindingResource::TextureView(&ctx.image_view(&out)),
                 },
                 wgpu::BindGroupEntry {
                     binding: 4,
-                    resource: ubuf.as_entire_binding(),
+                    resource: ubuf.binding(),
                 },
             ],
         });
+
         let mut enc = ctx.encoder(label);
         {
             let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -709,7 +634,7 @@ impl FxEngine {
     /// becomes `input * (1 - mix) + blend(input, processed) * mix` for `mode`
     /// a `BlendMode::ALL` index. The op-for-op twin of
     /// [`lumit_core::fx::cpu::blend_mix`](../../../lumit_core/fx/cpu/fn.blend_mix.html).
-    /// Never called for Normal, which runs no pass at all.
+    /// Normal is a plain fade between the two; an effect left on it runs no pass.
     #[allow(clippy::too_many_arguments)]
     pub fn blend_mix(
         &self,

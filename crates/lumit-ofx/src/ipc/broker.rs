@@ -24,8 +24,8 @@
 //! and it is the word this obeys.
 //!
 //! **A restart is a replay, not a recovery.** The broker keeps nothing worth
-//! keeping: the host owns every parameter, so a new broker is told to describe
-//! the bundle again and to make each instance again with the values it should
+//! keeping: the host owns every parameter, so a new broker is told which plugins
+//! the host knows and to make each instance again with the values it should
 //! have. That is why parameter ownership is a non-negotiable in docs/12 §1 and
 //! not merely a nice arrangement.
 //!
@@ -35,8 +35,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
-use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::mpsc::RecvTimeoutError;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use thiserror::Error;
@@ -46,17 +46,15 @@ use crate::gpu::GpuApi;
 use crate::image::{Frame16, RectI};
 use crate::instance::{ParamSnapshot, Settled};
 use crate::ipc::pipe::{self, PipeError};
-use crate::ipc::proto::{
-    BrokerMessage, FrameRef, FrameWanted, HostMessage, InstanceId, Slot, PROTOCOL_VERSION,
-};
+use crate::ipc::proto::{BrokerMessage, FrameRef, FrameWanted, HostMessage, InstanceId, Slot};
 use crate::ipc::shm::{slot_bytes_for, Ring, ShmError};
-use crate::ipc::spawn::{
-    allow_foreground, fresh_identifier, no_console, read_loop, ring_path, Incoming, Link,
-};
+use crate::ipc::spawn::{allow_foreground, fresh_identifier, ring_path, Incoming, Link};
 use crate::quirks::Quirks;
 use crate::render::{RenderRequest, SOURCE_CLIP};
 
+mod describing;
 mod heard;
+pub(crate) mod launch;
 
 pub const STRIKES_BEFORE_DISABLED: u32 = 3;
 
@@ -151,8 +149,7 @@ pub enum BrokerError {
     TooManyInstances { limit: usize },
 }
 
-/// Where the frames a plugin asks for come from: the evaluation graph, in
-/// Lumit; a closure over a fixture, in a test. It answers `None` for a frame
+/// Where the frames a plugin asks for come from. It answers `None` for a frame
 /// there is no picture for, which is a legal answer — OFX plugins ask for
 /// frames past the end of a clip all the time.
 pub type FrameSource<'a> = dyn Fn(&str, f64) -> Option<Frame16> + 'a;
@@ -164,6 +161,7 @@ enum Fault {
     Refused(String),
 }
 
+#[derive(Clone)]
 pub struct BrokerConfig {
     pub bundle: PathBuf,
     pub quirks: Quirks,
@@ -172,6 +170,7 @@ pub struct BrokerConfig {
     pub frame: (usize, usize),
     pub exe: Option<PathBuf>,
     pub env: Vec<(String, String)>,
+    pub sharing: describing::Sharing,
 }
 
 impl BrokerConfig {
@@ -183,6 +182,7 @@ impl BrokerConfig {
             frame,
             exe: None,
             env: crate::gpu::broker_env(),
+            sharing: describing::Sharing::default(),
         }
     }
 }
@@ -204,8 +204,7 @@ pub struct BrokerRender {
     /// caller badges the layer; nothing here is modal (docs/12 §2.3).
     pub errored: bool,
     pub error: Option<String>,
-    /// `getFramesNeeded`'s answer, which is what the evaluation graph's
-    /// temporal edges are made of (docs/05 §4.2).
+    /// `getFramesNeeded`'s answer: the other frames the plugin reads.
     pub frames_needed: BTreeMap<String, (f64, f64)>,
     pub identity_of: Option<String>,
     /// The graphics card path the plugin renders its next frame through,
@@ -215,6 +214,7 @@ pub struct BrokerRender {
 
 pub struct Broker {
     pub(crate) config: BrokerConfig,
+    probe_job: Option<launch::ProbeJob>,
     ring: Ring,
     /// The frame size the current ring was built for. `config.frame` is only
     /// the size it *started* at; `fit` grows it, and a restart has to rebuild
@@ -222,8 +222,11 @@ pub struct Broker {
     /// at the size the scan opened with.
     ring_frame: (usize, usize),
     link: Option<Link>,
-    descriptors: Vec<PluginDescriptor>,
+    descriptors: Arc<[PluginDescriptor]>,
     pub(crate) paths: Vec<Option<GpuApi>>,
+    described_with: Vec<(String, String)>,
+    described_paths: Vec<Option<GpuApi>>,
+    asked: bool,
     refused: Vec<String>,
     instances: BTreeMap<InstanceId, InstanceRecord>,
     /// The instances that have rendered a frame in this process. The first
@@ -232,6 +235,7 @@ pub struct Broker {
     next_instance: InstanceId,
     next_slot: Slot,
     strikes: u32,
+    lost: bool,
     pub(crate) disabled: bool,
     shipments: usize,
     restarts: usize,
@@ -239,171 +243,6 @@ pub struct Broker {
 }
 
 impl Broker {
-    pub fn spawn(config: BrokerConfig) -> Result<Self, BrokerError> {
-        let identifier = fresh_identifier()?;
-        let ring = Ring::create(&ring_path(&identifier), config.frame.0, config.frame.1)?;
-
-        let ring_frame = config.frame;
-        let mut broker = Self {
-            config,
-            ring,
-            ring_frame,
-            link: None,
-            descriptors: Vec::new(),
-            paths: Vec::new(),
-            refused: Vec::new(),
-            instances: BTreeMap::new(),
-            warm: BTreeSet::new(),
-            next_instance: 1,
-            next_slot: 0,
-            strikes: 0,
-            disabled: false,
-            shipments: 0,
-            restarts: 0,
-            notes: Vec::new(),
-        };
-        broker.start(&identifier)?;
-        Ok(broker)
-    }
-
-    fn start(&mut self, identifier: &str) -> Result<(), BrokerError> {
-        let name = pipe::pipe_name(identifier);
-        let listener = pipe::listen(&name)?;
-
-        // One secret per broker, per start. A restart after a crash mints a
-        // new one, so nothing learned about a dead broker is worth anything
-        // against its replacement.
-        let secret = lumit_peer::Secret::generate().map_err(BrokerError::Peer)?;
-
-        let exe = self.config.exe.clone().unwrap_or_else(broker_exe);
-        let mut command = Command::new(exe);
-        command
-            .arg(&self.config.bundle)
-            .arg(&name)
-            // A plugin that writes a file without saying where writes it
-            // here. The OFX support library logs to `ofxTestLog.txt` that
-            // way, and it used to land in Lumit's own install folder.
-            .current_dir(std::env::temp_dir())
-            // The secret goes down standard input, never on the command line
-            // beside the pipe name: `/proc/<pid>/cmdline` is readable by every
-            // process on the machine on Linux, and a command line is in every
-            // `ps` listing on all of them. Standard input is the child's own.
-            .stdin(Stdio::piped())
-            // The child's own output is its own: a plugin that prints must not
-            // be able to reach the protocol, which is why the protocol is not
-            // on standard output in the first place (see `ipc::pipe`).
-            .stdout(Stdio::null());
-        no_console(&mut command);
-        for (key, value) in &self.config.env {
-            command.env(key, value);
-        }
-        let mut child = command.spawn().map_err(BrokerError::Spawn)?;
-
-        // Hand the credential over and close the pipe. Closing matters: the
-        // child reads exactly one line and would otherwise wait for an end that
-        // never comes if this process died between the two.
-        match child.stdin.take() {
-            Some(stdin) => secret.hand_over(stdin).map_err(BrokerError::Peer)?,
-            None => {
-                let _ = child.kill();
-                return Err(BrokerError::Peer(lumit_peer::PeerError::Handover(
-                    "the broker was spawned without a standard input".into(),
-                )));
-            }
-        }
-
-        let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || read_loop(listener, &tx));
-
-        let sender = match rx.recv_timeout(HANDSHAKE_TIMEOUT) {
-            Ok(Incoming::Connected(sender)) => sender,
-            _ => return Err(BrokerError::NoHandshake),
-        };
-        self.link = Some(Link {
-            child,
-            sender,
-            incoming: rx,
-        });
-
-        // Whoever connected says a nonce first. That much anybody can do; it
-        // proves nothing and reveals nothing.
-        let theirs = match self.wait_for(HANDSHAKE_TIMEOUT) {
-            Ok(BrokerMessage::Ready { nonce }) => nonce,
-            Ok(_) => {
-                self.kill();
-                return Err(BrokerError::Unexpected("something other than a nonce"));
-            }
-            Err(_) => {
-                self.kill();
-                return Err(BrokerError::NoHandshake);
-            }
-        };
-
-        // The host answers it — which is how a genuine broker knows it is
-        // talking to Lumit — and sets its own for the broker to answer.
-        let ours = lumit_peer::Nonce::generate().map_err(BrokerError::Peer)?;
-        self.send(&HostMessage::Challenge {
-            nonce: ours,
-            proof: lumit_peer::Proof::host(&secret, theirs),
-        })?;
-
-        match self.wait_for(HANDSHAKE_TIMEOUT) {
-            Ok(BrokerMessage::Hello { version, proof }) => {
-                // Who, before what: a peer that cannot prove who it is has no
-                // version worth hearing, and answering a mismatch first would
-                // tell an impostor which build it is up against.
-                if !proof.matches(&lumit_peer::Proof::broker(&secret, ours)) {
-                    self.kill();
-                    return Err(BrokerError::Peer(lumit_peer::PeerError::NotAuthenticated));
-                }
-                if version != PROTOCOL_VERSION {
-                    self.kill();
-                    return Err(BrokerError::ProtocolMismatch {
-                        theirs: version,
-                        ours: PROTOCOL_VERSION,
-                    });
-                }
-            }
-            Ok(_) => {
-                self.kill();
-                return Err(BrokerError::Unexpected("something other than hello"));
-            }
-            Err(_) => {
-                self.kill();
-                return Err(BrokerError::NoHandshake);
-            }
-        }
-
-        let spec = self.ring.spec().clone();
-        self.send(&HostMessage::Open { ring: spec })?;
-        // And once the broker has it mapped, the ring's name comes out of the
-        // directory: on Unix a mapping outlives the name, so from here the file
-        // is reachable only by the two processes holding it and the kernel
-        // reclaims it when the last of them goes — a crash included.
-        self.ring_is_shared();
-        Ok(())
-    }
-
-    pub fn describe(&mut self) -> Result<&[PluginDescriptor], BrokerError> {
-        let deadline = describe_deadline(&self.config.quirks);
-        match self.action(&HostMessage::Describe, deadline, None) {
-            Ok(BrokerMessage::Described {
-                plugins,
-                refused,
-                paths,
-            }) => {
-                self.descriptors = plugins;
-                self.refused = refused;
-                self.note_paths(paths);
-                Ok(&self.descriptors)
-            }
-            Ok(_) => Err(BrokerError::Unexpected(
-                "something other than a description",
-            )),
-            Err(fault) => Err(self.fault_error(&fault)),
-        }
-    }
-
     /// A failure the caller of a control action sees: the plugin being put away
     /// outranks whatever the last fault was.
     fn fault_error(&self, fault: &Fault) -> BrokerError {
@@ -440,6 +279,11 @@ impl Broker {
         if let Some(descriptor) = self.descriptors.get(index) {
             crate::gpu::note_path(&descriptor.identifier, descriptor.version, path);
         }
+    }
+
+    #[must_use]
+    pub(crate) fn shared_descriptors(&self) -> Arc<[PluginDescriptor]> {
+        Arc::clone(&self.descriptors)
     }
 
     #[must_use]
@@ -499,8 +343,9 @@ impl Broker {
         };
         let warm_up = self.warm_up_deadline();
         match self.action(&message, warm_up, None) {
-            Ok(BrokerMessage::Created) => {
+            Ok(BrokerMessage::Created { path }) => {
                 self.instances.insert(instance, record);
+                self.note_path(instance, path);
                 Ok(instance)
             }
             Ok(_) => Err(BrokerError::Unexpected("something other than an instance")),
@@ -508,8 +353,7 @@ impl Broker {
         }
     }
 
-    /// Replace an instance's values. The host owns them, so this is a note to
-    /// the broker rather than a request.
+    /// Replace an instance's values.
     ///
     /// # Errors
     ///
@@ -520,18 +364,33 @@ impl Broker {
         params: ParamSnapshot,
     ) -> Result<(), BrokerError> {
         self.wake()?;
-        let record = self
-            .instances
-            .get_mut(&instance)
-            .ok_or(BrokerError::NoSuchInstance)?;
-        record.params = params.clone();
+        if !self.instances.contains_key(&instance) {
+            return Err(BrokerError::NoSuchInstance);
+        }
         let control = self.config.quirks.control_timeout;
-        let _ = self.action(
-            &HostMessage::ParamSnapshot { instance, params },
-            control,
-            None,
-        );
-        Ok(())
+        let message = HostMessage::ParamSnapshot {
+            instance,
+            params: params.clone(),
+        };
+        match self.action(&message, control, None) {
+            Ok(BrokerMessage::Done) => {
+                self.instances
+                    .get_mut(&instance)
+                    .ok_or(BrokerError::NoSuchInstance)?
+                    .params = params;
+                Ok(())
+            }
+            Ok(_) => Err(BrokerError::Unexpected("no parameter acknowledgement")),
+            Err(fault) => Err(self.fault_error(&fault)),
+        }
+    }
+
+    pub(crate) fn frames_needed(&mut self, instance: InstanceId, time: f64) -> Option<Vec<i32>> {
+        let message = HostMessage::FramesNeeded { instance, time };
+        match self.action(&message, self.config.quirks.control_timeout, None) {
+            Ok(BrokerMessage::FramesNeeded { offsets }) => offsets,
+            _ => None,
+        }
     }
 
     /// Press one of an instance's buttons and wait for the plugin to come back
@@ -638,6 +497,16 @@ impl Broker {
         request: &RenderRequest,
         source: &FrameSource<'_>,
     ) -> Result<BrokerRender, BrokerError> {
+        self.render_frame(instance, request, source, None)
+    }
+
+    pub(crate) fn render_frame(
+        &mut self,
+        instance: InstanceId,
+        request: &RenderRequest,
+        source: &FrameSource<'_>,
+        params: Option<&ParamSnapshot>,
+    ) -> Result<BrokerRender, BrokerError> {
         self.wake()?;
         let identity = request
             .inputs
@@ -654,6 +523,9 @@ impl Broker {
 
         // Every input, plus one for the answer. The slots are taken before the
         // message goes out, because the message names them.
+        if request.inputs.len() > self.ring.slots() as usize {
+            return Err(ShmError::NoSuchSlot(self.ring.slots()).into());
+        }
         let mut inputs = Vec::with_capacity(request.inputs.len() + request.neighbours.len());
         for (clip, frame) in &request.inputs {
             let slot = self.take_slot();
@@ -685,7 +557,15 @@ impl Broker {
         // Lowered for this frame; raised by `exchange` if it stops being wanted.
         self.ring.clear_cancel();
 
+        if let Some(params) = params {
+            self.instances
+                .get_mut(&instance)
+                .ok_or(BrokerError::NoSuchInstance)?
+                .params
+                .clone_from(params);
+        }
         let message = HostMessage::Render {
+            params: params.cloned(),
             instance,
             time: request.time,
             bounds: request.bounds,
@@ -707,7 +587,13 @@ impl Broker {
             }) => {
                 self.warm.insert(instance);
                 self.note_path(instance, path);
-                let (_, frame) = self.ring.read_frame(slot)?;
+                if slot != output {
+                    return Err(ShmError::Corrupt.into());
+                }
+                let (header, frame) = self.ring.read_frame(slot)?;
+                if header.bounds != request.bounds || !header.premultiplied {
+                    return Err(ShmError::Corrupt.into());
+                }
                 Ok(BrokerRender {
                     frame,
                     errored: false,
@@ -787,196 +673,24 @@ impl Broker {
     pub fn ring_path_for_test(&self) -> String {
         self.ring.spec().path.clone()
     }
-
-    /// One action, with its deadline and its consequences: a failure is a
-    /// strike, and a strike is either a restart or the end of the plugin.
-    fn action(
-        &mut self,
-        message: &HostMessage,
-        deadline: Duration,
-        source: Option<&FrameSource<'_>>,
-    ) -> Result<BrokerMessage, Fault> {
-        if self.disabled {
-            return Err(Fault::Refused(
-                "the plugin is disabled for this session".to_owned(),
-            ));
-        }
-        let outcome = self.exchange(message, deadline, source);
-        match outcome {
-            // A frame stopped on purpose says nothing about the plugin.
-            Ok(BrokerMessage::Cancelled) => Ok(BrokerMessage::Cancelled),
-            Ok(BrokerMessage::Failed { action, message }) => {
-                // A plugin that answers "no" is not a plugin that has gone
-                // wrong: the frame is lost, the process is fine, and the next
-                // one may well work. It still counts as a strike, because three
-                // refusals in a row is a plugin that cannot do its job.
-                self.strike(false);
-                Err(Fault::Refused(format!("{action}: {message}")))
-            }
-            Ok(reply) => {
-                self.strikes = 0;
-                Ok(reply)
-            }
-            Err(fault) => {
-                self.strike(true);
-                Err(fault)
-            }
-        }
-    }
-
-    /// Send, then read until something that is an answer arrives — shipping
-    /// frames and collecting messages on the way, both of which are the broker
-    /// talking mid-action rather than answering.
-    fn exchange(
-        &mut self,
-        message: &HostMessage,
-        deadline: Duration,
-        source: Option<&FrameSource<'_>>,
-    ) -> Result<BrokerMessage, Fault> {
-        let mut expiry = Instant::now() + deadline;
-        self.send(message).map_err(|_| Fault::Gone)?;
-        let mut raised = false;
-        loop {
-            let left = expiry.saturating_duration_since(Instant::now());
-            match self.wait_for(left.min(CANCEL_POLL)) {
-                // Still waiting. If the thread asking has had its frame
-                // cancelled, say so through the ring and keep waiting: the
-                // plugin stops at its next `abort`, and its answer still has
-                // to be read before the next question can be asked.
-                Err(Fault::Timeout) if !left.is_zero() => {
-                    if !raised && lumit_core::fx::points::stepped::stopping() {
-                        self.ring.raise_cancel();
-                        raised = true;
-                    }
-                }
-                Ok(BrokerMessage::NeedFrames { frames }) => {
-                    self.ship(&frames, source)?;
-                }
-                Ok(BrokerMessage::Note { kind, text }) => self.note(kind, text),
-                Ok(BrokerMessage::Ask { text }) => {
-                    expiry += self.answer(message, text)?;
-                }
-                Ok(reply) => return Ok(reply),
-                Err(fault) => return Err(fault),
-            }
-        }
-    }
-
-    /// Answer a `NeedFrames` with exactly one `Frames`.
-    fn ship(
-        &mut self,
-        wanted: &[FrameWanted],
-        source: Option<&FrameSource<'_>>,
-    ) -> Result<(), Fault> {
-        let Some(source) = source else {
-            return self
-                .send(&HostMessage::Frames { frames: Vec::new() })
-                .map_err(|_| Fault::Gone);
-        };
-        if wanted.len() > self.ring.slots() as usize {
-            // The ring is sized once per bundle and is not grown mid-render.
-            // A prefetch this big is refused, and the plugin gets the frames it
-            // was handed, which is the OFX-legal answer to a frame it cannot
-            // have.
-            return self
-                .send(&HostMessage::Frames { frames: Vec::new() })
-                .map_err(|_| Fault::Gone);
-        }
-
-        let mut frames = Vec::with_capacity(wanted.len());
-        for want in wanted {
-            let Some(frame) = source(&want.clip, want.time) else {
-                continue;
-            };
-            let bounds = RectI::sized(
-                i32::try_from(frame.width()).unwrap_or(0),
-                i32::try_from(frame.height()).unwrap_or(0),
-            );
-            let slot = self.take_slot();
-            if self.ring.write_frame(slot, &frame, bounds, true).is_err() {
-                continue;
-            }
-            frames.push(FrameRef {
-                clip: want.clip.clone(),
-                time: want.time,
-                slot,
-            });
-        }
-        self.shipments = self.shipments.saturating_add(1);
-        self.send(&HostMessage::Frames { frames })
-            .map_err(|_| Fault::Gone)
-    }
-
-    fn send(&mut self, message: &HostMessage) -> Result<(), BrokerError> {
-        let link = self.link.as_mut().ok_or(BrokerError::NoHandshake)?;
-        pipe::send(&mut link.sender, message)?;
-        Ok(())
-    }
-
-    /// Wait for the broker to say it has the ring mapped, then take the ring's
-    /// name out of the directory.
-    ///
-    /// Notes are absorbed on the way past, the way [`Self::exchange`] absorbs
-    /// them: the plugin's own code has run by this point (the bundle is loaded
-    /// before the broker answers anything) and a plugin that used the message
-    /// suite while loading would otherwise put a `Note` where the
-    /// acknowledgement was expected — and leave the acknowledgement sitting in
-    /// the queue for whatever asked next. Which is exactly what happened.
-    ///
-    /// Losing the acknowledgement is not fatal: it costs the tidying, not the
-    /// ring. The file is then removed by `Drop` as it always was.
-    fn ring_is_shared(&mut self) {
-        let expiry = Instant::now() + HANDSHAKE_TIMEOUT;
-        loop {
-            let left = expiry.saturating_duration_since(Instant::now());
-            match self.wait_for(left) {
-                Ok(BrokerMessage::Note { kind, text }) => self.note(kind, text),
-                Ok(BrokerMessage::RingOpened) => {
-                    self.ring.unlink_now_it_is_shared();
-                    return;
-                }
-                // Refused: the name stays in the directory for a retry, and
-                // the first render will say what is wrong. What matters is
-                // that this returns now and not after the timeout.
-                Ok(BrokerMessage::RingRefused) => return,
-                _ => return,
-            }
-        }
-    }
-
-    fn wait_for(&mut self, left: Duration) -> Result<BrokerMessage, Fault> {
-        let Some(link) = self.link.as_ref() else {
-            return Err(Fault::Gone);
-        };
-        match link.incoming.recv_timeout(left) {
-            Ok(Incoming::Message(message)) => Ok(*message),
-            Ok(Incoming::Connected(_)) => Err(Fault::Gone),
-            Ok(Incoming::Gone) | Err(RecvTimeoutError::Disconnected) => Err(Fault::Gone),
-            Err(RecvTimeoutError::Timeout) => Err(Fault::Timeout),
-        }
-    }
-
     /// Make room for a frame of this size. The ring is built for the scan's
     /// 1080p, and the first 4K layer, or a 3840 by 1620 clip in a 1080p comp,
     /// is bigger than a slot. A new ring at the bigger size replaces it, and
     /// the broker is handed the new one the way it was handed the first. Only
     /// ever called between renders, when neither side is reading a slot.
     fn fit(&mut self, width: usize, height: usize) -> Result<(), BrokerError> {
+        self.next_slot = 0;
         if slot_bytes_for(width, height) <= self.ring.spec().slot_bytes {
             return Ok(());
         }
         self.ring = Ring::create(&ring_path(&fresh_identifier()?), width, height)?;
         self.ring_frame = (width, height);
-        self.next_slot = 0;
         let spec = self.ring.spec().clone();
         self.send(&HostMessage::Open { ring: spec })?;
         self.ring_is_shared();
         Ok(())
     }
 
-    /// The next slot, round-robin. A slot is not reused until every other slot
-    /// has been, which is what keeps the one being written away from the one
-    /// being read.
     fn take_slot(&mut self) -> Slot {
         let slot = self.next_slot;
         self.next_slot = (self.next_slot + 1) % self.ring.slots().max(1);
@@ -985,6 +699,7 @@ impl Broker {
 
     fn strike(&mut self, process_is_suspect: bool) {
         self.strikes = self.strikes.saturating_add(1);
+        self.lost = process_is_suspect;
         if self.strikes >= STRIKES_BEFORE_DISABLED {
             self.disabled = true;
             self.kill();
@@ -1002,7 +717,7 @@ impl Broker {
     /// processes and gigabytes of memory for plugins most sessions never
     /// apply. Not a failure: no strike, no restart counted, the card kept.
     pub fn park(&mut self) {
-        self.kill();
+        self.end(launch::SHUTDOWN_GRACE);
         self.warm.clear();
     }
 
@@ -1012,13 +727,23 @@ impl Broker {
     }
 
     /// Start a parked broker for the action about to be asked of it, the way a
-    /// restart does: describe the bundle, make every instance with the values
-    /// the host holds. Nothing for a broker that is running or put away.
+    /// restart does: name the plugins it holds, make every instance with the
+    /// values the host holds. Nothing for a broker that is running or put away.
     fn wake(&mut self) -> Result<(), BrokerError> {
         if !self.is_parked() {
             return Ok(());
         }
-        self.respawn()
+        crate::gpu::note_adapter(&mut self.config.env);
+        let woke = self.respawn();
+        let silent = matches!(
+            woke,
+            Err(BrokerError::NoHandshake | BrokerError::Unexpected(_))
+        );
+        if silent && !self.disabled {
+            self.strike(false);
+            self.lost = true;
+        }
+        woke
     }
 
     pub(crate) fn restart(&mut self) -> Result<(), BrokerError> {
@@ -1035,63 +760,14 @@ impl Broker {
         self.respawn()
     }
 
-    fn respawn(&mut self) -> Result<(), BrokerError> {
-        // A new process loads everything again, so every instance warms up again.
-        self.warm.clear();
-        // A fresh ring, not the old one.
-        //
-        // The old ring's *name* is gone: it is unlinked as soon as the broker
-        // that died had it mapped, which is what stops a third program opening
-        // it and what has the kernel reclaim it when that broker fell over. A
-        // replacement broker therefore has no name to open, so it gets a new
-        // ring — which is the same answer this function already gives to every
-        // other question, since a restart is a replay and the broker keeps
-        // nothing worth keeping.
-        let (width, height) = self.ring_frame;
-        self.ring = Ring::create(&ring_path(&fresh_identifier()?), width, height)?;
-        self.next_slot = 0;
-        self.start(&fresh_identifier()?)?;
-
-        let describe = describe_deadline(&self.config.quirks);
-        let warm_up = self.warm_up_deadline();
-        if let Ok(BrokerMessage::Described { plugins, paths, .. }) =
-            self.exchange(&HostMessage::Describe, describe, None)
-        {
-            self.descriptors = plugins;
-            self.note_paths(paths);
-        }
-        let records: Vec<(InstanceId, InstanceRecord)> = self
-            .instances
-            .iter()
-            .map(|(id, record)| (*id, record.clone()))
-            .collect();
-        for (instance, record) in records {
-            let _ = self.exchange(
-                &HostMessage::CreateInstance {
-                    instance,
-                    plugin: record.plugin,
-                    context: record.context,
-                    params: record.params,
-                },
-                warm_up,
-                None,
-            );
-        }
-        Ok(())
-    }
-
     pub(crate) fn kill(&mut self) {
-        if let Some(mut link) = self.link.take() {
-            let _ = pipe::send(&mut link.sender, &HostMessage::Shutdown);
-            let _ = link.child.kill();
-            let _ = link.child.wait();
-        }
+        self.end(Duration::ZERO);
     }
 }
 
 impl Drop for Broker {
     fn drop(&mut self) {
-        self.kill();
+        self.end(launch::SHUTDOWN_GRACE);
     }
 }
 
@@ -1105,3 +781,7 @@ fn errored(frame: Frame16, why: &str) -> BrokerRender {
         path: None,
     }
 }
+
+mod exchange;
+
+mod shared;

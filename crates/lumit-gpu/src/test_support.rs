@@ -27,7 +27,7 @@
 
 use crate::fx::FxEngine;
 use crate::scope::ScopeEngine;
-use crate::{composite::Compositor, ColourEngine, GpuContext, SharedGpu};
+use crate::{composite::Compositor, engines::SharedGpu, ColourEngine, GpuContext};
 use std::ops::Deref;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::ThreadId;
@@ -36,6 +36,41 @@ static POOL: Mutex<Option<SharedGpu>> = Mutex::new(None);
 /// Which thread holds the pool right now, so a re-entrant ask is a panic with
 /// a message rather than a silent deadlock.
 static HOLDER: Mutex<Option<ThreadId>> = Mutex::new(None);
+
+thread_local! {
+    static STARVED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static CUT: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
+}
+
+pub fn cut_draws_at(pixels: Option<f64>) {
+    CUT.set(pixels);
+}
+
+pub(crate) fn cut() -> Option<f64> {
+    CUT.get()
+}
+
+pub fn starve_frames(frames: u32) {
+    STARVED.set(frames);
+}
+
+pub(crate) fn starve(
+    device: &wgpu::Device,
+    mut encoder: wgpu::CommandEncoder,
+) -> wgpu::CommandEncoder {
+    let Some(left) = STARVED.get().checked_sub(1) else {
+        return encoder;
+    };
+    STARVED.set(left);
+    let refused = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(crate::device::NO_ROOM),
+        size: 4,
+        usage: wgpu::BufferUsages::empty(),
+        mapped_at_creation: false,
+    });
+    encoder.clear_buffer(&refused, 0, None);
+    encoder
+}
 
 pub struct Lease {
     guard: MutexGuard<'static, Option<SharedGpu>>,
@@ -76,7 +111,7 @@ impl Lease {
 
     #[must_use]
     pub fn fx(&self) -> &FxEngine {
-        &self.shared().fx
+        self.shared().fx.for_gpu(&self.shared().ctx)
     }
 
     #[must_use]

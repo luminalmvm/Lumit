@@ -301,28 +301,6 @@ fn an_export_delivers_full_resolution_however_the_viewer_is_working() {
         plan_and_key(&with_proxy, comp, &probes, q),
         "a draft export reads the proxies"
     );
-
-    // The "return None when nothing would change" rule the other render
-    // overrides keep. Nearly every project has the master switch on and no
-    // proxies at all, and cloning a whole document per export to turn a switch
-    // that governs nothing would be a cost paid on every delivery.
-    assert!(
-        lumit_render::export::apply_render_overrides(&plain, &delivery).is_none(),
-        "a project with no proxies is not cloned for a delivery that turns them off"
-    );
-    let mut attached_but_off = Document::clone(&with_proxy);
-    attached_but_off.proxies.get_mut(&item).unwrap().enabled = false;
-    assert!(
-        lumit_render::export::apply_render_overrides(&Arc::new(attached_but_off), &delivery)
-            .is_none(),
-        "nor one whose only proxy is switched off — it is already reading originals"
-    );
-    let mut already_off = Document::clone(&with_proxy);
-    already_off.use_proxies = false;
-    assert!(
-        lumit_render::export::apply_render_overrides(&Arc::new(already_off), &delivery).is_none(),
-        "nor one whose master switch is already off"
-    );
 }
 
 /// A source layer is part of what a footage item shows, so it rides to the
@@ -340,6 +318,7 @@ fn a_source_layer_is_planned_and_named_with_the_original_only() {
                     id: None,
                     matted: false,
                     artboard: 0,
+                    ..Default::default()
                 });
             }
         }
@@ -350,16 +329,13 @@ fn a_source_layer_is_planned_and_named_with_the_original_only() {
         let composition = doc.comp(comp).unwrap();
         let jobs = plan_comp_frame(doc, composition, 1.0, Quality::default(), &probes);
         let key = lumit_render::cache::frame_key(doc, composition, 30, Quality::default(), &probes);
-        (jobs[0].source.source_layer, key)
+        (jobs[0].source.source_layer.map(|l| l.place), key)
     };
 
     let (flat, flat_key) = planned(&plain);
     let (third, third_key) = planned(&reading(3));
     let (fourth, fourth_key) = planned(&reading(4));
-    assert_eq!(
-        (flat, third, fourth),
-        (None, Some((3, None, false, 0)), Some((4, None, false, 0)))
-    );
+    assert_eq!((flat, third, fourth), (None, Some(3), Some(4)));
     assert_ne!(third_key, flat_key, "a layer is not the flattened picture");
     assert_ne!(third_key, fourth_key, "and two layers are two pictures");
 

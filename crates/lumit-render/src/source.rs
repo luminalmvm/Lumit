@@ -1,20 +1,7 @@
 //! What the render pipeline needs to know about a footage item's media file.
 //!
-//! # In plain terms
-//!
-//! Before anything can be drawn, the pipeline has to answer three questions
-//! about each piece of footage: is the file actually there, how fast does it
-//! run, and how many frames does it have? Reading that off disk is called
-//! *probing*, and each frontend already does it its own way — the egui shell
-//! probes on a background thread and keeps a `MediaRegistry`; the bridge probes
-//! on the calling thread and keeps a `MediaCache`.
-//!
-//! Rather than pick one and force the other to convert, this module states the
-//! *question* as a trait ([`SourceProbes`]) and the *answer* as a small plain
-//! enum ([`SourceProbe`]). Each frontend implements the trait over whatever it
-//! already holds, and the pipeline never learns which frontend it is serving.
-//! That is what keeps this crate an engine crate: it depends on no frontend, and
-//! the arrow in docs/05-ARCHITECTURE.md still points one way.
+//! A frontend implements [`SourceProbes`] over whatever it already holds. That
+//! is what keeps this crate an engine crate: it depends on no frontend.
 
 use uuid::Uuid;
 
@@ -152,6 +139,25 @@ pub fn effective_media<'a>(
     }
 }
 
+#[must_use]
+pub fn imported_interpretation(
+    file: &std::path::Path,
+) -> lumit_core::interpretation::Interpretation {
+    use lumit_core::interpretation::{AlphaMode, Interpretation};
+    let mut interpretation = Interpretation {
+        read_by_lumit: lumit_scene::opens_either_way(file),
+        ..Interpretation::default()
+    };
+    #[cfg(target_arch = "wasm32")]
+    let premultiplied = None;
+    #[cfg(not(target_arch = "wasm32"))]
+    let premultiplied = crate::export_alpha::premultiplied(file);
+    if premultiplied.unwrap_or_else(|| lumit_media::exr::is_exr(file)) {
+        interpretation.alpha = AlphaMode::Premultiplied { matte: [0; 3] };
+    }
+    interpretation
+}
+
 /// How the decoder is told to read this item's file: the item's
 /// interpretation, in the media crate's terms.
 ///
@@ -244,7 +250,7 @@ pub fn analysed(
     let source = MediaSource {
         path,
         sequence_fps: f.sequence_fps(),
-        source_layer: f.file_layer(),
+        source_layer: f.source_layer,
         render_pass: f.interpretation.render_pass.clone(),
         interpret,
         stamp: None,

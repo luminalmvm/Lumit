@@ -56,15 +56,22 @@ fn sx_turn(px: vec2<f32>, centre: vec2<f32>, degrees: f32) -> vec2<f32> {
 
 fn sx_paint(c: vec4<f32>, uv: vec2<f32>) -> vec4<f32> {
     if (p.paint == 0u) {
-        return c * lumit_sample(uv).a;
+        return c * lumit_load(vec2<i32>(floor(uv * lumit_size()))).a;
     }
     return c;
 }
 
 // A hash of a lattice cell and a salt, 0 to 1, seeded by Seed and the layer.
 fn sx_hash(c: vec2<i32>, salt: u32) -> f32 {
-    var h = (bitcast<u32>(c.x) * 0x8da6b343u) ^ (bitcast<u32>(c.y) * 0xd8163841u) ^ (salt * 0xcb1ab31fu);
-    h ^= (p.seed * 0x9e3779b9u) ^ lumit.seed;
+    return sx_salted(sx_key(c), salt);
+}
+
+fn sx_key(c: vec2<i32>) -> u32 {
+    return (bitcast<u32>(c.x) * 0x8da6b343u) ^ (bitcast<u32>(c.y) * 0xd8163841u) ^ (p.seed * 0x9e3779b9u) ^ lumit.seed;
+}
+
+fn sx_salted(key: u32, salt: u32) -> f32 {
+    var h = key ^ (salt * 0xcb1ab31fu);
     h ^= h >> 16u;
     h *= 0x7feb352du;
     h ^= h >> 15u;
@@ -75,35 +82,23 @@ fn sx_hash(c: vec2<i32>, salt: u32) -> f32 {
 
 // Gradient noise, about -1 to 1, smooth to the second derivative.
 fn sx_perlin(q: vec2<f32>, salt: u32) -> f32 {
-    let i = vec2<i32>(floor(q));
-    let f = q - floor(q);
+    let i = floor(q);
+    let f = q - i;
     let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-    var v = array<f32, 4>(0.0, 0.0, 0.0, 0.0);
-    for (var k = 0; k < 4; k += 1) {
-        let o = vec2<i32>(k & 1, k >> 1);
-        let a = 6.2831853 * sx_hash(i + o, salt);
-        v[k] = dot(vec2<f32>(cos(a), sin(a)), f - vec2<f32>(o));
-    }
-    return mix(mix(v[0], v[1], u.x), mix(v[2], v[3], u.x), u.y) * 1.4142135;
+    let cx = vec2<u32>(bitcast<u32>(i32(i.x)), bitcast<u32>(i32(i.x) + 1)) * 0x8da6b343u;
+    let cy = vec2<u32>(bitcast<u32>(i32(i.y)), bitcast<u32>(i32(i.y) + 1)) * 0xd8163841u;
+    var h = cx.xyxy ^ cy.xxyy ^ vec4<u32>((salt * 0xcb1ab31fu) ^ (p.seed * 0x9e3779b9u) ^ lumit.seed);
+    h ^= h >> vec4<u32>(16u);
+    h *= 0x7feb352du;
+    h ^= h >> vec4<u32>(15u);
+    h *= 0x846ca68bu;
+    h ^= h >> vec4<u32>(16u);
+    let a = 6.2831853 * (vec4<f32>(h >> vec4<u32>(8u)) / 16777216.0);
+    let gx = cos(a);
+    let gy = sin(a);
+    let v = gx * (f.xxxx - vec4<f32>(0.0, 1.0, 0.0, 1.0)) + gy * (f.yyyy - vec4<f32>(0.0, 0.0, 1.0, 1.0));
+    return mix(mix(v.x, v.y, u.x), mix(v.z, v.w, u.x), u.y) * 1.4142135;
 }
-
-// Octaves of gradient noise, each twice as fine and `rough` times as strong,
-// normalised to about -1 to 1. Each octave is shifted so no lattice lines meet.
-fn sx_fbm(q: vec2<f32>, octaves: i32, rough: f32, salt: u32) -> f32 {
-    var amp = 1.0;
-    var freq = 1.0;
-    var sum = 0.0;
-    var norm = 0.0;
-    for (var o = 0; o <= clamp(octaves, 0, 8); o += 1) {
-        let shift = vec2<f32>(f32(o) * 0.7548777, f32(o) * 0.5698403);
-        sum += sx_perlin(q * freq + shift, salt + u32(o) * 17u) * amp;
-        norm += amp;
-        amp *= rough;
-        freq *= 2.0;
-    }
-    return sum / max(norm, 1e-6);
-}
-
 
 // What a pattern finds at a point: its tile, and how far in from the tile's
 // edge the point is, in pixels.
@@ -134,18 +129,21 @@ fn tp_bricks(q: vec2<f32>) -> Tile {
 fn tp_hexagons(q: vec2<f32>) -> Tile {
     let s = max(p.tile_width, 1.0);
     let r = vec2<f32>(1.0, 1.7320508) * s;
-    let a = q - r * floor(q / r) - r * 0.5;
+    let ka = floor(q / r);
+    let a = q - r * ka - r * 0.5;
     // The second lattice, half a step over in both: mod(q - r/2, r) - r/2.
-    let b = q - r * floor((q - r * 0.5) / r) - r;
+    let kb = floor((q - r * 0.5) / r);
+    let b = q - r * kb - r;
     var g = a;
-    var centre = q - a;
+    var half_steps = ka * 2.0 + 1.0;
     if (dot(b, b) < dot(a, a)) {
         g = b;
-        centre = q - b;
+        half_steps = kb * 2.0 + 2.0;
     }
     let d = abs(g);
     let edge = max(d.x, dot(d, vec2<f32>(0.5, 0.8660254)));
-    return Tile(vec2<i32>(floor(centre / (s * 0.5))), s * 0.5 - edge);
+    // Numbered from whole half steps, so rounding cannot split a tile in two.
+    return Tile(vec2<i32>(floor(half_steps * vec2<f32>(1.0, 1.7320508))), s * 0.5 - edge);
 }
 
 // Equilateral triangles with sides Tile width long.
@@ -288,36 +286,55 @@ fn tp_basket(q: vec2<f32>) -> Tile {
     return Tile(vec2<i32>(i32(b.x) * 16 + i32(si), i32(b.y)), inset);
 }
 
+fn tp_tile(q: vec2<f32>) -> Tile {
+    switch p.kind {
+        case 1u: { return tp_fancy(q); }
+        case 2u: { return tp_hexagons(q); }
+        case 3u: { return tp_scales(q); }
+        case 4u: { return tp_triangles(q); }
+        case 5u: { return tp_run(q, 1, 0.75); }
+        case 6u: { return tp_english(q); }
+        case 7u: { return tp_run(q, 2, 1.25); }
+        case 8u: { return tp_herringbone(q); }
+        case 9u: { return tp_basket(q); }
+        default: { return tp_bricks(q); }
+    }
+}
+
+// Holes leaves a share of the tiles out, showing the line colour.
+fn tp_colour(id: vec2<i32>) -> vec4<f32> {
+    let key = sx_key(id);
+    if (sx_salted(key, 19u) * 100.0 < p.holes) {
+        return lumit_premult(p.line_colour);
+    }
+    return mix(lumit_premult(p.colour_1), lumit_premult(p.colour_2), sx_salted(key, 3u));
+}
+
 fn shade(uv: vec2<f32>) -> vec4<f32> {
     let q = sx_turn(lumit_px(uv), p.centre, p.rotation);
-    var t: Tile;
-    switch p.kind {
-        case 1u: { t = tp_fancy(q); }
-        case 2u: { t = tp_hexagons(q); }
-        case 3u: { t = tp_scales(q); }
-        case 4u: { t = tp_triangles(q); }
-        case 5u: { t = tp_run(q, 1, 0.75); }
-        case 6u: { t = tp_english(q); }
-        case 7u: { t = tp_run(q, 2, 1.25); }
-        case 8u: { t = tp_herringbone(q); }
-        case 9u: { t = tp_basket(q); }
-        default: { t = tp_bricks(q); }
+    let pixel = 1.0 / max(lumit.comp_scale, 1e-3);
+    let t = tp_tile(q);
+    var tile = tp_colour(t.id);
+    // Tiles that meet with no line between them share the pixels they meet in.
+    let square = max(p.tile_width, 1.0);
+    let side = abs(fract(q / square) - 0.5);
+    let seam = select(1e9, (0.5 - max(side.x, side.y)) * square, p.kind == 1u);
+    if (min(select(1e9, t.inset, p.line_width < pixel), seam) < pixel * 0.71) {
+        let o = pixel * vec2<f32>(0.125, 0.375);
+        tile = 0.25 * (tp_colour(tp_tile(q + o).id) + tp_colour(tp_tile(q - o).id)
+            + tp_colour(tp_tile(q + vec2<f32>(o.y, -o.x)).id) + tp_colour(tp_tile(q + vec2<f32>(-o.y, o.x)).id));
     }
-    let tile = mix(lumit_premult(p.colour_1), lumit_premult(p.colour_2), sx_hash(t.id, 3u));
-    // Edge roughness frays each tile's edge with noise a few line widths
-    // long; Holes leaves a share of the tiles out, showing the line colour.
+    // Edge roughness frays each tile's edge with noise a few line widths long.
     var inset = t.inset;
     if (p.edge_roughness > 0.0) {
         let grain = max(p.line_width, 2.0) * 3.0;
         inset -= abs(sx_perlin(q / grain, 17u)) * grain * p.edge_roughness / 100.0;
     }
-    if (sx_hash(t.id, 19u) * 100.0 < p.holes) {
-        inset = -1e9;
-    }
     // The line covers the first half Line width in from each edge; Line
     // softness widens the fade from one pixel to the whole half width.
     let half = p.line_width * 0.5;
-    let soft = max(half * p.line_softness / 100.0, 1.0 / max(lumit.comp_scale, 1e-3));
+    let soft = max(half * p.line_softness / 100.0, pixel);
     let k = smoothstep(half - soft * 0.5, half + soft * 0.5, inset);
-    return sx_paint(mix(lumit_premult(p.line_colour), tile, k), uv);
+    let line = (1.0 - k) * min(p.line_width / pixel, 1.0);
+    return sx_paint(mix(tile, lumit_premult(p.line_colour), line), uv);
 }

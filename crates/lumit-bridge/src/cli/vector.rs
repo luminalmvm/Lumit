@@ -30,31 +30,27 @@ pub(super) fn export(project: &Path, how: &Export, format: Format) -> Result<(),
     let comps = super::chosen_comps(&host, how)?;
     let doc = host.store().snapshot();
     let project_path = host.path();
-    let beside = project_path
-        .as_ref()
-        .and_then(|p| p.parent().map(Path::to_path_buf))
-        .unwrap_or_default();
-    let folder = match &how.out {
-        Some(out) if comps.len() > 1 => {
-            if !out.is_dir() {
-                return Err(format!(
-                    "With several comps, --out is the folder they go in, and {} is not one.",
-                    out.display()
-                ));
-            }
-            std::path::absolute(out).unwrap_or_else(|_| out.clone())
-        }
-        _ => beside,
-    };
+    let folder = super::out_folder(project_path.as_deref(), project, how, comps.len() > 1)?;
     let mut failed = 0;
     for (comp, name) in &comps {
         let file = match &how.out {
             Some(out) if comps.len() == 1 => {
                 let out = std::path::absolute(out).unwrap_or_else(|_| out.clone());
-                out.with_extension(format.extension())
+                let ending = format!(".{}", format.extension());
+                if out.to_string_lossy().to_lowercase().ends_with(&ending) {
+                    out
+                } else {
+                    PathBuf::from(format!("{}{ending}", out.display()))
+                }
             }
             _ => free_name(&folder, name, format),
         };
+        if !how.overwrite && file.symlink_metadata().is_ok() {
+            return Err(format!(
+                "{} is already there. Give another name or use --overwrite.",
+                file.display()
+            ));
+        }
         let settings = Settings {
             format,
             text: if how.text_as_text {

@@ -22,12 +22,14 @@ BridgeCompFlow? _engineFlow(CompositionReference comp) {
   }
 }
 
-bool openFlowchartFrb(BuildContext context, LumitUiState ui) {
-  final comp = ui.selectedComp;
-  if (comp == null) return false;
+bool openFlowchartFrb(BuildContext context, LumitUiState ui,
+    {CompositionReference? comp}) {
+  final centre = comp ?? ui.selectedComp;
+  if (centre == null) return false;
   return showFlowchartFrb(
     context: context,
-    comp: comp,
+    comp: centre,
+    front: ui.selectedComp,
     anchor: lastKnownPointerPosition,
     onOpen: ui.setSelectedComp,
   );
@@ -35,10 +37,11 @@ bool openFlowchartFrb(BuildContext context, LumitUiState ui) {
 
 /// Show the chart with [comp] in the middle, its pill on [anchor] (window
 /// coordinates, the middle of the window when null). [onOpen] fronts the comp
-/// that was chosen.
+/// that was chosen, and is not called for [front], the one already open.
 bool showFlowchartFrb({
   required BuildContext context,
   required CompositionReference comp,
+  CompositionReference? front,
   required ValueChanged<CompositionReference> onOpen,
   Offset? anchor,
   FlowchartRead read = _engineFlow,
@@ -61,6 +64,7 @@ bool showFlowchartFrb({
       leads: true,
       child: _Flowchart(
         comp: comp,
+        front: front ?? comp,
         flow: flow,
         read: read,
         anchor: at,
@@ -89,6 +93,7 @@ const double _margin = 8;
 
 class _Flowchart extends StatefulWidget {
   final CompositionReference comp;
+  final CompositionReference front;
   final BridgeCompFlow flow;
   final FlowchartRead read;
   final Offset? anchor;
@@ -97,6 +102,7 @@ class _Flowchart extends StatefulWidget {
 
   const _Flowchart({
     required this.comp,
+    required this.front,
     required this.flow,
     required this.read,
     required this.anchor,
@@ -130,6 +136,7 @@ class _FlowchartState extends State<_Flowchart> {
     _focus.addListener(_keepFocus);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _focus.requestFocus();
+      _reveal();
     });
   }
 
@@ -178,6 +185,7 @@ class _FlowchartState extends State<_Flowchart> {
       _side = _Side.centre;
       _row = 0;
     });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
   }
 
   void _step(_Side towards) {
@@ -192,7 +200,7 @@ class _FlowchartState extends State<_Flowchart> {
 
   void _open(CompositionReference comp) {
     widget.onClose();
-    if (comp != widget.comp) widget.onOpen(comp);
+    if (comp != widget.front) widget.onOpen(comp);
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
@@ -261,9 +269,11 @@ class _FlowchartState extends State<_Flowchart> {
   }
 
   void _reveal() {
-    if (!mounted || !_scroll.hasClients || _side == _Side.centre) return;
+    if (!mounted || !_scroll.hasClients) return;
     final g = _geometry(ThemeScope.of(context).theme);
-    final top = g.rowTop(_links(_side).length, _row);
+    final top = _side == _Side.centre
+        ? g.rowTop(1, 0)
+        : g.rowTop(_links(_side).length, _row);
     final view = _scroll.position;
     if (top < view.pixels) {
       _scroll.jumpTo(top);

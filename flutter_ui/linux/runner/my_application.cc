@@ -1,6 +1,9 @@
 #include "my_application.h"
 
 #include <dlfcn.h>
+#include <unistd.h>
+
+#include <cstdlib>
 #include <glib/gstdio.h>
 #include <flutter_linux/flutter_linux.h>
 #ifdef GDK_WINDOWING_X11
@@ -167,7 +170,10 @@ static void set_open_at_sign_in(gboolean on) {
   if (g_file_test("/.flatpak-info", G_FILE_TEST_EXISTS)) {
     exec = g_strdup("flatpak run " APPLICATION_ID " --background");
   } else {
-    g_autofree gchar* self = g_file_read_link("/proc/self/exe", nullptr);
+    g_autofree gchar* self = g_strdup(g_getenv("APPIMAGE"));
+    if (self == nullptr) {
+      self = g_file_read_link("/proc/self/exe", nullptr);
+    }
     if (self == nullptr) {
       return;
     }
@@ -340,20 +346,9 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   if (!self->start_hidden) {
     gtk_widget_show(window);
   }
-  // **Maximise here, not before the view exists**.
-  //
-  // Lumit opens maximised on all three platforms, but asking for it during
-  // `activate` asked an unrealised window with no surface behind it. What the
-  // window manager then did with the request and what the engine had been told
-  // to render did not have to agree, and on at least one compositor they did
-  // not: a 0.3.0 Flatpak log shows the renderer waiting for a 1920x1080 frame
-  // against a 958x1078 surface — a half-tiled window — and timing out.
-  //
-  // By here the view is realised and the window is on screen, so the maximise
-  // is an ordinary resize: the window manager grants a size, the engine is told
-  // that size, and there is only one answer in play. The cost is that the
-  // window is briefly its default size on the way up, which is what the Windows
-  // runner's own SW_MAXIMIZE-at-show does too.
+  // Maximise here, not before the view exists: asking for it during `activate`
+  // asked an unrealised window with no surface behind it, and on at least one
+  // compositor the renderer waited for a frame of another size and timed out.
   if (self->start_maximised) {
     gtk_window_maximize(GTK_WINDOW(window));
   }
@@ -489,9 +484,6 @@ static void close_splash(MyApplication* self) {
   if (self->splash_picture != nullptr) {
     cairo_surface_destroy(self->splash_picture);
     self->splash_picture = nullptr;
-  }
-  if (self->window == nullptr) {
-    return;
   }
   if (!self->start_hidden &&
       !gtk_widget_get_visible(GTK_WIDGET(self->window))) {
@@ -904,6 +896,18 @@ static void window_method_cb(FlMethodChannel* channel,
     gtk_widget_show_all(self->ghost);
     return;
   }
+  if (g_strcmp0(asked, "mainHandle") == 0) {
+    gint64 handle = 0;
+#ifdef GDK_WINDOWING_X11
+    auto* surface = gtk_widget_get_window(GTK_WIDGET(self->window));
+    if (surface != nullptr && GDK_IS_X11_WINDOW(surface)) {
+      handle = static_cast<gint64>(gdk_x11_window_get_xid(surface));
+    }
+#endif
+    g_autoptr(FlValue) owner = fl_value_new_int(handle);
+    fl_method_call_respond_success(call, owner, nullptr);
+    return;
+  }
   GtkWindow* window = named_window(self, args);
   // A floating window that has gone already: nothing to do to it.
   if (window == nullptr) {
@@ -1114,6 +1118,65 @@ static void composited_cb(MyApplication* self) {
   }
 }
 
+// Say something the window can't, and wait for it to be read.
+static void say(GtkMessageType kind, const gchar* text) {
+  GtkWidget* dialog = gtk_message_dialog_new(nullptr, GTK_DIALOG_MODAL, kind,
+                                             GTK_BUTTONS_OK, "%s", text);
+  gtk_window_set_title(GTK_WINDOW(dialog), "Lumit");
+  gtk_dialog_run(GTK_DIALOG(dialog));
+  gtk_widget_destroy(dialog);
+}
+
+// Start Lumit again with |project|, or with none, and end this one. Not an
+// ordinary exit: that waits for a card that no longer answers.
+[[noreturn]] static void reopen(const gchar* project) {
+  g_autofree gchar* self = g_file_read_link("/proc/self/exe", nullptr);
+  const gchar* line[] = {self, project, nullptr};
+  if (self != nullptr) {
+    g_spawn_async(nullptr, const_cast<gchar**>(line), nullptr,
+                  G_SPAWN_DEFAULT, nullptr, nullptr, nullptr, nullptr);
+  }
+  _exit(EXIT_FAILURE);
+}
+
+static gboolean reopen_anyway_cb(gpointer) { reopen(nullptr); }
+
+static void reopen_cb(GObject* channel, GAsyncResult* result, gpointer) {
+  g_autoptr(FlMethodResponse) answer = fl_method_channel_invoke_method_finish(
+      FL_METHOD_CHANNEL(channel), result, nullptr);
+  FlValue* project = answer == nullptr
+                         ? nullptr
+                         : fl_method_response_get_result(answer, nullptr);
+  reopen(project != nullptr &&
+                 fl_value_get_type(project) == FL_VALUE_TYPE_STRING
+             ? fl_value_get_string(project)
+             : nullptr);
+}
+
+[[noreturn]] static void vulkan_unavailable() {
+  say(GTK_MESSAGE_ERROR,
+      "Lumit could not start Vulkan. Make sure Vulkan is installed.");
+  _exit(EXIT_FAILURE);
+}
+
+// What the Vulkan shell has to say about the card
+// (native/vulkan/gtk_compositor.h).
+static void graphics_cb(GSimpleAction*, GVariant* notice, gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  if (g_variant_get_int32(notice) == 3) {
+    vulkan_unavailable();
+  }
+  if (g_variant_get_int32(notice) != 1) {
+    backdrop_solid_only();
+    composited_cb(self);
+    return;
+  }
+  say(GTK_MESSAGE_WARNING, "The graphics driver was reset. Lumit will reopen.");
+  g_timeout_add(3000, reopen_anyway_cb, nullptr);
+  fl_method_channel_invoke_method(self->window_channel, "reopen", nullptr,
+                                  nullptr, reopen_cb, nullptr);
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
@@ -1205,33 +1268,16 @@ static void my_application_activate(GApplication* application) {
                            "keys-changed", G_CALLBACK(layout_changed_cb), self);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
-  // Pin the renderer to Skia, as the Windows runner does with its typed
-  // `set_impeller_switch`.
-  //
-  // In plain terms: Flutter has two renderers, and the newer one — Impeller —
-  // is measurably slower for the way Lumit draws (docs/impl/ui-performance.md
-  // 2.4/4.1/7.2), and on Linux it never draws the Viewer's external texture at
-  // all (issue #104). This says so on the project, which is a property the
-  // embedder reads unconditionally.
-  //
-  // **Not the environment variables `flutter run` uses.** The earlier pin
-  // appended to FLUTTER_ENGINE_SWITCHES, which is how the tool does it — and
-  // the engine reads those only under `#ifndef FLUTTER_RELEASE`
-  // (shell/platform/common/engine_switches.cc). A release build ignores them
-  // entirely, so that pin held in `flutter run` and did nothing in the
-  // shipped Flatpak. Flip this to TRUE the day a Flutter upgrade's re-run of
-  // ui-performance 2.4's A/B shows Impeller clearing the mandate.
+  // Pin the renderer to Skia. Impeller is measurably slower for the way Lumit
+  // draws, and on Linux it never draws the Viewer's external texture at all
+  // (issue #104). Not through FLUTTER_ENGINE_SWITCHES, which a release build
+  // ignores.
   fl_dart_project_set_enable_impeller(project, FALSE);
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);
 
   FlView* view = fl_view_new(project);
   self->view = view;
-  GdkRGBA background_color;
-  // Background defaults to black, override it here if necessary, e.g. #00000000
-  // for transparent.
-  gdk_rgba_parse(&background_color, "#000000");
-  fl_view_set_background_color(view, &background_color);
   gtk_widget_show(GTK_WIDGET(view));
   // The view is the base of an overlay, and not the window's own child, so
   // that an extension's page can be laid over it (extension_views.h). With
@@ -1248,28 +1294,16 @@ static void my_application_activate(GApplication* application) {
                            self);
   gtk_widget_realize(GTK_WIDGET(view));
 
+  // Flutter and the Viewer both draw with Vulkan, and there is nothing to
+  // draw with instead.
+  if (!viewer_texture_bridge_ready(fl_view_get_engine(view))) {
+    vulkan_unavailable();
+  }
+
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
-  // desktop_drop asks a drop for the Flatpak's file transfer key first, and
-  // GTK has ended the drop by the time it reads it, so nothing arrives. The
-  // plain list of files works, and the Flatpak can read where footage is kept.
-  GtkTargetList* drop_targets = gtk_target_list_new(nullptr, 0);
-  gtk_target_list_add(drop_targets,
-                      gdk_atom_intern_static_string("text/uri-list"), 0, 0);
-  gtk_drag_dest_set_target_list(GTK_WIDGET(view), drop_targets);
-  gtk_target_list_unref(drop_targets);
-
-  // The zero-copy Viewer bridge: register the 'lumit/viewer_texture' channel
-  // on the main engine so Dart can hand it engine-drawn DMA-BUF frames to
-  // show as GL external textures — the Linux twin of the Windows runner's
-  // ViewerTextureBridge (flutter_window.cpp OnCreate). Every window's
-  // views draw from the one engine, so the bridge is registered here once,
-  // exactly as on Windows. A build of the engine `.so` without the
-  // `shared-texture-linux` feature simply never calls the channel (Dart keeps the
-  // read-back path), so this registration is inert then.
   FlEngine* engine = fl_view_get_engine(view);
-  viewer_texture_bridge_register(fl_engine_get_binary_messenger(engine),
-                                 fl_engine_get_texture_registrar(engine));
+  viewer_texture_bridge_register(engine);
   // WebKitGTK is the machine's own and only extension panels use it, so it is
   // loaded and not linked. Without it a panel says it couldn't load and the
   // rest of Lumit runs (#693). RTLD_NOW so a WebKitGTK that is too old fails
@@ -1395,24 +1429,6 @@ static gboolean my_application_local_command_line(GApplication* application,
   return TRUE;
 }
 
-// Implements GApplication::startup.
-static void my_application_startup(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application startup.
-
-  G_APPLICATION_CLASS(my_application_parent_class)->startup(application);
-}
-
-// Implements GApplication::shutdown.
-static void my_application_shutdown(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application shutdown.
-
-  G_APPLICATION_CLASS(my_application_parent_class)->shutdown(application);
-}
-
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
@@ -1428,8 +1444,6 @@ static void my_application_class_init(MyApplicationClass* klass) {
   G_APPLICATION_CLASS(klass)->activate = my_application_activate;
   G_APPLICATION_CLASS(klass)->local_command_line =
       my_application_local_command_line;
-  G_APPLICATION_CLASS(klass)->startup = my_application_startup;
-  G_APPLICATION_CLASS(klass)->shutdown = my_application_shutdown;
   G_OBJECT_CLASS(klass)->dispose = my_application_dispose;
 }
 
@@ -1445,6 +1459,10 @@ static void my_application_init(MyApplication* self) {
   g_autoptr(GSimpleAction) shown = g_simple_action_new("reveal", nullptr);
   g_signal_connect_swapped(shown, "activate", G_CALLBACK(reveal), self);
   g_action_map_add_action(G_ACTION_MAP(self), G_ACTION(shown));
+  g_autoptr(GSimpleAction) graphics =
+      g_simple_action_new("graphics", G_VARIANT_TYPE_INT32);
+  g_signal_connect(graphics, "activate", G_CALLBACK(graphics_cb), self);
+  g_action_map_add_action(G_ACTION_MAP(self), G_ACTION(graphics));
 }
 
 MyApplication* my_application_new() {

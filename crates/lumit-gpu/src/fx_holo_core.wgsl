@@ -34,23 +34,26 @@ fn holo_box(v: f32, h: f32, s: f32) -> f32 {
     return holo_cdf((h - v) / w) - holo_cdf((-h - v) / w);
 }
 
-// The Bessel function J_m: eight terms of its series, enough for x up to the
-// 5.5 the phase is held to.
-fn holo_bessel(m: u32, x: f32) -> f32 {
+// The Bessel functions J_m and J_(m+1) for m 1 to 3 over (x / 2)^m: eight
+// terms of their series, enough for x up to the 5.5 the phase is held to.
+fn holo_bessels(m: u32, x: f32) -> vec2<f32> {
     let h = 0.5 * x;
-    let h2 = h * h;
-    var term = 1.0;
-    for (var k = 1u; k <= m; k = k + 1u) {
-        term = term * h / f32(k);
+    let t = -h * h;
+    let j2 = ((((((t * 5.4677221e-10 + 3.4446649e-08) * t + 1.6534392e-06) * t + 5.787037e-05) *
+        t + 0.0013888889) * t + 0.020833333) * t + 0.16666667) * t + 0.5;
+    if (m == 1u) {
+        let j1 = ((((((t * 4.9209499e-09 + 2.7557319e-07) * t + 1.1574074e-05) * t +
+            0.00034722222) * t + 0.0069444444) * t + 0.083333333) * t + 0.5) * t + 1.0;
+        return h * vec2<f32>(j1, h * j2);
     }
-    var sum = term;
-    let mf = f32(m);
-    for (var k = 1u; k < 8u; k = k + 1u) {
-        let kf = f32(k);
-        term = term * (-h2 / (kf * (kf + mf)));
-        sum = sum + term;
+    let j3 = ((((((t * 5.4677221e-11 + 3.8274054e-09) * t + 2.0667989e-07) * t + 8.2671958e-06) *
+        t + 0.00023148148) * t + 0.0041666667) * t + 0.041666667) * t + 0.16666667;
+    if (m == 2u) {
+        return (h * h) * vec2<f32>(j2, h * j3);
     }
-    return sum;
+    let j4 = ((((((t * 4.9706564e-12 + 3.8274054e-10) * t + 2.2964433e-08) * t + 1.0333995e-06) *
+        t + 3.3068783e-05) * t + 0.00069444444) * t + 0.0083333333) * t + 0.041666667;
+    return (h * h * h) * vec2<f32>(j3, h * j4);
 }
 
 // J_0 at four values at once, by the same series.

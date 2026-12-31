@@ -12,7 +12,7 @@ import '../state/portfolio.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'dialog_frame.dart';
-import 'portfolio_in_place.dart' show portfolioLinkLabel;
+import 'portfolio_in_place.dart' show portfolioFit, portfolioLinkLabel;
 import 'pro_window.dart' show writtenDay;
 import 'review_send.dart' show reviewErrorText;
 
@@ -214,16 +214,9 @@ Future<void> showPortfolioWho(BuildContext context, PortfolioState p,
     position: at,
     width: 190,
     rows: (close) {
-      MenuRow row(String id, String words, bool? ticked, VoidCallback? go) =>
-          MenuRow(
-            key: ValueKey<String>('portfolio-who-$id'),
-            enabled: go != null,
-            onPressed: () {
-              close(null);
-              go?.call();
-            },
-            child: MenuLabel(words, ticked: ticked, enabled: go != null),
-          );
+      Widget row(String id, String words, bool? ticked, VoidCallback? go) =>
+          commandRow(words, go, () => close(null),
+              id: 'portfolio-who-$id', ticked: ticked);
       return [
         row('public', l10n.portfolioPublic,
             page.visible == PortfolioVisible.public, editable ? onPublic : null),
@@ -336,14 +329,13 @@ Future<void> showPortfolioLink(BuildContext context, PortfolioState p,
 class PortfolioCard extends StatefulWidget {
   final PortfolioState portfolio;
   final String review;
-  final VoidCallback close, openPreviews, remove;
+  final VoidCallback openPreviews, remove;
   final ValueChanged<PortfolioRemoval> appeal;
   final void Function(Future<String?> Function() call) run;
   const PortfolioCard({
     super.key,
     required this.portfolio,
     required this.review,
-    required this.close,
     required this.openPreviews,
     required this.remove,
     required this.appeal,
@@ -383,15 +375,8 @@ class _PortfolioCardState extends State<PortfolioCard> {
       (_about, portfolioPieceAbout, true),
       (_credits, portfolioCredits, true),
     ]) {
-      c.addListener(() {
-        var fixed = portfolioText(c.text, most, newlines: lines);
-        if (c == _credits) fixed = fixed.split('\n').take(6).join('\n');
-        if (fixed != c.text) {
-          c.value = TextEditingValue(
-              text: fixed,
-              selection: TextSelection.collapsed(offset: fixed.length));
-        }
-      });
+      c.addListener(() => portfolioFit(c, most,
+          newlines: lines, lines: c == _credits ? 6 : null));
     }
   }
 
@@ -599,7 +584,6 @@ Future<void> showPortfolioCard(BuildContext context, PortfolioState p,
           portfolio: p,
           review: review,
           run: run,
-          close: () => close(null),
           openPreviews: () {
             close(null);
             openPreviews();

@@ -1,5 +1,6 @@
 use crate::fx::params::Params;
 use crate::fx::registry::EffectMetadata;
+use crate::group::retime::{GroupClocks, Moment, On};
 use crate::model::{Composition, EffectInstance, EffectValue, LayerKind};
 use uuid::Uuid;
 
@@ -21,27 +22,52 @@ pub const MAX_FRAMES: usize = 32;
 pub struct Plan {
     pub layer: Uuid,
     pub times: Vec<f64>,
+    pub now: f64,
+    pub on: Option<On>,
     pub rate: f32,
 }
 
+impl Plan {
+    pub fn others(&self) -> impl Iterator<Item = Moment> + '_ {
+        let (now, on) = (self.now.to_bits(), self.on);
+        self.times
+            .iter()
+            .filter(move |at| at.to_bits() != now)
+            .map(move |&time| Moment { time, on })
+    }
+}
+
 #[must_use]
-pub fn planned(e: &EffectInstance, comp: &Composition, t: f64, lt: f64) -> Option<Plan> {
+pub fn planned(
+    e: &EffectInstance,
+    comp: &Composition,
+    clocks: &GroupClocks<'_>,
+    (t, frame): (f64, f64),
+    lt: f64,
+) -> Option<Plan> {
+    let e = &*crate::comp_graph::time::settled_on_layer(e, lt);
     let choice = |id: &str| match e.param(id) {
         Some(EffectValue::Choice(v)) => *v,
         _ => 0,
     };
-    if choice("mode") != 1 || choice("sprite_shape") != 0 {
+    let sprites = choice("particle_shape") == super::rows_flakes::SPRITE;
+    if !sprites || choice("sprite_shape") != 0 {
         return None;
     }
     let layer = e.layer_ref("sprite_layer")?;
     let sprite = comp
         .layers
         .iter()
-        .find(|l| l.id == layer && !l.effects.iter().any(|x| x.id == e.id))?;
+        .find(|l| l.id == layer && !crate::grade::groups::holds(l, e.id))?;
     if matches!(sprite.kind, LayerKind::Model { .. }) {
         return None;
     }
-    let fps = comp.frame_rate.fps().max(1.0);
+    let (t, on) = (clocks.comp_time(layer, t), clocks.on(layer, frame));
+    let rate = match choice("sprite_time") {
+        FREEZE => comp.frame_rate,
+        _ => comp.drawn_rate(),
+    };
+    let fps = rate.fps().max(1.0);
     let dt = 1.0 / fps;
     let (start, end) = (sprite.in_point.0.to_f64(), sprite.out_point.0.to_f64());
     let frames = ((end - start) / dt).round().max(1.0) as usize;
@@ -49,6 +75,8 @@ pub fn planned(e: &EffectInstance, comp: &Composition, t: f64, lt: f64) -> Optio
     let one = |times: Vec<f64>| Plan {
         layer,
         times,
+        now: t,
+        on,
         rate: 0.0,
     };
     let number = |id: &str, or: f32| {
@@ -65,13 +93,16 @@ pub fn planned(e: &EffectInstance, comp: &Composition, t: f64, lt: f64) -> Optio
         }
         1 | 2 => {
             let mut p = super::Particulate::read(Params::EMPTY);
-            p.life = number("life", p.life);
-            p.life_jitter = number("life_jitter", p.life_jitter);
-            let sparks = if number("sparks", 0.0) > 0.0 {
-                (f64::from(number("spark_life", 0.0)) / dt).ceil() as i64 + 1
-            } else {
-                0
-            };
+            p.particle.life = number("particle_life", p.physical_particle.particle_life);
+            p.particle.life_jitter = number(
+                "particle_life_jitter",
+                p.physical_particle.particle_life_jitter,
+            );
+            let sparks = ["trail_grain_life", "event_life", "event_2_life"]
+                .iter()
+                .map(|id| (f64::from(number(id, 0.0)) / dt).ceil() as i64 + 1)
+                .max()
+                .unwrap_or(0);
             frames.min(p.window_frames(dt).max(sparks).max(1) as usize)
         }
         _ => frames,
@@ -82,6 +113,8 @@ pub fn planned(e: &EffectInstance, comp: &Composition, t: f64, lt: f64) -> Optio
         times: (0..made)
             .map(|k| at(k.saturating_mul(wanted) / made))
             .collect(),
+        now: t,
+        on,
         rate: (fps / wanted as f64) as f32,
     })
 }

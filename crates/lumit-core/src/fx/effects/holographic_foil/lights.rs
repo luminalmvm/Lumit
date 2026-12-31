@@ -206,14 +206,8 @@ pub(super) fn rig_of(f: &HolographicFoil) -> Rig {
         return *rig;
     }
     let s = |on, x, y, size, intensity, distance, spectrum| Light {
-        on,
-        x,
-        y,
-        size,
-        length: 0.0,
-        intensity,
-        distance,
         spectrum,
+        ..spot(on, x, y, size, intensity, distance)
     };
     Rig {
         spots: [

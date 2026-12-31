@@ -1,9 +1,14 @@
+import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 
+import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/panels/clip_curve_clock.dart';
+import 'package:lumit_flutter/panels/graph_maths.dart';
+import 'package:lumit_flutter/panels/retime_commands.dart' show reverseClips;
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -12,6 +17,8 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 
 import 'package:lumit_flutter/state/tools.dart';
+import 'package:lumit_flutter/state/comp_time.dart' show writeMarkers;
+import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
 
@@ -69,6 +76,21 @@ void main() {
       await tester.pump();
       expect(p.uiState.selectedComp?.internalid, p.comp.internalid);
       expect(tab, findsOneWidget, reason: 'switching away keeps the tab open');
+
+      Future<void> wheel() async {
+        await tester.sendEventToBinding(PointerScrollEvent(
+            position: tester.getCenter(tab),
+            scrollDelta: const Offset(0, 100)));
+        await tester.pump();
+      }
+
+      await wheel();
+      expect(p.uiState.selectedComp?.internalid, second.internalid);
+      await wheel();
+      expect(p.uiState.selectedComp?.internalid, second.internalid);
+      p.uiState.workspace.interface.wheelLoopsTabs = true;
+      await wheel();
+      expect(p.uiState.selectedComp?.internalid, p.comp.internalid);
     });
 
     testWidgets('closing a comp tab keeps the comp and fronts a neighbour',
@@ -94,6 +116,46 @@ void main() {
       await tester.pump();
       expect(p.uiState.selectedComp, isNull);
       expect(find.text('No composition'), findsOneWidget);
+    });
+
+    testWidgets("a tab's Flowchart is the composition on the tab",
+        (tester) async {
+      final p = withComp();
+      final second = p.state.project!.newComposition(name: 'Titles');
+      p.uiState.setSelectedComp(second);
+      await mount(tester, p);
+
+      await tester.tap(
+          find.byKey(ValueKey<String>('tl-tab-${p.comp.internalid}')),
+          buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tl-tab-menu-flowchart')));
+      await tester.pumpAndSettle();
+      expect(
+          find.descendant(
+              of: find.byKey(const ValueKey('flowchart-centre')),
+              matching: find.text('Scene')),
+          findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('the Markers window keeps its buttons with many markers',
+        (tester) async {
+      final p = withComp();
+      for (var i = 0; i < 60; i++) {
+        addMarkerFrb(p.comp, frame: i);
+      }
+      await mount(tester, p);
+      showMarkerEditorFrb(
+          context: tester.element(find.byType(TimelinePanelFrb)),
+          comp: p.comp,
+          playheadFrame: 0);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const ValueKey('marker-close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('marker-close')), findsNothing);
     });
 
     /// **The bridge error where the Timeline should be.** Pre-compose, step
@@ -150,7 +212,7 @@ void main() {
           reason: 'search hides the rows that do not match');
     });
 
-    testWidgets('the parent picker parents a layer and refuses a cycle',
+    testWidgets('the parent picker parents a layer, and None clears it',
         (tester) async {
       final p = withComp();
       final parent = p.comp.addAdjustmentLayer();
@@ -262,8 +324,14 @@ void main() {
       await tester.pump();
       expect(p.uiState.playing.value, isTrue);
 
-      await tester.drag(
-          find.byKey(const ValueKey('tl-ruler')), const Offset(120, 0));
+      final ruler = tester.getRect(find.byKey(const ValueKey('tl-ruler')));
+      final drag = await tester.startGesture(
+          ruler.topLeft + Offset(60, ruler.height / 4),
+          kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(milliseconds: 120));
+      await drag.moveBy(const Offset(120, 0));
+      await tester.pump();
+      await drag.up();
       await tester.pumpAndSettle();
 
       expect(p.uiState.playing.value, isFalse,
@@ -283,12 +351,41 @@ void main() {
       await mount(tester, p);
 
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-      await tester.drag(
-          find.byKey(const ValueKey('tl-ruler')), const Offset(120, 0));
+      final ruler = tester.getRect(find.byKey(const ValueKey('tl-ruler')));
+      final drag = await tester.startGesture(
+          ruler.topLeft + Offset(60, ruler.height / 4),
+          kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(milliseconds: 120));
+      await drag.moveBy(const Offset(120, 0));
+      await tester.pump();
+      await drag.up();
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
 
       expect(p.uiState.playheadFrame.value, greaterThan(0));
+    });
+
+    testWidgets('dragging a marker keeps others with its label',
+        (tester) async {
+      final p = withComp();
+      p.comp.addAdjustmentLayer();
+      addMarkerFrb(p.comp, frame: 10);
+      addMarkerFrb(p.comp, frame: 900);
+      writeMarkers(p.comp,
+          [for (final m in p.comp.getMarkers()) m.withLabel('Hit')]);
+      await mount(tester, p);
+
+      final id = p.comp.getMarkers().first.id;
+      await tester.drag(
+          find.byKey(ValueKey<String>('tl-marker-$id')), const Offset(80, 0));
+      await tester.pumpAndSettle();
+      final frames = {
+        for (final m in p.comp.getMarkers())
+          m.id: p.comp.frameAtTime(time: m.time)
+      };
+      expect(frames, hasLength(2));
+      expect(frames.remove(id), inExclusiveRange(10, 900));
+      expect(frames.values, [900]);
     });
 
     testWidgets('a marker flag drags along the ruler', (tester) async {
@@ -344,9 +441,8 @@ void main() {
     /// stack, so it is always the first — which lets a test put something
     /// underneath it first.
     Future<LayerReference> sequencedLayer(dynamic p) async {
-      final footage = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
-      p.comp.addFootageLayer(footage: footage, asSequence: false);
-      p.comp.getLayers().first.convertToSequenced();
+      final footage = p.state.project!.importFootage(path: File('../web/src/assets/projects/stack.mp4').absolute.path);
+      p.comp.addFootageLayer(footage: footage);
       return p.comp.getLayers().first as LayerReference;
     }
 
@@ -361,8 +457,10 @@ void main() {
       expect(find.byKey(ValueKey<String>('seq-clip-${clip.id}')), findsNothing,
           reason: 'shut until it is opened');
 
-      final name =
-          find.byKey(ValueKey<String>('tl-name-${layer.internallayerId}'));
+      final name = find.descendant(
+        of: find.byKey(ValueKey<String>('tl-name-${layer.internallayerId}')),
+        matching: find.text(layer.getName()),
+      );
       await tester.tap(name);
       await tester.pump(kDoubleTapMinTime);
       await tester.tap(name);
@@ -371,8 +469,7 @@ void main() {
       expect(
           find.byKey(ValueKey<String>('seq-clip-${clip.id}')), findsOneWidget,
           reason: 'the clip is on screen');
-      expect(find.byKey(const ValueKey('seq-envelope')), findsOneWidget,
-          reason: 'and so is the speed envelope beneath it');
+      expect(find.byKey(const ValueKey('seq-envelope')), findsNothing);
 
       await tester.tap(name);
       await tester.pump(kDoubleTapMinTime);
@@ -381,22 +478,34 @@ void main() {
       expect(find.byKey(ValueKey<String>('seq-clip-${clip.id}')), findsNothing);
     });
 
+    Future<void> toggleEnvelope(WidgetTester tester, Finder clip) async {
+      await tester.tap(clip, buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ctl-menu-speed')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('seq-menu-speed-envelope')));
+      await tester.pumpAndSettle();
+    }
+
     testWidgets('a drag keeps going once the readout appears', (tester) async {
       final p = withComp();
       final layer = await sequencedLayer(p);
       await mount(tester, p);
       await tester.pump();
-      final name =
-          find.byKey(ValueKey<String>('tl-name-${layer.internallayerId}'));
+      final name = find.descendant(
+        of: find.byKey(ValueKey<String>('tl-name-${layer.internallayerId}')),
+        matching: find.text(layer.getName()),
+      );
       await tester.tap(name);
       await tester.pump(kDoubleTapMinTime);
       await tester.tap(name);
       await tester.pumpAndSettle();
 
       final before = layer.getClips().single;
+      final clip = find.byKey(ValueKey<String>('seq-clip-${before.id}'));
+      await toggleEnvelope(tester, clip);
       final strip = tester.getRect(find.byKey(const ValueKey('seq-envelope')));
-      final clipBox =
-          tester.getRect(find.byKey(ValueKey<String>('seq-clip-${before.id}')));
+      final clipBox = tester.getRect(clip);
       final from = Offset(clipBox.center.dx, strip.top + strip.height * 0.3);
 
       // One event at a time, because a single synthetic move never
@@ -416,15 +525,150 @@ void main() {
       expect(after.speedPercent!, lessThan(oneStepOnly - 20),
           reason: 'every move counted, not just the one before the readout '
               'appeared');
+      await toggleEnvelope(tester, clip);
+      expect(find.byKey(const ValueKey('seq-envelope')), findsNothing);
+      expect(layer.getClips().single.retime, after.retime);
     });
 
-    testWidgets('the razor cuts a sequence clip where it is clicked',
+    testWidgets('Reset speed plays a reversed clip forwards over the same footage',
         (tester) async {
       final p = withComp();
-      final footage = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
-      p.comp.addFootageLayer(footage: footage, asSequence: false);
-      final layer = p.comp.getLayers().single;
-      layer.convertToSequenced();
+      final layer = await sequencedLayer(p);
+      await mount(tester, p);
+      await tester.pump();
+      final name = find.descendant(
+        of: find.byKey(ValueKey<String>('tl-name-${layer.internallayerId}')),
+        matching: find.text(layer.getName()),
+      );
+      await tester.tap(name);
+      await tester.pump(kDoubleTapMinTime);
+      await tester.tap(name);
+      await tester.pumpAndSettle();
+      final before = layer.getClips().single;
+      reverseClips(tester.element(find.byType(TimelinePanelFrb)),
+          [(layer: layer, clip: before)]);
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+
+      final clip = find.byKey(ValueKey<String>('seq-clip-${before.id}'));
+      await toggleEnvelope(tester, clip);
+      final strip = tester.getRect(find.byKey(const ValueKey('seq-envelope')));
+      await tester.tapAt(
+          Offset(tester.getRect(clip).center.dx, strip.top + strip.height * 0.3),
+          buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('seq-envelope-reset-clip')));
+      await tester.pumpAndSettle();
+
+      expect(keysOf(layer.getClips().single.displayedRetime),
+          keysOf(before.displayedRetime));
+    });
+
+    testWidgets('Escape leaves a speed line as it was', (tester) async {
+      final p = withComp();
+      final layer = await sequencedLayer(p);
+      await mount(tester, p);
+      await tester.pump();
+      final name = find.descendant(
+        of: find.byKey(ValueKey<String>('tl-name-${layer.internallayerId}')),
+        matching: find.text(layer.getName()),
+      );
+      await tester.tap(name);
+      await tester.pump(kDoubleTapMinTime);
+      await tester.tap(name);
+      await tester.pumpAndSettle();
+
+      final before = layer.getClips().single;
+      final clip = find.byKey(ValueKey<String>('seq-clip-${before.id}'));
+      await toggleEnvelope(tester, clip);
+      final strip = tester.getRect(find.byKey(const ValueKey('seq-envelope')));
+      final clipBox = tester.getRect(clip);
+      final gesture = await tester.startGesture(
+          Offset(clipBox.center.dx, strip.top + strip.height * 0.3));
+      await gesture.moveBy(const Offset(0, 20));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await gesture.moveBy(const Offset(0, 20));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(layer.getClips().single.speedPercent, before.speedPercent);
+
+      final pan = await tester.startGesture(
+          Offset(clipBox.center.dx, strip.top + strip.height * 0.3),
+          kind: PointerDeviceKind.mouse,
+          buttons: kMiddleMouseButton);
+      await pan.moveBy(const Offset(0, 30));
+      await tester.pump();
+      await pan.up();
+      await tester.pumpAndSettle();
+      expect(layer.getClips().single.speedPercent, before.speedPercent);
+
+      final frames = (before.endFrame - before.startFrame).toInt();
+      p.uiState.writeClipCurves([BridgeClipCurve(
+          clip: before.id,
+          value: BridgeScalar.keyframed([
+            for (final frame in [0, frames ~/ 2, frames])
+              BridgeKeyframe(
+                  time: p.comp.timeOfFrame(frame: frame),
+                  value: frame / p.comp.fps(),
+                  interpIn: const BridgeSideInterp.linear(),
+                  interpOut: const BridgeSideInterp.linear())
+          ]))]);
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+      int points() => switch (layer.getClips().single.retime) {
+            BridgeScalar_Keyframed(:final field0) => field0.length,
+            _ => 0,
+          };
+      expect(points(), 3);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.tapAt(Offset(clipBox.left + clipBox.width * 0.4,
+          strip.bottom - strip.height * 0.1));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.pumpAndSettle();
+      expect(points(), 3);
+
+      List<BridgeKeyframe> keys() =>
+          (layer.getClips().single.retime as BridgeScalar_Keyframed).field0;
+      p.uiState.writeClipCurves([BridgeClipCurve(
+          clip: before.id,
+          value: BridgeScalar.keyframed(setEnvelopeSpeed(
+              setEnvelopeApart(keys(), 1, true), 1, 60,
+              isOut: true)))]);
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+      final jump = envelopeArrivals(keys())[1] - envelopeSpeeds(keys())[1];
+      expect(jump, closeTo(40, 1e-3));
+      double? height;
+      for (var y = strip.top + 2; height == null && y < strip.bottom; y += 5) {
+        final press =
+            await tester.startGesture(Offset(clipBox.right - 30, y));
+        await press.moveBy(const Offset(0, 1));
+        await tester.pump();
+        final readout = find.byKey(const ValueKey('seq-envelope-readout'));
+        if (readout.evaluate().isNotEmpty) {
+          height = tester.getRect(readout).top + 9;
+        }
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await press.up();
+        await tester.pumpAndSettle();
+      }
+      await tester.dragFrom(
+          Offset(clipBox.center.dx, height!), const Offset(0, 24));
+      await tester.pumpAndSettle();
+      expect(envelopeSpeeds(keys())[1], isNot(closeTo(60, 1)));
+      expect(envelopeArrivals(keys())[1] - envelopeSpeeds(keys())[1],
+          closeTo(jump, 1e-3),
+          reason: 'a separated point keeps its step when it is moved here');
+    });
+
+    testWidgets('the razor cuts a sequence clip at its latched marker',
+        (tester) async {
+      final p = withComp();
+      final footage = p.state.project!.importFootage(path: File('../web/src/assets/projects/stack.mp4').absolute.path);
+      p.comp.addFootageLayer(footage: footage);
       final sequenced = p.comp.getLayers().single;
       expect(sequenced.getClips(), hasLength(1));
 
@@ -455,16 +699,35 @@ void main() {
       expect(p.comp.getLayers().single.getClips(), hasLength(1),
           reason: 'the razor is a mode, not the default click');
 
+      final frame = middle.round();
+      writeMarkers(p.comp, [
+        BridgeMarker(id: const Uuid().v4obj(), time: p.comp.timeOfFrame(frame: frame),
+            label: 'Cut', isBeat: false),
+      ]);
+      p.uiState.model.refresh();
+      await tester.pump();
       await openMore(tester);
       await tester.tap(find.byKey(const ValueKey('tl-razor')));
       await tester.pumpAndSettle();
       expect(p.uiState.tools.tool, ToolMode.razor);
 
-      await tester.tapAt(inside);
+      final ruler = find.byType(TimelineRuler);
+      final axis = tester.widget<TimelineRuler>(ruler).axis;
+      final targetX = tester.getTopLeft(ruler).dx + axis.xOf(frame);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset(targetX - 18, inside.dy));
+      await mouse.moveTo(Offset(targetX - 4, inside.dy));
+      await tester.pump();
+      await mouse.moveTo(Offset(targetX + 5, inside.dy));
+      await tester.pump();
+      await mouse.down(Offset(targetX + 5, inside.dy));
+      await mouse.up();
       await tester.pumpAndSettle();
 
-      expect(p.comp.getLayers().single.getClips(), hasLength(2),
-          reason: 'the armed razor cut the clip under the pointer');
+      final clips = p.comp.getLayers().single.getClips();
+      expect(clips, hasLength(2));
+      expect(clips.first.endFrame, frame);
+      expect(clips.last.startFrame, frame);
     });
 
     testWidgets('the Animated filter lists only the rows that carry keys',
@@ -497,8 +760,7 @@ void main() {
       await tester.tap(filter);
       await tester.pumpAndSettle();
 
-      expect(row('transform'), findsOneWidget,
-          reason: 'the heading that leads to the keyed row came with it');
+      expect(row('transform'), findsNothing);
       expect(row('transform/opacity'), findsOneWidget);
       expect(row('transform/position'), findsNothing,
           reason: 'a transform row with nothing keyed is not listed');

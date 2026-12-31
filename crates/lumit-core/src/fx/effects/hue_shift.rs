@@ -78,4 +78,8 @@ impl EffectDef for HueShiftDef {
         let (m, mix) = HueShift::read(p).packed();
         cpu::hue_shift(rgba, m, mix);
     }
+
+    fn stays_on_art(&self) -> bool {
+        true
+    }
 }

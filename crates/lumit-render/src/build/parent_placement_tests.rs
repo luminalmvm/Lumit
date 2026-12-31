@@ -1,9 +1,10 @@
 use super::*;
 use lumit_core::anim::Property;
+use lumit_core::camera_options::CameraOptions;
 use lumit_core::model::*;
 use lumit_core::{time::CompTime, time::Duration, time::FrameRate, time::Rational};
 
-fn layer(px: f64, py: f64, parent: Option<uuid::Uuid>) -> Layer {
+pub(super) fn layer(px: f64, py: f64, parent: Option<uuid::Uuid>) -> Layer {
     Layer {
         graph: Default::default(),
         markers: Vec::new(),
@@ -65,7 +66,7 @@ fn place_of(l: &Layer) -> [[f32; 4]; 4] {
     )
 }
 
-fn comp(layers: Vec<Layer>) -> Composition {
+pub(super) fn comp(layers: Vec<Layer>) -> Composition {
     Composition {
         graph: None,
         master_volume_db: 0.0,

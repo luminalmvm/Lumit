@@ -2,8 +2,10 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/theme.dart' show ShapeTokens;
+import '../drag_escape.dart';
 import 'base.dart';
 import 'motion.dart';
+import 'value_arithmetic.dart';
 
 /// A thin themed slider. `commitOnRelease` reproduces the UI-scale rule: the
 /// dragged value shows live but `onChanged` fires on release.
@@ -18,27 +20,22 @@ class HouseSlider extends StatefulWidget {
 
   final double width;
 
-  /// Whether the number is drawn beside the track.
-  ///
-  /// Off for a slider whose value is already said elsewhere — the Timeline's
-  /// zoom says it in a tooltip, and a readout repeating it would cost the
-  /// bottom bar room it does not have.
+  /// Whether the number is drawn beside the track. Off for a slider whose value
+  /// is already said elsewhere.
   final bool showValue;
   final ValueChanged<double> onChanged;
 
-  /// Called instead of [onChanged] while the handle is being **dragged**, for
-  /// a control whose live value costs something the committed one does not —
-  /// the Timeline's zoom applies a drag at once and only flies for a tap.
-  /// Unset, a drag reports through [onChanged] as it always did.
+  /// Called instead of [onChanged] while the handle is being **dragged**. Unset,
+  /// a drag reports through [onChanged].
   final ValueChanged<double>? onChangeLive;
 
-  /// Fired once when a drag begins, before the first [onChangeLive] — for a
-  /// caller that fixes something at the start of the gesture and holds it to
-  /// the end (the Timeline's zoom anchors on the playhead *once* per drag).
-  /// Omitted by callers with nothing to fix.
+  /// Fired once when a drag begins, before the first [onChangeLive].
   final VoidCallback? onChangeStart;
 
   final VoidCallback? onChangeEnd;
+  final VoidCallback? onChangeCancel;
+
+  final VoidCallback? onCancel;
 
   const HouseSlider({
     super.key,
@@ -55,6 +52,8 @@ class HouseSlider extends StatefulWidget {
     this.onChangeLive,
     this.onChangeStart,
     this.onChangeEnd,
+    this.onChangeCancel,
+    this.onCancel,
   });
 
   @override
@@ -67,10 +66,25 @@ class _HouseSliderState extends State<HouseSlider>
 
   late final HoverGlow _glow = HoverGlow(this, () => setState(() {}));
 
+  final DragEscape _escape = DragEscape();
+
   @override
   void dispose() {
+    _escape.dispose();
     _glow.dispose();
     super.dispose();
+  }
+
+  void _cancel(double from) {
+    _glow.mark(ThemeScope.of(context).motion, held: false);
+    setState(() => _pending = null);
+    if (widget.onCancel case final cancel?) {
+      cancel();
+    } else {
+      (widget.onChangeLive ?? (widget.commitOnRelease ? null : widget.onChanged))
+          ?.call(from);
+    }
+    widget.onChangeEnd?.call();
   }
 
   double get _shown => _pending ?? widget.value;
@@ -107,8 +121,11 @@ class _HouseSliderState extends State<HouseSlider>
           onHorizontalDragStart: (_) {
             _glow.mark(motion, held: true);
             widget.onChangeStart?.call();
+            final from = widget.value;
+            _escape.begin(() => _cancel(from));
           },
           onHorizontalDragUpdate: (d) {
+            if (!_escape.running) return;
             final v = _fromDx(d.localPosition.dx, width);
             if (widget.commitOnRelease) {
               setState(() => _pending = v);
@@ -123,6 +140,7 @@ class _HouseSliderState extends State<HouseSlider>
             }
           },
           onHorizontalDragEnd: (_) {
+            if (!_escape.end()) return;
             _glow.mark(motion, held: false);
             if (_pending != null) {
               widget.onChanged(_pending!);
@@ -132,7 +150,9 @@ class _HouseSliderState extends State<HouseSlider>
           },
           onHorizontalDragCancel: () {
             _glow.mark(motion, held: false);
-            widget.onChangeEnd?.call();
+            if (_escape.revert()) return;
+            if (_pending != null) setState(() => _pending = null);
+            (widget.onChangeCancel ?? widget.onChangeEnd)?.call();
           },
           child: SizedBox(
             width: width,
@@ -151,7 +171,7 @@ class _HouseSliderState extends State<HouseSlider>
         if (widget.showValue) ...[
           const SizedBox(width: 8),
           Text(
-            '${_shown.toStringAsFixed(widget.decimals)}${widget.suffix ?? ''}',
+            '${fixedText(_shown, widget.decimals)}${widget.suffix ?? ''}',
             textDirection: TextDirection.ltr,
             style: t.bodyPrimary,
           ),

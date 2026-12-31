@@ -30,9 +30,13 @@ import 'package:lumit_flutter/shell/fx_console_frb.dart'
     show lastKnownPointerPosition;
 import 'package:lumit_flutter/shell/menu_bar_frb.dart'
     show copySelectionFrb, pasteSelectionFrb;
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/comp_graph.dart';
+import 'package:lumit_flutter/src/rust/api/graph.dart' show BridgeNodeRef;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/graph.dart' show BridgePortType;
+import 'package:lumit_flutter/src/rust/api/wire_tie.dart';
 import 'package:lumit_flutter/src/rust/lib.dart' show F64Array4;
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/drag_payloads.dart';
@@ -114,13 +118,14 @@ void main() {
       BridgeCompWiring w, {
       List<BridgeReadNode>? reads,
       List<BridgeInputNode>? inputs,
+      List<BridgeCompEdge>? edges,
       List<BridgeCompNodePosition>? layout,
     }) =>
         BridgeCompWiring(
           reads: reads ?? w.reads,
           inputs: inputs ?? w.inputs,
           output: w.output,
-          edges: w.edges,
+          edges: edges ?? w.edges,
           layout: layout ?? w.layout,
           exposed: w.exposed,
           groups: w.groups,
@@ -392,6 +397,27 @@ void main() {
       expect(p.graph.getNodeGraph().wiring.edges, hasLength(2),
           reason: 'one gesture, one undo step');
       expect(card(blur), findsOneWidget, reason: 'and the box is drawn again');
+    });
+
+    testWidgets('exposing a control wires its input and undoes together', (tester) async {
+      final p = withGraph();
+      final blur = seedFx(p.graph, 'blur', const Offset(380, 40));
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      await tester.tap(find.byKey(ValueKey<String>('graph-twirl-node:$blur')));
+      await tester.pump();
+      await tester.tapAt(tester.getCenter(socket(blur, 'radius')),
+          kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.nodeExposeInput));
+      await tester.pumpAndSettle();
+      final wiring = p.graph.getNodeGraph().wiring;
+      expect(wiring.edges.single.from, wiring.inputs.single.id);
+      expect(wiring.edges.single.to, blur);
+      expect(wiring.edges.single.toPort, 'radius');
+      p.state.project!.undo();
+      expect(p.graph.getNodeGraph().wiring.inputs, isEmpty);
+      expect(p.graph.getNodeGraph().wiring.edges, isEmpty);
     });
 
     testWidgets('the twirl and the tick each commit', (tester) async {
@@ -688,24 +714,6 @@ void main() {
           reason: 'a box that makes a picture offers the Viewer chip');
       expect(find.byKey(ValueKey<String>('node-row-$blur-radius')),
           findsOneWidget);
-
-      final field = find.byKey(ValueKey<String>('fx-float-$blur-radius'));
-      await tester.tap(field);
-      await tester.pump();
-      await tester.enterText(find.descendant(of: field, matching: find.byType(EditableText)), '12');
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pump();
-
-      final values = p.graph
-          .getNodeGraphInstances()
-          .firstWhere((i) => i.id() == blur)
-          .getInfo()
-          .values;
-      expect(
-        values.where((v) => v.id == 'radius').map((v) => v.value).single,
-        isA<BridgeEffectValue_Float>().having(
-            (v) => stillValue(v.field0), 'radius', closeTo(12, 0.001)),
-      );
     });
 
     testWidgets('a box added while one is picked is wired after it',
@@ -742,6 +750,98 @@ void main() {
         hasLength(1),
         reason: 'and it took over feeding the Output',
       );
+    });
+
+    testWidgets('dropping a Project graph on a wire and expanding keeps both ends',
+        (tester) async {
+      final p = withGraph();
+      final project = p.state.project!;
+      final scene = project.newComposition(name: 'Stack');
+      final layer = scene.addSequenceLayer();
+      layer.addEffect(name: 'blur');
+      final inner = layer.promoteNodeGroup(
+          nodes: [BridgeNodeRef.effect(layer.getEffects().single.id())],
+          name: 'Soft');
+      final control = seedInput(inner, const Offset(10, 350));
+      final ports = inner.getNodeGraph().wiring;
+      inner.setNodeGraph(instances: inner.getNodeGraphInstances(),
+          wiring: wiringWith(ports, edges: [
+            ...ports.edges,
+            BridgeCompEdge(from: control, fromPort: 'value',
+                to: inner.getNodeGraphInstances().single.id(), toPort: 'radius'),
+          ]));
+      final read = seedRead(p.graph, p.state, const Offset(40, 40));
+      p.uiState.model.refresh();
+      await mount(tester, p, child: Column(children: [
+        Draggable<CompDragData>(
+          data: NodeGraphDragData(inner, 'Soft'),
+          dragAnchorStrategy: pointerDragAnchorStrategy,
+          hitTestBehavior: HitTestBehavior.opaque,
+          feedback: const SizedBox(width: 8, height: 8),
+          child: const SizedBox(key: ValueKey('source'), width: 60, height: 20),
+        ),
+        const Expanded(child: GraphPanelFrb()),
+      ]));
+      final out = p.graph.getNodeGraph().wiring.output;
+      await wire(tester, read, 'output', out, 'input');
+      final middle = (tester.getCenter(socket(read, 'output')) +
+          tester.getCenter(socket(out, 'input'))) / 2;
+      final start = tester.getCenter(find.byKey(const ValueKey('source')));
+      await tester.dragFrom(start, middle - start);
+      await tester.pumpAndSettle();
+      final box = p.graph.getNodeGraphInstances().single;
+      final id = box.id();
+      expect(box.getInfo().nodeGraphComp, inner.internalid);
+      void connected(UuidValue node) {
+        final w = p.graph.getNodeGraph().wiring;
+        expect(w.edges, hasLength(2));
+        expect(w.edges.any((e) => e.from == read && e.to == node), isTrue);
+        expect(w.edges.any((e) => e.from == node && e.to == out), isTrue);
+      }
+      connected(id);
+      final recursive = inner.newGraphInstance(name: 'node_graph', graph: p.graph);
+      expect(() => inner.setNodeGraph(
+          instances: [...inner.getNodeGraphInstances(), recursive],
+          wiring: inner.getNodeGraph().wiring), throwsA(isA<BridgeError>()));
+      expect(inner.getNodeGraphInstances().single.getInfo().name, 'blur');
+      connected(id);
+      final animated = BridgeEffectValue.float(BridgeScalar.keyframed([
+        for (final frame in [2, 15])
+          BridgeKeyframe(time: p.graph.timeOfFrame(frame: frame), value: frame.toDouble(),
+              interpIn: const BridgeSideInterp.linear(), interpOut: const BridgeSideInterp.linear()),
+      ]));
+      box.setValue(id: 'amount', value: animated);
+      p.graph.setNodeGraph(instances: [box], wiring: p.graph.getNodeGraph().wiring);
+      final copy = p.graph.makeGraphIndependent(effect: id);
+      final detached = p.graph.getNodeGraphInstances().single;
+      expect(detached.getInfo().nodeGraphComp, copy.internalid);
+      expect(detached.getValue(id: 'amount'), animated);
+      connected(id);
+      project.undo();
+      expect(p.graph.getNodeGraphInstances().single.getInfo().nodeGraphComp, inner.internalid);
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+      await tester.tapAt(tester.getCenter(card(id)), kind: PointerDeviceKind.mouse,
+          buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.graphExpandInline));
+      await tester.pumpAndSettle();
+      final local = p.graph.getNodeGraphInstances().single;
+      expect(local.getInfo().name, 'blur');
+      expect(local.getValue(id: 'radius'), animated);
+      expect(local.id(), isNot(inner.getNodeGraphInstances().single.id()));
+      connected(local.id());
+      expect(p.graph.getNodeGraph().wiring.groups.single.members, [local.id()]);
+      final saved = p.graph.saveGraphSelection(nodes: [local.id()], name: 'Saved');
+      expect(saved.getNodeGraph().wiring.inputs.single.input.kind, BridgeInputKind.picture);
+      expect(saved.getNodeGraph().wiring.edges, hasLength(2));
+      project.undo();
+      project.undo();
+      connected(id);
+      expect(p.graph.getNodeGraphInstances().single.getValue(id: 'amount'), animated);
+      project.undo();
+      project.undo();
+      expect(p.graph.getNodeGraph().wiring.edges.single.from, read);
     });
 
     testWidgets('a box dropped on a wire is spliced in', (tester) async {
@@ -793,6 +893,142 @@ void main() {
       await tester.drag(card(glow), const Offset(0, 60));
       await tester.pumpAndSettle();
       expect(p.graph.getNodeGraphTies(), hasLength(1));
+    });
+
+    testWidgets('a picked tie is let go when the Node panel picks a box',
+        (tester) async {
+      final p = withGraph();
+      final read = seedRead(p.graph, p.state, const Offset(40, 40));
+      final blur = seedFx(p.graph, 'blur', const Offset(500, 40));
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      await wire(tester, read, 'output', blur, 'input');
+      final a = tester.getCenter(socket(read, 'output'));
+      final b = tester.getCenter(socket(blur, 'input'));
+      final key = p.graph.getNodeGraph().wiring.edges.single;
+      p.graph.setNodeGraphTies(ties: [
+        BridgeWireTie(
+            x: 300, y: 60, wires: ['node:${key.to}/${key.toPort}'], point: true),
+      ]);
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+      expect(p.graph.getNodeGraphTies(), hasLength(1));
+      final state = tester.state(find.byType(CompGraphPanel)) as dynamic;
+      final tie = p.graph.getNodeGraphTies().single;
+      final origin = tester.getCenter(socket(read, 'output'));
+      expect(a, origin);
+      expect(b, isNot(origin));
+      final box = tester.getTopLeft(card(blur));
+      await tester.tapAt(box + Offset(tie.x - 500, tie.y - 40));
+      await tester.pump();
+      expect(state.tieView().lit, 0);
+
+      p.uiState.activePane.value = Panel.graph.pane();
+      p.uiState.compGraphPickAsk.value = (id: blur);
+      await tester.pump();
+      expect(p.uiState.deleteClaim!(), isTrue);
+      await tester.pump();
+      expect(card(blur), findsNothing);
+      expect(card(read), findsOneWidget);
+    });
+
+    testWidgets('Escape puts a pulled wire and a dragged box back',
+        (tester) async {
+      final p = withGraph();
+      final read = seedRead(p.graph, p.state, const Offset(40, 40));
+      final blur = seedFx(p.graph, 'blur', const Offset(500, 40));
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      await wire(tester, read, 'output', blur, 'input');
+      final was = tester.getTopLeft(card(blur));
+      for (final from in [
+        tester.getCenter(socket(blur, 'input')),
+        was + const Offset(40, 8),
+      ]) {
+        final press = await tester.startGesture(from);
+        await press.moveBy(const Offset(-80, 200));
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await press.moveBy(const Offset(-10, 20));
+        await tester.pump();
+        await press.up();
+        await tester.pumpAndSettle();
+        expect(p.graph.getNodeGraph().wiring.edges, hasLength(1));
+        expect(tester.getTopLeft(card(blur)), was);
+      }
+    });
+
+    testWidgets('a new Input never takes a deleted one\'s id', (tester) async {
+      final p = withGraph();
+      await mount(tester, p);
+      p.uiState.activePane.value = Panel.graph.pane();
+      Future<String> add() async {
+        p.uiState.consoleClaim!();
+        await tester.pump();
+        final word = compInputKindWord(BridgeInputKind.number);
+        await tester.enterText(
+            find.byKey(const ValueKey('fx-console-query')), word);
+        await tester.pump();
+        await tester
+            .tap(find.byKey(ValueKey<String>('fx-console-item-$word')).first);
+        await tester.pump();
+        return p.graph.getNodeGraph().wiring.inputs.single.input.id;
+      }
+
+      final first = await add();
+      expect(p.uiState.deleteClaim!(), isTrue);
+      await tester.pump();
+      expect(p.graph.getNodeGraph().wiring.inputs, isEmpty);
+      expect(await add(), isNot(first));
+    });
+
+    testWidgets('a wired Input takes a new Kind and drops the wire',
+        (tester) async {
+      final p = withGraph();
+      final input = seedInput(p.graph, const Offset(60, 40));
+      final blur = seedFx(p.graph, 'blur', const Offset(300, 40));
+      final w = p.graph.getNodeGraph().wiring;
+      final port = p.graph
+          .getNodeGraph()
+          .nodes
+          .firstWhere((n) => n.id == blur)
+          .inputs
+          .firstWhere((s) => s.portType == BridgePortType.number)
+          .id;
+      p.graph.setNodeGraph(
+        instances: p.graph.getNodeGraphInstances(),
+        wiring: BridgeCompWiring(
+          reads: w.reads,
+          inputs: w.inputs,
+          output: w.output,
+          edges: [
+            BridgeCompEdge(
+                from: input, fromPort: 'value', to: blur, toPort: port),
+          ],
+          layout: w.layout,
+          exposed: w.exposed,
+          groups: w.groups,
+        ),
+      );
+      p.uiState.model.refresh();
+      await mount(tester, p,
+          child: const Row(children: [
+            SizedBox(width: 600, child: GraphPanelFrb()),
+            Expanded(child: NodePanelFrb()),
+          ]));
+      await tester.tapAt(tester.getCenter(card(input)));
+      await tester.pump();
+      tester
+          .widget<BareDropdown<BridgeInputKind>>(
+              find.byKey(const ValueKey('node-input-kind')))
+          .onChanged!(BridgeInputKind.colour);
+      await tester.pump();
+      final now = p.graph.getNodeGraph().wiring;
+      expect(now.inputs.single.input.kind, BridgeInputKind.colour);
+      expect(now.inputs.single.input.default_.toList(), [1, 1, 1, 1]);
+      expect(now.edges, isEmpty);
+      p.state.project!.undo();
+      expect(p.graph.getNodeGraph().wiring.edges, hasLength(1));
     });
 
     testWidgets('an Input box draws its five facts, and the label commits',

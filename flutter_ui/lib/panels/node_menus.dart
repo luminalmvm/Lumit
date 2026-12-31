@@ -13,6 +13,7 @@ import 'package:lumit_flutter/src/rust/api/graph.dart' show BridgePortType;
 import '../l10n/strings.dart';
 import '../widgets/controls.dart';
 import 'effect_commands.dart' show EffectCommands;
+import 'graph_instance_actions.dart';
 import 'timeline_extras_frb.dart' show labelChips, showMenuAt;
 
 String graphPortWord(BridgePortType type) => switch (type) {
@@ -48,28 +49,25 @@ Future<void> _show(
     for (final g in groups)
       if (g.any((r) => r.run != null)) [for (final r in g) if (r.run != null) r],
   ];
-  final ticks = kept.any((g) => g.any((r) => r.ticked != null));
   return showMenuAt<void>(
     context: context,
     position: at,
     rows: (close) => [
       for (final (i, g) in kept.indexed) ...[
         if (i > 0) const MenuDivider(),
-        for (final r in g) _draw(r, () => close(null), ticks: ticks),
+        for (final r in g) _draw(r, () => close(null)),
       ],
     ],
   );
 }
 
-/// One row as the menu draws it. [ticks] keeps a tick column on every row
-/// when any row in the menu has a tick, so the names line up.
-Widget _draw(_Row r, VoidCallback close, {required bool ticks}) {
+Widget _draw(_Row r, VoidCallback close) {
   if (r.submenu case final submenu?) {
     return SubmenuRow(
       key: ValueKey<String>('graph-menu-${r.key}'),
       closeParent: close,
       submenu: submenu,
-      child: MenuLabel(r.text, ticked: ticks ? false : null),
+      child: MenuLabel(r.text),
     );
   }
   return MenuRow(
@@ -82,7 +80,7 @@ Widget _draw(_Row r, VoidCallback close, {required bool ticks}) {
     child: MenuLabel(r.text,
         action: r.action,
         enabled: r.enabled,
-        ticked: ticks ? (r.ticked ?? false) : null),
+        ticked: r.ticked),
   );
 }
 
@@ -115,6 +113,8 @@ Future<void> showGraphBoxMenu(
   VoidCallback? onDuplicate,
   VoidCallback? onGroup,
   VoidCallback? onSaveGroup,
+  VoidCallback? onPromote,
+  GraphInstanceActions? instance,
   bool canSaveGroup = true,
   VoidCallback? onUngroup,
   bool canUngroup = true,
@@ -138,6 +138,10 @@ Future<void> showGraphBoxMenu(
         onExpand,
         enabled: open),
     if (enterLabel != null) _Row('enter', enterLabel, onEnter),
+    if (instance != null) ...[
+      _Row('independent', l10n.graphMakeIndependent, instance.detach, enabled: open),
+      _Row('inline', l10n.graphExpandInline, instance.expand, enabled: open),
+    ],
     _Row('add-node', l10n.graphAddNode, onAddNode,
         action: 'console.open', enabled: open),
     _Row('disconnect-all', l10n.graphDisconnectAll, onDisconnectAll,
@@ -146,10 +150,12 @@ Future<void> showGraphBoxMenu(
   final arrange = [
     _Row('group', l10n.graphGroup, onGroup,
         action: 'layer.group', enabled: open),
+    if (onPromote != null) _Row('promote', l10n.graphCopyToProject, onPromote),
     _Row('save-group', l10n.graphSaveGroup, onSaveGroup,
         enabled: canSaveGroup && open),
-    _Row('ungroup', l10n.graphUngroup, onUngroup,
-        action: 'layer.ungroup', enabled: canUngroup && open),
+    _Row('ungroup', l10n.graphUngroup, instance?.ungroup ?? onUngroup,
+        action: instance == null ? 'layer.ungroup' : null,
+        enabled: open && (instance != null || canUngroup)),
   ];
   final view =
       _Row('view-here', l10n.graphViewHere, onViewHere, ticked: viewHere);
@@ -171,7 +177,7 @@ Future<void> showGraphBoxMenu(
   if (effect != null) {
     List<Widget> draw(List<_Row> rows, VoidCallback close) => [
           for (final r in rows)
-            if (r.run != null) _draw(r, close, ticks: true),
+            if (r.run != null) _draw(r, close),
         ];
     effect.showMenu(context, at,
         onStartRename: onRename,
@@ -212,11 +218,15 @@ Future<void> showGraphSocketMenu(
   BuildContext context,
   Offset at, {
   VoidCallback? onDisconnect,
+  VoidCallback? onExpose,
   bool? expanded,
   VoidCallback? onExpand,
 }) =>
     _show(context, at, [
-      [_Row('disconnect', l10n.graphDisconnect, onDisconnect)],
+      [
+        if(onExpose!=null) _Row('expose',l10n.nodeExposeInput,onExpose),
+        _Row('disconnect', l10n.graphDisconnect, onDisconnect),
+      ],
       [
         _Row(
             'expand',

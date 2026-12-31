@@ -1,3 +1,5 @@
+mod nested;
+
 use super::*;
 use lumit_core::comp_graph::{GraphInput, InputKind};
 

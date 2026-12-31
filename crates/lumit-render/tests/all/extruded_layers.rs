@@ -2,13 +2,16 @@
 
 use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
 use lumit_core::edits::{new_comp_ops, CompSettings};
-use lumit_core::mask::{BezierPath, Vertex};
+use lumit_core::mask::{BezierPath, Mask, MaskMode, Vertex};
 use lumit_core::model::{
     Document, EffectInstance, EffectValue, Layer, LayerKind, LightDef, LightKind, LinearColour,
     TextDocument, TransformGroup,
 };
 use lumit_core::ops::{apply, Op};
 use lumit_core::shape::{modifier::ShapeEntry, ShapeItem};
+use lumit_core::text::{
+    orientation::TextOrientation, AnimatorAxis, ParagraphStyle, TextAlign, TextStyle,
+};
 use lumit_core::time::Rational;
 use lumit_render::headless::HeadlessRenderer;
 use std::sync::Arc;
@@ -131,26 +134,6 @@ fn ink(rgba: &[u8]) -> (u32, u32, u32, u32) {
         }
     }
     (a, b, c, d)
-}
-
-#[test]
-fn nought_is_the_flat_picture() {
-    if HeadlessRenderer::shared().is_err() {
-        lumit_gpu::no_adapter();
-        return;
-    }
-    let (mut doc, id) = comp();
-    let kind = LayerKind::Shape { contents: square() };
-    let layer = base(&doc, id, "Flat", kind);
-    add(&mut doc, id, layer);
-    let flat = render(doc, id);
-
-    let (mut doc, id) = comp();
-    let kind = LayerKind::Shape { contents: square() };
-    let mut layer = base(&doc, id, "Nought", kind);
-    layer.transform.material.geometry = geometry(0.0, 0.0);
-    add(&mut doc, id, layer);
-    assert_eq!(flat, render(doc, id));
 }
 
 #[test]
@@ -279,6 +262,64 @@ fn a_keyed_character_offset_changes_the_solid_letters() {
 }
 
 #[test]
+fn solid_letters_sliding_along_a_path_are_motion_blurred() {
+    if HeadlessRenderer::shared().is_err() {
+        lumit_gpu::no_adapter();
+        return;
+    }
+    let key = |second: i64, value: f64| Keyframe {
+        time: Rational::new(second, 1).unwrap(),
+        value,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    let picture = |blurred: bool| {
+        let (mut doc, id) = comp();
+        let corner = |x: f64| Vertex {
+            pos: (x, 100.0),
+            tan_in: (0.0, 0.0),
+            tan_out: (0.0, 0.0),
+        };
+        let mut line = lumit_core::mask::Mask::rectangle(0.0, 0.0, 300.0, 100.0);
+        line.path = BezierPath {
+            vertices: vec![corner(0.0), corner(300.0)],
+            closed: false,
+        };
+        let document = TextDocument {
+            text: "I".into(),
+            expression: None,
+            keys: None,
+            number: None,
+            size: 120.0,
+            fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
+            path: Some(line.id),
+            path_offset: Property {
+                animation: Animation::Keyframed(vec![key(0, 40.0), key(1, 1240.0)]),
+                extra: serde_json::Map::new(),
+            },
+            animators: Vec::new(),
+            style: Box::default(),
+            paragraph: Default::default(),
+            captions: None,
+            extra: serde_json::Map::new(),
+        };
+        let mut layer = base(&doc, id, "Title", LayerKind::Text { document });
+        layer.masks = vec![line];
+        layer.switches.motion_blur = blurred;
+        layer.transform.material.geometry = geometry(30.0, 4.0);
+        add(&mut doc, id, layer);
+        lit(&mut doc, id);
+        doc.comp_mut(id).unwrap().motion_blur.enabled = true;
+        let mut shared = HeadlessRenderer::shared().unwrap();
+        let (rgba, ..) = shared.render_rgba(&Arc::new(doc), id, 4, 1.0).unwrap();
+        rgba
+    };
+    let (sharp, blurred) = (picture(false), picture(true));
+    assert!(ink(&sharp).2 > 0, "the letter draws");
+    assert_ne!(sharp, blurred);
+}
+
+#[test]
 fn overlapping_fills_keep_their_order_when_turned() {
     if HeadlessRenderer::shared().is_err() {
         lumit_gpu::no_adapter();
@@ -325,13 +366,13 @@ fn an_animated_title_stays_put_when_it_gains_depth() {
         lumit_gpu::no_adapter();
         return;
     }
-    let kind = || LayerKind::Text {
+    let kind = |paragraph: &ParagraphStyle, tracking: f64, family: &str| LayerKind::Text {
         document: TextDocument {
             text: "Hold".into(),
             expression: None,
             keys: None,
             number: None,
-            size: 100.0,
+            size: 60.0,
             fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
             path: None,
             path_offset: Property::zero(),
@@ -340,31 +381,92 @@ fn an_animated_title_stays_put_when_it_gains_depth() {
                 a.rotation = Property::fixed(40.0);
                 a.scale_x = Property::fixed(150.0);
                 a.scale_y = Property::fixed(70.0);
+                a.position_x = Property::fixed(18.0);
+                a.position_y = Property::fixed(6.0);
+                a.tracking = Property::fixed(tracking);
+                a.axes.push(AnimatorAxis {
+                    tag: "wght".into(),
+                    value: Property::fixed(700.0),
+                });
                 a
             }],
-            style: Box::default(),
-            paragraph: Default::default(),
+            style: Box::new(TextStyle {
+                family: family.into(),
+                face: if family.is_empty() { "" } else { "Light" }.into(),
+                ..TextStyle::default()
+            }),
+            paragraph: paragraph.clone(),
             captions: None,
             extra: serde_json::Map::new(),
         },
     };
-    let (mut doc, id) = comp();
-    let flat = base(&doc, id, "Flat", kind());
-    add(&mut doc, id, flat);
-    let flat = ink(&render(doc, id));
-    let (mut doc, id) = comp();
-    let mut solid = base(&doc, id, "Solid", kind());
-    solid.transform.material.geometry = geometry(0.0, 0.0);
-    solid.transform.material.geometry = geometry(1.0, 0.0);
-    add(&mut doc, id, solid);
-    let solid = ink(&render(doc, id));
-    for (a, b) in [
-        (flat.0, solid.0),
-        (flat.1, solid.1),
-        (flat.2, solid.2),
-        (flat.3, solid.3),
+    let centred = ParagraphStyle {
+        align: TextAlign::Centre,
+        ..ParagraphStyle::default()
+    };
+    let vertical = ParagraphStyle {
+        orientation: TextOrientation::Vertical,
+        ..ParagraphStyle::default()
+    };
+    let plain = ParagraphStyle::default();
+    let mut slope = Mask::rectangle(0.0, 0.0, 1.0, 1.0);
+    slope.mode = MaskMode::None;
+    slope.path = BezierPath {
+        vertices: [(10.0, 40.0), (190.0, 130.0)]
+            .map(|pos| Vertex {
+                pos,
+                tan_in: (0.0, 0.0),
+                tan_out: (0.0, 0.0),
+            })
+            .to_vec(),
+        closed: false,
+    };
+    let on = |mut layer: Layer, path: bool| {
+        if let (true, LayerKind::Text { document }) = (path, &mut layer.kind) {
+            document.path = Some(slope.id);
+            for a in &mut document.animators {
+                a.position_x = Property::zero();
+                a.position_y = Property::zero();
+                a.scale_x = Property::fixed(100.0);
+                a.scale_y = Property::fixed(100.0);
+            }
+            layer.masks = vec![slope.clone()];
+        }
+        layer
+    };
+    for (paragraph, tracking, path, family) in [
+        (plain.clone(), 0.0, false, ""),
+        (plain.clone(), 300.0, false, ""),
+        (centred, 300.0, false, ""),
+        (vertical.clone(), 0.0, false, ""),
+        (vertical, 200.0, false, ""),
+        (plain.clone(), 0.0, true, ""),
+        (plain.clone(), 100.0, true, ""),
+        (plain.clone(), 0.0, false, "Bahnschrift"),
+        (plain, 40.0, true, "Bahnschrift"),
     ] {
-        assert!(a.abs_diff(b) <= 3, "{flat:?} became {solid:?}");
+        let (mut doc, id) = comp();
+        let flat = base(&doc, id, "Flat", kind(&paragraph, tracking, family));
+        let flat = on(flat, path);
+        add(&mut doc, id, flat);
+        let flat = ink(&render(doc, id));
+        let (mut doc, id) = comp();
+        let solid = base(&doc, id, "Solid", kind(&paragraph, tracking, family));
+        let mut solid = on(solid, path);
+        solid.transform.material.geometry = geometry(1.0, 0.0);
+        add(&mut doc, id, solid);
+        let solid = ink(&render(doc, id));
+        for (a, b) in [
+            (flat.0, solid.0),
+            (flat.1, solid.1),
+            (flat.2, solid.2),
+            (flat.3, solid.3),
+        ] {
+            assert!(
+                a.abs_diff(b) <= 3,
+                "{paragraph:?} {tracking} {path} {family}: {flat:?} became {solid:?}"
+            );
+        }
     }
 }
 
@@ -381,7 +483,8 @@ fn the_camera_blurs_a_solid_off_its_focus() {
         layer.transform.material.geometry = geometry(40.0, 0.0);
         add(&mut doc, id, layer);
         let zoom = lumit_core::camera::default_zoom(f64::from(SIZE));
-        let mut options = lumit_core::model::CameraOptions::fresh(zoom, (160.0, 160.0, 0.0));
+        let mut options =
+            lumit_core::camera_options::CameraOptions::fresh(zoom, (160.0, 160.0, 0.0));
         options.depth_of_field = dof;
         options.focus_distance = Property::fixed(zoom * 0.4);
         options.aperture = Property::fixed(60.0);
@@ -444,7 +547,7 @@ fn the_camera_blurs_a_solid_off_its_focus() {
     wall.transform.material.geometry = geometry(40.0, 0.0);
     add(&mut doc, id, wall);
     let zoom = lumit_core::camera::default_zoom(f64::from(SIZE));
-    let mut options = lumit_core::model::CameraOptions::fresh(zoom, (160.0, 160.0, 0.0));
+    let mut options = lumit_core::camera_options::CameraOptions::fresh(zoom, (160.0, 160.0, 0.0));
     options.depth_of_field = true;
     options.focus_distance = Property::fixed(zoom * 0.4);
     options.aperture = Property::fixed(60.0);

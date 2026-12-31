@@ -4,10 +4,10 @@
 // joins the library, and a script is run after a question.
 //
 // The drop plugin tells every drop target about every drop, and each one acts
-// if the drop was inside its own box. A target the size of the window would
-// therefore act alongside the Project panel's own and import the files twice.
-// So this one stands down whenever the drop landed inside another target, by
-// the same test the plugin makes, and that target is left to do its own work.
+// if the drop landed on it. A target the size of the window would therefore
+// act alongside the Project panel's own and import the files twice. So this
+// one stands down whenever the drop landed on another target, by the same test
+// those make, and that target is left to do its own work.
 
 import 'dart:async';
 
@@ -18,6 +18,7 @@ import 'package:provider/provider.dart';
 import '../panels/project_panel_frb.dart' show importDroppedPaths;
 import '../panels/template_place.dart' show installTemplateFiles;
 import '../state/file_dialogs.dart' show droppedPaths;
+import 'app_shell.dart' show openPresetOrTheme;
 import 'extension_install_frb.dart';
 import 'lottie_import_frb.dart';
 import 'style_import.dart';
@@ -25,6 +26,8 @@ import '../src/rust/api/styles.dart';
 import '../state/app_state.dart';
 import '../state/dock.dart';
 import '../state/ui_state.dart';
+import '../widgets/controls.dart' show lumitModalOpen;
+import '../widgets/file_drop.dart';
 import 'run_script_frb.dart';
 
 class WindowDropFrb extends StatelessWidget {
@@ -37,21 +40,25 @@ class WindowDropFrb extends StatelessWidget {
           final paths = await droppedPaths(details.files);
           if (!context.mounted) return;
           final ui = context.read<LumitUiState>();
-          final package = packagePathFromArgs(paths);
-          if (package != null) {
-            unawaited(installExtensionPackage(
-                context, context.read<LumitState>(), ui.extensions, package));
+          final app = context.read<LumitState>();
+          final styles = filesFromArgs(paths, '.lumstyle');
+          if (styles.isEmpty) {
+            styles.addAll(paths
+                .where((path) => path.toLowerCase().endsWith('.zip'))
+                .where((path) =>
+                    styleReadPackage(path: path) is BridgeStyleOutcome_Ready));
           }
-          final style = stylePathFromArgs(paths) ??
-              paths
-                  .where((path) => path.toLowerCase().endsWith('.zip'))
-                  .where((path) =>
-                      styleReadPackage(path: path) is BridgeStyleOutcome_Ready)
-                  .firstOrNull;
-          if (style != null) {
-            unawaited(
-                importStyle(context, context.read<LumitState>(), ui, style));
-          }
+          unawaited(() async {
+            for (final package in filesFromArgs(paths, '.lfx')) {
+              if (!context.mounted) return;
+              await installExtensionPackage(
+                  context, app, ui.extensions, package);
+            }
+            for (final style in styles) {
+              if (!context.mounted) return;
+              await importStyle(context, app, ui, style);
+            }
+          }());
           final templates = paths
               .where((path) => path.toLowerCase().endsWith('.lumt'))
               .toList();
@@ -59,12 +66,15 @@ class WindowDropFrb extends StatelessWidget {
             unawaited(installTemplateFiles(
                 context, context.read<LumitState>(), ui, templates));
           }
+          if (!lumitModalOpen) unawaited(openPresetOrTheme(app, ui, paths));
           if (_inAnotherTarget(context, details.globalPosition)) return;
-          final rest = await importLottieFrb(
-              context, context.read<LumitState>(), paths);
-          if (!context.mounted) return;
-          final imported = await importDroppedPaths(context.read<LumitState>(),
-              rest.where((path) => !isScriptFile(path)).toList());
+          final state = context.read<LumitState>();
+          final imported = await asOneImport(state, () async {
+            final rest = await importLottieFrb(context, state, paths);
+            return context.mounted &&
+                await importDroppedPaths(
+                    state, rest.where((path) => !isScriptFile(path)).toList());
+          });
           if (imported) ui.frontPanel(Panel.project);
           if (context.mounted) await runDroppedScripts(context, paths);
         },
@@ -78,18 +88,17 @@ class WindowDropFrb extends StatelessWidget {
 bool _inAnotherTarget(BuildContext context, Offset position) {
   Element? own;
   context.visitChildElements((child) => own = child);
+  final under = dropTargetsAt(position) ?? const {};
   var found = false;
   void visit(Element element) {
     if (found) return;
     final widget = element.widget;
-    if (widget is DropTarget && widget.enable && !identical(element, own)) {
-      final box = element.renderObject;
-      if (box is RenderBox &&
-          box.attached &&
-          box.paintBounds.contains(box.globalToLocal(position))) {
-        found = true;
-        return;
-      }
+    if (widget is DropTarget &&
+        widget.enable &&
+        !identical(element, own) &&
+        under.contains(element.renderObject)) {
+      found = true;
+      return;
     }
     element.visitChildren(visit);
   }

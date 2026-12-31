@@ -1,9 +1,6 @@
 ---
-// An effect page's before-and-after figure. The markup below is what
-// scripts/gen-effect-pages.mjs used to write inline on every page; it lives here
-// so both pictures can go through astro:assets, which is what the dev toolbar's
-// audit asks for. The figure is always the first thing on its page, so both
-// pictures load eagerly rather than lazily.
+// An effect page's before-and-after figure, always the first thing on its page,
+// so both pictures load eagerly rather than lazily.
 import { Image } from 'astro:assets';
 import type { ImageMetadata } from 'astro';
 

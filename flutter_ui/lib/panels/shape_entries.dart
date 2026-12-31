@@ -8,6 +8,8 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:uuid/uuid.dart';
 
+import 'layer_fold_frb.dart' show modifierScalarOf,modifierValues,shapeItemWith;
+
 UuidValue shapeEntryId(BridgeShapeEntry entry) => switch (entry.kind) {
       BridgeShapeEntryKind_Item(:final field0) => field0.id,
       BridgeShapeEntryKind_Modifier(:final field0) => field0.id,
@@ -33,6 +35,17 @@ bool shapeMoves(BridgeShapeItem item) {
   ].any((s) => s is! BridgeScalar_Static);
 }
 
+bool artMoves(List<BridgeShapeEntry> contents) => contents.any((e) => switch (
+        e.kind) {
+      BridgeShapeEntryKind_Item(:final field0) => shapeMoves(field0) ||
+          field0.strokeWidth is! BridgeScalar_Static ||
+          (field0.strokeEnds?.mitreLimit ?? field0.strokeWidth)
+              is! BridgeScalar_Static,
+      BridgeShapeEntryKind_Modifier(:final field0) => modifierValues(field0)
+          .any((v) => modifierScalarOf(field0, v) is! BridgeScalar_Static),
+      BridgeShapeEntryKind_Group() => false,
+    });
+
 BridgeShapeEntry shapeEntryAt(BridgeShapeEntry entry, int depth) =>
     BridgeShapeEntry(depth: depth, kind: entry.kind);
 
@@ -42,6 +55,24 @@ extension ShapeEntries on List<BridgeShapeEntry> {
         for (final e in this)
           if (e.kind case BridgeShapeEntryKind_Item(:final field0)) field0,
       ];
+
+  Iterable<BridgeShapeItem> get visibleDrawnPaths {
+    final out = <BridgeShapeItem>[];
+    int? hiddenGroupDepth;
+    for (final e in this) {
+      if (hiddenGroupDepth != null && e.depth > hiddenGroupDepth) continue;
+      hiddenGroupDepth = null;
+      if (e.kind case BridgeShapeEntryKind_Group(:final field0)
+          when field0.hidden) {
+        hiddenGroupDepth = e.depth;
+      }
+      if (e.kind case BridgeShapeEntryKind_Item(:final field0)
+          when !field0.hidden && field0.primitive == null) {
+        out.add(field0);
+      }
+    }
+    return out;
+  }
 
   /// The modifier entries, groups opened, in list order.
   Iterable<BridgeShapeModifier> get modifiers => [
@@ -69,6 +100,26 @@ extension ShapeEntries on List<BridgeShapeEntry> {
     var end = _blockEnd(index);
     if (this[index].kind is BridgeShapeEntryKind_Modifier) return end;
     while (end < length && this[end].depth == depth && _isOwn(end)) {
+      end++;
+    }
+    return end;
+  }
+
+  bool _joins(int index) =>
+      index > 0 &&
+      this[index - 1].depth == this[index].depth &&
+      switch ((this[index - 1].kind, this[index].kind)) {
+        (
+          BridgeShapeEntryKind_Item(),
+          BridgeShapeEntryKind_Item(:final field0)
+        ) =>
+          field0.combine != 0,
+        _ => false,
+      };
+
+  int _runEnd(int index) {
+    var end = _blockEnd(index);
+    while (end < length && _joins(end)) {
       end++;
     }
     return end;
@@ -130,7 +181,10 @@ extension ShapeEntries on List<BridgeShapeEntry> {
   List<BridgeShapeEntry> without(UuidValue id) {
     final i = _indexOf(id);
     if (i < 0) return this;
-    return [...sublist(0, i), ...sublist(_withOwnEnd(i))];
+    return [
+      ...sublist(0, i),
+      ...sublist(_joins(i) ? _blockEnd(i) : _withOwnEnd(i)),
+    ];
   }
 
   /// The list with [kind] added after the entry [id] (after everything
@@ -139,7 +193,7 @@ extension ShapeEntries on List<BridgeShapeEntry> {
   List<BridgeShapeEntry> insertedAfter(UuidValue id, BridgeShapeEntryKind kind) {
     final i = _indexOf(id);
     if (i < 0) return this;
-    final end = _blockEnd(i);
+    final end = _runEnd(i);
     return [
       ...sublist(0, end),
       BridgeShapeEntry(depth: this[i].depth, kind: kind),
@@ -161,7 +215,7 @@ extension ShapeEntries on List<BridgeShapeEntry> {
   List<BridgeShapeEntry> grouped(UuidValue id, String name) {
     final i = _indexOf(id);
     if (i < 0) return this;
-    final end = _blockEnd(i);
+    final end = _runEnd(i);
     return [
       ...sublist(0, i),
       BridgeShapeEntry(
@@ -286,3 +340,19 @@ extension ShapeEntries on List<BridgeShapeEntry> {
     return i;
   }
 }
+List<BridgeShapeEntry> withShapeIds(
+    List<BridgeShapeEntry> entries, Map<UuidValue, UuidValue> ids) => [
+  for (final entry in entries)
+    if (ids[shapeEntryId(entry)] case final id? when id != shapeEntryId(entry))
+      BridgeShapeEntry(depth: entry.depth, kind: switch (entry.kind) {
+        BridgeShapeEntryKind_Item(:final field0) =>
+          BridgeShapeEntryKind.item(shapeItemWith(field0, id: id)),
+        BridgeShapeEntryKind_Group(:final field0) => BridgeShapeEntryKind.group(
+          BridgeShapeGroup(id: id, name: field0.name, hidden: field0.hidden)),
+        BridgeShapeEntryKind_Modifier(:final field0) => BridgeShapeEntryKind.modifier(
+          BridgeShapeModifier(id: id, name: field0.name, kind: field0.kind,
+              hidden: field0.hidden, own: field0.own)),
+      })
+    else
+      entry,
+];

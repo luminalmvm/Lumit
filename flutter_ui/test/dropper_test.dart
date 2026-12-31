@@ -1,10 +1,8 @@
-// The dropper's arithmetic and its viewfinder.
+// The dropper's arithmetic.
 //
 // The sums matter more than they look: a colour lifted off the picture is
 // written straight into a scene-linear parameter, so an average taken in the
-// wrong space is a wrong colour with nothing on screen to say so. The
-// viewfinder tests pin the two things the owner asked for by eye — nine by
-// nine, and the centre pixel alone until Shift+scroll says otherwise.
+// wrong space is a wrong colour with nothing on screen to say so.
 
 import 'dart:typed_data';
 
@@ -12,14 +10,11 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart';
 import 'package:lumit_flutter/state/dropper.dart';
-import 'package:lumit_flutter/theme/theme.dart';
-import 'package:lumit_flutter/widgets/controls.dart';
 import 'package:lumit_flutter/widgets/dropper_overlay.dart';
 
 /// A window of [side] pixels centred on `(cx, cy)` of the picture, whose pixels
 /// are given by `pixel(x, y)` in the *picture's* own coordinates — so a test can
 /// say "white on the left half" without doing the window arithmetic itself.
-/// [layerAlone] marks it as a read of one layer on its own, as a depth reply is.
 BridgeSampledPixels windowOf(
   List<int> Function(int x, int y) pixel, {
   int side = 21,
@@ -27,7 +22,6 @@ BridgeSampledPixels windowOf(
   int cy = 20,
   int width = 100,
   int height = 50,
-  bool layerAlone = false,
 }) {
   final bytes = Uint8List(side * side * 4);
   final half = side ~/ 2;
@@ -50,19 +44,9 @@ BridgeSampledPixels windowOf(
     y: cy,
     frame: 0,
     view: 0,
-    layerAlone: layerAlone,
+    layerAlone: false,
   );
 }
-
-Widget harness(Widget child) => Directionality(
-      textDirection: TextDirection.ltr,
-      child: ThemeScope(
-        theme: LumitTheme.dark(),
-        animationLevel: AnimationLevel.none,
-        showTooltips: false,
-        child: Center(child: child),
-      ),
-    );
 
 void main() {
   group('sampling a window', () {

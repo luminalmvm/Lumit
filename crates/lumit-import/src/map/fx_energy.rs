@@ -13,24 +13,16 @@ use lumit_core::model::{EffectInstance, EffectValue};
 use crate::capture::Property;
 use crate::report::ItemPath;
 
+use super::effects::flatten;
 use super::fx_colour::Fx;
 use super::table::Row;
 use super::Conv;
 
 /// The `nth` leaf (from 0) the plug-in calls `name`, in the order it lists
 /// them, and its match name.
-fn named(node: &Property, name: &str, nth: usize) -> Option<String> {
-    fn walk<'a>(props: &'a [Property], out: &mut Vec<&'a Property>) {
-        for p in props {
-            if p.group.is_some() {
-                walk(p.children(), out);
-            } else {
-                out.push(p);
-            }
-        }
-    }
+pub(super) fn named(node: &Property, name: &str, nth: usize) -> Option<String> {
     let mut leaves = Vec::new();
-    walk(node.children(), &mut leaves);
+    flatten(node.children(), &mut leaves);
     leaves
         .into_iter()
         .filter(|p| p.name.as_deref() == Some(name))
@@ -62,8 +54,8 @@ pub(super) fn energy_line(
     {
         fx.set("paths", EffectValue::Choice(1));
     }
-    fx.point(conv, &id("Core Start", 0), "start_x", "start_y", 1.0);
-    fx.point(conv, &id("Core End", 0), "end_x", "end_y", 1.0);
+    fx.point(conv, &id("Core Start", 0), "start_x", "start_y");
+    fx.point(conv, &id("Core End", 0), "end_x", "end_y");
     // Core Size 3 is Energy line's 10 px core.
     fx.float(conv, &id("Core Size", 0), "core_size", 10.0 / 3.0, 0.0);
     // 0 to 25 onto Energy line's 40 to 100 per cent: its softest core is
@@ -85,10 +77,7 @@ pub(super) fn energy_line(
     fx.float(conv, &id("Glow Bias", 0), "glow_falloff", 100.0, 0.0);
     if let Some(on) = fx.still(conv, &id("Enable Glow", 0)) {
         if on.abs() < f64::EPSILON {
-            fx.set(
-                "glow_intensity",
-                EffectValue::Float(lumit_core::anim::Property::zero()),
-            );
+            fx.fixed("glow_intensity", 0.0);
         }
     }
     fx.float(conv, &id("Flicker Intensity", 0), "flicker", 1.0, 0.0);

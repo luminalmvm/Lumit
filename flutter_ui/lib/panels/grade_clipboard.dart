@@ -24,14 +24,13 @@ bool gradeable(BridgeLayerKind kind) => switch (kind) {
       BridgeLayerKind.camera ||
       BridgeLayerKind.light ||
       BridgeLayerKind.nullLayer ||
+      BridgeLayerKind.smoke ||
+      BridgeLayerKind.cloud ||
       BridgeLayerKind.audio ||
       BridgeLayerKind.bus =>
         false,
       _ => true,
     };
-
-List<UuidValue> gradeEffectIds(BridgeLayerInfo info) =>
-    [for (final e in gradeNodesOf(info.effects)) e.id];
 
 /// The stack a shot's grade lives in, off the read model: the clip's own for
 /// a clip. Ids and names are all this is read for, so the clip's clock does
@@ -147,19 +146,16 @@ void _swapGrade(GradeShot shot, Set<UuidValue> old, String text, int frame) {
   final handles = stack();
   var at = handles.indexWhere((h) => old.contains(h.id()));
   if (at < 0) at = handles.length;
-  for (final h in handles) {
-    if (old.contains(h.id())) layer.removeEffect(effect: h);
-  }
-  final kept = {
-    for (final h in handles)
-      if (!old.contains(h.id())) h.id(),
-  };
+  final kept = {for (final h in handles) h.id()};
   clip == null
       ? layer.pasteEffects(text: text, atFrame: frame)
-      : layer.loadPreset(text: text, clip: clip);
+      : layer.loadPreset(text: text, clip: clip, atFrame: frame);
   for (final h in stack()) {
     if (kept.contains(h.id())) continue;
     layer.reorderEffect(effect: h, newIndex: at);
     at++;
+  }
+  for (final h in handles) {
+    if (old.contains(h.id())) layer.removeEffect(effect: h);
   }
 }

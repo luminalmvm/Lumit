@@ -30,7 +30,7 @@ Rect? portfolioBoxOf(BuildContext context) {
 
 class PortfolioPageHooks {
   final void Function(int? at) choose;
-  final void Function(int at, BuildContext tile) open;
+  final void Function(int at) open;
   final void Function(String? field) edit;
   final void Function(String field, String text) keep;
   final void Function(int? link, BuildContext at) link;
@@ -233,7 +233,7 @@ class _PortfolioPageViewState extends State<PortfolioPageView> {
                 ),
               ),
             if (lead != null)
-              Entrance.fade(
+              Entrance(
                 key: ValueKey<String>(
                     'lead-${(items[lead] as PortfolioPiece).review}'),
                 spec: motion.swap,
@@ -262,8 +262,8 @@ class _PortfolioPageViewState extends State<PortfolioPageView> {
               child: PortfolioOnce(
                 spec: motion.reveal.exit,
                 onDone: () => setState(() => _leaving.removeWhere((x) => x.$5 == run)),
-                builder: (t) => Opacity(
-                  opacity: 1 - t,
+                builder: (t) => EdgeReveal(
+                  progress: 1 - t,
                   child: PortfolioTile(
                     index: -1,
                     piece: piece,
@@ -271,6 +271,8 @@ class _PortfolioPageViewState extends State<PortfolioPageView> {
                     width: w,
                     height: h,
                     captions: widget.page.captions,
+                    titleSize:
+                        widget.page.layout == PortfolioLayout.column ? 22 : 15,
                     chosen: false,
                     editable: false,
                     onPress: () {},
@@ -568,7 +570,7 @@ class _PortfolioPageViewState extends State<PortfolioPageView> {
       editable: widget.editable,
       accepting: widget.hooks.accepting,
       onPress: () => widget.hooks.choose(at),
-      onOpen: () => _open(at),
+      onOpen: () => widget.hooks.open(at),
       onFeature: () => widget.hooks.feature(at),
       onRemove: () => widget.hooks.remove(at),
       onDrop: (carry, _) => widget.hooks.dropLead(carry),
@@ -622,8 +624,8 @@ class _PortfolioPageViewState extends State<PortfolioPageView> {
                     final rect = box == null ? null : portfolioBoxOf(box);
                     final over = carried != null &&
                         (rect?.contains(carried) ?? false);
-                    return AnimatedOpacity(
-                      opacity: carried == null ? 0 : 1,
+                    return MotionVisibility(
+                      visible: carried != null,
                       duration: spec.duration,
                       child: AnimatedPadding(
                         padding: EdgeInsets.all(over ? 0 : 18),
@@ -664,13 +666,12 @@ class _PortfolioPageViewState extends State<PortfolioPageView> {
     );
   }
 
-  void _open(int at) {
-    final context = widget.keys[at]?.currentContext;
-    if (context != null) widget.hooks.open(at, context);
-  }
-
   Widget _carryable(int at, double aspect, Widget child) {
-    if (!widget.editable) return child;
+    if (!widget.editable ||
+        widget.editing == 'title:$at' ||
+        widget.editing == 'heading:$at') {
+      return child;
+    }
     final item = widget.items[at];
     return LiftDraggable<PortfolioCarry>(
       data: (from: at, review: null, aspect: aspect),
@@ -804,12 +805,12 @@ class _PortfolioPageViewState extends State<PortfolioPageView> {
                 ? PortfolioOnce(
                     key: ValueKey<int>(_settled),
                     spec: settle,
-                    builder: (t) => DecoratedBox(
+                    builder: (t) => t >= 1 ? const SizedBox.shrink() : DecoratedBox(
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(portfolioCard + 3),
                         border: Border.all(
-                            color: ink.accent.withValues(alpha: 1 - t),
-                            width: 2.5 * (1 - t) + 0.5,
+                            color: ink.accent.withValues(alpha: 1 - 0.1 * t),
+                            width: 3 * (1 - t),
                             strokeAlign: 3),
                       ),
                     ),
@@ -818,7 +819,7 @@ class _PortfolioPageViewState extends State<PortfolioPageView> {
             accepting: widget.hooks.accepting,
             onHover: (after) => _hoverAt(after ? i + 1 : i),
             onPress: () => widget.hooks.choose(i),
-            onOpen: () => _open(i),
+            onOpen: () => widget.hooks.open(i),
             onFeature: () => widget.hooks.feature(i),
             onRemove: () => widget.hooks.remove(i),
             onDrop: (carry, after) => _dropped(carry, after ? i + 1 : i),

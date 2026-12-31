@@ -52,6 +52,7 @@ class MiddleEllipsis extends StatelessWidget {
         return LumitTooltip(
           message: tip ?? text,
           child: Text(keep(low),
+              semanticsLabel: text,
               style: style,
               maxLines: 1,
               softWrap: false,

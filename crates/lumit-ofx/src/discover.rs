@@ -39,8 +39,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use lumit_core::fx::{registry::EffectDef, schema::EffectSchema};
+use rayon::prelude::*;
 use uuid::Uuid;
 
 use crate::bundle::{self, Bundle};
@@ -48,8 +50,16 @@ use crate::def::{BrokerHost, LocalHost, OfxEffectDef, PluginHost, Rendering, Sha
 use crate::describe::{describe_bundle, Context, PluginDescriptor};
 use crate::image::Frame16;
 use crate::instance::{ParamSnapshot, Settled};
-use crate::ipc::broker::{Broker, BrokerConfig};
+use crate::ipc::broker::{launch::Probe, Broker, BrokerConfig, BrokerError, DESCRIBE_TIMEOUT};
 use crate::schema::schema_of;
+
+mod cache;
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod forwarding;
+pub mod late;
+
+use late::Late;
 
 /// The frame size the shared-memory ring is built for when a bundle's broker is
 /// spawned at scan time.
@@ -67,13 +77,19 @@ pub enum Hosting {
     InProcess,
 }
 
+#[derive(Clone)]
 pub struct ScanOptions {
     pub paths: Vec<PathBuf>,
     /// Plugin identifiers the user has switched off (docs/12 §2.6). Consulted
     /// before a plugin is described, so a disabled plugin's code never runs.
     pub disabled: BTreeSet<String>,
     pub hosting: Hosting,
+    pub deadline: Duration,
+    pub idle: Duration,
+    pub again: bool,
 }
+
+const IDLE_AT_MOST: Duration = Duration::from_secs(5);
 
 impl ScanOptions {
     #[must_use]
@@ -82,6 +98,9 @@ impl ScanOptions {
             paths: bundle::search_paths(),
             disabled: BTreeSet::new(),
             hosting: Hosting::Broker,
+            deadline: DESCRIBE_TIMEOUT,
+            idle: IDLE_AT_MOST,
+            again: false,
         }
     }
 }
@@ -101,6 +120,8 @@ pub struct DiscoveredPlugin {
 
 #[derive(Debug, Default)]
 pub struct ScanOutcome {
+    pub late: usize,
+    pub newly_silent: bool,
     /// The plugins registered **by this scan**. A rescan that finds nothing new
     /// answers with an empty list, which is the normal case.
     pub registered: Vec<DiscoveredPlugin>,
@@ -131,6 +152,17 @@ pub fn stop_brokers(folder: &std::path::Path) {
             let mut broker = shared.broker.lock();
             broker.disabled = true;
             broker.kill();
+        }
+    }
+}
+
+pub fn stop_all_brokers() {
+    let Ok(brokers) = BROKERS.lock().map(|brokers| brokers.clone()) else {
+        return;
+    };
+    for (_, shared) in brokers {
+        if let Some(mut broker) = shared.broker.try_lock() {
+            broker.park();
         }
     }
 }
@@ -233,13 +265,26 @@ impl PluginHost for Gated {
         source: Frame16,
         neighbours: &[(i32, Frame16)],
     ) -> Rendering {
+        self.render_inputs(inst, time, params, source, neighbours, None)
+    }
+
+    fn render_inputs(
+        &self,
+        inst: Uuid,
+        time: f64,
+        params: &ParamSnapshot,
+        source: Frame16,
+        neighbours: &[(i32, Frame16)],
+        target: Option<Frame16>,
+    ) -> Rendering {
         if is_disabled(&self.identifier) {
             return Rendering {
                 frame: source,
                 error: Some(DISABLED_REASON.to_owned()),
             };
         }
-        self.inner.render(inst, time, params, source, neighbours)
+        self.inner
+            .render_inputs(inst, time, params, source, neighbours, target)
     }
 
     fn frames_needed(&self, inst: Uuid, time: f64, params: &ParamSnapshot) -> Option<Vec<i32>> {
@@ -274,6 +319,10 @@ impl PluginHost for Gated {
         }
         self.inner.settle(inst, made_with, handed)
     }
+
+    fn switched_off(&self) -> bool {
+        is_disabled(&self.identifier)
+    }
 }
 
 /// What a switched-off plugin files under its instance. Read as a **key** by
@@ -293,39 +342,174 @@ pub fn scan(
     options: &ScanOptions,
     register: &mut dyn FnMut(&'static dyn EffectDef) -> bool,
 ) -> ScanOutcome {
-    scan_reporting(options, register, &mut |_, _, _| {})
+    let bundle: &mut dyn FnMut(&std::path::Path, usize, usize) = &mut |_, _, _| {};
+    let (mut outcome, late) = start(options, register, bundle);
+    let rest = late.finish(register, bundle);
+    outcome.late = rest.late;
+    outcome.newly_silent = rest.newly_silent;
+    outcome.registered.extend(rest.registered);
+    outcome.skipped.extend(rest.skipped);
+    outcome
 }
 
-pub fn scan_reporting(
+pub fn start(
     options: &ScanOptions,
     register: &mut dyn FnMut(&'static dyn EffectDef) -> bool,
     bundle: &mut dyn FnMut(&std::path::Path, usize, usize),
-) -> ScanOutcome {
+) -> (ScanOutcome, Late) {
     let mut outcome = ScanOutcome::default();
+    let mut late = Late {
+        turn: late::next_turn(),
+        ..Late::default()
+    };
     let binaries: Vec<PathBuf> = options
         .paths
         .iter()
         .flat_map(|dir| bundle::scan_dir(dir))
         .collect();
-    let file = EMPTY_FILE.lock().ok().and_then(|slot| slot.clone());
-    let mut known = match (&file, options.hosting) {
-        (Some(file), Hosting::Broker) => Some((KnownEmpty::load(file), false)),
-        _ => None,
+    if options.hosting == Hosting::InProcess {
+        for (index, binary) in binaries.iter().enumerate() {
+            bundle(binary, index, binaries.len());
+            scan_in_process(binary, options, register, &mut outcome);
+        }
+        renote_paths();
+        return (outcome, late);
+    }
+    late.options = Some(options.clone());
+    late.file = EMPTY_FILE.lock().ok().and_then(|slot| slot.clone());
+    let file = late.file.as_deref();
+    let mut known = file.map(|file| (KnownEmpty::load(file), false));
+    let mut cache = file.and_then(|file| cache::Cache::open(file, &binaries));
+    let vendor = |binary: &PathBuf| late::vendor_of(binary, &options.paths);
+    let mut scans = Vec::with_capacity(binaries.len());
+    let mut asked = Vec::new();
+    let mut silent = BTreeSet::new();
+    let ready = |binary: &PathBuf| {
+        let list = known.as_ref().map(|(list, _)| list);
+        list.is_some_and(|list| list.holds(binary))
+            || cache.as_ref().is_some_and(|cache| cache.holds(binary))
+            || !options.again && list.is_some_and(|list| list.slow_holds(binary))
     };
-    for (index, binary) in binaries.iter().enumerate() {
-        bundle(binary, index, binaries.len());
-        match options.hosting {
-            Hosting::Broker => {
-                scan_through_broker(binary, options, register, &mut outcome, &mut known);
-            }
-            Hosting::InProcess => scan_in_process(binary, options, register, &mut outcome),
+    if !binaries.iter().all(ready) {
+        if let Some(cache) = &mut cache {
+            cache.settle(cache::CARD_WAIT);
         }
     }
-    if let (Some(file), Some((list, true))) = (&file, &known) {
-        list.save(file);
+    for binary in &binaries {
+        let list = known.as_ref().map(|(list, _)| list);
+        let scan = if list.is_some_and(|list| list.holds(binary)) {
+            Scan::Empty
+        } else if let Some(broker) = cache.as_ref().and_then(|cache| cache.restore(binary)) {
+            Scan::Cached(Box::new(broker))
+        } else {
+            let slow = !options.again && list.is_some_and(|list| list.slow_holds(binary));
+            if slow {
+                silent.insert(vendor(binary));
+            }
+            let (tx, rx) = std::sync::mpsc::sync_channel(1);
+            let before = stamp(binary);
+            asked.push((before, binary.clone(), tx));
+            Scan::Asked(rx, before, slow)
+        };
+        scans.push(scan);
+    }
+    asked.sort_by_key(|(stamp, _, _)| std::cmp::Reverse(stamp.map(|(size, _)| size)));
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let at_once = (cores / 2).clamp(4, 8);
+    let pool = (asked.len() > 1)
+        .then(|| {
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(at_once)
+                .build()
+                .ok()
+        })
+        .flatten();
+    let silent = Arc::new(Mutex::new(silent));
+    for (_, path, tx) in asked {
+        let (deadline, idle, again) = (options.deadline, options.idle, options.again);
+        let (vendor, silent) = (vendor(&path), Arc::clone(&silent));
+        let load = move || {
+            let quiet = || silent.lock().is_ok_and(|silent| silent.contains(&vendor));
+            if !again && quiet() {
+                let _ = tx.send(Answer::Later(None));
+                return;
+            }
+            let answer = match Probe::start(BrokerConfig::new(path, SCAN_FRAME)) {
+                Ok(probe) => match probe.wait(deadline, Some(idle)) {
+                    Some(Err(BrokerError::NoHandshake)) => Answer::Later(None),
+                    Some(described) => Answer::Now(described.map(Box::new)),
+                    None => {
+                        if let Ok(mut silent) = silent.lock() {
+                            silent.insert(vendor);
+                        }
+                        Answer::Later(Some(probe))
+                    }
+                },
+                Err(error) => Answer::Now(Err(error)),
+            };
+            let _ = tx.send(answer);
+        };
+        if let Some(pool) = &pool {
+            pool.spawn_fifo(load);
+        } else {
+            load();
+        }
+    }
+    for (index, (binary, scan)) in binaries.iter().zip(scans).enumerate() {
+        bundle(binary, index, binaries.len());
+        let broker = match scan {
+            Scan::Empty => {
+                outcome.skipped.push(skip_line(
+                    binary,
+                    "it holds no effect this host can drive (as at the last scan)",
+                ));
+                continue;
+            }
+            Scan::Cached(broker) => *broker,
+            Scan::Asked(rx, before, slow) => match rx.recv().unwrap_or(Answer::Later(None)) {
+                Answer::Now(Ok(broker)) => {
+                    if let Some(cache) = &mut cache {
+                        cache.record(binary, &broker, before);
+                    }
+                    if let Some((list, changed)) = &mut known {
+                        *changed |= list.answered(binary);
+                    }
+                    *broker
+                }
+                Answer::Now(Err(error)) => {
+                    outcome.skipped.push(skip_line(binary, &error.to_string()));
+                    continue;
+                }
+                Answer::Later(probe) => {
+                    if let (Some(_), Some((list, changed))) = (&probe, &mut known) {
+                        *changed |= list.set_aside(binary, before);
+                    }
+                    let held = late.waiting.iter().filter(|w| w.probe.is_some()).count();
+                    late.waiting.push(late::Waiting {
+                        binary: binary.clone(),
+                        before,
+                        vendor: vendor(binary),
+                        probe: probe.filter(|_| held < late::HELD_AT_MOST),
+                        slow,
+                    });
+                    continue;
+                }
+            },
+        };
+        scan_through_broker(binary, broker, options, register, &mut outcome, &mut known);
+    }
+    late.cache = cache;
+    late.known = known;
+    late.keep();
+    if late.is_empty() {
+        if let Some(cache) = late.cache.take() {
+            cache.settle_later();
+        }
+        late = Late::default();
     }
     renote_paths();
-    outcome
+    outcome.late = late.len();
+    (outcome, late)
 }
 
 static EMPTY_FILE: Mutex<Option<PathBuf>> = Mutex::new(None);
@@ -337,8 +521,8 @@ static EMPTY_FILE: Mutex<Option<PathBuf>> = Mutex::new(None);
 /// a transitions pack) can hold dozens of bundles Lumit cannot use, and each
 /// one cost a process started, a library loaded off the disk and a describe,
 /// at every start, only to be refused again. A bundle is known by its path,
-/// its size and when it was written, and the list by the broker that
-/// made it, so a changed bundle or a new Lumit asks it again. Only a bundle
+/// its size and when it was written, and the list by the source of the host
+/// that made it, so a changed bundle or a changed host asks it again. Only a bundle
 /// that answered and offered nothing is remembered: one that would not start
 /// or timed out may only have been slow this once.
 pub fn remember_empty_bundles_in(file: PathBuf) {
@@ -353,18 +537,26 @@ pub fn remember_empty_bundles_in(file: PathBuf) {
 struct KnownEmpty {
     version: String,
     bundles: BTreeMap<String, (u64, u128)>,
+    slow: BTreeMap<String, (u64, u128)>,
+    slow_build: String,
 }
 
 impl KnownEmpty {
     fn load(file: &std::path::Path) -> Self {
-        std::fs::read(file)
+        let mut known = std::fs::read(file)
             .ok()
             .and_then(|bytes| serde_json::from_slice::<KnownEmpty>(&bytes).ok())
-            .filter(|known| known.version == host_build())
+            .filter(|known| known.version == HOST)
             .unwrap_or_else(|| KnownEmpty {
-                version: host_build(),
-                bundles: BTreeMap::new(),
-            })
+                version: HOST.to_owned(),
+                ..KnownEmpty::default()
+            });
+        let build = broker_build();
+        if known.slow_build != build {
+            known.slow_build = build;
+            known.slow.clear();
+        }
+        known
     }
 
     fn save(&self, file: &std::path::Path) {
@@ -388,13 +580,34 @@ impl KnownEmpty {
                 .insert(binary.to_string_lossy().into_owned(), now);
         }
     }
+
+    fn set_aside(&mut self, binary: &std::path::Path, stamp: Option<(u64, u128)>) -> bool {
+        let Some(stamp) = stamp else { return false };
+        let name = binary.to_string_lossy().into_owned();
+        self.slow.insert(name, stamp) != Some(stamp)
+    }
+
+    fn answered(&mut self, binary: &std::path::Path) -> bool {
+        self.slow
+            .remove(&binary.to_string_lossy().into_owned())
+            .is_some()
+    }
+
+    fn slow_holds(&self, binary: &std::path::Path) -> bool {
+        stamp(binary)
+            .is_some_and(|now| self.slow.get(&binary.to_string_lossy().into_owned()) == Some(&now))
+    }
 }
 
-/// What this host can drive is decided by the broker, so the list is only
-/// good for the broker that made it: the Lumit version and the broker's own
-/// size and write time. A build that gains support asks every bundle again,
-/// even where the version number did not move.
-fn host_build() -> String {
+pub(crate) fn forget(binary: &std::path::Path) {
+    if let Some(file) = EMPTY_FILE.lock().ok().and_then(|slot| slot.clone()) {
+        cache::forget(&file, binary);
+    }
+}
+
+const HOST: &str = env!("LUMIT_OFX_HOST");
+
+fn broker_build() -> String {
     let broker = crate::ipc::broker::broker_exe();
     format!("{}+{:?}", env!("CARGO_PKG_VERSION"), stamp(&broker))
 }
@@ -412,34 +625,29 @@ fn stamp(binary: &std::path::Path) -> Option<(u64, u128)> {
     Some((meta.len(), written))
 }
 
+enum Answer {
+    Now(Result<Box<Broker>, BrokerError>),
+    Later(Option<Probe>),
+}
+
+enum Scan {
+    Empty,
+    Cached(Box<Broker>),
+    Asked(std::sync::mpsc::Receiver<Answer>, Option<(u64, u128)>, bool),
+}
+
+pub const SET_ASIDE_LINE: &str =
+    "it isn't answering, so Lumit goes on without it and asks again at the next start";
+
 fn scan_through_broker(
     binary: &std::path::Path,
+    broker: Broker,
     options: &ScanOptions,
     register: &mut dyn FnMut(&'static dyn EffectDef) -> bool,
     outcome: &mut ScanOutcome,
     known: &mut Option<(KnownEmpty, bool)>,
 ) {
-    if known.as_ref().is_some_and(|(list, _)| list.holds(binary)) {
-        outcome.skipped.push(skip_line(
-            binary,
-            "it holds no effect this host can drive (as at the last scan)",
-        ));
-        return;
-    }
-    let mut broker = match Broker::spawn(BrokerConfig::new(binary, SCAN_FRAME)) {
-        Ok(broker) => broker,
-        Err(error) => {
-            outcome.skipped.push(skip_line(binary, &error.to_string()));
-            return;
-        }
-    };
-    let descriptors: Vec<PluginDescriptor> = match broker.describe() {
-        Ok(described) => described.to_vec(),
-        Err(error) => {
-            outcome.skipped.push(skip_line(binary, &error.to_string()));
-            return;
-        }
-    };
+    let descriptors = broker.shared_descriptors();
     for refused in broker.refused() {
         outcome.skipped.push(skip_line(binary, refused));
     }
@@ -454,19 +662,23 @@ fn scan_through_broker(
         return;
     }
     let shared = Arc::new(SharedBroker::new(broker));
-    for (index, descriptor) in descriptors.iter().enumerate() {
-        let plugin = u32::try_from(index).unwrap_or(u32::MAX);
-        let host = |context| -> Arc<dyn PluginHost> {
-            Arc::new(BrokerHost::new(Arc::clone(&shared), plugin, context))
-        };
-        offer(binary, descriptor, &host, options, register, outcome);
+    let written = stamp(binary);
+    let made: Vec<Made> = descriptors
+        .par_iter()
+        .enumerate()
+        .map(|(index, descriptor)| {
+            let plugin = u32::try_from(index).unwrap_or(u32::MAX);
+            make(descriptor, options, written, &|context| {
+                Arc::new(BrokerHost::new(Arc::clone(&shared), plugin, context))
+            })
+        })
+        .collect();
+    for (descriptor, made) in descriptors.iter().zip(made) {
+        offer(binary, descriptor, made, register, outcome);
     }
     // A definition holds it now, so it lives for the session. Otherwise it
     // ends here, as a rescan's broker for a bundle it knows does.
     if Arc::strong_count(&shared) > 1 {
-        // Parked until a plugin of the bundle is applied or rendered: the
-        // description is all the catalogue needs (see `Broker::park`).
-        shared.broker.lock().park();
         if let Ok(mut brokers) = BROKERS.lock() {
             brokers.push((binary.to_path_buf(), shared));
         }
@@ -505,6 +717,7 @@ fn scan_in_process(
             .push(skip_line(binary, "it holds no effect this host can drive"));
         return;
     }
+    let written = stamp(binary);
     for described in &report.effects {
         let host = |_context| -> Arc<dyn PluginHost> {
             // A bundle that opened once opens again; if it somehow does not,
@@ -518,14 +731,8 @@ fn scan_in_process(
                 Err(_) => Arc::new(Absent),
             }
         };
-        offer(
-            binary,
-            &described.descriptor,
-            &host,
-            options,
-            register,
-            outcome,
-        );
+        let made = make(&described.descriptor, options, written, &host);
+        offer(binary, &described.descriptor, made, register, outcome);
     }
 }
 
@@ -546,6 +753,18 @@ impl PluginHost for Absent {
         }
     }
 
+    fn render_inputs(
+        &self,
+        inst: Uuid,
+        time: f64,
+        params: &ParamSnapshot,
+        source: Frame16,
+        neighbours: &[(i32, Frame16)],
+        _: Option<Frame16>,
+    ) -> Rendering {
+        self.render(inst, time, params, source, neighbours)
+    }
+
     fn frames_needed(&self, _: Uuid, _: f64, _: &ParamSnapshot) -> Option<Vec<i32>> {
         None
     }
@@ -562,43 +781,30 @@ impl PluginHost for Absent {
     }
 }
 
-/// Turn one described plugin into a catalogue entry, unless something says not
-/// to. The three refusals, in the order they are cheapest to answer:
-///
-/// 1. the user switched it off;
-/// 2. this session already registered it (a rescan);
-/// 3. Lumit cannot write its declaration down (two rows on one id, say).
-///
-/// The host is built **last**, and lazily, so a plugin refused for any of those
-/// reasons costs no process and no bundle load.
-fn offer(
-    binary: &std::path::Path,
+enum Made {
+    Known,
+    Refused(String),
+    Ready(&'static dyn EffectDef),
+}
+
+/// The host is built **last**, and lazily, so a refused plugin costs no process
+/// and no bundle load.
+fn make(
     descriptor: &PluginDescriptor,
-    host: &dyn Fn(Context) -> Arc<dyn PluginHost>,
     options: &ScanOptions,
-    register: &mut dyn FnMut(&'static dyn EffectDef) -> bool,
-    outcome: &mut ScanOutcome,
-) {
-    let identifier = descriptor.identifier.clone();
-    if options.disabled.contains(&identifier) || is_disabled(&identifier) {
-        outcome.skipped.push(skip_line(
-            binary,
-            &format!("{identifier}: switched off in preferences"),
-        ));
-        return;
+    written: Option<(u64, u128)>,
+    host: &dyn Fn(Context) -> Arc<dyn PluginHost>,
+) -> Made {
+    let identifier = &descriptor.identifier;
+    if options.disabled.contains(identifier) || is_disabled(identifier) {
+        return Made::Refused(format!("{identifier}: switched off in preferences"));
     }
-    let match_name = format!("ofx:{identifier}");
-    if known(&match_name) {
-        return;
+    if known(&descriptor.match_name()) {
+        return Made::Known;
     }
     let schema = match schema_of(descriptor) {
         Ok(schema) => schema,
-        Err(reason) => {
-            outcome
-                .skipped
-                .push(skip_line(binary, &format!("{identifier}: {reason}")));
-            return;
-        }
+        Err(reason) => return Made::Refused(format!("{identifier}: {reason}")),
     };
     let schema: &'static EffectSchema = Box::leak(Box::new(schema));
     let context = descriptor
@@ -610,7 +816,31 @@ fn offer(
         identifier: identifier.clone(),
         inner: host(context),
     });
-    let def = OfxEffectDef::new(descriptor, schema, gated).leak();
+    let mut def = OfxEffectDef::new(descriptor, schema, gated);
+    let (length, written) = written.unwrap_or_default();
+    let mut bytes = length.to_le_bytes().to_vec();
+    bytes.extend(written.to_le_bytes());
+    def.build = crate::ipc::shm::hash_bytes(&bytes);
+    Made::Ready(def.leak())
+}
+
+fn offer(
+    binary: &std::path::Path,
+    descriptor: &PluginDescriptor,
+    made: Made,
+    register: &mut dyn FnMut(&'static dyn EffectDef) -> bool,
+    outcome: &mut ScanOutcome,
+) {
+    let identifier = descriptor.identifier.clone();
+    let match_name = descriptor.match_name();
+    let def = match made {
+        Made::Ready(def) if !known(&match_name) => def,
+        Made::Refused(why) => {
+            outcome.skipped.push(skip_line(binary, &why));
+            return;
+        }
+        _ => return,
+    };
     if !register(def) {
         outcome.skipped.push(skip_line(
             binary,
@@ -673,5 +903,30 @@ mod known_empty_tests {
             !KnownEmpty::load(&file).holds(&binary),
             "another version's list is dropped"
         );
+    }
+
+    #[test]
+    fn a_new_broker_keeps_the_empty_bundles_and_asks_the_slow_ones_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let empty = dir.path().join("empty.ofx");
+        let slow = dir.path().join("slow.ofx");
+        std::fs::write(&empty, b"one").unwrap();
+        std::fs::write(&slow, b"two").unwrap();
+        let file = dir.path().join("known.json");
+
+        let mut list = KnownEmpty::load(&file);
+        list.note(&empty);
+        list.slow.insert(
+            slow.to_string_lossy().into_owned(),
+            super::stamp(&slow).unwrap(),
+        );
+        list.save(&file);
+        assert!(KnownEmpty::load(&file).slow_holds(&slow));
+
+        list.slow_build = "another broker".to_owned();
+        list.save(&file);
+        let list = KnownEmpty::load(&file);
+        assert!(list.holds(&empty));
+        assert!(!list.slow_holds(&slow));
     }
 }

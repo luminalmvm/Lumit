@@ -6,13 +6,16 @@
 // the picture was drawn into, so both follow the same rule: the **control
 // points** bound the curve, because a cubic never leaves its own control hull.
 
-import 'dart:ui' show Size;
+import 'dart:math' as math;
+import 'dart:ui' show Rect, Size;
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
-import 'package:lumit_flutter/panels/layer_fold_frb.dart' show shapeItemWith;
+import 'package:lumit_flutter/panels/layer_fold_frb.dart'
+    show ShapeValue, shapeItemWith;
 import 'package:lumit_flutter/panels/shape_entries.dart';
 import 'package:lumit_flutter/state/layer_bounds.dart';
 import 'package:uuid/uuid.dart';
@@ -25,6 +28,9 @@ void main() {
     List<BridgeVertex> vertices, {
     double strokeWidth = 0,
     bool stroked = false,
+    bool closed = true,
+    BridgeStrokeEnds? strokeEnds,
+    List<BridgeScalar> dashes = const [],
   }) =>
       BridgeShapeEntry(
           depth: 0,
@@ -32,7 +38,7 @@ void main() {
         id: UuidValue.fromString(const Uuid().v4()),
         name: 'Rectangle',
         vertices: vertices,
-        closed: true,
+        closed: closed,
         fill: const BridgeColour(
             r: BridgeScalar.static_(1),
             g: BridgeScalar.static_(1),
@@ -47,7 +53,7 @@ void main() {
             : null,
         strokeWidth: BridgeScalar.static_(strokeWidth),
         opacity: const BridgeScalar.static_(100),
-        dashes: const [],
+        dashes: dashes,
         dashOffset: const BridgeScalar.static_(0),
         gradient: 0,
         gradientColour: null,
@@ -57,6 +63,9 @@ void main() {
         gradientEndY: const BridgeScalar.static_(0),
         gradientStartOpacity: const BridgeScalar.static_(100),
         gradientEndOpacity: const BridgeScalar.static_(100),
+        gradientStartPosition: const BridgeScalar.static_(0),
+        gradientEndPosition: const BridgeScalar.static_(100),
+        gradientMidpoints: Float64List(0),
         gradientHighlight: const BridgeScalar.static_(0),
         gradientHighlightAngle: const BridgeScalar.static_(0),
         gradientStops: const [],
@@ -65,8 +74,10 @@ void main() {
         hidden: false,
         fillHidden: false,
         strokeHidden: false,
+        keepWidth: false,
         pathKeys: const [],
         taper: null,
+        strokeEnds: strokeEnds,
       )));
 
   BridgeShapeEntry repeater(double copies, double stepX, {bool own = false}) =>
@@ -148,5 +159,73 @@ void main() {
                   shapeItemWith(kind.field0, strokeHidden: true)))
         ]),
         const Size(10, 10));
+  });
+
+  test('a Square end and a Mitre corner reach as far as the engine has them',
+      () {
+    BridgeStrokeEnds ends(int cap, int join) => BridgeStrokeEnds(
+        cap: cap,
+        join: join,
+        capRoundness: const BridgeScalar.static_(0),
+        mitreLimit: const BridgeScalar.static_(4));
+    final reach = 20 * math.sqrt2;
+    expect(
+        shapeContentsRect([
+          item([corner(0, 0), corner(100, 0)],
+              stroked: true,
+              strokeWidth: 40,
+              closed: false,
+              strokeEnds: ends(2, 0)),
+        ]),
+        Rect.fromLTRB(-reach, -reach, 100 + reach, reach));
+    expect(
+        shapeContentsRect([
+          item([corner(0, 0), corner(100, 0), corner(100, 100), corner(0, 100)],
+              stroked: true, strokeWidth: 40, strokeEnds: ends(1, 1)),
+        ]),
+        const Rect.fromLTRB(-80, -80, 180, 180));
+  });
+
+  test('changing a dash keeps the rest of its pattern', () {
+    BridgeScalar still(double v) => BridgeScalar.static_(v);
+    List<double> changed(List<double> dashes, ShapeValue value) {
+      final made = item([corner(0, 0), corner(9, 0)],
+              dashes: [for (final d in dashes) still(d)])
+          .kind as BridgeShapeEntryKind_Item;
+      return [
+        for (final d
+            in shapeItemWith(made.field0, value: value, to: still(9)).dashes)
+          (d as BridgeScalar_Static).field0,
+      ];
+    }
+
+    expect(changed([5, 3, 1, 3], ShapeValue.dash), [9, 3, 1, 3]);
+    expect(changed([5, 3, 1, 3], ShapeValue.gap), [5, 9, 1, 3]);
+    expect(changed([5], ShapeValue.dash), [9, 5]);
+    expect(changed([], ShapeValue.gap), [0, 9]);
+  });
+
+  test('a modifier goes under every shape its shape is combined with', () {
+    BridgeShapeEntry square([int combine = 0]) {
+      final e = item([corner(0, 0), corner(9, 0), corner(9, 9)]);
+      return BridgeShapeEntry(
+          depth: 0,
+          kind: BridgeShapeEntryKind.item(shapeItemWith(
+              (e.kind as BridgeShapeEntryKind_Item).field0,
+              combine: combine)));
+    }
+
+    final cut = [square(), square(2)];
+    final [a, b] = [for (final e in cut) shapeEntryId(e)];
+    final trim = repeater(2, 5, own: true);
+    final dressed = cut.insertedAfter(a, trim.kind);
+    List<UuidValue> ids(List<BridgeShapeEntry> e) =>
+        [for (final x in e) shapeEntryId(x)];
+    expect(ids(dressed), [a, b, shapeEntryId(trim)]);
+    expect(ids(dressed.without(b)), [a, shapeEntryId(trim)]);
+    final boxed = cut.grouped(a, 'Group');
+    expect([for (final e in boxed) e.depth], [0, 1, 1]);
+    final last = [square(), repeater(2, 5)];
+    expect(last.movedKeepingGlobals(shapeEntryId(last.first), 1), same(last));
   });
 }

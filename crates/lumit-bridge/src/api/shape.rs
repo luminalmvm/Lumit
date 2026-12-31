@@ -9,6 +9,7 @@
 //! back the same way, as a mask list or a paint list is.
 
 use flutter_rust_bridge::frb;
+use lumit_core::group::order::GroupOrder;
 use lumit_core::shape::modifier::{
     self, ModifierKind, Offset, Repeater, ShapeEntry, ShapeGroup, ShapeModifier, Smooth, Trim,
 };
@@ -124,6 +125,7 @@ pub struct BridgeGradientStop {
     pub position: BridgeScalar,
     pub colour: crate::api::effect::BridgeColour,
     pub opacity: BridgeScalar,
+    pub midpoint: f64,
 }
 
 /// **A gradient outline**: the stroke colour at the start of the ramp,
@@ -142,10 +144,22 @@ pub struct BridgeStrokeGradient {
     pub end_y: BridgeScalar,
     pub start_opacity: BridgeScalar,
     pub end_opacity: BridgeScalar,
+    pub start_position: BridgeScalar,
+    pub end_position: BridgeScalar,
+    pub midpoints: Vec<f64>,
     pub highlight: BridgeScalar,
     pub highlight_angle: BridgeScalar,
     pub stops: Vec<BridgeGradientStop>,
     pub mixing: u32,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeStrokeEnds {
+    pub cap: u32,
+    pub join: u32,
+    pub cap_roundness: BridgeScalar,
+    pub mitre_limit: BridgeScalar,
 }
 
 /// **A parametric shape**: `kind` 0 is a rectangle, 1 an ellipse, 2 a polygon
@@ -481,7 +495,12 @@ pub(crate) fn write_entries(
                 })
             }
             BridgeShapeEntryKind::Modifier(m) => {
-                ShapeEntry::Modifier(m.write(mods.iter().find(|p| p.id == m.id).copied(), offset)?)
+                let previous = mods.iter().find(|p| p.id == m.id).copied();
+                let written = m.write(previous, offset)?;
+                ShapeEntry::Modifier(match previous {
+                    Some(previous) => crate::expr_notes::keep(previous, written),
+                    None => written,
+                })
             }
             BridgeShapeEntryKind::Group(g) => {
                 open.push((
@@ -550,6 +569,7 @@ impl LayerReference {
     ) -> Result<(), BridgeError> {
         self.edit_shape_item(id, time, |item, time| {
             item.path = item.path_at(time.to_f64()).into_owned();
+            item.path_keys.clear();
             item.primitive = None;
         })
     }
@@ -582,29 +602,52 @@ impl LayerReference {
             .checked_sub(layer.start_offset.0)
             .map_err(|_| BridgeError::InvalidKeyframes)?
             .to_f64();
+        let context = std::sync::Arc::new(lumit_core::expression::ExpressionContext {
+            document: self.document()?,
+            comp: Some(self.comp_id),
+            layer: Some(self.layer_id),
+            comp_time: t + layer.start_offset.0.to_f64(),
+            current_depth: 0,
+            inputs: None,
+        });
+        let _on = lumit_core::expression::OnLayer::at(context.clone(), t);
+        let mut settled = before.clone();
+        lumit_core::shape::settle_path_expressions(&mut settled, t, &context);
+        if !expand::fits(&settled, repeater, t) {
+            return Err(BridgeError::InvalidItem);
+        }
+        let was = modifier::items(before);
+        let now = modifier::items(&settled);
+        let unmoved = |entries: &mut Vec<ShapeEntry>| {
+            modifier::items_mut(entries, &mut |item| {
+                if let Some((_, was)) = now.iter().zip(&was).find(|(n, _)| ***n == *item) {
+                    item.clone_from(was);
+                }
+            });
+        };
         if !into_layers {
-            let after = match repeater {
-                Some(id) => expand::expanded(before, id, t).ok_or(BridgeError::InvalidItem)?,
-                None => expand::all_expanded(before, t),
+            let mut after = match repeater {
+                Some(id) => expand::expanded(&settled, id, t).ok_or(BridgeError::InvalidItem)?,
+                None => expand::all_expanded(&settled, t),
             };
+            unmoved(&mut after);
             return self.commit_shape_items(&layer, before, after);
         }
-        let parts = match repeater {
-            Some(id) => expand::split(before, id, t).ok_or(BridgeError::InvalidItem)?,
-            None => expand::split_all(before, t),
+        let mut parts = match repeater {
+            Some(id) => expand::split(&settled, id, t).ok_or(BridgeError::InvalidItem)?,
+            None => expand::split_all(&settled, t),
         };
+        parts.iter_mut().for_each(unmoved);
         let comp = self.composition()?;
-        let index = comp
-            .layers
-            .iter()
-            .position(|l| l.id == self.layer_id)
-            .ok_or(BridgeError::InvalidLayer)?;
         let mut parts = parts.into_iter();
         let kept = parts.next().unwrap_or_default();
         let mut ops = self.shape_ops(&layer, before, kept);
+        let mut blank = layer.clone();
+        blank.kind = lumit_core::model::LayerKind::Shape { contents: vec![] };
+        let mut copies = Vec::new();
         for (n, part) in parts.enumerate() {
             let mut copy =
-                lumit_core::edits::layer_copy(&layer).ok_or(BridgeError::InvalidLayer)?;
+                lumit_core::edits::layer_copy(&blank).ok_or(BridgeError::InvalidLayer)?;
             copy.name = format!("{} {}", layer.name, n + 2);
             // The new layer's picture is its own art's box, so its anchor
             // follows that box's corner from the one the art was drawn in,
@@ -619,12 +662,18 @@ impl LayerReference {
             if let Some(masks) = lumit_core::shape::masks_on_art(&copy.masks, shift) {
                 copy.masks = masks;
             }
+            if let Some(paint) = lumit_core::shape::paint_on_art(&copy.paint, shift) {
+                copy.paint = paint;
+            }
+            if let Some(puppet) = lumit_core::shape::puppet_on_art(copy.puppet.as_ref(), shift) {
+                copy.puppet = Some(puppet);
+            }
             copy.kind = lumit_core::model::LayerKind::Shape { contents: part };
-            ops.push(lumit_core::ops::Op::AddLayer {
-                comp: self.comp_id,
-                index: index + n + 1,
-                layer: Box::new(copy),
-            });
+            copies.push(copy);
+        }
+        if !copies.is_empty() {
+            let below = GroupOrder::add_beside(&comp, self.layer_id, copies, 1);
+            ops.push(below.map_err(BridgeError::OpError)?);
         }
         self.commit(lumit_core::ops::Op::Batch { ops })
     }
@@ -647,30 +696,44 @@ impl LayerReference {
             .map_err(|_| BridgeError::InvalidTime)?
             .0
             .to_f64();
+        let t = lumit_core::group::retime::GroupClocks::new(&comp).comp_time(layer.id, t);
         let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
+        let mut on = None;
         let (contents, origin) = match &layer.kind {
             LayerKind::Text { document } => {
                 crate::outlines::text_art(self, &layer, document, t, lt)?
             }
             LayerKind::Shape { contents } => {
-                let corner = lumit_core::shape::contents_bounds(contents, lt);
+                on = self.at_head(&layer);
+                let corner = lumit_core::shape::contents_bounds(contents, 0.0);
                 let (x0, y0, ..) = corner.ok_or(BridgeError::NothingToConvert)?;
                 (contents.clone(), (x0, y0))
             }
             #[cfg(feature = "media")]
             LayerKind::Footage { .. } => {
-                let (path, artboard, index) = crate::outlines::vector_source(self, &layer)
+                let (path, artboard, index, run) = crate::outlines::vector_source(self, &layer)
                     .ok_or(BridgeError::NothingToConvert)?;
-                let paths = lumit_media::ai::read_paths(&path, artboard, index)
+                let paths = lumit_media::ai::read_paths(&path, artboard, index, run)
                     .map_err(|_| BridgeError::NothingToConvert)?;
-                (crate::outlines::vector_art(paths), (0.0, 0.0))
+                let corner = match (index, run) {
+                    (Some(index), Some(run)) if lumit_media::ai::is_piece(run) => {
+                        let [left, top, ..] =
+                            lumit_media::ai::piece_box(&path, artboard, index, run)
+                                .map_err(|_| BridgeError::NothingToConvert)?;
+                        (f64::from(left), f64::from(top))
+                    }
+                    _ => (0.0, 0.0),
+                };
+                (crate::outlines::vector_art(paths), corner)
             }
             _ => return Err(BridgeError::NothingToConvert),
         };
         if contents.is_empty() {
             return Err(BridgeError::NothingToConvert);
         }
-        crate::outlines::add_above(self, contents, origin, apart, lt)
+        let made = crate::outlines::add_above(self, contents, origin, apart);
+        drop(on);
+        made
     }
 
     /// Whether this layer reads an Illustrator file, so Shapes from vector
@@ -682,5 +745,53 @@ impl LayerReference {
             return crate::outlines::vector_source(self, &layer).is_some();
         }
         false
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use lumit_core::model::LinearColour;
+
+    #[test]
+    fn more_copies_than_are_drawn_are_refused_and_change_nothing() {
+        let project = crate::api::state::LumitBridgeState::new_project(None).unwrap();
+        let comp = project.new_composition("Scene".into(), None).unwrap();
+        let square = lumit_core::mask::Mask::rectangle(0.0, 0.0, 4.0, 4.0).path;
+        let art = lumit_core::shape::ShapeItem::filled("Square", square, LinearColour::BLACK);
+        let art = read_entries(&[ShapeEntry::Item(art)], Rational::ZERO);
+        let items = art.iter().filter_map(|entry| match &entry.kind {
+            BridgeShapeEntryKind::Item(item) => Some(item.clone()),
+            _ => None,
+        });
+        let layer = comp.add_shape_layer("Art".into(), items.collect()).unwrap();
+        let repeaters = [1, 2].map(|n| {
+            let numbers = serde_json::json!({ "copies": 40, "position_x": 5.0 });
+            ShapeEntry::Modifier(ShapeModifier {
+                id: Uuid::from_u128(n),
+                name: "Repeater".into(),
+                hidden: false,
+                own: false,
+                kind: ModifierKind::Repeat(serde_json::from_value(numbers).unwrap()),
+            })
+        });
+        let mut contents = art;
+        contents.extend(read_entries(&repeaters, Rational::ZERO));
+        layer.set_shape_contents(contents, None).unwrap();
+
+        let held = || {
+            let contents = layer.get_shape_contents().unwrap().len();
+            (contents, comp.get_layers().unwrap().len())
+        };
+        let at = crate::api::effect::BridgeRational { num: 0, den: 1 };
+        for into_layers in [false, true] {
+            assert!(layer.expand_shape_copies(None, at, into_layers).is_err());
+            assert_eq!(held(), (3, 1));
+        }
+        let first = Some(Uuid::from_u128(1));
+        layer.expand_shape_copies(first, at, false).unwrap();
+        assert_eq!(held(), (41, 1));
+        project.close().unwrap();
     }
 }

@@ -1,0 +1,79 @@
+---
+title: Lens aberrations
+description: "The softness a lens adds to a picture in focus: spherical aberration, coma, astigmatism and field curvature."
+---
+
+Lens aberrations is a [Blur & sharpen](/effects/#blur--sharpen) effect.
+
+{/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+
+
+{/* END GENERATED */}
+
+## What it does
+
+The blur a lens adds to a picture that is in focus. Spherical aberration is the same across
+the frame. Coma, astigmatism and field curvature are nothing at the middle and grow towards
+the corners.
+
+## Parameters
+
+{/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+| Parameter | Control | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| **Spherical** | Slider | 0 to 1; up to 4 | 0.2 | - |
+| **Spherical split** | Slider | -1 to 1 | 0 | - |
+| **Coma** | Slider | 0 to 1; up to 4 | 0.5 | - |
+| **Coma direction** | Dropdown | Outward · Inward | Outward | - |
+| **Astigmatism** | Slider | 0 to 1; up to 4 | 0.3 | - |
+| **Astigmatism axis** | Dropdown | Radial · Tangential | Radial | - |
+| **Field curvature** | Slider | 0 to 1; up to 4 | 0 | - |
+| **Size** | Slider | 0 to 16; up to 32 | 6 | Pixels at composition size |
+| **Ignore camera lens** | Checkbox | On or off | Off | - |
+| **F-stop** | Slider | 0.95 to 22; down to 0.5 and up to 64 | 2.8 | - |
+| **Squeeze** | Slider | 1 to 2; down to 0.25 and up to 4 | 1 | - |
+| **Samples** | Slider | 16 to 48; down to 1 | 24 | - |
+| **Mix** | Slider | 0 to 100 | 100 | Per cent |
+| **Blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity | Normal | - |
+| **Matte** | Layer | Any layer in the composition | None | - |
+| **Invert** | Checkbox | On or off | Off | - |
+| **Channel** | Dropdown | Luminance · Alpha · Red · Green · Blue | Luminance | - |
+
+In the Effect Controls panel:
+
+- **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
+
+{/* END GENERATED */}
+
+## What each control does
+
+- **Spherical**: a soft glow round every pixel.
+- **Spherical split**: above 0 the glow is wider in blue than in red, below 0 wider in red.
+- **Coma**: how long the comet-shaped tails grow towards the edges of the frame.
+- **Coma direction**: **Outward** points the tails away from the middle, **Inward** towards
+  it.
+- **Astigmatism**: how far points smear into short lines towards the edges.
+- **Astigmatism axis**: **Radial** smears along lines out from the middle, **Tangential**
+  across them.
+- **Field curvature**: how far the corners go out of focus.
+- **Size**: the blur a control at 1 gives at f/2.8.
+- **Ignore camera lens**: the rows the camera drives keep their own values. See
+  [The camera's lens](/use/camera/#the-cameras-lens).
+- **F-stop**: the working aperture. Stopping down shrinks spherical aberration fastest,
+  then coma, then astigmatism and field curvature.
+- **Squeeze**: stretches the blur sideways.
+- **Samples**: how many taps make each pixel's blur.
+- **Mix**: how much of the result replaces the original.
+- **Blend**: the blend mode the result is laid over the original with.
+- **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).
+- **Channel**: the channel of the Matte layer that is read.
+
+## Related
+
+- [The lens](/use/lens/)
+- [Chromatic aberration](/effects/distortion/chromatic-aberration/)
+- [Depth of field pro](/effects/blur-sharpen/depth-of-field-pro/)
+- [Blur & sharpen](/effects/#blur--sharpen)
+- [Effects](/use/effects/)

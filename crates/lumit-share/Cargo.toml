@@ -15,6 +15,7 @@ web-time = "1"
 # format its default features bring.
 argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
 lumit-core = { path = "../lumit-core" }
+lumit-ingress = { path = "../lumit-ingress" }
 # Finding this machine's own copy of footage a peer names.
 lumit-project = { path = "../lumit-project" }
 # What a host and a guest say to a relay, and the relay itself for the tests.
@@ -33,8 +34,9 @@ chacha20poly1305 = { version = "0.10", default-features = false, features = ["al
 getrandom = "0.4"
 # An invite's key is written as text. Already in the lock.
 hex = "0.4"
-# Deflate, for the whole document a project kept online stores. Already in
-# the lock, and what lumit-media inflates with.
+# Deflate, for the whole document a project kept online stores and the long
+# messages between a host and its guests. Already in the lock, and what
+# lumit-media inflates with.
 miniz_oxide = "0.8"
 parking_lot = "0.12"
 # Reading what a router says about itself when it is asked to open a port.

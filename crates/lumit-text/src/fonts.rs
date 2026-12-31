@@ -14,9 +14,6 @@
 //! files are read into memory, never mapped, so the library can replace or
 //! delete one while Lumit runs. A library family hides an installed family of
 //! the same name.
-//!
-//! ponytail: a missing glyph draws the font's own empty box, there is no
-//! fallback to a second font for a script the first doesn't cover.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -63,6 +60,18 @@ impl Face {
     /// The same font as the outlines and metrics read it.
     pub(crate) fn font(&self) -> Option<FontRef<'_>> {
         FontRef::from_index((*self.bytes).as_ref(), self.index).ok()
+    }
+
+    pub(crate) fn has_colour(&self) -> bool {
+        self.font().is_some_and(|font| {
+            [b"COLR", b"CBDT", b"sbix", b"SVG "]
+                .into_iter()
+                .any(|tag| font.table_data(skrifa::Tag::new(tag)).is_some())
+        })
+    }
+
+    pub(crate) fn bitmap_face(&self) -> Option<ttf_parser::Face<'_>> {
+        ttf_parser::Face::parse((*self.bytes).as_ref(), self.index).ok()
     }
 
     fn named_place(&self) -> Vec<([u8; 4], f32)> {
@@ -236,6 +245,72 @@ pub(crate) fn builtin() -> Arc<Face> {
         .clone()
 }
 
+const APPLE_EMOJI: &str = "Apple Color Emoji";
+
+fn windows_emoji(family: &str) -> Option<PathBuf> {
+    if !cfg!(windows) || family != APPLE_EMOJI {
+        return None;
+    }
+    [
+        ("LOCALAPPDATA", "Microsoft/Windows/Fonts"),
+        ("WINDIR", "Fonts"),
+    ]
+    .into_iter()
+    .filter_map(|(root, folder)| Some(PathBuf::from(std::env::var_os(root)?).join(folder)))
+    .map(|dir| dir.join("AppleColorEmoji-Windows.ttf"))
+    .find(|path| path.is_file())
+}
+
+pub(crate) fn emoji(family: &str) -> Arc<Face> {
+    static COLOR: OnceLock<Arc<Face>> = OnceLock::new();
+    static MONO: OnceLock<Arc<Face>> = OnceLock::new();
+    static FLUENT: OnceLock<Arc<Face>> = OnceLock::new();
+    let (slot, bytes): (_, &'static [u8]) = match family {
+        "Fluent Emoji Flat" => (
+            &FLUENT,
+            include_bytes!("../../../assets/fonts/FluentEmojiFlat.ttf"),
+        ),
+        "Noto Emoji" => (&MONO, include_bytes!("../../../assets/fonts/NotoEmoji.ttf")),
+        "" | "Noto Color Emoji" => (
+            &COLOR,
+            include_bytes!("../../../assets/fonts/NotoColorEmoji.ttf"),
+        ),
+        other => {
+            let custom = face(other, "");
+            return if Arc::ptr_eq(&custom, &builtin()) {
+                emoji("")
+            } else {
+                custom
+            };
+        }
+    };
+    slot.get_or_init(|| {
+        Face::new(Arc::new(bytes), 0, None)
+            .map(Arc::new)
+            .unwrap_or_else(builtin)
+    })
+    .clone()
+}
+
+/// What the emoji font of `family` is drawn from, for a frame key to fold in:
+/// the start of the font, which lists the checksum of every table in it, or a
+/// fixed mark for one nobody has. `None` for those the program carries.
+#[must_use]
+pub fn emoji_identity(family: &str) -> Option<[u8; 32]> {
+    if matches!(
+        family,
+        "" | "Fluent Emoji Flat" | "Noto Emoji" | "Noto Color Emoji"
+    ) {
+        return None;
+    }
+    let drawn = emoji(family);
+    if Arc::ptr_eq(&drawn, &emoji("")) {
+        return Some(*blake3::hash(b"stand-in").as_bytes());
+    }
+    let bytes = (*drawn.bytes).as_ref();
+    Some(*blake3::hash(&bytes[..bytes.len().min(4096)]).as_bytes())
+}
+
 const INTER: &str = "Inter";
 const BUNDLED: [(&str, &[u8]); 2] = [
     (
@@ -248,9 +323,16 @@ const BUNDLED: [(&str, &[u8]); 2] = [
     ),
 ];
 
+pub const INTERFACE: &str = ".Lumit interface";
+
 /// A face of Inter the program carries, when that is what `family` and `face`
 /// name. Regular is the built-in face itself.
 fn bundled(family: &str, face: &str) -> Option<Arc<Face>> {
+    if family == INTERFACE {
+        let bytes: &[u8] =
+            include_bytes!("../../../flutter_ui/assets/fonts/HankenGrotesk-Medium.otf");
+        return Face::new(Arc::new(bytes), 0, None).map(Arc::new);
+    }
     if !family.eq_ignore_ascii_case(INTER) {
         return None;
     }
@@ -270,6 +352,7 @@ struct Registry {
     /// Those files, so one is never added twice.
     files: Vec<PathBuf>,
     loaded: HashMap<(String, String), Arc<Face>>,
+    present: HashMap<(String, String), bool>,
     /// The families the library's fonts made, each with what its files hold,
     /// as a frame key reads it. Only looked up, so the map's order decides
     /// nothing.
@@ -302,6 +385,7 @@ fn registry() -> &'static Mutex<Registry> {
             }),
             files: Vec::new(),
             loaded: HashMap::new(),
+            present: HashMap::new(),
             library: HashMap::new(),
             generation: 0,
             library_files: HashMap::new(),
@@ -370,6 +454,7 @@ pub fn use_library(folder: Option<&Path>) {
         .filter_map(|id| registry.system.family_name(id).map(str::to_owned))
         .collect();
     registry.loaded.clear();
+    registry.present.clear();
     registry.generation = registry.generation.wrapping_add(1);
     EPOCH.fetch_add(1, Ordering::AcqRel);
     drop(registry);
@@ -432,21 +517,37 @@ pub fn library_families() -> Vec<String> {
 /// What the library's files of `family` hold, when that family is drawn from
 /// the library, for a frame key to fold in. A text layer drawn before its font
 /// arrived, or after it left, is then named apart from one drawn with it.
-/// `None` for a family the system or a file has, and one fixed mark for a
-/// family nobody has, which is drawn with the stand-in.
+/// `None` for a face the system or a file has, and a fixed mark for a face or
+/// a family nobody has, which is drawn with a stand-in.
 #[must_use]
-pub fn library_identity(family: &str) -> Option<[u8; 32]> {
+pub fn library_identity(family: &str, face: &str) -> Option<[u8; 32]> {
     if family.is_empty() {
         return None;
     }
-    let mut registry = registry().lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(id) = registry.system.family_id(family) {
-        return registry.library.get(&id).copied();
+    let mut known = registry().lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(id) = known.system.family_id(family) {
+        if let Some(held) = known.library.get(&id) {
+            return Some(*held);
+        }
+    } else if !family.eq_ignore_ascii_case(INTER) && known.registered.family_id(family).is_none() {
+        return Some(*blake3::hash(b"stand-in").as_bytes());
     }
-    if family.eq_ignore_ascii_case(INTER) || registry.registered.family_id(family).is_some() {
+    if face.is_empty() {
         return None;
     }
-    Some(*blake3::hash(b"stand-in").as_bytes())
+    let key = (family.to_owned(), face.to_owned());
+    let generation = known.generation;
+    let had = known.present.get(&key).copied();
+    drop(known);
+    let present = had.unwrap_or_else(|| {
+        let found = installed(family, face);
+        let mut registry = registry().lock().unwrap_or_else(PoisonError::into_inner);
+        if registry.generation == generation {
+            registry.present.insert(key, found);
+        }
+        found
+    });
+    (!present).then(|| *blake3::hash(b"stand-in face").as_bytes())
 }
 
 #[must_use]
@@ -502,6 +603,10 @@ pub fn families() -> Vec<String> {
     let mut registry = registry().lock().unwrap_or_else(PoisonError::into_inner);
     let mut names: Vec<String> = registry.system.family_names().map(str::to_owned).collect();
     names.extend(registry.registered.family_names().map(str::to_owned));
+    drop(registry);
+    if windows_emoji(APPLE_EMOJI).is_some() {
+        names.push(APPLE_EMOJI.to_owned());
+    }
     names.push(INTER.to_owned());
     names.sort_by_key(|n| n.to_lowercase());
     names.dedup();
@@ -547,7 +652,14 @@ pub fn register_file(path: &Path) -> Vec<String> {
     registry.files.push(path.to_path_buf());
     let named = |family: &str| added.iter().any(|a| a.eq_ignore_ascii_case(family));
     registry.loaded.retain(|(family, _), _| !named(family));
+    registry.present.retain(|(family, _), _| !named(family));
+    registry.generation = registry.generation.wrapping_add(1);
     EPOCH.fetch_add(1, Ordering::AcqRel);
+    drop(registry);
+    postscript_seen()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .retain(|_, found| found.is_some());
     added
 }
 
@@ -561,7 +673,7 @@ pub fn register_dir(dir: &Path) -> Vec<String> {
         .filter(|path| {
             let extension = path.extension().and_then(|e| e.to_str());
             extension.is_some_and(|e| {
-                ["ttf", "otf", "ttc"]
+                ["ttf", "otf", "ttc", "otc"]
                     .iter()
                     .any(|font| e.eq_ignore_ascii_case(font))
             })
@@ -596,6 +708,9 @@ fn holds(font: &fontique::FontInfo, wanted: &str) -> bool {
 /// would be drawn with a stand-in has no file.
 #[must_use]
 pub fn file_of(family: &str, face: &str) -> Option<PathBuf> {
+    if let Some(path) = windows_emoji(family) {
+        return Some(path);
+    }
     let fonts = fonts_named(family);
     let passes: &[&str] = if face.is_empty() {
         &["Regular", ""]
@@ -620,7 +735,7 @@ pub fn file_of(family: &str, face: &str) -> Option<PathBuf> {
 
 #[must_use]
 pub fn installed(family: &str, face: &str) -> bool {
-    if family.is_empty() || bundled(family, face).is_some() {
+    if family.is_empty() || bundled(family, face).is_some() || windows_emoji(family).is_some() {
         return true;
     }
     let fonts = fonts_named(family);
@@ -694,8 +809,11 @@ pub(crate) fn face(family: &str, face: &str) -> Arc<Face> {
     // Read with the lock let go of. Two threads after the same new face both
     // read it, and the first one in is the one kept.
     let fonts = fonts_named(family);
-    let found = bundled(family, face)
-        .filter(|_| !has_face(&fonts, face))
+    let found = windows_emoji(family)
+        .and_then(|path| std::fs::read(path).ok())
+        .and_then(|bytes| Face::new(Arc::new(bytes), 0, None))
+        .map(Arc::new)
+        .or_else(|| bundled(family, face).filter(|_| !has_face(&fonts, face)))
         .or_else(|| load(&fonts, face))
         .unwrap_or_else(builtin);
     let mut registry = registry().lock().unwrap_or_else(PoisonError::into_inner);
@@ -719,6 +837,24 @@ fn fonts_named(family: &str) -> Vec<fontique::FontInfo> {
         .collect()
 }
 
+pub(crate) fn has_letters(family: &str, letters: &str) -> bool {
+    let unseen = |c: char| matches!(c, '\u{200c}' | '\u{200d}' | '\u{fe00}'..='\u{fe0f}');
+    let has = |font: FontRef<'_>| {
+        let map = font.charmap();
+        letters
+            .chars()
+            .all(|c| unseen(c) || map.map(c).is_some_and(|glyph| glyph.to_u32() != 0))
+    };
+    installed(family, "") && face(family, "").font().is_some_and(has)
+}
+
+pub(crate) fn for_script(script: [u8; 4]) -> Option<String> {
+    let script = fontique::Script::from_bytes(script);
+    let mut registry = registry().lock().unwrap_or_else(PoisonError::into_inner);
+    let family = registry.system.fallback_families(script).next()?;
+    registry.system.family_name(family).map(str::to_owned)
+}
+
 fn has_face(fonts: &[fontique::FontInfo], face: &str) -> bool {
     !face.is_empty() && fonts.iter().any(|font| holds(font, face))
 }
@@ -726,7 +862,8 @@ fn has_face(fonts: &[fontique::FontInfo], face: &str) -> bool {
 fn load(fonts: &[fontique::FontInfo], face: &str) -> Option<Arc<Face>> {
     // The first pass looks for the face by name. The second takes the family's
     // regular, and the last whatever the family holds.
-    for wanted in [face, "Regular", ""] {
+    let named = (!face.is_empty()).then_some(face);
+    for wanted in named.into_iter().chain(["Regular", ""]) {
         for font in fonts {
             let Some(blob) = font.load(None) else {
                 continue;
@@ -776,7 +913,7 @@ mod tests {
         use_library(Some(&folder));
         assert_eq!(library_families(), vec![family.clone()]);
         assert!(families().contains(&family));
-        let held = library_identity(&family);
+        let held = library_identity(&family, "");
         assert!(held.is_some());
         assert!(
             !Arc::ptr_eq(&face(&family, ""), &builtin()),
@@ -805,7 +942,7 @@ mod tests {
         use_library(Some(&folder));
         assert!(epoch() > before, "the epoch moves");
         assert!(library_families().is_empty());
-        assert_ne!(library_identity(&family), held);
+        assert_ne!(library_identity(&family, ""), held);
         if !installed {
             assert!(
                 Arc::ptr_eq(&face(&family, ""), &builtin()),
@@ -818,5 +955,16 @@ mod tests {
             assert_ne!(with.rgba, without.rgba, "drawn in a different font");
         }
         use_library(None);
+    }
+
+    #[test]
+    fn text_set_in_a_weight_that_is_not_installed_is_named_apart() {
+        for face in ["", "Regular", "Bold", "black"] {
+            assert_eq!(library_identity("Inter", face), None, "{face}");
+        }
+        let missing = library_identity("Inter", "Not a weight");
+        assert!(missing.is_some());
+        assert_eq!(library_identity("Inter", "Not a weight"), missing);
+        assert_ne!(library_identity("Nobody has this", ""), missing);
     }
 }

@@ -85,7 +85,6 @@ void main() {
           reason: 'at $level every row stays where it stands');
       expect(drag.mark.value, row * 3, reason: 'under the last row');
       expect(drag.band.value, isNull, reason: 'nothing is lifted');
-      expect(drag.raised.value, isNull);
       expect(tester.hasRunningAnimations, isFalse);
 
       drag.carry(heights, 0);
@@ -128,5 +127,28 @@ void main() {
     expect(drag.mark.value, isNull);
     await tester.pump();
     expect(top(tester, 'c'), row * 2);
+  });
+
+  testWidgets('a layer in hand stays with the pointer however far it scrolls',
+      (tester) async {
+    final drag = LayerDragState();
+    final scroll = ScrollController();
+    addTearDown(drag.dispose);
+    addTearDown(scroll.dispose);
+    final order = [for (var i = 0; i < 200; i++) 'row $i'];
+    final heights = List<double>.filled(order.length, row);
+    await tester.pumpWidget(stack(drag, scroll, order));
+
+    drag.lift(1);
+    for (final at in [2000.0, 0.0, 3000.0]) {
+      scroll.jumpTo(at);
+      drag.carry(heights, at + 100);
+      await tester.pumpAndSettle();
+      expect(top(tester, 'row 1'), row + 100, reason: 'scrolled to $at');
+    }
+    drag.release(heights, cancelled: true);
+    await tester.pumpAndSettle();
+    expect(drag.raised.value, isNull);
+    expect(find.byKey(const ValueKey('row 1')), findsNothing);
   });
 }

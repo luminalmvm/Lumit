@@ -119,11 +119,11 @@ pub struct BeatGrid {
     pub by_hand: bool,
 }
 
-type LocalBeatsKey = (u64, Rational, FrameRate, Rational, Rational);
+type BeatTimesKey = (u64, Rational, FrameRate, Rational);
 
 impl BeatGrid {
     const FASTEST_BPM: f64 = 1000.0;
-    const KEPT_LOCAL_BEATS: usize = 256;
+    const KEPT_BEAT_TIMES: usize = 256;
 
     pub fn new(bpm: f64, phase: Rational) -> Self {
         Self {
@@ -157,13 +157,13 @@ impl BeatGrid {
             .collect()
     }
 
-    pub fn local_beats(&self, rate: FrameRate, duration: Duration, offset: Rational) -> Arc<[f64]> {
-        static KEPT: OnceLock<Mutex<HashMap<LocalBeatsKey, Arc<[f64]>>>> = OnceLock::new();
+    pub fn beat_times(&self, rate: FrameRate, duration: Duration) -> Arc<[f64]> {
+        static KEPT: OnceLock<Mutex<HashMap<BeatTimesKey, Arc<[f64]>>>> = OnceLock::new();
         if !self.by_hand {
             return Arc::from([]);
         }
         let kept = KEPT.get_or_init(Default::default);
-        let key = (self.bpm.to_bits(), self.phase, rate, duration.0, offset);
+        let key = (self.bpm.to_bits(), self.phase, rate, duration.0);
         if let Some(found) = kept.lock().ok().and_then(|k| k.get(&key).cloned()) {
             return found;
         }
@@ -171,10 +171,10 @@ impl BeatGrid {
             .beat_frames(rate, duration)
             .into_iter()
             .filter_map(|frame| rate.time_of_frame(frame).ok())
-            .map(|t| crate::time::layer_time(t.0.to_f64(), offset))
+            .map(|t| t.0.to_f64())
             .collect();
         if let Ok(mut kept) = kept.lock() {
-            if kept.len() >= Self::KEPT_LOCAL_BEATS {
+            if kept.len() >= Self::KEPT_BEAT_TIMES {
                 kept.clear();
             }
             kept.insert(key, Arc::clone(&beats));
@@ -210,27 +210,14 @@ pub struct MarkerEdit {
 /// A whole marker list coming back from an editor, merged onto the list the
 /// document holds.
 ///
-/// **Why a merge and not a conversion.** An edited marker carries what a panel
-/// can edit — id, time, label, colour and the span — and the engine's marker
-/// carries two more it cannot: the *kind* (a detected beat's provenance, plus
-/// its confidence) and the `extra` map that keeps fields a newer Lumit wrote
-/// (docs/10 §1.1's forward-compatibility promise). Rebuilding each marker from
-/// them alone flattened those to their defaults, so **dragging
-/// or renaming a beat marker on the ruler turned it into an ordinary cue** —
-/// and then *Clear beat markers* could no longer find it, because there was
-/// nothing left to say it had ever been one. The ruler markers made that a
-/// click away.
+/// Each incoming marker is matched by id against what the document already
+/// holds: found, and it keeps that marker's kind (a detected beat's provenance)
+/// and the `extra` map that keeps fields a newer Lumit wrote; new, and it is a
+/// plain user marker.
 ///
-/// So each incoming marker is matched by id against what the document already
-/// holds: found, and it keeps that marker's kind and extra; new, and it is a
-/// plain user marker, which is exactly what a marker the panel just created is.
-///
-/// **The duration crosses now, and still rides the merge.** It crosses as
-/// *frames* — what the ruler draws with — so a straight conversion back would
-/// round a marker whose span is finer than a frame down to the frame boundary
-/// every time an unrelated drag wrote the list. So a duration that still reads
-/// as the same number of frames keeps the document's exact rational, and only a
-/// span the panel actually changed is rebuilt from frames.
+/// A duration that still reads as the same number of frames keeps the
+/// document's exact rational, and only a span the panel actually changed is
+/// rebuilt from frames.
 pub fn merge_edits(
     incoming: Vec<MarkerEdit>,
     existing: &[Marker],

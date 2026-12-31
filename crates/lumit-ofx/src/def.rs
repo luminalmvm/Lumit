@@ -1,48 +1,4 @@
 //! A described plugin, turned into an entry in the effect catalogue.
-//!
-//! # In plain terms
-//!
-//! [`schema`](crate::schema) wrote a plugin's *declaration* in Lumit's words;
-//! this writes its *behaviour*. Every one of Lumit's own effects is a value
-//! implementing one trait — [`EffectDef`] — and the catalogue is a list of
-//! those values (docs/impl/effect-registry.md §2.4). An OFX plugin becomes one
-//! more value of exactly that trait, registered into exactly that list. From
-//! there nothing downstream can tell the difference: the Add-effect menu, the
-//! Effect Controls panel, the resolve walk, the frame key and the cache all see
-//! an effect.
-//!
-//! That is the whole point of the refactor §2.6 describes. There is no plugin
-//! branch in the render, no second dispatch, no parallel catalogue.
-//!
-//! # What this definition does with each hook
-//!
-//! * **`schema`** hands back the leaked declaration the describe made.
-//! * **`apply_cpu_temporal`** is the render: the picture is fp32 premultiplied
-//!   linear, which is exactly what the plugin boundary wants (docs/12 §2.1), so
-//!   it goes straight across to the [`PluginHost`] and comes straight back,
-//!   with the layer's decoded neighbours beside it for a plugin that reads the
-//!   frames either side. The GPU half is the generic read-back wrapper in
-//!   `lumit-render`, which calls this. There is no WGSL to write, because the
-//!   maths is the plugin's. The time it is told is the layer's **frame**, the
-//!   unit OFX counts in, carried into the bag by `resolve_derived` from the
-//!   comp's rate.
-//! * **`frames_needed`** asks the plugin what other frames this instance reads,
-//!   which is `getFramesNeeded` (docs/12 §2.1) and is what puts a retimer's
-//!   sampled frames into the frame key and the prefetch.
-//! * **`resolve_derived`** pushes nothing. A built-in derives values from the
-//!   things the bag cannot carry — layer time, the marker context; a plugin
-//!   derives nothing, because everything it computes it computes itself.
-//! * **`last_error`** is how a plugin that died, hung or was disabled tells the
-//!   layer to wear a badge instead of stopping the comp (docs/12 §2.3).
-//!
-//! # Values, and the one that does not cross
-//!
-//! The resolved bag is keyed by hashed ids, so the plugin's own parameter names
-//! are recovered through [`crate::schema::value_routes`] — the reverse of the
-//! same enumeration that minted the rows. Numbers, switches, choices and
-//! colours all cross. A **path** does not: the bag carries a file-table slot
-//! rather than the string, so a plugin's path parameter keeps whatever the
-//! plugin defaulted it to until the panel path that edits one lands.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
@@ -51,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lumit_core::anim::{Animation, Property};
+use lumit_core::fx::points::stepped;
 use lumit_core::fx::{
     params::ParamId, params::Params, params::Value, registry::EffectDef, registry::PressFrame,
     registry::Pressed, registry::ResolveCx, registry::RowState, schema::EffectSchema,
@@ -91,15 +48,6 @@ pub struct Rendering {
 /// somebody else's code.
 pub trait PluginHost: Send + Sync {
     /// Render one frame of one instance.
-    ///
-    /// `instance` is the effect instance's own id, so the host can keep one
-    /// live plugin instance per row rather than rebuilding it per frame, and so
-    /// a failure is attributable to the row it happened on. `time` is the
-    /// layer's frame. `neighbours` are the Source clip at other frames, by
-    /// offset from `time`, for a plugin that reads the frames either side. A
-    /// host that can't render (disabled, crashed, out of deadline) answers
-    /// with `source` and an error rather than a failure: a comp that stops
-    /// compositing is worse than a comp with a badge on one layer.
     fn render(
         &self,
         instance: Uuid,
@@ -108,6 +56,35 @@ pub trait PluginHost: Send + Sync {
         source: Frame16,
         neighbours: &[(i32, Frame16)],
     ) -> Rendering;
+
+    fn render_shared(
+        &self,
+        id: Uuid,
+        time: f64,
+        params: &ParamSnapshot,
+        planes: &lumit_core::fx::registry::working::Shared,
+    ) -> Result<Option<usize>, String> {
+        let _ = (id, time, params, planes);
+        Ok(None)
+    }
+
+    fn render_inputs(
+        &self,
+        instance: Uuid,
+        time: f64,
+        params: &ParamSnapshot,
+        source: Frame16,
+        neighbours: &[(i32, Frame16)],
+        target: Option<Frame16>,
+    ) -> Rendering {
+        if target.is_some() {
+            return Rendering {
+                frame: source,
+                error: Some("this host does not take a second picture".to_owned()),
+            };
+        }
+        self.render(instance, time, params, source, neighbours)
+    }
 
     /// The source-relative frame offsets this instance reads at this time —
     /// `getFramesNeeded`, as offsets rather than as OFX's absolute range.
@@ -121,10 +98,6 @@ pub trait PluginHost: Send + Sync {
     ///
     /// Blocks for as long as the plugin does, which for a plugin with an editor
     /// is until the user closes it.
-    ///
-    /// # Errors
-    ///
-    /// A sentence for the badge.
     fn press(
         &self,
         instance: Uuid,
@@ -141,11 +114,6 @@ pub trait PluginHost: Send + Sync {
     /// is still news.
     ///
     /// Waits for a render in flight.
-    ///
-    /// # Errors
-    ///
-    /// A sentence nobody reads: an edit that could not be settled lands as it
-    /// is and the plugin hears of it at its next render.
     fn settle(
         &self,
         _instance: Uuid,
@@ -153,6 +121,10 @@ pub trait PluginHost: Send + Sync {
         _handed: &ParamSnapshot,
     ) -> Result<Settled, String> {
         Err("this host does not settle".to_owned())
+    }
+
+    fn switched_off(&self) -> bool {
+        false
     }
 }
 
@@ -169,11 +141,13 @@ thread_local! {
     };
 }
 
+mod files;
 mod fit;
 pub mod settling;
 
 #[derive(Clone)]
 pub struct OfxEffectDef {
+    transition: bool,
     schema: &'static EffectSchema,
     routes: Vec<ValueRoute>,
     /// One bag id per route, set by [`EffectDef::resolve_derived`] while that
@@ -192,6 +166,8 @@ pub struct OfxEffectDef {
     defaults: ParamSnapshot,
     host: Arc<dyn PluginHost>,
     plugin: (String, (u32, u32)),
+    shared_unavailable: Arc<std::sync::atomic::AtomicBool>,
+    pub(crate) build: u64,
 }
 
 impl OfxEffectDef {
@@ -218,6 +194,7 @@ impl OfxEffectDef {
             ..RowState::default()
         };
         Self {
+            transition: descriptor.contexts.first() == Some(&crate::describe::Context::Transition),
             schema,
             routes,
             quiet_ids,
@@ -226,6 +203,8 @@ impl OfxEffectDef {
             defaults: ParamSnapshot::from_defaults(descriptor),
             host,
             plugin: (descriptor.identifier.clone(), descriptor.version),
+            shared_unavailable: Default::default(),
+            build: 0,
         }
     }
 
@@ -244,6 +223,7 @@ impl OfxEffectDef {
 
     fn snapshot(&self, p: Params<'_>) -> ParamSnapshot {
         let mut snapshot = self.assemble(|route| p.get(route.id));
+        files::out_of_bag(&self.routes, p, &mut snapshot);
         for (route, id) in self.routes.iter().zip(&self.quiet_ids) {
             if p.get(*id) == Some(Value::Bool(true)) {
                 snapshot.quiet.insert(route.name.clone());
@@ -277,6 +257,7 @@ impl OfxEffectDef {
                 _ => return None,
             })
         });
+        files::of_instance(&self.routes, inst, lt, &mut snapshot);
         if let Some(kept) = inst.plugin_state_bytes().and_then(|bytes| unpack(&bytes)) {
             recall(&self.routes, &mut snapshot, &kept.memory);
         }
@@ -506,6 +487,8 @@ const DERIVED_FRAME: ParamId = ParamId::new("derived.frame");
 /// one the CPU drew are two frames to the cache.
 const DERIVED_PATH: ParamId = ParamId::new("derived.path");
 
+const DERIVED_OFF: ParamId = ParamId::new("derived.off");
+
 /// The frame the plugin is told, out of the bag, or `lt` as it stands when no
 /// comp put one there, which is a stack built by hand.
 fn frame_in_bag(p: Params<'_>, lt: f64) -> f64 {
@@ -643,181 +626,7 @@ fn frame_of(source: &PressFrame<'_>) -> Result<Frame16, String> {
         .map_err(|status| format!("the preview frame would not convert ({status:?})"))
 }
 
-impl EffectDef for OfxEffectDef {
-    fn schema(&self) -> &'static EffectSchema {
-        self.schema
-    }
-
-    fn fit_to_frame(&self, fresh: &mut EffectInstance, width: f64, height: f64) {
-        fit::to_frame(&self.routes, fresh, width, height);
-    }
-
-    fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        self.apply_cpu_at(Uuid::nil(), 0.0, rgba, w, h, p);
-    }
-
-    fn apply_cpu_at(&self, inst: Uuid, lt: f64, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        self.apply_cpu_temporal(inst, lt, rgba, w, h, p, &[]);
-    }
-
-    fn apply_cpu_temporal(
-        &self,
-        inst: Uuid,
-        lt: f64,
-        rgba: &mut [f32],
-        w: u32,
-        h: u32,
-        p: Params<'_>,
-        neighbours: &[(i32, &[f32])],
-    ) {
-        let expected = (w as usize) * (h as usize) * 4;
-        if w == 0 || h == 0 || rgba.len() < expected {
-            return;
-        }
-        let Ok(source) = Frame16::from_f32(w as usize, h as usize, &rgba[..expected]) else {
-            return;
-        };
-        // A neighbour of another size is one the plugin could not compare
-        // with the frame in hand, and is left out: for that time the plugin
-        // gets the frame in hand, the spec's answer to a frame the host has
-        // not got.
-        let frames: Vec<(i32, Frame16)> = neighbours
-            .iter()
-            .filter(|(_, pixels)| pixels.len() == expected)
-            .filter_map(|(offset, pixels)| {
-                let frame = Frame16::from_f32(w as usize, h as usize, pixels).ok()?;
-                Some((*offset, frame))
-            })
-            .collect();
-        let mut snapshot = self.snapshot(p);
-        let memory = MEMORY
-            .lock()
-            .get(&inst)
-            .map(|(_, memory)| Arc::clone(memory));
-        if let Some(memory) = memory {
-            recall(&self.routes, &mut snapshot, &memory);
-        }
-        let rendered = self
-            .host
-            .render(inst, frame_in_bag(p, lt), &snapshot, source, &frames);
-        let failed = rendered.error.is_some();
-        LAST_ERROR.with(|slot| *slot.borrow_mut() = rendered.error);
-        if failed {
-            // **Identity, byte for byte**. A failed render hands back the
-            // input, and the input is already in `rgba` — writing it again
-            // would put it through the fp16 boundary for nothing, and a
-            // disabled plugin would then change the picture very slightly,
-            // which is the one thing "renders as identity" must not mean.
-            return;
-        }
-        for (pixel, out) in rendered
-            .frame
-            .pixels()
-            .iter()
-            .zip(rgba[..expected].iter_mut())
-        {
-            *out = f32::from(*pixel);
-        }
-    }
-
-    /// Asked with the instance's own values, since a plugin's window can
-    /// follow its settings and the declared defaults would answer for a
-    /// different effect.
-    // ponytail: this question carries the frame and no rate, so a moving row
-    // is read at the frame number as if it were seconds. The render sets it
-    // right before it draws. Hand the rate down if a plugin's window ever
-    // follows a keyframed row.
-    fn frames_needed(&self, inst: &EffectInstance, frame: f64) -> Option<Vec<i32>> {
-        let params = self.snapshot_of(inst, frame);
-        self.host.frames_needed(inst.id, frame, &params)
-    }
-
-    fn last_error(&self) -> Option<String> {
-        LAST_ERROR.with(|slot| slot.borrow_mut().take())
-    }
-
-    fn row_state(&self, inst: &EffectInstance) -> RowState {
-        let Some(state) = inst.plugin_state.as_ref() else {
-            return self.described.clone();
-        };
-        let hash = hash_of(state.as_bytes());
-        let mut table = ROWS.lock();
-        if let Some((seen, rows)) = table.get(&inst.id) {
-            if *seen == hash {
-                return rows.clone();
-            }
-        }
-        let rows = inst
-            .plugin_state_bytes()
-            .and_then(|bytes| unpack(&bytes))
-            .and_then(|kept| kept.controls)
-            .map_or_else(
-                || self.described.clone(),
-                |controls| self.rows_of(&controls),
-            );
-        table.insert(inst.id, (hash, rows.clone()));
-        rows
-    }
-
-    /// The plugin is made holding what the document held before the edit, so
-    /// an edit that is the first thing to reach it is still told as one.
-    // ponytail: the rows are read at time nought. A row with keys is not told
-    // either way, so this only matters to a plugin that reads the time itself.
-    fn settle(&self, before: Option<&EffectInstance>, after: &EffectInstance) -> Option<Pressed> {
-        let handed = self.snapshot_of(after, 0.0);
-        let made_with = before.map_or_else(|| handed.clone(), |inst| self.snapshot_of(inst, 0.0));
-        settling::settle(self, made_with, handed, before, after)
-    }
-
-    /// The plugin's memory reaches the render from here: this is the one hook
-    /// that sees the document's instance every frame, so it files the memory
-    /// for `apply_cpu_temporal` and puts its hash in the bag for the frame key.
-    /// The layer's frame rides in beside it, because this is also the one hook
-    /// that can see the comp's rate.
-    fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
-        push(DERIVED_MEMORY, Value::Int(remember(cx.inst)));
-        let (identifier, version) = &self.plugin;
-        let path = crate::gpu::path_of(identifier, *version);
-        push(DERIVED_PATH, Value::Int(crate::gpu::GpuApi::key(path)));
-        let fps = cx
-            .context
-            .comp
-            .and_then(|id| cx.context.document.comp(id))
-            .map(|comp| comp.frame_rate.fps());
-        if let Some(fps) = fps {
-            push(DERIVED_FRAME, Value::Int((cx.lt * fps).round() as i32));
-        }
-        for (route, id) in self.routes.iter().zip(&self.quiet_ids) {
-            let moving = cx
-                .inst
-                .params
-                .iter()
-                .find(|param| param.id == route.row)
-                .is_some_and(|param| moves(&param.value));
-            if moving {
-                push(*id, Value::Bool(true));
-            }
-        }
-    }
-
-    fn press(
-        &self,
-        inst: &EffectInstance,
-        lt: f64,
-        name: &str,
-        source: &PressFrame<'_>,
-    ) -> Result<Pressed, String> {
-        let route = self
-            .routes
-            .iter()
-            .find(|route| route.row == name && route.param_type == param_types::PUSH_BUTTON)
-            .ok_or_else(|| format!("the plugin has no button called {name}"))?;
-        let before = self.snapshot_of(inst, lt);
-        let frame = frame_of(source)?;
-        let after = self.host.press(inst.id, lt, &before, &route.name, frame)?;
-        Ok(self.kept_from(&before, &after))
-    }
-}
+mod apply;
 
 fn moves(value: &EffectValue) -> bool {
     let moving = |property: &Property| !matches!(property.animation, Animation::Static(_));
@@ -825,6 +634,7 @@ fn moves(value: &EffectValue) -> bool {
         EffectValue::Float(property) => moving(property),
         EffectValue::Point(x, y) => moving(x) || moving(y),
         EffectValue::Colour(channels) => channels.iter().any(moving),
+        EffectValue::File(file) => moving(&file.index),
         _ => false,
     }
 }
@@ -924,8 +734,25 @@ impl PluginHost for LocalHost {
         source: Frame16,
         neighbours: &[(i32, Frame16)],
     ) -> Rendering {
+        self.render_inputs(instance, time, params, source, neighbours, None)
+    }
+
+    fn render_inputs(
+        &self,
+        instance: Uuid,
+        time: f64,
+        params: &ParamSnapshot,
+        source: Frame16,
+        neighbours: &[(i32, Frame16)],
+        target: Option<Frame16>,
+    ) -> Rendering {
         let mut request = RenderRequest::filter(time, source.clone());
         request.neighbours = neighbours.to_vec();
+        if let Some(to) = target {
+            request
+                .inputs
+                .insert(crate::render::SOURCE_TO_CLIP.to_owned(), to);
+        }
         match self.attempt(instance, &request, params) {
             Ok(rendered) => Rendering {
                 frame: rendered.frame,
@@ -939,13 +766,11 @@ impl PluginHost for LocalHost {
     }
 
     fn frames_needed(&self, instance: Uuid, time: f64, params: &ParamSnapshot) -> Option<Vec<i32>> {
-        // A one-pixel frame: the question is which *times* the plugin wants, and
-        // it is answered before any picture is looked at. The pixels that come
-        // back are thrown away.
-        let source = Frame16::black(1, 1).ok()?;
-        let request = RenderRequest::filter(time, source);
-        let rendered = self.attempt(instance, &request, params).ok()?;
-        crate::render::offsets_of(&rendered.frames_needed, time)
+        self.with_instance(instance, params, params, |plugin, live| {
+            crate::render::needed_offsets(plugin, live, time).map_err(|why| why.to_string())
+        })
+        .ok()
+        .flatten()
     }
 
     fn press(
@@ -977,7 +802,7 @@ impl PluginHost for LocalHost {
 
 pub struct SharedBroker {
     pub(crate) broker: Mutex<Broker>,
-    /// Set for as long as a plugin is inside a press. A render that finds it
+    /// Set for as long as a plugin is inside a press. A Viewer render that finds it
     /// set answers identity with a badge instead of queueing behind a window
     /// that may stay open for minutes.
     pressing: AtomicBool,
@@ -992,7 +817,7 @@ impl SharedBroker {
         }
     }
 
-    /// The broker, or `None` while a plugin in this bundle is in a press.
+    /// The broker, or `None` for the Viewer while a plugin in this bundle is in a press.
     ///
     /// A render waits its turn however long the queue is. Every render ahead
     /// of it ends within the broker's own deadline, and one that gave up here
@@ -1000,7 +825,8 @@ impl SharedBroker {
     /// with dozens of Sapphire effects queues past any fixed wait.
     fn lock(&self) -> Option<parking_lot::MutexGuard<'_, Broker>> {
         loop {
-            if self.pressing.load(Ordering::Acquire) {
+            let waits = stepped::waits_for_plugins() && !stepped::stopping();
+            if !waits && self.pressing.load(Ordering::Acquire) {
                 return None;
             }
             if let Some(guard) = self.broker.try_lock_for(PRESS_CHECK) {
@@ -1013,6 +839,15 @@ impl SharedBroker {
 const PRESS_CHECK: Duration = Duration::from_millis(250);
 
 const BUSY: &str = "the plugin is busy in its own window";
+
+fn turned_away() -> String {
+    let why = if stepped::waits_for_plugins() {
+        lumit_core::fx::registry::STOPPED
+    } else {
+        BUSY
+    };
+    why.to_owned()
+}
 
 /// A plugin hosted **in a broker process** — the shipping arrangement
 /// (docs/12 §2.3).
@@ -1031,7 +866,7 @@ pub struct BrokerHost {
     broker: Arc<SharedBroker>,
     plugin: u32,
     context: Context,
-    instances: Mutex<BTreeMap<Uuid, InstanceId>>,
+    instances: Mutex<crate::kept::Kept>,
 }
 
 impl BrokerHost {
@@ -1041,7 +876,7 @@ impl BrokerHost {
             broker,
             plugin,
             context,
-            instances: Mutex::new(BTreeMap::new()),
+            instances: Mutex::default(),
         }
     }
 
@@ -1051,15 +886,8 @@ impl BrokerHost {
         instance: Uuid,
         params: &ParamSnapshot,
     ) -> Option<InstanceId> {
-        let mut known = self.instances.lock();
-        if let Some(id) = known.get(&instance) {
-            return Some(*id);
-        }
-        let id = broker
-            .create_instance(self.plugin, self.context, params.clone())
-            .ok()?;
-        known.insert(instance, id);
-        Some(id)
+        let made = (self.plugin, self.context);
+        self.instances.lock().of(broker, made, instance, params)
     }
 }
 
@@ -1078,107 +906,8 @@ fn file(notes: Vec<(String, String)>) {
     }
 }
 
-impl PluginHost for BrokerHost {
-    fn render(
-        &self,
-        instance: Uuid,
-        time: f64,
-        params: &ParamSnapshot,
-        source: Frame16,
-        neighbours: &[(i32, Frame16)],
-    ) -> Rendering {
-        let Some(mut broker) = self.broker.lock() else {
-            return Rendering {
-                frame: source,
-                error: Some(BUSY.to_owned()),
-            };
-        };
-        let Some(id) = self.instance_of(&mut broker, instance, params) else {
-            return Rendering {
-                frame: source,
-                error: Some("the plugin would not make an instance".to_owned()),
-            };
-        };
-        let _ = broker.set_params(id, params.clone());
-        let mut request = RenderRequest::filter(time, source.clone());
-        // The layer's decoded neighbours go across with the frame. A plugin
-        // that asks for a frame beyond them gets the frame in hand, which is
-        // what the spec says an unfetchable clip gives.
-        request.neighbours = neighbours.to_vec();
-        let answer = broker.render(id, &request, &|_, _| None);
-        let notes = broker.take_notes();
-        drop(broker);
-        file(notes);
-        match answer {
-            Ok(answer) => Rendering {
-                frame: answer.frame,
-                error: answer.error,
-            },
-            Err(error) => Rendering {
-                frame: source,
-                error: Some(error.to_string()),
-            },
-        }
-    }
+mod broker_host;
 
-    fn frames_needed(&self, instance: Uuid, time: f64, params: &ParamSnapshot) -> Option<Vec<i32>> {
-        let mut broker = self.broker.lock()?;
-        if broker.is_disabled() {
-            return None;
-        }
-        let id = self.instance_of(&mut broker, instance, params)?;
-        // The answer can depend on the values, so they go across first, as
-        // they do for a render.
-        let _ = broker.set_params(id, params.clone());
-        let source = Frame16::black(1, 1).ok()?;
-        let request = RenderRequest::filter(time, source);
-        let answer = broker.render(id, &request, &|_, _| None).ok()?;
-        crate::render::offsets_of(&answer.frames_needed, time)
-    }
-
-    fn press(
-        &self,
-        instance: Uuid,
-        time: f64,
-        params: &ParamSnapshot,
-        name: &str,
-        source: Frame16,
-    ) -> Result<Settled, String> {
-        // A render in flight finishes first, then the flag goes up so no other
-        // render queues behind the plugin's window.
-        let mut broker = self.broker.broker.lock();
-        let id = self
-            .instance_of(&mut broker, instance, params)
-            .ok_or_else(|| "the plugin would not make an instance".to_owned())?;
-        broker
-            .set_params(id, params.clone())
-            .map_err(|error| error.to_string())?;
-        self.broker.pressing.store(true, Ordering::Release);
-        let answer = broker.press(id, name, time, &source);
-        self.broker.pressing.store(false, Ordering::Release);
-        let notes = broker.take_notes();
-        drop(broker);
-        file(notes);
-        answer.map_err(|error| error.to_string())
-    }
-
-    fn settle(
-        &self,
-        instance: Uuid,
-        made_with: &ParamSnapshot,
-        handed: &ParamSnapshot,
-    ) -> Result<Settled, String> {
-        let mut broker = self.broker.lock().ok_or_else(|| BUSY.to_owned())?;
-        let id = self
-            .instance_of(&mut broker, instance, made_with)
-            .ok_or_else(|| "the plugin would not make an instance".to_owned())?;
-        broker
-            .set_params(id, handed.clone())
-            .map_err(|error| error.to_string())?;
-        let answer = broker.settle(id, 0.0);
-        let notes = broker.take_notes();
-        drop(broker);
-        file(notes);
-        answer.map_err(|error| error.to_string())
-    }
-}
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod waiting;

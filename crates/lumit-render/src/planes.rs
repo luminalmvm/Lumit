@@ -48,12 +48,26 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
-use lumit_core::model::{Document, EffectInstance, Fingerprint, LayerKind};
-use lumit_core::planes::{PlaneTask, TIER_VERSION};
+use lumit_core::model::{Document, EffectInstance, Fingerprint};
+use lumit_core::planes::{sources, PlaneTask, TIER_VERSION};
+use lumit_core::sequence::ClipSource;
 use uuid::Uuid;
 
 use crate::frames::RotoFrames;
 use crate::sidecar;
+mod models;
+use models::{depth_family, matte_arch, open_model};
+mod records;
+pub(crate) use records::decode_any;
+use records::{content_of, decode, encode, expand, plane_out, read_sidecar, record_of};
+mod keys;
+mod worker;
+use folder::Folder;
+use worker::{finish, report};
+
+pub(crate) fn run(job: PlaneJob, cancel: &AtomicBool) {
+    worker::run(job, cancel);
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PlaneKind {
@@ -100,43 +114,6 @@ pub struct PlaneSettings {
     pub downsample: u32,
 }
 
-impl PlaneSettings {
-    /// Read the settings off one instance and the installed packs together.
-    ///
-    /// `None` for anything that is not a planes-tier effect. The identity is
-    /// zeros where nothing is installed rather than a refusal, so a key can
-    /// still be made for a warm pass that will find nothing.
-    #[must_use]
-    pub fn of(fx: &EffectInstance) -> Option<Self> {
-        let task = lumit_core::planes::task_of(fx)?;
-        let rows = lumit_core::planes::PlaneSettings::of(fx);
-        Some(PlaneSettings {
-            task,
-            arch: rows.model,
-            // Asked of the family the Model row names, for the reason the
-            // badge asks the same question that way: the store's own reading
-            // answers with the largest pack of the task, so with two families
-            // installed every run would be named after one of them and
-            // updating the other would rename nothing.
-            identity: match task {
-                PlaneTask::Depth => lumit_ml::depth::identity(depth_family(rows.model)),
-                PlaneTask::Matte => lumit_ml::matte::identity(matte_arch(rows.model)),
-            }
-            .unwrap_or_default(),
-            provider: provider_code(),
-            downsample: rows.detail,
-        })
-    }
-
-    fn feed(&self, h: &mut blake3::Hasher) {
-        h.update(&[self.task.tag()]);
-        h.update(&self.arch.to_le_bytes());
-        h.update(&self.identity);
-        h.update(&self.provider.to_le_bytes());
-        h.update(&self.downsample.to_le_bytes());
-    }
-}
-
 #[must_use]
 pub fn ml_task(task: PlaneTask) -> lumit_ml::manifest::Task {
     match task {
@@ -152,10 +129,12 @@ pub fn ml_task(task: PlaneTask) -> lumit_ml::manifest::Task {
 /// and the one the platform asks for first before that (§7): an answer made on
 /// the processor because the accelerator would not register is never served
 /// under the accelerator's name.
-fn provider_code() -> u32 {
-    match lumit_ml::runtime::provider() {
+fn provider_code(provider: &str) -> u32 {
+    match provider {
         "DirectML" => 1,
         "CoreML" => 2,
+        "CUDA" => 3,
+        "Vulkan" => 4,
         _ => 0,
     }
 }
@@ -175,71 +154,17 @@ pub struct PlaneKey {
     /// The frames are a comp's, rendered, and not a file's. Nothing in the
     /// name says what that comp looked like when it was read, so pressing
     /// Analyse reads it again rather than believing the file from last time.
-    rendered: bool,
+    rendered: Option<([u8; 16], Uuid)>,
 }
 
 /// Bump when a record's meaning changes. Old files then hash to a different
 /// name and are simply never asked for. Two, because a record now keeps the box
 /// its bytes cover rather than always the whole plane.
-pub(crate) const FORMAT_VERSION: u16 = 2;
+const FORMAT_VERSION: u16 = 2;
 
 /// `LUMPLN\0` - read before anything is deserialised, so a file that is not one
 /// of ours is refused rather than fed to a decoder.
-pub(crate) const MAGIC: &[u8; 7] = b"LUMPLN\0";
-
-impl PlaneKey {
-    #[must_use]
-    pub fn new(fingerprint: &Fingerprint, settings: PlaneSettings) -> Self {
-        let mut h = blake3::Hasher::new();
-        h.update(b"lumit-planes/media/");
-        h.update(&fingerprint.size.to_le_bytes());
-        h.update(fingerprint.head_tail_hash.as_bytes());
-        Self::named(&h, settings, false)
-    }
-
-    /// The key for the nested comp `comp`, read for `instance` on a Precomp
-    /// layer.
-    ///
-    /// A comp has no content to hash the way a file has, so the name is made of
-    /// who asked and what they asked about. The instance, because two effects
-    /// on two layers of one comp may be read at different times and are then
-    /// two answers; the comp, so a layer pointed at another one finds nothing.
-    #[must_use]
-    pub fn rendered(instance: Uuid, comp: Uuid, settings: PlaneSettings) -> Self {
-        let mut h = blake3::Hasher::new();
-        h.update(b"lumit-planes/comp/");
-        h.update(instance.as_bytes());
-        h.update(comp.as_bytes());
-        Self::named(&h, settings, true)
-    }
-
-    fn named(media_hash: &blake3::Hasher, settings: PlaneSettings, rendered: bool) -> Self {
-        let mut media = [0u8; 16];
-        media.copy_from_slice(&media_hash.finalize().as_bytes()[..16]);
-
-        let mut h = blake3::Hasher::new();
-        h.update(b"lumit-planes/run/");
-        h.update(&FORMAT_VERSION.to_le_bytes());
-        h.update(&TIER_VERSION.to_le_bytes());
-        settings.feed(&mut h);
-        let mut run = [0u8; 16];
-        run.copy_from_slice(&h.finalize().as_bytes()[..16]);
-        PlaneKey {
-            media,
-            run,
-            rendered,
-        }
-    }
-
-    fn prefix(&self) -> String {
-        self.media.iter().map(|b| format!("{b:02x}")).collect()
-    }
-
-    pub(crate) fn file_name(&self) -> String {
-        let run: String = self.run.iter().map(|b| format!("{b:02x}")).collect();
-        format!("{}-{run}.lpln", self.prefix())
-    }
-}
+const MAGIC: &[u8; 7] = b"LUMPLN\0";
 
 pub struct PlaneJob {
     /// The **effect instance** the answer is filed under, and what
@@ -279,8 +204,6 @@ pub enum Progress {
         total: usize,
     },
     Done,
-    Cached,
-    Restored,
     /// Stopped between frames. **The finished prefix was kept.**
     Cancelled,
     Failed(PlaneFailure),
@@ -307,25 +230,6 @@ pub enum PlaneFailure {
     NoFrames,
     #[error("cancelled")]
     Cancelled,
-}
-
-impl PlaneFailure {
-    /// The tier's own reading of what the model crate answered. The detail a
-    /// library wrote is dropped here on purpose: the badge reads the missing
-    /// pack's name off the effect, and a sentence from ONNX Runtime is not
-    /// something a reason enum can carry (§9).
-    fn of(e: &lumit_ml::error::MlError) -> Self {
-        use lumit_ml::error::MlError as E;
-        match e {
-            E::RuntimeMissing | E::RuntimeInUse => PlaneFailure::RuntimeMissing,
-            E::RuntimeFailed(_) => PlaneFailure::RuntimeFailed,
-            E::PackMissing(_) | E::NotInstalled => PlaneFailure::PackMissing,
-            E::Cancelled => PlaneFailure::Cancelled,
-            E::PackUnreadable | E::Invalid(_) | E::Busy | E::ModelFailed(_) | E::ShapeMismatch => {
-                PlaneFailure::ModelFailed
-            }
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -356,99 +260,6 @@ pub trait PlaneModel {
     /// first, then the pack and the runtime. The provider is read back off the
     /// front of it by [`PlaneRun::provider`].
     fn made_with(&self) -> String;
-}
-
-/// The depth model, wrapped so the job never names `lumit_ml` itself.
-struct DepthModel(lumit_ml::depth::Depth);
-
-impl PlaneModel for DepthModel {
-    fn run(&mut self, rgba: &[u8], w: u32, h: u32) -> Result<PlaneOut, PlaneFailure> {
-        let plane = self.0.run(rgba, w, h).map_err(|e| PlaneFailure::of(&e))?;
-        let mut data = Vec::with_capacity(plane.data.len() * 2);
-        for value in &plane.data {
-            data.extend_from_slice(&value.to_le_bytes());
-        }
-        Ok(PlaneOut {
-            width: plane.width,
-            height: plane.height,
-            kind: PlaneKind::Depth,
-            data,
-        })
-    }
-
-    fn made_with(&self) -> String {
-        // The pack and its hash as well as the provider, because §7's whole
-        // point is that a plane can be asked later which pack made it, and an
-        // updated pack under the same id answers that only by its hash.
-        made_with(self.0.provider(), self.0.pack(), self.0.identity())
-    }
-}
-
-struct MatteModel(lumit_ml::matte::Matte);
-
-impl PlaneModel for MatteModel {
-    fn run(&mut self, rgba: &[u8], w: u32, h: u32) -> Result<PlaneOut, PlaneFailure> {
-        let coverage = self.0.run(rgba, w, h).map_err(|e| PlaneFailure::of(&e))?;
-        Ok(PlaneOut {
-            width: coverage.width,
-            height: coverage.height,
-            kind: PlaneKind::Matte,
-            data: coverage.data,
-        })
-    }
-
-    fn made_with(&self) -> String {
-        made_with(self.0.provider(), self.0.pack(), self.0.identity())
-    }
-}
-
-/// The provenance a run carries (§7): the provider first, because
-/// [`PlaneRun::provider`] reads it back off the front, then which pack and
-/// which version of it, then the runtime that ran it.
-fn made_with(provider: &str, pack: &str, identity: [u8; 32]) -> String {
-    let runtime = match lumit_ml::runtime::status() {
-        lumit_ml::runtime::RuntimeStatus::Loaded { version, .. } => version,
-        _ => String::new(),
-    };
-    let hash: String = identity.iter().map(|byte| format!("{byte:02x}")).collect();
-    format!("{provider}; {pack}; {hash}; ONNX Runtime {runtime}")
-}
-
-/// Which model family the effect's Model row names, read here because the
-/// crate that owns the control cannot depend on the crate that opens a model.
-fn matte_arch(index: u32) -> lumit_ml::matte::MatteArch {
-    match index {
-        1 => lumit_ml::matte::MatteArch::Birefnet,
-        _ => lumit_ml::matte::MatteArch::Rvm,
-    }
-}
-
-fn depth_family(index: u32) -> lumit_ml::depth::DepthFamily {
-    match index {
-        1 => lumit_ml::depth::DepthFamily::Pro,
-        _ => lumit_ml::depth::DepthFamily::Anything,
-    }
-}
-
-fn matte_detail(index: u32) -> lumit_ml::tensor::Detail {
-    match index {
-        1 => lumit_ml::tensor::Detail::FullBody,
-        _ => lumit_ml::tensor::Detail::Portrait,
-    }
-}
-
-fn open_model(settings: PlaneSettings) -> Result<Box<dyn PlaneModel>, PlaneFailure> {
-    match settings.task {
-        PlaneTask::Depth => lumit_ml::depth::Depth::open(depth_family(settings.arch))
-            .map(|model| Box::new(DepthModel(model)) as Box<dyn PlaneModel>)
-            .map_err(|e| PlaneFailure::of(&e)),
-        PlaneTask::Matte => lumit_ml::matte::Matte::open(
-            matte_arch(settings.arch),
-            matte_detail(settings.downsample),
-        )
-        .map(|model| Box::new(MatteModel(model)) as Box<dyn PlaneModel>)
-        .map_err(|e| PlaneFailure::of(&e)),
-    }
 }
 
 /// Why an instance's model cannot run on this machine, or `None` when it can.
@@ -548,120 +359,7 @@ pub struct PlaneRun {
     /// is an LRU at this size; the lock is held for a `Vec` scan and never
     /// across a decompression that misses.
     warm: Mutex<Vec<(i64, Arc<Vec<u8>>)>>,
-}
-
-/// How many decompressed planes stay warm. Four covers a scrub back and forth
-/// over a boundary, and a depth plane at the model's own raster is a few
-/// hundred kilobytes rather than the frame's own megabytes.
-const WARM_FRAMES: usize = 4;
-
-impl PlaneRun {
-    fn index(&self, frame: i64) -> Option<usize> {
-        self.records.binary_search_by_key(&frame, |r| r.frame).ok()
-    }
-
-    #[must_use]
-    pub fn is_partial(&self) -> bool {
-        let clip = i64::try_from(self.clip_frames).unwrap_or(i64::MAX);
-        self.first_frame > 0 || self.last_frame + 1 < clip
-    }
-
-    /// Whether every frame from `first` to `last` has a plane, the end
-    /// clamped to the clip. Asked rather than [`Self::is_partial`] once a
-    /// span is chosen, since a run kept from another span can have holes.
-    fn covers(&self, (first, last): (i64, i64)) -> bool {
-        let clip = i64::try_from(self.clip_frames).unwrap_or(i64::MAX);
-        (first.max(0)..=last.min(clip - 1)).all(|f| self.index(f).is_some())
-    }
-
-    /// Which provider made these planes: the first field of [`Self::made_with`].
-    #[must_use]
-    pub fn provider(&self) -> &str {
-        self.made_with
-            .split(';')
-            .next()
-            .unwrap_or(&self.made_with)
-            .trim()
-    }
-
-    /// Frame `frame`'s plane, or `None` outside the analysed span.
-    ///
-    /// The `Arc` is cloned out from under the lock, so nothing is held while
-    /// the caller uploads it (docs/14 §1.3).
-    #[must_use]
-    pub fn plane(&self, frame: i64) -> Option<(u32, u32, PlaneKind, Arc<Vec<u8>>)> {
-        let record = self.records.get(self.index(frame)?)?;
-        if let Ok(warm) = self.warm.lock() {
-            if let Some((_, plane)) = warm.iter().find(|(f, _)| *f == frame) {
-                return Some((record.width, record.height, record.kind, Arc::clone(plane)));
-            }
-        }
-        let plane = Arc::new(expand(record));
-        if let Ok(mut warm) = self.warm.lock() {
-            warm.insert(0, (frame, Arc::clone(&plane)));
-            warm.truncate(WARM_FRAMES);
-        }
-        Some((record.width, record.height, record.kind, plane))
-    }
-}
-
-/// Blow one record's boxed, compressed plane back out to its whole raster.
-/// Anything that will not decompress, or comes back the wrong length, reads as
-/// an empty plane rather than a panic - a corrupt cache costs an Analyse, never
-/// a frame.
-fn expand(record: &FrameRecord) -> Vec<u8> {
-    let stride = record.kind.stride();
-    let (width, height) = (record.width as usize, record.height as usize);
-    let want = width * height * stride;
-    let [bx, by, bw, bh] = record.bbox.map(|n| n as usize);
-    if bw == 0 || bh == 0 {
-        return vec![0u8; want];
-    }
-    let Ok(boxed) = lz4_flex::decompress_size_prepended(&record.lz4) else {
-        return vec![0u8; want];
-    };
-    if boxed.len() != bw * bh * stride {
-        return vec![0u8; want];
-    }
-    if (bx, by, bw, bh) == (0, 0, width, height) {
-        return boxed;
-    }
-    let mut plane = vec![0u8; want];
-    for row in 0..bh {
-        let into = ((by + row) * width + bx) * stride;
-        let from = row * bw * stride;
-        let (Some(d), Some(s)) = (
-            plane.get_mut(into..into + bw * stride),
-            boxed.get(from..from + bw * stride),
-        ) else {
-            continue;
-        };
-        d.copy_from_slice(s);
-    }
-    plane
-}
-
-fn record_of(frame: i64, out: &PlaneOut) -> FrameRecord {
-    let (bbox, lz4) = match out.kind {
-        // A matte is a subject in a box with nothing around it, so only the
-        // box is kept - the Roto brush's own arithmetic, shared with it.
-        PlaneKind::Matte => crate::roto::shrink(&out.data, out.width, out.height),
-        // A depth plane is a reading of every pixel and nought there means the
-        // furthest thing in the frame rather than nothing at all, so there is
-        // no empty margin to cut off.
-        PlaneKind::Depth => (
-            [0, 0, out.width, out.height],
-            lz4_flex::compress_prepend_size(&out.data),
-        ),
-    };
-    FrameRecord {
-        frame,
-        kind: out.kind,
-        width: out.width,
-        height: out.height,
-        bbox,
-        lz4,
-    }
+    fit: OnceLock<Vec<[f32; 2]>>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -673,34 +371,6 @@ pub(crate) struct Record {
     clip_frames: u64,
     made_with: String,
     frames: Vec<FrameRecord>,
-}
-
-fn key_bytes(key: PlaneKey) -> [u8; 32] {
-    let mut out = [0u8; 32];
-    out[..16].copy_from_slice(&key.media);
-    out[16..].copy_from_slice(&key.run);
-    out
-}
-
-fn encode(key: PlaneKey, run: &PlaneRun) -> Option<Vec<u8>> {
-    let body = bincode::serialize(&Record {
-        key: key_bytes(key),
-        fps: run.fps,
-        clip_frames: run.clip_frames as u64,
-        made_with: run.made_with.clone(),
-        frames: run.records.clone(),
-    })
-    .ok()?;
-    Some(sidecar::frame(MAGIC, FORMAT_VERSION, &body))
-}
-
-/// The inverse, refusing anything it cannot vouch for: wrong magic, a version
-/// from the future, a body that will not parse, or a stored key that is not the
-/// one asked for. Every refusal costs one Analyse and nothing else.
-fn decode(bytes: &[u8], key: PlaneKey) -> Option<Record> {
-    let body = sidecar::unframe(bytes, MAGIC, FORMAT_VERSION)?;
-    let record: Record = bincode::deserialize(body).ok()?;
-    (record.key == key_bytes(key)).then_some(record)
 }
 
 pub(crate) fn record_to_run(record: Record) -> Option<PlaneRun> {
@@ -715,12 +385,8 @@ pub(crate) fn record_to_run(record: Record) -> Option<PlaneRun> {
         made_with: record.made_with,
         records: record.frames,
         warm: Mutex::new(Vec::new()),
+        fit: OnceLock::new(),
     })
-}
-
-fn read_sidecar(dir: &Path, key: PlaneKey) -> Option<PlaneRun> {
-    let bytes = std::fs::read(dir.join(key.file_name())).ok()?;
-    record_to_run(decode(&bytes, key)?)
 }
 
 pub(crate) fn write_sidecar(dir: &Path, key: PlaneKey, run: &PlaneRun) {
@@ -737,87 +403,6 @@ fn folder_of(fx: &EffectInstance) -> Option<PathBuf> {
         }
         _ => None,
     }
-}
-
-/// Where frame `frame` of a plane of `kind` is written in `dir`. Numbered by
-/// the source frame, so a span moved along the shot lands beside what an
-/// earlier one wrote rather than over it.
-fn png_path(dir: &Path, kind: PlaneKind, frame: i64) -> PathBuf {
-    let name = match kind {
-        PlaneKind::Depth => "depth",
-        PlaneKind::Matte => "matte",
-    };
-    dir.join(format!("{name}_{frame:06}.png"))
-}
-
-fn plane_out(record: &FrameRecord) -> PlaneOut {
-    PlaneOut {
-        width: record.width,
-        height: record.height,
-        kind: record.kind,
-        data: expand(record),
-    }
-}
-
-/// Write one plane as a greyscale PNG: sixteen bits for depth, eight for a
-/// matte, at the model's own raster. A folder that cannot be written is
-/// skipped quietly, since the cache still holds every plane.
-fn write_png(dir: &Path, out: &PlaneOut, frame: i64) {
-    let mut bytes = Vec::new();
-    let mut encoder = png::Encoder::new(&mut bytes, out.width, out.height);
-    encoder.set_color(png::ColorType::Grayscale);
-    let data = match out.kind {
-        // PNG keeps sixteen-bit samples big-endian and a plane keeps them
-        // little-endian.
-        PlaneKind::Depth => {
-            encoder.set_depth(png::BitDepth::Sixteen);
-            out.data
-                .chunks_exact(2)
-                .flat_map(|p| [p[1], p[0]])
-                .collect()
-        }
-        PlaneKind::Matte => {
-            encoder.set_depth(png::BitDepth::Eight);
-            out.data.clone()
-        }
-    };
-    let written = encoder.write_header().and_then(|mut writer| {
-        writer
-            .write_image_data(&data)
-            .and_then(|()| writer.finish())
-    });
-    if written.is_ok() && std::fs::create_dir_all(dir).is_ok() {
-        let _ = std::fs::write(png_path(dir, out.kind, frame), bytes);
-    }
-}
-
-/// Frame `frame`'s plane out of `dir`, or `None` when it is not there or is
-/// not a PNG this tier wrote: the wrong depth or colour type is analysed again
-/// and written over.
-fn read_png(dir: &Path, task: PlaneTask, frame: i64) -> Option<PlaneOut> {
-    let (kind, depth) = match task {
-        PlaneTask::Depth => (PlaneKind::Depth, png::BitDepth::Sixteen),
-        PlaneTask::Matte => (PlaneKind::Matte, png::BitDepth::Eight),
-    };
-    let file = std::fs::File::open(png_path(dir, kind, frame)).ok()?;
-    let mut reader = png::Decoder::new(std::io::BufReader::new(file))
-        .read_info()
-        .ok()?;
-    let mut data = vec![0u8; reader.output_buffer_size()?];
-    let info = reader.next_frame(&mut data).ok()?;
-    if info.color_type != png::ColorType::Grayscale || info.bit_depth != depth {
-        return None;
-    }
-    data.truncate(info.buffer_size());
-    if kind == PlaneKind::Depth {
-        data.chunks_exact_mut(2).for_each(|p| p.swap(0, 1));
-    }
-    Some(PlaneOut {
-        width: info.width,
-        height: info.height,
-        kind,
-        data,
-    })
 }
 
 /// Where the sidecar lives. Overridable in tests, which must never write into
@@ -854,8 +439,8 @@ fn runs() -> &'static RwLock<HashMap<Uuid, Arc<PlaneRun>>> {
 }
 
 struct Jobs {
+    warming: crate::retained::Warming,
     running: Option<(Uuid, Arc<AtomicBool>)>,
-    warming: HashMap<Uuid, std::sync::Weak<()>>,
     progress: HashMap<Uuid, Progress>,
 }
 
@@ -870,8 +455,8 @@ fn jobs() -> &'static Mutex<Jobs> {
     static JOBS: OnceLock<Mutex<Jobs>> = OnceLock::new();
     JOBS.get_or_init(|| {
         Mutex::new(Jobs {
+            warming: Default::default(),
             running: None,
-            warming: HashMap::new(),
             progress: HashMap::new(),
         })
     })
@@ -881,7 +466,10 @@ fn jobs() -> &'static Mutex<Jobs> {
 /// the table so no lock is held while it is used.
 #[must_use]
 pub fn analysed(instance: Uuid) -> Option<Arc<PlaneRun>> {
-    runs().read().ok()?.get(&instance).cloned()
+    crate::retained::EXPORT.read(
+        |export| export.planes.get(&instance).cloned(),
+        || runs().read().ok()?.get(&instance).cloned(),
+    )
 }
 
 #[must_use]
@@ -919,33 +507,10 @@ pub fn plane(instance: Uuid, frame: i64) -> Option<PlaneRead> {
 /// the guard as a number, so nothing is cloned to answer it.
 #[must_use]
 pub fn content(instance: Uuid) -> Option<u64> {
-    Some(runs().read().ok()?.get(&instance)?.content)
-}
-
-/// Name what a run holds, once, where the run is made.
-///
-/// Over the compressed planes themselves rather than over the span alone: two
-/// runs of one clip can cover the same frames and hold different pictures, and
-/// which of those the viewer is showing is the whole question. One pass over
-/// bytes that have just been read or just been made, and never in a render
-/// loop.
-fn content_of(records: &[FrameRecord], made_with: &str) -> u64 {
-    let mut h = blake3::Hasher::new();
-    h.update(b"lumit-planes/content/");
-    h.update(made_with.as_bytes());
-    for record in records {
-        h.update(&record.frame.to_le_bytes());
-        h.update(&[record.kind.stride() as u8]);
-        h.update(&record.width.to_le_bytes());
-        h.update(&record.height.to_le_bytes());
-        for side in record.bbox {
-            h.update(&side.to_le_bytes());
-        }
-        h.update(&record.lz4);
-    }
-    let mut out = [0u8; 8];
-    out.copy_from_slice(&h.finalize().as_bytes()[..8]);
-    u64::from_le_bytes(out)
+    crate::retained::EXPORT.read(
+        |export| Some(export.planes.get(&instance)?.content),
+        || Some(runs().read().ok()?.get(&instance)?.content),
+    )
 }
 
 #[must_use]
@@ -953,25 +518,30 @@ pub fn progress(instance: Uuid) -> Option<Progress> {
     jobs().lock().ok()?.progress.get(&instance).cloned()
 }
 
-pub fn publish(instance: Uuid, run: PlaneRun) {
-    let fit = steady::fit(&run.records);
-    install(instance, run, fit);
-}
-
-fn install(instance: Uuid, run: PlaneRun, fit: Vec<[f32; 2]>) {
-    steady::hold(instance, run.content, fit);
+pub fn publish(instance: Uuid, run: impl Into<Arc<PlaneRun>>) {
+    let run = run.into();
+    run.fit.get_or_init(|| steady::fit(&run.records));
     if let Ok(mut held) = runs().write() {
-        held.insert(instance, Arc::new(run));
+        held.insert(instance, run);
     }
 }
 
 pub fn clear() {
+    discard(|_| true);
+}
+
+fn discard(closing: impl Fn(&Uuid) -> bool) {
     if let Ok(mut held) = jobs().lock() {
-        held.warming.clear();
-        held.progress.clear();
-        if let Ok(mut runs) = runs().write() {
-            runs.clear();
+        held.warming.forget(&closing);
+        if let Some((id, flag)) = &held.running {
+            if closing(id) {
+                flag.store(true, Ordering::Relaxed);
+            }
         }
+        held.progress.retain(|id, _| !closing(id));
+    }
+    if let Ok(mut held) = runs().write() {
+        held.retain(|id, _| !closing(id));
     }
 }
 
@@ -980,17 +550,12 @@ pub fn clear() {
 /// shared by every project in the process. The sidecar is untouched, so
 /// reopening reads them straight back.
 pub fn forget(ids: &[Uuid]) {
-    if let Ok(mut held) = jobs().lock() {
-        held.warming.retain(|id, _| !ids.contains(id));
-        held.progress.retain(|id, _| !ids.contains(id));
-        if let Ok(mut runs) = runs().write() {
-            runs.retain(|id, _| !ids.contains(id));
-        }
-    }
+    let ids: std::collections::HashSet<_> = ids.iter().copied().collect();
+    discard(|id| ids.contains(id));
 }
 
 /// Every id a document's planes are stored under: its planes-tier effect
-/// instances, on a layer or in a node graph, enabled or not.
+/// instances, on a layer, on a clip or in a node graph, enabled or not.
 #[must_use]
 pub fn owned_ids(doc: &Document) -> Vec<Uuid> {
     let mut ids = Vec::new();
@@ -998,19 +563,8 @@ pub fn owned_ids(doc: &Document) -> Vec<Uuid> {
         let lumit_core::model::ProjectItem::Composition(comp) = item else {
             continue;
         };
-        let boxes = comp
-            .graph
-            .iter()
-            .flat_map(|g| &g.nodes)
-            .filter_map(|n| match n {
-                lumit_core::comp_graph::GraphNode::Fx(inst) => Some(inst),
-                _ => None,
-            });
         ids.extend(
-            comp.layers
-                .iter()
-                .flat_map(|layer| &layer.effects)
-                .chain(boxes)
+            comp.effects()
                 .filter(|e| lumit_core::planes::task_of(e).is_some())
                 .map(|e| e.id),
         );
@@ -1041,6 +595,7 @@ pub fn run_from_planes(
         content: content_of(&records, made_with),
         records,
         warm: Mutex::new(Vec::new()),
+        fit: OnceLock::new(),
     })
 }
 
@@ -1052,39 +607,28 @@ pub fn run_from_planes(
 pub fn request(mut job: PlaneJob) -> Requested {
     let instance = job.instance;
     if job.key.is_none() {
-        note_refusal(instance, PlaneFailure::Unreadable);
         return Requested::Refused(PlaneFailure::Unreadable);
     }
-    let Some(cancel) = claim(instance) else {
-        return Requested::Refused(PlaneFailure::Busy);
-    };
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let Ok(mut held) = jobs().lock() else {
+            return Requested::Refused(PlaneFailure::Busy);
+        };
+        if held.running.is_some() {
+            return Requested::Refused(PlaneFailure::Busy);
+        }
+        held.running = Some((instance, Arc::clone(&cancel)));
+        held.progress.insert(instance, Progress::Queued);
+    }
     // Claimed just above, so this job and no other may give it back.
     job.owns_slot = true;
-    let spawned = std::thread::Builder::new()
-        .name("lumit-planes".into())
-        .spawn(move || run(job, &cancel));
+    let spawned = crate::drawing_thread::start("lumit-planes", move || run(job, &cancel));
     if spawned.is_err() {
         // The slot was claimed above and nothing would ever release it.
-        finish(instance, Some(Progress::Failed(PlaneFailure::Busy)), true);
+        finish(instance, None, true);
         return Requested::Refused(PlaneFailure::Busy);
     }
     Requested::Started
-}
-
-fn claim(instance: Uuid) -> Option<Arc<AtomicBool>> {
-    let mut held = jobs().lock().ok()?;
-    if let Some((running, _)) = &held.running {
-        if *running != instance {
-            held.progress
-                .insert(instance, Progress::Failed(PlaneFailure::Busy));
-        }
-        return None;
-    }
-    let cancel = Arc::new(AtomicBool::new(false));
-    held.warming.remove(&instance);
-    held.running = Some((instance, Arc::clone(&cancel)));
-    held.progress.insert(instance, Progress::Queued);
-    Some(cancel)
 }
 
 /// Stop `instance`'s analysis. The flag is raised and the run ends **between
@@ -1099,121 +643,14 @@ pub fn cancel(instance: Uuid) {
             return;
         }
     }
-    if !matches!(
-        held.progress.get(&instance),
-        Some(Progress::Done | Progress::Cached | Progress::Restored)
-    ) {
-        held.progress.insert(instance, Progress::Cancelled);
-    }
+    held.progress.insert(instance, Progress::Cancelled);
 }
 
 /// Record a refusal answered without ever spawning a thread, so the status row
 /// can say *why* the button did nothing. A press is an event and has nothing to
 /// poll against, so the reason is left where the next status read will find it.
 pub fn note_refusal(instance: Uuid, failure: PlaneFailure) {
-    if let Ok(mut held) = jobs().lock() {
-        if held.running.as_ref().is_some_and(|(id, _)| *id == instance) {
-            return;
-        }
-        held.progress.insert(instance, Progress::Failed(failure));
-    }
-}
-
-fn report(instance: Uuid, step: Progress) {
-    if let Ok(mut held) = jobs().lock() {
-        held.progress.insert(instance, step);
-    }
-}
-
-fn finish(instance: Uuid, outcome: Option<Progress>, owns_slot: bool) {
-    if let Ok(mut held) = jobs().lock() {
-        if owns_slot && held.running.as_ref().is_some_and(|(i, _)| *i == instance) {
-            held.running = None;
-        }
-        if let Some(step) = outcome {
-            held.progress.insert(instance, step);
-        } else if owns_slot {
-            held.progress.remove(&instance);
-        }
-    }
-}
-
-pub(crate) fn run(job: PlaneJob, cancel: &AtomicBool) {
-    let instance = job.instance;
-    let owns_slot = job.owns_slot;
-    let key = job.key;
-    let dir = cache_dir();
-
-    if !job.analyse && !owns_slot {
-        if let Some(ticket) = restore::begin(instance) {
-            restore::read(instance, key, &ticket);
-        }
-        return;
-    }
-
-    // What a cancelled run left behind, when this Analyse is the one that
-    // carries on from it.
-    let mut resume = None;
-    if let Some(hit) = key
-        .zip(dir.as_deref())
-        .and_then(|(key, d)| read_sidecar(d, key))
-    {
-        let satisfied = match job.stop_after {
-            Some(s) => hit.plane(s).is_some(),
-            None => hit.covers(job.range.unwrap_or((0, i64::MAX))),
-        };
-        let rendered = key.is_some_and(|k| k.rendered);
-        // A folder is filled by Analyse, so a press with one set always goes
-        // on to the frames, where the kept ones cost a file check each.
-        if !job.analyse || (satisfied && !rendered && job.folder.is_none()) {
-            publish(instance, hit);
-            let stage = if job.analyse {
-                Progress::Cached
-            } else {
-                Progress::Restored
-            };
-            finish(instance, Some(stage), owns_slot);
-            return;
-        }
-        // Its frames were read by this model under this key, which is the whole
-        // of what makes a plane what it is, so they are offered to the run that
-        // carries on from them. What may actually be kept is [`analyse`]'s to
-        // say. A comp's are not offered, for the reason above.
-        resume = (!rendered).then_some(hit);
-    }
-    if !job.analyse {
-        finish(instance, None, owns_slot);
-        return;
-    }
-    // Opened on this thread once the frames are, and dropped at the end of this
-    // function, never held between analyses or behind a shared lock (§6.1).
-    let mut model = lazy::Lazy::new(job.settings);
-
-    match analyse(job, resume, &mut model, cancel, &|step| {
-        report(instance, step);
-    }) {
-        Ok((run, ended)) => {
-            // Written before the store is filled, so a run the interface can
-            // see is a run the next time the project is opened will find. A
-            // **cancelled** run is cached like any other: its frames are
-            // correct and correctly named, and re-deriving them would take the
-            // same minutes to reach the same place.
-            if let (Some(key), Some(dir)) = (key, dir.as_deref()) {
-                write_sidecar(dir, key, &run);
-            }
-            publish(instance, run);
-            finish(
-                instance,
-                Some(match ended {
-                    None => Progress::Done,
-                    Some(PlaneFailure::Cancelled) => Progress::Cancelled,
-                    Some(why) => Progress::Failed(why),
-                }),
-                owns_slot,
-            );
-        }
-        Err(e) => finish(instance, Some(Progress::Failed(e)), owns_slot),
-    }
+    report(instance, Progress::Failed(failure));
 }
 
 /// Whether a run's frames can be carried on from where a cancelled one
@@ -1265,13 +702,6 @@ pub fn analyse(
         (a.clamp(0, last_index), b.clamp(0, last_index))
     });
 
-    let fresh = resume.is_none() || !resumes(job.settings);
-    if fresh {
-        report(Progress::Solving {
-            done: 0,
-            total: (first..=last).count(),
-        });
-    }
     let made_with = model.made_with();
     // Frames another runtime made are not this run's to keep (§7).
     let kept = resume.filter(|run| run.made_with == made_with);
@@ -1285,16 +715,10 @@ pub fn analyse(
     let todo: Vec<i64> = (first..=last)
         .filter(|f| records.binary_search_by_key(f, |r| r.frame).is_err())
         .collect();
-    if !fresh && !todo.is_empty() {
-        report(Progress::Solving {
-            done: 0,
-            total: todo.len(),
-        });
-    }
     // A model that carries its state between frames must see every frame in
     // order, so a frame from the folder would break the chain after it.
-    let folder = job.folder.as_deref();
-    let reads_folder = folder.filter(|_| resumes(job.settings));
+    let folder = job.folder.as_deref().map(|dir| Folder::new(dir, job.key));
+    let reads_folder = folder.as_ref().filter(|_| resumes(job.settings));
     records.reserve(todo.len());
     let mut ended = None;
     for (n, &at) in todo.iter().enumerate() {
@@ -1302,19 +726,20 @@ pub fn analyse(
             ended = Some(PlaneFailure::Cancelled);
             break;
         }
-        let out = match reads_folder.and_then(|dir| read_png(dir, job.settings.task, at)) {
+        let out = match reads_folder.and_then(|dir| dir.read(job.settings.task, at)) {
             Some(out) => out,
             None => {
                 let Some(rgba) = frames.rgba(usize::try_from(at).unwrap_or(usize::MAX)) else {
-                    ended = Some(PlaneFailure::Unreadable);
+                    // A clip that stops decoding part-way is analysed as far
+                    // as it went, exactly as a partial track is.
                     break;
                 };
                 let out = model.run(&rgba, width, height);
                 let Ok(out) = out.inspect_err(|why| ended = Some(*why)) else {
                     break;
                 };
-                if let Some(dir) = folder {
-                    write_png(dir, &out, at);
+                if let Some(dir) = &folder {
+                    dir.write(&out, at);
                 }
                 out
             }
@@ -1333,8 +758,8 @@ pub fn analyse(
     // sequence covers the whole span whichever way each frame was found.
     if let Some(dir) = folder {
         for record in records.iter().filter(|r| (first..=last).contains(&r.frame)) {
-            if !png_path(dir, record.kind, record.frame).exists() {
-                write_png(dir, &plane_out(record), record.frame);
+            if !dir.holds(record.kind, record.frame) {
+                dir.write(&plane_out(record), record.frame);
             }
         }
     }
@@ -1358,6 +783,7 @@ pub fn analyse(
             made_with,
             records,
             warm: Mutex::new(Vec::new()),
+            fit: OnceLock::new(),
         },
         ended,
     ))
@@ -1401,23 +827,24 @@ pub fn job_for_comp(
     comp: Uuid,
     analyse: bool,
 ) -> Option<PlaneJob> {
+    let id = doc.id;
     Some(PlaneJob {
         open: Box::new(move || {
             crate::track::CompLuma::open_at(doc, comp, 1.0)
                 .map(|f| Box::new(f) as Box<dyn RotoFrames>)
         }),
         analyse,
-        ..warm_job_for_comp(fx, comp)?
+        ..warm_job_for_comp(fx, id, comp)?
     })
 }
 
 /// The warm pass's half of [`job_for_comp`]: the name of the file and nothing
 /// to open, since a warm pass reads a sidecar and never a frame.
-fn warm_job_for_comp(fx: &EffectInstance, comp: Uuid) -> Option<PlaneJob> {
+fn warm_job_for_comp(fx: &EffectInstance, doc: Uuid, comp: Uuid) -> Option<PlaneJob> {
     let settings = PlaneSettings::of(fx)?;
     Some(PlaneJob {
         instance: fx.id,
-        key: Some(PlaneKey::rendered(fx.id, comp, settings)),
+        key: Some(PlaneKey::rendered(doc, fx.id, comp, settings)),
         settings,
         open: Box::new(|| None),
         analyse: false,
@@ -1452,22 +879,20 @@ pub fn warm_jobs(doc: &Document) -> Vec<PlaneJob> {
         let lumit_core::model::ProjectItem::Composition(comp) = item else {
             continue;
         };
-        for layer in &comp.layers {
-            if let LayerKind::Precomp { comp: nested } = layer.kind {
-                let found = lumit_core::planes::analyses(&layer.effects);
-                out.extend(found.filter_map(|fx| warm_job_for_comp(fx, nested)));
-                continue;
-            }
-            let LayerKind::Footage { item: media, .. } = layer.kind else {
-                continue;
-            };
-            let Some((path, fingerprint)) = source_of(media) else {
-                continue;
-            };
-            for fx in lumit_core::planes::analyses(&layer.effects) {
-                if let Some(job) = job_for(fx, path.clone(), &fingerprint, false) {
-                    out.push(job);
+        for (source, effects) in comp.layers.iter().flat_map(sources::shown_by) {
+            let mut found = lumit_core::planes::analyses(effects).peekable();
+            let media = match source {
+                _ if found.peek().is_none() => continue,
+                ClipSource::Footage(media) => media,
+                ClipSource::Comp(nested) => {
+                    out.extend(found.filter_map(|fx| warm_job_for_comp(fx, doc.id, nested)));
+                    continue;
                 }
+                ClipSource::Solid(_) | ClipSource::Adjustment => continue,
+            };
+            if let Some((path, fingerprint)) = source_of(media) {
+                let job = |fx| job_for(fx, path.clone(), &fingerprint, false);
+                out.extend(found.filter_map(job));
             }
         }
         for (fx, _, media) in comp.graph.iter().flat_map(|g| g.analysis_boxes()) {
@@ -1487,22 +912,39 @@ pub fn warm_jobs(doc: &Document) -> Vec<PlaneJob> {
 /// warming the second effect of a project would answer `Busy` and simply not
 /// happen. A warm pass is a file read per instance and opens no model at all.
 pub fn warm(jobs: Vec<PlaneJob>) {
-    let jobs = restore::schedule(jobs);
     if jobs.is_empty() {
         return;
     }
+    let Ok(pending) = self::jobs().lock().map(|mut held| {
+        jobs.into_iter()
+            .map(|job| {
+                let flag = held.warming.register(job.instance);
+                (job, flag)
+            })
+            .collect::<Vec<_>>()
+    }) else {
+        return;
+    };
     let _ = std::thread::Builder::new()
         .name("lumit-planes-warm".into())
         .spawn(move || {
-            for (instance, key, ticket) in jobs {
-                restore::read(instance, key, &ticket);
+            for (mut job, flag) in pending {
+                let running = || self::jobs().lock().ok()?.running.clone();
+                if !crate::retained::settled(job.instance, &flag, running) {
+                    continue;
+                }
+                job.analyse = false;
+                job.owns_slot = false;
+                run(job, &flag);
             }
         });
 }
 
 pub mod blend;
+pub(crate) mod filed;
+mod folder;
 mod lazy;
-mod restore;
+mod shared;
 pub mod steady;
 
 #[cfg(test)]

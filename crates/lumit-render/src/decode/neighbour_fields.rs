@@ -7,10 +7,8 @@
 //! measured at, and none at all for a frame that is no use to it.
 //!
 //! **One measurement per offset asked for**. Motion blur and Datamosh want
-//! opposite directions, so a single shared field was never something both
-//! could read; the layer used to carry one and the first effect in stack order
-//! silently took it. They are separate entries in the flow cache, keyed by the
-//! frame pair, so a stack with only one of them measures exactly once.
+//! opposite directions. They are separate entries in the flow cache, keyed by
+//! the frame pair, so a stack with only one of them measures exactly once.
 //!
 //! **Denoise measures neighbours and chains them.** Its motion to the frame
 //! two along is its motion to the next frame, then that frame's motion on
@@ -99,11 +97,19 @@ pub(super) fn neighbour_fields(
             .map_or(job.source_frame, |(_, f)| *f);
         let repeated = seen.contains(&nb);
         seen.push(nb);
+        let share = if offset == 1 { job.share } else { 1.0 };
         let field = match want {
             FlowWant::Still if repeated => continue,
             FlowWant::Measured if repeated => continue,
             FlowWant::Still => Arc::new(Leg::from_planes(&[0.0], &[0.0], &[1.0], 1, 1)),
-            FlowWant::Full => full(flow_engine, flow_cache, gpu, job, px, other, nb)?,
+            FlowWant::Full if gpu.is_some() && lumit_gpu::device::wait_here().is_ok() => {
+                out.push((offset, FlowFieldData::From(Arc::clone(&px.rgba), share)));
+                continue;
+            }
+            FlowWant::Full => {
+                let field = full(flow_engine, flow_cache, gpu, job, px, other, nb)?;
+                field.scaled(share).map_or(field, Arc::new)
+            }
             FlowWant::Measured => {
                 let side = if offset > 0 { &mut ahead } else { &mut behind };
                 let (from, from_px) = match side.as_ref() {
@@ -129,7 +135,7 @@ pub(super) fn neighbour_fields(
                 field
             }
         };
-        out.push((offset, field));
+        out.push((offset, FlowFieldData::Measured(field)));
     }
     out.sort_by_key(|(o, _)| *o);
     Ok(out)
@@ -137,7 +143,7 @@ pub(super) fn neighbour_fields(
 
 /// What an effect measures at: half resolution, not the retime default of
 /// native, for the reasons [`full`] gives.
-fn settings() -> lumit_flow::FlowSettings {
+pub(crate) fn settings() -> lumit_flow::FlowSettings {
     lumit_flow::FlowSettings {
         divisor: 2,
         ..lumit_flow::FlowSettings::default()
@@ -181,6 +187,9 @@ fn link(
         }
         // Read as the samples are: a float plate's bytes are not eight-bit
         // colour, and measured as if they were the motion is noise.
+        let narrow = (px.format == lumit_media::decode::PixelFormat::Srgb16)
+            .then(|| lumit_media::decode::depth::srgb8_of(rgba));
+        let rgba = narrow.as_deref().unwrap_or(rgba);
         let g = Arc::new(lumit_flow::chain::flow_gray(
             rgba, size.0, size.1, floats, &set,
         ));
@@ -211,7 +220,7 @@ fn full(
     px: &FramePixels,
     other: &[u8],
     nb: usize,
-) -> Result<FlowFieldData, String> {
+) -> Result<Arc<Leg>, String> {
     let (w, h) = (px.width as usize, px.height as usize);
     // An effect asking for motion has no parameters of its own, and sharing
     // the retime policy's settings would make one layer's blur depend on the
@@ -236,22 +245,62 @@ fn full(
         job.item,
         job.source_frame,
         nb,
-        || {
-            if px.format == lumit_media::decode::PixelFormat::LinearF32 {
-                lumit_flow::flow_grays_f32(&px.rgba, other, w, h, &set)
-            } else {
-                lumit_flow::flow_grays(&px.rgba, other, w, h, &set)
-            }
-        },
+        || grays(px.format, &px.rgba, other, (w, h), &set),
         &set,
         false,
     )?;
     // The per-pixel confidence Motion blur tapers the streak by (FX-19); the
     // same deterministic function export runs, so the two match. Datamosh
-    // ignores it. The vectors scale with the image (a 3 px move at half res
-    // is 6 px at full), while the confidence is a 0..1 weight and must not be
-    // touched by that scaling.
-    let conf = lumit_flow::confidence(&fwd, &bwd);
-    let (u, v, c) = lumit_flow::field_to_size(&fwd, &conf, w, h);
-    Ok(Arc::new(Leg::from_planes(&u, &v, &c, w, h)))
+    // ignores it.
+    let now = |set: &_| grays(px.format, &px.rgba, &px.rgba, (w, h), set).0;
+    Ok(Arc::new(at_size(&fwd, &bwd, (w, h), now)))
+}
+
+/// The vectors scale with the image (a 3 px move at half res is 6 px at full).
+fn at_size(
+    fwd: &lumit_flow::FlowField,
+    bwd: &lumit_flow::FlowField,
+    (w, h): (usize, usize),
+    now: impl Fn(&lumit_flow::FlowSettings) -> lumit_flow::Gray,
+) -> Leg {
+    let conf = lumit_flow::confidence(fwd, bwd);
+    let whole = lumit_flow::FlowSettings {
+        divisor: 1,
+        ..settings()
+    };
+    let (luma, guide) = (now(&settings()), now(&whole));
+    let (u, v, c) = lumit_flow::onto::field_onto(fwd, &conf, &luma, &guide);
+    Leg::from_planes(&u, &v, &c, w, h)
+}
+
+pub(super) fn grays(
+    format: lumit_media::decode::PixelFormat,
+    now: &[u8],
+    then: &[u8],
+    (w, h): (usize, usize),
+    set: &lumit_flow::FlowSettings,
+) -> (lumit_flow::Gray, lumit_flow::Gray, bool) {
+    match format {
+        lumit_media::decode::PixelFormat::LinearF32 => {
+            lumit_flow::flow_grays_f32(now, then, w, h, set)
+        }
+        lumit_media::decode::PixelFormat::Srgb8 => lumit_flow::flow_grays(now, then, w, h, set),
+        lumit_media::decode::PixelFormat::Srgb16 => {
+            let narrow = lumit_media::decode::depth::srgb8_of;
+            lumit_flow::flow_grays(&narrow(now), &narrow(then), w, h, set)
+        }
+    }
+}
+
+pub(crate) fn on_processor(
+    format: lumit_media::decode::PixelFormat,
+    now: &[u8],
+    then: &[u8],
+    size: (usize, usize),
+) -> Leg {
+    let set = settings();
+    let (a, b, _) = grays(format, now, then, size, &set);
+    let (fwd, bwd) = lumit_flow::flow_pair_with(&a, &b, &set);
+    let of_now = |set: &_| grays(format, now, now, size, set).0;
+    at_size(&fwd, &bwd, size, of_now)
 }

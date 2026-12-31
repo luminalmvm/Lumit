@@ -5,7 +5,9 @@
 
 import '../api.dart';
 import '../frb_generated.dart';
+import '../lib.dart';
 import 'layer.dart';
+import 'layer/property_edit.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
@@ -69,8 +71,6 @@ enum BridgePlaneStage {
 
   /// There is an answer in the store.
   done,
-  cached,
-  restored,
 
   /// Stopped between frames. **The finished prefix was kept**, so the span
   /// below is real and a later Analyse carries on from it.

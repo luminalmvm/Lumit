@@ -88,12 +88,16 @@ fn compiled(key: u64, program: &lumit_core::fx::shader::ShaderProgram) -> Option
     why
 }
 
-/// Strike every LFX shader this device was running when it was lost, in
+/// Strike every LFX effect's and Custom shader's program this device was running when it was lost, in
 /// frames that never finished: one of them may be why. Called when a lost
 /// device is noticed.
 pub fn strike_in_flight(ctx: &GpuContext) {
     for key in ctx.take_in_flight() {
-        lfx::strike(key);
+        if lfx::built(key).is_some() {
+            lfx::strike(key);
+        } else {
+            lumit_core::fx::shader::strike(key);
+        }
     }
 }
 
@@ -133,8 +137,8 @@ impl GpuEffect for LfxPass {
         // Every pipeline before any dispatch, so a pass that will not compile
         // costs nothing.
         let mut pipelines = Vec::with_capacity(program.passes.len());
-        for (key, text) in &program.passes {
-            match fx.lfx_pipeline(ctx, *key, text) {
+        for (i, (_, text)) in program.passes.iter().enumerate() {
+            match fx.lfx_pipeline(ctx, text, i + 1 == program.passes.len()) {
                 Ok(pipeline) => pipelines.push(pipeline),
                 Err(_) => return tex.clone(),
             }
@@ -171,7 +175,7 @@ impl GpuEffect for LfxPass {
             let before: Vec<Option<&Tex>> = done.iter().map(Some).collect();
             let out = fx.lfx_pass(
                 ctx,
-                pipeline,
+                (pipeline, last),
                 tex,
                 None,
                 input2,
@@ -184,6 +188,9 @@ impl GpuEffect for LfxPass {
             done.push(out);
         }
         let out = done.pop().unwrap_or_else(|| tex.clone());
+        for intermediate in done {
+            ctx.recycle(intermediate);
+        }
         let Some(picture) = own else {
             return out;
         };
@@ -198,8 +205,7 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
         let Ok(under) = lumit_core::fx::shader::program_for(UNDER) else {
             return out;
         };
-        let Ok((pipeline, _)) = fx.shader_pipeline(ctx, 0, under.source_hash, &under.assembled)
-        else {
+        let Ok((pipeline, _)) = fx.shader_pipeline(ctx, 0, &under.assembled) else {
             return out;
         };
         let header = CustomShader::header(
@@ -213,7 +219,7 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
             false,
             true,
         );
-        fx.custom_shader(
+        let blended = fx.custom_shader(
             ctx,
             &pipeline,
             &out,
@@ -224,7 +230,11 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
             h,
             &header,
             &under.pack(p),
-        )
+        );
+        if out != *tex {
+            ctx.recycle(out);
+        }
+        blended
     }
 }
 
@@ -543,17 +553,20 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
                 p.value = EffectValue::Float(Property::fixed(0.0));
             }
         }
-        let invert = lumit_core::fx::builtins::instantiate("invert").expect("a built-in");
+        let worn = |name: &str| lumit_core::fx::builtins::instantiate(name).expect("a built-in");
+        let own = vec![worn("invert"), worn("stroke")];
         let scene = |effects: Vec<EffectInstance>| {
             let (mut doc, id) = project(effects);
+            let mut round = lumit_core::mask::Mask::rectangle(3.0, 3.0, 6.0, 6.0);
+            round.mode = lumit_core::mask::MaskMode::None;
             let ground = Uuid::now_v7();
             for item in &mut doc.items {
                 match item {
                     ProjectItem::Solid(solid) => (solid.width, solid.height) = (12, 12),
                     ProjectItem::Composition(comp) => {
-                        Arc::make_mut(comp)
-                            .layers
-                            .push(layer(LayerKind::Solid { def: ground }));
+                        let layers = &mut Arc::make_mut(comp).layers;
+                        layers[0].masks = vec![round.clone()];
+                        layers.push(layer(LayerKind::Solid { def: ground }));
                     }
                     _ => {}
                 }
@@ -572,9 +585,9 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
             lumit_gpu::no_adapter();
             return;
         };
-        let (doc, comp) = scene(vec![invert.clone(), glass]);
+        let (doc, comp) = scene([own.clone(), vec![glass]].concat());
         let (with, ..) = r.render_rgba(&doc, comp, 0, 1.0).expect("it renders");
-        let (doc, comp) = scene(vec![invert]);
+        let (doc, comp) = scene(own);
         let (without, ..) = r
             .render_rgba(&doc, comp, 0, 1.0)
             .expect("the control renders");
@@ -585,6 +598,68 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
             .max()
             .unwrap_or(u8::MAX);
         assert!(off <= 1, "off by {off}");
+    }
+
+    #[test]
+    fn an_lfx_effect_takes_its_own_matte_and_leaves_the_next_ones() {
+        const DARKER: &str = r"
+fn shade(uv: vec2<f32>) -> vec4<f32> {
+    let c = lumit_sample(uv);
+    return vec4<f32>(c.rgb * 0.25, c.a);
+}
+";
+        let def = register(effect("matte_darker", DARKER, &[])).expect("it installs");
+        let (black, white) = (Uuid::now_v7(), Uuid::now_v7());
+        let fx = |name: &str, matte: Option<Uuid>| {
+            let mut fx = lumit_core::fx::builtins::instantiate(name).expect("instantiates");
+            let row = fx
+                .params
+                .iter_mut()
+                .find(|p| p.id == lumit_core::fx::schema::MATTE_PARAM)
+                .expect("a fresh instance carries Matte");
+            row.value = EffectValue::Layer(matte);
+            fx
+        };
+        let darker = |matte| fx(def.schema().match_name, matte);
+        let Ok(mut r) = crate::headless::HeadlessRenderer::shared() else {
+            lumit_gpu::no_adapter();
+            return;
+        };
+        let mut drawn = |effects: Vec<EffectInstance>| {
+            let (mut doc, id) = project(effects);
+            for (matte, level) in [(black, 0.0), (white, 1.0)] {
+                let solid = Uuid::now_v7();
+                doc.items.push(ProjectItem::Solid(SolidDef {
+                    id: solid,
+                    name: "matte".into(),
+                    colour: LinearColour([level, level, level, 1.0]),
+                    width: 32,
+                    height: 32,
+                    extra: serde_json::Map::new(),
+                }));
+                let mut plate = layer(LayerKind::Solid { def: solid });
+                plate.id = matte;
+                plate.switches.visible = false;
+                for item in &mut doc.items {
+                    if let ProjectItem::Composition(comp) = item {
+                        Arc::make_mut(comp).layers.push(plate.clone());
+                    }
+                }
+            }
+            r.render_rgba(&Arc::new(doc), id, 0, 1.0)
+                .expect("it renders")
+                .0
+        };
+        let plain = drawn(Vec::new());
+        let dark = drawn(vec![darker(None)]);
+        assert_ne!(dark, plain);
+        assert_eq!(drawn(vec![darker(Some(black))]), plain);
+        assert_eq!(drawn(vec![darker(Some(white))]), dark);
+        assert_eq!(
+            drawn(vec![darker(None), fx("invert", Some(black))]),
+            dark,
+            "the Invert below keeps its own Matte"
+        );
     }
 
     #[test]
@@ -698,13 +773,18 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
             [255, 0, 0],
             "a phase of zero is red",
         );
+        let enc = lumit_core::pixels::srgb_encode;
+        near(
+            render(&[zero.clone(), ("modify", EffectValue::Choice(1))]),
+            [enc(0.6), enc(0.25), enc(0.25)],
+            "Modify Hue turns the plate red",
+        );
         let turned = ("phase_shift", EffectValue::Float(Property::fixed(120.0)));
         near(
             render(&[zero, turned]),
             [0, 0, 255],
             "a third of a turn on, anticlockwise, is blue",
         );
-        let enc = lumit_core::pixels::srgb_encode;
         let plate = [enc(0.25), enc(0.4), enc(0.6)];
         near(
             render(&[("modify", EffectValue::Choice(10))]),
@@ -773,9 +853,9 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
 
     /// Gradient's Paint under a Blend that reads the layer: particles drawn
     /// on nothing, then a Gradient in Colour. Whole frame paints the clear
-    /// part too, opaque, and Colour takes its lightness from that clear
-    /// (black) part, so the layer turns black over a white comp; Inside layer
-    /// paints only where the layer has pixels and the white comp shows.
+    /// part too, opaque, and with nothing there to blend with it shows as
+    /// itself; Inside layer paints only where the layer has pixels and the
+    /// white comp shows.
     /// Guards a background that should stay clear.
     #[test]
     fn a_gradient_inside_its_layer_keeps_the_clear_part_clear() {
@@ -812,7 +892,57 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
             let i = ((16 * 32 + 16) * 4) as usize;
             [rgba[i], rgba[i + 1], rgba[i + 2]]
         };
-        assert_eq!(render(1), [0, 0, 0], "Whole frame: opaque, and black");
+        assert_eq!(render(1), [250; 3], "Whole frame: the gradient itself");
         assert_eq!(render(0), [255, 255, 255], "Inside layer: the comp shows");
+    }
+
+    #[test]
+    fn stripes_reads_the_same_columns_on_every_card() {
+        const SHADER: &str =
+            include_str!("../../../lumit-extensions/builtin/siceliot/stripes.wgsl");
+        const COLUMNS: &str = r"
+fn shade(uv: vec2<f32>) -> vec4<f32> {
+    let x = floor(lumit_px(uv).x);
+    return vec4<f32>(vec3<f32>((x % 16.0 + 2.0) / 20.0), 1.0);
+}
+";
+        let columns = register(effect("columns_test", COLUMNS, &[])).expect("it installs");
+        let stripes = register(effect("stripes_test", SHADER, &[])).expect("it installs");
+        let Ok(mut r) = crate::headless::HeadlessRenderer::shared() else {
+            lumit_gpu::no_adapter();
+            return;
+        };
+        let make = |name| lumit_core::fx::builtins::instantiate(name).expect("instantiates");
+        let shade = |x: i32| (x.rem_euclid(16) + 2) as f32 / 20.0;
+        for width in [1i32, 3, 5, 7] {
+            let mut lines = make(stripes.schema().match_name);
+            let wide = EffectValue::Float(Property::fixed(f64::from(width)));
+            let row = lumit_core::model::EffectParam::new("width", wide);
+            lines.params.push(row);
+            let (mut doc, comp) = project(vec![make(columns.schema().match_name), lines]);
+            for item in &mut doc.items {
+                match item {
+                    ProjectItem::Solid(s) => s.width = 1920,
+                    ProjectItem::Composition(c) => Arc::make_mut(c).width = 1920,
+                    _ => {}
+                }
+            }
+            let (rgba, w, _) = r
+                .render_rgba(&Arc::new(doc), comp, 0, 1.0)
+                .expect("it renders");
+            assert_eq!(w, 1920);
+            for x in 0..1920i32 {
+                let past = 2 * (x - 960) + 1 + width;
+                let from = x - width * past.div_euclid(2 * width);
+                let want = if width > 1 && past.rem_euclid(2 * width) == 0 {
+                    (shade(from) + shade(from + width)) / 2.0
+                } else {
+                    shade(from)
+                };
+                let want = i16::from(lumit_core::pixels::srgb_encode(want));
+                let got = i16::from(rgba[((16 * 1920 + x) * 4) as usize]);
+                assert!((got - want).abs() <= 1, "{width}, {x}: {got} not {want}");
+            }
+        }
     }
 }

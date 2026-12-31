@@ -14,29 +14,20 @@
 //! than as a hard cut, and it is why the dial is a *threshold* rather than a
 //! switch.
 //!
-//! **Brightness is measured on the light, not on the coverage.** The picture is
-//! premultiplied, so a half-covered white pixel carries half the light of a
-//! covered one and would read as grey; the honest answer to "how bright is what
-//! is *there*" divides the coverage back out first. Threshold is then the floor
-//! and full white the ceiling, so the field is a proper chance again.
+//! **Brightness is measured on the light, not on the coverage.**
 //!
-//! **Its stream cannot be sampled by a driver**, for Scatter's reason: the
-//! stream is a function of a picture, and when the driver walk runs no picture
-//! exists. A driver reads the empty stream. An effect below it in the stack
-//! does get the stream, made on the card as the op is drawn.
+//! **Its stream cannot be sampled by a driver**, for Scatter's reason. A driver
+//! reads the empty stream.
 
-use crate::fx::effects::scatter::DENSITY_CELL;
-use crate::fx::points::{self, DrawStyle, PointsStream, Projection, RenderMode};
+use crate::fx::effects::scatter::Scatter;
+use crate::fx::effects::vary_points::POINTS_OUT;
+use crate::fx::points::{self, DrawStyle, PointsStream, Projection};
 use crate::fx::{
     builtins::MAP_PLACEMENT_OPTIONS, params::ParamId, params::Params, params::Value,
     registry::EffectDef, registry::EffectMetadata, registry::ResolveCx, registry::Signature,
-    schema::EffectSchema, schema::ParamGroup, schema::Port, schema::PortType,
+    schema::EffectSchema, schema::ParamGroup,
 };
 use lumit_fx_macros::Effect;
-
-/// The declared **data** output — the same port Particulate, Grid and Scatter
-/// declare, so a wire does not know which producer it came from.
-const POINTS_OUT: &[Port] = &[Port::new("points", "Points", PortType::Points)];
 
 const fn group(label: &'static str, params: &'static [&'static str]) -> ParamGroup {
     ParamGroup {
@@ -55,16 +46,6 @@ pub const EMIT_FROM_IMAGE_GROUPS: &[ParamGroup] = &[
     ),
     group("Point", &["size", "feather", "colour", "max_points"]),
 ];
-
-mod attr {
-    pub const PLACE_U: u32 = 0;
-    pub const PLACE_V: u32 = 1;
-    /// **The acceptance die** — the number the field under the candidate has to
-    /// beat. The same id Scatter's is (`A_ACCEPT` in `fx_particulate.wgsl`),
-    /// because it is the one die the WGSL draw re-rolls for itself and there is
-    /// one such draw for both rejections.
-    pub const ACCEPT: u32 = 16;
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
@@ -179,17 +160,16 @@ impl EmitFromImage {
         p.float(Self::DERIVED_PX_SCALE, 1.0)
     }
 
-    /// How many candidates are thrown at a `w × h` raster whose comp pixels are
-    /// `px_scale` of a raster pixel each — Scatter's rule and Scatter's cell
-    /// ([`DENSITY_CELL`]), because a density that meant two things would be two
-    /// densities.
-    #[must_use]
-    pub fn candidate_count(self, w: u32, h: u32, px_scale: f32) -> usize {
-        let s = px_scale.max(1e-6);
-        let area = (w as f32 / s) * (h as f32 / s);
-        let n = (self.density.max(0.0) * area / DENSITY_CELL).round();
-        let cap = self.max_points.clamp(0, points::CAP_HARD as i32) as f32;
-        n.clamp(0.0, cap) as usize
+    fn scatter(self) -> Scatter {
+        Scatter {
+            density: self.density,
+            size: self.size,
+            feather: self.feather,
+            colour: self.colour,
+            max_points: self.max_points,
+            seed: self.seed,
+            mix: self.mix,
+        }
     }
 
     /// Every candidate, accepted or not — where each falls, and how it would be
@@ -201,46 +181,25 @@ impl EmitFromImage {
     /// accepted subset — the *stream* — is [`stream`](Self::stream).
     #[must_use]
     pub fn candidates(self, w: u32, h: u32, px_scale: f32, projection: Projection) -> PointsStream {
-        let n = self.candidate_count(w, h, px_scale);
-        let mut out = PointsStream {
-            projection,
-            px_scale,
-            ..PointsStream::default()
-        };
-        let size = self.size.max(0.0);
-        let a = self.colour[3];
-        let colour = [
-            self.colour[0] * a,
-            self.colour[1] * a,
-            self.colour[2] * a,
-            a,
-        ];
-        for i in 0..n as u64 {
-            out.position.push([
-                points::draw(self.seed, i, attr::PLACE_U) * w as f32,
-                points::draw(self.seed, i, attr::PLACE_V) * h as f32,
-                0.0,
-            ]);
-            out.speed.push([0.0; 3]);
-            out.age.push(0.0);
-            out.life.push(1.0);
-            out.size.push(size);
-            out.rotation.push(0.0);
-            out.colour.push(colour);
-            out.id.push(i);
-        }
-        out
+        self.candidates_in([0.0, 0.0, w as f32, h as f32], (w, h), px_scale, projection)
+    }
+
+    #[must_use]
+    pub fn candidates_in(
+        self,
+        frame: [f32; 4],
+        raster: (u32, u32),
+        px_scale: f32,
+        projection: Projection,
+    ) -> PointsStream {
+        self.scatter()
+            .candidates_in(frame, raster, px_scale, projection)
     }
 
     /// Whether candidate `id` stands where the field reads `field`.
-    ///
-    /// Scatter's rule, and deliberately the same one: a field of 1 keeps every
-    /// candidate, a field of a half keeps half of them, a field of nothing
-    /// keeps none. The die is the candidate's own, so the answer is the same at
-    /// every frame and from any scrub direction.
     #[must_use]
     pub fn accepts(self, field: f32, id: u64) -> bool {
-        field > points::draw(self.seed, id, attr::ACCEPT)
+        self.scatter().accepts(field, id)
     }
 
     /// The **brightness** field under a point: the unpremultiplied luminance of
@@ -290,46 +249,22 @@ impl EmitFromImage {
         rgba: &[f32],
         projection: Projection,
     ) -> PointsStream {
-        let all = self.candidates(w, h, px_scale, projection);
-        let mut out = PointsStream {
-            projection,
-            px_scale,
-            ..PointsStream::default()
-        };
-        for i in 0..all.len() {
-            let at = all.position[i];
-            if !self.accepts(self.field_at(at, w, h, rgba), all.id[i]) {
-                continue;
-            }
-            out.position.push(at);
-            out.speed.push(all.speed[i]);
-            out.age.push(all.age[i]);
-            out.life.push(all.life[i]);
-            out.size.push(all.size[i]);
-            out.rotation.push(all.rotation[i]);
-            out.colour.push(all.colour[i]);
-            out.id.push(all.id[i]);
-        }
+        let mut out = self.candidates(w, h, px_scale, projection);
+        let (at, id) = (out.position.clone(), out.id.clone());
+        out.retain(|i| self.accepts(self.field_at(at[i], w, h, rgba), id[i]));
         out
     }
 
     #[must_use]
     pub fn draw_style(self) -> DrawStyle {
-        DrawStyle {
-            mode: RenderMode::Disc,
-            feather: (self.feather / 100.0).clamp(0.0, 1.0),
-            streak_seconds: 0.0,
-            mix: (self.mix / 100.0).clamp(0.0, 1.0),
-        }
+        DrawStyle::disc(self.feather, self.mix)
     }
 }
 
-/// Emit from image's behaviour.
-///
 /// **No CPU reference through the trait**, for Scatter's two reasons: the
 /// composition's camera is not in the bag, and neither is the picture the field
 /// is read from. Both ride beside the op. The §1.6 oracle is
-/// [`EmitFromImage::stream`] with [`points::draw_stream`], exercised directly
+/// [`EmitFromImage::stream`] with [`points::raster::draw_stream`], exercised directly
 /// from the test suite against the same picture the kernel samples.
 pub struct EmitFromImageDef;
 
@@ -338,9 +273,6 @@ impl EffectDef for EmitFromImageDef {
         &<EmitFromImage as EffectMetadata>::SCHEMA
     }
 
-    /// The picture *and* the data, exactly as the other three producers
-    /// declare it — and see this file's header on why a **driver** and a stack
-    /// consumer may not sample it.
     fn signature(&self) -> Signature {
         Signature::Image {
             inputs: &[],

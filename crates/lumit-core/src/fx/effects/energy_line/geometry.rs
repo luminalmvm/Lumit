@@ -68,8 +68,7 @@ pub fn pieces_each(
     let n = poly.points.len().min(poly.arc.len());
     let mut from = 0;
     for i in 1..=n {
-        let step = i < n && poly.arc[i] <= poly.arc[i - 1] && poly.points[i] != poly.points[i - 1];
-        if i < n && !step {
+        if i < n && !poly.starts_path(i) {
             continue;
         }
         if i - from >= 2 {
@@ -111,7 +110,8 @@ pub fn pieces(poly: &MaskPolyline, scale: f32, trim: [f32; 3], sample: u32, widt
         (start / 100.0).clamp(0.0, 1.0),
         (end / 100.0).clamp(0.0, 1.0),
     );
-    if poly.is_empty() || total <= 0.0 || b0 <= a0 || !offset.is_finite() {
+    let lit = total > 0.0 && total.is_finite();
+    if poly.is_empty() || !lit || b0 <= a0 || !offset.is_finite() {
         return out;
     }
     let shift = offset / 100.0;

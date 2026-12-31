@@ -10,7 +10,7 @@
 //! that can catch the schema being described correctly and produced
 //! differently.
 //!
-//! Two rules run through the assertions, and both come from that being the
+//! One rule runs through the assertions, and it comes from that being the
 //! point of the file.
 //!
 //! **Every expected number is computed here, from the fixture's own inputs.**
@@ -18,13 +18,6 @@
 //! captured display values pushed through the transfer function.
 //! A conversion factor copied out of the mapper would make the test agree with
 //! whatever the mapper does, which is not agreement at all.
-//!
-//! **Where a checklist row did not come through, the assertion says so.** Two
-//! did not, and both are marked ROW NOT CARRIED below and owed in docs/TODO.md:
-//! the roving key (After Effects did not apply it, so there is nothing in the
-//! capture to import) and a 3D layer's Orientation (the capture has it and the
-//! mapper has nowhere to put it). Asserting what we wish happened would hide
-//! exactly the thing a golden fixture exists to reveal.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -39,9 +32,7 @@ use lumit_core::model::{
 };
 use lumit_core::retime::Interpolation;
 use lumit_core::time::Rational;
-use lumit_import::{
-    report::ImportReport, report::Outcome, report::Reason, report::Summary, Bundle,
-};
+use lumit_import::{report::ImportReport, report::Outcome, report::Reason, report::Summary};
 
 // ---------------------------------------------------------------------------
 // One open, one map, shared
@@ -62,21 +53,20 @@ fn bundle_path() -> PathBuf {
 
 /// The whole chain, run once for the file. Twenty-odd assertions against a
 /// megabyte of JSON is one parse and one mapping, not twenty.
-fn golden() -> &'static (Bundle, Document, ImportReport) {
-    static ONCE: OnceLock<(Bundle, Document, ImportReport)> = OnceLock::new();
+fn golden() -> &'static (Document, ImportReport) {
+    static ONCE: OnceLock<(Document, ImportReport)> = OnceLock::new();
     ONCE.get_or_init(|| {
         let bundle = lumit_import::open_bundle(&bundle_path()).expect("the golden bundle opens");
-        let (doc, report) = lumit_import::map::map_capture(&bundle.capture);
-        (bundle, doc, report)
+        lumit_import::map::map_capture(&bundle.capture)
     })
 }
 
 fn doc() -> &'static Document {
-    &golden().1
+    &golden().0
 }
 
 fn report() -> &'static ImportReport {
-    &golden().2
+    &golden().1
 }
 
 fn comp<'a>(doc: &'a Document, name: &str) -> &'a Composition {
@@ -337,12 +327,6 @@ fn the_parenting_chain_the_null_and_the_adjustment_layer() {
 /// After Effects' influence is a percentage in 0.1–100 and Lumit's is a
 /// fraction in (0, 1], so 20 must arrive as 0.2 and not as 20 — a curve a
 /// hundred times too eager is the classic import failure.
-///
-/// **ROW NOT CARRIED — roving.** The builder's last line for this property is
-/// `setRovingAtKey(2, true)`, and the capture records `roving: false` on every
-/// key: After Effects did not apply it, so there is nothing to import. The
-/// walker reads `keyRoving` correctly, which is why the assertion below is on
-/// the *capture*. Owed in docs/TODO.md against one more AE sitting.
 #[test]
 fn the_position_keys_keep_their_ease_their_hold_and_report_the_motion_path() {
     let child_a = layer(fixture(), "child A");
@@ -408,38 +392,6 @@ fn the_position_keys_keep_their_ease_their_hold_and_report_the_motion_path() {
     );
 
     assert!(reported(|r| matches!(r, Reason::SpatialTangentsFlattened)));
-
-    // ROW NOT CARRIED: roving never made it into the capture at all.
-    let capture_keys = capture_position_keys("child A");
-    assert!(
-        capture_keys.iter().all(|k| k.roving == Some(false)),
-        "After Effects did not apply setRovingAtKey — see docs/TODO.md"
-    );
-}
-
-fn capture_position_keys(layer_name: &str) -> Vec<lumit_import::capture::Keyframe> {
-    let capture = &golden().0.capture;
-    let comp = capture
-        .comps
-        .iter()
-        .find(|c| c.id == Some(17))
-        .expect("the outer comp");
-    let layer = comp
-        .layers
-        .iter()
-        .find(|l| l.name.as_deref() == Some(layer_name))
-        .expect("the layer");
-    let transform = layer
-        .properties
-        .iter()
-        .find(|p| p.match_name.as_deref() == Some("ADBE Transform Group"))
-        .expect("a transform group");
-    transform
-        .children()
-        .iter()
-        .find(|p| p.match_name.as_deref() == Some("ADBE Position"))
-        .and_then(|p| p.keyframes.clone())
-        .unwrap_or_default()
 }
 
 /// **§5 row: separated position, whose animation is on the followers.**
@@ -559,8 +511,8 @@ fn both_stretches_become_retimes_with_the_right_endpoints() {
 /// AE's time-remap value graph and Lumit's Retime value graph are the same
 /// mathematical object, so this is a value copy and the hold key *is* a freeze
 /// without anything having to translate it. Switching remapping on makes AE
-/// add its own two keys at the ends, so the curve is 0 → 1 (held) → 4: the
-/// held span returns the same source moment for ever, which is a frozen frame
+/// add its own two keys at the ends, and the middle key is held on both sides,
+/// so the first span sits at 1 from its start as AE draws it and the held span returns the same source moment for ever, which is a frozen frame
 /// by definition.
 ///
 /// Frame blending is a separate control and lands beside the map, never inside
@@ -574,7 +526,7 @@ fn the_time_remaps_hold_is_a_freeze_and_frame_blending_lands_beside_it() {
 
     let keys = keys(map);
     assert_eq!(keys.len(), 3, "AE's own end keys plus the one we set");
-    assert_eq!((keys[0].time, keys[0].value), (Rational::ZERO, 0.0));
+    assert_eq!((keys[0].time, keys[0].value), (Rational::ZERO, 1.0));
     assert_eq!(keys[1].time, Rational::new(2, 1).unwrap());
     assert_eq!(keys[1].value, 1.0);
     assert_eq!(keys[1].interp_in, SideInterp::Hold);

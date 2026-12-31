@@ -1,10 +1,4 @@
 // Ask what a theme is called.
-//
-// One small dialogue with three callers — the editor's first Save, Rename, and
-// Save a copy — because a theme's name is its identity: the picker shows it,
-// the workspace file stores the selection by it, and two themes cannot share
-// one. Three near-identical dialogues would have drifted apart in wording
-// within a release.
 
 import 'package:flutter/widgets.dart';
 
@@ -24,6 +18,7 @@ Future<String?> askThemeName(
   required String suggested,
   String? confirm,
   String? label,
+  Widget? belowField,
 }) async {
   final controller = TextEditingController(text: suggested);
   final name = await showLumitModal<String>(
@@ -36,6 +31,7 @@ Future<String?> askThemeName(
         width: double.infinity,
         autofocus: true,
         onSubmitted: close,
+        onCancelled: () => close(null),
       );
       return DialogFrame(
         width: 340,
@@ -50,6 +46,12 @@ Future<String?> askThemeName(
                 ? field
                 : dialogRow(t, label, field, labelColumn: 60),
           ),
+          if (belowField != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  dialogPadding, 0, dialogPadding, 10),
+              child: belowField,
+            ),
           dialogFooter(
             t,
             keyPrefix: 'theme-name',

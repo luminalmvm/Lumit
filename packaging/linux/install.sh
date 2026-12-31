@@ -26,6 +26,8 @@ mkdir -p "$prefix/lib" "$prefix/bin" "$prefix/share/applications" \
 
 rm -rf "$prefix/lib/lumit"
 cp -r "$bundle" "$prefix/lib/lumit"
+mkdir -p "$prefix/lib/lumit/data/colour"
+cp "$root"/crates/lumit-colour/vendored/*.artefact "$prefix/lib/lumit/data/colour/"
 ln -sf "$prefix/lib/lumit/lumit_flutter" "$prefix/bin/lumit_flutter"
 
 cp "$here/io.github.luminalmvm.Lumit.desktop" "$prefix/share/applications/"

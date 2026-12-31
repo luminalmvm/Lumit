@@ -103,6 +103,7 @@ fn openfx_misc(work: &Path, into: &Path) -> Result<(), String> {
         work,
         "openfx-misc",
         "https://github.com/NatronGitHub/openfx-misc.git",
+        "f98d2a2fdd93a59c23f7a6757a410a0d1a5af986",
     )?;
     let build = checkout.join("build");
     run(Command::new("cmake")
@@ -136,6 +137,7 @@ fn ntsc_rs(work: &Path, into: &Path) -> Result<(), String> {
         work,
         "ntsc-rs",
         "https://github.com/valadaptive/ntsc-rs.git",
+        "f36905496f702a7740ea354d28b8741ff8745726",
     )?;
     run(Command::new("cargo").current_dir(&checkout).args([
         "build",
@@ -194,20 +196,31 @@ const fn arch_dir() -> &'static str {
     }
 }
 
-fn clone(work: &Path, name: &str, url: &str) -> Result<PathBuf, String> {
+fn clone(work: &Path, name: &str, url: &str, commit: &str) -> Result<PathBuf, String> {
     let into = work.join(name);
     if into.join(".git").is_dir() {
         return Ok(into);
     }
     tool("git")?;
-    run(Command::new("git").args([
-        "clone",
-        "--depth",
-        "1",
-        "--recurse-submodules",
-        url,
-        &into.to_string_lossy(),
-    ]))?;
+    let git = |args: &[&str]| run(Command::new("git").arg("-C").arg(&into).args(args));
+    std::fs::create_dir_all(&into).map_err(|e| e.to_string())?;
+    git(&["init", "--quiet"])?;
+    let fetched = git(&["fetch", "--depth", "1", url, commit])
+        .and_then(|()| git(&["checkout", "--quiet", "FETCH_HEAD"]))
+        .and_then(|()| {
+            git(&[
+                "submodule",
+                "update",
+                "--init",
+                "--recursive",
+                "--depth",
+                "1",
+            ])
+        });
+    if let Err(why) = fetched {
+        let _ = std::fs::remove_dir_all(&into);
+        return Err(why);
+    }
     Ok(into)
 }
 

@@ -161,6 +161,19 @@ impl Value {
     }
 
     #[must_use]
+    pub fn derived(
+        from: &[&Value],
+        times: &[f64],
+        tol: &[f64],
+        f: impl Fn(f64) -> Vec<f64>,
+    ) -> Value {
+        if from.iter().all(|v| v.is_still()) {
+            return Value::Still(f(0.0));
+        }
+        Value::sampled(times, times.iter().map(|t| f(*t)).collect(), tol)
+    }
+
+    #[must_use]
     pub fn at(&self, t: f64) -> Vec<f64> {
         match self {
             Value::Still(v) => v.clone(),
@@ -198,6 +211,35 @@ impl Value {
                     .collect(),
             ),
         }
+    }
+
+    #[must_use]
+    pub fn bent(self, grid: &[f64], tol: f64, f: impl Fn(f64) -> f64) -> Value {
+        let Value::Moving(segs) = &self else {
+            return self.map(|_, v| f(v));
+        };
+        let ends = segs.iter().flat_map(|s| [s.v0.clone(), s.v1.clone()]);
+        let reached: Vec<Vec<f64>> = grid.iter().map(|t| self.at(*t)).chain(ends).collect();
+        let dims = reached.first().map_or(0, Vec::len);
+        let straight = (0..dims).all(|d| {
+            let all = || reached.iter().filter_map(|v| v.get(d)).copied();
+            let (lo, hi) = (
+                all().fold(f64::INFINITY, f64::min),
+                all().fold(f64::NEG_INFINITY, f64::max),
+            );
+            let (a, b) = (f(lo), f(hi));
+            (1..8).map(|n| f64::from(n) / 8.0).all(|u| {
+                let line = a + (b - a) * u;
+                (f(lo + (hi - lo) * u) - line).abs() <= 1e-6 * (1.0 + a.abs() + b.abs())
+            })
+        });
+        if straight {
+            return self.map(|_, v| f(v));
+        }
+        let samples = grid
+            .iter()
+            .map(|t| self.at(*t).into_iter().map(&f).collect());
+        Value::sampled(grid, samples.collect(), &vec![tol; dims])
     }
 
     #[must_use]
@@ -499,9 +541,9 @@ fn timing(span: &Span) -> String {
     }
 }
 
-/// The key times of `times` as fractions of the span, the first 0 and the
-/// last 1.
-fn key_times(times: &[f64], span: &Span) -> String {
+/// The key times of `times` as fractions of the span, the first 0 and, when
+/// `whole`, the last 1.
+fn key_times(times: &[f64], span: &Span, whole: bool) -> String {
     let len = (span.end - span.start).max(1e-12);
     let n = times.len();
     times
@@ -510,7 +552,7 @@ fn key_times(times: &[f64], span: &Span) -> String {
         .map(|(i, t)| {
             if i == 0 {
                 String::from("0")
-            } else if i + 1 == n {
+            } else if whole && i + 1 == n {
                 String::from("1")
             } else {
                 num(((t - span.start) / len).clamp(0.0, 1.0), 6)
@@ -546,7 +588,7 @@ pub fn write(
         out,
         " values=\"{}\" keyTimes=\"{}\"",
         values.join(";"),
-        key_times(&smil.times, span)
+        key_times(&smil.times, span, true)
     );
     if !straight {
         let splines: Vec<String> = smil
@@ -570,23 +612,15 @@ pub fn write_steps(out: &mut String, attr: &str, times: &[f64], values: &[String
     if values.len() < 2 {
         return;
     }
-    let len = (span.end - span.start).max(1e-12);
-    let key_times: Vec<String> = times
+    let shown: Vec<&str> = values
         .iter()
-        .enumerate()
-        .map(|(i, t)| {
-            if i == 0 {
-                String::from("0")
-            } else {
-                num(((t - span.start) / len).clamp(0.0, 1.0), 6)
-            }
-        })
+        .map(|v| if v.is_empty() { "M0,0" } else { v.as_str() })
         .collect();
     let _ = write!(
         out,
         "<animate attributeName=\"{attr}\" values=\"{}\" keyTimes=\"{}\" calcMode=\"discrete\"{}/>",
-        values.join(";"),
-        key_times.join(";"),
+        shown.join(";"),
+        key_times(times, span, false),
         timing(span)
     );
 }
@@ -597,6 +631,42 @@ mod tests {
     use super::*;
     use lumit_core::anim::{evaluate, Keyframe, SideInterp};
     use lumit_core::time::Rational;
+
+    #[test]
+    fn a_path_that_ends_empty_keeps_a_value_for_every_time() {
+        let span = Span {
+            start: 0.0,
+            end: 1.0,
+            grid: vec![0.0, 0.5, 1.0],
+            looping: false,
+        };
+        let mut out = String::new();
+        let steps = ["M1,1L2,2".to_owned(), String::new()];
+        write_steps(&mut out, "d", &[0.0, 0.5], &steps, &span);
+        assert!(out.contains("values=\"M1,1L2,2;M0,0\""), "{out}");
+    }
+
+    #[test]
+    fn a_limit_holds_all_along_an_ease_that_passes_it() {
+        let ease = Ease::Curve(vec![[0.3, 0.0, 0.7, 2.0]]);
+        let moving = Value::Moving(vec![Seg {
+            t0: 0.0,
+            t1: 1.0,
+            v0: vec![0.0],
+            v1: vec![100.0],
+            ease,
+        }]);
+        let grid: Vec<f64> = (0..=30).map(|n| f64::from(n) / 30.0).collect();
+        let most = grid.iter().map(|t| moving.at(*t)[0]).fold(0.0, f64::max);
+        assert!(most > 110.0);
+        let held = moving.clone().bent(&grid, 1e-4, |v| v.clamp(0.0, 100.0));
+        for t in &grid {
+            let want = moving.at(*t)[0].clamp(0.0, 100.0);
+            assert!((held.at(*t)[0] - want).abs() < 1e-3);
+        }
+        let halved = moving.clone().bent(&grid, 1e-4, |v| v * 0.5);
+        assert_eq!(halved, moving.map(|_, v| v * 0.5));
+    }
 
     #[test]
     fn an_overshooting_ease_fits_smil_and_plays_back() {

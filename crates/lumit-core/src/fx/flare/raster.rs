@@ -6,7 +6,7 @@ use std::f32::consts::{PI, TAU};
 use super::design::Design;
 use super::instances::{self, Instance};
 use super::textures;
-use crate::fx::lens_flare::FlareLight;
+use crate::fx::lens_flare::params::FlareLight;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Light {
@@ -157,7 +157,7 @@ pub struct Placed {
 }
 
 /// `smoothstep` that also takes `a == b`, as a step at `a`.
-fn ramp(a: f32, b: f32, x: f32) -> f32 {
+pub(super) fn ramp(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a).max(1e-6)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }

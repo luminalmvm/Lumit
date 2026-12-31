@@ -4,10 +4,7 @@
 //! **In plain terms.** A wire never crosses between layers, and that rule is
 //! not being bent here. What crosses is a *reference*: this node names a layer,
 //! the way Audio level names the layer whose sound it measures, and hands out
-//! whatever points that layer's own producer is making. The canvas draws the
-//! named layer as a derived source node and the wire out of it is an ordinary
-//! wire on this layer's graph — exactly the shape docs/impl/node-graph.md §1.3
-//! settled for Audio level, applied to a stream instead of a number.
+//! whatever points that layer's own producer is making.
 //!
 //! **It is a source, not a reader.** It declares a Points *output* and no
 //! input, so anything that already takes a points wire takes this one without
@@ -61,11 +58,6 @@ const OUTPUTS: &[Port] = &[Port::new(POINTS_PORT, "Points", PortType::Points)];
     matte = false,
 )]
 pub struct LayerPoints {
-    /// The layer whose points are tapped — an ordinary layer-reference
-    /// parameter (docs/03 §8), with the ordinary degrade-to-nothing on a
-    /// dangling id. **Edges never cross layers**: the canvas draws the
-    /// referenced layer as a derived source node and the wire from it renders
-    /// this parameter, exactly as Audio level's Audio row works.
     #[layer(label = "Points layer", self_default = false)]
     pub source: bool,
 }
@@ -81,9 +73,6 @@ impl EffectDef for LayerPointsDef {
         false
     }
 
-    /// The first driver whose output is a **stream** rather than a number. No
-    /// inputs at all: what it reads is named by a parameter, not fed by a
-    /// wire, because a wire would have to cross a layer boundary.
     fn signature(&self) -> Signature {
         Signature::Data {
             inputs: &[],

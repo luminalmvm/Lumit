@@ -1,5 +1,4 @@
-//! Tremolo: the level moved by an oscillator, and auto-pan with it
-//! (docs/impl/audio-effects.md §4).
+//! Tremolo: the level moved by an oscillator, and auto-pan with it.
 //!
 //! # In plain terms
 //!
@@ -10,13 +9,6 @@
 //! Stereo phase is what turns it into an auto-pan. At 180 degrees the two
 //! channels are opposite, so as one side ducks the other rises and the sound
 //! walks across the picture.
-//!
-//! The oscillator's phase is carried in the effect's own state and stepped a
-//! frame at a time, so a Rate row that moves changes the speed of the cycle
-//! rather than jumping it, and a run split at a block edge lands where the
-//! whole run would have put it (§3).
-//!
-//! Latency and tail are both nought, so neither is overridden.
 
 use std::sync::{Arc, Mutex};
 
@@ -121,6 +113,7 @@ impl AudioProcessor for TremoloAudio {
         state.depth.set_target(depth_of(values));
         let shape = shape_of(row(values, AudioTremolo::SHAPE, 0.0));
         let speed = row(values, AudioTremolo::RATE, 5.0);
+        state.phase.settle(speed, self.rate);
         let offset = row(values, AudioTremolo::STEREO_PHASE, 0.0);
         let left = Lfo::new(shape, speed, 0.0);
         let right = Lfo::new(shape, speed, offset);
@@ -141,6 +134,12 @@ impl AudioProcessor for TremoloAudio {
             state.phase.advance(speed, self.rate);
         }
         true
+    }
+
+    fn wind(&self, frame: i64) {
+        if let Ok(mut state) = self.state.lock() {
+            state.phase.wind(frame);
+        }
     }
 }
 

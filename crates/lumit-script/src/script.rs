@@ -31,6 +31,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 
+use lumit_core::anim::SideInterp;
 use lumit_core::time::{CompTime, FrameRate, Rational};
 #[cfg(not(target_arch = "wasm32"))]
 use rquickjs::context::EvalOptions;
@@ -159,7 +160,19 @@ impl std::error::Error for RunError {}
 type Place = Option<(usize, usize)>;
 
 pub fn run(host: &dyn Host, source: &str, options: RunOptions<'_>) -> RunReport {
-    let log = Arc::new(Mutex::new(Log::default()));
+    run_with_log(host, source, options, None)
+}
+
+pub fn run_with_log(
+    host: &dyn Host,
+    source: &str,
+    options: RunOptions<'_>,
+    print: Option<fn(&str)>,
+) -> RunReport {
+    let log = Arc::new(Mutex::new(Log {
+        print,
+        ..Log::default()
+    }));
     let desk = Desk {
         host,
         choose_file: options.choose_file,
@@ -197,6 +210,7 @@ pub fn run(host: &dyn Host, source: &str, options: RunOptions<'_>) -> RunReport 
         source,
         setup.path.as_deref(),
         desk.reach.borrow().folder.as_deref(),
+        options.limits == Limits::Off,
     ) {
         Ok(source) => source,
         Err((error, line)) => {
@@ -343,7 +357,8 @@ impl Desk<'_> {
         let full = path.canonicalize().map_err(|_| {
             ScriptError::NotFound(format!("{} could not be found.", path.display()))
         })?;
-        lumit_ingress::read_to_string_capped(&full, MAX_READ_BYTES)
+        lumit_ingress::read_capped(&full, MAX_READ_BYTES)
+            .map(|bytes| lumit_core::text_file::text_of(&bytes))
             .map_err(|e| ScriptError::Failed(e.to_string()))
     }
 
@@ -507,6 +522,11 @@ impl Desk<'_> {
                     serde_json::from_str(&b).map_err(|e| ScriptError::BadArgs(e.to_string()))?;
                 self.call(a, args)
             }
+            "read" => {
+                let args =
+                    serde_json::from_str(&b).map_err(|e| ScriptError::BadArgs(e.to_string()))?;
+                commands::read::run(self.host, &a, args)
+            }
             "chooseFile" => {
                 let extensions: Vec<String> = serde_json::from_str(&b).unwrap_or_default();
                 let Some(path) = (self.choose_file)(&a, &extensions) else {
@@ -541,13 +561,19 @@ impl Desk<'_> {
                 }
                 Ok(Value::Null)
             }
+            "newKey" => Ok(json!(match self.host.new_key_side() {
+                SideInterp::Hold => "hold",
+                SideInterp::Bezier { .. } => "bezier",
+                _ => "linear",
+            })),
             _ => Err(ScriptError::UnknownCommand(kind.to_owned())),
         }
     }
 }
 
-const ASKED: [&str; 13] = [
+const ASKED: [&str; 15] = [
     "call",
+    "read",
     "chooseFile",
     "readText",
     "exists",
@@ -560,6 +586,7 @@ const ASKED: [&str; 13] = [
     "alert",
     "dialog",
     "nameStep",
+    "newKey",
 ];
 
 #[derive(Clone)]
@@ -581,6 +608,7 @@ impl Lumit {
 
 #[derive(Default)]
 struct Log {
+    print: Option<fn(&str)>,
     lines: Vec<String>,
     bytes: usize,
 }
@@ -590,7 +618,13 @@ fn keep(log: &Mutex<Log>, line: String) {
     if let Ok(mut log) = log.lock() {
         if log.lines.len() < MAX_LOG_LINES && log.bytes + line.len() <= MAX_LOG_BYTES {
             log.bytes += line.len();
+            let print = log.print;
+            let copy = print.map(|f| (f, line.clone()));
             log.lines.push(line);
+            drop(log);
+            if let Some((write, text)) = copy {
+                write(&text);
+            }
         }
     }
 }

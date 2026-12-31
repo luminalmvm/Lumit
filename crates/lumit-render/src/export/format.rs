@@ -1,7 +1,32 @@
 use super::{
-    AudioDepth, ColourSpace, BUILT_IN_COLOUR_SPACES, EXPORT_AUDIO_RATES, UNTAGGED_COLOUR_SPACE,
+    captions::SubtitleFormat, AlphaMode, ColourSpace, BUILT_IN_COLOUR_SPACES, EXPORT_AUDIO_RATES,
+    UNTAGGED_COLOUR_SPACE,
 };
-use lumit_media::encode::BitDepth;
+use lumit_media::encode::{BitDepth, ImageFormat};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub enum AudioDepth {
+    #[default]
+    Sixteen,
+    TwentyFour,
+    Float,
+}
+
+impl AudioDepth {
+    pub const ALL: [AudioDepth; 3] = [
+        AudioDepth::Sixteen,
+        AudioDepth::TwentyFour,
+        AudioDepth::Float,
+    ];
+
+    pub fn bits(self) -> u32 {
+        match self {
+            AudioDepth::Sixteen => 16,
+            AudioDepth::TwentyFour => 24,
+            AudioDepth::Float => 32,
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub enum AudioFormat {
@@ -27,13 +52,20 @@ impl AudioFormat {
 
     /// The codec this container is written with. AAC is AAC whatever depth
     /// was asked for — it stores no samples to give a width to — so the depth
-    /// only picks between the two PCM widths, and a depth AAC cannot honour
+    /// only picks between the PCM widths, and a depth AAC cannot honour
     /// is refused by [`ExportSpec::check`] long before this is called.
-    pub fn codec(self, depth: AudioDepth) -> lumit_media::encode::AudioCodec {
+    pub fn codec(self, depth: AudioDepth) -> lumit_media::encode::audio_codec::AudioCodec {
         match (self, depth) {
-            (AudioFormat::M4a, _) => lumit_media::encode::AudioCodec::Aac,
-            (AudioFormat::Wav, AudioDepth::Sixteen) => lumit_media::encode::AudioCodec::PcmS16,
-            (AudioFormat::Wav, AudioDepth::TwentyFour) => lumit_media::encode::AudioCodec::PcmS24,
+            (AudioFormat::M4a, _) => lumit_media::encode::audio_codec::AudioCodec::Aac,
+            (AudioFormat::Wav, AudioDepth::Sixteen) => {
+                lumit_media::encode::audio_codec::AudioCodec::PcmS16
+            }
+            (AudioFormat::Wav, AudioDepth::TwentyFour) => {
+                lumit_media::encode::audio_codec::AudioCodec::PcmS24
+            }
+            (AudioFormat::Wav, AudioDepth::Float) => {
+                lumit_media::encode::audio_codec::AudioCodec::PcmF32
+            }
         }
     }
 }
@@ -51,9 +83,13 @@ pub struct ExportLoudness {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum ExportFormat {
     Video(lumit_media::encode::VideoCodec),
+    VideoIn(super::container::Pair),
     /// A numbered image per frame — `shot.00001.png` beside the chosen path.
     Images(lumit_media::encode::ImageFormat),
+    Still(lumit_media::encode::ImageFormat),
     Audio(AudioFormat),
+    Stems(AudioFormat),
+    Captions(SubtitleFormat),
     Gif,
     /// An animated `.webp`, lossy unless asked otherwise.
     Webp {
@@ -62,13 +98,6 @@ pub enum ExportFormat {
 }
 
 /// What one output format can and cannot carry (docs/06 §7.4).
-///
-/// In plain terms: the export dialog draws every option, but not every option
-/// means anything in every file. A `.png` has no bitrate; an `.mp4` cannot hold
-/// an alpha channel; a `.wav` has no picture to set a depth on. This table says
-/// which is which, in one place, so the dialog and the exporter cannot disagree
-/// — and so a setting that a format cannot honour is refused rather than
-/// quietly ignored.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct FormatCaps {
     pub video: bool,
@@ -86,12 +115,8 @@ pub struct FormatCaps {
     /// The sample widths this format's audio stream can be written at, empty
     /// where it carries no sound at all.
     ///
-    /// AAC lists **sixteen only**, and that is not a claim about AAC's
-    /// precision: a lossy transform codec stores coefficients rather than
-    /// samples, so it has no sample width to set. Asking an `.mp4` or an
-    /// `.m4a` for twenty-four bits is therefore answered honestly — the
-    /// format cannot carry the choice — rather than by accepting the setting
-    /// and writing the same file either way.
+    /// AAC lists **sixteen only**: a lossy transform codec stores coefficients
+    /// rather than samples, so it has no sample width to set.
     pub audio_depths: &'static [AudioDepth],
     /// A video bitrate applies (lossless formats have none to choose).
     pub bit_rate: bool,
@@ -102,11 +127,12 @@ pub struct FormatCaps {
     /// says nothing is read as sRGB and comes back looking wrong. Empty where
     /// the format carries no picture at all.
     pub colour_spaces: &'static [ColourSpace],
-    /// The fastest the file plays, frames a second, or `None` for no limit. A
-    /// GIF counts in hundredths of a second, and browsers play a frame of one
-    /// hundredth as ten, so a GIF goes no faster than 50, two a frame.
+    /// The fastest the file plays, frames a second, or `None` for no limit.
+    /// Browsers hold a frame of a hundredth of a second or less for ten, and a
+    /// GIF counts in hundredths, so it goes no faster than 50, two a frame.
     pub max_fps: Option<u32>,
     pub subtitles: bool,
+    pub any_size: bool,
 }
 
 /// Eight bits only: H.264 and HEVC are written 4:2:0 at eight bits.
@@ -123,6 +149,7 @@ const AAC_DEPTH: &[AudioDepth] = &[AudioDepth::Sixteen];
 /// Opus runs at 48 kHz, the one rate the export offers it.
 const OPUS_RATES: &[u32] = &[48_000];
 const PCM_DEPTHS: &[AudioDepth] = &[AudioDepth::Sixteen, AudioDepth::TwentyFour];
+const WAV_DEPTHS: &[AudioDepth] = &AudioDepth::ALL;
 /// What a still sequence can state. PNG carries cICP and TIFF carries nothing,
 /// and one export writes one kind of file, so the honest common answer is the
 /// space that needs no tag; `a_format_refuses_a_colour_space_it_cannot_state`
@@ -130,23 +157,14 @@ const PCM_DEPTHS: &[AudioDepth] = &[AudioDepth::Sixteen, AudioDepth::TwentyFour]
 const STILL_COLOUR_SPACES: &[ColourSpace] = UNTAGGED_COLOUR_SPACE;
 
 impl ExportFormat {
+    #[must_use]
+    pub fn resumable(self) -> bool {
+        matches!(self, Self::Video(_) | Self::VideoIn(_) | Self::Images(_))
+    }
+
     pub fn caps(self) -> FormatCaps {
         match self {
-            ExportFormat::Video(lumit_media::encode::VideoCodec::QtAnimation) => FormatCaps {
-                video: true,
-                audio: true,
-                alpha: true,
-                alpha_mode: true,
-                gif: false,
-                depths: EIGHT_ONLY,
-                audio_rates: EXPORT_AUDIO_RATES,
-                audio_depths: PCM_DEPTHS,
-                bit_rate: false,
-                metadata: true,
-                colour_spaces: BUILT_IN_COLOUR_SPACES,
-                max_fps: None,
-                subtitles: true,
-            },
+            ExportFormat::VideoIn(pair) => pair.caps(),
             ExportFormat::Video(lumit_media::encode::VideoCodec::Vp9) => FormatCaps {
                 video: true,
                 audio: true,
@@ -161,14 +179,19 @@ impl ExportFormat {
                 colour_spaces: BUILT_IN_COLOUR_SPACES,
                 max_fps: None,
                 subtitles: false,
+                any_size: false,
             },
-            ExportFormat::Video(c) if c.is_prores() => FormatCaps {
+            ExportFormat::Video(c) if c.intra() => FormatCaps {
                 video: true,
                 audio: true,
                 alpha: c.has_alpha(),
                 alpha_mode: c.has_alpha(),
                 gif: false,
-                depths: EIGHT_OR_SIXTEEN,
+                depths: if c.is_prores() {
+                    EIGHT_OR_SIXTEEN
+                } else {
+                    EIGHT_ONLY
+                },
                 audio_rates: EXPORT_AUDIO_RATES,
                 audio_depths: PCM_DEPTHS,
                 bit_rate: false,
@@ -176,6 +199,7 @@ impl ExportFormat {
                 colour_spaces: BUILT_IN_COLOUR_SPACES,
                 max_fps: None,
                 subtitles: true,
+                any_size: c.any_size(),
             },
             ExportFormat::Video(_) => FormatCaps {
                 video: true,
@@ -191,11 +215,12 @@ impl ExportFormat {
                 colour_spaces: BUILT_IN_COLOUR_SPACES,
                 max_fps: None,
                 subtitles: true,
+                any_size: false,
             },
             // Stills: lossless RGBA, either depth, no sound and no bitrate.
             // The image2 muxer writes one file per frame and has nowhere to
             // put container metadata.
-            ExportFormat::Images(f) => FormatCaps {
+            ExportFormat::Images(f) | ExportFormat::Still(f) => FormatCaps {
                 video: true,
                 audio: false,
                 alpha: true,
@@ -213,6 +238,7 @@ impl ExportFormat {
                 colour_spaces: STILL_COLOUR_SPACES,
                 max_fps: None,
                 subtitles: false,
+                any_size: true,
             },
             // A GIF is eight-bit sRGB with no sound, no bitrate and no tags.
             // Its alpha is one bit, but it is still alpha.
@@ -230,13 +256,22 @@ impl ExportFormat {
                 colour_spaces: UNTAGGED_COLOUR_SPACE,
                 max_fps: Some(50),
                 subtitles: false,
+                any_size: true,
             },
             ExportFormat::Webp { .. } => FormatCaps {
                 gif: false,
-                max_fps: None,
+                max_fps: Some(60),
                 ..ExportFormat::Gif.caps()
             },
-            ExportFormat::Audio(f) => FormatCaps {
+            ExportFormat::Captions(_) => FormatCaps {
+                audio: false,
+                audio_rates: &[],
+                audio_depths: &[],
+                bit_rate: false,
+                metadata: false,
+                ..ExportFormat::Audio(AudioFormat::Wav).caps()
+            },
+            ExportFormat::Audio(f) | ExportFormat::Stems(f) => FormatCaps {
                 video: false,
                 audio: true,
                 alpha: false,
@@ -246,22 +281,46 @@ impl ExportFormat {
                 audio_rates: EXPORT_AUDIO_RATES,
                 audio_depths: match f {
                     AudioFormat::M4a => AAC_DEPTH,
-                    AudioFormat::Wav => PCM_DEPTHS,
+                    AudioFormat::Wav => WAV_DEPTHS,
                 },
                 bit_rate: f == AudioFormat::M4a,
                 metadata: true,
                 colour_spaces: &[],
                 max_fps: None,
                 subtitles: false,
+                any_size: false,
             },
+        }
+    }
+
+    pub fn in_this_build(self) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        return true;
+        #[cfg(not(target_arch = "wasm32"))]
+        match self {
+            ExportFormat::Video(codec) => codec.in_this_build(),
+            ExportFormat::VideoIn(pair) => pair.parts().0.in_this_build(),
+            ExportFormat::Webp { .. } => lumit_media::encode::webp::in_this_build(),
+            _ => true,
+        }
+    }
+
+    pub fn usual_alpha(self) -> AlphaMode {
+        match self {
+            ExportFormat::Images(ImageFormat::Exr) | ExportFormat::Still(ImageFormat::Exr) => {
+                AlphaMode::Premultiplied
+            }
+            _ => AlphaMode::Straight,
         }
     }
 
     pub fn extension(self) -> &'static str {
         match self {
             ExportFormat::Video(c) => c.extension(),
-            ExportFormat::Images(f) => f.extension(),
-            ExportFormat::Audio(f) => f.extension(),
+            ExportFormat::VideoIn(pair) => pair.extension(),
+            ExportFormat::Images(f) | ExportFormat::Still(f) => f.extension(),
+            ExportFormat::Audio(f) | ExportFormat::Stems(f) => f.extension(),
+            ExportFormat::Captions(f) => f.extension(),
             ExportFormat::Gif => "gif",
             ExportFormat::Webp { .. } => "webp",
         }
@@ -269,14 +328,28 @@ impl ExportFormat {
 
     /// The codec this format's sound is written with: PCM beside ProRes, as
     /// an editor expects of a master, and AAC beside H.264 and HEVC.
-    pub fn audio_codec(self, depth: AudioDepth) -> lumit_media::encode::AudioCodec {
+    pub fn audio_codec(self, depth: AudioDepth) -> lumit_media::encode::audio_codec::AudioCodec {
         match self {
+            ExportFormat::VideoIn(pair) => pair.audio_codec(depth),
             ExportFormat::Video(lumit_media::encode::VideoCodec::Vp9) => {
-                lumit_media::encode::AudioCodec::Opus
+                lumit_media::encode::audio_codec::AudioCodec::Opus
             }
             ExportFormat::Video(c) if c.intra() => AudioFormat::Wav.codec(depth),
-            ExportFormat::Audio(f) => f.codec(depth),
-            _ => lumit_media::encode::AudioCodec::Aac,
+            ExportFormat::Audio(f) | ExportFormat::Stems(f) => f.codec(depth),
+            _ => lumit_media::encode::audio_codec::AudioCodec::Aac,
+        }
+    }
+}
+
+pub(super) fn sound_rate(spec: &super::ExportSpec) -> f64 {
+    let depths = spec.format.caps().audio_depths;
+    match depths.len() {
+        _ if !spec.include_audio => 0.0,
+        0 => 0.0,
+        1 => spec.audio_bit_rate as f64,
+        _ => {
+            let sample = spec.audio_depth.bits() * u32::from(spec.audio_layout.channels());
+            f64::from(spec.audio_rate) * f64::from(sample)
         }
     }
 }

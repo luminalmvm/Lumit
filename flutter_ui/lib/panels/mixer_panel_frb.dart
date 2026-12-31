@@ -1,12 +1,3 @@
-// The Mixer panel (docs/09 §3.1): one strip per sounding layer of the
-// fronted comp, in layer order, then the buses on a raised ground, and the
-// Master strip at the right-hand edge.
-//
-// A strip is drawn in `mixer_strip.dart`, its rack in `mixer_rack.dart`, the
-// Master in `mixer_master.dart` and the small controls in `mixer_meter.dart`.
-// This file lays out the desk, keeps every strip's sections level, answers
-// the desk's own right-click and the Mixer's keys.
-//
 // **The meters run off the feed.** One [AudioMeterFeed] polls the engine's
 // tap and the meter painters listen to its frame directly, each inside its own
 // RepaintBoundary: a tick repaints the bars and rebuilds no widget at all,
@@ -23,6 +14,7 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart' show BridgeKeyContext;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/routes.dart' show BridgeSidechainAssignment;
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
@@ -33,7 +25,7 @@ import '../shell/number_dialog_frb.dart';
 import '../state/app_state.dart';
 import '../state/comp_time.dart';
 import '../state/dock.dart' show Panel;
-import '../state/source_asks.dart';
+import '../state/keymap.dart' show claimWheel;
 import '../state/ui_state.dart';
 import '../theme/motion.dart';
 import '../theme/theme.dart';
@@ -142,17 +134,18 @@ List<Widget> mixValueRows({
   double reset = 0,
   String? suffix,
   List<(String, double)> sides = const [],
-  bool tickColumn = false,
 }) {
-  final tick = tickColumn ? false : null;
   final value = scalar is BridgeScalar_Static
       ? scalar.field0
       : sampledScalar(scalar, timeOfFrame(comp, frame));
   final keyed = scalar is BridgeScalar_Keyframed &&
       scalar.field0.any((k) => comp.frameAtTime(time: k.time) == frame);
-  void put(double v) {
+  final driven = scalar is BridgeScalar_Expression;
+  void put(double v, {bool resets = false}) {
     try {
-      write(scalarWithValueAt(scalar, v, comp, frame));
+      write(driven && resets
+          ? BridgeScalar.static_(v)
+          : scalarWithValueAt(scalar, v, comp, frame));
     } catch (_) {
       return;
     }
@@ -162,15 +155,17 @@ List<Widget> mixValueRows({
   return [
     MenuRow(
       key: const ValueKey<String>('mixer-value-reset'),
-      enabled: value != reset,
+      enabled: driven || value != reset,
       onPressed: () {
         close();
-        put(reset);
+        put(reset, resets: true);
       },
-      child: MenuLabel(resetLabel, enabled: value != reset, ticked: tick),
+      child: MenuLabel(resetLabel,
+          enabled: driven || value != reset),
     ),
     MenuRow(
       key: const ValueKey<String>('mixer-value-ask'),
+      enabled: !driven,
       onPressed: () async {
         close();
         final typed = await askNumberFrb(
@@ -183,18 +178,19 @@ List<Widget> mixValueRows({
             suffix: suffix);
         if (typed != null && context.mounted) put(typed);
       },
-      child: MenuLabel(askLabel, ticked: tick),
+      child: MenuLabel(askLabel, enabled: !driven),
     ),
     for (final (label, side) in sides)
       MenuRow(
         key: ValueKey<String>('mixer-value-side-$side'),
+        enabled: !driven,
         onPressed: () {
           close();
           put(side);
         },
-        child: MenuLabel(label, ticked: tick),
+        child: MenuLabel(label, enabled: !driven),
       ),
-    if (scalar is! BridgeScalar_Expression) ...[
+    if (!driven) ...[
       const MenuDivider(),
       MenuRow(
         key: const ValueKey<String>('mixer-value-key'),
@@ -207,8 +203,7 @@ List<Widget> mixValueRows({
           }
           onChanged();
         },
-        child: MenuLabel(keyed ? l10n.tipRemoveKeyframe : l10n.tipAddKeyframe,
-            ticked: tick),
+        child: MenuLabel(keyed ? l10n.tipRemoveKeyframe : l10n.tipAddKeyframe),
       ),
     ],
   ];
@@ -235,22 +230,21 @@ class MixerPanelFrb extends StatefulWidget {
 }
 
 class _MixerPanelFrbState extends State<MixerPanelFrb> {
-  late final AudioMeterFeed _feed = widget.feed ?? AudioMeterFeed();
+  late final AudioMeterFeed _feed;
+  VoidCallback? _detachFeed;
   late final LumitUiState _ui =
       Provider.of<LumitUiState>(context, listen: false);
-
-  /// Which layers can make a sound, probed once per layer and remembered,
-  /// asked exactly as the Timeline asks it.
-  final Map<String, bool> _hasAudio = {};
-  final SourceAsks _asks = SourceAsks();
 
   /// The layers the panel was opened on, and those added since. A strip for
   /// one added since comes up into its place; the desk the panel opened on is
   /// simply there.
   Set<String>? _opening;
+  UuidValue? _openingIn;
   final Set<String> _added = {};
 
   List<BridgeLayerEntry> _desk = const [];
+  int _soundingCount = 0;
+  Map<UuidValue, String> _sidechains = const {};
   double _width = _stripWidth;
 
   final ScrollController _strips = ScrollController();
@@ -258,15 +252,25 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
   @override
   void initState() {
     super.initState();
+    _ui.model.addListener(_refreshSidechains);
+    _ui.selectedLayers.addListener(_followSelection);
+    _refreshSidechains();
     if (widget.feed == null) {
       meterPeakHoldSeconds = _ui.workspace.interface.peakHoldSeconds;
-      _feed.start(
+      final (feed, detach) = AudioMeterFeed.attach(
+          _ui,
           wake: Listenable.merge([_ui.playing, _ui.playheadFrame]),
-          playing: _ui.playing);
+          playing: _ui.playing,
+          follow: true);
+      _feed = feed;
+      _detachFeed = detach;
+    } else {
+      _feed = widget.feed!;
     }
+    final ui = _ui;
     _feed.readPass = () {
       try {
-        return _ui.selectedComp?.automationPass() ?? const [];
+        return ui.selectedComp?.automationPass() ?? const [];
       } catch (_) {
         return const [];
       }
@@ -276,8 +280,10 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
 
   @override
   void dispose() {
+    _ui.model.removeListener(_refreshSidechains);
+    _ui.selectedLayers.removeListener(_followSelection);
     HardwareKeyboard.instance.removeHandler(_onKey);
-    if (widget.feed == null) _feed.dispose();
+    _detachFeed?.call();
     _strips.dispose();
     super.dispose();
   }
@@ -290,25 +296,25 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
   /// A plain wheel turn carries the strips sideways: the list only runs one
   /// way, so there is nothing else for it to mean.
   void _wheel(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent || !_strips.hasClients) return;
-    final by =
-        event.scrollDelta.dx != 0 ? event.scrollDelta.dx : event.scrollDelta.dy;
-    final p = _strips.position;
-    _strips.jumpTo((p.pixels + by).clamp(0.0, p.maxScrollExtent));
+    if (!_strips.hasClients || _strips.position.maxScrollExtent <= 0) return;
+    claimWheel(event, (event) {
+      final by = event.scrollDelta.dx != 0
+          ? event.scrollDelta.dx
+          : event.scrollDelta.dy;
+      final p = _strips.position;
+      _strips.jumpTo((p.pixels + by).clamp(0.0, p.maxScrollExtent));
+    });
   }
 
-  /// Fill in any missing has-audio answers, off the build (the probe opens
-  /// files). Claiming the slot first keeps a rebuild mid-probe from asking
-  /// twice.
-  void _refreshAudio(List<BridgeLayerEntry> layers) {
-    for (final entry in layers) {
-      final id = entry.layer.internallayerId.toString();
-      if (!_asks.due(context, entry, settled: _hasAudio[id] ?? false)) continue;
-      _hasAudio.putIfAbsent(id, () => false);
-      entry.layer.hasAudio().then((has) {
-        if (!mounted || _hasAudio[id] == has) return;
-        setState(() => _hasAudio[id] = has);
-      });
+  void _refreshSidechains() {
+    final comp = _ui.selectedComp;
+    try {
+      _sidechains = {
+        for (final route in comp?.audioSidechains() ?? <BridgeSidechainAssignment>[])
+          route.effect: route.source,
+      };
+    } catch (_) {
+      _sidechains = const {};
     }
   }
 
@@ -316,10 +322,25 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
     final at = _desk.indexWhere((e) => e.layer.internallayerId == id);
     if (at < 0) return;
     _ui.setSelection([_desk[at].layer]);
+    _reveal(at);
+  }
+
+  void _followSelection() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final selected = _ui.selectedLayers.value.firstOrNull;
+      if (selected == null) return;
+      final at = _desk.indexWhere((entry) => entry.layer == selected);
+      if (at >= 0) _reveal(at);
+    });
+  }
+
+  void _reveal(int at) {
     if (!_strips.hasClients) return;
     final p = _strips.position;
-    final left = at * _width;
-    final right = left + _width + _busGap;
+    final left = at * _width +
+        (_soundingCount > 0 && at >= _soundingCount ? _busGap : 0);
+    final right = left + _width;
     if (left < p.pixels) {
       _strips.jumpTo(left.clamp(0.0, p.maxScrollExtent));
     } else if (right > p.pixels + p.viewportDimension) {
@@ -376,7 +397,7 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
     ];
     final raised = [
       for (final e in desk)
-        if (levelMoved(e.info.volumeDb, comp, ui.playheadFrame.value)) e,
+        if (levelMoved(e.info.volumeDb, onClock(comp, e.layer), ui.playheadFrame.value)) e,
     ];
     final modes = {for (final e in desk) e.info.automationMode};
 
@@ -423,8 +444,8 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
                   app,
                   raised,
                   (e) => e.layer.setVolumeDb(
-                      value: scalarWithValueAt(
-                          e.info.volumeDb, 0, comp, ui.playheadFrame.value)));
+                      value: levelReset(
+                          e.info.volumeDb, onClock(comp, e.layer), ui.playheadFrame.value)));
               _changed();
             },
             child: MenuLabel(l10n.mixerResetFaders, enabled: raised.isNotEmpty),
@@ -459,7 +480,7 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
           {bool chords = true}) =>
       [
         for (final (action, label) in [
-          ('layer.new.audio', l10n.insertAudioLayer),
+          ('layer.new.audio', l10n.cutInsertAudioTrack),
           ('layer.new.bus', l10n.insertBus),
         ])
           MenuRow(
@@ -489,23 +510,27 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
       builder: (context, _) {
         final t = ThemeScope.of(context).theme;
         final layers = ui.model.heldLayers;
-        _refreshAudio(layers);
         final ids = {
           for (final entry in layers) entry.layer.internallayerId.toString(),
         };
+        if (_openingIn != comp.internalid) {
+          _openingIn = comp.internalid;
+          _opening = null;
+          _added.clear();
+        }
         final opening = _opening ??= ids;
         _added.addAll(ids.difference(opening));
         final sounding = [
           for (final entry in layers)
-            if (entry.info.kind != BridgeLayerKind.bus &&
-                (_hasAudio[entry.layer.internallayerId.toString()] ?? false))
-              entry,
+            if (entry.info.kind != BridgeLayerKind.bus && ui.model.media.hasAudio(entry))
+            entry,
         ];
         final buses = [
           for (final entry in layers)
             if (entry.info.kind == BridgeLayerKind.bus) entry,
         ];
         final desk = _desk = [...sounding, ...buses];
+        _soundingCount = sounding.length;
         return LayoutBuilder(
           builder: (context, box) {
             final height = math.max(box.maxHeight, _deskFloor);
@@ -537,7 +562,7 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
               ],
             );
             return Container(
-              color: t.surface0,
+              color: t.m.sunk,
               child: box.maxHeight >= _deskFloor
                   ? row
                   : ClipRect(
@@ -586,6 +611,7 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
       onChanged: _changed,
       showBus: _show,
       positions: _feed.positions,
+      sidechains: _sidechains,
     );
     Widget strip(BridgeLayerEntry entry, double width) {
       final id = entry.layer.internallayerId;
@@ -595,7 +621,6 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
         rise: reveal.revealRise,
         child: MixerStrip(
           key: ValueKey('strip-$id'),
-          comp: comp,
           entry: entry,
           desk: desk,
           width: width,
@@ -619,7 +644,6 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
                 _width = _stripWidthIn(box.maxWidth - gap, desk.length);
             return HouseScrollbar(
               controller: _strips,
-              crossAxisMargin: 2,
               thumbVisibility: width * desk.length + gap > box.maxWidth + 0.5,
               child: EdgeFade(
                 reach: _fadeReach,
@@ -633,7 +657,7 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
                       Container(
                         width: gap,
                         decoration: BoxDecoration(
-                          border: Border(right: BorderSide(color: t.hairline)),
+                          border: Border(right: BorderSide(color: t.m.line, width: t.m.edge)),
                         ),
                       ),
                     for (final entry in desk.skip(layerCount))

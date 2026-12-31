@@ -2,9 +2,7 @@
 // about them, the Viewer's matte view, the solvers and window tracking.
 //
 // The Grade panel and the panels beside it ask through this one class, so
-// each call has one place where it meets the bridge. A call whose engine side
-// isn't in this build says so through its `ready` flag, and the control that
-// needs it stands down rather than doing nothing when pressed.
+// each call has one place where it meets the bridge.
 
 import 'dart:ui' show Offset;
 
@@ -13,6 +11,8 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/grade_matte.dart';
 import 'package:lumit_flutter/src/rust/api/grade_solve.dart';
 import 'package:lumit_flutter/src/rust/api/grade_track.dart';
+import 'package:lumit_flutter/src/rust/api/track.dart'
+    show BridgeTrackStage;
 import 'package:uuid/uuid.dart';
 
 import 'grade_target.dart';
@@ -32,8 +32,12 @@ class GradeTrackProgress {
   final int done, total;
 
   final int? lostAt;
+  final bool failed;
   const GradeTrackProgress(
-      {required this.done, required this.total, this.lostAt});
+      {required this.done,
+      required this.total,
+      this.lostAt,
+      this.failed = false});
 }
 
 /// What Match chart found: the rows to write, and the average colour error
@@ -98,8 +102,6 @@ class GradeEngine {
       ? shot.layer.getEffects()
       : shot.layer.getClipEffects(clip: shot.clip!, onCompClock: true);
 
-  bool get matteReady => true;
-
   /// Show [node]'s key on [shot] in Viewer view [view] as [mode] says,
   /// Highlight over [backdrop], or the picture again with [GradeMatte.off].
   /// Preview only: nothing is written. The caller asks for the frame again
@@ -130,8 +132,6 @@ class GradeEngine {
     } catch (_) {
     }
   }
-
-  bool get solversReady => true;
 
   /// Neutralise the cast at comp [frame] and set the black and white points:
   /// temperature, tint, lift and gain.
@@ -252,33 +252,30 @@ class GradeEngine {
   static GradeRows _rows(List<BridgeSolvedRow> rows) =>
       {for (final r in rows) r.id: r.value};
 
-  bool get trackingReady => true;
-
   static UuidValue? _tracking;
 
   /// Track window [slot] (1 to 4) of [node] from comp [frame] to the end of
-  /// the shot, or with [oneFrame] a frame at a time, keying its centre, size
-  /// and angle as one undo step. The stream ends when the track does.
+  /// the shot, keying its centre, size and angle as one undo step. The stream
+  /// ends when the track does.
   Stream<GradeTrackProgress> trackWindow(
-      CompositionReference comp,
       GradeShot shot,
       UuidValue node,
       int slot,
       int frame,
-      GradeTrackDirection direction,
-      {bool oneFrame = false}) {
+      GradeTrackDirection direction) {
     _tracking = node;
-    final run = switch ((direction, oneFrame)) {
-      (GradeTrackDirection.forward, false) => BridgeTrackRun.forwards,
-      (GradeTrackDirection.backward, false) => BridgeTrackRun.backwards,
-      (GradeTrackDirection.forward, true) => BridgeTrackRun.nextFrame,
-      (GradeTrackDirection.backward, true) => BridgeTrackRun.previousFrame,
+    final run = switch (direction) {
+      GradeTrackDirection.forward => BridgeTrackRun.forwards,
+      GradeTrackDirection.backward => BridgeTrackRun.backwards,
     };
     return shot.layer
         .trackGradeWindow(
             clip: shot.clip, effect: node, slot: slot, frame: frame, run: run)
         .map((s) => GradeTrackProgress(
-            done: s.done, total: s.total, lostAt: s.lost));
+            done: s.done,
+            total: s.total,
+            lostAt: s.lost,
+            failed: s.stage == BridgeTrackStage.failed));
   }
 
   /// Stop the track in hand. The frames done so far are kept.

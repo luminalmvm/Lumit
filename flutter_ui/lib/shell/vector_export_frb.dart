@@ -23,6 +23,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/shell.dart' show revealInFolder;
 import 'package:lumit_flutter/src/rust/api/state.dart' show ScopedChange;
@@ -43,6 +44,7 @@ import '../widgets/controls.dart';
 import '../widgets/lottie_player.dart';
 import '../widgets/web_player.dart'
     if (dart.library.js_interop) '../widgets/web_player_web.dart';
+import 'comp_settings_frb.dart' show RateField, rateText;
 import 'dialog_frame.dart';
 import 'export_queue_frb.dart' show fileSize;
 import 'review_link_parts.dart' show reviewRowMenu;
@@ -121,6 +123,8 @@ class _VectorWindowState extends State<_VectorWindow>
   /// The one window up, so opening again switches it rather than stacking.
   static _VectorWindowState? _open;
 
+  ProjectReference? _project;
+
   late CompositionReference _comp;
   late BridgeCompSettings _compSettings;
   bool _hasWorkArea = false;
@@ -135,6 +139,7 @@ class _VectorWindowState extends State<_VectorWindow>
   /// The path was typed or browsed here, so a format change keeps it and
   /// swaps the extension rather than asking the engine for a fresh one.
   bool _pathOwn = false;
+  final Set<String> _mine = {};
   final TextEditingController _pathField = TextEditingController();
 
   /// The last export that came back whole, and what the newest ask said when
@@ -189,6 +194,9 @@ class _VectorWindowState extends State<_VectorWindow>
   /// `setState` for the part files, whose extensions cannot call it.
   void _redraw(VoidCallback change) => setState(change);
 
+  late final VoidCallback _playheadMoved = _onPlayhead;
+  late final VoidCallback _shellPlaying = _onShellPlaying;
+
   /// The window's own keyboard. A control's node, so the shell's shortcuts
   /// stand down while it is held, as they do for any focused control; a
   /// click beside the window gives it up, and a click in it takes it back.
@@ -210,17 +218,18 @@ class _VectorWindowState extends State<_VectorWindow>
         });
       }
     });
+    _project = widget.app.project;
     _changes = widget.app.onChange.listen(_changed);
-    widget.ui.playheadFrame.addListener(_onPlayhead);
-    widget.ui.playing.addListener(_onShellPlaying);
+    widget.ui.playheadFrame.addListener(_playheadMoved);
+    widget.ui.playing.addListener(_shellPlaying);
     _bind(widget.comp);
   }
 
   @override
   void dispose() {
     if (identical(_open, this)) _open = null;
-    widget.ui.playheadFrame.removeListener(_onPlayhead);
-    widget.ui.playing.removeListener(_onShellPlaying);
+    widget.ui.playheadFrame.removeListener(_playheadMoved);
+    widget.ui.playing.removeListener(_shellPlaying);
     _changes?.cancel();
     _debounce?.cancel();
     _clock.dispose();
@@ -242,11 +251,8 @@ class _VectorWindowState extends State<_VectorWindow>
     if (!_hasWorkArea && _settings.workArea) {
       _settings = _copy(_settings, workArea: false);
     }
-    // A rate or quality the controls don't offer becomes the one they show,
+    // A quality the controls don't offer becomes the one they show,
     // so the export uses what the window says.
-    if (!_rates.contains((_settings.fpsNum, _settings.fpsDen))) {
-      _settings = _copy(_settings, fpsNum: 0, fpsDen: 0);
-    }
     if (!_qualities.contains(_settings.imageQuality)) {
       _settings = _copy(_settings, imageQuality: 0);
     }
@@ -285,7 +291,7 @@ class _VectorWindowState extends State<_VectorWindow>
       for (final item in items) {
         if (item case ItemReference_Composition(:final field0)) {
           final graph = _nodeGraphs[field0.internalid] ??=
-              field0.getModel().isNodeGraph;
+              field0.isNodeGraph();
           rows.add(_CompRow(field0, item.name(), graph));
         } else if (item case ItemReference_Folder(:final field0)) {
           walk(field0.getChildren());
@@ -312,8 +318,20 @@ class _VectorWindowState extends State<_VectorWindow>
 
   void _changed(ScopedChange change) {
     if (!mounted) return;
+    if (!identical(widget.app.project, _project)) {
+      _changes?.cancel();
+      _debounce?.cancel();
+      widget.onClose();
+      return;
+    }
     if (change.items) {
       setState(_readComps);
+      if (!_comps.any((r) => r.comp.internalid == _comp.internalid)) {
+        _changes?.cancel();
+        _debounce?.cancel();
+        widget.onClose();
+        return;
+      }
     }
     final layer = change.layer;
     final item = change.item;
@@ -399,9 +417,16 @@ class _VectorWindowState extends State<_VectorWindow>
 
   void _setPath(String text) {
     final typed = text.trim();
+    final ending = '.${_endings[_settings.format]!}';
+    final named = typed.isEmpty || typed.toLowerCase().endsWith(ending)
+        ? typed
+        : _endings.values.any((e) => typed.toLowerCase().endsWith('.$e'))
+            ? _withExtension(typed, ending.substring(1))
+            : '$typed$ending';
+    if (named != typed) _pathField.text = named;
     setState(() {
-      _path = typed.isEmpty ? null : typed;
-      _pathOwn = typed.isNotEmpty;
+      _path = named.isEmpty ? null : named;
+      _pathOwn = named.isNotEmpty;
       _writeError = null;
     });
   }
@@ -422,6 +447,7 @@ class _VectorWindowState extends State<_VectorWindow>
     setState(() {
       _path = picked;
       _pathOwn = true;
+      _mine.add(picked);
       _pathField.text = picked;
     });
     return picked;
@@ -430,6 +456,7 @@ class _VectorWindowState extends State<_VectorWindow>
   bool get _canExport => _preview != null && _error == null;
 
   Future<void> _export() async {
+    takeTyping(context);
     final path = _path ??
         (kIsWeb
             ? '${_fileName(_compName)}.${_endings[_settings.format]}'
@@ -437,12 +464,44 @@ class _VectorWindowState extends State<_VectorWindow>
     if (path == null || !mounted) return;
     final written = <String>[];
     final taken = {path.toLowerCase()};
+    final jobs = [
+      (_comp, path),
+      for (final row in _comps)
+        if (_ticked.contains(row.comp.internalid))
+          (row.comp, _pathFor(row, path, taken)),
+    ];
+    final there = {
+      if (!kIsWeb)
+        for (final (_, to) in jobs)
+          if (!_mine.contains(to) && File(to).existsSync()) to,
+    };
+    var keepBoth = false;
+    if (there.isNotEmpty) {
+      final keep = await askLumitChoice<bool>(
+        context: context,
+        title: l10n.exportOverwriteTitle,
+        question: there.length == 1
+            ? l10n.exportOverwriteQuestion(
+                there.first.split(RegExp(r'[/\\]')).last)
+            : l10n.exportPickTaken(there.length),
+        answers: [
+          (l10n.exportOverwrite, false),
+          (l10n.exportKeepBoth, true),
+        ],
+      );
+      if (keep == null || !mounted) return;
+      keepBoth = keep;
+    }
     try {
-      written.addAll(await _comp.vectorExport(settings: _settings, path: path));
-      for (final row in _comps) {
-        if (!_ticked.contains(row.comp.internalid)) continue;
-        written.addAll(await row.comp.vectorExport(
-            settings: _settings, path: _pathFor(row, path, taken)));
+      for (final (comp, want) in jobs) {
+        final to =
+            keepBoth && there.contains(want) ? _freePath(want, taken) : want;
+        written.addAll(await comp.vectorExport(settings: _settings, path: to));
+        _mine.add(to);
+        if (to != want && mounted && comp.internalid == _comp.internalid) {
+          setState(() => _path = to);
+          _pathField.text = to;
+        }
       }
     } catch (_) {
       if (mounted) setState(() => _writeError = l10n.workspaceFileUnwritable);
@@ -456,15 +515,25 @@ class _VectorWindowState extends State<_VectorWindow>
     }
     if (!mounted) return;
     setState(() => _writeError = null);
-    final slash = path.lastIndexOf(RegExp(r'[/\\]'));
-    final files = 1 + _ticked.length;
+    final files = jobs.length;
     widget.app.postNotice(
       files == 1
-          ? l10n.vectorExported(path.substring(slash + 1))
+          ? l10n.vectorExported(
+              written.first.split(RegExp(r'[/\\]')).last)
           : l10n.vectorExportedMany(files),
       action: kIsWeb ? null : l10n.projectShowInFolder,
       onTap: kIsWeb ? null : () => revealInFolder(path: written.first),
     );
+  }
+
+  static String _freePath(String path, Set<String> taken) {
+    final name = path.lastIndexOf(RegExp(r'[/\\]')) + 1;
+    var dot = path.lastIndexOf('.');
+    if (dot <= name) dot = path.length;
+    for (var n = 2;; n++) {
+      final to = '${path.substring(0, dot)}_$n${path.substring(dot)}';
+      if (!File(to).existsSync() && taken.add(to.toLowerCase())) return to;
+    }
   }
 
   /// Where a ticked comp's file goes: in the first file's folder, named after
@@ -578,7 +647,7 @@ class _VectorWindowState extends State<_VectorWindow>
     final p = _preview;
     if (p == null) return '';
     return l10n.vectorFacts(_busy ? '–' : fileSize(p.size), p.frames,
-        _fpsText(p.fps), p.width, p.height);
+        rateText(p.fps), p.width, p.height);
   }
 
   Widget _compPicker(BuildContext context, LumitTheme t) => Align(
@@ -767,7 +836,7 @@ class _VectorWindowState extends State<_VectorWindow>
                   ),
                 ]),
               ),
-              _row(t, l10n.frameRate, _rateDropdown(t)),
+              _row(t, l10n.frameRate, _rateBox(t)),
               _row(
                 t,
                 l10n.exportSpan,
@@ -826,27 +895,33 @@ class _VectorWindowState extends State<_VectorWindow>
         ),
       );
 
-  List<(int, int)> get _rates {
+  Widget _rateBox(LumitTheme t) {
     final own = (_compSettings.fpsNum, _compSettings.fpsDen);
-    const usual = [(24, 1), (25, 1), (30, 1), (50, 1), (60, 1)];
-    return [(0, 0), ...usual, if (!usual.contains(own)) own];
-  }
-
-  Widget _rateDropdown(LumitTheme t) {
-    final own = (_compSettings.fpsNum, _compSettings.fpsDen);
-    final options = _rates;
-    var value = (_settings.fpsNum, _settings.fpsDen);
-    if (!options.contains(value)) value = (0, 0);
-    return dialogDropdown<(int, int)>(
-      t,
-      id: 'vector-rate',
-      value: value,
-      options: options,
-      label: (r) => r == (0, 0)
-          ? l10n.vectorRateComposition(_fpsText(own.$1 / own.$2))
-          : _fpsText(r.$1 / r.$2),
-      onChanged: (r) => _edit(_copy(_settings, fpsNum: r.$1, fpsDen: r.$2)),
-    );
+    final follows = _settings.fpsNum == 0;
+    return Row(children: [
+      Expanded(
+        child: SizedBox(
+          height: dialogControlHeight,
+          child: RateField(
+            key: const ValueKey('vector-rate'),
+            rate: follows ? own : (_settings.fpsNum, _settings.fpsDen),
+            word: ValueChoice.word(
+              l10n.sourceTextRateComp,
+              value: own.$1 / own.$2,
+              chosen: follows,
+              onPicked: () => _edit(_copy(_settings, fpsNum: 0, fpsDen: 0)),
+            ),
+            onChanged: (rate) =>
+                _edit(_copy(_settings, fpsNum: rate.$1, fpsDen: rate.$2)),
+            onSubmitted: () {
+              if (_canExport) unawaited(_export());
+            },
+          ),
+        ),
+      ),
+      const SizedBox(width: 6),
+      Text(l10n.unitFps, style: dialogMono(t)),
+    ]);
   }
 
   Widget _playersMenu(BuildContext context, LumitTheme t) {
@@ -927,9 +1002,6 @@ String _formatName(String format) => switch (format) {
       'svg' => l10n.vectorFormatSvg,
       _ => l10n.vectorFormatLottie,
     };
-
-String _fpsText(double fps) =>
-    fps == fps.roundToDouble() ? fps.round().toString() : fps.toStringAsFixed(2);
 
 String _withExtension(String path, String ext) {
   final slash = path.lastIndexOf(RegExp(r'[/\\]'));

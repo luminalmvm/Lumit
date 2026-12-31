@@ -17,7 +17,8 @@
 //! | 286 | pattern line spacing in mm, line width share, pattern strength, pattern radius in mm |
 
 use super::{Hologram, RAINBOW, STEREOGRAM};
-use crate::fx::effects::holographic_foil::{motion::Motion, pack, HolographicFoil, BLOCKS};
+use crate::fx::effects::holographic_foil::pack::{self, put, Blocks};
+use crate::fx::effects::holographic_foil::{motion::Motion, HolographicFoil};
 use crate::fx::params::Params;
 use crate::fx::registry::EffectMetadata;
 
@@ -31,14 +32,6 @@ const PATTERN: usize = 286;
 
 /// Line spacings across a pattern's width.
 const LINES_ACROSS: f64 = 48.0;
-
-type Blocks = [[f32; 4]; BLOCKS];
-
-fn put(b: &mut Blocks, row: usize, v: [f64; 4]) {
-    if let Some(r) = b.get_mut(row) {
-        *r = v.map(|x| x as f32);
-    }
-}
 
 /// The foil whose packing gives the film's shared rows. Its grating is the
 /// film's line patterns: shallow grooves at Pitch, a little fan and no dye.
@@ -107,10 +100,6 @@ pub(super) fn foil_of(h: &Hologram) -> HolographicFoil {
         relief_scale: h.relief_scale,
         relief_on: h.relief_on,
         relief_invert: h.relief_invert,
-        bevel_width: 1.5,
-        bevel_height: 0.0,
-        bevel_profile: 0,
-        bevel_softness: 0.0,
         waviness: h.waviness,
         orange_peel: h.orange_peel,
         lines: h.lines,
@@ -133,8 +122,15 @@ pub(super) fn foil_of(h: &Hologram) -> HolographicFoil {
 
 /// The rows for `h` on a `w` by `hh` raster, posed as `m` says, `foil` being
 /// `foil_of(h)`.
-pub(super) fn blocks(h: &Hologram, foil: &HolographicFoil, w: u32, hh: u32, m: &Motion) -> Blocks {
-    let mut b = pack::blocks(foil, w, hh, m);
+pub(super) fn blocks(
+    h: &Hologram,
+    foil: &HolographicFoil,
+    w: u32,
+    hh: u32,
+    frame: [f32; 2],
+    m: &Motion,
+) -> Blocks {
+    let mut b = pack::blocks(foil, w, hh, frame, m);
     let rainbow = h.hologram_type == RAINBOW;
     put(
         &mut b,

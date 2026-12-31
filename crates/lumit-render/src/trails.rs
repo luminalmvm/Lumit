@@ -30,8 +30,28 @@ use lumit_gpu::GpuContext;
 use crate::draw::{CompLayerDraw, DofInputDraw, LayerInputDraw};
 use crate::fxops::CachedTex;
 use crate::gpufx::AuxSlot;
+use crate::sim::state_name;
 
 type Tex = wgpu::Texture;
+
+pub(crate) fn on_own_clock(
+    doc: &Arc<lumit_core::model::Document>,
+    comp: &lumit_core::model::Composition,
+    layer: &lumit_core::model::Layer,
+    e: &lumit_core::model::EffectInstance,
+    clone: (u32, u32),
+    inset: [f32; 2],
+) -> (Trails, f64) {
+    let worn = lumit_core::planes::dressed::around(doc, comp.id, e.id);
+    let found = || {
+        let c = worn.comp(comp.id).filter(|_| !Arc::ptr_eq(&worn, doc))?;
+        let l = c.layers.iter().find(|l| l.id == layer.id)?;
+        let own = l.effects.iter().find(|own| own.id == e.id)?;
+        let on = l.start_offset.0.to_f64() - layer.start_offset.0.to_f64();
+        Some((carriage(&worn, c, l, own, clone, inset), on))
+    };
+    found().unwrap_or_else(|| (carriage(doc, comp, layer, e, clone, inset), 0.0))
+}
 
 pub(crate) fn carriage(
     doc: &Arc<lumit_core::model::Document>,
@@ -42,8 +62,16 @@ pub(crate) fn carriage(
     inset: [f32; 2],
 ) -> Trails {
     use lumit_core::fx::points::stepped::{definition, target};
+    let src = crate::sim::Source {
+        doc,
+        comp,
+        layer,
+        inst: e,
+        clone: lumit_core::fx::drivers::NO_CLONE,
+        dt: 0.0,
+    };
     Trails {
-        key: definition(doc, comp, layer, e, target(comp, e)),
+        key: crate::sim::reads::key(&src, || definition(doc, comp, layer, e, target(comp, e))),
         doc: Arc::clone(doc),
         comp: comp.id,
         layer: layer.id,
@@ -116,14 +144,40 @@ fn sprite_name(d: &DofInputDraw) -> Option<u128> {
         || !d.colour_tables.is_empty()
         || d.roto_mattes.iter().any(Option::is_some)
         || d.planes.iter().any(Option::is_some)
+        || !d.points_schedules.is_empty()
+        || !d.dof_inputs.is_empty()
+        || !d.mattes.is_empty()
     {
         return None;
     }
     let mut h = blake3::Hasher::new();
-    match &d.nested {
-        Some(nested) => h.update(&nested.key?.to_le_bytes()),
-        None => h.update(&d.rgba),
-    };
+    match (&d.resident, &d.nested) {
+        (_, Some(nested)) => {
+            h.update(&nested.key?.to_le_bytes());
+            h.update(format!("{:?} {:?}", nested.background, nested.read).as_bytes());
+            for stroke in &nested.paint {
+                let ends = [&stroke.start, &stroke.end].map(|p| p.value_at(nested.paint_time));
+                h.update(format!("{ends:?} {stroke:?}").as_bytes());
+            }
+            if let Some((cover, w, height)) = &nested.mask_cov {
+                h.update(format!("mask {w} {height}").as_bytes());
+                h.update(cover);
+            }
+        }
+        (Some(input), _) => {
+            h.update(&input.source_key.to_le_bytes());
+            h.update(input.coverage.as_deref().unwrap_or_default());
+        }
+        (None, None) => match d.rgba.name() {
+            Some(key) => {
+                h.update(&key.to_le_bytes());
+            }
+            None => {
+                h.update(&d.rgba);
+            }
+        },
+    }
+    h.update(format!("{:?} {:?}", d.flare_lens_files, d.mask_paths).as_bytes());
     h.update(&d.tex_w.to_le_bytes());
     h.update(&d.tex_h.to_le_bytes());
     h.update(format!("{:?} {:?}", d.format, d.colour_space).as_bytes());
@@ -146,7 +200,7 @@ fn sprite_name(d: &DofInputDraw) -> Option<u128> {
     Some(u128::from_le_bytes(out))
 }
 
-const KEEP_EVERY: i64 = 8;
+pub(crate) const KEEP_EVERY: i64 = 8;
 
 const KEPT_BYTES: usize = 512 << 20;
 
@@ -176,16 +230,7 @@ fn with_store<R>(ctx: &GpuContext, f: impl FnOnce(&mut Store) -> R) -> Option<R>
     slot.as_mut().map(f)
 }
 
-fn name(walk: &[u8; 32], frame: i64) -> u128 {
-    let mut h = blake3::Hasher::new();
-    h.update(walk);
-    h.update(&frame.to_le_bytes());
-    let mut out = [0u8; 16];
-    out.copy_from_slice(&h.finalize().as_bytes()[..16]);
-    u128::from_le_bytes(out)
-}
-
-fn kept(ctx: &GpuContext, walk: &[u8; 32], frame: i64, from: i64) -> Option<(i64, Tex)> {
+pub(crate) fn kept(ctx: &GpuContext, walk: &[u8; 32], frame: i64, from: i64) -> Option<(i64, Tex)> {
     with_store(ctx, |s| {
         let mut latest = s.latest.get(walk).copied().filter(|l| *l <= frame);
         let mut k = frame.div_euclid(KEEP_EVERY) * KEEP_EVERY;
@@ -203,7 +248,7 @@ fn kept(ctx: &GpuContext, walk: &[u8; 32], frame: i64, from: i64) -> Option<(i64
             if at < from {
                 return None;
             }
-            if let Some(t) = s.pictures.get(&name(walk, at)) {
+            if let Some(t) = s.pictures.get(&state_name(walk, at)) {
                 return Some((at, t.0.clone()));
             }
         }
@@ -213,7 +258,7 @@ fn kept(ctx: &GpuContext, walk: &[u8; 32], frame: i64, from: i64) -> Option<(i64
 
 /// Keep `tex` as `walk`'s picture at `frame`: for good, or as the latest,
 /// which the next latest replaces.
-fn keep(ctx: &GpuContext, walk: &[u8; 32], frame: i64, tex: &Tex, sticky: bool) {
+pub(crate) fn keep(ctx: &GpuContext, walk: &[u8; 32], frame: i64, tex: &Tex, sticky: bool) {
     if crate::nearest::active() {
         return;
     }
@@ -221,11 +266,12 @@ fn keep(ctx: &GpuContext, walk: &[u8; 32], frame: i64, tex: &Tex, sticky: bool) 
         if !sticky {
             if let Some(old) = s.latest.insert(*walk, frame) {
                 if old != frame && old % KEEP_EVERY != 0 {
-                    s.pictures.remove(&name(walk, old));
+                    s.pictures.remove(&state_name(walk, old));
                 }
             }
         }
-        s.pictures.insert(name(walk, frame), CachedTex(tex.clone()))
+        s.pictures
+            .insert(state_name(walk, frame), CachedTex(tex.clone()))
     });
     // The store holds it past the frame now, so the frame stops paying for it.
     if taken == Some(true) {
@@ -265,17 +311,20 @@ fn frame_at(
         inputs: None,
     });
     let audio = crate::audio_tap::DocumentAudio::new(doc, comp, tc);
-    let row = |id: &str, or: f64| -> f32 {
+    let driven = |id: &str| {
         lumit_core::fx::drivers::driven_param(
             &layer.graph,
             effect,
             id,
-            lt,
+            (lt, lt),
             Arc::clone(&context),
             Some(&audio),
         )
-        .or_else(|| inst.float_at_with_context(id, lt, Arc::clone(&context)))
-        .unwrap_or(or) as f32
+    };
+    let row = |id: &str, or: f64| -> f32 {
+        driven(id)
+            .or_else(|| inst.float_at_with_context(id, lt, Arc::clone(&context)))
+            .unwrap_or(or) as f32
     };
     let stream = lumit_core::fx::drivers::effect_stream_in(
         &layer.graph,
@@ -295,12 +344,7 @@ fn frame_at(
     let projection = if trails.inset == [0.0; 2] {
         projection
     } else {
-        let [mut x, mut y, w] = projection.unwrap_or_default().m;
-        for ((x, y), w) in x.iter_mut().zip(y.iter_mut()).zip(w) {
-            *x += trails.inset[0] * w;
-            *y += trails.inset[1] * w;
-        }
-        Some(Projection { m: [x, y, w] })
+        Some(projection.unwrap_or_default().moved_by(trails.inset))
     }
     .map(|p| p.rescaled(px_scale));
     let back = if streak {
@@ -331,7 +375,10 @@ fn frame_at(
         feather: (row("feather", 100.0) / 100.0).clamp(0.0, 1.0),
         projection: projection.map(|p| p.m),
         carry,
-        seed: inst.seed_at("seed", lt).unwrap_or(0),
+        seed: driven("seed")
+            .map(lumit_core::model::EffectParam::whole_seed)
+            .or_else(|| inst.seed_at("seed", lt))
+            .unwrap_or(0),
     })
 }
 
@@ -435,9 +482,9 @@ pub(crate) fn draw(
     if t.is_nan() || t < 0.0 {
         return input.clone();
     }
-    let target = (t / dt + 1e-6).floor() as i64;
+    let (target, _) = lumit_core::fx::points::schedule::frame_at(t, dt);
     let from = target
-        .saturating_sub(lumit_core::fx::points::MAX_SCAN_FRAMES)
+        .saturating_sub(lumit_core::fx::points::schedule::MAX_SCAN_FRAMES)
         .max(0);
     let streak = style.mode == RenderMode::Streak;
     // A ready-made Sprite shape stands in for the layer, and names the walk by
@@ -454,7 +501,10 @@ pub(crate) fn draw(
     } else {
         atlas.as_ref().or(pictures.first().copied())
     };
-    let preset_name = ready_made.then_some([inst.sprite_shape, inst.sprite_star_points as u32]);
+    let preset_name = ready_made.then_some([
+        inst.render.sprite_shape,
+        inst.render.sprite_star_points as u32,
+    ]);
     // A walk that started late is not the walk from the in point. Every frame
     // is stamped with the sprite as it is now, so a sprite walk is named by
     // that picture, and keeps nothing when the picture has no name.
@@ -492,7 +542,7 @@ pub(crate) fn draw(
                     .chain(lumit_core::model::layer_parent_chain(comp, cam.id))
                 {
                     if let Some(one) = comp.layers.iter().find(|l| l.id == id) {
-                        let _ = serde_json::to_writer(&mut h_, one);
+                        lumit_core::feed_json::feed_json(&mut h_, one);
                     }
                 }
             }
@@ -606,4 +656,72 @@ pub(crate) fn draw(
         ctx.recycle(atlas);
     }
     out
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+    use crate::draw::NestedInputDraw;
+
+    #[test]
+    fn a_precomp_sprite_is_named_by_its_mask_and_paint() {
+        let sprite = |mask: Option<u8>, end: Option<f64>| {
+            let stroke = end.map(|end| {
+                serde_json::from_value(serde_json::json!({
+                    "id": uuid::Uuid::nil(), "name": "Brush", "points": [[0.0, 0.0], [9.0, 0.0]],
+                    "colour": lumit_core::model::LinearColour::BLACK, "width": 4.0,
+                    "hardness": 1.0, "opacity": 100.0, "mode": "Paint", "end": end,
+                }))
+                .unwrap()
+            });
+            let nested = NestedInputDraw {
+                width: 4,
+                height: 4,
+                background: [0.0; 4],
+                draws: Default::default(),
+                camera: None,
+                key: Some(1),
+                px_per_metre: 1.0,
+                read: None,
+                trace_layers: false,
+                paint: stroke.into_iter().collect(),
+                paint_time: 0.0,
+                mask_cov: mask.map(|v| (Arc::new(vec![v; 16]).into(), 4, 4)),
+            };
+            sprite_name(&DofInputDraw {
+                resident: None,
+                rgba: Default::default(),
+                tex_w: 4,
+                tex_h: 4,
+                format: lumit_media::decode::PixelFormat::Srgb8,
+                fx: Default::default(),
+                colour_tables: Vec::new(),
+                flare_lens_files: Vec::new(),
+                roto_mattes: Vec::new(),
+                planes: Vec::new(),
+                nested: Some(Box::new(nested)),
+                colour_space: None,
+                natural: [4.0, 4.0],
+                place: None,
+                graph_fx: Vec::new(),
+                points_schedules: Vec::new(),
+                mask_paths: Vec::new(),
+                dof_inputs: Vec::new(),
+                mattes: Vec::new(),
+                moment: false,
+            })
+            .unwrap()
+        };
+        let names = [
+            sprite(None, None),
+            sprite(Some(255), None),
+            sprite(Some(90), None),
+            sprite(None, Some(100.0)),
+            sprite(None, Some(50.0)),
+        ];
+        for (n, name) in names.iter().enumerate() {
+            assert!(!names[..n].contains(name), "{n}: {names:?}");
+        }
+    }
 }

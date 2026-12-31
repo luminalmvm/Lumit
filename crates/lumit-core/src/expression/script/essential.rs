@@ -52,7 +52,7 @@ impl Interp<'_> {
             return fail(format!("no control called '{name}'"));
         };
 
-        let time = self.ae.time;
+        let time = self.ae.on_clock(comp, layer, self.ae.time);
         let own = placed.graph_inputs.as_ref().and_then(|values| {
             // A row that is itself an expression runs a level deeper, so two
             // that read each other stop.

@@ -7,10 +7,12 @@ import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
+import '../state/scene_layers.dart' show hasNoSurface;
 import '../state/ui_state.dart';
 import '../state/timeline_columns.dart';
 import '../widgets/controls.dart';
 import '../widgets/layer_picker.dart';
+import 'clip_artwork_binding.dart';
 import 'fx_section.dart';
 import 'param_row_menu.dart';
 import 'transform_rows_frb.dart';
@@ -41,6 +43,7 @@ enum LayerSetting {
   lightType,
   lightSource,
   lightBackground,
+  lightBackgroundSource,
   lightFalloff,
   lightCastsShadows,
   castsShadows,
@@ -53,6 +56,7 @@ enum LayerSetting {
         lightType ||
         lightSource ||
         lightBackground ||
+        lightBackgroundSource ||
         lightFalloff ||
         lightCastsShadows =>
           TransformSection.light,
@@ -65,6 +69,7 @@ enum LayerSetting {
         lightType => l10n.lightType,
         lightSource => l10n.lightSource,
         lightBackground => l10n.lightShowInBackground,
+        lightBackgroundSource => l10n.lightBackgroundSource,
         lightFalloff => l10n.lightFalloff,
         lightCastsShadows || castsShadows => l10n.castsShadows,
         acceptsShadows => l10n.acceptsShadows,
@@ -84,6 +89,7 @@ const BridgeLightSettings plainLight = BridgeLightSettings(
   noisy: false,
   source: null,
   background: false,
+  backgroundSource: null,
 );
 
 /// The same for a material, on After Effects' defaults.
@@ -110,12 +116,12 @@ List<LayerSetting> layerSettings({
       if (!twoNode) LayerSetting.orient,
       if (threeD &&
           kind != BridgeLayerKind.camera &&
-          kind != BridgeLayerKind.nullLayer) ...[
+          (!hasNoSurface(kind) || kind == BridgeLayerKind.cloud)) ...[
         LayerSetting.castsShadows,
         LayerSetting.acceptsShadows,
         if (kind == BridgeLayerKind.model || kind == BridgeLayerKind.mesh)
           LayerSetting.holdout,
-        LayerSetting.acceptsLights,
+        if (kind != BridgeLayerKind.cloud) LayerSetting.acceptsLights,
       ],
     ];
   }
@@ -123,7 +129,11 @@ List<LayerSetting> layerSettings({
   final surround = s.kind == BridgeLightKind.environment;
   return [
     LayerSetting.lightType,
-    if (surround) ...[LayerSetting.lightSource, LayerSetting.lightBackground],
+    if (surround) ...[
+      LayerSetting.lightSource,
+      LayerSetting.lightBackground,
+      if (s.background) LayerSetting.lightBackgroundSource,
+    ],
     if (lightFallsOff(s.kind)) LayerSetting.lightFalloff,
     // Ambient and environment light come from no one place, so they have
     // nowhere to cast from.
@@ -133,21 +143,21 @@ List<LayerSetting> layerSettings({
 
 /// Whether layer [l] has a picture an Environment light can read. A model, a
 /// light or an adjustment doesn't, whatever else it draws.
-bool canSurround(BridgeLayerEntry l) => switch (l.info.kind) {
+bool canSurround(LumitUiState ui, BridgeLayerEntry l) => switch (l.info.kind) {
       BridgeLayerKind.footage ||
       BridgeLayerKind.sequence ||
       BridgeLayerKind.solid ||
       BridgeLayerKind.precomp ||
       BridgeLayerKind.text ||
       BridgeLayerKind.shape =>
-        l.layer.hasPicture(),
+        ui.model.media.hasPicture(l),
       _ => false,
     };
 
 bool feedsEnvironment(List<BridgeLayerEntry> stack, UuidValue id) =>
     stack.any((e) =>
         e.info.light?.kind == BridgeLightKind.environment &&
-        e.info.light?.source == id);
+        (e.info.light?.source == id || e.info.light?.backgroundSource == id));
 
 bool lightFallsOff(BridgeLightKind kind) =>
     kind == BridgeLightKind.point ||
@@ -192,6 +202,7 @@ BridgeLightSettings lightSettingsWith(
   bool? castsShadows,
   (UuidValue?,)? source,
   bool? background,
+  (UuidValue?,)? backgroundSource,
 }) =>
     BridgeLightSettings(
       kind: kind ?? s.kind,
@@ -202,11 +213,14 @@ BridgeLightSettings lightSettingsWith(
       noisy: s.noisy,
       source: source == null ? s.source : source.$1,
       background: background ?? s.background,
+      backgroundSource:
+          backgroundSource == null ? s.backgroundSource : backgroundSource.$1,
     );
 
 /// One choice row. Each pick is one op, so one undo step.
 class LayerSettingRowFrb extends StatelessWidget {
   final LayerReference layer;
+  final ClipArtworkBinding? artwork;
   final LayerSetting setting;
   final BridgeLightSettings? light;
   final BridgeMaterialSettings? material;
@@ -225,6 +239,7 @@ class LayerSettingRowFrb extends StatelessWidget {
   const LayerSettingRowFrb({
     super.key,
     required this.layer,
+    this.artwork,
     required this.setting,
     required this.light,
     this.material,
@@ -242,26 +257,32 @@ class LayerSettingRowFrb extends StatelessWidget {
     final t = ThemeScope.of(context).theme;
     final s = light ?? plainLight;
     final m = material ?? plainMaterial;
+    void edit(void Function(LayerReference) write) {
+      final binding = artwork;
+      if (binding == null) {
+        write(layer);
+      } else {
+        binding.edit(write);
+      }
+      onChanged();
+    }
     void shadows(
         {BridgeShadowMode? casts, BridgeShadowMode? accepts, bool? holdout}) {
-      layer.setMaterialSettings(
+      edit((target) => target.setMaterialSettings(
         settings: BridgeMaterialSettings(
           castsShadows: casts ?? m.castsShadows,
           acceptsShadows: accepts ?? m.acceptsShadows,
           holdout: holdout ?? m.holdout,
         ),
-      );
-      onChanged();
+      ));
     }
 
     void write(BridgeLightSettings next) {
-      layer.setLightSettings(settings: next);
-      onChanged();
+      edit((target) => target.setLightSettings(settings: next));
     }
 
     void lights(bool on) {
-      layer.setSwitch(switch_: BridgeLayerSwitch.acceptsLights, on_: on);
-      onChanged();
+      edit((target) => target.setSwitch(switch_: BridgeLayerSwitch.acceptsLights, on_: on));
     }
 
     final key = ValueKey<String>('$keyPrefix-${setting.name}');
@@ -274,7 +295,7 @@ class LayerSettingRowFrb extends StatelessWidget {
                 key: ValueKey<String>('$keyPrefix-${setting.name}-menu-$i'),
                 onPressed: () {
                   close();
-                  if (o != now) pick(o);
+                  if (o != now || o is bool) pick(o);
                 },
                 child: MenuLabel(label(o), ticked: o == now),
               ),
@@ -287,10 +308,7 @@ class LayerSettingRowFrb extends StatelessWidget {
           orientChoices(threeD: threeD, kind: kind, now: orient),
           orient,
           orientLabel,
-          (o) {
-            layer.setOrient(orient: o);
-            onChanged();
-          },
+          (o) => edit((target) => target.setOrient(orient: o)),
           BridgeOrient.off),
       LayerSetting.lightType => menuOf(BridgeLightKind.values, s.kind,
           lightKindLabel, (k) => write(lightSettingsWith(s, kind: k)),
@@ -302,6 +320,10 @@ class LayerSettingRowFrb extends StatelessWidget {
           const [true], s.background, (_) => setting.label,
           (_) => write(lightSettingsWith(s, background: !s.background)),
           plainLight.background),
+      LayerSetting.lightBackgroundSource => ParamMenu(
+          reset: () =>
+              write(lightSettingsWith(s, backgroundSource: (null,))),
+          canReset: s.backgroundSource != null),
       LayerSetting.lightFalloff => menuOf(
           BridgeLightFalloff.values,
           s.falloff,
@@ -330,10 +352,7 @@ class LayerSettingRowFrb extends StatelessWidget {
           value: orient,
           options: orientChoices(threeD: threeD, kind: kind, now: orient),
           label: orientLabel,
-          onChanged: (o) {
-            layer.setOrient(orient: o);
-            onChanged();
-          },
+          onChanged: (o) => edit((target) => target.setOrient(orient: o)),
         ),
       LayerSetting.lightType => BareDropdown<BridgeLightKind>(
           key: key,
@@ -352,7 +371,7 @@ class LayerSettingRowFrb extends StatelessWidget {
           value: s.source,
           empty: l10n.none,
           missing: l10n.missingLayer,
-          offered: canSurround,
+          offered: (l) => canSurround(context.read<LumitUiState>(), l),
           onChanged: (id) => write(lightSettingsWith(s, source: (id,))),
         ),
       LayerSetting.lightBackground => Align(
@@ -362,6 +381,19 @@ class LayerSettingRowFrb extends StatelessWidget {
             value: s.background,
             onChanged: (on) => write(lightSettingsWith(s, background: on)),
           ),
+        ),
+      LayerSetting.lightBackgroundSource => LayerPicker(
+          key: key,
+          dense: valueColumn != null,
+          layers: Provider.of<LumitUiState>(context, listen: false)
+              .model
+              .layers,
+          value: s.backgroundSource,
+          empty: l10n.none,
+          missing: l10n.missingLayer,
+          offered: (l) => canSurround(context.read<LumitUiState>(), l),
+          onChanged: (id) =>
+              write(lightSettingsWith(s, backgroundSource: (id,))),
         ),
       LayerSetting.lightFalloff => BareDropdown<BridgeLightFalloff>(
           key: key,

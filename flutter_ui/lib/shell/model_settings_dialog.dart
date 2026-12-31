@@ -135,6 +135,7 @@ class _ModelSettingsBodyState extends State<_ModelSettingsBody> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
+    final motion = ThemeScope.of(context).motion.hoverIn;
     return DialogFrame(
       width: cameraDialogWidth,
       children: [
@@ -185,12 +186,12 @@ class _ModelSettingsBodyState extends State<_ModelSettingsBody> {
               _row(
                   t,
                   l10n.modelUnits,
-                  IgnorePointer(
-                    ignoring: _s.fit,
+                  Inert(
+                    inert: _s.fit,
                     child: AnimatedOpacity(
                       opacity: _s.fit ? 0.45 : 1,
-                      duration: const Duration(milliseconds: 120),
-                      curve: Curves.easeOut,
+                      duration: motion.duration,
+                      curve: motion.curve,
                       child: Row(
                         children: [
                           SizedBox(

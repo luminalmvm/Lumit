@@ -4,6 +4,7 @@
 
 use super::{feed_depth, feed_f64, feed_layer, feed_parents, Quality, SourceStamper};
 use lumit_core::expression::ExpressionContext;
+use lumit_core::group::retime::GroupClocks;
 use lumit_core::model::{Composition, Document, EffectInstance, Layer};
 use lumit_core::model_material::{camera_at, projection, stored};
 use std::sync::Arc;
@@ -22,6 +23,7 @@ pub(super) fn feed_projections(
     stamper: &dyn SourceStamper,
     visited: &mut Vec<Uuid>,
 ) -> Option<()> {
+    let clocks = GroupClocks::new(comp);
     let find = |id| comp.layers.iter().find(|l| l.id == id);
     for p in rows.iter().filter_map(|r| projection(r, comp, lt)) {
         h.update(b"projection/");
@@ -38,7 +40,7 @@ pub(super) fn feed_projections(
         // own name only has where they are at the playhead.
         if let Some(held) = p.held {
             let on_camera = |l: &&Layer| {
-                let lt = lumit_core::time::layer_time(t, l.start_offset.0);
+                let lt = clocks.local_time(l, t);
                 let kept = stored(l);
                 l.switches.visible
                     && (kept.iter())
@@ -51,12 +53,12 @@ pub(super) fn feed_projections(
         if let Some((held, src)) = p.held.zip(find(p.picture)) {
             // A layer holding itself, or two holding each other, would name
             // themselves for ever.
-            if visited.contains(&src.id) {
+            if crate::key_memo::seen(visited, &src.id) {
                 h.update(b"held-again/");
                 continue;
             }
             visited.push(src.id);
-            let slt = lumit_core::time::layer_time(held, src.start_offset.0);
+            let slt = clocks.local_time(src, held);
             let fed = feed_layer(h, doc, comp, src, held, slt, quality, stamper, visited);
             visited.pop();
             fed?;
@@ -73,12 +75,13 @@ fn feed_placed(
     t: f64,
     stamper: &dyn SourceStamper,
 ) {
-    let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
+    let own = GroupClocks::new(comp).comp_time(layer.id, t);
+    let lt = lumit_core::time::layer_time(own, layer.start_offset.0);
     let context = Arc::new(ExpressionContext {
         document: doc.clone(),
         comp: Some(comp.id),
         layer: Some(layer.id),
-        comp_time: t,
+        comp_time: own,
         current_depth: 0,
         inputs: None,
     });

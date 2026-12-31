@@ -3,8 +3,10 @@ use lumit_core::model::TextDocument;
 use crate::capture::Property;
 use crate::report::{ItemPath, Outcome, Reason};
 
-use super::props::{axis_of, child, display_name, group, match_name_of, scalar, still};
+use super::props::{axis_of, child, display_name, expressed, group, match_name_of, scalar, still};
 use super::{linear_colour, Conv};
+
+const SOFT_BREAK: char = '\u{3}';
 
 pub(super) fn source_text(props: &[Property]) -> &serde_json::Value {
     child(group(props, "ADBE Text Properties"), "ADBE Text Document")
@@ -39,7 +41,7 @@ pub(super) fn text(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> 
         doc.get(key)
             .and_then(|v| v.as_str())
             .unwrap_or_default()
-            .to_string()
+            .replace(SOFT_BREAK, "\n")
     };
     let colour = |key: &str| {
         let c: Vec<f64> = (0..3).filter_map(|i| axis_of(doc.get(key)?, i)).collect();
@@ -67,23 +69,22 @@ pub(super) fn text(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> 
         .and_then(|node| node.keyframes.as_deref())
         .into_iter()
         .flatten()
-        .filter_map(|k| Some((conv.layer_time(k.t?), k.v.as_ref()?.get("text")?.as_str()?)))
+        .filter_map(|k| {
+            let words = k.v.as_ref()?.get("text")?.as_str()?;
+            Some((conv.layer_time(k.t?), words.replace(SOFT_BREAK, "\n")))
+        })
         .fold(
             None,
             |keys: Option<lumit_core::text::keys::TextKeys>, (t, w)| {
                 Some(match keys {
-                    Some(keys) => keys.with_word_at(t, w),
-                    None => lumit_core::text::keys::TextKeys::start(w, t),
+                    Some(keys) => keys.with_word_at(t, &w),
+                    None => lumit_core::text::keys::TextKeys::start(&w, t),
                 })
             },
         );
     let changes = node.is_some_and(|node| {
         (keys.is_none() && node.keyframes.as_deref().is_some_and(|k| !k.is_empty()))
-            || (node.expression_enabled == Some(true)
-                && node
-                    .expression
-                    .as_deref()
-                    .is_some_and(|s| !s.trim().is_empty()))
+            || expressed(node)
     });
     if changes
         || !group(parts, "ADBE Text Animators").is_empty()

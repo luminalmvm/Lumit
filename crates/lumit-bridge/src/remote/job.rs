@@ -38,21 +38,6 @@ impl Stage {
         matches!(self, Stage::Exporting | Stage::Returning) || self.ended()
     }
 
-    pub(super) fn word(self) -> &'static str {
-        match self {
-            Stage::Away => "away",
-            Stage::Checking => "checking",
-            Stage::Sending => "sending",
-            Stage::Queued => "queued",
-            Stage::Paused => "paused",
-            Stage::Exporting => "exporting",
-            Stage::Returning => "returning",
-            Stage::Done => "done",
-            Stage::Failed => "failed",
-            Stage::Cancelled => "cancelled",
-        }
-    }
-
     /// A stage as the other computer said it: in a job's own words, or as a
     /// queue item in the room has it (`stage` beside `state`).
     pub(super) fn heard(stage: &str, state: &str, error: &str) -> Option<Stage> {
@@ -61,7 +46,6 @@ impl Stage {
             ("checking", _) => Stage::Checking,
             ("sending", _) => Stage::Sending,
             ("queued", _) | ("", "waiting") => Stage::Queued,
-            ("paused", _) => Stage::Paused,
             ("exporting", _) | ("", "running") => Stage::Exporting,
             ("returning", _) => Stage::Returning,
             ("done" | "landed" | "kept", _) | ("", "done") => Stage::Done,
@@ -172,6 +156,7 @@ pub(super) struct Job {
     /// sent as, where it goes, and its size.
     pub landing: Vec<(Uuid, String, u64)>,
     pub landed: Vec<String>,
+    pub base: String,
 }
 
 impl Job {
@@ -234,7 +219,7 @@ impl Job {
     pub(super) fn view(&self) -> Value {
         json!({
             "job": self.job,
-            "stage": self.stage.word(),
+            "stage": self.stage,
             "paused": self.paused,
             "frame": self.frame,
             "total": self.total,

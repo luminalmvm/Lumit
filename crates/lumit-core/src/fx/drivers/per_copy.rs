@@ -1,6 +1,7 @@
-use crate::fx::drivers::clone_index;
+use crate::fx::drivers::{arena_pool::Settled, clone_index};
 use crate::fx::params::{ParamId, Value};
 use crate::fx::points::{self, PointsStream};
+use std::sync::Arc;
 
 /// The named columns [`drive_rows`] writes and Clone to points' stamps read: Scale, Rotation and Opacity per stamp, in the rows' own units.
 pub const COPY_SCALE: &str = "copy:scale";
@@ -43,22 +44,16 @@ pub fn column_or(stream: &PointsStream, name: &str, row: f32) -> Vec<f32> {
 /// repeat the last value. Each point is a resolve of the layer's drivers.
 pub const COPY_DRIVE_MAX: usize = 4096;
 
-/// **Values per copy**, for Clone to points' Scale, Rotation and Opacity and
-/// Label points' driven rows (`rows`: a row id and the named column to write).
+/// **Values per copy**, for Clone to points' and Label points' driven rows
+/// (`rows`: a row id and the named column to write).
 ///
-/// A Stagger, Random, Oscillator, Value noise or Clone index
-/// wired into Clone to points' own Scale, Rotation or Opacity gives every
-/// stamp its own value, as a Cavalry behaviour wired into a Duplicator does.
 /// The layer's drivers are resolved once per point, as copy `i` of `n`
 /// standing at the point's place (which Oscillator and Value noise can vary
-/// by), and the values are written into `stream` as the [`COPY_SCALE`], [`COPY_ROTATION`] and
-/// [`COPY_OPACITY`] columns, which `stamps` reads in
-/// place of the row. The stamp is turned and sized as a whole, so nothing is
-/// cropped the way a Transform on the cloned layer crops.
+/// by). The stamp is turned and sized as a whole, so nothing is cropped the way
+/// a Transform on the cloned layer crops.
 ///
-/// Does nothing unless one of the three rows is wired and the layer's graph
-/// holds a driver that reads the copy ([`clone_index::present`]); every other
-/// layer keeps its one value per row, as before.
+/// Does nothing unless one of the rows is wired and the layer's graph holds a
+/// driver that reads the copy ([`clone_index::present`]).
 #[allow(clippy::too_many_arguments)]
 pub fn drive_rows(
     graph: &crate::graph::LayerGraph,
@@ -66,7 +61,7 @@ pub fn drive_rows(
     stream: &mut PointsStream,
     rows: &[(&'static str, &'static str)],
     lt: f64,
-    context: &std::sync::Arc<crate::expression::ExpressionContext>,
+    context: &Arc<crate::expression::ExpressionContext>,
     audio: Option<&dyn crate::fx::registry::AudioTap>,
     projection: points::Projection,
 ) {
@@ -88,22 +83,25 @@ pub fn drive_rows(
     }
     let n = stream.len().min(COPY_DRIVE_MAX);
     let count = u32::try_from(stream.len()).unwrap_or(u32::MAX);
-    let cloud = points::Cloud::new(stream.position.iter().map(|p| [p[0], p[1]]));
+    let cloud = points::schedule::Cloud::new(stream.position.iter().map(|p| [p[0], p[1]]));
+    let settled = Settled::new(graph, lt, context);
+    let own = || Arc::new((**context).clone());
     use rayon::prelude::*;
     let per_point: Vec<Vec<Option<f32>>> = (0..n)
         .into_par_iter()
-        .map(|i| {
+        .map_init(own, |context, i| {
             let index = u32::try_from(i).unwrap_or(u32::MAX);
             let at = stream.position.get(i).map_or([0.0; 2], |p| [p[0], p[1]]);
             let resolved = crate::fx::drivers::resolve_drivers_at_point(
                 graph,
                 lt,
-                context.clone(),
+                Arc::clone(context),
                 audio,
                 projection,
                 (index, count),
                 at,
                 Some(&cloud),
+                Some(&settled),
             );
             wired
                 .iter()

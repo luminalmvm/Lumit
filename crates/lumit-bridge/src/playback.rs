@@ -15,12 +15,33 @@
 //! are testable on their own. The ring itself lives with the worker's
 //! `Playback` state; its entries are `lumit_render::headless::PreparedFrame`s.
 
-use std::collections::VecDeque;
-
 /// How many recent render costs the p95 is taken over. Small on purpose: the
 /// lookahead should follow the comp the playhead is in NOW, not the average of
 /// the whole session.
 const COST_WINDOW: usize = 32;
+pub(crate) const MAX_LOOKAHEAD: usize = 16;
+
+#[derive(Clone, Copy)]
+pub(crate) struct Rate(u32);
+
+impl Rate {
+    pub(crate) fn new(speed: u32, divisor: u32) -> Self {
+        let scale = u64::from(divisor.max(1));
+        Self(((100 * u64::from(speed) + scale / 2) / scale).clamp(100, 3200) as u32)
+    }
+
+    pub(crate) fn percent(self) -> u32 {
+        self.0
+    }
+
+    pub(crate) fn frames(self, ticks: u64) -> u64 {
+        ticks.saturating_mul(u64::from(self.0)) / 100
+    }
+
+    pub(crate) fn ticks(self, frames: u64) -> u64 {
+        frames.saturating_mul(100).div_ceil(u64::from(self.0))
+    }
+}
 
 /// How many frames past the one being rendered have their source decodes
 /// posted to the decode-ahead thread. Enough to keep that thread busy through
@@ -47,14 +68,14 @@ pub(crate) fn cut_window(
     frame: u64,
     posted: Option<u64>,
     fps: f64,
-    speed: u64,
+    rate: Rate,
     last: u64,
 ) -> Option<(u64, u64)> {
-    let second = (fps.round().max(1.0) as u64).saturating_mul(speed);
+    let second = rate.frames(fps.round().max(1.0) as u64);
     let through = frame.saturating_add(second).min(last);
     // Nearer than this the ordinary read-ahead has already posted the frames
     // themselves.
-    let near = frame.saturating_add(PREFETCH_AHEAD * speed);
+    let near = frame.saturating_add(rate.frames(PREFETCH_AHEAD));
     let after = posted
         .filter(|p| *p <= through)
         .map_or(near, |p| p.max(near));
@@ -68,7 +89,10 @@ pub(crate) fn cut_window(
 /// slow frames cost, not by the typical one.
 #[derive(Default)]
 pub(crate) struct CostWindow {
-    samples: VecDeque<f64>,
+    samples: [f64; COST_WINDOW],
+    next: usize,
+    len: usize,
+    recent: Option<f64>,
 }
 
 impl CostWindow {
@@ -76,23 +100,19 @@ impl CostWindow {
         if !cost_secs.is_finite() || cost_secs < 0.0 {
             return;
         }
-        if self.samples.len() == COST_WINDOW {
-            self.samples.pop_front();
-        }
-        self.samples.push_back(cost_secs);
+        self.samples[self.next] = cost_secs;
+        self.next = (self.next + 1) % COST_WINDOW;
+        self.len = (self.len + 1).min(COST_WINDOW);
+        let mut sorted = self.samples;
+        let rank = (self.len * 95).div_ceil(100) - 1;
+        let (_, cost, _) = sorted[..self.len].select_nth_unstable_by(rank, f64::total_cmp);
+        self.recent = Some(*cost);
     }
 
     /// The 95th-percentile cost over the window, or `None` before any sample —
     /// a fresh run has nothing to size its lookahead by yet.
     pub(crate) fn p95(&self) -> Option<f64> {
-        if self.samples.is_empty() {
-            return None;
-        }
-        let mut sorted: Vec<f64> = self.samples.iter().copied().collect();
-        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-        // Nearest-rank p95: the value 95% of samples sit at or below.
-        let rank = ((sorted.len() as f64) * 0.95).ceil() as usize;
-        Some(sorted[rank.saturating_sub(1).min(sorted.len() - 1)])
+        self.recent
     }
 }
 
@@ -108,20 +128,15 @@ pub(crate) fn lookahead_frames(p95_cost: Option<f64>, fps: f64) -> usize {
         Some(cost) if fps > 0.0 => (2.0 * cost * fps).ceil() as usize,
         _ => 0,
     };
-    frames.clamp(8, 16)
+    frames.clamp(8, MAX_LOOKAHEAD)
 }
 
 /// When the next every-frame present falls due, given when the one just shown
 /// was scheduled and when it actually went out.
 ///
-/// The schedule is a GRID, not a stopwatch. The old rule — "at least one comp
-/// period since the last actual present" — re-anchored the clock at every
-/// present, so every scrap of loop overhead (the sleep waking a little late,
-/// the turn's bookkeeping) was added to every frame and never paid back: a
-/// 60 fps comp could not play faster than about 55, cached or not, and the
-/// shortfall grew with the rate. Keeping the due times on a grid means a
-/// present that goes out a millisecond late leaves the NEXT one due at the
-/// grid time, and the rate holds exactly.
+/// The schedule is a GRID, not a stopwatch. Keeping the due times on a grid
+/// means a present that goes out a millisecond late leaves the NEXT one due at
+/// the grid time, and the rate holds exactly.
 ///
 /// A present more than one whole period late is a genuine stall, and there the
 /// grid is re-anchored at now instead: every-frame never skips a frame and
@@ -136,6 +151,40 @@ pub(crate) fn next_present_due(
         Some(due) if now < due + period => due + period,
         _ => now + period,
     }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct CatchUp {
+    least_late: std::time::Duration,
+    misses: u8,
+}
+
+impl CatchUp {
+    pub(crate) const START: Self = Self {
+        least_late: std::time::Duration::MAX,
+        misses: 0,
+    };
+    const MISSES: u8 = 3;
+}
+
+pub(crate) fn catch_up_due(
+    was: Option<CatchUp>,
+    scheduled: Option<web_time::Instant>,
+    now: web_time::Instant,
+    period: std::time::Duration,
+) -> (Option<CatchUp>, web_time::Instant) {
+    if let (Some(mut run), Some(due)) = (was, scheduled) {
+        let late = now.saturating_duration_since(due);
+        if late + period / 4 <= run.least_late {
+            run.least_late = late;
+        } else {
+            run.misses += 1;
+        }
+        if late >= period / 4 && run.misses <= CatchUp::MISSES {
+            return (Some(run), due + period);
+        }
+    }
+    (None, next_present_due(scheduled, now, period))
 }
 
 /// Whether the every-frame render turn should hold off compositing its next
@@ -180,13 +229,7 @@ pub(crate) const DISK_LOAD_PATIENCE: std::time::Duration = std::time::Duration::
 /// when every frame has been visited once, which is where the two ends meet.
 pub(crate) fn fill_order(anchor: u64, first: u64, last: u64) -> impl Iterator<Item = u64> {
     // An empty or inverted range yields nothing rather than panicking. `clamp`
-    // panics when its bounds cross, and they crossed for real: a work area
-    // dragged before frame zero gave a negative first frame, which cast
-    // unsigned became astronomically large, and the render worker died on
-    // `min > max` — taking every later frame request with it. The op that
-    // stores a work area now clamps it (lumit-core), so this is the second
-    // line: a document from disk, or any future caller, cannot reach that
-    // panic through here either (docs/14: no panics in engine crates).
+    // panics when its bounds cross (docs/14: no panics in engine crates).
     // A range of one frame yields nothing below, which is what an impossible
     // range should yield.
     let (first, last) = if first > last {
@@ -239,20 +282,11 @@ mod tests {
         assert_eq!(from_start, vec![1, 2, 5, 3, 4], "behind wraps 0 -> 5");
         assert_eq!(fill_order(9, 7, 9).collect::<Vec<_>>(), vec![7, 8]);
         assert_eq!(fill_order(99, 0, 0).count(), 0);
-        // An impossible range yields nothing rather than panicking. This is the
-        // shape a work area outside the comp used to take — a negative first
-        // frame cast unsigned — and `clamp` panics when its bounds cross, which
-        // killed the render worker outright.
+        // An impossible range yields nothing rather than panicking.
         assert_eq!(fill_order(7, u64::MAX - 100, 363).count(), 0);
         assert_eq!(fill_order(0, 9, 4).count(), 0);
     }
 
-    /// **The pacing-drift regression.** Presents are scheduled on a grid: a
-    /// present that goes out a little late (the sleep woke late, the turn had
-    /// bookkeeping) leaves the next one due at the grid time, so the overhead
-    /// is absorbed instead of compounding. Under the old
-    /// stopwatch-from-last-present rule each frame added its own lateness to
-    /// the schedule and a 60 fps comp could never actually play at 60.
     #[test]
     fn the_present_grid_absorbs_loop_overhead_instead_of_compounding_it() {
         let period = std::time::Duration::from_micros(16_667);

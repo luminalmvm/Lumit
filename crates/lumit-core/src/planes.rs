@@ -2,12 +2,9 @@
 //! effects ask a model for a plane, what they ask for, and the per-frame stamp
 //! that decides which cached pictures an edit throws away.
 //!
-//! # In plain terms
-//!
-//! Some effects here hand a frame to a trained model and get a plane back: how
-//! far away every pixel is, or how much of each pixel is the subject. The plane
-//! is not in the project file. It is worked out by a background analysis, kept
-//! in a cache folder, and thrown away without loss, exactly as a roto matte is.
+//! The plane is not in the project file. It is worked out by a background
+//! analysis, kept in a cache folder, and thrown away without loss, exactly as a
+//! roto matte is.
 //!
 //! What this file holds is the document's side of that: the rows the analysis
 //! reads, and one hash saying what a frame's plane is a function of, so a frame
@@ -24,6 +21,9 @@
 
 use crate::model::{Composition, EffectInstance, EffectValue, Layer};
 use crate::time::CompTime;
+
+pub mod dressed;
+pub mod sources;
 
 /// The `planes/` sidecar tier's version, fed into every hash here so a build
 /// that changes the meaning of a plane cannot read the old one back. Bumping it
@@ -63,6 +63,21 @@ pub fn source_span(
     layer: Option<&Layer>,
     comp: &Composition,
 ) -> Option<(f64, f64)> {
+    let (first, last) = on_screen(fx, layer, comp)?;
+    let at = |frame: i64| Some(comp.frame_rate.time_of_frame(frame).ok()?.0.to_f64());
+    let (a, b) = (at(first)?, at(last)?);
+    let (a, b) = match layer {
+        Some(l) => {
+            let clocks = clocks_of(fx, comp);
+            let local = |t| clocks.local_time(l, t);
+            sources::shown_between(l, fx.id, (local(a), local(b)))?
+        }
+        None => (a, b),
+    };
+    Some((a.min(b), a.max(b)))
+}
+
+fn on_screen(fx: &EffectInstance, layer: Option<&Layer>, comp: &Composition) -> Option<(i64, i64)> {
     let (from, to) = match fx.param("frames") {
         Some(EffectValue::Choice(1)) => layer
             .map_or((CompTime::ZERO, CompTime(comp.duration.0)), |l| {
@@ -76,14 +91,43 @@ pub fn source_span(
     let fps = comp.frame_rate.fps();
     let first = (from.0.to_f64() * fps - 1e-9).ceil() as i64;
     let last = ((to.0.to_f64() * fps - 1e-9).ceil() as i64 - 1).max(first);
-    let at = |frame: i64| {
-        let t = comp.frame_rate.time_of_frame(frame).ok()?.0.to_f64();
-        Some(layer.map_or(t, |l| {
-            l.source_time_at(crate::time::layer_time(t, l.start_offset.0))
-        }))
+    Some((first, last))
+}
+
+fn clocks_of<'a>(
+    fx: &EffectInstance,
+    comp: &'a Composition,
+) -> crate::group::retime::GroupClocks<'a> {
+    match fx.param("frames") {
+        Some(EffectValue::Choice(2)) => crate::group::retime::GroupClocks::new(comp),
+        _ => crate::group::retime::GroupClocks::default(),
+    }
+}
+
+#[must_use]
+pub fn source_walked(fx: &EffectInstance, layer: &Layer, comp: &Composition) -> Option<(f64, f64)> {
+    let ends = source_span(fx, Some(layer), comp)?;
+    let steady = matches!(fx.param("frames"), Some(EffectValue::Choice(1)));
+    if layer.retime.is_none() && steady {
+        return Some(ends);
+    }
+    let (first, last) = on_screen(fx, Some(layer), comp)?;
+    let clocks = clocks_of(fx, comp);
+    let fps = comp.frame_rate.fps();
+    let wider = |(a, b): (f64, f64), (from, to): (f64, f64)| (a.min(from), b.max(to));
+    let walk = || {
+        (first..=last)
+            .map(|n| layer.source_time_at(clocks.local_time(layer, n as f64 / fps)))
+            .filter(|t| t.is_finite())
+            .fold((f64::MAX, f64::MIN), |ends, t| wider(ends, (t, t)))
     };
-    let (a, b) = (at(first)?, at(last)?);
-    Some((a.min(b), a.max(b)))
+    let shown = if clocks.is_empty() {
+        let under = [first as u64, last as u64, fps.to_bits(), 0, 0, 0];
+        crate::stabilise::rows::SHOWN.read(fx.id, layer, under, walk)
+    } else {
+        walk()
+    };
+    Some(wider(ends, shown))
 }
 
 /// What a planes-tier effect asks a model for.

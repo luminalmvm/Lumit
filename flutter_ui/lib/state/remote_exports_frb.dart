@@ -264,6 +264,7 @@ class RemoteExports extends ChangeNotifier {
       'state': state,
       'frame': job.frame,
       'total': job.total,
+      if (stage == 'paused' && state == 'running') 'paused': true,
       'error': job.stage == BridgeRemoteStage.cancelled
           ? 'cancelled'
           : state == 'failed'
@@ -400,7 +401,8 @@ class RemoteExports extends ChangeNotifier {
           try {
             error = job.stage == BridgeRemoteStage.done
                 ? phones.preview(job.comp, job.compName, job.rangeStartFrame,
-                    job.rangeEndFrame)
+                    job.rangeEndFrame,
+                    of: job.item)
                 : 'failed';
           } catch (_) {
             error = 'failed';
@@ -433,7 +435,7 @@ class RemoteExports extends ChangeNotifier {
         ?.$1;
     final preset = j['preset'];
     if (comp == null || preset is! String || preset.isEmpty) return 'not_found';
-    final stored = exportPresetGet(name: preset);
+    final stored = exportPresetGet(name: preset, comp: comp);
     if (stored == null) return 'not_found';
     final computer = remoteComputers().where((c) => c.id == on).firstOrNull;
     if (computer == null) return 'not_found';
@@ -453,11 +455,10 @@ class RemoteExports extends ChangeNotifier {
             codec: stored.codec,
             projectPath: project.path()) ??
         (lands == BridgeRemoteLands.worker
-            ? exportPreset(
-                    preset: preset,
-                    compName: settings.name,
-                    template: exportDefaultsGet().filenameTemplate)
-                .defaultName
+            ? exportDefaultName(
+                preset: preset,
+                compName: settings.name,
+                template: exportDefaultsGet().filenameTemplate)
             : null);
     if (path == null || path.isEmpty) return 'no_folder';
     // Nobody at a phone was asked about a file already there, so it is kept,
@@ -474,6 +475,7 @@ class RemoteExports extends ChangeNotifier {
           captions: stored.captions,
           also: const []);
     }
+    if (app.relinking && !await app.settleRelinks()) return 'no_project';
     final area = j['range'] == 'whole' ? null : workAreaFrames(comp);
     try {
       comp.remoteSend(
@@ -481,7 +483,6 @@ class RemoteExports extends ChangeNotifier {
           spec: presetExportSpec(
               preset: preset,
               stored: stored,
-              settings: settings,
               start: area?.start ?? 0,
               end: area?.end ?? comp.durationFrames()),
           path: path,
@@ -489,6 +490,7 @@ class RemoteExports extends ChangeNotifier {
     } catch (_) {
       return 'failed';
     }
+    unawaited(rememberPreset(comp, stored));
     // Wake the status line, which follows a sent export as it does one here.
     statusLineExportStarted.value++;
     app.postNotice(l10n.remotePhoneSent(settings.name, computer.name));

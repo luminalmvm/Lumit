@@ -122,7 +122,7 @@ pub fn shown(layer: &Layer, comp_fps: f64, lt: f64, rate: f64, a: &Analysis) -> 
 /// neighbour frames are picked.
 #[must_use]
 pub fn nearest(layer: &Layer, lt: f64, rate: f64, a: &Analysis) -> f64 {
-    (layer.source_time_at(lt) * rate).max(0.0).round() - a.first as f64
+    crate::pixels::nearest_frame(layer.source_time_at(lt), rate).max(0.0) - a.first as f64
 }
 
 #[cfg(test)]
@@ -164,7 +164,6 @@ mod tests {
         let slide = |i: usize| [[1.0, 0.0, i as f64], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
         let plan = Plan {
             id: 0,
-            first: 0,
             frames: 6,
             size: [64.0, 36.0],
             maps: (0..6).map(slide).collect(),

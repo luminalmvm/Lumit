@@ -76,7 +76,7 @@ impl Timebase {
     /// How many frames a player shows, at least one.
     #[must_use]
     pub fn frame_count(&self) -> u32 {
-        let n = (self.out_frame() - self.in_frame()).ceil();
+        let n = (self.out_frame() - self.in_frame() - 1e-6).ceil();
         if n.is_finite() && n >= 1.0 {
             // A comp is hours at most; u32 frames is years at any rate.
             n.min(f64::from(u32::MAX)) as u32
@@ -96,19 +96,63 @@ impl Timebase {
             return Vec::new();
         }
         let mut out = vec![a];
-        let mut f = a.floor() + 1.0;
-        // Bounded: a property is sampled across one layer's span, and the
-        // cap keeps a runaway span (a typo of an hour at 240 fps) finite.
-        let cap = a + MAX_SAMPLES as f64;
-        while f < b && f < cap {
+        let step = ((b - a) / MAX_SAMPLES as f64).ceil().max(1.0);
+        let mut f = a.floor() + step;
+        // Bounded: a property is sampled across one layer's span, and wider
+        // steps keep a runaway span (a typo of an hour at 240 fps) finite.
+        while f < b {
             out.push(f);
-            f += 1.0;
+            f += step;
         }
         if b > a {
-            out.push(b.min(cap));
+            out.push(b);
         }
         out
     }
 }
 
 pub const MAX_SAMPLES: usize = 216_000;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_span_of_whole_frames_counts_exactly_those() {
+        for (num, den) in [(24_000, 1001), (25, 1), (30_000, 1001), (60, 1)] {
+            let rate = FrameRate::new(num, den).unwrap();
+            for frames in 1..2000 {
+                let end = rate.time_of_frame(frames).unwrap().0.to_f64();
+                let base = Timebase {
+                    fps: rate.fps(),
+                    rate,
+                    start: 0.0,
+                    end,
+                };
+                assert_eq!(i64::from(base.frame_count()), frames, "at {num}/{den}");
+            }
+        }
+        let part = Timebase {
+            fps: 25.0,
+            rate: FrameRate::FPS_25,
+            start: 0.0,
+            end: 0.41,
+        };
+        assert_eq!(part.frame_count(), 11);
+    }
+
+    #[test]
+    fn a_very_high_rate_is_still_sampled_to_the_end() {
+        let base = Timebase {
+            fps: 10_000.0,
+            rate: FrameRate::new(10_000, 1).unwrap(),
+            start: 0.0,
+            end: 60.0,
+        };
+        let grid = base.grid(0.0, 60.0);
+        assert!(grid.len() <= MAX_SAMPLES + 1);
+        assert_eq!(grid.last(), Some(&600_000.0));
+        assert_eq!(base.grid(0.0, 1.0).len(), 10_001);
+    }
+}

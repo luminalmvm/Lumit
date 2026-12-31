@@ -1,5 +1,5 @@
-// The painting tools' arithmetic: which mode each tool commits, and the
-// thinning every stroke goes through before it crosses the bridge.
+// The painting tools' arithmetic: the thinning every stroke goes through
+// before it crosses the bridge.
 //
 // A stroke is a record of a gesture, and a gesture arrives as hundreds of
 // pointer events a second. What is stored has to be the *shape* of it — which is
@@ -9,18 +9,8 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/viewer_paint.dart';
-import 'package:lumit_flutter/src/rust/api/layer.dart';
-import 'package:lumit_flutter/state/tools.dart';
 
 void main() {
-  group('Which mark each tool makes', () {
-    test('the three painting tools commit the three modes', () {
-      expect(paintModeFor(ToolMode.brush), BridgePaintMode.paint);
-      expect(paintModeFor(ToolMode.eraser), BridgePaintMode.erase);
-      expect(paintModeFor(ToolMode.cloneStamp), BridgePaintMode.clone);
-    });
-  });
-
   group('Thinning a stroke', () {
     test('drops the samples too close together to show', () {
       final thinned = thinStroke(const [

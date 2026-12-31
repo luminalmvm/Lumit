@@ -41,14 +41,11 @@ pub const RADIO_WAVES_ENABLED_WHEN: &[EnabledWhen] = &[EnabledWhen {
     // mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
-        "scales Opacity per pixel: white draws the waves in full, grey faintly,          black nothing at all",
+        "scales Opacity per pixel: white draws the waves in full, grey faintly, black nothing at all",
     ),
 )]
 pub struct RadioWaves {
-    /// Where the waves are emitted, px@comp (point parameters are PIXELS). The
-    /// schema default is nominal 1080p centre;
-    /// [`instantiate_for_raster`](crate::fx::builtins::instantiate_for_raster) centres a
-    /// fresh instance on the actual comp.
+    /// Where the waves are emitted, px@comp (point parameters are PIXELS).
     #[slider(label = "Producer x", min = 0.0, max = 3840.0, default = 960.0, unit = Px)]
     pub centre_x: f32,
 
@@ -191,7 +188,7 @@ impl RadioWaves {
         let frequency = self.frequency.max(0.01);
         let time = self.time.max(0.0);
         let lifespan = self.lifespan.max(0.02);
-        let alive = (lifespan * frequency).ceil() as i32 + 1;
+        let alive = ((lifespan * frequency).ceil() as i32).saturating_add(1);
         cpu::RadioWavesParams {
             centre: [self.centre_x, self.centre_y],
             vertex: a,

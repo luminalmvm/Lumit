@@ -48,6 +48,19 @@ class MotionPaths {
   }
 }
 
+(double, double, double?)? motionPointAt(BridgeMotionPath path, double own) {
+  final at = own - path.firstFrame;
+  final last = path.samples.length ~/ 2 - 1;
+  if (at < 0 || at > last) return null;
+  final (i, j, part) = (at.floor(), at.ceil(), at - at.floor());
+  double mix(double a, double b) => a + (b - a) * part;
+  return (
+    mix(path.samples[2 * i], path.samples[2 * j]),
+    mix(path.samples[2 * i + 1], path.samples[2 * j + 1]),
+    j < path.depths.length ? mix(path.depths[i], path.depths[j]) : null,
+  );
+}
+
 /// How far one axis' handle sits from key [i] on one side, in that axis' own
 /// units, or null where that side has no span to draw one across — the
 /// engine's `reach` in `motion_path.rs`, ported so a drag can redraw it.
@@ -190,6 +203,7 @@ BridgeMotionPath motionPathWith(
       : null;
   final ownX = x is! BridgeScalar_Expression && fps > 0;
   final ownY = y is! BridgeScalar_Expression && fps > 0;
+  final ownZ = deep && tf.positionZ is! BridgeScalar_Expression && fps > 0;
   final samples = Float64List.fromList(path.samples);
   final depths = Float64List.fromList(path.depths);
   for (var i = 0; i + 1 < samples.length; i += 2) {
@@ -201,6 +215,7 @@ BridgeMotionPath motionPathWith(
     }
     if (ownX) samples[i] = evaluateScalar(x, t);
     if (ownY) samples[i + 1] = evaluateScalar(y, t);
+    if (ownZ) depths[i ~/ 2] = evaluateScalar(tf.positionZ, t);
   }
   final (kx, ky) = (keysOf(x), keysOf(y));
   BridgeMotionKey moved(BridgeMotionKey key) {
@@ -224,7 +239,7 @@ BridgeMotionPath motionPathWith(
       frame: key.frame,
       x: at.$1,
       y: at.$2,
-      z: key.z,
+      z: ownZ ? evaluateScalar(tf.positionZ, t) : key.z,
       xIndex: key.xIndex,
       yIndex: key.yIndex,
       handleIn: handle(key.handleIn, out: false),

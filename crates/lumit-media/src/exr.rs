@@ -258,10 +258,14 @@ pub fn read_channels(
     // was decoded in full and then refused.
     let planes: [Option<&exr::prelude::FlatSamples>; 4] = std::array::from_fn(|slot| {
         let name = wanted[slot].as_ref()?;
-        layer
-            .channel_data
-            .list
+        image
+            .layer_data
             .iter()
+            .filter(|part| {
+                part.size == layer.size
+                    && part.attributes.layer_position == layer.attributes.layer_position
+            })
+            .flat_map(|part| &part.channel_data.list)
             .find(|c| c.name.to_string() == *name)
             .map(|c| &c.sample_data)
     });
@@ -561,6 +565,7 @@ pub fn read_pass(path: &Path, wanted: Option<&str>) -> Result<DecodedFrame, Medi
                     .filter(|(_, c)| **c == Some(at.channel))
                 {
                     for (px, v) in row.chunks_exact_mut(16).zip(float.iter().skip(cut)) {
+                        let v = crate::decode::depth::finite(*v);
                         px[slot * 4..slot * 4 + 4].copy_from_slice(&v.to_le_bytes());
                     }
                 }
@@ -649,11 +654,11 @@ pub fn downsample(frame: DecodedFrame, target_width: Option<u32>) -> DecodedFram
 /// the point floats stop counting integers, which is well past any id a
 /// renderer writes.
 fn sample_at(samples: &exr::prelude::FlatSamples, i: usize) -> f32 {
-    match samples {
+    crate::decode::depth::finite(match samples {
         exr::prelude::FlatSamples::F16(v) => v.get(i).map_or(0.0, |s| s.to_f32()),
         exr::prelude::FlatSamples::F32(v) => v.get(i).copied().unwrap_or(0.0),
         exr::prelude::FlatSamples::U32(v) => v.get(i).map_or(0.0, |s| *s as f32),
-    }
+    })
 }
 
 #[cfg(test)]
@@ -670,25 +675,33 @@ mod tests {
         assert_eq!(found, ["A", "B", "G", "N.X", "R", "Z"]);
     }
 
-    /// The other thing ffmpeg cannot do: hand back a channel that is not part
-    /// of the picture. A depth pass routed into red arrives at its own values,
-    /// which run to 1600 here — past what a half float counts in whole numbers,
-    /// which is the whole reason the carrier is a full float.
     #[test]
-    fn a_named_depth_channel_arrives_at_its_own_values() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = crate::index::tests_support::multichannel_exr(dir.path());
-        let frame =
-            read_channels(&file, &[Some("Z".into()), None, None, Some("A".into())]).unwrap();
+    fn a_plate_and_its_depth_can_come_from_separate_parts() {
+        use exr::prelude::*;
 
-        assert_eq!(frame.format, PixelFormat::LinearF32);
-        assert_eq!((frame.width, frame.height), (4, 4));
-        for i in [0usize, 7, 15] {
-            let want = crate::index::tests_support::multichannel_depth_at(i);
-            let got =
-                f32::from_le_bytes(<[u8; 4]>::try_from(&frame.rgba[i * 16..i * 16 + 4]).unwrap());
-            assert_eq!(got, want, "pixel {i} read as {got}, wanted {want}");
-        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("plate.exr");
+        let part = |name: &str, channel: &str, value| {
+            let data = AnyChannel::new(channel, FlatSamples::F32(vec![value; 4]));
+            Layer::new(
+                (2, 2),
+                LayerAttributes::named(name),
+                Encoding::FAST_LOSSLESS,
+                AnyChannels::sort(vec![data].into_iter().collect()),
+            )
+        };
+        let parts = vec![part("Picture", "R", 0.25), part("Depth", "Depth.Z", 12.5)];
+        Image::from_layers(ImageAttributes::with_size((2, 2)), parts)
+            .write()
+            .to_file(&file)
+            .unwrap();
+        let frame = read_channels(
+            &file,
+            &[Some("Depth.Z".into()), Some("R".into()), None, None],
+        )
+        .unwrap();
+        let pixel = [12.5_f32, 0.25, 0.0, 1.0].map(f32::to_le_bytes).concat();
+        assert_eq!(frame.rgba, pixel.repeat(4));
     }
 
     #[test]
@@ -762,6 +775,43 @@ mod tests {
                 .collect();
             assert_eq!(px, [*want, *want, *want, 1.0], "pixel {i}");
         }
+    }
+
+    #[test]
+    fn a_value_that_is_no_number_reads_as_nothing_however_it_is_read() {
+        use exr::prelude::*;
+
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, channels: &[&str]| {
+            let file = dir.path().join(name);
+            let values = vec![f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1e9];
+            let channel = |name: &&str| AnyChannel::new(*name, FlatSamples::F32(values.clone()));
+            let layer = Layer::new(
+                (4, 1),
+                LayerAttributes::default(),
+                Encoding::FAST_LOSSLESS,
+                AnyChannels::sort(channels.iter().map(channel).collect()),
+            );
+            Image::from_layer(layer).write().to_file(&file).unwrap();
+            crate::sequence::MediaSource::file(&file)
+        };
+        let reds = |frame: DecodedFrame| {
+            let red = |px: &[u8]| f32::from_le_bytes(px[..4].try_into().unwrap());
+            frame.rgba.chunks(16).map(red).collect::<Vec<_>>()
+        };
+        let shown = [0.0, 65504.0, -65504.0, 1e9];
+
+        let plate = write("plate.exr", &["B", "G", "R"]);
+        let index = crate::index::build_frame_index(&plate).unwrap();
+        let mut decoder = crate::decode::VideoDecoder::open(&plate, index).unwrap();
+        assert_eq!(reds(decoder.frame_rgba(0, None).unwrap()), shown);
+        let named = [Some("R".into()), None, None, None];
+        assert_eq!(reds(read_channels(&plate.path, &named).unwrap()), shown);
+        let depth = write("depth.exr", &["Z"]);
+        assert_eq!(
+            reds(crate::read_own(&depth, 0, None).unwrap().unwrap()),
+            shown
+        );
     }
 
     /// The header is the whole attack surface: it is a few hundred bytes that

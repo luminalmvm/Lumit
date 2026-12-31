@@ -5,13 +5,12 @@
 part of 'graph_editor_frb.dart';
 
 /// One row: shuts the menu, then runs. [action] is the keymap's, for its chord.
-/// Every row keeps the tick column, so the names in a menu share one edge.
 Widget _tickRow(
   void Function(Object?) close,
   String label,
   VoidCallback? run, {
   String? action,
-  bool ticked = false,
+  bool? ticked,
   String? keyName,
 }) =>
     MenuRow(
@@ -55,21 +54,22 @@ extension _GraphMenus on GraphEditorFrbState {
   Future<void> _showKeyMenu(GraphChannel channel, int index, Offset position,
       {bool? side}) async {
     if (isEnvelope(channel)) {
-      return _showSpeedPointMenu(channel, index, position);
+      return _showSpeedPointMenu(channel, index, position, side);
     }
     final keys = _pickFor('${channel.id}#$index');
     await showMenuAt<Object>(
       context: context,
       position: position,
       width: keyMenuWidth,
-      rows: (close) => channelKeyMenuRows(
+      rows: (close) => [
+        if (side != null) ..._apartRows(close, channel, index, keys),
+        ...channelKeyMenuRows(
         context,
         close: () => close(null),
         keyPrefix: 'graph-key-menu',
         channels: () => _channels,
         picked: (_) => keys,
         count: keys.length,
-        onChanged: widget.onChanged,
         project: _project,
         fps: widget.fps,
         fpsNum: widget.fpsNum,
@@ -80,16 +80,47 @@ extension _GraphMenus on GraphEditorFrbState {
         onSpeed: () => _openKeySpeed(channel, index, side: side),
         onCopy: widget.onCopyKeys,
         onPaste: widget.onPasteKeys,
+        onFlip: _canFlip ? flipValues : null,
+        reverseAbout: pivotFrame,
         onDelete: _deleteSelection,
-      ),
+        ),
+      ],
     );
+  }
+
+  List<Widget> _apartRows(void Function(Object?) close, GraphChannel channel,
+      int index, Set<String> picked) {
+    final accelerating = widget.lens == GraphLens.acceleration;
+    final keys = channel.keys;
+    final apart = keyHasTwoSides(keys, index) && !_together(channel, index);
+    final can = keyHasTwoSides(keys, index) &&
+        (!apart ||
+            !accelerating ||
+            keyWithOneAcceleration(keys, index) != null);
+    return [
+      _tickRow(
+          close,
+          l10n.graphSeparateSides,
+          can
+              ? () {
+                  setSidesApartOnSelection(
+                      channels: _channels,
+                      selectedKeys: picked,
+                      apart: !apart,
+                      acceleration: accelerating);
+                }
+              : null,
+          ticked: apart,
+          keyName: 'graph-key-menu-separate'),
+      const MenuDivider(),
+    ];
   }
 
   /// A speed point's menu: type its speed, put it back to 100%, choose the
   /// curve the speed takes to the next point, or delete it. The easing rows
   /// a key has would bend the envelope out of the shape its points describe.
   Future<void> _showSpeedPointMenu(
-      GraphChannel channel, int index, Offset position) async {
+      GraphChannel channel, int index, Offset position, bool? side) async {
     final picked = _pickFor('${channel.id}#$index');
     final keys = channel.keys;
     final points = [
@@ -97,10 +128,11 @@ extension _GraphMenus on GraphEditorFrbState {
         if (picked.contains('${channel.id}#$i')) i,
     ];
     final current =
-        index + 1 < keys.length ? speedCurveOf(keys[index].interpOut) : null;
+        index + 1 < keys.length ? envelopeCurves(keys)[index] : null;
+    final apart = envelopeApart(keys, index);
+    final inner = index > 0 && index + 1 < keys.length;
     void write(List<BridgeKeyframe> next) {
       commitChannelEdits({channel: BridgeScalar.keyframed(next)});
-      widget.onChanged();
     }
 
     await showMenuAt<Object>(
@@ -108,13 +140,29 @@ extension _GraphMenus on GraphEditorFrbState {
       position: position,
       width: _menuWidth,
       rows: (close) => [
+        _tickRow(
+            close,
+            l10n.graphSeparateSides,
+            inner && envelopeCurves(keys)[index - 1] != SpeedCurve.hold
+                ? () {
+                    var next = keys;
+                    for (final i in points) {
+                      next = setEnvelopeApart(next, i, !apart);
+                    }
+                    write(next);
+                  }
+                : null,
+            ticked: apart,
+            keyName: 'graph-key-menu-separate'),
+        const MenuDivider(),
         _tickRow(close, l10n.menuSetSpeed,
-            () => _openKeyFields(channel, index, position),
+            () => _openKeyFields(channel, index, position, side: side),
             keyName: 'graph-key-menu-speed'),
         _tickRow(close, l10n.speedPointReset, () {
           var next = keys;
           for (final i in points) {
-            next = setEnvelopeSpeed(next, i, 100);
+            next = setEnvelopeSpeed(next, i, 100,
+                isOut: i == index && apart ? side : null);
           }
           write(next);
         }),
@@ -148,7 +196,6 @@ extension _GraphMenus on GraphEditorFrbState {
               channel: BridgeScalar.keyframed(
                   setEnvelopeCurve(channel.keys, span, curve)),
             });
-            widget.onChanged();
           },
               ticked: curve == current,
               keyName: 'graph-speed-curve-${curve.name}'),
@@ -157,7 +204,7 @@ extension _GraphMenus on GraphEditorFrbState {
   /// Which span of [channel] [local] stands over: the key it starts at, or
   /// null off either end.
   int? _spanAt(GraphChannel channel, Offset local) {
-    final at = _secondsOfX(local.dx);
+    final at = _secondsOfX(channel, local.dx);
     final keys = channel.keys;
     final i = keys.lastIndexWhere((k) => rationalSeconds(k.time) <= at);
     return i < 0 || i + 1 >= keys.length ? null : i;
@@ -184,7 +231,6 @@ extension _GraphMenus on GraphEditorFrbState {
     final span = _spanAt(channel, local);
     void shape(BridgeSideInterp side) {
       applyInterpToSpan(channel, span!, side);
-      widget.onChanged();
     }
 
     final shapes = span != null && !channel.isStatic;
@@ -209,8 +255,7 @@ extension _GraphMenus on GraphEditorFrbState {
           ...dynamicEaseMenuRows(
               keyPrefix: 'graph-curve-menu',
               close: () => close(null),
-              onPick: (side) => shape(BridgeSideInterp.dynamic_(side)),
-              ticked: false),
+              onPick: (side) => shape(BridgeSideInterp.dynamic_(side))),
         const MenuDivider(),
         ..._curveListRows(close, channel),
       ],
@@ -223,7 +268,6 @@ extension _GraphMenus on GraphEditorFrbState {
     final span = _spanAt(channel, local);
     void write(List<BridgeKeyframe> next) {
       commitChannelEdits({channel: BridgeScalar.keyframed(next)});
-      widget.onChanged();
     }
 
     showMenuAt<Object>(
@@ -235,12 +279,13 @@ extension _GraphMenus on GraphEditorFrbState {
             close, l10n.speedPointAdd, () => _addKeyAt(local, range, height)),
         if (span != null) ...[
           const MenuDivider(),
-          ..._curveRows(
-              close, channel, span, speedCurveOf(keys[span].interpOut)),
+          ..._curveRows(close, channel, span, envelopeCurves(keys)[span]),
         ],
         const MenuDivider(),
         _tickRow(close, l10n.speedThin, () => write(thinEnvelope(keys))),
-        _tickRow(close, l10n.clipResetSpeed, () => write(resetEnvelope(keys))),
+        _tickRow(close, l10n.clipResetSpeed,
+            () => write(resetKeys(
+                channel.entry, channel.clip, keys, widget.fps))),
         const MenuDivider(),
         ..._curveListRows(close, channel, reset: false),
       ],
@@ -249,6 +294,10 @@ extension _GraphMenus on GraphEditorFrbState {
 
   void _showHandleMenu(
       GraphChannel channel, int index, bool isOut, Offset position) {
+    if (isEnvelope(channel)) {
+      _showSpeedPointMenu(channel, index, position, isOut);
+      return;
+    }
     final keys = _pickFor('${channel.id}#$index');
     final split = anyHandlesSplit(channels: _channels, selectedKeys: keys);
     showMenuAt<Object>(
@@ -263,7 +312,6 @@ extension _GraphMenus on GraphEditorFrbState {
               selectedKeys: keys,
               // Joined, the pair lies flat as one line. Split, this side alone.
               isOut: split ? isOut : null);
-          widget.onChanged();
         }),
         _tickRow(
             close,
@@ -273,7 +321,6 @@ extension _GraphMenus on GraphEditorFrbState {
                     _forgetHandleLengths(channel, index);
                     joinHandlesOnSelection(
                         channels: _channels, selectedKeys: keys);
-                    widget.onChanged();
                   }
                 : null),
         const MenuDivider(),
@@ -284,7 +331,6 @@ extension _GraphMenus on GraphEditorFrbState {
               side: const BridgeSideInterp.linear(),
               inSide: !isOut,
               outSide: isOut);
-          widget.onChanged();
         }),
         _tickRow(close, l10n.menuKeyframeSpeed,
             () => _openKeySpeed(channel, index, side: isOut),
@@ -332,6 +378,7 @@ extension _GraphMenus on GraphEditorFrbState {
       };
     }
     if (channel.prop case final prop?) {
+      if (channel.clip != null) return placementDefault(channel.clip, prop);
       final size = widget.comp.getSettings();
       return transformDefault(
           prop, size.width.toDouble(), size.height.toDouble());
@@ -344,16 +391,16 @@ extension _GraphMenus on GraphEditorFrbState {
   VoidCallback? _resetOf(GraphChannel channel) {
     if (channel.retime && channel.keys.length >= 2) {
       return () {
-        commitChannelEdits(
-            {channel: BridgeScalar.keyframed(resetEnvelope(channel.keys))});
-        widget.onChanged();
+        commitChannelEdits({
+          channel: BridgeScalar.keyframed(resetKeys(
+              channel.entry, channel.clip, channel.keys, widget.fps))
+        });
       };
     }
     final fresh = _defaultOf(channel);
     if (fresh == null) return null;
     return () {
-      commitChannelEdits({channel: BridgeScalar.static_(fresh)});
-      widget.onChanged();
+      commitChannelEdits({channel: BridgeScalar.static_(fresh)}, replace: true);
     };
   }
 
@@ -371,12 +418,7 @@ extension _GraphMenus on GraphEditorFrbState {
           onSubmitted: (name) {
             close(null);
             if (name.trim().isEmpty) return;
-            try {
-              channel.entry.layer.rename(name: name.trim());
-            } catch (_) {
-              return;
-            }
-            widget.onChanged();
+            renameChannelLayer(channel, name.trim());
           },
         ),
       ),
@@ -457,7 +499,6 @@ extension _GraphMenus on GraphEditorFrbState {
       for (final c in _channels)
         for (var i = 0; i < c.keys.length; i++) '${c.id}#$i',
     };
-    final frame = ui.playheadFrame.value;
     final retimed = widget.lens == GraphLens.speed
         ? retimeTargets(ui)
         : const <BridgeLayerEntry>[];
@@ -470,7 +511,7 @@ extension _GraphMenus on GraphEditorFrbState {
           _tickRow(
               close,
               l10n.retimeFreeze,
-              retimed.any((e) => canFreezeAt(e, frame))
+              retimed.any((e) => canFreezeAt(e, ui.frameOn(e.layer)))
                   ? () => freezeAtPlayhead(context, retimed)
                   : null,
               action: 'layer.retime.hold',
@@ -478,8 +519,7 @@ extension _GraphMenus on GraphEditorFrbState {
           _tickRow(
               close,
               l10n.retimeRamp,
-              retimed.any(
-                      (e) => frame >= e.info.inFrame && frame < e.info.outFrame)
+              retimed.any((e) => ui.covers(e))
                   ? () => askToRamp(context, retimed, const [], global)
                   : null,
               action: 'layer.retime.ramp',

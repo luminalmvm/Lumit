@@ -1,6 +1,7 @@
 //! Holographic foil's groups and the rules that grey its rows.
 
 use super::lights;
+use crate::fx::effects::when;
 use crate::fx::schema::{EnabledCond, EnabledWhen, ParamGroup};
 
 /// The Relief choice that builds a bevel from the sheet's alpha.
@@ -9,19 +10,14 @@ const BEVEL: u32 = super::surface::BEVEL_SOURCE;
 /// The Pattern choice whose grooves the Direction map steers.
 const FROM_MAP: u32 = 3;
 
-/// Shown only while Lighting is Custom.
 const CUSTOM_RIG: Option<(&str, &[u32])> = Some(("lighting", &[lights::CUSTOM]));
 
-/// Shown only while Material is Vortex.
 const VORTEX_ONLY: Option<(&str, &[u32])> = Some(("material", &[super::VORTEX]));
 
-/// Shown only while Material is Shatter.
 const SHATTER_ONLY: Option<(&str, &[u32])> = Some(("material", &[super::SHATTER]));
 
-/// Shown only while Material is Glitter.
 const GLITTER_ONLY: Option<(&str, &[u32])> = Some(("material", &[super::GLITTER]));
 
-/// Shown only while Material is Sparkle.
 const SPARKLE_ONLY: Option<(&str, &[u32])> = Some(("material", &[super::SPARKLE]));
 
 const fn group(
@@ -254,10 +250,6 @@ pub const HOLOGRAPHIC_FOIL_GROUPS: &[ParamGroup] = &[
         true,
     ),
 ];
-
-const fn when(param: &'static str, on: &'static str, cond: EnabledCond) -> EnabledWhen {
-    EnabledWhen { param, on, cond }
-}
 
 /// A linear grating has a groove angle, and only a custom dye has an edge.
 /// The bevel's rows serve only the bevel, which has no strength, scale or

@@ -33,14 +33,38 @@ fn wgsl_crop_matches_the_cpu_oracle() {
         (
             "none",
             CropParams {
+                radius: 0.0,
+                corners: 15,
                 edges: [0.0; 4],
                 band: 1e-3,
                 mix: 1.0,
             },
         ),
         (
+            "rounded full frame",
+            CropParams {
+                radius: 100.0,
+                corners: 15,
+                edges: [0.0; 4],
+                band: 1e-3,
+                mix: 1.0,
+            },
+        ),
+        (
+            "diagonal corners",
+            CropParams {
+                radius: 6.0,
+                corners: 9,
+                edges: [0.1, 0.1, 0.25, 0.2],
+                band: 2.0,
+                mix: 0.75,
+            },
+        ),
+        (
             "hard",
             CropParams {
+                radius: 0.0,
+                corners: 15,
                 edges: [0.1, 0.2, 0.25, 0.05],
                 band: 1e-3,
                 mix: 1.0,
@@ -49,6 +73,8 @@ fn wgsl_crop_matches_the_cpu_oracle() {
         (
             "feathered",
             CropParams {
+                radius: 0.0,
+                corners: 15,
                 edges: [0.3, 0.1, 0.1, 0.3],
                 band: 6.0,
                 mix: 1.0,
@@ -57,6 +83,8 @@ fn wgsl_crop_matches_the_cpu_oracle() {
         (
             "half mix",
             CropParams {
+                radius: 0.0,
+                corners: 15,
                 edges: [0.2, 0.2, 0.2, 0.2],
                 band: 2.0,
                 mix: 0.5,
@@ -68,6 +96,8 @@ fn wgsl_crop_matches_the_cpu_oracle() {
         let op = CropOp {
             edges: p.edges,
             band: p.band,
+            radius: p.radius,
+            corners: p.corners,
             mix: p.mix,
         };
         let out = fx.crop(&ctx, &tex, w, h, &op);

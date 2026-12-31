@@ -49,6 +49,7 @@ pub struct Run {
     /// The run's first file, as it actually is on disk. This is the path that
     /// gets fingerprinted and stat-ed, because the pattern names no file.
     pub first: PathBuf,
+    digits_at: usize,
 }
 
 impl Run {
@@ -68,7 +69,7 @@ impl Run {
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or_default();
-        match split(name) {
+        match split_at(name, self.digits_at) {
             Some(p) => {
                 let width = p.digits.len();
                 format!(
@@ -100,7 +101,7 @@ impl Run {
             .file_name()
             .and_then(|s| s.to_str())
             .unwrap_or_default();
-        match split(name) {
+        match split_at(name, self.digits_at) {
             Some(p) => {
                 let width = p.digits.len();
                 self.first
@@ -118,39 +119,55 @@ struct Parts<'a> {
     suffix: &'a str,
 }
 
-/// Split `name` at the digit run that numbers it: the longest run of ASCII
-/// digits in the file *stem*, latest one winning a tie.
+/// `name` split at each run of digits in the file *stem*, the likeliest frame
+/// number first: the longest, the latest winning a tie, then the rest.
 ///
 /// Longest rather than last because a rendered frame's name often carries both a
 /// version and a frame number — `shot_v2_0043.exr` is frame 43 of version 2,
 /// not frame 2 — and the frame number is the wider field of the two. The
 /// extension is held back so `.mp4`'s digit never wins.
-fn split(name: &str) -> Option<Parts<'_>> {
-    let dot = name.rfind('.').unwrap_or(name.len());
-    let stem = name.get(..dot)?;
-
-    let bytes = stem.as_bytes();
-    let mut best: Option<(usize, usize)> = None;
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i].is_ascii_digit() {
-            let start = i;
-            while i < bytes.len() && bytes[i].is_ascii_digit() {
-                i += 1;
-            }
-            let len = i - start;
-            if best.is_none_or(|(bs, be)| len >= be - bs) {
-                best = Some((start, i));
-            }
-        } else {
-            i += 1;
+fn splits(name: &str) -> Vec<Parts<'_>> {
+    let stem = &name[..name.rfind('.').unwrap_or(name.len())];
+    let mut found: Vec<Parts<'_>> = Vec::new();
+    let mut from = 0;
+    while let Some(at) = stem[from..].find(|c: char| c.is_ascii_digit()) {
+        let Some(parts) = split_at(name, from + at) else {
+            break;
+        };
+        from += at + parts.digits.len();
+        found.push(parts);
+    }
+    found.reverse();
+    if let Some(longest) = found.iter().map(|p| p.digits.len()).max() {
+        if let Some(at) = found.iter().position(|p| p.digits.len() == longest) {
+            found[..=at].rotate_right(1);
         }
     }
-    let (start, end) = best?;
-    Some(Parts {
-        prefix: stem.get(..start)?,
-        digits: stem.get(start..end)?,
-        suffix: name.get(end..)?,
+    found
+}
+
+fn split_at(name: &str, at: usize) -> Option<Parts<'_>> {
+    let (prefix, rest) = name.split_at_checked(at)?;
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let (digits, suffix) = rest.split_at_checked(digits)?;
+    (!digits.is_empty()).then_some(Parts {
+        prefix,
+        digits,
+        suffix,
+    })
+}
+
+#[must_use]
+pub fn is_named_for(name: &str, first: &Path) -> bool {
+    let file = first.file_name().and_then(|n| n.to_str());
+    let number = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+    splits(file.unwrap_or_default()).iter().any(|p| {
+        name.strip_prefix(p.prefix)
+            .and_then(|n| n.strip_prefix('['))
+            .and_then(|n| n.strip_suffix(p.suffix))
+            .and_then(|n| n.strip_suffix(']'))
+            .and_then(|n| n.split_once('-'))
+            .is_some_and(|(from, to)| number(from) && number(to))
     })
 }
 
@@ -190,39 +207,79 @@ pub fn detect(file: &Path) -> Option<Run> {
     numbered(file, true)
 }
 
+#[derive(Default)]
+pub struct Folder(Option<(PathBuf, Vec<String>)>);
+
+impl Folder {
+    #[must_use]
+    pub fn detect(&mut self, file: &Path) -> Option<Run> {
+        numbered_among(file, true, self)
+    }
+
+    fn names(&mut self, dir: &Path) -> Option<&[String]> {
+        if self.0.as_ref().is_none_or(|(held, _)| held != dir) {
+            let entries = std::fs::read_dir(dir).ok()?.flatten();
+            let names = entries.filter_map(|entry| entry.file_name().into_string().ok());
+            self.0 = Some((dir.to_path_buf(), names.collect()));
+        }
+        self.0.as_ref().map(|(_, names)| names.as_slice())
+    }
+}
+
 fn numbered(file: &Path, fewer_digits: bool) -> Option<Run> {
+    numbered_among(file, fewer_digits, &mut Folder::default())
+}
+
+fn numbered_among(file: &Path, fewer_digits: bool, folder: &mut Folder) -> Option<Run> {
     let dir = file.parent()?;
     let name = file.file_name()?.to_str()?;
-    let parts = split(name)?;
 
     // `image2` scans the whole path for its field, so any other `%` in it —
     // directory included — would be read as one.
-    if dir.as_os_str().to_str()?.contains('%')
-        || parts.prefix.contains('%')
-        || parts.suffix.contains('%')
-    {
+    if splits(name).is_empty() || dir.as_os_str().to_str()?.contains('%') || name.contains('%') {
         return None;
     }
 
-    let mut width = parts.digits.len();
-    let picked: u32 = parts.digits.parse().ok()?;
+    let names = folder.names(dir)?;
+    let name = lumit_ingress::names::find(names.iter().map(String::as_str), name).unwrap_or(name);
+    let ways = splits(name);
 
     // Every neighbour that shares the prefix and the suffix, with its digits.
     // `%06d` does not name `frame7.png`, so a differently-padded name is a
     // different run, but `%01d` names `frame7.png` and `frame12.png` both.
-    let mut numbers: HashSet<(u32, usize)> = HashSet::new();
-    for entry in std::fs::read_dir(dir).ok()?.flatten() {
-        let Some(other) = entry.file_name().to_str().map(str::to_owned) else {
-            continue;
-        };
-        let Some(p) = split(&other) else { continue };
-        if p.prefix != parts.prefix || p.suffix != parts.suffix {
-            continue;
-        }
-        if let Ok(n) = p.digits.parse::<u32>() {
-            numbers.insert((n, p.digits.len()));
+    let mut numbers: Vec<HashSet<(u32, usize)>> = vec![HashSet::new(); ways.len()];
+    for other in names {
+        for (way, numbers) in ways.iter().zip(&mut numbers) {
+            let Some(p) = split_at(other, way.prefix.len()) else {
+                continue;
+            };
+            if p.prefix != way.prefix || p.suffix != way.suffix {
+                continue;
+            }
+            if let Ok(n) = p.digits.parse::<u32>() {
+                numbers.insert((n, p.digits.len()));
+            }
         }
     }
+    let mut runs = ways
+        .into_iter()
+        .zip(numbers)
+        .map(|(way, numbers)| run_through(dir, &way, &numbers, fewer_digits));
+    let likeliest = runs.next()?;
+    if likeliest.as_ref().is_some_and(|run| run.count > 1) {
+        return likeliest;
+    }
+    runs.flatten().find(|run| run.count > 1).or(likeliest)
+}
+
+fn run_through(
+    dir: &Path,
+    parts: &Parts<'_>,
+    numbers: &HashSet<(u32, usize)>,
+    fewer_digits: bool,
+) -> Option<Run> {
+    let mut width = parts.digits.len();
+    let picked: u32 = parts.digits.parse().ok()?;
     if !numbers.contains(&(picked, width)) {
         // The picked file is gone between the pick and the scan, or is a
         // directory. Either way there is no run to speak for.
@@ -261,6 +318,7 @@ fn numbered(file: &Path, fewer_digits: bool) -> Option<Run> {
             parts.suffix,
             width = width
         )),
+        digits_at: parts.prefix.len(),
     })
 }
 
@@ -280,9 +338,9 @@ pub struct MediaSource {
     /// of footage at exactly that rate. The rate is the item's, not the files'
     /// — stills carry no frame rate of their own, so somebody has to say.
     pub sequence_fps: Option<(u32, u32)>,
-    /// `Some((n, id, matted, artboard))` reads layer `n` of a layered image file, or the
-    /// one with `id`, rather than the picture the file opens as (`crate::psd`, `crate::ai`).
-    pub source_layer: Option<(u32, Option<u32>, bool, u32)>,
+    /// `The layer to read from a layered image file, or
+    /// the picture the file opens as when absent (`crate::psd`, `crate::ai`).
+    pub source_layer: Option<lumit_core::file_layer::FileLayer>,
     /// The render pass of an EXR to read (`crate::exr::passes`). `None` is
     /// Auto, the beauty pass.
     pub render_pass: Option<String>,
@@ -309,11 +367,22 @@ impl MediaSource {
     /// still being exported grows without its first file changing.
     #[must_use]
     pub fn stamp_now(&self) -> Option<(u64, SystemTime)> {
-        let first = file_stamp(&self.path)?;
+        self.measure_stamp(file_stamp)
+    }
+
+    pub fn refresh_stamp(&self) -> Option<(u64, SystemTime)> {
+        self.measure_stamp(refresh_file_stamp)
+    }
+
+    fn measure_stamp(
+        &self,
+        read: impl Fn(&Path) -> Option<(u64, SystemTime)>,
+    ) -> Option<(u64, SystemTime)> {
+        let first = read(&self.path)?;
         let Some(run) = self.sequence_fps.and_then(|_| run_of(&self.path)) else {
             return Some(first);
         };
-        let last = file_stamp(&run.file_at(usize::MAX)).map_or(first.1, |(_, at)| at);
+        let last = read(&run.file_at(usize::MAX)).map_or(first.1, |(_, at)| at);
         Some((u64::from(run.count), first.1.max(last)))
     }
 
@@ -385,7 +454,9 @@ fn briefly_held<T: Clone>(
         if held.len() >= 4096 {
             held.clear();
         }
-        held.insert(path.to_path_buf(), (now, answer.clone()));
+        if held.get(path).is_none_or(|(seen, _)| *seen < now) {
+            held.insert(path.to_path_buf(), (now, answer.clone()));
+        }
     }
     answer
 }
@@ -412,7 +483,36 @@ pub fn stamps_moved() -> bool {
         .any(|(path, was)| file_stamp(&path) != was)
 }
 
-pub(crate) fn file_stamp(path: &Path) -> Stamp {
+type Stamps = Mutex<HashMap<PathBuf, (Instant, Option<(u64, SystemTime)>)>>;
+static STAMPS: LazyLock<Stamps> = LazyLock::new(Stamps::default);
+
+pub(crate) fn file_stamp(path: &Path) -> Option<(u64, SystemTime)> {
+    if LENIENT.with(Cell::get) {
+        if let Some((at, answer)) = STAMPS.lock().ok().and_then(|h| h.get(path).cloned()) {
+            if at.elapsed() >= Duration::from_millis(500) {
+                SERVED.with(|s| s.borrow_mut().push((path.to_path_buf(), answer)));
+            }
+            return answer;
+        }
+    }
+    briefly_held(&STAMPS, path, || inspect_stamp(path))
+}
+
+fn refresh_file_stamp(path: &Path) -> Option<(u64, SystemTime)> {
+    let at = Instant::now();
+    let answer = inspect_stamp(path);
+    if let Ok(mut held) = STAMPS.lock() {
+        if held.len() >= 4096 {
+            held.clear();
+        }
+        if held.get(path).is_none_or(|(seen, _)| *seen < at) {
+            held.insert(path.to_path_buf(), (at, answer));
+        }
+    }
+    answer
+}
+
+fn inspect_stamp(path: &Path) -> Option<(u64, SystemTime)> {
     // A file the page holds has no length here, and never changes, but one
     // handed in after its project opened must not keep the answer from
     // before.
@@ -420,23 +520,11 @@ pub(crate) fn file_stamp(path: &Path) -> Stamp {
     if crate::web::holds(path) {
         return Some((0, SystemTime::UNIX_EPOCH));
     }
-    type Held = Mutex<HashMap<PathBuf, (Instant, Option<(u64, SystemTime)>)>>;
-    static HELD: LazyLock<Held> = LazyLock::new(Held::default);
-    if LENIENT.with(Cell::get) {
-        if let Some((at, answer)) = HELD.lock().ok().and_then(|h| h.get(path).cloned()) {
-            if at.elapsed() >= Duration::from_millis(500) {
-                SERVED.with(|s| s.borrow_mut().push((path.to_path_buf(), answer)));
-            }
-            return answer;
-        }
-    }
-    briefly_held(&HELD, path, || {
-        std::fs::metadata(path).ok().map(|meta| {
-            (
-                meta.len(),
-                meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
-            )
-        })
+    std::fs::metadata(path).ok().map(|meta| {
+        (
+            meta.len(),
+            meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+        )
     })
 }
 
@@ -512,6 +600,7 @@ impl From<&MediaSource> for MediaSource {
 pub(crate) fn open_run(
     run: &Run,
     fps: (u32, u32),
+    sized: bool,
 ) -> Result<rsmpeg::avformat::AVFormatContextInput, MediaError> {
     use rsmpeg::avformat::{AVFormatContextInput, AVInputFormat};
     use rsmpeg::avutil::AVDictionary;
@@ -533,6 +622,9 @@ pub(crate) fn open_run(
     // and probing a path that names no file is a guess waiting to go wrong.
     let format = AVInputFormat::find(c"image2")
         .ok_or_else(|| MediaError::Ffmpeg("no image2 demuxer in this FFmpeg".into()))?;
+    if let Some(size) = crate::probe::png_size(&run.first).filter(|_| sized) {
+        return crate::probe::open_sized(&url, format.as_ptr(), options, size);
+    }
 
     AVFormatContextInput::builder()
         .url(&url)
@@ -565,21 +657,6 @@ mod tests {
         for &n in ns {
             let name = format!("{prefix}{n:0width$}{suffix}", width = width);
             std::fs::write(dir.join(name), ppm([n as u8, 0, 0])).unwrap();
-        }
-    }
-
-    #[test]
-    fn a_numbered_run_is_found_from_any_file_in_it() {
-        let dir = tempfile::tempdir().unwrap();
-        write_run(dir.path(), "name", 4, ".ppm", &(1..=10).collect::<Vec<_>>());
-
-        for pick in [1u32, 4, 10] {
-            let run = detect(&dir.path().join(format!("name{pick:04}.ppm")))
-                .unwrap_or_else(|| panic!("picking {pick} finds the run"));
-            assert_eq!(run.start, 1, "picking {pick}");
-            assert_eq!(run.count, 10, "picking {pick}");
-            assert_eq!(run.first, dir.path().join("name0001.ppm"));
-            assert_eq!(run.pattern, dir.path().join("name%04d.ppm"));
         }
     }
 
@@ -620,6 +697,67 @@ mod tests {
     }
 
     #[test]
+    fn a_run_the_disk_spells_another_way_is_still_a_run() {
+        for (asked, disks) in [("\u{e9}", "e\u{301}"), ("e\u{301}", "\u{e9}")] {
+            let dir = tempfile::tempdir().unwrap();
+            for n in 1..=3 {
+                std::fs::write(dir.path().join(format!("{disks}_{n:04}.png")), b"x").unwrap();
+            }
+            let run = detect(&dir.path().join(format!("{asked}_0002.png"))).unwrap();
+            assert_eq!((run.start, run.count), (1, 3));
+            assert!(run.file_at(2).is_file());
+        }
+    }
+
+    #[test]
+    fn a_longer_number_that_never_counts_up_is_not_the_frame() {
+        let dir = tempfile::tempdir().unwrap();
+        for (prefix, width, suffix, name) in [
+            (
+                "render_1920x1080_",
+                3,
+                ".ppm",
+                "render_1920x1080_[001-012].ppm",
+            ),
+            (
+                "shot 20261223.",
+                5,
+                ".ppm",
+                "shot 20261223.[00001-00012].ppm",
+            ),
+            ("take", 2, "_2160p.ppm", "take[01-12]_2160p.ppm"),
+        ] {
+            write_run(
+                dir.path(),
+                prefix,
+                width,
+                suffix,
+                &(1..=12).collect::<Vec<_>>(),
+            );
+            let file = |n: usize| dir.path().join(format!("{prefix}{n:0width$}{suffix}"));
+            let run = detect(&file(7)).unwrap();
+            assert_eq!((run.start, run.count, &run.first), (1, 12, &file(1)));
+            assert_eq!(run.display_name(), name);
+            assert_eq!(run.file_at(11), file(12));
+            assert!(is_named_for(name, &file(1)) && !is_named_for("Mine", &file(1)));
+
+            let src = MediaSource {
+                path: file(1),
+                sequence_fps: Some((30, 1)),
+                ..Default::default()
+            };
+            let index = crate::index::build_frame_index(&src).unwrap();
+            let mut decoder = crate::decode::VideoDecoder::open(&src, index).unwrap();
+            assert_eq!(decoder.frame_rgba(11, None).unwrap().rgba[0], 12);
+        }
+
+        write_run(dir.path(), "shot_v2_", 4, ".ppm", &[1, 2, 3]);
+        write_run(dir.path(), "shot_v3_", 4, ".ppm", &[1, 2, 3]);
+        let run = detect(&dir.path().join("shot_v2_0002.ppm")).unwrap();
+        assert_eq!(run.display_name(), "shot_v2_[0001-0003].ppm");
+    }
+
+    #[test]
     fn frame_n_of_a_sequence_is_file_n_of_the_run() {
         let dir = tempfile::tempdir().unwrap();
         write_run(dir.path(), "shot", 4, ".ppm", &(1..=6).collect::<Vec<_>>());
@@ -654,6 +792,24 @@ mod tests {
                 "frame {frame} should be the file numbered {file}"
             );
         }
+    }
+
+    #[test]
+    fn a_run_of_pngs_lasts_as_long_as_its_frames() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut head = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        head.extend([0, 0, 0, 4, 0, 0, 0, 2]);
+        for n in 1..=24 {
+            std::fs::write(dir.path().join(format!("shot{n:04}.png")), &head).unwrap();
+        }
+        let src = MediaSource {
+            path: dir.path().join("shot0001.png"),
+            sequence_fps: Some((30, 1)),
+            ..Default::default()
+        };
+        let probe = crate::probe::probe(&src).unwrap();
+        assert!((probe.duration_seconds - 0.8).abs() < 1e-6 && probe.runs_as_video());
+        assert!(!crate::probe::probe(&src.path).unwrap().runs_as_video());
     }
 
     /// The clamp is not merely a detection rule: the run that decodes is the

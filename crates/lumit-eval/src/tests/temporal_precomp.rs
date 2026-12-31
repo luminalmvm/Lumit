@@ -1,6 +1,24 @@
 use super::*;
 
 #[test]
+fn choosing_the_active_camera_changes_a_collapsed_precomps_key() {
+    let mut nested = comp_with(vec![text_layer("title", 0.0, 10.0, 0.0)]);
+    nested.layers[0].switches.three_d = true;
+    let camera = lumit_core::edits::fresh_camera(&nested, "eye".into(), None);
+    let id = camera.id;
+    nested.layers.push(camera);
+    let mut outer = comp_with(vec![precomp_layer(nested.id)]);
+    outer.layers[0].switches.collapse = true;
+    let mut doc = Document::new();
+    doc.items.push(ProjectItem::Composition(nested.into()));
+    let collapsed = key(&doc, &outer, 1.0);
+    lumit_core::precomp_camera::set(&mut outer.layers[0], Some(id));
+    assert_ne!(collapsed, key(&doc, &outer, 1.0));
+    lumit_core::precomp_camera::set(&mut outer.layers[0], Some(Uuid::now_v7()));
+    assert_eq!(collapsed, key(&doc, &outer, 1.0));
+}
+
+#[test]
 fn a_temporal_effect_on_a_precomp_or_an_adjustment_keys_its_neighbours() {
     let mut doc = Document::new();
     let key_at = |time: i64, value: f64| Keyframe {
@@ -43,7 +61,7 @@ fn a_temporal_effect_on_a_precomp_or_an_adjustment_keys_its_neighbours() {
     let clip = |item, at| Clip::new(ClipSource::Footage(item), r(0), r(2), r(at), r(2));
     let mut cut = text_layer("", 0.0, 10.0, 0.0);
     cut.kind = LayerKind::Sequence {
-        clips: vec![clip(a, 0), clip(a, 2), clip(b, 4)],
+        clips: vec![clip(a, 0), clip(a, 2), clip(b, 4)].into(),
     };
     cut.effects.push(blur());
     let mut comp = comp_with(vec![cut]);
@@ -157,4 +175,40 @@ fn accumulation_on_a_precomp_keys_the_mix_of_footage_frames_inside_it() {
         .push(lumit_core::fx::builtins::instantiate("accumulation_mb").unwrap());
     let blurred = comp_with(vec![pre]);
     assert_ne!(named(&blurred, 2.1), named(&blurred, 2.3));
+}
+
+#[test]
+fn a_repeated_frame_and_a_held_one_have_two_names_under_motion_blur() {
+    let mut clip = text_layer("", 0.0, 10.0, 0.0);
+    clip.kind = LayerKind::Footage {
+        item: Uuid::now_v7(),
+    };
+    clip.retime = Some(linear_retime(&[(0.0, 0.0), (4.0, 0.004), (8.0, 0.004)]));
+    let nested = comp_with(vec![clip.clone()]);
+    let mut doc = Document::new();
+    let pre = precomp_layer(nested.id);
+    doc.items.push(ProjectItem::Composition(nested.into()));
+    let mut adjust = text_layer("", 0.0, 10.0, 0.0);
+    adjust.kind = LayerKind::Adjustment;
+    for name in ["motion_blur", "datamosh"] {
+        let wear = |mut l: Layer| {
+            let effect = lumit_core::fx::builtins::instantiate(name).unwrap();
+            l.effects.push(effect);
+            l
+        };
+        let worn = [
+            vec![wear(clip.clone())],
+            vec![wear(pre.clone())],
+            vec![wear(adjust.clone()), clip.clone()],
+            vec![wear(adjust.clone()), pre.clone()],
+        ];
+        for (which, layers) in worn.into_iter().enumerate() {
+            let mut comp = comp_with(layers);
+            let (moving, held) = (key(&doc, &comp, 2.0), key(&doc, &comp, 6.0));
+            assert_ne!(moving, held, "{name}, set-up {which}");
+            assert_eq!(moving, key(&doc, &comp, 3.0));
+            comp.layers[0].effects.clear();
+            assert_eq!(key(&doc, &comp, 2.0), key(&doc, &comp, 6.0));
+        }
+    }
 }

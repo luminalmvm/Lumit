@@ -3,6 +3,8 @@ title: "Cinematic bars"
 description: "Frames the picture to a set aspect ratio with bars that open and close."
 ---
 
+import Shot from "../../../../components/Shot.astro";
+
 Cinematic bars is a [Utility](/effects/#utility) effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -20,6 +22,8 @@ frame, which on a Text or Shape layer is the box round the art. To frame the who
 
 Key **Amount** to bring the bars in and take them out again. The
 [presets](#presets) key one move each.
+
+<Shot file="cinematic-bars.webp" caption="A 16:9 picture without the effect, framed to 2.39:1, and framed to 4:3." />
 
 ## Parameters
 
@@ -77,9 +81,8 @@ In the Effect Controls panel:
 
 ## Presets
 
-On the effect's menu, under **Presets**. Each starts at the playhead, puts the other
-controls back to their defaults and replaces any keyframes already on the effect. Pick the
-preset first, then set the rest.
+On the effect's menu, under **Presets**. Each starts at the playhead and replaces
+the keyframes on **Amount**. The other controls stay as they are.
 
 - **Bars in** closes the bars over half a second.
 - **Bars out** opens them over half a second.

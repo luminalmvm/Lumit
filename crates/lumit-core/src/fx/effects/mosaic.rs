@@ -4,15 +4,11 @@
 //! is painted a single colour, which is how a face gets anonymised, how a
 //! transition pixelates out, and how anything gets a retro-console look.
 //!
-//! Two things are worth knowing. **Every block boundary is worked out in whole
+//! **Every block boundary is worked out in whole
 //! numbers**, not by dividing a coordinate by a block width — a division that
 //! comes out exact lands a pixel in different blocks on the CPU and the GPU,
 //! which is the rule about a threshold arriving on a *coordinate* (§3.65).
-//! And **the averaged mode samples the block rather than reading all of it**: a
-//! true mean of a block would be thousands of taps redone by every pixel inside
-//! it, so at most an 8×8 stratified sample is taken, which for a flat block is
-//! the same answer for a hundredth of the work. A block under 8 pixels across is
-//! sampled completely, so a fine mosaic *is* an exact mean.
+//! The averaged mode is a true mean of every pixel in the block.
 
 use crate::fx::{
     cpu, params::Params, registry::EffectDef, registry::EffectMetadata, schema::EffectSchema,
@@ -75,10 +71,6 @@ pub struct Mosaic {
 }
 
 impl Mosaic {
-    /// The most samples taken along one axis of a block (§3.65 note 2). Eight
-    /// squared is 64 taps, which is a blur's worth of work and no more.
-    pub const MAX_SAMPLES: i32 = 8;
-
     #[must_use]
     pub fn packed(self) -> cpu::MosaicParams {
         cpu::MosaicParams {
@@ -88,7 +80,19 @@ impl Mosaic {
             ],
             sharp: self.sharp_colours,
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
+            frame: None,
         }
+    }
+
+    #[must_use]
+    pub fn packed_in(p: Params<'_>) -> cpu::MosaicParams {
+        let mut packed = Self::read(p).packed();
+        packed.frame = crate::fx::schema::frame_rect(p).map(|r| r.map(|v| v.round() as i32));
+        if let Some([_, _, across, down]) = packed.frame {
+            let [n, m] = packed.blocks;
+            packed.blocks = [n.min(across.max(1)), m.min(down.max(1))];
+        }
+        packed
     }
 }
 
@@ -100,6 +104,6 @@ impl EffectDef for MosaicDef {
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        cpu::mosaic(rgba, w, h, &Mosaic::read(p).packed());
+        cpu::mosaic(rgba, w, h, &Mosaic::packed_in(p));
     }
 }

@@ -7,7 +7,7 @@
 
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
+import 'package:flutter/gestures.dart' show DragStartBehavior, kSecondaryMouseButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -19,6 +19,7 @@ import '../l10n/strings.dart';
 import '../state/comp_time.dart';
 import '../state/ui_state.dart';
 import '../widgets/controls.dart';
+import '../widgets/drag_escape.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'mixer_panel_frb.dart' show mixValueRows, panLabel;
 import 'timeline_extras_frb.dart' show showMenuAt;
@@ -80,14 +81,16 @@ class CutTrackMix extends StatelessWidget {
     final info = entry.info;
     final layer = entry.layer;
     final id = layer.internallayerId;
+    final playhead =
+        Provider.of<LumitUiState>(context, listen: false).playheadFrame;
 
     double at(BridgeScalar s) => s is BridgeScalar_Static
         ? s.field0
-        : sampledScalar(s, timeOfFrame(comp, frame));
+        : sampledScalar(s, timeOfFrame(comp, frame), on: layer);
 
     void write(BridgeScalar was, double v, void Function(BridgeScalar) set) {
       try {
-        set(scalarWithValueAt(was, v, comp, frame));
+        set(scalarWithValueAt(was, v, comp, playhead.value));
       } catch (_) {
         // A locked layer refuses, and quietly.
         return;
@@ -108,10 +111,10 @@ class CutTrackMix extends StatelessWidget {
       String? suffix,
       List<(String, double)> sides = const [],
     }) =>
-        (close, tickColumn) => mixValueRows(
+        (close) => mixValueRows(
               context: context,
               comp: comp,
-              frame: frame,
+              frame: playhead.value,
               scalar: scalar,
               write: set,
               onChanged: onChanged,
@@ -125,7 +128,6 @@ class CutTrackMix extends StatelessWidget {
               decimals: decimals,
               suffix: suffix,
               sides: sides,
-              tickColumn: tickColumn,
             );
 
     // A locked track, or a value an expression drives, is shown and not
@@ -173,7 +175,7 @@ class CutTrackMix extends StatelessWidget {
         enabled: live(volume),
         text: (v) => v <= volumeBandFloorDb
             ? l10n.volumeNegInf
-            : '${v.toStringAsFixed(1)} ${l10n.unitSymbolDb}',
+            : '${fixedText(v, 1)} ${l10n.unitSymbolDb}',
         onCommit: (v) => write(volume, v, (s) => layer.setVolumeDb(value: s)),
         menu: menu(volume, (s) => layer.setVolumeDb(value: s),
             reset: l10n.audioResetVolume,
@@ -233,7 +235,7 @@ class CutTrackMix extends StatelessWidget {
   }
 }
 
-typedef MixMenu = List<Widget> Function(VoidCallback close, bool tickColumn);
+typedef MixMenu = List<Widget> Function(VoidCallback close);
 
 class _MixBar extends StatefulWidget {
   final String label;
@@ -277,6 +279,13 @@ class _MixBar extends StatefulWidget {
 
 class _MixBarState extends State<_MixBar> {
   double? _live;
+  final DragEscape _escape = DragEscape();
+
+  @override
+  void dispose() {
+    _escape.dispose();
+    super.dispose();
+  }
 
   void _menu(Offset at) {
     final band = widget.band;
@@ -285,7 +294,7 @@ class _MixBarState extends State<_MixBar> {
       position: at,
       width: 210,
       rows: (close) => [
-        ...widget.menu(() => close(null), band != null),
+        ...widget.menu(() => close(null)),
         if (band != null) ...[
           const MenuDivider(),
           MenuRow(
@@ -329,8 +338,13 @@ class _MixBarState extends State<_MixBar> {
           return GestureDetector(
           supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
-          onHorizontalDragStart: (_) => setState(() => _live = widget.value),
+          dragStartBehavior: DragStartBehavior.down,
+          onHorizontalDragStart: (_) {
+            _escape.begin(() => setState(() => _live = null));
+            setState(() => _live = widget.value);
+          },
           onHorizontalDragUpdate: (d) {
+            if (!_escape.running) return;
             final keyboard = HardwareKeyboard.instance;
             final fine = keyboard.isControlPressed || keyboard.isMetaPressed;
             // The bar's width is its whole range; Ctrl is a tenth of that.
@@ -342,9 +356,12 @@ class _MixBarState extends State<_MixBar> {
           onHorizontalDragEnd: (_) {
             final v = _live;
             setState(() => _live = null);
-            if (v != null && v != widget.value) widget.onCommit(v);
+            if (_escape.end() && v != null && v != widget.value) widget.onCommit(v);
           },
-          onHorizontalDragCancel: () => setState(() => _live = null),
+          onHorizontalDragCancel: () {
+            _escape.end();
+            setState(() => _live = null);
+          },
           onDoubleTap: () {
             if (widget.value != widget.reset) widget.onCommit(widget.reset);
           },
@@ -364,7 +381,7 @@ class _MixBarState extends State<_MixBar> {
                 right: 0,
                 bottom: 0,
                 height: 1,
-                child: ColoredBox(color: t.hairline),
+                child: ColoredBox(color: t.m.line),
               ),
               Positioned(
                 left: math.min(from, to),
@@ -374,13 +391,13 @@ class _MixBarState extends State<_MixBar> {
                 child: ColoredBox(color: fill.withValues(alpha: 0.6)),
               ),
               Positioned(
-                left: math.min(from, to),
-                width: (to - from).abs(),
+                left: math.min(from, from + (to - from) * bar),
+                width: (to - from).abs() * bar,
                 top: 0,
                 bottom: 0,
                 child: ColoredBox(
                     color: fill.withValues(
-                        alpha: ((changed ? 0.25 : 0.1) + 0.2 * lit) * bar)),
+                        alpha: (changed ? 0.25 : 0.1) + 0.2 * lit)),
               ),
               // The origin, so Pan at centre reads as a centred slider.
               if (widget.origin != null)
@@ -403,8 +420,9 @@ class _MixBarState extends State<_MixBar> {
                     const SizedBox(width: 4),
                   ],
                   Expanded(
-                    child: Opacity(
-                      opacity: bar,
+                    child: EdgeReveal(
+                      edge: Alignment.centerRight,
+                      progress: bar,
                       child: Text(
                         widget.text(shown),
                         style: value,
@@ -421,8 +439,8 @@ class _MixBarState extends State<_MixBar> {
           );
         },
       );
-      return IgnorePointer(
-        ignoring: !widget.enabled,
+      return Inert(
+        inert: !widget.enabled,
         child: Opacity(
           opacity: widget.enabled ? 1 : 0.5,
           child: Listener(

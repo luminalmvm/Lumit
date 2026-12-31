@@ -632,13 +632,13 @@ class AccountState extends ChangeNotifier {
 
   Future<void> signOut() async {
     final slot = _slot;
-    final token = _access;
-    if (token != null) {
-      try {
+    try {
+      final token = await accessToken();
+      if (token != null) {
         await _send('POST', '/v1/auth/signout', bearer: token);
-      } on CloudError {
-        // The token here is forgotten either way.
       }
+    } catch (_) {
+      // The token here is forgotten either way.
     }
     await _signedOut(slot);
   }
@@ -722,18 +722,16 @@ class AccountState extends ChangeNotifier {
 
   /// Look for Pro arriving, after the person was sent to the shop: the shop
   /// tells the server, and the server is asked here every few seconds until
-  /// it says so or [patience] runs out. True once the account has Pro.
-  Future<bool> awaitPro(
-      {Duration patience = const Duration(minutes: 15)}) async {
-    final until = DateTime.now().add(patience);
+  /// it says so or a quarter of an hour has gone.
+  Future<void> awaitPro() async {
+    final until = DateTime.now().add(const Duration(minutes: 15));
     final wasFor = account?.id;
     while (DateTime.now().isBefore(until)) {
       await Future<void>.delayed(const Duration(seconds: 4));
-      if (account?.id != wasFor) return false;
+      if (account?.id != wasFor) return;
       await refreshAccount();
-      if (account?.subscription != null && pro) return true;
+      if (account?.subscription != null && pro) return;
     }
-    return false;
   }
 
   @override

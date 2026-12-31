@@ -8,6 +8,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -15,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/shell/settings_window_frb.dart';
+import 'package:lumit_flutter/shell/workspace_shortcut_frb.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -80,6 +82,42 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    test('a command with no key is found by its name', () async {
+      final keymap = KeymapState();
+      final all = [for (final g in keymap.groups) ...g.bindings];
+      final bare = all.firstWhere((b) => b.chord.isEmpty);
+      keymap.query = bare.description;
+      expect([
+        for (final g in keymap.visibleGroups)
+          for (final b in g.bindings) b.action
+      ], contains(bare.action));
+    });
+
+    test('resetting a shortcut brings back every key it had', () async {
+      const context = BridgeKeyContext.global;
+      const action = 'edit.delete.selection';
+      await keymapRebind(context: context, action: action, chord: 'F6');
+      await keymapResetBinding(context: context, action: action);
+      for (final key in ['Delete', 'Backspace']) {
+        expect(keymapLookup(context: context, chord: key), action);
+      }
+    });
+
+    testWidgets('Reset page takes the Vegas drags back too', (tester) async {
+      final p = await openKeymapPage(tester);
+      p.uiState.workspace.interface.cutVegasDrags = true;
+      await tester.tap(find.byKey(const ValueKey('settings-page-timeline')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('settings-page-shortcuts')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('settings-reset-page')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirm-yes')));
+      await settleFrb(tester,
+          until: () => !p.uiState.workspace.interface.cutVegasDrags);
+      expect(p.uiState.workspace.interface.cutVegasDrags, isFalse);
+    });
+
     /// The load-bearing one: clicking a chord and pressing keys changes what
     /// the *keyboard* does, not just what the table says.
     testWidgets('rebinding a row rebinds the key itself', (tester) async {
@@ -124,6 +162,17 @@ void main() {
         findsOneWidget,
         reason: 'the table redrew with the chord the engine took',
       );
+
+      await tester.tap(cell);
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(
+        keymapLookup(context: BridgeKeyContext.global, chord: 'Shift+Delete'),
+        'file.save',
+      );
     });
 
     /// **A keymap saved by an older build must not take a new key away**.
@@ -132,6 +181,51 @@ void main() {
     /// start-up, so `edit.copy` — added after that file was written — had no
     /// chord at all. Tests start from the shipped defaults; only a real session
     /// has a file.
+    testWidgets('one shortcut box waits at a time', (tester) async {
+      await openKeymapPage(tester);
+      final cell = find.byKey(const ValueKey('keymap-chord-global-file.save'));
+      await reveal(tester, cell);
+      await tester.tap(cell);
+      await tester.pumpAndSettle();
+      final other = find.byWidgetPredicate((w) =>
+          w.key is ValueKey<String> &&
+          (w.key! as ValueKey<String>).value.startsWith('keymap-chord-') &&
+          w.key != const ValueKey('keymap-chord-global-file.save'));
+      await tester.tap(other.hitTestable().first);
+      await tester.pumpAndSettle();
+      expect(find.text('Press a shortcut…'), findsOneWidget);
+    });
+
+    testWidgets('Change shortcut hands back the shortcut it opened with',
+        (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      try {
+        final p = freshProject();
+        late BuildContext inside;
+        await tester.pumpWidget(hostPanel(
+          state: p.state,
+          uiState: p.uiState,
+          child: Builder(builder: (context) {
+            inside = context;
+            return const SizedBox();
+          }),
+        ));
+        final km = p.uiState.keymap;
+        final was = km.rawChordFor('workspace.switch.1');
+        expect(was, isNotNull);
+        assignWorkspaceShortcutAction(inside, p.state, p.uiState,
+            slot: 1, name: 'Edit')!();
+        await tester.pumpAndSettle();
+        await tester
+            .tap(find.byKey(const ValueKey('workspace-shortcut-confirm')));
+        await tester.pumpAndSettle();
+        await settleFrb(tester, minRounds: 4);
+        expect(km.rawChordFor('workspace.switch.1'), was);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
     testWidgets('a stored keymap without Copy in it still copies',
         (tester) async {
       final map = jsonDecode(keymapToJson()) as Map<String, dynamic>;
@@ -177,6 +271,15 @@ void main() {
       );
 
       expect(keymapBreakHandles(), BridgeHandleModifier.ctrl);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('settings-reset-page')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirm-yes')));
+      await settleFrb(
+        tester,
+        until: () => keymapBreakHandles() == BridgeHandleModifier.alt,
+      );
+      expect(keymapBreakHandles(), BridgeHandleModifier.alt);
     });
   });
 
@@ -227,15 +330,7 @@ void main() {
   });
 
   group('The reveal cycle (frb)', () {
-    /// **`U` stops at the keys; `UU` opens the headings whole**.
-    ///
-    /// The first tap used to open the *groups* holding animation, and a group
-    /// opens whole — so one keyed Opacity unrolled Position, Scale, Rotation and
-    /// Anchor beside it, and "reveal animated properties" showed a screenful of
-    /// properties with nothing on them. It now keeps the keyed rows and the
-    /// headings above them, which is the same arithmetic the Animated strip
-    /// does; everything is still one more tap away.
-    testWidgets('U reveals only the keyed rows, and UU reveals them all',
+    testWidgets('U reveals keyed rows, UU includes modified rows and UUU restores the view',
         (tester) async {
       tester.view.physicalSize = const Size(1600, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -286,8 +381,7 @@ void main() {
       }
 
       await pressU();
-      expect(find.text('Transform'), findsOneWidget,
-          reason: 'the heading over a keyed row is kept, so the row is placed');
+      expect(find.text('Transform'), findsNothing);
       expect(find.text('Opacity'), findsOneWidget,
           reason: 'the keyed property is what U was asked for');
       expect(find.text('Rotation'), findsNothing,
@@ -297,16 +391,15 @@ void main() {
           reason: 'nor is an untouched sibling dragged along by the heading');
 
       await pressU();
-      expect(find.text('Rotation'), findsOneWidget,
-          reason: 'the second tap opens everything under the heading');
-      expect(find.text('Position'), findsOneWidget);
+      expect(find.text('Rotation'), findsOneWidget);
+      expect(find.text('Position'), findsNothing);
       expect(find.text('Opacity'), findsOneWidget,
           reason:
               'the keyed row is still there — UU is a superset, not a swap');
 
       await pressU();
-      expect(find.text('Transform'), findsNothing,
-          reason: 'the third tap collapses the layer, cycle unchanged');
+      expect(find.text('Rotation'), findsNothing);
+      expect(find.text('Opacity'), findsNothing);
     });
   });
 
@@ -314,6 +407,20 @@ void main() {
   /// of their own, which only works if the ids match the engine's. A
   /// typo here would show as a menu row with no shortcut beside it and a chord
   /// that runs nothing — two silent failures rather than one loud one.
+  test('an earlier workspace with untouched shortcuts keeps the razor on C',
+      () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final settings = Workspace().toJson()..remove('start_in_cut');
+    final workspace = Workspace()..applyJson(settings);
+    final keys = KeymapState(workspace: workspace);
+    for (var n = 0; n < 250 && workspace.keymapJson == null; n++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(workspace.keymapJson, isNotNull);
+    expect(keys.rawChordFor('cut.tool.razor'), 'C');
+    expect((Workspace()..applyJson(workspace.toJson())).earlierShortcuts, isFalse);
+  }, skip: !engineAvailable);
+
   test('a restart shows the shortcuts it is using', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     final map = jsonDecode(keymapToJson()) as Map<String, dynamic>;

@@ -1,17 +1,8 @@
 //! The missing-footage slate: the picture a layer shows when its media
 //! cannot be found (docs/07-UI-SPEC.md §3.3, docs/03 §3).
 //!
-//! In plain terms: when footage goes missing, a comp must not silently turn
-//! black — black looks like a deliberate edit, and the mistake hides until
-//! export. Broadcast test bars are the opposite: unmistakably "no signal
-//! here", legible at a glance, and universally understood by anyone who has
-//! touched video. So a missing layer renders bars instead of nothing.
-//!
-//! The pattern is *generated*, never loaded: it is a handful of rectangles
-//! and two ramps, so shipping it as an image file would mean a binary asset,
-//! a fixed resolution and a decode path — for something arithmetic can draw
-//! at whatever size the layer happens to be. Pure and deterministic, so it
-//! is a plain unit test like the rest of the pixel code.
+//! When footage goes missing, a comp must not silently turn black — black looks
+//! like a deliberate edit, and the mistake hides until export.
 
 /// Full-range sRGB, the same encoding a decoded frame arrives in — the slate
 /// travels the ordinary footage path (linearise → composite → display), so
@@ -50,16 +41,10 @@ fn hue_sweep(t: f32) -> Rgb {
     let i = scaled.floor() as usize;
     let f = scaled - i as f32;
     let (a, b) = (STOPS[i], STOPS[(i + 1).min(STOPS.len() - 1)]);
-    [
-        (a[0] as f32 + (b[0] as f32 - a[0] as f32) * f) as u8,
-        (a[1] as f32 + (b[1] as f32 - a[1] as f32) * f) as u8,
-        (a[2] as f32 + (b[2] as f32 - a[2] as f32) * f) as u8,
-    ]
+    std::array::from_fn(|c| (a[c] as f32 + (b[c] as f32 - a[c] as f32) * f) as u8)
 }
 
-#[must_use]
-pub fn sample(x: u32, y: u32, w: u32, h: u32) -> Rgb {
-    let (w, h) = (w.max(1), h.max(1));
+fn sample(x: u32, y: u32, w: u32, h: u32) -> Rgb {
     let fx = x as f32 / w as f32;
     let fy = y as f32 / h as f32;
     let col = ((fx * 7.0) as usize).min(6);

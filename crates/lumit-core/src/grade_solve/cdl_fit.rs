@@ -69,8 +69,13 @@ fn sop(x: f64, s: f64, o: f64, p: f64) -> f64 {
 }
 
 fn at_power(xs: &[f64], t: &[f64], p: f64) -> (f64, f64, f64) {
-    let pre: Vec<f64> = t.iter().map(|v| v.powf(1.0 / p)).collect();
-    let (s, o) = line(xs, &pre);
+    let pre = xs.iter().zip(t).map(|(x, v)| (*x, v.powf(1.0 / p)));
+    let (mut px, mut py): (Vec<f64>, Vec<f64>) =
+        pre.clone().filter(|(_, v)| *v > 0.0 && *v < 1.0).unzip();
+    if px.len() < 2 {
+        (px, py) = pre.unzip();
+    }
+    let (s, o) = line(&px, &py);
     let err = xs
         .iter()
         .zip(t)

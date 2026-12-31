@@ -11,16 +11,11 @@
 // program's. Off a multicam clip it stands on its own frame, with the strip,
 // the marks and Insert and Overwrite as the footage view has them, and a
 // click picks the angle to place.
-//
-// **What a frame costs.** While playing, the clip under the playhead is read
-// again every frame, so the marks move every frame. Only the overlay painter
-// and the two small layers over it listen for that; the stage itself is
-// rebuilt when what it is made of changes, which is rarely.
 
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart' show HardwareKeyboard, KeyEvent;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/cut/multicam.dart';
@@ -84,11 +79,8 @@ class _AngleStageFrbState extends State<AngleStageFrb>
   /// stage is made of.
   bool _wasFollowing = false;
 
-  /// The outline of the angle just cut to, fading back over 180 ms.
-  late final AnimationController _flash = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 180));
-  late final Animation<double> _fade =
-      CurvedAnimation(parent: _flash, curve: Curves.easeOut);
+  late final _flash = AnimationController(vsync: this);
+  late final _fade = CurvedAnimation(parent: _flash, curve: Curves.linear);
   final ValueNotifier<UuidValue?> _flashed = ValueNotifier(null);
 
   /// The cell under the pointer, where it is, and whether Alt is held, which
@@ -130,6 +122,7 @@ class _AngleStageFrbState extends State<AngleStageFrb>
     _ui
       ?..multicam.under.removeListener(_onUnder)
       ..multicam.mode.removeListener(_rebuild)
+      ..multicam.angleCount = 0
       ..multicam.page.removeListener(_onPage)
       ..multicam.lastCut.removeListener(_onCut)
       ..playing.removeListener(_onPlaying)
@@ -143,6 +136,7 @@ class _AngleStageFrbState extends State<AngleStageFrb>
     HardwareKeyboard.instance.removeHandler(_onKey);
     _unbind();
     _changes?.cancel();
+    _fade.dispose();
     _flash.dispose();
     _flashed.dispose();
     _hover.dispose();
@@ -193,6 +187,7 @@ class _AngleStageFrbState extends State<AngleStageFrb>
   void _layOut(BridgeMulticam? info, int page) {
     final grid =
         info == null ? null : angleGrid(angles: info.angles.length, page: page);
+    _ui?.multicam.angleCount = info?.angles.length ?? 0;
     if (info == _info && grid == _grid) return;
     if (!mounted) return;
     setState(() {
@@ -221,6 +216,9 @@ class _AngleStageFrbState extends State<AngleStageFrb>
         ThemeScope.of(context).motion.isStill) {
       return;
     }
+    final step = ThemeScope.of(context).motion.mark;
+    _flash.duration = step.duration;
+    _fade.curve = step.curve;
     _flashed.value = angle;
     _flash.forward(from: 0);
   }
@@ -239,8 +237,8 @@ class _AngleStageFrbState extends State<AngleStageFrb>
     return angles.sublist(start, (start + grid.count).clamp(start, angles.length));
   }
 
-  /// A click on an angle. Following a clip it cuts, switches with Alt, paints
-  /// the work area with Shift, or with Mod+Alt hears the angle as well. Over
+  /// A click on an angle. Following a clip it cuts, switches with Alt, fills
+  /// the time selection with Shift, or with Mod+Alt hears the angle as well. Over
   /// ordinary footage that one angle holds it puts another angle in step on
   /// the row above. On its own it picks the angle to place.
   void _tap(LumitUiState ui, BridgeAngle angle, BridgeMulticamAt? following) {
@@ -257,8 +255,12 @@ class _AngleStageFrbState extends State<AngleStageFrb>
       } else if (keys.isShiftPressed) {
         final comp = ui.selectedComp;
         if (comp == null) return;
-        final work = workAreaFrames(comp);
-        ui.multicam.paint(angle.id, work.start, work.end);
+        if (ui.activeCutTimeSelection case final range?) {
+          ui.multicam.paint(angle.id, range.start, range.end);
+        } else if (!ui.isCutEditing) {
+          final work = workAreaFrames(comp);
+          ui.multicam.paint(angle.id, work.start, work.end);
+        }
       } else if (keys.isAltPressed) {
         ui.multicam.switchTo(angle.id);
       } else {
@@ -357,7 +359,7 @@ class _AngleStageFrbState extends State<AngleStageFrb>
                 colour: page > 0 ? t.textMuted : t.textDisabled,
                 onPressed: page > 0
                     ? () =>
-                        ui.multicam.turnPage(-1, angles: info.angles.length)
+                        ui.multicam.turnPage(-1)
                     : null,
                 tip: l10n.anglesPrevious,
                 action: 'multicam.page.prev',
@@ -379,7 +381,7 @@ class _AngleStageFrbState extends State<AngleStageFrb>
                 colour:
                     page < grid.pages - 1 ? t.textMuted : t.textDisabled,
                 onPressed: page < grid.pages - 1
-                    ? () => ui.multicam.turnPage(1, angles: info.angles.length)
+                    ? () => ui.multicam.turnPage(1)
                     : null,
                 tip: l10n.anglesNext,
                 action: 'multicam.page.next',
@@ -555,7 +557,6 @@ class _AngleStageFrbState extends State<AngleStageFrb>
               ),
               // The pointer: where it is, which cell it is on, and the blade
               // where a click would cut, as the Cut timeline draws its razor.
-              // Its own layer, rebuilt as the pointer moves and nothing else.
               Positioned.fill(
                 child: ListenableBuilder(
                   listenable: Listenable.merge(
@@ -619,7 +620,6 @@ class _AngleStageFrbState extends State<AngleStageFrb>
                   },
                 ),
               ),
-              const Positioned.fill(child: ViewerGpuMismatchNotice()),
             ],
           );
         },
@@ -648,7 +648,9 @@ class _AngleStageFrbState extends State<AngleStageFrb>
     // Following a clip its time is the program's: no strip, no bar.
     final strip = following != null
         ? null
-        : SourceStrip(
+        : SourceTimeline(
+            key: ValueKey((view.id,view.sourceKey)),
+            facts: _facts(info, frames),
             view: view,
             frames: frames,
             detached: round,
@@ -722,9 +724,8 @@ class _Marks {
 /// The cells of the grid over [size], equal and row-major, as the engine
 /// draws them.
 List<Rect> _cellsOf(Size size, BridgeAngleGrid grid) {
-  final columns = math.max(grid.columns, 1);
-  final rows = math.max(grid.rows, 1);
-  final w = size.width / columns, h = size.height / rows;
+  final columns = grid.columns;
+  final w = size.width / columns, h = size.height / grid.rows;
   return [
     for (var i = 0; i < grid.count; i++)
       Rect.fromLTWH((i % columns) * w, (i ~/ columns) * h, w, h),
@@ -742,9 +743,6 @@ Rect _letterbox(Rect cell, int width, int height) {
 /// under its picture, its timecode when asked, the outline on the picture
 /// angle, the mark on the sound angle, the wash under the pointer and the
 /// flash of a cut.
-///
-/// Repaints on its own when the clip under the playhead, the pointer or the
-/// flash moves: the stage above is not rebuilt for any of them.
 class _AngleGridPainter extends CustomPainter {
   final List<Rect> cells;
   final List<Rect> pictures;
@@ -884,10 +882,5 @@ class _AngleGridPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_AngleGridPainter old) =>
-      !listEquals(old.cells, cells) ||
-      !listEquals(old.angles, angles) ||
-      old.mode != mode ||
-      old.theme != theme ||
-      old.marks != marks;
+  bool shouldRepaint(_AngleGridPainter old) => true;
 }

@@ -30,10 +30,13 @@ use crate::graph::looks::BoxLooks;
 use crate::graph::{INPUT_PORT, MATTE_PORT, OUTPUT_PORT};
 use crate::model::{Composition, Document, EffectInstance, EffectValue, Layer, ProjectItem};
 
+pub mod demands;
+pub mod passes;
 mod project;
 mod repeat;
 #[cfg(test)]
 mod tests;
+pub mod time;
 mod validate;
 
 /// The socket a value Input hands its number or colour out of. The id and the
@@ -404,6 +407,7 @@ fn fx_ports(
             if matches!(param.kind, ParamKind::Layer { .. })
                 && !is_matte
                 && !def.shape_inputs().contains(&param.id)
+                && !def.rows_without_socket().contains(&param.id)
             {
                 let ty = if def.depth_inputs().contains(&param.id) {
                     PortType::Depth
@@ -644,16 +648,6 @@ impl CompGraph {
         })
     }
 
-    /// Whether any Read box brings project item `id` in - the node graph's twin
-    /// of `layer_names_item`, so the Project panel's *in use* badge and the
-    /// export's footage list cannot under-report a graph.
-    #[must_use]
-    pub fn read_names_item(&self, item: Uuid) -> bool {
-        self.nodes
-            .iter()
-            .any(|n| matches!(n, GraphNode::Read { item: named, .. } if *named == item))
-    }
-
     /// A copy whose Output shows `node`'s picture - the Viewer's *at this box*
     /// reading (§4.5).
     ///
@@ -704,12 +698,14 @@ pub struct GraphView<'a> {
     /// The host's values, by Input id, as `node_graph::overrides_of` reads them
     /// off the instance.
     pub values: &'a [(String, EffectValue)],
+    pub quiet: &'a [(String, EffectValue)],
     pub pictures_fed: bool,
 }
 
 impl GraphView<'_> {
     pub const DEFAULTS: GraphView<'static> = GraphView {
         values: &[],
+        quiet: &[],
         pictures_fed: false,
     };
 }
@@ -843,19 +839,18 @@ pub struct Repeat {
 }
 
 /// The numbers time `index` of `count` of the pair starting at `start` reads
-/// at layer time `lt`, with its point's or path's, by the Input ids
+/// with its Seed at `seed`, with its point's or path's, by the Input ids
 /// [`CompGraph::repeat_graph`] gave them.
 #[must_use]
 pub fn repeat_values(
-    start: &EffectInstance,
-    lt: f64,
+    start: Uuid,
+    seed: u32,
     index: u32,
     count: u32,
     element: &crate::fx::effects::repeat::Element,
 ) -> Vec<(String, EffectValue)> {
     use crate::anim::Property;
     use crate::fx::effects::repeat::{RepeatStart, PASS_PORTS};
-    let seed = start.seed_at("seed", lt).unwrap_or(0);
     let [i, n, u, r] = RepeatStart { seed }.pass(index, count);
     let numbers = [
         i,
@@ -876,7 +871,7 @@ pub fn repeat_values(
                 Some(v) => float(*v),
                 None => EffectValue::Colour(element.colour.map(|c| Property::fixed(f64::from(c)))),
             };
-            (repeat::repeat_value_id(start.id, port.id), value)
+            (repeat::repeat_value_id(start, port.id), value)
         })
         .collect()
 }
@@ -911,7 +906,8 @@ pub fn read_paths(
         let LayerKind::Shape { contents } = &layer.kind else {
             continue;
         };
-        if !layer.switches.visible {
+        let live = layer.in_point.0.to_f64() <= t && t < layer.out_point.0.to_f64();
+        if !layer.switches.visible || !live {
             continue;
         }
         let lt = crate::time::layer_time(t, layer.start_offset.0);
@@ -920,7 +916,7 @@ pub fn read_paths(
         let mut bounds: Option<[f32; 4]> = None;
         for i in 0..line.points.len() {
             // A step with no length joins two paths of one run.
-            if i > 0 && line.arc[i] <= line.arc[i - 1] {
+            if line.starts_path(i) {
                 out.extend(bounds.take());
             }
             let p = line.points[i];

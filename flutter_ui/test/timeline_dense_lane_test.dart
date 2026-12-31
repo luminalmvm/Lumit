@@ -48,6 +48,7 @@ BridgeLayerEntry _entry({BridgeTransform? transform}) {
       internallayerId: id,
     ),
     info: BridgeLayerInfo(
+      hasTimelineSpan: true,
       pitchFollowsSpeed: false,
       sends: const [],
       audioGainDb: 0,
@@ -57,7 +58,6 @@ BridgeLayerEntry _entry({BridgeTransform? transform}) {
       volumeDb: const BridgeScalar.static_(0),
       pan: const BridgeScalar.static_(0),
       wired: false,
-      textAnimators: const [],
       name: 'camera',
       kind: BridgeLayerKind.solid,
       switches: const BridgeLayerSwitches(
@@ -80,7 +80,6 @@ BridgeLayerEntry _entry({BridgeTransform? transform}) {
       ),
       inFrame: 0,
       outFrame: 200,
-      clipFrames: const [],
       clips: const [],
       transform: transform ?? _still,
       axisModes: const BridgeAxisModes(
@@ -96,7 +95,6 @@ BridgeLayerEntry _entry({BridgeTransform? transform}) {
       paint: const [],
       shapeContents: const [],
       markers: const [],
-      flow: false,
       flowInputRate: const BridgeScalar.static_(0),
       trackCorrected: false,
     ),

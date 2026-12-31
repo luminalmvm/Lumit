@@ -50,17 +50,21 @@ fn wgsl_timewarp_matches_the_cpu_oracle() {
         }
     }
 
-    // The square moves 8 px right, measured at half size so 4 there;
-    // trusted everywhere but a column, so both the warp and the fallback are
-    // exercised.
+    // The square moves 8 px right, measured at half size so 4 there; one
+    // column claims a motion from outside the frame, so both the warp and
+    // the fallback are exercised.
     let (fw, fh) = (w / 2, h / 2);
     let n = fw * fh;
     let field = |u: f32| {
         let mut f = vec![0.0f32; n * 4];
         for i in 0..n {
             let x = i % fw;
-            f[i * 4] = if (4..15).contains(&x) { u } else { 0.0 };
-            f[i * 4 + 2] = if x == 20 { 0.0 } else { 1.0 };
+            f[i * 4] = match x {
+                4..15 => u,
+                20 => 90.0,
+                _ => 0.0,
+            };
+            f[i * 4 + 2] = 1.0;
         }
         f
     };

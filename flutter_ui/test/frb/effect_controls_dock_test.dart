@@ -37,7 +37,7 @@ void main() {
       final p = freshProject();
       final comp = p.state.project!.newComposition(name: 'Scene');
       final footage = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
-      comp.addFootageLayer(footage: footage, asSequence: false);
+      comp.addFootageLayer(footage: footage);
       p.uiState.setSelectedComp(comp);
 
       final group = groupOf(p.uiState.split, Panel.effectControls)!;

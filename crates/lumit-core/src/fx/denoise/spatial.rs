@@ -1,6 +1,8 @@
 use super::atrous::{dilation, level, LEVELS};
-use super::space::{eotf, from_ycc, tone, ycc_to_linear, CLEAR};
+use super::space::{eotf, tone, ycc_to_linear, CLEAR};
 use super::DenoiseParams;
+use crate::fx::cpu::matte_strength;
+use crate::fx::effects::correction::maths::rgb_of;
 
 const REACH: i32 = 2;
 
@@ -61,9 +63,6 @@ pub fn shrink(
 ) -> (Vec<f32>, Vec<f32>) {
     let n = (w as usize) * (h as usize) * 4;
     let mut details = vec![0.0f32; n];
-    if averaged.len() != n || current.len() != n {
-        return (details, averaged.to_vec());
-    }
     let mut prev = averaged.to_vec();
     for band in 0..LEVELS {
         let next = level(&prev, w, h, dilation(band));
@@ -93,16 +92,6 @@ pub fn shrink(
     (details, prev)
 }
 
-/// How much of the reduction a matte pixel lets through: its Rec. 709 luma,
-/// clamped, as every matte that scales an amount reads it. Full with none.
-#[must_use]
-pub fn matte_strength(matte: &[f32], i: usize) -> f32 {
-    match matte.get(i..i + 3) {
-        Some(m) => (m[0] * 0.2126 + m[1] * 0.7152 + m[2] * 0.0722).clamp(0.0, 1.0),
-        None => 1.0,
-    }
-}
-
 /// The finished picture: the bands put back on the coarsest level, Grain,
 /// the matte's share of the reduction, the view asked for, back to
 /// premultiplied linear and mixed with `input`. `matte` is RGBA the size of
@@ -121,13 +110,6 @@ pub fn finish(
     matte: &[f32],
 ) -> Vec<f32> {
     let n = (w as usize) * (h as usize) * 4;
-    if [current, details, coarse, averaged]
-        .iter()
-        .any(|s| s.len() != n)
-        || input.len() != n
-    {
-        return input.to_vec();
-    }
     let result = |i: usize| -> [f32; 3] {
         [
             coarse[i] + details[i],
@@ -164,8 +146,8 @@ pub fn finish(
             let made = match p.view {
                 1 => {
                     let (was, now) = (
-                        from_ycc([current[i], current[i + 1], current[i + 2]]),
-                        from_ycc(r),
+                        rgb_of([current[i], current[i + 1], current[i + 2]]),
+                        rgb_of(r),
                     );
                     let v = |c: usize| eotf(0.5 + 4.0 * (was[c] - now[c]));
                     [v(0), v(1), v(2), 1.0]

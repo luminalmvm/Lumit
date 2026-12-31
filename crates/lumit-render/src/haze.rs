@@ -8,7 +8,8 @@
 
 use std::sync::Arc;
 
-use lumit_gpu::fx::lighting::{CasterPlane, LightingLight, LightingShadows};
+use lumit_gpu::fx::lighting::casters::CasterPlane;
+use lumit_gpu::fx::lighting::{LightingLight, LightingShadows};
 use lumit_gpu::fx::volumetric::Haze;
 
 use crate::build::shading::{caster_plane, lighting_light};
@@ -21,6 +22,9 @@ use crate::realise::Realiser;
 pub struct HazeLights {
     pub(crate) lights: Vec<(LightingLight, Haze)>,
     pub(crate) volumes: Vec<crate::sim::smoke::VolumeDraw>,
+    pub(crate) clouds: Vec<lumit_gpu::fx::cloud::CloudLayer>,
+    pub(crate) maps: Vec<Option<Arc<crate::cloud::MapDraw>>>,
+    pub(crate) shutter: Vec<(f64, lumit_core::model::CameraPose)>,
 }
 
 /// Put the comp's haze draw just above its top 3D layer, or under every layer
@@ -30,24 +34,42 @@ pub(crate) fn add(
     doc: &Arc<lumit_core::model::Document>,
     comp: &lumit_core::model::Composition,
     t: f64,
+    pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &crate::decode::CompLayerPixels>,
 ) {
+    if let Some((doc, comp)) = lumit_core::planes::dressed::at(doc, comp, t) {
+        return add(draws, &doc, &comp, t, pixels_by_layer);
+    }
+    let named = crate::cloud::take_maps(draws, doc, comp, t, pixels_by_layer);
     let volumes = crate::sim::smoke::volumes(doc, comp, t);
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
+    let clouded: Vec<uuid::Uuid> = comp
+        .layers
+        .iter()
+        .filter(|l| crate::cloud::is_cloud_at(comp, l, clocks.comp_time(l.id, t)))
+        .map(|l| l.id)
+        .collect();
     // A smoke layer's own picture never shows, only its box does.
-    if !volumes.is_empty() {
+    if !volumes.is_empty() || !clouded.is_empty() {
         draws.retain(|d| {
-            matches!(d.source, DrawSource::Model(_)) || !volumes.iter().any(|v| v.layer == d.layer)
+            matches!(d.source, DrawSource::Model(_))
+                || !(volumes.iter().any(|v| v.layer == d.layer) || clouded.contains(&d.layer))
         });
     }
     let lit = comp
         .layers
         .iter()
         .any(|l| matches!(l.kind, lumit_core::model::LayerKind::Light { .. }));
-    if !lit && volumes.is_empty() {
+    if !lit && volumes.is_empty() && clouded.is_empty() {
         return;
     }
     let context = lumit_core::model::comp_context(doc, comp, t);
     let read = lumit_core::model::context_reader(&context, t);
     let every = comp.lights_at(t, &read, crate::track::solves_for(doc), doc.colour_mixing);
+    let clouds = if clouded.is_empty() {
+        Vec::new()
+    } else {
+        crate::cloud::clouds(doc, comp, t, &every)
+    };
     use lumit_core::model::LightKind;
     let in_air =
         |l: &&lumit_core::model::ResolvedLight| l.haze.amount > 0.0 && l.kind != LightKind::Ambient;
@@ -82,20 +104,40 @@ pub(crate) fn add(
             (light, haze)
         })
         .collect();
-    if lights.is_empty() && volumes.is_empty() {
+    if lights.is_empty() && volumes.is_empty() && clouds.is_empty() {
         return;
     }
     // Above the top 3D layer, and above the layers under the top box of smoke,
     // whose layer may be the only 3D one and has no draw of its own.
     let at_index = |id: uuid::Uuid| comp.layers.iter().position(|l| l.id == id);
-    let top_box = volumes.iter().filter_map(|v| at_index(v.layer)).min();
+    let top_box = volumes
+        .iter()
+        .map(|v| v.layer)
+        .chain(clouds.iter().map(|(id, _, _)| *id))
+        .filter_map(at_index)
+        .min();
     let at = draws
         .iter()
         .rposition(|d| {
             d.three_d || top_box.is_some_and(|k| at_index(d.layer).is_some_and(|i| i > k))
         })
         .map_or(0, |i| i + 1);
-    let haze = HazeLights { lights, volumes };
+    let shutter = crate::cloud::shutter(doc, comp, t, &clouds);
+    let maps = clouds
+        .iter()
+        .map(|(_, _, map)| {
+            let (_, d) = named.iter().find(|(l, _)| Some(*l) == *map)?;
+            Some(Arc::clone(d))
+        })
+        .collect();
+    let clouds = clouds.into_iter().map(|(_, c, _)| c).collect();
+    let haze = HazeLights {
+        lights,
+        volumes,
+        clouds,
+        maps,
+        shutter,
+    };
     draws.insert(at, CompLayerDraw::over_comp(comp, DrawSource::Haze(haze)));
 }
 
@@ -110,6 +152,17 @@ pub(crate) fn peel(layers: &[CompLayerDraw]) -> (Option<&HazeLights>, &[CompLaye
         )) => (Some(lights), below),
         _ => (None, layers),
     }
+}
+
+pub(crate) fn lens(
+    pose: &lumit_core::model::CameraPose,
+) -> Option<lumit_gpu::fx::volumetric::lens::HazeLens> {
+    let zoom = pose.zoom.max(1.0);
+    pose.dof
+        .map(|dof| lumit_gpu::fx::volumetric::lens::HazeLens {
+            reach: (lumit_core::camera::coc_per_zoom(&dof, zoom) * zoom / 2.0) as f32,
+            focus: (dof.focus_distance / zoom) as f32,
+        })
 }
 
 impl Realiser<'_> {
@@ -190,18 +243,33 @@ impl Realiser<'_> {
         camera: Option<lumit_core::model::CameraPose>,
         (width, height): (u32, u32),
     ) -> wgpu::Texture {
-        use lumit_gpu::fx::lighting::{DIFFUSION_SPREAD, MAX_SHADOW_CASTERS, MAX_STRETCH};
-        let Some(HazeLights { lights, volumes }) = lights else {
+        use lumit_gpu::fx::lighting::{DIFFUSION_SPREAD, MAX_STRETCH};
+        use lumit_gpu::fx::phys_map::OwnLight;
+        let Some(HazeLights {
+            lights, volumes, ..
+        }) = lights
+        else {
             return frame;
         };
+        if lights.is_empty() && volumes.is_empty() {
+            return frame;
+        }
         let pose = camera.unwrap_or_else(|| {
             lumit_core::camera::default_pose(f64::from(width), f64::from(height))
         });
         let cam = crate::export::camera_mat(width, height, pose);
         // Walked here so the frame's cancelling reaches it.
         let mut boxes = crate::sim::smoke::walked_volumes(self.fx, &self.ctx, volumes);
-        let (depth, near) =
-            self.view_depth(placed, models, cam, (width, height), !boxes.is_empty());
+        let sparks = models
+            .iter()
+            .any(|m| matches!(m.veil, Some(OwnLight::All | OwnLight::Part(_))));
+        let (depth, near) = self.view_depth(
+            placed,
+            models,
+            cam,
+            (width, height),
+            sparks || !boxes.is_empty(),
+        );
         // The shafts: every casting 3D layer cuts every light that casts.
         let shadowed = lights.iter().any(|(l, _)| l.shadow_darkness > 0.0);
         let casting: Vec<(&wgpu::Texture, CasterPlane)> = layers
@@ -217,7 +285,6 @@ impl Realiser<'_> {
                     && l.material.casts_shadows != LightingShadows::Off
                     && l.opacity > 0.0
             })
-            .take(MAX_SHADOW_CASTERS)
             .map(|((l, t), g)| (t, caster_plane(t, l, *g)))
             .collect();
         let longest = casting
@@ -229,15 +296,6 @@ impl Realiser<'_> {
             .iter()
             .map(|(l, _)| l.shadow_diffusion * DIFFUSION_SPREAD * MAX_STRETCH)
             .fold(0.0, f32::max);
-        let casters = self.fx.shadow_casters(
-            &self.ctx,
-            &casting,
-            (longest.saturating_mul(4) / 3)
-                .next_power_of_two()
-                .clamp(64, 1024),
-            false,
-            spread,
-        );
         // The lit haze is kept round the lights and the 3D layers, so a view
         // from far off still spends its steps where they are.
         let mut points: Vec<[f32; 3]> = lights
@@ -255,6 +313,18 @@ impl Realiser<'_> {
                 );
             }
         }
+        let only: Vec<LightingLight> = lights.iter().map(|(l, _)| *l).collect();
+        let many = crate::realise::shadows::many_side(layers, casting.iter().map(|(_, p)| p), true);
+        let (size, binned) = many.map_or_else(
+            || {
+                let full = (longest.saturating_mul(4) / 3).next_power_of_two();
+                (full.clamp(64, 1024), None)
+            },
+            |side| (side, Some(&only[..])),
+        );
+        let casters = self
+            .fx
+            .shadow_casters(&self.ctx, &casting, size, false, (spread, binned));
         let (w, h) = (width as f32, height as f32);
         if points.is_empty() {
             points.push([w * 0.5, h * 0.5, 0.0]);
@@ -306,12 +376,14 @@ impl Realiser<'_> {
         };
         let lots = lumit_gpu::fx::volumetric::MAX_VOLUMES;
         let extra = boxes.len().saturating_sub(1) / lots;
+        let zoom = pose.zoom.max(1.0);
+        let lens = lens(&pose);
         let base = lumit_gpu::fx::volumetric::HazeOp {
             eye: v(pose.position),
             right: v(right),
             up: v(up),
             forward: v(forward),
-            zoom: pose.zoom.max(1.0) as f32,
+            zoom: zoom as f32,
             comp: (w, h),
             scale: frame.width() as f32 / width.max(1) as f32,
             near,
@@ -319,7 +391,9 @@ impl Realiser<'_> {
             radius,
             lights: lights.clone(),
             volumes: Vec::new(),
+            lens,
             no_shadow,
+            sparks,
         };
         let mut picture = frame;
         for k in 0..=extra {

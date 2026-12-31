@@ -82,11 +82,15 @@ impl Svg<'_> {
             return open + 1 + self.factor(out, "translate", &back, &px, &pair);
         }
 
-        let pad = active
-            .iter()
-            .map(|m| reach(&m.feather) * 2.0 + reach(&m.expansion))
-            .fold(0.0, f64::max)
-            + 4.0;
+        let mut pad = 0.0_f64;
+        for m in &active {
+            let mut most = |p| {
+                let value = self.value(scope, layer, &[p], &[tolerance::PIXELS]);
+                super::effects::most(&value, &self.span.grid)
+            };
+            pad = pad.max(most(&m.feather) * 2.0 + most(&m.expansion));
+        }
+        pad += 4.0;
         let (x0, y0, x1, y1) = self.content_box(scope, layer);
         let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
         for t in &self.span.grid {
@@ -101,19 +105,11 @@ impl Svg<'_> {
         }
         let (x0, y0, x1, y1) = (x0 - hi[0], y0 - hi[1], x1 - lo[0], y1 - lo[1]);
         let region = (x0 - pad, y0 - pad, x1 - x0 + 2.0 * pad, y1 - y0 + 2.0 * pad);
-        let rect = |s: &Svg<'_>, fill: &str| {
-            format!(
-                "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{fill}\"/>",
-                s.px(region.0),
-                s.px(region.1),
-                s.px(region.2),
-                s.px(region.3)
-            )
-        };
+        let bounds = self.box_attrs(region);
         let mut acc = if matches!(first.mode, MaskMode::Add | MaskMode::Lighten) {
             String::new()
         } else {
-            rect(self, "#fff")
+            format!("<rect {bounds} fill=\"#fff\"/>")
         };
         for m in active {
             // Lumit shows the layer whole where a keyed opacity reaches 0,
@@ -162,11 +158,7 @@ impl Svg<'_> {
                     let id = self.id("m");
                     let _ = write!(
                         self.defs,
-                        "<mask id=\"{id}\" maskUnits=\"userSpaceOnUse\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\">{white}</mask>",
-                        self.px(region.0),
-                        self.px(region.1),
-                        self.px(region.2),
-                        self.px(region.3)
+                        "<mask id=\"{id}\" maskUnits=\"userSpaceOnUse\" {bounds}>{white}</mask>"
                     );
                     acc = format!("<g mask=\"url(#{id})\">{acc}</g>");
                 }
@@ -176,14 +168,20 @@ impl Svg<'_> {
         let id = self.id("m");
         let _ = write!(
             self.defs,
-            "<mask id=\"{id}\" maskUnits=\"userSpaceOnUse\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\">{acc}</mask>",
-            self.px(region.0),
-            self.px(region.1),
-            self.px(region.2),
-            self.px(region.3)
+            "<mask id=\"{id}\" maskUnits=\"userSpaceOnUse\" {bounds}>{acc}</mask>"
         );
         let _ = write!(out, "<g mask=\"url(#{id})\">");
         open + 1 + self.factor(out, "translate", &back, &px, &pair)
+    }
+
+    pub(super) fn box_attrs(&self, (x, y, w, h): (f64, f64, f64, f64)) -> String {
+        format!(
+            "x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"",
+            self.px(x),
+            self.px(y),
+            self.px(w),
+            self.px(h)
+        )
     }
 
     /// One mask's shape painted `fill`, at its opacity, inverted, feathered
@@ -222,7 +220,7 @@ impl Svg<'_> {
         );
         let opacity = self
             .value(scope, layer, &[&m.opacity], &[tolerance::PERCENT])
-            .map(|_, v| v.clamp(0.0, 100.0) / 100.0);
+            .bent(&self.span.grid, 1e-4, |v| v.clamp(0.0, 100.0) / 100.0);
         let unit = |v: &[f64]| anim::num(v.first().copied().unwrap_or(1.0), 4);
         if !matches!(&opacity, Value::Still(v) if v.first().is_some_and(|o| *o >= 1.0)) {
             self.attr(&mut out, "fill-opacity", &opacity, &unit);
@@ -276,14 +274,14 @@ impl Svg<'_> {
         }
         let id = self.id("f");
         let mut f = format!(
-            "<filter id=\"{id}\" filterUnits=\"userSpaceOnUse\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\">",
-            self.px(region.0),
-            self.px(region.1),
-            self.px(region.2),
-            self.px(region.3)
+            "<filter id=\"{id}\" filterUnits=\"userSpaceOnUse\" {}>",
+            self.box_attrs(region)
         );
         if !none(&m.expansion) {
-            let grow = self.value(scope, layer, &[&m.expansion], &[tolerance::PIXELS]);
+            let way = if m.inverted { -1.0 } else { 1.0 };
+            let grow = self
+                .value(scope, layer, &[&m.expansion], &[tolerance::PIXELS])
+                .map(|_, v| v * way);
             // Shrinking erodes and growing dilates, switching wherever the
             // expansion crosses zero.
             let mut steps: Vec<(f64, String)> = Vec::new();
@@ -298,7 +296,7 @@ impl Svg<'_> {
                 }
             }
             let operator = steps.first().map_or("dilate", |(_, op)| op.as_str());
-            let radius = grow.map(|_, v| v.abs());
+            let radius = grow.bent(&self.span.grid, tolerance::PIXELS, f64::abs);
             f.push_str(&format!("<feMorphology operator=\"{operator}\""));
             self.attr(&mut f, "radius", &radius, &|v| {
                 self.px(v.first().copied().unwrap_or(0.0))
@@ -314,7 +312,9 @@ impl Svg<'_> {
         if !none(&m.feather) {
             let sigma = self
                 .value(scope, layer, &[&m.feather], &[tolerance::PIXELS])
-                .map(|_, v| v.max(0.0) * FEATHER_SIGMA);
+                .bent(&self.span.grid, tolerance::PIXELS, |v| {
+                    v.max(0.0) * FEATHER_SIGMA
+                });
             f.push_str("<feGaussianBlur");
             self.attr(&mut f, "stdDeviation", &sigma, &|v| {
                 self.px(v.first().copied().unwrap_or(0.0))
@@ -371,27 +371,42 @@ impl Svg<'_> {
                 b.unwrap_or(comp)
             }
             LayerKind::Text { document } => {
-                let laid = lumit_text::layout(
-                    &lumit_text::TextBlock::of(document, &document.text),
-                    !document.animators.is_empty(),
-                );
-                let size = document.size;
-                (
-                    -size,
-                    -size,
-                    f64::from(laid.width) + size,
-                    f64::from(laid.height) + size,
-                )
+                let clock = Svg::layer_clock(scope, layer);
+                let n = self.span.grid.len();
+                let mut b = (0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64);
+                for i in (0..n).step_by((n / 64).max(1)).chain(n.checked_sub(1)) {
+                    let t = self.span.grid.get(i).copied().unwrap_or(0.0);
+                    let lt = clock.at(i, t);
+                    let context = self.context(scope, layer, scope.clock.at(i, t));
+                    let crate::letters::Said {
+                        text,
+                        moved: [dx, dy],
+                    } = crate::letters::said(document, context.clone());
+                    let block = lumit_text::TextBlock::of(document, &text);
+                    let laid = lumit_text::layout(&block, !document.animators.is_empty());
+                    let spine = crate::letters::spine(document, layer, lt);
+                    let along = document.path_offset.value_at(lt) as f32;
+                    let glyphs = lumit_text::shape_items(&block, spine.as_ref(), along);
+                    let art = lumit_core::shape::contents_bounds(&glyphs, lt);
+                    let moved = crate::letters::moved(&context, document, &text, lt)
+                        .iter()
+                        .map(|x| {
+                            let far = x.position[0].abs().max(x.position[1].abs());
+                            let grown = x.scale[0].abs().max(x.scale[1].abs());
+                            f64::from(far) + document.size * f64::from(grown)
+                        })
+                        .fold(document.size, f64::max);
+                    let whole = (0.0, 0.0, f64::from(laid.width), f64::from(laid.height));
+                    for (x0, y0, x1, y1) in std::iter::once(whole).chain(art) {
+                        b.0 = b.0.min(x0 + dx - moved);
+                        b.1 = b.1.min(y0 + dy - moved);
+                        b.2 = b.2.max(x1 + dx + moved);
+                        b.3 = b.3.max(y1 + dy + moved);
+                    }
+                }
+                b
             }
             _ => comp,
         }
-    }
-}
-
-fn reach(p: &lumit_core::anim::Property) -> f64 {
-    match &p.animation {
-        Animation::Static(v) => v.abs(),
-        Animation::Keyframed(keys) => keys.iter().map(|k| k.value.abs()).fold(0.0, f64::max),
-        Animation::Expression(_) => 0.0,
     }
 }

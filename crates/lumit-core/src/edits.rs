@@ -1,26 +1,20 @@
-//! The layer and asset defaults both frontends build from.
-//!
-//! # In plain terms
-//!
-//! When you add a solid, or place footage, something has to decide how big it
-//! is, where its anchor sits and how long it lasts. These are those decisions,
-//! in one place — because the egui frontend and the Flutter one must produce
-//! *identical* layers, and two copies of "a new solid is comp-sized and white"
-//! would drift the first time one was changed.
+//! The layer and asset defaults: how big a new layer is, where its anchor sits
+//! and how long it lasts.
 //!
 //! Everything here is pure: it takes a document or a few numbers and returns
 //! ops or values. Nothing commits, and nothing reaches for global state.
 
 use lumit_core::model::{
-    Folder, Layer, LayerKind, LinearColour, ProjectItem, SolidDef, Switches, TransformGroup,
+    EffectInstance, EffectValue, Folder, Layer, LayerKind, LinearColour, ProjectItem, SolidDef,
+    Switches, TransformGroup,
 };
 use lumit_core::ops::{AutoFolderKind, Op};
 use lumit_core::time::{CompTime, Rational};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
-use layer_copies::fresh_clip_ties;
-pub use layer_copies::layer_copies;
+mod precompose;
+mod precompose_group;
 
 pub fn centred_transform(nat_w: f64, nat_h: f64, comp_w: u32, comp_h: u32) -> TransformGroup {
     use lumit_core::anim::Property;
@@ -31,6 +25,20 @@ pub fn centred_transform(nat_w: f64, nat_h: f64, comp_w: u32, comp_h: u32) -> Tr
         position_y: Property::fixed(f64::from(comp_h) * 0.5),
         ..TransformGroup::default()
     }
+}
+
+pub fn adjustment_layer(comp: &lumit_core::model::Composition) -> Layer {
+    base_layer(
+        "Adjustment".into(),
+        LayerKind::Adjustment,
+        comp.duration.0,
+        centred_transform(
+            f64::from(comp.width),
+            f64::from(comp.height),
+            comp.width,
+            comp.height,
+        ),
+    )
 }
 
 /// A fresh Camera layer for `comp` (docs/impl/camera.md §1): the eye sits
@@ -52,7 +60,7 @@ pub fn fresh_camera(
             zoom: Property::fixed(zoom),
             solve_link,
             correction_base: None,
-            options: Box::new(lumit_core::model::CameraOptions::fresh(zoom, at)),
+            options: Box::new(lumit_core::camera_options::CameraOptions::fresh(zoom, at)),
         },
         comp.duration.0,
         TransformGroup {
@@ -146,9 +154,8 @@ pub fn solo_on_arrival<'a>(layer: &mut Layer, mut existing: impl Iterator<Item =
     layer.switches.solo |= existing.any(|l| l.switches.solo && l.audio_only == audio_only);
 }
 
-/// The ops that guarantee `kind`'s auto-filing folder exists, plus its id —
-/// `lumit-ui`'s `ensure_auto_folder_ops`, tracked by id so renaming or nesting
-/// the folder keeps the habit.
+/// The ops that guarantee `kind`'s auto-filing folder exists, plus its id,
+/// tracked by id so renaming or nesting the folder keeps the habit.
 pub fn ensure_auto_folder_ops(
     doc: &lumit_core::model::Document,
     kind: AutoFolderKind,
@@ -343,10 +350,6 @@ pub fn graph_inputs_for(
 
 /// A stable machine key for a [`FxCategory`] (the variant in snake_case) — the
 /// grouping key the Dart Effects browser sorts and headers by.
-///
-/// Shared with the frb surface (`api::effect::list_effects`) rather than
-/// restated there, so the two frontends cannot disagree about a category key.
-/// **It therefore has to move rather than die when v0 is deleted.**
 pub fn fx_category_key(cat: lumit_core::fx::schema::FxCategory) -> &'static str {
     use lumit_core::fx::schema::FxCategory;
     match cat {
@@ -384,73 +387,59 @@ pub struct LinkCopies {
     pub outside_ids: std::collections::HashMap<Uuid, Uuid>,
 }
 
+fn each_read(layer: &mut Layer, mut read: impl FnMut(&mut Uuid)) {
+    fn rows<'a>(
+        effects: impl Iterator<Item = &'a mut EffectInstance>,
+        read: &mut impl FnMut(&mut Uuid),
+    ) {
+        for param in effects.flat_map(|e| &mut e.params) {
+            if let EffectValue::Layer(Some(id)) | EffectValue::Clip(Some(id)) = &mut param.value {
+                read(id);
+            }
+        }
+    }
+    rows(layer.stored_effects_mut(), &mut read);
+    if let Some(matte) = &mut layer.matte {
+        read(&mut matte.layer);
+    }
+    match &mut layer.kind {
+        LayerKind::Light { light } => {
+            let e = &mut light.environment;
+            let sources = e.source.iter_mut().chain(&mut e.background_source);
+            sources.for_each(read);
+        }
+        LayerKind::Camera { solve_link, .. } => solve_link.iter_mut().for_each(read),
+        LayerKind::Sequence { clips } => {
+            for clip in clips {
+                rows(clip.stored_effects_mut(), &mut read);
+            }
+        }
+        LayerKind::Text { document } => {
+            for a in &mut document.animators {
+                std::iter::once(&mut a.selector)
+                    .chain(&mut a.selectors)
+                    .filter(|s| s.kind == lumit_core::text::selector::SelectorKind::Proximity)
+                    .filter_map(|s| s.target.as_mut())
+                    .for_each(&mut read);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn repoint_effects(layer: &mut Layer, ids: &std::collections::HashMap<Uuid, Uuid>) {
+    if !ids.is_empty() {
+        each_read(layer, |id| *id = ids.get(id).copied().unwrap_or(*id));
+    }
+}
+
 /// The copies [`LinkCopies`] describes, for `moving` leaving `layers`.
 ///
 /// A copy is hidden and silent, so the picture keeps one of each layer, and
 /// it takes its parent chain with it: a parent that is not on the copy's side
 /// is copied too.
 pub fn link_copies(layers: &[Layer], moving: &[Uuid]) -> LinkCopies {
-    use std::collections::HashMap;
-
-    fn links(layer: &Layer) -> impl Iterator<Item = Uuid> + '_ {
-        layer
-            .parent
-            .into_iter()
-            .chain(layer.matte.iter().map(|m| m.layer))
-    }
-
-    /// The copy of `id` on the side `here` says yes to, made once.
-    fn copy_of(
-        layers: &[Layer],
-        id: Uuid,
-        here: &dyn Fn(Uuid) -> bool,
-        copies: &mut Vec<Layer>,
-        ids: &mut HashMap<Uuid, Uuid>,
-    ) -> Option<Uuid> {
-        if let Some(made) = ids.get(&id) {
-            return Some(*made);
-        }
-        let mut copy = crate::edits::layer_copy(layers.iter().find(|l| l.id == id)?)?;
-        ids.insert(id, copy.id);
-        copy.switches.visible = false;
-        copy.switches.audible = false;
-        copy.switches.solo = false;
-        copy.matte = None;
-        copy.parent = match copy.parent {
-            Some(p) if !here(p) => copy_of(layers, p, here, copies, ids),
-            kept => kept,
-        };
-        copies.push(copy);
-        Some(ids[&id])
-    }
-
-    let known = |id: Uuid| layers.iter().any(|l| l.id == id);
-    let inside = |id: Uuid| moving.contains(&id);
-    let outside = |id: Uuid| !moving.contains(&id);
-    let mut out = LinkCopies::default();
-    for layer in layers {
-        let mover = inside(layer.id);
-        for target in links(layer).filter(|t| known(*t) && inside(*t) != mover) {
-            if mover {
-                copy_of(
-                    layers,
-                    target,
-                    &inside,
-                    &mut out.inside,
-                    &mut out.inside_ids,
-                );
-            } else {
-                copy_of(
-                    layers,
-                    target,
-                    &outside,
-                    &mut out.outside,
-                    &mut out.outside_ids,
-                );
-            }
-        }
-    }
-    out
+    LinkCopies::across(layers, moving)
 }
 
 pub struct Precompose<'a> {
@@ -461,6 +450,7 @@ pub struct Precompose<'a> {
     pub leave_attributes: bool,
     pub adjust_duration: bool,
     pub group: Option<Uuid>,
+    pub keep_group: bool,
     /// How long a layer's source runs and how large it is in pixels, where it
     /// can be known: a nested comp's, or a footage file's once probed.
     pub source_length: &'a dyn Fn(&Layer) -> Option<lumit_core::time::Duration>,
@@ -493,403 +483,19 @@ pub struct Precompose<'a> {
 /// A parent or matte link that would cross the new comp's edge is kept by
 /// a hidden copy of the layer at the far end, made on the near side with
 /// its parent chain ([`link_copies`]), so the picture does not change.
-/// `group` names the layer group being pre-composed, when the command came
-/// from a group header's *Pre-compose group*: the header's
-/// effect stack moves onto the new Precomp layer — where it means exactly
-/// what it meant, because a live group renders as that precompose already —
-/// and the emptied band is ungrouped in the same batch, so one undo puts
-/// the band, its wardrobe and the layers all back.
-///
-/// Refused with `UnknownLayer` when none of the layers is in the comp or
-/// more than one leaves its attributes, `UnknownGroup` for a group the comp
-/// does not have, and `InvalidSpan` when a time falls out of range.
 pub fn precompose_ops(
     doc: &lumit_core::model::Document,
     comp: &lumit_core::model::Composition,
     asked: Precompose<'_>,
 ) -> Result<(Vec<Op>, Uuid), lumit_core::ops::OpError> {
-    use lumit_core::model::{Composition, MotionBlur};
-    use lumit_core::ops::OpError;
-    use lumit_core::time::Rational;
+    precompose::precompose_ops(doc, comp, asked)
+}
 
-    let local = |layer: &Layer, t: CompTime| {
-        let local = t.0.checked_sub(layer.start_offset.0);
-        local.map_err(|_| OpError::InvalidSpan)
-    };
-    let Precompose {
-        layers: layer_ids,
-        name,
-        leave_attributes,
-        adjust_duration,
-        group,
-        source_length,
-        source_size,
-    } = asked;
-
-    // The group whose header stack rides across. Resolved up front so a
-    // dangling id refuses before anything is committed.
-    let carried = match group {
-        Some(id) => Some(
-            comp.groups
-                .iter()
-                .find(|g| g.id == id)
-                .cloned()
-                .ok_or(OpError::UnknownGroup)?,
-        ),
-        None => None,
-    };
-
-    // Read in stack order, not selection order, so the packed comp holds
-    // the layers the way the timeline showed them. What is actually packed
-    // is what was actually found: an id belonging to some other comp would
-    // otherwise fail the batch on its way through `RemoveLayer` and lose
-    // the whole precompose with it.
-    let packed: Vec<Layer> = comp
-        .layers
-        .iter()
-        .filter(|l| layer_ids.contains(&l.id))
-        .cloned()
-        .collect();
-    if packed.is_empty() {
-        return Err(OpError::UnknownLayer);
-    }
-    // Leaving the attributes behind means there is one layer for them to
-    // act on. Asked for a stack, the dialogue offers Move instead, and the
-    // engine refuses rather than picking a layer for the user.
-    if leave_attributes && packed.len() > 1 {
-        return Err(OpError::UnknownLayer);
-    }
-
-    // Every packed layer sits at or below this index, so the slot is still
-    // a valid one once the batch's removals have run.
-    let index = comp
-        .layers
-        .iter()
-        .position(|l| packed.iter().any(|p| p.id == l.id))
-        .unwrap_or(0);
-
-    // The selection's own span, and the shift that brings it back to zero
-    // inside the new comp. Without `adjust_duration` the shift is nothing
-    // and the span is the whole comp, which is what leaves timing alone.
-    let min_in = packed
-        .iter()
-        .map(|l| l.in_point)
-        .min()
-        .unwrap_or(CompTime::ZERO);
-    let max_out = packed
-        .iter()
-        .map(|l| l.out_point)
-        .max()
-        .unwrap_or(CompTime(comp.duration.0));
-    let span = max_out.delta(min_in).map_err(|_| OpError::InvalidSpan)?;
-    let (duration, shift, precomp_in, precomp_out) =
-        if adjust_duration && !span.0.is_zero() && !span.0.is_negative() {
-            (span, min_in, min_in, max_out)
-        } else {
-            (
-                comp.duration,
-                CompTime::ZERO,
-                CompTime::ZERO,
-                CompTime(comp.duration.0),
-            )
-        };
-    // Time moves as a whole: a layer's in point, out point and start
-    // offset all step back by the same amount, so a packed layer plays the
-    // same footage at the same moment of the Precomp layer as before.
-    let shift_back = |t: CompTime| -> Result<CompTime, OpError> {
-        t.sub_dur(lumit_core::time::Duration(shift.0))
-            .map_err(|_| OpError::InvalidSpan)
-    };
-
-    let name = if name.trim().is_empty() {
-        let existing = doc
-            .items
-            .iter()
-            .filter(|i| matches!(i, ProjectItem::Composition(c) if c.name.starts_with("Pre-comp ")))
-            .count();
-        format!("Pre-comp {}", existing + 1)
-    } else {
-        name.trim().to_string()
-    };
-
-    // Attributes left behind are keyed on the layer's own clock, so the
-    // Precomp layer has to keep that clock. The layer inside then starts at
-    // nought and runs the whole of the new comp, which is made long enough to
-    // hold all that shows. `lead` is what shows from before nought.
-    let kept = packed.first().filter(|_| leave_attributes);
-    let own_clock = kept.is_some_and(|l| l.retime.is_some() || l.start_offset != shift);
-    let mut lead = Rational::ZERO;
-    let mut duration = duration;
-    if let Some(src) = kept.filter(|_| own_clock) {
-        let needed = if src.retime.is_some() {
-            source_length(src).unwrap_or(duration)
-        } else {
-            let from = local(src, src.in_point)?;
-            if from.is_negative() {
-                lead = Rational::ZERO
-                    .checked_sub(from)
-                    .map_err(|_| OpError::InvalidSpan)?;
-            }
-            let to = local(src, src.out_point)?.checked_add(lead);
-            lumit_core::time::Duration(to.map_err(|_| OpError::InvalidSpan)?)
-        };
-        duration = duration.max(needed);
-    }
-    let own = (comp.width, comp.height);
-    let (width, height) = kept.map_or(own, |src| match src.kind {
-        LayerKind::Footage { .. } | LayerKind::Sequence { .. } => source_size(src).unwrap_or(own),
-        LayerKind::Solid { .. } | LayerKind::Precomp { .. } => {
-            let (w, h) = lumit_core::fx::builtins::picture_size(doc, comp, src);
-            (w as u32, h as u32)
-        }
-        _ => own,
-    });
-
-    let mut inner_layers = Vec::with_capacity(packed.len());
-    for src in &packed {
-        let mut layer = src.clone();
-        if leave_attributes {
-            // An id of its own. The Precomp layer takes this one's, and
-            // with it everything in the comp that points here: a child, a
-            // matte, an effect's layer row.
-            layer.id = Uuid::now_v7();
-            // Stripped back to its source: the attributes are staying
-            // behind on the Precomp layer, and a copy on both would apply
-            // each of them twice.
-            layer.transform = centred_transform(f64::from(width), f64::from(height), width, height);
-            layer.effects.clear();
-            layer.styles.clear();
-            layer.grade_versions = None;
-            layer.graph = Default::default();
-            layer.masks.clear();
-            layer.retime = None;
-            layer.blend = Default::default();
-            layer.switches = Default::default();
-            layer.parent = None;
-            layer.matte = None;
-        }
-        if own_clock {
-            layer.in_point = CompTime::ZERO;
-            layer.out_point = CompTime(duration.0);
-            layer.start_offset = CompTime(lead);
-        } else {
-            layer.in_point = shift_back(src.in_point)?;
-            layer.out_point = shift_back(src.out_point)?;
-            layer.start_offset = shift_back(src.start_offset)?;
-        }
-        inner_layers.push(layer);
-    }
-
-    let ids: Vec<Uuid> = packed.iter().map(|l| l.id).collect();
-    let copies = if leave_attributes {
-        LinkCopies::default()
-    } else {
-        link_copies(&comp.layers, &ids)
-    };
-    for layer in &mut inner_layers {
-        if let Some(copy) = layer.parent.and_then(|p| copies.inside_ids.get(&p)) {
-            layer.parent = Some(*copy);
-        }
-        if let Some(matte) = &mut layer.matte {
-            if let Some(copy) = copies.inside_ids.get(&matte.layer) {
-                matte.layer = *copy;
-            }
-        }
-    }
-    for copy in &copies.inside {
-        let mut copy = copy.clone();
-        copy.in_point = shift_back(copy.in_point)?;
-        copy.out_point = shift_back(copy.out_point)?;
-        copy.start_offset = shift_back(copy.start_offset)?;
-        inner_layers.push(copy);
-    }
-
-    let inner = Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: Uuid::now_v7(),
-        name: name.clone(),
-        width,
-        height,
-        frame_rate: comp.frame_rate,
-        duration,
-        background: comp.background,
-        work_area: None,
-        layers: inner_layers,
-        // The comp's markers go in with the layers. They are part
-        // of how the work is laid out, and a packed section that loses its
-        // cues has lost the map to itself. Shifted with everything else
-        // when `adjust_duration` moves time back to zero, and any that fall
-        // outside the new comp's span are left behind rather than parked
-        // where nothing can reach them.
-        markers: comp
-            .markers
-            .iter()
-            .filter_map(|m| {
-                let time = shift_back(m.time).ok()?;
-                (!time.0.is_negative() && time.0 <= duration.0).then(|| {
-                    lumit_core::markers::Marker {
-                        id: Uuid::now_v7(),
-                        time,
-                        ..m.clone()
-                    }
-                })
-            })
-            .collect(),
-        motion_blur: MotionBlur::default(),
-        extra: serde_json::Map::new(),
-    };
-    let inner_id = inner.id;
-
-    // Comps auto-file into the Compositions folder, however they are made —
-    // a precomp that landed at the project root would be the one comp the
-    // habit missed.
-    let (folder, mut ops) = ensure_auto_folder_ops(doc, AutoFolderKind::Compositions);
-    let queued = ops
-        .iter()
-        .filter(|o| matches!(o, Op::AddItem { .. }))
-        .count();
-    ops.push(Op::AddItem {
-        index: doc.items.len() + queued,
-        item: Box::new(ProjectItem::Composition(inner.into())),
-    });
-    ops.push(file_into_folder_op(doc, folder, inner_id));
-
-    // The band goes before its members do: a batch inverts in
-    // reverse, so ungrouping first is what lets the undo put the layers
-    // back before `GroupLayers` checks that they are a contiguous run.
-    if let Some(g) = &carried {
-        ops.push(Op::UngroupLayers {
-            comp: comp.id,
-            group: g.id,
-        });
-    }
-    for layer in &packed {
-        ops.push(Op::RemoveLayer {
-            comp: comp.id,
-            layer: layer.id,
-        });
-    }
-
-    let mut layer = base_layer(
-        name,
-        LayerKind::Precomp { comp: inner_id },
-        precomp_out.0,
-        if leave_attributes {
-            packed[0].transform.clone()
-        } else {
-            centred_transform(
-                f64::from(comp.width),
-                f64::from(comp.height),
-                comp.width,
-                comp.height,
-            )
-        },
-    );
-    layer.in_point = precomp_in;
-    layer.out_point = precomp_out;
-    // Inner time zero is the moment the new comp starts in this one, so a
-    // trimmed comp needs the offset to line the two up; an untrimmed one
-    // starts at zero and needs none.
-    layer.start_offset = shift;
-    if leave_attributes {
-        let src = &packed[0];
-        layer.effects = src.effects.clone();
-        layer.styles = src.styles.clone();
-        layer.grade_versions = src.grade_versions.clone();
-        layer.graph = src.graph.clone();
-        layer.masks = src.masks.clone();
-        layer.retime = src.retime.clone();
-        layer.interpolation = src.interpolation.clone();
-        layer.parked_flow = src.parked_flow.clone();
-        layer.blend = src.blend;
-        layer.switches = src.switches;
-        layer.id = src.id;
-        layer.parent = src.parent;
-        layer.matte = src.matte;
-        if own_clock {
-            layer.in_point = src.in_point;
-            layer.out_point = src.out_point;
-            layer.start_offset = src.start_offset;
-        }
-        if !lead.is_zero() {
-            let mut map =
-                Layer::identity_retime(local(src, src.in_point)?, local(src, src.out_point)?);
-            if let lumit_core::anim::Animation::Keyframed(keys) = &mut map.animation {
-                keys.iter_mut().for_each(|key| key.value += lead.to_f64());
-            }
-            layer.retime = Some(map);
-        }
-    }
-    if let Some(g) = &carried {
-        // The header's stack lands after any attributes the layer kept —
-        // the order the live group already ran them in: each member's own
-        // effects first, the header's on the composite. The picture does
-        // not change across the conversion, which is §2's whole argument
-        // and test 8's assertion. The band itself was ungrouped above,
-        // before the removals.
-        layer.effects.extend(g.effects.iter().cloned());
-    }
-    // Asked of the layers that are staying: the soloed ones being packed
-    // away are about to leave, and a Precomp layer soloed on their account
-    // would isolate itself against a comp that has no solo left.
-    solo_on_arrival(
-        &mut layer,
-        comp.layers
-            .iter()
-            .filter(|l| !packed.iter().any(|p| p.id == l.id)),
-    );
-    let layer_id = layer.id;
-    ops.push(Op::AddLayer {
-        comp: comp.id,
-        index,
-        layer: Box::new(layer),
-    });
-
-    // The copies left behind go to the bottom of the stack, and what
-    // pointed at a packed layer points at its copy.
-    let bottom = comp.layers.len() - packed.len() + 1;
-    for (n, copy) in copies.outside.into_iter().enumerate() {
-        ops.push(Op::AddLayer {
-            comp: comp.id,
-            index: bottom + n,
-            layer: Box::new(copy),
-        });
-    }
-    for layer in comp.layers.iter().filter(|l| !ids.contains(&l.id)) {
-        if let Some(copy) = layer.parent.and_then(|p| copies.outside_ids.get(&p)) {
-            ops.push(Op::SetLayerParent {
-                comp: comp.id,
-                layer: layer.id,
-                parent: Some(*copy),
-            });
-        }
-        if let Some(matte) = &layer.matte {
-            if let Some(copy) = copies.outside_ids.get(&matte.layer) {
-                ops.push(Op::SetLayerMatte {
-                    comp: comp.id,
-                    layer: layer.id,
-                    matte: Some(lumit_core::model::MatteRef {
-                        layer: *copy,
-                        ..*matte
-                    }),
-                });
-            }
-        }
-        // Captions made from a packed layer now hear it through the Precomp.
-        ops.extend(lumit_core::captions::repointed(
-            comp.id, layer, &ids, layer_id,
-        ));
-    }
-    Ok((ops, layer_id))
+pub fn can_precompose_group_contents(
+    comp: &lumit_core::model::Composition,
+    group: Uuid,
+) -> Result<bool, lumit_core::ops::OpError> {
+    precompose_group::GroupPack::new(comp, group).map(|pack| pack.without_root().is_ok())
 }
 
 /// Hand `f` every composition id `comp` names: a Precomp layer's, a Sequence
@@ -899,22 +505,26 @@ pub fn visit_comp_refs(comp: &mut lumit_core::model::Composition, f: &mut dyn Fn
     use lumit_core::comp_graph::GraphNode;
     use lumit_core::fx::effects::{node_graph, template};
 
-    fn effects(list: &mut [lumit_core::model::EffectInstance], f: &mut dyn FnMut(&mut Uuid)) {
-        for inst in list {
-            if inst.effect.match_name != lumit_core::comp_graph::NODE_GRAPH {
-                continue;
-            }
-            let Some(was) = node_graph::comp_of(inst) else {
-                continue;
-            };
-            let mut id = was;
-            f(&mut id);
-            if id != was {
-                if let Some(serde_json::Value::Object(bound)) =
-                    inst.extra.get_mut(node_graph::EXTRA_KEY)
-                {
-                    bound.insert("comp".into(), id.to_string().into());
-                }
+    fn follow(inst: &mut lumit_core::model::EffectInstance, comp: Uuid) {
+        if node_graph::comp_of(inst).is_none_or(|was| was == comp) {
+            return;
+        }
+        if let Some(serde_json::Value::Object(bound)) = inst.extra.get_mut(node_graph::EXTRA_KEY) {
+            bound.insert("comp".into(), comp.to_string().into());
+        }
+    }
+
+    fn effect(inst: &mut lumit_core::model::EffectInstance, f: &mut dyn FnMut(&mut Uuid)) {
+        let Some((was, _)) = crate::model::dependencies::applied(inst) else {
+            return;
+        };
+        let mut id = was;
+        f(&mut id);
+        if id != was {
+            if let Some(serde_json::Value::Object(bound)) =
+                inst.extra.get_mut(node_graph::EXTRA_KEY)
+            {
+                bound.insert("comp".into(), id.to_string().into());
             }
         }
     }
@@ -930,10 +540,15 @@ pub fn visit_comp_refs(comp: &mut lumit_core::model::Composition, f: &mut dyn Fn
                 // composition it places, by id, so they follow it.
                 if let Some(inputs) = &mut layer.graph_inputs {
                     template::rebind(inputs, *comp);
+                    follow(inputs, *comp);
                 }
             }
             LayerKind::Sequence { clips } => {
                 for clip in clips {
+                    if let Some(coverage) = &mut clip.adjustment_coverage {
+                        f(coverage);
+                    }
+                    let clip = &mut **clip;
                     if let Some(inputs) = &mut clip.inputs {
                         template::visit_pictures(inputs, f);
                     }
@@ -941,7 +556,11 @@ pub fn visit_comp_refs(comp: &mut lumit_core::model::Composition, f: &mut dyn Fn
                         f(id);
                         if let Some(inputs) = &mut clip.inputs {
                             template::rebind(inputs, *id);
+                            follow(inputs, *id);
                         }
+                    }
+                    for fx in clip.stored_effects_mut() {
+                        effect(fx, f);
                     }
                     for take in &mut clip.takes {
                         if let lumit_core::sequence::ClipSource::Comp(id) = &mut take.source {
@@ -952,16 +571,25 @@ pub fn visit_comp_refs(comp: &mut lumit_core::model::Composition, f: &mut dyn Fn
             }
             _ => {}
         }
-        effects(&mut layer.effects, f);
+        for fx in layer.stored_effects_mut() {
+            effect(fx, f);
+        }
     }
     for group in &mut comp.groups {
-        effects(&mut group.effects, f);
+        for fx in &mut group.effects {
+            effect(fx, f);
+        }
     }
     if let Some(graph) = &mut comp.graph {
         for node in &mut graph.nodes {
             match node {
                 GraphNode::Read { item, .. } => f(item),
-                GraphNode::Fx(inst) => effects(std::slice::from_mut(inst), f),
+                GraphNode::Input { input, .. } => {
+                    if let Some(id) = &mut input.preview {
+                        f(id);
+                    }
+                }
+                GraphNode::Fx(inst) => effect(inst, f),
                 _ => {}
             }
         }
@@ -973,13 +601,13 @@ pub fn nested_comps(
     doc: &lumit_core::model::Document,
     comp: &lumit_core::model::Composition,
 ) -> Vec<Uuid> {
-    let mut found = Vec::new();
-    visit_comp_refs(&mut comp.clone(), &mut |id| {
-        if doc.comp(*id).is_some() && !found.contains(id) {
-            found.push(*id);
-        }
-    });
-    found
+    use crate::model::dependencies::references;
+    let mut seen = std::collections::HashSet::new();
+    references(comp)
+        .filter_map(|(id, via)| {
+            (via.may_be_comp() && seen.insert(id) && doc.comp(id).is_some()).then_some(id)
+        })
+        .collect()
 }
 
 #[must_use]
@@ -998,34 +626,23 @@ pub fn reached_comps(doc: &lumit_core::model::Document, comp: Uuid) -> BTreeSet<
 }
 
 #[must_use]
-pub fn reached_footage(doc: &lumit_core::model::Document, comp: Uuid) -> Vec<Uuid> {
-    let comps: Vec<_> = (reached_comps(doc, comp).into_iter())
+pub fn reached_items(doc: &lumit_core::model::Document, comp: Uuid) -> BTreeSet<Uuid> {
+    use crate::model::dependencies::references;
+    (reached_comps(doc, comp).into_iter())
         .filter_map(|id| doc.comp(id))
-        .collect();
-    (doc.items.iter())
-        .filter(|item| matches!(item, lumit_core::model::ProjectItem::Footage(_)))
-        .map(lumit_core::model::ProjectItem::id)
-        .filter(|id| comps.iter().any(|c| crate::model::comp_places(c, *id)))
+        .flat_map(references)
+        .map(|(id, _)| id)
         .collect()
 }
 
-pub fn nests(
-    doc: &lumit_core::model::Document,
-    inner: &lumit_core::model::Composition,
-    outer: Uuid,
-) -> bool {
-    let mut below = nested_comps(doc, inner);
-    let mut seen = Vec::new();
-    while let Some(id) = below.pop() {
-        if id == outer {
-            return true;
-        }
-        if let Some(c) = doc.comp(id).filter(|_| !seen.contains(&id)) {
-            seen.push(id);
-            below.extend(nested_comps(doc, c));
-        }
-    }
-    false
+#[must_use]
+pub fn reached_footage(doc: &lumit_core::model::Document, comp: Uuid) -> Vec<Uuid> {
+    let used = reached_items(doc, comp);
+    (doc.items.iter())
+        .filter(|item| matches!(item, lumit_core::model::ProjectItem::Footage(_)))
+        .map(lumit_core::model::ProjectItem::id)
+        .filter(|id| used.contains(id))
+        .collect()
 }
 
 /// Give everything `comps` hold fresh ids: layers, effects, graph boxes,
@@ -1033,103 +650,28 @@ pub fn nests(
 /// names one of them inside `comps` (a parent, a matte, a layer parameter, a
 /// wire, a box's place) follows it to the new id. What they name outside
 /// keeps pointing where it did. The comps' own ids are left alone.
-pub fn fresh_ids(comps: &mut [lumit_core::model::Composition]) -> Option<()> {
-    let mut values: Vec<_> = comps
-        .iter()
-        .map(serde_json::to_value)
-        .collect::<Result<_, _>>()
-        .ok()?;
-    refresh_ids(&mut values, comps.iter().map(|comp| comp.id));
-    for (comp, value) in comps.iter_mut().zip(values) {
-        *comp = serde_json::from_value(value).ok()?;
-    }
-    Some(())
+pub fn fresh_ids(comps: &mut [lumit_core::model::Composition]) -> identity::Remap {
+    identity::compositions(comps)
 }
 
-pub fn layer_copy(layer: &lumit_core::model::Layer) -> Option<lumit_core::model::Layer> {
+pub mod identity;
+pub(crate) use identity::twin_id;
+pub fn layer_copies(layers: &[Layer]) -> Option<Vec<Layer>> {
+    Some(identity::layers(&layers.iter().collect::<Vec<_>>()))
+}
+
+pub fn layer_copy(layer: &Layer) -> Option<Layer> {
     layer_copy_keeping(layer, None)
 }
 
-pub fn layer_copy_keeping(
-    layer: &lumit_core::model::Layer,
-    effect: Option<Uuid>,
-) -> Option<lumit_core::model::Layer> {
-    let mut value = serde_json::to_value(layer).ok()?;
-    refresh_ids(
-        std::slice::from_mut(&mut value),
-        std::iter::once(layer.id).chain(effect),
-    );
-    let mut copy: lumit_core::model::Layer = serde_json::from_value(value).ok()?;
-    copy.id = Uuid::now_v7();
-    fresh_clip_ties(std::slice::from_mut(&mut copy));
+pub fn layer_copy_keeping(layer: &Layer, effect: Option<Uuid>) -> Option<Layer> {
+    let mut copy = layer.clone();
+    identity::renew_keeping(&mut copy, effect);
     Some(copy)
 }
 
-pub(crate) fn refresh_ids(values: &mut [serde_json::Value], keep: impl Iterator<Item = Uuid>) {
-    use serde_json::Value;
-    use std::collections::HashMap;
-
-    fn collect(value: &Value, fresh: &mut HashMap<String, String>) {
-        match value {
-            Value::Object(fields) => {
-                if let Some(Value::String(id)) = fields.get("id") {
-                    if Uuid::try_parse(id).is_ok() {
-                        fresh
-                            .entry(id.clone())
-                            .or_insert_with(|| Uuid::now_v7().to_string());
-                    }
-                }
-                // A speaker is the same person in the copy, so a rename
-                // reaches both.
-                let kept = |(k, _): &(&String, &Value)| k.as_str() != "speakers";
-                fields
-                    .iter()
-                    .filter(kept)
-                    .for_each(|(_, v)| collect(v, fresh));
-            }
-            Value::Array(list) => list.iter().for_each(|v| collect(v, fresh)),
-            _ => {}
-        }
-    }
-
-    fn repoint(value: &mut Value, fresh: &HashMap<String, String>) {
-        match value {
-            Value::String(s) => {
-                if let Some(id) = fresh.get(s.as_str()) {
-                    s.clone_from(id);
-                } else if let Some((name, socket)) = s.split_once('/') {
-                    // A tie names a wire `kind:id/socket`, by the box it ends in.
-                    let (kind, id) = name.split_once(':').unwrap_or(("", name));
-                    if let Some(new) = fresh.get(id) {
-                        *s = if kind.is_empty() {
-                            format!("{new}/{socket}")
-                        } else {
-                            format!("{kind}:{new}/{socket}")
-                        };
-                    }
-                }
-            }
-            Value::Object(fields) => {
-                *fields = std::mem::take(fields)
-                    .into_iter()
-                    .map(|(k, mut v)| {
-                        repoint(&mut v, fresh);
-                        (fresh.get(&k).cloned().unwrap_or(k), v)
-                    })
-                    .collect();
-            }
-            Value::Array(list) => list.iter_mut().for_each(|v| repoint(v, fresh)),
-            _ => {}
-        }
-    }
-
-    let mut fresh = HashMap::new();
-    values.iter().for_each(|v| collect(v, &mut fresh));
-    for id in keep {
-        fresh.remove(&id.to_string());
-    }
-    values.iter_mut().for_each(|v| repoint(v, &fresh));
-}
+pub mod layers;
+mod routing;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompSettings {
@@ -1165,12 +707,8 @@ pub fn comp_duration(
 /// neither reads as the other's.
 pub fn next_comp_name(doc: &lumit_core::model::Document, node_graph: bool) -> String {
     let existing = doc
-        .items
-        .iter()
-        .filter(|i| match i {
-            ProjectItem::Composition(c) => c.graph.is_some() == node_graph,
-            _ => false,
-        })
+        .project_compositions()
+        .filter(|c| c.graph.is_some() == node_graph)
         .count();
     if node_graph {
         format!("Node graph {}", existing + 1)
@@ -1194,31 +732,7 @@ pub fn new_comp_ops(
         settings.name
     };
 
-    let mut ops: Vec<Op> = Vec::new();
-    let folder_id = match doc
-        .auto_folders
-        .compositions
-        .filter(|id| doc.folder(*id).is_some())
-    {
-        Some(id) => id,
-        None => {
-            let id = Uuid::now_v7();
-            ops.push(Op::AddItem {
-                index: doc.items.len(),
-                item: Box::new(ProjectItem::Folder(Folder {
-                    id,
-                    name: "Compositions".into(),
-                    children: Vec::new(),
-                    extra: serde_json::Map::new(),
-                })),
-            });
-            ops.push(Op::SetAutoFolder {
-                kind: AutoFolderKind::Compositions,
-                folder: Some(id),
-            });
-            id
-        }
-    };
+    let (folder_id, mut ops) = ensure_auto_folder_ops(doc, AutoFolderKind::Compositions);
 
     let comp = Composition {
         graph,
@@ -1265,17 +779,7 @@ pub fn new_comp_ops(
         item: Box::new(ProjectItem::Composition(comp.into())),
     });
 
-    // The folder may have been created earlier in this same batch, so it is
-    // absent from `doc` and its children start empty.
-    let mut children = doc
-        .folder(folder_id)
-        .map(|f| f.children.clone())
-        .unwrap_or_default();
-    children.push(comp_id);
-    ops.push(Op::SetFolderChildren {
-        folder: folder_id,
-        children,
-    });
+    ops.push(file_into_folder_op(doc, folder_id, comp_id));
 
     (comp_id, ops)
 }
@@ -1290,6 +794,14 @@ pub fn new_comp_ops(
 /// with it. Without this every layer stays where it was against the top-left
 /// corner and a narrower comp shows them pushed to one side.
 pub fn comp_settings_ops(comp: &lumit_core::model::Composition, settings: CompSettings) -> Vec<Op> {
+    comp_settings_with_resize(comp, settings, false)
+}
+
+pub fn comp_settings_with_resize(
+    comp: &lumit_core::model::Composition,
+    settings: CompSettings,
+    scale_contents: bool,
+) -> Vec<Op> {
     let motion_blur = lumit_core::model::MotionBlur {
         // The dialog does not ask whether the master switch is on, or what
         // the shutter's phase is; both are left exactly as they stand.
@@ -1305,20 +817,24 @@ pub fn comp_settings_ops(comp: &lumit_core::model::Composition, settings: CompSe
     let mut ops = vec![Op::SetCompSettings {
         comp: comp.id,
         name: settings.name,
-        width: comp.width,
-        height: comp.height,
+        width: if scale_contents { width } else { comp.width },
+        height: if scale_contents { height } else { comp.height },
         frame_rate: settings.frame_rate,
         duration: settings.duration,
         background: LinearColour(settings.background),
     }];
     if (width, height) != (comp.width, comp.height) {
-        ops.push(Op::CropCompToRegion {
-            comp: comp.id,
-            x: (f64::from(comp.width) - f64::from(width)) / 2.0,
-            y: (f64::from(comp.height) - f64::from(height)) / 2.0,
-            width,
-            height,
-        });
+        if scale_contents {
+            comp_settings::FrameChange::fit(comp, width, height).apply(comp, &mut ops);
+        } else {
+            ops.push(Op::CropCompToRegion {
+                comp: comp.id,
+                x: (f64::from(comp.width) - f64::from(width)) / 2.0,
+                y: (f64::from(comp.height) - f64::from(height)) / 2.0,
+                width,
+                height,
+            });
+        }
     }
     if motion_blur != comp.motion_blur {
         ops.push(Op::SetCompMotionBlur {
@@ -1384,7 +900,10 @@ pub fn transform_ops_with_keys(
     use lumit_core::expression::script::SLOT_KEY;
 
     let next = layer.prop(prop).map(|held| {
-        let was_expression = matches!(held.animation, lumit_core::anim::Animation::Expression(_));
+        let was_expression = matches!(
+            held.animation.base(),
+            lumit_core::anim::Animation::Expression(_)
+        );
         let mut next = held.clone();
         next.set_animation(animation.clone());
         if let Some(language) = language {
@@ -1437,10 +956,43 @@ pub fn transform_ops_with_keys(
     ops
 }
 
-mod comp_settings;
-mod layer_copies;
+pub(crate) mod comp_settings;
 mod link_copies;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;
+
+pub fn item_notes(doc: &lumit_core::model::Document, from: Uuid, to: Uuid) -> Vec<Op> {
+    use lumit_core::transcript::TranscriptEdit;
+    let mut ops = Vec::new();
+    if let Some(label) = doc.item_labels.get(&from).copied() {
+        ops.push(Op::SetItemLabel { id: to, label });
+    }
+    if let Some(comment) = doc.item_comments.get(&from).cloned() {
+        ops.push(Op::SetItemComment { id: to, comment });
+    }
+    if let Some(proxy) = doc.proxies.get(&from).cloned() {
+        ops.push(Op::SetItemProxy {
+            id: to,
+            proxy: Some(Box::new(proxy)),
+        });
+    }
+    if let Some(trim) = doc.footage_trims.get(&from).cloned() {
+        ops.push(Op::SetFootageTrim {
+            id: to,
+            trim: Some(Box::new(trim)),
+        });
+    }
+    if let Some(mut markers) = doc.footage_markers.get(&from).cloned() {
+        markers.iter_mut().for_each(|m| m.id = Uuid::now_v7());
+        ops.push(Op::SetFootageMarkers { id: to, markers });
+    }
+    if let Some(transcript) = doc.transcripts.get(&from).cloned() {
+        ops.push(Op::EditTranscript {
+            item: to,
+            edit: Box::new(TranscriptEdit::Set(Some(transcript))),
+        });
+    }
+    ops
+}

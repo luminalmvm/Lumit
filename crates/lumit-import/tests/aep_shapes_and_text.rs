@@ -35,9 +35,9 @@ fn shape_contents_arrive_where_after_effects_draws_them() {
         panic!("a shape layer");
     };
     assert_eq!(contents.len(), 2, "one fill and one stroke");
-    // Measured round the outside of the 8 px outline, so 4 px more each side.
+    // Room for the 8 px outline's mitres at After Effects' limit of 4: 16 px each side.
     let bounds = lumit_core::shape::contents_bounds(contents, 0.0).unwrap();
-    assert_eq!(bounds, (-204.0, -104.0, 204.0, 104.0));
+    assert_eq!(bounds, (-216.0, -116.0, 216.0, 116.0));
     let art = items(contents);
     assert!(art.iter().any(|item| item.fill.is_some()));
     assert!(art
@@ -122,4 +122,53 @@ fn gradients_and_merged_paths_come_across() {
         combined.windows(2).any(|pair| pair == [0, 2]),
         "{combined:?}"
     );
+}
+
+#[test]
+fn a_mask_stays_put_while_the_shape_under_it_grows() {
+    let key = |t: f64, side: f64| serde_json::json!({ "t": t, "v": [side, side], "in_interp": "LINEAR", "out_interp": "LINEAR" });
+    let flat = [[0.0, 0.0]; 3];
+    let points = [[10.0, 10.0], [30.0, 10.0], [30.0, 30.0]];
+    let capture: lumit_import::capture::Capture = serde_json::from_value(serde_json::json!({
+        "items": [{ "id": 1, "kind": "comp", "name": "Shapes" }],
+        "comps": [{
+            "id": 1, "width": 400, "height": 400, "fps": 25.0, "duration": 2.0,
+            "layers": [{
+                "index": 1, "name": "Box", "kind": "shape", "in_point": 0.0, "out_point": 2.0,
+                "properties": [
+                    { "match_name": "ADBE Mask Parade", "group": [{
+                        "match_name": "ADBE Mask Atom", "mask": { "mode": "ADD" }, "group": [{
+                            "match_name": "ADBE Mask Shape", "value_type": "shape", "value": {
+                                "vertices": points, "in_tangents": flat,
+                                "out_tangents": flat, "closed": true
+                            }
+                        }]
+                    }] },
+                    { "match_name": "ADBE Root Vectors Group", "group": [
+                        { "match_name": "ADBE Vector Shape - Rect", "name": "Box", "group": [{
+                            "match_name": "ADBE Vector Rect Size", "value_type": "point",
+                            "keyframes": [key(0.0, 100.0), key(2.0, 300.0)]
+                        }] },
+                        { "match_name": "ADBE Vector Graphic - Fill", "name": "Fill 1", "group": [] }
+                    ] }
+                ]
+            }]
+        }]
+    }))
+    .unwrap();
+    let doc = lumit_import::map::map_capture(&capture).0;
+    let shape = layer(&doc, "Box");
+    let LayerKind::Shape { contents } = &shape.kind else {
+        panic!("a shape layer");
+    };
+    let at = |t: f64| {
+        let corner = lumit_core::shape::contents_bounds(contents, t).unwrap();
+        let first = shape.masks[0].path_at(t).vertices[0].pos;
+        (first.0 + corner.0, first.1 + corner.1)
+    };
+    let start = at(0.0);
+    for t in [0.4, 1.0, 1.96] {
+        let now = at(t);
+        assert!((now.0 - start.0).abs() < 0.02 && (now.1 - start.1).abs() < 0.02);
+    }
 }

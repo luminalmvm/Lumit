@@ -13,6 +13,9 @@
 //! a solid's colour swatch).
 
 use crate::model::LinearColour;
+use rayon::prelude::*;
+
+const BLEND_RUN: usize = 65536;
 
 pub fn srgb_encode(v: f32) -> u8 {
     let v = v.clamp(0.0, 1.0);
@@ -61,16 +64,7 @@ pub fn fit_contain(src_w: u32, src_h: u32, dst_w: u32, dst_h: u32) -> (u32, u32,
 
 /// One colour channel as the processor carries it on the way to a file: eight
 /// bits or sixteen.
-///
-/// # In plain terms
-///
-/// A frame is a pile of numbers, and the only difference between an eight-bit
-/// frame and a sixteen-bit one is how big each number is allowed to be. Rather
-/// than write every pixel routine twice — once counting to 255 and once to
-/// 65535, with two chances to round differently — the routines are written
-/// once and this says what "full" means and how a channel is written into a
-/// file. Nothing here decides colour; it is arithmetic about width.
-pub trait Channel: Copy {
+pub trait Channel: Copy + Send + Sync {
     const FULL: Self;
     const SCALE: f64;
     const BYTES: usize;
@@ -85,6 +79,11 @@ pub trait Channel: Copy {
         for c in run {
             c.write_le(out);
         }
+    }
+    fn into_le_bytes(run: Vec<Self>) -> Vec<u8> {
+        let mut out = Vec::with_capacity(run.len() * Self::BYTES);
+        Self::write_all_le(&run, &mut out);
+        out
     }
 }
 
@@ -104,6 +103,9 @@ impl Channel for u8 {
     fn write_all_le(run: &[Self], out: &mut Vec<u8>) {
         out.extend_from_slice(run);
     }
+    fn into_le_bytes(run: Vec<Self>) -> Vec<u8> {
+        run
+    }
 }
 
 impl Channel for u16 {
@@ -118,6 +120,13 @@ impl Channel for u16 {
     }
     fn write_le(self, out: &mut Vec<u8>) {
         out.extend_from_slice(&self.to_le_bytes());
+    }
+    fn write_all_le(run: &[Self], out: &mut Vec<u8>) {
+        let start = out.len();
+        out.resize(start + run.len() * 2, 0);
+        for (to, c) in out[start..].chunks_exact_mut(2).zip(run) {
+            to.copy_from_slice(&c.to_le_bytes());
+        }
     }
 }
 
@@ -161,21 +170,19 @@ fn sample_bilinear<C: Channel>(src: &[C], w: u32, h: u32, x: f64, y: f64) -> [C;
 ///
 /// In plain terms: shrinking a picture has to decide what happens to the
 /// detail that no longer fits. *Fast* reads the four nearest pixels and mixes
-/// them, which is quick and is what Lumit has always done. *High* uses a
+/// them. *High*, what an export starts on, uses a
 /// Lanczos-3 window whose reach grows with the shrink, so every source pixel
 /// that lands inside an output pixel actually contributes to it — the
 /// difference between a shrunken fine check pattern turning into an even grey
 /// (correct) and into a moiré (what point sampling gives you).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub enum Resample {
-    /// Bilinear: the four nearest source pixels, weighted by distance. The
-    /// behaviour every Lumit export has had, kept as the default so a file
-    /// exported today is byte-identical to the same export yesterday.
-    #[default]
+    /// Bilinear: the four nearest source pixels, weighted by distance.
     Fast,
     /// Lanczos-3 (`sinc(x)·sinc(x/3)`, |x| < 3), separable, with the window
     /// widened by the shrink factor on a downscale so the filter covers the
     /// whole source footprint of each output pixel.
+    #[default]
     High,
 }
 
@@ -183,7 +190,7 @@ pub enum Resample {
 /// negative or run past the edge — reads clamp) and the normalised weights.
 struct Taps {
     first: i64,
-    weights: Vec<f64>,
+    weights: Vec<f32>,
 }
 
 fn lanczos3(x: f64) -> f64 {
@@ -214,78 +221,67 @@ fn lanczos_taps(src: u32, dst: u32) -> Vec<Taps> {
             let centre = (f64::from(i) + 0.5) * ratio - 0.5;
             let first = (centre - support).ceil() as i64;
             let last = (centre + support).floor() as i64;
-            let mut weights: Vec<f64> = (first..=last)
+            let weights: Vec<f64> = (first..=last)
                 .map(|s| lanczos3((s as f64 - centre) / filter_scale))
                 .collect();
             let sum: f64 = weights.iter().sum();
-            if sum.abs() > f64::EPSILON {
-                for w in &mut weights {
-                    *w /= sum;
-                }
-            } else {
-                // Degenerate (cannot happen for a > 0 support, but a zero sum
-                // would divide by nothing): fall back to the nearest sample.
-                weights.clear();
-                weights.push(1.0);
-                return Taps {
-                    first: centre.round() as i64,
-                    weights,
-                };
+            Taps {
+                first,
+                weights: weights.iter().map(|w| (w / sum) as f32).collect(),
             }
-            Taps { first, weights }
         })
         .collect()
 }
 
 /// Separable Lanczos-3 resample of RGBA `src` into a fresh `dst_w × dst_h`
-/// buffer of raw f64 channel values (not yet quantised).
+/// buffer of raw channel values (not yet quantised).
 fn lanczos_resample<C: Channel>(
     src: &[C],
     src_w: u32,
     src_h: u32,
     dst_w: u32,
     dst_h: u32,
-) -> Vec<f64> {
+) -> Vec<f32> {
     let xt = lanczos_taps(src_w, dst_w);
     let yt = lanczos_taps(src_h, dst_h);
-    let mut mid = vec![0.0f64; (dst_w as usize) * (src_h as usize) * 4];
-    for y in 0..src_h as usize {
-        let row = y * (src_w as usize) * 4;
-        for (x, t) in xt.iter().enumerate() {
-            let out = (y * (dst_w as usize) + x) * 4;
-            for (k, w) in t.weights.iter().enumerate() {
-                let sx = (t.first + k as i64).clamp(0, i64::from(src_w) - 1) as usize;
-                let si = row + sx * 4;
-                for c in 0..4 {
-                    mid[out + c] += src[si + c].to_f64() * w;
+    let mut mid = vec![0.0f32; (dst_w as usize) * (src_h as usize) * 4];
+    let wide = (dst_w as usize) * 4;
+    let rows = src.par_chunks_exact((src_w as usize) * 4);
+    mid.par_chunks_exact_mut(wide)
+        .zip(rows)
+        .for_each(|(to, row)| {
+            let row: Vec<f32> = row.iter().map(|c| c.to_f64() as f32).collect();
+            for (px, t) in to.chunks_exact_mut(4).zip(&xt) {
+                let mut sum = [0.0f32; 4];
+                for (k, w) in t.weights.iter().enumerate() {
+                    let sx = (t.first + k as i64).clamp(0, i64::from(src_w) - 1) as usize;
+                    for (o, c) in sum.iter_mut().zip(&row[sx * 4..sx * 4 + 4]) {
+                        *o += c * w;
+                    }
                 }
+                px.copy_from_slice(&sum);
+            }
+        });
+    let mut out = vec![0.0f32; (dst_w as usize) * (dst_h as usize) * 4];
+    out.par_chunks_exact_mut(wide).zip(&yt).for_each(|(to, t)| {
+        for (k, w) in t.weights.iter().enumerate() {
+            let sy = (t.first + k as i64).clamp(0, i64::from(src_h) - 1) as usize;
+            for (o, m) in to.iter_mut().zip(&mid[sy * wide..(sy + 1) * wide]) {
+                *o += m * w;
             }
         }
-    }
-    let mut out = vec![0.0f64; (dst_w as usize) * (dst_h as usize) * 4];
-    for (y, t) in yt.iter().enumerate() {
-        for x in 0..dst_w as usize {
-            let oi = (y * (dst_w as usize) + x) * 4;
-            for (k, w) in t.weights.iter().enumerate() {
-                let sy = (t.first + k as i64).clamp(0, i64::from(src_h) - 1) as usize;
-                let si = (sy * (dst_w as usize) + x) * 4;
-                for c in 0..4 {
-                    out[oi + c] += mid[si + c] * w;
-                }
-            }
-        }
-    }
+    });
     out
 }
 
 /// Resize RGBA `src` (`src_w × src_h`) into a fresh `dst_w × dst_h` frame,
-/// contain-fitted and centred on opaque black (letterbox). Used by the export
-/// resolution presets; `how` picks the filter, and both up- and downscale.
-/// Returns opaque black if `src` is too short for its stated size.
+/// contain-fitted and centred with nothing either side (letterbox). Used by the
+/// export resolution presets; `how` picks the filter, and both up- and
+/// downscale. Returns a clear frame if `src` is too short for its stated size.
 ///
 /// Generic over the channel width, so an eight-bit and a sixteen-bit export
 /// letterbox through the identical arithmetic (docs/06 §7.4). Both filters run
-/// in `f64` in a fixed order, so the result is deterministic (docs/06 §7.3).
+/// in a fixed order, so the result is deterministic (docs/06 §7.3).
 pub fn letterbox_resize<C: Channel>(
     src: &[C],
     src_w: u32,
@@ -294,39 +290,49 @@ pub fn letterbox_resize<C: Channel>(
     dst_h: u32,
     how: Resample,
 ) -> Vec<C> {
+    let at = fit_contain(src_w, src_h, dst_w, dst_h);
+    resize_into(src, (src_w, src_h), (dst_w, dst_h), at, how)
+}
+
+pub fn resize_into<C: Channel>(
+    src: &[C],
+    (src_w, src_h): (u32, u32),
+    (dst_w, dst_h): (u32, u32),
+    (w, h, ox, oy): (u32, u32, u32, u32),
+    how: Resample,
+) -> Vec<C> {
     let mut out = vec![C::from_f64(0.0); (dst_w as usize) * (dst_h as usize) * 4];
-    for px in out.chunks_exact_mut(4) {
-        px[3] = C::FULL;
-    }
-    let (w, h, ox, oy) = fit_contain(src_w, src_h, dst_w, dst_h);
     if w == 0 || h == 0 || src.len() < (src_w as usize) * (src_h as usize) * 4 {
         return out;
     }
+    let wide = (dst_w as usize) * 4;
+    let left = (ox as usize) * 4;
+    let rows = out
+        .par_chunks_exact_mut(wide)
+        .skip(oy as usize)
+        .take(h as usize)
+        .map(|row| &mut row[left..left + (w as usize) * 4])
+        .enumerate();
     match how {
         Resample::Fast => {
-            for y in 0..h {
-                let sy = (f64::from(y) + 0.5) * f64::from(src_h) / f64::from(h) - 0.5;
-                for x in 0..w {
-                    let sx = (f64::from(x) + 0.5) * f64::from(src_w) / f64::from(w) - 0.5;
-                    let px = sample_bilinear(src, src_w, src_h, sx, sy);
-                    let di = (((oy + y) * dst_w + (ox + x)) * 4) as usize;
-                    out[di..di + 4].copy_from_slice(&px);
+            rows.for_each(|(y, row)| {
+                let sy = (y as f64 + 0.5) * f64::from(src_h) / f64::from(h) - 0.5;
+                for (x, px) in row.chunks_exact_mut(4).enumerate() {
+                    let sx = (x as f64 + 0.5) * f64::from(src_w) / f64::from(w) - 0.5;
+                    px.copy_from_slice(&sample_bilinear(src, src_w, src_h, sx, sy));
                 }
-            }
+            });
         }
         Resample::High => {
             let fit = lanczos_resample(src, src_w, src_h, w, h);
-            for y in 0..h {
-                for x in 0..w {
-                    let si = (((y * w) + x) * 4) as usize;
-                    let di = (((oy + y) * dst_w + (ox + x)) * 4) as usize;
-                    for c in 0..4 {
-                        // Lanczos rings past the ends of the range; `from_f64`
-                        // is the one place a channel is clamped and rounded.
-                        out[di + c] = C::from_f64(fit[si + c]);
-                    }
+            rows.for_each(|(y, row)| {
+                let fit = fit[y * (w as usize) * 4..].chunks_exact(4);
+                for (to, v) in row.chunks_exact_mut(4).zip(fit) {
+                    let v = [v[0], v[1], v[2], v[3]].map(f64::from);
+                    let alpha = v[3].clamp(0.0, C::SCALE);
+                    to.copy_from_slice(&[v[0], v[1], v[2], alpha].map(C::from_f64));
                 }
-            }
+            });
         }
     }
     out
@@ -335,9 +341,15 @@ pub fn letterbox_resize<C: Channel>(
 /// Source-over one colour onto a pixel, in the straight-alpha bytes the CPU
 /// path carries everywhere else. Shared by the shape and paint rasterisers so
 /// the two composite identically.
+#[inline]
 pub(crate) fn over(px: &mut [u8], rgb: [u8; 3], a: f32) {
     let a = a.clamp(0.0, 1.0);
     if a <= 0.0 {
+        return;
+    }
+    if a == 1.0 || (px[3] == 0 && a >= f32::MIN_POSITIVE * 255.0) {
+        px[..3].copy_from_slice(&rgb);
+        px[3] = (a * 255.0).round() as u8;
         return;
     }
     let dst_a = f32::from(px[3]) / 255.0;
@@ -346,13 +358,20 @@ pub(crate) fn over(px: &mut [u8], rgb: [u8; 3], a: f32) {
         px.copy_from_slice(&[0, 0, 0, 0]);
         return;
     }
-    for c in 0..3 {
-        let src = f32::from(rgb[c]) / 255.0;
-        let dst = f32::from(px[c]) / 255.0;
-        let out = (src * a + dst * dst_a * (1.0 - a)) / out_a;
-        px[c] = (out * 255.0).round().clamp(0.0, 255.0) as u8;
-    }
-    px[3] = (out_a * 255.0).round().clamp(0.0, 255.0) as u8;
+    let top = [rgb[0], rgb[1], rgb[2], 255].map(|v| f32::from(v) / 255.0);
+    let under = [px[0], px[1], px[2], 255].map(|v| f32::from(v) / 255.0);
+    let by = [out_a, out_a, out_a, 1.0];
+    let out: [u8; 4] = std::array::from_fn(|c| {
+        let out = (top[c] * a + under[c] * dst_a * (1.0 - a)) / by[c];
+        nearest(out * 255.0).clamp(0, 255) as u8
+    });
+    px[..4].copy_from_slice(&out);
+}
+
+#[inline(always)]
+pub(crate) fn nearest(v: f32) -> i32 {
+    let whole = v as i32;
+    whole + i32::from(v - whole as f32 >= 0.5)
 }
 
 /// [`over`] for a scene-linear float pixel.
@@ -384,14 +403,16 @@ pub(crate) fn over_f32(px: &mut [f32; 4], rgb: [f32; 3], a: f32) {
 /// each. Blends in sRGB bytes — standard NLE frame blending.
 pub fn blend_rgba(a: &[u8], b: &[u8], t: f32) -> Vec<u8> {
     let t = t.clamp(0.0, 1.0);
-    let n = a.len().min(b.len());
-    (0..n)
-        .map(|i| {
-            (f32::from(a[i]) * (1.0 - t) + f32::from(b[i]) * t)
-                .round()
-                .clamp(0.0, 255.0) as u8
-        })
-        .collect()
+    let mut out = vec![0; a.len().min(b.len())];
+    out.par_chunks_mut(BLEND_RUN)
+        .zip(a.par_chunks(BLEND_RUN).zip(b.par_chunks(BLEND_RUN)))
+        .for_each(|(out, (a, b))| {
+            for (out, (&a, &b)) in out.iter_mut().zip(a.iter().zip(b)) {
+                let v = f32::from(a) * (1.0 - t) + f32::from(b) * t;
+                *out = nearest(v).clamp(0, 255) as u8;
+            }
+        });
+    out
 }
 
 /// One float sample out of a byte buffer, or nought where the buffer stops
@@ -428,6 +449,23 @@ pub fn set_f32_px(buf: &mut [u8], n: usize, v: [f32; 4]) {
     }
 }
 
+#[must_use]
+pub fn blend_u16(a: &[u8], b: &[u8], t: f32) -> Vec<u8> {
+    let t = t.clamp(0.0, 1.0);
+    let mut out = vec![0; a.len().min(b.len()) / 2 * 2];
+    out.par_chunks_mut(BLEND_RUN)
+        .zip(a.par_chunks(BLEND_RUN).zip(b.par_chunks(BLEND_RUN)))
+        .for_each(|(out, (a, b))| {
+            let code = |v: &[u8]| f32::from(u16::from_le_bytes([v[0], v[1]]));
+            let pairs = a.chunks_exact(2).zip(b.chunks_exact(2));
+            for (out, (a, b)) in out.chunks_exact_mut(2).zip(pairs) {
+                let v = code(a) * (1.0 - t) + code(b) * t;
+                out.copy_from_slice(&(nearest(v) as u16).to_le_bytes());
+            }
+        });
+    out
+}
+
 /// [`blend_rgba`] for the float frames a float source decodes to
 /// (`lumit_media::decode::PixelFormat::LinearF32`).
 ///
@@ -442,12 +480,16 @@ pub fn set_f32_px(buf: &mut [u8], n: usize, v: [f32; 4]) {
 #[must_use]
 pub fn blend_f32(a: &[u8], b: &[u8], t: f32) -> Vec<u8> {
     let t = t.clamp(0.0, 1.0);
-    let n = a.len().min(b.len()) / 4;
-    let mut out = Vec::with_capacity(n * 4);
-    for i in 0..n {
-        let v = f32_at(a, i) * (1.0 - t) + f32_at(b, i) * t;
-        out.extend_from_slice(&v.to_le_bytes());
-    }
+    let mut out = vec![0; a.len().min(b.len()) / 4 * 4];
+    out.par_chunks_mut(BLEND_RUN)
+        .zip(a.par_chunks(BLEND_RUN).zip(b.par_chunks(BLEND_RUN)))
+        .for_each(|(out, (a, b))| {
+            let pairs = a.chunks_exact(4).zip(b.chunks_exact(4));
+            for (out, (a, b)) in out.chunks_exact_mut(4).zip(pairs) {
+                let v = f32_at(a, 0) * (1.0 - t) + f32_at(b, 0) * t;
+                out.copy_from_slice(&v.to_le_bytes());
+            }
+        });
     out
 }
 
@@ -543,6 +585,24 @@ pub fn dissolve_f32(top: &mut [u8], under: Option<&[u8]>, gain: f64) {
     }
 }
 
+const HALF_WAY: f64 = 1e-6;
+
+#[must_use]
+pub fn nearest_frame(source_time: f64, fps: f64) -> f64 {
+    (source_time * fps + HALF_WAY).round()
+}
+
+#[must_use]
+pub fn measured_frame(from: usize, moved: f64, frames: usize) -> (usize, f32) {
+    if !moved.is_finite() || moved.abs() < HALF_WAY {
+        return (from, 1.0);
+    }
+    let steps = moved.abs().round().max(1.0);
+    let to = from as f64 + steps * moved.signum();
+    let to = to.clamp(0.0, frames.saturating_sub(1) as f64) as usize;
+    (to, (moved.abs() / steps) as f32)
+}
+
 /// Which source frame(s) show `source_time` seconds of footage at `fps` over
 /// `frames` frames. Nearest → `(frame, None)`. Blend → `(floor, Some((ceil,
 /// weight)))` where `weight` is how far past `floor` the moment sits (0 at the
@@ -562,8 +622,8 @@ pub fn frame_pick(
     if !blend {
         // Nearest shows the native frame at the source time — conform is a
         // blend/flow concept and never applies here.
-        let pos = (source_time * fps).max(0.0);
-        return ((pos.round() as usize).min(last), None);
+        let near = nearest_frame(source_time, fps).max(0.0);
+        return ((near as usize).min(last), None);
     }
     // The sampling rate: a conform rate below the native one makes
     // flow bracket source frames spaced further apart — real motion for
@@ -574,9 +634,11 @@ pub fn frame_pick(
         _ => fps,
     };
     let v = (source_time * r).max(0.0);
+    let on = v.round();
+    let v = if (v - on).abs() < HALF_WAY { on } else { v };
     let floor_v = v.floor();
     let w = (v - floor_v) as f32;
-    let to_native = |vi: f64| (((vi / r) * fps).round().max(0.0) as usize).min(last);
+    let to_native = |vi: f64| (nearest_frame(vi / r, fps).max(0.0) as usize).min(last);
     let a = to_native(floor_v);
     let b = to_native(floor_v + 1.0);
     if a == b || w <= 0.0 {
@@ -590,6 +652,19 @@ pub fn frame_pick(
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn motion_is_measured_a_whole_frame_or_more_along() {
+        assert_eq!(measured_frame(5, 1.0, 100), (6, 1.0));
+        assert_eq!(measured_frame(5, 0.25, 100), (6, 0.25));
+        assert_eq!(measured_frame(5, -0.5, 100), (4, 0.5));
+        assert_eq!(measured_frame(5, 1.5, 100), (7, 0.75));
+        assert_eq!(measured_frame(5, -2.0, 100), (3, 1.0));
+        assert_eq!(measured_frame(5, 0.0, 100), (5, 1.0));
+        assert_eq!(measured_frame(99, 1.0, 100), (99, 1.0));
+        assert_eq!(measured_frame(0, -1.0, 100), (0, 1.0));
+        assert_eq!(measured_frame(0, f64::NAN, 0), (0, 1.0));
+    }
 
     #[test]
     fn a_dissolve_mixes_evenly_and_a_lone_fade_goes_to_transparent() {
@@ -654,16 +729,40 @@ mod tests {
     }
 
     #[test]
-    fn letterbox_puts_the_image_in_a_black_frame() {
+    fn a_moment_half_way_between_two_frames_always_shows_the_later() {
+        for (num, den, speed) in [
+            (30, 1, 1.0),
+            (25, 1, 1.0),
+            (30_000, 1001, 1.0),
+            (25, 1, 0.5),
+            (30_000, 1001, 0.5),
+        ] {
+            let native = crate::time::FrameRate::new(num, den).unwrap();
+            let doubled = if speed == 1.0 { num * 2 } else { num };
+            let comp = crate::time::FrameRate::new(doubled, den).unwrap();
+            for frame in 0..6000 {
+                let t = comp.time_of_frame(frame).unwrap().0.to_f64() * speed;
+                let shown = usize::try_from((frame + 1) / 2).unwrap();
+                let picked = frame_pick(t, native.fps(), 9000, false, None);
+                assert_eq!(picked, (shown, None), "{num}/{den} at {speed}: {frame}");
+                if frame % 2 == 0 {
+                    let mixed = frame_pick(t, native.fps(), 9000, true, None);
+                    assert_eq!(mixed, (shown, None), "{num}/{den} at {speed}: {frame}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn letterbox_leaves_nothing_beside_the_image() {
         // A solid red 4×2 into a 2×2 target: contain scale 0.5 ⇒ 2×1, so the
-        // top row is red and the bottom row is the black bar.
+        // top row is red and the bottom row is clear.
         let red = [255u8, 0, 0, 255];
         let src: Vec<u8> = red.iter().copied().cycle().take(4 * 2 * 4).collect();
         let out = letterbox_resize(&src, 4, 2, 2, 2, Resample::Fast);
         assert_eq!(&out[0..4], &red);
         assert_eq!(&out[4..8], &red);
-        assert_eq!(&out[8..12], &[0, 0, 0, 255]);
-        assert_eq!(&out[12..16], &[0, 0, 0, 255]);
+        assert_eq!(&out[8..16], &[0; 8]);
     }
 
     /// An 8×8 black/white checker box-downscaled to 2×2 has one analytic

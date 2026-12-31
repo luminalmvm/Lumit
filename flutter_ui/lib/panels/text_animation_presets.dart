@@ -16,9 +16,10 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart' show MenuEntry;
 import '../shell/menu_layer_frb.dart' show onSelection;
-import 'graph_maths.dart' show easyEase;
+import 'graph_maths.dart' show easyEase, turnedSides;
 import '../state/font_axes.dart';
 import 'text_animator_rows_frb.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 
 /// How far the soft edge of a range reaches, per cent of the words.
 const double _softEdge = 25;
@@ -232,7 +233,7 @@ bool addTextPreset(
 /// every menu that offers them: the same list as the Timeline's Add animator.
 List<MenuEntry> textPresetRows(LumitState app, LumitUiState ui) {
   bool isText(BridgeLayerEntry entry) =>
-      entry.info.kind == BridgeLayerKind.text;
+      entry.info.textSource != null;
   final comp = ui.selectedComp;
   // The axes of the picked layer's font, offered to every picked text layer.
   BridgeTextStyle? style;
@@ -311,7 +312,7 @@ List<MenuEntry> textPresetRows(LumitState app, LumitUiState ui) {
                 app,
                 ui,
                 (entry) => addTextPreset(
-                    entry.layer, preset, comp, ui.playheadFrame.value),
+                    entry.layer, preset, onClock(comp, entry.layer), ui.playheadFrame.value),
                 when: isText,
                 name: preset.title,
               ),
@@ -325,12 +326,14 @@ enum CaptionAnimationPreset {
   highlightWord,
   karaoke,
   popWordsIn,
+  reveal,
   boxWord;
 
   String get title => switch (this) {
         highlightWord => l10n.textPresetHighlightWord,
         karaoke => l10n.textPresetKaraoke,
         popWordsIn => l10n.textPresetPopWordsIn,
+        reveal => l10n.captionStyleReveal,
         boxWord => l10n.textPresetBoxWord,
       };
 }
@@ -366,6 +369,9 @@ BridgeTextAnimator captionPresetAnimator(CaptionAnimationPreset preset) {
         fillR: tint.$1,
         fillG: tint.$2,
         fillB: tint.$3),
+    CaptionAnimationPreset.reveal => animatorWith(fresh,
+        selector: follow(BridgeSelectorMode.unsaid, words, ease: 0.04),
+        opacity: const BridgeScalar.static_(0)),
     CaptionAnimationPreset.popWordsIn => animatorWith(fresh,
         selector: follow(BridgeSelectorMode.unsaid, words,
             shape: BridgeSelectorShape.bounce, ease: 0.18),
@@ -383,7 +389,7 @@ BridgeTextAnimator captionPresetAnimator(CaptionAnimationPreset preset) {
 }
 
 List<MenuEntry> captionPresetRows(LumitState app, LumitUiState ui) {
-  bool isText(BridgeLayerEntry entry) => entry.info.kind == BridgeLayerKind.text;
+  bool isText(BridgeLayerEntry entry) => entry.info.textSource != null;
   return [
     for (final preset in CaptionAnimationPreset.values)
       MenuEntry(
@@ -408,11 +414,14 @@ BridgeScalar reversedScalar(BridgeScalar scalar) {
   final n = keys.length;
   return BridgeScalar.keyframed([
     for (var i = 0; i < n; i++)
+      if (turnedSides(keys[n - 1 - i], i < n - 1 ? keys[n - 2 - i] : null,
+              i > 0 ? keys[n - i] : null)
+          case (final into, final out))
       BridgeKeyframe(
         time: keys[i].time,
         value: keys[n - 1 - i].value,
-        interpIn: keys[n - 1 - i].interpOut,
-        interpOut: keys[n - 1 - i].interpIn,
+        interpIn: into,
+        interpOut: out,
       ),
   ]);
 }

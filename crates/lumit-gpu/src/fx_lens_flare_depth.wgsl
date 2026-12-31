@@ -30,7 +30,7 @@ struct P {
     light_m: f32,
     manual: u32,
     count: u32,
-    _p0: u32,
+    mode: u32,
     _p1: u32,
     _p2: u32,
 };
@@ -62,6 +62,18 @@ fn flare_depth(@builtin(global_invocation_id) gid: vec3<u32>) {
         vec2<i32>(0),
         size - 1,
     );
+    if (p.mode != 0u) {
+        if (l.pos_x < 0.0 || l.pos_x > 1.0 || l.pos_y < 0.0 || l.pos_y > 1.0) {
+            return;
+        }
+        let a = clamp(textureLoad(depth, xy, 0).a, 0.0, 1.0);
+        let keep = select(1.0 - a, a, p.mode == 2u);
+        l.r = l.r * keep;
+        l.g = l.g * keep;
+        l.b = l.b * keep;
+        lights[i] = l;
+        return;
+    }
     let scene = max(textureLoad(depth, xy, 0).r, 0.01);
     var dist = scene;
     if (p.manual == 1u) {

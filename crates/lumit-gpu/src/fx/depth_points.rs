@@ -1,4 +1,5 @@
 use super::{work_texture, FxEngine};
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
 /// The format one over clip w is laid down in, as Particulate's in the scene.
@@ -54,13 +55,8 @@ pub(super) struct Pipeline {
 }
 
 impl Pipeline {
-    fn new(ctx: &GpuContext) -> Self {
-        let module = ctx
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("fx-depth-points"),
-                source: wgpu::ShaderSource::Wgsl(include_str!("../fx_depth_points.wgsl").into()),
-            });
+    pub(super) fn new(ctx: &GpuContext) -> Self {
+        let module = ctx.effect_shader("fx-depth-points", include_str!("../fx_depth_points.wgsl"));
         let picture = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::VERTEX,
@@ -90,13 +86,7 @@ impl Pipeline {
                     picture(2),
                 ],
             });
-        let pipeline_layout = ctx
-            .device
-            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("fx-depth-points"),
-                bind_group_layouts: &[&layout],
-                push_constant_ranges: &[],
-            });
+        let pipeline_layout = ctx.effect_layout("fx-depth-points", &[&layout]);
         let target = |format| {
             Some(wgpu::ColorTargetState {
                 format,
@@ -106,7 +96,7 @@ impl Pipeline {
         };
         let draw = ctx
             .device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            .cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("fx-depth-points"),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {

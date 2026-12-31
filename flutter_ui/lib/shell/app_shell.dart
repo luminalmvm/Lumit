@@ -1,3 +1,5 @@
+import '../panels/paste_attributes.dart';
+import '../panels/transition_lane.dart';
 
 import 'dart:async' show Timer, unawaited;
 import 'dart:io';
@@ -11,8 +13,8 @@ import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/panels/control_rows.dart' show addToControlsRow;
 import 'package:lumit_flutter/panels/grade_actions.dart' show runGradeAction;
 import 'package:lumit_flutter/panels/grade_clipboard.dart' show copyGrade, pasteGrade;
-import 'package:lumit_flutter/panels/graph_channels.dart' show keyFrame;
-import 'package:lumit_flutter/panels/layer_fold_frb.dart' show layerKeys;
+import 'package:lumit_flutter/panels/layer_fold_frb.dart'
+    show laneKeyFrames, layerKeys;
 import 'package:lumit_flutter/panels/noise_actions.dart'
     show learnSelectedNoise, toggleRemovedOnly;
 import 'package:lumit_flutter/panels/panels_frb.dart';
@@ -22,6 +24,7 @@ import 'package:lumit_flutter/panels/transcript_panel_frb.dart'
     show transcriptKeyOf;
 import 'package:lumit_flutter/panels/viewer_camera.dart'
     show cameraFromView, cameraToView, isFlyKey;
+import 'package:lumit_flutter/shell/ai_import_dialog.dart';
 import 'package:lumit_flutter/shell/precompose_dialog_frb.dart';
 import 'package:lumit_flutter/shell/dock_widget.dart';
 import 'package:lumit_flutter/shell/first_run_frb.dart';
@@ -29,16 +32,17 @@ import 'package:lumit_flutter/shell/flowchart_frb.dart';
 import 'package:lumit_flutter/shell/extension_install_frb.dart';
 import 'package:lumit_flutter/shell/look_fade.dart';
 import 'package:lumit_flutter/shell/style_import.dart';
-import 'package:lumit_flutter/shell/export_queue_frb.dart'
-    show showExportQueueFrb;
+import '../state/export_session.dart';
+import '../state/preset_export.dart' show readExportSettings;
 import 'package:lumit_flutter/shell/fx_console_frb.dart'
     show lastKnownPointerPosition;
 import 'package:lumit_flutter/shell/library_window.dart' show showLibrary;
-import 'package:lumit_flutter/panels/retime_commands.dart' show holdHere;
+import 'package:lumit_flutter/panels/retime_commands.dart' show holdHere, retimeTargets,
+    retimeClips, speedGraphRow, toggleClipRetime;
 import 'package:lumit_flutter/panels/template_place.dart'
     show installTemplateFiles;
 import 'package:lumit_flutter/panels/caption_layers.dart'
-    show frontCaptionsPanel, stepToCaption;
+    show stepToCaption;
 import 'package:lumit_flutter/shell/menu_animation_frb.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart';
 import 'package:lumit_flutter/shell/menu_layer_frb.dart';
@@ -59,6 +63,7 @@ import 'package:lumit_flutter/shell/splash.dart';
 import 'package:lumit_flutter/shell/activity.dart';
 import 'package:lumit_flutter/shell/tool_bar_frb.dart';
 import 'package:lumit_flutter/shell/tour_frb.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/theme/style_sheet.dart';
 import 'package:lumit_flutter/shell/unsaved_changes_frb.dart';
 import 'package:lumit_flutter/shell/vector_export_frb.dart';
@@ -71,9 +76,9 @@ import 'package:lumit_flutter/src/rust/api/composition.dart'
 import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeLayerSwitch;
 import 'package:lumit_flutter/src/rust/api/model.dart' show BridgeModelDisplay;
 import 'package:lumit_flutter/src/rust/api/state.dart' show OpenProgress;
-import 'package:lumit_flutter/state/comp_time.dart' show writeMarkers;
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/drag_payloads.dart' show EffectDragData;
+import '../state/effect_target.dart';
 import 'package:lumit_flutter/state/keymap.dart' show KeymapState, chordText;
 import 'package:lumit_flutter/state/pro_reminder.dart';
 import 'package:lumit_flutter/state/settings.dart'
@@ -110,10 +115,8 @@ class LumitAppNew extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // WidgetsApp-level infrastructure only — no Material chrome
-    // (docs/archive/flutter-port/04 "Why not Material chrome"). `ThemeData.dark()`
-    // was doing real damage here: Material's own greys showed through wherever a
-    // panel did not paint, so the shell read as a Material app with Lumit panels
-    // in it rather than as Lumit. The backdrop is `surface0` from the theme.
+    // (docs/archive/flutter-port/04 "Why not Material chrome"): Material's own
+    // greys show through wherever a panel does not paint.
     //
     // Told the language again whenever the settings change, so the interface
     // turns to read right to left, or back, as the language is picked.
@@ -147,7 +150,7 @@ class LumitAppNew extends StatelessWidget {
                   MediaQuery.devicePixelRatioOf(context) *
                       effectiveUiScale(uiState.workspace.interface.uiScale)),
               // The system's own "reduce motion" setting brings Lumit down to
-              // Minimal, which keeps the short fades that say what happened.
+              // Minimal, which keeps the short cues that say what happened.
               // Only Lumit's own None stills everything.
               animationLevel: MediaQuery.disableAnimationsOf(context) &&
                       uiState.workspace.animationLevel == AnimationLevel.all
@@ -155,7 +158,7 @@ class LumitAppNew extends StatelessWidget {
                   : uiState.workspace.animationLevel,
               showTooltips: uiState.workspace.interface.showTooltips,
               wireStyle: uiState.workspace.interface.wireStyle,
-              child: LookFade(
+              child: LookChange(
                   workspace: uiState.workspace,
                   child: _RoomPicture(
                   child: ColoredBox(
@@ -282,10 +285,12 @@ class _BootGateState extends State<BootGate> {
     // Up for the whole life of the window, so this is where unsaved changes
     // are asked about, and the scripts chosen in Settings run.
     installUnsavedQuestion(context);
+    installAiImportQuestion(context);
     installEventScripts(context);
     // Something asked for while the welcome screen is up, a double-clicked
     // package above all, stands it down. The shell takes it as it starts.
     if (_welcoming) noticeOpenRequests(_standDown);
+    context.read<LumitState>().leaveWelcome = _standDown;
   }
 
   void _standDown() {
@@ -297,14 +302,14 @@ class _BootGateState extends State<BootGate> {
   }
 
   /// How many times the window has changed hands: welcome to shell. The first
-  /// is simply there, and the shell fades up in its place (docs/15 §8).
+  /// is simply there, and the shell opens in its place (docs/15 §8).
   int _handovers = 0;
 
   @override
   Widget build(BuildContext context) {
     // Keyed by the handover, so each window mounts afresh and plays in once.
     // The one before it is gone at once: only what arrives is animated.
-    return Entrance.fade(
+    return Entrance(
       key: ValueKey<int>(_handovers),
       spec: _handovers == 0
           ? MotionSpec.still
@@ -318,10 +323,47 @@ class _BootGateState extends State<BootGate> {
     if (_welcoming) {
       return WindowDragStrip(
         theme: theme,
-        child: WelcomeScreenFrb(onDone: _standDown),
+        child: Stack(fit: StackFit.expand, children: [
+          WelcomeScreenFrb(onDone: _standDown),
+          const _OpeningCard(),
+          const PositionedDirectional(
+              end: 14, bottom: 28, child: NoticeCorner()),
+        ]),
       );
     }
     return const LumitAppView();
+  }
+}
+
+class _OpeningCard extends StatelessWidget {
+  const _OpeningCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.read<LumitState>();
+    return ValueListenableBuilder<bool>(
+      valueListenable: state.opening,
+      builder: (context, opening, _) => opening
+          ? ValueListenableBuilder<OpenProgress?>(
+              valueListenable: state.openProgress,
+              // Null is the sweep, for a job that says nothing about how
+              // far it has got.
+              builder: (context, progress, _) =>
+                  ValueListenableBuilder<VoidCallback?>(
+                valueListenable: state.openCancel,
+                builder: (context, cancel, _) => OpeningOverlay(
+                  label: progress == null
+                      ? null
+                      : openPhaseLabel(progress.phase),
+                  fraction: progress?.fraction,
+                  onCancel: cancel,
+                  cancelLabel:
+                      state.openIsImport ? l10n.cancelImport : null,
+                ),
+              ),
+            )
+          : const SizedBox.shrink(),
+    );
   }
 }
 
@@ -349,8 +391,6 @@ class _LumitAppViewState extends State<LumitAppView> {
     HardwareKeyboard.instance.addHandler(_handleKey);
     FocusManager.instance.addEarlyKeyEventHandler(_afterStop);
     FocusManager.instance.addEarlyKeyEventHandler(leaveToInputMethod);
-    _captionUi = context.read<LumitUiState>();
-    _captionUi!.captionSelection.typeRequest.addListener(_frontCaptions);
     // A pane filling the window is a full-window surface, so Escape puts the
     // arrangement back — above the selection rung, and below a dialogue over
     // the top of it (docs/07 §14.1).
@@ -377,13 +417,11 @@ class _LumitAppViewState extends State<LumitAppView> {
       }
       return ui.switchToLastView();
     });
-    // The pointer is tracked the same way — globally, not through the widget
-    // tree. The Ctrl+Space console opens its ring at the mouse, and a
-    // key event carries no position; a widget `Listener` missed everywhere no
-    // widget claims the hit (the Viewer's texture, above all), so the console
-    // kept opening at wherever the pointer had last crossed a panel. A global
-    // route sees every pointer event regardless. One field write per event —
-    // no setState, no bridge.
+    // The pointer is tracked globally too, not through the widget tree: the
+    // Ctrl+Space console opens at the mouse, a key event carries no position,
+    // and a widget `Listener` misses everywhere no widget claims the hit (the
+    // Viewer's texture, above all). One field write per event — no setState, no
+    // bridge.
     GestureBinding.instance.pointerRouter.addGlobalRoute(_trackPointer);
     // A Lumit document copied while this window was away — in another Lumit
     // window, most of all — is picked up when the window comes back, so
@@ -391,7 +429,12 @@ class _LumitAppViewState extends State<LumitAppView> {
     _clipboardWatch = AppLifecycleListener(
       onShow: () => context.read<LumitUiState>().adoptSystemClipboard(),
       onRestart: () => context.read<LumitUiState>().adoptSystemClipboard(),
-      onResume: () => context.read<LumitUiState>().workspace.refreshFromDisk(),
+      onResume: () {
+        final ui = context.read<LumitUiState>();
+        ui.workspace.refreshFromDisk();
+        ui.adoptSystemClipboard();
+        unawaited(readExportSettings());
+      },
     );
     // The first-run questions, after the first frame so there is an
     // Overlay to put them in. They ask nothing on any later launch.
@@ -430,22 +473,9 @@ class _LumitAppViewState extends State<LumitAppView> {
           showShareFrb(context, app, invite: invite);
           return;
         }
-        final package = app.launchPackage;
-        if (package != null) {
-          app.launchPackage = null;
-          installExtensionPackage(context, app, ui.extensions, package);
-          return;
-        }
-        final style = app.launchStyle;
-        if (style != null) {
-          app.launchStyle = null;
-          importStyle(context, app, ui, style);
-          return;
-        }
-        final template = app.launchTemplate;
-        if (template != null) {
-          app.launchTemplate = null;
-          installTemplateFiles(context, app, ui, [template]);
+        if (app.launchFiles case final files when files.isNotEmpty) {
+          app.launchFiles = const [];
+          await _takeIn(files);
           return;
         }
         maybeShowTourFrb(context, app, ui);
@@ -529,24 +559,26 @@ class _LumitAppViewState extends State<LumitAppView> {
       return;
     }
     final project = projectPathFromArgs(asked);
-    if (project != null) app.openProject(project);
-    final package = packagePathFromArgs(asked);
-    if (package != null) {
-      installExtensionPackage(
-          context, app, context.read<LumitUiState>().extensions, package);
-    }
-    final style = stylePathFromArgs(asked);
-    if (style != null) {
-      importStyle(context, app, context.read<LumitUiState>(), style);
-    }
+    if (project != null) app.openWhenFree(project);
     openPresetOrTheme(app, context.read<LumitUiState>(), asked);
-    final template = templatePathFromArgs(asked);
-    if (template != null) {
-      installTemplateFiles(
-          context, app, context.read<LumitUiState>(), [template]);
-    }
+    _takeIn(asked);
     final invite = inviteFromArgs(asked);
     if (invite != null) showShareFrb(context, app, invite: invite);
+  }
+
+  Future<void> _takeIn(List<String> asked) async {
+    final app = context.read<LumitState>();
+    final ui = context.read<LumitUiState>();
+    for (final package in filesFromArgs(asked, '.lfx')) {
+      if (!mounted) return;
+      await installExtensionPackage(context, app, ui.extensions, package);
+    }
+    for (final style in filesFromArgs(asked, '.lumstyle')) {
+      if (!mounted) return;
+      await importStyle(context, app, ui, style);
+    }
+    if (!mounted) return;
+    await installTemplateFiles(context, app, ui, filesFromArgs(asked, '.lumt'));
   }
 
   AppLifecycleListener? _clipboardWatch;
@@ -578,14 +610,8 @@ class _LumitAppViewState extends State<LumitAppView> {
 
   bool _asking = false;
 
-  LumitUiState? _captionUi;
-  void _frontCaptions() {
-    if (_captionUi case final ui?) frontCaptionsPanel(ui);
-  }
-
   @override
   void dispose() {
-    _captionUi?.captionSelection.typeRequest.removeListener(_frontCaptions);
     _share.removeListener(_offerConflicts);
     _proReminder?.cancel();
     HardwareKeyboard.instance.removeHandler(_handleKey);
@@ -621,7 +647,7 @@ class _LumitAppViewState extends State<LumitAppView> {
     final app = context.read<LumitState>();
     // A camera's wheel run still open is closed before any command can
     // land inside it.
-    if (event is KeyDownEvent) app.settleHistory(typing: false);
+    if (event is KeyDownEvent) app.settleHistory(typing: false, moving: false);
     if (app.opening.value || app.busy.value != null) return true;
     return _onKey(
             context.read<LumitState>(), context.read<LumitUiState>(), event) ==
@@ -641,29 +667,7 @@ class _LumitAppViewState extends State<LumitAppView> {
         WindowDropFrb(child: _shell(uiState, state)),
         // Over everything while a document is being read (see OpeningOverlay):
         // the shell behind it is still the previous project and swaps in one go.
-        ValueListenableBuilder<bool>(
-          valueListenable: state.opening,
-          builder: (context, opening, _) => opening
-              ? ValueListenableBuilder<OpenProgress?>(
-                  valueListenable: state.openProgress,
-                  // Null is the sweep, for a job that says nothing about how
-                  // far it has got.
-                  builder: (context, progress, _) =>
-                      ValueListenableBuilder<VoidCallback?>(
-                    valueListenable: state.openCancel,
-                    builder: (context, cancel, _) => OpeningOverlay(
-                      label: progress == null
-                          ? null
-                          : openPhaseLabel(progress.phase),
-                      fraction: progress?.fraction,
-                      onCancel: cancel,
-                      cancelLabel:
-                          state.openIsImport ? l10n.cancelImport : null,
-                    ),
-                  ),
-                )
-              : const SizedBox.shrink(),
-        ),
+        const _OpeningCard(),
         // The same card for a job working on the document that is already open
         // — beat detection, packing the project. The two never overlap: nothing can be started
         // against a document that is still being read.
@@ -736,8 +740,8 @@ class _LumitAppViewState extends State<LumitAppView> {
             : BridgeKeyContext.viewer,
         // Both tables answer to the Timeline's keys: the razor, the split and
         // the transport come from there, and the Audio timeline is a timeline.
-        Panel.timeline || Panel.audioTimeline => BridgeKeyContext.timeline,
-        Panel.cutTimeline => BridgeKeyContext.cut,
+        Panel.timeline => BridgeKeyContext.timeline,
+        Panel.cutTimeline || Panel.audioTimeline => BridgeKeyContext.cut,
         Panel.transcript => BridgeKeyContext.transcript,
         Panel.effectControls => BridgeKeyContext.effects,
         Panel.graph => BridgeKeyContext.nodes,
@@ -817,7 +821,7 @@ class _LumitAppViewState extends State<LumitAppView> {
     // A field with focus keeps its keys, or typing a layer name would also run
     // commands. The focused context's own widget is the `Focus` that
     // `EditableText` builds, not the `EditableText` — so the check has to look
-    // up the tree, which is what the previous shell's version missed.
+    // up the tree.
     final focused = FocusManager.instance.primaryFocus?.context;
     if (focused != null &&
         (focused.widget is EditableText ||
@@ -845,14 +849,17 @@ class _LumitAppViewState extends State<LumitAppView> {
     final project = state.project;
     final comp = ui.selectedComp;
 
-    // Which action this chord means is the engine's answer, not a ladder of key
-    // comparisons here. Asked in the *focused panel's* context, because
-    // a binding scoped to one panel has to beat the app-wide one while that
-    // panel is active — the engine falls back to Global itself, so one call
-    // answers both. (This handler runs wherever focus is; the active panel is
-    // what the dock last fronted, which is what a user would call "where I am".)
-    var action = _cameraLook(ui, event) ??
-        ui.keymap.actionFor(_contextOf(ui, ui.activePanel), event);
+    final timeline = ui.timelineShortcuts[ui.activePanel]?.call(event);
+    if (timeline != null && timeline.handled) {
+      if (event is KeyDownEvent && timeline.action != null) {
+        ui.usage.count('command', timeline.action!);
+      }
+      return KeyEventResult.handled;
+    }
+    var action = timeline != null
+        ? timeline.action
+        : _cameraLook(ui, event) ??
+            ui.keymap.actionFor(_contextOf(ui, ui.activePanel), event);
     if (action == null) {
       // The Tools context is a context no panel *is* (docs/07 §15 scopes it to
       // the toolbar, not to a pane), so it is asked for separately and only
@@ -914,9 +921,13 @@ class _LumitAppViewState extends State<LumitAppView> {
         ui.stepFrame(1);
       // `J` and `L` shuttle: each press is one step along the ladder. A held
       // key is one press, or its repeats would run straight to the top.
-      case 'playback.shuttle.reverse' || 'playback.shuttle.forward':
+      case 'playback.shuttle.reverse' ||
+            'playback.shuttle.forward' ||
+            'playback.shuttle.fine.reverse' ||
+            'playback.shuttle.fine.forward':
         if (event is KeyDownEvent) {
-          ui.shuttle(action.endsWith('forward') ? 1 : -1);
+          ui.shuttle(action.endsWith('forward') ? 1 : -1,
+              fine: action.startsWith('playback.shuttle.fine.'));
         }
       // `K` stops the transport the way Space does, and is left for anything
       // else that wants it when nothing is playing.
@@ -945,13 +956,6 @@ class _LumitAppViewState extends State<LumitAppView> {
             'keyframe.next' ||
             'edit.point.prev' ||
             'edit.point.next':
-        // The Cut timeline walks its own tracks' edit points on its own key
-        // handler, on the picked clips' tracks rather than the selected
-        // layers; the chord is taken here so nothing else answers it.
-        if (ui.activePanel == Panel.cutTimeline &&
-            action.startsWith('edit.point')) {
-          break;
-        }
         final ids = ui.selectedLayerIds;
         final before = action.endsWith('prev');
         final at = ui.playheadFrame.value;
@@ -964,17 +968,16 @@ class _LumitAppViewState extends State<LumitAppView> {
               ? [
                   for (final key in layerKeys(
                     entry: entry,
-                    flowParams:
-                        entry.info.flow ? entry.layer.getFlowParams() : null,
-                    volumeDb: entry.info.volumeDb,
+                    hasAudio: ui.model.media.hasAudio(entry),
                   ))
-                    keyFrame(key, ui.model.fps).round(),
+                    for (final at in laneKeyFrames([key], ui.model.fps,
+                        onClock(compOfLayer(entry.layer), entry.layer)))
+                      (at + 1e-6).floor(),
                 ]
               : [
-                  for (final clip in entry.layer.getClips()) ...[
-                    clip.startFrame,
-                    clip.endFrame,
-                  ],
+                  for (final clip in entry.layer.getClips())
+                    for (final edge in [clip.startFrame, clip.endFrame])
+                      compFrameOf(entry.layer, edge, near: at),
                 ];
           for (final frame in frames) {
             if (frame < 0 || frame >= ui.model.durationFrames) continue;
@@ -988,7 +991,7 @@ class _LumitAppViewState extends State<LumitAppView> {
           ui.scrubTo(to);
         }
       case 'playback.comp.start':
-        ui.playheadFrame.value = 0;
+        ui.scrubTo(0);
       case 'playback.loop.toggle':
         ui.workspace.setLoopMode(
             ui.workspace.performance.loop == LoopMode.once
@@ -996,7 +999,7 @@ class _LumitAppViewState extends State<LumitAppView> {
                 : LoopMode.once);
       case 'playback.comp.end':
         final last = (comp?.durationFrames() ?? 1) - 1;
-        ui.playheadFrame.value = last < 0 ? 0 : last;
+        ui.scrubTo(last < 0 ? 0 : last);
       case 'playback.frame.prev10':
         ui.stepFrame(-10);
       case 'playback.frame.next10':
@@ -1008,10 +1011,14 @@ class _LumitAppViewState extends State<LumitAppView> {
         if (comp == null) {
           handled = false;
         } else {
-          final work = comp.getWorkArea();
+          final selection = ui.activeCutTimeSelection;
+          final work = ui.isCutEditing ? null : comp.getWorkArea();
           final start = action.endsWith('start');
           final last = comp.durationFrames() - 1;
-          if (work == null) {
+          if (selection != null) {
+            ui.scrubTo(_endFrame(selection.start, selection.end, last,
+                start: start));
+          } else if (work == null) {
             ui.scrubTo(start ? 0 : (last < 0 ? 0 : last));
           } else {
             ui.scrubTo(_endFrame(comp.frameAtTime(time: work.inPoint),
@@ -1027,17 +1034,25 @@ class _LumitAppViewState extends State<LumitAppView> {
         final entry = ids.isEmpty
             ? null
             : ui.model.layers
-                .where((e) => ids.contains(e.layer.internallayerId))
+                .where((e) => ids.contains(e.layer.internallayerId) && e.info.hasTimelineSpan)
                 .firstOrNull;
         if (entry == null) {
           handled = false;
         } else {
-          ui.scrubTo(_endFrame(entry.info.inFrame, entry.info.outFrame,
+          final (from, to) = shownEnds(entry, ui.model.fps);
+          ui.scrubTo(_endFrame(from.ceil(), to.ceil(),
               (comp?.durationFrames() ?? 1) - 1,
               start: action == 'playback.layer.in'));
         }
       case 'layer.retime.hold':
         holdHere(context, ui);
+      case 'layer.retime.speed':
+        final show = speedGraphRow(context, ui);
+        if (show == null) {
+          handled = false;
+        } else {
+          show();
+        }
       case 'layer.retime.ramp':
         final ramp = rampRow(context, ui);
         if (ramp == null) {
@@ -1054,11 +1069,11 @@ class _LumitAppViewState extends State<LumitAppView> {
           addEffectToLayers(state, ui, layers, last);
         }
       case 'effect.remove.all':
-        final layers = ui.selectedLayers.value;
-        if (layers.isEmpty) {
+        final targets = selectedEffectTargets(ui, ui.selectedLayers.value);
+        if (targets.isEmpty) {
           handled = false;
         } else {
-          removeAllEffects(state, layers);
+          removeAllEffects(state, ui, targets);
         }
       case 'effect.learn':
         handled = learnSelectedNoise(ui);
@@ -1070,8 +1085,12 @@ class _LumitAppViewState extends State<LumitAppView> {
         // it just gains a row above Transform to key. Ctrl+Alt+T by default:
         // AE's own Time Remap chord, and one Windows cannot steal.
         // The Composition menu carries the command too.
+        final retimeClipsPicked = retimeClips(ui);
         final layer = ui.selectedLayer.value;
-        if (layer == null) {
+        if (retimeClipsPicked.isNotEmpty) {
+          toggleClipRetime(context, retimeClipsPicked,
+              retimeClipsPicked.any((item) => !item.clip.retimed));
+        } else if (layer == null || !retimeTargets(ui).any((e) => e.layer == layer && !e.info.switches.locked)) {
           handled = false;
         } else {
           state.toggleRetime(layer);
@@ -1085,6 +1104,9 @@ class _LumitAppViewState extends State<LumitAppView> {
             'layer.new.camera' ||
             'layer.new.adjustment' ||
             'layer.new.null' ||
+            'layer.new.particles' ||
+            'layer.new.smoke' ||
+            'layer.new.cloud' ||
             'layer.new.card':
         if (comp == null) {
           handled = false;
@@ -1109,6 +1131,8 @@ class _LumitAppViewState extends State<LumitAppView> {
         ui.setPreviewResolution(PreviewResolution.quarter);
       // `Ctrl+R` puts the rulers up and takes them down (§15's table).
       // Per comp, like every other mark over the picture.
+      case 'viewer.guides.toggle':
+        ui.setViewerOverlays(guides: !ui.viewerOverlays.guides);
       case 'viewer.rulers.toggle':
         ui.setViewerOverlays(rulers: !ui.viewerOverlays.rulers);
       // And `Ctrl+'` the **transparency** grid — the checkerboard behind the
@@ -1200,7 +1224,7 @@ class _LumitAppViewState extends State<LumitAppView> {
         ui.setModelDisplay(ui.activeViewId,
             display: BridgeModelDisplay.normals);
       case 'panel.maximise':
-        ui.toggleMaximisedPane();
+        ui.toggleMaximisedPane(ui.maximisedPane.value ?? pointedPane);
       case 'panel.float':
         final pane = ui.activePane.value;
         handled = pane != null && DockCommands.float(pane);
@@ -1243,11 +1267,13 @@ class _LumitAppViewState extends State<LumitAppView> {
         final ids = ui.selectedLayerIds;
         final entries = [
           for (final entry in ui.model.layers)
-            if (ids.contains(entry.layer.internallayerId)) entry,
+            if (ids.contains(entry.layer.internallayerId) &&
+                !entry.info.switches.locked)
+              entry,
         ];
-        if (comp == null || entries.isEmpty) {
+        if (comp == null || ids.isEmpty) {
           handled = false;
-        } else {
+        } else if (entries.isNotEmpty) {
           comp.setSwitchOnLayers(
             clicked: entries.first.layer.internallayerId,
             layers: [for (final e in entries) e.layer.internallayerId],
@@ -1265,6 +1291,8 @@ class _LumitAppViewState extends State<LumitAppView> {
       case 'layer.group':
         if (comp == null) {
           handled = false;
+        } else if (ui.selectedLayers.value.isEmpty) {
+          newLayerFrb(context, ui, comp, 'layer.new.group');
         } else if (groupSelectedLayers(
           comp: comp,
           layerIds: [
@@ -1294,20 +1322,18 @@ class _LumitAppViewState extends State<LumitAppView> {
         // Ctrl+Shift+C asks before it packs (docs/07 §13.4): the dialogue is
         // where the two questions live, and the engine call is one line of it.
         final layers = ui.selectedLayers.value;
-        if (comp == null || layers.isEmpty) {
+        if (comp == null || (layers.isEmpty && ui.selectedCutPlacements.isEmpty)) {
           handled = false;
         } else {
           showPrecomposeDialogFrb(
             context: context,
             comp: comp,
             selectedLayers: layers,
+            selectedClips: ui.selectedCutPlacements,
             ui: ui,
             workspace: ui.workspace,
           );
         }
-      // The rest of the menu bar's own commands. Each calls the very
-      // function its menu row calls, so there is one implementation of "open a
-      // project" rather than a keyboard's copy of one.
       case 'file.new':
         state.newProject();
       case 'file.open':
@@ -1323,6 +1349,12 @@ class _LumitAppViewState extends State<LumitAppView> {
           handled = false;
         } else {
           exportFrb(context);
+        }
+      case 'export.again':
+        if (comp == null) {
+          handled = false;
+        } else {
+          unawaited(exportAgain(context, comp));
         }
       case 'file.export.vector':
         if (comp == null) {
@@ -1354,9 +1386,8 @@ class _LumitAppViewState extends State<LumitAppView> {
         } else {
           compSettingsFrb(context, state);
         }
-      // Cut, copy and paste. The same three functions the Edit menu's
-      // rows call — the chords had no handler at all before, which is why
-      // `Ctrl+C` on a selected layer did nothing while the menu row worked.
+      case 'cut.paste.attributes' || 'cut.paste.lastAttributes':
+        pasteAttributes(context, ui, repeat: action == 'cut.paste.lastAttributes');
       case 'edit.copy':
         handled = copySelectionFrb(ui);
       case 'grade.copy':
@@ -1391,23 +1422,16 @@ class _LumitAppViewState extends State<LumitAppView> {
           showProjectSettingsFrb(context, project);
         }
       case 'file.save':
-        // Ctrl+S goes through exactly the same call the File menu's Save does —
-        // a shortcut with its own path to disk is a second save to keep honest.
-        // Without a path yet it opens the picker, which is what Save has always
-        // meant on a document that has never been written.
         saveProjectFrb(state, ui);
-      // The work area is the span the Viewer previews and the export writes, so
-      // setting its ends from the playhead is a two-key job, not a trip to a
-      // menu. A comp that has never had one set reads as the whole comp, so B
-      // and N always have something to move.
       case 'workarea.set.start' || 'workarea.set.end':
-        handled = _setWorkAreaEnd(state, ui, comp,
+        handled = !ui.isCutEditing && _setWorkAreaEnd(state, ui, comp,
             isStart: action == 'workarea.set.start');
       // Markers. `Shift+M` (or AE's numpad `*`) drops a plain cue at
       // the playhead; `Ctrl`+digit sets the numbered one and the bare digit
       // returns to it. The numbered pair is the whole point — the key that
       // marks a moment is the key that goes back to it.
-      case 'marker.add':
+      // Keep old custom region bindings as an alias of the marker action.
+      case 'marker.add' || 'marker.add.region':
         // With the source side in front the marker goes on its footage, at
         // the frame shown.
         if (ui.activePanel == Panel.viewer &&
@@ -1418,26 +1442,12 @@ class _LumitAppViewState extends State<LumitAppView> {
         } else if (comp == null) {
           handled = false;
         } else {
-          addMarkerFrb(comp, frame: ui.playheadFrame.value);
+          addMarkerAtPlayheadFrb(ui, comp);
           state.notifyDocumentChanged();
         }
       case 'marker.prev' || 'marker.next':
         handled = comp != null &&
             stepToMarkerFrb(ui, comp, back: action == 'marker.prev');
-      // A region over the work area, as Vegas makes one over its time
-      // selection. Ahead of the numbered markers, which share the prefix.
-      case 'marker.add.region':
-        if (comp == null) {
-          handled = false;
-        } else {
-          final work = workAreaFrames(comp);
-          final list = markersWithFrb(comp, frame: work.start, label: '');
-          writeMarkers(comp, [
-            ...list.take(list.length - 1),
-            list.last.withSpan(work.end - work.start),
-          ]);
-          state.notifyDocumentChanged();
-        }
       case final id when id.startsWith('marker.add.'):
         if (comp == null) {
           handled = false;
@@ -1470,15 +1480,13 @@ class _LumitAppViewState extends State<LumitAppView> {
           // says rather than being overwritten by the next frame that arrives.
           ui.scrubTo(at);
         }
-      // I and O go by where the keyboard is. In the Cut timeline they set the
-      // work area's ends at the playhead, which B and N cannot reach there;
-      // with a source view they mark the source. Nothing without one.
+      // I and O mark the source while the source viewer is active.
       case 'cut.mark.in' || 'cut.mark.out':
-        if (ui.activePanel == Panel.cutTimeline) {
-          handled = _setWorkAreaEnd(state, ui, comp,
-              isStart: action == 'cut.mark.in');
-        } else if (ui.sourceView case final view?) {
+        if (ui.sourceView case final view?
+            when ui.activePanel != Panel.cutTimeline) {
           ui.markSource(view, markIn: action == 'cut.mark.in');
+        } else {
+          handled = false;
         }
       case 'cut.goto.in' || 'cut.goto.out':
         final view = ui.sourceView;
@@ -1497,11 +1505,6 @@ class _LumitAppViewState extends State<LumitAppView> {
         if (ui.sourceView case final view?) ui.replaceSource(view);
       case 'cut.fit.fill':
         if (ui.sourceView case final view?) ui.fitSource(view);
-      // The rest of the Cut context's keys act on the Cut timeline's own
-      // clips, which the panel answers for on its own key handler; the
-      // chord is taken here so nothing else answers it.
-      case final id when id.startsWith('cut.'):
-        handled = ui.activePanel == Panel.cutTimeline;
       // The Captions panel answers its own keys; taken here so nothing else
       // does. The previous and next caption work wherever focus is.
       case 'captions.split' || 'captions.merge' || 'captions.add':
@@ -1513,6 +1516,7 @@ class _LumitAppViewState extends State<LumitAppView> {
       case final id when id.startsWith('transcript.'):
         handled = ui.activePanel == Panel.transcript;
       case 'edit.delete.selection':
+        if (ui.activePanel!=Panel.project && removeTransition(ui)) break;
         // A panel holding a finer selection than the layer one gets the key
         // first — a selected mask row is what Delete is about, not the
         // layer under it.
@@ -1536,7 +1540,7 @@ class _LumitAppViewState extends State<LumitAppView> {
         // layers boxed in the Viewer, Delete taking one of them would be a
         // surprise every time.
         final layers = ui.selectedLayers.value;
-        if (layers.isEmpty) {
+        if (layers.isEmpty && ui.selectedGroupHeader.value == null) {
           handled = false;
         } else {
           deleteLayersFrb(state, ui, layers);
@@ -1610,14 +1614,14 @@ class _LumitAppViewState extends State<LumitAppView> {
       case 'layer.shift.later10':
         handled = shiftSelectedLayers(state, ui, 10);
       case 'comp.trim.workarea':
-        final trim = trimCompAction(state, comp);
+        final trim = trimCompAction(state, ui, comp);
         if (trim == null) {
           handled = false;
         } else {
           trim();
         }
       case 'export.queue.open':
-        showExportQueueFrb(context: context);
+        openExportPage(context: context);
       case 'library.open':
         showLibrary(context);
       case 'portfolio.open':
@@ -1634,6 +1638,8 @@ class _LumitAppViewState extends State<LumitAppView> {
         ui.tools.snapToGrid = !ui.tools.snapToGrid;
       case 'path.points.transform':
         ui.requestPointsTurn();
+      case 'viewer.points.sweep':
+        break;
       case final id when id.startsWith('panel.toggle.'):
         final panel = Panel.values
             .where((panel) => panelToggleAction(panel) == id)
@@ -1683,8 +1689,11 @@ bool _setWorkAreaEnd(LumitState state, LumitUiState ui,
 /// something or open a window, where a second firing undoes or doubles the
 /// first.
 bool _pressedOnce(String action) =>
-    action.startsWith('keyframe.toggle') ||
-    action.startsWith('panel.toggle.') ||
+    action.contains('.toggle') ||
+    action.startsWith('layer.new.') ||
+    action.startsWith('viewer.new') ||
+    action.startsWith('viewer.look.') ||
+    action.startsWith('grade.node.') ||
     const {
       'edit.delete.selection',
       'edit.cut',
@@ -1696,8 +1705,13 @@ bool _pressedOnce(String action) =>
       'effect.learn',
       'effect.listen',
       'template.controls.add',
+      'layer.group',
+      'layer.ungroup',
       'layer.stabilise',
-      'layer.lock.toggle',
+      'layer.retime.enable',
+      'layer.retime.hold',
+      'layer.retime.ramp',
+      'layer.retime.speed',
       'layer.unlock.all',
       'layer.centre',
       'layer.centre.anchor',
@@ -1708,14 +1722,22 @@ bool _pressedOnce(String action) =>
       'mask.feather',
       'mask.invert',
       'comp.trim.workarea',
-      'marker.add.region',
       'export.queue.add',
       'export.queue.open',
       'library.open',
       'portfolio.open',
       'help.open',
-      'viewer.controls.toggle',
-      'viewer.snap.grid.toggle',
+      'panel.maximise',
+      'panel.float',
+      'window.monitor',
+      'grade.still.grab',
+      'grade.matte',
+      'grade.lightbox',
+      'grade.compare',
+      'viewer.layout.orientation',
+      'viewer.cinema',
+      'viewer.compare',
+      'viewer.preview.always',
       'path.points.transform',
     }.contains(action);
 
@@ -1724,8 +1746,7 @@ bool _pressedOnce(String action) =>
 /// the theme is taken in and used as Settings' Import does.
 Future<void> openPresetOrTheme(
     LumitState app, LumitUiState ui, List<String> asked) async {
-  final preset = presetPathFromArgs(asked);
-  if (preset != null) {
+  for (final preset in filesFromArgs(asked, '.lumfx')) {
     final layer = ui.selectedLayer.value;
     if (layer == null) {
       app.postNotice(l10n.selectALayer);
@@ -1733,8 +1754,7 @@ Future<void> openPresetOrTheme(
       await applyPresetFile(app, layer, preset, ui.playheadFrame.value);
     }
   }
-  final theme = themePathFromArgs(asked);
-  if (theme != null) {
+  for (final theme in filesFromArgs(asked, '.lumtheme')) {
     final refusal = await ui.workspace.importThemeFile(theme);
     if (refusal != null) app.postNotice(refusal, error: true);
   }

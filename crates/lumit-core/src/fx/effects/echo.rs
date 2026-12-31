@@ -3,22 +3,21 @@
 //!
 //! **In plain terms.** Echo does not read its neighbours' *parameters*, it reads
 //! their *pictures*: the render decodes the layer's source at offsets −1…−16 and
-//! hands the whole list to the GPU pass beside the resolved op. Nothing
-//! about which frames those are is a control — the window follows from the
-//! `temporal` trait declared here — so what the effect resolves to is the trail
-//! itself: one weight per offset, the blend that combines them, and Mix.
-//!
-//! v1 status, unchanged by the migration: echoes are spaced one comp frame apart
-//! (a Spacing control is a later refinement), echo *k* sits at offset −k with
-//! intensity `decay^k`, and the trail is built from the layer's **source**
-//! frames rather than the upstream stack's output at those times.
+//! hands the whole list to the GPU pass beside the resolved op. Where the
+//! layer follows its own motion ([`crate::fx::follow`]) those pictures are the
+//! layer as the effects above leave it, built again at each echo's time.
 //!
 //! There is no CPU reference. The neighbour frames never reach the single-buffer
-//! CPU dispatcher, so the degradation rung renders Echo as identity, exactly as
-//! the old `Resolved::Echo` arm did; the §1.6 oracle is [`crate::fx::cpu::echo`],
-//! exercised directly from the lumit-gpu test, which can upload the neighbours.
+//! CPU dispatcher, so the degradation rung renders Echo as identity; the §1.6
+//! oracle is [`crate::fx::cpu::echo`], exercised directly from the lumit-gpu
+//! test, which can upload the neighbours.
 
-use crate::fx::{registry::EffectDef, registry::EffectMetadata, schema::EffectSchema};
+use crate::fx::presets::{EffectPreset, PresetValue};
+use crate::fx::{
+    registry::EffectDef,
+    registry::EffectMetadata,
+    schema::{EffectSchema, EnabledCond, EnabledWhen},
+};
 use lumit_fx_macros::Effect;
 
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
@@ -37,8 +36,10 @@ use lumit_fx_macros::Effect;
         "matte",
         "scales Decay per pixel: the trail dies away sooner where the matte is \
          dark and reaches its full length where it is white, so the ghosts are \
-         genuinely shorter rather than faded back",
+         genuinely shorter rather than faded back, while \
+         under Split colours it fades the split itself",
     ),
+    enabled_when = ECHO_WHEN,
 )]
 pub struct Echo {
     /// How far apart the echoes are, in seconds, as After Effects' Echo Time:
@@ -88,10 +89,9 @@ pub struct Echo {
 
     /// Two effect-only compositing ORDERS first, then a divider (T21), then the
     /// order-independent light-combine blend modes. Behind draws each echo behind
-    /// the trail (ghosting); In front over it (the old "Normal"). The HSL / burn
-    /// / dodge modes a layer offers are omitted: they are ill-defined on a
-    /// premultiplied light trail (see §3.13 Open questions). Pre-release, no
-    /// migration — old stored indices simply re-map.
+    /// the trail (ghosting); In front over it. The HSL / burn / dodge modes a
+    /// layer offers are omitted: they are ill-defined on a premultiplied light
+    /// trail (see §3.13 Open questions).
     // After Effects' Echo Operator names where it has the same one:
     // Composite in back and in front, Add, Screen, Maximum, Minimum, and
     // Blend, the echoes averaged, last so the stored indices keep.
@@ -112,7 +112,8 @@ pub struct Echo {
             "Exclusion",
             "Subtract",
             "Divide",
-            "Blend"
+            "Blend",
+            "Split colours"
         ],
         default = 3,
         dividers_after = &[1]
@@ -138,16 +139,20 @@ impl Echo {
     /// mode clamps to the 0..=13 range the CPU oracle and WGSL kernel branch
     /// over. Both render paths read this one method, so the CPU reference and the
     /// WGSL kernel cannot drift apart.
-    pub fn packed(self) -> ([f32; 16], u32, f32) {
-        let (weights, _, mode, mix) = self.packed_with_start();
-        (weights, mode, mix)
-    }
-
-    /// [`Echo::packed`] with the layer's own intensity: Starting intensity
+    /// The second number is the layer's own intensity: Starting intensity
     /// scales the frame itself and every echo after it. **Blend** averages
     /// them, which is Add with every weight shared out over the images.
     pub fn packed_with_start(self) -> ([f32; 16], f32, u32, f32) {
         let count = (self.echoes.round() as i32).clamp(1, 16);
+        if self.mode == SPLIT_COLOURS {
+            let weights = std::array::from_fn(|i| f32::from(u8::from((i as i32) < count)));
+            return (
+                weights,
+                1.0,
+                SPLIT_COLOURS,
+                (self.mix / 100.0).clamp(0.0, 1.0),
+            );
+        }
         let decay = self.decay.clamp(0.0, 1.0);
         let start = self.starting_intensity.clamp(0.0, 1.0);
         let blend = self.mode == BLEND;
@@ -174,29 +179,47 @@ impl Echo {
 const ADD: u32 = 2;
 /// The Blend operator's index, after the kernel's own fourteen.
 const BLEND: u32 = 14;
+const SPLIT_COLOURS: u32 = 15;
+
+const ECHO_WHEN: &[EnabledWhen] = &[
+    EnabledWhen {
+        param: "starting_intensity",
+        on: "mode",
+        cond: EnabledCond::ChoiceIsNot(SPLIT_COLOURS),
+    },
+    EnabledWhen {
+        param: "decay",
+        on: "mode",
+        cond: EnabledCond::ChoiceIsNot(SPLIT_COLOURS),
+    },
+];
 
 /// How far apart the echoes of `echo` are at layer time `lt`, in seconds, and
 /// whether its row says so: an instance saved before Echo time had none, and
 /// its echoes are a comp frame apart.
 #[must_use]
 pub fn echo_time(echo: &crate::model::EffectInstance, lt: f64) -> Option<f64> {
-    echo.params
-        .iter()
-        .find(|p| p.id == "echo_time")
-        .and_then(|p| match &p.value {
-            crate::model::EffectValue::Float(v) => Some(v.value_at(lt)),
-            _ => None,
-        })
+    echo.float_at("echo_time", lt)
 }
 
-/// Echo's behaviour: no CPU reference (the neighbours are textures), so
-/// `apply_cpu` keeps its identity default — the passthrough the old
-/// `Resolved::Echo` arm was.
 pub struct EchoDef;
 
 impl EffectDef for EchoDef {
     fn schema(&self) -> &'static EffectSchema {
         &<Echo as EffectMetadata>::SCHEMA
+    }
+
+    fn presets(&self) -> &'static [EffectPreset] {
+        use PresetValue::{Choice, Float};
+        &[EffectPreset {
+            name: "Colour trails",
+            values: &[
+                ("mode", Choice(SPLIT_COLOURS)),
+                ("echoes", Float(2.0)),
+                ("echo_time", Float(-0.0833)),
+            ],
+            scope: None,
+        }]
     }
 }
 
@@ -204,12 +227,6 @@ impl EffectDef for EchoDef {
 /// counted as its kernel counts them.
 #[must_use]
 pub fn shown(echo: &crate::model::EffectInstance, lt: f64) -> i32 {
-    echo.params
-        .iter()
-        .find(|p| p.id == "echoes")
-        .and_then(|p| match &p.value {
-            crate::model::EffectValue::Float(v) => Some(v.value_at(lt)),
-            _ => None,
-        })
+    echo.float_at("echoes", lt)
         .map_or(4, |n| (n.round() as i32).clamp(1, 16))
 }

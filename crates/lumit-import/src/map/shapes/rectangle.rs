@@ -1,4 +1,5 @@
 use lumit_core::anim::{Animation, Property as LumProperty};
+use lumit_core::shape::modifier::ModifierKind;
 use lumit_core::shape::primitive::ShapePrimitive;
 
 use super::super::fx_colour::affine;
@@ -8,7 +9,13 @@ pub(super) fn rectangle(drawn: &Drawn) -> Option<ShapePrimitive> {
     let Make::Rect { size, at, round } = &drawn.make else {
         return None;
     };
-    if drawn.reversed || drawn.trim.is_some() || !drawn.bakes.is_empty() {
+    if drawn.reversed
+        || drawn
+            .mods
+            .iter()
+            .any(|m| matches!(m, ModifierKind::Trim(_)))
+        || !drawn.bakes.is_empty()
+    {
         return None;
     }
     let fixed = |p: &LumProperty| match p.animation {
@@ -29,7 +36,7 @@ pub(super) fn rectangle(drawn: &Drawn) -> Option<ShapePrimitive> {
     let plain = |p: &LumProperty| match &p.animation {
         Animation::Static(v) => *v >= 0.0,
         Animation::Keyframed(keys) => keys.iter().all(|key| key.value >= 0.0),
-        Animation::Expression(_) => false,
+        Animation::Layered(_) | Animation::Expression(_) => false,
     };
     let round_zero = fixed(round) == Some(0.0);
     let even = (k[0].abs() - k[1].abs()).abs() < 1e-9;

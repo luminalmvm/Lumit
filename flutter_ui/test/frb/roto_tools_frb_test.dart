@@ -22,6 +22,7 @@ import 'package:lumit_flutter/panels/viewer_roto.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/roto.dart';
 import 'package:lumit_flutter/state/tools.dart';
+import 'package:lumit_flutter/widgets/escape_ladder.dart';
 import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
@@ -38,7 +39,7 @@ void main() {
     final p = freshProject();
     final comp = p.state.project!.newComposition(name: 'Scene');
     final footage = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
-    comp.addFootageLayer(footage: footage, asSequence: false);
+    comp.addFootageLayer(footage: footage);
     final layer = comp.getLayers().single;
     UuidValue? effect;
     if (brush) {
@@ -167,6 +168,25 @@ void main() {
       .whereType<RotoOverlayPainter>()
       .single;
 
+  test('each edge pixel is joined to the ones it touches', () {
+    List<Set<int>> joins(List<double> boundary) {
+      final flat = rotoEdgeJoins(Float32List.fromList(boundary));
+      return [
+        for (var i = 0; i < flat.length; i += 2) {flat[i], flat[i + 1]},
+      ];
+    }
+
+    const corner = [4.0, 7.0, 5.0, 7.0, 6.0, 8.0, 6.0, 9.0, 20.0, 9.0];
+    const want = [
+      {0, 1},
+      {1, 2},
+      {2, 3},
+    ];
+    expect(joins(corner), want);
+    expect(joins([for (final v in corner) v * 3]), want,
+        reason: 'and on the coarser grid a busy edge is sent on');
+  });
+
   group('The Roto tools over the picture (frb)', () {
     testWidgets('a scribble lands as a document stroke in source pixels',
         (tester) async {
@@ -195,6 +215,26 @@ void main() {
       expect(stroke.points[1], closeTo(160, 1));
       expect(stroke.points[stroke.points.length - 2], closeTo(320, 2));
       expect(stroke.radius, w.uiState.tools.rotoSize / 2);
+    });
+
+    testWidgets('Escape abandons a scribble that is still being drawn',
+        (tester) async {
+      final w = withBrush();
+      final frame = ValueNotifier(0);
+      final nudge = ValueNotifier(0);
+      addTearDown(frame.dispose);
+      addTearDown(nudge.dispose);
+      await mountOverlay(tester, w, frame: frame, nudge: nudge);
+
+      final gesture = await tester.startGesture(const Offset(100, 80));
+      await gesture.moveBy(const Offset(40, 0));
+      await tester.pump();
+      expect(EscapeLadder.press(), isTrue);
+      await gesture.moveBy(const Offset(40, 0));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(strokesOf(w.layer), isEmpty);
     });
 
     testWidgets('Alt claims the background instead', (tester) async {
@@ -427,8 +467,6 @@ void main() {
     testWidgets('a missing model says so and offers the Addons page',
         (tester) async {
       final w = withBrush();
-      expect(rotoFailureSentence(BridgeRotoFailure.modelMissing),
-          l10n.rotoFailedModelMissing);
       expect(rotoFailureSentence(BridgeRotoFailure.modelFailed),
           l10n.rotoFailedModelFailed);
       expect(rotoFailureSentence(BridgeRotoFailure.modelMissing),

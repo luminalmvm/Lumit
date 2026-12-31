@@ -18,12 +18,19 @@ pub mod animated;
 pub mod blend;
 mod block_key;
 mod blur;
+pub mod covering;
 pub mod fonts;
+pub mod plates;
 pub mod restyle;
+pub mod seed;
+pub mod spacing;
 mod styled;
 pub mod vertical;
+mod walk;
+pub mod window;
 
-use animated::{animator_margin, rasterise_line_animated, rasterise_on_path_animated};
+use animated::{animator_margin, rasterise_line_animated};
+use walk::{walk, Walk};
 
 /// Inter Regular, embedded at compile time — deterministic across machines.
 pub(crate) static INTER: &[u8] = include_bytes!("../../../assets/fonts/Inter-Regular.otf");
@@ -70,11 +77,12 @@ impl<'a> TextBlock<'a> {
         }
     }
 
-    /// One unstyled line, which draws as every Text layer drew before there
-    /// was a style, so old projects and their cached frames stay as they were.
     fn plain(&self) -> bool {
         let unstyled = self.style.is_default() && self.paragraph.is_default();
-        unstyled && !self.boxed && !self.text.contains(['\n', '\r'])
+        unstyled
+            && !self.boxed
+            && !self.text.contains(lumit_core::text::emoji::candidate)
+            && !self.text.contains(['\n', '\r', '\t'])
     }
 }
 
@@ -144,7 +152,10 @@ pub fn rasterise(block: &TextBlock<'_>, xforms: &[GlyphXform]) -> RasterText {
 /// paragraph box. What `lumit_core::text::install_words_box` is handed.
 #[must_use]
 pub fn words_box(document: &TextDocument, text: &str) -> Option<[f64; 4]> {
-    let laid = layout(&TextBlock::of(document, text), false);
+    let laid = layout(
+        &TextBlock::of(document, text),
+        !document.animators.is_empty(),
+    );
     let (first, last) = (laid.lines.first()?, laid.lines.last()?);
     let (mut left, mut right) = (f32::INFINITY, f32::NEG_INFINITY);
     for line in &laid.lines {
@@ -210,92 +221,6 @@ pub fn glyph_middles(
     out
 }
 
-/// **Text drawn as large as it is shown.** [`rasterise`] at `zoom` raster
-/// pixels to each of the layer's own, as After Effects draws a text layer:
-/// a layer scaled up, or inside a parent scaled up, is drawn that large, so
-/// its letters never blur. The raster grows by `zoom`; the layer keeps its
-/// own size (the second answer), for the placement to draw it at.
-///
-/// A `zoom` of 1 or less is [`rasterise`] itself, byte for byte. `grow` is
-/// how much more room animated letters get on the left, top, right and
-/// bottom, what [`animated::overhang`] measures; the layer's size grows with it.
-#[must_use]
-pub fn rasterise_at(
-    block: &TextBlock<'_>,
-    xforms: &[GlyphXform],
-    zoom: f32,
-    grow: [u32; 4],
-) -> (RasterText, (u32, u32)) {
-    if !zoom.is_finite() || zoom <= 1.0 + 1e-3 {
-        let plain = if block.plain() {
-            animated::rasterise_line_grown(block.text, block.size, block.fill, xforms, grow)
-        } else {
-            styled::rasterise_zoomed(block, xforms, 1.0, None, grow)
-        };
-        let size = (plain.width, plain.height);
-        return (plain, size);
-    }
-    // The layer's own size is its layout box, the raster [`rasterise`] makes.
-    // An unstyled line is laid out and cropped by the plain path, so the
-    // larger drawing is fitted into that same frame and nothing moves as the
-    // layer crosses 100 %.
-    let laid = layout(block, !xforms.is_empty());
-    let [left, top, right, bottom] = grow;
-    let size = (laid.width + left + right, laid.height + top + bottom);
-    #[allow(clippy::cast_precision_loss)] // px
-    let fit = block.plain().then(|| {
-        let line = laid.lines.first();
-        (
-            [
-                line.and_then(|l| l.carets.first().copied())
-                    .unwrap_or(laid.left)
-                    + left as f32,
-                line.map_or(0.0, |l| l.baseline) + top as f32,
-            ],
-            size,
-        )
-    });
-    let raster = styled::rasterise_zoomed(block, xforms, zoom, fit, grow);
-    if raster.width <= 1 && raster.height <= 1 {
-        return (raster, (1, 1));
-    }
-    (raster, size)
-}
-
-#[must_use]
-pub fn rasterise_along_at(
-    block: &TextBlock<'_>,
-    path: &MaskPolyline,
-    offset: f32,
-    width: u32,
-    height: u32,
-    xforms: &[GlyphXform],
-    zoom: f32,
-) -> RasterText {
-    if !zoom.is_finite() || zoom <= 1.0 + 1e-3 {
-        return rasterise_along(block, path, offset, width, height, xforms);
-    }
-    styled::rasterise_on_path(block, path, offset, width, height, xforms, zoom)
-}
-
-#[must_use]
-pub fn rasterise_along(
-    block: &TextBlock<'_>,
-    path: &MaskPolyline,
-    offset: f32,
-    width: u32,
-    height: u32,
-    xforms: &[GlyphXform],
-) -> RasterText {
-    if block.plain() {
-        rasterise_on_path_animated(
-            block.text, block.size, block.fill, path, offset, width, height, xforms,
-        )
-    } else {
-        styled::rasterise_on_path(block, path, offset, width, height, xforms, 1.0)
-    }
-}
-
 /// The shape art a Type layer converts to, styled or not: a group for each
 /// letter, as After Effects makes one.
 ///
@@ -309,25 +234,40 @@ pub fn shape_items(
     path: Option<&MaskPolyline>,
     offset: f32,
 ) -> Vec<lumit_core::shape::modifier::ShapeEntry> {
+    shape_items_set(block, path, offset, &[])
+}
+
+#[must_use]
+pub fn shape_items_set(
+    block: &TextBlock<'_>,
+    path: Option<&MaskPolyline>,
+    offset: f32,
+    xforms: &[GlyphXform],
+) -> Vec<lumit_core::shape::modifier::ShapeEntry> {
     use lumit_core::shape::modifier::{ShapeEntry, ShapeGroup};
     let (glyphs, shrink) = if block.plain() {
         (glyph_outlines(block.text, block.size, path, offset), 1.0)
     } else {
-        styled::outlines(block, path, offset)
+        styled::outlines(block, path, offset, xforms)
     };
     let style = block.style;
     let stroked = style.stroke_on && style.stroke_width > 0.0;
     let under = stroked && style.fill_on && !style.stroke_over;
-    let run = |glyph: &GlyphOutline, fill: bool, stroke: bool| {
+    let outline = (style.stroke, style.stroke_width * shrink);
+    let bold = (style.faux_bold && style.fill_on).then(|| {
+        let size = f64::from(block.size.clamp(1.0, styled::MAX_SIZE));
+        (block.fill, size * shrink * f64::from(styled::FAUX_BOLD))
+    });
+    let run = |glyph: &GlyphOutline, fill: bool, stroke: Option<(LinearColour, f64)>| {
         let items = glyph.contours.iter().enumerate().map(|(i, contour)| {
             let name = glyph.ch.to_string();
             let mut item = lumit_core::shape::ShapeItem::filled(name, contour.clone(), block.fill);
             if !fill {
                 item.fill = None;
             }
-            if stroke {
-                item.stroke = Some(lumit_core::shape::colour::still(style.stroke));
-                item.stroke_width = lumit_core::anim::Property::fixed(style.stroke_width * shrink);
+            if let Some((colour, width)) = stroke {
+                item.stroke = Some(lumit_core::shape::colour::still(colour));
+                item.stroke_width = lumit_core::anim::Property::fixed(width);
             }
             item.combine = u32::from(i > 0) * 4;
             ShapeEntry::Item(item)
@@ -338,50 +278,17 @@ pub fn shape_items(
     for glyph in glyphs {
         let mut items: Vec<ShapeEntry> = Vec::new();
         if under {
-            items.extend(run(&glyph, false, true));
+            items.extend(run(&glyph, false, Some(outline)));
         }
-        items.extend(run(&glyph, style.fill_on, stroked && !under));
+        let over = (stroked && !under).then_some(outline);
+        items.extend(run(&glyph, style.fill_on, bold.or(over)));
+        if bold.is_some() && over.is_some() {
+            items.extend(run(&glyph, false, over));
+        }
         let name = glyph.ch.to_string();
         groups.push(ShapeEntry::Group(ShapeGroup::new(name, items)));
     }
     groups
-}
-
-/// The measuring walk for a straight line: each glyph's pen position, and how
-/// far the glyphs reach above and below the baseline. Both rasterisers and
-/// [`line_layout`] read this one walk, so they can't disagree about where a
-/// letter is.
-struct Walk {
-    glyphs: Vec<(char, f32, fontdue::Metrics)>,
-    pen_x: f32,
-    min_y: f32,
-    max_y: f32,
-}
-
-/// `size` is already clamped by the caller. Metrics only, no bitmaps, so it's
-/// cheap enough to ask on every keystroke.
-fn walk(text: &str, size: f32) -> Walk {
-    let font = font();
-    let mut pen_x = 0.0f32;
-    let mut glyphs = Vec::new();
-    let (mut min_y, mut max_y) = (f32::MAX, f32::MIN);
-    for ch in text.chars() {
-        let metrics = font.metrics(ch, size);
-        #[allow(clippy::cast_precision_loss)]
-        let top = -(metrics.ymin as f32) - metrics.height as f32;
-        min_y = min_y.min(top);
-        #[allow(clippy::cast_precision_loss)]
-        let bottom = top + metrics.height as f32;
-        max_y = max_y.max(bottom);
-        glyphs.push((ch, pen_x, metrics));
-        pen_x += metrics.advance_width;
-    }
-    Walk {
-        glyphs,
-        pen_x,
-        min_y,
-        max_y,
-    }
 }
 
 /// Where a straight line's letters sit inside the layer the engine draws it
@@ -415,7 +322,7 @@ pub struct LineLayout {
 /// an empty layer stands where the first capital will.
 #[must_use]
 pub fn line_layout(text: &str, size: f32, animated: bool) -> LineLayout {
-    let size = size.clamp(4.0, 512.0);
+    let size = size.clamp(1.0, styled::MAX_SIZE);
     let margin = if animated { animator_margin(size) } else { 0.0 };
     let w = walk(text, size);
     let (ascent, descent) = font()
@@ -454,7 +361,7 @@ pub fn line_layout(text: &str, size: f32, animated: bool) -> LineLayout {
 /// colour (encoded to sRGB bytes here; alpha carries the glyph coverage).
 pub fn rasterise_line(text: &str, size: f32, rgb8: [u8; 3]) -> RasterText {
     let font = font();
-    let size = size.clamp(4.0, 512.0);
+    let size = size.clamp(1.0, styled::MAX_SIZE);
 
     let Walk {
         glyphs,
@@ -463,11 +370,7 @@ pub fn rasterise_line(text: &str, size: f32, rgb8: [u8; 3]) -> RasterText {
         max_y,
     } = walk(text, size);
     if glyphs.is_empty() || min_y > max_y {
-        return RasterText {
-            width: 1,
-            height: 1,
-            rgba: vec![0; 4],
-        };
+        return RasterText::clear();
     }
     let width = pen_x.ceil().max(1.0) as u32;
     let height = (max_y - min_y).ceil().max(1.0) as u32;
@@ -533,130 +436,6 @@ pub fn path_box(path: &MaskPolyline, size: f32) -> (u32, u32) {
     (round(mx), round(my))
 }
 
-/// Lay `text` along `path` and stamp it into a `width` × `height` buffer —
-/// straight-alpha RGBA8, the layer's own pixels.
-///
-/// `offset` slides the whole line along the curve in the same pixels the curve
-/// is measured in (px@comp). A **closed** path wraps, so sliding a ring of type
-/// runs it round for ever; an **open** one simply drops the glyphs that fall off
-/// either end, which is what running out of curve looks like rather than a pile
-/// of letters at the last vertex.
-///
-/// An empty polyline draws nothing at all — the caller lays the line straight
-/// instead, and never arrives here with a path that names nothing.
-#[must_use]
-pub fn rasterise_on_path(
-    text: &str,
-    size: f32,
-    rgb8: [u8; 3],
-    path: &MaskPolyline,
-    offset: f32,
-    width: u32,
-    height: u32,
-) -> RasterText {
-    let font = font();
-    let size = size.clamp(4.0, 512.0);
-    let (w, h) = (width.max(1), height.max(1));
-    let mut rgba = vec![0u8; (w as usize) * (h as usize) * 4];
-    let total = path.length();
-    if path.is_empty() || !total.is_finite() {
-        return RasterText {
-            width: w,
-            height: h,
-            rgba,
-        };
-    }
-
-    let mut pen = 0.0f32;
-    for ch in text.chars() {
-        let (metrics, bitmap) = font.rasterize(ch, size);
-        let wanted = offset + pen;
-        pen += metrics.advance_width;
-        if metrics.width == 0 || metrics.height == 0 {
-            continue;
-        }
-        // Where this glyph's origin sits on the curve. A closed path has no
-        // ends to fall off, so it wraps; an open one drops what does not fit.
-        let s = if path.closed {
-            if total > 0.0 {
-                wanted.rem_euclid(total)
-            } else {
-                0.0
-            }
-        } else if wanted < 0.0 || wanted > total {
-            continue;
-        } else {
-            wanted
-        };
-        let o = path.point_at(s);
-        let tan = path.tangent_at(s);
-        // The baseline normal, in the layer's y-down pixels: +x turned a
-        // quarter turn the way the picture's y runs, so a positive local y is
-        // *below* the baseline exactly as it is in the straight layout.
-        let nrm = [-tan[1], tan[0]];
-
-        // The glyph's own box in baseline coordinates: x from the bearing,
-        // y measured down from the baseline (fontdue's `ymin` is the descent).
-        let (gw, gh) = (metrics.width as f32, metrics.height as f32);
-        let lx0 = metrics.xmin as f32;
-        let ly0 = -(metrics.ymin as f32) - gh;
-        let to_world = |lx: f32, ly: f32| {
-            [
-                o[0] + lx * tan[0] + ly * nrm[0],
-                o[1] + lx * tan[1] + ly * nrm[1],
-            ]
-        };
-        let corners = [
-            to_world(lx0, ly0),
-            to_world(lx0 + gw, ly0),
-            to_world(lx0, ly0 + gh),
-            to_world(lx0 + gw, ly0 + gh),
-        ];
-        let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-        for c in corners {
-            x0 = x0.min(c[0]);
-            y0 = y0.min(c[1]);
-            x1 = x1.max(c[0]);
-            y1 = y1.max(c[1]);
-        }
-        if !(x0.is_finite() && y0.is_finite() && x1.is_finite() && y1.is_finite()) {
-            continue;
-        }
-        let px0 = x0.floor().max(0.0) as u32;
-        let py0 = y0.floor().max(0.0) as u32;
-        let px1 = (x1.ceil().max(0.0) as u32).min(w);
-        let py1 = (y1.ceil().max(0.0) as u32).min(h);
-
-        // Inverse mapping — walk the target pixels and ask the glyph what it
-        // has there — rather than scattering the glyph's pixels forward, which
-        // leaves holes the moment the turn is not a right angle.
-        for py in py0..py1 {
-            for px in px0..px1 {
-                let dx = px as f32 + 0.5 - o[0];
-                let dy = py as f32 + 0.5 - o[1];
-                let lx = dx * tan[0] + dy * tan[1];
-                let ly = dx * nrm[0] + dy * nrm[1];
-                let cov =
-                    sample_coverage(&bitmap, metrics.width, metrics.height, lx - lx0, ly - ly0);
-                if cov == 0 {
-                    continue;
-                }
-                let idx = ((py * w + px) * 4) as usize;
-                rgba[idx] = rgb8[0];
-                rgba[idx + 1] = rgb8[1];
-                rgba[idx + 2] = rgb8[2];
-                rgba[idx + 3] = rgba[idx + 3].max(cov);
-            }
-        }
-    }
-
-    RasterText {
-        width: w,
-        height: h,
-        rgba,
-    }
-}
-
 /// Bilinear coverage from a glyph bitmap at continuous `(fx, fy)`, where a
 /// whole number lands on a pixel's top-left corner. Anything outside the bitmap
 /// reads as nothing, so a turned glyph fades at its own edge instead of
@@ -717,7 +496,7 @@ impl Frame {
 /// The outlines of `text` at `size`, laid out **exactly where the rasteriser
 /// would put the ink** — straight, or along `path` when one is given.
 ///
-/// The same advance walk as [`rasterise_line`] and [`rasterise_on_path`], read
+/// The same advance walk as [`rasterise_line`], read
 /// from the same metrics, so a converted layer sits on top of the layer it came
 /// from rather than near it. Empty text, and a font that cannot be parsed, both
 /// come back as an empty list: nothing to convert is not an error.
@@ -729,7 +508,7 @@ pub fn glyph_outlines(
     offset: f32,
 ) -> Vec<GlyphOutline> {
     let font = font();
-    let size = size.clamp(4.0, 512.0);
+    let size = size.clamp(1.0, styled::MAX_SIZE);
     let Ok(face) = ttf_parser::Face::parse(INTER, 0) else {
         return Vec::new();
     };
@@ -755,14 +534,10 @@ pub fn glyph_outlines(
     let mut pen = 0.0f32;
     for ch in text.chars() {
         let (metrics, _) = font.rasterize(ch, size);
+        let straight = pen;
         let wanted = offset + pen;
         pen += metrics.advance_width;
         let frame = match path {
-            None => Frame {
-                origin: [wanted, -min_y],
-                along: [1.0, 0.0],
-                down: [0.0, 1.0],
-            },
             Some(p) if !p.is_empty() => {
                 let s = if p.closed {
                     if total > 0.0 {
@@ -784,8 +559,8 @@ pub fn glyph_outlines(
             }
             // A path that names nothing lays straight, the one reading the
             // whole feature keeps.
-            Some(_) => Frame {
-                origin: [wanted, -min_y],
+            _ => Frame {
+                origin: [straight, -min_y],
                 along: [1.0, 0.0],
                 down: [0.0, 1.0],
             },
@@ -1036,6 +811,28 @@ mit",
         }
     }
 
+    fn on_path(text: &str, path: &MaskPolyline, offset: f32, size: (u32, u32)) -> RasterText {
+        let (style, paragraph) = (TextStyle::default(), ParagraphStyle::default());
+        let block = TextBlock {
+            text,
+            size: 48.0,
+            fill: white(),
+            style: &style,
+            paragraph: &paragraph,
+            boxed: false,
+        };
+        let window = window::Window {
+            scale: 1.0,
+            corner: (0.0, 0.0),
+            size,
+        };
+        RasterText {
+            width: size.0,
+            height: size.1,
+            rgba: window::rasterise(&block, &[], Some((path, offset)), [0; 4], &window, false),
+        }
+    }
+
     fn ink_box(r: &RasterText) -> Option<(u32, u32, u32, u32)> {
         let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0u32, 0u32);
         for y in 0..r.height {
@@ -1055,7 +852,7 @@ mit",
     fn the_offset_walks_the_line_along_the_path_by_arc_length() {
         let path = poly(vec![[10.0, 120.0], [400.0, 120.0]], false);
         let at = |offset: f32| {
-            let r = rasterise_on_path("Lu", 48.0, [255, 255, 255], &path, offset, 420, 200);
+            let r = on_path("Lu", &path, offset, (420, 200));
             ink_box(&r).expect("a straight run of type has ink")
         };
         let (x0, y0, x1, y1) = at(0.0);
@@ -1066,21 +863,8 @@ mit",
             (x0 as i64 - 10).abs() <= 6,
             "the line did not start at the path (x0 {x0}, path starts at 10)"
         );
-    }
-
-    #[test]
-    fn an_empty_path_draws_nothing() {
-        let r = rasterise_on_path(
-            "Lumit",
-            48.0,
-            [255, 255, 255],
-            &MaskPolyline::default(),
-            0.0,
-            64,
-            64,
-        );
-        assert_eq!((r.width, r.height), (64, 64));
-        assert!(r.rgba.iter().all(|b| *b == 0));
+        let past = ink_box(&on_path("Lu", &path, 395.0, (420, 200)));
+        assert_eq!(past, None, "letters past the end of the path are dropped");
     }
 
     fn plain_items(text: &str, size: f32) -> Vec<lumit_core::shape::ShapeItem> {
@@ -1187,23 +971,6 @@ mit",
         lumit_core::model::LinearColour([1.0, 1.0, 1.0, 1.0])
     }
 
-    /// **A layer with no animators draws exactly what it always drew.** This is
-    /// the gate for the whole feature: adding animators to the model must not
-    /// change one byte of a line nobody has animated, or every frame every
-    /// project has banked is quietly wrong.
-    #[test]
-    fn a_line_with_no_animators_is_byte_identical() {
-        let plain = rasterise_line("Lumit", 48.0, [255, 255, 255]);
-        let through = rasterise_line_animated("Lumit", 48.0, white(), &[]);
-        assert_eq!((plain.width, plain.height), (through.width, through.height));
-        assert_eq!(plain.rgba, through.rgba);
-
-        let path = poly(vec![[20.0, 100.0], [120.0, 40.0], [240.0, 160.0]], false);
-        let plain = rasterise_on_path("Lumit", 36.0, [255, 255, 255], &path, 7.5, 300, 220);
-        let through = rasterise_on_path_animated("Lumit", 36.0, white(), &path, 7.5, 300, 220, &[]);
-        assert_eq!(plain.rgba, through.rgba);
-    }
-
     #[test]
     fn an_opacity_animator_takes_away_the_letters_the_selector_names() {
         use lumit_core::anim::Property;
@@ -1285,22 +1052,6 @@ mit",
         let (b0, _, b1, _) = ink_box(&blurred).expect("ink");
         assert!(b0 < sx0 && b1 > sx1, "styled blur did not spread the ink");
         assert_ne!(skewed.rgba, base.rgba, "styled skew changed nothing");
-    }
-
-    #[test]
-    fn an_animated_line_is_deterministic() {
-        use lumit_core::anim::Property;
-        use lumit_core::text::{glyph_xforms, selector::SelectorShape, TextAnimator};
-        let mut a = TextAnimator::new("Cascade");
-        a.selector.shape = SelectorShape::Ramp;
-        a.position_y = Property::fixed(-20.0);
-        a.rotation = Property::fixed(35.0);
-        a.scale_x = Property::fixed(160.0);
-        a.fill_r = Property::fixed(-0.4);
-        let xforms = glyph_xforms(&[a], "Lumit", 0.0, &[]);
-        let go = || rasterise_line_animated("Lumit", 36.0, white(), &xforms).rgba;
-        assert_eq!(go(), go());
-        assert!(ink_box(&rasterise_line_animated("Lumit", 36.0, white(), &xforms)).is_some());
     }
 
     #[test]

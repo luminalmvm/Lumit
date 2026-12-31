@@ -29,7 +29,7 @@ use crate::fx::{
 use crate::model::EffectInstance;
 use lumit_fx_macros::Effect;
 
-use super::holographic_foil::{motion, BLOCKS};
+use super::holographic_foil::{motion, HolographicFoil, HolographicFoilParams};
 
 mod groups;
 mod pack;
@@ -37,13 +37,10 @@ mod presets;
 
 const SPECTRUM_OPTIONS: &[&str] = &["Equal", "Daylight", "Tungsten", "LED", "Fluorescent"];
 
-/// The Type choice for a rainbow hologram.
 const RAINBOW: u32 = 1;
 
-/// The Recording choice for a stereogram.
 const STEREOGRAM: u32 = 1;
 
-/// Hologram's controls.
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "hologram",
@@ -245,7 +242,7 @@ pub struct Hologram {
 
     /// How many times a second the wobble swings.
     #[slider(
-        label = "Auto tilt speed (Hz)",
+        label = "Auto tilt frequency (Hz)",
         min = 0.0,
         max = 2.0,
         default = 0.25,
@@ -566,43 +563,22 @@ pub struct Hologram {
     pub mix: f32,
 }
 
-/// One frame of Hologram: the kernel's uniform rows.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct HologramParams {
-    /// The rows: Holographic foil's layout with the replay's own in it, as
-    /// `pack.rs` says.
-    pub blocks: [[f32; 4]; BLOCKS],
-    /// 0..1, blended against the unprocessed input.
-    pub mix: f32,
-}
-
-impl HologramParams {
-    /// Mix 0: the picture goes through untouched.
-    #[must_use]
-    pub fn is_identity(&self) -> bool {
-        self.mix <= 0.0
-    }
-}
-
 impl Hologram {
-    /// Layer time, seconds. Never a panel row.
-    pub const DERIVED_TIME: ParamId = ParamId::new("derived.time");
-
     /// The numbers the kernel reads, from the rows in `p`, on a `w` by `h`
     /// raster.
     #[must_use]
-    pub fn packed(self, p: Params<'_>, w: u32, h: u32) -> HologramParams {
-        let time = f64::from(p.float(Self::DERIVED_TIME, 0.0));
-        let foil = pack::foil_of(&self);
+    pub fn packed(self, p: Params<'_>, w: u32, h: u32) -> HolographicFoilParams {
+        let time = f64::from(p.float(HolographicFoil::DERIVED_TIME, 0.0));
+        let [_, _, fw, fh] = super::vignette::frame_in(p, w, h);
+        let foil = motion::swung(pack::foil_of(&self), p);
         let m = motion::read(&foil, p, time);
-        HologramParams {
-            blocks: pack::blocks(&self, &foil, w, h, &m),
+        HolographicFoilParams {
+            blocks: pack::blocks(&self, &foil, w, h, [fw, fh], &m),
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
         }
     }
 }
 
-/// Hologram's behaviour.
 pub struct HologramDef;
 
 impl EffectDef for HologramDef {

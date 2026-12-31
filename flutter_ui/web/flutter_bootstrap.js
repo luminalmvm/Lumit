@@ -11,6 +11,22 @@ globalThis.lumitOnThePage = {
   },
 };
 
+// The browser can take the graphics card away at any time, as when its driver
+// starts again. The engine then asks for it until it is back
+// (crates/lumit-bridge/src/web_kept.rs).
+const askForCard = globalThis.GPUAdapter?.prototype.requestDevice;
+if (askForCard) {
+  GPUAdapter.prototype.requestDevice = async function (...how) {
+    const card = await askForCard.apply(this, how);
+    card.lost.then(async () => {
+      while (!await wasm_bindgen.lumit_web_card_lost()) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+    });
+    return card;
+  };
+}
+
 // Lumit draws with WebGPU. Without it there is no Viewer, so say so before
 // anything is downloaded.
 const loading = document.getElementById('lumit-loading');

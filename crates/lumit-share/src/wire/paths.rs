@@ -216,7 +216,7 @@ fn each_machine_keeps_its_own_folders() {
     for path in THEIR_PATHS {
         let mut sent = |what: &str, message: Message| {
             let packet = encode(&message, &Names::default()).unwrap();
-            let text = String::from_utf8(packet.to_vec()).unwrap();
+            let text = String::from_utf8(packet.plain.clone()).unwrap();
             if text.contains(THEIRS) {
                 told.push(format!("{what} {path}"));
             }
@@ -236,6 +236,7 @@ fn each_machine_keeps_its_own_folders() {
         sent(
             "the document",
             Message::Welcome {
+                refused: Vec::new(),
                 you,
                 heard,
                 document,
@@ -251,7 +252,7 @@ fn a_file_both_have_is_read_from_this_machines_folder() {
     let names = Names::default();
     let mine = r"C:\mine\look.cube";
     let known = ("look.cube".to_owned(), mine.to_owned());
-    names.lock().extend([known]);
+    names.lock().here.extend([known]);
     let edits = edits(THEIR_PATHS[0]);
     let mut edits = edits.iter();
     let edit = edits.find(|edit| edit["op_type"] == "SetLayerEffects");
@@ -277,6 +278,28 @@ fn a_file_both_have_is_read_from_this_machines_folder() {
 }
 
 #[test]
+fn two_effects_keep_their_own_files_of_one_name() {
+    let names = Names::default();
+    let mut effects = [r"C:\warm\look.cube", r"C:\cold\look.cube"].map(effect);
+    effects[1]["id"] = json!(Uuid::from_u128(6));
+    let op = |effects: &[Value]| {
+        let id = Uuid::from_u128(1);
+        json!({ "op_type": "SetLayerEffects", "comp": id, "layer": id, "effects": effects })
+    };
+    let mine: Op = serde_json::from_value(op(&effects)).unwrap();
+    let sent = Message::Applied {
+        peer: 0,
+        id: 1,
+        op: mine.clone(),
+    };
+    let packet = encode(&sent, &names).unwrap();
+    let Message::Applied { op, .. } = decode(&packet.plain, &names, None).unwrap() else {
+        panic!("an edit");
+    };
+    assert_eq!(op, mine);
+}
+
+#[test]
 fn a_saved_grade_goes_with_the_names_of_its_files() {
     let wrong = [
         json!("a grade"),
@@ -293,7 +316,7 @@ fn a_saved_grade_goes_with_the_names_of_its_files() {
         };
         assert!(!has_folder(&op), "{form}");
         let packet = encode(&Message::Applied { peer: 1, id: 1, op }, &Names::default()).unwrap();
-        assert!(!String::from_utf8_lossy(&packet).contains(THEIRS));
+        assert!(!String::from_utf8_lossy(&packet.plain).contains(THEIRS));
     }
 
     let effects: Vec<_> = [effect("look.cube")]
@@ -303,10 +326,26 @@ fn a_saved_grade_goes_with_the_names_of_its_files() {
     let kept = lumit_core::preset::to_json("warm", &effects).unwrap();
     let grade = json!({ "slot": 2, "grade": kept, "picture": "cGljdHVyZQ==" });
     let mut crossed = grade.clone();
-    for outgoing in [true, false] {
-        scrub(&mut crossed, &mut HashMap::new(), None, outgoing);
+    for looking in [false, true] {
+        let mut looking = looking.then_some(Looking {
+            root: None,
+            under: None,
+            room: PATHS_MAY_TAKE,
+        });
+        scrub(&mut crossed, &Names::default(), &mut looking, "");
         assert_eq!(crossed, grade, "one with only names stays as it is");
     }
+}
+
+#[test]
+fn a_saved_grade_too_large_to_share_goes_empty() {
+    let nested = format!(
+        "{{\"format\":1,\"name\":\"\",\"effects\":[],\"x\":[{}0]}}",
+        "[],".repeat(1 << 16)
+    );
+    let mut grade = json!({ "slot": 1, "grade": nested });
+    scrub(&mut grade, &Names::default(), &mut None, "");
+    assert_eq!(grade["grade"], "");
 }
 
 #[test]
@@ -315,6 +354,14 @@ fn a_file_name_is_the_last_part_of_a_path() {
         assert_eq!(file_name(named), "", "{named}");
     }
     assert_eq!(file_name("..a"), "..a");
+}
+
+#[test]
+fn a_message_keeps_to_its_size_when_written_again() {
+    let op = Op::Batch { ops: Vec::new() };
+    let again = |most| cleaned(op.clone(), most, &Names::default(), None);
+    assert_eq!(again(1 << 20).unwrap(), op);
+    assert!(matches!(again(8), Err(ShareError::TooLarge { .. })));
 }
 
 #[test]

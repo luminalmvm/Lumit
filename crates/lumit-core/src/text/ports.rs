@@ -1,4 +1,5 @@
-use super::{glyph_xforms_near, GlyphXform, SelectorKind, SpokenWord, TextAnimator};
+use super::glyph_xforms_near;
+use super::{GlyphXform, SelectorKind, SpokenWord, TextAnimator};
 use crate::anim::Property;
 
 /// What a text animator's numbers are called on its layer's Source box:
@@ -217,7 +218,7 @@ impl TextAnimator {
 }
 
 /// What each character of `layer`'s words `line` is asked to do at comp time
-/// `t_comp`. The same as [`super::glyph_xforms`], with every Proximity selector
+/// `t_comp`, which is `own` on the clock of the groups round the layer. The same as [`super::glyph_xforms`], with every Proximity selector
 /// measured against where its target layer is at that moment.
 #[must_use]
 pub fn layer_glyph_xforms(
@@ -226,22 +227,45 @@ pub fn layer_glyph_xforms(
     layer: &crate::model::Layer,
     document: &crate::model::TextDocument,
     line: &str,
-    t_comp: f64,
+    (own, t_comp): (f64, f64),
     spoken: &[SpokenWord],
 ) -> Vec<GlyphXform> {
-    let lt = crate::time::layer_time(t_comp, layer.start_offset.0);
-    let near = super::selector::near_of(doc, comp, layer, document, line, t_comp);
+    let lt = crate::time::layer_time(own, layer.start_offset.0);
+    let context = std::sync::Arc::new(crate::expression::ExpressionContext {
+        document: doc.clone(),
+        comp: Some(comp.id),
+        layer: Some(layer.id),
+        comp_time: own,
+        current_depth: 0,
+        inputs: None,
+    });
+    let _on = crate::expression::OnLayer::at(context.clone(), lt);
+    let mut near = super::selector::near_of(doc, comp, layer, document, line, (own, t_comp));
+    if document
+        .animators
+        .iter()
+        .flat_map(super::TextAnimator::all_selectors)
+        .any(|s| s.mode.whole_caption())
+    {
+        if let Some(captions) = document.captions.as_deref() {
+            let fps = comp.frame_rate.fps();
+            let offset = layer.start_offset.0.to_f64();
+            let edge = |t: f64| (t * fps - 1e-7).ceil() / fps - offset;
+            let interval = if crate::captions::titles::timed(captions) {
+                Some((layer.in_point.0.to_f64(), layer.out_point.0.to_f64()))
+            } else {
+                crate::captions::show::interval(doc, (comp, layer.id), captions, own, offset)
+            };
+            near.caption = interval.map(|(start, end)| super::selector::CaptionSpan {
+                start: edge(start),
+                end: edge(end),
+                fps,
+            });
+        }
+    }
     // A number a driver is wired into on the layer's Source box follows the
     // driver instead of its own keys.
     let driven = if layer.graph.edges.iter().any(|e| is_text_port(&e.to)) {
-        let context = std::sync::Arc::new(crate::expression::ExpressionContext {
-            document: doc.clone(),
-            comp: Some(comp.id),
-            layer: Some(layer.id),
-            comp_time: t_comp,
-            current_depth: 0,
-            inputs: None,
-        });
         crate::fx::drivers::driven_source_params(&layer.graph, lt, context, None)
     } else {
         Vec::new()
@@ -288,23 +312,31 @@ fn selector_numbers(kind: SelectorKind) -> &'static [(&'static str, &'static str
 }
 
 /// Where each of `old`'s animators is in `new`, or `None` for one that is
-/// gone. Animators are matched by name, the n-th of a name to the n-th of it
-/// (a preset may lay two of one name); those left over on both sides, when as
-/// many are left on each, are taken as renamed, in order.
+/// gone. Unchanged ones at either end stay put, then the other unchanged ones
+/// are found, then those of one name (a preset may lay two); those left over
+/// on both sides, when as many are left on each, are renamed ones, in order.
 #[must_use]
 pub fn animator_moves(old: &[TextAnimator], new: &[TextAnimator]) -> Vec<Option<usize>> {
-    let nth = |list: &[TextAnimator], i: usize| {
-        list[..i].iter().filter(|a| a.name == list[i].name).count()
-    };
     let mut taken = vec![false; new.len()];
-    let mut out: Vec<Option<usize>> = (0..old.len())
-        .map(|i| {
-            let n = nth(old, i);
-            let j = (0..new.len()).find(|&j| new[j].name == old[i].name && nth(new, j) == n)?;
-            taken[j] = true;
-            Some(j)
-        })
-        .collect();
+    let mut out: Vec<Option<usize>> = vec![None; old.len()];
+    let same = |(a, b): &(&TextAnimator, &TextAnimator)| a == b;
+    let head = old.iter().zip(new).take_while(same).count();
+    let tail = old.iter().rev().zip(new.iter().rev());
+    let tail = tail.take_while(same).count();
+    let mut pair = |same: &dyn Fn(usize, usize) -> bool| {
+        for (i, at) in out.iter_mut().enumerate() {
+            if at.is_none() {
+                *at = (0..new.len()).find(|&j| !taken[j] && same(i, j));
+                if let Some(j) = *at {
+                    taken[j] = true;
+                }
+            }
+        }
+    };
+    pair(&|i, j| i == j && i < head);
+    pair(&|i, j| old.len() - i == new.len() - j && old.len() - i <= tail);
+    pair(&|i, j| old[i] == new[j]);
+    pair(&|i, j| old[i].name == new[j].name);
     let lost: Vec<usize> = (0..old.len()).filter(|&i| out[i].is_none()).collect();
     let fresh: Vec<usize> = (0..new.len()).filter(|&j| !taken[j]).collect();
     if lost.len() == fresh.len() {

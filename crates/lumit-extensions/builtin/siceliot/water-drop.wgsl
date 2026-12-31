@@ -71,9 +71,15 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
     var t = lumit.time - p.start;
     var h = 0.0;
     if (p.repeat_every > 0.0 && t >= 0.0) {
-        // This drop, and the one before it whose tail may still be out.
-        let tt = t - floor(t / p.repeat_every) * p.repeat_every;
-        h = rp_drop(r, tt) + rp_drop(r, tt + p.repeat_every);
+        // Every drop whose rings are over this point, newest first.
+        let every = p.repeat_every;
+        let speed = max(p.speed, 0.001);
+        let depth = f32(clamp(p.rings, 1, 40)) * max(p.wavelength, 1.0);
+        let newest = floor(max(t - r / speed, -every) / every);
+        let oldest = max(ceil((t - (r + depth) / speed) / every), newest - 63.0);
+        for (var n = newest; n >= max(oldest, 0.0); n -= 1.0) {
+            h += rp_drop(r, t - n * every);
+        }
     } else {
         h = rp_drop(r, t);
     }

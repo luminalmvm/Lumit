@@ -8,8 +8,11 @@ license = "GPL-3.0-only"
 publish = false
 
 [dependencies]
+tempfile = "3"
+lumit-budget = { path = "../lumit-budget" }
 # The addons folder, and nothing else from it. One answer about where a pack
 # lives, shared by the engine and the bridge (docs/impl/addons.md §4).
+lumit-ingress = { path = "../lumit-ingress" }
 lumit-project = { path = "../lumit-project" }
 # The manifest is read from JSON and written back unchanged, so it derives
 # both ways rather than being parsed by hand.
@@ -19,6 +22,10 @@ thiserror = "2"
 # Whisper's spectrogram, the speaker model's filterbank and the voice model's
 # spectrum. Already in the graph through `lumit-audio`, at the same pin.
 realfft = "3.5"
+half = "2"
+sentencepiece-rs = "0.2.2"
+unicode-normalization = "0.1"
+icu_segmenter = { version = "2.1", default-features = false, features = ["compiled_data"] }
 # The squash test openai's transcribe uses to spot a decoder caught in a
 # loop, and the `.tar.gz` some packs are published as. Already in the graph
 # through `zip`.
@@ -27,7 +34,6 @@ flate2 = "1.1"
 # files with, so the addon installer adds no compression codec to the graph.
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
-# Native only: the browser build has no ONNX Runtime.
 web-time = "1"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # ONNX Runtime through its safe Rust wrapper. `load-dynamic` is the whole
@@ -39,6 +45,7 @@ ort = { version = "2.0.0-rc.13", default-features = false, features = [
     "std",
     "load-dynamic",
     "api-24",
+    "cuda",
 ] }
 
 # DirectX 12 hardware on Windows. The execution provider is a feature of the
@@ -54,11 +61,6 @@ ort = { version = "2.0.0-rc.13", default-features = false, features = [
 ort = { version = "2.0.0-rc.13", default-features = false, features = [
     "coreml",
 ] }
-
-[dev-dependencies]
-# Every test that writes a pack writes it into a folder of its own, never the
-# user's.
-tempfile = "3"
 
 [lints]
 workspace = true

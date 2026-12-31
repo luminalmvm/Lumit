@@ -1,8 +1,10 @@
-use std::ffi::{CStr, CString};
+use std::ffi::{c_int, c_void, CStr, CString};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use lumit_ofx::ffi::OfxMessageSuiteV1;
+use lumit_ofx::status::Status;
 
-use crate::{flag, suite, MESSAGE_SPAM_ENV};
+use crate::{flag, properties, set_string, suite, MESSAGE_SPAM_ENV};
 
 const ASK_ENV: &str = "LUMIT_TESTPLUG_ASK";
 
@@ -41,4 +43,25 @@ pub(crate) fn speak() {
             say(c"OfxMessageLog", &heard);
         }
     }
+}
+
+static UNMULTIPLIED: AtomicBool = AtomicBool::new(false);
+
+#[no_mangle]
+pub extern "C" fn LumitTestPlugSetUnmultiplied(unmultiplied: c_int) {
+    UNMULTIPLIED.store(unmultiplied != 0, Ordering::SeqCst);
+}
+
+pub(crate) fn clip_preferences(out_args: *mut c_void) -> c_int {
+    let (true, Some(props_suite)) = (UNMULTIPLIED.load(Ordering::SeqCst), properties()) else {
+        return Status::ReplyDefault.code();
+    };
+    set_string(
+        props_suite,
+        out_args,
+        c"OfxImageEffectPropPreMultiplication",
+        0,
+        c"OfxImageAlphaUnPremultiplied",
+    );
+    Status::Ok.code()
 }

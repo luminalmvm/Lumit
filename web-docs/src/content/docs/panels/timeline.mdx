@@ -1,5 +1,5 @@
 ---
-title: Timeline
+title: Compositing timeline
 description: The two modes, the ruler, the outline columns, and editing keyframes in bulk.
 sidebar:
   order: 4
@@ -7,17 +7,18 @@ sidebar:
 
 import Shot from "../../../components/Shot.astro";
 
-The Timeline has two halves: the **outline** on the left, naming layers and their properties,
+The Compositing timeline has two halves: the **outline** on the left, naming layers and their properties,
 and on the right either the **lanes** or the **graph**.
 
-<Shot file="timeline.png" caption="The Timeline: outline on the left, lanes on the right." eager/>
+<Shot file="timeline.png" caption="The Compositing timeline: outline on the left, lanes on the right." eager/>
 
 ## The header
 
-The top line carries one tab per open composition and **Export**, which opens the export
-dialogue for the composition in front.
+The top line carries one tab per open composition and **Export**, which opens the
+[Export workspace](/use/export/) on the composition in front.
 
-- Click a tab to bring its composition to the front.
+- Click a tab to bring its composition to the front, or turn the wheel over the line to go
+  through them.
 - Drag a tab along the line to reorder the tabs.
 - A tab's close button shuts it. The tab to its left comes to the front, or the next one
   when the first tab shuts.
@@ -26,12 +27,33 @@ Under the tabs, above the outline:
 
 | Item | What it is |
 | --- | --- |
-| **Playhead time** | The playhead as a timecode, counted from the composition's start timecode. Click it and type a time to move the playhead. A time with fewer than four fields reads as seconds, minutes and seconds, or hours, minutes and seconds. |
+| **Playhead time** | The playhead as a timecode, counted from the composition's start timecode. Click it and type a time to move the playhead. See [Typing a time](#typing-a-time). |
 | **Frame number** | The same moment as a frame number, counted from the start timecode too, with the composition's length in frames after it. Click it and type a frame. |
 | **Search layers** | Lists only the layers whose name contains what is typed. `Ctrl+F` does not reach it. |
 | **Layers** and **Graph** | The two modes. `Shift+F3` switches between them. The Lantern shape draws the pair on the top line. |
 
 A typed time or frame outside the composition lands on its nearest end.
+
+### Typing a time
+
+Click the clock and type. The clock keeps its shape: digits go in from the right and push the
+others left, two for the frames, two for the seconds, two for the minutes and the rest for the
+hours. Above 100 fps the frames take three digits. At 30 fps:
+
+| Typed | Goes to |
+| --- | --- |
+| `20` | 20 frames |
+| `2000` | 20 seconds |
+| `30829` | 3 minutes, 8 seconds and 29 frames |
+
+The first digit replaces the time that was there. Click again to put the cursor between two
+digits: typing and `Backspace` then change only what is left of it. With nothing but zeros left
+of the cursor, `Backspace` clears the digit on its right and steps past it. The playhead
+moves only on `Enter`. `Escape`, or a click elsewhere, puts the old time back. A time
+can be pasted with or without its colons.
+
+The Viewer's clock and the clocks of the Audio and NLE timelines are typed into the same way.
+**Show the playhead in frames**, in [Settings](/use/settings/), makes all of them a frame number.
 
 ## Layers and Graph
 
@@ -42,6 +64,8 @@ time, and nothing else.
 
 **Layers** draws each layer as a bar, with a lane per property once the layer is twirled open.
 Shut, a layer's keys are summarised as diamonds within its own bar.
+Studio marks the start of an unselected bar with a narrow strip in the layer colour.
+Lantern uses the colour of the bar itself. Both outline a selected bar.
 
 <Shot file="layers-open.png" caption="Layers mode, a layer twirled open: keyframes on their own lanes, shaped by their interpolation." />
 
@@ -57,29 +81,33 @@ layers are drawn. The curves share one value scale. See
 **Animated**, on the bottom bar, lists only the rows that have keyframes, across every
 layer. A layer with none keeps its own row, shut.
 
-<Shot file="timeline-animated-filter.webp" caption="Animated on: two layers open to their keyed rows, the other two shut." />
+<Shot file="timeline-animated-filter.webp" caption="Animated on: one layer open to its keyed rows, the other three shut." />
 
 Beside it, the **shy filter** hides every layer with its shy switch on, and a master
 **motion blur** toggles motion blur for all layers in the composition with the switch on.
 
 ## Reveal keys
 
-A reveal key opens the selected layers showing only the rows it names. Pressing it again
-shuts them.
+Reveal keys temporarily show just the properties you ask for. Press the same key
+again to return to the controls you had open. A property and its keys share one row.
+The effect, shape or animator name appears beside the property. Hover over the row
+for its full path.
 
 | Key | Shows |
 | --- | --- |
 | `P`, `S`, `R`, `T`, `A` | Position, Scale, Rotation, Opacity, Anchor point. On a 3D layer `R` shows all three rotation rows. |
 | `E` | Effects. |
 | `M` | Masks. |
-| `L` | The Audio group. Twice shows its Waveform lane alone, and three times shuts the layers. See [Audio](/use/audio/). |
-| `U` | The rows that have keyframes. |
-| `U` twice | Transform, each effect, each driver, each text animator and Audio, where one holds something a new layer would not have. Each opens whole. |
-| `U` three times | Shuts the layers. |
+| `Alt+Shift+L` | Audio controls. Twice shows the waveform alone where available. Three presses restore the previous rows. See [Audio](/use/audio/). |
+| `U` | The rows that have keyframes, and colours [linked to a palette](/panels/palettes/#link-colours). |
+| `U` twice | Properties changed from their original values, including those with keys. |
+| `U` three times | Restores the previous rows. |
 | `Shift+U` | The rows changed from what a new layer has, and nothing else. |
 
-`U` and `L` count presses made within half a second of each other. A `U` after that shuts
-the layers the last one opened. With no layer selected, `U` and `Shift+U` act on every
+Press `U` to reveal a property if it has keys on the base value, any lane or any **Weight**. Its lanes stay nested under it, including lanes you just added. Keyed weights open automatically. Click a lane’s arrow to show or hide its weight. Press `U` twice to include properties with unkeyed lanes and show changed weights.
+
+`U` and `Alt+Shift+L` count presses made within half a second of each other. After that,
+press the same key once to return to your previous view. With no layer selected, `U` and `Shift+U` act on every
 layer in the composition.
 
 **Layer ▸ Reveal** carries the single reveals as commands. The **Animation** menu carries
@@ -95,19 +123,24 @@ these, on the selected layers or on every layer when none is selected:
 **Expand all** and **Collapse all**, on the lane area's menu, the column headings' menu and
 under **Layer ▸ Reveal**, open or shut the selected layers, or every layer with none
 selected. `Ctrl+Alt+Shift+`` ` and `Ctrl+Alt+`` ` are the shortcuts. Expand all opens each
-layer's Transform, Effects and Masks headings and leaves each effect shut.
+layer's Transform and Masks headings and leaves each effect shut.
 
 A twirl pressed on a selected layer twirls every selected layer with it, and one pressed on
 a selected heading, such as an effect's, twirls every selected heading. All take the state
-of the one pressed. Shutting a layer or a heading deselects the rows and keyframes under it.
+of the one pressed. Dragging from one twirl across others sets each to match the first. Shutting a layer or a heading deselects the rows and keyframes under it.
 
 ## The ruler
+
+Whole-minute and whole-hour ticks read **1m**, **30m**, **1h** or **1h 30m**.
+Between these ticks the ruler shows minutes and seconds, or hours, minutes and
+seconds. Zoom in to see fractional seconds, even several hours into a composition.
 
 <Shot file="timeline-ruler.webp" caption="The ruler over the lanes: the work area, two composition markers, one of them a region, beat markers, and a layer marker on its bar." />
 
 | Item | What it is |
 | --- | --- |
 | **Work area** | The stretch that plays and exports. Drag either end; it defaults to the whole composition. The lanes either side of it are drawn darker. |
+| **Time** | Seconds (`05s`), minutes and seconds (`01:05`) or hours, minutes and seconds (`1:01:05`). |
 | **Markers ribbon** | Composition markers. |
 | **Layer markers** | Markers sitting on a layer. |
 | **Beat markers** | Markers placed by **Composition ▸ Detect beats**, and the marks of a [beat grid](/use/markers/#beat-grid). |
@@ -117,10 +150,11 @@ of the one pressed. Shutting a layer or a heading deselects the rows and keyfram
   scrolls them.
 - Hold `Ctrl` while dragging to hear the composition at the speed of the drag. See
   [Scrubbing](/use/audio/#scrubbing).
-- Hold `Shift` while dragging and the playhead lands on the nearest marker, layer end, edit
-  point, keyframe or work-area edge.
-- Double-click the work area's band, in the lower half of the ruler, to give the work area
-  back the whole composition.
+- With the [magnet](#snapping) on, a dragged playhead catches on each marker, layer end, edit
+  point, keyframe and work-area edge it crosses. Hold `Shift` to drag past them freely.
+- Double-click the work area's band, in the lower half of the ruler, to fit it from the start of
+  the first layer to the end of the last. Double-click it again to give it back the whole
+  composition.
 - Double-click anywhere else on the ruler to make a [marker](/use/markers/) there.
 - `B` and `N` set the work area's start and end to the playhead.
 - `Esc` while a work-area edge or a marker is being dragged puts it back.
@@ -159,16 +193,26 @@ A matte or parent picker shows the number and name of the layer it points at, an
 numbers every layer the same way. A layer's number is its place in the composition, and it
 keeps that number while a search or the shy filter hides other layers.
 
+Drag the pick whip, the coil beside a matte or parent picker, onto another layer's row to pick
+that layer. A line runs from it to the pointer, and a row that can be picked is outlined. On
+a selected layer, the drop sets every selected layer, as one undo step. The list scrolls when
+the pointer nears its edge, and `Esc` lets go without a pick.
+
 ## The outline rows
 
 - Click a layer's row to select it. `Ctrl`+click adds or drops one, and `Shift`+click
   selects the run between.
-- Double-click a layer's name to open a Precomp layer's composition, a Sequence layer's
-  clips or a [caption layer](/use/captions/#edit-captions)'s captions. On any other layer
-  it renames the layer, as `Enter` does. A locked layer is not renamed.
+- Drag a box from the empty ground under the layers, or from an empty switch cell, to select
+  every layer it touches. With `Shift` or `Ctrl` held it adds them. A folded group's row
+  selects the layers in it.
+- Double-click a layer's name to open a Precomp layer's composition or a Sequence layer's
+  clips. On any other layer it renames the layer, as `Enter` does.
+- **Clips** turns a Sequence layer's overview into an editable clip strip. Each clip's
+  chevron opens its own properties. The layer chevron opens the layer's properties.
+  The layer and its clips have their own property chevrons.
 - Click the label colour to pick one of twelve colours for every selected layer.
 - Drag a layer by its name to move it up or down the stack. A locked layer is not dragged.
-- Drag an effect's row by its name to move it within the layer's **Effects** group. The
+- Drag an effect's row by its name to move it within the layer's effect stack. The
   upper half of another effect's row places it before that effect, the lower half after.
 - Footage, a composition or a solid dragged from the Project panel lands in the stack where
   it is dropped. The layers below the pointer move down a row and leave an empty slot where
@@ -204,15 +248,16 @@ A locked layer's property rows are dimmed and take no edits. Its headings still 
 Each layer has a bar showing when it draws. Drag the bar to move it, and either end to
 trim it. A trimmed layer keeps a faint outline of its full source extent. While the bar is
 moved or trimmed, a readout beside the pointer gives its in frame, its out frame and its
-length. A still placed in a composition lasts the whole composition, and both ends of its bar
-drag freely.
+length, and the Viewer shows the frame at the playhead as it will be. A still placed in a
+composition lasts the whole composition, and both ends of its bar drag freely.
 
-- Dragging a selected bar moves every selected layer with it. A locked layer stays where it
-  is.
+- Dragging a selected bar moves every selected layer with it, and dragging its end trims
+  every selected layer by the same frames. Each one stops at its own source, or at one
+  frame, while the others carry on. A locked layer stays as it is.
 - A locked layer's bar is not moved, trimmed or cut. A click still selects it.
 - `Ctrl+Alt` held as the drag begins [staggers](/use/layers/#stagger) the selected layers
   instead. The readout then gives the frames between one layer and the next.
-- `Shift` held while dragging an end [stretches](/use/retime/#stretch) the layer. A
+- `Shift` held while dragging an end [stretches](/use/retime/#stretch) that layer alone. A
   Sequence layer's end is trimmed as it is without `Shift`.
 - A Footage, Precomp or Audio layer's end stops where its source runs out, and a small
   triangle marks that corner of the bar. A still image, and a layer with
@@ -236,8 +281,7 @@ contents appear beneath it, each on a lane of its own. An effect's parameter row
 value box without its slider. A click on an effect's name selects the effect, and the arrow
 beside it twirls it open. Its rows are laid out as
 [Effect controls](/panels/effect-controls/#parameter-rows) lays them out: groups under
-their headings, and **Compositing** at the foot. A shut heading, such as **Transform** or
-**Effects**, summarises the keys of the rows under it as diamonds on its lane, which are
+their headings, and **Compositing** at the foot. A shut heading, such as **Transform** or an effect, summarises the keys of the rows under it as diamonds on its lane, which are
 not dragged. `Tab` and `Shift+Tab` move between
 [value boxes](/panels/effect-controls/#parameter-rows).
 
@@ -255,7 +299,7 @@ on. A selector's **Advanced** rows are under a twirl of their own.
 
 <Shot file="timeline-text-animators.webp" caption="A text layer open to Animators: Add animator on the heading, and a keyed animator's heading under it." />
 
-A layer with [layer styles](/use/layer-styles/) has a **Styles** heading after **Effects**.
+A layer with [layer styles](/use/layer-styles/) has a **Styles** heading after its effects.
 One whose [node graph](/use/nodes/#drivers) holds drivers has a **Drivers** heading after
 that, with each driver's rows under its name. They take keyframes as an effect's rows do.
 
@@ -281,29 +325,19 @@ none selected. With no Node graph panel open, the canvas is drawn below them.
 
 A keyframe's mark is drawn in two halves, one for each side's interpolation: a diamond half
 for linear, an hourglass half for bezier, automatic, bounce, elastic or back, a square half
-for hold.
+for hold. Keyframes on a volume, pan or speed line are drawn the same way. A closed row
+shows the keyframes inside it as smaller marks. Where several share a frame and differ,
+that half is a diamond.
 
 | Action | How |
 | --- | --- |
 | Select a keyframe | Click it. `Shift`+click or `Ctrl`+click adds it to the selection, or drops it. |
-| Select several | Drag a box over empty lane ground. `Shift` or `Ctrl` held as the drag begins adds to the selection. |
+| Select several | Keys light up as you drag from empty lane ground. `Shift` or `Ctrl` held as the drag begins adds to the selection. |
 | Move | Drag a keyframe. One outside the selection is selected first, or added to it with `Shift` or `Ctrl` held. Every selected keyframe moves with it, and a readout gives the frame and value. The dragged keyframe stops at the composition's first frame and at its end. |
 | Stagger | Hold `Ctrl+Alt` as the drag begins. See [Keyframes](/use/keyframes/#move-and-delete). |
 | Add a keyframe | `Ctrl`+click a lane that already has keyframes. The new one holds the value the property reads there. |
 | Delete | `Delete` or `Backspace`, or right-click a keyframe: **Delete keyframe**. |
 | Abandon a drag | `Esc` while the button is down. |
-
-### Sound mix
-
-Once a composition has been edited in the [Audio timeline](/panels/audio/#audio-timeline),
-its Audio and Bus layers fold into a **Sound mix** row pinned at the foot of the Timeline.
-The row draws the composition's mix, and its dB well sets the master fader. Its twirl opens
-the fold. A double-click opens the **Audio** workspace, and the right-click menu offers
-**Open Audio workspace** and **Convert to precomp**, which moves the folded layers into a
-nested composition and takes the row away. Graph mode has no Sound mix row, and the layers
-stand in the stack there.
-
-<Shot file="timeline-sound-mix.webp" caption="The Sound mix row at the foot of the Timeline, with two layers folded into it." />
 
 ### Right-click menus
 
@@ -317,13 +351,13 @@ stand in the stack there.
 | **The column headings**, **the bar under the outline** | **Expand all**, **Collapse all**, the three reveals, and a tick each for **Modes**, **Matte and blend**, **Parent** and **Time**. |
 | **The bar under the lanes** | **Zoom to fit**, **Zoom in**, **Zoom out** and **Snap**. |
 | **The ruler** | **Add marker here**, **Previous marker**, **Next marker**, **Work area starts here**, **Work area ends here**, **Clear work area** and **Trim comp to work area**. |
-| **A composition marker** | **Go to marker**, **Previous marker**, **Next marker**, **Edit marker…**, **Make region**, its colour and **Delete marker**. |
+| **A composition marker** | **Go to marker**, **Previous marker**, **Next marker**, **Edit marker…**, **Make region**, its colour and **Delete marker**. A region adds **Set work area to region**, **Loop region** and **Export region**, and its **Make region** reads **Remove region**. See [Regions](/use/markers/#regions). |
 | **A layer marker** | **Edit marker…**, its colour, **Delete marker** and **Delete all markers**. |
 | **The navigator** | **Zoom to fit**, **Zoom in** and **Zoom out**. |
 | **A composition tab** | **Composition settings…**, **Trim comp to work area**, **Flowchart**, **Close** and **Close other tabs**. |
-| **A group's header or bar** | **Rename group**, **Select all**, **Ungroup**, **Precompose group** and **Label colour…**. |
+| **A group's header or bar** | **Rename group**, **Duplicate**, **Select all**, **Move to group**, **Move out of group** in a group inside another, **Retime**, a tick for the group's mode, **Ungroup**, **Precompose group**, **Label colour…** and **Delete group**. |
 | **Transform** | **Add keyframe** on every transform property, the Layer menu's Transform rows, then **Copy** and **Paste** for the whole transform. |
-| **Effects** | **Add effect ▸** and **Paste effect**. |
+| **Add effect** beside an expanded layer name | **Add effect ▸** and **Paste effect**. |
 | **An effect's heading** | The same menu as its heading in [Effect controls](/panels/effect-controls/), less **Compositing**. |
 | **An animator's heading** | Its **More** menu. See [Animators](/use/text/#animators). |
 | **Masks** | **Add mask**, a rectangle the size of the composition, **Paste** and **Delete all masks**. |
@@ -331,8 +365,7 @@ stand in the stack there.
 | **A mask's row** | **Rename**, the Layer menu's Mask rows with **Mode ▸**, **Feather per point**, **Cut**, **Copy**, **Paste**, **Duplicate** and **Delete mask**, on every picked mask. |
 | **A mask's Path** | **Copy path**, **Paste path**, **Add keyframe** or **Remove keyframe** and **Reveal in graph**. **Paste path** writes every picked mask, and a pasted path on a keyed shape is a key at the playhead. |
 | **A property's name, stopwatch or value** | **Reset**, **Copy value**, **Paste value**, **Copy link**, **Paste link**, **Add keyframe** or **Remove keyframe**, **Stop animating**, **Add expression**, **Drive with ▸**, **Edit expression**, **Convert to keyframes** or **Remove expression**, **Reveal in graph**, and **Add to controls** or **Remove from controls**. On a row with several axes, **Add expression ▸** names the axis. |
-| **The Retime row's name** | **Stretch…**, **Freeze frame**, **Ramp…**, **Reverse**, **Reset speed**, **In-between frames ▸** on a Footage layer, and **Disable Retime**. See [Retiming and speed](/use/retime/). |
-| **The Sound mix row** | **Open Audio workspace** and **Convert to precomp**. |
+| **The Retime row's name** | **Speed…**, **Stretch…**, **Freeze frame…**, **Ramp…**, **Reverse**, **Reset speed**, **In-between frames ▸** on a Footage layer, and **Disable Retime**. See [Retiming and speed](/use/retime/). |
 
 *Here* is the frame under the pointer. Under the outline's rows it is the playhead.
 
@@ -340,12 +373,10 @@ stand in the stack there.
 
 The **magnet** on the bar under the lanes turns snapping on and off.
 
-With it on, a dragged bar, keyframe, work-area edge or marker lands on the nearest of these
-within twelve pixels on screen: an edit point, a layer's in or out point, a keyframe, a
-marker, a mark of the [beat grid](/use/markers/#beat-grid), the playhead, or a work-area
-edge. With none near, it lands on a whole frame. The
-thing it has landed on is marked with a line while it holds the drag. Clips dragged inside an
-open Sequence layer do not snap.
+With it on, a drag catches an edit point, layer edge, keyframe, marker, [beat grid](/use/markers/#beat-grid) mark, playhead
+or work-area edge as it crosses the target. Razor placement, audio envelope keys
+and Retime points use the same latch. Keep moving past it or reverse direction
+to release it. With no target held, the magnet aligns edits to whole frames.
 
 <Shot file="timeline-snapping.webp" caption="A bar dragged onto the out point of the layer below, with the line and the readout." />
 
@@ -360,6 +391,8 @@ With it off, nothing snaps and a keyframe can sit between frames.
 - **Ctrl+wheel** zooms time, anchored on the pointer, or on the playhead with **Scroll wheel
   zooms about the playhead** on in [Settings](/use/settings/#timeline). The After Effects
   shortcuts use **Alt+wheel**.
+- **A two-finger swipe** on a trackpad, or a swipe on a Magic Mouse, scrolls the rows or
+  sideways. With the key that zooms with the wheel held, `Ctrl` as shipped, it zooms time.
 - **A middle-button drag** pans both ways at once, and so does a drag with the **Hand**
   tool. The outline moves with the lanes.
 - `=` and `-` zoom time in and out about the playhead. `\` shows the whole composition, and
@@ -430,7 +463,10 @@ The hourglass on the Timeline's bottom bar turns render-time measuring on and of
 does **View ▸ Measure render times**. It starts on.
 Each layer's row shows how long that layer took on the last measured frame in
 milliseconds, each effect's heading shows its own, and the column heading carries the whole
-frame's. A Precomp layer's number includes everything inside it.
+frame's. A Precomp layer's number includes everything inside it. On graphics cards that
+support GPU timestamps, the picture can appear before the numbers. They estimate the
+time spent preparing and drawing each layer, so overlapping work can make the sum
+different from the time you waited.
 
 Point at the column heading and its tooltip splits the frame's time into plan, decode,
 build, composite and present. Playback is not measured, and nor is a frame drawn during a

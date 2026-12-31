@@ -5,27 +5,14 @@
 //! each point grows a tail: a line of dots, or one connected ribbon, running
 //! back through the places it was a moment ago and fading as it goes.
 //!
-//! **Nothing is stored, ever.** A trail is the obvious place to keep a history —
-//! and keeping one would cost this engine everything it has: a frame that
-//! depended on the frame before it cannot be scrubbed to, cannot be rendered out
-//! of order, and cannot promise that two renders agree. So Trail does
-//! what Streak does and does it further: it evaluates the producer's stream
-//! **again**, at `t − k·Spacing`, once per sample, and reads each point's older
-//! self out of the answer. Frame 500's trail costs the same as frame 3's, from a
-//! cold start, from either scrub direction.
+//! **Nothing is stored, ever.** A frame that depended on the frame before it
+//! cannot be scrubbed to, cannot be rendered out of order, and cannot promise
+//! that two renders agree. So Trail evaluates the producer's stream **again**,
+//! at `t − k·Spacing`, once per sample, and reads each point's older self out of
+//! the answer.
 //!
-//! **Points are matched by `id`.** A stream is ordered by birth index ascending,
-//! and the past stream is too, so "where was point 4 172 a moment ago?" is a
-//! walk that only ever moves forwards — no map, no search, no allocation per
-//! point. A point with no older self simply has a shorter tail: it was not born
-//! yet, which is exactly the honest picture.
-//!
-//! **Painter's order is oldest sample first**, then `id` inside each sample, so
-//! the near end of a tail lands on top of the far end and one point's tail lands
-//! on the next point's in a fixed order.
-//!
-//! **Nothing wired draws nothing** — the picture passes through, and the box
-//! wears the family's "no stream" mark.
+//! **Points are matched by `id`.** A point with no older self simply has a
+//! shorter tail: it was not born yet.
 
 use crate::fx::points::{self, PointsStream};
 use crate::fx::{
@@ -34,6 +21,8 @@ use crate::fx::{
     schema::EnabledWhen, schema::Port, schema::PortType,
 };
 use lumit_fx_macros::Effect;
+use rayon::prelude::*;
+use std::borrow::Cow;
 
 pub const POINTS_PORT: &str = "points";
 
@@ -101,9 +90,8 @@ impl TrailStyle {
     label = "Trail",
     version = 1,
     category = Points,
-    // Heavier than its siblings, and honestly so: every sample is another whole
-    // evaluation of the producer's stream. Samples is the dial that says how
-    // many, and it is the budget.
+    // Heavier than its siblings: every sample is another whole evaluation of
+    // the producer's stream.
     cost = Heavy,
     roi = FullFrame,
     premultiplied = true,
@@ -115,10 +103,6 @@ impl TrailStyle {
 pub struct Trail {
     /// How many places back a tail is drawn through, **including where the
     /// point is now** — so 1 is the point itself and no tail at all.
-    ///
-    /// **This is the budget dial** as much as it is a look: each sample is a
-    /// second, third, fourth evaluation of the whole producer stream, on the
-    /// host, at a different moment. The default is short on purpose.
     #[counter(
         label = "Samples",
         min = 1,
@@ -144,10 +128,6 @@ pub struct Trail {
 
     /// Dots, one connected ribbon, or that ribbon with its corners rounded
     /// ([`TrailStyle`]).
-    ///
-    /// The option list is [`TrailStyle::OPTIONS`] rather than a second copy of
-    /// the words, so the labels and `from_code` cannot come to disagree about
-    /// which index means what.
     #[choice(label = "Style", options = *TrailStyle::OPTIONS, default = 0)]
     pub style: u32,
 
@@ -200,10 +180,9 @@ pub struct Trail {
     #[colour(default = [1.0, 1.0, 1.0, 1.0], max = 4.0)]
     pub colour: [f32; 4],
 
-    /// **The budget dial**, the family's row: the most **points** that
-    /// may grow a tail. A stream longer than this is trimmed to its newest by
-    /// birth index, the producer's own cap rule applied a second time. Not
-    /// animatable — it is a capacity declaration.
+    /// The most **points** that may grow a tail. A stream longer than this is
+    /// trimmed to its newest by birth index. Not animatable — it is a capacity
+    /// declaration.
     #[counter(
         label = "Max trails",
         min = 1,
@@ -254,12 +233,7 @@ impl Trail {
     /// `samples[0]` is this frame and `samples[k]` is `k` steps into the past,
     /// all in the units the caller wants out (px@comp for a reader, raster
     /// pixels for a draw). Fewer samples than Samples asks for is not an error:
-    /// the carriage hands over what it could evaluate, and a shorter tail is
-    /// what a shorter list means.
-    ///
-    /// **Every decision is here**, in one expression both render paths read, so
-    /// the CPU oracle and the instanced draw cannot come to draw different
-    /// tails.
+    /// a shorter tail is what a shorter list means.
     #[must_use]
     pub fn tail(self, samples: &[PointsStream]) -> (PointsStream, Vec<[f32; 3]>) {
         let mut out = PointsStream {
@@ -272,6 +246,16 @@ impl Trail {
         let Some(head) = samples.first() else {
             return (out, tails);
         };
+        let by_id: Vec<Cow<'_, PointsStream>> = samples
+            .iter()
+            .map(|s| {
+                let mut s = Cow::Borrowed(s);
+                if !s.id.is_sorted() {
+                    s.to_mut().sort_by_id();
+                }
+                s
+            })
+            .collect();
         // The points that grow a tail at all: the newest by birth index, which
         // is the cap rule the whole family applies.
         let mut heads = head.clone();
@@ -306,115 +290,128 @@ impl Trail {
 
         // **Oldest first**, so the near end of a tail lands on top of the far
         // end. Inside a sample, `id` order, which the stream already carries.
-        for k in (0..wanted).rev() {
-            let Some(past) = samples.get(k) else { continue };
+        let run = |k: usize, piece: usize| -> (PointsStream, Vec<[f32; 3]>) {
+            let mut out = PointsStream::default();
+            let mut tails: Vec<[f32; 3]> = Vec::new();
+            let Some(past) = by_id.get(k).map(Cow::as_ref) else {
+                return (out, tails);
+            };
             // Where each dab's capsule runs back to: the sample before this one
             // in time, which for Dots and for the far end is the dab itself.
-            let older = segments.then(|| samples.get(k + 1)).flatten();
+            let older = segments
+                .then(|| by_id.get(k + 1).map(Cow::as_ref))
+                .flatten();
             // Smooth also reads the sample either side of the run, to know
             // which way the tail is bending.
             let smooth = pieces > 1;
             let newer = if smooth && k > 0 {
-                samples.get(k - 1)
+                by_id.get(k - 1).map(Cow::as_ref)
             } else {
                 None
             };
-            let oldest = if smooth { samples.get(k + 2) } else { None };
-            for piece in (0..pieces).rev() {
-                let mut cursor = 0usize;
-                let mut older_cursor = 0usize;
-                let mut newer_cursor = 0usize;
-                let mut oldest_cursor = 0usize;
-                let place = |s: Option<&PointsStream>, id: u64, cursor: &mut usize| {
-                    let s = s?;
-                    PointsStream::seek_id(s, id, cursor).map(|m| s.position[m])
+            let oldest = if smooth {
+                by_id.get(k + 2).map(Cow::as_ref)
+            } else {
+                None
+            };
+            let mut cursor = 0usize;
+            let mut older_cursor = 0usize;
+            let mut newer_cursor = 0usize;
+            let mut oldest_cursor = 0usize;
+            let place = |s: Option<&PointsStream>, id: u64, cursor: &mut usize| {
+                let s = s?;
+                PointsStream::seek_id(s, id, cursor).map(|m| s.position[m])
+            };
+            for i in 0..heads.len() {
+                let id = heads.id[i];
+                let Some(j) = PointsStream::seek_id(past, id, &mut cursor) else {
+                    continue;
                 };
-                for i in 0..heads.len() {
-                    let id = heads.id[i];
-                    let Some(j) = PointsStream::seek_id(past, id, &mut cursor) else {
-                        continue;
-                    };
-                    let at = past.position[j];
-                    let back = place(older, id, &mut older_cursor);
-                    // The far end has nowhere to run back to, so it is one
-                    // dab however many pieces a run has.
-                    if back.is_none() && piece > 0 {
-                        continue;
-                    }
-                    let (head, tail, own) = match back {
-                        Some(back) if pieces > 1 => {
-                            let before = place(newer, id, &mut newer_cursor).unwrap_or(at);
-                            let after = place(oldest, id, &mut oldest_cursor).unwrap_or(back);
-                            let curve = |t: f32| catmull_rom(before, at, back, after, t);
-                            let straight = [0, 1, 2].map(|x| 0.5 * (at[x] + back[x]));
-                            let bow = apart(curve(0.5), straight) / apart(at, back).max(1e-6);
-                            let own = ((PIECES_PER_BOW * bow).ceil() as usize).clamp(1, pieces);
-                            if piece >= own {
-                                continue;
-                            }
-                            let t = |piece: usize| piece as f32 / own as f32;
-                            (curve(t(piece)), curve(t(piece + 1)), own)
+                let at = past.position[j];
+                let back = place(older, id, &mut older_cursor);
+                // The far end has nowhere to run back to, so it is one
+                // dab however many pieces a run has.
+                if back.is_none() && piece > 0 {
+                    continue;
+                }
+                let (head, tail, own) = match back {
+                    Some(back) if pieces > 1 => {
+                        let before = place(newer, id, &mut newer_cursor).unwrap_or(at);
+                        let after = place(oldest, id, &mut oldest_cursor).unwrap_or(back);
+                        let curve = |t: f32| catmull_rom(before, at, back, after, t);
+                        let straight = [0, 1, 2].map(|x| 0.5 * (at[x] + back[x]));
+                        let bow = apart(curve(0.5), straight) / apart(at, back).max(1e-6);
+                        let own = ((PIECES_PER_BOW * bow).ceil() as usize).clamp(1, pieces);
+                        if piece >= own {
+                            continue;
                         }
-                        _ => (at, back.unwrap_or(at), 1),
-                    };
-                    let along = (k as f32 + piece as f32 / own as f32) / last;
-                    let along = along.min(1.0);
-                    let dim = 1.0
-                        - fade
-                            * if power == 1.0 {
-                                along
-                            } else {
-                                along.powf(power)
-                            };
-                    let colour = if self.point_colour {
-                        past.colour[j]
-                    } else {
-                        flat.map(|c| c * past.colour[j][3])
-                    };
-                    out.position.push(head);
-                    out.speed.push(past.speed[j]);
-                    out.age.push(past.age[j]);
-                    out.life.push(past.life[j]);
-                    out.size.push(past.size[j] * scale);
-                    out.rotation.push(past.rotation[j]);
-                    out.colour.push([
-                        colour[0] * dim,
-                        colour[1] * dim,
-                        colour[2] * dim,
-                        colour[3] * dim,
-                    ]);
-                    out.id.push(id);
-                    if segments {
-                        tails.push(tail);
+                        let t = |piece: usize| piece as f32 / own as f32;
+                        (curve(t(piece)), curve(t(piece + 1)), own)
                     }
+                    _ => (at, back.unwrap_or(at), 1),
+                };
+                let along = (k as f32 + piece as f32 / own as f32) / last;
+                let along = along.min(1.0);
+                let dim = 1.0
+                    - fade
+                        * if power == 1.0 {
+                            along
+                        } else {
+                            along.powf(power)
+                        };
+                let colour = if self.point_colour {
+                    past.colour[j]
+                } else {
+                    flat.map(|c| c * past.colour[j][3])
+                };
+                out.position.push(head);
+                out.speed.push(past.speed[j]);
+                out.age.push(past.age[j]);
+                out.life.push(past.life[j]);
+                out.size.push(past.size[j] * scale);
+                out.rotation.push(past.rotation[j]);
+                out.colour.push([
+                    colour[0] * dim,
+                    colour[1] * dim,
+                    colour[2] * dim,
+                    colour[3] * dim,
+                ]);
+                out.id.push(id);
+                if segments {
+                    tails.push(tail);
                 }
             }
+            (out, tails)
+        };
+        let runs: Vec<(usize, usize)> = (0..wanted)
+            .rev()
+            .flat_map(|k| (0..pieces).rev().map(move |piece| (k, piece)))
+            .collect();
+        let made: Vec<(PointsStream, Vec<[f32; 3]>)> = runs
+            .into_par_iter()
+            .map(|(k, piece)| run(k, piece))
+            .collect();
+        for (part, ends) in made {
+            out.append(&part);
+            tails.extend(ends);
         }
         (out, tails)
     }
 
     #[must_use]
     pub fn draw_style(self) -> points::DrawStyle {
-        points::DrawStyle {
-            // A capsule is a disc when its tail is its head, so the mode is the
-            // disc's either way and the geometry is in the tails.
-            mode: points::RenderMode::Disc,
-            feather: (self.feather / 100.0).clamp(0.0, 1.0),
-            // Not Particulate's Streak: that one asks the *evaluation* for a
-            // tail at an age offset. This one already has its own.
-            streak_seconds: 0.0,
-            mix: (self.mix / 100.0).clamp(0.0, 1.0),
-        }
+        // A capsule is a disc when its tail is its head, so the mode is the
+        // disc's either way and the geometry is in the tails.
+        // Not Particulate's Streak: that one asks the *evaluation* for a
+        // tail at an age offset. This one already has its own.
+        points::DrawStyle::disc(self.feather, self.mix)
     }
 }
 
-/// Trail's behaviour.
-///
-/// **No CPU reference through the trait**, the shape every points effect has:
-/// what it draws is a stream and a camera, neither of which is a number in the
-/// bag [`apply_cpu`](EffectDef::apply_cpu) is handed. Both ride the carriage
-/// beside the op. The §1.6 oracle is [`Trail::tail`] with
-/// [`points::draw_stream`], exercised directly from the test suite.
+/// **No CPU reference through the trait**: what it draws is a stream and a
+/// camera, neither of which is a number in the bag
+/// [`apply_cpu`](EffectDef::apply_cpu) is handed. The §1.6 oracle is
+/// [`Trail::tail`] with [`points::raster::draw_stream`].
 pub struct TrailDef;
 
 impl EffectDef for TrailDef {

@@ -20,6 +20,8 @@ import 'package:lumit_flutter/shell/model_settings_dialog.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/place.dart';
+import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/theme/theme.dart' show ThemeShape;
 
 import 'frb_test_support.dart';
@@ -33,11 +35,9 @@ void main() {
       final p = freshProject();
       final project = p.state.project!;
       final comp = project.newComposition(name: 'Scene');
-      final layer = comp.addFootageLayers(
-        footage: [project.importFootage(path: 'shape.obj')],
-        asSequence: false,
-        endToEnd: false,
-      ).single;
+      final layer = comp.placeItems(items: [
+        ItemReference.footage(project.importFootage(path: 'shape.obj')),
+      ], placement: const BridgeLayerPlacement()).single;
       final settings = layer.getModelSettings()!;
       const host = ValueKey('scene');
       await tester.pumpWidget(hostPanel(
@@ -100,6 +100,9 @@ void main() {
 
     testWidgets('picking a preset writes the zoom that focal length means',
         (tester) async {
+      tester.view.physicalSize = const Size(800, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final p = freshProject();
       final camera = withCamera(p);
 
@@ -131,6 +134,9 @@ void main() {
     });
 
     testWidgets('an animated channel says so and is left alone', (tester) async {
+      tester.view.physicalSize = const Size(800, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final p = freshProject();
       final camera = withCamera(p);
       camera.layer.setTransform(

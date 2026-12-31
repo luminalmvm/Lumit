@@ -80,7 +80,7 @@ impl HumTable {
     /// level drawn straight between points.
     #[must_use]
     pub fn amp_at(&self, t: usize, c: usize, h: usize) -> Complex<f64> {
-        let step = self.step.max(1);
+        let step = self.step;
         let k = t / step;
         let f = (t - k * step) as f64 / step as f64;
         let at = |k: usize| -> Complex<f64> {
@@ -95,7 +95,6 @@ impl HumTable {
 }
 
 fn phase_at(f0: &[f64], phase: &[f64], step: usize, rate: f64, t: usize) -> f64 {
-    let step = step.max(1);
     let last = f0.len().saturating_sub(1);
     let k = (t / step).min(last);
     let tau = (t - k * step) as f64;
@@ -319,7 +318,6 @@ fn trust(
     points: usize,
     silence: &[(usize, usize)],
 ) -> (Vec<f64>, Vec<Complex<f64>>) {
-    let step = step.max(1);
     let mut power = vec![0.0f64; points];
     let mut heard = vec![0.0f64; points];
     let mut all = vec![0.0f64; points];
@@ -400,7 +398,6 @@ fn demodulate(
     harmonics: usize,
 ) -> Vec<Complex<f64>> {
     use rayon::prelude::*;
-    let channels = channels.max(1);
     let points = f0.len();
     let lanes = channels * harmonics;
     let frames = interleaved.len() / channels;
@@ -463,9 +460,20 @@ fn demodulate(
 /// points a second. The audio filters' own low pass stops at 1 Hz, and the
 /// bands here are a fraction of that.
 fn butterworth(hz: f64, rate: f64) -> Coeffs {
+    low_pass(hz, rate, std::f64::consts::FRAC_1_SQRT_2)
+}
+
+/// A critically damped second-order low pass at `hz` (Q one half), for a
+/// table at `rate` points a second. Its two poles are equal and real, so
+/// every tap of its kernel is positive, forwards or back.
+fn critical(hz: f64, rate: f64) -> Coeffs {
+    low_pass(hz, rate, 1.0)
+}
+
+fn low_pass(hz: f64, rate: f64, damping: f64) -> Coeffs {
     let w0 = std::f64::consts::TAU * hz.clamp(1e-3, rate * 0.45) / rate.max(1e-9);
     let (sin, cos) = w0.sin_cos();
-    let alpha = sin * std::f64::consts::FRAC_1_SQRT_2;
+    let alpha = sin * damping;
     let a0 = 1.0 + alpha;
     let b1 = (1.0 - cos) / a0;
     Coeffs {
@@ -477,28 +485,10 @@ fn butterworth(hz: f64, rate: f64) -> Coeffs {
     }
 }
 
-/// A critically damped second-order low pass at `hz` (Q one half), for a
-/// table at `rate` points a second. Its two poles are equal and real, so
-/// every tap of its kernel is positive, forwards or back.
-fn critical(hz: f64, rate: f64) -> Coeffs {
-    let w0 = std::f64::consts::TAU * hz.clamp(1e-3, rate * 0.45) / rate.max(1e-9);
-    let (sin, cos) = w0.sin_cos();
-    let a0 = 1.0 + sin;
-    let b1 = (1.0 - cos) / a0;
-    Coeffs {
-        b0: b1 * 0.5,
-        b1,
-        b2: b1 * 0.5,
-        a1: -2.0 * cos / a0,
-        a2: (1.0 - sin) / a0,
-    }
-}
-
 /// One lane of an interleaved table low-passed forwards and then backwards,
 /// so it does not lag. Each pass starts settled on the mean of the first
 /// half second it meets, so the ends do not ring.
 fn both_ways(table: &mut [Complex<f64>], lanes: usize, lane: usize, c: Coeffs) {
-    let lanes = lanes.max(1);
     let len = table.len() / lanes;
     if len == 0 {
         return;

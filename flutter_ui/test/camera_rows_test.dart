@@ -1,5 +1,6 @@
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/light_rows_frb.dart';
 import 'package:lumit_flutter/panels/layer_fold_frb.dart';
 import 'package:lumit_flutter/panels/transform_rows_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -38,20 +39,6 @@ void main() {
             BridgeTransformProp.rotationY,
             BridgeTransformProp.rotation,
           ]));
-    });
-
-    test('the four camera options, and only those, are flagged as such', () {
-      final options = [
-        for (final group in rowsFor(BridgeLayerKind.camera))
-          if (group.section == TransformSection.camera)
-            for (final axis in group.axes) axis.prop,
-      ];
-      expect(options, [
-        BridgeTransformProp.zoom,
-        BridgeTransformProp.focusDistance,
-        BridgeTransformProp.aperture,
-        BridgeTransformProp.blurLevel,
-      ]);
     });
 
     test('a point of interest only where there is one to aim', () {
@@ -213,4 +200,15 @@ void main() {
     });
 
   }, skip: !engineAvailable);
+
+  test('a cloud layer has its two shadow choices, and smoke has none', () {
+    List<LayerSetting> of(BridgeLayerKind kind) =>
+        layerSettings(kind: kind, threeD: true);
+    expect(of(BridgeLayerKind.cloud), [
+      LayerSetting.orient,
+      LayerSetting.castsShadows,
+      LayerSetting.acceptsShadows,
+    ]);
+    expect(of(BridgeLayerKind.smoke), [LayerSetting.orient]);
+  });
 }

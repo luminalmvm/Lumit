@@ -16,6 +16,8 @@
 //! distance, F-stop and Glass curvature hand out how it is set, so the other
 //! lens effects can follow it.
 
+use crate::fx::optics::aperture::Aperture;
+use crate::fx::presets::{EffectPreset, PresetValue};
 use crate::fx::{
     builtins::CHANNEL_OPTIONS, lens_blur, params::Value, registry::DriverCx, registry::EffectDef,
     registry::EffectMetadata, registry::Signature, schema::EffectSchema, schema::EnabledCond,
@@ -26,7 +28,24 @@ use lumit_fx_macros::Effect;
 pub const DOF_PRO_GROUPS: &[ParamGroup] = &[
     ParamGroup {
         label: "Iris",
-        params: &["blades", "roundness", "rotation"],
+        params: &[
+            "blades",
+            "roundness",
+            "round_stops",
+            "rotation",
+            "shape",
+            "aperture",
+            "wear",
+            "obstruction",
+            "rim",
+            "onion_strength",
+            "onion_count",
+            "interior_dust",
+            "fibres",
+            "cats_eye",
+            "squeeze",
+            "hood",
+        ],
         collapsed: true,
         visible_when: None,
         visible_when_lens_elements: None,
@@ -40,7 +59,14 @@ pub const DOF_PRO_GROUPS: &[ParamGroup] = &[
     },
     ParamGroup {
         label: "Depth map",
-        params: &["near_m", "far_m"],
+        params: &["near_m", "far_m", "depth_from_point"],
+        collapsed: true,
+        visible_when: None,
+        visible_when_lens_elements: None,
+    },
+    ParamGroup {
+        label: "Depth repair",
+        params: &["edge_fix", "edge_mode", "despeckle"],
         collapsed: true,
         visible_when: None,
         visible_when_lens_elements: None,
@@ -66,7 +92,7 @@ pub const DOF_PRO_ENABLED_WHEN: &[EnabledWhen] = &[
     EnabledWhen {
         param: "use_focus_point",
         on: "depth",
-        cond: EnabledCond::LayerSet,
+        cond: EnabledCond::Or("use_focus_point", &EnabledCond::LayerSet),
     },
     EnabledWhen {
         param: "depth_channel",
@@ -77,6 +103,91 @@ pub const DOF_PRO_ENABLED_WHEN: &[EnabledWhen] = &[
         param: "near_m",
         on: "depth",
         cond: EnabledCond::LayerSet,
+    },
+    EnabledWhen {
+        param: "depth_is",
+        on: "depth",
+        cond: EnabledCond::LayerSet,
+    },
+    EnabledWhen {
+        param: "depth_invert",
+        on: "depth_is",
+        cond: EnabledCond::ChoiceIs(DEPTH_AUTO),
+    },
+    EnabledWhen {
+        param: "depth_from_point",
+        on: "depth",
+        cond: EnabledCond::LayerSet,
+    },
+    EnabledWhen {
+        param: "edge_fix",
+        on: "depth",
+        cond: EnabledCond::LayerSet,
+    },
+    EnabledWhen {
+        param: "edge_mode",
+        on: "depth",
+        cond: EnabledCond::LayerSet,
+    },
+    EnabledWhen {
+        param: "despeckle",
+        on: "depth",
+        cond: EnabledCond::LayerSet,
+    },
+    EnabledWhen {
+        param: "focus_range",
+        on: "method",
+        cond: EnabledCond::ChoiceIs(METHOD_SHAPES),
+    },
+    EnabledWhen {
+        param: "near_blur",
+        on: "method",
+        cond: EnabledCond::ChoiceIs(METHOD_SHAPES),
+    },
+    EnabledWhen {
+        param: "far_blur",
+        on: "method",
+        cond: EnabledCond::ChoiceIs(METHOD_SHAPES),
+    },
+    EnabledWhen {
+        param: "max_blur",
+        on: "method",
+        cond: EnabledCond::ChoiceIs(METHOD_SHAPES),
+    },
+    EnabledWhen {
+        param: "field_curvature",
+        on: "method",
+        cond: EnabledCond::ChoiceIs(METHOD_SHAPES),
+    },
+    EnabledWhen {
+        param: "range_edge",
+        on: "method",
+        cond: EnabledCond::ChoiceIs(METHOD_SHAPES),
+    },
+    EnabledWhen {
+        param: "flat_middle",
+        on: "method",
+        cond: EnabledCond::ChoiceIs(METHOD_SHAPES),
+    },
+    EnabledWhen {
+        param: "tilt",
+        on: "method",
+        cond: EnabledCond::ChoiceIs(METHOD_SHAPES),
+    },
+    EnabledWhen {
+        param: "swing",
+        on: "method",
+        cond: EnabledCond::ChoiceIs(METHOD_SHAPES),
+    },
+    EnabledWhen {
+        param: "focal_mm",
+        on: "at_focal",
+        cond: EnabledCond::BoolIs(true),
+    },
+    EnabledWhen {
+        param: "miniature",
+        on: "method",
+        cond: EnabledCond::ChoiceIs(METHOD_SHAPES),
     },
     EnabledWhen {
         param: "rays",
@@ -90,19 +201,45 @@ pub const DOF_PRO_ENABLED_WHEN: &[EnabledWhen] = &[
         on: "method",
         cond: EnabledCond::ChoiceIs(METHOD_SHAPES),
     },
+    EnabledWhen {
+        param: "quality",
+        on: "method",
+        cond: EnabledCond::ChoiceIs(METHOD_SHAPES),
+    },
+    shapes("shape"),
+    shapes("aperture"),
+    shapes("wear"),
+    shapes("obstruction"),
+    shapes("rim"),
+    shapes("onion_strength"),
+    shapes("onion_count"),
+    shapes("interior_dust"),
+    shapes("fibres"),
+    shapes("cats_eye"),
+    shapes("squeeze"),
+    shapes("hood"),
 ];
+
+const fn shapes(param: &'static str) -> EnabledWhen {
+    EnabledWhen {
+        param,
+        on: "method",
+        cond: EnabledCond::ChoiceIs(METHOD_SHAPES),
+    }
+}
 
 pub const METHOD_SHAPES: u32 = 0;
 pub const METHOD_RAYS: u32 = 1;
+pub const DEPTH_AUTO: u32 = 0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "dof_pro",
     label = "Depth of field pro",
-    version = 2,
+    version = 3,
     category = BlurSharpen,
     cost = Heavy,
-    roi = PaddedPx(256.0), // lens_blur::MAX_SPAN_PX
+    roi = PaddedPx(1024.0), // lens_blur::MAX_SPAN_PX
     premultiplied = true,
     groups = DOF_PRO_GROUPS,
     enabled_when = DOF_PRO_ENABLED_WHEN,
@@ -113,6 +250,12 @@ pub struct DofPro {
     /// by the render, so always `false` here.
     #[layer(label = "Depth", self_default = false)]
     pub depth: bool,
+
+    #[choice(
+        options = ["Auto", "Metres", "White far", "White near", "1 over distance"],
+        default = 0
+    )]
+    pub depth_is: u32,
 
     /// Which channel of a depth pass is read. Metres ignore it.
     #[choice(options = *CHANNEL_OPTIONS, default = 0)]
@@ -133,6 +276,12 @@ pub struct DofPro {
     #[counter(min = 3, max = 1024, default = 96, hard_min = 3, hard_max = 16384, unit = Raw)]
     pub rays: i32,
 
+    #[choice(options = ["Full", "Half", "Draft"], default = 0)]
+    pub quality: u32,
+
+    #[toggle(label = "Ignore camera lens", default = false)]
+    pub ignore_camera: bool,
+
     /// The bundled lens. A lens kept in the effect wins over it.
     #[choice(
         label = "Lens",
@@ -143,6 +292,20 @@ pub struct DofPro {
 
     #[action(label = "Edit lens…")]
     pub edit_lens: (),
+
+    #[toggle(label = "Scale to focal length", default = false)]
+    pub at_focal: bool,
+
+    #[slider(
+        label = "Focal length (mm)",
+        min = 8.0,
+        max = 300.0,
+        default = 50.0,
+        hard_min = 1.0,
+        hard_max = 2000.0,
+        unit = Raw
+    )]
+    pub focal_mm: f32,
 
     /// The working f-stop. It cannot open wider than the lens does.
     #[slider(
@@ -176,6 +339,19 @@ pub struct DofPro {
     #[slider(min = 0.0, max = 2160.0, default = 540.0, unit = Px)]
     pub focus_point_y: f32,
 
+    #[slider(
+        label = "Focus range (m)",
+        min = 0.0,
+        max = 10.0,
+        default = 0.0,
+        hard_min = 0.0,
+        unit = Raw
+    )]
+    pub focus_range: f32,
+
+    #[toggle(label = "Blur from range edge", default = false)]
+    pub range_edge: bool,
+
     /// The sensor the frame was shot on. A smaller one sees less of the lens,
     /// so the frame's edge has less of its edge character, and blurs less.
     #[choice(
@@ -195,6 +371,46 @@ pub struct DofPro {
         unit = Raw
     )]
     pub size: f32,
+
+    #[slider(min = 0.0, max = 4.0, default = 1.0, hard_min = 0.0, hard_max = 16.0, unit = Raw)]
+    pub near_blur: f32,
+
+    #[slider(min = 0.0, max = 4.0, default = 1.0, hard_min = 0.0, hard_max = 16.0, unit = Raw)]
+    pub far_blur: f32,
+
+    #[slider(
+        label = "Max blur radius",
+        min = 1.0,
+        max = 1024.0,
+        default = 256.0,
+        hard_min = 0.0,
+        hard_max = 1024.0,
+        unit = Px
+    )]
+    pub max_blur: f32,
+
+    #[slider(min = -1.0, max = 1.0, default = 0.0, hard_min = -4.0, hard_max = 4.0, unit = Raw)]
+    pub field_curvature: f32,
+
+    #[slider(min = 0.0, max = 90.0, default = 0.0, hard_min = 0.0, hard_max = 95.0, unit = Percent)]
+    pub flat_middle: f32,
+
+    #[slider(min = -10.0, max = 10.0, default = 0.0, hard_min = -60.0, hard_max = 60.0, unit = Degrees)]
+    pub tilt: f32,
+
+    #[slider(min = -10.0, max = 10.0, default = 0.0, hard_min = -60.0, hard_max = 60.0, unit = Degrees)]
+    pub swing: f32,
+
+    #[slider(
+        label = "Miniature scale",
+        min = 1.0,
+        max = 50.0,
+        default = 1.0,
+        hard_min = 0.01,
+        hard_max = 1000.0,
+        unit = Raw
+    )]
+    pub miniature: f32,
 
     /// How much the glass splits colour: 0 none, 1 as designed.
     #[slider(
@@ -220,8 +436,55 @@ pub struct DofPro {
     #[slider(min = 0.0, max = 1.0, default = 0.6, hard_min = 0.0, hard_max = 1.0, unit = Raw)]
     pub roundness: f32,
 
+    #[slider(
+        label = "Round for (stops)",
+        min = 0.0,
+        max = 8.0,
+        default = 0.0,
+        hard_min = 0.0,
+        hard_max = 16.0,
+        unit = Raw
+    )]
+    pub round_stops: f32,
+
     #[dial(default = 0.0, step = 15.0)]
     pub rotation: f32,
+
+    #[choice(options = ["Iris", "Round", "Star"], default = 0)]
+    pub shape: u32,
+
+    #[layer(label = "Aperture", self_default = false)]
+    pub aperture: bool,
+
+    #[slider(min = 0.0, max = 1.0, default = 0.0, hard_min = 0.0, hard_max = 1.0, unit = Raw)]
+    pub wear: f32,
+
+    #[slider(min = 0.0, max = 0.9, default = 0.0, hard_min = 0.0, hard_max = 0.95, unit = Raw)]
+    pub obstruction: f32,
+
+    #[slider(min = -1.0, max = 1.0, default = 0.0, hard_min = -1.0, hard_max = 1.0, unit = Raw)]
+    pub rim: f32,
+
+    #[slider(min = 0.0, max = 1.0, default = 0.0, hard_min = 0.0, hard_max = 2.0, unit = Raw)]
+    pub onion_strength: f32,
+
+    #[counter(min = 1, max = 24, default = 8, hard_min = 1, hard_max = 64, unit = Raw)]
+    pub onion_count: i32,
+
+    #[slider(min = 0.0, max = 1.0, default = 0.0, hard_min = 0.0, hard_max = 1.0, unit = Raw)]
+    pub interior_dust: f32,
+
+    #[slider(min = 0.0, max = 1.0, default = 0.0, hard_min = 0.0, hard_max = 1.0, unit = Raw)]
+    pub fibres: f32,
+
+    #[slider(label = "Cat's eye", min = 0.0, max = 2.0, default = 1.0, hard_min = 0.0, hard_max = 4.0, unit = Raw)]
+    pub cats_eye: f32,
+
+    #[slider(min = 1.0, max = 2.0, default = 1.0, hard_min = 1.0, hard_max = 4.0, unit = Raw)]
+    pub squeeze: f32,
+
+    #[slider(min = 0.0, max = 1.0, default = 0.0, hard_min = 0.0, hard_max = 2.0, unit = Raw)]
+    pub hood: f32,
 
     // ---- Highlights ----
     /// Brightness above which a pixel is drawn as its own bokeh shape.
@@ -271,6 +534,18 @@ pub struct DofPro {
     )]
     pub far_m: f32,
 
+    #[toggle(label = "Measured from the camera point", default = false)]
+    pub depth_from_point: bool,
+
+    #[slider(min = 0.0, max = 32.0, default = 0.0, hard_min = 0.0, hard_max = 32.0, unit = Px)]
+    pub edge_fix: f32,
+
+    #[choice(options = ["Depth and colour", "Depth only", "Grow"], default = 0)]
+    pub edge_mode: u32,
+
+    #[toggle(default = false)]
+    pub despeckle: bool,
+
     /// Final draws the blur. Depth draws the metres the blur used.
     #[choice(options = ["Final", "Depth"], default = 0)]
     pub display: u32,
@@ -309,7 +584,31 @@ impl DofPro {
             glass_dirt: self.glass_dirt.clamp(0.0, 1.0),
             sensor_w_mm: self.sensor_w_mm(),
             aspect: h as f32 / w.max(1) as f32,
+            focal_mm: if self.at_focal {
+                self.focal_mm.clamp(1.0, 2000.0)
+            } else {
+                0.0
+            },
+            aperture: Aperture {
+                shape: self.shape.min(2),
+                wear: self.wear.clamp(0.0, 1.0),
+                obstruction: self.obstruction.clamp(0.0, 0.95),
+                onion_count: self.onion_count.clamp(1, 64) as f32,
+                onion_strength: self.onion_strength.clamp(0.0, 2.0),
+                rim: self.rim.clamp(-1.0, 1.0),
+                interior_dust: self.interior_dust.clamp(0.0, 1.0),
+                fibres: self.fibres.clamp(0.0, 1.0),
+                hood: self.hood.clamp(0.0, 2.0),
+                round_stops: self.round_stops.clamp(0.0, 16.0),
+            },
         }
+    }
+
+    pub const DERIVED_SENSOR_MM: crate::fx::params::ParamId =
+        crate::fx::params::ParamId::new("derived.sensor_mm");
+
+    pub fn sensor_in(p: crate::fx::params::Params<'_>) -> f32 {
+        p.float(Self::DERIVED_SENSOR_MM, Self::read(p).sensor_w_mm())
     }
 
     pub fn sensor_w_mm(&self) -> f32 {
@@ -321,8 +620,50 @@ impl DofPro {
 pub struct DofProDef;
 
 impl EffectDef for DofProDef {
+    fn follows_lens(
+        &self,
+        _: &crate::model::EffectInstance,
+    ) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
+        use crate::fx::optics::state::LensRole as R;
+        &[
+            ("lens_model", R::Lens),
+            ("fstop", R::FStop),
+            ("focus_m", R::FocusM),
+            ("focal_mm", R::FocalMm),
+            ("sensor", R::Sensor(&lens_blur::SENSOR_WIDTHS_MM)),
+            ("squeeze", R::BokehSqueeze),
+            ("blades", R::Blades),
+            ("roundness", R::Roundness),
+            ("round_stops", R::RoundStops),
+            ("rotation", R::IrisRotation),
+            ("wear", R::Wear),
+        ]
+    }
+
     fn schema(&self) -> &'static EffectSchema {
         &<DofPro as EffectMetadata>::SCHEMA
+    }
+
+    fn presets(&self) -> &'static [EffectPreset] {
+        use PresetValue::{Float, Keys};
+        &[
+            EffectPreset {
+                name: "Pull into focus",
+                values: &[
+                    ("focus_m", Float(0.5)),
+                    ("far_blur", Keys(&[(0.0, 1.0), (1.0, 0.0)])),
+                ],
+                scope: None,
+            },
+            EffectPreset {
+                name: "Pull out of focus",
+                values: &[
+                    ("focus_m", Float(0.5)),
+                    ("far_blur", Keys(&[(0.0, 0.0), (1.0, 1.0)])),
+                ],
+                scope: None,
+            },
+        ]
     }
 
     fn view(&self) -> Option<&'static str> {
@@ -335,6 +676,10 @@ impl EffectDef for DofProDef {
 
     fn depth_inputs(&self) -> &'static [&'static str] {
         &["depth"]
+    }
+
+    fn rows_without_socket(&self) -> &'static [&'static str] {
+        &["aperture"]
     }
 
     fn depth_takes_a_pass(&self) -> bool {
@@ -355,16 +700,33 @@ impl EffectDef for DofProDef {
         }
     }
 
+    fn resolve_derived(
+        &self,
+        cx: &crate::fx::registry::ResolveCx<'_>,
+        push: &mut dyn FnMut(crate::fx::params::ParamId, Value),
+    ) {
+        if let Some(mm) = crate::fx::optics::state::sensor_mm(cx.inst, &cx.context) {
+            push(DofPro::DERIVED_SENSOR_MM, Value::Float(mm));
+        }
+    }
+
     fn eval_driver(&self, cx: &DriverCx<'_>, push: &mut dyn FnMut(&'static str, Value)) {
         let e = DofPro::read(cx.params);
         push("focus_out", Value::Float(e.focus_m));
         push("fstop_out", Value::Float(e.fstop));
-        let text = crate::fx::lens::embedded(cx.inst)
-            .map(|(_, text)| text)
-            .unwrap_or(crate::fx::lens_flare::lens_entry(e.lens_model).text);
+        let scene = cx.context.scene();
+        let camera = scene
+            .as_ref()
+            .and_then(|(comp, t)| crate::fx::optics::state::camera_lens_text(comp, *t));
+        let text = match crate::fx::lens::source_at(cx.inst, cx.lt, camera) {
+            Some(crate::fx::lens::LensSource::Text(text)) => text,
+            _ => crate::fx::lens_flare::coating::lens_entry(e.lens_model)
+                .text
+                .to_owned(),
+        };
         push(
             "curvature_out",
-            Value::Float(crate::fx::lens::front_curvature(text)),
+            Value::Float(crate::fx::lens::front_curvature(&text)),
         );
     }
 }

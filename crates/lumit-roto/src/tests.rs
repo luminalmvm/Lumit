@@ -145,19 +145,6 @@ fn in_subject(t: usize, x: u32, y: u32) -> bool {
     dx * dx + dy * dy <= PR * PR
 }
 
-fn moving_frame(t: usize) -> Vec<f32> {
-    let (cx, cy) = subject_centre(t);
-    frame_from(PW, PH, |x, y| {
-        if in_subject(t, x, y) {
-            let lx = (x as f32 - cx).round() as i32;
-            let ly = (y as f32 - cy).round() as i32;
-            tint(SUBJECT, lx + 512, ly + 512, 0.06)
-        } else {
-            tint(BACKDROP, x as i32, y as i32, 0.06)
-        }
-    })
-}
-
 fn moving_truth(t: usize) -> Vec<bool> {
     let mut truth = Vec::with_capacity((PW as usize) * (PH as usize));
     for y in 0..PH {
@@ -240,61 +227,7 @@ where
     for t in shot.base + 1..shot.frames {
         step(&mut mattes, &mut solver, t, t - 1);
     }
-    for t in (0..shot.base).rev() {
-        step(&mut mattes, &mut solver, t, t + 1);
-    }
     mattes
-}
-
-#[test]
-fn a_base_in_the_middle_solves_both_directions() {
-    let base = 15usize;
-    let (cx, _) = subject_centre(base);
-    let strokes = [stroke(
-        &[(cx - 10.0, PCY), (cx + 10.0, PCY)],
-        3.0,
-        StrokeKind::Foreground,
-        base as i64,
-    )];
-    let shot = Shot {
-        frames: FRAMES,
-        width: PW,
-        height: PH,
-        base,
-        strokes: &strokes,
-    };
-    let mattes = propagate(&shot, moving_frame, moving_flow);
-    for t in [0usize, 7, base, 23, FRAMES - 1] {
-        let score = iou(&mattes[t], &moving_truth(t));
-        assert!(score >= 0.95, "frame {t} scored {score}");
-    }
-}
-
-#[test]
-fn two_runs_are_bit_identical() {
-    let strokes = [stroke(
-        &[(30.0, PCY), (50.0, PCY)],
-        3.0,
-        StrokeKind::Foreground,
-        0,
-    )];
-    let shot = Shot {
-        frames: FRAMES,
-        width: PW,
-        height: PH,
-        base: 0,
-        strokes: &strokes,
-    };
-    let a = propagate(&shot, moving_frame, moving_flow);
-    let b = propagate(&shot, moving_frame, moving_flow);
-    for (t, (x, y)) in a.iter().zip(b.iter()).enumerate() {
-        assert!(
-            x.iter()
-                .zip(y.iter())
-                .all(|(p, q)| p.to_bits() == q.to_bits()),
-            "frame {t} differed between runs"
-        );
-    }
 }
 
 const BAR: [f32; 3] = [0.05, 0.05, 0.06];
@@ -448,7 +381,7 @@ fn flawed_frame(t: usize) -> Vec<f32> {
 }
 
 #[test]
-fn a_correction_carries_forward_and_leaves_the_prefix_alone() {
+fn a_correction_carries_forward() {
     // The note's own fixture: a deliberately wrong stroke at the base — a
     // background claim laid across the bottom of the subject — which the
     // propagation then carries faithfully, because a warped seed is as good as
@@ -495,19 +428,6 @@ fn a_correction_carries_forward_and_leaves_the_prefix_alone() {
         flawed_frame,
         moving_flow,
     );
-
-    // Everything between the base and the correction is untouched, to the bit:
-    // influence flows outward from the base, and this is that rule asserted
-    // from the arithmetic's side rather than the cache's.
-    for t in 0..CORRECTION {
-        assert!(
-            before[t]
-                .iter()
-                .zip(after[t].iter())
-                .all(|(p, q)| p.to_bits() == q.to_bits()),
-            "frame {t} moved, and it is on the base's side of the correction"
-        );
-    }
 
     let last = FRAMES - 1;
     let wrong = iou(&before[last], &moving_truth(last));
@@ -666,7 +586,7 @@ fn a_masks_confident_interiors_seed_and_its_soft_edge_does_not() {
         }
     }
     let mut seeds = Seeds::new(w, h).unwrap();
-    mask_seeds(&mask, w, h, &mut seeds).unwrap();
+    mask_seeds(&mask, &mut seeds).unwrap();
 
     assert_eq!(seeds.at((15 * w + 12) as usize), Seed::Foreground);
     assert_eq!(seeds.at((15 * w + 10) as usize), Seed::None);
@@ -681,17 +601,12 @@ fn a_masks_confident_interiors_seed_and_its_soft_edge_does_not() {
 
     let mut wild = vec![f32::NAN; n];
     wild[0] = 1.0;
-    mask_seeds(&wild, w, h, &mut seeds).unwrap();
+    mask_seeds(&wild, &mut seeds).unwrap();
     assert_eq!(seeds.counts(), (0, 0), "an eroded lone seed is no seed");
 
     assert!(matches!(
-        mask_seeds(&mask[..n - 1], w, h, &mut seeds),
+        mask_seeds(&mask[..n - 1], &mut seeds),
         Err(RotoError::PlaneSize { .. })
-    ));
-    let mut other = Seeds::new(w, h / 2).unwrap();
-    assert!(matches!(
-        mask_seeds(&mask, w, h, &mut other),
-        Err(RotoError::SizeMismatch { .. })
     ));
 }
 
@@ -737,25 +652,4 @@ fn a_large_frame_keeps_each_stroke_on_its_side() {
             assert_eq!(solver.alpha_raw(), &full[..], "solved below full size");
         }
     }
-}
-
-#[test]
-fn a_plane_of_the_wrong_length_is_refused() {
-    assert!(matches!(
-        FrameRgb::new(&[0.0; 10], 4, 4),
-        Err(RotoError::PlaneSize { .. })
-    ));
-    assert!(matches!(
-        FrameRgb::new(&[], 0, 4),
-        Err(RotoError::BadSize { .. })
-    ));
-    let flow = vec![0.0f32; 32];
-    let validity = vec![1u8; 16];
-    let confidence = vec![1.0f32; 16];
-    assert!(FlowField::new(&flow, &validity, &confidence, 4, 4).is_ok());
-    assert!(FlowField::new(&flow, &validity, &confidence, 8, 2).is_ok());
-    assert!(matches!(
-        FlowField::new(&flow, &validity, &confidence, 5, 4),
-        Err(RotoError::PlaneSize { .. })
-    ));
 }

@@ -1,9 +1,6 @@
-// Gabor: directional noise made of many small wave packets, as Blender's
-// Gabor texture. Each cell scatters a few packets: a short burst of stripes
-// Frequency waves to a packet, faded by a bell. Anisotropy lines the packets
-// up with Orientation; at nought each turns its own way and the noise has no
-// direction. Value is the summed stripes, Intensity their strength, Phase
-// where along a stripe the point is.
+// Gabor: directional noise made of many small wave packets, eight to a cell.
+// Each is a short burst of stripes, Frequency waves to a packet, faded by a
+// bell. Anisotropy lines them up with Orientation.
 
 struct Params {
     /// @slider(4, 1000) @default(80) @unit(px) Packet size
@@ -52,24 +49,24 @@ struct Params {
     position_5: f32,
 };
 
-// A point in layer pixels turned by -angle about centre: the pattern turns.
-fn sx_turn(px: vec2<f32>, centre: vec2<f32>, degrees: f32) -> vec2<f32> {
-    let d = px - centre;
-    let a = -radians(degrees);
-    return vec2<f32>(d.x * cos(a) - d.y * sin(a), d.x * sin(a) + d.y * cos(a));
-}
-
 fn sx_paint(c: vec4<f32>, uv: vec2<f32>) -> vec4<f32> {
     if (p.paint == 0u) {
-        return c * lumit_sample(uv).a;
+        return c * lumit_load(vec2<i32>(floor(uv * lumit_size()))).a;
     }
     return c;
 }
 
 // A hash of a lattice cell and a salt, 0 to 1, seeded by Seed and the layer.
 fn sx_hash(c: vec2<i32>, salt: u32) -> f32 {
-    var h = (bitcast<u32>(c.x) * 0x8da6b343u) ^ (bitcast<u32>(c.y) * 0xd8163841u) ^ (salt * 0xcb1ab31fu);
-    h ^= (p.seed * 0x9e3779b9u) ^ lumit.seed;
+    return sx_salted(sx_key(c), salt);
+}
+
+fn sx_key(c: vec2<i32>) -> u32 {
+    return (bitcast<u32>(c.x) * 0x8da6b343u) ^ (bitcast<u32>(c.y) * 0xd8163841u) ^ (p.seed * 0x9e3779b9u) ^ lumit.seed;
+}
+
+fn sx_salted(key: u32, salt: u32) -> f32 {
+    var h = key ^ (salt * 0xcb1ab31fu);
     h ^= h >> 16u;
     h *= 0x7feb352du;
     h ^= h >> 15u;
@@ -78,118 +75,189 @@ fn sx_hash(c: vec2<i32>, salt: u32) -> f32 {
     return f32(h >> 8u) / 16777216.0;
 }
 
-// Gradient noise, about -1 to 1, smooth to the second derivative.
-fn sx_perlin(q: vec2<f32>, salt: u32) -> f32 {
-    let i = vec2<i32>(floor(q));
-    let f = q - floor(q);
-    let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-    var v = array<f32, 4>(0.0, 0.0, 0.0, 0.0);
-    for (var k = 0; k < 4; k += 1) {
-        let o = vec2<i32>(k & 1, k >> 1);
-        let a = 6.2831853 * sx_hash(i + o, salt);
-        v[k] = dot(vec2<f32>(cos(a), sin(a)), f - vec2<f32>(o));
+// Progression bends t: Quadratic squares it, Easing eases it in and out.
+fn sc_bend(t_in: f32) -> f32 {
+    if (p.progression == 0u) {
+        return t_in;
     }
-    return mix(mix(v[0], v[1], u.x), mix(v[2], v[3], u.x), u.y) * 1.4142135;
+    let t = clamp(t_in, 0.0, 1.0);
+    return select(t * t * (3.0 - 2.0 * t), t * t, p.progression == 1u);
 }
 
-// Octaves of gradient noise, each twice as fine and `rough` times as strong,
-// normalised to about -1 to 1. Each octave is shifted so no lattice lines meet.
-fn sx_fbm(q: vec2<f32>, octaves: i32, rough: f32, salt: u32) -> f32 {
-    var amp = 1.0;
-    var freq = 1.0;
-    var sum = 0.0;
-    var norm = 0.0;
-    for (var o = 0; o <= clamp(octaves, 0, 8); o += 1) {
-        let shift = vec2<f32>(f32(o) * 0.7548777, f32(o) * 0.5698403);
-        sum += sx_perlin(q * freq + shift, salt + u32(o) * 17u) * amp;
-        norm += amp;
-        amp *= rough;
-        freq *= 2.0;
+// The stops either side of t. Of several at one Position, the last counts
+// from above and the first from below.
+struct ScStops {
+    low: vec4<f32>,
+    high: vec4<f32>,
+    low_at: f32,
+    high_at: f32,
+};
+
+fn sc_stop(s: ScStops, t: f32, position: f32, colour: vec4<f32>) -> ScStops {
+    var o = s;
+    let at = position / 100.0;
+    if (at < t) {
+        if (at >= s.low_at) {
+            o.low = colour;
+            o.low_at = at;
+        }
+    } else if (at < s.high_at) {
+        o.high = colour;
+        o.high_at = at;
     }
-    return sum / max(norm, 1e-6);
+    return o;
 }
 
+fn sc_stops(t: f32) -> ScStops {
+    var s = ScStops(p.colour_1, p.colour_1, -1e9, 1e9);
+    s = sc_stop(s, t, p.position_1, p.colour_1);
+    s = sc_stop(s, t, p.position_2, p.colour_2);
+    if (p.stops > 2) {
+        s = sc_stop(s, t, p.position_3, p.colour_3);
+    }
+    if (p.stops > 3) {
+        s = sc_stop(s, t, p.position_4, p.colour_4);
+    }
+    if (p.stops > 4) {
+        s = sc_stop(s, t, p.position_5, p.colour_5);
+    }
+    if (s.low_at < -1e8) {
+        s.low = s.high;
+    }
+    if (s.high_at > 1e8) {
+        s.high = s.low;
+    }
+    s.low = lumit_premult(s.low);
+    s.high = lumit_premult(s.high);
+    return s;
+}
 
-// The first Stops colours, sorted by Position, read at t (0 to 1), after
-// Progression has bent t: Quadratic squares it, Easing eases it in and out.
 // Colours are mixed premultiplied, so a clear stop fades without a fringe.
 fn sc_ramp(t_in: f32) -> vec4<f32> {
-    var t = t_in;
-    if (p.progression != 0u) {
-        t = clamp(t, 0.0, 1.0);
-        if (p.progression == 1u) {
-            t = t * t;
-        } else {
-            t = t * t * (3.0 - 2.0 * t);
-        }
+    let t = sc_bend(t_in);
+    let s = sc_stops(t);
+    if (p.interpolation == 2u) {
+        return s.low;
     }
-    let n = clamp(p.stops, 2, 5);
-    var pos = array<f32, 5>(p.position_1, p.position_2, p.position_3, p.position_4, p.position_5);
-    var col = array<vec4<f32>, 5>(p.colour_1, p.colour_2, p.colour_3, p.colour_4, p.colour_5);
-    for (var i = 0; i < 5; i += 1) {
-        pos[i] = pos[i] / 100.0;
-        col[i] = lumit_premult(col[i]);
+    var f = clamp((t - s.low_at) / max(s.high_at - s.low_at, 1e-6), 0.0, 1.0);
+    if (p.interpolation == 1u) {
+        f = f * f * (3.0 - 2.0 * f);
     }
-    for (var i = 1; i < n; i += 1) {
-        var j = i;
-        loop {
-            if (j <= 0 || pos[j - 1] <= pos[j]) {
-                break;
-            }
-            let tp = pos[j];
-            pos[j] = pos[j - 1];
-            pos[j - 1] = tp;
-            let tc = col[j];
-            col[j] = col[j - 1];
-            col[j - 1] = tc;
-            j -= 1;
-        }
-    }
-    if (t <= pos[0]) {
-        return col[0];
-    }
-    for (var i = 1; i < n; i += 1) {
-        if (t <= pos[i]) {
-            if (p.interpolation == 2u) {
-                return col[i - 1];
-            }
-            var f = (t - pos[i - 1]) / max(pos[i] - pos[i - 1], 1e-6);
-            if (p.interpolation == 1u) {
-                f = f * f * (3.0 - 2.0 * f);
-            }
-            return mix(col[i - 1], col[i], f);
-        }
-    }
-    return col[n - 1];
+    return mix(s.low, s.high, f);
+}
+const GB_TEXELS: i32 = 6;
+
+fn sx_texel(uv: vec2<f32>) -> vec2<i32> {
+    let at = (uv * lumit_size() + vec2<f32>(lumit.roi_offset)) / lumit_raster();
+    return vec2<i32>(floor(at * vec2<f32>(textureDimensions(dst))));
 }
 
-const GB_IMPULSES: i32 = 8;
+fn sx_ends() -> vec4<f32> {
+    let from_ = vec2<f32>(lumit.roi_offset);
+    return vec4<f32>(-from_, lumit_raster() - from_) / lumit_size().xyxy;
+}
+
+fn gb_spot(uv: vec2<f32>) -> vec2<f32> {
+    return (lumit_px(uv) - p.offset) / max(p.size, 1.0);
+}
+
+fn gb_first() -> vec2<i32> {
+    return vec2<i32>(floor(gb_spot(sx_ends().xy))) - 1;
+}
+
+// Where a packet is in its cell, down from the middle. Its sign rides on x.
+fn gb_packet(key: u32, s: u32) -> vec2<f32> {
+    let x = max(sx_salted(key, s + 1u), 1e-4);
+    return vec2<f32>(select(-x, x, sx_salted(key, s + 4u) < 0.5), sx_salted(key, s + 2u) - 0.5);
+}
+
+// Six texels to a cell: four of two places each, then two of four turns each.
+fn packets(uv: vec2<f32>) -> vec4<f32> {
+    let at = sx_texel(uv);
+    let key = sx_key(gb_first() + vec2<i32>(at.x / GB_TEXELS, at.y));
+    let slot = u32(at.x % GB_TEXELS);
+    if (slot < 4u) {
+        return vec4<f32>(gb_packet(key, slot * 16u), gb_packet(key, slot * 16u + 8u));
+    }
+    let s = (slot - 4u) * 32u + 3u;
+    return vec4<f32>(sx_salted(key, s), sx_salted(key, s + 8u), sx_salted(key, s + 16u), sx_salted(key, s + 24u)) - 0.5;
+}
+
+fn gb_four(o: vec2<f32>, a: vec4<f32>, b: vec4<f32>, turn: vec4<f32>, lined_up: bool) -> vec2<f32> {
+    let side = vec4<f32>(a.xz, b.xz);
+    let dx = o.x - abs(side);
+    let dy = o.y - 0.5 - vec4<f32>(a.yw, b.yw);
+    let r2 = dx * dx + dy * dy;
+    let near = r2 < vec4<f32>(0.64);
+    if (!any(near)) {
+        return vec2<f32>(0.0);
+    }
+    let orient = radians(p.orientation);
+    var along = dx * cos(orient) + dy * sin(orient);
+    if (!lined_up) {
+        let angle = mix(6.2831853 * (turn + 0.5), vec4<f32>(orient), p.anisotropy / 100.0);
+        along = dx * cos(angle) + dy * sin(angle);
+    }
+    let w = sign(side);
+    let bell = w * select(vec4<f32>(0.0), exp(-3.1415927 * r2 * 4.0) * (1.0 - r2), near);
+    // Evolution slides every packet's stripes along: one turn, one wave, so
+    // it loops.
+    let phase = 6.2831853 * (p.frequency * along + p.evolution / 360.0 * w);
+    if (p.output == 0u) {
+        return vec2<f32>(dot(bell, cos(phase)), 0.0);
+    }
+    return vec2<f32>(dot(bell, cos(phase)), dot(bell, sin(phase)));
+}
+
+// A cell past the packets pass, as when the packets are very small.
+fn gb_searched(o: vec2<f32>, cell: vec2<i32>, lined_up: bool) -> vec2<f32> {
+    let key = sx_key(cell);
+    var sum = vec2<f32>(0.0);
+    for (var half = 0u; half < 2u; half += 1u) {
+        let s = half * 32u;
+        var turn = vec4<f32>(0.0);
+        if (!lined_up) {
+            turn = vec4<f32>(sx_salted(key, s + 3u), sx_salted(key, s + 11u), sx_salted(key, s + 19u), sx_salted(key, s + 27u)) - 0.5;
+        }
+        sum += gb_four(o, vec4<f32>(gb_packet(key, s), gb_packet(key, s + 8u)),
+            vec4<f32>(gb_packet(key, s + 16u), gb_packet(key, s + 24u)), turn, lined_up);
+    }
+    return sum;
+}
 
 fn shade(uv: vec2<f32>) -> vec4<f32> {
-    let q = (lumit_px(uv) - p.offset) / max(p.size, 1.0);
+    let q = gb_spot(uv);
     let base = vec2<i32>(floor(q));
+    let f = q - floor(q);
+    let lined_up = p.anisotropy >= 100.0;
+    let first = gb_first();
+    let size = vec2<i32>(textureDimensions(pass_packets));
     var sum = vec2<f32>(0.0);
     for (var j = -1; j <= 1; j += 1) {
         for (var i = -1; i <= 1; i += 1) {
-            let c = base + vec2<i32>(i, j);
-            for (var k = 0; k < GB_IMPULSES; k += 1) {
-                let s = u32(k) * 8u;
-                let at = vec2<f32>(c) + vec2<f32>(sx_hash(c, s + 1u), sx_hash(c, s + 2u));
-                let d = q - at;
-                let r2 = dot(d, d);
-                if (r2 >= 1.0) {
-                    continue;
-                }
-                // The bell, nought at one packet away.
-                let bell = exp(-3.1415927 * r2 * 4.0) * (1.0 - r2);
-                let own = 6.2831853 * sx_hash(c, s + 3u);
-                let a = mix(own, radians(p.orientation), p.anisotropy / 100.0);
-                let w = select(-1.0, 1.0, sx_hash(c, s + 4u) < 0.5);
-                // Evolution slides every packet's stripes along: one turn,
-                // one wave, so it loops.
-                let phase = 6.2831853 * (p.frequency * dot(d, vec2<f32>(cos(a), sin(a))) + p.evolution / 360.0 * w);
-                sum += w * bell * vec2<f32>(cos(phase), sin(phase));
+            // Past 0.8 of a packet the bell is too faint to show.
+            let o = f - vec2<f32>(f32(i), f32(j));
+            let away = max(max(-o, o - 1.0), vec2<f32>(0.0));
+            if (dot(away, away) >= 0.64) {
+                continue;
             }
+            let cell = base + vec2<i32>(i, j);
+            let at = (cell - first) * vec2<i32>(GB_TEXELS, 1);
+            if (any(at < vec2<i32>(0)) || at.x + GB_TEXELS > size.x || at.y >= size.y) {
+                sum += gb_searched(o, cell, lined_up);
+                continue;
+            }
+            let a = textureLoad(pass_packets, at, 0);
+            let b = textureLoad(pass_packets, at + vec2<i32>(1, 0), 0);
+            let c = textureLoad(pass_packets, at + vec2<i32>(2, 0), 0);
+            let d = textureLoad(pass_packets, at + vec2<i32>(3, 0), 0);
+            var turn = vec4<f32>(0.0);
+            var turn_2 = vec4<f32>(0.0);
+            if (!lined_up) {
+                turn = textureLoad(pass_packets, at + vec2<i32>(4, 0), 0);
+                turn_2 = textureLoad(pass_packets, at + vec2<i32>(5, 0), 0);
+            }
+            sum += gb_four(o, a, b, turn, lined_up) + gb_four(o, c, d, turn_2, lined_up);
         }
     }
     // Packets add like a random walk: their spread grows as the root of

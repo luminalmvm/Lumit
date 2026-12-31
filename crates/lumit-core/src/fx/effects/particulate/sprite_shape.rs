@@ -2,10 +2,9 @@
 //! layer's: a circle, a square, a triangle, a star and a cloud.
 //!
 //! Each is drawn on the host, white with its coverage in alpha (white times
-//! alpha is the same picture premultiplied or not), and the particle's own
-//! colour tints it exactly as it tints a layer's picture. The renderer uploads
-//! each once a device, keeps it, and hands it to both render paths as a
-//! sprite.
+//! alpha is the same picture premultiplied or not).
+
+use crate::fx::maths::smoothstep;
 
 /// What Sprite mode stamps: the Sprite layer's picture, or one of these.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -43,7 +42,6 @@ impl SpriteShape {
 /// still has a clean edge; the stamp scales it to the particle's size.
 pub const SIZE: u32 = 256;
 
-/// The fewest and most points a Star sprite has.
 pub const STAR_POINTS_MIN: u32 = 4;
 pub const STAR_POINTS_MAX: u32 = 8;
 
@@ -167,11 +165,6 @@ fn cloud(x: u32, y: u32) -> f32 {
     let edge = 0.55 + 0.4 * f;
     let fall = 1.0 - smoothstep(edge - 0.35, edge, r);
     (fall * (0.65 + 0.35 * f)).clamp(0.0, 1.0)
-}
-
-fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
-    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 fn value_noise(x: f32, y: f32) -> f32 {

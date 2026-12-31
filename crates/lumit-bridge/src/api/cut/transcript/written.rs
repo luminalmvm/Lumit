@@ -64,7 +64,7 @@ pub(super) fn said_in(
                 text = first.to_uppercase().chain(letters).collect();
             }
         }
-        let paragraph = word.paragraph || std::mem::take(&mut owed_paragraph);
+        let paragraph = std::mem::take(&mut owed_paragraph) || word.paragraph;
         let (start, end) = token.heard.unwrap_or((token.start, token.end));
         let turn = word.speaker.is_some() && word.speaker != last_speaker;
         last_speaker = word.speaker.or(last_speaker);
@@ -124,5 +124,6 @@ pub(super) fn write_out(
         words,
     )
     .map_err(|e| BridgeError::ExportFailed(e.to_string()))?;
-    std::fs::write(path, bytes).map_err(|e| BridgeError::ExportFailed(e.to_string()))
+    lumit_ingress::files::write_whole(std::path::Path::new(&path), &bytes)
+        .map_err(|e| BridgeError::ExportFailed(e.to_string()))
 }

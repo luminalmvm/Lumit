@@ -25,8 +25,8 @@ footage** beside **Open**.
 
 **File ▸ Import ▸ Folder…** imports the footage in a folder and every folder inside it. Each
 folder becomes a project folder of the same name. Files and folders whose names start with
-a dot are left out. Only the file types the **Footage** filter lists are taken, Lottie
-files aside, and a run of numbered stills comes in as one
+a dot are left out. Only the file types the **Footage** filter lists are taken, Lottie,
+SVG and EPS files aside, and a run of numbered stills comes in as one
 [image sequence](/use/image-sequences/). A folder dragged onto the window imports the same
 way.
 
@@ -38,16 +38,16 @@ runs at a time.
 
 **Insert footage…** imports files and places them in the open composition at the playhead,
 as one undo step. It is under **Layer ▸ New**, on the Viewer's and the Timeline's right-click
-menus, and on the [Cut timeline](/use/cutting/)'s.
+menus, and on the [NLE timeline](/use/cutting/)'s.
 
 - In the Timeline each file becomes a layer above the selected one. One still ends where the
   composition does. Several files lie end to end, stills at five seconds each. PSD, layered
   AI and Lottie files come in as compositions, and each of those starts at the playhead.
-- In the Cut timeline each file becomes a clip. **Layer ▸ New** uses whichever of the two
+- In the NLE timeline each file becomes a clip. **Layer ▸ New** uses whichever of the two
   timelines was active last.
 - A file already in the project is used again, not imported twice. PSD, AI and Lottie
   files come in afresh each time, and so does every file in the browser.
-- A file that can't be read is imported but not placed, and the status line names it. The
+- A file that can't be read is imported but not placed, and a notice names it. The
   rest are placed.
 
 ## Paste a picture
@@ -64,7 +64,7 @@ them.
 - With any other panel active and a composition open, each picture is also placed on a new
   layer at the playhead, above the selected layer, and the layers are selected. One picture
   ends where the composition does, and several lie end to end at five seconds each.
-- In the Cut timeline the picture is imported and not placed.
+- In the NLE timeline the picture is imported and not placed.
 
 PNG, JPEG, TIFF, OpenEXR, HDR, Targa, DPX, BMP, WebP, GIF and the Netpbm family are taken.
 Other files on the clipboard are left alone.
@@ -83,8 +83,9 @@ Timeline's and the Viewer's menus work.
 The dialogue's **Footage** filter lists the common formats: MP4, MOV, MKV, AVI, WebM,
 M4V, MPEG, TS, MTS, M2TS, WMV, FLV, 3GP, OGV, MXF and GIF; PNG, JPEG, TIFF, OpenEXR, HDR,
 Targa, DPX, BMP, WebP, PSD, AI and the Netpbm family; WAV, MP3, FLAC, AAC, M4A, OGG, Opus, AIFF
-and WMA; and the 3D models glTF, GLB, FBX and OBJ, plus OpenVDB volumes, Blender, USD, Alembic, PLY, STL and
-Collada files. It also lists [Lottie](#lottie-files) `.json` and `.lottie` files.
+and WMA; and the 3D models glTF, GLB, FBX, OBJ, STL, PLY, Collada, Alembic and USD, plus OpenVDB volumes
+and Blender files. It also lists [Lottie](#lottie-files) `.json` and `.lottie` files, and
+[SVG and EPS](#svg-and-eps-files) files.
 
 The dialogue has three more filters. **Lumit project** shows `.lum` files, see
 [Lumit projects](#lumit-projects). **Lumit graphics template** shows `.lumt` files. A
@@ -101,6 +102,8 @@ In a video with damaged frames, the last good frame shows in place of each one t
 read, and the row wears the same badge. A damaged stretch of sound plays as silence, and the
 rest stays in time.
 
+Integer files above 8 bits a channel keep their depth. Lumit reads 8-bit files at 8 bits.
+
 ## Organise the panel
 
 Use **folders** to group assets. A folder groups assets in the panel and nothing more;
@@ -113,15 +116,15 @@ footage item. See [Image sequences](/use/image-sequences/).
 
 ## Photoshop documents
 
-A `.psd` with two or more layers imports as a composition the size of the document, with
-one layer for each Photoshop layer. Each layer is also a footage item, filed in a folder
-named after the file.
+A `.psd` with two or more layers that hold a picture imports as a composition the size of
+the document, with one layer for each Photoshop layer. Each layer is also a footage item,
+filed in a folder called the file's name and `layers`.
 
 - Name, opacity, visibility and blend mode are kept.
 - A top-level group becomes a layer group. A group inside a group, or one with its own
   opacity, blend mode, mask, layer styles or clipping mask, becomes a composition of its own
   and a Precomp layer, which keeps the group's mask and layer styles.
-- A layer mask is applied to the layer's picture. A clipped layer takes its base as its
+- A layer mask is applied to the layer's picture, with its feather and density. A clipped layer takes its base as its
   matte. Over an adjustment layer, a layer with no picture or a layer with its fill below
   100%, and in layers imported by an earlier version, the clipping mask is applied to the
   picture.
@@ -130,7 +133,10 @@ named after the file.
 - A layer with no picture is left out, and a notice says how many were.
 - A solid colour fill layer becomes a Solid layer.
 - Drop shadow, inner shadow, outer glow, inner glow, satin, bevel and emboss, colour
-  overlay, gradient overlay and stroke become layer styles.
+  overlay, gradient overlay and stroke become layer styles. Satin and bevel and emboss
+  are kept but not drawn. Where a layer has several of one kind, the first that is
+  switched on is kept. A layer with a fill below 100% and any of the others keeps its
+  picture at full strength.
 - An Invert, Posterize, Threshold, Brightness/Contrast, Exposure, Hue/Saturation, Levels,
   Curves, Black and White, Vibrance, Colour Balance or Photo Filter adjustment layer
   becomes an Adjustment layer carrying the nearest effect. Where that effect gives
@@ -153,17 +159,57 @@ split into layers. Affinity files are not read.
 
 ## Illustrator documents
 
-An `.ai` with two or more top-level layers imports as a composition the size of its
-artboard, with one layer for each Illustrator layer. Each layer is also a footage item,
-filed in a folder named after the file. An `.ai` with one layer imports as a single
-footage item.
+Importing an `.ai` asks how it comes in, in the **Import as** menu. It asks once for all the
+Illustrator files imported together. **Cancel** skips those files and imports the rest.
+
+| Import as | What comes in |
+|---|---|
+| **Layers** (the default) | One layer per top-level layer. |
+| **Layers and sublayers** | Each top-level layer becomes a composition of its sublayers, each drawn whole with its groups. |
+| **Layers, sublayers and groups** | Each top-level layer becomes a composition of its sublayers, and each sublayer of its groups and Live Paint groups. |
+| **Shapes** | A shape layer for each path, in compositions for its layers, groups and Live Paint groups. Live effects and some appearances are simplified. |
+
+With **Layers**, an `.ai` with two or more top-level layers imports as a composition the
+size of its artboard, with one layer for each Illustrator layer. Each layer is also a
+footage item, filed in a folder named after the file. An `.ai` with one layer imports as a
+single footage item.
+
+With **Layers and sublayers**, a top-level layer that has sublayers comes in as a Precomp
+layer of a composition of its own, holding a layer for each sublayer, and a composition
+again for a sublayer that has sublayers of its own. Groups stay inside the sublayer that
+holds them.
+
+With **Layers, sublayers and groups**, the sublayers come in the same way, and a layer or
+sublayer whose objects are in groups becomes a composition too, holding a layer for each
+group straight inside it: **Group 1**, **Clip group 2**, **Live Paint 3** and so on,
+numbered in drawing order. A group holding groups becomes a composition again. A Live Paint
+group becomes a composition of the faces and edges it paints, **Path 1**, **Path 2** and so
+on.
+
+In both, objects that sit straight in a layer, beside its sublayers and groups, come in as
+a layer named after it. A sublayer switched off in Illustrator comes in switched off. A
+layer whose sublayers can't be told apart for certain comes in whole, as with **Layers**.
+
+With **Shapes**, each top-level layer comes in as a Precomp layer of a composition of its
+own, and so does each sublayer and group inside it, named the same way. Each path is a
+shape layer of its own, named **Path 1**, **Path 2** and so on (**Compound path** for a path
+of several parts), where its art was, with its fill, stroke and blend mode. A
+stroke keeps its line cap, line join, mitre limit and dashes. A Live Paint
+group holds a shape layer for each face and edge it paints. Gradients, and what is left
+out, are as for **Shapes from vector layer** below. A layer with no paths that can be read
+comes in as footage, as with **Layers**.
 
 An `.ai` with two or more artboards imports as one composition per artboard, named like
 `logo artboard 2`, in a folder named after the file.
 
 - Name and visibility are kept.
-- A layer's opacity, blend mode, clipping masks and effects are drawn into its picture.
-- Sublayers are drawn as part of the top-level layer they are in.
+- Opacity, clipping masks and effects are drawn into the layer's picture.
+- A layer whose objects all use one blend mode takes that mode. A layer whose objects use
+  several comes in as a layer for each run of objects in one mode, numbered from the bottom
+  (**Layer 3 1**, **Layer 3 2**), each with its mode. Lumit blends in linear light, which
+  can look a little different.
+- With **Layers**, sublayers are drawn as part of the top-level layer they are in.
+- A Precomp layer the import makes is [collapsed](/use/layers/#collapse-transformations).
 - A point in Illustrator is a pixel in Lumit.
 - A footage item holds its layer by its place in the file. Moving, adding or deleting
   layers in Illustrator changes which one it shows.
@@ -179,9 +225,8 @@ Compatible File** switched on. A file saved with it off imports as the page of t
 Illustrator writes in the artwork's place.
 
 :::note[Not built yet]
-A layer is read as pixels at the artboard's size, and softens when scaled past 100%.
-Artboard names are not read. Sublayers are not split out. Files from before Illustrator 9
-are not read.
+Outside **Shapes**, a layer is read as pixels and softens when scaled past 100%.
+Artboard names are not read. Files from before Illustrator 9 are not read.
 :::
 
 ## 3D models
@@ -219,6 +264,25 @@ on the layer, never in the file. **Textures** off leaves out the file's base col
 metal-rough pictures. **Base colour layer**, **Emission layer**, **Opacity layer** and
 **Normal layer** each take a layer of the comp as the picture on the model's own uvs. A
 Normal layer is read as a normal map saved to a PNG would be.
+
+**Edit** beside Base colour layer, or **Edit texture** on a material's menu, opens its
+picture as a composition to work in. The first time, it makes that composition with the
+file's picture at the bottom, or a solid in the Base colour where there is none, and sets it
+as the Base colour layer, hidden in the comp. With Textures off it starts from the Base colour
+too. The layer above the picture shows the lines of the model, where its faces sit. It is a
+[guide layer](/use/layers/#guide-layers), so it doesn't show on the model.
+
+<Shot file="importing-model-texture.webp" caption="Edit beside Base colour layer in Effect controls, and the model's lines over the picture it opens." />
+
+Where the Base colour layer is already a Precomp layer, Edit opens that composition. Any
+other layer is left as it is, and a notice says *The Base colour layer isn't a composition.*
+A material with no texture coordinates gets *Couldn't make a texture for this material.*
+
+The composition and its pictures are filed together in a folder named after the model, beside
+the model in the Project panel. On disk the pictures are kept in a `.textures` folder next to
+a saved project, or in Lumit's local textures folder for an unsaved project. See
+[Put a 3D model in a scene](/tutorials/3d-model/).
+
 **Projected from** names a Camera layer, and the Base colour layer is then read where that
 camera saw each point, not on the model's uvs. Where the camera can't see a point, behind it,
 outside its frame or hidden by another model on the same camera, the point keeps **Base
@@ -239,24 +303,55 @@ solid. A material's menu has **Presets** (Chrome, Gold, Brushed metal, Glass, Fr
 glass, Plastic, Rubber, Emissive, and any saved), **Save preset…** and **Reset**, which puts
 the file's values back. A preset starts from the file's values and turns Textures off.
 
-A `.blend`, USD (`.usd`, `.usdz`, `.usdc`, `.usda`), Alembic (`.abc`), PLY, STL or Collada
-(`.dae`) file opens through your own Blender, which turns it into a glTF in the cache. Its row
+Lumit reads STL, PLY, Collada (`.dae`), Alembic (`.abc`) and USD (`.usd`, `.usda`, `.usdc`,
+`.usdz`) files itself. An Alembic file
+keeps its moving points, transforms, cameras and face sets. A mesh whose faces change
+through the file stays at its first sample, and so does one whose movement would take more
+than 2 GB of memory. Curves, points and the older HDF5 kind of Alembic aren't read, and
+neither are the lights in an Alembic or Collada file. A
+Collada file keeps its materials, pictures, bones and animation, without morphs. A PLY needs
+faces, so a point cloud doesn't open. One of these files added to a project by an earlier version of Lumit
+keeps its converted copy, and opens through your Blender when there is one. Import the file
+again to have Lumit read it.
+
+A USD file opens with the other files it is made of: layers, references, payloads and the
+variants it has chosen. Meshes, cubes, spheres, cylinders, cones, capsules, planes, cameras,
+instances, skeletons, blend shapes and moving points come in, and so do materials made with
+**USD Preview Surface**. A material made any other way comes in plain grey under its own
+name, and a skewed part is straightened. These are left out, and the rest of the file still opens:
+
+- lights, curves, points, volumes, patches and text;
+- subdivision, creases and displacement;
+- visibility that changes over time, and instances that move on their own;
+- value clips, splines and in-between blend shapes;
+- a colour set on a group instead of a mesh, a mesh's own opacity, and a material given to a
+  collection or forced on from a parent;
+- the tiles of a tiled picture after the first, and a bias on a picture;
+- cylinders and capsules whose two ends differ, and instances made inactive;
+- parts marked as a proxy or a guide;
+- a change to a class made in a file between the one opened and the one that uses the class.
+
+A file it names that can't be found puts a `missing` badge on the row.
+
+A `.blend` file opens through Blender, which turns it into a glTF in the cache: your own Blender, or
+the [Blender import](/use/addons/#blender-import) addon when there is none. Its row
 wears a `converting` badge until then; click it to stop Blender, and click `stopped` to
 start again.
-An FBX Lumit can't read goes the same way. Saving the file again converts it again, and the
+An FBX, STL, PLY, Collada, Alembic or USD file Lumit can't read goes the same way. Saving the file again converts it again, and the
 layer keeps the old model until the new one is ready, or if it won't convert. Objects hidden in
-Blender are left out. With no Blender found the row wears `no 3D app`; click it to choose
-one in [Settings](/use/settings/#general). Blender 5 and later have no Collada importer. Two Blenders
+Blender are left out. With neither, the row wears `needs addon`; click it to install the addon. A model
+converted before keeps drawing without it. To use another Blender, choose it in
+[Settings](/use/settings/#general). Blender 5 and later have no Collada importer. Two Blenders
 run at once, and the rest wait.
 **Edit in 3D app**, under **Layer ▸ 3D** and on the item's right-click menu, opens a `.blend` in
-Blender.
+your own Blender, or the **3D app** row in Settings when you have none. On a phone or in the browser a `.blend` reads `unreadable`.
 
 A new Model layer casts shadows, on itself, on other models and on 3D layers, and takes
 theirs. Its **Casts shadows** and **Accepts shadows** rows work as on any 3D layer, and
 **Holdout** draws what is under it in its place (see [Layers](/use/layers/)).
 
 A file with takes shows an **Animation** group on its layer. **Take** picks one by name, and
-a new layer starts on the first. A take the file has lost reads as **(missing)** and draws at
+a new layer starts on the first. Takes with nothing in them come last. A take the file has lost reads as **(missing)** and draws at
 rest. **Offset** moves it in seconds. The layer's
 [Retime](/use/retime/) times it, as it times footage. **Loop** says what happens past its
 ends:
@@ -297,11 +392,10 @@ picture, which doesn't stick to what moves, and a projected model's take doesn't
 motion.
 A faded model's shadow doesn't fade, and a holdout's outline doesn't blur with motion.
 Expressions can't name a part's rows. FBX in-between shapes use the final shape. An
-orthographic camera gets the default lens. A glTF file's lens doesn't animate. A particle
-shape or emitter surface from a model stays at rest. Materials don't change the shadow a
-model casts, so glass casts a whole shadow, and they don't reach a model used as a particle's
-shape. Glass does not bend the model itself, and shadows and haze from 3D layers below a 2D
-layer don't reach a run with glass in it.
+orthographic camera gets the default lens. A glTF file's lens doesn't animate. Materials
+don't change the shadow a model casts, so glass casts a whole shadow. Glass does not bend
+the model itself, and shadows and haze from 3D layers below a 2D layer don't reach a run
+with glass in it.
 :::
 
 ## Interpretation
@@ -320,14 +414,14 @@ opens on every selected footage item at once.
 | Setting | Does |
 | --- | --- |
 | **Render pass** | Which pass of a multi-pass EXR is shown. **Auto** picks the beauty pass. Cryptomatte passes are not listed. |
-| **Read as** | What the alpha channel is: *Straight*, *Premultiplied* against a matte colour, or *Ignore*. **Guess** reads it from the file's frames. |
+| **Read as** | What the alpha channel is: *Straight*, *Premultiplied* against a matte colour, or *Ignore*. An EXR with alpha imports as *Premultiplied* against black. A file exported from Lumit [says which it is](/use/export/#picture). **Guess** reads it from the file's frames. |
 | **Invert alpha** | Swaps opaque and clear. |
-| **Frame rate** | Plays the file's frames at another rate. The picture gets longer or shorter and its sound does not. *From file* in the list goes back to the file's own rate. A rate outside 0.01 to 999 fps is refused. |
+| **Frame rate** | Plays the file's frames at another rate. The picture gets longer or shorter and its sound does not. A [box with a list](/panels/effect-controls/#a-box-with-a-list), from 0.01 to 999 fps. *From file* in the list goes back to the file's own rate. |
 | **Start timecode** | The timecode of the first frame, which the source view counts from. |
 | **Separate fields** | Splits each interlaced frame into its two fields, at twice the rate. *Off*, *Upper field first* or *Lower field first*. The order the file declares is shown beside it as *From file*. |
 | **Preserve edges** | Fills a field's missing rows along the edges in the picture. |
 | **Remove pulldown** | Takes a 3:2 or 24Pa cadence out of interlaced video, at one of five phases each. **Guess** finds the cadence. Disabled while fields are not separated. |
-| **Pixel aspect ratio** | Widens or narrows the picture until its pixels are square. The list holds *Square pixels*, the D1/DV, HDV, DVCPRO HD and anamorphic 2:1 shapes, and the file's own as *From file*. The field beside it takes any ratio from 0.1 to 10, and the list then reads *Custom*. |
+| **Pixel aspect ratio** | Widens or narrows the picture until its pixels are square. A [box with a list](/panels/effect-controls/#a-box-with-a-list), from 0.1 to 10. The list holds *Square pixels*, the D1/DV, HDV, DVCPRO HD and anamorphic 2:1 shapes, and the file's own as *From file*. |
 | **Loop** | Plays the picture through more than once, up to 9999 times. |
 | **Colour space** | What the file arrived in, see [Colour management](/use/colour-management/). |
 | **Linear light** | Whether the file's numbers are already linear: *On*, *Off*, or *Automatic*, which is on for a floating-point file and off for any other. Read only with no colour space chosen. |
@@ -340,6 +434,7 @@ dialogue shows the size, frame rate and length the settings give.
 
 <Shot file="importing-interpret.webp" caption="Interpret footage on an image sequence, on the Main tab."/>
 
+Lumit keeps colour values above 1 in OpenEXR and other floating-point footage.
 An EXR pass of one channel, such as depth, shows in grey at the values the file holds.
 
 **Remember interpretation** beside it keeps one item's settings, and **Apply
@@ -406,6 +501,13 @@ the file, and its pictures are written beside the file in a folder named after i
 `images` on the end. The **Import report** lists what didn't come across. A `.lottie` over
 256 MB is refused. See [Lottie and SVG](/use/lottie-and-svg/#import-a-lottie).
 
+## SVG and EPS files
+
+An SVG (`.svg`) or an EPS (`.eps`) picked in the import dialogue, or dropped on the window,
+becomes a composition of Shape layers, one for each top-level part of the drawing or one for
+each path. The shapes stay vectors. See [Import an SVG](/use/lottie-and-svg/#import-an-svg)
+and [Import an EPS](/use/lottie-and-svg/#import-an-eps).
+
 ## Cameras and lights from Blender
 
 **File ▸ Import .blend cameras and lights…** makes a composition from a Blender scene. The
@@ -413,8 +515,9 @@ composition takes the scene's resolution, frame rate and frame range, and the fi
 The import is one undo step.
 
 A `.blend` is read by your own Blender, the **3D app** in
-[Settings](/use/settings/#general), which runs in the background until the composition
-opens. With no Blender found, nothing is imported.
+[Settings](/use/settings/#general), or by the [Blender import](/use/addons/#blender-import)
+addon. It runs in the background until the composition
+opens. With neither, nothing is imported and the addon's row in Settings opens.
 
 | In Blender | In the composition |
 | --- | --- |
@@ -428,8 +531,9 @@ opens. With no Blender found, nothing is imported.
 
 - Every camera, light and empty in the scene is imported, hidden ones included. Meshes are
   not. The same file imports as a [3D model](#3d-models).
-- A value that changes over the scene's frame range has a keyframe on every frame. Parents,
-  constraints and drivers are read into those keyframes, and the layers have no parents.
+- A camera's **Position**, **Zoom** and ZYX rotation keep whole-frame bezier keys where
+  the curve matches the scene on every frame. Other changing values have a key on every
+  frame. Parents, constraints and drivers are read into the keys. The layers have no parents.
 - A Blender unit is 100 pixels, and the scene's origin is the middle of the composition.
 - A light keeps its colour. Its **Intensity** is the one that lights a layer at the default
   [Material options](/use/layers/#light-layers) as brightly as Blender lights a matt
@@ -443,7 +547,7 @@ opens. With no Blender found, nothing is imported.
 - Importing the file again makes another composition.
 
 A `.jsx` written by Blender's **Export: Adobe After Effects (.jsx)** add-on can be picked
-in place of the `.blend`, and needs no Blender on this computer. It holds the active camera
+in place of the `.blend`, and needs neither Blender nor the addon. It holds the active camera
 and what was selected, and a selected object that is not a camera or a light becomes a
 Null layer. It carries no depth of field and no area light size, and its planes and image
 planes are left out. Light falloff is right at the add-on's **Scale** of 100.
@@ -489,7 +593,7 @@ a composition's controllers as its controls, and a precomp layer's Essential Pro
 copy's values. A Dropdown Menu Control arrives as a Custom controls menu.
 
 Animation presets (`.ffx`) are imported from **Settings ▸ General ▸ After Effects
-presets**. See [Effects & presets](/panels/effects-presets/#after-effects-presets).
+presets**. See [Effects](/panels/effects-presets/#after-effects-presets).
 
 ### The import report
 
@@ -516,12 +620,18 @@ at the foot copies the whole report as text.
 
 | In After Effects | In Lumit |
 | --- | --- |
-| Merge Paths | The shapes' [Combine](/use/shapes/#combine-two-shapes). Merge and Add both become **Union**. |
+| Merge Paths | The shapes' [Combine](/use/shapes/#combine-two-shapes). Merge leaves the paths to the fill's rule, so a hole stays a hole. Add becomes **Union**. |
 | Round Corners, Zig Zag, Pucker & Bloat | Worked into the path. |
 | Twist, Wiggle Transform, a group's Skew, and any other shape operator the import does not know | Left out. The shape draws without it. |
 | A gradient stroke | A stroke in the gradient's first colour. |
 | Wiggle Paths, Offset Paths | The nearest Lumit modifier. |
-| A keyed fill or stroke colour, opacity or width, or a keyed group opacity | Kept as it starts. |
+| A fill or stroke colour, opacity, width or miter limit with keys or an expression | Kept as it starts. |
+| An expression on a mask's path, or on a shape's path, size, position or group transform | Left out. The keyframes or the value under it stay. |
+| A blend mode on a fill, stroke or group inside a shape layer, a fill's, stroke's or repeater's Composite order, Trim Paths set to Individually | Left out. |
+| A repeater whose Scale differs across and down | Its horizontal scale, both ways. |
+| A composition's work area | The whole composition. |
+| A Shape layer used as an adjustment layer | An adjustment over the box its shapes fill. |
+| A Text layer used as an adjustment layer | A Text layer. |
 | A gradient's colours, from a Lumit Bridge bundle | White to black. |
 | A Text or Shape layer's extrusion depth and bevel | Geometry options. |
 | A 3D renderer other than Classic 3D | Not carried. |
@@ -542,6 +652,8 @@ at the foot copies the whole report as text.
 | Pixel aspect ratio other than square | Square pixels. |
 | A composition's start timecode | The composition starts at zero. |
 | Preserve frame rate, or resolution, when nested | Nested compositions follow the one they are in. |
+| An expression on a Text or Shape layer's Anchor Point, or on the Position of a layer parented to one | Runs as written, from the layer's top left corner. The report gives the numbers to add. |
+| A keyed checkbox or menu in a pseudo effect | Kept as it starts. |
 | An expression Lumit cannot run | Switched off, with its text kept. The keyframes under it drive the property. |
 | A built-in effect Lumit has no match for | A placeholder that keeps every parameter. |
 | A third-party effect | The same effect, when it is installed as an [OFX plugin](/use/plugins/). Otherwise the closest Lumit effect at its defaults, or a placeholder. |
@@ -568,3 +680,4 @@ open project out as a folder ending `.lum-bundle`, and Lumit imports a zip of th
 - [Layers](/use/layers/)
 - [The Project panel](/panels/project/)
 - [Bringing in an After Effects project](/tutorials/after-effects-import/)
+- [Put a 3D model in a scene](/tutorials/3d-model/)

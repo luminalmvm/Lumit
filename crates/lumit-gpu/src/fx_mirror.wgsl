@@ -10,7 +10,7 @@
 struct Params {
     centre_normal: vec4<f32>,  // xy = centre (raster px), zw = (cos, sin) of Angle
     mix_amt: f32,              // 0..1, blended against the unprocessed input
-    _pad0: f32,
+    fade: f32,
     _pad1: f32,
     _pad2: f32,
 };
@@ -62,6 +62,7 @@ fn mirror(@builtin(global_invocation_id) gid: vec3<u32>) {
         sx = px - 2.0 * d * p.centre_normal.z;
         sy = py - 2.0 * d * p.centre_normal.w;
     }
-    let v = bilinear_transparent(sx, sy, size);
+    let left = max(1.0 - max(d, 0.0) * p.fade, 0.0);
+    let v = bilinear_transparent(sx, sy, size) * (left * left);
     textureStore(dst, xy, o * (1.0 - p.mix_amt) + v * p.mix_amt);
 }

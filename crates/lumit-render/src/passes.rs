@@ -3,7 +3,11 @@ use lumit_core::fx::effects::scene_pass::{
     parts_of as parts_of_text, PartMatte, PassKind, ScenePass, SceneRead,
 };
 use lumit_core::fx::{params::Params, registry::EffectMetadata};
-use lumit_core::model::{Composition, Document, EffectInstance, EffectValue, Layer, LayerKind};
+use lumit_core::model::{
+    Composition, Document, EffectInstance, EffectValue, Layer, LayerKind, ProjectItem,
+};
+use lumit_core::ops::Op;
+use lumit_core::planes::sources::{each_stack_mut, worn};
 use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
 
@@ -113,31 +117,43 @@ fn parts_of(doc: &Document, l: &Layer, parts: &mut Vec<(u32, String)>) {
 /// Fresh ids for comps about to be added as copies, with each Part matte's
 /// parts going by their new numbers, as a part's number comes from its layer's
 /// id. A pick of a layer outside the copies keeps its number.
-pub fn fresh_ids_keeping_parts(doc: &Document, comps: &mut [Composition]) -> Option<()> {
-    let before: Vec<Vec<Layer>> = comps.iter().map(|c| c.layers.clone()).collect();
-    lumit_core::edits::fresh_ids(comps)?;
+pub fn fresh_ids_keeping_parts(
+    doc: &Document,
+    comps: &mut [Composition],
+) -> Option<lumit_core::edits::identity::Remap> {
     let picks = |c: &Composition| {
-        c.layers
-            .iter()
-            .flat_map(|l| &l.effects)
+        c.effects()
             .any(|e| e.effect.match_name == "part_matte" && e.text("parts").is_some())
     };
-    if !comps.iter().any(picks) {
-        return Some(());
+    let before = comps
+        .iter()
+        .any(picks)
+        .then(|| comps.iter().map(|c| c.layers.clone()).collect::<Vec<_>>());
+    let models: Vec<_> = comps
+        .iter()
+        .flat_map(|c| &c.layers)
+        .filter_map(|layer| match layer.kind {
+            LayerKind::Model { item, .. } => Some((item, layer.id)),
+            _ => None,
+        })
+        .collect();
+    let mut remap = lumit_core::edits::fresh_ids(comps);
+    for (item, owner) in models {
+        let copy = *remap.get(&owner)?;
+        crate::model_material::copied_addresses(doc, item, owner, copy, &mut remap);
     }
+    let Some(before) = before else {
+        return Some(remap);
+    };
     let pairs = before
         .iter()
         .flatten()
         .zip(comps.iter().flat_map(|c| &c.layers));
     let numbers = numbers_between(doc, pairs);
-    for e in comps
-        .iter_mut()
-        .flat_map(|c| &mut c.layers)
-        .flat_map(|l| &mut l.effects)
-    {
+    for e in comps.iter_mut().flat_map(Composition::effects_mut) {
         renumber(e, &numbers);
     }
-    Some(())
+    Some(remap)
 }
 
 /// A Scene pass or Part matte on `copy` whose Source names `old`, the layer it
@@ -160,18 +176,80 @@ pub fn follow_copies(doc: &Document, old: &[Layer], copies: &mut [Layer]) {
             .find(|(old, new)| source == *old || source == *new)
             .map(|(_, new)| *new)
     };
-    let mut effects = copies.iter().flat_map(|c| &c.effects);
-    if !effects.any(|e| followed(e).is_some()) {
+    let mut copied = copies.iter();
+    if !copied.any(|c| worn(c).any(|e| followed(e).is_some())) {
         return;
     }
     let numbers = numbers_between(doc, old.iter().zip(&*copies));
-    for e in copies.iter_mut().flat_map(|c| &mut c.effects) {
-        let Some(id) = followed(e) else {
-            continue;
-        };
-        renumber(e, &numbers);
-        for p in e.params.iter_mut().filter(|p| p.id == "source") {
-            p.value = EffectValue::Layer(Some(id));
+    let mut follow = |stack: &mut Vec<EffectInstance>| {
+        for e in stack {
+            let Some(id) = followed(e) else {
+                continue;
+            };
+            renumber(e, &numbers);
+            for p in e.params.iter_mut().filter(|p| p.id == "source") {
+                p.value = EffectValue::Layer(Some(id));
+            }
+        }
+    };
+    for copy in copies.iter_mut() {
+        each_stack_mut(copy, &mut follow);
+    }
+}
+
+pub fn follow_link_copies(doc: &Document, comp: &Composition, ops: &mut [Op]) {
+    let mut effects = comp.layers.iter().flat_map(worn);
+    if !effects.any(|e| e.effect.match_name == "part_matte") {
+        return;
+    }
+    let mut made = Vec::new();
+    each_layer(ops, &mut |layer| made.push(layer.clone()));
+    let was = |e: &EffectInstance| {
+        let mut effects = comp.layers.iter().flat_map(worn);
+        effects.find(|o| o.id == e.id)?.layer_ref("source")
+    };
+    each_stack(ops, &mut |effects| {
+        for e in effects
+            .iter_mut()
+            .filter(|e| e.effect.match_name == "part_matte")
+        {
+            let (Some(old), Some(new)) = (was(e), e.layer_ref("source")) else {
+                continue;
+            };
+            let pair = (comp.layers.iter().find(|l| l.id == old))
+                .zip(made.iter().find(|l| l.id == new))
+                .filter(|_| old != new);
+            if let Some(pair) = pair {
+                renumber(e, &numbers_between(doc, std::iter::once(pair)));
+            }
+        }
+    });
+}
+
+fn each_layer(ops: &mut [Op], f: &mut dyn FnMut(&mut Layer)) {
+    for op in ops {
+        match op {
+            Op::Batch { ops } => each_layer(ops, f),
+            Op::AddLayer { layer, .. } => f(layer),
+            Op::AddItem { item, .. } => {
+                if let ProjectItem::Composition(comp) = &mut **item {
+                    std::sync::Arc::make_mut(comp)
+                        .layers
+                        .iter_mut()
+                        .for_each(&mut *f);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn each_stack(ops: &mut [Op], f: &mut dyn FnMut(&mut Vec<EffectInstance>)) {
+    for op in ops {
+        match op {
+            Op::Batch { ops } => each_stack(ops, f),
+            Op::SetLayerEffects { effects, .. } => f(effects),
+            op => each_layer(std::slice::from_mut(op), &mut |l| each_stack_mut(l, f)),
         }
     }
 }

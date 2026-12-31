@@ -4,6 +4,7 @@ use crate::{
     hal_api::HalApi,
     hub::{Hub, HubReport},
     instance::{Instance, Surface},
+    refused_buffers::RefusedBuffers,
     registry::{Registry, RegistryReport},
     resource_log,
 };
@@ -26,6 +27,7 @@ impl GlobalReport {
 pub struct Global {
     pub(crate) surfaces: Registry<Arc<Surface>>,
     pub(crate) hub: Hub,
+    pub(crate) refused_buffers: RefusedBuffers,
     // the instance must be dropped last
     pub instance: Instance,
 }
@@ -37,6 +39,7 @@ impl Global {
             instance: Instance::new(name, instance_desc),
             surfaces: Registry::new(),
             hub: Hub::new(),
+            refused_buffers: RefusedBuffers::default(),
         }
     }
 
@@ -55,6 +58,7 @@ impl Global {
             },
             surfaces: Registry::new(),
             hub: Hub::new(),
+            refused_buffers: RefusedBuffers::default(),
         }
     }
 
@@ -74,6 +78,7 @@ impl Global {
             instance,
             surfaces: Registry::new(),
             hub: Hub::new(),
+            refused_buffers: RefusedBuffers::default(),
         }
     }
 

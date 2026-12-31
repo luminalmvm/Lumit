@@ -45,7 +45,7 @@ asks for.
 | **Invert** | Checkbox | On or off | Off | - |
 | **Detail** | Dropdown | Portrait · Full body | Portrait | - |
 | **Frames** | Dropdown | All frames · Layer in to out · Work area | All frames | - |
-| **Save to folder** | File |  | None | - |
+| **Save to folder** | File | Any folder | None | - |
 
 In the Effect Controls panel:
 
@@ -56,12 +56,8 @@ In the Effect Controls panel:
 ## What each control does
 
 - **Analyse**: read the shot and file its matte. Only one analysis runs at a time.
-  If the cache already covers the requested frames for this footage and model,
-  Lumit can reuse the matte, even after you remove and add the effect again.
-- **Cancel**: stop a running analysis and keep the frames already read. Once
-  analysis finishes, Cancel leaves the result alone. If more frames are needed,
-  BiRefNet can carry on from saved frames. Robust Video Matting starts again
-  at the first requested frame.
+- **Cancel**: stop a run and keep the frames already read. A later Analyse carries on
+  from them on BiRefNet, and reads the shot from the top on Robust Video Matting.
 - **Model**: which trained model reads the frames.
 - **View**: the layer with its background cut away, or the matte itself as a grey
   picture.
@@ -74,31 +70,29 @@ In the Effect Controls panel:
   On a node graph box, **Layer in to out** is the whole composition.
 - **Save to folder**: a folder each matte is also saved to as an 8-bit greyscale PNG,
   named by source frame (`matte_000123.png`). On BiRefNet, frames already in the folder
-  are read back rather than analysed again. Robust Video Matting reads every frame and
+  are read back rather than analysed again, unless they came from another clip, another
+  model or a composition. Robust Video Matting reads every frame and
   writes over them.
 
 ## The status line
 
-The bar fills as Analyse reads the requested frames. It is full when the
-requested range is ready, including when Lumit reuses a saved matte. A range
-in the status line gives the first and last source frame in the saved result.
+Under **Analyse** and **Cancel**, a bar shows how much of the shot has been read, and a
+line says where the analysis stands.
 
 | Line | Means |
 | --- | --- |
 | **Not analysed yet** | Analyse has not been pressed. |
 | **Waiting to start** | The analysis is accepted and has not begun. |
 | **Frame**, a count, **of** the total | The model is reading the shot. |
-| **Reused cached frames** | The saved matte already covered the requested frames. |
 | **The whole shot** and a frame count | Every frame is read. |
-| **Analysed frames**, the first, **to** the last | The matte covers part of the source. The numbers are source frame indices. |
-| **Analysis stopped**, with a frame range | The run was cancelled and kept the frames shown. |
+| **Frames**, the first, **to** the last | Part of the shot is read. A cancelled run that kept frames reads this way. |
 | **No matte yet** | The run kept no frames, as after a Cancel before the first frame. |
 | **The model runtime is not installed** | Refused. The runtime is missing. |
 | **The model runtime would not load** | Refused. The runtime is installed and would not open. Its own reason follows, when it gives one. |
 | **The model this effect asks for is not installed** | Refused. The runtime is installed and the pack **Model** names is not. |
 | **The model would not run here** | Refused. The pack would not open, or the model turned the run down on this machine. |
 | **Another analysis is already running** | Refused. One model analysis runs at a time. |
-| **The media could not be read** | The file could not be opened or decoding stopped early. Lumit keeps any frames it read. |
+| **The media could not be read** | Refused. The file would not open, or carries no video. |
 | **There are no frames to read** | Refused. The file opened and holds no pictures. |
 | **Analysis stopped** | The run stopped before it read anything to keep. |
 

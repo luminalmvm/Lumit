@@ -24,12 +24,11 @@
 //! been touched renders the bits it always did.
 
 use crate::anim::Animation;
-use crate::fx::builtins::scale_property;
 use crate::fx::{
     cpu, maths::shake_affine, maths::transform_op, maths::ShakeSample, maths::NO_SKEW,
     maths::SHAKE_MB_SAMPLES, params::ParamId, params::Params, params::Value, registry::EffectDef,
     registry::EffectMetadata, registry::ResolveCx, schema::EdgesMode, schema::EffectSchema,
-    schema::ParamGroup,
+    schema::EnabledCond, schema::EnabledWhen, schema::ParamGroup,
 };
 use crate::model::{EffectInstance, EffectValue};
 use lumit_fx_macros::Effect;
@@ -42,12 +41,6 @@ macro_rules! mb_noise_ids {
     };
 }
 
-/// Shake's twirls (P4): the per-axis wobble (FX-11) — the master
-/// Amplitude/Frequency drive x and y together while this group biases each axis
-/// and adds the z (depth/scale) shake that replaced the old Zoom pump — and the
-/// Motion blur group (T18), the shake's own inter-frame smear (toggle,
-/// shutter, samples). Each group's ids are a contiguous run of the schema's
-/// `params`.
 pub const SHAKE_GROUPS: &[ParamGroup] = &[
     ParamGroup {
         label: "",
@@ -108,7 +101,7 @@ pub const SHAKE_GROUPS: &[ParamGroup] = &[
     },
     ParamGroup {
         label: "Motion blur",
-        params: &["motion_blur", "mb_amount", "mb_samples"],
+        params: &["motion_blur", "mb_amount", "mb_samples", "mb_even"],
         collapsed: true,
         visible_when: None,
         visible_when_lens_elements: None,
@@ -122,6 +115,17 @@ pub const SHAKE_GROUPS: &[ParamGroup] = &[
     },
 ];
 
+pub const SHAKE_ENABLED_WHEN: &[EnabledWhen] = &[
+    EnabledWhen::switched("mb_amount", "motion_blur"),
+    EnabledWhen::switched("mb_samples", "motion_blur"),
+    EnabledWhen::switched("mb_even", "motion_blur"),
+    EnabledWhen {
+        param: "mb_even",
+        on: "style",
+        cond: EnabledCond::ChoiceIsNot(2),
+    },
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "shake",
@@ -130,6 +134,7 @@ pub const SHAKE_GROUPS: &[ParamGroup] = &[
     // 3: Amplitude scales the twist and the zoom too. Both are carried over
     // on load ([`migrate`]).
     version = 3,
+    enabled_when = SHAKE_ENABLED_WHEN,
     category = Distortion,
     cost = Cheap,
     roi = FullFrame,
@@ -137,8 +142,6 @@ pub const SHAKE_GROUPS: &[ParamGroup] = &[
     // the frame key reads (lumit-eval).
     seeded = true,
     groups = SHAKE_GROUPS,
-    // The matte scales the displacement, inside the kernel (the owner's rule
-    // for mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "scales the shake's displacement per pixel, read where the pixel lands: \
@@ -149,11 +152,6 @@ pub const SHAKE_GROUPS: &[ParamGroup] = &[
 pub struct Shake {
     /// px@comp (§2.3): how far the wobble roams. The twist and the zoom go
     /// with it, × Amplitude / 30, so 0 leaves the picture where it is.
-    /// Declared `Px`, so the resolve step scales it to the raster in play and
-    /// [`ResolvedStack::rescale_spatial`](crate::fx::params::ResolvedStack::
-    /// rescale_spatial) moves it again if the stack is reused at another size.
-    /// The old arm scaled the *resolved offsets* by hand; declaring the unit
-    /// does it one multiply earlier.
     #[slider(
         min = 0.0,
         max = 400.0,
@@ -227,10 +225,7 @@ pub struct Shake {
     )]
     pub rotation: f32,
 
-    /// × the master Frequency, for the twist alone. The twist used to
-    /// be the one axis with an amount but no rate of its own, so a slow drift
-    /// with a fast shudder in it — the handheld look — could not be dialled:
-    /// raising the master Frequency sped the twist up with everything else.
+    /// × the master Frequency, for the twist alone.
     /// Defaults to 1, which multiplies the noise base by exactly one and so
     /// leaves every shake made before this row bit-for-bit itself.
     #[slider(
@@ -478,6 +473,17 @@ pub struct Shake {
     )]
     pub mb_samples: f32,
 
+    #[slider(
+        label = "Even spacing",
+        min = 0.0,
+        max = 100.0,
+        default = 100.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub mb_even: f32,
+
     /// A steady zoom on top of the wobble, so the picture can be pushed in
     /// far enough that the edges it reveals never show. 100 is natural size.
     #[slider(
@@ -491,10 +497,10 @@ pub struct Shake {
     pub scale: f32,
 
     /// How the resample treats the border the wobble reveals (P3).
-    /// Default Mirror repeat (owner, 2026-07-19; was Edge repeat): the reflected border
-    /// reads more naturally under the shake's own motion blur than a smeared
-    /// repeat edge. What the kernel reads is [`Shake::DERIVED_EDGE`], not this
-    /// row: a project saved before FX-11 carries an `auto_scale` bool instead.
+    /// Default Mirror repeat: the reflected border reads more naturally under
+    /// the shake's own motion blur than a smeared repeat edge. What the kernel
+    /// reads is [`Shake::DERIVED_EDGE`], not this row: a project saved before
+    /// FX-11 carries an `auto_scale` bool instead.
     #[choice(label = "Edges", options = *crate::fx::builtins::EDGE_OPTIONS, default = 2)]
     pub edge: u32,
 
@@ -625,14 +631,24 @@ impl Shaken {
 
     /// A Crop as whole pixels of a `w`×`h` frame: the first column and row
     /// kept and one past the last. Never empty.
-    pub fn crop_px(crop: [f32; 4], w: u32, h: u32) -> [u32; 4] {
-        let cut = |v: f32, n: u32| ((v * n as f32).round() as u32).min(n.saturating_sub(1));
-        let (x0, y0) = (cut(crop[0], w), cut(crop[1], h));
+    pub fn crop_px(crop: [f32; 4], p: Params<'_>, w: u32, h: u32) -> [u32; 4] {
+        let (wf, hf) = (w as f32, h as f32);
+        let [x, y, fw, fh] = crate::fx::schema::frame_rect(p).unwrap_or([0.0, 0.0, wf, hf]);
+        let cut = |v: f32, before: f32, size: f32, n: u32| {
+            if v > 0.0 {
+                ((before + v * size).round() as u32).min(n.saturating_sub(1))
+            } else {
+                0
+            }
+        };
+        let (x0, y0) = (cut(crop[0], x, fw, w), cut(crop[1], y, fh, h));
         [
             x0,
             y0,
-            w.saturating_sub(cut(crop[2], w)).max(x0 + 1),
-            h.saturating_sub(cut(crop[3], h)).max(y0 + 1),
+            w.saturating_sub(cut(crop[2], wf - x - fw, fw, w))
+                .max(x0 + 1),
+            h.saturating_sub(cut(crop[3], hf - y - fh, fh, h))
+                .max(y0 + 1),
         ]
     }
 }
@@ -667,8 +683,7 @@ impl Shake {
     ///
     /// The motion-blur set is read by *presence*: [`ShakeDef::resolve_derived`]
     /// pushes the first Samples of it only when the toggle is on and the
-    /// shutter is non-zero, which is the one place that decision is taken (the
-    /// old arm took it in `f64`, on the stored value, and it still does).
+    /// shutter is non-zero, which is the one place that decision is taken.
     /// The set runs from the front and stops at the first id the resolver did
     /// not push, so a plain shake reads one absent id and no more.
     pub fn derived_of(p: Params<'_>) -> ShakeDerived {
@@ -700,10 +715,7 @@ impl Shake {
     /// from the pieces: `amp_px · axis amount · noise` for the offsets, `rotation
     /// amount · noise` for the twist, `1 + z · noise` for the zoom — the same
     /// association and the same `f64 → f32` cast points, so an untouched shake
-    /// is bit-for-bit itself. `amplitude` arrives already converted from
-    /// % diagonal by the resolve step, so this only floors it, as the old arm
-    /// floored the same product. Both render paths read this one method, so the
-    /// CPU reference and the WGSL kernel cannot drift apart.
+    /// is bit-for-bit itself.
     pub fn packed(self, d: ShakeDerived) -> Shaken {
         let amp_px = self.amplitude.max(0.0);
         let x_amp = self.x_amp.max(0.0);
@@ -769,7 +781,7 @@ pub fn migrate(e: &mut EffectInstance, wired: &dyn Fn(&str) -> bool) {
     let rows = |e: &mut EffectInstance, ids: &[&str], k: f64| {
         for p in &mut e.params {
             if let (true, EffectValue::Float(prop)) = (ids.contains(&p.id.as_str()), &mut p.value) {
-                scale_property(prop, k);
+                prop.animation.scale_values(k);
             }
         }
     };
@@ -809,7 +821,7 @@ pub fn migrate(e: &mut EffectInstance, wired: &dyn Fn(&str) -> bool) {
         Some(EffectValue::Float(p)) if !wired(id) => match &p.animation {
             Animation::Static(v) => v * k <= max,
             Animation::Keyframed(keys) => keys.iter().all(|key| key.value * k <= max),
-            Animation::Expression(_) => false,
+            Animation::Expression(_) | Animation::Layered(_) => false,
         },
         _ => false,
     };
@@ -830,6 +842,7 @@ impl EffectDef for ShakeDef {
         use crate::fx::presets::PresetValue::{Bool, Keys};
         &[crate::fx::presets::EffectPreset {
             name: "Hit",
+            scope: None,
             values: &[
                 ("amplitude", Keys(&[(0.0, 0.0), (0.08, 60.0), (0.5, 0.0)])),
                 ("motion_blur", Bool(true)),
@@ -837,13 +850,11 @@ impl EffectDef for ShakeDef {
         }]
     }
 
-    /// The noise, and the two legacy folds — the whole of what the old resolve
-    /// arm did beyond reading its rows, moved unchanged.
+    /// The noise, and the two legacy folds.
     ///
     /// Everything here that feeds the noise stays `f64` to the last step: layer
-    /// time, the master frequency and the per-axis multipliers, exactly as the
-    /// arm had them. Only the sample itself narrows to `f32`, at the point
-    /// [`ShakeWobble::at`](crate::fx::maths::ShakeWobble::at) narrowed it.
+    /// time, the master frequency and the per-axis multipliers. Only the sample
+    /// itself narrows to `f32`.
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         resolve::derived(cx, push);
     }
@@ -881,7 +892,7 @@ impl EffectDef for ShakeDef {
                     let (m, o, _opacity) = transform_op(anchor, position, scale, rot, NO_SKEW, 1.0);
                     *op = (m, o, Shaken::tap_channels(i, count, split));
                 }
-                let crop = Shaken::crop_px(crop, w, h);
+                let crop = Shaken::crop_px(crop, p, w, h);
                 cpu::transform_average(rgba, w, h, &ops[..count], edge, crop, mix);
             }
         }

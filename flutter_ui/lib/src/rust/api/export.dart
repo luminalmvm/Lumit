@@ -5,13 +5,16 @@
 
 import '../api.dart';
 import '../frb_generated.dart';
+import 'composition.dart';
+import 'export/finished.dart';
+import 'export/session.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
 part 'export.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `reply_error`, `reply_ok`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// What one output format can and cannot carry. The dialogue asks this
 /// of every format key it offers and disables what the answer refuses.
@@ -38,29 +41,21 @@ BridgeCrop exportCropFor(
     BridgeLib.instance.api.crateApiExportExportCropFor(
         spec: spec, compWidth: compWidth, compHeight: compHeight);
 
-/// The video bitrate this spec runs with, in bits per second, for a frame of
-/// `width` × `height` at `fps` — the typed number, or the one *Auto* works out.
-/// Zero when the format has no bitrate to choose or the encoder is choosing its
-/// own quality, which is when the footer offers no size estimate.
-int exportResolvedBitrate(
-        {required BridgeExportSpec spec,
-        required int width,
-        required int height,
-        required double fps}) =>
-    BridgeLib.instance.api.crateApiExportExportResolvedBitrate(
-        spec: spec, width: width, height: height, fps: fps);
+/// Every preset the list shows, group by group, with sizes worked out for
+/// `comp`. `used` is the preset in force already, which is always in it.
+List<BridgeExportPresetEntry> exportPresetList(
+        {CompositionReference? comp, String? used}) =>
+    BridgeLib.instance.api
+        .crateApiExportExportPresetList(comp: comp, used: used);
 
-/// Every preset the dialogue's list shows — the read-only built-ins first, then
-/// the user's own in the order they were saved.
-List<BridgeExportPresetEntry> exportPresetList() =>
-    BridgeLib.instance.api.crateApiExportExportPresetList();
+/// The settings behind a preset name, worked out for `comp`, if there are any.
+BridgeExportSpec? exportPresetGet(
+        {required String name, required CompositionReference comp}) =>
+    BridgeLib.instance.api
+        .crateApiExportExportPresetGet(name: name, comp: comp);
 
-/// The settings behind a preset name, or `None` when there is no such preset.
-BridgeExportSpec? exportPresetGet({required String name}) =>
-    BridgeLib.instance.api.crateApiExportExportPresetGet(name: name);
-
-/// Save the current settings under `name`, replacing a preset of that name in
-/// its own row. A built-in's name is refused rather than shadowed.
+/// Save the current settings under `name`, replacing a preset of one's own of
+/// that name. A new one cannot take the name of a built-in on offer.
 void exportPresetSave({required String name, required BridgeExportSpec spec}) =>
     BridgeLib.instance.api
         .crateApiExportExportPresetSave(name: name, spec: spec);
@@ -80,16 +75,14 @@ BridgeExportDefaults exportDefaultsGet() =>
 void exportDefaultsSet({required BridgeExportDefaults defaults}) =>
     BridgeLib.instance.api.crateApiExportExportDefaultsSet(defaults: defaults);
 
-/// What a delivery preset stamps into the dialogue, and what to call the file.
-///
-/// A blank `preset` gives the custom defaults. `template` drives the
+/// What to call a file made with `preset`. `template` drives the
 /// `{comp}`/`{preset}`/`{date}` substitution; blank yields the preset's
 /// own suggested name.
-BridgeExportPreset exportPreset(
+String exportDefaultName(
         {required String preset,
         required String compName,
         required String template}) =>
-    BridgeLib.instance.api.crateApiExportExportPreset(
+    BridgeLib.instance.api.crateApiExportExportDefaultName(
         preset: preset, compName: compName, template: template);
 
 /// How the running export is getting on. Safe to call on the interface's own
@@ -101,6 +94,12 @@ BridgeExportState exportPoll() =>
 /// reports `Failed` with "cancelled" — a cancelled export leaves no half-file
 /// pretending to be a finished one.
 void exportCancel() => BridgeLib.instance.api.crateApiExportExportCancel();
+
+Future<bool> exportQueueRestore() =>
+    BridgeLib.instance.api.crateApiExportExportQueueRestore();
+
+Future<bool> exportQueueFlush() =>
+    BridgeLib.instance.api.crateApiExportExportQueueFlush();
 
 /// Every item in the queue, oldest first.
 ///
@@ -137,6 +136,9 @@ void exportQueuePause({required int id, required bool paused}) =>
     BridgeLib.instance.api
         .crateApiExportExportQueuePause(id: id, paused: paused);
 
+Future<Uint8List?> exportQueueStill({required int id}) =>
+    BridgeLib.instance.api.crateApiExportExportQueueStill(id: id);
+
 /// Move one waiting item to `index` in the queue — the drag the queue window's
 /// list offers, so the order work runs in is the order it is looked at in.
 ///
@@ -167,16 +169,21 @@ void exportQueueUpdate(
         .crateApiExportExportQueueUpdate(id: id, spec: spec, path: path);
 
 /// Whether an export in format `codec` to `path` would write over a file
-/// already there, or over one still waiting in the queue. For an image
-/// sequence the file asked about is frame one. The caption files `captions`
-/// writes beside it count too, and so do the files `also` writes.
+/// already there, or over one still waiting in the queue but for `except`. For
+/// an image sequence the file asked about is frame one. The caption files
+/// `captions` writes beside it count too, and so do the files `also` writes.
 bool exportPathTaken(
         {required String path,
         required String codec,
         required BridgeCaptionsOut captions,
-        required List<BridgeExportAlso> also}) =>
+        required List<BridgeExportAlso> also,
+        int? except}) =>
     BridgeLib.instance.api.crateApiExportExportPathTaken(
-        path: path, codec: codec, captions: captions, also: also);
+        path: path,
+        codec: codec,
+        captions: captions,
+        also: also,
+        except: except);
 
 /// Queue an item that has run, or failed, again exactly as it was: the same
 /// snapshot, and for a row of a graphics template the same row. Answers the
@@ -255,19 +262,19 @@ class BridgeCrop {
           height == other.height;
 }
 
-/// One more file an export writes beside its own: its format key, and what
-/// is added to the chosen file's name before its extension.
 class BridgeExportAlso {
   final String codec;
   final String suffix;
+  final BridgeExportSpec? spec;
 
   const BridgeExportAlso({
     required this.codec,
     required this.suffix,
+    this.spec,
   });
 
   @override
-  int get hashCode => codec.hashCode ^ suffix.hashCode;
+  int get hashCode => codec.hashCode ^ suffix.hashCode ^ spec.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -275,7 +282,8 @@ class BridgeExportAlso {
       other is BridgeExportAlso &&
           runtimeType == other.runtimeType &&
           codec == other.codec &&
-          suffix == other.suffix;
+          suffix == other.suffix &&
+          spec == other.spec;
 }
 
 /// What the export dialogue opens on when nothing else has been said —
@@ -286,11 +294,12 @@ class BridgeExportAlso {
 /// said", so a store that has never been written asks for exactly the export
 /// Lumit has always opened on.
 class BridgeExportDefaults {
-  /// A preset name from the store, or empty for the dialogue's own choice.
+  /// A preset name from the store, or empty for what was last used.
   final String preset;
 
-  /// The output format key, or empty for the preset's own.
-  final String codec;
+  /// The default is settings of somebody's own rather than a preset. Handed
+  /// back set, it is left as it is.
+  final bool changed;
 
   /// The filename pattern in the tokens the exporter already substitutes —
   /// `{comp}`, `{preset}`, `{date}`. Empty gives each preset's own
@@ -308,7 +317,7 @@ class BridgeExportDefaults {
 
   const BridgeExportDefaults({
     required this.preset,
-    required this.codec,
+    required this.changed,
     required this.filenameTemplate,
     required this.destination,
     required this.folder,
@@ -320,7 +329,7 @@ class BridgeExportDefaults {
   @override
   int get hashCode =>
       preset.hashCode ^
-      codec.hashCode ^
+      changed.hashCode ^
       filenameTemplate.hashCode ^
       destination.hashCode ^
       folder.hashCode;
@@ -331,7 +340,7 @@ class BridgeExportDefaults {
       other is BridgeExportDefaults &&
           runtimeType == other.runtimeType &&
           preset == other.preset &&
-          codec == other.codec &&
+          changed == other.changed &&
           filenameTemplate == other.filenameTemplate &&
           destination == other.destination &&
           folder == other.folder;
@@ -363,64 +372,40 @@ class BridgeExportLoudness {
           truePeakDb == other.truePeakDb;
 }
 
-/// What a delivery preset fills the export dialogue with.
-class BridgeExportPreset {
-  final String codec;
+/// One row of the preset list.
+class BridgeExportPresetEntry {
+  final String name;
+  final BridgePresetGroup group;
 
-  /// Zero means "the composition's own size".
+  /// The format, where the name does not say it.
+  final String note;
+
+  /// The size it comes out at, zero where the name says it or it is the
+  /// composition's own.
   final int width;
   final int height;
+  final bool soundOnly;
+  final bool silent;
 
-  /// Zero means the encoder's own default.
-  final int bitrateMbps;
-
-  /// The file name to suggest in the picker.
-  final String defaultName;
-
-  const BridgeExportPreset({
-    required this.codec,
+  const BridgeExportPresetEntry({
+    required this.name,
+    required this.group,
+    required this.note,
     required this.width,
     required this.height,
-    required this.bitrateMbps,
-    required this.defaultName,
+    required this.soundOnly,
+    required this.silent,
   });
 
   @override
   int get hashCode =>
-      codec.hashCode ^
+      name.hashCode ^
+      group.hashCode ^
+      note.hashCode ^
       width.hashCode ^
       height.hashCode ^
-      bitrateMbps.hashCode ^
-      defaultName.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeExportPreset &&
-          runtimeType == other.runtimeType &&
-          codec == other.codec &&
-          width == other.width &&
-          height == other.height &&
-          bitrateMbps == other.bitrateMbps &&
-          defaultName == other.defaultName;
-}
-
-/// One row of the preset list: its name, and whether it is one of the
-/// read-only built-ins.
-class BridgeExportPresetEntry {
-  final String name;
-  final bool readOnly;
-
-  const BridgeExportPresetEntry({
-    required this.name,
-    required this.readOnly,
-  });
-
-  static Future<BridgeExportPresetEntry> default_() =>
-      BridgeLib.instance.api.crateApiExportBridgeExportPresetEntryDefault();
-
-  @override
-  int get hashCode => name.hashCode ^ readOnly.hashCode;
+      soundOnly.hashCode ^
+      silent.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -428,7 +413,12 @@ class BridgeExportPresetEntry {
       other is BridgeExportPresetEntry &&
           runtimeType == other.runtimeType &&
           name == other.name &&
-          readOnly == other.readOnly;
+          group == other.group &&
+          note == other.note &&
+          width == other.width &&
+          height == other.height &&
+          soundOnly == other.soundOnly &&
+          silent == other.silent;
 }
 
 /// One item in the export queue.
@@ -437,12 +427,18 @@ class BridgeExportPresetEntry {
 /// was snapshotted then (docs/06 §7.1), and so was the comp's name. Editing the
 /// composition afterwards changes nothing about a queued export.
 class BridgeExportQueueItem {
+  final bool armed;
+  final BridgeExportActivity? activity;
+  final BridgeExportStopped? stopped;
+  final BridgeExportFault? fault;
+  final bool held;
   final int id;
 
   /// The run of a graphics template's rows this item was queued with, and
   /// the template's name. The queue folds a run under one heading.
   final int? group;
   final String groupName;
+  final bool byScript;
 
   /// The composition it was made from. It may have been deleted since.
   final UuidValue comp;
@@ -472,11 +468,18 @@ class BridgeExportQueueItem {
 
   /// The files written beside `path`, in full.
   final List<String> also;
+  final BridgeExportFacts facts;
 
   const BridgeExportQueueItem({
+    this.armed = false,
+    this.activity,
+    this.stopped,
+    this.fault,
+    this.held = false,
     required this.id,
     this.group,
     required this.groupName,
+    required this.byScript,
     required this.comp,
     required this.compName,
     required this.path,
@@ -489,13 +492,20 @@ class BridgeExportQueueItem {
     required this.state,
     required this.job,
     required this.also,
+    required this.facts,
   });
 
   @override
   int get hashCode =>
+      armed.hashCode ^
+      activity.hashCode ^
+      stopped.hashCode ^
+      fault.hashCode ^
+      held.hashCode ^
       id.hashCode ^
       group.hashCode ^
       groupName.hashCode ^
+      byScript.hashCode ^
       comp.hashCode ^
       compName.hashCode ^
       path.hashCode ^
@@ -507,16 +517,23 @@ class BridgeExportQueueItem {
       fps.hashCode ^
       state.hashCode ^
       job.hashCode ^
-      also.hashCode;
+      also.hashCode ^
+      facts.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeExportQueueItem &&
           runtimeType == other.runtimeType &&
+          armed == other.armed &&
+          activity == other.activity &&
+          stopped == other.stopped &&
+          fault == other.fault &&
+          held == other.held &&
           id == other.id &&
           group == other.group &&
           groupName == other.groupName &&
+          byScript == other.byScript &&
           comp == other.comp &&
           compName == other.compName &&
           path == other.path &&
@@ -528,7 +545,8 @@ class BridgeExportQueueItem {
           fps == other.fps &&
           state == other.state &&
           job == other.job &&
-          also == other.also;
+          also == other.also &&
+          facts == other.facts;
 }
 
 @freezed
@@ -567,9 +585,7 @@ sealed class BridgeExportQueueState with _$BridgeExportQueueState {
 ///
 /// `width`/`height` of zero mean "the composition's own size", which is what the
 /// dialogue shows until somebody types over it. `bitrate_mbps` of zero means the
-/// encoder's own default — a quality nobody chose is better than a number this
-/// layer invented — and is a *different answer* from `bitrate_auto`, which works
-/// a delivery-quality rate out from the frame and the rate.
+/// encoder's own default, a *different answer* from `bitrate_auto`.
 class BridgeExportSpec {
   /// A preset name from the store, or empty for a custom export.
   final String preset;
@@ -579,12 +595,11 @@ class BridgeExportSpec {
   final String codec;
   final int width;
   final int height;
-  final int bitrateMbps;
+  final double bitrateMbps;
 
-  /// The VBR peak in Mb/s; zero takes the customary 1.5× of the target. A
-  /// preset carries its own peak, which is why this crosses rather than being
-  /// worked out from the target on the way over.
-  final int peakMbps;
+  /// The VBR peak in Mb/s; zero takes the customary 1.5× of the target.
+  final double peakMbps;
+  final int maxBytes;
 
   /// Work the bitrate out from the frame and the rate. Overrides
   /// `bitrate_mbps`; a blank field (zero) with this off means the encoder
@@ -595,8 +610,8 @@ class BridgeExportSpec {
   /// `peak_mbps` (VBR).
   final bool constantBitrate;
 
-  /// Output frame rate; zero means the composition's own. A different rate
-  /// resamples by nearest comp frame over the same wall-clock span.
+  /// Output frame rate; zero means the composition's own. At a different rate
+  /// each frame is drawn at its own time over the same wall-clock span.
   final double fps;
 
   /// Export range start, in comp frames. Negative means the default — the
@@ -615,11 +630,11 @@ class BridgeExportSpec {
   /// it writes the file Lumit has always written.
   final int audioRate;
 
-  /// Bits a sound sample: 16 or 24. Anything below 24 reads as
+  /// Bits a sound sample: 16, 24, or 32 for float. Anything below 24 reads as
   /// sixteen, which is what an unset field has always meant. A format whose
   /// sound cannot carry the choice (AAC stores coefficients, not samples) is
   /// refused rather than handed the identical file either way —
-  /// [`BridgeFormatCaps::audio_24_bit`] is the row that says which.
+  /// [`BridgeFormatCaps::audio_depths`] is the row that says which.
   final int audioDepth;
 
   /// Channels in the written sound: `1` folds the composition's stereo mix
@@ -647,10 +662,7 @@ class BridgeExportSpec {
   /// container cannot *state* is refused too, rather than written unlabelled.
   final String colourSpace;
 
-  /// The filter a resized frame is resampled with: `high` for
-  /// Lanczos-3, anything else — blank included — for the bilinear default
-  /// every Lumit export has always used. Blank rather than `fast` as the
-  /// unset value, so a caller that never sets it cannot change a byte.
+  /// `high` for Lanczos-3, anything else for bilinear.
   final String resample;
 
   /// Pixels taken off each edge, at composition size.
@@ -658,6 +670,7 @@ class BridgeExportSpec {
   final int cropLeft;
   final int cropBottom;
   final int cropRight;
+  final bool fill;
 
   /// Take the crop from the Viewer's region of interest instead.
   final bool useRegionOfInterest;
@@ -673,9 +686,6 @@ class BridgeExportSpec {
   /// The preview-resolution divisor the export renders at: 1 = Full, 2 =
   /// Half, 3 = Third, 4 = Quarter (docs/01 §5).
   final int qualityDivisor;
-
-  /// Read frames already banked in the disk cache (nothing is ever written).
-  final bool diskCacheReadOnly;
 
   /// Run each layer's effect stack.
   final bool effects;
@@ -731,8 +741,7 @@ class BridgeExportSpec {
   /// Each top-level bus also written to a file of its own beside this one.
   final bool stems;
 
-  /// Other files written beside this one from the same frames, at most
-  /// three: each a video or still format and a suffix for its name.
+  /// Other files written beside this one from the same frames.
   final List<BridgeExportAlso> also;
 
   const BridgeExportSpec({
@@ -742,6 +751,7 @@ class BridgeExportSpec {
     required this.height,
     required this.bitrateMbps,
     required this.peakMbps,
+    this.maxBytes = 0,
     required this.bitrateAuto,
     required this.constantBitrate,
     required this.fps,
@@ -756,16 +766,16 @@ class BridgeExportSpec {
     required this.alphaChannel,
     required this.straightAlpha,
     required this.colourSpace,
-    this.resample = r"",
+    this.resample = r"high",
     required this.cropTop,
     required this.cropLeft,
     required this.cropBottom,
     required this.cropRight,
+    this.fill = false,
     required this.useRegionOfInterest,
     required this.region,
     required this.metadata,
     required this.qualityDivisor,
-    required this.diskCacheReadOnly,
     required this.effects,
     required this.honourSolo,
     this.renderGuides = false,
@@ -796,6 +806,7 @@ class BridgeExportSpec {
       height.hashCode ^
       bitrateMbps.hashCode ^
       peakMbps.hashCode ^
+      maxBytes.hashCode ^
       bitrateAuto.hashCode ^
       constantBitrate.hashCode ^
       fps.hashCode ^
@@ -815,11 +826,11 @@ class BridgeExportSpec {
       cropLeft.hashCode ^
       cropBottom.hashCode ^
       cropRight.hashCode ^
+      fill.hashCode ^
       useRegionOfInterest.hashCode ^
       region.hashCode ^
       metadata.hashCode ^
       qualityDivisor.hashCode ^
-      diskCacheReadOnly.hashCode ^
       effects.hashCode ^
       honourSolo.hashCode ^
       renderGuides.hashCode ^
@@ -847,6 +858,7 @@ class BridgeExportSpec {
           height == other.height &&
           bitrateMbps == other.bitrateMbps &&
           peakMbps == other.peakMbps &&
+          maxBytes == other.maxBytes &&
           bitrateAuto == other.bitrateAuto &&
           constantBitrate == other.constantBitrate &&
           fps == other.fps &&
@@ -866,11 +878,11 @@ class BridgeExportSpec {
           cropLeft == other.cropLeft &&
           cropBottom == other.cropBottom &&
           cropRight == other.cropRight &&
+          fill == other.fill &&
           useRegionOfInterest == other.useRegionOfInterest &&
           region == other.region &&
           metadata == other.metadata &&
           qualityDivisor == other.qualityDivisor &&
-          diskCacheReadOnly == other.diskCacheReadOnly &&
           effects == other.effects &&
           honourSolo == other.honourSolo &&
           renderGuides == other.renderGuides &&
@@ -932,6 +944,7 @@ class BridgeFormatCaps {
   /// The choice of premultiplied or straight alpha means something. False
   /// for a GIF, whose kept pixels are always straight.
   final bool alphaMode;
+  final bool straightAlpha;
 
   /// Dither, palette and plays apply, which only a GIF has.
   final bool gif;
@@ -947,16 +960,12 @@ class BridgeFormatCaps {
   /// what it is.
   final bool audioBitRate;
 
-  /// This format's sound can be written twenty-four bits a sample as well as
-  /// sixteen — true for uncompressed PCM, false for AAC and for
+  /// The sample widths this format's sound can be written at, as the
+  /// numbers `BridgeExportSpec::audio_depth` carries: 16 and 24 for PCM
+  /// beside a picture, 32 too for a WAV, only 16 for AAC, and empty for
   /// every format with no sound at all.
-  ///
-  /// A flag rather than a list, because the engine's list is
-  /// `AudioDepth::ALL` and has exactly two members. ponytail: if a third
-  /// sample width ever exists this becomes a `Vec<u32>` mirroring `depths`;
-  /// `the_caps_row_says_what_the_engine_says` fails the moment it would need
-  /// to.
-  final bool audio24Bit;
+  final Uint32List audioDepths;
+  final Uint32List audioRates;
 
   /// The container holds metadata.
   final bool metadata;
@@ -978,21 +987,25 @@ class BridgeFormatCaps {
 
   /// Can carry captions inside the file as subtitles.
   final bool subtitles;
+  final bool anySize;
 
   const BridgeFormatCaps({
     required this.video,
     required this.audio,
     required this.alpha,
     this.alphaMode = false,
+    this.straightAlpha = true,
     this.gif = false,
     required this.depths,
     required this.bitRate,
     required this.audioBitRate,
-    this.audio24Bit = false,
+    required this.audioDepths,
+    required this.audioRates,
     required this.metadata,
     this.colourSpaces = const [],
     this.maxFps = 0,
     this.subtitles = false,
+    this.anySize = false,
   });
 
   static Future<BridgeFormatCaps> default_() =>
@@ -1004,15 +1017,18 @@ class BridgeFormatCaps {
       audio.hashCode ^
       alpha.hashCode ^
       alphaMode.hashCode ^
+      straightAlpha.hashCode ^
       gif.hashCode ^
       depths.hashCode ^
       bitRate.hashCode ^
       audioBitRate.hashCode ^
-      audio24Bit.hashCode ^
+      audioDepths.hashCode ^
+      audioRates.hashCode ^
       metadata.hashCode ^
       colourSpaces.hashCode ^
       maxFps.hashCode ^
-      subtitles.hashCode;
+      subtitles.hashCode ^
+      anySize.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1023,15 +1039,18 @@ class BridgeFormatCaps {
           audio == other.audio &&
           alpha == other.alpha &&
           alphaMode == other.alphaMode &&
+          straightAlpha == other.straightAlpha &&
           gif == other.gif &&
           depths == other.depths &&
           bitRate == other.bitRate &&
           audioBitRate == other.audioBitRate &&
-          audio24Bit == other.audio24Bit &&
+          audioDepths == other.audioDepths &&
+          audioRates == other.audioRates &&
           metadata == other.metadata &&
           colourSpaces == other.colourSpaces &&
           maxFps == other.maxFps &&
-          subtitles == other.subtitles;
+          subtitles == other.subtitles &&
+          anySize == other.anySize;
 }
 
 /// One key/value pair written into the container.
@@ -1059,4 +1078,15 @@ class BridgeMetadataField {
           runtimeType == other.runtimeType &&
           key == other.key &&
           value == other.value;
+}
+
+/// The heading a preset is listed under, in the order they are listed.
+/// `Older` is a name Lumit no longer offers that is still in use.
+enum BridgePresetGroup {
+  own,
+  older,
+  edit,
+  post,
+  live,
+  ;
 }

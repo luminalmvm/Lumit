@@ -8,7 +8,7 @@ use crate::bulk::{self, Footage, Held, Limits, Wanted};
 use crate::host::VERSION;
 use crate::kept::{Finding, Kept, Pair};
 use crate::local::{carry, place, sane, sane_document, settle};
-use crate::wire::{self, decode, encode, Message, Names, Out, Receiver, Sender};
+use crate::wire::{self, decode, encode, Message, Names, Out, Receiver, Sender, Waiting};
 use crate::{
     dialled, invite::Invite, invite::MAX_ADDRESSES, room, Ending, Event, Events, Person, Presence,
     ShareError, CLOUD_RELAY,
@@ -22,7 +22,7 @@ use parking_lot::Mutex;
 use std::net::{Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{sync_channel, SyncSender};
+use std::sync::mpsc::sync_channel;
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
@@ -31,12 +31,13 @@ use uuid::Uuid;
 pub(crate) const LONGEST_WAIT: u64 = 15;
 
 struct Connected {
-    sender: Sender,
+    sender: Waiting,
     receiver: Receiver,
     socket: TcpStream,
     you: u32,
     /// The last of this guest's edits the host took before, or 0.
     heard: u64,
+    refused: Vec<u64>,
     people: Vec<Person>,
 }
 
@@ -140,14 +141,13 @@ pub(crate) fn left(
     let doubted = finding.online.as_ref().map_or(0, |kept| kept.sent.len());
     let (mut nth, mut whole) = (0, since.len() >= doubted);
     // Landed, as each was on the copy when it was closed. One that does not
-    // land follows a line the file lost, and is left out of the merge too.
-    since.retain_mut(|(op, was)| {
+    // land is left for the merge, which says so.
+    for (op, was) in &mut since {
         place(op, file, root);
         let lands = land(&mut document, op, Some(was)).is_ok();
         whole &= lands || nth >= doubted;
         nth += 1;
-        lands
-    });
+    }
     if let Some(kept) = finding.online.as_mut().filter(|_| !whole) {
         kept.sent.clear();
     }
@@ -245,25 +245,33 @@ fn connect(seat: &Seat) -> Result<(Connected, Document), ShareError> {
         name: seat.name.clone(),
         token: seat.token,
     };
-    sender.send(&encode(&hello, &seat.names)?)?;
-    let welcome = receiver.recv(wire::DOCUMENT_LIMIT)?;
+    sender.send(encode(&hello, &seat.names)?.wire())?;
+    let sender = Waiting::new(sender, &seat.names)?;
+    receiver.patience(wire::QUIET);
+    let welcome = receiver.read(wire::DOCUMENT_LIMIT);
+    let welcome = welcome.map_err(|e| match e {
+        ShareError::TooLarge { .. } => ShareError::Unsafe,
+        e => e,
+    })?;
     match decode(&welcome, &seat.names, seat.root.as_deref())? {
         Message::Welcome {
             you,
             heard,
+            refused,
             document,
             people,
         } => {
             if !sane_document(&document) {
                 return Err(ShareError::Unsafe);
             }
-            receiver.patience(wire::QUIET);
+            let people = Person::tidied(people);
             let connected = Connected {
                 sender,
                 receiver,
                 socket,
                 you,
                 heard,
+                refused,
                 people,
             };
             Ok((connected, *document))
@@ -316,7 +324,8 @@ struct Inner {
     stop: AtomicBool,
     hurry: AtomicBool,
     me: AtomicU32,
-    link: Mutex<Option<(SyncSender<Out>, TcpStream)>>,
+    link: Mutex<Option<(wire::Queue, TcpStream)>>,
+    too_large: Mutex<Vec<u64>>,
     presence: Mutex<Option<Presence>>,
     people: Mutex<Vec<Person>>,
     /// Edits held back by a merge, until the person chooses. Each is removed
@@ -349,6 +358,7 @@ impl Inner {
             hurry: AtomicBool::new(false),
             me: AtomicU32::new(0),
             link: Mutex::new(None),
+            too_large: Mutex::new(Vec::new()),
             presence: Mutex::new(None),
             people: Mutex::new(Vec::new()),
             conflicts: Mutex::new(Vec::new()),
@@ -650,7 +660,7 @@ impl Drop for Guest {
         // Said first, so a merge finishing this moment leaves what is kept.
         self.inner.stop.store(true, Ordering::Relaxed);
         let away = self.away();
-        self.inner.store.cast_adrift();
+        crate::kept::keep_lost(self.inner.store.cast_adrift());
         let held = !self.inner.conflicts.lock().is_empty();
         if away || held || self.inner.store.unanswered() > 0 {
             let discard = self.inner.discard.load(Ordering::Relaxed);
@@ -671,8 +681,12 @@ impl Inner {
         let (op, was) = (op.clone(), Box::new(was.clone()));
         let submit = Message::Submit { id, op, was };
         let mut link = self.link.lock();
-        let sent = encode(&submit, &self.seat.names)
-            .ok()
+        let bytes = encode(&submit, &self.seat.names).ok();
+        if bytes.as_ref().is_some_and(|b| !b.fits(wire::EDIT_LIMIT)) {
+            self.too_large.lock().push(id);
+            return;
+        }
+        let sent = bytes
             .zip(link.as_ref())
             .is_some_and(|(bytes, (out, _))| out.try_send(Out::Bytes(bytes)).is_ok());
         if !sent {
@@ -711,7 +725,7 @@ impl Inner {
                         token: self.seat.token,
                     };
                     let said = encode(&hello, &self.seat.names)
-                        .is_ok_and(|bytes| sender.send(&bytes).is_ok());
+                        .is_ok_and(|bytes| sender.send(bytes.wire()).is_ok());
                     if said {
                         hub.link(0, socket, sender, receiver);
                     }
@@ -770,12 +784,12 @@ impl Inner {
             bulk.stop();
         }
         self.hang_up();
-        self.store.unshare();
+        crate::local::unshare(&self.store);
     }
 
     fn finish(&self) {
         if !self.stop.load(Ordering::Relaxed) {
-            self.store.unshare();
+            crate::local::unshare(&self.store);
         }
     }
 
@@ -794,21 +808,24 @@ impl Inner {
     /// them is answered. The writer runs from here so the host hears from
     /// this guest all through a long merge. `None` when it would not start.
     fn link_up(self: &Arc<Self>, connected: Connected, room: usize) -> Option<Live> {
-        let (out, outbox) = sync_channel(wire::OUTBOX + room);
+        let (out, outbox) = wire::queue(wire::OUTBOX + room, usize::MAX);
         *self.link.lock() = Some((out, connected.socket));
+        self.too_large.lock().clear();
         self.me.store(connected.you, Ordering::Relaxed);
         self.people.lock().clone_from(&connected.people);
         let writing = self.clone();
-        let sender = connected.sender;
-        let spawned = thread::Builder::new()
-            .name("lumit-share-send".into())
-            .spawn(move || {
-                wire::write_loop(sender, &outbox, &writing.seat.names, || {
-                    let presence = writing.presence.lock().take()?;
-                    Some(Message::Presence { peer: 0, presence })
-                });
-            });
-        if spawned.is_err() {
+        let spawned = connected.sender.sender().and_then(|sender| {
+            thread::Builder::new()
+                .name("lumit-share-send".into())
+                .spawn(move || {
+                    wire::write_loop(sender, &outbox, &writing.seat.names, || {
+                        let presence = writing.presence.lock().take()?;
+                        Some(Message::Presence { peer: 0, presence })
+                    });
+                })
+                .ok()
+        });
+        if spawned.is_none() {
             self.hang_up();
             return None;
         }
@@ -833,7 +850,7 @@ impl Inner {
                     return;
                 }
             }
-            self.store.cast_adrift();
+            crate::kept::keep_lost(self.store.cast_adrift());
             self.alone();
             (self.events)(Event::Away);
             self.keep(false);
@@ -859,9 +876,10 @@ impl Inner {
                         wait = self.wait(wait);
                         continue;
                     }
-                    Ok((connected, mut document)) => {
+                    Ok((mut connected, mut document)) => {
                         // The way out before the merge, which sends through it.
                         let heard = connected.heard;
+                        let refused = std::mem::take(&mut connected.refused);
                         let room = self.store.unanswered();
                         let Some(live) = self.link_up(connected, room) else {
                             wait = self.wait(wait);
@@ -870,7 +888,8 @@ impl Inner {
                         let have = self.store.snapshot();
                         settle(&mut document, Some(&have), self.seat.root.as_deref());
                         self.keep(false);
-                        let (conflicts, refused, before) = self.store.rejoin(document, heard);
+                        let (conflicts, refused, before) =
+                            self.store.rejoin(document, heard, &refused);
                         {
                             // Merged, so there is nothing left to keep. Not
                             // if the project closed meanwhile: then nothing
@@ -944,73 +963,6 @@ impl Inner {
         }
         (seconds * 2).min(LONGEST_WAIT)
     }
-
-    /// Read from the host until the connection goes or the two documents are
-    /// found to have drifted apart, either of which is put right by finding
-    /// the host again. An ending when the host said this is over.
-    fn listen(&self, receiver: &mut Receiver) -> Option<Ending> {
-        let me = self.me.load(Ordering::Relaxed);
-        while !self.stop.load(Ordering::Relaxed) {
-            let Ok(bytes) = receiver.recv(wire::DOCUMENT_LIMIT) else {
-                break;
-            };
-            match decode(&bytes, &self.seat.names, self.seat.root.as_deref()) {
-                Ok(Message::Applied { peer, id, mut op }) => {
-                    if !sane(&op) {
-                        break;
-                    }
-                    place(&mut op, &self.store.snapshot(), self.seat.root.as_deref());
-                    // One of this guest's own comes back when the host
-                    // applied it differently from how it was sent.
-                    let applied = if peer == me {
-                        self.store.commit_answer(id, &op)
-                    } else {
-                        self.store.commit_remote(&op, None, RemoteTag { peer, id })
-                    };
-                    if applied.is_err() {
-                        break;
-                    }
-                }
-                Ok(Message::Accepted { id }) => {
-                    if !self.store.acknowledge(id) {
-                        break;
-                    }
-                }
-                Ok(Message::Rejected { id }) => {
-                    if self.store.reject(id).is_err() {
-                        break;
-                    }
-                }
-                Ok(Message::People(people)) => {
-                    self.people.lock().clone_from(&people);
-                    self.tell_people(people);
-                }
-                Ok(Message::Presence { peer, presence }) => {
-                    let people = {
-                        let mut people = self.people.lock();
-                        if let Some(person) = people.iter_mut().find(|p| p.id == peer) {
-                            person.presence = presence;
-                        }
-                        people.clone()
-                    };
-                    self.tell_people(people);
-                }
-                Ok(Message::Ping) => {}
-                Ok(Message::Holds { peer, items }) => {
-                    if let Some(bulk) = self.bulk.lock().clone() {
-                        bulk.holds(peer, items);
-                    }
-                }
-                Ok(Message::Note { from, body, .. }) => (self.events)(Event::Note { from, body }),
-                Ok(Message::Invite { key, link }) => {
-                    let mut invite = self.seat.invite.lock();
-                    (invite.key, invite.link) = (key, link);
-                }
-                Ok(Message::Closed) => return Some(Ending::Closed),
-                Ok(Message::Removed) => return Some(Ending::Removed),
-                _ => break,
-            }
-        }
-        None
-    }
 }
+
+mod listen;

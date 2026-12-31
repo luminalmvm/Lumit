@@ -39,8 +39,6 @@ use lumit_fx_macros::Effect;
     // Four points anywhere: the output pixel can come from anywhere in the input.
     roi = FullFrame,
     premultiplied = true,
-    // The matte scales the displacement, inside the kernel (the
-    // owner's rule for mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "scales the pull from the frame's own corners per pixel, read where the \
@@ -119,6 +117,12 @@ impl CornerPin {
         let ur = [self.upper_right_x, self.upper_right_y];
         let ll = [self.lower_left_x, self.lower_left_y];
         let lr = [self.lower_right_x, self.lower_right_y];
+        let off = cpu::CornerPinParams {
+            inv: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            active: false,
+            edge: self.edge.min(2),
+            mix: (self.mix / 100.0).clamp(0.0, 1.0),
+        };
         // Heckbert's unit-square → quad map, with (u, v) = (0,0) at UL, (1,0) at
         // UR, (1,1) at LR and (0,1) at LL.
         let d1 = [ur[0] - lr[0], ur[1] - lr[1]];
@@ -131,12 +135,7 @@ impl CornerPin {
         let (g, h) = if affine {
             (0.0, 0.0)
         } else if den.abs() < 1e-6 {
-            return cpu::CornerPinParams {
-                inv: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
-                active: false,
-                edge: self.edge.min(2),
-                mix: (self.mix / 100.0).clamp(0.0, 1.0),
-            };
+            return off;
         } else {
             (
                 (d3[0] * d2[1] - d3[1] * d2[0]) / den,
@@ -153,12 +152,7 @@ impl CornerPin {
         let mut inv = adjugate(m);
         let det = m[0][0] * inv[0][0] + m[0][1] * inv[1][0] + m[0][2] * inv[2][0];
         if !det.is_finite() || det.abs() < 1e-6 {
-            return cpu::CornerPinParams {
-                inv: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
-                active: false,
-                edge: self.edge.min(2),
-                mix: (self.mix / 100.0).clamp(0.0, 1.0),
-            };
+            return off;
         }
         // Sign-normalised so the horizon test in the kernel is a plain `w > 0`
         // on both paths, whichever way round the four points were dragged.
@@ -178,8 +172,7 @@ impl CornerPin {
         cpu::CornerPinParams {
             inv,
             active: true,
-            edge: self.edge.min(2),
-            mix: (self.mix / 100.0).clamp(0.0, 1.0),
+            ..off
         }
     }
 

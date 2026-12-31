@@ -126,13 +126,7 @@ impl Svg<'_> {
                 .collect();
             Value::sampled(&grid, samples, tol)
         };
-        let hex = |v: &[f64]| {
-            crate::colour::hex([
-                v.first().copied().unwrap_or(0.0),
-                v.get(1).copied().unwrap_or(0.0),
-                v.get(2).copied().unwrap_or(0.0),
-            ])
-        };
+        let hex = crate::colour::hex_of;
         let unit = |v: &[f64]| anim::num(v.first().copied().unwrap_or(1.0).clamp(0.0, 1.0), 4);
         let paint = |attr: &str, stroke: bool, tag: &mut String, animations: &mut String| {
             let colour = sampled(
@@ -177,7 +171,12 @@ impl Svg<'_> {
                 &[tolerance::PIXELS],
                 &px,
             );
-            tag.push_str(" stroke-linejoin=\"round\" stroke-linecap=\"round\"");
+            let ends = items.first().and_then(|i| i.stroke_ends.as_deref());
+            tag.push_str(&super::shapes::line_ends(ends));
+            if let Some(limit) = crate::lottie::shapes::mitre_limit(ends) {
+                let ratio = self.px(limit.value_at(0.0).max(1.0));
+                tag.push_str(&format!(" stroke-miterlimit=\"{ratio}\""));
+            }
         }
     }
 
@@ -239,12 +238,7 @@ impl Svg<'_> {
                         vec![arg("label", label)],
                     );
                 } else {
-                    self.report.left_out(
-                        place,
-                        "modifier_animated",
-                        format!("{label} is left out"),
-                        vec![arg("label", label)],
-                    );
+                    crate::ramp::left_out(&mut self.report, place, label);
                 }
             }
             baked

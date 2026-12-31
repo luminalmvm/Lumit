@@ -3,14 +3,20 @@
 //! light drawn as one instanced quad, added into a half-float picture, then
 //! that picture added to the layer.
 
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::OnceLock;
+
+use rayon::join;
 
 use crate::GpuContext;
 
 use super::blur::BlurParams;
 use super::gaussian::{LINES, TILE};
-use super::lens_blur::{bind_layout, scratch, Slot};
-use super::{work_texture, FxEngine};
+use super::lens_blur::{bind_layout, Slot};
+use super::lens_flare::detect::{DetectParams, DETECT_TILE, TILE_BYTES};
+use super::phys_draw::bind as entry;
+use super::{work_texture, work_texture_as, FxEngine};
 
 /// Floats in one instance, as `lumit_core::fx::flare::instances` packs it.
 /// This crate never depends on `lumit-core`, so the shape is restated.
@@ -20,9 +26,6 @@ pub const INSTANCE_FLOATS: usize = 36;
 /// many at most.
 pub const SPOT_SLOTS: usize = 16;
 
-/// Lens flare's detection tile side, as its WGSL has it.
-const DETECT_TILE: u32 = 16;
-
 #[derive(Debug, Clone, Copy)]
 pub struct SpotsOp {
     pub threshold: f32,
@@ -31,6 +34,8 @@ pub struct SpotsOp {
     pub colour: [f32; 3],
     /// The most a spot's light is worth.
     pub gain: f32,
+    /// Raster pixels per composition pixel.
+    pub px_scale: f32,
 }
 
 /// Hiding: each light is dimmed by how much of a disc round it this picture
@@ -116,11 +121,7 @@ pub(super) struct SpriteFlareFx {
     over: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     soft: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     lights: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
-    detect: (
-        wgpu::BindGroupLayout,
-        wgpu::ComputePipeline,
-        wgpu::ComputePipeline,
-    ),
+    detect: (wgpu::BindGroupLayout, [wgpu::ComputePipeline; 3]),
     textures: OnceLock<wgpu::Buffer>,
 }
 
@@ -129,8 +130,8 @@ pub(super) struct SpriteFlareFx {
 const LIGHT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 impl SpriteFlareFx {
-    fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-sprite-flare"),
             source: wgpu::ShaderSource::Wgsl(
                 super::at_depth(working, include_str!("../fx_sprite_flare.wgsl")).into(),
@@ -160,38 +161,41 @@ impl SpriteFlareFx {
             dst_factor: wgpu::BlendFactor::One,
             operation: wgpu::BlendOperation::Add,
         };
-        let draw = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("fx-sprite-flare-draw"),
-            layout: Some(&layout(&draw_bgl)),
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("sf_vs"),
-                buffers: &[],
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some("sf_fs"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: LIGHT_FORMAT,
-                    blend: Some(wgpu::BlendState {
-                        color: add,
-                        alpha: add,
-                    }),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: Default::default(),
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            // Never multisampled: draw order alone fixes the sum, so a frame
-            // adds up the same every time.
-            multisample: wgpu::MultisampleState::default(),
-            multiview: None,
-            cache: None,
-        });
+        let draw_layout = layout(&draw_bgl);
+        let draw = || {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("fx-sprite-flare-draw"),
+                layout: Some(&draw_layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("sf_vs"),
+                    buffers: &[],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("sf_fs"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: LIGHT_FORMAT,
+                        blend: Some(wgpu::BlendState {
+                            color: add,
+                            alpha: add,
+                        }),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: Default::default(),
+                depth_stencil: None,
+                // Never multisampled: draw order alone fixes the sum, so a frame
+                // adds up the same every time.
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+                cache: None,
+            })
+        };
         let compute = |bgl: &wgpu::BindGroupLayout, module: &wgpu::ShaderModule, entry: &str| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&layout(bgl)),
                 module,
@@ -213,15 +217,15 @@ impl SpriteFlareFx {
             ],
             c,
         );
-        let add_pipe = compute(&add_bgl, &module, "sf_add");
+        let add_pipe = || compute(&add_bgl, &module, "sf_add");
         let over_bgl = bind_layout(
             device,
             "fx-sprite-flare-over",
             &[(4, Slot::Tex), (15, Slot::Store(LIGHT_FORMAT))],
             c,
         );
-        let over_pipe = compute(&over_bgl, &module, "sf_over");
-        let soft_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let over_pipe = || compute(&over_bgl, &module, "sf_over");
+        let soft_module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-sprite-flare-soft"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../fx_blur.wgsl").into()),
         });
@@ -237,17 +241,19 @@ impl SpriteFlareFx {
             ],
             c,
         );
-        let soft_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("blur_pass"),
-            layout: Some(&layout(&soft_bgl)),
-            module: &soft_module,
-            entry_point: Some("blur_pass"),
-            compilation_options: wgpu::PipelineCompilationOptions {
-                zero_initialize_workgroup_memory: false,
-                ..Default::default()
-            },
-            cache: None,
-        });
+        let soft_pipe = || {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("blur_pass"),
+                layout: Some(&layout(&soft_bgl)),
+                module: &soft_module,
+                entry_point: Some("blur_pass"),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    zero_initialize_workgroup_memory: false,
+                    ..Default::default()
+                },
+                cache: None,
+            })
+        };
         let lights_bgl = bind_layout(
             device,
             "fx-sprite-flare-lights",
@@ -261,10 +267,10 @@ impl SpriteFlareFx {
             ],
             c,
         );
-        let lights_pipe = compute(&lights_bgl, &module, "sf_lights");
-        let detect_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let lights_pipe = || compute(&lights_bgl, &module, "sf_lights");
+        let detect_module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-sprite-flare-detect"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../fx_lens_flare_detect.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(super::lens_flare::DETECT_WGSL.into()),
         });
         let detect_bgl = bind_layout(
             device,
@@ -277,15 +283,26 @@ impl SpriteFlareFx {
             ],
             c,
         );
-        let tiles = compute(&detect_bgl, &detect_module, "detect_tiles");
-        let pick = compute(&detect_bgl, &detect_module, "detect_pick");
+        let tiles = || compute(&detect_bgl, &detect_module, "detect_tiles");
+        let count = || compute(&detect_bgl, &detect_module, "detect_count");
+        let pick = || compute(&detect_bgl, &detect_module, "detect_pick");
+        let ((draw, (add_pipe, over_pipe)), ((soft_pipe, lights_pipe), (tiles, (count, pick)))) =
+            join(
+                || join(draw, || join(add_pipe, over_pipe)),
+                || {
+                    join(
+                        || join(soft_pipe, lights_pipe),
+                        || join(tiles, || join(count, pick)),
+                    )
+                },
+            );
         Self {
             draw: (draw_bgl, draw),
             add: (add_bgl, add_pipe),
             over: (over_bgl, over_pipe),
             soft: (soft_bgl, soft_pipe),
             lights: (lights_bgl, lights_pipe),
-            detect: (detect_bgl, tiles, pick),
+            detect: (detect_bgl, [tiles, count, pick]),
             textures: OnceLock::new(),
         }
     }
@@ -293,10 +310,6 @@ impl SpriteFlareFx {
 
 /// Built on first use: most projects never draw a Sprite flare.
 pub(super) type LazySpriteFlare = super::warm::Warm<SpriteFlareFx>;
-
-fn entry(binding: u32, resource: wgpu::BindingResource<'_>) -> wgpu::BindGroupEntry<'_> {
-    wgpu::BindGroupEntry { binding, resource }
-}
 
 impl FxEngine {
     /// The flare in `op` added to `src`, alpha untouched. With nothing to
@@ -312,7 +325,6 @@ impl FxEngine {
         use wgpu::util::DeviceExt;
         use wgpu::BindingResource as R;
         use wgpu::BufferUsages as B;
-        use wgpu::TextureUsages as U;
         let slots = if op.spots.is_some() {
             SPOT_SLOTS
         } else {
@@ -338,7 +350,6 @@ impl FxEngine {
                     usage,
                 })
         };
-        // A storage binding may not be empty.
         let texels = fx.textures.get_or_init(|| {
             let data: &[f32] = if op.textures.is_empty() {
                 &[0.0]
@@ -395,6 +406,7 @@ impl FxEngine {
             use_colour: false,
             colour: [1.0; 3],
             gain: 0.0,
+            px_scale: 1.0,
         });
         let light_pass = buffer(
             "fx-sprite-flare-light-pass",
@@ -419,14 +431,7 @@ impl FxEngine {
             }),
             B::UNIFORM,
         );
-        let light = scratch(
-            ctx,
-            w,
-            h,
-            LIGHT_FORMAT,
-            U::RENDER_ATTACHMENT | U::TEXTURE_BINDING,
-            "fx-sprite-flare-light",
-        );
+        let light = work_texture_as(ctx, w, h, LIGHT_FORMAT, "fx-sprite-flare-light");
         let out = work_texture(ctx, w, h, "fx-sprite-flare-out");
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
         let (v_src, v_light, v_out) = (view(src), view(&light), view(&out));
@@ -454,33 +459,28 @@ impl FxEngine {
             p.dispatch_workgroups(n[0], n[1], 1);
         };
         if let Some(s) = op.spots {
-            // Lens flare's DetectParams: size, tiles, the gate, whether to
-            // keep the colour, no Invert, and a white tint.
             let (tx, ty) = (w.div_ceil(DETECT_TILE), h.div_ceil(DETECT_TILE));
-            let one = 1.0f32.to_bits();
-            let detect = [
-                w,
-                h,
-                tx,
-                ty,
-                s.threshold.to_bits(),
-                s.softness.to_bits(),
-                u32::from(s.use_colour),
-                0,
-                one,
-                one,
-                one,
-                0,
-            ];
             let detect = buffer(
                 "fx-sprite-flare-detect",
-                bytemuck::cast_slice(&detect),
+                bytemuck::bytes_of(&DetectParams {
+                    w,
+                    h,
+                    tiles_x: tx,
+                    tiles_y: ty,
+                    threshold: s.threshold,
+                    softness: s.softness,
+                    use_source_colour: u32::from(s.use_colour),
+                    invert: 0,
+                    tint: [1.0; 3],
+                    max_lights: 0,
+                    scale: s.px_scale,
+                    pad: [0; 3],
+                }),
                 B::UNIFORM,
             );
             let tiles = ctx.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("fx-sprite-flare-tiles"),
-                // Twenty words a tile, as Lens flare's `Tile`.
-                size: u64::from(tx * ty) * 80,
+                size: u64::from(tx * ty) * TILE_BYTES,
                 usage: B::STORAGE,
                 mapped_at_creation: false,
             });
@@ -493,8 +493,10 @@ impl FxEngine {
                     entry(3, detect.as_entire_binding()),
                 ],
             );
-            pass(&mut enc, &fx.detect.1, &bind, [tx, ty]);
-            pass(&mut enc, &fx.detect.2, &bind, [1, 1]);
+            let [tiles, count, pick] = &fx.detect.1;
+            pass(&mut enc, tiles, &bind, [tx, ty]);
+            pass(&mut enc, count, &bind, [tx.div_ceil(8), ty.div_ceil(8)]);
+            pass(&mut enc, pick, &bind, [1, 1]);
         }
         let bind = group(
             &fx.lights.0,
@@ -539,19 +541,10 @@ impl FxEngine {
         rp.set_bind_group(0, &draw_group, &[]);
         rp.draw(0..6, 0..count);
         drop(rp);
-        let soft = (op.defocus > 0.0).then(|| {
-            let half = |label| {
-                scratch(
-                    ctx,
-                    w,
-                    h,
-                    LIGHT_FORMAT,
-                    U::STORAGE_BINDING | U::TEXTURE_BINDING,
-                    label,
-                )
-            };
-            let (over, across) = (half("fx-sprite-flare-over"), half("fx-sprite-flare-across"));
-            let (v_over, v_across) = (view(&over), view(&across));
+        let soft = if op.defocus > 0.0 {
+            let half = |label| work_texture_as(ctx, w, h, LIGHT_FORMAT, label);
+            let over = half("fx-sprite-flare-over");
+            let v_over = view(&over);
             let over_group = group(
                 &fx.over.0,
                 &[
@@ -565,45 +558,70 @@ impl FxEngine {
                 &over_group,
                 [w.div_ceil(8), h.div_ceil(8)],
             );
-            for (dir, from, to, n) in [
-                (
-                    [1.0, 0.0],
-                    &v_over,
-                    &v_across,
-                    [w.div_ceil(TILE), h.div_ceil(LINES)],
-                ),
-                (
-                    [0.0, 1.0],
-                    &v_across,
-                    &v_over,
-                    [w.div_ceil(LINES), h.div_ceil(TILE)],
-                ),
-            ] {
-                let p = BlurParams {
-                    dir,
-                    radius: op.defocus,
-                    sigma: (op.defocus * 0.5).max(1e-3),
-                    edge: 0,
-                    mix_amt: 1.0,
-                    matte_on: 0.0,
-                    _pad0: 0.0,
-                    field: [[0.0; 4]; 3],
-                };
-                let p = buffer("fx-sprite-flare-soft", bytemuck::bytes_of(&p), B::UNIFORM);
-                let g = group(
-                    &fx.soft.0,
-                    &[
-                        entry(0, R::TextureView(from)),
-                        entry(1, R::TextureView(from)),
-                        entry(2, R::TextureView(to)),
-                        entry(3, p.as_entire_binding()),
-                        entry(4, R::TextureView(from)),
-                    ],
+            if ctx.working() == wgpu::TextureFormat::Rgba8Unorm {
+                let v_across = view(&half("fx-sprite-flare-across"));
+                let (sigma, reach) = super::gaussian::spread(op.defocus);
+                for (dir, from, to, n) in [
+                    (
+                        [1.0, 0.0],
+                        &v_over,
+                        &v_across,
+                        [w.div_ceil(TILE), h.div_ceil(LINES)],
+                    ),
+                    (
+                        [0.0, 1.0],
+                        &v_across,
+                        &v_over,
+                        [w.div_ceil(LINES), h.div_ceil(TILE)],
+                    ),
+                ] {
+                    let p = BlurParams {
+                        dir,
+                        radius: reach,
+                        sigma,
+                        edge: 0,
+                        mix_amt: 1.0,
+                        matte_on: 0.0,
+                        from_x: 0.0,
+                        field: [[0.0; 4]; 3],
+                    };
+                    let p = buffer("fx-sprite-flare-soft", bytemuck::bytes_of(&p), B::UNIFORM);
+                    let g = group(
+                        &fx.soft.0,
+                        &[
+                            entry(0, R::TextureView(from)),
+                            entry(1, R::TextureView(from)),
+                            entry(2, R::TextureView(to)),
+                            entry(3, p.as_entire_binding()),
+                            entry(4, R::TextureView(from)),
+                        ],
+                    );
+                    pass(&mut enc, &fx.soft.1, &g, n);
+                }
+                Some(over)
+            } else {
+                // Closed first: only one encoder may be open at a time.
+                drop(enc);
+                let made = self.gauss(
+                    ctx,
+                    &over,
+                    w,
+                    h,
+                    &super::gaussian::Gauss {
+                        orig: &over,
+                        radius_px: op.defocus,
+                        edge: 0,
+                        mix: 1.0,
+                        channels: [1.0; 4],
+                    },
                 );
-                pass(&mut enc, &fx.soft.1, &g, n);
+                ctx.recycle(over);
+                enc = ctx.encoder("fx-sprite-flare-add");
+                Some(made)
             }
-            over
-        });
+        } else {
+            None
+        };
         let v_soft = view(soft.as_ref().unwrap_or(&light));
         let add_group = group(
             &fx.add.0,
@@ -622,6 +640,9 @@ impl FxEngine {
             [w.div_ceil(8), h.div_ceil(8)],
         );
         drop(enc);
+        if let Some(soft) = soft {
+            ctx.recycle(soft);
+        }
         out
     }
 }

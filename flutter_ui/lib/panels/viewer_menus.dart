@@ -47,8 +47,9 @@ class ViewerMenuHost {
   late CompositionReference comp;
   late int viewId;
   double? zoom;
-  double shownScale = 1;
   late ValueChanged<double?> onZoom;
+  late ValueChanged<double?> onZoomLive;
+  late VoidCallback onZoomBack;
   ViewerChannel channel = ViewerChannel.rgb;
   late ValueChanged<ViewerChannel> onChannel;
   F32Array4? background;
@@ -66,29 +67,13 @@ class ViewerMenuHost {
   /// pointer. Every tool leaves a right click to them.
   void Function(TapUpDetails)? openPicture;
 
+  bool Function(PathEnd end)? carryPath;
   MotionGripHooks? motionGrip;
 }
 
-/// One row of a Viewer menu. Null [pick] draws it disabled. [ticked] is the tick
-/// column, which every row in a Viewer menu keeps so the names share one edge.
-Widget viewerRow(
-  String text,
-  VoidCallback? pick,
-  VoidCallback close, {
-  String? id,
-  String? action,
-  bool ticked = false,
-}) =>
-    MenuRow(
-      key: id == null ? null : ValueKey<String>(id),
-      enabled: pick != null,
-      onPressed: () {
-        close();
-        pick?.call();
-      },
-      child: MenuLabel(text,
-          action: action, ticked: ticked, enabled: pick != null),
-    );
+typedef PathEnd = ({UuidValue layer, UuidValue path, int index, bool shape});
+
+const viewerRow = commandRow;
 
 Widget viewerSub(
   String text,
@@ -108,24 +93,32 @@ Widget viewerSub(
           ),
         ),
       ),
-      child: MenuLabel(text, ticked: false),
+      child: MenuLabel(text),
     );
 
 class ViewerRightClick extends StatelessWidget {
   final Widget child;
   final List<Widget> Function(VoidCallback close) rows;
 
-  const ViewerRightClick({super.key, required this.rows, required this.child});
+  final bool overValues;
+
+  const ViewerRightClick(
+      {super.key,
+      required this.rows,
+      this.overValues = false,
+      required this.child});
 
   @override
   Widget build(BuildContext context) => GestureDetector(
         behavior: HitTestBehavior.translucent,
-        onSecondaryTapUp: (d) => showMenuAt<void>(
-          context: context,
-          position: d.globalPosition,
-          rows: (close) => rows(() => close(null)),
-        ),
-        child: child,
+        onSecondaryTapUp: (d) => _open(context, d.globalPosition),
+        child: overValues ? ValueMenuScope(open: _open, child: child) : child,
+      );
+
+  void _open(BuildContext context, Offset at) => showMenuAt<void>(
+        context: context,
+        position: at,
+        rows: (close) => rows(() => close(null)),
       );
 }
 
@@ -300,7 +293,9 @@ List<Widget> viewerTransportRows(
   final playing = ui.playing.value;
   final last = durationFramesOf(settings) - 1;
   final frame = ui.playheadFrame.value;
+  final selection = ui.activeCutTimeSelection;
   int workEdge(bool start) {
+    if (selection != null) return start ? selection.start : selection.end - 1;
     try {
       final work = workAreaFrames(comp);
       return start ? work.start : work.end - 1;
@@ -316,14 +311,24 @@ List<Widget> viewerTransportRows(
     const MenuDivider(),
     viewerRow(l10n.tipTransportStart, () => onSeek(0), close,
         action: 'playback.comp.start'),
-    viewerRow(l10n.viewerMenuWorkAreaStart, () => onSeek(workEdge(true)), close,
-        action: 'playback.workarea.start'),
+    if (!ui.isCutEditing || selection != null)
+      viewerRow(
+          selection != null
+              ? l10n.viewerMenuSelectionStart
+              : l10n.viewerMenuWorkAreaStart,
+          () => onSeek(workEdge(true)), close,
+          action: 'playback.workarea.start'),
     viewerRow(l10n.tipTransportPrevious, () => onSeek(frame - 1), close,
         action: 'playback.frame.prev'),
     viewerRow(l10n.tipTransportNext, () => onSeek(frame + 1), close,
         action: 'playback.frame.next'),
-    viewerRow(l10n.viewerMenuWorkAreaEnd, () => onSeek(workEdge(false)), close,
-        action: 'playback.workarea.end'),
+    if (!ui.isCutEditing || selection != null)
+      viewerRow(
+          selection != null
+              ? l10n.viewerMenuSelectionEnd
+              : l10n.viewerMenuWorkAreaEnd,
+          () => onSeek(workEdge(false)), close,
+          action: 'playback.workarea.end'),
     viewerRow(l10n.tipTransportEnd, () => onSeek(last), close,
         action: 'playback.comp.end'),
     const MenuDivider(),
@@ -349,7 +354,8 @@ List<Widget> viewerClockRows(
     viewerRow(
         l10n.viewerMenuCopyTime,
         () => Clipboard.setData(ClipboardData(
-            text: timecodeOfRate(frame, settings.fpsNum, settings.fpsDen))),
+            text: timecodeOfRate(frame + ui.model.startFrame, settings.fpsNum,
+                settings.fpsDen))),
         close,
         id: 'viewer-menu-copy-time'),
     viewerRow(
@@ -467,7 +473,8 @@ Future<void> saveViewerFrame(
   final frame = ui.playheadFrame.value;
   final settings = host.comp.getSettings();
   final name = _frameFileName(settings.name,
-      timecodeOfRate(frame, settings.fpsNum, settings.fpsDen));
+      timecodeOfRate(
+          frame + ui.model.startFrame, settings.fpsNum, settings.fpsDen));
   final path = await pickFrameSaveLocation(name);
   if (path == null) return;
   try {
@@ -509,6 +516,10 @@ List<Widget> viewerShowRows(
         id: 'viewer-guides-rulers',
         action: 'viewer.rulers.toggle',
         ticked: on.rulers),
+    viewerRow(l10n.viewerMenuGuides,
+        () => ui.setViewerOverlays(guides: !on.guides), close,
+        id: 'viewer-guides-visible', action: 'viewer.guides.toggle',
+        ticked: on.guides),
     viewerRow(l10n.viewerOverlayLayerControls,
         () => ui.setViewerLayerControls(!ui.viewerLayerControls), close,
         id: 'viewer-wireframes',
@@ -655,6 +666,9 @@ void showViewerRulerMenu(
             close,
             action: 'viewer.rulers.toggle',
             ticked: ui.viewerOverlays.rulers),
+        viewerRow(l10n.viewerMenuGuides,
+            () => ui.setViewerOverlays(guides: !ui.viewerOverlays.guides), close,
+            action: 'viewer.guides.toggle', ticked: ui.viewerOverlays.guides),
       ];
     },
   );
@@ -779,7 +793,7 @@ void showViewerPictureMenu({
           closeParent: close,
           submenu: (dismiss) =>
               menuEntriesFlyout(_newLayerRows(context, app), dismiss),
-          child: MenuLabel(l10n.menuNew, ticked: false),
+          child: MenuLabel(l10n.menuNew),
         ),
         viewerRow(
             l10n.menuPaste,
@@ -855,7 +869,7 @@ List<MenuEntry> _newLayerRows(BuildContext context, LumitState app) => [
 /// What a layer's row in a picture menu opens: the layer menu a row in the
 /// Timeline has, for the layer [id], acting on the selection as it does there.
 Widget viewerLayerFlyout(
-    BuildContext context, VoidCallback dismiss, UuidValue id) {
+    BuildContext context, VoidCallback dismiss, UuidValue id, Offset at) {
   final app = Provider.of<LumitState>(context, listen: false);
   final ui = Provider.of<LumitUiState>(context, listen: false);
   final entry =
@@ -864,7 +878,7 @@ Widget viewerLayerFlyout(
     entry == null
         ? const []
         : layerMenuEntries(context, app, ui, entry,
-            onRename: layerRowRename(id)),
+            onRename: layerRowRename(id), at: at),
     dismiss,
   );
 }
@@ -872,16 +886,16 @@ Widget viewerLayerFlyout(
 bool canReplace(LumitUiState ui) =>
     ui.selectedComp != null && ui.cutClip.value != null;
 
-/// Whether Fit to fill has a work area to fill. It asks the engine, so it is
-/// read on a press or once a revision, never on every build.
-bool canFit(LumitUiState ui) => ui.selectedComp?.getWorkArea() != null;
+/// Whether Fit to fill has a destination in the current workspace.
+bool canFit(LumitUiState ui) => ui.activeCutTimeSelection != null ||
+    (!ui.isCutEditing && ui.selectedComp?.getWorkArea() != null);
 
 List<Widget> viewerSourceRows(
   LumitUiState ui,
   ViewerSurface view,
   VoidCallback close,
 ) {
-  final canPlace = ui.selectedComp != null;
+  final canPlace = ui.selectedComp != null && !view.previewingPackage;
   final marked = view.sourceIn != null || view.sourceOut != null;
   VoidCallback? seekTo(int? frame) =>
       frame == null ? null : () => ui.seekFootageView(view, frame);
@@ -893,11 +907,7 @@ List<Widget> viewerSourceRows(
     viewerRow(
         l10n.viewerMenuClearMarks,
         marked
-            ? () {
-                view.sourceIn = null;
-                view.sourceOut = null;
-                ui.views.touch();
-              }
+            ? () => ui.setSourceRegion(view)
             : null,
         close,
         id: 'source-menu-clear'),
@@ -906,6 +916,7 @@ List<Widget> viewerSourceRows(
     viewerRow(l10n.sourceGoToOut, seekTo(view.sourceOut), close,
         id: 'source-menu-go-out', action: 'cut.goto.out'),
     const MenuDivider(),
+    if (!view.previewingPackage) ...[
     viewerRow(l10n.sourceInsert,
         canPlace ? () => ui.placeSource(view, insert: true) : null, close,
         id: 'source-menu-insert', action: 'cut.insert'),
@@ -919,7 +930,8 @@ List<Widget> viewerSourceRows(
         canFit(ui) ? () => ui.fitSource(view) : null, close,
         id: 'source-menu-fit', action: 'cut.fit.fill'),
     const MenuDivider(),
-    viewerRow(
+    ],
+    if (view.library == null) viewerRow(
         l10n.menuRevealInProject,
         switch (ui.footageOf(view)) {
           final footage? => () =>
@@ -928,11 +940,7 @@ List<Widget> viewerSourceRows(
         },
         close,
         id: 'source-menu-reveal'),
-    viewerRow(l10n.viewerMenuCloseSource, () {
-      view.itemId = null;
-      view.sourceIn = null;
-      view.sourceOut = null;
-      ui.views.touch();
-    }, close, id: 'source-menu-close'),
+    viewerRow(l10n.viewerMenuCloseSource, () => ui.clearSourceView(view),
+        close, id: 'source-menu-close'),
   ];
 }

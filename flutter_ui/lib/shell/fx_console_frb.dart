@@ -3,10 +3,8 @@
 // **In plain terms.** One box, three bands, top to bottom: a search row (the
 // magnifier, the query, and a kicker naming the key that opened it), a strip
 // of category kickers to browse by, and the matching rows, grouped under small
-// inline kicker headings, the Settings-nav grammar. The radial ring the
-// console used to raise, and the hush it drew over the work, are gone by the
-// owner's ruling: the list is the offer, open from the first frame, and typing
-// narrows it.
+// inline kicker headings, the Settings-nav grammar. The list is open from the
+// first frame, and typing narrows it.
 //
 // The console opens **where the mouse is**, so the eye never travels: type
 // "gau", press Enter, and Gaussian blur is on every selected layer. The search
@@ -90,6 +88,7 @@ class FxConsoleEntry {
 
 class FxConsoleModel {
   final List<FxConsoleEntry> entries;
+  final Future<List<FxConsoleEntry>>? presets;
 
   /// Save the frame on screen as a PNG. Null where there is nothing to save
   /// (no composition open), which greys the button.
@@ -102,6 +101,7 @@ class FxConsoleModel {
 
   const FxConsoleModel({
     required this.entries,
+    this.presets,
     this.onSnapshot,
     this.keyHint,
   });
@@ -134,7 +134,7 @@ Future<void> showFxConsoleFrb({
   // 100% — so it is converted here, exactly as a popup's is.
   final at = anchor == null ? null : overlayLocal(context, anchor);
   entry = OverlayEntry(
-    // It fades up where the pointer is and takes the keyboard from its first
+    // It opens where the pointer is and takes the keyboard from its first
     // frame. Closing it is immediate (docs/15 §8).
     builder: (context) => Entrance(
       spec: ThemeScope.of(context).motion.popup,
@@ -249,6 +249,7 @@ const double _listMax = 260;
 
 class _FxConsoleState extends State<_FxConsole> {
   final TextEditingController _query = TextEditingController();
+  late List<FxConsoleEntry> _entries;
 
   /// The search field's focus, held here because the console steers it: the
   /// field is focused on open and *kept* focused for the console's whole life,
@@ -259,11 +260,22 @@ class _FxConsoleState extends State<_FxConsole> {
   String? _category;
 
   final ScrollController _strip = ScrollController();
+  final ScrollController _rows = ScrollController();
 
   @override
   void initState() {
     super.initState();
+    _entries = widget.model.entries;
+    widget.model.presets?.then((items) {
+      if (!mounted || items.isEmpty) return;
+      final selected = _highlighted > 0 ? _matches.elementAtOrNull(_highlighted) : null;
+      setState(() {
+        _entries = [...items, ...widget.model.entries];
+        if (selected != null) _highlighted = _matches.indexOf(selected);
+      });
+    }, onError: (Object _) {});
     _query.addListener(() => setState(() => _highlighted = 0));
+    _query.addListener(_toTop);
     if (widget.exhibit) return;
     // Escape has to work with focus anywhere. A handler on the search field's
     // node covers only the field, so this claims the ladder's dialogue rung
@@ -297,6 +309,7 @@ class _FxConsoleState extends State<_FxConsole> {
       ..dispose();
     _query.dispose();
     _strip.dispose();
+    _rows.dispose();
     super.dispose();
   }
 
@@ -329,23 +342,45 @@ class _FxConsoleState extends State<_FxConsole> {
     // A Dart map keeps insertion order, so first appearance in rank order is
     // the group order.
     final buckets = <String?, List<FxConsoleEntry>>{};
-    for (final entry in fxConsoleMatches(widget.model.entries, _query.text)) {
-      if (_category != null && entry.group != _category) continue;
+    for (final entry in fxConsoleMatches(_entries, _query.text)) {
+      if (_category != null && _headingOf(entry) != _category) continue;
       (buckets[_headingOf(entry)] ??= []).add(entry);
     }
     return [for (final bucket in buckets.values) ...bucket];
   }
 
-  /// Every group the entries carry, in first-appearance order — the browse
-  /// groupings the strip offers after All (the drivers are filed under
-  /// Controls before they ever get here).
   List<String> get _groups {
     final seen = <String>[];
-    for (final entry in widget.model.entries) {
+    for (final entry in _entries) {
       final group = entry.group;
       if (group != null && !seen.contains(group)) seen.add(group);
     }
     return seen;
+  }
+
+  void _toTop() {
+    if (_rows.hasClients) _rows.jumpTo(0);
+    setState(() => _highlighted = 0);
+  }
+
+  void _step(int by, List<FxConsoleEntry> matches) {
+    if (matches.isEmpty) return;
+    final to = (_highlighted + by) % matches.length;
+    setState(() => _highlighted = to);
+    if (!_rows.hasClients) return;
+    var top = 0.0;
+    var above = 0.0;
+    for (var i = 0; i <= to; i++) {
+      final heading = _headingOf(matches[i]);
+      final headed = heading != null &&
+          (i == 0 || heading != _headingOf(matches[i - 1]));
+      above = headed ? _headingHeight : 0;
+      if (i < to) top += above + _rowHeight;
+    }
+    final position = _rows.position;
+    final bottom = top + above + _rowHeight - position.viewportDimension;
+    if (position.pixels > top) _rows.jumpTo(top);
+    if (position.pixels < bottom) _rows.jumpTo(bottom);
   }
 
   void _runHighlighted(List<FxConsoleEntry> matches) {
@@ -403,19 +438,16 @@ class _FxConsoleState extends State<_FxConsole> {
 
     final console = Focus(
       onKeyEvent: (node, event) {
-        if (event is! KeyDownEvent) return KeyEventResult.ignored;
+        if (event is KeyUpEvent) return KeyEventResult.ignored;
         switch (event.logicalKey) {
           case LogicalKeyboardKey.arrowDown:
-            setState(() => _highlighted =
-                matches.isEmpty ? 0 : (_highlighted + 1) % matches.length);
+            _step(1, matches);
             return KeyEventResult.handled;
           case LogicalKeyboardKey.arrowUp:
-            setState(() => _highlighted = matches.isEmpty
-                ? 0
-                : (_highlighted - 1 + matches.length) % matches.length);
+            _step(-1, matches);
             return KeyEventResult.handled;
-          case LogicalKeyboardKey.enter:
-          case LogicalKeyboardKey.numpadEnter:
+          case LogicalKeyboardKey.enter when event is KeyDownEvent:
+          case LogicalKeyboardKey.numpadEnter when event is KeyDownEvent:
             _runHighlighted(matches);
             return KeyEventResult.handled;
           // Escape is deliberately absent: [_escapeAnywhere] owns it, so it
@@ -450,9 +482,7 @@ class _FxConsoleState extends State<_FxConsole> {
               _stripHeight;
           return Stack(
             children: [
-              // Invisible, not a scrim (owner's ruling: the hush went with the
-              // ring): the work stays untouched underneath, and this only
-              // catches the click that means "never mind".
+              // Invisible: this only catches the click that means "never mind".
               Positioned.fill(
                 key: const ValueKey('fx-console-away'),
                 child: GestureDetector(
@@ -533,10 +563,6 @@ class _FxConsoleState extends State<_FxConsole> {
                   key: const ValueKey('fx-console-key'),
                   style: t.kicker.copyWith(letterSpacing: 0.54)),
             ],
-            // The snapshot button, folded in from the old bar: one press
-            // writes the frame on screen to a PNG, so two versions of a look
-            // can be compared without setting an export up. The board draws no
-            // home for it; the row's end is where FX Console keeps its own.
             const SizedBox(width: 8),
             LumitTooltip(
               message: l10n.fxConsoleSnapshotTip,
@@ -559,11 +585,6 @@ class _FxConsoleState extends State<_FxConsole> {
         ),
       );
 
-  /// The strip of category kickers: All, then every group the entries carry.
-  /// The chosen one reads at full strength; choosing narrows the list to that
-  /// group, and All lets everything back in. The popover is sized so the whole
-  /// strip fits ([_width]); the scroll view is the ceiling for a plugin
-  /// catalogue past the cap, never a truncation.
   Widget _categoryStrip(LumitTheme t) => Container(
         height: _stripHeight,
         padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -612,10 +633,10 @@ class _FxConsoleState extends State<_FxConsole> {
       builder: (context, lit) => GestureDetector(
         key: ValueKey<String>('fx-console-cat-${category ?? '*all'}'),
         behavior: HitTestBehavior.opaque,
-        onTap: () => setState(() {
+        onTap: () {
           _category = category;
-          _highlighted = 0;
-        }),
+          _toTop();
+        },
         child: Text(label,
             style: _kickerStyle(t).copyWith(
                 color: chosen
@@ -635,12 +656,8 @@ class _FxConsoleState extends State<_FxConsole> {
             style: t.small.copyWith(color: t.textMuted)),
       );
     }
-    // The rows under their inline headings (the Settings-nav grammar): a
-    // heading wherever the group changes — [_matches] has already gathered
-    // each group's rows together — and none at all for a headingless caller.
     // Only entry rows are keyboard-reachable: [_highlighted] indexes
-    // [matches], which the headings are not in, so the arrows skip them by
-    // construction.
+    // [matches], which the headings are not in.
     final rows = <Widget>[];
     String? last;
     for (var i = 0; i < matches.length; i++) {
@@ -657,16 +674,10 @@ class _FxConsoleState extends State<_FxConsole> {
                 (l10n.fxConsoleAll, null),
                 (heading, heading),
               ])
-                MenuRow(
-                  onPressed: () {
-                    close(null);
-                    setState(() {
-                      _category = group;
-                      _highlighted = 0;
-                    });
-                  },
-                  child: MenuLabel(word, ticked: _category == group),
-                ),
+                commandRow(word, () {
+                  _category = group;
+                  _toTop();
+                }, () => close(null), ticked: _category == group),
             ],
           ),
           child: Container(
@@ -683,7 +694,7 @@ class _FxConsoleState extends State<_FxConsole> {
     }
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: room.clamp(48.0, _listMax)),
-      child: ListView(shrinkWrap: true, children: rows),
+      child: ListView(controller: _rows, shrinkWrap: true, children: rows),
     );
   }
 
@@ -691,31 +702,19 @@ class _FxConsoleState extends State<_FxConsole> {
         context: context,
         position: at,
         rows: (close) => [
-          MenuRow(
-            onPressed: () {
-              close(null);
-              widget.onClose();
-              entry.run();
-            },
-            child: MenuLabel(l10n.effectAddToSelected, ticked: false),
-          ),
+          commandRow(
+              entry.kind == FxConsoleKind.composition
+                  ? l10n.graphOpenComp
+                  : l10n.effectAddToSelected, () {
+            widget.onClose();
+            entry.run();
+          }, () => close(null)),
           if (entry.onFavourite case final star?)
-            MenuRow(
-              onPressed: () {
-                close(null);
-                star();
-              },
-              child: MenuLabel(l10n.tipFavourite,
-                  ticked: entry.favourite ?? false),
-            ),
+            commandRow(l10n.tipFavourite, star, () => close(null),
+                ticked: entry.favourite ?? false),
           if (entry.manual case final page?)
-            MenuRow(
-              onPressed: () {
-                close(null);
-                openExternalLink(page);
-              },
-              child: MenuLabel(l10n.effectManualPage, ticked: false),
-            ),
+            commandRow(l10n.effectManualPage, () => openExternalLink(page),
+                () => close(null)),
           if (entry.onReveal != null) const MenuDivider(),
           if (entry.onRename case final rename?)
             _libraryRow(close, l10n.renameEllipsis, rename),
@@ -738,14 +737,10 @@ class _FxConsoleState extends State<_FxConsole> {
   /// shows would be out of date.
   Widget _libraryRow(
           void Function(void) close, String label, VoidCallback act) =>
-      MenuRow(
-        onPressed: () {
-          close(null);
-          widget.onClose();
-          act();
-        },
-        child: MenuLabel(label, ticked: false),
-      );
+      commandRow(label, () {
+        widget.onClose();
+        act();
+      }, () => close(null));
 
   Widget _entryRow(LumitTheme t, FxConsoleEntry entry, {required bool hot}) =>
       HoverFill(

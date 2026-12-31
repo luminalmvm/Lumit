@@ -100,6 +100,7 @@ fn project(rows: impl FnOnce(&mut EffectInstance)) -> (Arc<Document>, Uuid) {
         extra: serde_json::Map::new(),
     }));
     let mut e = instantiate("particulate").unwrap();
+    e.effect.version = 1;
     set(&mut e, "simulate", EffectValue::Bool(true));
     set(&mut e, "seed", EffectValue::Seed(7));
     float(&mut e, "emit_rate", 3000.0);
@@ -111,6 +112,7 @@ fn project(rows: impl FnOnce(&mut EffectInstance)) -> (Arc<Document>, Uuid) {
     float(&mut e, "turbulence_amount", 60.0);
     float(&mut e, "turbulence_scale", 80.0);
     rows(&mut e);
+    lumit_core::fx::effects::particulate::convert::to_physical(&mut e, f64::from(H));
     let mut layer = solid_layer(def);
     layer.effects = vec![e];
     let comp = Composition {
@@ -154,10 +156,7 @@ fn pixels(doc: &Arc<Document>, comp: Uuid, frame: u64) -> Option<Vec<u8>> {
 /// picture cached.
 fn walked_alone(doc: &Arc<Document>, comp: Uuid, frame: u64) -> Option<Vec<u8>> {
     let mut renderer = HeadlessRenderer::new().ok()?;
-    renderer
-        .render_rgba(doc, comp, frame, 1.0)
-        .ok()
-        .map(|f| f.0)
+    Some(renderer.render_rgba(doc, comp, frame, 1.0).unwrap().0)
 }
 
 /// A frame reached from a kept state, after playing past it and coming back, is
@@ -165,14 +164,6 @@ fn walked_alone(doc: &Arc<Document>, comp: Uuid, frame: u64) -> Option<Vec<u8>> 
 /// renderer has never drawn it. What export reads is what the Viewer showed.
 #[test]
 fn a_frame_is_the_same_however_it_is_reached() {
-    let (doc, id) = project(|_| {});
-    let Some(walked) = walked_alone(&doc, id, 44) else {
-        return;
-    };
-    assert!(walked.iter().step_by(4).any(|v| *v > 40), "particles drew");
-    let _ = pixels(&doc, id, 57);
-    assert!(pixels(&doc, id, 44).unwrap() == walked, "scrubbed back");
-    assert!(pixels(&doc, id, 33).unwrap() != walked, "another frame");
     let (doc, id) = project(|e| {
         set(e, "ground", EffectValue::Bool(true));
         set(
@@ -181,9 +172,13 @@ fn a_frame_is_the_same_however_it_is_reached() {
             EffectValue::Float(moving(-60.0, 80.0, Rational::new(3, 2).unwrap())),
         );
     });
-    let walked = walked_alone(&doc, id, 44).unwrap();
+    let Some(walked) = walked_alone(&doc, id, 44) else {
+        return;
+    };
+    assert!(walked.iter().step_by(4).any(|v| *v > 40), "particles drew");
     let _ = pixels(&doc, id, 57);
     assert!(pixels(&doc, id, 44).unwrap() == walked, "moving floor");
+    assert!(pixels(&doc, id, 33).unwrap() != walked, "another frame");
     let (doc, id) = project(|e| {
         set(e, "ground", EffectValue::Bool(true));
         float(e, "ground_height", 0.0);
@@ -202,7 +197,7 @@ fn a_frame_is_the_same_however_it_is_reached() {
 /// before it looks as it did: not the floor, not All 3D layers, and not a
 /// collider or sparks left set in the scene.
 #[test]
-fn only_simulate_changes_anything() {
+fn conversion_ignores_simulation_rows_that_were_switched_off() {
     let off = |rows: &dyn Fn(&mut EffectInstance)| {
         project(|e| {
             set(e, "simulate", EffectValue::Bool(false));
@@ -239,15 +234,17 @@ fn a_look_row_draws_again_without_walking() {
     use lumit_render::sim::walked_here;
     // Rows of its own, or another test's walk of the same name could be in hand.
     let (doc, id) = project(|e| float(e, "emit_rate", 2900.0));
-    let Some(before) = pixels(&doc, id, 60) else {
+    let Ok(mut renderer) = HeadlessRenderer::shared() else {
         return;
     };
+    let before = renderer.render_rgba(&doc, id, 60, 1.0).unwrap().0;
     let mut bigger = Document::clone(&doc);
     let c = bigger.comp_mut(id).unwrap();
-    float(&mut c.layers[0].effects[0], "size", 9.0);
+    float(&mut c.layers[0].effects[0], "particle_size", 9.0);
     let bigger = Arc::new(bigger);
     let walked = walked_here();
-    let after = pixels(&bigger, id, 60).unwrap();
+    let after = renderer.render_rgba(&bigger, id, 60, 1.0).unwrap().0;
+    drop(renderer);
     assert_eq!(walked_here(), walked, "no frame was walked");
     assert!(after != before, "it drew with the new size");
     assert!(
@@ -380,6 +377,9 @@ fn a_3d_card_stops_what_falls() {
 
 #[test]
 fn a_baked_frame_is_the_walked_frame() {
+    let _alone = super::smoke_end_to_end::BAKES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     use lumit_render::track::{progress, Progress};
     let (doc, id) = project(|_| {});
     let mut shorter = Document::clone(&doc);
@@ -390,6 +390,7 @@ fn a_baked_frame_is_the_walked_frame() {
     if HeadlessRenderer::shared().is_err() {
         return;
     }
+    let _alone = crate::BAKE_FOLDER.lock().unwrap_or_else(|e| e.into_inner());
     let folder = tempfile::tempdir().unwrap();
     lumit_render::sim::bake::set_root(Some(folder.path().to_path_buf()));
     let asked = lumit_render::sim::bake::press(Arc::clone(&doc), id, layer, effect);
@@ -511,31 +512,132 @@ fn a_flock_steers_and_stays_the_same() {
 
 #[test]
 fn a_stop_reaches_a_long_walk() {
-    use lumit_eval::epoch::Epoch;
     use lumit_render::cancel::{drawn_short, Scope};
-    let (doc, id) = project(|e| float(e, "max_particles", 200_000.0));
-    if pixels(&doc, id, 1).is_none() {
-        return;
-    }
-    let epoch = Epoch::new();
-    let scope = Scope::new(epoch.token());
-    let stopper = {
-        let epoch = epoch.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(30));
-            epoch.bump();
+    use std::{cell::Cell, rc::Rc};
+    let long = |seed| {
+        project(|e| {
+            float(e, "max_particles", 200_000.0);
+            set(e, "seed", EffectValue::Seed(seed));
         })
     };
-    let _ = drawn_short();
-    let got = pixels(&doc, id, 890);
-    assert!(got.is_none() || drawn_short(), "the walk heard the stop");
-    stopper.join().unwrap();
-    drop(scope);
-    let whole = pixels(&doc, id, 890).unwrap();
-    assert!(!drawn_short());
+    let draw = |(doc, id): &(Arc<Document>, Uuid), frame: u64, stop_at: usize| {
+        let asked = Rc::new(Cell::new(0));
+        let count = asked.clone();
+        let scope = Scope::when(Box::new(move || {
+            count.set(count.get() + 1);
+            count.get() >= stop_at
+        }));
+        let _ = drawn_short();
+        let got = pixels(doc, *id, frame);
+        drop(scope);
+        (got.filter(|_| !drawn_short()), asked.get())
+    };
+    let (first, few) = draw(&long(11), 1, usize::MAX);
+    if first.is_none() {
+        return;
+    }
+    let (whole, many) = draw(&long(12), 890, usize::MAX);
+    assert!(whole.is_some(), "nothing asked it to stop");
+    assert!(many > few + 1, "the walk asks as it goes");
+    let made = long(13);
+    let (stopped, asked) = draw(&made, 890, (few + many) / 2);
+    assert!(stopped.is_none(), "the walk heard the stop");
+    assert!(asked < many, "the walk ended early");
+    let whole = draw(&made, 890, usize::MAX).0.unwrap();
     assert!(whole.iter().step_by(4).any(|v| *v > 40), "particles drew");
 }
 
 thread_local! {
     static CARD: std::cell::Cell<Uuid> = const { std::cell::Cell::new(Uuid::nil()) };
+}
+
+#[test]
+fn physical_hands_out_its_particles() {
+    use lumit_core::graph::{Edge, InputRef, NodeRef, OutputRef};
+    let (plain, comp) = project(|e| {
+        *e = lumit_core::fx::builtins::instantiate_for_raster("particulate", 480.0, 270.0).unwrap();
+        set(e, "in_scene", EffectValue::Bool(true));
+        float(e, "emitter_position_x", 240.0);
+        float(e, "emitter_position_y", 200.0);
+    });
+    let mut doc = Document::clone(&plain);
+    let layer = &mut doc.comp_mut(comp).unwrap().layers[0];
+    let connect = instantiate("connect_points").unwrap();
+    let watched = connect.id;
+    layer.graph.edges.push(Edge {
+        from: OutputRef::EffectData {
+            effect: layer.effects[0].id,
+            port: "points".into(),
+        },
+        to: InputRef::Param {
+            node: NodeRef::Effect(watched),
+            port: "points".into(),
+        },
+    });
+    layer.effects.push(connect);
+    let doc = Arc::new(doc);
+    let handed = || {
+        lumit_render::fxops::watch_points(Some(watched));
+        let drawn = walked_alone(&doc, comp, 20);
+        let seen = lumit_render::fxops::take_watched_points();
+        lumit_render::fxops::watch_points(None);
+        drawn.zip(seen)
+    };
+    let Some((lines, first)) = handed() else {
+        return;
+    };
+    assert!(first.position.len() > 10, "the particles came out");
+    assert!(first.id.windows(2).all(|w| w[0] < w[1]), "in birth order");
+    assert!(first.size.iter().all(|s| *s > 0.0) && first.age.iter().all(|a| *a >= 0.0));
+    assert!(handed().unwrap().1 == first, "the same points each walk");
+    let bare = walked_alone(&plain, comp, 20).unwrap();
+    let lit = |px: &[u8]| {
+        px.chunks_exact(4)
+            .filter(|p| p[..3].iter().any(|v| *v > 40))
+            .count()
+    };
+    assert!(lit(&lines) > lit(&bare), "lines join them");
+}
+
+#[test]
+fn a_group_of_two_draws_as_their_stack_and_reopens() {
+    use lumit_core::fx::effects::particulate::systems::part_of;
+    let (doc, comp) = project(|_| {});
+    let mut stack = Document::clone(&doc);
+    let layer = &mut stack.comp_mut(comp).unwrap().layers[0];
+    let mut head =
+        lumit_core::fx::builtins::instantiate_for_raster("particulate", 480.0, 270.0).unwrap();
+    set(&mut head, "in_scene", EffectValue::Bool(true));
+    set(&mut head, "atmosphere_model", EffectValue::Choice(1));
+    let mut other = head.clone();
+    other.id = Uuid::now_v7();
+    set(&mut other, "seed", EffectValue::Seed(8));
+    set(&mut other, "atmosphere_shared", EffectValue::Bool(true));
+    float(&mut other, "emitter_position_x", 120.0);
+    let (head_id, layer_id) = (head.id, layer.id);
+    layer.effects = vec![head, other.clone()];
+    let stack = Arc::new(stack);
+    let Some(alone) = walked_alone(&stack, comp, 24) else {
+        return;
+    };
+    assert!(alone.iter().step_by(4).any(|v| *v > 40), "particles drew");
+    let mut grouped = Document::clone(&stack);
+    other
+        .extra
+        .insert("part_of".into(), head_id.to_string().into());
+    let mut effects = grouped.comp(comp).unwrap().layers[0].effects.clone();
+    effects[1] = other;
+    let op = lumit_core::ops::Op::SetLayerEffects {
+        comp,
+        layer: layer_id,
+        effects,
+    };
+    lumit_core::ops::apply(&mut grouped, &op).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("systems.lum");
+    lumit_project::save(&grouped, &path).unwrap();
+    let (opened, _) = lumit_project::open(&path).unwrap();
+    let kept = &opened.comp(comp).unwrap().layers[0].effects;
+    assert_eq!(part_of(&kept[1]), Some(head_id));
+    assert!(walked_alone(&Arc::new(opened), comp, 24).unwrap() == alone);
 }

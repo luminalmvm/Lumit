@@ -1,15 +1,6 @@
 //! Mixing several placed audio sources into one comp buffer
 //! (docs/09-AUDIO.md; the comp-audio half of the playback clock).
 //!
-//! In plain terms: a composition can have many layers that make sound, each
-//! starting at its own moment on the timeline. To play the comp we lay every
-//! source down on one long strip at the right offset and add them together —
-//! exactly like a mixing desk summing channels. This module is the summing:
-//! it takes already-decoded, already-resampled stereo sources (each tagged
-//! with where it starts and how loud) and returns one interleaved stereo
-//! buffer. It is pure arithmetic — no sound card, no decoding — so every
-//! rule here is a plain deterministic test.
-//!
 //! The live mix, a graph of nodes made from a plan, is [`crate::plan`] and
 //! [`crate::block`]. These helpers run on whichever thread calls them.
 
@@ -46,13 +37,9 @@ pub const PAN_FULL: f64 = 100.0;
 /// Pan → the pair of channel gains a **constant-power stereo balance** puts
 /// on a source. `pan` is in [`PAN_FULL`] units and is clamped.
 ///
-/// In plain terms: turning a sound to one side has to take it off the other,
-/// and the ear hears loudness closer to *power* than to amplitude, so simply
-/// scaling one side down by how far you turned leaves the sound sagging in the
-/// middle of the sweep. The constant-power law walks a quarter circle instead
-/// — `cos` on the left, `sin` on the right — so the two gains squared always
-/// sum to the same thing and the sound holds its apparent level all the way
-/// across.
+/// The ear hears loudness closer to *power* than to amplitude. The two gains
+/// squared always sum to the same thing, so the sound holds its apparent level
+/// all the way across.
 ///
 /// Scaled by √2 so that **centre is unity** rather than −3 dB, which is what
 /// makes this a *balance* (a control over a stereo source that starts out
@@ -86,11 +73,19 @@ pub fn pan_gains(pan: f64) -> [f32; 2] {
 /// sweep to disagree about which sample they landed on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GainEnvelope {
+    pub phase: u32,
     /// Frames per control point (≥ 1).
     pub stride: u32,
     /// `[left, right]` gains at control points 0, stride, 2×stride, …;
     /// never empty.
     pub points: Vec<[f32; 2]>,
+    pub exact: Vec<ExactRun>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExactRun {
+    pub from: usize,
+    pub gains: Vec<[f32; 2]>,
 }
 
 impl GainEnvelope {
@@ -98,6 +93,12 @@ impl GainEnvelope {
     /// at the ends).
     #[must_use]
     pub fn gain_at(&self, idx: usize) -> [f32; 2] {
+        let idx = idx.saturating_add(self.phase as usize);
+        for run in &self.exact {
+            if let Some(g) = idx.checked_sub(run.from).and_then(|at| run.gains.get(at)) {
+                return *g;
+            }
+        }
         let stride = self.stride.max(1) as usize;
         let p = idx / stride;
         let Some(&a) = self.points.get(p) else {
@@ -125,10 +126,6 @@ pub struct PlacedAudio<'a> {
     pub envelope: Option<GainEnvelope>,
 }
 
-pub fn mix_stereo(sources: &[PlacedAudio], total_frames: usize) -> Vec<f32> {
-    mix_stereo_at(sources, total_frames, 1.0)
-}
-
 /// Sum `sources` into a fresh `total_frames`-long interleaved stereo buffer.
 /// Overlaps add; anything falling outside `[0, total_frames)` is clipped; the
 /// sum passes the **master fader** (`master_gain`, linear) and is then clamped
@@ -136,11 +133,9 @@ pub fn mix_stereo(sources: &[PlacedAudio], total_frames: usize) -> Vec<f32> {
 /// blow the DAC, or reach the encoder at full scale.
 ///
 /// The fader is a stage on the sum rather than a multiplier folded into each
-/// source's gain. The samples would be the same either way —
-/// multiplication distributes over the sum — but only a stage lets a strip's
-/// meter read the layer's own level while the master reads what the device is
-/// handed, and only a stage sits where the board draws it: **ahead of** the
-/// limiter, so pulling the master down is what stops the limiter working.
+/// source's gain, so a strip's meter reads the layer's own level while the
+/// master reads what the device is handed. It sits **ahead of** the limiter, so
+/// pulling the master down is what stops the limiter working.
 pub fn mix_stereo_at(sources: &[PlacedAudio], total_frames: usize, master_gain: f32) -> Vec<f32> {
     let mut out = sum_stereo(sources, total_frames);
     for s in &mut out {
@@ -205,10 +200,11 @@ pub fn add_placed(out: &mut [f32], src: &PlacedAudio) {
 /// mean. An odd trailing sample (a buffer that is not whole stereo frames) is
 /// dropped rather than guessed at.
 pub fn downmix_to_mono(interleaved: &[f32]) -> Vec<f32> {
-    interleaved
-        .chunks_exact(2)
-        .map(|f| (f[0] + f[1]) * 0.5)
-        .collect()
+    mono_samples(interleaved).collect()
+}
+
+pub fn mono_samples(interleaved: &[f32]) -> impl Iterator<Item = f32> + '_ {
+    interleaved.chunks_exact(2).map(|f| (f[0] + f[1]) * 0.5)
 }
 
 /// Where one layer's decoded audio lands on the comp strip. The footage
@@ -241,33 +237,6 @@ pub fn place_on_timeline(
     Some((out_start, src_start, len))
 }
 
-/// Down-sample interleaved-stereo PCM to `buckets` `(min, max)` pairs of the
-/// mono mixdown — the timeline waveform. Each bucket spans an equal slice of
-/// the audio; empty input or zero buckets yields an empty result. Pure, so the
-/// waveform is a plain deterministic test like everything else here.
-pub fn waveform_peaks(interleaved: &[f32], buckets: usize) -> Vec<(f32, f32)> {
-    let frames = interleaved.len() / 2;
-    if frames == 0 || buckets == 0 {
-        return Vec::new();
-    }
-    let mut out = Vec::with_capacity(buckets);
-    for b in 0..buckets {
-        let start = b * frames / buckets;
-        let end = (((b + 1) * frames / buckets).max(start + 1)).min(frames);
-        let (mut lo, mut hi) = (f32::MAX, f32::MIN);
-        for i in start..end {
-            let m = 0.5 * (interleaved[i * 2] + interleaved[i * 2 + 1]);
-            lo = lo.min(m);
-            hi = hi.max(m);
-        }
-        if lo > hi {
-            (lo, hi) = (0.0, 0.0);
-        }
-        out.push((lo, hi));
-    }
-    out
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
@@ -288,7 +257,7 @@ mod tests {
             gain: [1.0, 1.0],
             envelope: None,
         };
-        let out = mix_stereo(&[placed], 3 * rate as usize);
+        let out = mix_stereo_at(&[placed], 3 * rate as usize, 1.0);
         assert!(
             out[..rate as usize * 2].iter().all(|s| *s == 0.0),
             "no audio before the in-point"
@@ -330,7 +299,7 @@ mod tests {
             gain: [1.0, 1.0],
             envelope: None,
         };
-        let out = mix_stereo(&[placed], 2 * rate as usize);
+        let out = mix_stereo_at(&[placed], 2 * rate as usize, 1.0);
         assert_eq!(out.len(), 2 * rate as usize * 2);
         assert!(
             out.iter().all(|s| (*s - 0.5).abs() < 1e-6),
@@ -341,7 +310,7 @@ mod tests {
     #[test]
     fn gain_scales_the_source() {
         let s = tone(2, 0.8);
-        let out = mix_stereo(
+        let out = mix_stereo_at(
             &[PlacedAudio {
                 start_frame: 0,
                 samples: &s,
@@ -349,6 +318,7 @@ mod tests {
                 envelope: None,
             }],
             2,
+            1.0,
         );
         assert!(out.iter().all(|v| (v - 0.4).abs() < 1e-6));
     }
@@ -389,7 +359,7 @@ mod tests {
     fn master_limiter_holds_minus_0_3_dbfs_both_polarities() {
         let hot_pos = tone(2, 1.5);
         let hot_neg = tone(2, -1.5);
-        let out_pos = mix_stereo(
+        let out_pos = mix_stereo_at(
             &[PlacedAudio {
                 start_frame: 0,
                 samples: &hot_pos,
@@ -397,8 +367,9 @@ mod tests {
                 envelope: None,
             }],
             2,
+            1.0,
         );
-        let out_neg = mix_stereo(
+        let out_neg = mix_stereo_at(
             &[PlacedAudio {
                 start_frame: 0,
                 samples: &hot_neg,
@@ -406,6 +377,7 @@ mod tests {
                 envelope: None,
             }],
             2,
+            1.0,
         );
         assert!(out_pos.iter().all(|v| (v - MASTER_CEILING).abs() < 1e-6));
         assert!(out_neg.iter().all(|v| (v + MASTER_CEILING).abs() < 1e-6));

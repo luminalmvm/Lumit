@@ -1,9 +1,12 @@
 
+import 'dart:convert';
 import 'dart:io' hide Platform;
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/icons/icon_style.dart';
+import 'package:lumit_flutter/panels/easing_curve.dart';
+import 'package:lumit_flutter/state/custom_easings.dart';
 import 'package:lumit_flutter/state/settings.dart';
 import 'package:lumit_flutter/state/workspace.dart';
 import 'package:lumit_flutter/theme/theme.dart';
@@ -41,15 +44,20 @@ void main() {
   /// whose preference stopped surviving a restart.
   test('every interface setting survives the file', () {
     final all = InterfaceSettings(
+      chromeLabels: ChromeLabels.words,
+      transitionSeconds: .5,
+      modelDevice: 'cpu',
+      speechModel: 'nano',
+      cutSilence: (threshold: -36, minimum: .3, before: .1, after: .2),
+      commandBox: false,
+      iconSet: IconSet.engraved,
       language: 'de',
       uiScale: 1.25,
       showTooltips: false,
       transformInEffectControls: true,
       retimeOpensToSpeed: true,
       retimeInSeconds: true,
-      videoAsSequenceLayer: true,
       streamsArrival: StreamsArrival.split,
-      cutSoundWithPicture: true,
       cutTracksAnyOrder: true,
       playheadStaysOnStop: true,
       wheelZoomAtPlayhead: true,
@@ -57,14 +65,20 @@ void main() {
       multiwaveWaveforms: false,
       reduceTransparency: true,
       waveformsFromBottom: true,
+      combineWaveformChannels: true,
       waveformScale: WaveformScale.logarithmic,
       showToneMap: true,
+      boxSelect: BoxSelect.crossing,
       invertOrbitAcross: true,
       invertOrbitUpDown: true,
+      hideControlsWhilePlaying: true,
       easingInPopup: true,
       layerNamesOnBars: true,
       markerLines: false,
+      wheelLoopsTabs: true,
+      timeInFrames: true,
       cutAutoRipple: true,
+      cutVegasDrags: true,
       cutAutoCrossfade: true,
       cutSpeedLines: true,
       cutDefaultTransition: 'iris_wipe',
@@ -75,8 +89,8 @@ void main() {
       retimeRampInSeconds: true,
       retimeRampEase: 'smooth',
       cutFreezeKeepsSound: true,
-      cutVegasDrags: true,
       cutHeadWidth: 240,
+      cutVideoFraction: .7,
       quantiseSound: false,
       projectThumbnails: true,
       timelineMinimap: true,
@@ -117,9 +131,7 @@ void main() {
     expect(back.transformInEffectControls, isTrue);
     expect(back.retimeOpensToSpeed, isTrue);
     expect(back.retimeInSeconds, isTrue);
-    expect(back.videoAsSequenceLayer, isTrue);
     expect(back.streamsArrival, StreamsArrival.split);
-    expect(back.cutSoundWithPicture, isTrue);
     expect(back.cutTracksAnyOrder, isTrue);
     expect(back.playheadStaysOnStop, isTrue);
     expect(back.wheelZoomAtPlayhead, isTrue);
@@ -127,14 +139,20 @@ void main() {
     expect(back.multiwaveWaveforms, isFalse);
     expect(back.reduceTransparency, isTrue);
     expect(back.waveformsFromBottom, isTrue);
+    expect(back.combineWaveformChannels, isTrue);
     expect(back.waveformScale, WaveformScale.logarithmic);
     expect(back.showToneMap, isTrue);
+    expect(back.boxSelect, BoxSelect.crossing);
     expect(back.invertOrbitAcross, isTrue);
     expect(back.invertOrbitUpDown, isTrue);
+    expect(back.hideControlsWhilePlaying, isTrue);
     expect(back.easingInPopup, isTrue);
     expect(back.layerNamesOnBars, isTrue);
     expect(back.markerLines, isFalse);
+    expect(back.wheelLoopsTabs, isTrue);
+    expect(back.timeInFrames, isTrue);
     expect(back.cutAutoRipple, isTrue);
+    expect(back.cutVegasDrags, isTrue);
     expect(back.cutAutoCrossfade, isTrue);
     expect(back.cutSpeedLines, isTrue);
     expect(back.cutDefaultTransition, 'iris_wipe');
@@ -145,8 +163,8 @@ void main() {
     expect(back.retimeRampInSeconds, isTrue);
     expect(back.retimeRampEase, 'smooth');
     expect(back.cutFreezeKeepsSound, isTrue);
-    expect(back.cutVegasDrags, isTrue);
     expect(back.cutHeadWidth, 240);
+    expect(back.cutVideoFraction, .7);
     expect(back.quantiseSound, isFalse);
     expect(back.projectThumbnails, isTrue);
     expect(back.timelineMinimap, isTrue);
@@ -179,9 +197,16 @@ void main() {
     expect(back.transcriptShortenToMs, 400);
     expect(back.transcriptLift, isTrue);
     expect(back.newKeyframes, NewKeyframes.hold);
+    expect(back.chromeLabels, ChromeLabels.words);
+    expect(back.transitionSeconds, .5);
+    expect(back.modelDevice, 'cpu');
+    expect(back.speechModel, 'nano');
+    expect(back.cutSilence, all.cutSilence);
+    expect(back.commandBox, isFalse);
+    expect(back.iconSet, IconSet.engraved);
     // Every field is one of the above: a new one added without a line here is
     // a setting nothing checks survives the file.
-    expect(all.toJson().keys.length, 71);
+    expect(all.toJson().keys.length, 79);
   });
 
   // The whole first-run rule in two lines: no file means ask, a file means
@@ -207,6 +232,81 @@ void main() {
     Workspace.storeOverride = null;
   });
 
+  test('two windows keep each other\'s settings', () {
+    Workspace.storeOverride = _scratchStore('two-windows');
+    addTearDown(() => Workspace.storeOverride = null);
+    final store = File(Workspace.storeOverride!);
+    if (store.existsSync()) store.deleteSync();
+    Workspace()
+      ..load()
+      ..save();
+    final one = Workspace()..load();
+    final other = Workspace()..load();
+    one
+      ..shareUsage = false
+      ..interface.showTooltips = false
+      ..interface.language = 'de'
+      ..save();
+    other
+      ..tourDone = true
+      ..interface.wheelZoomAtPlayhead = true
+      ..save()
+      ..save();
+    one.save();
+    final read = Workspace()..load();
+    expect(read.shareUsage, isFalse);
+    expect(read.interface.showTooltips, isFalse);
+    expect(read.interface.language, 'de');
+    expect(read.tourDone, isTrue);
+    expect(read.interface.wheelZoomAtPlayhead, isTrue);
+  });
+
+  test('two windows keep each other\'s saved items', () {
+    Workspace.storeOverride = _scratchStore('two-windows-items');
+    addTearDown(() => Workspace.storeOverride = null);
+    final store = File(Workspace.storeOverride!);
+    if (store.existsSync()) store.deleteSync();
+    CustomEasings.reload();
+    final start = Workspace()..load();
+    start.savedExpressions.addAll({'Both': 'time', 'Gone': 'time'});
+    start.favouriteEffects.addAll({'blur', 'glow'});
+    start.rememberProject('/both.lum');
+    final one = Workspace()..load();
+    final other = Workspace()..load();
+    one.savedExpressions
+      ..['Mine'] = 'wiggle(1, 2)'
+      ..remove('Gone');
+    one.favouriteEffects
+      ..add('flow')
+      ..remove('blur');
+    one.rememberProject('/mine.lum');
+    other.savedExpressions
+      ..['Theirs'] = 'random()'
+      ..['Both'] = 'time * 2';
+    other.favouriteEffects.add('levels');
+    other.rememberProject('/projects/autosaves/theirs.autosave-1.lum');
+    other.rememberProject('/theirs.lum');
+    one.save();
+    final read = Workspace()..load();
+    expect(read.savedExpressions,
+        {'Both': 'time * 2', 'Mine': 'wiggle(1, 2)', 'Theirs': 'random()'});
+    expect(read.favouriteEffects, {'flow', 'glow', 'levels'});
+    expect(read.recentProjects,
+        unorderedEquals(['/mine.lum', '/theirs.lum', '/both.lum']));
+
+    final curve = EasingCurve(0.1, 0.2, 0.3, 0.4);
+    CustomEasings.add('First', curve);
+    final file = CustomEasings.storeFile();
+    file.writeAsStringSync(jsonEncode([
+      SavedEasing('First', curve).toJson(),
+      SavedEasing('Second', curve).toJson(),
+    ]));
+    CustomEasings.add('Third', curve);
+    CustomEasings.reload();
+    expect([for (final e in CustomEasings.all) e.name],
+        ['First', 'Second', 'Third']);
+  });
+
   test('an answered first run survives a restart', () {
     final path = _scratchStore('restart');
     File(path).parent.createSync(recursive: true);
@@ -215,7 +315,7 @@ void main() {
 
     final first = Workspace()..load();
     expect(first.firstRunDone, isFalse);
-    first.setEditingStyle(speedGraph: true, sequenceLayers: true);
+    first.setEditingStyle(speedGraph: true);
 
     final second = Workspace()..load();
     expect(second.firstRunDone, isTrue);

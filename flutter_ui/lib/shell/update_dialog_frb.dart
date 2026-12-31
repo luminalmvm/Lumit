@@ -1,7 +1,5 @@
 // The windows an update puts up, and the order they come in.
 //
-// # In plain terms
-//
 // `state/updates.dart` knows how to find a newer Lumit and fetch it. This file
 // is the part the user sees: the one question before a few hundred megabytes
 // are downloaded, the progress while it comes, and the restart at the end —
@@ -9,14 +7,12 @@
 // running and nobody should lose an evening's work to a version number. A
 // release with something to say before it is applied says it ahead of the
 // restart question, on a window of its own.
-//
-// Nothing here decides anything about updating. It asks, it shows, and it calls
-// back into the service, so the two can be read separately: what an update *is*
-// over there, what it *looks like* here.
 
 import 'package:flutter/widgets.dart';
+import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
+import '../state/app_state.dart';
 import '../state/updates.dart';
 import '../widgets/controls.dart';
 import 'question_window.dart';
@@ -80,6 +76,7 @@ Future<void> pressUpdateRow(
 Future<bool> confirmNightlyBuilds(BuildContext context) async {
   final go = await showLumitModal<bool>(
     context: context,
+    ofProject: false,
     builder: (close) => _Ask(
       title: l10n.updateNightlyTitle,
       body: l10n.updateNightlyBody,
@@ -132,6 +129,7 @@ Future<void> _offerAndFetch(
 
   final go = await showLumitModal<bool>(
     context: context,
+    ofProject: false,
     builder: (close) => _Ask(
       title: l10n.updateOfferTitle(release.version),
       summary: release.sizeLabel,
@@ -150,6 +148,7 @@ Future<void> _offerAndFetch(
   // window went.
   await showLumitModal<void>(
     context: context,
+    ofProject: false,
     builder: (close) => _DownloadProgress(
       updates: updates,
       release: release,
@@ -185,6 +184,7 @@ Future<void> _askAboutRestart(
   if (notice.isNotEmpty) {
     final read = await showLumitModal<bool>(
       context: context,
+      ofProject: false,
       builder: (close) => _BeforeYouUpdate(
         version: updates.release?.version ?? '',
         lines: notice,
@@ -198,6 +198,7 @@ Future<void> _askAboutRestart(
 
   final answer = await showLumitModal<_RestartAnswer>(
     context: context,
+    ofProject: false,
     builder: (close) => _RestartToFinish(
       version: updates.release?.version ?? '',
       dirty: projectIsDirty(),
@@ -211,6 +212,12 @@ Future<void> _askAboutRestart(
   if (answer == _RestartAnswer.saveAndRestart) {
     await saveProject();
     if (projectIsDirty()) return;
+  }
+  if (!context.mounted) return;
+  if (updates.installQuits) {
+    final app = context.read<LumitState?>();
+    if (!(await app?.askBeforeQuitting() ?? true)) return;
+    await app?.stopExporting?.call();
   }
   await updates.install();
 }

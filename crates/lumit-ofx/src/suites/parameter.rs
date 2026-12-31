@@ -10,11 +10,7 @@
 //!
 //! **Reading a value is answered from the host, never from the plugin.**
 //! `paramGetValue` and `paramGetValueAtTime` look the control up in the
-//! instance's snapshot — what every parameter read at the moment this
-//! evaluation was scheduled ([`crate::instance::ParamSnapshot`]) — because
-//! Lumit owns parameter storage, animation and expressions (docs/12 §2.2). A
-//! plugin has no store of its own to be asked for, which is exactly why a
-//! render is reproducible from the document.
+//! instance's snapshot ([`crate::instance::ParamSnapshot`]).
 //!
 //! **Writing a value is accepted, and lands in that same snapshot.** It has to
 //! be: the OFX support library every commercial vendor builds on writes
@@ -44,7 +40,7 @@ use crate::ffi::{
     OfxTime,
 };
 use crate::handles::{Handle, HandleKind};
-use crate::host::state;
+use crate::host::{state, HostState};
 use crate::props::{PropValue, PropertySet};
 use crate::status::{Status, StatusResult};
 use crate::suites::{cstr, guard, out_handle};
@@ -175,63 +171,34 @@ unsafe extern "C" fn param_define(
 /// control. So every numeric type arrives with a full set, at the values the
 /// OFX spec names, and the plugin overwrites what it means to.
 pub(crate) fn param_property_set(name: &str, param_type: &str) -> PropertySet {
-    /// A literal with a NUL in it is not a thing this file contains; the
-    /// property is simply not seeded and the golden test catches it.
-    fn seed_string(set: &mut PropertySet, key: &str, value: &str) {
-        if let Ok(value) = PropValue::string(value) {
-            set.seed(key, value);
-        }
-    }
-
     let mut set = PropertySet::new();
-    seed_string(&mut set, keys::TYPE, values::TYPE_PARAMETER);
-    seed_string(&mut set, keys::NAME, name);
-    seed_string(&mut set, keys::PARAM_TYPE, param_type);
+    set.seed_string(keys::TYPE, values::TYPE_PARAMETER);
+    set.seed_string(keys::NAME, name);
+    set.seed_string(keys::PARAM_TYPE, param_type);
     // The label a plugin never sets is its name, which is what every host
     // draws in that case.
-    seed_string(&mut set, keys::LABEL, name);
-    seed_string(&mut set, keys::PARAM_PARENT, "");
-    seed_string(&mut set, keys::PARAM_HINT, "");
+    set.seed_string(keys::LABEL, name);
+    set.seed_string(keys::PARAM_PARENT, "");
+    set.seed_string(keys::PARAM_HINT, "");
 
-    let dimensions = match param_type {
-        param_types::DOUBLE_2D | param_types::INTEGER_2D => 2,
-        param_types::DOUBLE_3D | param_types::INTEGER_3D => 3,
-        param_types::RGB => 3,
-        param_types::RGBA => 4,
-        _ => 1,
-    };
+    let dimensions = slots_of(param_type).map_or(1, |(count, _)| count);
 
     match param_type {
         // The spec's own defaults: unbounded, which is `±DBL_MAX` and is read
         // back as "no hard bound" (`schema.rs`), with a nought-to-one display
         // range for the slider.
         param_types::DOUBLE | param_types::DOUBLE_2D | param_types::DOUBLE_3D => {
-            set.seed(
-                keys::PARAM_DEFAULT,
-                PropValue::Double(vec![0.0; dimensions]),
-            );
-            set.seed(
-                keys::PARAM_MIN,
-                PropValue::Double(vec![-f64::MAX; dimensions]),
-            );
-            set.seed(
-                keys::PARAM_MAX,
-                PropValue::Double(vec![f64::MAX; dimensions]),
-            );
-            set.seed(
-                keys::PARAM_DISPLAY_MIN,
-                PropValue::Double(vec![0.0; dimensions]),
-            );
-            set.seed(
-                keys::PARAM_DISPLAY_MAX,
-                PropValue::Double(vec![1.0; dimensions]),
-            );
-            seed_string(&mut set, keys::PARAM_DOUBLE_TYPE, double_types::PLAIN);
-            seed_string(
-                &mut set,
-                keys::PARAM_DEFAULT_COORDINATES,
-                coordinates::CANONICAL,
-            );
+            for (key, value) in [
+                (keys::PARAM_DEFAULT, 0.0),
+                (keys::PARAM_MIN, -f64::MAX),
+                (keys::PARAM_MAX, f64::MAX),
+                (keys::PARAM_DISPLAY_MIN, 0.0),
+                (keys::PARAM_DISPLAY_MAX, 1.0),
+            ] {
+                set.seed(key, PropValue::Double(vec![value; dimensions]));
+            }
+            set.seed_string(keys::PARAM_DOUBLE_TYPE, double_types::PLAIN);
+            set.seed_string(keys::PARAM_DEFAULT_COORDINATES, coordinates::CANONICAL);
         }
         param_types::RGB | param_types::RGBA => {
             let mut default = vec![0.0; dimensions];
@@ -269,8 +236,8 @@ pub(crate) fn param_property_set(name: &str, param_type: &str) -> PropertySet {
             }
         }
         param_types::STRING | param_types::CUSTOM => {
-            seed_string(&mut set, keys::PARAM_DEFAULT, "");
-            seed_string(&mut set, keys::PARAM_STRING_MODE, string_modes::SINGLE_LINE);
+            set.seed_string(keys::PARAM_DEFAULT, "");
+            set.seed_string(keys::PARAM_STRING_MODE, string_modes::SINGLE_LINE);
         }
         param_types::GROUP => {
             set.seed(keys::PARAM_GROUP_OPEN, PropValue::int(1));
@@ -278,11 +245,30 @@ pub(crate) fn param_property_set(name: &str, param_type: &str) -> PropertySet {
         param_types::PAGE => {
             set.seed(keys::PARAM_PAGE_CHILD, PropValue::String(Vec::new()));
         }
+        param_types::PARAMETRIC => {
+            set.seed(keys::PARAM_PARAMETRIC_DIMENSION, PropValue::int(1));
+        }
         // A push button has no value and a parametric parameter's curve is its
         // own affair; neither carries a default.
         _ => {}
     }
 
+    if matches!(
+        set.get(keys::PARAM_DEFAULT),
+        Ok(PropValue::Double(default)) if !default.is_empty()
+    ) {
+        set.seed(keys::PARAM_INCREMENT, PropValue::double(1.0));
+        set.seed(keys::PARAM_DIGITS, PropValue::int(2));
+    }
+    set.seed(keys::PARAM_IS_ANIMATING, PropValue::int(0));
+    set.seed(keys::PARAM_IS_AUTO_KEYING, PropValue::int(0));
+    set.seed(keys::PARAM_PERSISTENT, PropValue::int(1));
+    set.seed(keys::PARAM_EVALUATE_ON_CHANGE, PropValue::int(1));
+    set.seed(keys::PARAM_DATA_PTR, PropValue::Pointer(vec![0]));
+    set.seed_string(
+        keys::PARAM_CACHE_INVALIDATION,
+        values::PARAM_INVALIDATE_VALUE_CHANGE,
+    );
     set.seed(keys::PARAM_SECRET, PropValue::int(0));
     set.seed(keys::PARAM_ENABLED, PropValue::int(1));
 
@@ -364,12 +350,7 @@ unsafe fn write_value(param: OfxParamHandle, slots: [*mut c_void; 4]) -> Result<
 
     let state = state();
     let record = state.params.get(handle)?;
-    let param_type = state
-        .props
-        .get(record.props)?
-        .get_string(keys::PARAM_TYPE, 0)?
-        .to_string_lossy()
-        .into_owned();
+    let param_type = param_type_of(&state, record)?;
     // A push button has no value at all, and inventing one for it would have a
     // plugin read a number where the spec says there is nothing to read.
     if param_type == param_types::PUSH_BUTTON {
@@ -435,12 +416,7 @@ unsafe fn write_value(param: OfxParamHandle, slots: [*mut c_void; 4]) -> Result<
 /// The snapshot *is* the answer at a time: it was taken at the time this
 /// evaluation was scheduled, with every curve and expression already resolved
 /// (docs/12 §2.2), which is why the shim does not pass the time on. A plugin
-/// asking for another time (a retimer reading its own control ahead) gets
-/// the same value, which is right for a control that does not animate and is
-/// the ceiling for one that does. Lifting it needs the property system on the
-/// far side of the bridge and the frame prefetch `getFramesNeeded` already
-/// plans; until then the honest thing is to answer from the snapshot rather
-/// than from nothing.
+/// asking for another time gets the same value.
 ///
 /// # Safety
 ///
@@ -460,12 +436,10 @@ unsafe extern "C" fn param_get(
 /// A parameter handle that names a live parameter, or the error a plugin is
 /// required to expect.
 ///
-/// The entry points below do nothing yet, but "nothing" is still an answer, and
-/// a forged handle must be told apart from a real one it cannot serve
-/// (docs/impl/ofx-host.md §5 item 2). Answering `kOfxStatErrUnsupported` to a
-/// number a plugin invented tells it the feature is missing when the truth is
-/// that its handle is rubbish — and it is the one code that would have it try
-/// again with the same handle somewhere else.
+/// A forged handle must be told apart from a real one the entry point cannot
+/// serve. Answering `kOfxStatErrUnsupported` to a number a plugin invented
+/// tells it the feature is missing when the truth is that its handle is
+/// rubbish.
 fn live_param(param: OfxParamHandle) -> Result<(), Status> {
     state().params.get(Handle::from_ptr(param)).map(|_| ())
 }
@@ -506,6 +480,15 @@ enum Reading {
     Text = 2,
 }
 
+fn param_type_of(state: &HostState, record: &ParamRecord) -> Result<String, Status> {
+    Ok(state
+        .props
+        .get(record.props)?
+        .get_string(keys::PARAM_TYPE, 0)?
+        .to_string_lossy()
+        .into_owned())
+}
+
 fn slots_of(param_type: &str) -> Option<(usize, Reading)> {
     match param_type {
         param_types::INTEGER | param_types::BOOLEAN | param_types::CHOICE => {
@@ -541,14 +524,7 @@ unsafe extern "C" fn param_shape(param: OfxParamHandle, kind: *mut c_int, count:
         let handle = Handle::from_ptr(param);
         let state = state();
         let record = state.params.get(handle).ok()?;
-        let param_type = state
-            .props
-            .get(record.props)
-            .ok()?
-            .get_string(keys::PARAM_TYPE, 0)
-            .ok()?
-            .to_string_lossy()
-            .into_owned();
+        let param_type = param_type_of(&state, record).ok()?;
         slots_of(&param_type)
     })
     .ok()
@@ -592,14 +568,6 @@ unsafe fn value_from_slots(
 
 /// Write one parameter's value into the instance it belongs to.
 ///
-/// **Accepting the write is what makes a plugin exist at all.** The OFX support
-/// library every commercial vendor is built on writes parameter values inside
-/// `kOfxActionCreateInstance`; a host that answers `kOfxStatErrUnsupported`
-/// there has the library throw, the action fail, and the instance never appear
-/// — which from a layer looks like every plugin refusing to apply, with a
-/// different status each time depending on what the vendor's own handler did
-/// with the exception (docs/impl/ofx-host.md §5).
-///
 /// The write lands in the snapshot, and reaches the document from there.
 /// Lumit owns parameter storage (docs/12 §2.2), so nothing is written to it
 /// from inside a suite call: an edit at the panel asks the plugin what it
@@ -616,12 +584,7 @@ unsafe fn write_param(param: OfxParamHandle, slots: [u64; 4]) -> StatusResult {
     let mut state = state();
     let record = state.params.get(handle)?;
     let (effect, name) = (record.effect, record.name.clone());
-    let param_type = state
-        .props
-        .get(record.props)?
-        .get_string(keys::PARAM_TYPE, 0)?
-        .to_string_lossy()
-        .into_owned();
+    let param_type = param_type_of(&state, record)?;
     let (count, reading) = slots_of(&param_type).ok_or(Status::ErrUnsupported)?;
     // SAFETY: the caller's contract.
     let value = unsafe { value_from_slots(reading, count, slots) }?;
@@ -644,9 +607,8 @@ unsafe fn write_param(param: OfxParamHandle, slots: [u64; 4]) -> StatusResult {
 /// them over fixed.
 ///
 /// The snapshot is one moment, so a value written at a time is just the value,
-/// and the shim does not pass the time on. Keyframing a plugin's control from
-/// inside the plugin is the same later package as making the write reach the
-/// document, and refusing would fail an action the plugin did nothing wrong in.
+/// and the shim does not pass the time on. Refusing would fail an action the
+/// plugin did nothing wrong in.
 ///
 /// # Safety
 ///

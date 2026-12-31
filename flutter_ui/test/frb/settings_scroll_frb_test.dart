@@ -89,5 +89,14 @@ void main() {
         reason: 'the dialog stayed exactly where it was',
       );
     });
+
+    testWidgets('Settings opens again over itself', (tester) async {
+      await open(tester);
+      final under = tester.element(find.byKey(const ValueKey('open-settings')));
+      showSettingsWindowFrb(under);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const ValueKey('settings-title-strip')), findsOneWidget);
+    });
   });
 }

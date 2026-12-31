@@ -1,7 +1,7 @@
 use crate::fx::{
-    film, film::tables, film::Spread, film::Stage, params::ParamId, params::Params, params::Value,
-    registry::EffectDef, registry::EffectMetadata, registry::ResolveCx, schema::EffectSchema,
-    schema::EnabledCond, schema::EnabledWhen, schema::ParamGroup,
+    film, film::tables, film::Spread, film::Stage, optics::sensor, params::ParamId, params::Params,
+    params::Value, registry::EffectDef, registry::EffectMetadata, registry::ResolveCx,
+    schema::EffectSchema, schema::EnabledCond, schema::EnabledWhen, schema::ParamGroup,
 };
 use lumit_fx_macros::Effect;
 
@@ -53,37 +53,43 @@ const fn group(label: &'static str, params: &'static [&'static str]) -> ParamGro
     }
 }
 
-const fn on(param: &'static str, part: &'static str) -> EnabledWhen {
-    EnabledWhen {
-        param,
-        on: part,
-        cond: EnabledCond::BoolIs(true),
-    }
-}
-
 pub const FILM_ENABLED_WHEN: &[EnabledWhen] = &[
-    on("push", "colour"),
-    on("interlayer", "colour"),
-    on("print", "colour"),
-    on("print_stock", "print"),
-    on("print_brightness", "print"),
-    on("contrast", "print"),
-    on("red", "print"),
-    on("green", "print"),
-    on("blue", "print"),
-    on("halation_amount", "halation"),
-    on("halation_size", "halation"),
-    on("backing", "halation"),
-    on("bloom_amount", "bloom"),
-    on("bloom_size", "bloom"),
-    on("grain_amount", "grain"),
-    on("grain_size", "grain"),
-    on("grain_colour", "grain"),
-    on("animate", "grain"),
-    on("seed", "grain"),
-    on("weave_amount", "weave"),
-    on("weave_speed", "weave"),
-    on("flicker_amount", "flicker"),
+    EnabledWhen::switched("push", "colour"),
+    EnabledWhen::switched("interlayer", "colour"),
+    EnabledWhen::switched("print", "colour"),
+    EnabledWhen::switched("print_stock", "print"),
+    EnabledWhen::switched("print_brightness", "print"),
+    EnabledWhen::switched("contrast", "print"),
+    EnabledWhen::switched("red", "print"),
+    EnabledWhen::switched("green", "print"),
+    EnabledWhen::switched("blue", "print"),
+    EnabledWhen::switched("halation_amount", "halation"),
+    EnabledWhen::switched("halation_size", "halation"),
+    EnabledWhen::switched("backing", "halation"),
+    EnabledWhen::switched("bloom_amount", "bloom"),
+    EnabledWhen::switched("bloom_size", "bloom"),
+    EnabledWhen::switched("grain_amount", "grain"),
+    EnabledWhen::switched("grain_size", "grain"),
+    EnabledWhen::switched("grain_colour", "grain"),
+    EnabledWhen {
+        param: "animate",
+        on: "dust",
+        cond: EnabledCond::Or("grain", &EnabledCond::NotNought),
+    },
+    EnabledWhen {
+        param: "seed",
+        on: "dust",
+        cond: EnabledCond::Or(
+            "grain",
+            &EnabledCond::Or(
+                "weave",
+                &EnabledCond::Or("flicker", &EnabledCond::NotNought),
+            ),
+        ),
+    },
+    EnabledWhen::switched("weave_amount", "weave"),
+    EnabledWhen::switched("weave_speed", "weave"),
+    EnabledWhen::switched("flicker_amount", "flicker"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
@@ -129,6 +135,9 @@ pub struct Film {
     )]
     pub stock: u32,
 
+    #[toggle(label = "Ignore camera lens", default = false)]
+    pub ignore_camera: bool,
+
     /// How big the frame is on the film. A smaller frame is enlarged more, so
     /// its grain and halation look bigger.
     #[choice(
@@ -136,6 +145,9 @@ pub struct Film {
         default = 3
     )]
     pub format: u32,
+
+    #[slider(min = 1.0, max = 2.0, default = 1.0, hard_min = 1.0, hard_max = 2.0, unit = Raw)]
+    pub squeeze: f32,
 
     /// Stops of light on the negative.
     #[slider(min = -4.0, max = 4.0, default = 0.0, hard_min = -10.0, hard_max = 10.0, unit = Raw)]
@@ -145,6 +157,9 @@ pub struct Film {
     /// white, so light a camera clipped reaches the film as bright as it was.
     #[slider(label = "Highlights", min = 0.0, max = 6.0, default = 0.0, hard_min = 0.0, hard_max = 12.0, unit = Raw)]
     pub highlights: f32,
+
+    #[slider(min = 0.0, max = 100.0, default = 0.0, hard_min = 0.0, hard_max = 100.0, unit = Percent)]
+    pub dust: f32,
 
     // ---- Negative ----
     /// Off keeps the picture's own colour and tone, and adds only the parts
@@ -258,7 +273,7 @@ pub struct Film {
     pub weave_amount: f32,
 
     /// How quickly it wanders, in wanders a second.
-    #[slider(label = "Speed", min = 0.1, max = 8.0, default = 1.5, hard_min = 0.0, hard_max = 50.0, unit = Raw)]
+    #[slider(label = "Frequency", min = 0.1, max = 8.0, default = 1.5, hard_min = 0.0, hard_max = 50.0, unit = Raw)]
     pub weave_speed: f32,
 
     // ---- Flicker ----
@@ -319,8 +334,12 @@ pub struct FilmKernel {
     /// Zero is no grain.
     pub grain: f32,
     pub grain_colour: f32,
+    pub grain_x: f32,
+    pub origin: [i32; 2],
     pub seed: u32,
     pub tick: i32,
+    pub dust: [[f32; 4]; sensor::DUST],
+    pub dust_depth: [f32; sensor::DUST],
     /// log10 of the printer lights.
     pub print_gain: [f32; 3],
     pub print_gamma: f32,
@@ -334,9 +353,12 @@ pub struct FilmKernel {
 
 impl Film {
     pub const DERIVED_TICK: ParamId = ParamId::new("derived.tick");
+    pub const DERIVED_WEAVE: ParamId = ParamId::new("derived.weave");
 
     /// The frame for a `w × h` raster, or `None` to leave the picture alone.
     pub fn frame(&self, p: Params<'_>, w: u32, h: u32) -> Option<FilmFrame> {
+        let [left, top_px, fw, fh] =
+            crate::fx::schema::frame_rect(p).unwrap_or([0.0, 0.0, w as f32, h as f32]);
         let film_ix = (self.stock as usize).min(film::FILM_STOCKS.len() - 1);
         let data = film::data()?;
         let stock = data.stock(film::FILM_STOCKS[film_ix])?;
@@ -348,9 +370,10 @@ impl Film {
         let (top, grey, slope) = tables::grey_and_slope(film_ix)?;
 
         let format = film::FORMATS_MM[(self.format as usize).min(film::FORMATS_MM.len() - 1)];
-        let pixel_um = format * 1000.0 / w.max(h).max(1) as f32;
+        let pixel_um = format * 1000.0 / fw.max(fh).max(1.0);
         let tick = p.int(Self::DERIVED_TICK, 0);
         let t = f64::from(tick) / 1000.0;
+        let seed_tick = if self.animate { tick } else { 0 };
         let flicker = if self.flicker {
             film::flicker(self.seed, t, self.flicker_amount.max(0.0) / 100.0)
         } else {
@@ -361,7 +384,7 @@ impl Film {
                 self.seed,
                 t,
                 self.weave_amount.max(0.0) / 100.0,
-                self.weave_speed,
+                p.float(Self::DERIVED_WEAVE, self.weave_speed),
             )
         } else {
             [0.0, 0.0]
@@ -373,6 +396,17 @@ impl Film {
             let k = 1.0 / 0.184;
             [[k, 0.0, 0.0], [0.0, k, 0.0], [0.0, 0.0, k]]
         };
+        let (mut dust, dust_depth) = sensor::dust(
+            crate::fx::maths::splitmix32(self.seed ^ seed_tick as u32),
+            self.dust.clamp(0.0, 100.0) / 100.0,
+            64.0,
+            fw as u32,
+            fh as u32,
+        );
+        for spot in &mut dust {
+            spot[0] += left;
+            spot[1] += top_px;
+        }
         let interlayer = self.interlayer.max(0.0) / 100.0;
         let couplers_on = colour && interlayer > 0.0;
         let couplers = stock.couplers.map(|r| r.map(|v| v * interlayer));
@@ -413,14 +447,18 @@ impl Film {
                 0.0
             },
             grain_colour: (self.grain_colour / 100.0).clamp(0.0, 1.0),
+            grain_x: 1.0 / self.squeeze.clamp(1.0, 2.0),
+            origin: crate::fx::schema::frame_origin(p),
             seed: self.seed,
-            tick: if self.animate { tick } else { 0 },
+            tick: seed_tick,
+            dust,
+            dust_depth,
             print_gain,
             print_gamma: (self.contrast / 100.0).max(0.01),
             scan_low: pair.scan_low,
             scan_top: pair.scan_top,
             to_rec709: pair.to_rec709,
-            weave: weave.map(|v| v * w as f32),
+            weave: weave.map(|v| v * fw),
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
         };
 
@@ -436,7 +474,7 @@ impl Film {
             let f = (self.bloom_amount / 100.0).clamp(0.0, 1.0) * 0.75;
             let size = self.bloom_size.max(0.0) / 100.0;
             bloom.keep = [1.0 - f; 3];
-            let radius_px = px(30.0 * size) / crate::fx::cpu::GLOW_CORE;
+            let radius_px = px(30.0 * size) / crate::fx::cpu::glow::GLOW_CORE;
             bloom.terms.push((
                 Spread::Exp {
                     radius_px,
@@ -538,6 +576,17 @@ fn invert(m: &[[f32; 3]; 3]) -> [[f32; 3]; 3] {
 pub struct FilmDef;
 
 impl EffectDef for FilmDef {
+    fn follows_lens(
+        &self,
+        _: &crate::model::EffectInstance,
+    ) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
+        use crate::fx::optics::state::LensRole as R;
+        &[
+            ("format", R::Sensor(&crate::fx::film::FORMATS_MM)),
+            ("squeeze", R::Squeeze),
+        ]
+    }
+
     fn schema(&self) -> &'static EffectSchema {
         &<Film as EffectMetadata>::SCHEMA
     }
@@ -550,6 +599,9 @@ impl EffectDef for FilmDef {
             Film::DERIVED_TICK,
             Value::Int((cx.lt * 1000.0).round() as i32),
         );
+        if let Some(rate) = (cx.inst).mean_rate("weave_speed", (0.0, cx.lt), cx.context.clone()) {
+            push(Film::DERIVED_WEAVE, Value::Float(rate as f32));
+        }
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {

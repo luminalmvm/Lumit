@@ -5,9 +5,8 @@
 // while, and it happens somewhere else: on its own thread, over the media file,
 // while you carry on editing. The engine keeps how it is getting on as a
 // *value* rather than a stream, so the card that reports it asks twice a second
-// while something is moving and stops asking the moment it is not. All three
-// cards did exactly that, in three copies down to the comments; this is the one
-// copy, and each card keeps only the sentence it says.
+// while something is moving and stops asking the moment it is not. Each card
+// keeps only the sentence it says.
 //
 // **Read, not subscribed to.** There is no stream to hold and nothing to
 // unsubscribe: a press moves no document revision, so there is nothing to
@@ -16,7 +15,6 @@
 
 import 'dart:async';
 
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:provider/provider.dart';
@@ -82,12 +80,15 @@ mixin StatusPoller<T, W extends StatefulWidget> on State<W> {
     final was = status;
     if (next != was) setState(() => status = next);
     if (hasLanded(was, next)) {
-      if (SchedulerBinding.instance.schedulerPhase ==
-          SchedulerPhase.persistentCallbacks) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _landed());
-      } else {
-        _landed();
-      }
+      onChanged();
+      // Re-reading is not enough on its own. A job landing moves
+      // neither the playhead nor the document's revision, so the picture would
+      // still be the one banked before it, and the Viewer — keyed by exactly
+      // those two — would have no reason to ask the engine again. Both are told
+      // here, at the one place that knows a job has landed.
+      final ui = Provider.of<LumitUiState>(context, listen: false);
+      ui.solveLanded.value++;
+      ui.requestFrame();
     }
     if (isMoving(next)) {
       _timer ??= Timer.periodic(statusPoll, (_) => sample());
@@ -95,18 +96,5 @@ mixin StatusPoller<T, W extends StatefulWidget> on State<W> {
       _timer?.cancel();
       _timer = null;
     }
-  }
-
-  void _landed() {
-    if (!mounted) return;
-    onChanged();
-    // Re-reading is not enough on its own. A job landing moves
-    // neither the playhead nor the document's revision, so the picture would
-    // still be the one banked before it, and the Viewer — keyed by exactly
-    // those two — would have no reason to ask the engine again. Both are told
-    // here, at the one place that knows a job has landed.
-    final ui = Provider.of<LumitUiState>(context, listen: false);
-    ui.solveLanded.value++;
-    ui.requestFrame();
   }
 }

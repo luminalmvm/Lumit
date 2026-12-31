@@ -1,17 +1,6 @@
 //! **Layer styles** (docs/impl/layer-styles.md §7): After Effects'
 //! `ADBE Layer Styles` group onto [`Layer::styles`](lumit_core::model::Layer).
 //!
-//! # In plain terms
-//!
-//! Photoshop's wardrobe — a shadow behind a layer, a glow around it, a colour
-//! or a ramp across its face, a stroke round its edge — is a fixed family of
-//! nine named slots rather than a stack of effects, and After Effects carries
-//! it over unchanged. The walker already captured the whole group: every style,
-//! every dial, every keyframe. What happens here is the **map**: each style
-//! becomes an ordinary Lumit effect instance in the layer's second, order-locked
-//! list, and its dials come across through exactly the machinery an effect's do
-//! ([`Fx`](super::fx_colour::Fx)).
-//!
 //! Four things are worth knowing before reading the table below.
 //!
 //! **Only the styles After Effects reports as *on* are imported.** The DOM
@@ -69,26 +58,19 @@ pub(crate) fn styles(
     transform: &TransformGroup,
 ) -> Vec<EffectInstance> {
     let members = group(props, "ADBE Layer Styles");
-    if members.is_empty() {
-        return Vec::new();
-    }
 
-    // The comp-wide light, for the styles that follow it. After Effects hands
-    // the *resolved* `localLightingAngle` whether or not Use Global Light is
-    // on, so this is only needed to know it was read — but reading it here
-    // keeps the fallback honest if a future capture stops resolving it.
+    // The comp-wide light, for the styles that follow it. After Effects'
+    // scripts hand the *resolved* `localLightingAngle` whether or not Use
+    // Global Light is on. A project file keeps the style's own angle, so a
+    // style that follows the light takes this one.
     let global_angle = child(members, "ADBE Blend Options Group")
-        .and_then(|g| super::props::still(g.children(), "ADBE Global Angle2", 0))
-        .unwrap_or(120.0);
+        .map(|g| super::props::still(g.children(), "ADBE Global Angle2", 0).unwrap_or(120.0));
 
     let mut out = Vec::new();
     for node in members {
         let Some(name) = node.match_name.as_deref() else {
             continue;
         };
-        // Every slot the DOM lists is present on a layer that has ever had the
-        // group; only the ones switched on were actually added (see the module
-        // note).
         if node.enabled != Some(true) {
             continue;
         }
@@ -207,7 +189,7 @@ fn one(
     path: &ItemPath,
     node: &Property,
     ae_name: &str,
-    global_angle: f64,
+    global_angle: Option<f64>,
 ) -> Option<EffectInstance> {
     // AE names a style's own switch `<slot>/enabled` and its dials
     // `<slot>/<dial>`; the slot is the whole of the identity.
@@ -221,7 +203,7 @@ fn one(
         "solidFill" => Some(colour_overlay(conv, path, node)),
         "gradientFill" => Some(gradient_overlay(conv, path, node)),
         "frameFX" => Some(stroke(conv, path, node)),
-        "chromeFX" => Some(satin(conv, path, node, global_angle)),
+        "chromeFX" => Some(satin(conv, path, node)),
         "bevelEmboss" => Some(bevel(conv, path, node, global_angle)),
         // **Pattern Overlay is not one of the nine** (§1's family is
         // Photoshop's, minus the pattern that needs an image library Lumit has
@@ -246,7 +228,7 @@ fn drop_shadow(
     conv: &mut Conv<'_>,
     path: &ItemPath,
     node: &Property,
-    global_angle: f64,
+    global_angle: Option<f64>,
 ) -> Option<EffectInstance> {
     let mut fx = Fx::of(path, node, "Drop shadow", "style_drop_shadow")?;
     fx.colour(conv, "dropShadow/color", "shadow_colour");
@@ -265,7 +247,7 @@ fn inner_shadow(
     conv: &mut Conv<'_>,
     path: &ItemPath,
     node: &Property,
-    global_angle: f64,
+    global_angle: Option<f64>,
 ) -> Option<EffectInstance> {
     let mut fx = Fx::of(path, node, "Inner shadow", "style_inner_shadow")?;
     fx.colour(conv, "innerShadow/color", "shadow_colour");
@@ -372,12 +354,7 @@ fn stroke(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Effec
     fx.done()
 }
 
-fn satin(
-    conv: &mut Conv<'_>,
-    path: &ItemPath,
-    node: &Property,
-    _global_angle: f64,
-) -> Option<EffectInstance> {
+fn satin(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<EffectInstance> {
     let mut fx = Fx::of(path, node, "Satin", "style_satin")?;
     fx.colour(conv, "chromeFX/color", "satin_colour");
     fx.float(conv, "chromeFX/opacity", "opacity", 1.0, 0.0);
@@ -396,7 +373,7 @@ fn bevel(
     conv: &mut Conv<'_>,
     path: &ItemPath,
     node: &Property,
-    global_angle: f64,
+    global_angle: Option<f64>,
 ) -> Option<EffectInstance> {
     let mut fx = Fx::of(path, node, "Bevel and emboss", "style_bevel_emboss")?;
     fx.choice(conv, "bevelEmboss/bevelStyle", "bevel_style", |v| {
@@ -445,17 +422,28 @@ fn bevel(
 /// A style's **light angle**: `270° − a`, and a report row when After Effects
 /// was following the composition's global light.
 ///
-/// The DOM hands the resolved `localLightingAngle` either way, so following the
-/// light is not a value that has to be fetched — it is a *link* that Lumit has
-/// nowhere to keep (§1: there is no comp-level light in v1), and the row is
-/// what stops the link disappearing silently.
-fn light(fx: &mut Fx<'_>, conv: &mut Conv<'_>, slot: &str, lumit_id: &str, global_angle: f64) {
+/// Following the light is a *link* that Lumit has nowhere to keep (§1: there is
+/// no comp-level light in v1), so the composition's angle is baked in, and the
+/// row is what stops the link disappearing silently. A capture without that
+/// angle keeps the style's own.
+fn light(
+    fx: &mut Fx<'_>,
+    conv: &mut Conv<'_>,
+    slot: &str,
+    lumit_id: &str,
+    global_angle: Option<f64>,
+) {
     let ae_id = format!("{slot}/localLightingAngle");
     fx.float(conv, &ae_id, lumit_id, -1.0, 270.0);
     if fx
         .still(conv, &format!("{slot}/useGlobalAngle"))
         .is_some_and(|v| v.abs() > f64::EPSILON)
     {
+        if let Some(angle) = global_angle {
+            let angle = lumit_core::anim::Property::fixed(270.0 - angle);
+            fx.set(lumit_id, lumit_core::model::EffectValue::Float(angle));
+        }
+        let global_angle = global_angle.unwrap_or(120.0);
         fx.approx_named(
             conv,
             "Angle",

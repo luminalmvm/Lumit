@@ -1,7 +1,6 @@
 // Separable gaussian blur (docs/08-EFFECTS.md §3.8) — one pass per axis,
-// direction in the uniform. Mirrors lumit_core::fx::cpu::blur_gaussian and
-// ::blur_gaussian_matted op-for-op (§1.6: the CPU is the oracle): same
-// σ = radius/2, same tap count ceil(radius), weights normalised over the FULL
+// direction in the uniform. Mirrors lumit_core::fx::cpu::blur_gaussian_matted
+// op-for-op (§1.6: the CPU is the oracle): weights normalised over the FULL
 // kernel regardless of edge policy, fixed tap order.
 //
 // **The Matte scales the radius, per pixel** (docs/08 §2.6). The
@@ -22,11 +21,11 @@
 struct Params {
     dir: vec2<f32>,     // (1,0) horizontal pass, (0,1) vertical pass
     radius: f32,        // kernel half-width, px
-    sigma: f32,         // radius * 0.5, clamped ≥ 1e-3
+    sigma: f32,
     edge: u32,          // 0 transparent, 1 repeat, 2 mirror
     mix_amt: f32,       // 0..1, blended against `orig` (1 on the h-pass)
     matte_on: f32,      // 1 = scale the radius by the matte's luma, 2 = by `field`
-    _pad0: f32,
+    from_x: f32,
     // Camera depth of field, the layer seen from the eye with the view down +z:
     // [0].xyz and [1].xyz are one texel's step along x and y, [2].xyz is where
     // texel (0, 0)'s corner is, [0].w is the aperture over twice the focus
@@ -50,6 +49,18 @@ struct Params {
 fn matte_k(xy: vec2<i32>) -> f32 {
     let m = textureLoad(matte, xy, 0);
     return clamp(m.r * 0.2126 + m.g * 0.7152 + m.b * 0.0722, 0.0, 1.0);
+}
+
+fn blur_sigma(radius: f32) -> f32 {
+    let r = max(radius, 1e-2);
+    return max(0.5 * r * sqrt(1.0 - 0.2263 * exp(-(1.62 + 0.5 / r) / r)), 1e-3);
+}
+
+fn blur_reach(radius: f32) -> i32 {
+    if (radius < 1e-2) {
+        return 0;
+    }
+    return max(i32(3.0 * blur_sigma(radius)), 1);
 }
 
 // The camera's blur at this texel along this pass, in texels: half its circle
@@ -98,6 +109,8 @@ const CHUNK: i32 = 192;
 var<workgroup> line: array<vec4<f32>, 768>; // LINES · CHUNK
 // The offsets one chunk can hand the tile's pixels: CHUNK + TILE − 1.
 var<workgroup> weight: array<f32, 319>;
+var<workgroup> widest: atomic<i32>;
+var<workgroup> widest_all: i32;
 
 // One pixel's blur, blended against the unprocessed input. A radius under
 // zero is a pixel past the frame's edge.
@@ -113,8 +126,8 @@ fn finish(xy: vec2<i32>, r: i32, acc: vec4<f32>, wsum: f32) {
 }
 
 // **Each texel fetched once a tile, not once a tap.** The tile's pixels read
-// TILE + 2·reach texels a line between them, where reach is the uniform's
-// radius: the matte and the camera only ever narrow it. That window goes
+// TILE + 2·reach texels a line between them, where reach is the widest radius
+// the matte or the camera leaves any of them. That window goes
 // through workgroup memory a chunk at a time, each texel resolved under the
 // edge policy and fetched by one thread, and every pixel sums its own taps
 // out of it. A radius of 470 read 941 texels a pixel a pass; now it reads
@@ -135,8 +148,9 @@ fn blur_pass(
     let across_x = p.dir.x > 0.5;
     let axis_len = select(size.y, size.x, across_x);
     let t = i32(lid);
-    let first = i32(select(wg.y, wg.x, across_x)) * TILE;
-    let line0 = i32(select(wg.x, wg.y, across_x)) * LINES;
+    let part = vec2<i32>(i32(p.from_x), i32(p.field[2].w));
+    let first = select(part.y, part.x, across_x) + i32(select(wg.y, wg.x, across_x)) * TILE;
+    let line0 = select(part.x, part.y, across_x) + i32(select(wg.x, wg.y, across_x)) * LINES;
     var xy0 = vec2<i32>(line0, first + t);
     var next = vec2<i32>(1, 0);
     if (across_x) {
@@ -149,23 +163,36 @@ fn blur_pass(
     for (var l = 0; l < LINES; l++) {
         let xy = xy0 + next * l;
         if (xy.x < size.x && xy.y < size.y) {
-            var rad = p.radius;
+            r[l] = i32(ceil(p.radius));
             if (p.matte_on > 1.5) {
-                rad = dof_radius(xy);
+                let rad = dof_radius(xy);
                 sig[l] = max(rad * 0.5, 1e-3);
+                r[l] = i32(ceil(rad));
             } else if (p.matte_on != 0.0) {
-                rad = p.radius * matte_k(xy);
-                sig[l] = max(rad * 0.5, 1e-3);
+                let rad = p.radius * matte_k(xy);
+                sig[l] = blur_sigma(rad);
+                r[l] = blur_reach(rad);
             }
-            r[l] = i32(ceil(rad));
         }
     }
     let r_most = max(max(r.x, r.y), max(r.z, r.w));
 
     // The same for the whole workgroup, so every thread meets every barrier.
-    let reach = i32(ceil(p.radius));
-    let span = TILE + 2 * reach;
     let fixed = p.matte_on == 0.0;
+    var reach = i32(ceil(p.radius));
+    if (!fixed) {
+        if (t == 0) {
+            atomicStore(&widest, 0);
+        }
+        workgroupBarrier();
+        atomicMax(&widest, r_most);
+        workgroupBarrier();
+        if (t == 0) {
+            widest_all = atomicLoad(&widest);
+        }
+        reach = workgroupUniformLoad(&widest_all);
+    }
+    let span = TILE + 2 * reach;
     var acc0 = vec4<f32>(0.0);
     var acc1 = vec4<f32>(0.0);
     var acc2 = vec4<f32>(0.0);

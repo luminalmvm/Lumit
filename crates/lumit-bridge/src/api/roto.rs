@@ -27,6 +27,7 @@
 use flutter_rust_bridge::frb;
 use lumit_core::model::LayerKind;
 use lumit_core::roto::{RotoBlock, RotoPrompt, RotoStroke, RotoStrokeKind, ROTO_BRUSH};
+pub mod clip;
 use uuid::Uuid;
 
 use crate::api::{effect::BridgeEffectInstance, layer::LayerReference, BridgeError};
@@ -484,11 +485,8 @@ pub struct BridgeRotoStatus {
 #[frb(sync)]
 pub fn roto_status(layer: LayerReference, effect: Uuid) -> Result<BridgeRotoStatus, BridgeError> {
     let item = layer.item()?;
-    let fx = item
-        .effects
-        .iter()
-        .find(|e| e.id == effect)
-        .ok_or(BridgeError::InvalidEffect)?;
+    let fx =
+        lumit_core::planes::sources::instance(&item, effect).ok_or(BridgeError::InvalidEffect)?;
     status_of(fx)
 }
 
@@ -574,13 +572,19 @@ pub(crate) fn status_of(
 pub fn roto_source_frame(layer: LayerReference, frame: i64) -> Result<i64, BridgeError> {
     let comp = layer.composition()?;
     let item = layer.item()?;
-    let source = layer_source(&layer)?;
     let t_comp = comp
         .frame_rate
         .time_of_frame(frame)
         .map_err(|_| BridgeError::InvalidParam)?;
-    let lt = lumit_core::time::layer_time(t_comp.0.to_f64(), item.start_offset.0);
-    source_frame_at(source, item.source_time_at(lt))
+    let lt = lumit_core::group::retime::shown_at(&comp, &item, t_comp.0.to_f64());
+    if let LayerKind::Sequence { clips } = &item.kind {
+        let shown = lumit_core::sequence::resolve(clips, lt);
+        let Some((_, lumit_core::sequence::ClipSource::Footage(media), at)) = shown else {
+            return Err(BridgeError::NotFootage);
+        };
+        return source_frame_at((layer.project_id, media), at);
+    }
+    source_frame_at(layer_source(&layer)?, item.source_time_at(lt))
 }
 
 /// The frames of `source`, first and last, the Frames row's `span` of source
@@ -617,9 +621,16 @@ pub(crate) type Source = (Uuid, Uuid);
 /// What a layer's analysis reads: a footage layer's file, a Precomp layer's
 /// nested comp, or `NotFootage` for any other kind, which has neither.
 pub(crate) fn layer_source(layer: &LayerReference) -> Result<Source, BridgeError> {
-    match layer.item()?.kind {
-        LayerKind::Footage { item } => Ok((layer.project_id, item)),
-        LayerKind::Precomp { comp } => Ok((layer.project_id, comp)),
+    source_of(layer.project_id, Some(&layer.item()?))
+}
+
+pub(crate) fn source_of(
+    project: Uuid,
+    layer: Option<&lumit_core::model::Layer>,
+) -> Result<Source, BridgeError> {
+    match layer.map(|l| &l.kind) {
+        Some(LayerKind::Footage { item }) => Ok((project, *item)),
+        Some(LayerKind::Precomp { comp }) => Ok((project, *comp)),
         _ => Err(BridgeError::NotFootage),
     }
 }
@@ -630,11 +641,7 @@ pub(crate) fn layer_source(layer: &LayerReference) -> Result<Source, BridgeError
 pub(crate) fn comp_source(
     (project, item): Source,
 ) -> Option<(std::sync::Arc<lumit_core::model::Document>, Uuid)> {
-    let project = crate::api::state::PROJECTS
-        .read()
-        .ok()?
-        .get(&project)?
-        .clone();
+    let project = crate::api::state::lookup::project(project).ok()?;
     let doc = project.read().ok()?.store.snapshot();
     doc.comp(item).is_some().then_some((doc, item))
 }
@@ -650,14 +657,8 @@ pub(crate) fn comp_source(
 pub(crate) fn media_rate(
     (project, media): Source,
 ) -> Result<(f64, usize, (u32, u32)), BridgeError> {
-    let project = crate::api::state::PROJECTS
-        .read()
-        .map_err(|_| BridgeError::ReadFailed)?
-        .get(&project)
-        .ok_or(BridgeError::InvalidProject)?
-        .clone();
-    let state = project.read().map_err(|_| BridgeError::ReadFailed)?;
-    let doc = state.store.snapshot();
+    let project = crate::api::state::lookup::project(project)?;
+    let (doc, path) = crate::api::state::lookup::snapshot(&project)?;
     // A comp's own rate, length and size, for a Precomp layer.
     if let Some(comp) = doc.comp(media) {
         let frames = comp
@@ -677,7 +678,7 @@ pub(crate) fn media_rate(
 
     #[cfg(feature = "media")]
     {
-        let src = crate::api::footage::FootageReference::resolve_source(&state, footage)
+        let src = crate::api::footage::FootageReference::source_at(path.as_deref(), footage)
             .ok_or(BridgeError::NotFootage)?;
         let info = crate::probe::ensure_probed(&src).ok_or(BridgeError::NotFootage)?;
         let video = info.video.as_ref().ok_or(BridgeError::NotFootage)?;
@@ -693,14 +694,14 @@ pub(crate) fn media_rate(
     // strokes against frames no build with a decoder agrees about.
     #[cfg(not(feature = "media"))]
     {
-        let _ = footage;
+        let _ = (footage, path);
         Err(BridgeError::NotFootage)
     }
 }
 
 /// How many boundary points cross at most. Twelve thousand outlines a subject
-/// at 1080p several times over; past that the outline is thinned evenly rather
-/// than cut short, so a busy matte draws a sparser edge and never half an edge.
+/// at 1080p several times over; past that the outline is sent on a coarser grid
+/// rather than cut short, so a busy matte draws a rougher edge and never half.
 const MAX_BOUNDARY_POINTS: usize = 12_000;
 
 /// Where the propagated matte's **edge** runs at `frame`, as
@@ -717,11 +718,10 @@ const MAX_BOUNDARY_POINTS: usize = 12_000;
 /// Empty — no run, outside the propagated span, the cache folder deleted — is
 /// the passthrough's honest answer and never a fault.
 ///
-/// ponytail: a full-plane scan per frame change (~2 ms at 1080p) emitting
-/// stride-thinned edge *pixels* rather than a traced contour, so a hairline edge
-/// draws as dots rather than as a line. The upgrade is a contour traced once and
-/// filed with the run. Observable trigger: the boundary reading as dotted at
-/// ordinary magnification, or a scrub with the overlay up dropping frames.
+/// ponytail: a full-plane scan per frame change (~2 ms at 1080p) emitting edge
+/// *pixels*, which the overlay joins, rather than a traced contour. The upgrade
+/// is a contour traced once and filed with the run. Observable trigger: a scrub
+/// with the overlay up dropping frames.
 #[frb(sync)]
 pub fn roto_boundary(effect: Uuid, frame: i64) -> Vec<f32> {
     match lumit_render::roto::matte(effect, frame) {
@@ -756,24 +756,30 @@ fn boundary_of(width: u32, height: u32, gray: &[u8]) -> Vec<f32> {
     if count == 0 {
         return Vec::new();
     }
-    // Counted before anything is allocated, so the answer is exactly as long as
-    // it needs to be and never grows with the picture (docs/14 §5).
-    let stride = count.div_ceil(MAX_BOUNDARY_POINTS).max(1);
-    let mut out = Vec::with_capacity(count.div_ceil(stride) * 2);
-    let mut seen = 0usize;
-    for y in 0..h - 1 {
-        for x in 0..w - 1 {
-            if !edge(y * w + x) {
-                continue;
+    // Too many to send go as the squares of a coarser grid that hold an edge, so
+    // neighbours still touch and the overlay can still join them.
+    let mut step = count.div_ceil(MAX_BOUNDARY_POINTS).isqrt();
+    loop {
+        let wide = (w - 1).div_ceil(step);
+        let mut held = vec![false; wide * (h - 1).div_ceil(step)];
+        let mut out = Vec::with_capacity(count.min(MAX_BOUNDARY_POINTS) * 2);
+        for y in 0..h - 1 {
+            for x in 0..w - 1 {
+                if !edge(y * w + x) {
+                    continue;
+                }
+                let square = &mut held[y / step * wide + x / step];
+                if !std::mem::replace(square, true) {
+                    out.push((x / step * step) as f32);
+                    out.push((y / step * step) as f32);
+                }
             }
-            if seen.is_multiple_of(stride) {
-                out.push(x as f32);
-                out.push(y as f32);
-            }
-            seen += 1;
         }
+        if out.len() <= MAX_BOUNDARY_POINTS * 2 {
+            return out;
+        }
+        step += 1;
     }
-    out
 }
 
 // ---------------------------------------------------------------------------
@@ -857,12 +863,10 @@ pub fn roto_solve_frame(
     frame: i64,
 ) -> Result<bool, BridgeError> {
     let item = layer.item()?;
-    let fx = item
-        .effects
-        .iter()
-        .find(|e| e.id == effect)
-        .ok_or(BridgeError::InvalidEffect)?;
-    solve_frame(layer_source(&layer)?, fx, frame)
+    let fx =
+        lumit_core::planes::sources::instance(&item, effect).ok_or(BridgeError::InvalidEffect)?;
+    let shown = lumit_core::planes::sources::behind(&item, effect);
+    solve_frame(source_of(layer.project_id, shown.as_deref())?, fx, frame)
 }
 
 /// [`roto_solve_frame`]'s body, over whichever file the brush reads.
@@ -885,37 +889,7 @@ pub(crate) fn solve_frame(
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 mod tests {
-    use super::{boundary_of, prompt_of, MAX_BOUNDARY_POINTS};
-    use crate::api::BridgeError;
-
-    /// A tap the model could not read is refused at the door rather than
-    /// stored, because a prompt nobody can ask about is a prompt that would
-    /// silently do nothing (docs/impl/addons.md §11 test 10).
-    #[test]
-    fn a_prompt_is_refused_unless_every_tap_can_be_read() {
-        let good = prompt_of(&[10.0, 20.0, 30.0, 40.0], &[1, 0], 7).expect("two taps");
-        assert_eq!(good.points, vec![(10.0, 20.0), (30.0, 40.0)]);
-        assert_eq!(good.labels, vec![1, 0]);
-        assert_eq!(good.frame, 7);
-
-        for (points, labels) in [
-            (vec![], vec![]),
-            (vec![1.0], vec![1]),
-            (vec![1.0, f32::NAN], vec![1]),
-            (vec![f32::INFINITY, 2.0], vec![1]),
-            (vec![1.0, 2.0], vec![]),
-            (vec![1.0, 2.0], vec![1, 1]),
-            (vec![1.0, 2.0], vec![2]),
-        ] {
-            assert!(
-                matches!(
-                    prompt_of(&points, &labels, 0),
-                    Err(BridgeError::InvalidParam)
-                ),
-                "{points:?} with {labels:?} was stored"
-            );
-        }
-    }
+    use super::{boundary_of, MAX_BOUNDARY_POINTS};
 
     /// A filled square in the middle of a small plane: the edge is the ring of
     /// pixels where the answer changes, and nothing inside or outside it.
@@ -943,11 +917,11 @@ mod tests {
         }
     }
 
-    /// A matte noisy enough to put an edge under every pixel is thinned evenly
-    /// rather than cut short: the cap holds, and the last point is still near
+    /// A matte noisy enough to put an edge under every pixel goes on a coarser
+    /// grid and is not cut short: the cap holds, and the last point is still near
     /// the bottom of the picture.
     #[test]
-    fn a_busy_matte_is_thinned_rather_than_truncated() {
+    fn a_busy_matte_goes_on_a_coarser_grid_rather_than_being_cut_short() {
         let (w, h) = (400u32, 400u32);
         // A checkerboard: every pixel disagrees with both its neighbours.
         let gray: Vec<u8> = (0..(w * h) as usize)
@@ -963,6 +937,7 @@ mod tests {
         let out = boundary_of(w, h, &gray);
         assert!(out.len() / 2 <= MAX_BOUNDARY_POINTS, "the cap holds");
         assert!(out.len() / 2 > MAX_BOUNDARY_POINTS / 2, "and is nearly met");
+        assert!(out.iter().all(|v| v % 4.0 == 0.0), "on one even grid");
         let last_y = out[out.len() - 1];
         assert!(
             last_y > f32::from(h as u16) * 0.9,

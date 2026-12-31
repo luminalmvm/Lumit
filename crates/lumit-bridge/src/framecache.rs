@@ -2,17 +2,6 @@
 //! (docs/06-RENDER-PIPELINE.md §5.1), and the cross-thread controls for the two
 //! tiers the worker owns.
 //!
-//! # In plain terms
-//!
-//! Rendering a whole composited comp is the single most expensive thing the
-//! Viewer does, so a frame already made should never be made twice. Three stores
-//! hold finished frames, each cheaper to reach and smaller than the next:
-//! textures still on the graphics card (the worker's renderer owns those), the
-//! bytes in this module's map, and files on disk. This module is the middle rung
-//! plus the switchboard: the RAM store itself, and the atomics and mirrors
-//! through which the settings ops and the cache bar talk to the tiers living on
-//! the worker thread.
-//!
 //! ## Named by content, which is the whole design (docs/06 §5.2)
 //!
 //! Every frame is filed under a **content hash** — a hash of everything that
@@ -21,23 +10,15 @@
 //! inherits, and the preview resolution ([`lumit_render::cache::frame_key`]).
 //! Nothing about *where* the frame sits enters the name.
 //!
-//! Three consequences, and they are the reason the cache feels the way it does:
+//! Three consequences:
 //!
-//! * **An edit that cannot change a pixel costs nothing.** Renaming a layer,
-//!   nudging the work area, changing a hidden layer's opacity, adding sound to a
-//!   layer, moving a marker: all of them produce the same names, so every held
-//!   frame stays held and the cache bar stays green. This module used to empty
-//!   itself on *every* commit, because the names were positional and an edit did
-//!   not change them — so a rename retired the whole composition.
+//! * **An edit that cannot change a pixel costs nothing.**
 //! * **An undo is instantly valid again.** The restored document asks for the
 //!   names it asked for before the edit, and if they have not been evicted they
-//!   are still here. Nothing has to be re-rendered to get back to where you
-//!   were, which is the After Effects Global Performance Cache lesson taken
-//!   whole (docs/06 §5.2).
+//!   are still here.
 //! * **There is no invalidation machinery at all.** An edit changes values,
 //!   values change hashes, and old entries simply stop being addressed and age
-//!   out through eviction. No dirty flags, no dependency walk, nothing to get
-//!   wrong.
+//!   out through eviction.
 //!
 //! A frame is only nameable once its footage is probed; until then it renders
 //! live and is banked nowhere, so a cache entry can never be a promise the
@@ -100,18 +81,6 @@ struct Entry {
     last_used: u64,
 }
 
-impl Entry {
-    fn rgba(&self) -> Vec<u8> {
-        let mut bytes = self.bytes.as_ref().clone();
-        if self.bgra {
-            for px in bytes.chunks_exact_mut(4) {
-                px.swap(0, 2);
-            }
-        }
-        bytes
-    }
-}
-
 pub(crate) struct Cache {
     budget: usize,
     used: usize,
@@ -138,14 +107,14 @@ impl Cache {
     /// Fetch a cached frame, stamping it most-recently-used. Counts one hit or
     /// one miss. The returned bytes are cloned (the caller owns them; the cache
     /// keeps its copy).
-    fn get(&mut self, key: &FrameKey) -> Option<(u32, u32, Vec<u8>)> {
+    fn get(&mut self, key: &FrameKey) -> Option<(u32, u32, Arc<Vec<u8>>, bool)> {
         self.clock += 1;
         let clock = self.clock;
         match self.map.get_mut(key) {
             Some(entry) => {
                 entry.last_used = clock;
                 self.hits += 1;
-                Some((entry.width, entry.height, entry.rgba()))
+                Some((entry.width, entry.height, entry.bytes.clone(), entry.bgra))
             }
             None => {
                 self.misses += 1;
@@ -159,16 +128,13 @@ impl Cache {
     /// budget is not cached (it would evict everything and still not fit).
     fn put(&mut self, key: FrameKey, entry: Entry) {
         let bytes = entry.bytes.len();
-        if bytes == 0 || bytes > self.budget {
+        if !preview_enabled() || bytes == 0 || bytes > self.budget {
             return;
         }
         if let Some(old) = self.map.remove(&key) {
             self.used = self.used.saturating_sub(old.bytes.len());
         }
         self.evict_until_fits(bytes);
-        if !self.account.takes(self.used, bytes) {
-            return;
-        }
         self.clock += 1;
         let clock = self.clock;
         self.map.insert(
@@ -244,11 +210,7 @@ static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
 /// **Tests that clear, resize or assert on this global take this first**.
 /// Cargo runs a binary's tests on parallel threads, and there is one
 /// cache in the process: a test that clears it while another is asserting a
-/// frame is held in it fails the other — which is what
-/// `the_fill_keeps_going_into_memory_once_the_card_is_full` did twice running
-/// on the macOS runner, two seconds after
-/// `the_cache_readout_answers_and_the_budget_takes_effect` had called `clear`.
-/// The same price the keymap tests pay for their global, in the same shape.
+/// frame is held in it fails the other.
 #[cfg(test)]
 static TESTS: Mutex<()> = Mutex::new(());
 
@@ -279,7 +241,18 @@ fn with_cache<R>(f: impl FnOnce(&mut Cache) -> R) -> R {
 /// names the content, so a superseded render for the same key simply overwrites
 /// with identical pixels.
 pub(crate) fn get(key: FrameKey) -> Option<(u32, u32, Vec<u8>)> {
-    with_cache(|c| c.get(&key))
+    let (w, h, bytes, bgra) = with_cache(|c| c.get(&key))?;
+    unpack_rgba(w, h, &bytes, bgra)
+}
+
+fn unpack_rgba(w: u32, h: u32, bytes: &[u8], bgra: bool) -> Option<(u32, u32, Vec<u8>)> {
+    let mut pixels = lumit_cache::preview::Picture::from_bytes(bytes, w, h)?.unpack()?;
+    if bgra {
+        for pixel in pixels.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+        }
+    }
+    Some((w, h, pixels))
 }
 
 pub(crate) fn put_rendered(
@@ -423,33 +396,16 @@ pub(crate) fn contains(key: FrameKey) -> bool {
 /// near the GPU or the FFI boundary (docs/14 §"no locks across GPU").
 ///
 /// Does not count as a hit or a miss: those numbers describe how well the Viewer
-/// is being served, and mixing a second consumer into them would make the meter
-/// mean nothing.
+/// is being served.
 pub(crate) fn best_frame(
     comp: uuid::Uuid,
     frame: u64,
     still_current: impl Fn(FrameKey, lumit_render::plan::Quality) -> bool,
 ) -> Option<(u32, u32, Vec<u8>)> {
-    with_cache(|c| {
-        let key = *c
-            .map
-            .iter()
-            .filter(|(k, e)| {
-                e.provenance.comp == comp
-                    && e.provenance.frame == frame
-                    && still_current(**k, e.provenance.quality)
-            })
-            .max_by_key(|(_, e)| e.provenance.scale_q)
-            .map(|(k, _)| k)?;
-        let entry = c.map.get_mut(&key)?;
-        c.clock += 1;
-        entry.last_used = c.clock;
-        // The Scopes bin R, G and B by name, so BGRA bytes would read as a
-        // channel-swapped picture. Paid on this consumer's own copy (it is
-        // throttled to a few traces a second) rather than on every frame
-        // coming down the ladder.
-        Some((entry.width, entry.height, entry.rgba()))
-    })
+    let (bytes, w, h, bgra) = with_best_frame(comp, frame, still_current, |bytes, w, h, bgra| {
+        (bytes.clone(), w, h, bgra)
+    })?;
+    unpack_rgba(w, h, &bytes, bgra)
 }
 
 /// Read from the finest held picture of `comp` at `frame` **without copying
@@ -469,13 +425,12 @@ pub(crate) fn best_frame(
 /// The reader takes its small window first and puts that right instead.
 ///
 /// Stamps most-recently-used, like [`best_frame`], and counts as neither a hit
-/// nor a miss for the same reason: those numbers describe how well the Viewer
-/// is served.
+/// nor a miss.
 pub(crate) fn with_best_frame<R>(
     comp: uuid::Uuid,
     frame: u64,
     still_current: impl Fn(FrameKey, lumit_render::plan::Quality) -> bool,
-    read: impl FnOnce(&[u8], u32, u32, bool) -> R,
+    read: impl FnOnce(&Arc<Vec<u8>>, u32, u32, bool) -> R,
 ) -> Option<R> {
     with_cache(|c| {
         let key = *c
@@ -560,6 +515,20 @@ pub(crate) fn clear() {
     with_cache(|c| c.clear());
 }
 
+static PREVIEW_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub(crate) fn preview_enabled() -> bool {
+    PREVIEW_ENABLED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub(crate) fn set_preview_enabled(enabled: bool) {
+    PREVIEW_ENABLED.store(enabled, std::sync::atomic::Ordering::Relaxed);
+    if !enabled {
+        clear();
+        vram::request_clear();
+    }
+}
+
 /// `(used_bytes, budget_bytes, entries, hits, misses)`.
 pub(crate) fn stats() -> (usize, usize, usize, u64, u64) {
     with_cache(|c| c.stats())
@@ -589,79 +558,8 @@ pub(crate) fn comp_decodes() -> u64 {
 /// (the keys were positions, so a position could be read off them); under content
 /// keying a hash says nothing about where its frame sits, so the bar is built by
 /// the worker — which can name each frame — and published whole. See [`bar`].
-pub(crate) mod vram {
-    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+pub(crate) mod vram;
 
-    /// The budget the settings asked for; the worker applies it on its next
-    /// turn.
-    static BUDGET: AtomicUsize = AtomicUsize::new(lumit_render::headless::DEFAULT_VRAM_CACHE_BYTES);
-    /// Bumped by Clear cache; the worker clears when it sees it move.
-    static CLEARS: AtomicU64 = AtomicU64::new(0);
-    static USED: AtomicU64 = AtomicU64::new(0);
-    static ENTRIES: AtomicU64 = AtomicU64::new(0);
-    /// The budget the worker's cache is ACTUALLY holding to, as it last
-    /// reported. [`budget`] above is the wish the settings wrote; this is what
-    /// arrived, and they differ for one loop turn after a change — or for good,
-    /// if the applying ever breaks. The meter shows this one, because a meter
-    /// that draws a wish it cannot see being honoured is how "the cache stops
-    /// at 512 MB while Settings says 8 GB" goes unnoticed.
-    static APPLIED: AtomicUsize =
-        AtomicUsize::new(lumit_render::headless::DEFAULT_VRAM_CACHE_BYTES);
-
-    pub(crate) fn publish_applied(bytes: usize) {
-        APPLIED.store(bytes, Ordering::Relaxed);
-    }
-
-    pub(crate) fn applied() -> usize {
-        APPLIED.load(Ordering::Relaxed)
-    }
-
-    pub(crate) fn set_budget(bytes: usize) {
-        CHOSEN.store(true, Ordering::Relaxed);
-        BUDGET.store(bytes, Ordering::Relaxed);
-    }
-
-    static CHOSEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-    pub(super) fn size_to_machine(bytes: usize) {
-        if !CHOSEN.load(Ordering::Relaxed) {
-            let budget = if bytes == 0 {
-                lumit_render::headless::DEFAULT_VRAM_CACHE_BYTES
-            } else {
-                bytes
-            };
-            BUDGET.store(budget, Ordering::Relaxed);
-        }
-    }
-
-    pub(crate) fn budget() -> usize {
-        BUDGET.load(Ordering::Relaxed)
-    }
-
-    pub(crate) fn request_clear() {
-        CLEARS.fetch_add(1, Ordering::Relaxed);
-    }
-
-    pub(crate) fn clears() -> u64 {
-        CLEARS.load(Ordering::Relaxed)
-    }
-
-    pub(crate) fn publish(used: u64, entries: u64) {
-        USED.store(used, Ordering::Relaxed);
-        ENTRIES.store(entries, Ordering::Relaxed);
-    }
-
-    pub(crate) fn stats() -> (u64, u64) {
-        (
-            USED.load(Ordering::Relaxed),
-            ENTRIES.load(Ordering::Relaxed),
-        )
-    }
-}
-
-/// The disk tier's controls and mirror — the same shape as [`vram`], because the
-/// tier lives on the worker's IO thread and the settings ops run on whichever
-/// thread frb gave them.
 /// The decoded-source-frame pool's numbers, as the worker last published them.
 ///
 /// Published rather than asked, for the same reason [`vram`] is: the pool lives
@@ -676,252 +574,13 @@ pub(crate) mod decode;
 /// they are all registered against — the one that can say whether the machine
 /// as a whole is short, and whether the degradation ladder is stepping. Without
 /// it the ladder degrades silently, which docs/13 §4 names as a bug in itself.
-pub(crate) mod governor {
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    /// One tier's five numbers, as a flat set of atomics. Published together
-    /// each turn; a reader takes them together, so the worst a torn read can
-    /// show is one turn's drift rather than an impossible state.
-    struct Mirror {
-        used: AtomicU64,
-        budget: AtomicU64,
-        peak: AtomicU64,
-        denials: AtomicU64,
-        /// [`lumit_budget::Pressure`] as its discriminant, so the whole mirror
-        /// is atomics and needs no lock.
-        pressure: AtomicU64,
-    }
-
-    impl Mirror {
-        const fn new() -> Self {
-            Self {
-                used: AtomicU64::new(0),
-                budget: AtomicU64::new(0),
-                peak: AtomicU64::new(0),
-                denials: AtomicU64::new(0),
-                pressure: AtomicU64::new(0),
-            }
-        }
-
-        fn store(&self, t: lumit_budget::TierSnapshot) {
-            self.used.store(t.used, Ordering::Relaxed);
-            self.budget.store(t.budget, Ordering::Relaxed);
-            self.peak.store(t.peak, Ordering::Relaxed);
-            self.denials.store(t.denials, Ordering::Relaxed);
-            self.pressure.store(rank(t.pressure), Ordering::Relaxed);
-        }
-
-        fn load(&self) -> TierNumbers {
-            (
-                self.used.load(Ordering::Relaxed),
-                self.budget.load(Ordering::Relaxed),
-                self.peak.load(Ordering::Relaxed),
-                self.denials.load(Ordering::Relaxed),
-                self.pressure.load(Ordering::Relaxed),
-            )
-        }
-    }
-
-    /// `Pressure` as a number the interface can compare and draw a chip from:
-    /// 0 easy, 1 tight, 2 severe, 3 full. Written out rather than cast so
-    /// adding a rung cannot silently renumber the ones below it.
-    fn rank(p: lumit_budget::Pressure) -> u64 {
-        match p {
-            lumit_budget::Pressure::Easy => 0,
-            lumit_budget::Pressure::Tight => 1,
-            lumit_budget::Pressure::Severe => 2,
-            lumit_budget::Pressure::Full => 3,
-        }
-    }
-
-    /// One tier's numbers as they leave this module: used, budget, peak,
-    /// denials, and the pressure rank.
-    pub(crate) type TierNumbers = (u64, u64, u64, u64, u64);
-
-    static VRAM: Mirror = Mirror::new();
-    static RAM: Mirror = Mirror::new();
-    /// Bytes the last frame asked the card for and did not get.
-    static OVERDRAWN: AtomicU64 = AtomicU64::new(0);
-
-    pub(crate) fn publish(snapshot: lumit_budget::Snapshot, overdrawn: u64) {
-        VRAM.store(snapshot.vram);
-        RAM.store(snapshot.ram);
-        OVERDRAWN.store(overdrawn, Ordering::Relaxed);
-    }
-
-    /// Tell the ledger what the machine has, so a renderer opened after this
-    /// (an export's own) takes its ceilings from the card and the memory
-    /// rather than from the fallbacks.
-    pub(crate) fn publish_machine() {
-        lumit_budget::set_machine(
-            crate::api::system::video_memory_bytes(),
-            crate::api::system::system_memory_bytes(),
-        );
-    }
-
-    /// `(VRAM's numbers, RAM's numbers, overdrawn bytes)`.
-    pub(crate) fn stats() -> (TierNumbers, TierNumbers, u64) {
-        (VRAM.load(), RAM.load(), OVERDRAWN.load(Ordering::Relaxed))
-    }
-}
+pub(crate) mod governor;
 
 pub(crate) mod account;
 pub(crate) mod gpu;
 pub(crate) mod real;
 
-pub(crate) mod disk {
-    use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicU64, Ordering};
-    use std::sync::Mutex;
-
-    #[derive(Clone, PartialEq, Eq, Debug, Default)]
-    pub(crate) enum Location {
-        /// Under the application's own cache directory, keyed by document id —
-        /// the default, and the only one that works before a project has ever
-        /// been saved.
-        #[default]
-        AppData,
-        /// In a `<project>.lum-cache/` folder beside the project file. Per
-        /// project by construction: move the project, and its cache follows.
-        /// An unsaved project has nowhere to put one, so it falls back to
-        /// [`Self::AppData`] until the first save.
-        BesideProject,
-        /// Under a folder the user chose — to park the cache on a faster or
-        /// roomier drive. Application-wide.
-        Custom(PathBuf),
-    }
-
-    static BUDGET: AtomicU64 = AtomicU64::new(lumit_render::diskio::DEFAULT_CAP_BYTES);
-    static CLEARS: AtomicU64 = AtomicU64::new(0);
-    static USED: AtomicU64 = AtomicU64::new(0);
-    static ENTRIES: AtomicU64 = AtomicU64::new(0);
-    /// The wanted location, and a counter the worker watches so a change is
-    /// noticed exactly once.
-    /// How many frames are in the write-behind queue, as the worker last
-    /// published — the depth that queue is bounded to, in the memory report.
-    static PENDING_PARKS: AtomicU64 = AtomicU64::new(0);
-
-    pub(crate) fn publish_pending_parks(n: u64) {
-        PENDING_PARKS.store(n, Ordering::Relaxed);
-    }
-
-    pub(crate) fn pending_parks() -> u64 {
-        PENDING_PARKS.load(Ordering::Relaxed)
-    }
-
-    static LOCATION: Mutex<Option<(u64, Location)>> = Mutex::new(None);
-    static LOCATION_EPOCH: AtomicU64 = AtomicU64::new(0);
-    /// The folder the tier actually resolved to, for Settings to show. `None`
-    /// means the tier is off (no project open yet, or no home directory).
-    static ROOT: Mutex<Option<String>> = Mutex::new(None);
-
-    pub(crate) fn set_budget(bytes: u64) {
-        BUDGET.store(bytes, Ordering::Relaxed);
-    }
-
-    pub(crate) fn budget() -> u64 {
-        BUDGET.load(Ordering::Relaxed)
-    }
-
-    pub(crate) fn request_clear() {
-        CLEARS.fetch_add(1, Ordering::Relaxed);
-    }
-
-    pub(crate) fn clears() -> u64 {
-        CLEARS.load(Ordering::Relaxed)
-    }
-
-    /// Ask for a location. The worker re-opens the cache on its next turn.
-    pub(crate) fn set_location(location: Location) {
-        let epoch = LOCATION_EPOCH.fetch_add(1, Ordering::Relaxed) + 1;
-        let mut guard = LOCATION.lock().unwrap_or_else(|p| p.into_inner());
-        *guard = Some((epoch, location));
-    }
-
-    pub(crate) fn location() -> (u64, Location) {
-        let guard = LOCATION.lock().unwrap_or_else(|p| p.into_inner());
-        guard.clone().unwrap_or((0, Location::default()))
-    }
-
-    pub(crate) fn publish(used: u64, entries: u64) {
-        USED.store(used, Ordering::Relaxed);
-        ENTRIES.store(entries, Ordering::Relaxed);
-    }
-
-    pub(crate) fn stats() -> (u64, u64) {
-        (
-            USED.load(Ordering::Relaxed),
-            ENTRIES.load(Ordering::Relaxed),
-        )
-    }
-
-    pub(crate) fn publish_root(root: Option<String>) {
-        let mut guard = ROOT.lock().unwrap_or_else(|p| p.into_inner());
-        *guard = root;
-    }
-
-    pub(crate) fn root() -> Option<String> {
-        let guard = ROOT.lock().unwrap_or_else(|p| p.into_inner());
-        guard.clone()
-    }
-
-    const KEEP_FREE_BYTES: u64 = 10 << 30;
-
-    /// The most the cache in `root` may hold while it holds `used`: that plus
-    /// the drive's free space, less what is kept free. `u64::MAX` where the
-    /// drive can't be asked.
-    pub(crate) fn room(root: &Path, used: u64) -> u64 {
-        free_bytes(root).map_or(u64::MAX, |free| {
-            used.saturating_add(free).saturating_sub(KEEP_FREE_BYTES)
-        })
-    }
-
-    /// Free space on the drive `path` is on. The folder may not exist yet, so
-    /// the nearest one that does is asked.
-    pub(crate) fn free_bytes(path: &Path) -> Option<u64> {
-        let path = path.ancestors().find(|p| p.is_dir())?;
-        #[cfg(windows)]
-        {
-            use std::os::windows::ffi::OsStrExt;
-            let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-            let mut free = 0u64;
-            // SAFETY: `wide` is a NUL-terminated path that outlives the call,
-            // and `free` is the one out value asked for. The result is checked
-            // before `free` is trusted.
-            unsafe {
-                windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
-                    windows::core::PCWSTR(wide.as_ptr()),
-                    Some(&mut free),
-                    None,
-                    None,
-                )
-            }
-            .ok()?;
-            Some(free)
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::ffi::OsStrExt;
-            let c = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
-            // SAFETY: `c` is a NUL-terminated path that outlives the call, and
-            // `stat` is zeroed and written by statvfs. The return code is
-            // checked before `stat` is trusted.
-            let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
-            if unsafe { libc::statvfs(c.as_ptr(), &mut stat) } != 0 {
-                return None;
-            }
-            // The field widths differ between macOS and Linux.
-            #[allow(clippy::unnecessary_cast)]
-            let free = (stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64);
-            Some(free)
-        }
-        #[cfg(not(any(windows, unix)))]
-        {
-            let _ = path;
-            None
-        }
-    }
-}
+pub(crate) mod disk;
 
 /// The cache bar's per-frame strip (docs/06 §5.6: "redrawn from a lock-free
 /// bitmap snapshot; the UI thread never queries the cache itself").
@@ -932,7 +591,7 @@ pub(crate) mod disk {
 /// hash needs the renderer's probe results, and hashing a few hundred frames is
 /// not work to do on the interface's thread, let alone per paint. So the bar
 /// leaves a note saying which composition and scale it is drawing ([`want`]) and
-/// reads whatever the worker last published for it ([`read`]).
+/// reads whatever the worker last published for it ([`read_packed`]).
 ///
 /// One frame is one **byte, in two nibbles**: where the picture is kept, and
 /// how big it is.
@@ -973,17 +632,6 @@ pub(crate) mod bar {
         (divisor << 4) | (storage & 0x0F)
     }
 
-    /// The storage state out of a strip byte. Its twin — the divisor — is
-    /// `byte >> 4`.
-    ///
-    /// Test-only: the strip crosses whole and the bar's painter splits it, so
-    /// neither half has a reader in Rust. It stays because the split is what
-    /// the packing is proved against.
-    #[cfg(test)]
-    pub(crate) const fn storage_of(byte: u8) -> u8 {
-        byte & 0x0F
-    }
-
     /// What the bar last asked to draw: composition, frame count and preview
     /// scale in thousandths.
     static WANTED: Mutex<Option<(uuid::Uuid, u64, u16)>> = Mutex::new(None);
@@ -1015,27 +663,11 @@ pub(crate) mod bar {
         guard.truncate(SLOTS);
     }
 
-    /// The **storage states** for `comp` at `scale_q` — the low nibble of each
-    /// strip byte, `0`..=`4` — padded or trimmed to `frames`.
+    /// The whole strip for `comp` at `scale_q`, both nibbles per frame (see the
+    /// module docs), padded or trimmed to `frames`.
     ///
     /// All zeros when the worker has not published this composition at this
     /// scale yet — the honest answer, and one the next worker turn corrects.
-    ///
-    /// Test-only since both nibbles crossed the seam: the bar reads
-    /// [`read_packed`] and splits them itself, so nothing in the shipped
-    /// library still asks for the storage half alone. It stays because it is
-    /// what the masking is proved against.
-    #[cfg(test)]
-    pub(crate) fn read(comp: uuid::Uuid, frames: u64, scale_q: u16) -> Vec<u8> {
-        let mut out = read_packed(comp, frames, scale_q);
-        for byte in &mut out {
-            *byte = storage_of(*byte);
-        }
-        out
-    }
-
-    /// The whole strip for `comp` at `scale_q`, both nibbles per frame (see the
-    /// module docs), padded or trimmed to `frames`.
     pub(crate) fn read_packed(comp: uuid::Uuid, frames: u64, scale_q: u16) -> Vec<u8> {
         want(comp, frames, scale_q);
         let frames = frames as usize;
@@ -1178,8 +810,8 @@ mod tests {
         // 1 is what frame 5 shows now; 2 is what it showed before the retime,
         // and it is the finer of the two — so it wins on scale alone.
         with_cache(|c| {
-            c.put(1, entry(64, at(comp, 5, 250)));
-            c.put(2, entry(256, at(comp, 5, 1000)));
+            c.put(1, sized(4, 4, 64, at(comp, 5, 250)));
+            c.put(2, sized(8, 8, 256, at(comp, 5, 1000)));
         });
         let current = |key: FrameKey, _q: lumit_render::plan::Quality| key == 1;
 
@@ -1230,8 +862,7 @@ mod tests {
 
         let (_, _, bytes) = best_frame(comp, 0, anything).unwrap();
         assert_eq!(bytes, vec![3, 2, 1, 4], "given to the Scopes as RGBA");
-        let (_, _, bytes) = get(A).unwrap();
-        assert_eq!(bytes, vec![3, 2, 1, 4], "and to a reader that has its name");
+        assert_eq!(get(A).unwrap().2, bytes);
         let up = held(A).expect("still held for promotion");
         assert_eq!(*up.bytes, vec![1, 2, 3, 4], "and kept as it came down");
         assert!(up.bgra);
@@ -1250,45 +881,45 @@ mod tests {
         let other = uuid::Uuid::now_v7();
         bar::publish(comp, 1000, vec![2, 2, 1, 4, 0]);
 
-        assert_eq!(bar::read(comp, 5, 1000), vec![2, 2, 1, 4, 0]);
+        assert_eq!(bar::read_packed(comp, 5, 1000), vec![2, 2, 1, 4, 0]);
         assert_eq!(
-            bar::read(comp, 3, 1000),
+            bar::read_packed(comp, 3, 1000),
             vec![2, 2, 1],
             "trimmed to the frames asked for"
         );
         assert_eq!(
-            bar::read(comp, 7, 1000),
+            bar::read_packed(comp, 7, 1000),
             vec![2, 2, 1, 4, 0, 0, 0],
             "and padded past what was published"
         );
         assert_eq!(
-            bar::read(comp, 5, 500),
+            bar::read_packed(comp, 5, 500),
             vec![0; 5],
             "another scale is not this strip"
         );
         assert_eq!(
-            bar::read(other, 5, 1000),
+            bar::read_packed(other, 5, 1000),
             vec![0; 5],
             "and neither is another composition"
         );
 
         bar::publish(other, 1000, vec![4, 4, 4]);
-        assert_eq!(bar::read(other, 3, 1000), vec![4, 4, 4]);
+        assert_eq!(bar::read_packed(other, 3, 1000), vec![4, 4, 4]);
         assert_eq!(
-            bar::read(comp, 5, 1000),
+            bar::read_packed(comp, 5, 1000),
             vec![2, 2, 1, 4, 0],
             "the first composition's strip is still there"
         );
 
         // Reading records what to compute next, so the worker follows the bar.
-        assert_eq!(bar::read(other, 4, 250).len(), 4);
+        assert_eq!(bar::read_packed(other, 4, 250).len(), 4);
         assert_eq!(bar::wanted(), Some((other, 4, 250)));
 
         bar::invalidate();
-        assert_eq!(bar::read(comp, 5, 1000), vec![0; 5], "cleared means blank");
+        assert_eq!(
+            bar::read_packed(comp, 5, 1000),
+            vec![0; 5],
+            "cleared means blank"
+        );
     }
 }
-
-#[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod transport_cost {}

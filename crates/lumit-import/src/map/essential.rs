@@ -38,13 +38,14 @@ use lumit_core::template::{
 use lumit_core::time::Rational;
 use uuid::Uuid;
 
+use crate::aep::props::keys::axes_of;
 use crate::capture::{Capture, Comp, Controller, Layer as AeLayer, Property, Step};
 use crate::report::{ImportReport, ItemPath, Outcome, Reason};
 
-use super::effects::map_effect;
+use super::effects::{flatten, map_effect};
 use super::props::{from_node, group};
 use super::time::TimeBase;
-use super::{Conv, ItemKind, Items};
+use super::{unknown_renderer, Conv, ItemKind, Items};
 
 const OVERRIDES: &str = "ADBE Layer Overrides";
 
@@ -215,12 +216,10 @@ fn conv_on<'r>(
         offset: tb.seconds(layer.start_time.unwrap_or(0.0)),
         size: layer
             .source_id
+            .filter(|_| layer.switches.as_ref().and_then(|s| s.adjustment) != Some(true))
             .and_then(|id| items.size(id))
             .unwrap_or(whole),
-        solids: comp
-            .renderer
-            .as_deref()
-            .is_some_and(|r| !matches!(r, "ADBE Advanced 3d" | "ADBE Standard 3d")),
+        solids: unknown_renderer(comp).is_some(),
         span: (Rational::ZERO, Rational::ZERO),
         layer_ids,
         masks,
@@ -310,11 +309,7 @@ fn nudged(leaf: &Property) -> Vec<Property> {
         unreadable: None,
         ..leaf.clone()
     };
-    let now = still_of(leaf).cloned().unwrap_or(serde_json::Value::Null);
-    let axes: Vec<f64> = match &now {
-        serde_json::Value::Array(items) => items.iter().filter_map(|v| v.as_f64()).collect(),
-        one => one.as_f64().into_iter().collect(),
-    };
+    let axes = axes_of(still_of(leaf));
     match (leaf.value_type.as_deref(), axes.as_slice()) {
         // Half way round, so no channel lands where it started.
         (Some("colour"), [r, g, b, rest @ ..]) => {
@@ -615,6 +610,7 @@ fn control(
             let mut tries = Vec::new();
             for other in nudged(&source).into_iter().take(if point { 2 } else { 1 }) {
                 let changed = with_leaf(props, &controller.path, &other)?;
+                *conv.report = ImportReport::default();
                 let now = super::shapes::contents(&mut conv, &here, &changed);
                 let now = shape_items(&now);
                 if was.len() != now.len() || was.len() != ours.len() {
@@ -656,16 +652,6 @@ fn control(
     }
 }
 
-fn leaves<'a>(nodes: &'a [Property], out: &mut Vec<&'a Property>) {
-    for node in nodes {
-        if node.group.is_some() {
-            leaves(node.children(), out);
-        } else {
-            out.push(node);
-        }
-    }
-}
-
 fn copy(
     doc: &Document,
     report: &mut ImportReport,
@@ -677,7 +663,7 @@ fn copy(
     let built = doc.comp(made.id)?;
     let controllers = &made.comp.essential.as_ref()?.controllers;
     let mut all = Vec::new();
-    leaves(group(&layer.properties, OVERRIDES), &mut all);
+    flatten(group(&layer.properties, OVERRIDES), &mut all);
     let mut values = instance_for(made.id, &made.template);
     // The copy's own clock: its keys are timed on the composition it sits in.
     let tb = TimeBase::of_fps(comp.fps).unwrap_or_else(TimeBase::fallback);

@@ -1,11 +1,10 @@
 // Transform (docs/08-EFFECTS.md §3.5): the layer transform group as
-// a stack effect — its point is adjustment layers, where it transforms the
-// composite of everything below (the montage punch-in/whip gesture). Shake
-// (§3.4) dispatches through this same kernel. Mirrors
+// a stack effect. Shake (§3.4) dispatches through this same kernel. Mirrors
 // lumit_core::fx::cpu::transform op-for-op (§1.6: the CPU is the oracle):
 // each output pixel centre samples the input through the host-computed
 // inverse affine (lumit_core::fx::maths::transform_inverse — the kernel never runs
-// its own trigonometry), one bilinear tap, the revealed border handled by
+// its own trigonometry), one bilinear tap or a few where the picture shrinks,
+// the revealed border handled by
 // the `edge` policy (0 Transparent / 1 Repeat / 2 Mirror — the shared blur
 // convention, == cpu::edge_index), premultiplied throughout, opacity
 // multiplied into all four channels. Identity parameters reproduce the input
@@ -90,13 +89,61 @@ fn bilinear_edge(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
     let ty = fy - y0;
     let x0i = i32(x0);
     let y0i = i32(y0);
-    let c00 = tap(x0i, y0i, size);
-    let c10 = tap(x0i + 1, y0i, size);
-    let c01 = tap(x0i, y0i + 1, size);
-    let c11 = tap(x0i + 1, y0i + 1, size);
+    var c00: vec4<f32>;
+    var c10: vec4<f32>;
+    var c01: vec4<f32>;
+    var c11: vec4<f32>;
+    if (x0i >= 0 && y0i >= 0 && x0i < size.x - 1 && y0i < size.y - 1) {
+        c00 = textureLoad(src, vec2<i32>(x0i, y0i), 0);
+        c10 = textureLoad(src, vec2<i32>(x0i + 1, y0i), 0);
+        c01 = textureLoad(src, vec2<i32>(x0i, y0i + 1), 0);
+        c11 = textureLoad(src, vec2<i32>(x0i + 1, y0i + 1), 0);
+    } else {
+        c00 = tap(x0i, y0i, size);
+        c10 = tap(x0i + 1, y0i, size);
+        c01 = tap(x0i, y0i + 1, size);
+        c11 = tap(x0i + 1, y0i + 1, size);
+    }
     let top = c00 * (1.0 - tx) + c10 * tx;
     let bottom = c01 * (1.0 - tx) + c11 * tx;
     return top * (1.0 - ty) + bottom * ty;
+}
+
+// == cpu::spread_tap.
+fn spread_tap(at: vec2<f32>, jx: vec2<f32>, jy: vec2<f32>, size: vec2<i32>) -> vec4<f32> {
+    let a = jx.x * jx.x + jy.x * jy.x;
+    let b = jx.x * jx.y + jy.x * jy.y;
+    let c = jx.y * jx.y + jy.y * jy.y;
+    let mid = (a + c) * 0.5;
+    let lean = (a - c) * 0.5;
+    let root = sqrt(lean * lean + b * b);
+    if (!(mid + root > 1.44 && mid <= 1e9)) {
+        return bilinear_edge(at.x, at.y, size);
+    }
+    var e = vec2<f32>(b, root - lean);
+    if (root < 0.02 * mid) {
+        e = jx;
+    } else if (lean >= 0.0) {
+        e = vec2<f32>(root + lean, b);
+    }
+    e = e / sqrt(e.x * e.x + e.y * e.y);
+    let long = sqrt(mid + root - 1.44);
+    let short = sqrt(max(mid - root - 1.44, 0.0));
+    let off = max(-at, at - vec2<f32>(size));
+    if (p.edge == 0u && max(off.x, off.y) > (long + short) * 0.5 + 1.0) {
+        return vec4<f32>(0.0);
+    }
+    let n = select(1.0, clamp(ceil(short / 1.2), 2.0, 4.0), short > 0.0);
+    let m = clamp(ceil(long / 1.2), 2.0, floor(16.0 / n));
+    var sum = vec4<f32>(0.0);
+    for (var j = 0.0; j < n; j = j + 1.0) {
+        let v = ((j + 0.5) / n - 0.5) * short;
+        for (var i = 0.0; i < m; i = i + 1.0) {
+            let u = ((i + 0.5) / m - 0.5) * long;
+            sum = sum + bilinear_edge(at.x + e.x * u - e.y * v, at.y + e.y * u + e.x * v, size);
+        }
+    }
+    return sum / (n * m);
 }
 
 @compute @workgroup_size(8, 8)
@@ -111,14 +158,18 @@ fn transform(@builtin(global_invocation_id) gid: vec3<u32>) {
     // q = m·p + off, in the CPU reference's exact expression order.
     var qx = p.m.x * pos.x + p.m.y * pos.y + p.off.x;
     var qy = p.m.z * pos.x + p.m.w * pos.y + p.off.y;
+    var jx = vec2<f32>(p.m.x, p.m.z);
+    var jy = vec2<f32>(p.m.y, p.m.w);
     // The matte scales the displacement toward none, read at the destination
     // pixel (== cpu::transform_matted). Only the Shake binds one.
     if (p.matte_on != 0.0) {
         let k = matte_k(xy);
         qx = matte_toward(qx, pos.x, k);
         qy = matte_toward(qy, pos.y, k);
+        jx = jx * k + vec2<f32>(1.0 - k, 0.0);
+        jy = jy * k + vec2<f32>(0.0, 1.0 - k);
     }
-    let v = bilinear_edge(qx, qy, size) * p.opacity;
+    let v = spread_tap(vec2<f32>(qx, qy), jx, jy, size) * p.opacity;
     let outv = o * (1.0 - p.mix_amt) + v * p.mix_amt;
     textureStore(dst, xy, outv);
 }

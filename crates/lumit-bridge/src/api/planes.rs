@@ -48,8 +48,6 @@ pub enum BridgePlaneStage {
     Solving,
     /// There is an answer in the store.
     Done,
-    Cached,
-    Restored,
     /// Stopped between frames. **The finished prefix was kept**, so the span
     /// below is real and a later Analyse carries on from it.
     Cancelled,
@@ -134,11 +132,8 @@ pub struct BridgePlaneStatus {
 #[frb(sync)]
 pub fn plane_status(layer: LayerReference, effect: Uuid) -> Result<BridgePlaneStatus, BridgeError> {
     let item = layer.item()?;
-    let fx = item
-        .effects
-        .iter()
-        .find(|e| e.id == effect)
-        .ok_or(BridgeError::InvalidEffect)?;
+    let fx =
+        lumit_core::planes::sources::instance(&item, effect).ok_or(BridgeError::InvalidEffect)?;
     status_of(fx)
 }
 
@@ -160,8 +155,6 @@ pub(crate) fn status_of(
             (BridgePlaneStage::Solving, done as u32, total as u32, None)
         }
         Some(lumit_render::planes::Progress::Done) => (BridgePlaneStage::Done, 0, 0, None),
-        Some(lumit_render::planes::Progress::Cached) => (BridgePlaneStage::Cached, 0, 0, None),
-        Some(lumit_render::planes::Progress::Restored) => (BridgePlaneStage::Restored, 0, 0, None),
         Some(lumit_render::planes::Progress::Cancelled) => {
             (BridgePlaneStage::Cancelled, 0, 0, None)
         }
@@ -228,6 +221,7 @@ pub(crate) fn press(
             Ok(())
         }
         ANALYSE => {
+            let source = source?;
             // A machine with no runtime and no pack has nothing to spawn a
             // thread for, so the refusal is answered here and left where the
             // status read will find it.
@@ -237,13 +231,16 @@ pub(crate) fn press(
             }
             match lumit_render::planes::request(lumit_render::planes::PlaneJob {
                 range,
-                ..job_of(source?, fx)?
+                ..job_of(source, fx)?
             }) {
                 lumit_render::planes::Requested::Started => Ok(()),
                 // Every refusal has a name and the status row reads it back;
                 // what the *press* owes the caller is only that it did not
                 // start, which is one error rather than seven.
-                lumit_render::planes::Requested::Refused(_) => Err(BridgeError::AnalysisBusy),
+                lumit_render::planes::Requested::Refused(e) => {
+                    lumit_render::planes::note_refusal(fx.id, e);
+                    Err(BridgeError::AnalysisBusy)
+                }
             }
         }
         _ => Err(BridgeError::InvalidParam),

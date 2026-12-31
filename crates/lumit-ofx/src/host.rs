@@ -24,13 +24,13 @@ use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use crate::describe::{ClipBinding, EffectDescriptor, ParamRecord};
 use crate::ffi::{prop_keys as keys, prop_values as values, suite_names, OfxHost};
 use crate::handles::{Handle, HandleKind, HandleRegistry};
+use crate::instance::InstanceState;
 use crate::props::{PropValue, PropertySet};
 use crate::status::Status;
 use crate::suites;
 
-/// How many messages from plugins are kept. The message suite has nowhere to
-/// put them until the broker forwards them to the UI, and an unbounded log is
-/// a memory leak a chatty plugin controls (docs/14 §5).
+/// How many messages from plugins are kept. An unbounded log is a memory leak
+/// a chatty plugin controls (docs/14 §5).
 const MESSAGE_LOG_CAPACITY: usize = 64;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,6 +94,14 @@ impl HostState {
             allocations: std::collections::BTreeMap::new(),
             messages: Vec::new(),
         }
+    }
+
+    pub(crate) fn instance_mut(&mut self, handle: Handle) -> Result<&mut InstanceState, Status> {
+        self.effects
+            .get_mut(handle)?
+            .instance
+            .as_mut()
+            .ok_or(Status::ErrBadHandle)
     }
 
     /// Record a message, dropping the oldest once the log is full.
@@ -168,6 +176,9 @@ pub fn host() -> *const OfxHost {
 /// The normal identity shares the process default. Compatibility aliases get a
 /// separate immutable property set and host struct, both intentionally leaked
 /// because plugins retain the pointers for their whole loaded lifetime.
+///
+/// Some vendors' plugins read `kOfxPropName` and refuse any host they were
+/// not tested against.
 pub fn host_for_presentation(name: Option<&str>) -> Result<*const OfxHost, Status> {
     let Some(name) = name.filter(|name| *name != HOST_NAME) else {
         return Ok(host());
@@ -191,8 +202,7 @@ pub fn host_for_presentation(name: Option<&str>) -> Result<*const OfxHost, Statu
 /// `OfxHost::fetchSuite`.
 ///
 /// Returning null is a legitimate answer, and this host gives it for every
-/// suite it has not built yet — including the interact suite, which is how
-/// overlays degrade to no overlay instead of to a crash.
+/// suite it has not built.
 unsafe extern "C" fn fetch_suite(
     _host: *mut c_void,
     suite_name: *const c_char,
@@ -220,6 +230,9 @@ unsafe extern "C" fn fetch_suite(
     }
 }
 
+/// `kOfxPropName` as Lumit gives it: who this host is.
+pub const HOST_NAME: &str = "com.lumitlab.Lumit";
+
 /// The host's property set: the honest answers.
 ///
 /// Every `0` here is a promise this version keeps by not doing the thing.
@@ -228,38 +241,12 @@ unsafe extern "C" fn fetch_suite(
 /// retimer-class plugins cannot work without it; the depth is float and only
 /// float, and the components are RGBA and only RGBA, which is what the
 /// working space converts to at the boundary (docs/12 §2.1).
-/// `kOfxPropName` as Lumit gives it: who this host is.
-pub const HOST_NAME: &str = "com.lumitlab.Lumit";
-
-/// Present the host to the next bundle under another name.
-///
-/// Some vendors' plugins read `kOfxPropName` and refuse any host they were
-/// not tested against — Red Giant Universe answers `kOfxStatErrMissingHostFeature`
-/// to every name but a handful of products'. The name is data in
-/// `quirks.json`, per plugin, and this is what applies it: the host property
-/// set's name changes before the bundle's `setHost`, and back to
-/// [`HOST_NAME`] when asked with `None`. Everything else the host says about
-/// itself stays true.
-///
-/// # Errors
-///
-/// [`Status::ErrBadHandle`] if the host has no property set, which is the
-/// state before the host exists.
 fn host_property_set() -> PropertySet {
-    /// A key or value with a NUL in it would be a literal in this file with a
-    /// NUL in it; there is nothing to report to and nothing to do, so the
-    /// property is simply not seeded and the golden test catches it.
-    fn seed_string(set: &mut PropertySet, key: &str, value: &str) {
-        if let Ok(value) = PropValue::string(value) {
-            set.seed(key, value);
-        }
-    }
-
     let mut set = PropertySet::new();
-    seed_string(&mut set, keys::TYPE, values::TYPE_IMAGE_EFFECT_HOST);
-    seed_string(&mut set, keys::NAME, HOST_NAME);
-    seed_string(&mut set, keys::LABEL, "Lumit");
-    seed_string(&mut set, keys::VERSION_LABEL, env!("CARGO_PKG_VERSION"));
+    set.seed_string(keys::TYPE, values::TYPE_IMAGE_EFFECT_HOST);
+    set.seed_string(keys::NAME, HOST_NAME);
+    set.seed_string(keys::LABEL, "Lumit");
+    set.seed_string(keys::VERSION_LABEL, env!("CARGO_PKG_VERSION"));
 
     set.seed(keys::VERSION, PropValue::Int(package_version()));
     set.seed(keys::API_VERSION, PropValue::Int(vec![1, 4]));
@@ -289,11 +276,7 @@ fn host_property_set() -> PropertySet {
     // describe, and a host that answers "unknown property" to it is a host
     // "missing a feature" — which is how HitFilm and Red Giant Universe
     // refused to describe at all.
-    seed_string(
-        &mut set,
-        keys::HOST_NATIVE_ORIGIN,
-        values::NATIVE_ORIGIN_BOTTOM_LEFT,
-    );
+    set.seed_string(keys::HOST_NATIVE_ORIGIN, values::NATIVE_ORIGIN_BOTTOM_LEFT);
     set.seed(keys::HOST_OS_HANDLE, PropValue::Pointer(vec![0]));
     set.seed(keys::PARAM_SUPPORTS_STR_CHOICE_ANIMATION, PropValue::int(0));
     set.seed(keys::RENDER_QUALITY_DRAFT, PropValue::int(0));
@@ -305,7 +288,7 @@ fn host_property_set() -> PropertySet {
         (keys::METAL_RENDER_SUPPORTED, open.metal),
         (keys::OPENCL_RENDER_SUPPORTED, open.opencl),
     ] {
-        seed_string(&mut set, key, if yes { "true" } else { values::FALSE });
+        set.seed_string(key, if yes { "true" } else { values::FALSE });
     }
     set.seed(keys::SUPPORTS_MULTI_RESOLUTION, PropValue::int(0));
     set.seed(keys::SUPPORTS_TILES, PropValue::int(0));

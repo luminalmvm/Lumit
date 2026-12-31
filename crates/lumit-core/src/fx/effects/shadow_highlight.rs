@@ -38,15 +38,11 @@ pub const SHADOW_HIGHLIGHT_GROUPS: &[ParamGroup] = &[ParamGroup {
     category = Colour,
     // One gaussian, then one pointwise pass.
     cost = Moderate,
-    // Radius' own hard maximum in px@comp, exactly as the Gaussian blur
-    // declares its own.
-    roi = PaddedPx(2000.0),
+    roi = PaddedPx(3000.0),
     // §2.2: a gain about a luma is a grade, and a grade does not commute with
     // premultiplied alpha.
     premultiplied = false,
     groups = SHADOW_HIGHLIGHT_GROUPS,
-    // The matte scales the amount, inside the kernel (the owner's rule for
-    // mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "scales Shadow amount and Highlight amount per pixel: white applies \

@@ -3,7 +3,7 @@
 //! be removed or go missing. An installed copy of one, registered after,
 //! takes its place.
 //!
-//! Siceliot's picture effects and Reaizzi's Glass, by andrea68.
+//! Siceliot's picture effects and Reaizzi's Glass, by andrea68, and Lines.
 
 use crate::{lfx_effect, parse};
 use lumit_core::fx::lfx::LfxEffect;
@@ -63,6 +63,13 @@ const BUILTIN: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        include_str!("../builtin/lumit-lines/extension.json"),
+        &[
+            shader!("lumit-lines", "contours"),
+            shader!("lumit-lines", "hatch"),
+        ],
+    ),
+    (
         include_str!("../builtin/reaizzi-glass/extension.json"),
         &[shader!("reaizzi-glass", "glass")],
     ),
@@ -94,9 +101,37 @@ pub fn effects() -> Vec<LfxEffect> {
 #[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
     #[test]
+    fn displacex_greys_the_ramp_and_map_rows_it_never_reads() {
+        use lumit_core::fx::lfx;
+        use lumit_core::model::{EffectParam, EffectValue};
+        let effect = super::effects()
+            .into_iter()
+            .find(|e| e.id == "displacex")
+            .unwrap();
+        let def = lfx::install(effect).unwrap();
+        let mut inst = lumit_core::fx::builtins::instantiate("custom_shader").unwrap();
+        let mut live = |map: u32, shape: u32| {
+            for (id, v) in [("map", map), ("ramp_shape", shape)] {
+                inst.params.retain(|p| p.id != id);
+                inst.params
+                    .push(EffectParam::new(id, EffectValue::Choice(v)));
+            }
+            let greyed = def.row_state_on(&inst, false).disabled;
+            [
+                !greyed.contains(&"ramp_angle"),
+                !greyed.contains(&"mix_input"),
+            ]
+        };
+        assert_eq!(live(0, 1), [false, false]);
+        assert_eq!(live(1, 1), [false, true]);
+        assert_eq!(live(2, 0), [false, false]);
+        assert_eq!(live(2, 1), [true, false]);
+    }
+
+    #[test]
     fn every_built_in_effect_loads_and_compiles() {
         let effects = super::effects();
-        assert_eq!(effects.len(), 40);
+        assert_eq!(effects.len(), 42);
         for effect in effects {
             lumit_core::fx::lfx::check(&effect)
                 .unwrap_or_else(|why| panic!("{}: {why}", effect.id));

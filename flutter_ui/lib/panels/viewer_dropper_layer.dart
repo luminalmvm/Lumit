@@ -21,10 +21,7 @@ import 'viewer_gizmo.dart' show LayerBox;
 /// gesture: every move stages the sample under the pointer and previews it, so
 /// a colour is *swept* and a point is *slid* into place while the picture
 /// answers; the release commits that last sample once, which is the one undo
-/// step. Escape puts back what the drag was previewing. This is the same
-/// stage/preview/commit every value field uses — a pick that wrote on
-/// mouse-down was the one gesture in the application that decided before you
-/// could see what you had chosen.
+/// step. Escape puts back what the drag was previewing.
 ///
 /// **Why it lives here.** The pixels being picked are the Viewer's, and only
 /// this panel knows where the picture actually sits on screen at the current
@@ -36,6 +33,7 @@ import 'viewer_gizmo.dart' show LayerBox;
 class DropperLayer extends StatefulWidget {
   final CompositionReference comp;
   final LumitUiState uiState;
+  final int viewId;
 
   final Rect fitted;
 
@@ -47,6 +45,7 @@ class DropperLayer extends StatefulWidget {
     super.key,
     required this.comp,
     required this.uiState,
+    required this.viewId,
     required this.fitted,
     required this.boxes,
   });
@@ -99,7 +98,8 @@ class _DropperLayerState extends State<DropperLayer> {
   /// what makes a press on a picture nothing has been read of commit nothing.
   DropperSample? _staged;
 
-  bool _dragging = false;
+  bool get _dragging => widget.uiState.dropperPicking;
+  set _dragging(bool picking) => widget.uiState.dropperPicking = picking;
 
   /// The box of the layer a point pick is in, read once when the press lands
   /// so the drag asks nothing more. Null picks in the composition's pixels.
@@ -128,14 +128,15 @@ class _DropperLayerState extends State<DropperLayer> {
     super.dispose();
   }
 
-  /// Armed or disarmed: forget where the pointer was.
-  ///
-  /// Without this the *previous* pick's last pointer position survived, so
-  /// arming the tool again put the magnifier on screen straight away, sitting
-  /// wherever the last pick happened — before the pointer had gone anywhere
-  /// near the Viewer. The magnifier belongs to the pointer being over the
-  /// picture, and nothing else.
+  String? _armedId;
+
+  /// Armed or disarmed: forget where the pointer was. The magnifier belongs to
+  /// the pointer being over the picture, and nothing else.
   void _onArmChanged() {
+    final id = widget.uiState.dropper.value?.id;
+    final same = id != null && id == _armedId;
+    _armedId = id;
+    if (same) return;
     _hideViewfinder();
     // Whatever a drag had staged belongs to the arm that is going, not to the
     // one arriving. No revert here: disarming is *also* what a committed pick
@@ -163,8 +164,7 @@ class _DropperLayerState extends State<DropperLayer> {
     // The picture moved under the pointer (a zoom, a pan, the panel resized):
     // which pixel is under the pointer has changed, so the magnifier has to be
     // redrawn — but AFTER this build, never during it. Marking an overlay entry
-    // dirty from inside a build is the "setState() called during build" error,
-    // and it is what an ordinary scroll over the Viewer used to do.
+    // dirty from inside a build is the "setState() called during build" error.
     if (old.fitted != widget.fitted) _refreshViewfinderAfterFrame();
   }
 
@@ -233,9 +233,14 @@ class _DropperLayerState extends State<DropperLayer> {
             // holds every pixel a wider region could want.
             setState(() =>
                 _region = nextDropperRegion(_region, scroll < 0 ? 1 : -1));
+            if (_cursor case final at? when _dragging) _stage(arm, at);
             _viewfinderEntry?.markNeedsBuild();
           },
-          onPointerDown: (e) => _pressed(arm, e.localPosition, e.position),
+          onPointerDown: (e) {
+            if (e.buttons == kPrimaryButton) {
+              _pressed(arm, e.localPosition, e.position);
+            }
+          },
           onPointerUp: (e) => _released(arm, e.localPosition),
           onPointerCancel: (_) => _abandon(),
           child: const SizedBox.expand(),
@@ -330,6 +335,7 @@ class _DropperLayerState extends State<DropperLayer> {
   /// already in hand — so the engine is only asked when that window has run out
   /// of pixels under the pointer.
   void _moved(Offset local, Offset global) {
+    if (!mounted) return;
     _noteOverlayPosition(global);
     setState(() => _cursor = local);
     final arm = widget.uiState.dropper.value;
@@ -354,8 +360,11 @@ class _DropperLayerState extends State<DropperLayer> {
   /// frame, same source, and far enough from its edge.
   bool _covered(Offset local) {
     final window = widget.uiState.dropperPatch.value;
-    if (window == null) return false;
+    if (window == null || window.view != widget.viewId) return false;
     if (window.frame.toInt() != widget.uiState.playheadFrame.value) {
+      return false;
+    }
+    if (widget.uiState.dropperRevision != widget.uiState.model.heldRevision) {
       return false;
     }
     if (window.layerAlone !=
@@ -376,11 +385,8 @@ class _DropperLayerState extends State<DropperLayer> {
   /// Nothing is written here. The press only stages what is under it, so that a
   /// click that never moves still has a value to commit on release.
   ///
-  /// **A press is a position too.** The magnifier used to be put up by the
-  /// hover alone, which is fine for a mouse and nothing at all for a pointer
-  /// that has no hover — a touch, a stylus, or a pointer that arrives over the
-  /// picture already down. The pick then ran with no grid to aim by. The press
-  /// says where it is like any other movement does.
+  /// **A press is a position too.** A touch or a stylus has no hover, so the
+  /// press says where it is like any other movement does.
   void _pressed(DropperArm arm, Offset local, Offset global) {
     if (arm.reads != DropperReads.position && !widget.fitted.contains(local)) {
       widget.uiState.disarmDropper();
@@ -484,5 +490,6 @@ class _DropperLayerState extends State<DropperLayer> {
       : ((local.dy - widget.fitted.top) / widget.fitted.height).clamp(0.0, 1.0);
 
   void _request(Offset local) =>
-      widget.uiState.requestDropperSample(_u(local), _v(local));
+      widget.uiState.requestDropperSample(_u(local), _v(local),
+          comp: widget.comp, view: widget.viewId);
 }

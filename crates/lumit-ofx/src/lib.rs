@@ -68,6 +68,8 @@ pub mod instance;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ipc;
 #[cfg(not(target_arch = "wasm32"))]
+mod kept;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod props;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod quirks;
@@ -95,6 +97,7 @@ pub mod discover {
     use lumit_core::fx::registry::EffectDef;
 
     pub const DISABLED_REASON: &str = "plugin_disabled";
+    pub const SET_ASIDE_LINE: &str = "";
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum Hosting {
@@ -106,6 +109,9 @@ pub mod discover {
         pub paths: Vec<PathBuf>,
         pub disabled: BTreeSet<String>,
         pub hosting: Hosting,
+        pub deadline: std::time::Duration,
+        pub idle: std::time::Duration,
+        pub again: bool,
     }
 
     impl ScanOptions {
@@ -115,6 +121,9 @@ pub mod discover {
                 paths: Vec::new(),
                 disabled: BTreeSet::new(),
                 hosting: Hosting::Broker,
+                deadline: std::time::Duration::ZERO,
+                idle: std::time::Duration::ZERO,
+                again: false,
             }
         }
     }
@@ -130,11 +139,15 @@ pub mod discover {
 
     #[derive(Debug, Default)]
     pub struct ScanOutcome {
+        pub late: usize,
+        pub newly_silent: bool,
         pub registered: Vec<DiscoveredPlugin>,
         pub skipped: Vec<String>,
     }
 
     pub fn stop_brokers(_folder: &Path) {}
+
+    pub fn stop_all_brokers() {}
 
     pub fn follow_gpu_setting() {}
 
@@ -144,6 +157,11 @@ pub mod discover {
     }
 
     pub fn set_enabled(_identifier: &str, _enabled: bool) {}
+
+    #[must_use]
+    pub fn is_disabled(_identifier: &str) -> bool {
+        false
+    }
 
     pub fn set_disabled(_list: &BTreeSet<String>) {}
 
@@ -156,12 +174,36 @@ pub mod discover {
         ScanOutcome::default()
     }
 
-    pub fn scan_reporting(
+    pub mod late {
+        use std::path::Path;
+
+        use lumit_core::fx::registry::EffectDef;
+
+        #[derive(Default)]
+        pub struct Late;
+
+        impl Late {
+            #[must_use]
+            pub fn is_empty(&self) -> bool {
+                true
+            }
+
+            pub fn finish(
+                self,
+                _register: &mut dyn FnMut(&'static dyn EffectDef) -> bool,
+                _bundle: &mut dyn FnMut(&Path, usize, usize),
+            ) -> super::ScanOutcome {
+                super::ScanOutcome::default()
+            }
+        }
+    }
+
+    pub fn start(
         _options: &ScanOptions,
         _register: &mut dyn FnMut(&'static dyn EffectDef) -> bool,
         _bundle: &mut dyn FnMut(&Path, usize, usize),
-    ) -> ScanOutcome {
-        ScanOutcome::default()
+    ) -> (ScanOutcome, late::Late) {
+        (ScanOutcome::default(), late::Late)
     }
 }
 
@@ -169,7 +211,7 @@ pub mod discover {
 pub mod gpu {
     pub fn set_enabled(_on: bool) {}
 
-    pub fn set_adapter(_summary: Option<&str>) {}
+    pub fn set_adapter(_summary: fn() -> Option<&'static str>) {}
 }
 
 #[cfg(target_arch = "wasm32")]

@@ -1,5 +1,4 @@
-//! Wah: a resonant band-pass walked up and down the sound
-//! (docs/impl/audio-effects.md §4).
+//! Wah: a resonant band-pass walked up and down the sound.
 //!
 //! # In plain terms
 //!
@@ -16,8 +15,6 @@
 //! Resonance narrows the band. The band-pass is normalised so its peak stays
 //! at unity as it narrows, which keeps a sharp setting from being a loud one
 //! as well as a narrow one.
-//!
-//! Latency and tail are both nought, so neither is overridden.
 
 use std::sync::{Arc, Mutex};
 
@@ -146,8 +143,6 @@ struct WahState {
 
 struct WahAudio {
     rate: f64,
-    /// Behind a mutex because `process` takes `&self`; uncontended by
-    /// construction, since one instance is driven by one bake.
     state: Mutex<WahState>,
 }
 
@@ -174,6 +169,7 @@ impl AudioProcessor for WahAudio {
         let sensitivity =
             row(values, AudioWah::SENSITIVITY, 50.0).clamp(0.0, 100.0) / 100.0 * MAX_FOLLOW_GAIN;
         let speed = row(values, AudioWah::RATE, 1.5);
+        state.phase.settle(speed, self.rate);
         let lfo = Lfo::new(Shape::Sine, speed, 0.0);
 
         for (i, o) in input
@@ -200,7 +196,7 @@ impl AudioProcessor for WahAudio {
             for ((filter, dry), slot) in state.filters.iter_mut().zip([l, r]).zip(mixed.iter_mut())
             {
                 filter.set(swept, resonance, self.rate);
-                let band = filter.process(dry).band * normalise;
+                let band = filter.process(dry) * normalise;
                 *slot = dry + (band - dry) * wet;
             }
 
@@ -211,6 +207,12 @@ impl AudioProcessor for WahAudio {
             state.phase.advance(speed, self.rate);
         }
         true
+    }
+
+    fn wind(&self, frame: i64) {
+        if let Ok(mut state) = self.state.lock() {
+            state.phase.wind(frame);
+        }
     }
 }
 

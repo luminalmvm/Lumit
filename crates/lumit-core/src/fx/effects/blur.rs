@@ -17,12 +17,7 @@ use lumit_fx_macros::Effect;
     version = 1,
     category = BlurSharpen,
     cost = Moderate,
-    // The Radius slider's own hard maximum, in px@comp: 2 000 px is
-    // the farthest a typed radius can reach, so the tile is never short of it.
-    roi = PaddedPx(2000.0),
-    // The blur claims the injected Matte row inside its own maths — see the
-    // `matte` doc below for what it means. The generic strength dissolve does
-    // not also run.
+    roi = PaddedPx(3000.0),
     matte = (
         "matte",
         "scales the blur radius per pixel: white blurs at the full Radius, grey \
@@ -33,11 +28,6 @@ use lumit_fx_macros::Effect;
 pub struct Blur {
     /// Kernel half-width, px@comp (§2.3). Default per §1.2's "drop it
     /// on and it already looks right".
-    ///
-    /// Declared `Px`, so the resolve step scales it to the raster in play (a
-    /// Half preview blurs the same part of the picture as the export) and
-    /// [`ResolvedStack::rescale_spatial`](crate::fx::params::ResolvedStack::
-    /// rescale_spatial) moves it again if the stack is reused at another size.
     #[slider(
         min = 0.0,
         max = 500.0,
@@ -67,13 +57,8 @@ pub struct Blur {
 }
 
 impl Blur {
-    /// The kernel half-width in raster pixels, the edge policy and the mix
-    /// (docs/impl/effect-registry.md §2.4). `radius` arrives already converted
-    /// from % diagonal by the resolve step, so this only floors it — the same
-    /// `.max(0.0)` the old arm applied to the same product. Edge is one of the
-    /// shared codes (docs/08 §3.8): 1 Repeat, 0 Transparent.
-    /// Both render paths read this one method, so the CPU reference and the
-    /// WGSL kernel cannot drift apart.
+    /// The kernel half-width in raster pixels, the edge policy and the mix. Edge
+    /// is one of the shared codes (docs/08 §3.8): 1 Repeat, 0 Transparent.
     pub fn packed(self) -> (f32, u32, f32) {
         (
             self.radius.max(0.0),
@@ -94,6 +79,7 @@ impl EffectDef for BlurDef {
         use crate::fx::presets::PresetValue::Keys;
         &[crate::fx::presets::EffectPreset {
             name: "Hit",
+            scope: None,
             values: &[("radius", Keys(&[(0.0, 0.0), (0.15, 60.0), (0.4, 0.0)]))],
         }]
     }
@@ -103,11 +89,14 @@ impl EffectDef for BlurDef {
         cpu::blur_gaussian(rgba, w, h, radius_px, edge, mix);
     }
 
+    fn spills(&self) -> bool {
+        true
+    }
+
     fn spread_px(&self, p: Params<'_>) -> [f32; 2] {
         let (radius_px, edge, mix) = Blur::read(p).packed();
-        // The kernel reads a Radius out and no further.
         let reach = if edge == 0 && mix > 0.0 {
-            radius_px
+            cpu::blur_reach(radius_px) as f32
         } else {
             0.0
         };

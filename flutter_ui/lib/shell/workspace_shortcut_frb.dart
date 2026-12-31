@@ -5,11 +5,7 @@
 //
 // **What the chord is actually bound to** is the workspace's *place on the
 // strip*, not its name: the engine's keymap has nine actions,
-// `workspace.switch.1` … `9`, and the strip counts the shipped presets first
-// and the user's own after them, in name order. So a workspace renamed past
-// one of its neighbours swaps chords with it. That is deliberate — it is what
-// makes `Alt+Shift+7` reach the same place on the strip on every launch — and
-// the dialogue says so rather than letting it be a surprise later.
+// `workspace.switch.1` … `9`.
 //
 // The capture is the Keymap page's, one layer smaller: the dialogue listens
 // from the moment it opens, shows what it heard, and the Apply is what
@@ -21,7 +17,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
-import 'package:lumit_flutter/src/rust/api/keymap.dart' show BridgeKeyContext;
+import 'package:lumit_flutter/src/rust/api/keymap.dart' show BridgeKeyBinding, BridgeKeyContext;
 
 import '../l10n/strings.dart';
 import '../state/keymap.dart';
@@ -56,33 +52,42 @@ VoidCallback? assignWorkspaceShortcutAction(
   return () async {
     final chord = await showWorkspaceShortcutFrb(
       context: context,
-      workspace: called,
-      slot: at,
-      current: ui.keymap.chordFor(action),
+      current: ui.keymap.rawChordFor(action),
     );
     if (chord == null) return;
+    Iterable<BridgeKeyBinding> anywhere() => [
+          for (final group in ui.keymap.groups)
+            if (group.context == BridgeKeyContext.global) ...group.bindings,
+        ];
+    final had = {
+      for (final b in anywhere())
+        if (b.chord.isNotEmpty && b.action != action) b.action,
+    };
     final refusal =
         await ui.keymap.rebind(BridgeKeyContext.global, action, chord);
+    final lost = anywhere()
+        .where((b) => b.chord.isEmpty && had.contains(b.action))
+        .firstOrNull;
     app.postNotice(
-      refusal ?? l10n.workspaceShortcutSet(chordLabel(chord), called),
+      refusal ??
+          (lost == null
+              ? l10n.workspaceShortcutSet(chordLabel(chord), called)
+              : l10n.workspaceShortcutTaken(
+                  chordLabel(chord), called, lost.description)),
       error: refusal != null,
     );
   };
 }
 
-/// Ask for a chord for workspace slot [slot]. Completes with the chord in the
-/// engine's own notation, or null when dismissed.
+/// Ask for a chord. Completes with the chord in the engine's own notation, or
+/// null when dismissed.
 Future<String?> showWorkspaceShortcutFrb({
   required BuildContext context,
-  required String workspace,
-  required int slot,
   String? current,
 }) =>
     showLumitModal<String>(
       context: context,
       builder: (close) => _ShortcutBody(
-        workspace: workspace,
-        slot: slot,
         current: current,
         onConfirm: close,
         onCancel: () => close(null),
@@ -90,15 +95,11 @@ Future<String?> showWorkspaceShortcutFrb({
     );
 
 class _ShortcutBody extends StatefulWidget {
-  final String workspace;
-  final int slot;
   final String? current;
   final ValueChanged<String> onConfirm;
   final VoidCallback onCancel;
 
   const _ShortcutBody({
-    required this.workspace,
-    required this.slot,
     required this.current,
     required this.onConfirm,
     required this.onCancel,

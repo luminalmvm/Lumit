@@ -27,6 +27,7 @@ pub(crate) fn merged(planned: Vec<CompJob>) -> Vec<CompJob> {
             jobs.push(job);
             continue;
         };
+        same.needs_host |= job.needs_host;
         for s in job.shutter {
             if same
                 .shutter
@@ -123,19 +124,18 @@ pub(crate) fn pixels_on_clock<'a>(
     crate::build::graph_boxes::applied_boxes(doc, effects, &mut Vec::new(), &mut boxes);
     let mut out: Option<HashMap<Uuid, &'a CompLayerPixels>> = None;
     for (id, graph_dt) in boxes {
-        let Some(lp) = pixels
-            .get(&id)
-            .copied()
-            .filter(|lp| !lp.elsewhere.is_empty())
-        else {
+        let Some(lp) = pixels.get(&id).copied() else {
             continue;
         };
         let placed = lp.placed_at(lt, frame_lt);
-        let offset = crate::plan::moment_offset(lt, frame_lt, graph_dt);
+        let offset = crate::plan::moments::moment_offset(lt, frame_lt, graph_dt);
         let moment = placed
             .shutter
             .iter()
             .find(|(o, _)| o.to_bits() == offset.to_bits());
+        if moment.is_none() && std::ptr::eq(placed, lp) {
+            continue;
+        }
         let out = out.get_or_insert_with(|| pixels.clone());
         match moment {
             Some((_, Some(moment))) => out.insert(id, &**moment),

@@ -1,13 +1,8 @@
 // The bars' pulse: one poll of the engine's meter tap, shared by the Mixer
 // strips and the Audio panel's Levels (docs/09 §3.1).
 //
-// In plain terms: while a mixer is on screen, something has to keep asking the
-// engine "how loud is it right now" and hand the answer to the bars. This is
-// that something — one timer for however many bars are drawn, publishing into
-// one [ValueNotifier] that the meter *painters* listen to directly. A tick
-// therefore repaints the bars and rebuilds nothing: the strips, the faders and
-// the wells never hear it (the rebuild gates; docs/impl/ui-performance.md
-// WP-2's listenable-inside-a-boundary shape).
+// The meter *painters* listen to the notifier directly, so a tick repaints the
+// bars and rebuilds nothing.
 //
 // The peak hold, the line resting above the bar, is computed here, because
 // docs/09 §3.1 makes it the panel's own and because a painter must stay a pure
@@ -169,16 +164,14 @@ class StripLevels {
 }
 
 /// Everything one poll learned: strips by layer id (the empty id is the
-/// master), and whether anything has hit the ceiling since the lights were
-/// last put out.
+/// master).
 class AudioMeterFrame {
   final Map<String, StripLevels> strips;
-  final bool clipped;
 
-  const AudioMeterFrame(this.strips, {required this.clipped});
+  const AudioMeterFrame(this.strips);
 
   static const AudioMeterFrame silence =
-      AudioMeterFrame(<String, StripLevels>{}, clipped: false);
+      AudioMeterFrame(<String, StripLevels>{});
 
   /// The named strip's bars, silent when the engine has nothing for it — a
   /// paused transport, a strip past the meter bank, a mix not yet loaded.
@@ -209,6 +202,32 @@ class _Hold {
 /// a `wake`, the poll also parks itself once the bars have been silent a
 /// second with no hold left to fall, and that wakes it again.
 class AudioMeterFeed {
+  static final _shared = Expando<AudioMeterFeed>();
+  int _readers = 0;
+  int _followers = 0;
+
+  static (AudioMeterFeed, VoidCallback) attach(
+    Object owner, {
+    required Listenable wake,
+    required ValueListenable<bool> playing,
+    bool follow = false,
+  }) {
+    final feed = _shared[owner] ??= AudioMeterFeed();
+    if (follow) feed._followers++;
+    if (feed._readers++ == 0) {
+      feed.start(wake: wake, playing: playing, follow: follow);
+    }
+    feed._follow = feed._followers > 0;
+    return (feed, () {
+      if (follow) feed._followers--;
+      feed._follow = feed._followers > 0;
+      if (--feed._readers == 0) {
+        _shared[owner] = null;
+        feed.dispose();
+      }
+    });
+  }
+
   final ValueNotifier<AudioMeterFrame> frame =
       ValueNotifier(AudioMeterFrame.silence);
 
@@ -310,10 +329,10 @@ class AudioMeterFeed {
     var anyClipped = false;
     Set<String>? lamps;
     for (final meter in read()) {
-      anyClipped = anyClipped || meter.clipped;
       final reduction = meter.gainReductionDb;
-      if (meter.kind == BridgeMeterKind.master && reduction > 0.1) {
-        _limited = true;
+      if (meter.kind == BridgeMeterKind.master) {
+        anyClipped = anyClipped || meter.clipped;
+        if (reduction > 0.1) _limited = true;
       }
       if (meter.layer.isNotEmpty &&
           math.max(meter.peakLeft, meter.peakRight) >= 1 &&
@@ -330,9 +349,8 @@ class AudioMeterFeed {
         holdRight: _hold('${meter.layer}/R', meter.peakRight, now),
       );
     }
-    final next = AudioMeterFrame(strips, clipped: anyClipped);
-    if (!mapEquals(next.strips, frame.value.strips) ||
-        next.clipped != frame.value.clipped) {
+    final next = AudioMeterFrame(strips);
+    if (!mapEquals(next.strips, frame.value.strips)) {
       frame.value = next;
     }
     if (lamps != null) clips.value = lamps;

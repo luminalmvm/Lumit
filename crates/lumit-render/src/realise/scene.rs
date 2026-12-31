@@ -5,16 +5,19 @@
 //! the 3D layers by depth as it joins a model.
 
 use super::Realiser;
-use crate::draw::CompLayerDraw;
+use crate::draw::{CompLayerDraw, DrawSource};
 use lumit_core::fx::effects::particulate::rows::is_scene;
+use lumit_core::fx::effects::particulate::stays;
 use lumit_core::fx::effects::particulate::Particulate;
 use lumit_core::fx::params::Params;
 use lumit_core::fx::registry::EffectMetadata;
 use lumit_core::model::{CameraPose, Composition, Document, EffectInstance, EffectValue, Layer};
+use lumit_gpu::fx::phys_map::OwnLight;
 use lumit_gpu::mesh::ModelPicture;
 use std::cell::RefCell;
 use std::sync::Arc;
 
+pub(crate) mod depth_in_scene;
 pub(crate) mod depth_points;
 
 #[derive(Clone)]
@@ -28,6 +31,7 @@ pub(super) struct Frame {
     near: f32,
     carried: Carried,
     natural: (f32, f32),
+    place: Option<glam::Mat4>,
     /// Its anti-aliasing, lights and Material options, which a model drawn as
     /// its particles takes.
     samples: u32,
@@ -40,11 +44,29 @@ struct Joined {
     depth: wgpu::Texture,
     /// The emitter in comp pixels, where the run is sorted by.
     middle: glam::Vec3,
+    plane: Option<Plane>,
+    own: OwnLight,
 }
+
+pub(super) type Laid = (wgpu::Texture, OwnLight);
+
+pub(crate) type Plane = ([[f32; 4]; 3], (u32, u32));
 
 /// The picture a layer's source and effects came to, how much they grew it,
 /// and a model's depth ([`Realiser::layer_picture`]).
-type Made = (wgpu::Texture, (f32, f32), Option<wgpu::Texture>);
+type Picture = (wgpu::Texture, (f32, f32), Option<wgpu::Texture>);
+
+pub(super) struct Made {
+    picture: Picture,
+    joined: Option<Joined>,
+}
+
+impl Made {
+    pub(super) fn reuse(self) -> Picture {
+        PENDING.with(|p| p.replace(self.joined));
+        self.picture
+    }
+}
 
 thread_local! {
     // The frame being realised, innermost last.
@@ -90,6 +112,18 @@ pub struct Carried {
     /// The collapsed precomps' placements it was spliced out through, which its
     /// own placement doesn't know about.
     pub outer: Option<glam::Mat4>,
+    pub swept: Option<[(CameraPose, glam::Mat4); 2]>,
+}
+
+pub(crate) fn own_light(e: &EffectInstance) -> OwnLight {
+    let dust = lumit_core::fx::phys::material::DUST;
+    let waits = matches!(e.param("material"), Some(EffectValue::Choice(m)) if *m == dust)
+        && !matches!(e.param("composition_lights"), Some(EffectValue::Bool(true)));
+    if waits {
+        OwnLight::None
+    } else {
+        OwnLight::All
+    }
 }
 
 #[must_use]
@@ -103,19 +137,23 @@ pub(crate) fn carried(
     layer: &Layer,
     t_comp: f64,
     source_frame: i64,
+    origin: (f32, f32),
+    swept: impl FnOnce() -> Option<[(CameraPose, glam::Mat4); 2]>,
 ) -> Option<Carried> {
     if !in_scene(layer) {
         return None;
     }
     let blurs = layer.switches.motion_blur && !comp.motion_blur.sample_offsets().is_empty();
-    let frame = 1.0 / comp.frame_rate.fps().max(1.0);
+    let frame = comp.frame_seconds();
     let open = comp.motion_blur.shutter_angle / 360.0 * frame;
+    let opens = comp.motion_blur.shutter_phase / 360.0 * frame;
     Some(Carried {
         shutter: if blurs { open as f32 } else { 0.0 },
-        opens: (comp.motion_blur.shutter_phase / 360.0 * frame) as f32,
+        opens: opens as f32,
+        swept: swept(),
         surface: surface(doc, comp, layer),
         shape: shape(doc, comp, layer),
-        rays: depth_points::rays(doc, comp, layer, t_comp, source_frame),
+        rays: depth_points::rays(doc, comp, layer, t_comp, source_frame, origin),
         outer: None,
     })
 }
@@ -210,8 +248,19 @@ fn emitter_layer<'a>(comp: &'a Composition, e: &EffectInstance) -> Option<&'a La
 pub(crate) fn is_scene_op(op: &lumit_core::fx::params::ResolvedFx<'_>) -> bool {
     let name = op.def.schema().match_name;
     name == lumit_core::planes::DEPTH_POINTS
+        || name == lumit_core::fx::effects::depth_in_scene::DEPTH_IN_SCENE
         || name == <Particulate as EffectMetadata>::SCHEMA.match_name
             && Particulate::read(op.params).in_scene
+}
+
+pub(crate) fn placed_in_scene(op: &lumit_core::fx::params::ResolvedFx<'_>) -> bool {
+    is_scene_op(op) && FRAMES.with(|f| !f.borrow().is_empty())
+}
+
+fn plate(l: &CompLayerDraw) -> bool {
+    l.fx.iter().any(|op| {
+        op.def.schema().match_name == lumit_core::fx::effects::depth_in_scene::DEPTH_IN_SCENE
+    })
 }
 
 pub(super) fn draws_in_scene(l: &CompLayerDraw) -> bool {
@@ -233,6 +282,25 @@ pub(crate) fn placement(
     size: &dyn Fn(&Layer) -> Option<(f32, f32)>,
 ) -> Option<lumit_core::fx::points::Projection> {
     let owner = owner.filter(|o| o.switches.three_d && is_scene(e))?;
+    let place = if stays::stays(owner, e) {
+        crate::sim::colliders::place_mat(&stays::space(doc, comp, owner))
+    } else {
+        place_now(doc, comp, owner, e, t_comp, size)
+    };
+    let r = place.transpose().to_cols_array_2d();
+    Some(lumit_core::fx::points::Projection {
+        m: [r[0], r[1], r[2]],
+    })
+}
+
+pub(crate) fn place_now(
+    doc: &Arc<Document>,
+    comp: &Composition,
+    owner: &Layer,
+    e: &EffectInstance,
+    t_comp: f64,
+    size: &dyn Fn(&Layer) -> Option<(f32, f32)>,
+) -> glam::Mat4 {
     let world = |l: &Layer| {
         let context = Arc::new(lumit_core::expression::ExpressionContext {
             document: doc.clone(),
@@ -247,16 +315,19 @@ pub(crate) fn placement(
     let emitter = emitter_layer(comp, e);
     // A model's surface is already in its own layer's pixels.
     let model = emitter.filter(|l| matches!(l.kind, lumit_core::model::LayerKind::Model { .. }));
-    let place = match emitter.zip(size(owner)).zip(emitter.and_then(size)) {
+    match emitter.zip(size(owner)).zip(emitter.and_then(size)) {
         Some(((src, (ow, oh)), (sw, sh))) if ow > 0.0 && oh > 0.0 => {
             world(src) * glam::Mat4::from_scale(glam::vec3(sw / ow, sh / oh, 1.0))
         }
-        _ => world(model.unwrap_or(owner)),
-    };
-    let r = place.transpose().to_cols_array_2d();
-    Some(lumit_core::fx::points::Projection {
-        m: [r[0], r[1], r[2]],
-    })
+        _ => match model {
+            Some(model) => world(model),
+            None if matches!(owner.kind, lumit_core::model::LayerKind::Mesh { .. }) => {
+                let half = glam::vec3(comp.width as f32, comp.height as f32, 0.0) * -0.5;
+                world(owner) * glam::Mat4::from_translation(half)
+            }
+            None => world(owner),
+        },
+    }
 }
 
 /// A Particulate in the scene, drawn through the frame's camera onto the whole
@@ -336,7 +407,18 @@ pub(crate) fn draw(
         ..*op
     };
     let middle = place.transform_point3(glam::Vec3::from(at) / s);
-    let joined = |depth| PENDING.with(|p| *p.borrow_mut() = Some(Joined { depth, middle }));
+    let to_frame = [m[0].map(|v| v * r), m[1].map(|v| v * r), m[3]];
+    let keep = Particulate::read(p).composite_on_original;
+    let size = (src.width(), src.height());
+    let picture = layer_plane(size, s).unwrap_or(to_frame);
+    let joined = |colour: wgpu::Texture, depth: wgpu::Texture| {
+        let plane = earlier().map_or(Some((picture, size)), |b| b.2);
+        let drawn = (colour, depth, OwnLight::None);
+        let (colour, depth, own) =
+            crate::gpufx_phys::stacked(fx, ctx, src, (picture, keep, 0), drawn);
+        join(depth, middle, plane, own);
+        colour
+    };
     if let Some(picture) = shapes(
         fx,
         ctx,
@@ -346,8 +428,7 @@ pub(crate) fn draw(
         &frame,
         place * glam::Mat4::from_scale(glam::Vec3::splat(1.0 / s)),
     ) {
-        joined(picture.depth);
-        return Some(picture.colour);
+        return Some(joined(picture.colour, picture.depth));
     }
     let (colour, depth) = fx.particulate_scene(
         ctx,
@@ -367,8 +448,112 @@ pub(crate) fn draw(
             blur,
         },
     );
-    joined(depth);
-    Some(colour)
+    Some(joined(colour, depth))
+}
+
+pub(crate) struct Physical {
+    pub target: (u32, u32),
+    pub to_frame: [[f32; 4]; 3],
+    pub swept: Option<[[[f32; 4]; 3]; 2]>,
+    pub camera: CameraPose,
+    pub occluder: Option<wgpu::Texture>,
+    pub near: f32,
+    pub middle: glam::Vec3,
+    pub from_comp: glam::Mat4,
+    pub fallback: f32,
+}
+
+fn own_place(l: &CompLayerDraw) -> glam::Mat4 {
+    let place = lumit_gpu::composite::place_matrix(
+        l.position,
+        l.anchor,
+        l.scale,
+        l.rotation_deg,
+        l.z,
+        l.rotation_x_deg,
+        l.rotation_y_deg,
+    );
+    let place = l
+        .pre
+        .map_or(place, |pre| lumit_gpu::composite::concat_place(pre, place));
+    glam::Mat4::from_cols_array_2d(&place)
+}
+
+pub(crate) fn layer_plane((pw, ph): (u32, u32), s: f32) -> Option<[[f32; 4]; 3]> {
+    let frame = FRAMES.with(|f| f.borrow().last().cloned())?;
+    let place = frame.place?;
+    let (s, r) = (s.max(1e-6), frame.render_scale.max(1e-6));
+    let (qw, qh) = (pw as f32 / s, ph as f32 / s);
+    let grown = glam::vec3(
+        (frame.natural.0 - qw) * 0.5,
+        (frame.natural.1 - qh) * 0.5,
+        0.0,
+    );
+    let cam = crate::export::camera_mat(frame.comp.0, frame.comp.1, frame.camera);
+    let m = cam
+        * frame.carried.outer.unwrap_or(glam::Mat4::IDENTITY)
+        * place
+        * glam::Mat4::from_translation(grown)
+        * glam::Mat4::from_scale(glam::vec3(1.0 / s, 1.0 / s, 1.0));
+    let m = m.transpose().to_cols_array_2d();
+    Some([m[0].map(|v| v * r), m[1].map(|v| v * r), m[3]])
+}
+
+pub(crate) fn physical(projection: [[f32; 4]; 3], s: f32, emitter: [f32; 3]) -> Option<Physical> {
+    let [x, y, z] = projection;
+    let frame = FRAMES.with(|f| f.borrow().last().cloned())?;
+    let (cw, ch) = frame.comp;
+    let r = frame.render_scale.max(1e-6);
+    let s = s.max(1e-6);
+    let x = [x[0], x[1], x[2], x[3] / s];
+    let y = [y[0], y[1], y[2], y[3] / s];
+    let z = [z[0] * s, z[1] * s, z[2] * s, z[3]];
+    let cam = crate::export::camera_mat(cw, ch, frame.camera);
+    let place = glam::Mat4::from_cols_array_2d(&[x, y, z, [0.0, 0.0, 0.0, 1.0]]).transpose();
+    let outer = frame.carried.outer.unwrap_or(glam::Mat4::IDENTITY);
+    let in_comp = place * glam::Mat4::from_scale(glam::Vec3::splat(1.0 / s));
+    let raster = outer * in_comp;
+    let m = (cam * raster).transpose().to_cols_array_2d();
+    let swept = frame.carried.swept.map(|ends| {
+        ends.map(|(pose, moved)| {
+            let cam = crate::export::camera_mat(cw, ch, pose);
+            let m = cam * moved * raster;
+            let m = m.transpose().to_cols_array_2d();
+            [m[0].map(|v| v * r), m[1].map(|v| v * r), m[3]]
+        })
+    });
+    let at = glam::Vec3::from(emitter);
+    let w_middle = glam::Vec4::from(m[3]).dot(at.extend(1.0));
+    Some(Physical {
+        target: lumit_gpu::composite::scaled_size(cw, ch, r),
+        to_frame: [m[0].map(|v| v * r), m[1].map(|v| v * r), m[3]],
+        swept,
+        camera: frame.camera,
+        occluder: frame.occluder,
+        near: frame.near,
+        middle: raster.transform_point3(at),
+        from_comp: in_comp.inverse(),
+        fallback: if w_middle > 0.0 { 1.0 / w_middle } else { 0.0 },
+    })
+}
+
+pub(crate) fn earlier() -> Option<(wgpu::Texture, glam::Vec3, Option<Plane>, OwnLight)> {
+    PENDING.with(|p| {
+        p.borrow()
+            .as_ref()
+            .map(|j| (j.depth.clone(), j.middle, j.plane, j.own.clone()))
+    })
+}
+
+pub(crate) fn join(depth: wgpu::Texture, middle: glam::Vec3, plane: Option<Plane>, own: OwnLight) {
+    PENDING.with(|p| {
+        *p.borrow_mut() = Some(Joined {
+            depth,
+            middle,
+            plane,
+            own,
+        })
+    });
 }
 
 const MAX_SHAPES: usize = 20_000;
@@ -450,9 +635,9 @@ fn shapes(
 /// What `l`'s Particulate in the scene drew beside its picture: its depth,
 /// and its emitter in comp pixels. Anything left over from a stack that is
 /// not `l`'s goes.
-pub(super) fn claim(l: &CompLayerDraw) -> Option<(wgpu::Texture, glam::Vec3)> {
+pub(super) fn claim(l: &CompLayerDraw) -> Option<(Laid, glam::Vec3)> {
     let joined = PENDING.with(|p| p.borrow_mut().take())?;
-    draws_in_scene(l).then_some((joined.depth, joined.middle))
+    draws_in_scene(l).then_some(((joined.depth, joined.own), joined.middle))
 }
 
 /// While it is held, a Particulate in the scene draws into its frame.
@@ -463,6 +648,7 @@ impl Seen {
         let frame = Frame {
             carried: l.in_scene.clone().unwrap_or_default(),
             natural: l.natural_size,
+            place: Some(own_place(l)),
             lights: l.lights.clone(),
             material: l.material,
             ..frame.clone()
@@ -489,7 +675,9 @@ impl Realiser<'_> {
         (width, height): (u32, u32),
         layers: &[CompLayerDraw],
     ) -> (Option<Frame>, Vec<Option<Made>>) {
-        let Some(first) = layers.iter().position(draws_in_scene) else {
+        let first = layers.iter().position(|l| draws_in_scene(l) && !plate(l));
+        let needs_occluder = first.is_some();
+        let Some(first) = first.or_else(|| layers.iter().position(draws_in_scene)) else {
             return (None, Vec::new());
         };
         let in_run = |l: &CompLayerDraw| l.three_d && !l.ends_run;
@@ -507,32 +695,64 @@ impl Realiser<'_> {
         let cam = crate::export::camera_mat(width, height, pose);
         let own = &layers[first];
         let near = (cam * glam::vec4(own.position.0, own.position.1, own.z, 1.0)).w;
+        let mut frame = Frame {
+            comp: (width, height),
+            render_scale: self.render_scale,
+            camera: pose,
+            occluder: None,
+            near,
+            carried: Carried::default(),
+            natural: (0.0, 0.0),
+            place: None,
+            samples: self.samples,
+            lights: Vec::new(),
+            material: Default::default(),
+        };
+        if !needs_occluder {
+            return (Some(frame), Vec::new());
+        }
         let mut made: Vec<Option<Made>> = layers.iter().map(|_| None).collect();
         for (slot, l) in made.iter_mut().zip(layers).take(end).skip(start) {
-            if !draws_in_scene(l) && !super::shadow_only(l) {
-                *slot = Some(self.layer_picture(
-                    l,
-                    camera,
-                    (width, height),
-                    (None, None, None),
-                    &mut None,
-                ));
+            if super::shadow_only(l) || (draws_in_scene(l) && !plate(l)) {
+                continue;
             }
+            let entered = draws_in_scene(l).then(|| Seen::enter(&frame, l));
+            let picture = self.layer_picture(
+                l,
+                camera,
+                (width, height),
+                (None, None, None),
+                &mut None,
+                None,
+            );
+            let joined = entered.and_then(|_| PENDING.with(|p| p.take()));
+            *slot = Some(Made { picture, joined });
         }
-        let occluder = camera.map(|_| {
+        frame.occluder = camera.map(|_| {
             let placed: Vec<_> = made
                 .iter()
                 .zip(layers)
-                .filter_map(|(m, l)| m.as_ref().map(|(t, g, _)| super::placed_in_3d(t, l, *g)))
+                .filter_map(|(m, l)| {
+                    m.as_ref()
+                        .map(|m| super::placed_in_3d(&m.picture.0, l, m.picture.1))
+                })
                 .collect();
             let models: Vec<ModelPicture> = made
                 .iter()
-                .flatten()
-                .filter_map(|(colour, _, depth)| {
+                .zip(layers)
+                .filter_map(|(m, l)| {
+                    let m = m.as_ref()?;
+                    let (colour, _, depth) = &m.picture;
                     Some(ModelPicture {
                         colour: colour.clone(),
-                        depth: depth.clone()?,
-                        holdout: false,
+                        depth: m
+                            .joined
+                            .as_ref()
+                            .map(|j| &j.depth)
+                            .or(depth.as_ref())?
+                            .clone(),
+                        holdout: matches!(&l.source, DrawSource::Model(m) if m.holds_out()),
+                        veil: None,
                     })
                 })
                 .collect();
@@ -549,18 +769,6 @@ impl Realiser<'_> {
                 &models,
             )
         });
-        let frame = Frame {
-            comp: (width, height),
-            render_scale: self.render_scale,
-            camera: pose,
-            occluder,
-            near,
-            carried: Carried::default(),
-            natural: (0.0, 0.0),
-            samples: self.samples,
-            lights: Vec::new(),
-            material: Default::default(),
-        };
         (Some(frame), made)
     }
 
@@ -568,14 +776,17 @@ impl Realiser<'_> {
         &self,
         l: &CompLayerDraw,
         tex: wgpu::Texture,
-        depth: &wgpu::Texture,
+        (depth, own_light): &Laid,
         camera: Option<CameraPose>,
         (cw, ch): (u32, u32),
-        casters: Option<&lumit_gpu::fx::lighting::ShadowCasters>,
+        casters: Option<&lumit_gpu::fx::lighting::casters::ShadowCasters>,
     ) -> wgpu::Texture {
         // A model drawn as the particles was lit as it was drawn.
-        let shaped = l.in_scene.as_ref().is_some_and(|c| c.shape.is_some());
-        if l.lights.is_empty() || shaped {
+        let own = l.in_scene.as_ref();
+        if l.lights.is_empty() || own.is_some_and(|c| c.shape.is_some()) || plate(l) {
+            return tex;
+        }
+        if matches!(own_light, OwnLight::All) {
             return tex;
         }
         let pose = camera
@@ -607,6 +818,7 @@ impl Realiser<'_> {
             lights: l.lights.clone(),
             own_caster: None,
         };
-        self.fx.lighting_scene(&self.ctx, &tex, depth, &op, casters)
+        let scene = (depth, own_light.part());
+        self.fx.lighting_scene(&self.ctx, &tex, scene, &op, casters)
     }
 }

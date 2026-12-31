@@ -13,7 +13,7 @@
 // interpolating the second way spins backwards through the whole circle. So
 // dragging past the top keeps counting, and the dial shows the remainder while
 // the value keeps the turns. This mirrors how the value is stored — degrees,
-// no wrapping — and is why the field beside it can read "0x+90.0°".
+// no wrapping — and is why the field beside it can read "0" and "90.0°".
 
 import 'dart:math' as math;
 
@@ -21,6 +21,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'controls.dart';
+import 'drag_escape.dart';
 
 /// A circular angle control, `size` px across.
 ///
@@ -41,6 +42,8 @@ class AngleDial extends StatefulWidget {
   /// Once, at the end of a drag — the commit. Falls back to [onChanged].
   final ValueChanged<double>? onChangeEnd;
 
+  final VoidCallback? onCancel;
+
   final double size;
 
   const AngleDial({
@@ -48,6 +51,7 @@ class AngleDial extends StatefulWidget {
     required this.degrees,
     required this.onChanged,
     this.onChangeEnd,
+    this.onCancel,
     this.step = 15,
     this.enabled = true,
     this.size = 34,
@@ -67,6 +71,13 @@ class _AngleDialState extends State<AngleDial> {
   double _value = 0;
   double _lastPointer = 0;
   bool _shift = false;
+  final DragEscape _escape = DragEscape();
+
+  @override
+  void dispose() {
+    _escape.dispose();
+    super.dispose();
+  }
 
   /// Degrees clockwise from twelve o'clock for a point in the dial's box.
   double _pointerDegrees(Offset local) {
@@ -128,11 +139,20 @@ class _AngleDialState extends State<AngleDial> {
             _shift = HardwareKeyboard.instance.isShiftPressed;
             _begin(d.localPosition);
           },
+          onPanStart: (_) {
+            final from = widget.degrees;
+            _escape.begin(() => widget.onCancel == null
+                ? widget.onChanged(from)
+                : widget.onCancel!());
+          },
           onPanUpdate: (d) {
+            if (!_escape.running) return;
             _shift = HardwareKeyboard.instance.isShiftPressed;
             widget.onChanged(_valueFor(d.localPosition));
           },
+          onPanCancel: _escape.revert,
           onPanEnd: (d) {
+            if (!_escape.end()) return;
             final end = widget.onChangeEnd ?? widget.onChanged;
             end(_valueFor(d.localPosition));
           },
@@ -194,7 +214,7 @@ class _DialPainter extends CustomPainter {
       old.face != face;
 }
 
-/// An angle as **turns and degrees** — the `2x +30°` pair every editor shows for
+/// An angle as **turns and degrees** — the `2` and `30°` pair every editor shows for
 /// a rotation, drawn as two fields side by side.
 ///
 /// **Why a rotation needs two boxes.** 30° and 390° are the same picture but not
@@ -209,7 +229,7 @@ class _DialPainter extends CustomPainter {
 /// serialises and interpolates as the single angle it always was, and two
 /// independently keyed halves could disagree about where the rotation is.
 /// Typing 400 into the degrees box therefore rolls over of its own accord — the
-/// value becomes 400 and redraws as `1x +40°`.
+/// value becomes 400 and redraws as `1` and `40°`.
 class TurnsAndDegreesField extends StatefulWidget {
   final double degrees;
 
@@ -220,6 +240,8 @@ class TurnsAndDegreesField extends StatefulWidget {
   final ValueChanged<double> onCommit;
 
   final ValueChanged<double>? onStage;
+
+  final VoidCallback? onCancel;
 
   final bool enabled;
 
@@ -237,11 +259,14 @@ class TurnsAndDegreesField extends StatefulWidget {
     required this.keyName,
     this.onChanged,
     this.onStage,
+    this.onCancel,
     this.enabled = true,
     this.setExpression,
   });
 
-  static const double width = 30 + 3 + 54;
+  static const double width = valueCellWidth;
+  static const double _turns = 27;
+  static const double _gap = 3;
 
   /// The whole turns in an angle, toward zero — so −370° reads as −1 turn and
   /// −10°, which is how it is spoken.
@@ -259,6 +284,8 @@ class _TurnsAndDegreesFieldState extends State<TurnsAndDegreesField> {
   /// turns of the moment put the turn it had just gained on top again every
   /// tick. Null when the box is not being dragged.
   double? _dragTurns;
+  double? _dragRest;
+  double _dragFrom = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -273,7 +300,7 @@ class _TurnsAndDegreesFieldState extends State<TurnsAndDegreesField> {
       mainAxisSize: MainAxisSize.min,
       children: [
         SizedBox(
-          width: 30,
+          width: TurnsAndDegreesField._turns,
           child: DragValueField(
             key: ValueKey<String>('angle-turns-${widget.keyName}'),
             value: turns,
@@ -281,21 +308,38 @@ class _TurnsAndDegreesFieldState extends State<TurnsAndDegreesField> {
             max: 10000,
             speed: 1,
             decimals: 0,
-            suffix: 'x',
             onChanged: (v) => onCommit(v.toDouble() * 360 + rest),
+            onChangeStart: () {
+              _dragRest = rest;
+              _dragFrom = degrees;
+            },
             onChangeLive: onChanged == null
                 ? null
-                : (v) => onChanged(v.toDouble() * 360 + rest),
-            onChangeEnd: (v) => onCommit(v.toDouble() * 360 + rest),
+                : (v) => onChanged(v.toDouble() * 360 + (_dragRest ?? rest)),
+            onChangeEnd: (v) {
+              onCommit(v.toDouble() * 360 + (_dragRest ?? rest));
+              _dragRest = null;
+            },
             onStage: onStage == null
                 ? null
-                : (v) => onStage(v.toDouble() * 360 + rest),
+                : (v) => onStage(v.toDouble() * 360 + (_dragRest ?? rest)),
+            onDragCancel: () {
+              final moved = _dragRest != null;
+              _dragRest = null;
+              if (widget.onCancel case final cancel?) {
+                cancel();
+              } else if (moved) {
+                onChanged?.call(_dragFrom);
+              }
+            },
             setExpression: widget.setExpression,
           ),
         ),
-        const SizedBox(width: 3),
+        const SizedBox(width: TurnsAndDegreesField._gap),
         Flexible(child: SizedBox(
-          width: 54,
+          width: TurnsAndDegreesField.width -
+              TurnsAndDegreesField._turns -
+              TurnsAndDegreesField._gap,
           child: DragValueField(
             key: ValueKey<String>('angle-degrees-${widget.keyName}'),
             value: rest,
@@ -307,7 +351,10 @@ class _TurnsAndDegreesFieldState extends State<TurnsAndDegreesField> {
             decimals: 1,
             suffix: '°',
             onChanged: (v) => onCommit(turns * 360 + v.toDouble()),
-            onChangeStart: () => _dragTurns = turns,
+            onChangeStart: () {
+              _dragTurns = turns;
+              _dragFrom = degrees;
+            },
             onChangeLive: onChanged == null
                 ? null
                 : (v) => onChanged((_dragTurns ?? turns) * 360 + v.toDouble()),
@@ -315,7 +362,15 @@ class _TurnsAndDegreesFieldState extends State<TurnsAndDegreesField> {
               onCommit((_dragTurns ?? turns) * 360 + v.toDouble());
               _dragTurns = null;
             },
-            onDragCancel: () => _dragTurns = null,
+            onDragCancel: () {
+              final moved = _dragTurns != null;
+              _dragTurns = null;
+              if (widget.onCancel case final cancel?) {
+                cancel();
+              } else if (moved) {
+                onChanged?.call(_dragFrom);
+              }
+            },
             onStage: onStage == null
                 ? null
                 : (v) => onStage((_dragTurns ?? turns) * 360 + v.toDouble()),

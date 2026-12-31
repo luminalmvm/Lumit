@@ -1,8 +1,6 @@
 //! Tests of the bar strip and the audio chase.
 
-use super::{
-    audio_chase, bar_byte, refine_bar_strip, sample_bar_strip, AudioChase, AUDIO_REALTIME_FRAMES,
-};
+use super::{audio_chase, bar_byte, refine_bar_strip, AudioChase, AUDIO_REALTIME_FRAMES};
 use crate::framecache::bar::pack;
 
 /// **The bar says not just "cached" but "cached at what size"**
@@ -106,53 +104,69 @@ fn the_sound_gives_way_in_front_of_the_picture_and_returns_on_the_rate() {
     assert_eq!(audio_chase(true, None, slack, long + 40), AudioChase::Start);
 }
 
-/// A long one is sampled: one frame in four is named and stands for the four.
-/// The whole stripe therefore has an answer immediately — the alternative is a
-/// bar that fills in from one end, which reads as the *cache* filling in from
-/// one end.
-#[test]
-fn a_long_composition_is_sampled_then_refined_to_the_truth() {
-    // Frame 4 is the only one held, and it is not a sample point (samples are
-    // 0, 4, 8, … with stride 4 — so it IS one here; use 5 instead).
-    let held = |frame: u64| frame == 5;
-    let tier = move |frame: u64| u8::from(held(frame)) * 2;
-
-    let mut sampled = sample_bar_strip(12, 4, &mut { tier });
-    assert_eq!(
-        sampled.tiers,
-        vec![0; 12],
-        "frame 5 is not a sample point, so the coarse pass misses it"
-    );
-    assert_eq!(sampled.refined_to, 0, "and the strip needs refining");
-
-    // Two turns of four frames each: the truth appears where it belongs, and
-    // only there.
-    let refined = refine_bar_strip(&mut sampled.tiers, 0, 0, 4, &mut { tier });
-    assert_eq!(refined, 4);
-    assert_eq!(sampled.tiers, vec![0; 12], "the first four hold nothing");
-    let refined = refine_bar_strip(&mut sampled.tiers, 0, refined, 4, &mut { tier });
-    assert_eq!(refined, 8);
-    assert_eq!(
-        sampled.tiers,
-        vec![0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0],
-        "frame 5 alone, not the run of four it sits in"
-    );
-
-    // And the sweep finishes rather than running past the end.
-    let refined = refine_bar_strip(&mut sampled.tiers, 0, refined, 100, &mut { tier });
-    assert_eq!(refined, 12);
+fn stops_after_a_hold_up(
+    fps: u32,
+    hold_up: u64,
+    slip: u64,
+    each: u64,
+    beside: bool,
+) -> (usize, u64) {
+    let ms = std::time::Duration::from_millis;
+    let period = std::time::Duration::from_secs(1) / fps;
+    let slack = period.mul_f64(1.25).max(ms(40)).as_secs_f64();
+    let start = web_time::Instant::now();
+    let (mut now, mut due, mut stops) = (start, start, 0);
+    let mut catching_up = None;
+    for frame in 0..fps * 2 {
+        if frame == fps / 2 {
+            now += ms(hold_up);
+            catching_up = beside.then_some(crate::playback::CatchUp::START);
+        } else if frame == fps / 2 + 2 {
+            now += ms(slip);
+        }
+        now = now.max(due) + ms(each);
+        let lead = (now - start).as_secs_f64() - f64::from(frame) / f64::from(fps);
+        (catching_up, due) = crate::playback::catch_up_due(catching_up, Some(due), now, period);
+        if catching_up.is_none() && audio_chase(false, Some(lead), slack, 0) == AudioChase::Hold {
+            stops += 1;
+        }
+    }
+    (stops, (now - start).as_millis() as u64)
 }
 
-/// Degenerate spans do nothing rather than panicking — an empty composition
-/// and a zero-length turn both reach here from ordinary interface states.
 #[test]
-fn empty_strips_and_empty_turns_are_calm() {
-    let mut none: Vec<u8> = Vec::new();
-    assert_eq!(refine_bar_strip(&mut none, 0, 0, 8, &mut |_| 2), 0);
-    let mut some = vec![0u8; 4];
-    assert_eq!(refine_bar_strip(&mut some, 0, 0, 0, &mut |_| 2), 0);
-    assert_eq!(some, vec![0; 4]);
-    assert!(sample_bar_strip(0, 4, &mut |_| 2).tiers.is_empty());
-    // A stride of zero would divide by nothing; it is floored to one.
-    assert_eq!(sample_bar_strip(2, 0, &mut |_| 2).tiers, vec![2, 2]);
+fn the_sound_stays_on_while_the_picture_makes_up_for_another_view() {
+    for fps in [24, 30, 60] {
+        for hold_up in [50, 100, 300, 600] {
+            for slip in [0, 20] {
+                let (stops, took) = stops_after_a_hold_up(fps, hold_up, slip, 2, true);
+                assert_eq!(stops, 0, "{fps} fps, held up {hold_up} then {slip} ms");
+                assert!(took < 2030, "{fps} fps, held up {hold_up} ms: {took} ms");
+            }
+        }
+        assert!(stops_after_a_hold_up(fps, 300, 0, 2, false).0 > 0);
+    }
+    assert!(stops_after_a_hold_up(60, 300, 0, 16, true).0 > 0);
+}
+
+#[test]
+fn the_sweep_resumes_after_yielding_without_repainting_checked_frames() {
+    let mut strip = vec![0; 12];
+    let mut budget = 3;
+    let refined = refine_bar_strip(&mut strip, 10, 0, 12, &mut |frame, _| {
+        if budget == 0 {
+            return None;
+        }
+        budget -= 1;
+        Some(1 + frame as u8)
+    });
+    assert_eq!(refined, 3);
+    assert_eq!(strip, vec![1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 11, 12]);
+
+    let refined = refine_bar_strip(&mut strip, 10, refined, 12, &mut |frame, _| {
+        assert!((1..10).contains(&frame));
+        Some(1 + frame as u8)
+    });
+    assert_eq!(refined, 12);
+    assert_eq!(strip, (1..=12).collect::<Vec<_>>());
 }

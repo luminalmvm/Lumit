@@ -31,18 +31,23 @@ class FootageDragData {
 
   final String label;
   final List<ItemReference> items;
-  const FootageDragData(this.footage, this.label, {this.items = const []});
+  final BridgeSourceDrag? sourceDrag;
+  const FootageDragData(this.footage, this.label, {this.items = const [], this.sourceDrag});
 }
 
 /// A composition dragged from the Project panel onto another comp's Timeline,
-/// where the drop nests it as a Precomp layer. One comp, not a list: nesting
-/// is a deliberate act on a specific comp, not a batch operation.
+/// where the drop nests it as a Precomp layer. [items] is the whole selection
+/// it was dragged with, and each of those is placed too.
 class CompDragData {
   final CompositionReference comp;
 
   final String label;
   final List<ItemReference> items;
   const CompDragData(this.comp, this.label, {this.items = const []});
+}
+
+class NodeGraphDragData extends CompDragData {
+  const NodeGraphDragData(super.comp, super.label);
 }
 
 class SolidDragData {
@@ -53,6 +58,21 @@ class SolidDragData {
   const SolidDragData(this.solid, this.label, {this.items = const []});
 }
 
+List<ItemReference>? droppedProjectItems(Object? data) => switch (data) {
+      FootageDragData(:final items) ||
+      CompDragData(:final items) ||
+      SolidDragData(:final items)
+          when items.isNotEmpty =>
+        items,
+      FootageDragData(:final footage) => [
+          for (final f in footage) ItemReference.footage(f),
+        ],
+      CompDragData(:final comp) => [ItemReference.composition(comp)],
+      SolidDragData(:final solid) => [ItemReference.solid(solid)],
+      ProjectItemsDragData(:final items) => items,
+      _ => null,
+    };
+
 class ProjectItemsDragData {
   final List<ItemReference> items;
 
@@ -60,16 +80,28 @@ class ProjectItemsDragData {
   const ProjectItemsDragData(this.items, this.label);
 }
 
-/// A graphics template dragged from the library in Effects & presets. It is
-/// brought into the project where it lands, and then placed as a composition
-/// dragged from the Project panel would be.
+class LibraryDragData {
+  final List<String> paths;
+  final List<String> ids;
+  final String label;
+  final BridgeSourceDrag? sourceDrag;
+  const LibraryDragData(this.paths,this.ids,this.label,{this.sourceDrag});
+}
+
+BridgeSourceDrag? sourceDragOf(Object? data) => switch (data) {
+  FootageDragData(:final sourceDrag) || LibraryDragData(:final sourceDrag) => sourceDrag,
+  _ => null,
+};
+
 class TemplateDragData {
+  final bool unpackable;
+  final bool pictureInput;
   final String path;
 
   final String label;
 
   final double seconds;
-  const TemplateDragData(this.path, this.label, {this.seconds = 0});
+  const TemplateDragData(this.path, this.label, {this.seconds = 0, this.unpackable = false, this.pictureInput = false});
 }
 
 class EffectDragData {
@@ -82,31 +114,50 @@ class EffectDragData {
   final String label;
 
   final String? presetPath;
-  const EffectDragData(this.name, this.label) : presetPath = null;
+  final bool audio;
+  bool get supportsAudio => audio || presetPath != null;
+
+  const EffectDragData(this.name, this.label, {this.audio = false})
+      : presetPath = null;
   const EffectDragData.preset(String path, this.label)
       : name = '',
-        presetPath = path;
+        presetPath = path,
+        audio = false;
 
   /// Put what was dragged onto [layer]'s stack, or with [clip] onto that
-  /// clip's own. A preset's keys start at the comp frame [atFrame]. Quiet when
+  /// clip's own. With [group] a preset goes onto that group's. A preset's keys start at the comp frame [atFrame]. Quiet when
   /// the engine refuses or the file has gone: the drop then simply did nothing.
   Future<void> landOn(LayerReference layer,
-      {UuidValue? clip, required int atFrame}) async {
-    try {
-      if (presetPath case final path?) {
-        final text = await readEffectPreset(path: path);
-        if (clip != null) {
-          layer.loadPreset(text: text, clip: clip);
-        } else {
-          layer.pasteEffects(text: text, atFrame: atFrame);
-        }
-      } else if (clip != null) {
-        layer.addClipEffect(clip: clip, name: name);
-        last = name;
-      } else {
-        layer.addEffect(name: name);
-        last = name;
+          {UuidValue? clip, UuidValue? group, required int atFrame}) =>
+      landOnEach([layer], clip: clip, group: group, atFrame: atFrame);
+
+  Future<void> landOnEach(List<LayerReference> layers,
+      {UuidValue? clip, UuidValue? group, required int atFrame}) async {
+    String? text;
+    if (presetPath case final path?) {
+      try {
+        text = await readEffectPreset(path: path);
+      } catch (_) {
+        return;
       }
-    } catch (_) {}
+    }
+    for (final layer in layers) {
+      try {
+        if (text != null) {
+          if (clip != null || group != null) {
+            layer.loadPreset(
+                text: text, clip: clip, group: group, atFrame: atFrame);
+          } else {
+            layer.pasteEffects(text: text, atFrame: atFrame);
+          }
+        } else if (clip != null) {
+          layer.addClipEffect(clip: clip, name: name);
+          last = name;
+        } else {
+          layer.addEffect(name: name);
+          last = name;
+        }
+      } catch (_) {}
+    }
   }
 }

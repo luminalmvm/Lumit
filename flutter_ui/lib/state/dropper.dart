@@ -1,23 +1,5 @@
 // The dropper: what is armed, and the arithmetic on the pixels it reads.
 //
-// **In plain terms.** The dropper is the little pipette beside a parameter.
-// Click it and the tool arms: the Viewer grows a magnifier that follows the
-// pointer and shows the pixels under it, hugely enlarged. Then press on the
-// picture and *drag*: the parameter takes whatever is under the pointer as it
-// travels, previewed the whole way, and letting go is the edit. What that value
-// *is* depends on what armed it — a colour for a colour swatch, a depth for a
-// depth-of-field focal point — which is why this file talks about "what is
-// being read" rather than about colour.
-//
-// **Which pixel grid all of this is in.** The engine's reply says which raster
-// it cut from, and that is the only grid the window can be indexed in: the
-// picture read is often a reduced-resolution preview, so its pixels are not the
-// composition's. Every position here is therefore a pixel of the *reply's* own
-// raster, arrived at from a fraction of the picture (which is what the Viewer
-// actually knows: where the pointer is inside the drawn image). Mixing the two
-// grids is what made the magnifier show one repeated edge pixel — a flat colour
-// where the picture should be.
-//
 // **Why a window rather than nine pixels.** The engine answers a read with a
 // whole square of the picture — 129 pixels a side — and the magnifier's own 9×9
 // grid is cut out of it here, in Dart. The pointer can then move, and the sample
@@ -25,11 +7,6 @@
 // picture costs a handful of reads rather than one per mouse move. A new read is
 // needed only when the pointer approaches the window's edge, the playhead moves,
 // an edit lands, or a different layer is being read.
-//
-// Nothing here draws anything or crosses the bridge. It holds the armed state
-// and does the sums on the pixels, so both are testable without a running
-// engine — the widget in widgets/dropper_overlay.dart is the part with pixels
-// on screen.
 
 import 'dart:math' as math;
 import 'dart:ui' show Size;

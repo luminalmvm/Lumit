@@ -15,15 +15,20 @@
 use super::{work_texture, FxEngine};
 use crate::fx::environment::{self, EnvironmentLight};
 use crate::mesh::shadow::ShadowMaps;
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
+
+use casters::{CasterPlane, ShadowCasters};
+use maps::map_layout;
+use std::collections::HashMap;
+
+pub mod casters;
+pub(crate) mod maps;
 
 /// How many lights shade one layer in a single pass — the same budget the
 /// oracle keeps (`lumit_core::lighting::MAX_LIT_LIGHTS`).
 pub const MAX_LIT_LIGHTS: usize = 8;
-
-/// How many layers cast shadows in one frame, as the oracle's
-/// `MAX_SHADOW_CASTERS`.
-pub const MAX_SHADOW_CASTERS: usize = 16;
 
 /// How wide a shadow's soft edge is on its caster per pixel of Shadow
 /// diffusion, were the caster at the light, as the oracle's
@@ -125,12 +130,14 @@ pub struct LightingMaterial {
     /// light passing through takes its colour, 0..1. Read by the realiser,
     /// which gathers the casters.
     pub casts_shadows: LightingShadows,
+    pub shadow_sides: Option<[u32; 2]>,
     pub transmission: f32,
     /// Accepts lights off: the lights leave it as it is, but their shadows
     /// still darken it.
     pub unlit: bool,
     /// How much of an environment it reflects, 0..1.
     pub reflection: f32,
+    pub grazing: [f32; 3],
 }
 
 impl Default for LightingMaterial {
@@ -146,45 +153,13 @@ impl Default for LightingMaterial {
             encoded: false,
             accepts_shadows: LightingShadows::Off,
             casts_shadows: LightingShadows::Off,
+            shadow_sides: None,
             transmission: 0.0,
             unlit: false,
             reflection: 0.0,
+            grazing: [0.0; 3],
         }
     }
-}
-
-/// Where one caster's picture sits: its top-left corner and its full width
-/// and height as edges in comp pixels, with its Light transmission and its
-/// opacity, both 0..1.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct CasterPlane {
-    pub origin: [f32; 3],
-    pub u: [f32; 3],
-    pub v: [f32; 3],
-    pub transmission: f32,
-    pub opacity: f32,
-}
-
-/// The frame's casters, made once and read by every layer's lighting.
-pub struct ShadowCasters {
-    pub(crate) texture: wgpu::Texture,
-    planes: Vec<CasterPlane>,
-    /// Where each picture sits in its square, as shares of the side.
-    places: Vec<[f32; 4]>,
-    size: u32,
-}
-
-/// Where a caster's picture sits in its square of `size`, in texels, as the
-/// oracle's `caster_box`: the longer side fills three quarters, less where
-/// `spread` needs a wider margin, and the shorter keeps the plane's shape, so
-/// a texel is square in comp pixels.
-fn caster_box(size: u32, u_len: f32, v_len: f32, spread: f32) -> [u32; 4] {
-    let long = u_len.max(v_len).max(1e-6);
-    let share = (1.0 / (1.0 + 2.5 * spread.max(0.0) / long)).min(0.75);
-    let fill = size as f32 * share;
-    let w = ((fill * u_len / long).round() as u32).clamp(1, size);
-    let h = ((fill * v_len / long).round() as u32).clamp(1, size);
-    [(size - w) / 2, (size - h) / 2, w, h]
 }
 
 fn sub3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -337,17 +312,6 @@ pub(crate) struct GpuLight {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
-struct GpuCaster {
-    /// w = Light transmission.
-    origin: [f32; 4],
-    u: [f32; 4],
-    v: [f32; 4],
-    /// Where the picture sits in its square: corner, width and height.
-    place: [f32; 4],
-}
-
-#[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct LightingParams {
     /// w = how much of an environment it reflects.
@@ -365,36 +329,29 @@ struct LightingParams {
     /// own caster or -1.
     base: [f32; 4],
     /// x = caster count, y = the side of their squares, z = 1 for a layer
-    /// that takes no light, only shadows, w = how much of an environment it
-    /// reflects.
+    /// that takes no light, only shadows.
     casters_head: [f32; 4],
+    grazing: [f32; 4],
     lights: [GpuLight; MAX_LIT_LIGHTS],
-    casters: [GpuCaster; MAX_SHADOW_CASTERS],
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct SquareParams {
-    /// The picture's place in the square, texels: corner, width and height.
-    place: [u32; 4],
-    opacity: f32,
-    /// 1 to keep the colour display encoded.
-    encoded: u32,
-    _pad: [u32; 2],
 }
 
 fn v4(v: [f32; 3], w: f32) -> [f32; 4] {
     [v[0], v[1], v[2], w]
 }
 
-/// One light as the kernel reads it, with `mask` saying which casters can
-/// shade it and `maps` the models' shadows.
-pub(crate) fn gpu_light(l: &LightingLight, mask: u32, maps: Option<&ShadowMaps>) -> GpuLight {
+pub(crate) fn gpu_light(
+    l: &LightingLight,
+    (reads, own): (u32, Option<usize>),
+    maps: Option<&ShadowMaps>,
+) -> GpuLight {
     GpuLight {
         c0: v4(l.corners[0], f32::from(u8::from(l.legacy))),
         c1: v4(l.corners[1], maps.map_or(0, |m| m.slot(l)) as f32),
-        c2: v4(l.corners[2], 0.0),
-        c3: v4(l.corners[3], 0.0),
+        c2: v4(
+            l.corners[2],
+            f32::from(u8::from(maps.is_some_and(|m| m.clouded(l)))),
+        ),
+        c3: v4(l.corners[3], own.map_or(0, |i| i + 1) as f32),
         colour: v4(l.colour, l.falloff_px),
         axis: v4(l.axis, l.cone_cos),
         flags: [
@@ -406,42 +363,10 @@ pub(crate) fn gpu_light(l: &LightingLight, mask: u32, maps: Option<&ShadowMaps>)
         shadow: [
             l.shadow_darkness,
             l.shadow_diffusion * DIFFUSION_SPREAD,
-            mask as f32,
+            reads as f32,
             MAX_STRETCH,
         ],
     }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct CasterSet {
-    /// x = how many, y = the side of their squares.
-    head: [f32; 4],
-    casters: [GpuCaster; MAX_SHADOW_CASTERS],
-}
-
-pub(crate) fn caster_set(casters: Option<&ShadowCasters>) -> Vec<u8> {
-    let (casters, count, size) = gpu_casters(casters);
-    bytemuck::bytes_of(&CasterSet {
-        head: [count as f32, size as f32, 0.0, 0.0],
-        casters,
-    })
-    .to_vec()
-}
-
-fn gpu_casters(casters: Option<&ShadowCasters>) -> ([GpuCaster; MAX_SHADOW_CASTERS], usize, u32) {
-    let mut planes = [GpuCaster::default(); MAX_SHADOW_CASTERS];
-    let (count, size) = casters.map_or((0, 0), |c| (c.planes.len(), c.size));
-    let placed = casters.iter().flat_map(|c| c.planes.iter().zip(&c.places));
-    for (slot, (c, place)) in planes.iter_mut().zip(placed) {
-        *slot = GpuCaster {
-            origin: v4(c.origin, c.transmission),
-            u: v4(c.u, 0.0),
-            v: v4(c.v, 0.0),
-            place: *place,
-        };
-    }
-    (planes, count, size)
 }
 
 /// The kernel's uniform for lights seen in the air rather than on a layer:
@@ -451,11 +376,10 @@ pub(super) fn air_params(
     casters: Option<&ShadowCasters>,
     maps: Option<&ShadowMaps>,
 ) -> Vec<u8> {
-    let (planes, count, size) = gpu_casters(casters);
-    let mask = (1u32 << count) - 1;
+    let [count, page] = ShadowCasters::head(casters);
     let mut slots = [GpuLight::default(); MAX_LIT_LIGHTS];
     for (slot, l) in slots.iter_mut().zip(lights) {
-        *slot = gpu_light(l, mask, maps);
+        *slot = gpu_light(l, (ShadowCasters::all(casters, l), None), maps);
     }
     let live = lights.len().min(MAX_LIT_LIGHTS) as f32;
     bytemuck::bytes_of(&LightingParams {
@@ -466,95 +390,29 @@ pub(super) fn air_params(
         material: [0.0; 4],
         eye: [0.0; 4],
         base: [0.0; 4],
-        casters_head: [count as f32, size as f32, 0.0, 0.0],
+        casters_head: [count, page, 0.0, 0.0],
+        grazing: [0.0; 4],
         lights: slots,
-        casters: planes,
     })
     .to_vec()
 }
 
 pub(crate) struct LightingFx {
     layout: wgpu::BindGroupLayout,
-    pipeline: wgpu::ComputePipeline,
+    pipelines: [wgpu::ComputePipeline; 2],
     square_layout: wgpu::BindGroupLayout,
     square: wgpu::ComputePipeline,
     halve: wgpu::ComputePipeline,
     pub(crate) sampler: wgpu::Sampler,
     /// Bound when the frame has no casters, and never read.
     pub(crate) empty: wgpu::Texture,
+    pub(crate) no_casters: wgpu::Buffer,
     /// The shadow maps' sampler, which compares, and what is bound when the
     /// frame has no maps: one empty map and a uniform saying so.
     map_sampler: wgpu::Sampler,
     no_maps: (wgpu::Texture, wgpu::Buffer),
+    no_shades: wgpu::Buffer,
     no_environment: environment::Fallback,
-}
-
-pub(crate) fn map_layout(
-    first: u32,
-    stages: wgpu::ShaderStages,
-) -> [wgpu::BindGroupLayoutEntry; 3] {
-    let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-        binding: first + binding,
-        visibility: stages,
-        ty,
-        count: None,
-    };
-    [
-        entry(
-            0,
-            wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Depth,
-                view_dimension: wgpu::TextureViewDimension::D2Array,
-                multisampled: false,
-            },
-        ),
-        entry(
-            1,
-            wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
-        ),
-        entry(
-            2,
-            wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-        ),
-    ]
-}
-
-impl LightingFx {
-    pub(crate) fn map_view(&self, maps: Option<&ShadowMaps>) -> wgpu::TextureView {
-        maps.map_or(&self.no_maps.0, |m| &m.texture)
-            .create_view(&wgpu::TextureViewDescriptor {
-                dimension: Some(wgpu::TextureViewDimension::D2Array),
-                ..Default::default()
-            })
-    }
-
-    pub(crate) fn map_entries<'a>(
-        &'a self,
-        first: u32,
-        view: &'a wgpu::TextureView,
-        maps: Option<&'a ShadowMaps>,
-    ) -> [wgpu::BindGroupEntry<'a>; 3] {
-        [
-            wgpu::BindGroupEntry {
-                binding: first,
-                resource: wgpu::BindingResource::TextureView(view),
-            },
-            wgpu::BindGroupEntry {
-                binding: first + 1,
-                resource: wgpu::BindingResource::Sampler(&self.map_sampler),
-            },
-            wgpu::BindGroupEntry {
-                binding: first + 2,
-                resource: maps
-                    .map_or(&self.no_maps.1, |m| &m.uniform)
-                    .as_entire_binding(),
-            },
-        ]
-    }
 }
 
 /// The format a caster's square is kept in. Eight bits is plenty for how much
@@ -562,10 +420,10 @@ impl LightingFx {
 const SQUARE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 impl LightingFx {
-    pub(super) fn start(ctx: &GpuContext) -> crate::compiling::Compiling<Self> {
+    pub(super) fn deferred(ctx: &GpuContext) -> super::OnFirstUse<Self> {
         let device = ctx.device.clone();
         let working = ctx.working();
-        crate::compiling::Compiling::start(move || Self::new(&device, working))
+        std::sync::LazyLock::new(Box::new(move || Self::new(&device, working)))
     }
 
     fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
@@ -614,19 +472,31 @@ impl LightingFx {
                 wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
             ),
             tex(6, false, D::D2),
+            tex(7, false, D::D2),
         ];
-        entries.extend(map_layout(8, wgpu::ShaderStages::COMPUTE));
+        entries.extend(map_layout((8, 15), wgpu::ShaderStages::COMPUTE));
         entries.extend(environment::layout(11, wgpu::ShaderStages::COMPUTE));
+        entries.extend(casters::layout(17, wgpu::ShaderStages::COMPUTE));
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fx-lighting-layout"),
             entries: &entries,
         });
         let square_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fx-shadow-square-layout"),
-            entries: &[tex(0, false, D::D2), store(2, SQUARE_FORMAT), uniform],
+            entries: &[
+                tex(0, false, D::D2),
+                store(2, SQUARE_FORMAT),
+                uniform,
+                tex(4, false, D::D2),
+                tex(5, false, D::D2),
+                tex(6, false, D::D2),
+            ],
         });
-        let compute = |layout: &wgpu::BindGroupLayout, wgsl: &str, label: &str, entry: &str| {
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let compute = |layout: &wgpu::BindGroupLayout,
+                       wgsl: &str,
+                       (label, entry): (&str, &str),
+                       constants: &HashMap<String, f64>| {
+            let module = device.own_shader(wgpu::ShaderModuleDescriptor {
                 label: Some(label),
                 source: wgpu::ShaderSource::Wgsl(super::at_depth(working, wgsl).into()),
             });
@@ -635,30 +505,46 @@ impl LightingFx {
                 bind_group_layouts: &[layout],
                 push_constant_ranges: &[],
             });
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pl),
                 module: &module,
                 entry_point: Some(entry),
-                compilation_options: Default::default(),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants,
+                    ..Default::default()
+                },
                 cache: None,
             })
         };
+        let none = HashMap::new();
         let square_wgsl = include_str!("../fx_shadow_square.wgsl");
         Self {
-            pipeline: compute(
-                &layout,
-                concat!(
-                    include_str!("../light_core.wgsl"),
-                    include_str!("../shadow_core.wgsl"),
-                    include_str!("../environment_core.wgsl"),
-                    include_str!("../fx_lighting.wgsl")
-                ),
-                "fx-lighting",
-                "lighting",
+            pipelines: [false, true].map(|many| {
+                compute(
+                    &layout,
+                    concat!(
+                        include_str!("../light_core.wgsl"),
+                        include_str!("../shadow_core.wgsl"),
+                        include_str!("../environment_core.wgsl"),
+                        include_str!("../fx_lighting.wgsl")
+                    ),
+                    ("fx-lighting", "lighting"),
+                    &casters::variant(many),
+                )
+            }),
+            square: compute(
+                &square_layout,
+                square_wgsl,
+                ("fx-shadow-square", "square"),
+                &none,
             ),
-            square: compute(&square_layout, square_wgsl, "fx-shadow-square", "square"),
-            halve: compute(&square_layout, square_wgsl, "fx-shadow-halve", "halve"),
+            halve: compute(
+                &square_layout,
+                square_wgsl,
+                ("fx-shadow-halve", "halve"),
+                &none,
+            ),
             sampler: device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("fx-shadow-sampler"),
                 mag_filter: wgpu::FilterMode::Linear,
@@ -680,6 +566,7 @@ impl LightingFx {
                 usage: wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             }),
+            no_casters: casters::none(device),
             map_sampler: device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("fx-shadow-maps"),
                 mag_filter: wgpu::FilterMode::Linear,
@@ -688,6 +575,7 @@ impl LightingFx {
                 ..Default::default()
             }),
             no_maps: crate::mesh::shadow::no_maps(device),
+            no_shades: crate::fx::cloud::shade::none(device),
             no_environment: environment::Fallback::new(device),
             layout,
             square_layout,
@@ -695,128 +583,7 @@ impl LightingFx {
     }
 }
 
-/// How many levels a caster square of `size` has: down to a single texel, as
-/// the oracle's `caster_levels`.
-fn levels(size: u32) -> u32 {
-    size.max(1).ilog2() + 1
-}
-
 impl FxEngine {
-    /// Shrink each casting layer's finished picture into its square of one
-    /// texture array, with the smaller levels a soft shadow reads, for every
-    /// layer's lighting in this frame to share. `size` is the squares' side, a
-    /// power of two, `encoded` keeps their colour display encoded for a comp
-    /// lit that way, and `spread` is the widest soft edge any light gives
-    /// them, comp pixels, which their margins are kept wide enough for.
-    /// `None` when there is nothing to cast.
-    pub fn shadow_casters(
-        &self,
-        ctx: &GpuContext,
-        casters: &[(&wgpu::Texture, CasterPlane)],
-        size: u32,
-        encoded: bool,
-        spread: f32,
-    ) -> Option<ShadowCasters> {
-        use wgpu::util::DeviceExt;
-        let casters = casters.get(..casters.len().min(MAX_SHADOW_CASTERS))?;
-        if casters.is_empty() || size < 8 {
-            return None;
-        }
-        let fx = &self.lighting;
-        let count = levels(size);
-        let mut bytes = 0u64;
-        for k in 0..count {
-            bytes += crate::texture_bytes(SQUARE_FORMAT, size >> k, size >> k);
-        }
-        ctx.charge_vram(bytes * casters.len() as u64);
-        let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("fx-shadow-casters"),
-            size: wgpu::Extent3d {
-                width: size,
-                height: size,
-                depth_or_array_layers: casters.len() as u32,
-            },
-            mip_level_count: count,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: SQUARE_FORMAT,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
-            view_formats: &[],
-        });
-        let view = |layer: u32, level: u32| {
-            texture.create_view(&wgpu::TextureViewDescriptor {
-                label: Some("fx-shadow-square"),
-                dimension: Some(wgpu::TextureViewDimension::D2),
-                base_mip_level: level,
-                mip_level_count: Some(1),
-                base_array_layer: layer,
-                array_layer_count: Some(1),
-                ..Default::default()
-            })
-        };
-        let mut enc = ctx.encoder("fx-shadow-casters");
-        let mut places = Vec::with_capacity(casters.len());
-        for (layer, (src, plane)) in casters.iter().enumerate() {
-            let layer = layer as u32;
-            let len = |v: [f32; 3]| dot3(v, v).sqrt();
-            let place = caster_box(size, len(plane.u), len(plane.v), spread);
-            places.push(place.map(|t| t as f32 / size as f32));
-            let ubuf = ctx
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("fx-shadow-square-params"),
-                    contents: bytemuck::bytes_of(&SquareParams {
-                        place,
-                        opacity: plane.opacity.clamp(0.0, 1.0),
-                        encoded: u32::from(encoded),
-                        _pad: [0; 2],
-                    }),
-                    usage: wgpu::BufferUsages::UNIFORM,
-                });
-            for level in 0..count {
-                let input = if level == 0 {
-                    src.create_view(&Default::default())
-                } else {
-                    view(layer, level - 1)
-                };
-                let output = view(layer, level);
-                let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("fx-shadow-square"),
-                    layout: &fx.square_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::TextureView(&input),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: wgpu::BindingResource::TextureView(&output),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 3,
-                            resource: ubuf.as_entire_binding(),
-                        },
-                    ],
-                });
-                let n = (size >> level).max(1);
-                let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("fx-shadow-square"),
-                    timestamp_writes: None,
-                });
-                pass.set_pipeline(if level == 0 { &fx.square } else { &fx.halve });
-                pass.set_bind_group(0, &bind, &[]);
-                pass.dispatch_workgroups(n.div_ceil(8), n.div_ceil(8), 1);
-            }
-        }
-        drop(enc);
-        Some(ShadowCasters {
-            texture,
-            planes: casters.iter().map(|(_, p)| *p).collect(),
-            places,
-            size,
-        })
-    }
-
     /// Shade one layer's linear working texture with the comp's lights,
     /// returning a new texture of the same size. Multiplies the picture by
     /// `1 + light`, so an unlit pixel is untouched; `op.lights` empty
@@ -846,12 +613,12 @@ impl FxEngine {
         &self,
         ctx: &GpuContext,
         src: &wgpu::Texture,
-        depth: &wgpu::Texture,
+        (depth, own): (&wgpu::Texture, Option<&wgpu::Texture>),
         op: &LightingOp,
         casters: Option<&ShadowCasters>,
     ) -> wgpu::Texture {
-        let size = (src.width(), src.height());
-        self.lighting_at(ctx, src, size, op, (casters, None, None), Some(depth))
+        let (size, scene) = ((src.width(), src.height()), Some((depth, own)));
+        self.lighting_at(ctx, src, size, op, (casters, None, None), scene)
     }
 
     fn lighting_at(
@@ -865,27 +632,24 @@ impl FxEngine {
             Option<&ShadowMaps>,
             Option<&EnvironmentLight>,
         ),
-        depth: Option<&wgpu::Texture>,
+        scene: Option<(&wgpu::Texture, Option<&wgpu::Texture>)>,
     ) -> wgpu::Texture {
         use wgpu::util::DeviceExt;
+        let (depth, share) = (scene.map(|s| s.0), scene.and_then(|s| s.1));
         let fx = &self.lighting;
         let out = work_texture(ctx, w, h, "fx-lighting-out");
         let mut lights = [GpuLight::default(); MAX_LIT_LIGHTS];
         let live = op.lights.len().min(MAX_LIT_LIGHTS);
         let receiver = op.corners(w, h);
         for (slot, l) in lights.iter_mut().zip(&op.lights) {
-            let mask = casters.map_or(0u32, |c| {
-                c.planes
-                    .iter()
-                    .enumerate()
-                    .filter(|&(i, p)| {
-                        op.own_caster != Some(i) && (depth.is_some() || may_shade(&receiver, l, p))
-                    })
-                    .fold(0, |m, (i, _)| m | (1 << i))
+            let reads = casters.map_or(0, |c| {
+                c.reads(l, |i, p| {
+                    op.own_caster != Some(i) && (depth.is_some() || may_shade(&receiver, l, p))
+                })
             });
-            *slot = gpu_light(l, mask, maps);
+            *slot = gpu_light(l, (reads, op.own_caster), maps);
         }
-        let (planes, count, size) = gpu_casters(casters);
+        let [count, page] = ShadowCasters::head(casters);
         let m = &op.material;
         let ubuf = ctx
             .device
@@ -894,7 +658,7 @@ impl FxEngine {
                 contents: bytemuck::bytes_of(&LightingParams {
                     origin: v4(op.origin, m.reflection),
                     du: v4(op.du, 0.0),
-                    dv: v4(op.dv, 0.0),
+                    dv: v4(op.dv, f32::from(u8::from(share.is_some()))),
                     normal: v4(op.normal, live as f32),
                     material: [m.ambient, m.diffuse, m.specular, m.exponent],
                     eye: v4(m.eye, m.metal),
@@ -905,13 +669,13 @@ impl FxEngine {
                         op.own_caster.map_or(-1.0, |i| i as f32),
                     ],
                     casters_head: [
-                        count as f32,
-                        size as f32,
+                        count,
+                        page,
                         f32::from(u8::from(m.unlit)),
                         f32::from(u8::from(depth.is_some())),
                     ],
+                    grazing: v4(m.grazing, 0.0),
                     lights,
-                    casters: planes,
                 }),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
@@ -924,8 +688,9 @@ impl FxEngine {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
-        let v_maps = fx.map_view(maps);
+        let v_maps = fx.map_views(maps);
         let v_depth = depth.unwrap_or(&fx.empty).create_view(&Default::default());
+        let v_share = share.unwrap_or(&fx.empty).create_view(&Default::default());
         let mut entries = vec![
             wgpu::BindGroupEntry {
                 binding: 0,
@@ -951,11 +716,16 @@ impl FxEngine {
                 binding: 6,
                 resource: wgpu::BindingResource::TextureView(&v_depth),
             },
+            wgpu::BindGroupEntry {
+                binding: 7,
+                resource: wgpu::BindingResource::TextureView(&v_share),
+            },
         ];
-        entries.extend(fx.map_entries(8, &v_maps, maps));
+        entries.extend(fx.map_entries((8, 15), &v_maps, maps));
         let own = environment.map(|e| environment::Views::of(ctx, e));
         let surround = own.as_ref().unwrap_or(&fx.no_environment.views);
         entries.extend(surround.entries(11, &fx.no_environment));
+        entries.extend(casters::entries(17, casters, &fx.no_casters));
         let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-lighting"),
             layout: &fx.layout,
@@ -967,7 +737,7 @@ impl FxEngine {
                 label: Some("fx-lighting"),
                 timestamp_writes: None,
             });
-            pass.set_pipeline(&fx.pipeline);
+            pass.set_pipeline(&fx.pipelines[usize::from(ShadowCasters::many(casters))]);
             pass.set_bind_group(0, &bind, &[]);
             pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
         }
