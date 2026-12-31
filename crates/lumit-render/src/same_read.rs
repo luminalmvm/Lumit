@@ -44,6 +44,14 @@ pub(crate) fn known(doc: &Arc<Document>) -> Option<Rc<Known>> {
     (!known.reads.is_empty()).then_some(known)
 }
 
+pub(crate) fn whole(doc: &Arc<Document>, comp: Uuid) -> Reads {
+    let on = known(doc).is_some_and(|known| known.reads.comps.contains(&comp));
+    Reads {
+        source: on,
+        placed: on,
+    }
+}
+
 impl Known {
     fn of(doc: &Document) -> Self {
         Self {
