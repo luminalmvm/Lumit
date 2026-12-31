@@ -202,7 +202,7 @@ fn open_context(
             params.get_format = Some(vulkan_format);
         }
         params.thread_count = if several {
-            thread_cap(par.width, par.height)
+            thread_cap(backend, par.width, par.height)
         } else {
             1
         };

@@ -185,21 +185,22 @@ const FILL_REACH: usize = 30;
 /// first picture comes back, and the graphics card is no quicker for them.
 /// Measured at 8K: sixty frames in 397 ms on sixteen threads, 391 ms on five,
 /// and a gigabyte of working set against six hundred megabytes. Bounding the
-/// pictures in flight at 256 MB leaves 1080p and 4K exactly as they were and
-/// gives 8K five threads.
+/// pictures in flight at 256 MB gives 8K five threads. NVDEC needs less
+/// read-ahead: each extra frame thread feeds another packet past a seek.
 #[cfg(not(target_arch = "wasm32"))]
-fn thread_cap(width: i32, height: i32) -> i32 {
+fn thread_cap(backend: Decoder, width: i32, height: i32) -> i32 {
     let budget = hw::frames_in_flight();
     // NV12: the shape a hardware surface and an ordinary eight-bit software
     // frame both arrive in, twelve bits a pixel.
     let per_frame = i64::from(width.max(1)) * i64::from(height.max(1)) * 3 / 2;
-    let cap = budget / per_frame.max(1);
+    let limit = if backend == Decoder::Nvdec { 3 } else { 16 };
+    let cap = (budget / per_frame.max(1)).clamp(1, limit);
     // Sixteen is libav's own ceiling for automatic threading, so any cap at or
     // above it is already what asking for 0 gets.
     if cap >= 16 {
         0
     } else {
-        i32::try_from(cap.max(1)).unwrap_or(1)
+        i32::try_from(cap).unwrap_or(1)
     }
 }
 
