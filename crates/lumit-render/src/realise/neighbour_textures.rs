@@ -96,9 +96,12 @@ impl super::Realiser<'_> {
         colour_space: &Option<String>,
     ) -> (TextureSamples, TextureSamples) {
         let mut fields = self.decoded_fields(layer);
-        let light = |raw: &wgpu::Texture| match raw.format() {
-            wgpu::TextureFormat::Rgba16Float => self.engine.linearise_video(&self.ctx, raw, None),
-            _ => raw.clone(),
+        let same = lumit_gpu::same_read::asked();
+        let light = |raw: &wgpu::Texture| {
+            if same || raw.format() == wgpu::TextureFormat::Rgba16Float {
+                return self.engine.linearise_video(&self.ctx, raw, None);
+            }
+            raw.clone()
         };
         let now = (!motion.is_empty()).then(|| light(now));
         let samples = neighbours
@@ -264,7 +267,7 @@ impl super::Realiser<'_> {
         picture: &wgpu::Texture,
     ) {
         if let Some(Ok(mut flow)) = self.flow.map(|f| f.try_borrow_mut()) {
-            let whole = |k: &Kept| k.read.6.is_none() && k.shows(known);
+            let whole = |k: &Kept| matches!(k.read.6, None | Some(1)) && k.shows(known);
             flow.neighbours.kept.retain(|k| !whole(k));
             flow.neighbours.keep(&self.ctx, known, read, picture);
         }
@@ -391,6 +394,7 @@ impl Kept {
 struct KeptResident {
     source: wgpu::Texture,
     colour_space: Option<String>,
+    same_read: bool,
     picture: wgpu::Texture,
     _held: lumit_budget::Reservation,
     used: u64,
@@ -455,7 +459,9 @@ impl super::CompositeFlow {
     #[cfg(test)]
     pub(crate) fn film_cells(&self) -> Vec<u128> {
         let kept = self.neighbours.kept.iter();
-        kept.filter(|k| k.read.6.is_some()).map(|k| k.id).collect()
+        kept.filter(|k| !matches!(k.read.6, None | Some(1)))
+            .map(|k| k.id)
+            .collect()
     }
 
     /// Fail a frame whose model will not paint rather than draw it with the
@@ -573,11 +579,10 @@ impl NeighbourTextures {
         make: impl FnOnce() -> wgpu::Texture,
     ) -> wgpu::Texture {
         self.sync_config(ctx, config);
-        if let Some(kept) = self
-            .resident
-            .iter_mut()
-            .find(|k| k.source == *source && k.colour_space == *colour_space)
-        {
+        let same_read = lumit_gpu::same_read::asked();
+        if let Some(kept) = self.resident.iter_mut().find(|k| {
+            k.source == *source && k.colour_space == *colour_space && k.same_read == same_read
+        }) {
             kept.used = self.frame;
             return kept.picture.clone();
         }
@@ -589,6 +594,7 @@ impl NeighbourTextures {
                 self.resident.push(KeptResident {
                     source: source.clone(),
                     colour_space: colour_space.clone(),
+                    same_read,
                     picture: picture.clone(),
                     _held: held,
                     used: self.frame,
