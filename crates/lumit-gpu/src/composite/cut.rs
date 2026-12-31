@@ -100,23 +100,7 @@ impl Compositor {
             view_formats: &[],
         });
         let under = under.filter(|u| (u.width(), u.height()) == (tw, th));
-        let build = || {
-            std::sync::Arc::new(Self::build_set(
-                &ctx.device,
-                &self.shader,
-                &self.pipeline_layout,
-                1,
-                format,
-                None,
-                "fs_layer",
-            ))
-        };
-        let pipelines = match self.pipelines.lock() {
-            Ok(mut map) => {
-                std::sync::Arc::clone(map.entry((1, format, None)).or_insert_with(build))
-            }
-            Err(_) => build(),
-        };
+        let pipelines = self.pipelines_in(ctx, 1, format, None);
         let joins = (!models.is_empty()).then(|| self.join_set_as(ctx, 1, format));
         let bind = |layer: &CompositeLayer<'_>, clear: bool| {
             if let Some(model) = models.iter().find(|m| &m.colour == layer.texture) {

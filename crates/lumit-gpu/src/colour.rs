@@ -120,6 +120,7 @@ impl ColourEngine {
         // The OCIO sampler is prepended rather than included: WGSL has no
         // modules, and the effects' kernel prepends the same file, which is
         // what makes an effect and the display pass one implementation.
+        let asked = crate::same_read::ask(true);
         let shader = ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("colour"),
             source: wgpu::ShaderSource::Wgsl(
@@ -130,6 +131,7 @@ impl ColourEngine {
                 .into(),
             ),
         });
+        drop(asked);
         let layout = ctx
             .device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

@@ -51,10 +51,10 @@ pub(crate) fn tabled(picture: &wgpu::Texture) -> bool {
 
 pub(crate) fn with(shader: wgpu::ShaderModuleDescriptor<'_>) -> wgpu::ShaderModuleDescriptor<'_> {
     let source = match shader.source {
-        wgpu::ShaderSource::Wgsl(text) if text.contains("SAME_READ") => {
+        wgpu::ShaderSource::Wgsl(text) if text.contains("_as_nvidia(") => {
             let read = include_str!("same_read.wgsl");
             wgpu::ShaderSource::Wgsl(
-                format!("const SAME_READ: bool = {};\n{read}{text}", wanted()).into(),
+                format!("const SAME_READ: bool = {};\n{read}{text}", asked()).into(),
             )
         }
         other => other,
@@ -99,12 +99,8 @@ mod tests {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let text = format!(
-            "const SAME_READ: bool = {};\n{}{}",
-            super::wanted(),
-            include_str!("same_read.wgsl"),
-            r"
-@group(0) @binding(0) var picture: texture_2d<f32>;
+        let _asked = super::ask(true);
+        let text = r"@group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var linear_: sampler;
 @group(0) @binding(2) var own: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(3) var shared_: texture_storage_2d<rgba16float, write>;
@@ -115,8 +111,7 @@ fn both(@builtin(global_invocation_id) at: vec3<u32>) {
     let by_card = textureSampleLevel(picture, linear_, uv, 0.0);
     textureStore(own, at.xy, by_card);
     textureStore(shared_, at.xy, texel_as_nvidia(picture, linear_, uv, EIGHT, by_card));
-}"
-        );
+}";
         let nvidia = crate::adapter_ids().is_some_and(|(vendor, _)| vendor == NVIDIA);
         for (from, eight) in [(&halves, "false"), (&eights, "true")] {
             use crate::own_shader::OwnShaders as _;

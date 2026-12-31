@@ -111,6 +111,7 @@ impl Compositor {
                 } else {
                     shader_source(head, hard)
                 };
+                let _asked = crate::same_read::ask(true);
                 ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
                     label: Some(label),
                     source: wgpu::ShaderSource::Wgsl(source.into()),
