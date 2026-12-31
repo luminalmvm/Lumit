@@ -8,6 +8,8 @@ import 'package:lumit_flutter/panels/caption_styles.dart';
 import 'package:lumit_flutter/panels/preset_library.dart';
 import 'package:lumit_flutter/panels/preset_actions.dart';
 import 'package:lumit_flutter/panels/captions_panel_frb.dart';
+import 'package:lumit_flutter/panels/effects_presets_panel_frb.dart'
+    show TextStylePicker;
 import 'package:lumit_flutter/panels/text_animator_rows_frb.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
@@ -518,6 +520,38 @@ void main() {
       p.uiState.model.refresh();
       await tester.pump(const Duration(milliseconds: 400));
       expect(p.uiState.captionSelection.cues, {0});
+    });
+
+    testWidgets('a saved style leaves the built-in ones in sight',
+        (tester) async {
+      final p = freshProject();
+      final styles =
+          (await tester.runAsync(() => textPresets(p.state, p.uiState)))!;
+      p.uiState.workspace.presetBrowser['preview'] = false;
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        child: Center(
+          child: SizedBox(
+            width: 340,
+            child: TextStylePicker(
+                ui: p.uiState,
+                items: [
+                  const LibraryPreset('Mine', 'item:mine', PresetKind.text),
+                  ...styles
+                ],
+                selected: styles.first.id,
+                onPick: (_) {},
+                onBrowse: () {}),
+          ),
+        ),
+      ));
+      await tester.pump();
+      for (final style in styles.where((s) => s.builtIn)) {
+        expect(find.byKey(ValueKey('caption-style-${style.id}')).hitTestable(),
+            findsOneWidget,
+            reason: style.name);
+      }
     });
   }, skip: !engineAvailable);
 }
