@@ -2746,7 +2746,7 @@
       }
     }
   },
-  "rotoStoppedSpan": "Stopped · {span} kept",
+  "rotoStoppedSpan": "Stopped · {span}",
   "@rotoStoppedSpan": {
     "description": "Roto brush was cancelled. The span names the frames that kept their matte.",
     "placeholders": {
