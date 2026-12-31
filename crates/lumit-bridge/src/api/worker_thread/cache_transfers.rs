@@ -11,8 +11,21 @@ impl WorkerState {
 
     pub(super) fn fill_rests(&self) -> bool {
         self.card_cache.pause_fill()
+            || self.keeps_nothing()
             || crate::turns::power_saver()
             || crate::api::export::forecast::sampling()
+    }
+
+    pub(super) fn keeps_nothing(&self) -> bool {
+        let ledger = self.renderer.ledger();
+        let (on_card, in_memory) = (
+            self.renderer.frame_texture_stats().2,
+            crate::framecache::stats().2,
+        );
+        on_card.max(in_memory) <= 1
+            && [lumit_budget::Tier::Ram, lumit_budget::Tier::Vram]
+                .iter()
+                .all(|tier| ledger.spare(*tier) == 0)
     }
 }
 
