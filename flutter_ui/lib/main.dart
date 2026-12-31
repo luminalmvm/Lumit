@@ -1,5 +1,6 @@
 
 import 'dart:async';
+import 'dart:io' show File;
 
 import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:flutter/material.dart';
@@ -35,7 +36,8 @@ import 'package:lumit_flutter/state/ui_state.dart';
 import 'package:lumit_flutter/state/updates.dart' show versionFromBootLine;
 import 'package:lumit_flutter/theme/theme.dart' show AnimationLevel;
 import 'package:lumit_flutter/state/usage_data.dart' show UsageData;
-import 'package:lumit_flutter/state/workspace.dart' show onUnread;
+import 'package:lumit_flutter/state/workspace.dart'
+    show onUnread, sayUnread;
 import 'package:lumit_flutter/widgets/wave.dart';
 
 // main.dart is the entry point and nothing else; the shell's parts live beside
@@ -150,7 +152,7 @@ Future<void> _start(List<String> args) async {
   final scan = _scanPlugins();
   unawaited(showSplash());
   unawaited(readExportSettings());
-  if (!kIsWeb && probeProjectPath.isEmpty) unawaited(exportQueueRestore());
+  if (!kIsWeb && probeProjectPath.isEmpty) unawaited(_restoreExports());
   await Future.wait([
     scan,
     ExpressionsMetadata.load(),
@@ -222,6 +224,12 @@ Future<void> _start(List<String> args) async {
   // The probe drives the measured gestures and writes its table, only when
   // asked for by the define — an ordinary build compiles all of it out of reach.
   if (probeProjectPath.isNotEmpty) startPerfProbe(state, ui, probeBridge);
+}
+
+Future<void> _restoreExports() async {
+  if (await exportQueueRestore()) {
+    sayUnread(File('queue-v1.json'), () => l10n.exportQueueReset);
+  }
 }
 
 /// The one start-up plugin scan (docs/12 §2.6), saying on the splash which
