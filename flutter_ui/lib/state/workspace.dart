@@ -3231,7 +3231,7 @@ class Workspace extends ChangeNotifier {
         'last_comp_settings': lastCompSettings,
         'start_in_cut': startInCut,
         'caption_settings': captionSettings,
-        if (pendingCaptionStyles.isNotEmpty) 'caption_styles': pendingCaptionStyles,
+        'caption_styles': pendingCaptionStyles,
         'stagger_step': staggerStep,
         'stagger_order': staggerOrder.name,
         'stagger_overlap': staggerOverlap,
