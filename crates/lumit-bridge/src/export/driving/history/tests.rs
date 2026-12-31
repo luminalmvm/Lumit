@@ -263,6 +263,39 @@ fn an_export_that_landed_as_the_app_ended_comes_back_done() {
 }
 
 #[test]
+fn an_export_is_looked_for_again_once_its_drive_is_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let drive = dir.path().join("drive");
+    let folder = drive.join(".lumit-export-1");
+    let shot = drive.join("shot.mp4");
+    let (doc, comp) = project();
+    let failed = ItemState::Failed("Input/output error".into());
+    let mut row = item(9_002, &doc, comp, failed);
+    row.out_path = shot.to_string_lossy().into_owned();
+    row.tries.folders = vec![folder.clone()];
+    row.tries.keep_out_of_reach();
+    super::super::slot().lock().unwrap().queue.push(row);
+    let look = || {
+        super::super::carry::look_again();
+        let run = super::super::slot().lock().unwrap();
+        let item = run.queue.iter().find(|item| item.id == 9_002).unwrap();
+        (item.tries.folders.len(), item.state.clone())
+    };
+    assert!(matches!(look(), (1, ItemState::Failed(_))));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("shot.mp4"), b"finished").unwrap();
+    assert!(matches!(look(), (0, ItemState::Done { bytes: 8, .. })));
+    super::super::queue_remove(9_002);
+
+    let mut gone = super::super::carry::Tries {
+        folders: vec![folder.clone()],
+        ..Default::default()
+    };
+    gone.keep_out_of_reach();
+    assert!(gone.folders.is_empty() && !folder.exists());
+}
+
+#[test]
 fn a_kept_export_outlives_an_update_that_changes_nothing() {
     let (doc, comp) = project();
     let mut row = item(9_001, &doc, comp, ItemState::Waiting);

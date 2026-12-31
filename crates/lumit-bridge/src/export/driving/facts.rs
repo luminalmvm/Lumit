@@ -171,6 +171,10 @@ fn pass(stamps: &mut Stamps, files: bool) {
     if rows.is_empty() {
         return;
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    if files {
+        super::carry::look_again();
+    }
     let open = open_documents();
     for row in &mut rows {
         if let (Some(spec), Some(doc)) = (&row.spec, &row.doc) {

@@ -10,7 +10,7 @@ use lumit_render::export::resume::folder::finish_moving;
 use lumit_render::export::resume::{Left, NO_ROOM};
 use lumit_render::export::{frame_total, Carried};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
 const NEXT_TO_NOTHING: u64 = 32 << 20;
@@ -136,7 +136,60 @@ pub(super) struct Before {
     pub(super) interrupted: bool,
 }
 
+fn looked_for(item: &Item) -> bool {
+    let idle = match item.state {
+        ItemState::Failed(_) => true,
+        ItemState::Waiting => item.paused && !item.armed,
+        _ => false,
+    };
+    idle && item.left.is_none() && !item.tries.folders.is_empty()
+}
+
+pub(super) fn look_again() {
+    let waits: Vec<_> = {
+        let run = slot().lock().unwrap_or_else(|p| p.into_inner());
+        let waits = run.queue.iter().filter(|item| looked_for(item));
+        waits.filter_map(|item| Before::of(item, false)).collect()
+    };
+    for before in waits {
+        if !before.tries.folders.iter().any(|folder| folder.exists()) {
+            continue;
+        }
+        let id = before.id;
+        before.find();
+        let mut run = slot().lock().unwrap_or_else(|p| p.into_inner());
+        let left = run.queue.iter_mut().find(|item| item.id == id);
+        if let Some(item) = left.filter(|item| looked_for(item)) {
+            item.tries.folders.clear();
+            changed();
+        }
+    }
+}
+
+impl Tries {
+    pub(super) fn keep_out_of_reach(&mut self) {
+        let away = |folder: &PathBuf| !folder.parent().is_some_and(Path::exists);
+        self.folders.retain(|f| f.exists() || away(f));
+    }
+}
+
 impl Before {
+    pub(super) fn of(item: &Item, interrupted: bool) -> Option<Self> {
+        let Source::Document(doc) = &item.source else {
+            return None;
+        };
+        Some(Self {
+            id: item.id,
+            doc: doc.clone(),
+            version: item.version.clone(),
+            comp: item.comp,
+            spec: item.spec.clone(),
+            path: item.out_path.clone(),
+            tries: item.tries.clone(),
+            interrupted,
+        })
+    }
+
     pub(super) fn landed(&self, frames: usize) -> Option<(ItemState, u64)> {
         let folder = self.tries.folders.last()?;
         let moved = finish_moving(folder, Path::new(&self.path), self.tries.over);
@@ -157,6 +210,8 @@ impl Before {
     }
 
     pub(super) fn find(self) {
+        static ONE: Mutex<()> = Mutex::new(());
+        let _one = ONE.lock().unwrap_or_else(|p| p.into_inner());
         let Ok(doc) = versioned(&self.doc, &self.version) else {
             return;
         };
@@ -170,7 +225,7 @@ impl Before {
             let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
             for item in guard.queue.iter_mut().filter(|item| item.id == self.id) {
                 let same = item.out_path == self.path && item.spec == self.spec;
-                if same && !item.armed && !matches!(item.state, ItemState::Running) {
+                if same && looked_for(item) {
                     item.state = state.clone();
                     item.paused = false;
                     item.tries = Tries::default();

@@ -924,7 +924,7 @@ fn hear(run: &mut Run) {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     if left.is_none() {
-                        item.tries.folders.clear();
+                        item.tries.keep_out_of_reach();
                     }
                     item.left = left;
                     item.fault = fault;
