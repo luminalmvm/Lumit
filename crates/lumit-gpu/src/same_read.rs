@@ -1,0 +1,169 @@
+const AMD: u32 = 0x1002;
+
+#[must_use]
+pub(crate) fn wanted() -> bool {
+    crate::adapter_ids().is_some_and(|(vendor, _)| vendor == AMD)
+}
+
+#[must_use]
+pub(crate) fn kind(format: wgpu::TextureFormat) -> f32 {
+    match format {
+        wgpu::TextureFormat::Rgba16Float => 1.0,
+        wgpu::TextureFormat::Rgba8UnormSrgb | wgpu::TextureFormat::Bgra8UnormSrgb => 2.0,
+        _ => 0.0,
+    }
+}
+
+#[must_use]
+pub(crate) fn tabled(picture: &wgpu::Texture) -> bool {
+    wanted() && kind(picture.format()) == 2.0
+}
+
+pub(crate) fn with(shader: wgpu::ShaderModuleDescriptor<'_>) -> wgpu::ShaderModuleDescriptor<'_> {
+    let source = match shader.source {
+        wgpu::ShaderSource::Wgsl(text) if text.contains("SAME_READ") => {
+            let read = include_str!("same_read.wgsl");
+            wgpu::ShaderSource::Wgsl(
+                format!("const SAME_READ: bool = {};\n{read}{text}", wanted()).into(),
+            )
+        }
+        other => other,
+    };
+    wgpu::ShaderModuleDescriptor { source, ..shader }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use crate::fx::common::{readback_linear_f32, upload_linear_f32};
+
+    const NVIDIA: u32 = 0x10de;
+
+    fn bytes(w: u32, h: u32) -> Vec<u8> {
+        let level = |i: u32| (i.wrapping_mul(2_654_435_761) >> 23) as u8;
+        (0..w * h * 4)
+            .map(|i| if i % 4 == 3 { 255 } else { level(i) })
+            .collect()
+    }
+
+    #[test]
+    fn the_shared_read_is_nvidias_own() {
+        let Some(ctx) = crate::test_support::lease() else {
+            crate::no_adapter();
+            return;
+        };
+        let (w, h) = (61, 47);
+        let texels = bytes(w, h);
+        let halves: Vec<f32> = texels
+            .iter()
+            .enumerate()
+            .map(|(i, b)| match i % 4 {
+                3 => 0.25 + f32::from(*b) / 512.0,
+                _ => (f32::from(*b) - 90.0) / 128.0 / (1 << (i % 7)) as f32,
+            })
+            .collect();
+        let halves = upload_linear_f32(&ctx, &halves, w, h);
+        let eights = ctx.colour().upload_srgb8(&ctx, &texels, w, h);
+        let smooth = ctx.device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let text = format!(
+            "{}{}",
+            include_str!("same_read.wgsl"),
+            r"
+@group(0) @binding(0) var from: texture_2d<f32>;
+@group(0) @binding(1) var smooth_: sampler;
+@group(0) @binding(2) var card: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(3) var same: texture_storage_2d<rgba16float, write>;
+@compute @workgroup_size(8, 8)
+fn both(@builtin(global_invocation_id) at: vec3<u32>) {
+    let n = at.x + at.y * 256u;
+    let uv = vec2<f32>(vec2<u32>(n * 7919u, n * 104729u) % vec2<u32>(8191u, 8179u)) / 8185.0;
+    let read = textureSampleLevel(from, smooth_, uv, 0.0);
+    textureStore(card, at.xy, read);
+    textureStore(same, at.xy, texel_as_nvidia(from, smooth_, uv, EIGHT, read));
+}"
+        );
+        let nvidia = crate::adapter_ids().is_some_and(|(vendor, _)| vendor == NVIDIA);
+        for (from, eight) in [(&halves, "false"), (&eights, "true")] {
+            use crate::own_shader::OwnShaders as _;
+            let module = ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
+                label: Some("same-read-test"),
+                source: wgpu::ShaderSource::Wgsl(text.replace("EIGHT", eight).into()),
+            });
+            let pipeline = ctx
+                .device
+                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some("same-read-test"),
+                    layout: None,
+                    module: &module,
+                    entry_point: Some("both"),
+                    compilation_options: Default::default(),
+                    cache: None,
+                });
+            let out =
+                ["card", "same"].map(|label| crate::fx::overwrite_texture(&ctx, 256, 64, label));
+            let view = |t: &wgpu::Texture| t.create_view(&Default::default());
+            let (from, card, same) = (view(from), view(&out[0]), view(&out[1]));
+            let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+            let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &[
+                    entry(0, wgpu::BindingResource::TextureView(&from)),
+                    entry(1, wgpu::BindingResource::Sampler(&smooth)),
+                    entry(2, wgpu::BindingResource::TextureView(&card)),
+                    entry(3, wgpu::BindingResource::TextureView(&same)),
+                ],
+            });
+            let mut encoder = ctx.encoder("same-read-test");
+            {
+                let mut pass = encoder.begin_compute_pass(&Default::default());
+                pass.set_pipeline(&pipeline);
+                pass.set_bind_group(0, &bind, &[]);
+                pass.dispatch_workgroups(32, 8, 1);
+            }
+            drop(encoder);
+            let [card, same] = out.map(|t| readback_linear_f32(&ctx, &t, 256, 64).unwrap());
+            assert!(card.iter().any(|v| *v > 0.5), "eight {eight}: it reads");
+            let gap = card.iter().zip(&same).map(|(a, b)| (a - b).abs());
+            let worst = gap.fold(0.0, f32::max);
+            let room = if nvidia { 0.0 } else { 0.015 };
+            assert!(worst <= room, "eight {eight}: {worst} apart");
+        }
+    }
+
+    #[test]
+    fn a_byte_is_the_same_light_on_both_cards() {
+        let Some(ctx) = crate::test_support::lease() else {
+            crate::no_adapter();
+            return;
+        };
+        let known = crate::adapter_ids().is_some_and(|(v, _)| v == NVIDIA || v == super::AMD);
+        if !known {
+            return;
+        }
+        let engine = ctx.colour();
+        let ramp: Vec<u8> = (0..=255u8).flat_map(|b| [b, b, b, 255]).collect();
+        let src = engine.upload_srgb8(&ctx, &ramp, 256, 1);
+        let linear = engine.linearise(&ctx, &src);
+        let light = readback_linear_f32(&ctx, &linear, 256, 1).unwrap();
+        for (byte, want) in [
+            (0, 0.0),
+            (7, 140.0),
+            (12, 240.0),
+            (15, 312.0),
+            (20, 460.0),
+            (65, 3456.0),
+            (128, 14144.0),
+            (184, 31488.0),
+            (251, 62976.0),
+            (253, 64512.0),
+            (255, 65536.0),
+        ] {
+            assert_eq!(light[byte * 4] * 65536.0, want, "byte {byte}");
+        }
+    }
+}

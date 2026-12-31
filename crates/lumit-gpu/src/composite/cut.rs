@@ -481,10 +481,13 @@ impl Compositor {
                     layer.blend.snapshot_mode(),
                     f32::from(layer.premultiplied),
                 ],
-                cut: match cut_of(i) {
-                    Some(Cut::Depth(z)) => [z, 0.0, shown, 0.0],
-                    Some(Cut::Piece { count, .. }) => [0.0, count as f32, shown, 0.0],
-                    None => [0.0, 0.0, shown, 0.0],
+                cut: {
+                    let stored = crate::same_read::kind(layer.texture.format());
+                    match cut_of(i) {
+                        Some(Cut::Depth(z)) => [z, 0.0, shown, stored],
+                        Some(Cut::Piece { count, .. }) => [0.0, count as f32, shown, stored],
+                        None => [0.0, 0.0, shown, stored],
+                    }
                 },
                 piece: match cut_of(i) {
                     Some(Cut::Piece { corners, .. }) => std::array::from_fn(|k| {

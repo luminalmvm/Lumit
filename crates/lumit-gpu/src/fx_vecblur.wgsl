@@ -133,7 +133,12 @@ fn vector_blur(@builtin(global_invocation_id) gid: vec3<u32>) {
             total += w;
             w -= fade / nf;
             if (p.follow != 0u) {
-                let v = textureSampleLevel(field, smp, at, 0.0).xy;
+                var v = vec2<f32>(0.0);
+                if (SAME_READ && p.follow == 2u) {
+                    v = pair_as_nvidia(field, smp, at);
+                } else {
+                    v = textureSampleLevel(field, smp, at, 0.0).xy;
+                }
                 let square = dot(v, v);
                 if (square >= 1e-10) {
                     let nv = vec2<f32>(v.x * p.turn.x - v.y * p.turn.y, v.x * p.turn.y + v.y * p.turn.x);

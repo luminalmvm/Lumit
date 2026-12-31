@@ -23,7 +23,7 @@ struct LayerUniform {
     // x: the clip z a layer cut by depth draws at, y: how many corners of
     // `piece` a piece of a layer draws, 0 for every other draw, z: 1 when the
     // target holds display values (a comp that blends in display), and for
-    // fs_seed -1 to turn display values back into linear
+    // fs_seed -1 to turn display values back into linear, w: same_read::kind
     cut: vec4<f32>,
     // A piece's corners in the layer's own 0..1 space, two to a row.
     piece: array<vec4<f32>, 5>,
@@ -237,7 +237,11 @@ fn blend_encoded(mode: f32, s: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
 }
 
 fn picture(uv: vec2<f32>) -> vec4<f32> {
-    let texel = textureSample(src, samp, uv);
+    var texel = textureSample(src, samp, uv);
+    let eight = layer.cut.w > 1.5;
+    if (SAME_READ && layer.cut.w > 0.5 && texel.a > 0.0 && (texel.a >= 1.0 || !eight)) {
+        texel = texel_as_nvidia(src, samp, uv, eight, texel);
+    }
     if (layer.target_size.w > 0.5 || texel.a <= 0.0 || texel.a >= 1.0) {
         return texel;
     }
@@ -248,7 +252,10 @@ fn picture(uv: vec2<f32>) -> vec4<f32> {
     var sum = vec4<f32>(0.0);
     for (var i = 0; i < 4; i++) {
         let corner = vec2<i32>(i & 1, i >> 1u);
-        let c = textureLoad(src, clamp(low + corner, vec2<i32>(0), last), 0);
+        var c = textureLoad(src, clamp(low + corner, vec2<i32>(0), last), 0);
+        if (SAME_READ && eight) {
+            c = vec4<f32>(srgb_as_nvidia(c.rgbb).rgb, c.a);
+        }
         let w = select(1.0 - part, part, corner == vec2<i32>(1));
         sum += vec4<f32>(c.rgb * c.a, c.a) * w.x * w.y;
     }

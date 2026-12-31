@@ -41,7 +41,7 @@ struct LayerUniform {
     /// comp target size (xy) + padding
     target: [f32; 4],
     /// x: the clip z a layer cut by depth draws at, y: how many corners of
-    /// `piece` a piece of a layer draws, 0 for every other draw
+    /// `piece` a piece of a layer draws, 0 for every other draw, w: `same_read::kind`
     cut: [f32; 4],
     /// A piece's corners in the layer's own 0..1 space, two to a row.
     piece: [[f32; 4]; PIECE_CORNERS / 2],

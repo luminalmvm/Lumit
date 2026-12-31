@@ -351,6 +351,7 @@ impl ColourEngine {
         LinearisePair {
             decode: make(&self.pipeline_layout, "linearise-decode", "fs_decode"),
             plain: make(&self.pipeline_layout, "linearise", "fs_copy"),
+            table: make(&self.pipeline_layout, "linearise-table", "fs_table"),
             ocio: make(&self.ocio_pipeline_layout, "linearise-ocio", "fs_ocio_in"),
         }
     }
@@ -532,6 +533,8 @@ impl ColourEngine {
         let pair = self.linearise_pipelines(ctx, format);
         let pipeline = if ocio.is_some() {
             &pair.ocio
+        } else if crate::same_read::tabled(src) {
+            &pair.table
         } else {
             &pair.plain
         };

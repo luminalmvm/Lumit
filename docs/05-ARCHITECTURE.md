@@ -108,6 +108,11 @@ changed. An effect that reads other frames declares them so their hashes fold in
 - Device loss is routine on Windows. Everything GPU belongs to the renderer, so recovery
   is dropping it, building a new one, and refilling from the RAM and disk tiers.
 - Every GPU effect has a CPU twin. It's the test oracle and the fallback.
+- Cards round a read between two pixels, and the sRGB value of a byte, each in their own
+  way. Effects that follow or sort what they read magnify it. So on AMD a layer's picture,
+  and Vector blur's vectors, are read the way NVIDIA does it, by `same_read.wgsl`. A
+  shader that names `SAME_READ` gets that file in front of it, and the constant is true
+  only on AMD. Positions and shares are in 256ths of a pixel.
 
 ## 6. Media
 
