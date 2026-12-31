@@ -10,6 +10,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/streams.dart';
 import 'package:lumit_flutter/src/rust/api/transcript.dart';
 import 'package:provider/provider.dart';
+import 'package:uuid/uuid.dart' show UuidValue;
 
 import '../l10n/strings.dart';
 import '../panels/audio_streams_menu_frb.dart' show audioStreamLabel;
@@ -244,6 +245,10 @@ Future<void> captionsFromDialogue(BuildContext context) async {
   await createCaptionsFrb(context, null);
 }
 
+typedef _Answer = (CaptionSettings, int?);
+
+final _browsing = Expando<Map<UuidValue, _Answer>>();
+
 Future<void> createCaptionsFrb(
     BuildContext context, LayerReference? source) async {
   final app = context.read<LumitState>();
@@ -290,12 +295,16 @@ Future<void> createCaptionsFrb(
     sourceName = '';
   }
   final routes = unheard.isEmpty ? const <BridgeSpeechRoute>[] : speechRoutes();
-  final answer = await showLumitModal<(CaptionSettings, int?)>(
+  final browsing = _browsing[ui] ??= {};
+  final clip = source?.internallayerId ?? comp.internalid;
+  final left = browsing.remove(clip);
+  final answer = await showLumitModal<_Answer>(
     context: context,
     id: 'create-captions',
     builder: (close) => CreateCaptionsBody(
       subject: sourceName,
-      start: CaptionSettings.remembered(ui.workspace, comp),
+      start: left?.$1 ?? CaptionSettings.remembered(ui.workspace, comp),
+      stream: left?.$2,
       usual: (language) => _usual(comp, language),
       ui: ui,
       styles: styles,
@@ -305,6 +314,11 @@ Future<void> createCaptionsFrb(
       ready: ready,
       streams: streams,
       onClose: close,
+      onBrowse: (settings) {
+        browsing[clip] = settings;
+        close(null);
+        browseTextPresets(ui);
+      },
     ),
   );
   if (answer == null) return;
@@ -412,7 +426,9 @@ class CreateCaptionsBody extends StatefulWidget {
   final bool hears;
   final BridgeSpeechReady ready;
   final List<BridgeAudioStream> streams;
+  final int? stream;
   final void Function((CaptionSettings, int?)?) onClose;
+  final void Function((CaptionSettings, int?)) onBrowse;
 
   const CreateCaptionsBody({
     super.key,
@@ -426,7 +442,9 @@ class CreateCaptionsBody extends StatefulWidget {
     required this.hears,
     required this.ready,
     required this.streams,
+    this.stream,
     required this.onClose,
+    required this.onBrowse,
   });
 
   @override
@@ -451,6 +469,7 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
       _choices = SpeechChoices(
           widget.routes, _language, widget.ui.workspace.interface.speechModel);
       if (!_translate) _language = _choices!.language;
+      _choices!.restore(widget.start.model, widget.start.aligner);
     }
     _updatePrompt();
   }
@@ -473,8 +492,11 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
   late final TextEditingController _vocabulary = TextEditingController(
     text: widget.start.vocabulary,
   );
-  late int? _stream =
-      widget.streams.length > 1 ? widget.streams.first.place : null;
+  late int? _stream = widget.streams.length > 1
+      ? (widget.streams.where((s) => s.place == widget.stream).firstOrNull ??
+              widget.streams.first)
+          .place
+      : null;
   bool _more = false;
 
   static const double _labels = 132;
@@ -485,7 +507,7 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
     super.dispose();
   }
 
-  void _create() => widget.onClose((
+  _Answer get _answer => (
         CaptionSettings(
           language: _language,
           speakers: _speakers,
@@ -499,7 +521,9 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
           aligner: _choices?.aligner,
         ),
         _stream,
-      ));
+      );
+
+  void _create() => widget.onClose(_answer);
 
   void _pickStyle(LibraryPreset item) {
     final was = chosenTextPreset(widget.styles, _style).captionWords;
@@ -802,10 +826,7 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
                           items: w.styles,
                           selected: _style,
                           onPick: _pickStyle,
-                          onBrowse: () {
-                            w.onClose(null);
-                            browseTextPresets(w.ui);
-                          },
+                          onBrowse: () => w.onBrowse(_answer),
                         ),
                       ),
                     ],
