@@ -100,6 +100,12 @@ ANGLE's Vulkan backend. WebView2 owns presentation of the browser window.
   in `lumit-render` using the same variables. It measures the time to a
   GPU-ready frame in microseconds. Window composition and display refresh
   happen after that measurement.
+- After a driver update or on a new card, run
+  `every_clip_reads_as_it_does_on_the_processor` in `lumit-render`. It encodes
+  about 40 short H.264, HEVC, AV1, VP9 and ProRes clips, then compares every
+  frame and 30 jumps in each with software decoding. `LUMIT_CLIPS` names a
+  folder that keeps the clips for the next run, `LUMIT_CLIP` picks clips by
+  part of their name, and `WGPU_POWER_PREF` as `low` or `high` picks the card.
 - To check another codec, point `LUMIT_VULKAN_TEST_MEDIA` at a clip in that
   format and run `vulkan_readback_after_seeking` in `lumit-render`. It
   requires actual hardware frames and compares the first frame and a seek
