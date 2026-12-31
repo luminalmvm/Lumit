@@ -47,12 +47,8 @@ const AMD: u32 = 0x1002;
 
 fn needs_video_workarounds(vendor: u32, driver: u32) -> bool {
     let version = (driver >> 22, (driver >> 14) & 0xff, (driver >> 6) & 0xff);
-    let fixed = if cfg!(windows) {
-        (621, 61, 0)
-    } else {
-        (621, 73, 4)
-    };
-    vendor == NVIDIA && version < fixed
+    let fixed = !cfg!(windows) && version >= (621, 73, 4);
+    vendor == NVIDIA && !fixed
 }
 
 fn misorders_h264(vendor: u32, device: u32, driver: u32) -> bool {
@@ -509,13 +505,11 @@ mod tests {
         let old = version(620, 70, 6);
         for id in [0x2b85, 0x2c02, 0x2d05, 0x2f04] {
             assert!(misorders_h264(NVIDIA, id, old));
-            let (affected, fixed) = if cfg!(windows) {
-                (version(621, 60, 0), version(621, 61, 0))
-            } else {
-                (version(621, 73, 3), version(621, 73, 4))
-            };
-            assert!(misorders_h264(NVIDIA, id, affected));
-            assert!(!misorders_h264(NVIDIA, id, fixed));
+            assert!(misorders_h264(NVIDIA, id, version(621, 73, 3)));
+            assert_eq!(
+                misorders_h264(NVIDIA, id, version(621, 73, 4)),
+                cfg!(windows)
+            );
             assert!(!misorders_h264(AMD, id, old));
         }
         assert!(!misorders_h264(NVIDIA, 0x2704, old));
