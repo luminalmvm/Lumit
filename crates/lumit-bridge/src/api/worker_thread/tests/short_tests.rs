@@ -101,7 +101,7 @@ fn plays_to_the_end(short: fn(&Ledger, bool)) {
     let mut stream = crate::frb_generated::StreamSink::deserialize("0".into());
     let comp_ref = CompositionReference::new(state.project.id, comp);
     let document = state.project.state().expect("state");
-    let document = document.read().expect("read").store.snapshot();
+    let (document, revision) = document.read().expect("read").store.snapshot_and_revision();
     let keys: Vec<u128> = (1..FRAMES)
         .map(|frame| {
             state
@@ -125,6 +125,7 @@ fn plays_to_the_end(short: fn(&Ledger, bool)) {
     let mut playback =
         super::super::schedule_tests::playback(BridgePlaybackMode::EveryFrame, FRAMES - 1);
     playback.comp = comp_ref;
+    playback.heard = revision;
     state.last_shown = None;
     state.playback = Some(playback);
     let deadline = Instant::now() + Duration::from_secs(30);
