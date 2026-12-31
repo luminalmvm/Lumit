@@ -69,6 +69,25 @@ pub enum MediaError {
     Ai(&'static str),
 }
 
+impl MediaError {
+    #[must_use]
+    pub fn blames_the_file(&self) -> bool {
+        const ENOMEM: i32 = 12;
+        const EIO: i32 = 5;
+        match self {
+            Self::Interrupted | Self::Cancelled | Self::BadPath | Self::IndexCache(_) => false,
+            Self::Io(e) => matches!(
+                e.kind(),
+                std::io::ErrorKind::InvalidData | std::io::ErrorKind::UnexpectedEof
+            ),
+            Self::Ffmpeg(why) => ![ENOMEM, EIO]
+                .iter()
+                .any(|code| why.contains(&format!("AVERROR(-{code})"))),
+            Self::NoStreams | Self::TooLarge(_) | Self::Psd(_) | Self::Ai(_) => true,
+        }
+    }
+}
+
 /// Whether a reader of Lumit's own opens this source and ffmpeg does not: one
 /// layer of a layered image file, an Illustrator document, which ffmpeg
 /// can't open at all, or an EXR's render pass.

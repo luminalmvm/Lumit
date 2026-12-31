@@ -83,6 +83,7 @@ impl HeadlessRenderer {
             progress: None,
             profile: None,
             pending_profile: None,
+            rest_owed: false,
             watching: false,
             measuring: None,
             view: lumit_gpu::DisplayParams::NEUTRAL,
@@ -444,6 +445,7 @@ impl HeadlessRenderer {
             + lumit_gpu::device::read_stand_ins()
             + crate::gpufx::ofx::missed()
             + crate::decode::model_turns()
+            + crate::decode::SLATED.load(std::sync::atomic::Ordering::Relaxed)
             + self.gpu.starved()
     }
 

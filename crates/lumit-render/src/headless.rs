@@ -140,6 +140,10 @@ pub(crate) enum Probe {
     /// Not on disk, or present-but-unreadable: render the colour-bars slate,
     /// exactly as export's `item_infos` carries a `Missing` item (docs/07 §3.3).
     Slate,
+    Damaged {
+        width: u32,
+        height: u32,
+    },
 }
 
 /// A reusable, window-free renderer that turns `(Document, comp, frame)` into an
@@ -224,6 +228,7 @@ pub struct HeadlessRenderer {
     /// in 16 ms has no use for a progress bar and no time to describe itself.
     progress: Option<crate::profile::ProgressSink>,
     pending_profile: Option<crate::profile::clock::Pending>,
+    rest_owed: bool,
     profile: Option<crate::profile::ProfileSink>,
     /// Whether the *next* frame is watched, and whether it is measured. Set per
     /// render by the owner, because the same renderer serves both a scrub (a

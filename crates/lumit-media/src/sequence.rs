@@ -550,16 +550,33 @@ pub(crate) fn note_frame(source: &Path, file: impl FnOnce() -> PathBuf, unreadab
     }
 }
 
-/// Every file of a numbered run that would not read and had a neighbour drawn
-/// in its place, with the path of the source it belongs to.
+static UNREADABLE_STILLS: LazyLock<Mutex<HashMap<PathBuf, Stamp>>> =
+    LazyLock::new(Default::default);
+
+pub fn note_still(path: &Path) {
+    if let Ok(mut held) = UNREADABLE_STILLS.lock() {
+        held.insert(path.to_path_buf(), file_stamp(path));
+    }
+}
+
+/// Every file of a numbered run that would not read, with the path of the
+/// source it belongs to, and every picture on its own that would not.
 #[must_use]
 pub fn unreadable_frames() -> Vec<(PathBuf, PathBuf)> {
     let Ok(held) = UNREADABLE.lock() else {
         return Vec::new();
     };
+    let stills = UNREADABLE_STILLS.lock().map_or_else(
+        |_| Vec::new(),
+        |mut stills| {
+            stills.retain(|path, stamp| file_stamp(path) == *stamp);
+            stills.keys().map(|p| (p.clone(), p.clone())).collect()
+        },
+    );
     let mut all: Vec<_> = held
         .iter()
         .flat_map(|(source, files)| files.iter().map(|f| (source.clone(), f.clone())))
+        .chain(stills)
         .collect();
     all.sort();
     all

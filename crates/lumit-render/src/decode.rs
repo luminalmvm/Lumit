@@ -326,6 +326,7 @@ pub struct OpenDecoders {
     frame: u64,
     target: on_card::Target,
     live_stills: HashMap<Uuid, LiveStill>,
+    unread: Option<(Uuid, std::path::PathBuf)>,
 }
 
 struct LiveStill {
@@ -337,6 +338,13 @@ struct LiveStill {
 }
 
 impl OpenDecoders {
+    fn failed(&mut self, req: &Request, e: &lumit_media::MediaError) -> String {
+        if e.blames_the_file() {
+            self.unread = Some((req.item, req.source.path.clone()));
+        }
+        e.to_string()
+    }
+
     fn make_room(&mut self, pending: usize) {
         while self.open.len() > MAX_OPEN_DECODERS.saturating_sub(pending) {
             // By id where two were last used together, so which one closes
@@ -532,7 +540,8 @@ fn decode(
     if let Some(slots) = &req.channels {
         if let Some(path) = lumit_media::exr::file_for(&req.source, req.frame) {
             let out = lumit_media::exr::downsample(
-                lumit_media::exr::read_channels(&path, slots).map_err(|e| e.to_string())?,
+                lumit_media::exr::read_channels(&path, slots)
+                    .map_err(|e| decoders.failed(req, &e))?,
                 req.target_width,
             );
             let made = ahead::filed(decoders, cache, req, (out, req.frame, stamp), true);
@@ -564,15 +573,13 @@ fn decode(
     let _decoding = crate::prefetch::Decoding::begin();
     let stood_in = lumit_media::stand_ins();
     let (out, frame, keep) = match lumit_media::read_own(&req.source, req.frame, req.target_width) {
-        Some(out) => (out.map_err(|e| e.to_string())?, req.frame, true),
+        Some(out) => (out.map_err(|e| decoders.failed(req, &e))?, req.frame, true),
         None => {
-            let dec = decoders
-                .open(req.item, &req.source)
-                .map_err(|e| e.to_string())?;
-            let frame = req.frame.min(dec.frame_count().saturating_sub(1));
-            let out = dec
-                .frame_or_stand_in(frame, req.target_width)
-                .map_err(|e| e.to_string())?;
+            let read = decoders.open(req.item, &req.source).and_then(|dec| {
+                let frame = req.frame.min(dec.frame_count().saturating_sub(1));
+                Ok((dec.frame_or_stand_in(frame, req.target_width)?, frame))
+            });
+            let (out, frame) = read.map_err(|e| decoders.failed(req, &e))?;
             (out, frame, !cfg!(target_arch = "wasm32"))
         }
     };
@@ -747,6 +754,7 @@ pub(crate) fn note_synthesis(layer: Uuid, what: Option<SynthesisRefusal>) {
 }
 
 static MODEL_TURNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub(crate) static SLATED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[must_use]
 pub fn model_turns() -> u64 {

@@ -1,13 +1,13 @@
 //! Where the bridge runs a call from Dart.
 //!
-//! On the desktop this is the bridge's own handler, unchanged: each call that
-//! isn't sync runs on a pool thread. The browser build has one thread, the
+//! On the desktop each call that isn't sync runs on a pool thread, and one that
+//! waits for a picture gives its place up. The browser build has one thread, the
 //! page's, and the engine's state lives in that thread's memory, so every call
 //! runs there, in turn.
 
 #[cfg(not(target_family = "wasm"))]
 pub static FLUTTER_RUST_BRIDGE_HANDLER: std::sync::LazyLock<
-    flutter_rust_bridge::DefaultHandler<flutter_rust_bridge::for_generated::SimpleThreadPool>,
+    flutter_rust_bridge::DefaultHandler<crate::workers::Workers>,
 > = std::sync::LazyLock::new(|| {
     assert_eq!(
         crate::frb_generated::FLUTTER_RUST_BRIDGE_CODEGEN_VERSION,
