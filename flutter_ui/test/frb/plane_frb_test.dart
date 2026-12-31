@@ -162,6 +162,64 @@ void main() {
       expect(asked[0], 3);
     });
 
+    testWidgets('each immediate cache hit refreshes the Viewer once per press',
+        (tester) async {
+      final p = withLayer('remove_background');
+      final effect = p.layer.getEffects().single.id();
+      final pressed = ValueNotifier<int>(0);
+      addTearDown(pressed.dispose);
+      var landed = 0;
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        child: Column(
+          children: [
+            ValueListenableBuilder<int>(
+              valueListenable: p.uiState.solveLanded,
+              builder: (context, value, _) => Text('$value'),
+            ),
+            ValueListenableBuilder<int>(
+              valueListenable: pressed,
+              builder: (context, n, _) => PlaneDisplayFrb(
+                card: PlaneCard.matte,
+                layer: p.layer,
+                effectId: effect,
+                onChanged: () {
+                  landed++;
+                  p.uiState.model.refresh();
+                },
+                pressed: n,
+                fetch: () => n == 0
+                    ? read(stage: BridgePlaneStage.idle)
+                    : read(
+                        stage: BridgePlaneStage.cached,
+                        firstFrame: 20,
+                        lastFrame: 29,
+                        clipFrames: 80,
+                      ),
+              ),
+            ),
+          ],
+        ),
+      ));
+      await tester.pump();
+      final before = p.uiState.solveLanded.value;
+      pressed.value++;
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(landed, 1);
+      expect(p.uiState.solveLanded.value, before + 1);
+      pressed.notifyListeners();
+      await tester.pump();
+      expect(landed, 1);
+      pressed.value++;
+      await tester.pump(statusPoll);
+      expect(landed, 2);
+      expect(p.uiState.solveLanded.value, before + 2);
+      await tester.pump(statusPoll);
+      expect(landed, 2);
+    });
+
     testWidgets('a cached clip finishes the reading and stops polling',
         (tester) async {
       final p = withLayer('remove_background');

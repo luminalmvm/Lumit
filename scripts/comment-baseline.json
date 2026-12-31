@@ -1817,7 +1817,7 @@
   "flutter_ui/lib/panels/paste_pictures_frb.dart": 13,
   "flutter_ui/lib/panels/performance_view.dart": 27,
   "flutter_ui/lib/panels/planar_track_display_frb.dart": 47,
-  "flutter_ui/lib/panels/plane_display_frb.dart": 68,
+  "flutter_ui/lib/panels/plane_display_frb.dart": 64,
   "flutter_ui/lib/panels/preset_save.dart": 22,
   "flutter_ui/lib/panels/project_chrome_frb.dart": 201,
   "flutter_ui/lib/panels/project_columns_frb.dart": 211,

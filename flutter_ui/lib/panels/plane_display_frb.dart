@@ -196,10 +196,10 @@ class _PlaneDisplayFrbState extends State<PlaneDisplayFrb>
         _ => false,
       };
 
-  // `hasLanded` is left at its default, which is that it was moving and has
-  // stopped. An analysis landing changes what every frame of this comp is
-  // *named* by, so the picture has to be asked for again, and a cancelled run
-  // lands like a finished one: the frames it reached are kept and are drawn.
+  @override
+  bool hasLanded(BridgePlaneStatus? was, BridgePlaneStatus next) =>
+      super.hasLanded(was, next) ||
+      (next.stage == BridgePlaneStage.cached && was != null);
 
   @override
   Widget build(BuildContext context) {
