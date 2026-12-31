@@ -44,6 +44,7 @@ pub(crate) fn existing() -> Option<GpuContext> {
         over_budget: Arc::new(ctx.over_budget.for_renderer()),
         scratch: Default::default(),
         staging: Default::default(),
+        submits: Default::default(),
         ..ctx.clone_handle()
     })
 }

@@ -495,6 +495,17 @@ pub fn let_go() {
     }
 }
 
+pub(crate) struct DropAfterCard;
+
+impl Drop for DropAfterCard {
+    fn drop(&mut self) {
+        if let Ok(mut stores) = STORES.lock() {
+            stores.retain(|s| s.card.strong_count() > 0);
+        }
+        phys_air::let_go_of_closed();
+    }
+}
+
 pub(crate) fn start_again(ctx: &GpuContext) {
     let _ = with_store(ctx, |s| {
         s.clear_kept();
