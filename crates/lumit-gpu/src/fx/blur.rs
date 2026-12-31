@@ -456,7 +456,11 @@ impl FxEngine {
             self.blur(ctx, map, w, h, None, &blur)
         });
         let fx = self.sampled(ctx);
-        let halves = fx.aside == wgpu::TextureFormat::Rgba16Float;
+        let stored = if crate::same_read::wanted() {
+            crate::same_read::stored(fx.aside) as u32
+        } else {
+            0
+        };
         let p = VectorBlurParams {
             turn: [op.turn.0, op.turn.1],
             length: op.length_px,
@@ -470,7 +474,7 @@ impl FxEngine {
             chan_x: op.channels[1],
             chan_y: op.channels[2],
             constant_length: u32::from(op.constant_length),
-            follow: u32::from(op.follow) << u32::from(halves),
+            follow: u32::from(op.follow) * (1 + stored),
             direction: op.direction,
             invert: u32::from(op.matte_invert),
         };

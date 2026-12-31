@@ -18,21 +18,22 @@ fn spot_as_nvidia(uv: vec2<f32>, size: vec2<i32>) -> Spot {
     );
 }
 
-fn blend_as_nvidia(v: vec4<f32>, share: vec4<f32>, eight: bool) -> f32 {
-    let used = select(vec4<f32>(0.0), abs(v), share > vec4<f32>(0.0));
-    var top = max(max(used.x, used.y), max(used.z, used.w));
-    if (top >= 65536.0) {
-        return dot(v, share) / 256.0;
+fn blend_as_nvidia(v: vec4<f32>, share: vec4<f32>, kind: f32) -> f32 {
+    let used = select(vec4<f32>(0.0), v, share > vec4<f32>(0.0));
+    let size = abs(used);
+    var top = max(max(size.x, size.y), max(size.z, size.w));
+    if (kind > 2.5 || top >= 65536.0) {
+        return dot(used, share) / 256.0;
     }
     var bits = 16384.0;
-    if (eight) {
+    if (kind > 1.5) {
         let code = select(1.055 * pow(top, 1.0 / 2.4) - 0.055, top * 12.92, top <= 0.0031308);
         let last = f32(u32(round(code * 255.0)) | 7u) / 255.0;
         top = select(pow((last + 0.055) / 1.055, 2.4), last / 12.92, last <= 0.04045) * 1.0001;
         bits = 128.0;
     }
     let unit = max(bitcast<f32>(bitcast<u32>(top) & 0x7f800000u), 1e-9) / bits;
-    let sum = dot(trunc(v / unit), share) * (unit / 256.0);
+    let sum = dot(trunc(used / unit), share) * (unit / 256.0);
     let step = max(bitcast<f32>(bitcast<u32>(sum) & 0x7f800000u) / 1024.0, exp2(-24.0));
     return sign(sum) * floor(abs(sum) / step + 0.5) * step;
 }
@@ -41,7 +42,14 @@ fn srgb_as_nvidia(v: vec4<f32>) -> vec4<f32> {
     if (!SAME_READ) {
         return v;
     }
-    let x = v * 65536.0;
+    var x = v * 65536.0;
+    if (!AMD_LEVELS) {
+        let code = select(1.055 * pow(v, vec4<f32>(1.0 / 2.4)) - 0.055, v * 12.92, v <= vec4<f32>(0.0031308));
+        let byte = round(code * 255.0) / 255.0;
+        let light = select(pow((byte + 0.055) / 1.055, vec4<f32>(2.4)), byte / 12.92, byte <= vec4<f32>(0.04045));
+        let unit = bitcast<vec4<f32>>(bitcast<vec4<u32>>(light) & vec4<u32>(0x7f800000u)) / 128.0;
+        x = floor(light / max(unit, vec4<f32>(1e-9)) + 0.5) * unit * 65536.0;
+    }
     let step = bitcast<vec4<f32>>(bitcast<vec4<u32>>(x) & vec4<u32>(0x7f800000u)) / 128.0;
     let up = (x == vec4<f32>(426.0)) | (x == vec4<f32>(458.0)) | (x == vec4<f32>(996.0))
         | (x == vec4<f32>(3568.0)) | (x == vec4<f32>(31360.0)) | (x == vec4<f32>(32128.0))
@@ -53,7 +61,8 @@ fn srgb_as_nvidia(v: vec4<f32>) -> vec4<f32> {
     return select(moved, round(x / 20.0) * 20.0, x < vec4<f32>(250.0)) / 65536.0;
 }
 
-fn texel_as_nvidia(t: texture_2d<f32>, s: sampler, uv: vec2<f32>, eight: bool, from_card: vec4<f32>) -> vec4<f32> {
+fn texel_as_nvidia(t: texture_2d<f32>, s: sampler, uv: vec2<f32>, kind: f32, from_card: vec4<f32>) -> vec4<f32> {
+    let eight = kind == 2.0;
     let size = vec2<i32>(textureDimensions(t));
     let at = spot_as_nvidia(uv, size);
     if (!at.between) {
@@ -70,22 +79,22 @@ fn texel_as_nvidia(t: texture_2d<f32>, s: sampler, uv: vec2<f32>, eight: bool, f
         g = srgb_as_nvidia(g);
         b = srgb_as_nvidia(b);
     } else if (a < 1.0) {
-        a = blend_as_nvidia(textureGather(3, t, s, spot), at.share, false);
+        a = blend_as_nvidia(textureGather(3, t, s, spot), at.share, kind);
     }
     return vec4<f32>(
-        blend_as_nvidia(r, at.share, eight),
-        blend_as_nvidia(g, at.share, eight),
-        blend_as_nvidia(b, at.share, eight),
+        blend_as_nvidia(r, at.share, kind),
+        blend_as_nvidia(g, at.share, kind),
+        blend_as_nvidia(b, at.share, kind),
         a,
     );
 }
 
-fn pair_as_nvidia(t: texture_2d<f32>, s: sampler, uv: vec2<f32>) -> vec2<f32> {
+fn pair_as_nvidia(t: texture_2d<f32>, s: sampler, uv: vec2<f32>, kind: f32) -> vec2<f32> {
     let size = vec2<i32>(textureDimensions(t));
     let at = spot_as_nvidia(uv, size);
     let spot = vec2<f32>(at.corner + 1) / vec2<f32>(size);
     return vec2<f32>(
-        blend_as_nvidia(textureGather(0, t, s, spot), at.share, false),
-        blend_as_nvidia(textureGather(1, t, s, spot), at.share, false),
+        blend_as_nvidia(textureGather(0, t, s, spot), at.share, kind),
+        blend_as_nvidia(textureGather(1, t, s, spot), at.share, kind),
     );
 }

@@ -397,7 +397,9 @@ fn every_wgsl_kernel_parses_and_validates() {
         };
         let source = if source.contains("SAME_READ") {
             let read = include_str!("../../src/same_read.wgsl");
-            format!("const SAME_READ: bool = true;\n{read}{source}")
+            format!(
+                "const SAME_READ: bool = true;\nconst AMD_LEVELS: bool = false;\n{read}{source}"
+            )
         } else {
             source
         };

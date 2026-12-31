@@ -112,7 +112,7 @@ changed. An effect that reads other frames declares them so their hashes fold in
   way. It never shows, except through an effect that sorts, thresholds or follows what it
   reads. Such an effect says `wants_same_read`, or `"same_read": true` in an extension's
   manifest. `lumit_core::same_read` finds every layer and composition whose picture reaches
-  one, and on AMD those are read the way NVIDIA does it, by `same_read.wgsl`. Everything
+  one, and on every other card those are read the way NVIDIA does it, by `same_read.wgsl`. Everything
   else keeps the card's own read.
 
 ## 6. Media

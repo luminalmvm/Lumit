@@ -134,8 +134,8 @@ fn vector_blur(@builtin(global_invocation_id) gid: vec3<u32>) {
             w -= fade / nf;
             if (p.follow != 0u) {
                 var v = vec2<f32>(0.0);
-                if (SAME_READ && p.follow == 2u) {
-                    v = pair_as_nvidia(field, smp, at);
+                if (SAME_READ && p.follow > 1u) {
+                    v = pair_as_nvidia(field, smp, at, f32(p.follow - 1u));
                 } else {
                     v = textureSampleLevel(field, smp, at, 0.0).xy;
                 }

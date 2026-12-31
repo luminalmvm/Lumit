@@ -238,9 +238,9 @@ fn blend_encoded(mode: f32, s: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
 
 fn picture(uv: vec2<f32>) -> vec4<f32> {
     var texel = textureSample(src, samp, uv);
-    let eight = layer.cut.w > 1.5;
+    let eight = layer.cut.w == 2.0;
     if (SAME_READ && layer.cut.w > 0.5 && texel.a > 0.0 && (texel.a >= 1.0 || !eight)) {
-        texel = texel_as_nvidia(src, samp, uv, eight, texel);
+        texel = texel_as_nvidia(src, samp, uv, layer.cut.w, texel);
     }
     if (layer.target_size.w > 0.5 || texel.a <= 0.0 || texel.a >= 1.0) {
         return texel;

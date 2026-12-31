@@ -10,7 +10,7 @@ section below, and when the release note is written the lines move into it.
 - With Collapse and motion blur on, layers inside a Precomp layer now blur as the Precomp layer or camera moves. If you added Accumulation motion blur for this, turn one of the two off to avoid blurring the movement twice.
 - A moving 3D layer with its motion blur switch on keeps its own depth for Depth of field pro and other effects that read the scene's depth, where it read as far away and was blurred out of focus.
 - EXR footage is read with its values exactly as stored, where anything brighter than white was cut back to white, so highlights in EXR footage can look brighter.
-- On AMD cards, Hatch, Contours, Pixel sort, Vegas, Vector blur, Motion blur, Datamosh, Posterize, Threshold, Luma fade, Dithering and Colorama now draw as they do on NVIDIA cards, so they can look slightly different there.
+- On Macs, and on AMD and Intel cards, Hatch, Contours, Pixel sort, Vegas, Vector blur, Motion blur, Datamosh, Posterize, Threshold, Luma fade, Dithering and Colorama now draw as they do on NVIDIA cards, so they can look slightly different there.
 - Audio spectrum now lines up with the path on a Shape layer. It also draws at the right height when an effect above it extends the picture past the layer's edges.
 - Delay's **Sync** and **Note** now work, where they did nothing. A project that already has Sync on will sound different. Turn it off to go back to **Time**.
 - Gradients in 16-bit PNG and TIFF files and 10-bit and 12-bit video can show less banding. Lumit used to read them at 8 bits.
