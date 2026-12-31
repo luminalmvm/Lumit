@@ -353,6 +353,8 @@ class LumitState extends ChangeNotifier {
 
   Future<SamePalette?> Function(String name)? askSamePalette;
 
+  Future<bool> Function(String style, int words)? askRegroup;
+
   Future<void> Function()? stopExporting;
 
   Future<BridgeAiImport?> Function()? askAiImport;

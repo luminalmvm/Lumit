@@ -245,7 +245,7 @@ fn origin(row: &Layer) -> Option<[f64; 4]> {
     serde_json::from_value(row.extra.get(ORIGIN)?.clone()).ok()
 }
 
-fn art_corner(row: &Layer) -> Option<(f64, f64)> {
+pub fn art_corner(row: &Layer) -> Option<(f64, f64)> {
     origin(row).map(|[ax, ay, x, y]| (ax - x, ay - y))
 }
 

@@ -1170,6 +1170,19 @@ class Workspace extends ChangeNotifier {
   /// without this file learning about effect schemas.
   final Map<String, dynamic> assetBrowser = {};
   final Map<String, dynamic> presetBrowser = {};
+  late final presetPreviewText =
+      ValueNotifier<String>(presetBrowser['sampleText'] as String? ?? '');
+
+  void setPresetPreviewText(String text) {
+    if (text == presetPreviewText.value) return;
+    if (text.isEmpty) {
+      presetBrowser.remove('sampleText');
+    } else {
+      presetBrowser['sampleText'] = text;
+    }
+    presetPreviewText.value = text;
+    _saveSoon();
+  }
 
   final Set<String> favouriteEffects = <String>{};
 
@@ -1339,7 +1352,7 @@ class Workspace extends ChangeNotifier {
 
   Map<String, dynamic> captionSettings = {};
 
-  List<Map<String, dynamic>> captionStyles = [];
+  List<Map<String, dynamic>> pendingCaptionStyles = [];
 
   int staggerStep = 1;
   LayerStaggerOrder staggerOrder = LayerStaggerOrder.topDown;
@@ -2293,11 +2306,6 @@ class Workspace extends ChangeNotifier {
 
   void setCaptionSettings(Map<String, dynamic> settings) {
     captionSettings = settings;
-    settingsChanged();
-  }
-
-  void setCaptionStyles(List<Map<String, dynamic>> styles) {
-    captionStyles = styles;
     settingsChanged();
   }
 
@@ -3328,7 +3336,7 @@ class Workspace extends ChangeNotifier {
         'last_comp_settings': lastCompSettings,
         'start_in_cut': startInCut,
         'caption_settings': captionSettings,
-        'caption_styles': captionStyles,
+        'caption_styles': pendingCaptionStyles,
         'stagger_step': staggerStep,
         'stagger_order': staggerOrder.name,
         'stagger_overlap': staggerOverlap,
@@ -3670,7 +3678,7 @@ class Workspace extends ChangeNotifier {
     captionSettings = j['caption_settings'] is Map<String, dynamic>
         ? j['caption_settings'] as Map<String, dynamic>
         : {};
-    captionStyles = [
+    pendingCaptionStyles = [
       if (j['caption_styles'] case final List<dynamic> styles)
         ...styles.whereType<Map<String, dynamic>>(),
     ];

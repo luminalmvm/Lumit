@@ -12537,6 +12537,10 @@
   "@presetPartTransformKeys": {
     "description": "Save preset window: a tick for putting the keyframes on the layer's transform rows in the preset."
   },
+  "presetPartAppearance": "Appearance",
+  "@presetPartAppearance": {
+    "description": "Include typography, colours and paragraph formatting when saving a text or caption preset."
+  },
   "presetPartTextAnimators": "Text animators",
   "@presetPartTextAnimators": {
     "description": "Save preset window: a tick for putting a text layer's animators in the preset."
@@ -22660,7 +22664,7 @@
   },
   "captionsStyle": "Style",
   "@captionsStyle": {
-    "description": "Create captions dialog row label, and the tooltip on the Captions panel's button that opens the grid of caption styles."
+    "description": "Style picker label in the Create captions dialog."
   },
   "captionsLines": "Lines",
   "@captionsLines": {
@@ -23141,22 +23145,9 @@
   "@captionsExportFailed": {
     "description": "Status line when exporting captions to a file fails."
   },
-  "captionsSaveStyle": "Save style…",
-  "@captionsSaveStyle": {
-    "description": "Button under the caption styles grid: keep the current caption layer's look in the list."
-  },
   "captionsSaveStyleTitle": "Save style",
   "@captionsSaveStyleTitle": {
-    "description": "Title of the small dialog that names a saved caption style."
-  },
-  "captionsStyleName": "Style {n}",
-  "@captionsStyleName": {
-    "description": "The name suggested for a saved caption style. {n} is a number.",
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
+    "description": "Title of the dialog for naming a text or caption preset."
   },
   "captionStylePlain": "Plain",
   "@captionStylePlain": {
@@ -23185,10 +23176,6 @@
   "captionStyleOneWord": "One word",
   "@captionStyleOneWord": {
     "description": "A caption style: one large word at a time."
-  },
-  "captionStyleSample": "Every word counts",
-  "@captionStyleSample": {
-    "description": "Three short words drawn in each caption style's tile, to show the look. The second word is drawn as the one being said. Keep it to three short words."
   },
   "speechInstallTitle": "Speech models",
   "@speechInstallTitle": {
@@ -40542,6 +40529,34 @@
   "@presetBrowserPack": {
     "description": "Presets panel. Export preset pack."
   },
+  "presetTitleGenerator": "Save title as generator…",
+  "@presetTitleGenerator": {
+    "description": "Save the selected title composition, with its editable text and animation, as a generator."
+  },
+  "presetTextCaptions": "Text & captions",
+  "@presetTextCaptions": {
+    "description": "Presets category for complete title and caption styles."
+  },
+  "presetBuiltIn": "Built-in",
+  "@presetBuiltIn": {
+    "description": "Heading for the text and caption presets that come with Lumit."
+  },
+  "presetPreviewText": "Preview text",
+  "@presetPreviewText": {
+    "description": "Label for the sample words displayed in text and caption preset previews."
+  },
+  "presetPreviewDefault": "Caption here",
+  "@presetPreviewDefault": {
+    "description": "Placeholder showing the default sample when the preview text field is empty. Leave this in English: it matches the words drawn in the previews."
+  },
+  "presetBrowseText": "Browse presets",
+  "@presetBrowseText": {
+    "description": "Open the Text and captions category of Presets from the style picker."
+  },
+  "presetSaveCaption": "Save caption style…",
+  "@presetSaveCaption": {
+    "description": "Save the appearance and animation of a caption in Presets."
+  },
   "presetBrowserText": "Save text style…",
   "@presetBrowserText": {
     "description": "Presets panel. Save text style."
@@ -41894,9 +41909,14 @@
       }
     }
   },
-  "speechGroupWord": "Regroup into one word per caption? Hand-edited captions stay together.",
+  "speechGroupWord": "{words, plural, =1{Regroup into one word per caption?} other{Regroup into up to {words} words per caption?}} Hand-edited captions stay together.",
   "@speechGroupWord": {
-    "description": "Confirm a change in subtitle segmentation"
+    "description": "Asked before a caption style that sets the words per caption is put on a caption track. {words} is that number.",
+    "placeholders": {
+      "words": {
+        "type": "int"
+      }
+    }
   },
   "captionExportCue": "Keeps caption text and times. Export with the picture for styling and animation.",
   "@captionExportCue": {
