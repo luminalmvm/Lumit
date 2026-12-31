@@ -217,6 +217,52 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn a_reader_keeps_the_decoding_device_it_opened_on() -> Result<(), Box<dyn std::error::Error>> {
+        let Ok(ctx) = GpuContext::headless() else {
+            lumit_gpu::no_adapter();
+            return Ok(());
+        };
+        let Ok(device) = media_device(&ctx) else {
+            return Ok(());
+        };
+        let dir = tempfile::tempdir()?;
+        let encode = "-frames:v 4 -c:v libx265 -pix_fmt yuv420p".split(' ');
+        let Some(path) = made(dir.path(), "kept.mp4", "testsrc2=s=256x144:r=30", encode)? else {
+            return Ok(());
+        };
+        let index = lumit_media::index::load_or_build_index(&path, None)?;
+        if VulkanVideoDecoder::open(&path, index.clone(), &device).is_err() {
+            return Ok(());
+        }
+        let reader = lumit_media::decode::VideoDecoder::open_with(&path, index, true)?;
+        let opened_on = device.reference().data;
+        drop(device);
+        assert_eq!(media_device(&ctx)?.reference().data, opened_on);
+        drop(reader);
+        Ok(())
+    }
+
+    fn made<'a>(
+        dir: &std::path::Path,
+        name: &str,
+        source: &str,
+        encode: impl Iterator<Item = &'a str>,
+    ) -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
+        let Some(ffmpeg) = lumit_media::index::tests_support::ffmpeg_bin() else {
+            eprintln!("skipping: no ffmpeg CLI");
+            return Ok(None);
+        };
+        let path = dir.join(name);
+        let made = std::process::Command::new(ffmpeg)
+            .args(["-v", "error", "-f", "lavfi", "-i", source])
+            .args(encode)
+            .arg(&path)
+            .status()?;
+        assert!(made.success());
+        Ok(Some(path))
+    }
+
     fn agrees_with_the_processor<'a>(
         name: &str,
         source: &str,
@@ -230,18 +276,10 @@ mod tests {
             return Ok(());
         };
         let dir = tempfile::tempdir()?;
-        let path = dir.path().join(name);
-        let Some(ffmpeg) = lumit_media::index::tests_support::ffmpeg_bin() else {
-            eprintln!("skipping: no ffmpeg CLI");
+        let clear = encode.clone().any(|word| word == "yuva444p10le");
+        let Some(path) = made(dir.path(), name, source, encode)? else {
             return Ok(());
         };
-        let clear = encode.clone().any(|word| word == "yuva444p10le");
-        let made = std::process::Command::new(ffmpeg)
-            .args(["-v", "error", "-f", "lavfi", "-i", source])
-            .args(encode)
-            .arg(&path)
-            .status()?;
-        assert!(made.success());
         let index = lumit_media::index::load_or_build_index(&path, None)?;
         let open = |card| lumit_media::decode::VideoDecoder::open_with(&path, index.clone(), card);
         let (mut reference, mut reader) = (open(false)?, open(true)?);
