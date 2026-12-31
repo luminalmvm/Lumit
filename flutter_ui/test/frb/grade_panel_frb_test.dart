@@ -13,6 +13,7 @@ import 'package:lumit_flutter/src/rust/api/colour.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/state/dropper.dart';
 import 'package:lumit_flutter/state/grade_target.dart';
+import 'package:lumit_flutter/widgets/ui_scale.dart';
 
 import 'frb_test_support.dart';
 
@@ -298,6 +299,58 @@ void main() {
         };
     expect(at('win1_x'), isA<BridgeScalar_Expression>());
     expect(at('win1_y'), isNot(const BridgeScalar.static_(300)));
+  });
+
+  testWidgets('a window handle stays under the pointer when the interface is '
+      'scaled', (tester) async {
+    final p = freshProject();
+    final comp = p.state.project!.newComposition(name: 'Scene');
+    final layer = comp.addSolidLayer();
+    layer.addEffect(name: 'correction');
+    final stack = layer.getEffects();
+    stack.single
+        .setValue(id: 'win1_shape', value: const BridgeEffectValue.choice(1));
+    for (final (id, v) in [('x', 300.0), ('y', 200.0), ('w', 200.0), ('h', 160.0)]) {
+      stack.single.setValue(
+          id: 'win1_$id',
+          value: BridgeEffectValue.float(BridgeScalar.static_(v)));
+    }
+    layer.setEffects(effects: stack);
+    p.uiState
+      ..setSelectedComp(comp)
+      ..setSelection([layer]);
+    p.uiState.model.refresh();
+    p.uiState.grade
+      ..shot.value = GradeShot(layer)
+      ..window.value = 1;
+    const size = Size(800, 600);
+    await tester.pumpWidget(hostPanel(
+        child: UiScaleView(
+            scale: 1.0,
+            child: Stack(children: [
+              ViewerGradeWindows(
+                  uiState: p.uiState,
+                  comp: comp,
+                  fitted: Offset.zero & size,
+                  compSize: size,
+                  mapOf: (_) => null),
+            ])),
+        state: p.state,
+        uiState: p.uiState,
+        size: size));
+    await tester.pump();
+    for (final (name, by) in [
+      ('centre', const Offset(60, 40)),
+      ('edge-x1', const Offset(50, 0)),
+      ('edge-y1', const Offset(0, 30)),
+    ]) {
+      final grip = find.byKey(ValueKey('viewer-window-1-$name'));
+      final from = tester.getCenter(grip);
+      await tester.drag(grip, by);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect((tester.getCenter(grip) - from - by).distance, lessThan(0.5),
+          reason: name);
+    }
   });
 
   testWidgets('Delete on a window point is not left for the layer',
