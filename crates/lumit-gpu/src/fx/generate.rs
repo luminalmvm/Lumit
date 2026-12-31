@@ -6,11 +6,11 @@
 //! here does arithmetic; every reciprocal, cosine and fraction was taken once,
 //! host-side, in the effect's own `packed`.
 
-use lumit_core::fx::noise;
-
 use crate::GpuContext;
 
 use super::{work_texture, FxEngine};
+
+const VL_NOISE: u32 = 27;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FillOp {
@@ -351,9 +351,9 @@ impl FxEngine {
             ctx,
             if tiled {
                 &self.fractal_tiles
-            } else if op.base == noise::NOISE_VL {
+            } else if op.base == VL_NOISE {
                 &self.fractal_alone
-            } else if op.base > noise::NOISE_SPLINE {
+            } else if op.base > 4 {
                 &self.fractal_shaped
             } else {
                 &self.fractal_noise
