@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `free_memory_bytes`, `low_memory_floor`, `meminfo_bytes`, `memory_critical`, `memory_low`, `pressure_level`, `short_of_memory`
+// These functions are ignored because they are not marked as `pub`: `free_memory_bytes`, `low_memory_floor`, `meminfo_bytes`, `memory_critical`, `memory_low`, `short_of_memory`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`
 
 /// What this process is actually holding, in bytes, or 0 where it cannot be
