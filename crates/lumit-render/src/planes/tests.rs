@@ -7,6 +7,7 @@
 //! arrives through [`PlaneModel`], which is why every claim below is an
 //! assertion on a CI runner that has never seen an addon.
 
+use super::worker::report;
 use super::*;
 use lumit_core::model::{EffectParam, EffectValue, FileParam};
 

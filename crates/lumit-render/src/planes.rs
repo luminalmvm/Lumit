@@ -63,7 +63,7 @@ use records::{content_of, decode, encode, expand, plane_out, read_sidecar, recor
 mod keys;
 mod worker;
 use folder::Folder;
-use worker::{finish, report};
+use worker::finish;
 
 pub(crate) fn run(job: PlaneJob, cancel: &AtomicBool) {
     worker::run(job, cancel);
