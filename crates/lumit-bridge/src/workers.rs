@@ -124,6 +124,53 @@ pub(crate) fn aside<T>(work: impl FnOnce() -> T) -> T {
     work()
 }
 
+#[cfg(all(feature = "media", not(target_family = "wasm")))]
+pub(crate) struct Turns {
+    out: Mutex<usize>,
+    back: Condvar,
+    most: usize,
+}
+
+#[cfg(all(feature = "media", not(target_family = "wasm")))]
+pub(crate) struct Turn<'a>(&'a Turns);
+
+#[cfg(all(feature = "media", not(target_family = "wasm")))]
+impl Turns {
+    pub(crate) const fn new(most: usize) -> Self {
+        Self {
+            out: Mutex::new(0),
+            back: Condvar::new(),
+            most,
+        }
+    }
+
+    pub(crate) fn out(&self) -> MutexGuard<'_, usize> {
+        self.out.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn take(&self) -> Turn<'_> {
+        let mut out = self.out();
+        if *out >= self.most {
+            drop(out);
+            out = aside(|| {
+                let full = |out: &mut usize| *out >= self.most;
+                let free = self.back.wait_while(self.out(), full);
+                free.unwrap_or_else(PoisonError::into_inner)
+            });
+        }
+        *out += 1;
+        Turn(self)
+    }
+}
+
+#[cfg(all(feature = "media", not(target_family = "wasm")))]
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        *self.0.out() -= 1;
+        self.0.back.notify_one();
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {

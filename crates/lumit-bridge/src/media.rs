@@ -81,18 +81,22 @@ pub(crate) fn decode_frame(
 }
 
 #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+static STILLS: crate::workers::Turns = crate::workers::Turns::new(4);
+
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
 pub(crate) fn small_frame(
     src: &lumit_media::sequence::MediaSource,
     frame: u64,
     width: u32,
 ) -> Option<lumit_media::decode::DecodedFrame> {
-    let own = !lumit_media::is_file(src.on_disk())
-        || lumit_scene::is_model(&src.path)
-        || lumit_media::reads_own(src);
-    if own {
+    if !lumit_media::is_file(src.on_disk()) || lumit_scene::is_model(&src.path) {
+        return None;
+    }
+    if lumit_media::reads_own(src) {
+        let _turn = STILLS.take();
         return decode_frame(src, frame, Some(width));
     }
-    lumit_render::stills::frame(src, frame, Some(width))
+    crate::workers::aside(|| lumit_render::stills::frame(src, frame, Some(width)))
 }
 
 #[cfg(all(feature = "media", target_arch = "wasm32"))]
@@ -139,7 +143,7 @@ pub(crate) fn thumb_decode(
     // frame never lands in memory at full size. Portrait media comes back
     // taller than `max_edge`, which the box filter below still trims.
     let at = frame.max(0).unsigned_abs();
-    let decoded = crate::workers::aside(|| small_frame(src, at, max_edge))?;
+    let decoded = small_frame(src, at, max_edge)?;
     let (width, height) = (decoded.width, decoded.height);
     let mut rgba = srgb8(decoded);
     for px in rgba.chunks_exact_mut(4) {
@@ -286,6 +290,42 @@ mod tests {
         let (w, h, rgba) = thumb_decode(&src, 64, 0).expect("a thumbnail");
         assert_eq!((w, h), (64, 48), "the thumbnail is the size it always was");
         assert_eq!(rgba.len(), 64 * 48 * 4);
+    }
+
+    #[test]
+    fn only_so_many_large_stills_are_read_at_once_and_other_calls_still_run() {
+        use flutter_rust_bridge::for_generated::BaseThreadPool;
+        let wait = std::time::Duration::from_secs(120);
+        let dir = tempfile::tempdir().expect("temp dir");
+        let file = dir.path().join("large.png");
+        image::RgbaImage::from_fn(3000, 3000, |x, y| image::Rgba([x as u8, y as u8, 9, 255]))
+            .save(&file)
+            .expect("a picture");
+        let src = lumit_media::sequence::MediaSource::file(file);
+
+        let workers = crate::workers::Workers::new(8);
+        let (say, said) = std::sync::mpsc::channel();
+        let held: Vec<_> = (0..4).map(|_| STILLS.take()).collect();
+        for _ in 0..24 {
+            let (say, src) = (say.clone(), src.clone());
+            workers.execute(move || {
+                let size = thumb_decode(&src, 64, 0).map(|(w, h, _)| (w, h));
+                say.send(size).expect("still asked for");
+            });
+        }
+        workers.execute(move || say.send(None).expect("still asked for"));
+        assert_eq!(said.recv_timeout(wait), Ok(None));
+
+        drop(held);
+        let (mut most, mut read) = (0, 0);
+        while read < 24 {
+            most = most.max(*STILLS.out());
+            if let Ok(size) = said.recv_timeout(std::time::Duration::from_millis(1)) {
+                assert_eq!(size, Some((64, 64)));
+                read += 1;
+            }
+        }
+        assert_eq!(most, 4);
     }
 
     #[test]
