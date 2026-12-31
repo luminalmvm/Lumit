@@ -2,11 +2,13 @@ use super::{
     changed, facts, pump, slot, versioned, BridgeExportSpec, Item, ItemState, Run, Source,
 };
 use crate::api::export::session::{BridgeExportFault, BridgeExportStopped};
+use crate::export::frame_file;
 use crate::export::taken::{free_beside, Writes};
 use crate::framecache::disk::free_bytes;
 use lumit_core::{model::Document, ops::Op};
+use lumit_render::export::resume::folder::finish_moving;
 use lumit_render::export::resume::{Left, NO_ROOM};
-use lumit_render::export::Carried;
+use lumit_render::export::{frame_total, Carried};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -24,6 +26,8 @@ pub(super) struct Kept {
 pub(super) struct Tries {
     pub(super) folders: Vec<PathBuf>,
     pub(super) over: bool,
+    #[serde(default)]
+    pub(super) began: u64,
 }
 
 pub(super) fn note(run: &mut Run) {
@@ -51,10 +55,12 @@ pub(super) fn aim(run: &mut Run, index: usize, carrying: bool) {
     let there = writes.there(&item.out_path).is_some();
     if !carrying {
         item.tries = Tries {
-            folders: Vec::new(),
             over: there,
+            ..Tries::default()
         };
-    } else if there && !item.tries.over {
+    }
+    item.tries.began = facts::now();
+    if there && !item.tries.over {
         item.out_path = free_beside(item.out_path.clone(), |path| {
             writes.there(path).is_some() || writes.claimed(path, &others).is_some()
         });
@@ -126,21 +132,56 @@ pub(super) struct Before {
     pub(super) comp: Uuid,
     pub(super) spec: BridgeExportSpec,
     pub(super) path: String,
-    pub(super) folders: Vec<PathBuf>,
+    pub(super) tries: Tries,
+    pub(super) interrupted: bool,
 }
 
 impl Before {
+    pub(super) fn landed(&self, frames: usize) -> Option<(ItemState, u64)> {
+        let folder = self.tries.folders.last()?;
+        let moved = finish_moving(folder, Path::new(&self.path), self.tries.over);
+        if let Some(Err(why)) = moved {
+            return Some((ItemState::Failed(why), facts::now()));
+        }
+        let last = std::fs::metadata(frame_file(&self.path, &self.spec.codec, frames)).ok()?;
+        let ended = last.modified().ok()?.duration_since(std::time::UNIX_EPOCH);
+        let ended = ended.ok()?.as_secs();
+        let gone = self.interrupted && !folder.exists() && ended >= self.tries.began;
+        (moved.is_some() || gone).then(|| {
+            let done = ItemState::Done {
+                seconds: ended.saturating_sub(self.tries.began) as u32,
+                bytes: crate::export::also::bytes(&self.path, &self.spec.also),
+            };
+            (done, ended)
+        })
+    }
+
     pub(super) fn find(self) {
         let Ok(doc) = versioned(&self.doc, &self.version) else {
             return;
         };
-        let Some(size) = doc.comp(self.comp).map(|c| (c.width, c.height)) else {
+        let Some(comp) = doc.comp(self.comp) else {
             return;
         };
-        let Ok(spec) = crate::export::to_export_spec(&self.spec, size.0, size.1) else {
+        let Ok(spec) = crate::export::to_export_spec(&self.spec, comp.width, comp.height) else {
             return;
         };
-        let Some(left) = Left::find(&self.folders, &doc, self.comp, &spec) else {
+        if let Some((state, ended)) = self.landed(frame_total(comp, &spec)) {
+            let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
+            for item in guard.queue.iter_mut().filter(|item| item.id == self.id) {
+                let same = item.out_path == self.path && item.spec == self.spec;
+                if same && !item.armed && !matches!(item.state, ItemState::Running) {
+                    item.state = state.clone();
+                    item.paused = false;
+                    item.tries = Tries::default();
+                    item.facts.ended = ended;
+                    item.facts.earlier = true;
+                    changed();
+                }
+            }
+            return;
+        }
+        let Some(left) = Left::find(&self.tries.folders, &doc, self.comp, &spec) else {
             return;
         };
         let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());

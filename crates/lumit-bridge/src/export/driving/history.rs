@@ -127,7 +127,8 @@ impl Queue {
                     comp: job.comp,
                     spec: job.spec.clone(),
                     path: job.path.clone(),
-                    folders: folders.clone(),
+                    tries: job.tries.clone(),
+                    interrupted,
                 });
             }
             run.queue.push(Item {

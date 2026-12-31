@@ -818,7 +818,7 @@ pub fn start_from(
                     doc, comp_id, audio, &out_path, &spec, &tx, &flag, &edits, left,
                 )
             } else {
-                resume::once(&doc, comp_id, &audio, &out_path, &spec, &tx, &flag)
+                resume::once(&doc, comp_id, &audio, &out_path, &spec, &tx, &flag, &edits)
             };
             #[cfg(target_arch = "wasm32")]
             deliver::run(&doc, comp_id, &audio, &out_path, &spec, &tx, &flag).map(|_| ())
