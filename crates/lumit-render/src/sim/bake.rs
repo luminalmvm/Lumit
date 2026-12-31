@@ -389,6 +389,7 @@ fn walk(
     }
     let total = (end - first) as usize;
     report(Progress::Tracking { done: 0, total });
+    let _kept = super::DropAfterCard;
     let ctx = lumit_gpu::GpuContext::headless().map_err(|_| AnalysisError::Unreadable)?;
     let fx = lumit_gpu::fx::FxEngine::new(&ctx);
     let carriage = crate::trails::carriage(

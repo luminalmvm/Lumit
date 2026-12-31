@@ -789,6 +789,7 @@ pub(super) fn bake_walk(
     }
     let total = (end - first) as usize;
     report(Progress::Tracking { done: 0, total });
+    let _kept = super::DropAfterCard;
     let ctx = GpuContext::headless().map_err(|_| AnalysisError::Unreadable)?;
     let fx = FxEngine::new(&ctx);
     let mut live = fresh(&fx, &ctx, &src).ok_or(AnalysisError::TooBig)?;
