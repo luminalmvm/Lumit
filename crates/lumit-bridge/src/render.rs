@@ -641,7 +641,9 @@ mod tests {
         let failed = web_time::Instant::now()
             .checked_sub(super::HARDWARE_RETRY)
             .expect("the machine has been up ten seconds");
-        *slot.lock().unwrap_or_else(|e| e.into_inner()) = super::Slot::Failed(failed);
+        let mut ours = super::Acquired::take(None).expect("our turn");
+        ours.0 = super::Slot::Failed(failed);
+        drop(ours);
         let _ = super::with_ready(|_| ());
         assert!(
             !matches!(
@@ -676,20 +678,20 @@ mod tests {
     #[test]
     fn a_closed_project_takes_the_renderer_with_it() {
         let held = |close_while_busy: bool| {
-            let ledger = super::with_ready(|renderer| {
+            let card = super::with_ready(|renderer| {
                 if close_while_busy {
                     super::let_go();
                 }
-                std::sync::Arc::downgrade(renderer.ledger())
+                renderer.card()
             })?;
             if !close_while_busy {
                 super::let_go();
             }
             let began = web_time::Instant::now();
-            while ledger.strong_count() > 0 && began.elapsed().as_secs() < 20 {
+            while card.strong_count() > 0 && began.elapsed().as_secs() < 20 {
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
-            Some(ledger.strong_count())
+            Some(card.strong_count())
         };
         for busy in [false, true] {
             let Some(left) = held(busy) else { return };

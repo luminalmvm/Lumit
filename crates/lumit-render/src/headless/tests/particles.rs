@@ -878,6 +878,14 @@ fn particles_walk_again_after_the_card_ran_out() {
     assert_eq!(frame(1), whole);
 }
 
+fn with_and_without_trails() -> Vec<lumit_core::model::EffectInstance> {
+    let plain = particle_field(64, 64, 400.0, 6.0, 2e3);
+    let mut trails = particle_field(64, 64, 400.0, 6.0, 2e3);
+    let row = trails.params.iter_mut().find(|p| p.id == "persistence");
+    row.unwrap().value = lumit_core::model::EffectValue::Float(Property::fixed(80.0));
+    vec![plain, trails]
+}
+
 #[test]
 fn a_closed_project_leaves_no_particles_on_the_card() {
     let Ok(mut r) = HeadlessRenderer::new() else {
@@ -889,7 +897,7 @@ fn a_closed_project_leaves_no_particles_on_the_card() {
     let black = LinearColour([0.0, 0.0, 0.0, 1.0]);
     let (mut doc, comp, _) = matrix_base(64, 64, black);
     matrix_top(&mut doc, comp, LinearColour([0.0, 0.0, 0.0, 0.0]));
-    doc.comp_mut(comp).unwrap().layers[1].effects = vec![particle_field(64, 64, 400.0, 6.0, 2e3)];
+    doc.comp_mut(comp).unwrap().layers[1].effects = with_and_without_trails();
     let doc = DocumentStore::new(doc).snapshot();
     r.render_rgba(&doc, comp, 20, 1.0).unwrap();
     assert!(
@@ -933,7 +941,7 @@ fn a_closed_renderer_takes_its_particles_with_it() {
     let black = LinearColour([0.0, 0.0, 0.0, 1.0]);
     let (mut doc, comp, _) = matrix_base(64, 64, black);
     matrix_top(&mut doc, comp, LinearColour([0.0, 0.0, 0.0, 0.0]));
-    doc.comp_mut(comp).unwrap().layers[1].effects = vec![particle_field(64, 64, 400.0, 6.0, 2e3)];
+    doc.comp_mut(comp).unwrap().layers[1].effects = with_and_without_trails();
     let doc = DocumentStore::new(doc).snapshot();
     let mut export = HeadlessRenderer::new().unwrap();
     export.render_rgba(&doc, comp, 20, 1.0).unwrap();
