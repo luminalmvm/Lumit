@@ -1797,6 +1797,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeDiskCacheStats dco_decode_bridge_disk_cache_stats(dynamic raw);
 
   @protected
+  BridgeDriverLevel dco_decode_bridge_driver_level(dynamic raw);
+
+  @protected
   BridgeDrmNode dco_decode_bridge_drm_node(dynamic raw);
 
   @protected
@@ -3413,6 +3416,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   List<BridgeDataRow> dco_decode_list_bridge_data_row(dynamic raw);
 
   @protected
+  List<BridgeDriverLevel> dco_decode_list_bridge_driver_level(dynamic raw);
+
+  @protected
   List<BridgeEditCopy> dco_decode_list_bridge_edit_copy(dynamic raw);
 
   @protected
@@ -4572,6 +4578,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeLayerInfo? dco_decode_opt_box_bridge_layer_info(dynamic raw);
+
+  @protected
+  F32Array4? dco_decode_opt_f_32_array_4(dynamic raw);
 
   @protected
   F64Array2? dco_decode_opt_f_64_array_2(dynamic raw);
@@ -6541,6 +6550,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeDriverLevel sse_decode_bridge_driver_level(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeDrmNode sse_decode_bridge_drm_node(SseDeserializer deserializer);
 
   @protected
@@ -8447,6 +8460,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<BridgeDriverLevel> sse_decode_list_bridge_driver_level(
+      SseDeserializer deserializer);
+
+  @protected
   List<BridgeEditCopy> sse_decode_list_bridge_edit_copy(
       SseDeserializer deserializer);
 
@@ -9827,6 +9844,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeLayerInfo? sse_decode_opt_box_bridge_layer_info(
       SseDeserializer deserializer);
+
+  @protected
+  F32Array4? sse_decode_opt_f_32_array_4(SseDeserializer deserializer);
 
   @protected
   F64Array2? sse_decode_opt_f_64_array_2(SseDeserializer deserializer);
@@ -11865,6 +11885,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_disk_cache_stats(
       BridgeDiskCacheStats self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_driver_level(
+      BridgeDriverLevel self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_drm_node(BridgeDrmNode self, SseSerializer serializer);
@@ -13954,6 +13978,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       List<BridgeDataRow> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_bridge_driver_level(
+      List<BridgeDriverLevel> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_bridge_edit_copy(
       List<BridgeEditCopy> self, SseSerializer serializer);
 
@@ -15329,6 +15357,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_bridge_layer_info(
       BridgeLayerInfo? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_f_32_array_4(F32Array4? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_f_64_array_2(F64Array2? self, SseSerializer serializer);
