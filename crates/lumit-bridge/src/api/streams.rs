@@ -123,13 +123,11 @@ impl FootageReference {
     /// Empty for a file with no sound and for one that will not open.
     #[frb(sync)]
     pub fn audio_streams(&self) -> Result<Vec<BridgeAudioStream>, BridgeError> {
-        let proj = self.project()?;
-        let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let snapshot = proj.store.snapshot();
+        let (snapshot, path) = self.snapshot()?;
         let Some(ProjectItem::Footage(footage)) = snapshot.item(self.id()) else {
             return Err(BridgeError::InvalidItem);
         };
-        Ok(described(&crate::streams::of_item(&proj, footage)))
+        Ok(described(&crate::streams::at(path.as_deref(), footage)))
     }
 }
 
@@ -144,11 +142,9 @@ impl LayerReference {
     #[frb(sync)]
     pub fn audio_streams(&self) -> Result<BridgeAudioStreams, BridgeError> {
         let layer = self.item()?;
-        let proj = self.project()?;
-        let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let snapshot = proj.store.snapshot();
+        let (snapshot, path) = crate::api::state::lookup::snapshot(&*self.project()?)?;
         let streams_of = |item: Uuid| match snapshot.item(item) {
-            Some(ProjectItem::Footage(f)) => crate::streams::of_item(&proj, f),
+            Some(ProjectItem::Footage(f)) => crate::streams::at(path.as_deref(), f),
             _ => Vec::new(),
         };
         match &layer.kind {
@@ -237,13 +233,11 @@ impl LayerReference {
         let ClipSource::Footage(item) = clip.source else {
             return Ok(no_list(false));
         };
-        let proj = self.project()?;
-        let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let snapshot = proj.store.snapshot();
+        let (snapshot, path) = crate::api::state::lookup::snapshot(&*self.project()?)?;
         let Some(ProjectItem::Footage(footage)) = snapshot.item(item) else {
             return Ok(no_list(false));
         };
-        let streams = crate::streams::of_item(&proj, footage);
+        let streams = crate::streams::at(path.as_deref(), footage);
         Ok(BridgeAudioStreams {
             chosen: places_of(&clip.audio_streams, streams.len()),
             several: streams.len() > 1,

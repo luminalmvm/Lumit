@@ -150,7 +150,7 @@
   "crates/lumit-bridge/src/api/import.rs": 67,
   "crates/lumit-bridge/src/api/interpret.rs": 101,
   "crates/lumit-bridge/src/api/keymap.rs": 142,
-  "crates/lumit-bridge/src/api/layer.rs": 1585,
+  "crates/lumit-bridge/src/api/layer.rs": 1581,
   "crates/lumit-bridge/src/api/layer/clip_peaks.rs": 37,
   "crates/lumit-bridge/src/api/layer/editorial_clips.rs": 7,
   "crates/lumit-bridge/src/api/layer/picture_tools.rs": 137,

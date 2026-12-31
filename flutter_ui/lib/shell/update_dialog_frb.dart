@@ -76,6 +76,7 @@ Future<void> pressUpdateRow(
 Future<bool> confirmNightlyBuilds(BuildContext context) async {
   final go = await showLumitModal<bool>(
     context: context,
+    ofProject: false,
     builder: (close) => _Ask(
       title: l10n.updateNightlyTitle,
       body: l10n.updateNightlyBody,
@@ -128,6 +129,7 @@ Future<void> _offerAndFetch(
 
   final go = await showLumitModal<bool>(
     context: context,
+    ofProject: false,
     builder: (close) => _Ask(
       title: l10n.updateOfferTitle(release.version),
       summary: release.sizeLabel,
@@ -146,6 +148,7 @@ Future<void> _offerAndFetch(
   // window went.
   await showLumitModal<void>(
     context: context,
+    ofProject: false,
     builder: (close) => _DownloadProgress(
       updates: updates,
       release: release,
@@ -181,6 +184,7 @@ Future<void> _askAboutRestart(
   if (notice.isNotEmpty) {
     final read = await showLumitModal<bool>(
       context: context,
+      ofProject: false,
       builder: (close) => _BeforeYouUpdate(
         version: updates.release?.version ?? '',
         lines: notice,
@@ -194,6 +198,7 @@ Future<void> _askAboutRestart(
 
   final answer = await showLumitModal<_RestartAnswer>(
     context: context,
+    ofProject: false,
     builder: (close) => _RestartToFinish(
       version: updates.release?.version ?? '',
       dirty: projectIsDirty(),

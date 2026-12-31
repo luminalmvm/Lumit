@@ -272,6 +272,7 @@ pub struct HeadlessRenderer {
     shared_dmabuf: Vec<(u32, lumit_gpu::shared_linux::SharedDmabuf)>,
     #[cfg(all(target_os = "macos", feature = "shared-texture-macos"))]
     shared_iosurface: Vec<(u32, lumit_gpu::shared_metal::SharedIoSurface)>,
+    _kept: crate::sim::DropAfterCard,
 }
 
 /// How many differently-sized Viewer targets to keep alive **per view**.

@@ -5,8 +5,14 @@ use std::ffi::{c_char, c_void, CStr};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
 
 #[derive(Clone)]
-pub struct MediaDevice(Arc<Mutex<AVHWDeviceContext>>);
-type Entry = (usize, Option<Weak<Mutex<AVHWDeviceContext>>>);
+pub struct MediaDevice(Arc<Device>);
+
+struct Device {
+    context: Mutex<AVHWDeviceContext>,
+    operations: u32,
+}
+
+type Entry = (usize, Option<Weak<Device>>);
 static DEVICES: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
 static READY: Condvar = Condvar::new();
 struct Opening(usize);
@@ -30,8 +36,11 @@ impl Opening {
         }
     }
 
-    fn finish(self, device: AVHWDeviceContext) -> MediaDevice {
-        let shared = Arc::new(Mutex::new(device));
+    fn finish(self, device: AVHWDeviceContext, operations: u32) -> MediaDevice {
+        let shared = Arc::new(Device {
+            context: Mutex::new(device),
+            operations,
+        });
         let mut devices = DEVICES.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((_, entry)) = devices.iter_mut().find(|(id, _)| *id == self.0) {
             *entry = Some(Arc::downgrade(&shared));
@@ -54,6 +63,7 @@ impl Drop for Opening {
 impl MediaDevice {
     pub fn reference(&self) -> AVHWDeviceContext {
         self.0
+            .context
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
@@ -67,6 +77,33 @@ impl MediaDevice {
             .find_map(|(_, weak)| weak.as_ref()?.upgrade())
             .map(Self)
     }
+
+    fn of(context: &AVHWDeviceContext) -> Option<Self> {
+        let devices = DEVICES.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut open = devices
+            .iter()
+            .filter_map(|(_, weak)| weak.as_ref()?.upgrade())
+            .map(Self);
+        open.find(|device| device.reference().data == context.data)
+    }
+}
+
+pub(in crate::decode) fn has_switched_on(
+    context: &AVHWDeviceContext,
+    codec: ffi::AVCodecID,
+) -> bool {
+    MediaDevice::of(context).is_none_or(|device| covers(device.0.operations, codec))
+}
+
+fn covers(operations: u32, codec: ffi::AVCodecID) -> bool {
+    let bit = match codec {
+        ffi::AV_CODEC_ID_H264 => 1,
+        ffi::AV_CODEC_ID_HEVC => 2,
+        ffi::AV_CODEC_ID_AV1 => 4,
+        ffi::AV_CODEC_ID_VP9 => 8,
+        _ => return false,
+    };
+    operations & bit != 0
 }
 
 pub struct Handles<'a> {
@@ -166,5 +203,20 @@ pub unsafe fn attach<T: Send + Sync + 'static>(
             "initialize FFmpeg on the render device: {status}"
         )));
     }
-    Ok(opening.finish(device))
+    Ok(opening.finish(device, handles.decode_operations))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_format_switched_off_on_the_card_is_not_opened_there() {
+        let without_h264 = 2 | 8;
+        assert!(!covers(without_h264, ffi::AV_CODEC_ID_H264));
+        assert!(!covers(without_h264, ffi::AV_CODEC_ID_AV1));
+        assert!(covers(without_h264, ffi::AV_CODEC_ID_HEVC));
+        assert!(covers(without_h264, ffi::AV_CODEC_ID_VP9));
+        assert!(!covers(u32::MAX, ffi::AV_CODEC_ID_PRORES));
+    }
 }

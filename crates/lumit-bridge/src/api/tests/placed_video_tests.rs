@@ -158,6 +158,60 @@ fn placed() -> Option<Placed> {
 }
 
 #[test]
+fn an_edit_never_waits_for_a_file_being_read() {
+    let Some(p) = placed() else { return };
+    let p = p.on_the_cut_page();
+    let clip = p.clips()[0].id;
+    let source = {
+        let (doc, path) = p.footage.snapshot().expect("a document");
+        let Some(lumit_core::model::ProjectItem::Footage(f)) = doc.item(p.footage.id()) else {
+            panic!("the footage");
+        };
+        FootageReference::source_at(path.as_deref(), f).expect("its file")
+    };
+    let project = p.footage.project().expect("open");
+    type Read<'a> = Box<dyn Fn() + Send + Sync + 'a>;
+    let reads: [(&str, Read<'_>); 5] = [
+        (
+            "a clip's picture",
+            Box::new(|| drop(p.layer.clip_thumbnail(clip, 64, None))),
+        ),
+        (
+            "a file's rate",
+            Box::new(|| drop(crate::api::roto::media_rate((p.project.id, p.footage.id())))),
+        ),
+        (
+            "a file's sounds",
+            Box::new(|| drop(p.footage.audio_streams())),
+        ),
+        (
+            "a layer's sounds",
+            Box::new(|| drop(p.layer.audio_streams())),
+        ),
+        (
+            "a clip's sounds",
+            Box::new(|| drop(p.layer.clip_audio_streams(clip))),
+        ),
+    ];
+    for (what, read) in &reads {
+        std::thread::scope(|s| {
+            crate::probe::while_being_read(source.clone(), || {
+                let reading = s.spawn(read);
+                for _ in 0..30 {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                    let free = project.try_write().is_ok();
+                    if !free {
+                        crate::probe::while_being_read(source.clone(), || ());
+                    }
+                    assert!(free, "{what} holds the project while the file is read");
+                }
+                assert!(!reading.is_finished(), "{what} waits for the file");
+            });
+        });
+    }
+}
+
+#[test]
 fn a_placed_video_names_its_file_and_takes_another_in_its_place() {
     let Some(p) = placed() else { return };
     let file = ItemReference::Footage(p.footage.clone());
