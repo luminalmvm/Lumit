@@ -295,13 +295,28 @@ mod tests {
     #[test]
     fn only_so_many_large_stills_are_read_at_once_and_other_calls_still_run() {
         use flutter_rust_bridge::for_generated::BaseThreadPool;
+        use lumit_media::encode::{BitDepth, ColourTags, ImageFormat, ImageSequenceEncoder};
         let wait = std::time::Duration::from_secs(120);
         let dir = tempfile::tempdir().expect("temp dir");
-        let file = dir.path().join("large.png");
-        image::RgbaImage::from_fn(3000, 3000, |x, y| image::Rgba([x as u8, y as u8, 9, 255]))
-            .save(&file)
+        let file = dir.path().join("large.exr");
+        let mut out = ImageSequenceEncoder::open(
+            &file,
+            ImageFormat::Exr,
+            2048,
+            2048,
+            30,
+            1,
+            BitDepth::Float,
+            ColourTags::Srgb,
+        )
+        .expect("a picture");
+        out.write_rgba(&vec![0; 2048 * 2048 * 16])
             .expect("a picture");
-        let src = lumit_media::sequence::MediaSource::file(file);
+        out.finish().expect("a picture");
+        let file = lumit_media::encode::sequence_frame_path(&file, 1);
+        let mut src = lumit_media::sequence::MediaSource::file(file);
+        src.render_pass = Some("RGBA".into());
+        assert!(lumit_media::reads_own(&src));
 
         let workers = crate::workers::Workers::new(8);
         let (say, said) = std::sync::mpsc::channel();
