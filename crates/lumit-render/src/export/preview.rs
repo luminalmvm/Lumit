@@ -251,7 +251,6 @@ pub(super) fn draw(
             &subtitles,
             None,
             tx,
-            &AtomicBool::new(false),
             0,
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
             (files.len() == 1).then_some(&*renderer),
