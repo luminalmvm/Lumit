@@ -200,7 +200,7 @@ impl super::Realiser<'_> {
             }
             self.upload_raster(&rgba, w, h, format, colour_space, premultiply)
         };
-        let same = (!raw && lumit_gpu::same_read::asked()).then_some(1);
+        let same = SHARED.filter(|_| !raw && lumit_gpu::same_read::asked());
         let read = (w, h, format, colour_space.clone(), raw, premultiply, same);
         self.kept_picture((pixels, name), read, upload)
     }
@@ -273,7 +273,7 @@ impl super::Realiser<'_> {
         picture: &wgpu::Texture,
     ) {
         if let Some(Ok(mut flow)) = self.flow.map(|f| f.try_borrow_mut()) {
-            let whole = |k: &Kept| matches!(k.read.6, None | Some(1)) && k.shows(known);
+            let whole = |k: &Kept| matches!(k.read.6, None | SHARED) && k.shows(known);
             flow.neighbours.kept.retain(|k| !whole(k));
             flow.neighbours.keep(&self.ctx, known, read, picture);
         }
@@ -295,7 +295,7 @@ impl super::Realiser<'_> {
         colour_space: &Option<String>,
         premultiply: bool,
     ) -> wgpu::Texture {
-        let same = lumit_gpu::same_read::asked().then_some(1);
+        let same = SHARED.filter(|_| lumit_gpu::same_read::asked());
         let read = (w, h, format, colour_space.clone(), false, premultiply, same);
         self.kept_picture((rgba, rgba.name()), read, || {
             self.upload_raster(&self.made(rgba), w, h, format, colour_space, premultiply)
@@ -414,6 +414,8 @@ struct KeptField {
     last: u64,
 }
 
+const SHARED: Option<u128> = Some(1);
+
 type Read = (
     u32,
     u32,
@@ -465,7 +467,7 @@ impl super::CompositeFlow {
     #[cfg(test)]
     pub(crate) fn film_cells(&self) -> Vec<u128> {
         let kept = self.neighbours.kept.iter();
-        kept.filter(|k| !matches!(k.read.6, None | Some(1)))
+        kept.filter(|k| !matches!(k.read.6, None | SHARED))
             .map(|k| k.id)
             .collect()
     }
