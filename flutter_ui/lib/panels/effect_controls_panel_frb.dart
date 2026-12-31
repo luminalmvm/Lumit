@@ -2421,11 +2421,12 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
           },
           onRenameCancelled: () => setState(() => _renamingEffect = null),
           onStartRename: () => setState(() => _renamingEffect = id),
-          lead: hosted ? const [] : [
+          lead: [
             for (final (i, end) in (ends.isEmpty ? const [null] : ends).indexed)
-              if ('${l10n.fxDrives} ${end?.label ?? ''}'
-                  .toLowerCase()
-                  .contains(filter))
+              if (!hosted &&
+                  '${l10n.fxDrives} ${end?.label ?? ''}'
+                      .toLowerCase()
+                      .contains(filter))
                 DrivesRow(
                   key: ValueKey<String>('fx-drives-$id-$i'),
                   layer: layer,
