@@ -332,9 +332,10 @@ fn wears(clip: &Clip, effect: Uuid) -> bool {
 
 pub(super) fn shown_between(
     layer: &Layer,
-    effect: Uuid,
+    fx: &EffectInstance,
     (from, to): (f64, f64),
 ) -> Option<(f64, f64)> {
+    let effect = fx.id;
     if !matches!(layer.kind, LayerKind::Sequence { .. }) {
         return Some((layer.source_time_at(from), layer.source_time_at(to)));
     }
@@ -347,9 +348,10 @@ pub(super) fn shown_between(
         if a >= end || b < a {
             continue;
         }
-        let turns = clip
-            .source_turns()
+        let turns = super::has_clip_frames(fx)
+            .then(|| clip.source_turns())
             .into_iter()
+            .flatten()
             .map(|time| start + time.to_f64())
             .filter(|&time| a < time && time < b);
         for time in [a, b].into_iter().chain(turns) {

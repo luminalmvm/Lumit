@@ -134,7 +134,7 @@ fn mapped_span(
                 _ => (first, last),
             };
             let local = |t| clocks.local_time(l, t);
-            sources::shown_between(l, fx.id, (local(at(first)?), local(at(last)?)))?
+            sources::shown_between(l, fx, (local(at(first)?), local(at(last)?)))?
         }
         None => (at(first)?, at(last)?),
     };
@@ -403,6 +403,10 @@ mod tests {
         seed_clip_frames(&mut matte);
         clip.effects.push(matte.clone());
         clip.effects.push(fx.clone());
+        let mut track = instantiate(crate::track::CAMERA_TRACK).expect("declared");
+        set(&mut track, "frames", EffectValue::Choice(1));
+        clip.effects.push(track.clone());
+        layer.out_point = secs(7);
         layer.kind = crate::model::LayerKind::Sequence {
             clips: vec![clip.clone()].into(),
         };
@@ -410,6 +414,11 @@ mod tests {
         assert_eq!(
             analysis_span(&matte, Some(&layer), &comp),
             AnalysisSpan::Bounded(10.0, 11.96)
+        );
+        assert_eq!(
+            source_span(&track, Some(&layer), &comp),
+            Some((10.0, 12.0)),
+            "the name a clip's saved track is filed under"
         );
         assert_eq!(span(&comp), AnalysisSpan::Empty);
         comp.work_area = Some((secs(6), secs(7)));
