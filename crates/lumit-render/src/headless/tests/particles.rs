@@ -877,3 +877,38 @@ fn particles_walk_again_after_the_card_ran_out() {
     assert!(whole.iter().any(|v| *v != whole[0] && *v != 255), "drawn");
     assert_eq!(frame(1), whole);
 }
+
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+#[test]
+fn a_closed_renderer_takes_its_particles_with_it() {
+    const ALONE: &str = "LUMIT_CLOSED_RENDERER_TEST";
+    if std::env::var_os(ALONE).is_none() {
+        let name = "headless::tests::particles::a_closed_renderer_takes_its_particles_with_it";
+        let alone = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name, "--nocapture"])
+            .env(ALONE, "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&alone.stdout);
+        let passed = alone.status.success() && said.contains("1 passed");
+        assert!(passed, "{said}{}", String::from_utf8_lossy(&alone.stderr));
+        return;
+    }
+    let Ok(_window) = lumit_gpu::desktop_device::DesktopDevice::open(None) else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let viewer = HeadlessRenderer::new().unwrap();
+    let left = || viewer.ledger().others(lumit_budget::Tier::Vram);
+    let before = left();
+    let black = LinearColour([0.0, 0.0, 0.0, 1.0]);
+    let (mut doc, comp, _) = matrix_base(64, 64, black);
+    matrix_top(&mut doc, comp, LinearColour([0.0, 0.0, 0.0, 0.0]));
+    doc.comp_mut(comp).unwrap().layers[1].effects = vec![particle_field(64, 64, 400.0, 6.0, 2e3)];
+    let doc = DocumentStore::new(doc).snapshot();
+    let mut export = HeadlessRenderer::new().unwrap();
+    export.render_rgba(&doc, comp, 20, 1.0).unwrap();
+    assert!(left() > before, "the export keeps its walk while it runs");
+    drop(export);
+    assert_eq!(left(), before, "and nothing after it");
+}

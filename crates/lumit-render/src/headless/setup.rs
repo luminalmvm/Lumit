@@ -98,6 +98,7 @@ impl HeadlessRenderer {
             shared_dmabuf: Vec::new(),
             #[cfg(all(target_os = "macos", feature = "shared-texture-macos"))]
             shared_iosurface: Vec::new(),
+            _kept: crate::sim::DropAfterCard,
         }
     }
 
