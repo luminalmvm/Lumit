@@ -154,6 +154,12 @@ pub(super) fn idle_backup(state: &mut WorkerState) {
 /// with no flare in it does not so much as compare two numbers twice.
 #[frb(ignore)]
 pub(super) fn republish_after_bake(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
+    let landed = lumit_media::missed_frames_landed();
+    if landed != state.frames_seen {
+        state.frames_seen = landed;
+        state.fill_exhausted = false;
+        state.renderer.clear_decoded();
+    }
     let now = state.renderer.flare_bake_generation();
     if now == state.bakes_seen {
         return;
@@ -165,11 +171,8 @@ pub(super) fn republish_after_bake(state: &mut WorkerState, stream: &mut WorkerR
     }
     state.bakes_seen = now;
     // The fill was stopped while the frames were unnameable; there is
-    // something to bank again. In the browser build a frame the page decoded
-    // may have landed, and the stand-ins held for it go.
+    // something to bank again.
     state.fill_exhausted = false;
-    #[cfg(target_arch = "wasm32")]
-    state.renderer.clear_decoded();
     republish_last_frame(state, stream);
 }
 

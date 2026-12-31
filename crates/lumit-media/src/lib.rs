@@ -91,15 +91,38 @@ pub fn is_file(path: &Path) -> bool {
     lumit_ingress::files::is_file(path)
 }
 
-/// How many frames the page has handed in, in the browser build. A picture
-/// drawn while one was on its way is worth drawing again once this moves.
-/// Nought on the desktop, which decodes its own.
+/// How many frames the page has handed in, in the browser build. Nought on the
+/// desktop, which decodes its own.
 #[must_use]
 pub fn frames_landed() -> u64 {
     #[cfg(target_arch = "wasm32")]
     return web::frames::landed();
     #[cfg(not(target_arch = "wasm32"))]
     0
+}
+
+/// Moves when a frame a render went without lands.
+#[must_use]
+pub fn missed_frames_landed() -> u64 {
+    #[cfg(target_arch = "wasm32")]
+    return web::frames::missed_landed();
+    #[cfg(not(target_arch = "wasm32"))]
+    0
+}
+
+#[must_use]
+pub fn shown_frames_landed() -> u64 {
+    #[cfg(target_arch = "wasm32")]
+    return web::frames::shown_landed();
+    #[cfg(not(target_arch = "wasm32"))]
+    0
+}
+
+pub fn aside(on: bool) {
+    #[cfg(target_arch = "wasm32")]
+    web::frames::aside(on);
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = on;
 }
 
 /// How many times a render has drawn another frame in place of one still on

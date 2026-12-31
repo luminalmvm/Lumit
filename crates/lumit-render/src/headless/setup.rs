@@ -418,7 +418,7 @@ impl HeadlessRenderer {
     }
 
     /// A number that moves whenever a flare bake is queued or lands, or a frame
-    /// the browser build's page decoded lands. Read either side of a render to
+    /// the shown picture went without lands in the browser build. Read either side of a render to
     /// answer "did this frame draw the lens its parameters name?", and on an
     /// idle tick to notice that the picture is now worth making again.
     #[must_use]
@@ -427,7 +427,7 @@ impl HeadlessRenderer {
             .as_ref()
             .map_or(0, |parts| parts.fx.flare_bake_generation())
             + crate::model::reads()
-            + lumit_media::frames_landed()
+            + lumit_media::shown_frames_landed()
     }
 
     /// How many times a frame has drawn a lens flare with other optics than

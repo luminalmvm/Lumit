@@ -14,6 +14,7 @@ impl WorkerState {
             || self.keeps_nothing()
             || crate::turns::power_saver()
             || crate::api::export::forecast::sampling()
+            || (cfg!(target_arch = "wasm32") && crate::export::export_running())
     }
 
     pub(super) fn keeps_nothing(&self) -> bool {
