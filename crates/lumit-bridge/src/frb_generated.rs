@@ -62519,8 +62519,10 @@ impl flutter_rust_bridge::IntoDart for crate::api::planes::BridgePlaneStage {
             Self::Queued => 1.into_dart(),
             Self::Solving => 2.into_dart(),
             Self::Done => 3.into_dart(),
-            Self::Cancelled => 4.into_dart(),
-            Self::Failed => 5.into_dart(),
+            Self::Cached => 4.into_dart(),
+            Self::Restored => 5.into_dart(),
+            Self::Cancelled => 6.into_dart(),
+            Self::Failed => 7.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -63537,10 +63539,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::roto::BridgeRotoStage {
             Self::Queued => 1.into_dart(),
             Self::Solving => 2.into_dart(),
             Self::Done => 3.into_dart(),
-            Self::Cached => 4.into_dart(),
-            Self::Restored => 5.into_dart(),
-            Self::Cancelled => 6.into_dart(),
-            Self::Failed => 7.into_dart(),
+            Self::Cancelled => 4.into_dart(),
+            Self::Failed => 5.into_dart(),
             _ => unreachable!(),
         }
     }
