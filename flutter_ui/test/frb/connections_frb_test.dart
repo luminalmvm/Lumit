@@ -340,13 +340,16 @@ void main() {
       return forgetComputer(name: 'host.invalid');
     });
     final p = freshProject();
-    final library = MediaLibrary.current;
-    await tester.runAsync(() => library.add([
-          LibraryAsset('file', 'Away', AssetKind.media, path: away),
-          LibraryAsset('folder', 'Shared', AssetKind.external,
-              path: r'\\host.invalid\s'),
-        ]));
-    Future<void> look() async {
+    late final MediaLibrary library;
+    await tester.runAsync(() async {
+      library = MediaLibrary.current;
+      await library.add([
+        LibraryAsset('file', 'Away', AssetKind.media, path: away),
+        LibraryAsset('folder', 'Shared', AssetKind.external,
+            path: r'\\host.invalid\s'),
+      ]);
+    });
+    Future<void> look(List<String> at) async {
       await tester.pumpWidget(hostPanel(
           child: const ProjectPanelFrb(),
           state: p.state,
@@ -354,18 +357,16 @@ void main() {
           size: const Size(800, 600)));
       await tester.tap(find.byKey(const ValueKey('asset-tab-library')));
       await settleFrb(tester);
-      await tester.tap(find.text('Away'));
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.tap(find.text('Away'));
-      await settleFrb(tester);
-      await tester.tap(find.text('Shared'));
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.tap(find.text('Shared'));
-      await settleFrb(tester);
+      for (final name in at) {
+        await tester.tap(find.text(name).first);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(find.text(name).first);
+        await settleFrb(tester);
+      }
       await tester.pumpWidget(const SizedBox());
     }
 
-    await look();
+    await look(['Away', 'Shared']);
     Object? refused;
     await tester.runAsync(() async {
       try {
@@ -379,7 +380,7 @@ void main() {
     expect(await tester.runAsync(knownComputers),
         isNot(contains('host.invalid')));
     await tester.runAsync(() => pickedFiles(paths: [away]));
-    await look();
+    await look(const []);
     expect(touches.away, isNotEmpty);
   }, skip: !engineAvailable || Platform.isWindows);
 
