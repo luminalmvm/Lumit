@@ -631,7 +631,7 @@ class EffectParamRowFrb extends StatelessWidget {
 
   Widget _greyed(Widget child) {
     if (!_off) return child;
-    final why = enabled ? null : offBecause;
+    final why = enabled ? null : offBecause ?? disabledReason;
     final deaf = IgnorePointer(child: child);
     return why == null ? deaf : LumitTooltip(message: why, child: deaf);
   }
