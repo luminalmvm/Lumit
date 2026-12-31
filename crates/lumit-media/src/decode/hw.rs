@@ -691,6 +691,22 @@ mod tests {
     use crate::index::build_frame_index;
     use crate::index::tests_support::fixture_as;
 
+    #[test]
+    fn a_format_switched_off_on_the_card_is_not_opened_there() {
+        let without = |operations| Vulkan {
+            context: AVHWDeviceContext::alloc(ffi::AV_HWDEVICE_TYPE_VULKAN),
+            operations,
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            device: None,
+        };
+        let without_h264 = without(2 | 8);
+        assert!(!without_h264.supports(ffi::AV_CODEC_ID_H264));
+        assert!(!without_h264.supports(ffi::AV_CODEC_ID_AV1));
+        assert!(without_h264.supports(ffi::AV_CODEC_ID_HEVC));
+        assert!(without_h264.supports(ffi::AV_CODEC_ID_VP9));
+        assert!(!without(u32::MAX).supports(ffi::AV_CODEC_ID_PRORES));
+    }
+
     fn on_card(
         ctx: &lumit_gpu::GpuContext,
         yuv: &super::super::planes::YuvFrame,
