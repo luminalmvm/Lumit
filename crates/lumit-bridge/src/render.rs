@@ -11,6 +11,7 @@
 //! Without the `render` feature this module is absent and
 //! [`crate::ffi::lumit_bridge_render_comp_frame`] always returns null.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, PoisonError};
 use uuid::Uuid;
 
@@ -29,7 +30,22 @@ enum Slot {
     ),
 }
 
+impl Slot {
+    fn close(&mut self) {
+        if !matches!(self, Self::Ready(..)) {
+            return;
+        }
+        let left = std::mem::replace(self, Self::Uninit);
+        if cfg!(not(target_arch = "wasm32")) {
+            let _ = std::thread::Builder::new()
+                .name("lumit-stills-close".into())
+                .spawn(move || drop(left));
+        }
+    }
+}
+
 static RENDERER: Mutex<Slot> = Mutex::new(Slot::Uninit);
+static CLOSED: AtomicBool = AtomicBool::new(false);
 static RETURNED: Condvar = Condvar::new();
 
 struct Acquired(Slot);
@@ -53,6 +69,9 @@ impl Drop for Acquired {
     fn drop(&mut self) {
         let mut slot = RENDERER.lock().unwrap_or_else(PoisonError::into_inner);
         std::mem::swap(&mut *slot, &mut self.0);
+        if CLOSED.swap(false, Ordering::Relaxed) {
+            slot.close();
+        }
         drop(slot);
         RETURNED.notify_one();
     }
@@ -199,10 +218,20 @@ pub(crate) fn let_go_if_unused() {
     let Ok(mut slot) = RENDERER.try_lock() else {
         return;
     };
-    if matches!(&*slot, Slot::Ready(_, used) if used.elapsed() >= UNUSED_FOR) {
-        *slot = Slot::Uninit;
+    if !matches!(&*slot, Slot::Ready(_, used) if used.elapsed() >= UNUSED_FOR) {
+        return;
     }
+    slot.close();
 }
+
+pub(crate) fn let_go() {
+    let mut slot = RENDERER.lock().unwrap_or_else(PoisonError::into_inner);
+    if matches!(*slot, Slot::Busy(_)) {
+        CLOSED.store(true, Ordering::Relaxed);
+    }
+    slot.close();
+}
+
 /// One small still of `comp` at `frame`, composited at `scale` — the picture a
 /// project's welcome row carries.
 ///
@@ -623,6 +652,30 @@ mod tests {
         super::let_go_if_unused();
         let held = slot.lock().unwrap_or_else(|e| e.into_inner());
         assert!(!matches!(&*held, super::Slot::Ready(_, at) if at.elapsed() >= super::UNUSED_FOR));
+    }
+
+    #[test]
+    fn a_closed_project_takes_the_renderer_with_it() {
+        let held = |close_while_busy: bool| {
+            let ledger = super::with_ready(|renderer| {
+                if close_while_busy {
+                    super::let_go();
+                }
+                std::sync::Arc::downgrade(renderer.ledger())
+            })?;
+            if !close_while_busy {
+                super::let_go();
+            }
+            let began = web_time::Instant::now();
+            while ledger.strong_count() > 0 && began.elapsed().as_secs() < 20 {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            Some(ledger.strong_count())
+        };
+        for busy in [false, true] {
+            let Some(left) = held(busy) else { return };
+            assert_eq!(left, 0, "closed while busy: {busy}");
+        }
     }
 
     #[test]
