@@ -1,4 +1,5 @@
-import 'package:lumit_flutter/widgets/controls.dart' show lumitModalOpen;
+import 'package:lumit_flutter/widgets/controls.dart'
+    show dismissProjectModals, lumitModalOpen;
 import '../src/rust/api/folder.dart' show FolderReference;
 import 'dart:async';
 import 'dart:io' show Directory, File, exit;
@@ -1486,6 +1487,7 @@ class LumitState extends ChangeNotifier {
     // idempotent, so the open path pays nothing for the repeat.
     final previous = project;
     if (previous != null && previous.internalid != opened.internalid) {
+      dismissProjectModals();
       previous.close();
     }
     // The engine stops sharing a project that is replaced or closed.

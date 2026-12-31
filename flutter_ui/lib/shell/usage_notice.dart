@@ -15,6 +15,7 @@ Future<void> maybeShowUsageNotice(
   if (kIsWeb || workspace.usageNoticeSeen || !workspace.firstRunDone) return;
   await showLumitModal<void>(
     context: context,
+    ofProject: false,
     id: 'usage-notice',
     builder: (close) => _UsageNotice(onClose: () => close(null)),
   );
