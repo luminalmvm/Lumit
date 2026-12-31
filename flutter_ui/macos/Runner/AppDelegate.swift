@@ -26,6 +26,9 @@ class AppDelegate: FlutterAppDelegate {
     if quitQuestionUp { return .terminateCancel }
     quitAnswered = false
     let reply = super.applicationShouldTerminate(sender)
+    if reply == .terminateNow {
+      (mainFlutterWindow as? MainFlutterWindow)?.viewerTextureBridge?.dropPictures()
+    }
     quitQuestionUp = dartAnswersQuits && reply == .terminateCancel && !quitAnswered
     return reply
   }
