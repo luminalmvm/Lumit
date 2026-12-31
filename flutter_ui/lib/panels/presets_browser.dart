@@ -504,19 +504,6 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
           (i) => _item(t, ui, items[i], 0, dragSelection, preview: true));
     }
 
-    void textGroups(List<LibraryPreset> items, String parent, int depth) {
-      final groups = <String,List<LibraryPreset>>{};
-      for (final item in items) {
-        (groups[item.textGroup] ??= []).add(item);
-      }
-      for (final entry in groups.entries) {
-        final key = '$parent:${entry.key}';
-        rows.add(_heading(t, group:key, label:entry.key, open:!_shut.contains(key),
-            count:entry.value.length, depth:depth));
-        if (!_shut.contains(key)) faces(entry.value, depth);
-      }
-    }
-
     if (_scope != 0 || needle.isNotEmpty) {
       faces(shown, 0);
     } else {
@@ -543,11 +530,7 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
             depth: depth,
             library: parent));
         if (!open) return;
-        if (_kind == PresetKind.text && parent.isEmpty) {
-          textGroups(children, key, depth+1);
-        } else {
-          faces(children, depth);
-        }
+        faces(children, depth);
         for (final g in groups.where(
             (g) => _EffectsPresetsPanelFrbState._parentOf(g) == parent)) {
           folder(g, depth + 1);
@@ -604,16 +587,10 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
         final key = 'stock:${kind.name}';
         rows.add(_heading(t,
             group: key,
-            label: kind.title,
+            label: _kind == PresetKind.text ? l10n.presetBuiltIn : kind.title,
             count: stock.length,
             open: !_shut.contains(key)));
-        if (!_shut.contains(key)) {
-          if (_kind == PresetKind.text) {
-            textGroups(stock, key, 1);
-          } else {
-            faces(stock, 0);
-          }
-        }
+        if (!_shut.contains(key)) faces(stock, 0);
       }
     }
     _pruneTiles();

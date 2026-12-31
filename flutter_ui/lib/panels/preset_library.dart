@@ -98,24 +98,6 @@ class LibraryPreset {
       file?.hasAnimators == true ||
       data?['animators'] is String;
 
-  String get textGroup {
-    if (builtIn) {
-      return switch (CaptionStyle.values.byName(data!['caption'] as String)) {
-        CaptionStyle.plain || CaptionStyle.box => l10n.presetTypography,
-        CaptionStyle.reveal ||
-        CaptionStyle.pop ||
-        CaptionStyle.oneWord =>
-          l10n.presetAnimatedStyles,
-        _ => l10n.panelCaptions,
-      };
-    }
-    return switch (data?['style']?['group']) {
-      'typography' => l10n.presetTypography,
-      'animated' => l10n.presetAnimatedStyles,
-      _ => l10n.panelCaptions,
-    };
-  }
-
   String? get textPlacement => data?['style']?['placement'] as String?;
   bool get includesAppearance => builtIn || data?['style']?['look'] != null;
   bool get includesAnimators => builtIn ||
@@ -135,7 +117,6 @@ class LibraryPreset {
       [
         name,
         kind.title,
-        if (isTextStyle) textGroup,
         group,
         if (template != null) ...template!.controls,
         if (kind == PresetKind.expressions) data?['code'] as String? ?? ''

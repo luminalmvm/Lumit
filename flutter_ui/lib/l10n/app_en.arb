@@ -40470,13 +40470,9 @@
   "@presetTextCaptions": {
     "description": "Presets category for complete title and caption styles."
   },
-  "presetTypography": "Typography",
-  "@presetTypography": {
-    "description": "Group of static text styles in Presets."
-  },
-  "presetAnimatedStyles": "Animated styles",
-  "@presetAnimatedStyles": {
-    "description": "Group of text styles with animation in Presets."
+  "presetBuiltIn": "Built-in",
+  "@presetBuiltIn": {
+    "description": "Heading for the text and caption presets that come with Lumit."
   },
   "presetPreviewText": "Preview text",
   "@presetPreviewText": {

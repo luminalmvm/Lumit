@@ -165,12 +165,6 @@ Future<Map<String, dynamic>> encodeTextStyle(
 }) async =>
     {
       if (appearance) 'look': _encodeLook(document),
-      'group': !animators || document.animators.isEmpty
-          ? 'typography'
-          : document.animators.any((a) => [a.selector, ...a.selectors]
-                  .any((s) => s.mode != BridgeSelectorMode.range))
-              ? 'captions'
-              : 'animated',
       if (animators)
         'motion': await textAnimatorsToJson(
             animators: document.animators, from: _origin),
