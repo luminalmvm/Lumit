@@ -6,8 +6,8 @@ use std::sync::{
     mpsc::{sync_channel, SyncSender},
     LazyLock, Mutex,
 };
-use std::time::Instant;
 use uuid::Uuid;
+use web_time::Instant;
 
 struct Event {
     at: u64,

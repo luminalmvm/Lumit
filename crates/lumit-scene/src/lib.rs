@@ -33,6 +33,7 @@ pub mod uv_lines;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod fixtures;
 
+#[allow(clippy::disallowed_methods)]
 pub mod blender;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod vdb;

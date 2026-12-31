@@ -77,7 +77,6 @@ pub(super) fn open(
     subtitles: &captions::Embedded,
     picked: Option<Ahead>,
     tx: &Sender<ExportEvent>,
-    opened: &AtomicBool,
     skip: usize,
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))] renderer: Option<
         &crate::headless::HeadlessRenderer,
@@ -97,7 +96,6 @@ pub(super) fn open(
                 codec: spec.format.audio_codec(spec.audio_depth),
                 channels: spec.audio_layout.channels(),
             });
-            opened.store(true, Ordering::Relaxed);
             let languages = subtitles.languages();
             #[cfg(target_arch = "wasm32")]
             let metadata = spec.metadata.clone();
@@ -141,7 +139,6 @@ pub(super) fn open(
             let (tw, th) = (delivered.0.max(1), delivered.1.max(1));
             let still = matches!(spec.format, ExportFormat::Still(_));
             let path = if still {
-                opened.store(true, Ordering::Relaxed);
                 out_path.with_file_name(format!(".{}.{}", Uuid::now_v7(), format.extension()))
             } else {
                 out_path.to_path_buf()
@@ -179,7 +176,6 @@ pub(super) fn open(
         }
         ExportFormat::Gif => {
             let (tw, th) = (delivered.0.max(1), delivered.1.max(1));
-            opened.store(true, Ordering::Relaxed);
             let encoder = lumit_media::encode::gif::GifEncoder::open(
                 out_path, tw, th, out_num, out_den, spec.gif,
             )
@@ -192,7 +188,6 @@ pub(super) fn open(
         }
         ExportFormat::Webp { lossless } => {
             let (tw, th) = (delivered.0.max(1), delivered.1.max(1));
-            opened.store(true, Ordering::Relaxed);
             let encoder = lumit_media::encode::webp::WebpEncoder::open(
                 out_path, tw, th, out_num, out_den, lossless,
             )

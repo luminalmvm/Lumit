@@ -69,6 +69,12 @@ impl Control {
         }
     }
 
+    fn writes_in(&self, folder: &Folder) {
+        if let Ok(mut state) = self.state.lock() {
+            state.folder = Some(folder.path().to_path_buf());
+        }
+    }
+
     fn update(&self, change: impl FnOnce(&mut Activity)) {
         if let Ok(mut state) = self.state.lock() {
             if state.doc.is_none() {
@@ -410,6 +416,50 @@ impl Pass<'_> {
     }
 }
 
+fn place(path: &Path) -> Result<(&Path, &std::ffi::OsStr), String> {
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    Ok((dir, path.file_name().ok_or("missing export filename")?))
+}
+
+fn check(doc: &Document, comp_id: Uuid, path: &Path, spec: &ExportSpec) -> Result<(), String> {
+    outputs::check(spec)?;
+    for target in own_footage::files(doc, comp_id, path, spec)? {
+        folder::replaceable(&target).map_err(|e| folder::could_not_replace(&target, &e))?;
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn once(
+    doc: &Arc<Document>,
+    comp_id: Uuid,
+    audio: &[AudioJob],
+    path: &Path,
+    spec: &ExportSpec,
+    tx: &Sender<ExportEvent>,
+    cancel: &AtomicBool,
+    control: &Control,
+) -> Result<(), String> {
+    let (dir, name) = place(path)?;
+    check(doc, comp_id, path, spec)?;
+    own_footage::check(doc, comp_id, audio, path, spec)?;
+    folder::clear_left(dir, false);
+    let folder = Folder::beside(dir)?;
+    control.writes_in(&folder);
+    let staged = folder.path().join(name);
+    let stop = || cancel.load(Ordering::Relaxed);
+    captions::write_files(doc, comp_id, &staged, spec, &stop)?;
+    sound_only::write_stems(doc, comp_id, audio, &staged, spec, cancel)?;
+    deliver::run(doc, comp_id, audio, &staged, spec, tx, cancel, None)?;
+    if stop() {
+        return Err("cancelled".into());
+    }
+    folder.deliver(path)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run(
     mut doc: Arc<Document>,
@@ -422,19 +472,8 @@ pub(super) fn run(
     control: &Control,
     left: Option<(Left, FreeSpace)>,
 ) -> Result<(), String> {
-    let dir = path
-        .parent()
-        .filter(|d| !d.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let name = path.file_name().ok_or("missing export filename")?;
-    let check = || {
-        outputs::check(spec)?;
-        for target in own_footage::files(&doc, comp_id, path, spec)? {
-            folder::replaceable(&target).map_err(|e| folder::could_not_replace(&target, &e))?;
-        }
-        Ok::<_, String>(())
-    };
-    if let Err(why) = check() {
+    let (dir, name) = place(path)?;
+    if let Err(why) = check(&doc, comp_id, path, spec) {
         control.leave(left.map(|(left, _)| left), None);
         return Err(why);
     }
@@ -459,9 +498,7 @@ pub(super) fn run(
                 return Err(why);
             }
         };
-        if let Ok(mut state) = control.state.lock() {
-            state.folder = Some(folder.path().to_path_buf());
-        }
+        control.writes_in(&folder);
         let staged = folder.path().join(name);
         let mut pass = Pass {
             control,
@@ -479,9 +516,8 @@ pub(super) fn run(
             written: 0,
         };
         let deliver = || {
-            let mut earlier = super::earlier::Earlier::default();
-            captions::write_files(&doc, comp_id, &staged, spec, &mut earlier, &stop)?;
-            sound_only::write_stems(&doc, comp_id, &audio, &staged, spec, &mut earlier, cancel)?;
+            captions::write_files(&doc, comp_id, &staged, spec, &stop)?;
+            sound_only::write_stems(&doc, comp_id, &audio, &staged, spec, cancel)?;
             let shares = deliver::run(
                 &doc,
                 comp_id,
@@ -490,8 +526,6 @@ pub(super) fn run(
                 spec,
                 tx,
                 cancel,
-                &AtomicBool::new(false),
-                &mut Vec::new(),
                 Some(&mut pass),
             )?;
             if pass.changing() {

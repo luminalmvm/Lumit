@@ -582,8 +582,9 @@ A frame a [plugin](/use/plugins/#when-something-goes-wrong) missed is drawn agai
 plugin still misses it the export fails, naming the plugin.
 
 A video or image sequence that stops partway keeps the frames already written, whether a frame
-could not be drawn, the drive filled up or Lumit closed. Its row says why, and how many are kept.
-**Carry on** goes on from there, and **Show layer** goes to the layer that could not be drawn.
+could not be drawn, the drive filled up or was pulled out, or Lumit closed. Its row says why, and
+how many are kept. **Carry on** goes on from there, once the drive is back if it was pulled out,
+and **Show layer** goes to the layer that could not be drawn.
 Frames after the last keyframe are drawn again. After a full
 drive, **Change folder** carries on in another folder. Carrying on writes a new file beside the
 frames kept, so the drive needs room for the whole file. Without it, the row says how much is
@@ -593,8 +594,8 @@ needed. Frames whose footage has changed since are drawn again.
 hidden folder beside the file, and an earlier export of the same name stays until the new one is done.
 
 A cancelled export removes what it wrote, and so does a failed one that has no frames to
-keep: its file, the frames of a sequence, its caption files and its **Also write** files. An earlier export it was to replace is put back, with
-its frames, stems and captions. That one waits beside the new one, with `.earlier1` on the end of its name, until the export is done.
+keep: its file, the frames of a sequence, its caption files and its **Also write** files. An earlier export it was to replace stays as it was, with
+its frames, stems and captions.
 
 - **Start queue** runs the waiting rows in order. Paused rows stay put. Rows added or
   duplicated during a run wait for the next **Start queue**. A duplicate keeps the
@@ -686,7 +687,7 @@ jobs on this computer separately from the project. Right-click a waiting job
 and choose **Update from current edit** to replace its saved composition with your
 latest edit. Its output path, range and encoding settings stay the same. A video or image sequence
 that was being written when Lumit closed comes back **Stopped**, and **Carry on** goes on from
-the frames kept. A job with no frames kept, such as a GIF or a sound file, comes back paused.
+the frames kept. One whose last frame was already written comes back done. A job with no frames kept, such as a GIF or a sound file, comes back paused.
 Resume it and start the queue to write it from the beginning. Keep the
 original media available. Removing a job removes its saved copy of the edit, leaving
 the project and any finished files alone. A finished job keeps no copy of the edit.
