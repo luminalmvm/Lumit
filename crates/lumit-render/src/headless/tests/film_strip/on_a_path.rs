@@ -359,3 +359,17 @@ fn film_on_a_path_is_the_same_film_at_half_size() {
     let far = spots.map(apart).fold(0.0, f64::max);
     assert!(far < 24.0, "{far}");
 }
+
+#[test]
+fn film_on_a_path_draws_after_an_older_renderer_closes() {
+    let older = HeadlessRenderer::new();
+    let Some(mut s) = Scene::new().map(Scene::on_blue) else {
+        return;
+    };
+    let grey = s.grey.clone();
+    s.doc.comp_mut(s.comp).unwrap().layers = vec![grey.clone()];
+    let doc = Arc::new(s.doc.clone());
+    older.unwrap().render_rgba(&doc, s.comp, 4, 1.0).unwrap();
+    let layer = along(&grey, ACROSS_IT, film(&[SMALL], &[]));
+    assert!(tall(&s.draw(&[&layer], 4), 240).abs_diff(93) <= 3);
+}

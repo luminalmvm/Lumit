@@ -1,6 +1,20 @@
 use crate::GpuError;
 
 #[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn instance() -> wgpu::Instance {
+    static OLDEST_KEPT_OPEN: std::sync::OnceLock<wgpu::Instance> = std::sync::OnceLock::new();
+    let mut desc = wgpu::InstanceDescriptor::from_env_or_default();
+    if cfg!(any(windows, target_os = "linux")) {
+        desc.backends = wgpu::Backends::VULKAN;
+    } else if cfg!(target_os = "macos") {
+        desc.backends = wgpu::Backends::METAL;
+    }
+    let mut first = None;
+    OLDEST_KEPT_OPEN.get_or_init(|| first.insert(wgpu::Instance::new(&desc)).clone());
+    first.unwrap_or_else(|| wgpu::Instance::new(&desc))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn engine_adapter() -> Result<wgpu::Adapter, GpuError> {
     #[cfg(windows)]
     let _opening = opening();
@@ -9,13 +23,7 @@ pub(crate) fn engine_adapter() -> Result<wgpu::Adapter, GpuError> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let power = wgpu::PowerPreference::from_env().unwrap_or(wgpu::PowerPreference::HighPerformance);
-    let mut desc = wgpu::InstanceDescriptor::from_env_or_default();
-    if cfg!(any(windows, target_os = "linux")) {
-        desc.backends = wgpu::Backends::VULKAN;
-    } else if cfg!(target_os = "macos") {
-        desc.backends = wgpu::Backends::METAL;
-    }
-    let instance = wgpu::Instance::new(&desc);
+    let instance = instance();
     #[cfg(windows)]
     let adapter = pick(&instance, power);
     #[cfg(windows)]
