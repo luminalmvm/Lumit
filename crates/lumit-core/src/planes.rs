@@ -117,7 +117,7 @@ fn mapped_span(
         Some(l) => {
             let clocks = clocks_of(fx, comp);
             let (first, last) = match sources::wearing(l, fx.id) {
-                Some(clip) if clocks.groups(l.id).is_empty() => {
+                Some(clip) if has_clip_frames(fx) && clocks.groups(l.id).is_empty() => {
                     let start = CompTime(l.start_offset.0.checked_add(clip.place_start).ok()?);
                     let end = CompTime(l.start_offset.0.checked_add(clip.place_end()).ok()?);
                     let first = first.max(comp.frame_rate.frame_from(start.max(l.in_point)));
