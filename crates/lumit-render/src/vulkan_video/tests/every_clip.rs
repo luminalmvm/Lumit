@@ -132,7 +132,7 @@ fn every_clip_reads_as_it_does_on_the_processor() -> Result<(), Failure> {
             let mut said = format!("{name} {way}: read back from the {on}, wrong {off:?}");
             let mut fault = !off.is_empty();
             let resident = (device.as_ref())
-                .and_then(|d| VulkanVideoDecoder::open(&path, index.clone(), &d.reference()).ok());
+                .and_then(|d| VulkanVideoDecoder::open(&path, index.clone(), d).ok());
             if let Some(mut video) = resident {
                 let mut converter = VulkanColour::default();
                 let colour = ColourEngine::new(&ctx);

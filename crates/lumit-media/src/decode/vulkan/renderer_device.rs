@@ -69,6 +69,14 @@ impl MediaDevice {
             .clone()
     }
 
+    pub(in crate::decode) fn decoder(&self) -> crate::decode::hw::Vulkan {
+        crate::decode::hw::Vulkan {
+            context: self.reference(),
+            operations: self.0.operations,
+            device: Some(self.clone()),
+        }
+    }
+
     pub(crate) fn for_cpu_reader() -> Option<Self> {
         let devices = DEVICES.lock().unwrap_or_else(PoisonError::into_inner);
         devices
@@ -77,33 +85,6 @@ impl MediaDevice {
             .find_map(|(_, weak)| weak.as_ref()?.upgrade())
             .map(Self)
     }
-
-    fn of(context: &AVHWDeviceContext) -> Option<Self> {
-        let devices = DEVICES.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut open = devices
-            .iter()
-            .filter_map(|(_, weak)| weak.as_ref()?.upgrade())
-            .map(Self);
-        open.find(|device| device.reference().data == context.data)
-    }
-}
-
-pub(in crate::decode) fn has_switched_on(
-    context: &AVHWDeviceContext,
-    codec: ffi::AVCodecID,
-) -> bool {
-    MediaDevice::of(context).is_none_or(|device| covers(device.0.operations, codec))
-}
-
-fn covers(operations: u32, codec: ffi::AVCodecID) -> bool {
-    let bit = match codec {
-        ffi::AV_CODEC_ID_H264 => 1,
-        ffi::AV_CODEC_ID_HEVC => 2,
-        ffi::AV_CODEC_ID_AV1 => 4,
-        ffi::AV_CODEC_ID_VP9 => 8,
-        _ => return false,
-    };
-    operations & bit != 0
 }
 
 pub struct Handles<'a> {
@@ -119,6 +100,7 @@ pub struct Handles<'a> {
     pub graphics_family: u32,
     pub decode_family: u32,
     pub decode_operations: u32,
+    pub guard_av1: bool,
     pub encode_family: u32,
     pub encode_operations: u32,
 }
@@ -141,7 +123,8 @@ extern "C" {
         device_count: usize,
         graphics: u32,
         decode: u32,
-        operations: u32,
+        operations: *mut u32,
+        guard_av1: bool,
         encode: u32,
         encode_operations: u32,
         owner: *mut c_void,
@@ -173,6 +156,7 @@ pub unsafe fn attach<T: Send + Sync + 'static>(
     let names = |ext: &[&CStr]| ext.iter().map(|name| name.as_ptr()).collect::<Vec<_>>();
     let instance_ext = names(handles.instance_extensions);
     let device_ext = names(handles.device_extensions);
+    let mut operations = handles.decode_operations;
     let status = unsafe {
         lumit_vk_attach_device(
             device.as_mut_ptr(),
@@ -191,7 +175,8 @@ pub unsafe fn attach<T: Send + Sync + 'static>(
             device_ext.len(),
             handles.graphics_family,
             handles.decode_family,
-            handles.decode_operations,
+            &mut operations,
+            handles.guard_av1,
             handles.encode_family,
             handles.encode_operations,
             Box::into_raw(Box::new(owner)).cast(),
@@ -203,20 +188,5 @@ pub unsafe fn attach<T: Send + Sync + 'static>(
             "initialize FFmpeg on the render device: {status}"
         )));
     }
-    Ok(opening.finish(device, handles.decode_operations))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_format_switched_off_on_the_card_is_not_opened_there() {
-        let without_h264 = 2 | 8;
-        assert!(!covers(without_h264, ffi::AV_CODEC_ID_H264));
-        assert!(!covers(without_h264, ffi::AV_CODEC_ID_AV1));
-        assert!(covers(without_h264, ffi::AV_CODEC_ID_HEVC));
-        assert!(covers(without_h264, ffi::AV_CODEC_ID_VP9));
-        assert!(!covers(u32::MAX, ffi::AV_CODEC_ID_PRORES));
-    }
+    Ok(opening.finish(device, operations))
 }

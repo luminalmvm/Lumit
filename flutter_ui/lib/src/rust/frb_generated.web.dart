@@ -3169,6 +3169,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeVerticalAlign dco_decode_bridge_vertical_align(dynamic raw);
 
   @protected
+  BridgeVideoDecoder dco_decode_bridge_video_decoder(dynamic raw);
+
+  @protected
   BridgeViewerPacing dco_decode_bridge_viewer_pacing(dynamic raw);
 
   @protected
@@ -3870,6 +3873,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeVertex> dco_decode_list_bridge_vertex(dynamic raw);
+
+  @protected
+  List<BridgeVideoDecoder> dco_decode_list_bridge_video_decoder(dynamic raw);
 
   @protected
   List<BridgeWheelBinding> dco_decode_list_bridge_wheel_binding(dynamic raw);
@@ -8148,6 +8154,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeVideoDecoder sse_decode_bridge_video_decoder(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeViewerPacing sse_decode_bridge_viewer_pacing(
       SseDeserializer deserializer);
 
@@ -9013,6 +9023,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeVertex> sse_decode_list_bridge_vertex(
+      SseDeserializer deserializer);
+
+  @protected
+  List<BridgeVideoDecoder> sse_decode_list_bridge_video_decoder(
       SseDeserializer deserializer);
 
   @protected
@@ -13628,6 +13642,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeVerticalAlign self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_video_decoder(
+      BridgeVideoDecoder self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_viewer_pacing(
       BridgeViewerPacing self, SseSerializer serializer);
 
@@ -14513,6 +14531,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_list_bridge_vertex(
       List<BridgeVertex> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_video_decoder(
+      List<BridgeVideoDecoder> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bridge_wheel_binding(
