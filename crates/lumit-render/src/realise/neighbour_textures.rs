@@ -97,7 +97,24 @@ impl super::Realiser<'_> {
     ) -> (TextureSamples, TextureSamples) {
         let mut fields = self.decoded_fields(layer);
         let same = lumit_gpu::same_read::asked();
+        let kept = |raw: &wgpu::Texture| {
+            let make = || self.resident_picture(raw, colour_space, None, true);
+            match self.flow.and_then(|f| f.try_borrow_mut().ok()) {
+                Some(mut kept) => kept.neighbours.resident_picture(
+                    &self.ctx,
+                    self.colour_config,
+                    raw,
+                    colour_space,
+                    make,
+                ),
+                None => make(),
+            }
+        };
+        let plain = self.input_transform(colour_space).is_none();
         let light = |raw: &wgpu::Texture| {
+            if same && plain {
+                return kept(raw);
+            }
             if same || raw.format() == wgpu::TextureFormat::Rgba16Float {
                 return self.engine.linearise_video(&self.ctx, raw, None);
             }
@@ -124,18 +141,7 @@ impl super::Realiser<'_> {
                         );
                     }
                 }
-                let make = || self.resident_picture(raw, colour_space, None, true);
-                let picture = match self.flow.and_then(|f| f.try_borrow_mut().ok()) {
-                    Some(mut kept) => kept.neighbours.resident_picture(
-                        &self.ctx,
-                        self.colour_config,
-                        raw,
-                        colour_space,
-                        make,
-                    ),
-                    None => make(),
-                };
-                (*offset, picture)
+                (*offset, kept(raw))
             })
             .collect();
         (samples, fields)
