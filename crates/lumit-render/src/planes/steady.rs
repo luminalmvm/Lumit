@@ -3,7 +3,7 @@
 //! frame gets a scale and offset that put it back on the frames before it, worked
 //! out in order over the whole run, so it reads the same scrubbed or played.
 
-use super::{expand, runs, FrameRecord, PlaneKind, PlaneRun};
+use super::{expand, runs, FrameRecord, PlaneKind};
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};
 use uuid::Uuid;
@@ -23,10 +23,9 @@ fn fits() -> &'static RwLock<Fits> {
     FITS.get_or_init(Default::default)
 }
 
-pub(super) fn hold(instance: Uuid, run: &PlaneRun) {
-    let fit = fit(&run.records);
+pub(super) fn hold(instance: Uuid, content: u64, fit: Vec<[f32; 2]>) {
     if let Ok(mut held) = fits().write() {
-        held.insert(instance, (run.content, fit));
+        held.insert(instance, (content, fit));
     }
 }
 

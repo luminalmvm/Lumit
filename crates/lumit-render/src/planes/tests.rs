@@ -723,8 +723,7 @@ fn a_retry_cannot_end_the_reading_it_is_waiting_for() {
     let _guard = serially();
     let job = job(4);
     let instance = job.instance;
-    let flag = Arc::new(AtomicBool::new(false));
-    jobs().lock().unwrap().running = Some((instance, flag.clone()));
+    let flag = claim(instance).unwrap();
     let step = Progress::Solving { done: 1, total: 4 };
     report(instance, step.clone());
     cancel(instance);
@@ -734,4 +733,47 @@ fn a_retry_cannot_end_the_reading_it_is_waiting_for() {
     finish(instance, Some(Progress::Cancelled), true);
     assert_eq!(progress(instance), Some(Progress::Cancelled));
     clear();
+}
+
+#[test]
+fn a_late_restore_cannot_replace_an_analysis_or_its_progress() {
+    let _guard = serially();
+    let instance = Uuid::now_v7();
+    let make_run = |frames| {
+        analyse(
+            job(frames),
+            None,
+            &mut Written { reads: 0 },
+            &never(),
+            &|_| {},
+        )
+        .unwrap()
+        .0
+    };
+    let ticket = restore::begin(instance).unwrap();
+    claim(instance).unwrap();
+    let step = Progress::Solving { done: 1, total: 4 };
+    report(instance, step.clone());
+    restore::complete(instance, &ticket, Some(make_run(2)));
+    assert_eq!(progress(instance), Some(step));
+    assert!(analysed(instance).is_none());
+    assert!(restore::begin(instance).is_none());
+    publish(instance, make_run(4));
+    finish(instance, Some(Progress::Done), true);
+    restore::complete(instance, &ticket, Some(make_run(2)));
+    assert_eq!(progress(instance), Some(Progress::Done));
+    assert_eq!(span(instance), Some((0, 3)));
+    forget(&[instance]);
+    let current = restore::begin(instance).unwrap();
+    restore::complete(instance, &current, Some(make_run(4)));
+    assert_eq!(progress(instance), Some(Progress::Restored));
+    assert_eq!(span(instance), Some((0, 3)));
+    let mut warm = job(2);
+    warm.instance = instance;
+    warm.analyse = false;
+    let queued = restore::schedule(vec![warm]).pop().unwrap();
+    forget(&[instance]);
+    restore::complete(instance, &queued.2, Some(make_run(2)));
+    assert!(analysed(instance).is_none());
+    assert_eq!(progress(instance), None);
 }

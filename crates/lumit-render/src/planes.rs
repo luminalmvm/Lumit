@@ -855,6 +855,7 @@ fn runs() -> &'static RwLock<HashMap<Uuid, Arc<PlaneRun>>> {
 
 struct Jobs {
     running: Option<(Uuid, Arc<AtomicBool>)>,
+    warming: HashMap<Uuid, std::sync::Weak<()>>,
     progress: HashMap<Uuid, Progress>,
 }
 
@@ -870,6 +871,7 @@ fn jobs() -> &'static Mutex<Jobs> {
     JOBS.get_or_init(|| {
         Mutex::new(Jobs {
             running: None,
+            warming: HashMap::new(),
             progress: HashMap::new(),
         })
     })
@@ -952,18 +954,24 @@ pub fn progress(instance: Uuid) -> Option<Progress> {
 }
 
 pub fn publish(instance: Uuid, run: PlaneRun) {
-    steady::hold(instance, &run);
+    let fit = steady::fit(&run.records);
+    install(instance, run, fit);
+}
+
+fn install(instance: Uuid, run: PlaneRun, fit: Vec<[f32; 2]>) {
+    steady::hold(instance, run.content, fit);
     if let Ok(mut held) = runs().write() {
         held.insert(instance, Arc::new(run));
     }
 }
 
 pub fn clear() {
-    if let Ok(mut held) = runs().write() {
-        held.clear();
-    }
     if let Ok(mut held) = jobs().lock() {
+        held.warming.clear();
         held.progress.clear();
+        if let Ok(mut runs) = runs().write() {
+            runs.clear();
+        }
     }
 }
 
@@ -972,11 +980,12 @@ pub fn clear() {
 /// shared by every project in the process. The sidecar is untouched, so
 /// reopening reads them straight back.
 pub fn forget(ids: &[Uuid]) {
-    if let Ok(mut held) = runs().write() {
-        held.retain(|id, _| !ids.contains(id));
-    }
     if let Ok(mut held) = jobs().lock() {
+        held.warming.retain(|id, _| !ids.contains(id));
         held.progress.retain(|id, _| !ids.contains(id));
+        if let Ok(mut runs) = runs().write() {
+            runs.retain(|id, _| !ids.contains(id));
+        }
     }
 }
 
@@ -1046,21 +1055,9 @@ pub fn request(mut job: PlaneJob) -> Requested {
         note_refusal(instance, PlaneFailure::Unreadable);
         return Requested::Refused(PlaneFailure::Unreadable);
     }
-    let cancel = Arc::new(AtomicBool::new(false));
-    {
-        let Ok(mut held) = jobs().lock() else {
-            return Requested::Refused(PlaneFailure::Busy);
-        };
-        if let Some((running, _)) = &held.running {
-            if *running != instance {
-                held.progress
-                    .insert(instance, Progress::Failed(PlaneFailure::Busy));
-            }
-            return Requested::Refused(PlaneFailure::Busy);
-        }
-        held.running = Some((instance, Arc::clone(&cancel)));
-        held.progress.insert(instance, Progress::Queued);
-    }
+    let Some(cancel) = claim(instance) else {
+        return Requested::Refused(PlaneFailure::Busy);
+    };
     // Claimed just above, so this job and no other may give it back.
     job.owns_slot = true;
     let spawned = std::thread::Builder::new()
@@ -1072,6 +1069,22 @@ pub fn request(mut job: PlaneJob) -> Requested {
         return Requested::Refused(PlaneFailure::Busy);
     }
     Requested::Started
+}
+
+fn claim(instance: Uuid) -> Option<Arc<AtomicBool>> {
+    let mut held = jobs().lock().ok()?;
+    if let Some((running, _)) = &held.running {
+        if *running != instance {
+            held.progress
+                .insert(instance, Progress::Failed(PlaneFailure::Busy));
+        }
+        return None;
+    }
+    let cancel = Arc::new(AtomicBool::new(false));
+    held.warming.remove(&instance);
+    held.running = Some((instance, Arc::clone(&cancel)));
+    held.progress.insert(instance, Progress::Queued);
+    Some(cancel)
 }
 
 /// Stop `instance`'s analysis. The flag is raised and the run ends **between
@@ -1112,27 +1125,15 @@ fn report(instance: Uuid, step: Progress) {
     }
 }
 
-/// Take the job off the running slot and publish its outcome. `None` **forgets**
-/// the instance: a warm pass that found nothing has nothing to say about it.
-///
-/// Only the job that claimed the slot may give it back, and only it may wipe a
-/// reading. A project reopened part-way through an analysis warms the very
-/// instance being read, out of the same file the ids came from, and a warm pass
-/// answering for it used to hand the running job's slot away and delete its
-/// progress (§9).
 fn finish(instance: Uuid, outcome: Option<Progress>, owns_slot: bool) {
     if let Ok(mut held) = jobs().lock() {
         if owns_slot && held.running.as_ref().is_some_and(|(i, _)| *i == instance) {
             held.running = None;
         }
-        match outcome {
-            Some(step) => {
-                held.progress.insert(instance, step);
-            }
-            None if owns_slot => {
-                held.progress.remove(&instance);
-            }
-            None => {}
+        if let Some(step) = outcome {
+            held.progress.insert(instance, step);
+        } else if owns_slot {
+            held.progress.remove(&instance);
         }
     }
 }
@@ -1143,13 +1144,10 @@ pub(crate) fn run(job: PlaneJob, cancel: &AtomicBool) {
     let key = job.key;
     let dir = cache_dir();
 
-    // A warm pass says nothing at all about an instance that is being read
-    // right now: the run in flight is the newer answer and publishes its own.
-    if !owns_slot
-        && jobs()
-            .lock()
-            .is_ok_and(|held| held.running.as_ref().is_some_and(|(i, _)| *i == instance))
-    {
+    if !job.analyse && !owns_slot {
+        if let Some(ticket) = restore::begin(instance) {
+            restore::read(instance, key, &ticket);
+        }
         return;
     }
 
@@ -1160,21 +1158,16 @@ pub(crate) fn run(job: PlaneJob, cancel: &AtomicBool) {
         .zip(dir.as_deref())
         .and_then(|(key, d)| read_sidecar(d, key))
     {
-        // A whole run answers anybody, and a partial one answers a warm pass.
-        // An **Analyse** over a partial run falls through instead, which is the
-        // resume a cancelled run is owed.
         let satisfied = match job.stop_after {
             Some(s) => hit.plane(s).is_some(),
             None => hit.covers(job.range.unwrap_or((0, i64::MAX))),
         };
-        // A comp answers a warm pass and nobody else: it may have been edited
-        // since the file was written, and Analyse is how it is read again.
         let rendered = key.is_some_and(|k| k.rendered);
         // A folder is filled by Analyse, so a press with one set always goes
         // on to the frames, where the kept ones cost a file check each.
         if !job.analyse || (satisfied && !rendered && job.folder.is_none()) {
             publish(instance, hit);
-            let stage = if owns_slot {
+            let stage = if job.analyse {
                 Progress::Cached
             } else {
                 Progress::Restored
@@ -1189,12 +1182,9 @@ pub(crate) fn run(job: PlaneJob, cancel: &AtomicBool) {
         resume = (!rendered).then_some(hit);
     }
     if !job.analyse {
-        // A warm pass found nothing. That is not a failure and must not look
-        // like one: nobody asked for this shot to be read.
         finish(instance, None, owns_slot);
         return;
     }
-
     // Opened on this thread once the frames are, and dropped at the end of this
     // function, never held between analyses or behind a shared lock (§6.1).
     let mut model = lazy::Lazy::new(job.settings);
@@ -1497,23 +1487,22 @@ pub fn warm_jobs(doc: &Document) -> Vec<PlaneJob> {
 /// warming the second effect of a project would answer `Busy` and simply not
 /// happen. A warm pass is a file read per instance and opens no model at all.
 pub fn warm(jobs: Vec<PlaneJob>) {
+    let jobs = restore::schedule(jobs);
     if jobs.is_empty() {
         return;
     }
     let _ = std::thread::Builder::new()
         .name("lumit-planes-warm".into())
         .spawn(move || {
-            let never = AtomicBool::new(false);
-            for mut job in jobs {
-                job.analyse = false;
-                job.owns_slot = false;
-                run(job, &never);
+            for (instance, key, ticket) in jobs {
+                restore::read(instance, key, &ticket);
             }
         });
 }
 
 pub mod blend;
 mod lazy;
+mod restore;
 pub mod steady;
 
 #[cfg(test)]
