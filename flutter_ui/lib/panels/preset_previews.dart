@@ -679,6 +679,8 @@ class _PresetPreviewState extends State<_PresetPreview> {
                         PresetKind.models => t.surface3,
                         _ => t.viewerSurround,
                       },
+                      borderRadius: BorderRadius.circular(t.tokens.rMd)),
+                  foregroundDecoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(t.tokens.rMd),
                       border: Border.all(
                           color: widget.picked
