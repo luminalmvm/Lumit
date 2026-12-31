@@ -140,6 +140,10 @@ pub(crate) enum Probe {
     /// Not on disk, or present-but-unreadable: render the colour-bars slate,
     /// exactly as export's `item_infos` carries a `Missing` item (docs/07 §3.3).
     Slate,
+    Damaged {
+        width: u32,
+        height: u32,
+    },
 }
 
 /// A reusable, window-free renderer that turns `(Document, comp, frame)` into an
