@@ -109,6 +109,9 @@ impl AudioEngine {
             .load()
             .as_ref()
             .is_some_and(|plan| playhead >= plan.total_frames);
+        if edge.playing && ahead == 0 && !at_end {
+            *ahead_s = (*ahead_s * 2.0).min(MOST_AHEAD_S);
+        }
         // A start, a stop or a seek is heard now, not after what is queued.
         // Running off the end is not a stop: the end is still to be heard.
         if (playing != edge.playing || (playing && playhead != edge.next)) && !at_end {
@@ -120,8 +123,6 @@ impl AudioEngine {
                     .store(playhead.saturating_sub(ahead / slow), Ordering::Relaxed);
             }
             ahead = 0;
-        } else if playing && edge.playing && ahead == 0 && !at_end {
-            *ahead_s = (*ahead_s * 2.0).min(MOST_AHEAD_S);
         }
         let rate = f64::from(self.device_rate);
         let wanted = if playing { *ahead_s } else { STOPPED_AHEAD_S } * rate;

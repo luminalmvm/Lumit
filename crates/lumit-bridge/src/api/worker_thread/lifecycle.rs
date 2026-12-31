@@ -382,6 +382,7 @@ pub(super) fn worker_loop(
         hardware_check: None,
         last_request: web_time::Instant::now(),
         bakes_seen: 0,
+        frames_seen: 0,
         black: None,
         layer_sample: None,
         pending_measure: None,
