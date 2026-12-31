@@ -128,6 +128,7 @@ pub mod puppet;
 pub mod realise;
 pub mod retained;
 pub mod roto;
+pub mod same_read;
 pub mod sent;
 pub mod shader_cache;
 mod sidecar;

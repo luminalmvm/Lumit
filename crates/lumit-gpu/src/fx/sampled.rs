@@ -136,6 +136,7 @@ impl Sampled {
                     _ => Fills::Dst,
                 },
                 pipeline: deferred(move || {
+                    let _asked = crate::same_read::ask(true);
                     let module = device.own_shader(wgpu::ShaderModuleDescriptor {
                         label: Some(name),
                         source: wgpu::ShaderSource::Wgsl(super::at_depth(format, source).into()),

@@ -88,6 +88,7 @@ impl Realiser<'_> {
         }
         let marks = self.nested_marks();
         self.fx_cache.borrow_mut().enter_nested(true);
+        let _afresh = lumit_gpu::same_read::start_afresh();
         let made = self.realise(camera, width, height, background, layers);
         self.fx_cache.borrow_mut().enter_nested(false);
         // Handed to the card now rather than with the rest of the frame: a

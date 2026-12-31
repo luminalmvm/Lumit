@@ -239,6 +239,10 @@ impl EffectDef for LumaFadeDef {
         &<LumaFade as EffectMetadata>::SCHEMA
     }
 
+    fn wants_same_read(&self) -> bool {
+        true
+    }
+
     fn presets(&self) -> &'static [EffectPreset] {
         &[
             EffectPreset {

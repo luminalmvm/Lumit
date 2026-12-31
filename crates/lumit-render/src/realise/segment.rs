@@ -22,6 +22,7 @@ impl Realiser<'_> {
         environment: Option<&lumit_gpu::fx::environment::EnvironmentLight>,
     ) -> wgpu::Texture {
         let (haze, layers) = crate::haze::peel(layers);
+        let _same = lumit_gpu::same_read::ask(layers.iter().any(|l| l.reads.placed));
         let in_space =
             camera.is_some_and(|c| c.dof.is_some()) || capture.is_some() || environment.is_some();
         let whole = capture.is_some() || haze.is_some() || below.is_some();
