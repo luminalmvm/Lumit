@@ -878,6 +878,23 @@ fn particles_walk_again_after_the_card_ran_out() {
     assert_eq!(frame(1), whole);
 }
 
+fn alone(test: &str) -> bool {
+    const ALONE: &str = "LUMIT_PARTICLES_TEST_ALONE";
+    if std::env::var_os(ALONE).is_some() {
+        return true;
+    }
+    let name = format!("headless::tests::particles::{test}");
+    let run = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &name, "--nocapture"])
+        .env(ALONE, "1")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&run.stdout);
+    let passed = run.status.success() && said.contains("1 passed");
+    assert!(passed, "{said}{}", String::from_utf8_lossy(&run.stderr));
+    false
+}
+
 fn with_and_without_trails() -> Vec<lumit_core::model::EffectInstance> {
     let plain = particle_field(64, 64, 400.0, 6.0, 2e3);
     let mut trails = particle_field(64, 64, 400.0, 6.0, 2e3);
@@ -888,6 +905,9 @@ fn with_and_without_trails() -> Vec<lumit_core::model::EffectInstance> {
 
 #[test]
 fn a_closed_project_leaves_no_particles_on_the_card() {
+    if !alone("a_closed_project_leaves_no_particles_on_the_card") {
+        return;
+    }
     let Ok(mut r) = HeadlessRenderer::new() else {
         lumit_gpu::no_adapter();
         return;
@@ -918,17 +938,7 @@ fn a_closed_project_leaves_no_particles_on_the_card() {
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 #[test]
 fn a_closed_renderer_takes_its_particles_with_it() {
-    const ALONE: &str = "LUMIT_CLOSED_RENDERER_TEST";
-    if std::env::var_os(ALONE).is_none() {
-        let name = "headless::tests::particles::a_closed_renderer_takes_its_particles_with_it";
-        let alone = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", name, "--nocapture"])
-            .env(ALONE, "1")
-            .output()
-            .unwrap();
-        let said = String::from_utf8_lossy(&alone.stdout);
-        let passed = alone.status.success() && said.contains("1 passed");
-        assert!(passed, "{said}{}", String::from_utf8_lossy(&alone.stderr));
+    if !alone("a_closed_renderer_takes_its_particles_with_it") {
         return;
     }
     let Ok(_window) = lumit_gpu::desktop_device::DesktopDevice::open(None) else {
