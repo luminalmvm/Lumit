@@ -12743,7 +12743,7 @@
   "@videoDecoderVulkan": {
     "description": "Vulkan Video decoder."
   },
-  "videoDecoderNvdec": "NVIDIA NVDEC",
+  "videoDecoderNvdec": "NVDEC",
   "@videoDecoderNvdec": {
     "description": "NVIDIA hardware video decoder."
   },
