@@ -617,7 +617,7 @@ class UserWorkspace {
 /// disk or a crash part of the way through left no settings at all.
 void writeWhole(File file, String text) {
   _dropAside(file);
-  final next = File('${file.path}.next');
+  final next = _beside(file, 'next');
   next.writeAsStringSync(text, flush: true);
   try {
     next.renameSync(file.path);
@@ -626,6 +626,25 @@ void writeWhole(File file, String text) {
     // straight into it, as it was before, rather than not at all.
     file.writeAsStringSync(text, flush: true);
     next.deleteSync();
+  }
+}
+
+@visibleForTesting
+int besideOwner = kIsWeb ? 0 : pid;
+
+File _beside(File file, String end) => File('${file.path}.$besideOwner.$end');
+
+final _besideName = RegExp(r'\.json\.\d+\.(aside|next)$');
+
+void _sweepBeside(Directory folder) {
+  final old = DateTime.now().subtract(const Duration(days: 1));
+  try {
+    for (final file in folder.listSync().whereType<File>()) {
+      if (!_besideName.hasMatch(file.path)) continue;
+      if (file.lastModifiedSync().isBefore(old)) file.deleteSync();
+    }
+  } on FileSystemException {
+    return;
   }
 }
 
@@ -653,8 +672,8 @@ class _Aside {
   _Aside(this.part);
 }
 
-/// [writeWhole] without the wait. False when a newer [writeWhole] came first.
-Future<bool> writeAside(File file, String text) async {
+/// [writeWhole] without the wait. False if [file] is newer, or not [over].
+Future<bool> writeAside(File file, String text, {String? over}) async {
   final path = file.path;
   final newer = _newer[path];
   bool late() => _newer[path] != newer;
@@ -662,9 +681,10 @@ Future<bool> writeAside(File file, String text) async {
     await before.over.future;
   }
   if (late()) return false;
-  final own = _aside[path] = _Aside(File('$path.aside'));
+  final own = _aside[path] = _Aside(_beside(file, 'aside'));
   try {
     await own.part.writeAsString(text, flush: true);
+    if (over != null && await file.readAsString() != over) return false;
     if (!late()) await own.part.rename(path);
   } on FileSystemException {
     if (!late()) rethrow;
@@ -3122,18 +3142,22 @@ class Workspace extends ChangeNotifier {
     final soon = _sessionSoon;
     try {
       final f = storeFile();
-      Map<String, dynamic>? was;
-      String? there;
-      do {
-        was = _onFile;
-        there = was != null && await f.exists() ? await f.readAsString() : null;
-      } while (!identical(was, _onFile));
-      final mine = _asRead(toJson());
-      final text = _whole(mine, there);
-      _landing = (text: text, mine: mine);
-      if (!await writeAside(f, text)) return;
-      _onFile = mine;
-      if (identical(_sessionSoon, soon)) _sessionSoon = null;
+      for (var tries = 0; tries < 3; tries++) {
+        final was = _onFile;
+        final there =
+            was != null && await f.exists() ? await f.readAsString() : null;
+        if (!identical(was, _onFile)) continue;
+        final mine = _asRead(toJson());
+        final text = _whole(mine, there);
+        _landing = (text: text, mine: mine);
+        if (await writeAside(f, text, over: there)) {
+          _onFile = mine;
+          if (identical(_sessionSoon, soon)) _sessionSoon = null;
+          return;
+        }
+        if (!identical(was, _onFile)) return;
+      }
+      save();
     } catch (_) {
       save();
     } finally {
@@ -3730,6 +3754,7 @@ class Workspace extends ChangeNotifier {
     loadUserWorkspaces();
     _readThemes();
     tickMatchingPreset();
+    _sweepBeside(storeFile().parent);
     try {
       final f = storeFile();
       if (!f.existsSync()) {

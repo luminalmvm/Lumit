@@ -1,8 +1,24 @@
 import 'dart:convert';
 import 'dart:io' hide Platform;
+import 'dart:isolate';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/state/workspace.dart';
+
+Future<int> _otherLumit((String, int) at) => Isolate.run(() async {
+      final (path, owner) = at;
+      besideOwner = owner;
+      var kept = 0;
+      for (var i = 0; i < 60; i++) {
+        final text = jsonEncode({'from': owner, 'body': '$i' * 40000 * owner});
+        try {
+          if (await writeAside(File(path), text)) kept++;
+        } on FileSystemException {
+          continue;
+        }
+      }
+      return kept;
+    });
 
 void main() {
   late Directory folder;
@@ -89,6 +105,55 @@ void main() {
     await w.saveAside();
     expect(recents(), ['One']);
     expect((jsonDecode(store.readAsStringSync()) as Map)['share_usage'], false);
+  });
+
+  test('two Lumits saving at once never leave half a file', () async {
+    writeWhole(store, '{}');
+    var writing = true;
+    final both = Future.wait([
+      _otherLumit((store.path, 1)),
+      _otherLumit((store.path, 3)),
+    ]).whenComplete(() => writing = false);
+    var read = 0;
+    while (writing) {
+      try {
+        jsonDecode(await store.readAsString());
+        read++;
+      } on FileSystemException {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+    }
+    expect((await both).every((kept) => kept > 0), isTrue);
+    expect(read, greaterThan(0));
+    jsonDecode(store.readAsStringSync());
+    expect(files(), ['workspace.json']);
+  });
+
+  test('two windows saving at once keep both changes', () async {
+    Workspace().save();
+    final (one, two) = (Workspace()..load(), Workspace()..load());
+    for (var i = 0; i < 20; i++) {
+      one.paletteRecents
+        ..clear()
+        ..add('$i');
+      two.sessions['p$i'] = SavedSession(frame: i);
+      await Future.wait([one.saveAside(), two.saveAside()]);
+      expect(recents(), contains('$i'));
+      final j = jsonDecode(store.readAsStringSync()) as Map;
+      expect((j['sessions'] as Map).keys, contains('p$i'));
+    }
+  });
+
+  test('what a crash left beside the settings goes a day later', () {
+    final names = ['workspace.json.7.aside', 'workspace.json.7.next'];
+    for (final name in [...names, 'mine.7.aside']) {
+      File('${folder.path}/$name')
+        ..writeAsStringSync('')
+        ..setLastModifiedSync(DateTime.now().subtract(const Duration(days: 2)));
+    }
+    File('${folder.path}/workspace.json.8.aside').writeAsStringSync('');
+    Workspace().load();
+    expect(files(), unorderedEquals(['mine.7.aside', 'workspace.json.8.aside']));
   });
 
   test('a deleted file stays deleted', () async {
