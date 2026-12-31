@@ -185,7 +185,11 @@ mod tests {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let x264 = "keyint=250:scenecut=0:ref=3:weightp=0";
         let encode = "-frames:v 40 -c:v libx264 -bf 0 -pix_fmt yuv420p -x264-params";
-        agrees_with_the_processor("wraps.mp4", encode.split(' ').chain([x264]))
+        agrees_with_the_processor(
+            "wraps.mp4",
+            "testsrc2=s=256x144:r=30",
+            encode.split(' ').chain([x264]),
+        )
     }
 
     #[test]
@@ -204,13 +208,14 @@ mod tests {
         let clear = "4 -vf format=rgba,colorchannelmixer=ar=0.5:aa=0 -pix_fmt yuva444p10le";
         for format in ["2 -pix_fmt yuv422p10le", clear] {
             let encode = format!("-frames:v 8 -c:v prores_ks -profile:v {format}");
-            agrees_with_the_processor("shaders.mov", encode.split(' '))?;
+            agrees_with_the_processor("shaders.mov", "testsrc2=s=256x144:r=30", encode.split(' '))?;
         }
         Ok(())
     }
 
     fn agrees_with_the_processor<'a>(
         name: &str,
+        source: &str,
         encode: impl Iterator<Item = &'a str> + Clone,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let Ok(ctx) = GpuContext::headless() else {
@@ -226,7 +231,6 @@ mod tests {
             eprintln!("skipping: no ffmpeg CLI");
             return Ok(());
         };
-        let source = "testsrc2=s=256x144:r=30";
         let clear = encode.clone().any(|word| word == "yuva444p10le");
         let made = std::process::Command::new(ffmpeg)
             .args(["-v", "error", "-f", "lavfi", "-i", source])
