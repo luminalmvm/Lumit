@@ -3,6 +3,7 @@ import 'dart:io' hide Platform;
 import 'dart:isolate';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/state/platform.dart';
 import 'package:lumit_flutter/state/workspace.dart';
 
 Future<int> _otherLumit((String, int) at) => Isolate.run(() async {
@@ -19,6 +20,16 @@ Future<int> _otherLumit((String, int) at) => Isolate.run(() async {
       }
       return kept;
     });
+
+String Function() _reading((String, int, SendPort) of) => () {
+      final (path, ms, open) = of;
+      final file = File(path).openSync();
+      open.send(null);
+      sleep(Duration(milliseconds: ms));
+      final text = utf8.decode(file.readSync(file.lengthSync()));
+      file.closeSync();
+      return text;
+    };
 
 void main() {
   late Directory folder;
@@ -180,6 +191,98 @@ void main() {
     final w = Workspace()..save();
     w.noteCommandRun('One');
     w.flushSession();
+    expect(recents(), ['One']);
+  });
+
+  Future<Future<String>> readFor(int ms) async {
+    final open = ReceivePort();
+    final read = Isolate.run(_reading((store.path, ms, open.sendPort)));
+    await open.first;
+    return read;
+  }
+
+  test('a save waits for whoever is reading the settings', () async {
+    final w = Workspace()..save();
+    final was = store.readAsStringSync();
+    var read = await readFor(60);
+    w
+      ..paletteRecents.add('One')
+      ..save();
+    expect(await read, was);
+    expect(recents(), ['One']);
+
+    final then = store.readAsStringSync();
+    read = await readFor(60);
+    w.paletteRecents.add('Two');
+    await w.saveAside();
+    expect(await read, then);
+    expect(recents(), ['One', 'Two']);
+    expect(files(), ['workspace.json']);
+  });
+
+  test('a save that is never let through is made at quitting', () async {
+    final w = Workspace()..save();
+    final was = store.readAsStringSync();
+    final read = await readFor(700);
+    w
+      ..paletteRecents.add('One')
+      ..save();
+    expect(store.readAsStringSync(), was);
+    expect(files(), ['workspace.json']);
+    w.flushSession();
+    expect(recents(), ['One']);
+    expect(await read, was);
+    expect(files(), ['workspace.json']);
+  }, skip: Platform.isWindows ? false : 'only Windows refuses');
+
+  test('a save that failed is made at quitting', () {
+    final w = Workspace()..save();
+    final blocked = Directory('${store.path}.$pid.next')..createSync();
+    w
+      ..paletteRecents.add('One')
+      ..save();
+    expect(recents(), isEmpty);
+    blocked.deleteSync();
+    w.flushSession();
+    expect(recents(), ['One']);
+  });
+
+  test('settings that can\'t be read yet are neither reset nor lost', () {
+    (Workspace()..paletteRecents.add('One')).save();
+    final held = store.openSync(mode: FileMode.append)..lockSync();
+    final w = Workspace()..load();
+    expect(w.paletteRecents, isEmpty);
+    held
+      ..unlockSync()
+      ..closeSync();
+    expect(files(), ['workspace.json']);
+    w.save();
+    expect(recents(), ['One']);
+  }, skip: Platform.isWindows ? false : 'only Windows refuses');
+
+  test('settings still being written are read once they are whole', () async {
+    (Workspace()..paletteRecents.add('One')).save();
+    final path = store.path;
+    final text = store.readAsStringSync();
+    store.writeAsStringSync(text.substring(0, 40));
+    final rest = Isolate.run(() {
+      sleep(const Duration(milliseconds: 60));
+      File(path).writeAsStringSync(text);
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    final w = Workspace()..load();
+    expect(w.paletteRecents, ['One']);
+    expect(files(), ['workspace.json']);
+    await rest;
+  }, skip: Platform.isWindows ? false : 'only Windows writes straight in');
+
+  test('damaged settings are kept beside and saved over', () {
+    store.writeAsBytesSync([0xff, 0xfe, 0x7b, 0x22]);
+    final w = Workspace()..load();
+    expect(files(), unorderedEquals(['workspace.json', 'workspace.json.bad']));
+    w
+      ..paletteRecents.add('One')
+      ..save();
     expect(recents(), ['One']);
   });
 }
