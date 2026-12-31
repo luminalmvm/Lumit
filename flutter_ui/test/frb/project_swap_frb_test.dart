@@ -13,9 +13,11 @@
 
 import 'dart:io';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart';
+import 'package:lumit_flutter/state/dock.dart';
 
 import 'frb_test_support.dart';
 
@@ -64,5 +66,45 @@ void main() {
     });
     expect(state.project!.path(), '${dir.path}/other.lum');
     state.project!.close();
+  });
+
+  testWidgets('every panel still draws once its project has closed',
+      (tester) async {
+    tester.view.physicalSize = const Size(1800, 1100);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final threw = <String>[];
+    for (final preset in WorkspacePreset.values) {
+      for (final empty in [true, false]) {
+        final p = freshProject();
+        final project = p.state.project!;
+        if (!empty) {
+          final comp = project.newComposition(name: 'Scene');
+          p.uiState.setSelectedComp(comp);
+          comp.addTextLayer();
+        }
+        await tester.pumpWidget(LumitAppNew(p.state, p.uiState, welcome: false));
+        p.uiState.workspace.applyWorkspacePreset(preset);
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pump();
+
+        if (empty) p.state.newProject();
+        p.state.project!.close();
+        void again(Element e) {
+          e.markNeedsBuild();
+          e.visitChildren(again);
+        }
+
+        tester.binding.rootElement!.visitChildren(again);
+        await tester.pump();
+        for (Object? e; (e = tester.takeException()) != null;) {
+          threw.add('${preset.name} ${empty ? 'empty' : 'with a comp'}: $e');
+        }
+        p.uiState.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 1));
+      }
+    }
+    expect(threw, isEmpty);
   });
 }
