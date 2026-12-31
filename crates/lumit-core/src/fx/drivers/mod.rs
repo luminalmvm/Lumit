@@ -73,6 +73,7 @@ pub mod remap;
 pub mod ring_wave;
 pub mod siceliot;
 pub mod smooth;
+pub mod sound;
 pub mod split;
 pub mod walk;
 pub mod wiggle;
@@ -2820,5 +2821,6 @@ mod tests {
     mod other_times;
     mod refused_expression;
     mod slowing;
+    mod wide_numbers;
     mod wired_seed;
 }

@@ -329,11 +329,7 @@ fn covered(laid: &Laid, x: u32, y: u32) -> (f32, [f32; 3]) {
         let cover = ((half - dist) / laid.edge + 0.5).clamp(0.0, 1.0);
         if cover > best {
             best = cover;
-            colour = [
-                a[0] + (b[0] - a[0]) * t,
-                a[1] + (b[1] - a[1]) * t,
-                a[2] + (b[2] - a[2]) * t,
-            ];
+            colour = mixed(rgb(a), rgb(b), t);
         }
     }
     (best, colour)

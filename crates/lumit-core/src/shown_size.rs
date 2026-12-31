@@ -10,9 +10,9 @@
 //!
 //! **Only where nothing else reads the pixels at their own size.** A layer
 //! with a parent, in 3D, with masks, paint, a puppet, effects, styles or a
-//! driver graph, or inside a precomp whose transformations collapse into the
-//! comp above, answers `None` and decodes as before. So does a scale an
-//! expression drives, since nothing tells how large it gets.
+//! driver graph, inside a precomp whose transformations collapse into the comp
+//! above, or stamped at its own size, answers `None` and decodes as before. So
+//! does a scale an expression drives, since nothing tells how large it gets.
 //!
 //! Both the decode plan and the frame's name in the cache ask this, with the
 //! same document, so the width the pixels are decoded at is the width the name
@@ -24,6 +24,7 @@ use std::collections::HashSet;
 use uuid::Uuid;
 
 use crate::anim::{Animation, Property};
+use crate::fx::builtins::stamps_unplaced;
 use crate::model::{Document, Layer, LayerKind, ProjectItem};
 
 /// The smallest fraction a layer is decoded at, however small it is shown.
@@ -34,7 +35,7 @@ const HEADROOM: f64 = 1.1;
 
 pub struct ShownSize<'a> {
     doc: &'a Document,
-    collapsed: OnceCell<HashSet<Uuid>>,
+    own_size: OnceCell<HashSet<Uuid>>,
 }
 
 impl<'a> ShownSize<'a> {
@@ -42,7 +43,7 @@ impl<'a> ShownSize<'a> {
     pub fn new(doc: &'a Document) -> Self {
         Self {
             doc,
-            collapsed: OnceCell::new(),
+            own_size: OnceCell::new(),
         }
     }
 
@@ -65,8 +66,12 @@ impl<'a> ShownSize<'a> {
         let x = most(&layer.transform.scale_x)?;
         let y = most(&layer.transform.scale_y)?;
         let scale = step(x.max(y) / 100.0 * HEADROOM)?;
-        let collapsed = self.collapsed.get_or_init(|| collapsed(self.doc));
-        (!collapsed.contains(&layer.id)).then_some(scale)
+        let own_size = self.own_size.get_or_init(|| {
+            let mut layers = collapsed(self.doc);
+            layers.extend(stamped(self.doc));
+            layers
+        });
+        (!own_size.contains(&layer.id)).then_some(scale)
     }
 }
 
@@ -88,6 +93,13 @@ pub fn step(scale: f64) -> Option<f32> {
     let halves = (scale.max(SMALLEST).log2() * 2.0).ceil();
     let stepped = (halves / 2.0).exp2();
     (stepped < 1.0).then_some(stepped as f32)
+}
+
+fn stamped(doc: &Document) -> impl Iterator<Item = Uuid> + '_ {
+    doc.all_effects().flat_map(move |e| {
+        let rows = e.params.iter().filter(move |p| stamps_unplaced(e, &p.id));
+        rows.filter_map(move |p| e.layer_ref(&p.id))
+    })
 }
 
 /// The layers of every comp that a collapsed Precomp layer splices into the
@@ -148,7 +160,7 @@ mod tests {
     }
 
     #[test]
-    fn a_layer_in_a_collapsed_comp_decodes_at_its_own_size() {
+    fn a_layer_in_a_collapsed_comp_or_stamped_unplaced_decodes_at_its_own_size() {
         use crate::anim::Property;
         use crate::edits::{base_layer, new_comp_ops, precomp_layer, CompSettings};
         use crate::time::{Duration, FrameRate, Rational};
@@ -190,6 +202,19 @@ mod tests {
 
         assert_eq!(ShownSize::new(&doc).largest_scale(&small), step(0.275));
         doc.comp_mut(outer).unwrap().layers[0].switches.collapse = true;
+        assert_eq!(ShownSize::new(&doc).largest_scale(&small), None);
+        doc.comp_mut(outer).unwrap().layers[0].switches.collapse = false;
+
+        let mut copies = crate::fx::builtins::instantiate("clone_to_points").unwrap();
+        for p in copies.params.iter_mut().filter(|p| p.id == "clone_layer_2") {
+            p.value = crate::model::EffectValue::Layer(Some(small.id));
+        }
+        let mut owner = small.clone();
+        owner.id = Uuid::now_v7();
+        owner.effects = vec![copies];
+        doc.comp_mut(inner).unwrap().layers.push(owner);
+        assert_eq!(ShownSize::new(&doc).largest_scale(&small), step(0.275));
+        crate::fx::builtins::keep_unplaced_copies(&mut doc, |_| true);
         assert_eq!(ShownSize::new(&doc).largest_scale(&small), None);
     }
 }

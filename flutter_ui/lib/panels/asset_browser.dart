@@ -1,5 +1,12 @@
 part of 'project_panel_frb.dart';
 
+Widget _browserWidth(_Browse b, WidgetBuilder build) => LayoutSelector<bool>(
+    select: (box) => b.tree && box.maxWidth >= _treeRoom,
+    builder: (context, beside) {
+      b.nav.beside = beside;
+      return Builder(builder: build);
+    });
+
 Widget _browserPane(
         _Browse b, void Function(String, int) enter, Widget child) =>
     Listener(onPointerDown: (e) {
@@ -69,6 +76,7 @@ typedef _Location = ({
   Set<String> ids,
   String? cursor,
   String? anchor,
+  Map<String, dynamic> look,
   double size,
   bool strips,
   _Sort sort,
@@ -77,17 +85,23 @@ typedef _Location = ({
 
 class _Navigation {
   final Workspace workspace;
+  late Map<String, dynamic> look;
   late bool visible;
   late double width;
-  bool overlay = false;
+  bool overlay = false, beside = false;
   final scroll = ScrollController();
   _Navigation(this.workspace) {
-    final saved = workspace.assetBrowser;
-    visible = saved['navigator'] != false;
-    width = (saved['navigator_width'] as num?)?.toDouble() ?? 178;
+    load();
   }
+  void load() {
+    look = workspace.assetLook;
+    visible = look['navigator'] == true;
+    width = (look['navigator_width'] as num?)?.toDouble() ?? 178;
+    overlay = false;
+  }
+
   void save() {
-    workspace.assetBrowser
+    look
       ..['navigator'] = visible
       ..['navigator_width'] = width;
     workspace.save();
@@ -99,7 +113,7 @@ class _Browse {
   Workspace get workspace => nav.workspace;
   final bool library;
   var contents = GlobalKey<_LibraryContentsState>();
-  final zoom = ValueNotifier<double>(54);
+  final zoom = ValueNotifier<double>(0);
   double get size => zoom.value;
   _Kind? kind;
   bool strips = false;
@@ -122,34 +136,48 @@ class _Browse {
   final external = <String, LibraryAsset>{};
   final locations = <String, _Location>{};
   bool get smart => folder.startsWith('~');
-  bool get flat => smart || tree && folder.isEmpty;
+  bool get flat =>
+      smart || folder.isEmpty && (view == _View.list ? nav.beside : tree);
   String get _key => library ? 'library' : 'project';
 
   _Browse(this.nav, {required this.library}) {
     final saved = workspace.assetBrowser[_key];
     final from = saved is Map ? saved : const {};
+    if (library && from['folder'] is String) folder = from['folder'];
+    if (from['closed'] case final List closed) {
+      shut.addAll(closed.whereType<String>());
+    }
+    load();
+  }
+  void load() {
+    final saved = nav.look[_key];
+    final from = saved is Map ? saved : const {};
     strips = from['strips'] == true || from['view'] == 'strips';
-    zoom.value = ((from['size'] as num?)?.toDouble() ?? 54).clamp(0, 100);
+    zoom.value = ((from['size'] as num?)?.toDouble() ?? 0).clamp(0, 100);
+    focus = null;
     info = from['info'] == true;
     strip = from['selection_strip'] != false;
     byType = strip && (from['selection_by_type'] ?? !info) == true;
     sort = _Sort.values.asNameMap()[from['sort']] ??
         (library ? _Sort.name : _Sort.manual);
     down = from['down'] == true;
-    if (library && from['folder'] is String) folder = from['folder'];
-    if (from['closed'] case final List closed) {
-      shut.addAll(closed.whereType<String>());
-    }
   }
+
+  void _keep() => nav.look[_key] = {
+        'size': size,
+        'strips': strips,
+        'info': info,
+        'sort': sort.name,
+        'down': down,
+        'selection_strip': strip,
+        'selection_by_type': byType,
+      };
+
   void save() {
+    _keep();
+    final shared = workspace.assetBrowser[_key];
     workspace.assetBrowser[_key] = {
-      'size': size,
-      'strips': strips,
-      'info': info,
-      'sort': sort.name,
-      'down': down,
-      'selection_strip': strip,
-      'selection_by_type': byType,
+      if (shared is Map) ...shared,
       'closed': shut.toList(),
       if (library) 'folder': folder,
     };
@@ -166,6 +194,7 @@ class _Browse {
       ids: {...selection},
       cursor: cursor,
       anchor: anchor,
+      look: nav.look,
       size: size,
       strips: strips,
       sort: sort,
@@ -196,11 +225,12 @@ class _Browse {
     anchor = saved?.anchor;
     query = saved?.query ?? '';
     kind = saved?.kind;
-    if (saved != null) {
+    if (saved != null && identical(saved.look, nav.look)) {
       zoom.value = saved.size;
       strips = saved.strips;
       sort = saved.sort;
       down = saved.down;
+      _keep();
     }
     if (scroll != null) _restoreScroll(scroll, this);
   }
@@ -355,11 +385,11 @@ Widget _browserHeader(
   return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(6, 5, 6, 5),
       child: Row(children: [
+        if (showTree) ...[treeButton, const SizedBox(width: 4)],
         if (!kIsWeb) ...[
           owner._switcher(t, width),
           const SizedBox(width: 4),
         ],
-        if (showTree) ...[treeButton, const SizedBox(width: 4)],
         Expanded(child: field),
         if (showStrip)
           _button(t, l10n.assetsStrips, LumitIcons.filmstrips,
@@ -443,7 +473,7 @@ typedef _Place = ({
 
 Widget _besideTree(BuildContext context, _Browse b, double width,
     VoidCallback redraw, Widget Function() places, Widget child) {
-  if (!b.tree || width < _treeRoom) {
+  if (!b.nav.beside) {
     return Stack(fit: StackFit.expand, children: [
       child,
       if (b.nav.overlay) ...[
@@ -493,9 +523,8 @@ Widget _besideTree(BuildContext context, _Browse b, double width,
 const double _treeEdge = 5;
 double _treeWidth(_Browse b, double width) =>
     b.nav.width.clamp(110, math.max(110, width * .5));
-double _besideWidth(_Browse b, double width) => b.tree && width >= _treeRoom
-    ? width - _treeWidth(b, width) - _treeEdge
-    : width;
+double _besideWidth(_Browse b, double width) =>
+    b.nav.beside ? width - _treeWidth(b, width) - _treeEdge : width;
 
 Widget _navigation(
     BuildContext context,

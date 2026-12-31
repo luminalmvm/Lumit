@@ -5,6 +5,7 @@ import json
 import mmap
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -23,17 +24,23 @@ import prebuilt  # noqa: E402
 DEPOT_REVISION = PINS["depot"]
 
 
-def key():
-    """What the shell is built from, so a cached or downloaded one is known to match."""
+def key(library):
+    """What the shell is built from, so a cached or downloaded one is known to match.
+    What only the other system's shell is built from is left out."""
     here = Path(__file__).parent
+    other, prefix = ("linux", "gtk_") if library == LIBRARIES[0] else ("windows", "windows_")
     parts = hashlib.sha256(json.dumps(PINS, sort_keys=True).encode())
     for path in sorted(p for p in here.iterdir() if p.suffix in (".cc", ".h", ".patch") or p.name == "prepare_engine.py"):
-        parts.update(path.name.encode() + b"\0" + path.read_bytes().replace(b"\r\n", b"\n"))
+        if path.name.startswith(prefix):
+            continue
+        files = re.split(rb"(?m)^(?=diff --git )", path.read_bytes().replace(b"\r\n", b"\n"))
+        ours = [file for file in files if not file.startswith(f"diff --git a/engine/src/flutter/shell/platform/{other}/".encode())]
+        parts.update(path.name.encode() + b"\0" + b"".join(ours))
     return parts.hexdigest()[:16]
 
 
 def asset(mode, library=LIBRARY):
-    return f"shell-{key()}-{mode}-{library}"
+    return f"shell-{key(library)}-{mode}-{library}"
 
 
 def checked(path):

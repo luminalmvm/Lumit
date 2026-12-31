@@ -120,6 +120,16 @@ impl CompositionReference {
             .any(lumit_core::extrude::draws_mesh))
     }
 
+    #[frb(sync)]
+    pub fn drawn_models(&self) -> Result<Vec<Uuid>, BridgeError> {
+        let doc = {
+            let proj = self.project()?;
+            let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
+            proj.store.snapshot()
+        };
+        Ok(model_items(&doc, self.id))
+    }
+
     /// The names of the 3D models this comp draws, precomps included, that
     /// can't be read right now. An export leaves them out, or draws the last
     /// version read. Reads any not read yet beside the caller, so never from a
@@ -256,18 +266,21 @@ impl LayerReference {
         let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
         let LayerKind::Model { item, settings } = &layer.kind else {
             use lumit_core::fx::effects::{cloud, smoke};
-            if smoke::on_layer(&layer).is_none() && cloud::on_layer(&layer).is_none() {
-                let particles = lumit_render::sim::phys_box::corners(
-                    &doc,
-                    self.comp_id,
-                    self.layer_id,
-                    self.own_frame(&doc, at_frame),
-                );
+            let frame = self.own_frame(&doc, at_frame);
+            let doc = lumit_render::sim::phys_box::shown(&doc, self.comp_id, self.layer_id, frame);
+            let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
+            let seen = comp.layers.iter().find(|l| l.id == self.layer_id);
+            let layer = seen.ok_or(BridgeError::InvalidLayer)?;
+            if smoke::on_layer(layer).is_none() && cloud::on_layer(layer).is_none() {
+                let particles =
+                    lumit_render::sim::phys_box::corners(&doc, self.comp_id, self.layer_id, frame);
                 if !particles.is_empty() {
                     return Ok(particles);
                 }
-                let corners = lumit_render::extrude::layer_box(self.layer_id)
-                    .or_else(|| lumit_render::extrude::shape_box(&layer));
+                let film = self.film_shape(&doc, frame).map(|film| film.corners());
+                let corners = film
+                    .or_else(|| lumit_render::extrude::layer_box(self.layer_id))
+                    .or_else(|| lumit_render::extrude::shape_box(layer));
                 return Ok(corners
                     .iter()
                     .flatten()
@@ -275,7 +288,7 @@ impl LayerReference {
                     .map(|v| f64::from(*v))
                     .collect());
             }
-            let [w, h, d] = smoke::box_size(&doc, comp, &layer).map(f64::from);
+            let [w, h, d] = smoke::box_size(&doc, comp, layer).map(f64::from);
             return Ok((0..8)
                 .flat_map(|i| {
                     let across = |k: usize, v: f64| if i >> k & 1 == 0 { 0.0 } else { v };
@@ -337,6 +350,9 @@ impl LayerReference {
         };
         let layer = self.item()?;
         let LayerKind::Model { item, settings } = &layer.kind else {
+            if let Some(film) = self.film_shape(&self.snapshot()?, at_frame) {
+                return Ok(film.hit([ox, oy, oz], [dx, dy, dz]));
+            }
             let hit = lumit_render::extrude::hit(
                 self.layer_id,
                 [ox, oy, oz].map(|v| v as f32),
@@ -504,6 +520,10 @@ impl LayerReference {
             let before = list.clone();
             edit(list)?;
             crate::plugin_answers::settle(&before, list);
+            lumit_core::fx::settle::fit(&before, list, &|| {
+                let raster = before.first().map(|e| self.stack_raster(e.id));
+                raster.and_then(Result::ok).unwrap_or((1.0, 1.0))
+            });
             Ok(())
         };
         let op = match home {

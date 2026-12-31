@@ -521,7 +521,7 @@ impl TvSignal {
         if cover[2] <= cover[0] || cover[3] <= cover[1] {
             return None;
         }
-        let reach = size.ceil() as i32 + 1;
+        let reach = (size.ceil() as i32).min(wi.max(hi)) + 1;
         let area = [
             (cover[0] - reach).max(0) as u32,
             (cover[1] - reach).max(0) as u32,

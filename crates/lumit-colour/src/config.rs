@@ -45,7 +45,7 @@ use crate::op::Direction;
 /// of YAML; the ceiling is where a config stops being a config and starts being
 /// a payload. Reading it is what the [`Budget`] below bounds; this bounds
 /// getting it into memory in the first place.
-const CONFIG_FILE_BYTES: u64 = 64 << 20;
+pub const CONFIG_FILE_BYTES: u64 = 64 << 20;
 
 fn tag_name(tag: &Option<Tag>) -> Option<String> {
     tag.as_ref().map(|t| {
@@ -885,7 +885,7 @@ impl Config {
         let text = lumit_ingress::read_to_string_capped(path, CONFIG_FILE_BYTES)?;
         let dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
         let mut config = Self::parse(&dir, &text)?;
-        config.context.read_process_environment();
+        config.context.read_process_environment(&config.dir);
         Ok(config)
     }
 

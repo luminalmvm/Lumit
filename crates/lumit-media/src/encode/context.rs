@@ -1,5 +1,13 @@
 use super::*;
 
+impl VideoCodec {
+    pub fn in_this_build(self) -> bool {
+        encoder_candidates(self).iter().any(|name| {
+            CString::new(*name).is_ok_and(|name| AVCodec::find_encoder_by_name(&name).is_some())
+        })
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn build_video_ctx(
     name: &str,
@@ -20,10 +28,11 @@ pub(super) fn video_context(
     let codec = AVCodec::find_encoder_by_name(&cname)
         .ok_or_else(|| MediaError::Ffmpeg(format!("encoder {name} not in this FFmpeg build")))?;
     let mut ctx = AVCodecContext::new(&codec);
+    let (width, height) = v.coded_size();
     let width =
-        i32::try_from(v.width).map_err(|_| MediaError::Ffmpeg("frame width overflows".into()))?;
+        i32::try_from(width).map_err(|_| MediaError::Ffmpeg("frame width overflows".into()))?;
     let height =
-        i32::try_from(v.height).map_err(|_| MediaError::Ffmpeg("frame height overflows".into()))?;
+        i32::try_from(height).map_err(|_| MediaError::Ffmpeg("frame height overflows".into()))?;
     ctx.set_width(width);
     ctx.set_height(height);
     ctx.set_time_base(AVRational {
@@ -121,6 +130,15 @@ pub(super) fn video_context(
             (*raw).thread_count = 0;
         }
     }
+    if let Some(format) = v.codec.hap_format() {
+        set_private_option(&mut ctx, c"format", format);
+        set_private_option(&mut ctx, c"chunks", v.hap_chunks());
+        // SAFETY: a plain field of a context that is ours and not yet open.
+        #[allow(unsafe_code)]
+        unsafe {
+            (*ctx.as_mut_ptr()).thread_count = 0;
+        }
+    }
     ctx.open(None)?;
     // Some VAAPI drivers can't write the stream header an mp4 needs up
     // front, and many players won't open the file without it.
@@ -146,7 +164,8 @@ pub(super) fn test_encode(name: &str, v: &VideoSettings) -> Result<Option<Vec<u8
         }
     };
     let mut ctx = build_video_ctx(name, v, false)?;
-    let blank = blank_frame(pix_fmt_for(v.codec, name), v.width, v.height)?;
+    let (width, height) = v.coded_size();
+    let blank = blank_frame(pix_fmt_for(v.codec, name), width, height)?;
     for n in 0..16 {
         let mut frame = crate::vaapi::to_device(&mut ctx, blank.clone())?;
         frame.set_pts(n);

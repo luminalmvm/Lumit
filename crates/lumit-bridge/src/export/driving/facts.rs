@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc, OnceLock, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 const FILES_EVERY: Duration = Duration::from_secs(2);
 
@@ -18,6 +19,7 @@ pub(crate) struct Facts {
     pub fps: f64,
     pub frames: u64,
     pub ended: u64,
+    pub project: Uuid,
     #[serde(skip)]
     pub known: bool,
     #[serde(skip)]
@@ -41,6 +43,7 @@ impl Facts {
         };
         let or = |asked: u32, own: u32| if asked == 0 { own } else { asked };
         self.known = true;
+        self.project = doc.id;
         self.width = or(spec.width, scene.width);
         self.height = or(spec.height, scene.height);
         self.fps = if spec.fps > 0.0 {
@@ -55,6 +58,10 @@ impl Facts {
         if alone {
             self.stamp = stamp(doc, comp);
         }
+    }
+
+    fn is_of(&self, doc: &Document) -> bool {
+        self.project.is_nil() || self.project == doc.id
     }
 }
 
@@ -134,7 +141,7 @@ type Stamps = HashMap<Uuid, (Weak<Document>, String)>;
 
 pub(super) fn look() {
     static ASK: OnceLock<mpsc::SyncSender<()>> = OnceLock::new();
-    if cfg!(target_arch = "wasm32") {
+    if cfg!(any(test, target_arch = "wasm32")) {
         return;
     }
     let ask = ASK.get_or_init(|| {
@@ -165,6 +172,10 @@ fn pass(stamps: &mut Stamps, files: bool) {
     if rows.is_empty() {
         return;
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    if files {
+        super::carry::look_again();
+    }
     let open = open_documents();
     for row in &mut rows {
         if let (Some(spec), Some(doc)) = (&row.spec, &row.doc) {
@@ -173,7 +184,8 @@ fn pass(stamps: &mut Stamps, files: bool) {
         if let Some(file) = &row.file {
             row.facts.missing = !file.exists();
         }
-        let current = open.iter().find(|doc| doc.comp(row.comp).is_some());
+        let current =
+            (open.iter()).find(|doc| row.facts.is_of(doc) && doc.comp(row.comp).is_some());
         row.facts.edited = row.alone
             && !row.facts.stamp.is_empty()
             && current.is_some_and(|doc| {
@@ -221,11 +233,7 @@ fn rows(files: bool) -> Vec<Row> {
 }
 
 fn open_documents() -> Vec<Arc<Document>> {
-    let projects: Vec<_> = crate::api::state::PROJECTS
-        .read()
-        .map(|open| open.values().cloned().collect())
-        .unwrap_or_default();
-    projects
+    crate::api::state::lookup::open()
         .iter()
         .filter_map(|project| Some(project.read().ok()?.store.snapshot()))
         .collect()
@@ -256,10 +264,10 @@ fn write_back(rows: Vec<Row>) {
     }
 }
 
-pub(super) fn current(comp: Uuid) -> Option<Arc<Document>> {
+pub(super) fn current(facts: &Facts, comp: Uuid) -> Option<Arc<Document>> {
     open_documents()
         .into_iter()
-        .find(|doc| doc.comp(comp).is_some())
+        .find(|doc| facts.is_of(doc) && doc.comp(comp).is_some())
 }
 
 #[cfg(all(test, feature = "media"))]

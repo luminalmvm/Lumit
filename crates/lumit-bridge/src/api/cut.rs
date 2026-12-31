@@ -145,24 +145,17 @@ struct Held {
 
 /// The clips last copied, and the project they name the items of. Kept here
 /// and not in the document, so it is never saved and outlives a change of
-/// composition. A copy replaces it and closing that project empties it.
-///
-/// ponytail: one slot for the whole process, and a paste into another project
-/// finds nothing. Carrying clips between projects wants their footage items
-/// brought across with them.
-type Clipboard = (Uuid, Vec<Held>, Option<Rational>);
+/// composition and the project it came from. A copy replaces it.
+#[frb(ignore)]
+#[derive(Clone)]
+struct Clipboard {
+    from: std::sync::Arc<lumit_core::model::Document>,
+    name: String,
+    held: Vec<Held>,
+    length: Option<Rational>,
+}
 
 static COPIED: Mutex<Option<Clipboard>> = Mutex::new(None);
-
-/// Empty the copied clips if they came from `project`, which is closing.
-#[frb(ignore)]
-pub(crate) fn forget_copied(project: Uuid) {
-    if let Ok(mut copied) = COPIED.lock() {
-        if copied.as_ref().is_some_and(|(from, _, _)| *from == project) {
-            *copied = None;
-        }
-    }
-}
 
 use commit::Stop;
 use selection::BridgeSelectionEdit;
@@ -193,6 +186,7 @@ struct Edit<'a> {
     of: &'a CompositionReference,
     base: Option<std::sync::Arc<lumit_core::model::Document>>,
     revision: u64,
+    brought: Option<lumit_core::store::commit::PendingEdit>,
     divisions: sequence::ownership::Divisions,
     comp: Composition,
     rows: Vec<Row>,
@@ -759,6 +753,9 @@ impl CompositionReference {
             let held = copy
                 .then(|| edit.held_region(start, end, include))
                 .transpose()?;
+            let copy = held
+                .map(|held| edit.clipboard(held, Some(length)))
+                .transpose()?;
             if remove {
                 let rows = edit
                     .rows
@@ -783,9 +780,8 @@ impl CompositionReference {
                 }
                 edit.commit()?;
             }
-            if let Some(held) = held {
-                let mut copied = COPIED.lock().map_err(|_| BridgeError::WriteFailed)?;
-                *copied = Some((self.project_id(), held, Some(length)));
+            if let Some(copy) = copy {
+                *COPIED.lock().map_err(|_| BridgeError::WriteFailed)? = Some(copy);
             }
             Ok(())
         })
@@ -799,15 +795,8 @@ impl CompositionReference {
         target: Option<LayerReference>,
     ) -> Result<BridgeCutPaste, BridgeError> {
         let mut end_frame = at_frame;
-        let result = cut(self, |edit| {
-            let (held, length) = {
-                let copied = COPIED.lock().map_err(|_| BridgeError::ReadFailed)?;
-                let (_, held, length) = copied
-                    .as_ref()
-                    .filter(|(project, _, _)| *project == self.project_id())
-                    .ok_or(BridgeCutResult::Nothing)?;
-                (held.clone(), *length)
-            };
+        let result = cut(self, |mut edit| {
+            let (held, length) = edit.copied()?;
             edit.insert_clipboard(held, at_frame.max(0), target, length, &mut end_frame)
         })?;
         Ok(BridgeCutPaste { result, end_frame })

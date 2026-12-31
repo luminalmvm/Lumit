@@ -5,8 +5,13 @@
 
 import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:uuid/uuid.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`
+
+bool exportQueueCarryOn({required int id, String? path}) =>
+    BridgeLib.instance.api
+        .crateApiExportSessionExportQueueCarryOn(id: id, path: path);
 
 class BridgeExportActivity {
   final BridgeExportPhase phase;
@@ -59,6 +64,27 @@ class BridgeExportActivity {
           mixing == other.mixing;
 }
 
+class BridgeExportFault {
+  final UuidValue layer;
+  final int frame;
+
+  const BridgeExportFault({
+    required this.layer,
+    required this.frame,
+  });
+
+  @override
+  int get hashCode => layer.hashCode ^ frame.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeExportFault &&
+          runtimeType == other.runtimeType &&
+          layer == other.layer &&
+          frame == other.frame;
+}
+
 enum BridgeExportPhase {
   preparing,
   checking,
@@ -67,4 +93,39 @@ enum BridgeExportPhase {
   exporting,
   finalising,
   ;
+}
+
+class BridgeExportStopped {
+  final int frames;
+  final int total;
+  final bool full;
+  final int needs;
+  final int free;
+
+  const BridgeExportStopped({
+    required this.frames,
+    required this.total,
+    required this.full,
+    required this.needs,
+    required this.free,
+  });
+
+  @override
+  int get hashCode =>
+      frames.hashCode ^
+      total.hashCode ^
+      full.hashCode ^
+      needs.hashCode ^
+      free.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeExportStopped &&
+          runtimeType == other.runtimeType &&
+          frames == other.frames &&
+          total == other.total &&
+          full == other.full &&
+          needs == other.needs &&
+          free == other.free;
 }

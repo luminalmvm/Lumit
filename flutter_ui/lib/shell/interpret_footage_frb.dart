@@ -17,23 +17,12 @@ import '../theme/motion.dart';
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
-import 'comp_settings_frb.dart' show formatRate, parseRate;
+import 'comp_settings_frb.dart' show RateField, formatRate;
 import 'dialog_frame.dart';
 
 const double _width = 480;
 const double _labelColumn = 130;
 const double _well = 80;
-
-const List<(String, int, int)> _rates = [
-  ('23.976', 24000, 1001),
-  ('24', 24, 1),
-  ('25', 25, 1),
-  ('29.97', 30000, 1001),
-  ('30', 30, 1),
-  ('50', 50, 1),
-  ('59.94', 60000, 1001),
-  ('60', 60, 1),
-];
 
 /// The pixel shapes with names, as their exact fractions. Format names, so
 /// they are the same in every language.
@@ -140,7 +129,7 @@ class _InterpretBodyState extends State<_InterpretBody> {
   late BridgeAlphaMode _alpha;
   late List<int> _matte;
   late bool _invert;
-  late final TextEditingController _fps;
+  (int, int)? _rate;
   late final TextEditingController _timecode;
   late BridgeFieldOrder _fields;
   late bool _preserveEdges;
@@ -171,8 +160,7 @@ class _InterpretBodyState extends State<_InterpretBody> {
     _alpha = now.alpha;
     _matte = [now.matteR, now.matteG, now.matteB];
     _invert = now.invertAlpha;
-    _fps = TextEditingController(
-        text: now.fpsNum == 0 ? '' : formatRate(now.fpsNum, now.fpsDen));
+    _rate = now.fpsNum == 0 ? null : (now.fpsNum, now.fpsDen);
     _timecode = TextEditingController(text: now.timecode ?? '');
     _fields = now.fields;
     _preserveEdges = now.preserveEdges;
@@ -185,22 +173,13 @@ class _InterpretBodyState extends State<_InterpretBody> {
     _preserveRgb = now.preserveRgb;
     _pass = now.renderPass;
     _made = interpreted(file: _file, to: _draft());
-    _fps.addListener(_edited);
     _timecode.addListener(_edited);
   }
 
   @override
   void dispose() {
-    _fps.dispose();
     _timecode.dispose();
     super.dispose();
-  }
-
-  (int, int)? get _rate {
-    final now = widget.reading.now;
-    return now.fpsNum != 0 && _fps.text == formatRate(now.fpsNum, now.fpsDen)
-        ? (now.fpsNum, now.fpsDen)
-        : parseRate(_fps.text);
   }
 
   BridgeInterpretation _draft() {
@@ -240,8 +219,7 @@ class _InterpretBodyState extends State<_InterpretBody> {
   }
 
   void _confirm() {
-    // Typed and not a rate: left for the user to put right.
-    if (_fps.text.trim().isNotEmpty && _rate == null) return;
+    takeTyping(context);
     try {
       setInterpretation(items: widget.items, to: _draft());
     } catch (_) {
@@ -476,42 +454,34 @@ class _InterpretBodyState extends State<_InterpretBody> {
       ]);
 
   Widget _rateRow(LumitTheme t) {
-    final own = formatRate(_file.fpsNum, _file.fpsDen);
-    final typed = _fps.text.trim();
+    final own = (_file.fpsNum, _file.fpsDen);
     return Row(
       children: [
-        SizedBox(
-          width: _well,
-          height: dialogControlHeight,
-          child: HouseTextField(
-            key: const ValueKey('interpret-fps'),
-            controller: _fps,
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            fill: t.surface0,
-            textAlign: TextAlign.right,
-            hint: _file.isSequence ? null : own,
-            onSubmitted: (_) => _confirm(),
+        Expanded(
+          child: SizedBox(
+            height: dialogControlHeight,
+            child: RateField(
+              key: const ValueKey('interpret-fps'),
+              rate: _rate ?? own,
+              min: 0.01,
+              max: 999,
+              fill: t.surface0,
+              live: true,
+              word: _file.isSequence
+                  ? null
+                  : ValueChoice.word(
+                      l10n.interpretFileRate,
+                      value: own.$2 == 0 ? 0 : own.$1 / own.$2,
+                      chosen: _rate == null,
+                      onPicked: () => _set(() => _rate = null),
+                    ),
+              onChanged: (rate) => _set(() => _rate = rate),
+              onSubmitted: _confirm,
+            ),
           ),
         ),
         const SizedBox(width: 6),
         Text(l10n.unitFps, style: dialogMono(t)),
-        const Spacer(),
-        dialogDropdown<String>(
-          t,
-          id: 'interpret-fps-presets',
-          value: typed.isEmpty
-              ? l10n.interpretFromFile(own)
-              : (_rates.any((r) => r.$1 == typed) ? typed : l10n.custom),
-          options: [
-            if (!_file.isSequence) l10n.interpretFromFile(own),
-            ..._rates.map((r) => r.$1),
-          ],
-          label: (s) => s,
-          onChanged: (picked) =>
-              _fps.text = _rates.any((r) => r.$1 == picked) ? picked : '',
-          width: 150,
-        ),
       ],
     );
   }
@@ -614,50 +584,34 @@ class _InterpretBodyState extends State<_InterpretBody> {
       if (![(1, 1), ..._shapes.map((s) => (s.$2, s.$3))]
           .any((s) => same(s, fromFile)))
         (
-          l10n.interpretFromFile(_ratio(fromFile)),
+          l10n.interpretFileRate,
           fromFile.$1,
           fromFile.$2
         ),
     ];
-    final current = named.where((s) => same((s.$2, s.$3), _shape)).firstOrNull;
-    return Row(
-      children: [
-        Expanded(
-          child: dialogDropdown<(String, int, int)?>(
-            t,
-            id: 'interpret-shape',
-            value: current,
-            options: [...named, if (current == null) null],
-            label: (s) => s == null
-                ? l10n.custom
-                : (s.$2 == s.$3 ? s.$1 : '${s.$1} (${_ratio((s.$2, s.$3))})'),
-            onChanged: (s) {
-              if (s != null) _set(() => _shape = (s.$2, s.$3));
-            },
-          ),
-        ),
-        const SizedBox(width: 8),
-        SizedBox(
-          width: 64,
-          height: dialogControlHeight,
-          child: DragValueField(
-            key: const ValueKey('interpret-shape-ratio'),
-            value: _shape.$2 == 0 ? 1.0 : _shape.$1 / _shape.$2,
-            min: 0.1,
-            max: 10,
-            speed: 0.01,
-            decimals: 3,
-            fill: t.surface0,
-            onChanged: (v) =>
-                _set(() => _shape = ((v.toDouble() * 1000).round(), 1000)),
-          ),
-        ),
-      ],
+    final ratio = _shape.$2 == 0 ? 1.0 : _shape.$1 / _shape.$2;
+    return SizedBox(
+      height: dialogControlHeight,
+      child: DragValueField(
+        key: const ValueKey('interpret-shape'),
+        name: l10n.interpretPixelShape,
+        value: ratio,
+        min: 0.1,
+        max: 10,
+        speed: 0.01,
+        decimals: 3,
+        fill: t.surface0,
+        reading: (v) => v.toStringAsFixed(2),
+        choices: [
+          for (final (name, num, den) in named) ValueChoice(num / den, label: name),
+        ],
+        onChanged: (v) {
+          if (v != ratio) _set(() => _shape = fractionOf(v));
+        },
+        onSubmitted: _confirm,
+      ),
     );
   }
-
-  String _ratio((int, int) shape) =>
-      shape.$2 == 0 ? '1' : (shape.$1 / shape.$2).toStringAsFixed(2);
 
   Widget _loopRow(LumitTheme t) => Row(
         children: [

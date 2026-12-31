@@ -472,7 +472,7 @@ Script: `lumit.clip.list({ ... })`. MCP tool: `clip_list`.
 
 ## clip.add
 
-Place footage, a solid or a comp on a Sequence layer. Two clips can overlap.
+Place footage, a solid or a comp on a Sequence layer, centred, with footage fitted to the comp. Two clips can overlap.
 
 Script: `lumit.clip.add({ ... })`. MCP tool: `clip_add`.
 

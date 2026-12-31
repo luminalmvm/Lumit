@@ -2,15 +2,9 @@ import 'animation_lane_controls.dart';
 import 'animation_lanes.dart';
 // The rows for what a layer is *made of*, above its Transform.
 //
-// A text layer gets its words, size and fill; a solid gets the asset's colour
-// and size. Which rows appear is decided by asking the layer, so a footage
-// layer simply has none.
-//
-// **The solid row says who else it affects, and means it.** A solid is an asset
-// in the Project panel, not a per-layer setting, so recolouring one recolours
-// every layer drawing it. That is the useful behaviour — one edit repaints every
-// backdrop — but it is a surprise if the row does not say so, which is why it
-// does.
+// A text layer gets its words and size; a solid gets its size, and a solid clip
+// its colour too, for that layer or clip alone. Which rows appear is decided by
+// asking the layer, so a footage layer simply has none.
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
@@ -19,15 +13,13 @@ import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
-import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/retime.dart';
-import 'package:lumit_flutter/src/rust/api/solid.dart';
 import 'package:lumit_flutter/src/rust/api/text_keys.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
-import '../shell/comp_settings_frb.dart' show compRatePresets;
+import '../shell/comp_settings_frb.dart' show RateField;
 import '../state/comp_time.dart';
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
@@ -62,10 +54,10 @@ class SourceRowsFrb extends StatefulWidget {
     this.artwork,
     required this.open,
     required this.onToggle,
-    this.sizeAndFill = true,
+    this.size = true,
   });
 
-  final bool sizeAndFill;
+  final bool size;
 
   @override
   State<SourceRowsFrb> createState() => _SourceRowsFrbState();
@@ -123,8 +115,9 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
     final rows = <Widget>[
       if (info.kind == BridgeLayerKind.precomp) ..._cameraRows(t),
         if (info.textSource case final text? when !info.captionRow) ..._textRows(t, text),
-      if ((info.source, info.solidSource) case (ItemReference_Solid(:final field0), final definition?))
-        ..._solidRows(context, t, field0, definition, widget.onChanged),
+      if (info.solidSource case final definition?)
+        _solidSizeRow(context, t, definition, (next) =>
+            _edit((layer) => layer.setSolidSettings(definition: next, allLayers: false))),
       if (widget.artwork == null) ..._retimeRows(t),
     ];
     if (rows.isEmpty) return const SizedBox.shrink();
@@ -144,7 +137,6 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
       String? body,
       String? expression,
       double? size,
-      BridgeColourRgba? fill,
       // Sentinel-free: the path is a nullable value whose "clear me" is null,
       // so clearing it is asked for by passing `clearPath` rather than by a
       // null nobody can tell from "leave it alone".
@@ -169,7 +161,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           keys: keys ?? document.keys,
           number: number ?? document.number,
           size: size ?? document.size,
-          fill: fill ?? document.fill,
+          fill: document.fill,
           path: clearPath ? null : (path ?? document.path),
           pathOffset: pathOffset ?? document.pathOffset,
           // Carried through untouched: the animators are edited on their own
@@ -230,7 +222,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           onChanged: widget.onChanged,
         ),
       ),
-      if (widget.sizeAndFill)
+      if (widget.size)
       _row(
         t,
         l10n.size,
@@ -244,17 +236,6 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
             decimals: 1,
             onChanged: (v) => write(size: v.toDouble()),
           ),
-        ),
-      ),
-      if (widget.sizeAndFill)
-      _row(
-        t,
-        l10n.toolFill,
-        _sourceSwatch(
-          context, t,
-          keyName: 'src-text-fill',
-          colour: document.fill,
-          onPicked: (c) => write(fill: c),
         ),
       ),
       // **Text on a path**: the words run along one of the layer's own
@@ -436,6 +417,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           ),
         );
     final clock = number.format == BridgeNumberFormat.timecode;
+    final own = context.read<LumitUiState>().model.fpsExact;
     _prefix = _held(_prefix, _prefixFocus, number.prefix);
     _suffix = _held(_suffix, _suffixFocus, number.suffix);
     final playhead = _playhead;
@@ -502,25 +484,26 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         _row(
           t,
           l10n.sourceTextRate,
-          SizedBox(
-            width: choiceCellWidth,
-            child: BareDropdown<(int, int)>(
-              key: const ValueKey('src-number-rate'),
-              value: (number.rateNum, number.rateDen),
-              options: [
-                (0, 0),
-                for (final (_, n, d) in compRatePresets) (n, d),
-              ],
-              label: (r) => r == (0, 0)
-                  ? l10n.sourceTextRateComp
-                  : compRatePresets
-                          .where((p) => (p.$2, p.$3) == r)
-                          .firstOrNull
-                          ?.$1 ??
-                      (r.$1 / r.$2).toStringAsFixed(r.$2 == 1 ? 0 : 3),
-              onChanged: (r) => put(rate: r),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: choiceCellWidth),
+              child: RateField(
+                key: const ValueKey('src-number-rate'),
+                rate: number.rateNum == 0
+                    ? own
+                    : (number.rateNum, number.rateDen),
+                word: ValueChoice.word(
+                  l10n.sourceTextRateComp,
+                  value: own.$1 / own.$2,
+                  chosen: number.rateNum == 0,
+                  onPicked: () => put(rate: (0, 0)),
+                ),
+                onChanged: (r) => put(rate: r),
+              ),
             ),
-          ),
+            const SizedBox(width: 6),
+            Text(l10n.unitFps, style: t.caption.copyWith(color: t.textMuted)),
+          ]),
         ),
       if (!clock)
       _row(
@@ -692,8 +675,8 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
 }
 
 class SolidSourceSection extends StatelessWidget {
-  final SolidReference solid;
-  final BridgeSolidDef definition;
+  final LayerReference layer;
+  final BridgeClip clip;
   final String scope;
   final VoidCallback onChanged;
   final bool open;
@@ -701,8 +684,8 @@ class SolidSourceSection extends StatelessWidget {
 
   const SolidSourceSection({
     super.key,
-    required this.solid,
-    required this.definition,
+    required this.layer,
+    required this.clip,
     required this.scope,
     required this.onChanged,
     required this.open,
@@ -715,7 +698,7 @@ class SolidSourceSection extends StatelessWidget {
         scope: scope,
         open: open,
         onToggle: onToggle,
-        rows: _solidRows(context, ThemeScope.of(context).theme, solid, definition, onChanged),
+        rows: _clipSolidRows(context, layer, clip, onChanged),
       );
 }
 
@@ -736,127 +719,75 @@ Widget clipSourceControl(BuildContext context, CompositionReference comp,
       ),
     );
   }
-  final solid = SolidReference(internalproject: comp.internalproject, internalid: clip.source);
-  final fields = _solidRows(context, ThemeScope.of(context).theme,
-      solid, clip.solid!, onChanged);
-  return fields[field == ClipSourceField.colour ? 0 : 1];
+  return _clipSolidRows(context, layer, clip, onChanged)[
+      field == ClipSourceField.colour ? 0 : 1];
 }
 
-List<Widget> _solidRows(BuildContext context, LumitTheme t, SolidReference solid,
-    BridgeSolidDef definition, VoidCallback onChanged) {
-  void write({BridgeColourRgba? colour, int? width, int? height}) {
-    solid.setDefinition(
-      definition: BridgeSolidDef(
-        name: definition.name,
-        colour: colour ?? definition.colour,
-        width: width ?? definition.width,
-        height: height ?? definition.height,
-      ),
-    );
+BridgeSolidDef _solidWith(BridgeSolidDef d,
+        {BridgeColourRgba? colour, int? width, int? height}) =>
+    BridgeSolidDef(
+        name: d.name,
+        colour: colour ?? d.colour,
+        width: width ?? d.width,
+        height: height ?? d.height);
+
+List<Widget> _clipSolidRows(BuildContext context, LayerReference layer,
+    BridgeClip clip, VoidCallback onChanged) {
+  final t = ThemeScope.of(context).theme;
+  final definition = clip.solid!;
+  void write(BridgeSolidDef next) {
+    layer.setSolidSettings(definition: next, allLayers: false, clip: clip.id);
     onChanged();
   }
 
+  final colour = PickedColour(
+      definition.colour.r, definition.colour.g, definition.colour.b);
   return [
     _sourceRow(
-      context, t,
-      l10n.sourceSolidColour,
-      _sourceSwatch(
-        context, t,
-        keyName: 'src-solid-colour',
-        colour: definition.colour,
-        onPicked: (c) => write(colour: c),
+      context,
+      t,
+      l10n.transformColour,
+      ColourSwatchButton(
+        key: const ValueKey('src-solid-colour'),
+        linear: true,
+        colour: colour.clipped,
+        initial: colour,
+        onPicked: (c) => write(_solidWith(definition,
+            colour: BridgeColourRgba(
+                r: c.r, g: c.g, b: c.b, a: definition.colour.a))),
       ),
     ),
-    _sourceRow(
-      context, t,
-      l10n.sourceSolidSize,
-      Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Flexible(child: SizedBox(
-            width: valueCellWidth,
-            child: DragValueField(
-              key: const ValueKey('src-solid-width'),
-              value: definition.width,
-              min: 1,
-              max: 16384,
-              onChanged: (v) => write(width: v.toInt()),
-            ),
-          )),
-          const SizedBox(width: 6),
-          Flexible(child: SizedBox(
-            width: valueCellWidth,
-            child: DragValueField(
-              key: const ValueKey('src-solid-height'),
-              value: definition.height,
-              min: 1,
-              max: 16384,
-              onChanged: (v) => write(height: v.toInt()),
-            ),
-          )),
-        ],
-      ),
-    ),
+    _solidSizeRow(context, t, definition, write),
   ];
 }
 
-Widget _sourceSwatch(
-  BuildContext context, LumitTheme t, {
-  required String keyName,
-  required BridgeColourRgba colour,
-  required ValueChanged<BridgeColourRgba> onPicked,
-}) {
-  // Kept in linear light, drawn as the Viewer shows it.
-  final exact = PickedColour(colour.r, colour.g, colour.b);
-  final shown = exact.onScreen.clipped;
-  void pick(PickedColour picked) => onPicked(
-      BridgeColourRgba(r: picked.r, g: picked.g, b: picked.b, a: colour.a));
-
-  return SizedBox(
-    width: valueCellWidth,
-    child: Align(
-      alignment: AlignmentDirectional.centerStart,
-      child: GestureDetector(
-        key: ValueKey<String>(keyName),
-        behavior: HitTestBehavior.opaque,
-        onTap: () async {
-          final box = context.findRenderObject();
-          if (box is! RenderBox) return;
-          await showColourPicker(
-            context: context,
-            position: box.localToGlobal(Offset(0, box.size.height + 4)),
-            initial: exact,
-            // A solid's colour is chosen as a display colour, so its
-            // channels read 0–255: the colour as the Viewer shows it.
-            scale: ColourScale.bytes,
-            linear: true,
-            // It applies as it is chosen — there is no cheaper preview of a
-            // solid than the solid itself.
-            onCommit: pick,
-          );
-        },
-        onSecondaryTapUp: (details) => showColourWellMenu(
-          context,
-          details.globalPosition,
-          current: PickedColour(colour.r, colour.g, colour.b),
-          onPicked: pick,
-          linear: true,
+Widget _solidSizeRow(BuildContext context, LumitTheme t,
+    BridgeSolidDef definition, ValueChanged<BridgeSolidDef> write) {
+  Widget side(String key, int value, BridgeSolidDef Function(int) next) =>
+      Flexible(
+          child: SizedBox(
+        width: valueCellWidth,
+        child: DragValueField(
+          key: ValueKey<String>(key),
+          value: value,
+          min: 1,
+          max: 16384,
+          onChanged: (v) => write(next(v.toInt())),
         ),
-        child: HoverMark(
-          swells: true,
-          builder: (_, lit) => Container(
-            width: 28,
-            height: 18,
-            decoration: BoxDecoration(
-              color: shown,
-              borderRadius: BorderRadius.circular(t.m.rSm),
-              border: Border.all(
-                  color:
-                      Color.lerp(t.m.lineStrong, t.m.ink, 0.7 * lit)!),
-            ),
-          ),
-        ),
-      ),
+      ));
+  return _sourceRow(
+    context,
+    t,
+    l10n.sourceSolidSize,
+    Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        side('src-solid-width', definition.width,
+            (v) => _solidWith(definition, width: v)),
+        const SizedBox(width: 6),
+        side('src-solid-height', definition.height,
+            (v) => _solidWith(definition, height: v)),
+      ],
     ),
   );
 }

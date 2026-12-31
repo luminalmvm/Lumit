@@ -200,6 +200,11 @@ impl EffectDef for CustomShaderDef {
     /// resolution.
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         let hash = program_of(cx.inst).map_or(0, |p| p.source_hash);
+        let hash = if crate::fx::shader::switched_off(hash) {
+            0
+        } else {
+            hash
+        };
         push(HASH_HI, Value::Int((hash >> 32) as u32 as i32));
         push(HASH_LO, Value::Int(hash as u32 as i32));
         push(COMP_SCALE, Value::Float(cx.px_scale));
@@ -212,6 +217,11 @@ impl EffectDef for CustomShaderDef {
     fn moves_with_time(&self, inst: &EffectInstance) -> bool {
         program_of(inst).is_some()
     }
+}
+
+#[must_use]
+pub fn switched_off(inst: &EffectInstance) -> bool {
+    program_of(inst).is_some_and(|p| crate::fx::shader::switched_off(p.source_hash))
 }
 
 #[must_use]

@@ -1,0 +1,81 @@
+---
+title: A title in the colours of the shot
+description: Take a palette from a frame, link a title bar to it, then change every colour at once.
+sidebar:
+  order: 11.6
+---
+
+import Shot from "../../../components/Shot.astro";
+
+A [palette](/panels/palettes/) can hold the colours of a frame, and a layer linked to it
+follows it. This makes a name bar in the colours of a clip, then recolours it from another
+shot.
+
+## Take the colours
+
+**1. Find a frame.** In a composition with a clip in it, move the playhead to a frame with
+strong colours.
+
+**2. Open the panel.** Choose **Window ▸ Panels ▸ Palettes**. It opens at the right. Press
+**Project** at its top left.
+
+**3. Take the palette.** Set the number on the panel's bar to 5 and press **From this frame**,
+the button beside it. A palette named after the composition and the time appears, with up to
+five colours.
+
+## Draw the title
+
+**4. Draw a wide bar.** Press `Ctrl+Shift+A` to deselect everything. Press and hold the shape
+button on the [toolbar](/panels/toolbar/), pick **Rectangle** and set **Width** to 0, which
+leaves out the outline. Drag a wide, low box across the bottom of the picture.
+
+**5. Show the colours.** Press **Use colours**, the dropper at the right of the Palettes
+panel's bar. The palette fills the panel.
+
+**6. Link the bar.** With the bar still selected, double-click a dark colour in the panel, one
+short of black. The bar takes the colour, and a chain marks it.
+
+**7. Draw a strip on its end.** Press `Ctrl+Shift+A` again and drag a narrow box over the left
+end of the bar.
+
+**8. Link the strip.** Double-click the same colour. The strip disappears into the bar for now.
+
+**9. Add the name.** Press `Ctrl+T`, click on the bar to the right of the strip and type a
+name. Press `Escape`.
+
+**10. Link the name.** Double-click the lightest colour.
+
+<Shot file="colour-palettes-linked.webp" caption="The bar, the strip and the name linked to a palette of the frame, with the name's colour marked by a chain." eager/>
+
+**11. Shade the strip.** Click the strip's layer in the Timeline, the upper of the two
+rectangles, and press `U`. Its **Fill** shows. Hold the pointer over the name of the row, click
+the **+** after it and choose **Multiply**. The strip turns darker than the bar. Click the arrow
+beside **Multiply** and raise its **Weight** to darken it more.
+
+<Shot file="colour-palettes-shade.webp" caption="The strip's Fill with a Multiply lane under it, open on its Weight." />
+
+## Change them together
+
+**12. Change one colour.** Press **Use colours** again to go back to the list. Click the colour
+the bar is linked to and pick another. The bar and the strip change together, and the strip
+stays the darker of the two.
+
+**13. Take a second palette.** Move the playhead to a frame that looks different. Turn off the
+eye of the bar, the strip and the name, so their own colours stay out of it, and press
+**From this frame**. Turn the three eyes back on.
+
+**14. Put its colours in order.** Drag the second palette's colours into the same order as the
+first's, dark where that one is dark.
+
+**15. Use it.** Press **More** beside the second palette's name and choose **Use for linked
+colours**. The bar, the strip and the name each take the colour in the same place of the
+second palette.
+
+<Shot file="colour-palettes-second.webp" caption="The same three layers after Use for linked colours on a palette from another shot." />
+
+## Related
+
+- [Palettes](/panels/palettes/)
+- [Shade or light a colour](/use/keyframes/#shade-or-light-a-colour)
+- [Shapes](/use/shapes/)
+- [Text](/use/text/)

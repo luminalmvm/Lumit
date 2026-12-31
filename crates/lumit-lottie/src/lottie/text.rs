@@ -114,7 +114,7 @@ pub fn shapes(
     out
 }
 
-fn identity(opacity: Value, at: Value) -> Value {
+pub(super) fn identity(opacity: Value, at: Value) -> Value {
     json!({
         "ty": "tr",
         "a": {"a": 0, "k": [0, 0]},
@@ -136,10 +136,7 @@ fn drawn(
     place: &Place,
 ) -> Vec<Value> {
     let block = TextBlock::of(document, words);
-    let spine = document
-        .path
-        .map(|id| lumit_core::mask::mask_path_at(&c.layer.masks, Some(id), false, lt))
-        .filter(|p| !p.is_empty());
+    let spine = letters::spine(document, c.layer, lt);
     let on_path = spine.is_some();
     if on_path {
         let mask_moves = c

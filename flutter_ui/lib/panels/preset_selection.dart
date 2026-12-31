@@ -170,7 +170,6 @@ extension _PresetManagement on _EffectsPresetsPanelFrbState {
     if (!await askBefore(context, question, l10n.delete) || !mounted) return;
     final ws = ui.workspace;
     final removed = <String, String>{};
-    final styles = <String>{};
     for (final p in items) {
       if (p.path case final path?) {
         try {
@@ -186,8 +185,6 @@ extension _PresetManagement on _EffectsPresetsPanelFrbState {
       } else if (p.kind == PresetKind.expressions) {
         ws.savedExpressions.remove(p.name);
         ws.savedExpressionLanguages.remove(p.name);
-      } else if (p.kind == PresetKind.text) {
-        styles.add(p.name);
       } else {
         continue;
       }
@@ -203,14 +200,8 @@ extension _PresetManagement on _EffectsPresetsPanelFrbState {
     for (final id in gone) {
       ws.presetBrowser.remove('folder:$id');
     }
-    if (styles.isNotEmpty) {
-      ws.setCaptionStyles([
-        for (final s in ws.captionStyles)
-          if (!styles.contains(s['name'])) s
-      ]);
-    } else {
-      ws.settingsChanged();
-    }
+    if (gone.contains(ws.captionSettings['style'])) ws.captionSettings.remove('style');
+    ws.settingsChanged();
     _pruneTiles();
     _finishBatch(ui, items, items.length - removed.length);
   }

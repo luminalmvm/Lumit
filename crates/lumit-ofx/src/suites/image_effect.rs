@@ -136,12 +136,8 @@ unsafe extern "C" fn clip_define(
 /// (docs/12 §2.1 — float RGBA and nothing else).
 fn clip_property_set(name: &str) -> PropertySet {
     let mut set = PropertySet::new();
-    if let Ok(value) = PropValue::string(values::TYPE_CLIP) {
-        set.seed(keys::TYPE, value);
-    }
-    if let Ok(value) = PropValue::string(name) {
-        set.seed(keys::NAME, value);
-    }
+    set.seed_string(keys::TYPE, values::TYPE_CLIP);
+    set.seed_string(keys::NAME, name);
     if let Ok(value) = PropValue::strings(&[values::COMPONENT_RGBA]) {
         set.seed(keys::SUPPORTED_COMPONENTS, value);
     }
@@ -262,22 +258,12 @@ unsafe extern "C" fn clip_get_image(
 
 fn image_property_set(image: &Image, time: OfxTime) -> PropertySet {
     let mut set = PropertySet::new();
-    let seed_string = |set: &mut PropertySet, key: &str, value: &str| {
-        if let Ok(value) = PropValue::string(value) {
-            set.seed(key, value);
-        }
-    };
-    seed_string(&mut set, keys::TYPE, values::TYPE_IMAGE);
-    seed_string(&mut set, keys::PIXEL_DEPTH, values::BIT_DEPTH_FLOAT);
-    seed_string(&mut set, keys::COMPONENTS, values::COMPONENT_RGBA);
-    seed_string(
-        &mut set,
-        keys::PRE_MULTIPLICATION,
-        values::IMAGE_PRE_MULTIPLIED,
-    );
-    seed_string(&mut set, keys::IMAGE_FIELD, values::IMAGE_FIELD_NONE);
-    seed_string(
-        &mut set,
+    set.seed_string(keys::TYPE, values::TYPE_IMAGE);
+    set.seed_string(keys::PIXEL_DEPTH, values::BIT_DEPTH_FLOAT);
+    set.seed_string(keys::COMPONENTS, values::COMPONENT_RGBA);
+    set.seed_string(keys::PRE_MULTIPLICATION, values::IMAGE_PRE_MULTIPLIED);
+    set.seed_string(keys::IMAGE_FIELD, values::IMAGE_FIELD_NONE);
+    set.seed_string(
         keys::IMAGE_UNIQUE_IDENTIFIER,
         &format!("{:#x}@{time}", image.data_pointer() as usize),
     );

@@ -190,12 +190,17 @@ pub(super) fn bridge_clip<'a>(
                 } else {
                     std::borrow::Cow::Borrowed(e)
                 };
-                crate::api::effect::read::instance(
+                let mut info = crate::api::effect::read::instance(
                     &instance,
                     lumit_core::time::Rational::ZERO,
                     false,
                     full,
-                )
+                );
+                if full {
+                    info.derived_params
+                        .extend(crate::api::effect::read::clip_frames(e));
+                }
+                info
             })
             .collect(),
         fx: clip.fx,
@@ -417,7 +422,9 @@ impl LayerReference {
         let (width, height) = self.clip_picture_size(clip)?;
         let mut instance = lumit_core::fx::builtins::instantiate_for_raster(name, width, height)
             .ok_or(BridgeError::UnknownEffectName)?;
+        lumit_core::planes::seed_clip_frames(&mut instance);
         lumit_core::fx::builtins::point_self_layer_params_at(&mut instance, self.layer_id);
+        self.seed_extract_channels(Some(clip), &mut instance);
         Ok(instance)
     }
 }

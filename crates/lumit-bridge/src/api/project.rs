@@ -50,6 +50,7 @@ pub struct BridgeSwatch {
     pub b: f32,
     pub a: f32,
     pub name: String,
+    pub id: Option<Uuid>,
 }
 
 /// How much of the project's footage its `.lum` carries, for the File menu's
@@ -78,6 +79,7 @@ pub struct BridgePackResult {
     /// How many it was asked to carry and does not, because their file could
     /// not be found or read. They stay as they were, referenced by path.
     pub left_out: u32,
+    pub kept: Option<String>,
 }
 
 /// How an unpack ended.
@@ -253,6 +255,7 @@ impl ProjectReference {
             crate::api::state::discard_unsaved_journal(&state);
         }
         drop(removed);
+        crate::render::let_go();
         Ok(())
     }
 
@@ -648,8 +651,6 @@ impl ProjectReference {
         earlier_save: bool,
         source: String,
     ) -> Result<Option<Vec<CompositionReference>>, BridgeError> {
-        use lumit_core::model::ProjectItem;
-        use lumit_core::ops::AutoFolderKind;
         use std::path::{Path, PathBuf};
 
         let file = PathBuf::from(path);
@@ -685,38 +686,7 @@ impl ProjectReference {
                 return Ok(None);
             };
             let mut ops = brought.ops;
-            let mut filed = [
-                (AutoFolderKind::Compositions, Vec::new()),
-                (AutoFolderKind::Solids, Vec::new()),
-            ];
-            let mut footage = Vec::new();
-            for op in &ops {
-                let Op::AddItem { item, .. } = op else {
-                    continue;
-                };
-                if item.is_private_artwork() {
-                    continue;
-                }
-                match &**item {
-                    ProjectItem::Composition(comp) => filed[0].1.push(comp.id),
-                    ProjectItem::Solid(solid) => filed[1].1.push(solid.id),
-                    ProjectItem::Footage(f) => footage.push(PathBuf::from(&f.media.absolute_path)),
-                    ProjectItem::Folder(_) => {}
-                }
-            }
-            for (kind, ids) in filed {
-                if ids.is_empty() {
-                    continue;
-                }
-                let (folder, make) = crate::edits::ensure_auto_folder_ops(&doc, kind);
-                ops.extend(make);
-                let mut children = doc
-                    .folder(folder)
-                    .map(|f| f.children.clone())
-                    .unwrap_or_default();
-                children.extend(ids);
-                ops.push(Op::SetFolderChildren { folder, children });
-            }
+            let footage = crate::arrivals::file(&doc, &mut ops);
             state
                 .store
                 .commit(Op::Batch { ops })
@@ -999,7 +969,12 @@ impl ProjectReference {
             cancelled: false,
             packed: 0,
             left_out: 0,
+            kept: None,
         };
+        if previous.as_ref() == Some(&target) {
+            let kept = crate::claim::keep_other(&target).map_err(|_| BridgeError::WriteFailed)?;
+            result.kept = kept.map(|path| path.to_string_lossy().into_owned());
+        }
         // A project that packs nothing is written exactly as it always was.
         let packed = if !all && doc.packed.is_empty() {
             lumit_project::save(&doc, &target).map_err(|_| BridgeError::WriteFailed)?;
@@ -1049,6 +1024,7 @@ impl ProjectReference {
             Some(packed.packed)
         };
 
+        crate::claim::remember(&target);
         result.path = target.to_string_lossy().into_owned();
         // The file as it was just written: under a new name it is a new file,
         // and one saved with the switch off is no longer vouched for.
@@ -1458,6 +1434,15 @@ impl ProjectReference {
             .store
             .remember_playhead(comp, before, after);
         Ok(())
+    }
+
+    #[frb(sync)]
+    pub fn note_playhead(&self, comp: Uuid, frame: i64) {
+        let Ok(state) = self.state() else { return };
+        let state = state.read();
+        if let Ok(state) = &state {
+            state.store.note_playhead(comp, frame);
+        }
     }
 
     #[frb(sync)]

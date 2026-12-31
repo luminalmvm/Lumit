@@ -255,7 +255,7 @@ impl Clip {
         }
     }
 
-    fn end_speeds(&self) -> Option<(f64, f64)> {
+    pub fn end_speeds(&self) -> Option<(f64, f64)> {
         let speeds = self.span_speeds(false)?;
         Some((*speeds.first()?, *speeds.last()?))
     }

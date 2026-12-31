@@ -1,11 +1,11 @@
 # GitHub cancels a job it finds no machine for within 15 minutes. That happens to
-# the Macs on a busy day, and it fails the run, which also keeps the website from
-# deploying. This starts such a job again, up to five times.
+# the Macs on a busy day, and it fails the run, so the website isn't deployed or
+# the nightly isn't made. This starts such a job again, up to five times.
 name: ci-retry
 
 on:
   workflow_run:
-    workflows: [ci]
+    workflows: [ci, release]
     types: [completed]
 
 permissions:
@@ -22,11 +22,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           API: repos/${{ github.repository }}/actions
           RUN: ${{ github.event.workflow_run.id }}
+          WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
           EVENT: ${{ github.event.workflow_run.event }}
         run: |
           # Starting an old run again would take the place of a newer one.
-          newest=$(gh api --method GET "$API/workflows/ci.yml/runs" -f branch="$BRANCH" \
+          newest=$(gh api --method GET "$API/workflows/$WORKFLOW/runs" -f branch="$BRANCH" \
             -f event="$EVENT" -F per_page=1 --jq '.workflow_runs[0].id')
           if [ "$newest" != "$RUN" ]; then
             echo "Run $newest has replaced this one."

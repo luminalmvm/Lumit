@@ -111,6 +111,10 @@ fn feed_edge(
         _ => None,
     };
     let at = &visit.at;
+    if at.measured {
+        let read = item.into_iter();
+        crate::moved_key::feed_reads(h, doc, read, (at.base, at.t), visited);
+    }
     match item.and_then(|id| doc.item(id)) {
         Some(ProjectItem::Footage(f)) => {
             let shown = stamper
@@ -119,7 +123,7 @@ fn feed_edge(
             let past = shown.is_some_and(|(fps, (_, frame))| (at.t * fps).floor() > frame as f64);
             h.update(&[u8::from(at.t < 0.0), u8::from(past)]);
         }
-        Some(ProjectItem::Composition(nested)) => {
+        Some(ProjectItem::Composition(nested)) if !super::key_memo::seen(visited, &nested.id) => {
             let frame = 1.0 / nested.frame_rate.fps().max(1.0);
             let shown = at.read(Some(nested.duration.0.to_f64()), frame);
             h.update(&[2, u8::from(shown.is_some())]);
@@ -223,6 +227,10 @@ pub(super) fn feed_host(
                 continue;
             }
             let lt = clocks.local_time(l, tau);
+            if host.at.measured {
+                let now = clocks.local_time(l, t);
+                crate::moved_key::feed_layer(h, doc, l, (now, lt), visited);
+            }
             feed_layer(h, doc, comp, l, tau, lt, quality, stamper, visited)?;
             if through {
                 feed_own_moments(h, doc, comp, l, tau, quality, stamper, visited)?;

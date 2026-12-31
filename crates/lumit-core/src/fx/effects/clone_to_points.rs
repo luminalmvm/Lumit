@@ -709,7 +709,7 @@ pub fn smooth_tangent(path: &crate::mask::MaskPolyline, s: f32) -> [f32; 2] {
     if n < 2 {
         return path.tangent_at(s);
     }
-    let s = s.clamp(0.0, path.length());
+    let s = s.clamp(0.0, path.length().max(0.0));
     let e = path
         .arc
         .partition_point(|&a| a <= s)

@@ -16,15 +16,17 @@
 // manifest beside the files and renames the folder into place, so a failure
 // part way through leaves nothing behind.
 //
-// **Nothing here starts on its own.** No catalogue is read at launch, no file
-// is fetched on a timer, and the only network traffic in the whole mechanism is
-// a fetch of that one URL and a download of the files it names, both on a
-// click. Every collaborator is injected, so the widget tests drive the whole
-// sequence with no network and no engine.
+// **Nothing here starts on its own.** No catalogue is read at launch and no
+// file is fetched on a timer. The only network traffic in the whole mechanism
+// is a fetch of that one URL, when the Addons page or the speech models window
+// opens, and a download of the files it names, on a click. The last catalogue is
+// kept to draw at once and with no network, but an install waits for one fetched
+// since the page opened. Every collaborator is injected, for the widget tests.
 //
 // **No English is kept here.** A failure is one of [AddonFailure]; the page
 // turns it into a sentence from the .arb. The service holds state, not copy.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' hide Platform;
 
@@ -45,7 +47,9 @@ const String addonCatalogueUrl =
 
 /// The two kinds of addon (docs/impl/addons.md §2). The runtime is the library
 /// every model needs; a model pack is one model and its licence.
-enum AddonKind { runtime, model }
+enum AddonKind { runtime, model, program }
+
+const blendAddonId = 'blend-import';
 
 enum RuntimeState {
   missing,
@@ -184,7 +188,7 @@ class Addon {
         files?.fold<int>(0, (n, item) => n + AddonService._size(item)) ?? 0;
     return Addon(
       id: id,
-      kind: json['kind'] == 'runtime' ? AddonKind.runtime : AddonKind.model,
+      kind: AddonKind.values.asNameMap()[json['kind']] ?? AddonKind.model,
       name: _text(json['name']),
       version: _text(json['version']),
       summary: _text(json['summary']),
@@ -276,7 +280,40 @@ class AddonService extends ChangeNotifier {
   String? _folder;
   bool _cancelRequested = false;
 
+  Future<void>? _checking;
+  bool _fresh = false;
+  DateTime? _listedOn;
+  AddonFailure? _listFailure;
+
+  final List<String> _waiting = [];
+  final Map<String, AddonFailure> _failed = {};
+  bool _serving = false;
+  String? _current;
+
+  /// The bytes in hand, and those the same press fetches either side of them.
+  int _part = 0;
+  int _before = 0;
+  int _after = 0;
+
   List<Addon> get entries => _entries;
+
+  bool get fresh => _fresh;
+
+  bool get checking => _checking != null;
+
+  AddonFailure? get listFailure => _listFailure;
+
+  DateTime? get listedOn => _listedOn;
+
+  bool isWaiting(String id) => _waiting.contains(id);
+
+  bool isComing(String id) => _current == id || _working == id;
+
+  AddonFailure? failureOf(String id) => _failed[id];
+
+  int get fetched => _before + (_fraction * _part).round();
+
+  int get toFetch => _before + _part + _after;
 
   /// What the engine found in the addons folder, as of the last [refresh].
   List<Addon> get installed => _installed;
@@ -300,8 +337,9 @@ class AddonService extends ChangeNotifier {
   /// than on demand, because the page must not cross the bridge to draw itself.
   String? get folder => _folder;
 
-  bool get busy =>
-      _stage == AddonStage.checking ||
+  bool get busy => _stage == AddonStage.checking || installing;
+
+  bool get installing =>
       _stage == AddonStage.downloading ||
       _stage == AddonStage.verifying ||
       _stage == AddonStage.installing;
@@ -385,7 +423,7 @@ class AddonService extends ChangeNotifier {
 
   Future<void> setCuda(bool enabled) async {
     final entry = runtimeInstalled;
-    if (busy ||
+    if (installing ||
         runtimeInUse ||
         entry == null ||
         entry.manifest == null ||
@@ -408,23 +446,26 @@ class AddonService extends ChangeNotifier {
   List<Addon> get packs =>
       [for (final a in _installed) if (a.kind != AddonKind.runtime) a];
 
-  /// The model packs the catalogue offers that are worth a button: not
-  /// installed, installed at another version, which the row reads as Update,
-  /// or installed with its files gone, because installing it again is the one
-  /// thing that mends that.
-  ///
-  /// None when this machine has no runtime and the catalogue has none for it,
-  /// as on an Intel Mac, since a pack could only ever read Needs runtime.
-  List<Addon> get available =>
-      !hasRuntime && runtimeOffered == null
-          ? const []
-          : [
-              for (final e in _entries)
-                if (e.kind != AddonKind.runtime && _worthOffering(e)) e
-            ];
+  /// What the catalogue offers, and what is installed that it does not list.
+  /// Nothing is offered when this machine has no runtime and the catalogue has
+  /// none for it, as on an Intel Mac.
+  List<Addon> get listed => [
+        for (final e in _entries)
+          if (e.kind != AddonKind.runtime &&
+              (canRun(e) || installedById(e.id) != null))
+            e,
+        for (final pack in packs)
+          if (!_entries.any((e) => e.id == pack.id)) pack,
+      ];
 
-  bool _worthOffering(Addon offer) {
-    final here = installedById(offer.id);
+  bool runsAlone(Addon offer) => offer.kind == AddonKind.program || hasRuntime;
+
+  bool canRun(Addon offer) => runsAlone(offer) || runtimeOffered != null;
+
+  bool offers(String id) {
+    final offer = _firstOrNull(_entries.where((e) => e.id == id));
+    if (offer == null || !canRun(offer)) return false;
+    final here = installedById(id);
     return here == null || here.version != offer.version || here.broken;
   }
 
@@ -466,34 +507,163 @@ class AddonService extends ChangeNotifier {
     }
   }
 
-  /// Fetch the catalogue and hold what it offers this machine.
-  Future<void> check() async {
-    if (busy) return;
-    _stage = AddonStage.checking;
-    _failure = null;
+  File? get _kept {
+    final root = _folder ?? _folderOf();
+    return root == null
+        ? null
+        : File('$root${Platform.pathSeparator}.catalogue.json');
+  }
+
+  void recall() {
+    _fresh = false;
+    if (_entries.isNotEmpty) return;
+    try {
+      final kept = _kept;
+      if (kept == null || !kept.existsSync()) return;
+      final found = parseCatalogue(kept.readAsStringSync(),
+          platformKey: platformKey, accepts: _accepts);
+      if (found == null) return;
+      _entries = found;
+      _listedOn = kept.lastModifiedSync();
+      notifyListeners();
+    } catch (_) {
+    }
+  }
+
+  void _keep(String text) {
+    final kept = _kept;
+    if (kept == null) return;
+    try {
+      kept.parent.createSync(recursive: true);
+      File('${kept.path}.new')
+        ..writeAsStringSync(text)
+        ..renameSync(kept.path);
+    } catch (_) {
+    }
+  }
+
+  void open() {
+    refresh();
+    recall();
+    unawaited(check());
+  }
+
+  Future<void> check() =>
+      _checking ??= _check().whenComplete(() {
+        _checking = null;
+        notifyListeners();
+      });
+
+  Future<void> _check() async {
+    _listFailure = null;
+    // An install in hand, or one begun meanwhile, keeps the stage.
+    if (!installing) {
+      _stage = AddonStage.checking;
+      _failure = null;
+    }
     notifyListeners();
 
-    List<Addon>? found;
+    void gone(AddonFailure why) {
+      _listFailure = why;
+      if (_stage == AddonStage.checking) _fail(why);
+    }
+
+    final String text;
     try {
-      found = parseCatalogue(await _fetch(Uri.parse(addonCatalogueUrl)),
-          platformKey: platformKey, accepts: _accepts);
+      text = await _fetch(Uri.parse(addonCatalogueUrl));
     } catch (_) {
-      _fail(AddonFailure.network);
-      return;
+      return gone(AddonFailure.network);
     }
-    if (found == null) {
-      _fail(AddonFailure.catalogue);
-      return;
-    }
+    final found =
+        parseCatalogue(text, platformKey: platformKey, accepts: _accepts);
+    if (found == null) return gone(AddonFailure.catalogue);
     _entries = found;
-    _stage = AddonStage.idle;
+    _fresh = true;
+    _listedOn = DateTime.now();
+    _keep(text);
+    if (_stage == AddonStage.checking) _stage = AddonStage.idle;
     refresh();
   }
 
+  Future<void> queue(String id) async {
+    if (isWaiting(id) || isComing(id)) return;
+    _failed.remove(id);
+    _waiting.add(id);
+    notifyListeners();
+    if (_serving) return;
+    _serving = true;
+    try {
+      while (_waiting.isNotEmpty) {
+        if (installing) {
+          await _settled();
+        } else if (!_fresh) {
+          await check();
+          if (_fresh) continue;
+          for (final id in _waiting) {
+            _failed[id] = _listFailure ?? AddonFailure.network;
+          }
+          _waiting.clear();
+        } else {
+          await _serve(_waiting.removeAt(0));
+        }
+        notifyListeners();
+      }
+    } finally {
+      _serving = false;
+    }
+  }
+
+  Future<void> _serve(String id) async {
+    _current = id;
+    try {
+      await install(id);
+    } catch (_) {
+      _fail(AddonFailure.refused);
+    } finally {
+      _current = null;
+      _before = _after = 0;
+    }
+    if (_stage == AddonStage.failed) {
+      _failed[id] = _failure ?? AddonFailure.refused;
+    }
+  }
+
+  Future<void> _settled() async {
+    final over = Completer<void>();
+    void look() {
+      if (!installing && !over.isCompleted) over.complete();
+    }
+
+    addListener(look);
+    await over.future;
+    removeListener(look);
+  }
+
+  void stop(String id) {
+    if (_waiting.remove(id)) {
+      notifyListeners();
+    } else if (isComing(id)) {
+      cancel();
+    }
+  }
+
   Future<void> install(String id) async {
-    if (busy) {
+    if (installing) {
       _refuse(AddonFailure.busy);
       return;
+    }
+    if (!_fresh) {
+      _cancelRequested = false;
+      await check();
+      if (!_fresh) return;
+      if (installing) {
+        _refuse(AddonFailure.busy);
+        return;
+      }
+      if (_cancelRequested) {
+        _idle();
+        return;
+      }
     }
     final entry = _firstOrNull(_entries.where((a) => a.id == id));
     final manifest = _installManifest(entry);
@@ -509,10 +679,15 @@ class AddonService extends ChangeNotifier {
     if (entry.kind == AddonKind.model &&
         !hasRuntime &&
         runtimeOffered != null) {
+      final first = runtimeDownload;
+      _after = _whole(downloads);
       await install(runtimeOffered!.id);
+      _after = 0;
       if (!hasRuntime || _stage != AddonStage.done) return;
+      _before = first;
     }
     await _fetchAndInstall(entry, manifest, downloads);
+    _before = 0;
   }
 
   /// Install a pack that is not in the catalogue, from an `addon.json` the user
@@ -523,7 +698,7 @@ class AddonService extends ChangeNotifier {
   /// the digest and length it actually has, so the same copy and the same
   /// checks happen as for a catalogue install.
   Future<void> installFromFile(String path) async {
-    if (busy) {
+    if (installing) {
       _refuse(AddonFailure.busy);
       return;
     }
@@ -539,7 +714,13 @@ class AddonService extends ChangeNotifier {
       _fail(AddonFailure.manifest);
       return;
     }
-    final names = packFileNames(manifest, platformKey);
+    final List<String> names;
+    try {
+      names = packFileNames(manifest, platformKey);
+    } catch (_) {
+      _fail(AddonFailure.manifest);
+      return;
+    }
     if (names.isEmpty) {
       _fail(AddonFailure.unsupported);
       return;
@@ -561,6 +742,19 @@ class AddonService extends ChangeNotifier {
 
     final downloads = <Map<String, dynamic>>[];
     try {
+      if (entry.kind == AddonKind.program) {
+        final download = downloadsFor(manifest, platformKey)!.single;
+        final problem = await verifySha256(beside.single,
+            sha256: download['sha256'] as String, size: _size(download));
+        if (problem != null) {
+          _fail(problem == verifyChecksum
+              ? AddonFailure.checksum
+              : AddonFailure.incomplete);
+          return;
+        }
+        await _handOver(manifest, [beside.single.path], discard: const []);
+        return;
+      }
       for (var i = 0; i < beside.length; i++) {
         final digest = await crypto.sha256.bind(beside[i].openRead()).first;
         downloads.add(<String, dynamic>{
@@ -595,32 +789,39 @@ class AddonService extends ChangeNotifier {
   /// Delete an installed addon. The engine removes the folder; the row goes
   /// with the re-read that follows.
   void remove(String id) {
-    if (busy) {
+    if (!canRemove(id)) {
       _refuse(AddonFailure.busy);
       return;
     }
+    _failure = null;
     try {
       _remove(id);
+      _failed.remove(id);
+      if (!busy) _stage = AddonStage.idle;
     } catch (_) {
-      _fail(AddonFailure.removeRefused);
-      return;
+      installing
+          ? _refuse(AddonFailure.removeRefused)
+          : _fail(AddonFailure.removeRefused);
     }
-    _failure = null;
-    _stage = AddonStage.idle;
     refresh();
   }
+
+  /// Not the one being installed, nor the runtime under an install.
+  bool canRemove(String id) =>
+      !isComing(id) &&
+      (!installing ||
+          _stage != AddonStage.installing && id != runtimeInstalled?.id);
 
   /// Abandon the download in flight. It stops between chunks and the partial
   /// file goes; the offer stands, because nothing about the addon has changed.
   void cancel() {
-    if (_stage != AddonStage.downloading && _stage != AddonStage.verifying) {
-      return;
-    }
+    if (_stage == AddonStage.installing) return;
     _cancelRequested = true;
   }
 
-  Future<bool> hasRoom(int bytes) async =>
-      bytes <= (await _space?.call() ?? bytes);
+  Future<int?> space() async => _space?.call();
+
+  Future<bool> hasRoom(int bytes) async => bytes <= (await space() ?? bytes);
 
   /// ENOSPC, and Windows' two names for it.
   static bool _diskFull(Object e) =>
@@ -651,7 +852,7 @@ class AddonService extends ChangeNotifier {
     final files = <File>[];
     try {
       await folder.create(recursive: true);
-      final whole = downloads.fold<int>(0, (sum, d) => sum + _size(d));
+      final whole = _part = _whole(downloads);
       var here = 0;
       for (var i = 0; i < downloads.length; i++) {
         final started = File('${folder.path}$sep$i');
@@ -659,7 +860,9 @@ class AddonService extends ChangeNotifier {
         final bytes = await downloadedBytes(started);
         if (bytes <= _size(downloads[i])) here += bytes;
       }
-      final room = await hasRoom(whole - here);
+      final unpacked =
+          entry.kind == AddonKind.program ? runtimeBytes(entry) : 0;
+      final room = await hasRoom(whole - here + unpacked + _after);
       if (_cancelRequested) {
         _idle();
         return;
@@ -767,6 +970,7 @@ class AddonService extends ChangeNotifier {
     _discard(discard);
     _stage = AddonStage.done;
     _finished = _working;
+    _failed.remove(_working);
     // A press turned down while this one ran has had its say by now, and the
     // line under the Check row belongs to what just happened.
     _failure = null;
@@ -798,6 +1002,9 @@ class AddonService extends ChangeNotifier {
 
   void _discard(List<File> files) => files.forEach(discardDownload);
 
+  static int _whole(List<Map<String, dynamic>> downloads) =>
+      downloads.fold(0, (sum, d) => sum + _size(d));
+
   static int _size(Map<String, dynamic> download) =>
       download['size'] is num ? (download['size'] as num).toInt() : 0;
 
@@ -823,7 +1030,7 @@ String defaultPlatformKey() {
   return '${parts.first}-$architecture';
 }
 
-/// Read the catalogue: `{ "format": 1, "addons": [ <manifest>, ... ] }`.
+/// Read the catalogue: `{ "format": 1, "addons": [ <manifest>, ... ], "programs": [ ... ] }`.
 ///
 /// Null when it is not that shape at all, which the page reports as a
 /// catalogue this build cannot read. Entries with nothing for [platformKey] are
@@ -843,8 +1050,9 @@ List<Addon>? parseCatalogue(
   if (json is! Map<String, dynamic>) return null;
   final addons = json['addons'];
   if (addons is! List) return null;
+  final programs = json['programs'];
   final out = <Addon>[];
-  for (final raw in addons) {
+  for (final raw in [...addons, if (programs is List) ...programs]) {
     final addon = Addon.fromManifest(raw, platform: platformKey);
     if (addon == null || _cuda(addon, platformKey)?['enabled'] == true) {
       continue;
@@ -907,6 +1115,9 @@ List<String> packFileNames(Map<String, dynamic> manifest, String platformKey) {
   for (final download in downloadsFor(manifest, platformKey) ?? const []) {
     final dest = download['dest'];
     if (dest is String && dest.isNotEmpty) out.add(dest);
+    if (download['unpack'] == 'folder') {
+      out.add(Uri.parse(download['url'] as String).pathSegments.last);
+    }
     final entries = download['entries'];
     if (entries is Map) {
       for (final name in entries.values) {

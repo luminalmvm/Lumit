@@ -24,6 +24,22 @@ pub fn settle(before: &[EffectInstance], after: &mut [EffectInstance]) {
     }
 }
 
+pub fn fit(
+    before: &[EffectInstance],
+    after: &mut [EffectInstance],
+    frame: &dyn Fn() -> (f64, f64),
+) {
+    for fx in after {
+        let was = before.iter().find(|held| held.id == fx.id);
+        let Some(was) = was.filter(|was| was.params != fx.params) else {
+            continue;
+        };
+        if let Some(def) = crate::fx::builtins::def(fx.effect.match_name.as_str()) {
+            def.fit_after(Some(was), fx, frame);
+        }
+    }
+}
+
 /// Put what a plugin wrote onto the document's copy of its instance.
 pub fn keep(fx: &mut EffectInstance, pressed: Pressed, at: Rational) {
     for (row, value) in pressed.rows {

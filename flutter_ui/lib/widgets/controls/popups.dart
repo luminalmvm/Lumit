@@ -1,5 +1,6 @@
 
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/gestures.dart'
@@ -16,6 +17,7 @@ import 'package:flutter/rendering.dart'
         BoxHitTestEntry,
         BoxHitTestResult,
         RenderMetaData,
+        RenderParagraph,
         RenderPointerListener,
         RenderProxyBox;
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
@@ -204,6 +206,17 @@ Offset overlayLocal(BuildContext context, Offset windowPoint) {
       : windowPoint;
 }
 
+BuildContext lastingContext(BuildContext context) {
+  final overlay = Overlay.of(context);
+  final above = <BuildContext>[context];
+  context.visitAncestorElements((element) {
+    if (element == overlay.context) return false;
+    above.add(element);
+    return true;
+  });
+  return above.reversed.firstWhere((c) => Overlay.maybeOf(c) == overlay);
+}
+
 Offset lineAnchor(RenderBox box) {
   final at = box.localToGlobal(Offset.zero);
   return at.dy < 200 ? at + Offset(0, box.size.height + 4) : at;
@@ -226,6 +239,8 @@ Future<T?> showLumitPopup<T>({
   // open rather than closing the whole chain.
   Rect? keepOpenOn,
   bool passes = false,
+  bool hangsFromEnd = false,
+  bool keepsTop = false,
 }) {
   final opener = context.findRenderObject();
   final from = (opener: opener, position: position);
@@ -236,9 +251,10 @@ Future<T?> showLumitPopup<T>({
   // from a control's left edge hangs from its right edge instead. The popup
   // takes the direction of the panel it opened from.
   final direction = Directionality.maybeOf(context) ?? TextDirection.ltr;
-  final rtl = direction == TextDirection.rtl;
+  final rtl = (direction == TextDirection.rtl) != hangsFromEnd;
   final completer = Completer<T?>();
   final flipped = ValueNotifier<bool>(false);
+  final held = keepsTop ? <Size, (bool, double)>{} : null;
   final ghost = GlobalKey();
   late OverlayEntry entry;
   late _PopupHandle handle;
@@ -270,7 +286,11 @@ Future<T?> showLumitPopup<T>({
   // opened at the pointer, never on top of either. A flyout is only pulled
   // up as far as fits, so it stays beside its row.
   double? above;
-  if (rtl && opener is RenderBox && opener.attached && opener.hasSize) {
+  if (rtl &&
+      !hangsFromEnd &&
+      opener is RenderBox &&
+      opener.attached &&
+      opener.hasSize) {
     final at = opener.localToGlobal(Offset.zero);
     if ((position.dx - at.dx).abs() <= 1) {
       anchor = overlayLocal(
@@ -302,6 +322,13 @@ Future<T?> showLumitPopup<T>({
     _popupEscapeRelease = EscapeLadder.register(EscapeRung.popup, _popupEscape);
   }
 
+  Widget? built;
+  Widget content() {
+    final last = built;
+    if (last != null && !context.mounted) return last;
+    return built = builder(close);
+  }
+
   entry = OverlayEntry(
     // LayoutBuilder, not MediaQuery: what matters is the room the overlay
     // actually has, and the two disagree wherever a MediaQuery has been
@@ -330,7 +357,7 @@ Future<T?> showLumitPopup<T>({
           Positioned.fill(
             child: CustomSingleChildLayout(
               delegate: _PopupLayout(anchor,
-                  above: above, flipped: flipped, rtl: rtl),
+                  above: above, flipped: flipped, rtl: rtl, held: held),
               child: EdgeFade(
                 axis: Axis.vertical,
                 child: SingleChildScrollView(
@@ -341,7 +368,7 @@ Future<T?> showLumitPopup<T>({
                       child: ValueListenableBuilder<bool>(
                         valueListenable: flipped,
                         child: RepaintBoundary(
-                            key: ghost, child: builder(close)),
+                            key: ghost, child: content()),
                         builder: (_, up, child) => _PopupEntrance(
                           flyout: depth > 0,
                           still: takesOver,
@@ -549,8 +576,10 @@ class _PopupLayout extends SingleChildLayoutDelegate {
 
   /// Whether [anchor] is the popup's top right corner rather than its left.
   final bool rtl;
+
+  final Map<Size, (bool, double)>? held;
   const _PopupLayout(this.anchor,
-      {this.above, this.flipped, this.rtl = false});
+      {this.above, this.flipped, this.rtl = false, this.held});
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
@@ -562,19 +591,24 @@ class _PopupLayout extends SingleChildLayoutDelegate {
   @override
   Offset getPositionForChild(Size size, Size childSize) {
     final over = above;
+    final was = held?[size];
     final up = over != null &&
-        anchor.dy + childSize.height > size.height &&
-        over > size.height - anchor.dy;
+        (was?.$1 ??
+            anchor.dy + childSize.height > size.height &&
+                over > size.height - anchor.dy);
     final flip = flipped;
     if (flip != null && flip.value != up) {
       // After the frame, as a rebuild cannot be asked for during layout.
       SchedulerBinding.instance.addPostFrameCallback((_) => flip.value = up);
     }
-    final top = up ? over - childSize.height : anchor.dy;
+    var top = (up ? over - childSize.height : anchor.dy)
+        .clamp(0.0, (size.height - childSize.height).clamp(0.0, 1e6));
+    if (was != null) top = min(top, was.$2);
+    held?[size] = (up, top);
     final left = rtl ? anchor.dx - childSize.width : anchor.dx;
     return Offset(
       left.clamp(0.0, (size.width - childSize.width).clamp(0.0, 1e6)),
-      top.clamp(0.0, (size.height - childSize.height).clamp(0.0, 1e6)),
+      top,
     );
   }
 
@@ -590,6 +624,7 @@ class _PopupLayout extends SingleChildLayoutDelegate {
 /// the one thing Flutter's own Tooltip cannot do.
 class LumitTooltip extends StatelessWidget {
   final String message;
+  final bool onlyWhenClipped;
 
   /// The keymap action the control runs, when it has one. Its chord is shown
   /// after the message, read from the keymap as the tip appears, so a rebound
@@ -608,6 +643,7 @@ class LumitTooltip extends StatelessWidget {
   const LumitTooltip(
       {super.key,
       required this.message,
+      this.onlyWhenClipped = false,
       this.action,
       this.maxWidth,
       this.body,
@@ -619,6 +655,7 @@ class LumitTooltip extends StatelessWidget {
     if (!scope.showTooltips) return child;
     return _HoverTip(
         message: message,
+        onlyWhenClipped: onlyWhenClipped,
         action: action,
         maxWidth: maxWidth,
         body: body,
@@ -628,12 +665,14 @@ class LumitTooltip extends StatelessWidget {
 
 class _HoverTip extends StatefulWidget {
   final String message;
+  final bool onlyWhenClipped;
   final String? action;
   final double? maxWidth;
   final Widget? body;
   final Widget child;
   const _HoverTip(
       {required this.message,
+      required this.onlyWhenClipped,
       this.action,
       this.maxWidth,
       this.body,
@@ -665,7 +704,11 @@ class _HoverTipState extends State<_HoverTip> {
   static Offset? _lastAt;
   static const Duration _warm = Duration(milliseconds: 300);
 
+  _HoverTipState? get _around =>
+      context.findAncestorStateOfType<_HoverTipState>();
+
   void _show(PointerEnterEvent e) {
+    _around?._hide();
     _pending?.cancel();
     _pressed = false;
     final gone = _lastGone;
@@ -673,13 +716,23 @@ class _HoverTipState extends State<_HoverTip> {
       _present(still: true);
       return;
     }
-    _pending = Timer(const Duration(milliseconds: 500), _present);
+    _showSoon();
   }
+
+  void _showSoon() =>
+      _pending = Timer(const Duration(milliseconds: 500), _present);
 
   void _present({bool still = false}) {
     if (!mounted || _entry != null || _pressed) return;
     final box = context.findRenderObject() as RenderBox?;
     if (box == null || !box.attached) return;
+    if (widget.onlyWhenClipped) {
+      RenderBox? line = box;
+      while (line is RenderProxyBox) {
+        line = line.child;
+      }
+      if (line is! RenderParagraph || !line.didExceedMaxLines) return;
+    }
     // In the overlay's own space, or the UI scale puts the tip further from
     // its control the further the control is from the window's corner.
     final origin = overlayLocal(
@@ -814,7 +867,10 @@ class _HoverTipState extends State<_HoverTip> {
   @override
   Widget build(BuildContext context) => MouseRegion(
         onEnter: _show,
-        onExit: (_) => _leave(),
+        onExit: (_) {
+          _leave();
+          _around?._showSoon();
+        },
         child: Listener(
           onPointerDown: (_) {
             _pressed = true;

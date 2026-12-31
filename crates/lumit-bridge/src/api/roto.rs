@@ -641,11 +641,7 @@ pub(crate) fn source_of(
 pub(crate) fn comp_source(
     (project, item): Source,
 ) -> Option<(std::sync::Arc<lumit_core::model::Document>, Uuid)> {
-    let project = crate::api::state::PROJECTS
-        .read()
-        .ok()?
-        .get(&project)?
-        .clone();
+    let project = crate::api::state::lookup::project(project).ok()?;
     let doc = project.read().ok()?.store.snapshot();
     doc.comp(item).is_some().then_some((doc, item))
 }
@@ -661,14 +657,8 @@ pub(crate) fn comp_source(
 pub(crate) fn media_rate(
     (project, media): Source,
 ) -> Result<(f64, usize, (u32, u32)), BridgeError> {
-    let project = crate::api::state::PROJECTS
-        .read()
-        .map_err(|_| BridgeError::ReadFailed)?
-        .get(&project)
-        .ok_or(BridgeError::InvalidProject)?
-        .clone();
-    let state = project.read().map_err(|_| BridgeError::ReadFailed)?;
-    let doc = state.store.snapshot();
+    let project = crate::api::state::lookup::project(project)?;
+    let (doc, path) = crate::api::state::lookup::snapshot(&project)?;
     // A comp's own rate, length and size, for a Precomp layer.
     if let Some(comp) = doc.comp(media) {
         let frames = comp
@@ -688,7 +678,7 @@ pub(crate) fn media_rate(
 
     #[cfg(feature = "media")]
     {
-        let src = crate::api::footage::FootageReference::resolve_source(&state, footage)
+        let src = crate::api::footage::FootageReference::source_at(path.as_deref(), footage)
             .ok_or(BridgeError::NotFootage)?;
         let info = crate::probe::ensure_probed(&src).ok_or(BridgeError::NotFootage)?;
         let video = info.video.as_ref().ok_or(BridgeError::NotFootage)?;
@@ -704,7 +694,7 @@ pub(crate) fn media_rate(
     // strokes against frames no build with a decoder agrees about.
     #[cfg(not(feature = "media"))]
     {
-        let _ = footage;
+        let _ = (footage, path);
         Err(BridgeError::NotFootage)
     }
 }

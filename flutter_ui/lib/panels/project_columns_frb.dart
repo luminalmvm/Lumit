@@ -82,9 +82,7 @@ const double projectNameColumn = 220;
 /// (`state/timeline_columns.dart`): a seam widens the column to its left and
 /// leaves the rest alone.
 ///
-/// Session-lived, like the Timeline's group widths — nothing writes a column
-/// width to the settings file, and the two panels answer this question the
-/// same way.
+/// Each workspace keeps its own widths.
 ///
 /// Duration follows fps, which is the order the preview card's fact line
 /// already reads in: size, rate, length.

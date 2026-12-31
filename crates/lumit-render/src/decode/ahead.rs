@@ -144,7 +144,8 @@ impl DecodePool {
             if held == Some(false) {
                 self.decoders.close(job.item);
             }
-            if let Some(hit) = self.frame_cache.peek(&want).filter(|_| held == Some(true)) {
+            let hit = (held == Some(true)).then(|| self.frame_cache.get(&want));
+            if let Some(hit) = hit.flatten() {
                 if !hit.once {
                     let px = pixels(hit.width, hit.height, &hit.rgba, hit.format);
                     ready.insert((job.item, job.source_frame, job.target_width), px);

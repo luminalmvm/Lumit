@@ -58,7 +58,8 @@ fn an_effect_on_a_row_or_a_clip_finds_the_file_it_reads() {
 #[test]
 fn the_span_is_what_the_clips_show() {
     let layer = row(Uuid::now_v7(), Uuid::now_v7());
-    let (own, clip) = (layer.effects[0].id, on_clip(&layer));
+    let worn = instance(&layer, on_clip(&layer)).unwrap();
+    let (own, clip) = (&layer.effects[0], worn);
     assert_eq!(
         shown_between(&layer, own, (1.0, 5.0)),
         Some((11.0, 31.0)),
@@ -127,6 +128,7 @@ fn a_cut_row_reads_as_its_clips_do_whatever_their_order_and_speed() {
 
 #[test]
 fn a_clip_placed_on_a_canvas_reads_as_its_file_and_its_row_does_not() {
+    use crate::anim::lanes::{Blend, Lane, Stack};
     use crate::sequence::geometry::{PicturePlacement, Sizing};
     let mut layer = row(Uuid::now_v7(), Uuid::now_v7());
     let LayerKind::Sequence { clips: held } = &mut layer.kind else {
@@ -157,11 +159,32 @@ fn a_clip_placed_on_a_canvas_reads_as_its_file_and_its_row_does_not() {
     let across = turns(&[(0, 960.0), (2, 1860.0)], SideInterp::Linear);
     let placed = held[0].placement.as_mut().unwrap();
     placed.transform.position_x = across.unwrap();
-    let clip = played(&layer, on_clip_at(&layer, 0));
-    for (at, by) in [(30.0, 0.0), (31.0, 450.0), (31.5, 675.0), (32.0, 900.0)] {
-        let moved = (still.0 - by / 4.5, still.1);
-        assert!(near(corner(&clip, at), moved), "at {at}");
-    }
+    let follows = |layer: &Layer| {
+        let clip = played(layer, on_clip_at(layer, 0));
+        for (at, by) in [(30.0, 0.0), (31.0, 450.0), (31.5, 675.0), (32.0, 900.0)] {
+            let moved = (still.0 - by / 4.5, still.1);
+            assert!(near(corner(&clip, at), moved), "at {at}");
+        }
+    };
+    follows(&layer);
+
+    let LayerKind::Sequence { clips: held } = &mut layer.kind else {
+        panic!("a row");
+    };
+    let placed = held[0].placement.as_mut().unwrap();
+    placed.transform.position_x.animation = Animation::Layered(Box::new(Stack {
+        base: Animation::Static(960.0),
+        lanes: vec![Lane {
+            id: Uuid::now_v7(),
+            name: String::new(),
+            enabled: true,
+            linked: false,
+            blend: Blend::Additive,
+            value: turns(&[(0, 0.0), (2, 900.0)], SideInterp::Linear).unwrap(),
+            weight: Property::fixed(100.0),
+        }],
+    }));
+    follows(&layer);
 }
 
 fn on_clip_at(layer: &Layer, i: usize) -> Uuid {

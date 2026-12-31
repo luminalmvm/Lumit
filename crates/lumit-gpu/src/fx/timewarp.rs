@@ -9,6 +9,7 @@ use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
+use super::lens_blur::{bind_layout, Slot};
 use super::work_texture;
 
 pub const IN_BETWEEN: &str = include_str!("../in_between.wgsl");
@@ -54,45 +55,19 @@ impl TimewarpKernels {
                 .into(),
             ),
         });
-        let texture = |binding: u32| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::COMPUTE,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled: false,
-            },
-            count: None,
-        };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("fx-timewarp-layout"),
-            entries: &[
-                texture(0),
-                texture(1),
-                texture(2),
-                texture(3),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 4,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::StorageTexture {
-                        access: wgpu::StorageTextureAccess::WriteOnly,
-                        format: ctx.working(),
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 5,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
+        let layout = bind_layout(
+            device,
+            "fx-timewarp-layout",
+            &[
+                (0, Slot::Tex),
+                (1, Slot::Tex),
+                (2, Slot::Tex),
+                (3, Slot::Tex),
+                (4, Slot::Store(ctx.working())),
+                (5, Slot::Uniform),
             ],
-        });
+            wgpu::ShaderStages::COMPUTE,
+        );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("fx-timewarp-pipeline-layout"),
             bind_group_layouts: &[&layout],

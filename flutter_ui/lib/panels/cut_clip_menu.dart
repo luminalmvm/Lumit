@@ -804,16 +804,29 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                         endEdge: true,
                         frames: clip.fadeOut.seconds > 0 ? 0 : second)),
             ]),
-          _row(close, 'ctl-menu-freeze', l10n.cutFreezeFrame, () {
-            if (native != null) {
-              freezeAtPlayhead(context, [native]);
-            } else {
-              askToFreezeClips(
-                  context, [(layer: track.entry.layer, clip: clip)], global);
-            }
-          }, enabled: playhead >= start && playhead < end),
+          _row(
+              close,
+              'ctl-menu-freeze',
+              l10n.cutFreezeFrame,
+              () => askToFreeze(
+                  context,
+                  [if (native != null) native],
+                  [
+                    if (native == null)
+                      (layer: track.entry.layer, clip: clip),
+                  ],
+                  global),
+              enabled: playhead >= start && playhead < end),
           if (canRetimeClip(clip))
             _flyout(close, 'ctl-menu-speed', l10n.retime, [
+              _row(close, 'ctl-menu-speed-graph', l10n.tipSpeedGraph, () {
+                if (native != null) {
+                  showLayerSpeed(context, native);
+                } else {
+                  showClipSpeed(context, (layer: track.entry.layer, clip: clip));
+                }
+              }, action: 'layer.retime.speed'),
+              const MenuDivider(),
               if (native == null ? !clip.retimed : native.info.retime == null)
                 _row(close, 'ctl-menu-retime-enable', l10n.menuEnableRetime, () {
                   if (native != null) {
@@ -822,10 +835,6 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                     enableClipRetime(context, [(layer: track.entry.layer, clip: clip)]);
                   }
                 }),
-              if (native?.info.retime != null || native == null && clip.retimed)
-                _row(close, 'ctl-menu-retime-graph', l10n.paramMenuRevealInGraph,
-                    () => ui.requestRevealInGraph(retimePath(native == null
-                        ? clipFoldPrefix(clip.id) : native.layer.internallayerId.toString()))),
               if (speedEnvelopeRow != null)
                 speedEnvelopeRow(() => close(null)),
               if (cutSpeedShown case final shown? when speedEnvelopeRow == null)
@@ -842,9 +851,11 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                     enabled: !_speedLines,
                     ticked: _speedLines || (shown[id] ?? clip.retimed)),
               _row(close, 'ctl-menu-speed-set', l10n.menuClipSpeed,
-                  _askSpeed),
+                  () => askForSpeed(context, const [], _pickedRetime())),
+              _row(close, 'ctl-menu-speed-stretch', l10n.menuStretch,
+                  () => askToStretchClips(context, _pickedRetime())),
               _row(close, 'ctl-menu-speed-reset', l10n.clipResetSpeed,
-                  () => _setSpeed(100, reset: true),
+                  () => resetClips(context, _pickedRetime()),
                   enabled: _pickedRetime().any((p) => p.clip.retimed)),
               const MenuDivider(),
               _row(close, 'ctl-menu-speed-copy', l10n.cutCopySpeed,
@@ -1134,16 +1145,6 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     final ui = cutUi;
     if (ui == null) return const [];
     return retimeClips(ui, selection: cutPicked);
-  }
-
-  Future<void> _askSpeed() async {
-    final percent =
-        await showStretchDialogFrb(context: context, durationFrames: null);
-    if (percent != null && mounted) _setSpeed(percent);
-  }
-
-  void _setSpeed(double percent, {bool reset = false}) {
-    setClipsSpeed(context, _pickedRetime(), percent, reset: reset);
   }
 
   /// The copied speed line onto every picked picture clip, stretched to

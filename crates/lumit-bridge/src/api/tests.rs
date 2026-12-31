@@ -35,8 +35,12 @@ use uuid::Uuid;
 mod analyse_tests;
 mod animator_tests;
 mod beat_tests;
+#[cfg(feature = "media")]
+mod blend_addon_tests;
 mod caption_tests;
 mod effect_duplicate_tests;
+mod film_strip_tests;
+mod freed_tests;
 mod group_clock_tests;
 mod held_keys_tests;
 mod item_tests;
@@ -49,7 +53,9 @@ mod paint_tests;
 mod path_key_clipboard_tests;
 #[cfg(feature = "media")]
 mod placed_video_tests;
+mod random_edit_tests;
 mod template_tests;
+mod texture_tests;
 mod transcript_tests;
 
 /// A project holding a folder that lists one footage item, plus a second
@@ -2122,6 +2128,27 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
     plain
         .set_audio_routes(Some(bus.layer_id), Vec::new())
         .expect("routed");
+    let commit = |op| {
+        let state = project.state().expect("state");
+        let state = state.read().expect("read");
+        state.store.commit(op).expect("committed");
+    };
+    let (of, picture) = (comp.id, solid.layer_id);
+    commit(lumit_core::ops::Op::SetLayerDuck {
+        comp: of,
+        layer: picture,
+        duck: Some(lumit_core::mixer::Duck::behind(plain.layer_id)),
+    });
+    commit(lumit_core::ops::Op::SetLayerParent {
+        comp: of,
+        layer: picture,
+        parent: Some(row.layer_id),
+    });
+    commit(lumit_core::ops::Op::SetLayerParent {
+        comp: of,
+        layer: plain.layer_id,
+        parent: Some(picture),
+    });
 
     // What the two rows held before the pack, off the document itself.
     let snapshot = || {
@@ -2165,6 +2192,9 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
 
     let doc = snapshot();
     let scene = doc.comp(comp.id).expect("the scene");
+    let picture = &scene.layers[1];
+    assert_eq!(picture.duck.map(|d| d.behind), Some(packed.layer_id));
+    assert_eq!(picture.parent, None, "the row it followed is in the mix");
     let nested = |layer: &Layer| match layer.kind {
         LayerKind::Precomp { comp } => comp,
         _ => panic!("a Precomp layer"),
@@ -2177,6 +2207,7 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
     // The mix comp: one Precomp layer per row, in the order the rows stood
     // in, each carrying its row's name, clock, gain, label and switches.
     let mix = doc.comp(nested(&scene.layers[0])).expect("the mix comp");
+    assert!(mix.layers.iter().all(|l| l.parent.is_none()));
     assert_eq!(mix.layers.len(), 3);
     assert_eq!(mix.layers[2], scene_bus);
     assert_eq!(mix.layers[1].audio_routes.output, Some(mix.layers[2].id));
@@ -2440,7 +2471,7 @@ fn the_queue_holds_its_items_until_it_is_started() {
     let spec = BridgeExportSpec {
         preset: "YouTube 1080p60".into(),
         bitrate_auto: false,
-        bitrate_mbps: 16,
+        bitrate_mbps: 16.0,
         range_start_frame: 4,
         range_end_frame: 12,
         ..BridgeExportSpec::default()
@@ -2512,14 +2543,10 @@ fn a_built_in_preset_is_queued_at_the_compositions_loudness() {
         export_queue_remove(id);
         loudness.map(|l| (l.lufs, l.true_peak_db))
     };
-    let mut spec = export_preset_get("Master".into()).expect("built in");
+    let mut spec = export_preset_get("YouTube".into(), comp.clone()).expect("built in");
     assert_eq!(queued(spec.clone()), Some((-14.0, -1.0)));
-    spec.preset = String::new();
-    assert_eq!(
-        queued(spec),
-        None,
-        "settings of its own keep the sound as it is"
-    );
+    spec.loudness = None;
+    assert_eq!(queued(spec), None, "sound set to Off is left as it is");
 }
 
 // --- Journalling ----------------------------------------------------------
@@ -4418,6 +4445,11 @@ fn row_frames(row: &LayerReference) -> Vec<(i64, i64)> {
 }
 
 fn clipboard() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn correction() -> std::sync::MutexGuard<'static, ()> {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     ONE.lock().unwrap_or_else(|p| p.into_inner())
 }
@@ -6420,8 +6452,9 @@ fn an_export_refuses_a_model_engine_with_no_pack_installed() {
         "an export that names a missing addon is refused: {refused:?}"
     );
     assert!(!target.exists(), "and nothing was written");
-    assert!(
-        comp.addon_needed(),
+    assert_eq!(
+        comp.addon_needed(BridgeExportSpec::default()).as_deref(),
+        Some(lumit_ml::runtime::RUNTIME_ID),
         "and the dialogue can tell this refusal from the encoder's"
     );
 
@@ -6443,8 +6476,9 @@ fn an_export_refuses_a_model_engine_with_no_pack_installed() {
             ..layer.get_flow_params().expect("read")
         })
         .expect("back to the built-in engine");
-    assert!(
-        !comp.addon_needed(),
+    assert_eq!(
+        comp.addon_needed(BridgeExportSpec::default()),
+        None,
         "a document that asks for no model needs no addon, on any machine"
     );
     lumit_ml::store::with_dir(None);
@@ -6955,6 +6989,50 @@ fn wiggle_into_blur(layer: &LayerReference) -> (Uuid, Uuid) {
         )
         .expect("a number into a number");
     (blur, wiggle_id)
+}
+
+#[test]
+fn a_wired_row_shows_the_number_on_its_wire() {
+    use crate::api::drive::driven_value_at;
+    let (_project, layer) = layer_to_wire();
+    layer.add_effect("blur".into()).expect("a blur");
+    layer.add_effect("shake".into()).expect("a shake");
+    let stack = layer.get_effects().expect("stack");
+    let (blur, shake) = (stack[0].id(), stack[1].id());
+    let wiggle = layer.new_driver("wiggle".into()).expect("a wiggle");
+    let from = BridgeOutputRef::Driver {
+        node: wiggle.id(),
+        port: "value".into(),
+    };
+    let edge = |effect, port: &str| BridgeGraphEdge {
+        from: from.clone(),
+        to: BridgeInputRef::Param {
+            node: BridgeNodeRef::Effect(effect),
+            port: port.into(),
+        },
+    };
+    layer
+        .set_graph(
+            vec![wiggle],
+            BridgeGraphWiring {
+                out_unwired: false,
+                edges: vec![edge(blur, "radius"), edge(shake, "seed")],
+                layout: Vec::new(),
+                exposed: Vec::new(),
+                groups: Vec::new(),
+            },
+        )
+        .expect("one wiggle into both");
+    let shown = |effect, param: &str| -> Vec<f64> {
+        (1..40)
+            .map(|f| driven_value_at(layer.clone(), effect, param.into(), f))
+            .map(|v| v.expect("readable").expect("wired"))
+            .collect()
+    };
+    let radius = shown(blur, "radius");
+    assert!(radius.iter().any(|v| v.fract().abs() > 0.01), "{radius:?}");
+    let seed = shown(shake, "seed");
+    assert!(seed.iter().all(|v| v.fract() == 0.0), "{seed:?}");
 }
 
 /// A blur driven by a Wiggle, copied off one layer and pasted on
@@ -7682,6 +7760,34 @@ fn transform_keys_move_the_target_layer_and_obey_the_transform_row() {
     assert!(matches!(transform.rotation, BridgeScalar::Keyframed(_)));
 }
 
+#[test]
+fn a_clips_own_planar_track_writes_a_pin_and_transform_keys() {
+    use crate::api::effect::BridgeScalar;
+    use crate::api::track::{create_corner_pin, fire_effect_action};
+    use lumit_core::sequence::{Clip, ClipSource};
+
+    let (_project, comp, shot, target, effect, _solves) = a_planar_tracked_layer();
+    let worn = shot.item().expect("the shot");
+    let media = lumit_core::planes::sources::shown_by(&worn)[0].0.id();
+    let at = |n| lumit_core::time::Rational::new(n, 1).expect("a time");
+    let source = ClipSource::Footage(media);
+    let mut clip = Clip::new(source, at(0), at(1), at(0), at(1));
+    clip.effects.clone_from(&worn.effects);
+    let row = comp.add_sequence_layer(None).expect("a row");
+    row.commit(lumit_core::ops::Op::SetSequenceClips {
+        comp: comp.id(),
+        layer: row.id(),
+        clips: vec![clip],
+    })
+    .expect("a clip on it");
+
+    create_corner_pin(row.clone(), effect).expect("a pin from the clip's track");
+    assert_eq!(target.get_effects().expect("the target's stack").len(), 1);
+    fire_effect_action(row, effect, "transform_keys".into(), None).expect("keys from it");
+    let moved = target.get_transform().expect("the target's transform");
+    assert!(matches!(moved.position_x, BridgeScalar::Keyframed(_)));
+}
+
 /// **Saving does not hold the project across the disk** (docs/14 §1, FP3.5).
 ///
 /// `save` used to take the write guard first and keep it over
@@ -8021,6 +8127,10 @@ fn an_unknown_effect_is_a_badged_placeholder_and_never_an_error() {
 /// same step, and the panel reads it from there.
 #[test]
 fn pressing_a_plugins_button_writes_what_it_did_into_the_document() {
+    use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
+    use lumit_core::model::EffectValue;
+    use lumit_core::sequence::{Clip, ClipSource};
+    use lumit_core::time::Rational;
     use std::sync::{Arc, Mutex};
 
     /// A host whose button writes one row and one blob, the way Looks stores a
@@ -8201,7 +8311,88 @@ fn pressing_a_plugins_button_writes_what_it_did_into_the_document() {
     // plugin's own sentence.
     assert!(crate::api::track::press_plugin_now(&target, effect, "nothing", 0).is_err());
     assert!(lumit_render::gpufx::ofx::error_of(effect).is_some());
-    lumit_render::gpufx::ofx::clear_errored(effect);
+    lumit_render::gpufx::ofx::note(effect, None);
+
+    let at = |n, d| Rational::new(n, d).expect("a time");
+    let row = comp.add_sequence_layer(None).expect("a row");
+    let mut worn = fx;
+    worn.id = Uuid::now_v7();
+    let gain = worn.params.iter_mut().find(|p| p.id == "gain");
+    let keyed = [0, 1].map(|sec| Keyframe {
+        time: at(sec, 1),
+        value: 1.0,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    });
+    let mut keys = Property::fixed(1.0);
+    keys.animation = Animation::Keyframed(keyed.to_vec());
+    gain.expect("the row").value = EffectValue::Float(keys);
+    let effect = worn.id;
+    let mut clip = Clip::new(
+        ClipSource::Adjustment,
+        at(0, 1),
+        at(1, 1),
+        at(1, 1),
+        at(1, 1),
+    );
+    clip.effects = vec![worn];
+    row.commit(Op::SetSequenceClips {
+        comp: comp.id(),
+        layer: row.id(),
+        clips: vec![clip],
+    })
+    .expect("a clip wearing the plugin");
+
+    crate::api::track::press_plugin_now(&row, effect, "trigger", 45)
+        .expect("the press went through on a clip");
+
+    let item = row.item().expect("the row");
+    assert!(item.effects.is_empty(), "the clip's plugin stays on it");
+    let fx = lumit_core::planes::sources::instance(&item, effect).expect("the clip's plugin");
+    let gain = fx.params.iter().find(|p| p.id == "gain").expect("the row");
+    let EffectValue::Float(gain) = &gain.value else {
+        panic!("gain is a float row");
+    };
+    let Animation::Keyframed(keys) = &gain.animation else {
+        panic!("gain keeps its keys");
+    };
+    let pressed = keys.iter().find(|k| k.time == at(1, 2));
+    assert_eq!(pressed.map(|k| k.value), Some(0.75), "{keys:?}");
+}
+
+#[test]
+fn a_clips_plugin_is_shown_the_picture_before_it() {
+    use lumit_core::sequence::{Clip, ClipSource};
+
+    let (_project, layer) = project_with_layer();
+    let blur = || lumit_core::fx::builtins::instantiate("blur").expect("built in");
+    let at = |n| lumit_core::time::Rational::new(n, 1).expect("a time");
+    let clip = |from| {
+        let mut clip = Clip::new(ClipSource::Adjustment, at(0), at(1), at(from), at(1));
+        clip.effects = vec![blur(), blur(), blur()];
+        clip
+    };
+    let mut row = layer.item().expect("the layer");
+    row.effects = vec![blur()];
+    let clips = vec![clip(0), clip(1)];
+    let (pressed, own) = (clips[1].effects[1].id, row.effects[0].id);
+    row.kind = lumit_core::model::LayerKind::Sequence {
+        clips: clips.into(),
+    };
+    let on = |row: &lumit_core::model::Layer| {
+        let lumit_core::model::LayerKind::Sequence { clips } = &row.kind else {
+            panic!("a row of clips");
+        };
+        let worn = clips.iter().flat_map(|c| &c.effects);
+        let all = worn.chain(&row.effects).map(|e| e.enabled);
+        all.collect::<Vec<_>>()
+    };
+
+    let mut shown = row.clone();
+    crate::api::track::switch_off_from(&mut shown, pressed);
+    assert_eq!(on(&shown), [true, true, true, true, false, false, false]);
+    crate::api::track::switch_off_from(&mut row, own);
+    assert_eq!(on(&row), [true, true, true, true, true, true, false]);
 }
 
 /// Register one stand-in definition under `name`, in `category`. That is the
@@ -8501,8 +8692,8 @@ fn a_plugin_that_fails_a_frame_badges_its_layer_and_the_next_frame_clears_it() {
         "a key is never shown to a person as a sentence"
     );
 
-    lumit_render::gpufx::ofx::clear_errored(instance.id);
-    lumit_render::gpufx::ofx::clear_errored(off.id);
+    lumit_render::gpufx::ofx::note(instance.id, None);
+    lumit_render::gpufx::ofx::note(off.id, None);
 }
 
 // ---------------------------------------------------------------------------

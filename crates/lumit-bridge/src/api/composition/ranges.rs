@@ -1,6 +1,20 @@
 use super::*;
 
+pub(crate) fn clock_of(comp: &lumit_core::model::Composition) -> BridgeCompClock {
+    let rate = comp.frame_rate;
+    BridgeCompClock {
+        frames: rate.frame_at(lumit_core::time::CompTime(comp.duration.0)),
+        start_frame: rate.frame_at(comp.start_timecode()),
+        trimmed: rate.frame_at(comp.trimmed()),
+    }
+}
+
 impl CompositionReference {
+    #[frb(sync)]
+    pub fn frame_clock(&self) -> Result<BridgeCompClock, BridgeError> {
+        Ok(clock_of(&*self.composition()?))
+    }
+
     /// The comp's work area — the span the Viewer previews and the export
     /// writes — or `None` for the whole comp.
     #[frb(sync)]

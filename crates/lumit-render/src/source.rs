@@ -33,6 +33,10 @@ pub enum SourceProbe {
     /// and leads to the relink flow.
     Missing,
     Failed,
+    Damaged {
+        width: u32,
+        height: u32,
+    },
 }
 
 impl SourceProbe {
@@ -55,7 +59,18 @@ impl SourceProbe {
     /// missing would be actively wrong.
     #[must_use]
     pub fn slates(self) -> bool {
-        matches!(self, SourceProbe::Missing | SourceProbe::Failed)
+        !matches!(
+            self,
+            SourceProbe::Video { .. } | SourceProbe::AudioOnly | SourceProbe::Unprobed
+        )
+    }
+
+    #[must_use]
+    pub fn slate_size(self, comp: &lumit_core::model::Composition) -> (u32, u32) {
+        match self {
+            SourceProbe::Damaged { width, height } => (width, height),
+            _ => (comp.width, comp.height),
+        }
     }
 
     #[must_use]
@@ -144,8 +159,15 @@ pub fn imported_interpretation(
     file: &std::path::Path,
 ) -> lumit_core::interpretation::Interpretation {
     use lumit_core::interpretation::{AlphaMode, Interpretation};
-    let mut interpretation = Interpretation::default();
-    if lumit_media::exr::is_exr(file) {
+    let mut interpretation = Interpretation {
+        read_by_lumit: lumit_scene::opens_either_way(file),
+        ..Interpretation::default()
+    };
+    #[cfg(target_arch = "wasm32")]
+    let premultiplied = None;
+    #[cfg(not(target_arch = "wasm32"))]
+    let premultiplied = crate::export_alpha::premultiplied(file);
+    if premultiplied.unwrap_or_else(|| lumit_media::exr::is_exr(file)) {
         interpretation.alpha = AlphaMode::Premultiplied { matte: [0; 3] };
     }
     interpretation

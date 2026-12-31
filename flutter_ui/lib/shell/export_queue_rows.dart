@@ -4,6 +4,7 @@ import 'dart:ui' as pixels;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/export/finished.dart';
+import 'package:lumit_flutter/src/rust/api/export/session.dart';
 import 'package:pasteboard/pasteboard.dart';
 
 import '../icons/lumit_icon.dart' as glyph;
@@ -12,7 +13,9 @@ import '../l10n/strings.dart';
 import '../state/export_session.dart';
 import '../state/platform.dart'
     if (dart.library.js_interop) '../state/platform_web.dart';
+import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import 'dialog_frame.dart' show dialogCloseGlyph;
 import 'export_queue_frb.dart' show fileSize;
 import 'pro_window.dart' show writtenDay;
 
@@ -37,6 +40,7 @@ class _ExportRowPictureState extends State<ExportRowPicture>
   pixels.Image? _image;
   int _asked = 0;
   bool _follows = false;
+  Object? _shape;
 
   @override
   bool get wantKeepAlive => _image != null;
@@ -58,12 +62,24 @@ class _ExportRowPictureState extends State<ExportRowPicture>
     super.didUpdateWidget(old);
     if (_runs(widget)) return _follow();
     _leave();
-    final updated = old.item.facts.edited && !widget.item.facts.edited;
+    final updated = old.item.facts.edited && !widget.item.facts.edited ||
+        _shapeOf(widget.item) != _shape;
     if (_finished(old) != _finished(widget) ||
         old.item.path != widget.item.path ||
         updated && !_finished(widget)) {
       unawaited(_load());
     }
+  }
+
+  Object? _shapeOf(BridgeExportQueueItem item) {
+    if (item.state is! BridgeExportQueueState_Waiting) return _shape;
+    final spec = exportQueueSpec(id: item.id);
+    if (spec == null) return _shape;
+    return (
+      (spec.width, spec.height, spec.fill, spec.alphaChannel),
+      (spec.cropTop, spec.cropLeft, spec.cropBottom, spec.cropRight),
+      spec.useRegionOfInterest,
+    );
   }
 
   void _follow() {
@@ -91,6 +107,7 @@ class _ExportRowPictureState extends State<ExportRowPicture>
 
   Future<void> _load() async {
     final item = widget.item;
+    _shape = _shapeOf(item);
     final gone =
         item.state is BridgeExportQueueState_Done && item.facts.missing;
     if (exportIsSound(item.codec) || item.job.isNotEmpty || gone) return;
@@ -98,7 +115,8 @@ class _ExportRowPictureState extends State<ExportRowPicture>
     try {
       final frame = await exportQueuePicture(id: item.id, maxEdge: 138);
       if (frame == null || !mounted || asked != _asked) return;
-      final image = await decodeExportFrame(frame);
+      final image =
+          await decodeExportFrame(frame.rgba, frame.width, frame.height);
       mounted && asked == _asked ? _show(image) : image.dispose();
     } catch (_) {}
   }
@@ -156,6 +174,24 @@ class _ExportRowPictureState extends State<ExportRowPicture>
   }
 }
 
+Widget exportMark(
+        LumitTheme t, String icon, String label, VoidCallback? press,
+        {Key? key}) =>
+    LumitTooltip(
+      message: label,
+      child: HouseButton(
+        key: key,
+        small: true,
+        frameless: true,
+        padding: const EdgeInsets.all(4),
+        onPressed: press,
+        child: glyph.LumitIcon(icon,
+            size: dialogCloseGlyph,
+            colour: press == null ? t.textDisabled : t.textMuted,
+            semanticLabel: label),
+      ),
+    );
+
 String exportDoneLine(BridgeExportQueueItem item) {
   final state = item.state as BridgeExportQueueState_Done;
   final facts = item.facts;
@@ -178,9 +214,42 @@ String _when(BridgeExportFacts facts, int seconds) {
   if (facts.ended > 0 && days > 12) {
     return days < 36 ? l10n.backupDayYesterday : writtenDay(at);
   }
-  return seconds < 60
-      ? l10n.exportTookSeconds('${seconds < 1 ? 1 : seconds}')
-      : l10n.exportTookMinutes('${seconds ~/ 60}', '${seconds % 60}');
+  return exportTook(seconds);
+}
+
+String exportTook(int seconds) => seconds < 60
+    ? l10n.exportTookSeconds('${seconds < 1 ? 1 : seconds}')
+    : l10n.exportTookMinutes('${seconds ~/ 60}', '${seconds % 60}');
+
+String exportHaltedWhy(BridgeExportQueueItem item) {
+  final BridgeExportStopped(:full, :needs, :free) = item.stopped!;
+  if (needs > 0) return l10n.exportCheckRoom(fileSize(needs), fileSize(free));
+  if (full) {
+    final drive = _drive(item.path);
+    return drive == null ? l10n.exportNoSpace : l10n.exportDriveFull(drive);
+  }
+  return switch (item.state) {
+    BridgeExportQueueState_Failed(:final error) => exportErrorWords(error),
+    _ => l10n.exportStopped,
+  };
+}
+
+String exportErrorWords(String error) => switch (error) {
+      'cancelled' => l10n.exportCancelled,
+      'the folder is missing' => l10n.exportFolderMissing,
+      _ => error,
+    };
+
+String? _drive(String path) {
+  if (Platform.isWindows) {
+    return path.length > 1 && path[1] == ':' ? path.substring(0, 2) : null;
+  }
+  final parts = path.split('/').skip(1).toList();
+  final at = parts.indexWhere((p) => const {'Volumes', 'media', 'mnt'}.contains(p));
+  final name = at + (at >= 0 && parts[at] == 'media' ? 2 : 1);
+  return at < 0 || at > 1 || name >= parts.length - 1
+      ? null
+      : parts[name];
 }
 
 Future<bool> copyExport(int id) async {

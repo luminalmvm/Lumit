@@ -434,8 +434,11 @@ class Materials {
   Decoration wellEdge(
     Set<WidgetState> states, {
     PartStyle style = PartStyle.none,
+    Color? lit,
   }) {
-    final (colour, width) = states.contains(WidgetState.error)
+    final (colour, width) = lit != null
+        ? (lit, 1.0)
+        : states.contains(WidgetState.error)
         ? (t.error, 1.0)
         : states.contains(WidgetState.focused)
             ? (accentLine, 1.0)

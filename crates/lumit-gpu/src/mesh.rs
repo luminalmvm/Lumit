@@ -128,6 +128,15 @@ struct Vertex {
     colour: [f32; 4],
 }
 
+const VERTEX_BUFFER: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: std::mem::size_of::<Vertex>() as u64,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &wgpu::vertex_attr_array![
+        0 => Float32x3, 1 => Float32x3, 2 => Float32x4,
+        3 => Float32x2, 4 => Float32x2, 5 => Float32x4,
+    ],
+};
+
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct FrameUniform {
@@ -300,10 +309,6 @@ impl MeshFx {
                     samples,
                 ));
             }
-            let attributes = wgpu::vertex_attr_array![
-                0 => Float32x3, 1 => Float32x3, 2 => Float32x4,
-                3 => Float32x2, 4 => Float32x2, 5 => Float32x4,
-            ];
             let make = |blend: bool, cull: Option<wgpu::Face>, writes: wgpu::ColorWrites| {
                 device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some("mesh"),
@@ -311,11 +316,7 @@ impl MeshFx {
                     vertex: wgpu::VertexState {
                         module: &self.shader,
                         entry_point: Some("vs_mesh"),
-                        buffers: &[wgpu::VertexBufferLayout {
-                            array_stride: std::mem::size_of::<Vertex>() as u64,
-                            step_mode: wgpu::VertexStepMode::Vertex,
-                            attributes: &attributes,
-                        }],
+                        buffers: &[VERTEX_BUFFER],
                         compilation_options: Default::default(),
                     },
                     fragment: Some(wgpu::FragmentState {

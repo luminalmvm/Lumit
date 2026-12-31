@@ -11,9 +11,6 @@ impl LightDef {
     pub(super) fn zero_pair() -> [Property; 2] {
         [Property::zero(), Property::zero()]
     }
-    pub(super) fn zero3() -> [Property; 3] {
-        [Property::zero(), Property::zero(), Property::zero()]
-    }
     pub(super) fn ten() -> Property {
         Property::fixed(10.0)
     }
@@ -113,7 +110,7 @@ impl Default for LightDef {
             radius_px: Property::fixed(500.0),
             falloff_px: Property::fixed(500.0),
             two_node: false,
-            point_of_interest: Self::zero3(),
+            point_of_interest: super::zero3(),
             casts_shadows: false,
             shadow_darkness: Self::hundred(),
             shadow_diffusion: Property::zero(),

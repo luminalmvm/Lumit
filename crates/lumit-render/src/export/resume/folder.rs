@@ -4,34 +4,66 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use lumit_ingress::files::rename;
-use tempfile::TempDir;
 
 const PREFIX: &str = ".lumit-export-";
 const LOCK: &str = ".lock";
+const FRAMES: &str = ".frames";
 const NEW: Duration = Duration::from_secs(60);
+const KEPT: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const WAITS: usize = 10;
 
 pub(super) struct Folder {
     lock: Option<File>,
-    folder: TempDir,
+    folder: PathBuf,
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        self.lock.take();
+        if !self.folder.as_os_str().is_empty() {
+            let _ = std::fs::remove_dir_all(&self.folder);
+        }
+    }
 }
 
 impl Folder {
     pub(super) fn beside(dir: &Path) -> Result<Self, String> {
         let make = || -> io::Result<Self> {
-            let folder = tempfile::Builder::new().prefix(PREFIX).tempdir_in(dir)?;
+            let made = tempfile::Builder::new().prefix(PREFIX).tempdir_in(dir)?;
+            let mut folder = Self {
+                lock: None,
+                folder: made.keep(),
+            };
             let lock = File::create(folder.path().join(LOCK))?;
             let _ = lock.try_lock();
-            Ok(Self {
-                lock: Some(lock),
-                folder,
-            })
+            folder.lock = Some(lock);
+            Ok(folder)
         };
         make().map_err(|e| e.to_string())
     }
 
+    pub(super) fn left_at(folder: &Path) -> Option<(Self, Vec<u8>)> {
+        if !folder.file_name()?.to_string_lossy().starts_with(PREFIX) {
+            return None;
+        }
+        let frames = std::fs::read(folder.join(FRAMES)).ok()?;
+        let lock = File::options().write(true).open(folder.join(LOCK)).ok()?;
+        if lock.try_lock().is_err() || lock.metadata().map_or(true, |m| m.len() > 0) {
+            return None;
+        }
+        let folder = Self {
+            lock: Some(lock),
+            folder: folder.to_path_buf(),
+        };
+        Some((folder, frames))
+    }
+
+    pub(super) fn describe(&self, frames: &[u8]) -> Result<(), String> {
+        std::fs::write(self.path().join(FRAMES), frames).map_err(|e| e.to_string())
+    }
+
     pub(super) fn path(&self) -> &Path {
-        self.folder.path()
+        &self.folder
     }
 
     pub(super) fn bytes(&self) -> u64 {
@@ -44,25 +76,27 @@ impl Folder {
     }
 
     pub(super) fn deliver(mut self, chosen: &Path) -> Result<(), String> {
-        let dir = chosen.parent().unwrap_or_else(|| Path::new(""));
         if let Some(lock) = self.lock.take() {
             let _ = lock.set_len(1);
         }
-        let files = std::fs::remove_file(self.path().join(LOCK))
-            .and_then(|()| std::fs::read_dir(self.path()))
-            .and_then(|files| {
-                files
-                    .map(|file| file.map(|f| (f.path(), dir.join(f.file_name()))))
-                    .collect::<io::Result<Vec<_>>>()
-            });
-        let mut moves = match files {
-            Ok(moves) => moves,
-            Err(e) => return self.keep(chosen, e.to_string()),
-        };
-        moves.sort_by_key(|(_, to)| to.file_name() == chosen.file_name());
+        let _ = std::fs::remove_file(self.path().join(FRAMES));
+        let moves =
+            std::fs::remove_file(self.path().join(LOCK)).and_then(|()| moves(self.path(), chosen));
+        match moves {
+            Ok(moves) => self.place(&moves, chosen, |_, to| settled(to)),
+            Err(e) => self.keep(chosen, e.to_string()),
+        }
+    }
+
+    fn place(
+        self,
+        moves: &[(PathBuf, PathBuf)],
+        chosen: &Path,
+        ready: impl Fn(&Path, &Path) -> io::Result<()>,
+    ) -> Result<(), String> {
         let refused = moves
             .iter()
-            .find_map(|(_, to)| settled(to).err().map(|e| (to, e)))
+            .find_map(|(from, to)| ready(from, to).err().map(|e| (to, e)))
             .or_else(|| {
                 moves
                     .iter()
@@ -72,7 +106,7 @@ impl Folder {
             return Ok(());
         };
         let why = could_not_replace(target, &why);
-        if let [(from, to)] = moves.as_slice() {
+        if let [(from, to)] = moves {
             let kept = free_name(to);
             if rename(from, &kept).is_ok() {
                 return Err(format!("{why}. The export was saved as {}", name(&kept)));
@@ -81,12 +115,49 @@ impl Folder {
         self.keep(chosen, why)
     }
 
-    fn keep(self, chosen: &Path, why: String) -> Result<(), String> {
-        let hidden = self.folder.keep();
+    fn keep(mut self, chosen: &Path, why: String) -> Result<(), String> {
+        let hidden = std::mem::take(&mut self.folder);
         let kept = free_name(&chosen.with_extension(""));
         let kept = rename(&hidden, &kept).map_or(hidden, |()| kept);
         Err(format!("{why}. The finished files are in {}", name(&kept)))
     }
+}
+
+fn moves(folder: &Path, chosen: &Path) -> io::Result<Vec<(PathBuf, PathBuf)>> {
+    let dir = chosen.parent().unwrap_or_else(|| Path::new(""));
+    let mut moves = std::fs::read_dir(folder)?
+        .map(|file| file.map(|f| (f.path(), dir.join(f.file_name()))))
+        .collect::<io::Result<Vec<_>>>()?;
+    moves.sort_by_key(|(_, to)| to.file_name() == chosen.file_name());
+    Ok(moves)
+}
+
+pub fn finish_moving(folder: &Path, chosen: &Path, over: bool) -> Option<Result<(), String>> {
+    let ours = folder.file_name()?.to_string_lossy().starts_with(PREFIX);
+    if !ours || folder.join(FRAMES).exists() {
+        return None;
+    }
+    match std::fs::metadata(folder.join(LOCK)) {
+        Ok(lock) if lock.len() > 0 => std::fs::remove_file(folder.join(LOCK)).ok()?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        _ => return None,
+    }
+    let moves = moves(folder, chosen).ok()?;
+    if moves.is_empty() {
+        let _ = std::fs::remove_dir(folder);
+        return None;
+    }
+    let folder = Folder {
+        lock: None,
+        folder: folder.to_path_buf(),
+    };
+    let at = |path: &Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    Some(folder.place(&moves, chosen, |from, to| {
+        if to.exists() && (!over || at(to) > at(from)) {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        settled(to)
+    }))
 }
 
 pub(super) fn could_not_replace(target: &Path, why: &io::Error) -> String {
@@ -145,24 +216,32 @@ pub(super) fn replaceable(target: &Path) -> io::Result<()> {
     Ok(())
 }
 
-pub fn clear_left(dir: &Path) {
-    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        let ours = entry.file_name().to_string_lossy().starts_with(PREFIX);
-        if !ours || !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            continue;
-        }
-        let Ok(lock) = File::options().write(true).open(entry.path().join(LOCK)) else {
+fn ours(dir: &Path) -> impl Iterator<Item = PathBuf> {
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    entries
+        .filter(|entry| {
+            entry.file_name().to_string_lossy().starts_with(PREFIX)
+                && entry.file_type().is_ok_and(|kind| kind.is_dir())
+        })
+        .map(|entry| entry.path())
+}
+
+pub fn clear_left(dir: &Path, all: bool) {
+    for folder in ours(dir) {
+        let Ok(lock) = File::options().write(true).open(folder.join(LOCK)) else {
             continue;
         };
         let made = lock.metadata().and_then(|meta| meta.modified());
+        let kept = !all && folder.join(FRAMES).exists();
+        let wait = if kept { KEPT } else { NEW };
         let settled = made.is_ok_and(|at| {
             SystemTime::now()
                 .duration_since(at)
-                .is_ok_and(|age| age > NEW)
+                .is_ok_and(|age| age > wait)
         });
         if settled && lock.try_lock().is_ok() && lock.metadata().is_ok_and(|m| m.len() == 0) {
             drop(lock);
-            let _ = std::fs::remove_dir_all(entry.path());
+            let _ = std::fs::remove_dir_all(folder);
         }
     }
 }
@@ -204,6 +283,56 @@ mod tests {
     }
 
     #[test]
+    fn an_export_ended_while_its_files_were_moving_is_finished_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let chosen = dir.path().join("shot.png");
+        let ended = |lock: Option<&[u8]>, names: &[&str]| {
+            let mut folder = finished(dir.path(), names);
+            folder.lock.take();
+            match lock {
+                Some(lock) => std::fs::write(folder.path().join(LOCK), lock).unwrap(),
+                None => std::fs::remove_file(folder.path().join(LOCK)).unwrap(),
+            }
+            std::mem::take(&mut folder.folder)
+        };
+        let stills = ["shot.00002.png", "shot.00003.png"];
+
+        let half = ended(Some(b""), &stills);
+        assert!(finish_moving(&half, &chosen, false).is_none());
+        std::fs::remove_dir_all(half).unwrap();
+
+        std::fs::write(dir.path().join("shot.00001.png"), b"finished").unwrap();
+        let whole = ended(Some(b"1"), &stills);
+        finish_moving(&whole, &chosen, false).unwrap().unwrap();
+        let three = ["shot.00001.png", "shot.00002.png", "shot.00003.png"];
+        assert_eq!(left(dir.path()), three);
+
+        std::fs::write(dir.path().join("shot.00002.png"), b"somebody's").unwrap();
+        let late = ended(None, &stills);
+        let why = finish_moving(&late, &chosen, false).unwrap().unwrap_err();
+        assert!(why.contains("are in shot_1"), "{why}");
+        let kept = std::fs::read(dir.path().join("shot.00002.png")).unwrap();
+        assert_eq!(kept, b"somebody's");
+        assert_eq!(left(&dir.path().join("shot_1")), stills);
+
+        let again = ended(None, &stills);
+        let was = SystemTime::now() - KEPT;
+        for name in stills {
+            let old = File::options().write(true).open(again.join(name)).unwrap();
+            old.set_modified(was).unwrap();
+        }
+        assert!(finish_moving(&again, &chosen, true).unwrap().is_err());
+        assert_eq!(left(&dir.path().join("shot_2")), stills);
+
+        let again = ended(None, &stills);
+        finish_moving(&again, &chosen, true).unwrap().unwrap();
+        let kept = std::fs::read(dir.path().join("shot.00002.png")).unwrap();
+        assert_eq!(kept, b"finished");
+        assert!(finish_moving(&ended(None, &[]), &chosen, true).is_none());
+        assert_eq!(left(dir.path()).len(), 5);
+    }
+
+    #[test]
     fn a_finished_export_survives_a_missing_lock_file() {
         let dir = tempfile::tempdir().unwrap();
         let folder = finished(dir.path(), &["shot.mp4"]);
@@ -229,6 +358,19 @@ mod tests {
     }
 
     #[test]
+    fn a_running_exports_frames_are_not_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut running = finished(dir.path(), &["a.mp4"]);
+        running.describe(b"frames").unwrap();
+        assert!(Folder::left_at(running.path()).is_none());
+        assert!(running.path().join("a.mp4").exists());
+        running.lock.take();
+        let (_, frames) = Folder::left_at(running.path()).unwrap();
+        assert_eq!(frames, b"frames");
+        assert!(Folder::left_at(dir.path()).is_none());
+    }
+
+    #[test]
     fn a_crashed_exports_folder_is_cleared_and_a_running_ones_is_not() {
         let dir = tempfile::tempdir().unwrap();
         let long_ago = SystemTime::now() - NEW * 2;
@@ -242,11 +384,14 @@ mod tests {
                 .set_modified(long_ago)
                 .unwrap();
         }
-        let Folder { lock, folder } = crashed;
-        drop(lock);
-        let crashed = folder.keep();
+        let mut crashed = crashed;
+        crashed.lock.take();
+        let crashed = std::mem::take(&mut crashed.folder);
         std::fs::create_dir(dir.path().join(".lumit-export-mine")).unwrap();
-        clear_left(dir.path());
+        std::fs::write(crashed.join(FRAMES), b"").unwrap();
+        clear_left(dir.path(), false);
+        assert!(crashed.exists());
+        clear_left(dir.path(), true);
         assert!(!crashed.exists());
         assert!(running.path().join("a.mp4").exists());
         assert!(dir.path().join(".lumit-export-mine").exists());

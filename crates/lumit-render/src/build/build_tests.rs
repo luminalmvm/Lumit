@@ -13,6 +13,7 @@ use uuid::Uuid;
 mod follow;
 mod light_expressions;
 mod matte_place;
+mod own_colour;
 mod proximity;
 mod puppet_reference;
 mod slowed_group;

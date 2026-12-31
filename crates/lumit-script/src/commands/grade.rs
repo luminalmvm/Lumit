@@ -1,27 +1,11 @@
-use lumit_core::grade::{groups, versions, GradeError, Shot};
+use lumit_core::grade::{groups, versions, Shot};
 use lumit_core::model::{Document, LayerKind};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::{commit, find_comp, find_layer, present, NoArgs};
-use crate::{Host, ScriptError};
-
-fn refused(e: GradeError) -> ScriptError {
-    match e {
-        GradeError::Op(e) => e.into(),
-        e => {
-            let reason = e.to_string();
-            let mut letters = reason.chars();
-            let first = letters.next().map(|c| c.to_uppercase().collect::<String>());
-            ScriptError::Failed(format!(
-                "{}{}.",
-                first.unwrap_or_default(),
-                letters.as_str()
-            ))
-        }
-    }
-}
+use crate::{sentence, Host, ScriptError};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -64,7 +48,7 @@ fn shot_of(
 pub(super) fn get(host: &dyn Host, a: ShotArgs) -> Result<Value, ScriptError> {
     let doc = host.store().snapshot();
     let shot = shot_of(&doc, &a.comp, &a.layer, a.clip.as_deref())?;
-    let (stack, set) = lumit_core::grade::read(&doc, shot).map_err(refused)?;
+    let (stack, set) = lumit_core::grade::read(&doc, shot).map_err(sentence)?;
     let versions: Vec<Value> = set.map_or_else(Vec::new, |set| {
         set.versions
             .iter()
@@ -92,7 +76,7 @@ pub(super) fn set(host: &dyn Host, a: SetArgs) -> Result<Value, ScriptError> {
     let mut scratch = (*doc).clone();
     let mut ops = Vec::new();
     if let Some(key) = &a.version {
-        let (_, set) = lumit_core::grade::read(&scratch, shot).map_err(refused)?;
+        let (_, set) = lumit_core::grade::read(&scratch, shot).map_err(sentence)?;
         let id = set
             .and_then(|set| {
                 set.versions
@@ -103,7 +87,7 @@ pub(super) fn set(host: &dyn Host, a: SetArgs) -> Result<Value, ScriptError> {
             .ok_or_else(|| {
                 ScriptError::NotFound(format!("There is no version called \"{key}\"."))
             })?;
-        if let Some(op) = versions::switch(&scratch, shot, id).map_err(refused)? {
+        if let Some(op) = versions::switch(&scratch, shot, id).map_err(sentence)? {
             lumit_core::ops::apply(&mut scratch, &op)?;
             ops.push(op);
         }
@@ -122,7 +106,7 @@ pub(super) fn set(host: &dyn Host, a: SetArgs) -> Result<Value, ScriptError> {
                     })?,
             ),
         };
-        if let Some(op) = groups::set_group(&scratch, shot, group).map_err(refused)? {
+        if let Some(op) = groups::set_group(&scratch, shot, group).map_err(sentence)? {
             ops.push(op);
         }
     }

@@ -20,7 +20,7 @@ use std::fmt::Write;
 
 use lumit_core::anim::{Animation, Property};
 use lumit_core::model::Layer;
-use lumit_core::shape::ends::{is_default_mitre_limit, StrokeEnds, MITRE, MITRE_LIMIT};
+use lumit_core::shape::ends::{StrokeEnds, MITRE_LIMIT};
 use lumit_core::shape::modifier::{self, Lowered, ModifierKind, ShapeEntry, ShapeModifier};
 use lumit_core::shape::ShapeItem;
 
@@ -29,23 +29,13 @@ use super::paths::PathValue;
 use super::{Scope, Svg};
 use crate::check::{arg, Place};
 use crate::fit::tolerance;
+use crate::lottie::shapes::{mitre_limit, runs};
 use crate::ramp::Ramp;
 use crate::LottieError;
 
 const MAX_BAKE_BYTES: usize = 2 * 1024 * 1024;
 
 impl Svg<'_> {
-    pub(super) fn shape_layer(
-        &mut self,
-        scope: &Scope<'_>,
-        layer: &Layer,
-        contents: &[ShapeEntry],
-        place: &Place,
-        out: &mut String,
-    ) -> Result<(), LottieError> {
-        self.shape_entries(scope, layer, contents, place, None, out)
-    }
-
     /// `contents` drawn in list order, which is the order Lumit paints them
     /// in. `fill`, when given, is the display colour every fill takes
     /// instead of its own (a tinted letter).
@@ -142,14 +132,17 @@ impl Svg<'_> {
         let mut extra = String::new();
         let mut animations = String::new();
         let mut evenodd = false;
-        let path = if members.len() == 1 && others.is_empty() {
-            self.path_value(
+        let own = |svg: &Self| {
+            svg.path_value(
                 scope,
                 layer,
                 &item.path_keys,
                 &item.path,
                 item.primitive.as_ref(),
             )
+        };
+        let path = if members.len() == 1 && others.is_empty() {
+            own(self)
         } else if xor && others.is_empty() {
             // Xor is even-odd across the contours: exact, curves and all.
             evenodd = true;
@@ -167,13 +160,7 @@ impl Svg<'_> {
                     .map_or(item.path.closed, |k| k.path.closed);
                 self.dash_trim(scope, layer, trim, closed, &mut extra, &mut animations);
             }
-            self.path_value(
-                scope,
-                layer,
-                &item.path_keys,
-                &item.path,
-                item.primitive.as_ref(),
-            )
+            own(self)
         } else {
             for m in others
                 .iter()
@@ -199,21 +186,9 @@ impl Svg<'_> {
                 Some(path) => path,
                 None => {
                     for m in others {
-                        let label = m.kind.label();
-                        self.report.left_out(
-                            place,
-                            "modifier_animated",
-                            format!("{label} is left out"),
-                            vec![arg("label", label)],
-                        );
+                        crate::ramp::left_out(&mut self.report, place, m.kind.label());
                     }
-                    self.path_value(
-                        scope,
-                        layer,
-                        &item.path_keys,
-                        &item.path,
-                        item.primitive.as_ref(),
-                    )
+                    own(self)
                 }
             }
         };
@@ -274,13 +249,7 @@ impl Svg<'_> {
         let opacity = self
             .value(scope, layer, &[&item.opacity], &[tolerance::PERCENT])
             .bent(&self.span.grid, 1e-4, |v| v.clamp(0.0, 100.0) / 100.0);
-        let hex = |v: &[f64]| {
-            crate::colour::hex([
-                v.first().copied().unwrap_or(0.0),
-                v.get(1).copied().unwrap_or(0.0),
-                v.get(2).copied().unwrap_or(0.0),
-            ])
-        };
+        let hex = crate::colour::hex_of;
         let fill = Ramp::fill(self.doc, scope.comp, item, &mut self.report, place);
         match item.fill_shown() {
             None => tag.push_str(" fill=\"none\""),
@@ -387,24 +356,10 @@ impl Svg<'_> {
         opacity: &Value,
     ) -> Value {
         let alpha = self.value(scope, layer, &[alpha], &[1e-4]);
-        match (&alpha, opacity) {
-            (Value::Still(a), Value::Still(o)) => Value::Still(vec![
-                a.first().copied().unwrap_or(1.0).clamp(0.0, 1.0)
-                    * o.first().copied().unwrap_or(1.0),
-            ]),
-            _ => {
-                let samples = self
-                    .span
-                    .grid
-                    .iter()
-                    .map(|t| {
-                        let a = alpha.at(*t).first().copied().unwrap_or(1.0).clamp(0.0, 1.0);
-                        vec![a * opacity.at(*t).first().copied().unwrap_or(1.0)]
-                    })
-                    .collect();
-                Value::sampled(&self.span.grid, samples, &[1e-4])
-            }
-        }
+        Value::derived(&[&alpha, opacity], &self.span.grid, &[1e-4], |t| {
+            let a = alpha.at(t).first().copied().unwrap_or(1.0).clamp(0.0, 1.0);
+            vec![a * opacity.at(t).first().copied().unwrap_or(1.0)]
+        })
     }
 
     fn opacity_attr(&self, attr: &str, value: &Value, tag: &mut String, animations: &mut String) {
@@ -758,20 +713,6 @@ pub(super) fn still(p: &Property) -> bool {
     matches!(p.animation, Animation::Static(_))
 }
 
-/// The runs a layer's art draws as: an item with no combine starts one, and
-/// each item after it that combines and sits right under an item joins it.
-/// The same reading as the rasteriser's own.
-fn runs(items: &[Lowered<'_>]) -> Vec<std::ops::Range<usize>> {
-    let mut out: Vec<std::ops::Range<usize>> = Vec::new();
-    for (i, art) in items.iter().enumerate() {
-        match out.last_mut() {
-            Some(run) if art.joins => run.end = i + 1,
-            _ => out.push(i..i + 1),
-        }
-    }
-    out
-}
-
 /// The separate lines of an outline that [`lumit_core::shape::outline_at`]
 /// handed back as one, moved back from the art's box into the art's own
 /// pixels by (`x0`, `y0`). A step from one line to the next has no length,
@@ -795,9 +736,4 @@ fn lines(poly: &lumit_core::mask::MaskPolyline, x0: f64, y0: f64) -> Vec<Vec<(f6
 pub(super) fn line_ends(ends: Option<&StrokeEnds>) -> String {
     let (cap, join) = ends.map_or(("round", "round"), StrokeEnds::svg);
     format!(" stroke-linejoin=\"{join}\" stroke-linecap=\"{cap}\"")
-}
-
-pub(super) fn mitre_limit(ends: Option<&StrokeEnds>) -> Option<&Property> {
-    ends.filter(|e| e.join == MITRE && !is_default_mitre_limit(&e.mitre_limit))
-        .map(|e| &e.mitre_limit)
 }

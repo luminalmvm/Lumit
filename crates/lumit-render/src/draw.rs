@@ -206,6 +206,8 @@ pub struct DofInputDraw {
     /// layer, draws its particles. Empty unless its stack is folded in.
     pub points_schedules: Vec<lumit_core::fx::points::schedule::PointsSchedule>,
     pub mask_paths: Vec<lumit_core::mask::MaskPolyline>,
+    pub dof_inputs: Vec<LayerInputDraw>,
+    pub mattes: Vec<LayerInputDraw>,
     pub moment: bool,
 }
 
@@ -828,6 +830,7 @@ pub struct CompLayerDraw {
     /// What a Particulate in the scene takes from the comp beyond its rows.
     /// `None` on every other layer.
     pub in_scene: Option<crate::realise::scene::Carried>,
+    pub reads: crate::same_read::Reads,
 }
 
 impl CompLayerDraw {
@@ -877,6 +880,7 @@ impl CompLayerDraw {
             flow_below: Vec::new(),
             before: None,
             in_scene: None,
+            reads: Default::default(),
         }
     }
 }

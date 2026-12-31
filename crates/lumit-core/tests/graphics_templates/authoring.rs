@@ -1,3 +1,4 @@
+use lumit_core::anim::{Animation, Keyframe, SideInterp};
 use lumit_core::edits::base_layer;
 use lumit_core::fx::params::Unit;
 use lumit_core::model::{Folder, LayerKind, ProjectItem, TransformGroup, TransformProp};
@@ -7,6 +8,7 @@ use lumit_core::template::{
     self, author, rows, ControlKind, Fit, MaskRow, Picture, Setting, ShapeRow, Target, TextRow,
     Value,
 };
+use lumit_core::time::Rational;
 use uuid::Uuid;
 
 use crate::kit::{self, secs, Kit};
@@ -364,6 +366,35 @@ fn a_write_to_the_template_is_the_ops_a_hand_would_make() {
 }
 
 #[test]
+fn a_fill_control_reads_and_replaces_a_moving_fill() {
+    let (mut kit, _) = kit::kit_with_template();
+    let fill = text_row(&kit, TextRow::Fill);
+    let comp = kit.doc.comp_mut(kit.tpl).unwrap();
+    let title = comp.layers.iter_mut().find(|l| l.id == kit.title).unwrap();
+    title.transform.own_colour[1].animation = Animation::Keyframed(vec![Keyframe {
+        time: Rational::ZERO,
+        value: 0.25,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    }]);
+    let Some(Value::Colour([_, g, ..])) = rows::read(&kit.doc, kit.comp(), &fill) else {
+        panic!("a fill reads as a colour");
+    };
+    assert_eq!(g, 0.25);
+
+    let red = Value::Colour([1.0, 0.0, 0.0, 1.0]);
+    let set = Setting {
+        target: fill.clone(),
+        value: red.clone(),
+    };
+    for op in author::ops(&kit.doc, kit.tpl, &[set]) {
+        ops::apply(&mut kit.doc, &op).unwrap();
+    }
+    assert_eq!(rows::read(&kit.doc, kit.comp(), &fill), Some(red));
+    assert!(kit::layer_named(kit.comp(), "Title").own_colour_is_plain());
+}
+
+#[test]
 fn a_picture_is_filled_fitted_or_stretched_into_the_frame_it_replaces() {
     let (kit, _) = kit::kit_with_template();
     let source = Target::Source {
@@ -493,6 +524,17 @@ fn every_kind_of_row_reads_back_what_was_written() {
                 props: vec![TransformProp::AnchorX, TransformProp::AnchorY],
             },
             Value::Point(vec![5.0, 6.0]),
+        ),
+        (
+            Target::Transform {
+                layer: kit.plate,
+                props: vec![
+                    TransformProp::GrazingColourR,
+                    TransformProp::GrazingColourG,
+                    TransformProp::GrazingColourB,
+                ],
+            },
+            colour(0.5),
         ),
         (param(&kit, kit.blur, "radius"), Value::Number(12.0)),
         (
@@ -700,4 +742,36 @@ fn a_control_of_a_template_placed_inside_another_reaches_that_copy() {
         &target,
         &Value::Number(1.0)
     ));
+}
+
+#[test]
+fn a_control_is_read_through_two_hundred_templates_and_no_more() {
+    let place =
+        |name: &str, kind| base_layer(name.into(), kind, secs(5), TransformGroup::default());
+    let mut doc = lumit_core::model::Document::new();
+    let mut layer = place("Last", LayerKind::Null);
+    let mut target = Target::Visible { layer: layer.id };
+    let mut made = Vec::new();
+    for _ in 0..201 {
+        let mut card = kit::comp("Card", 32, 32, 5, vec![layer]);
+        let kind = ControlKind::Checkbox;
+        let control = template::Control::new("on".into(), "On".into(), kind, target.clone());
+        card.set_template(Some(&template::Template {
+            controls: vec![control],
+            ..Default::default()
+        }));
+        layer = place("Inner", LayerKind::Precomp { comp: card.id });
+        made.push((card.id, target));
+        target = Target::Copy {
+            layer: layer.id,
+            control: "on".into(),
+        };
+        doc.items.push(ProjectItem::Composition(card.into()));
+    }
+    let read = |at: usize| {
+        let (comp, target) = &made[at];
+        rows::read(&doc, doc.comp(*comp).unwrap(), target)
+    };
+    assert_eq!(read(199), Some(Value::Tick(true)));
+    assert_eq!(read(200), None);
 }

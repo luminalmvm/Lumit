@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/widgets/curve_editor.dart';
 import 'package:lumit_flutter/panels/grade_panel_frb.dart';
+import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
+import 'package:lumit_flutter/state/timeline_columns.dart';
 import 'package:lumit_flutter/state/grade_target.dart';
 
 import 'frb_test_support.dart';
@@ -101,5 +103,32 @@ void main() {
     expect(tester.getRect(key('grade-row-soft_low')).bottom, lessThan(420));
     await show(1000, 900);
     expect(tester.getSize(find.byType(CurveEditor)).height, greaterThan(300));
+  }, skip: !engineAvailable);
+
+  testWidgets('Layers and Graph stay in reach of the narrowest columns',
+      (tester) async {
+    final p = freshProject();
+    final comp = p.state.project!.newComposition(name: 'Scene');
+    p.uiState
+      ..setSelectedComp(comp)
+      ..workspace.timelineColumns = {
+        'version': columnsVersion,
+        'hidden': ['render', 'compose', 'parent', 'timings'],
+        'widths': {
+          'switches': minGroupWidth(TimelineGroup.switches),
+          'identity': minGroupWidth(TimelineGroup.identity),
+        },
+      };
+    await tester.pumpWidget(hostPanel(
+      child: const TimelinePanelFrb(),
+      state: p.state,
+      uiState: p.uiState,
+      size: const Size(800, 400),
+    ));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byKey(const ValueKey('tl-graph')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('graph-marquee')), findsOneWidget);
   }, skip: !engineAvailable);
 }

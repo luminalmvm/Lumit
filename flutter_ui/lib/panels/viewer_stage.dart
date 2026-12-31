@@ -56,6 +56,7 @@ import 'viewer_grade_windows.dart';
 import '../state/dock.dart' show WorkspacePreset;
 import 'viewer_effect_drop.dart';
 import 'viewer_effect_points.dart';
+import 'viewer_film_draw.dart';
 import 'effect_param_row_frb.dart' show EffectStackEditor;
 import 'viewer_mesh_warp.dart';
 import 'viewer_particle_wires.dart';
@@ -599,11 +600,13 @@ class ViewerStage extends StatelessWidget {
         cube: cube,
         cubeFrame: uiState.playheadFrame.value,
         cubeOwners: cube == null ||
-                !entry.info.effects.any((fx) => fx.partOf != null)
+                !entry.info.effects
+                    .followedBy(entry.info.clips.expand((c) => c.effects))
+                    .any((fx) => fx.partOf != null)
             ? const []
             : uiState.layerBounds.boxOwnersOf(entry,
                 revision: revision, frame: uiState.playheadFrame.value),
-        litOwners: uiState.pickedEffects.value.layer == id.toString()
+        litOwners: uiState.selectedEffectTarget?.layer.internallayerId == id
             ? {...uiState.pickedEffects.value.effects}
             : const {},
         shown: uiState.covers(entry) &&
@@ -881,9 +884,6 @@ class ViewerStage extends StatelessWidget {
                       texture == null ? const SizedBox.shrink() : checkerboard!,
                   child: RepaintBoundary(
                     child: CustomPaint(
-                      // Thousands of squares that rarely change: kept as one
-                      // picture instead of being drawn square by square.
-                      isComplex: true,
                       painter: TransparencyGridPainter(t, pictureRect ?? fitted),
                     ),
                   ),
@@ -1077,6 +1077,7 @@ class ViewerStage extends StatelessWidget {
                   uiState.liveText,
                   uiState.liveTransforms,
                   uiState.solveLanded,
+                  uiState.filmDraw,
                   uiState.compGraphNode,
                   uiState.pickedPart,
                   uiState.cutClip,
@@ -1589,6 +1590,15 @@ class ViewerStage extends StatelessWidget {
                 viewId: viewId,
                 fitted: fitted,
                 boxes: () => _boxes(locked: true)),
+            ViewerFilmDraw(
+              uiState: uiState,
+              compSize: Size(
+                compSize.width.toDouble(),
+                compSize.height.toDouble(),
+              ),
+              boxes: _boxes,
+              top: overlays.rulers ? viewerRulerBand : 0,
+            ),
             // The rulers along the top and left edges, and the guides dragged
             // out of them. Over the tool layers, because a guide is
             // grabbed by its own thin strip and a handle underneath must not
@@ -2809,27 +2819,31 @@ class TransparencyGridPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final area = checkerArea(picture, size);
     if (area.isEmpty) return;
-    final light = Paint()..color = theme.surface2;
-    final dark = Paint()..color = theme.surface1;
-    canvas.save();
-    canvas.clipRect(area);
-    canvas.drawRect(area, dark);
-    // Start on the square the picture's own grid has at this corner, so the
-    // pattern does not shift as the picture is panned across the panel.
-    double alignedStart(double edge, double origin) =>
-        origin + ((edge - origin) / _square).floorToDouble() * _square;
-    final startX = alignedStart(area.left, picture.left);
-    final startY = alignedStart(area.top, picture.top);
-    for (var y = startY; y < area.bottom; y += _square) {
-      for (var x = startX; x < area.right; x += _square) {
-        final odd = (((x - picture.left) / _square).round() +
-                ((y - picture.top) / _square).round())
-            .isOdd;
-        if (odd) continue;
-        canvas.drawRect(Rect.fromLTWH(x, y, _square, _square), light);
-      }
+    canvas.drawRect(area, Paint()..color = theme.surface1);
+    Paint squares(double left) => Paint()
+      ..isAntiAlias = false
+      ..shader = dartui.Gradient.linear(
+        Offset(left, 0),
+        Offset(left + 2 * _square, 0),
+        [
+          theme.surface2,
+          theme.surface2,
+          theme.surface2.withAlpha(0),
+          theme.surface2.withAlpha(0),
+        ],
+        const [0, 0.5, 0.5, 1],
+        TileMode.repeated,
+      );
+    final rows = [squares(picture.left), squares(picture.left + _square)];
+    final first = ((area.top - picture.top) / _square).floor();
+    final end = ((area.bottom - picture.top) / _square).ceil();
+    for (var row = first; row < end; row++) {
+      final top = picture.top + row * _square;
+      canvas.drawRect(
+        Rect.fromLTWH(area.left, top, area.width, _square).intersect(area),
+        rows[row % 2],
+      );
     }
-    canvas.restore();
   }
 
   @override

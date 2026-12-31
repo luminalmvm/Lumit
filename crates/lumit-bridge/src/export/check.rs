@@ -7,15 +7,19 @@ use lumit_core::model::{
 };
 use lumit_core::time::{CompTime, Rational};
 use lumit_render::export::format::ExportFormat;
-use lumit_render::export::{apply_render_overrides, own_footage, sound_only, ExportSpec};
+use lumit_render::export::{
+    apply_render_overrides, frame_span, own_footage, sound_only, ExportSpec,
+};
 use lumit_render::headless::AudioJobsBuilder;
+use lumit_render::mix::jobs::AudioJob;
 use uuid::Uuid;
 
-use super::{also, taken, to_export_spec, with_format_extension};
+use super::{taken, to_export_spec, with_format_extension};
 use crate::api::export::check::BridgeExportFaults;
 use crate::api::export::BridgeExportSpec;
 use crate::api::footage::FootageReference;
 use crate::footage::Here;
+use crate::render::{preset_picture, PreviewAlpha};
 
 pub(crate) struct Asked<'a> {
     pub project: Uuid,
@@ -41,16 +45,17 @@ impl Asked<'_> {
             return found;
         };
         let caps = spec.format.caps();
-        let pictures = !matches!(spec.format, ExportFormat::Audio(_));
+        let pictures = caps.video;
         let mut sound = AudioJobsBuilder::new();
         self.missing(&mut found);
-        if self.spec.honour_solo || !pictures {
+        if (self.spec.honour_solo || !pictures) && (pictures || caps.audio) {
             found.solo = self.left_out(pictures, &mut sound);
         }
         if let Some((from, to)) = pictures.then(|| shown(comp)).flatten() {
             found.shows_from = from;
             found.shows_to = to;
         }
+        found.silent = !(comp.layers.iter()).any(|l| sound.layer_has_audio(&doc, l));
         if caps.audio && self.spec.include_audio {
             found.muted = muted(&doc, comp, &mut sound);
         }
@@ -58,6 +63,27 @@ impl Asked<'_> {
             self.place(path, except, (&doc, comp, &spec), &mut sound, &mut found);
         }
         found
+    }
+
+    pub(crate) fn see_through(&self, middle: u32, quiet: impl Fn() -> bool) -> bool {
+        let Some((doc, spec)) = self.delivered() else {
+            return false;
+        };
+        let Some(comp) = doc
+            .comp(self.comp)
+            .filter(|c| c.background.0[..3] == [0.0; 3])
+        else {
+            return false;
+        };
+        let (first, end) = frame_span(comp, &spec);
+        let quarter = (end - first) / 4;
+        let around = [first + quarter, end - 1 - quarter];
+        std::iter::once(u64::from(middle))
+            .chain(around.map(|at| at as u64).into_iter().filter(|_| quiet()))
+            .any(|frame| {
+                preset_picture(&doc, self.comp, frame, 128, PreviewAlpha::Straight)
+                    .is_some_and(|(rgba, ..)| rgba.chunks_exact(4).any(|px| px[3] < 250))
+            })
     }
 
     fn missing(&self, found: &mut BridgeExportFaults) {
@@ -114,23 +140,18 @@ impl Asked<'_> {
     ) {
         let asked = self.spec;
         let path = with_format_extension(path, &asked.codec);
-        let in_the_way = |path: &str, except| {
-            taken::in_the_way(path, &asked.codec, asked.captions, &asked.also, except).or_else(
-                || {
-                    sound_only::stem_files(comp, Path::new(path), spec)
-                        .into_iter()
-                        .find(|stem| stem.exists())
-                },
-            )
+        let writes = taken::Writes {
+            codec: &asked.codec,
+            captions: asked.captions,
+            also: &asked.also,
+            stems: &sound_only::stem_names(comp, spec),
         };
+        let in_the_way = |path: &str, except| taken::in_the_way(path, &writes, except);
         found.room = crate::framecache::disk::free_bytes(Path::new(&path)).map(|n| n as f64);
         if let Some(there) = in_the_way(&path, except) {
-            let outs = std::iter::once(PathBuf::from(&path))
-                .chain((also::paths(&path, &asked.also).into_iter()).map(|(p, _)| p.into()))
-                .chain(sound_only::stem_files(comp, Path::new(&path), spec))
-                .chain([there.clone()]);
-            let outs: Vec<_> = outs.collect();
-            let jobs = sound.audio_jobs(doc, comp);
+            let outs = writes.files(&path).into_iter().map(PathBuf::from);
+            let outs: Vec<_> = outs.chain([there.clone()]).collect();
+            let jobs = jobs(sound, doc, comp);
             let outs = outs.iter().map(PathBuf::as_path);
             found.own = own_footage::refuse(doc, comp.id, &jobs, outs).is_err();
             found.there = there.file_name().map(|n| n.to_string_lossy().into_owned());
@@ -139,9 +160,71 @@ impl Asked<'_> {
     }
 }
 
+pub(crate) fn addon_missing(
+    doc: &Arc<Document>,
+    comp: Uuid,
+    spec: &BridgeExportSpec,
+) -> Option<&'static str> {
+    let asked = Asked {
+        project: doc.id,
+        doc: doc.clone(),
+        comp,
+        spec,
+    };
+    let delivered = asked.delivered();
+    if (delivered.iter()).any(|(_, spec)| matches!(spec.format, ExportFormat::Audio(_))) {
+        return None;
+    }
+    let unopened = delivered.is_some_and(|(doc, spec)| {
+        let mut models = models(&doc, comp, &spec).into_iter();
+        models.any(|item| lumit_render::model::needs_addon(&doc, item))
+    });
+    if unopened {
+        return Some(crate::api::blender::ADDON);
+    }
+    let flow = !lumit_render::decode::addon_needs(doc).is_empty();
+    flow.then_some(lumit_ml::runtime::RUNTIME_ID)
+}
+
+fn models(doc: &Document, comp: Uuid, spec: &ExportSpec) -> Vec<Uuid> {
+    let mut comps = vec![comp];
+    let mut found = Vec::new();
+    let mut at = 0;
+    while let Some(&id) = comps.get(at) {
+        at += 1;
+        let Some(scene) = doc.comp(id) else {
+            continue;
+        };
+        let solo = any_picture_solo(scene);
+        let timed = at == 1 && scene.graph.is_none() && GroupClocks::new(scene).is_empty();
+        let (start, end) = frame_span(scene, spec);
+        let frame = |t| usize::try_from(scene.frame_rate.frame_from(CompTime(t))).unwrap_or(0);
+        let shows = |l: &&Layer| {
+            l.switches.visible
+                && !l.graph.out_unwired
+                && (!solo || l.switches.solo)
+                && (!timed
+                    || drawn(l).is_some_and(|(from, to)| frame(from) < end && frame(to) > start))
+        };
+        for layer in scene.layers.iter().filter(shows) {
+            match layer.kind {
+                LayerKind::Model { item, .. } if !found.contains(&item) => found.push(item),
+                LayerKind::Precomp { comp } if !comps.contains(&comp) => comps.push(comp),
+                _ => {}
+            }
+        }
+    }
+    found
+}
+
+fn jobs(sound: &mut AudioJobsBuilder, doc: &Arc<Document>, comp: &Composition) -> Vec<AudioJob> {
+    let made = lumit_render::drawing_thread::within(|| sound.audio_jobs(doc, comp));
+    made.unwrap_or_default()
+}
+
 fn muted(doc: &Arc<Document>, comp: &Composition, sound: &mut AudioJobsBuilder) -> Vec<Uuid> {
     let layers = || comp.layers.iter().filter(|l| l.audio_only && !l.is_bus());
-    if layers().any(|l| l.switches.audible) || !sound.audio_jobs(doc, comp).is_empty() {
+    if layers().any(|l| l.switches.audible) || !jobs(sound, doc, comp).is_empty() {
         return Vec::new();
     }
     layers()
@@ -179,6 +262,6 @@ fn drawn(layer: &Layer) -> Option<(Rational, Rational)> {
     (from < to).then_some((from, to))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "media"))]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;

@@ -171,6 +171,10 @@ class _RazorOverlayState extends State<RazorOverlay> {
     if (widget.active || _pointer != null) setState(() => _pointer = at);
   }
 
+  void _release() {
+    if (mounted && _pressed) setState(() => _pressed = false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final active = widget.active;
@@ -183,9 +187,8 @@ class _RazorOverlayState extends State<RazorOverlay> {
       onPointerMove: (event) => active && _pointer != null
           ? setState(() => _pointer = event.localPosition)
           : null,
-      onPointerUp: (_) => _pressed ? setState(() => _pressed = false) : null,
-      onPointerCancel: (_) =>
-          _pressed ? setState(() => _pressed = false) : null,
+      onPointerUp: (_) => _release(),
+      onPointerCancel: (_) => _release(),
       child: MouseRegion(
         // Hidden and replaced, for the same reason the Rotation tool's is:
         // no platform ships a razor, and a system arrow inside the drawn

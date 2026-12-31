@@ -30,6 +30,7 @@
 63 Hz
 64
 65 mm
+70 mm
 8 kHz
 96
 9:16
@@ -168,6 +169,7 @@ Backdrop layer
 Background
 Background only
 Backing
+Backlight
 Backlit brightness
 Backward
 Backwards
@@ -655,6 +657,7 @@ Crossfade Bastiuni
 Crosshatch
 Crushed bits
 Crystal Archive paper
+Curl
 Curl noise
 Current time
 Curve
@@ -818,6 +821,7 @@ Dynamic
 Dynamic progressive
 Dynamic twist
 Each channel
+Each frame
 Each path
 Each point
 Early digital
@@ -839,6 +843,7 @@ Edge fix
 Edge glow
 Edge margin
 Edge mode
+Edge printing
 Edge repeat
 Edge roughness
 Edge sampling
@@ -1009,6 +1014,7 @@ Film
 Film burn
 Film colour
 Film projector
+Film strip
 Filter
 Final
 Final result
@@ -1036,6 +1042,7 @@ First path
 Fish
 Fisheye
 Fisheye lens
+Fit
 Fit air box
 Fit cell
 Fit piece
@@ -1069,6 +1076,7 @@ Flat
 Flat middle
 Flicker
 Flicker frequency
+Flies along
 Flight
 Flip
 Flip axis
@@ -1144,11 +1152,13 @@ Four-point star
 Fractal influence
 Fractal noise
 Fractal type
+Frame by frame
 Frame edge margin
 Frame mix
 Frame rate
 Frames
 Frames blended
+Frames in view
 Free
 Freeze
 Freeze frame
@@ -1352,6 +1362,7 @@ Hole bevel depth
 Hollow
 Hologram
 Holographic foil
+Home movie
 Hood
 Horizontal
 Horizontal amount
@@ -1448,6 +1459,7 @@ Iris wipe
 Irregularity
 Isotope
 Iterations
+Its own moment
 Jagged
 Jitter x
 Jitter y
@@ -1563,6 +1575,7 @@ Light range
 Light rays
 Light saturation
 Light size
+Light table
 Light tint
 Light to dark
 Light wrap
@@ -1746,6 +1759,7 @@ Motion repeats every
 Motion vectors
 Mouth clicks
 Move
+Movement
 Moves
 Multiply
 NTSC
@@ -1764,6 +1778,7 @@ Neon
 Neon tear
 Neon tube
 Neutral
+New path
 Night shift
 Nine blades
 No forces
@@ -2006,6 +2021,7 @@ Planes
 Plasma
 Plastic
 Play once
+Plays the clip
 Plum
 Plus signs
 Point
@@ -2064,6 +2080,7 @@ Profile span
 Project
 Projected from
 Projection time
+Projector
 Propagate
 Provia 100F
 Puddles
@@ -2274,6 +2291,7 @@ Row stagger
 Rows
 Rows/columns jitter
 Rubber
+Run
 Run finder
 Run mask
 Runs follow
@@ -2546,6 +2564,7 @@ Sort distribution
 Sort progress
 Sorted runs only
 Sorted start map
+Soundtrack
 Source
 Source alpha
 Source blue
@@ -2666,6 +2685,7 @@ Stay together
 Steady
 Steady crop
 Steam
+Step
 Step rate
 Steps per second
 Stereo phase
@@ -2912,6 +2932,7 @@ Turbulent displace
 Turbulent sharp
 Turbulent smooth
 Turn
+Turn over
 Turn points
 Turns
 Twilight
@@ -3054,6 +3075,7 @@ Weakest channel
 Wear
 Wear softness
 Wearing away
+Weave
 Webcam
 Weight
 Wet
@@ -3070,6 +3092,8 @@ Whiten
 Whiteout
 Whole frame
 Whole frames
+Whole path
+Whole picture
 Whole sound
 Whole view
 Wide wings

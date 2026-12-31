@@ -14,6 +14,7 @@ class GtkSurface {
                                             const VulkanDispatch&);
   ~GtkSurface();
   void Position(GtkWidget*);
+  void Leave();
   VkSurfaceKHR surface() const { return surface_; }
 
  private:

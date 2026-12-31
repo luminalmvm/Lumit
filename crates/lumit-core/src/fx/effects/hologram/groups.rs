@@ -1,5 +1,6 @@
 //! Hologram's groups and the rules that grey its rows.
 
+use crate::fx::effects::when;
 use crate::fx::schema::{EnabledCond, EnabledWhen, ParamGroup};
 
 /// Shown only while Lighting is Custom.
@@ -187,10 +188,6 @@ pub const HOLOGRAM_GROUPS: &[ParamGroup] = &[
         true,
     ),
 ];
-
-const fn when(param: &'static str, on: &'static str, cond: EnabledCond) -> EnabledWhen {
-    EnabledWhen { param, on, cond }
-}
 
 /// Bandwidth and selectivity belong to a reflection hologram, the slit to a
 /// rainbow one. The grid, stars and Backdrop layer sit at Backdrop depth; the

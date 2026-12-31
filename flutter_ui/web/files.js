@@ -14,22 +14,39 @@ function asked(request) {
 }
 
 const owed = new Set();
+let apart = false;
+let again = 0;
 
-// Copy what changed since the last time into storage.
+// Copy what changed since the last time into storage. When it won't all go
+// in, each file goes by itself, smallest first, so one too big for the room
+// left doesn't keep the project out.
 function keep() {
   const fresh = wasm_bindgen.lumit_web_changed();
-  if (!base || !fresh.length) return;
-  const changed = new Set([...owed, ...fresh]);
+  for (const path of fresh) owed.add(path);
+  if (!base || !owed.size || (!fresh.length && performance.now() < again)) return;
+  const changed = [...owed]
+    .map((path) => [path, wasm_bindgen.lumit_web_file(path)])
+    .sort(([, a], [, b]) => (a?.length ?? 0) - (b?.length ?? 0));
   owed.clear();
-  const work = base.transaction('files', 'readwrite');
-  work.onabort = () => {
-    for (const path of changed) owed.add(path);
-  };
-  const files = work.objectStore('files');
-  for (const path of changed) {
-    const bytes = wasm_bindgen.lumit_web_file(path);
-    if (bytes) files.put(bytes, path);
-    else files.delete(path);
+  const groups = apart ? changed.map((one) => [one]) : [changed];
+  apart = false;
+  for (const group of groups) {
+    const refused = () => {
+      for (const [path] of group) owed.add(path);
+      apart = true;
+      again = performance.now() + (group.length > 1 ? 0 : 30000);
+    };
+    try {
+      const work = base.transaction('files', 'readwrite');
+      work.onabort = refused;
+      const files = work.objectStore('files');
+      for (const [path, bytes] of group) {
+        if (bytes) files.put(bytes, path);
+        else files.delete(path);
+      }
+    } catch {
+      refused();
+    }
   }
 }
 
@@ -144,16 +161,25 @@ async function forget(projects) {
   for (const name of await (globalThis.caches?.keys() ?? [])) await caches.delete(name);
 }
 
+async function connect() {
+  const opening = indexedDB.open('lumit', 2);
+  opening.onupgradeneeded = () => {
+    for (const name of ['files', 'handles']) {
+      if (!opening.result.objectStoreNames.contains(name)) opening.result.createObjectStore(name);
+    }
+  };
+  base = await asked(opening);
+  // The browser can close it under a page that stays open.
+  base.onclose = () => {
+    base = null;
+    connect().catch(() => {});
+  };
+}
+
 // Put back what an earlier page kept, then keep from here on.
 async function restore() {
   try {
-    const opening = indexedDB.open('lumit', 2);
-    opening.onupgradeneeded = () => {
-      for (const name of ['files', 'handles']) {
-        if (!opening.result.objectStoreNames.contains(name)) opening.result.createObjectStore(name);
-      }
-    };
-    base = await asked(opening);
+    await connect();
     const files = base.transaction('files').objectStore('files');
     const [paths, contents] = await Promise.all([asked(files.getAllKeys()), asked(files.getAll())]);
     paths.forEach((path, i) => wasm_bindgen.lumit_web_restore(path, contents[i]));

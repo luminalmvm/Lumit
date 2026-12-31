@@ -30,6 +30,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api/blender.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart' show BridgeWheelAction;
@@ -1256,11 +1257,17 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
           Positioned.fill(child: widget.active ? _tools() : _navigation()),
           // Asked of the engine once per comp and revision, and frames ask too.
           ListenableBuilder(
-            listenable: Listenable.merge([ui, ui.modelTrouble]),
+            listenable: Listenable.merge([ui, ui.models]),
             builder: (context, _) {
               final models = ui.holdsModels(widget.viewId);
               final display = ui.displayOf(widget.viewId);
-              final trouble = ui.modelTrouble.value;
+              final trouble = switch (ui.modelWaitingIn(widget.viewId)) {
+                BridgeBlenderState_Converting() => l10n.projectItemConverting,
+                BridgeBlenderState_NoBlender() => l10n.projectItemNeedsAddon,
+                BridgeBlenderState_Stopped() => l10n.projectItemStopped,
+                null => null,
+                _ => l10n.projectItemUndecodable,
+              };
               final view = ui.viewOf(widget.viewId);
               // Centred at the top, clear of the selection's name on the
               // left and the "at" chip on the right, and naming the view
@@ -1274,7 +1281,7 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
                   child: ViewLookTag(
                   look: [
                     if (view != ViewerView.activeCamera) view.title,
-                    if (models && trouble != null) trouble,
+                    if (trouble != null) trouble,
                     if (models && display != BridgeModelDisplay.final_)
                       display.title,
                     if (models && ui.facesShown(widget.viewId))

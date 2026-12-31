@@ -32,6 +32,10 @@ import 'effect.dart';
 import 'effect/dynamic_side.dart';
 import 'export.dart';
 import 'export/check.dart';
+import 'export/files.dart';
+import 'export/forecast.dart';
+import 'export/opens.dart';
+import 'export/preview.dart';
 import 'folder.dart';
 import 'footage.dart';
 import 'grade_lut.dart';
@@ -54,10 +58,12 @@ import 'multicam.dart';
 import 'orient.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
+import 'palettes.dart';
 import 'particle_design.dart';
 import 'place.dart';
 import 'planes.dart';
 import 'precomp_camera.dart';
+import 'project.dart';
 import 'project_item.dart';
 import 'remote.dart';
 import 'retime.dart';
@@ -81,7 +87,7 @@ import 'wire_tie.dart';
 import 'wireframes.dart';
 
 // These functions are ignored because they are not marked as `pub`: `bridge_marker`, `colour_view_pair`, `commit_spans`, `commit`, `composition`, `core_marker`, `core_markers`, `document`, `held_at_zero`, `insert_row`, `project`, `read`, `to_engine`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `id`, `new`, `project_id`
 
 /// Every blend mode, in the order the Timeline's dropdown shows them. The index
@@ -127,6 +133,33 @@ class BridgeAnimatedMaskPath {
           mask == other.mask &&
           vertices == other.vertices &&
           artShift == other.artShift;
+}
+
+class BridgeCompClock {
+  final int frames;
+  final int startFrame;
+  final int trimmed;
+
+  const BridgeCompClock({
+    required this.frames,
+    required this.startFrame,
+    required this.trimmed,
+  });
+
+  static Future<BridgeCompClock> default_() =>
+      BridgeLib.instance.api.crateApiCompositionBridgeCompClockDefault();
+
+  @override
+  int get hashCode => frames.hashCode ^ startFrame.hashCode ^ trimmed.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeCompClock &&
+          runtimeType == other.runtimeType &&
+          frames == other.frames &&
+          startFrame == other.startFrame &&
+          trimmed == other.trimmed;
 }
 
 /// What the flowchart draws round one composition: the comps that place it
@@ -192,6 +225,7 @@ class BridgeCompModel {
   /// The frame the comp's clock reads at its first frame: its Start
   /// timecode at its own rate. Every clock face adds it; nothing else does.
   final int startFrame;
+  final int trimmed;
 
   /// The comp's rate as a plain number, for panels that map seconds to
   /// pixels (the waveform lane) without a bridge call per paint.
@@ -240,6 +274,7 @@ class BridgeCompModel {
   const BridgeCompModel({
     required this.durationFrames,
     required this.startFrame,
+    required this.trimmed,
     required this.fps,
     required this.fpsNum,
     required this.fpsDen,
@@ -255,6 +290,7 @@ class BridgeCompModel {
   int get hashCode =>
       durationFrames.hashCode ^
       startFrame.hashCode ^
+      trimmed.hashCode ^
       fps.hashCode ^
       fpsNum.hashCode ^
       fpsDen.hashCode ^
@@ -272,6 +308,7 @@ class BridgeCompModel {
           runtimeType == other.runtimeType &&
           durationFrames == other.durationFrames &&
           startFrame == other.startFrame &&
+          trimmed == other.trimmed &&
           fps == other.fps &&
           fpsNum == other.fpsNum &&
           fpsDen == other.fpsDen &&
@@ -905,7 +942,7 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceAddTextLayerAt(
               that: this, document: document, x: x, y: y);
 
-  /// Whether this composition names an addon this machine has not got, which
+  /// The addon this export needs and this machine has not got, by its id, which
   /// is the one refusal the export pre-flight makes that a person can act on.
   ///
   /// The dialogue asks after a refusal, to tell that one from the encoder's:
@@ -913,10 +950,9 @@ class CompositionReference {
   /// Asked of the document, not of the machine, because the machine's answer
   /// is a different question: a machine with no addons at all is the usual
   /// one, and it refuses nothing until a layer asks for a model (§6.3).
-  bool addonNeeded() =>
+  String? addonNeeded({required BridgeExportSpec spec}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceAddonNeeded(
-        that: this,
-      );
+          that: this, spec: spec);
 
   /// The **shape every animated mask is actually showing** at `frame`, so the
   /// Viewer can draw a keyed mask's wireframe where the picture has it rather
@@ -1168,6 +1204,17 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceClearLook(
           that: this, id: id, option: option);
 
+  Future<List<BridgeSwatch>> coloursInUse({required int frame}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceColoursInUse(
+              that: this, frame: frame);
+
+  Future<List<BridgeSwatch>> coloursOfFrame(
+          {required int frame, required int count, List<String>? colourView}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceColoursOfFrame(
+              that: this, frame: frame, count: count, colourView: colourView);
+
   int compositionUseCount() => BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceCompositionUseCount(
         that: this,
@@ -1178,6 +1225,10 @@ class CompositionReference {
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceCopyAttributes(
               that: this, targets: targets, frame: frame);
+
+  String copyLayers({required List<UuidValue> layers}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceCopyLayers(
+          that: this, layers: layers);
 
   BridgeArtworkPlacement createArtwork(
           {required BridgeArtwork artwork, BridgeArtworkSpan? span}) =>
@@ -1191,10 +1242,15 @@ class CompositionReference {
   LayerReference createCaptions(
           {required LayerReference source,
           required BridgeCaptionOptions options,
-          required BridgeTextDocument look}) =>
+          required BridgeTextDocument look,
+          String? placement}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceCreateCaptions(
-              that: this, source: source, options: options, look: look);
+              that: this,
+              source: source,
+              options: options,
+              look: look,
+              placement: placement);
 
   UuidValue createLayerGroup({required String name, UuidValue? before}) =>
       BridgeLib.instance.api
@@ -1206,7 +1262,8 @@ class CompositionReference {
           required List<UuidValue> clips,
           (BridgeRational, BridgeRational)? region,
           required BridgeCaptionOptions options,
-          required BridgeTextDocument look}) =>
+          required BridgeTextDocument look,
+          String? placement}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceCreateScopedCaptions(
               that: this,
@@ -1214,7 +1271,8 @@ class CompositionReference {
               clips: clips,
               region: region,
               options: options,
-              look: look);
+              look: look,
+              placement: placement);
 
   /// **Crop comp to region of interest**: the comp's frame becomes
   /// `region`, and every unparented layer moves back by its corner so the
@@ -2107,6 +2165,16 @@ class CompositionReference {
         that: this,
       );
 
+  List<UuidValue> drawnModels() =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceDrawnModels(
+        that: this,
+      );
+
+  Future<List<(double, double)>> dropSizes(
+          {required List<ItemReference> items, required List<String> paths}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceDropSizes(
+          that: this, items: items, paths: paths);
+
   /// **Duplicate**: a copy of this comp under a free name ("Scene copy"),
   /// filed beside it, keeping everything it holds: layers, node graph,
   /// positions, markers and work area.
@@ -2158,7 +2226,7 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceEditSelection(
               that: this, action: action, revision: revision);
 
-  Future<List<BridgeRenderedFrame>> encodedPreview(
+  Stream<BridgeSampleFrame> encodedPreview(
           {required BridgeExportSpec spec, required bool playback}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceEncodedPreview(
@@ -2231,6 +2299,24 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceExportFaults(
               that: this, spec: spec, path: path, except: except);
 
+  Future<BridgeExportForecast?> exportForecast(
+          {required BridgeExportSpec spec}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportForecast(
+              that: this, spec: spec);
+
+  BridgeExportForecast? exportForecastKnown({required BridgeExportSpec spec}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportForecastKnown(
+              that: this, spec: spec);
+
+  List<bool> exportFromOneRender(
+          {required BridgeExportSpec lead,
+          required List<BridgeExportSpec> others}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportFromOneRender(
+              that: this, lead: lead, others: others);
+
   /// Write one shot's grade to `path` as a `.cube` of `size` points a side
   /// (17, 33 or 65), read at comp `frame`, which is moved inside the shot.
   ///
@@ -2261,6 +2347,27 @@ class CompositionReference {
       .crateApiCompositionCompositionReferenceExportHasEdits(
           that: this, id: id);
 
+  bool exportIsDefault({required BridgeExportOpening opening}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportIsDefault(
+              that: this, opening: opening);
+
+  BridgeExportList? exportLast() =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceExportLast(
+        that: this,
+      );
+
+  BridgeExportOpening? exportOpening() => BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportOpening(
+        that: this,
+      );
+
+  Future<void> exportRemember(
+          {required BridgeExportOpening opening, required bool asDefault}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportRemember(
+              that: this, opening: opening, asDefault: asDefault);
+
   Future<bool> exportSeeThrough(
           {required BridgeExportSpec spec, required int frame}) =>
       BridgeLib.instance.api
@@ -2283,6 +2390,11 @@ class CompositionReference {
       .crateApiCompositionCompositionReferenceExportSpecCheck(
           that: this, spec: spec);
 
+  Future<BridgeRenderedFrame?> exportStill(
+          {required int frame, required int maxEdge, required int ticket}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceExportStill(
+          that: this, frame: frame, maxEdge: maxEdge, ticket: ticket);
+
   /// Write the grade kept with the still at `still`, called `name`, to
   /// `path` as a `.cube`, as [`Self::export_grade_lut`] writes a shot's. Its
   /// keys are read at their start.
@@ -2300,6 +2412,12 @@ class CompositionReference {
               path: path,
               size: size,
               space: space);
+
+  String exportUntaken(
+          {required BridgeExportSpec spec, required String path}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportUntaken(
+              that: this, spec: spec, path: path);
 
   /// Slide each of the given layers by its own number of frames, as one
   /// batch: what releasing a Ctrl+Alt drag on a selection's bar commits,
@@ -2355,6 +2473,11 @@ class CompositionReference {
   int frameAtTime({required BridgeRational time}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceFrameAtTime(
           that: this, time: time);
+
+  BridgeCompClock frameClock() =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceFrameClock(
+        that: this,
+      );
 
   String freeLayerName({required String name}) => BridgeLib.instance.api
       .crateApiCompositionCompositionReferenceFreeLayerName(
@@ -2646,10 +2769,15 @@ class CompositionReference {
   LayerReference importCaptions(
           {required String path,
           required String name,
-          required BridgeTextDocument look}) =>
+          required BridgeTextDocument look,
+          String? placement}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceImportCaptions(
-              that: this, path: path, name: name, look: look);
+              that: this,
+              path: path,
+              name: name,
+              look: look,
+              placement: placement);
 
   /// Insert a saved graph group at canvas point `(x, y)`: **one commit**, so
   /// one undo step however many boxes and wires it carries.
@@ -2675,6 +2803,11 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceIsNodeGraph(
         that: this,
       );
+
+  Future<void> keepExportList({required BridgeExportList list}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceKeepExportList(
+              that: this, list: list);
 
   List<BridgeLayerEntry> layerOverview() => BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceLayerOverview(

@@ -4,7 +4,7 @@ use super::*;
 use crate::{
     expression::ExpressionContext,
     graph::NodeRef,
-    model::{EffectInstance, EffectNamespace, EffectValue},
+    model::{EffectInstance, EffectValue},
 };
 use uuid::Uuid;
 
@@ -272,30 +272,8 @@ pub fn resolve_stack(
 /// frame_lt` this is byte-identical to [`resolve_stack`], so an ordinary
 /// (non-temporal) render is unchanged — the two share one walk, differing only
 /// in which layer time each effect is handed.
-pub fn resolve_stack_temporal(
-    effects: &[EffectInstance],
-    sample_lt: f64,
-    frame_lt: f64,
-    diag_px: f32,
-    px_scale: f32,
-    markers: &MarkerContext,
-    context: Arc<ExpressionContext>,
-) -> ResolvedStack {
-    resolve_stack_temporal_named(
-        effects,
-        ResolvedDrivers::NONE,
-        sample_lt,
-        frame_lt,
-        diag_px,
-        px_scale,
-        markers,
-        context,
-    )
-    .1
-}
-
-/// [`resolve_stack_temporal`] with the id of the effect instance behind each
-/// op, 1:1 and in order with `ops`.
+///
+/// Each id is of the effect instance behind the op, 1:1 and in order with `ops`.
 ///
 /// **Why the ids matter.** The render-time indicator has to land a measured
 /// millisecond on the right row of the effect stack, and the mapping cannot be
@@ -310,23 +288,7 @@ pub fn resolve_stack_temporal(
 /// anything packs into a uniform. [`ResolvedDrivers::NONE`] is
 /// every layer that has never opened the Graph panel.
 #[allow(clippy::too_many_arguments)]
-pub fn resolve_stack_temporal_named(
-    effects: &[EffectInstance],
-    drivers: &ResolvedDrivers,
-    sample_lt: f64,
-    frame_lt: f64,
-    diag_px: f32,
-    px_scale: f32,
-    markers: &MarkerContext,
-    context: Arc<ExpressionContext>,
-) -> (Vec<Uuid>, ResolvedStack) {
-    resolve_effects_temporal_named(
-        effects, drivers, sample_lt, frame_lt, diag_px, px_scale, markers, context,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn resolve_effects_temporal_named<'a>(
+pub fn resolve_stack_temporal_named<'a>(
     effects: impl IntoIterator<Item = &'a EffectInstance>,
     drivers: &ResolvedDrivers,
     sample_lt: f64,
@@ -343,13 +305,10 @@ pub fn resolve_effects_temporal_named<'a>(
     // either way. A Placeholder is excluded by name: it is a name this build
     // does not know, and asking the catalogue for it would be asking whether
     // some unrelated effect happens to share it.
-    for e in effects.into_iter().filter(|e| {
-        e.enabled
-            && matches!(
-                e.effect.namespace,
-                EffectNamespace::Builtin | EffectNamespace::Ofx | EffectNamespace::Lfx
-            )
-    }) {
+    for e in effects
+        .into_iter()
+        .filter(|e| e.enabled && super::temporal::is_catalogued(e))
+    {
         let lt = if e.sample_temporally {
             sample_lt
         } else {
@@ -453,7 +412,25 @@ pub fn hard_range(kind: &ParamKind) -> (Option<f64>, Option<f64>) {
     }
 }
 
-fn within_hard_range(p: &ParamSchema, v: f64) -> f64 {
+const MOST: f64 = 1e10;
+const MOST_ALONG_A_WIRE: f64 = f32::MAX as f64;
+const MOST_LIGHT: f64 = 65_504.0;
+
+fn finite(v: f64, most: f64) -> f64 {
+    if v.is_nan() {
+        return 0.0;
+    }
+    v.clamp(-most, most)
+}
+
+fn near_hard_range(p: &ParamSchema, v: f64) -> f64 {
+    match hard_range(&p.kind) {
+        (Some(lo), Some(hi)) if hi > lo => finite(v, MOST).clamp(lo - (hi - lo), hi + (hi - lo)),
+        _ => v,
+    }
+}
+
+pub(crate) fn within_hard_range(p: &ParamSchema, v: f64) -> f64 {
     let (lo, hi) = hard_range(&p.kind);
     if p.unit == Unit::Degrees && lo == Some(-3600.0) && hi == Some(3600.0) && v.is_finite() {
         return if v.abs() > 3600.0 { v % 360.0 } else { v };
@@ -578,12 +555,20 @@ pub(super) fn resolve_into_arena(
         let own = || {
             let (v, written) = float_of(p.id)?;
             let held = written && matches!(node, NodeRef::Effect(_));
-            Some(if held { within_hard_range(p, v) } else { v })
+            Some(match (held, node) {
+                (true, _) => within_hard_range(p, v),
+                (false, NodeRef::Effect(_)) => near_hard_range(p, v),
+                _ => v,
+            })
         };
         // A number the instance does not carry reads its declared default: a
         // project saved before the parameter existed simply renders.
+        let (most, most_light) = match node {
+            NodeRef::Effect(_) => (MOST, MOST_LIGHT),
+            _ => (MOST_ALONG_A_WIRE, MOST_ALONG_A_WIRE),
+        };
         let spatial = |v: f64| -> f32 {
-            let v = v as f32;
+            let v = finite(v, most) as f32;
             match p.unit {
                 Unit::PctDiag => v / 100.0 * diag_px,
                 Unit::Px => v * px_scale,
@@ -597,6 +582,7 @@ pub(super) fn resolve_into_arena(
                 | Unit::Degrees
                 | Unit::Seconds
                 | Unit::Frames
+                | Unit::PerSecond
                 | Unit::FrameWidth
                 | Unit::FrameHeight => v,
             }
@@ -613,7 +599,7 @@ pub(super) fn resolve_into_arena(
             ParamKind::Int { default, .. } => Value::Int(
                 driven_num
                     .or_else(own)
-                    .map_or(default as i32, |v| v.round() as i32),
+                    .map_or(default as i32, |v| finite(v, most).round() as i32),
             ),
             ParamKind::Bool { default } => Value::Bool(
                 from_lens
@@ -641,11 +627,13 @@ pub(super) fn resolve_into_arena(
                 // a wire of any other type was refused at commit, and a stale
                 // one falls through to the stored keyframes rather than
                 // painting a number.
-                Some(Value::Colour(c)) => Value::Colour(c),
+                Some(Value::Colour(c)) => {
+                    Value::Colour(c.map(|c| finite(f64::from(c), most_light) as f32))
+                }
                 _ => Value::Colour(
                     e.colour_in(p.id, lt, &context)
                         .unwrap_or(default)
-                        .map(|c| c as f32),
+                        .map(|c| finite(c, most_light) as f32),
                 ),
             },
             ParamKind::Seed => Value::Int(
@@ -737,6 +725,17 @@ pub(super) fn resolve_into_arena(
             markers,
             context,
         },
-        &mut |id, value| bags.push(id, value),
+        &mut |id, value| {
+            let value = match value {
+                Value::Float(v) if matches!(node, NodeRef::Effect(_)) => {
+                    Value::Float(finite(f64::from(v), MOST) as f32)
+                }
+                Value::Vec4(v) if matches!(node, NodeRef::Effect(_)) => {
+                    Value::Vec4(v.map(|v| finite(f64::from(v), MOST) as f32))
+                }
+                other => other,
+            };
+            bags.push(id, value);
+        },
     );
 }

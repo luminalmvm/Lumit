@@ -90,6 +90,13 @@ impl<'a> Source<'a> {
         }
     }
 
+    pub fn known(&self) -> bool {
+        #[cfg(feature = "media")]
+        return self.probe.is_some();
+        #[cfg(not(feature = "media"))]
+        false
+    }
+
     pub fn picture(&self) -> bool {
         #[cfg(feature = "media")]
         if let Some(p) = &self.probe {

@@ -100,6 +100,8 @@ fn three(c: &[f64]) -> [f64; 3] {
     std::array::from_fn(|i| c.get(i).copied().unwrap_or(0.0))
 }
 
+const MOST_INKS: u32 = 256;
+
 impl Vm<'_> {
     pub(super) fn space(&mut self, obj: Obj, depth: u32) -> Result<Space, Halt> {
         if depth > NESTED {
@@ -109,7 +111,13 @@ impl Vm<'_> {
             Kind::Name(n) => (n, Vec::new()),
             Kind::Array(s) => {
                 self.step(u64::from(s.len) / 8)?;
-                let items = self.arena.items(s).to_vec();
+                let items = self
+                    .arena
+                    .items(s)
+                    .iter()
+                    .take(4)
+                    .copied()
+                    .collect::<Vec<_>>();
                 match items.first().map(|o| o.kind) {
                     Some(Kind::Name(n)) => (n, items),
                     _ => return Err(Halt::Err("typecheck")),
@@ -157,6 +165,9 @@ impl Vm<'_> {
             }
             b"Separation" | b"DeviceN" => {
                 let (count, nothing) = match part(1)?.kind {
+                    Kind::Array(names) if names.len > MOST_INKS => {
+                        return Err(Halt::Err("limitcheck"))
+                    }
                     Kind::Array(names) => (names.len as usize, false),
                     Kind::Name(n) => (1, self.arena.text(n) == b"None"),
                     Kind::Str(s) => (1, self.arena.bytes(s) == b"None"),
@@ -232,6 +243,7 @@ impl Vm<'_> {
     }
 
     pub(super) fn set_colour(&mut self, c: Vec<f64>) -> Step {
+        self.take(std::mem::size_of_val(c.as_slice()))?;
         let space = Rc::clone(&self.gs.space);
         self.gs.paint = match &*space {
             Space::Pattern => Paint::Unknown,

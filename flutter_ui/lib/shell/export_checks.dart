@@ -12,6 +12,8 @@ typedef _Check = ({
 
 const int _mostChecks = 2;
 const double _checksHeight = 168;
+const double _lowRate = 0.042;
+const List<int> _smaller = [1080, 720, 540, 360];
 
 extension _Checks on _ExportDialogState {
   Object get _target => (
@@ -21,12 +23,35 @@ extension _Checks on _ExportDialogState {
         [for (final a in _alsoSpec) '${a.codec}${a.suffix}'].join('/'),
       );
 
-  BridgeExportFaults? get _inTheWay =>
-      _faultsPath == _path && _faults?.there != null ? _faults : null;
+  BridgeExportFaults? get _found =>
+      widget.file == null ? _faults : widget.file!.faults;
 
-  bool get _overwrites => _over == _target && !(_inTheWay?.own ?? false);
+  BridgeExportFaults? get _inTheWay {
+    final (file, list) = (widget.file, widget.list);
+    final asked = file == null || list == null
+        ? _faultsPath == _path
+        : list.standing(file, list.rows) == null;
+    return asked && _found?.there != null ? _found : null;
+  }
 
-  String? get _lands => _overwrites ? _path : _inTheWay?.free ?? _path;
+  bool get _overwrites {
+    final file = widget.file;
+    final over = file == null
+        ? _over == _target
+        : widget.list!.groupOf(file).over;
+    return over && !(_inTheWay?.own ?? false);
+  }
+
+  void _setOver(bool on) {
+    if (widget.file case final file?) return widget.list!.overwrite(file, on);
+    _edit(() => _over = on ? _target : null);
+  }
+
+  String? get _lands => widget.file != null
+      ? widget.file!.lands.firstOrNull ?? _path
+      : _overwrites
+          ? _path
+          : _inTheWay?.free ?? _path;
 
   bool _taken(String path) => exportPathTaken(
       path: path,
@@ -74,8 +99,24 @@ extension _Checks on _ExportDialogState {
         _showRange();
       });
 
-  bool get _barred {
-    if (!_resize || !_picture || _alphaChannel) return false;
+  (int, int)? get _low {
+    if (!_caps.bitRate || !_caps.video || _bitrateBps <= 0 || _rate <= 0) {
+      return null;
+    }
+    final (width, height) = _outputSize;
+    final short = min(width, height);
+    double each(num scale) =>
+        _bitrateBps / (width * height * scale * scale * _rate);
+    if (each(1) >= _lowRate) return null;
+    final to = _smaller.firstWhere(
+        (side) => side < short && each(side / short) >= _lowRate,
+        orElse: () => min(short, _smaller.last));
+    int even(int side) => (side * to / short / 2).round() * 2;
+    return to == short ? (width, height) : (even(width), even(height));
+  }
+
+  bool get _reshaped {
+    if (!_resize || !_picture) return false;
     final (width, height) = _outputSize;
     final wide = _crop?.width ?? _compWidth;
     final high = _crop?.height ?? _compHeight;
@@ -84,28 +125,35 @@ extension _Checks on _ExportDialogState {
   }
 
   List<_Check> get _checks {
-    final found = _faults;
+    final found = _found;
     final (start, end) = _range;
     final name = _ExportDialogState._leaf(_lands ?? _stayingName);
     final live = widget.queued == null;
-    final wants = _fileBytes;
+    final wants = widget.list?.bytes?.toDouble() ?? _fileBytes;
     final room = _remoteStays ? null : found?.room;
     final there = _remoteStays ? null : _inTheWay;
     final video = _format.type == ExportOutputType.video;
     final opaque = _picture && live && _seeThrough && !_alphaChannel;
-    final carrier =
-        _formats.where((f) => f.key == 'prores_4444').firstOrNull;
+    final keeps = _format.key.startsWith('hap') ? 'hap_alpha' : 'prores_4444';
+    final carrier = _formatOf(
+        exportFormatKey(keeps, exportContainerOf(_format.key)) ?? keeps);
     _Check line(_Tone tone, String id, String text,
             [String? fix, VoidCallback? mend]) =>
         (tone: tone, id: id, text: text, fix: fix, mend: mend);
     return [
+      if (_refusal.isNotEmpty)
+        line(_Tone.error, 'refused', _refusal,
+            _addon != null ? l10n.openAddons : null, _openAddons),
       if (wants != null && room != null && wants > room)
         line(
             _Tone.error,
             'room',
-            l10n.exportCheckRoom(byteSize(wants.round()), byteSize(room.toInt())),
+            l10n.exportCheckRoom(fileSize(wants.round()), fileSize(room.toInt())),
             l10n.exportCheckFolder,
-            _choose),
+            widget.list == null ? _choose : _pickFolder),
+      if (_limits && _bitrateBps <= 0)
+        line(_Tone.error, 'fit',
+            l10n.exportCheckFit('${_ExportDialogState._typed(_maxSize)} ${l10n.unitMb}')),
       if (live && found != null) ...[
         if (found.missing.isNotEmpty && _lacking.isEmpty)
           line(
@@ -174,7 +222,7 @@ extension _Checks on _ExportDialogState {
           if (!_caps.alpha) _setFormat(carrier!);
           _edit(() {
             _alphaChannel = true;
-            _straightAlpha = _format.key != 'exr';
+            _straightAlpha = _caps.straightAlpha;
           });
         }),
       if (there != null && _overwrites)
@@ -183,15 +231,34 @@ extension _Checks on _ExportDialogState {
             'there',
             l10n.exportCheckOverwrites(there.there!),
             l10n.exportKeepBoth,
-            () => _edit(() => _over = null)),
+            () => _setOver(false)),
       if (there != null && !_overwrites)
         line(
             _Tone.note,
             'there',
             l10n.exportCheckThere(there.there!),
             there.own ? null : l10n.exportOverwrite,
-            () => _edit(() => _over = _target)),
-      if (_barred) line(_Tone.note, 'bars', l10n.exportCheckBars(name)),
+            () => _setOver(true)),
+      if (_low case (final width, final height)?)
+        line(
+            _Tone.warning,
+            'low',
+            l10n.exportCheckLow(
+                l10n.exportReadingVideoRate(
+                    _ExportDialogState._megabits(_bitrateBps / 1e6)),
+                l10n.exportReadingSize('${_outputSize.$1}', '${_outputSize.$2}')),
+            width == _outputSize.$1
+                ? null
+                : l10n.exportReadingSize('$width', '$height'),
+            () => _edit(() {
+                  _resize = true;
+                  _resizeWidth = width;
+                  _resizeHeight = height;
+                  _aspect = width / height;
+                })),
+      if (_reshaped && !_fill && !_alphaChannel)
+        line(_Tone.note, 'bars', l10n.exportCheckBars(name),
+            l10n.exportShapeFill, () => _edit(() => _fill = true)),
     ];
   }
 

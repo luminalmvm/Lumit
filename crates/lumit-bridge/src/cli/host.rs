@@ -108,6 +108,7 @@ impl Headless {
             host.main = Some(info.comp);
             return Ok((host, missing));
         }
+        crate::claim::remember(&path);
         let (mut doc, _) = lumit_project::open(&path)
             .map_err(|e| format!("{} could not be opened: {e}.", path.display()))?;
         let owner = lumit_project::pack::autosave_owner(&path);
@@ -130,6 +131,7 @@ impl Headless {
     }
 
     fn with(doc: Document, path: Option<PathBuf>, read_out: Option<File>) -> Self {
+        crate::api::blender::use_addon();
         let store = Arc::new(DocumentStore::new(doc));
         Self {
             saved: Cell::new(path.is_some().then(|| store.revision())),
@@ -544,6 +546,15 @@ impl Host for Headless {
             |e| ScriptError::Failed(format!("{} could not be saved: {e}.", target.display()));
         let (doc, _) =
             lumit_project::publication::snapshot(&self.store.snapshot(), dir).map_err(failed)?;
+        if self.path().as_ref() == Some(&target) {
+            if let Some(kept) = crate::claim::keep_other(&target).map_err(failed)? {
+                note!(
+                    "{} had changed. That version is kept as {}",
+                    target.display(),
+                    kept.display()
+                );
+            }
+        }
         let saved = if doc.packed.is_empty() {
             lumit_project::save(&doc, &target)
         } else {
@@ -558,6 +569,7 @@ impl Host for Headless {
             .map(|_| ())
         };
         saved.map_err(failed)?;
+        crate::claim::remember(&target);
         *self.path.borrow_mut() = Some(target.clone());
         self.saved.set(Some(revision));
         Ok(target)
@@ -658,13 +670,12 @@ impl Host for Headless {
         out: Option<&Path>,
         options: lumit_script::ExportOptions,
     ) -> Result<u64, ScriptError> {
-        let spec = crate::script_export::settings(options)?;
-        let name = self
-            .store
-            .snapshot()
+        let doc = self.store.snapshot();
+        let found = doc
             .comp(comp)
-            .map(|c| c.name.clone())
             .ok_or_else(|| ScriptError::NotFound("There is no such comp.".into()))?;
+        let spec = crate::script_export::settings(options, Some(found), out)?;
+        let name = found.name.clone();
         let mut path = match out {
             Some(out) => std::path::absolute(out).unwrap_or_else(|_| out.to_path_buf()),
             None => self.export_path(&name, spec.format.extension()),

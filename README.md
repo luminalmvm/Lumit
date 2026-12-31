@@ -158,7 +158,8 @@ export PATH="$(brew --prefix ffmpeg@8)/bin:$PATH"   # the tests make their media
 cargo test --workspace
 ```
 
-Xcode's own libclang works here, so there's no LLVM to install.
+Xcode's own libclang works here, so there's no LLVM to install. Homebrew's FFmpeg 8 is built
+without Snappy, so a Lumit built this way can't export HAP. The releases can.
 </details>
 
 <details>

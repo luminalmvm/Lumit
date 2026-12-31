@@ -26,7 +26,7 @@ impl LumitBridgeState {
         project_id: Uuid,
         journal: &SharedJournal,
     ) {
-        let started = frame_trace::enabled().then(std::time::Instant::now);
+        let started = frame_trace::enabled().then(web_time::Instant::now);
         #[cfg(feature = "media")]
         crate::audio::revised(&document_change.doc);
 
@@ -64,6 +64,7 @@ impl LumitBridgeState {
         // Journal first, then tell the interface. The line is written on the
         // journal's own thread, in order, a moment after the commit; a save,
         // a close and a quit wait for it.
+        journal.clear_poison();
         if let Ok(journal) = journal.lock() {
             if let Some(journal) = journal.as_ref() {
                 // A journal that cannot be written is not worth taking the
@@ -90,6 +91,7 @@ impl LumitBridgeState {
             autosave_failed: crate::autosave::unwritten(project_id),
         };
 
+        STREAMS.clear_poison();
         let stream = match STREAMS.read() {
             Ok(streams) => streams.get(&project_id).cloned(),
             Err(_) => {
@@ -160,7 +162,8 @@ fn touched_items(op: &lumit_core::ops::Op) -> Option<Vec<uuid::Uuid>> {
         | Op::SetCacheLocation { .. }
         | Op::SetAntiAliasing { .. }
         | Op::SetGraphRoom { .. }
-        | Op::SetProjectSwatches { .. } => Some(Vec::new()),
+        | Op::SetProjectSwatches { .. }
+        | Op::SetProjectPalettes { .. } => Some(Vec::new()),
         Op::Batch { ops } => {
             let mut touched = Vec::new();
             for op in ops {

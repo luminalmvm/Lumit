@@ -1,6 +1,7 @@
 use lumit_core::anim::Property;
 use lumit_core::model::{Composition, Document, Layer, LayerKind, ProjectItem};
 use lumit_core::ops::Op;
+use lumit_core::sequence::geometry::PicturePlacement;
 use lumit_core::sequence::{clips_span, transition, Clip, ClipSource, Fade, FadeShape};
 use lumit_core::time::{CompTime, Rational};
 use serde::Deserialize;
@@ -8,7 +9,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::keys::{animation_json, defaulted, keyed, KeyArgs, Values};
-use super::{bad, commit, exact, find_comp, find_layer, items, layers, present, Time};
+use super::{bad, commit, exact, find_comp, find_layer, items, present, Time};
 use crate::{Host, ScriptError};
 
 #[derive(Deserialize)]
@@ -58,7 +59,7 @@ fn source(doc: &Document, comp: &Composition, key: &str) -> Result<ClipSource, S
         ProjectItem::Footage(f) => Ok(ClipSource::Footage(f.id)),
         ProjectItem::Solid(s) => Ok(ClipSource::Solid(s.id)),
         ProjectItem::Composition(c) => {
-            if c.id == comp.id || layers::holds(doc, c, comp.id, &mut Vec::new()) {
+            if lumit_core::edits::reached_comps(doc, c.id).contains(&comp.id) {
                 return Err(bad("A clip cannot place a comp inside itself."));
             }
             Ok(ClipSource::Comp(c.id))
@@ -233,7 +234,19 @@ pub(super) fn edit(host: &dyn Host, a: Args, add: bool) -> Result<Value, ScriptE
             comp,
             layer,
         )?;
-        Clip::new(source, start, end, at, duration)
+        let mut clip = Clip::new(source, start, end, at, duration);
+        if !layer.audio_only {
+            let canvas = (comp.width, comp.height);
+            let size = match source {
+                ClipSource::Comp(id) => doc.comp(id).map(|c| (c.width, c.height)),
+                ClipSource::Solid(id) => doc.solid(id).map(|s| (s.width, s.height)),
+                _ => host.footage_info(source.id()).map(|f| (f.width, f.height)),
+            };
+            let size = size.filter(|(w, h)| *w > 0 && *h > 0).unwrap_or(canvas);
+            let [size, canvas] = [size, canvas].map(|(w, h)| (f64::from(w), f64::from(h)));
+            clip.placement = PicturePlacement::arriving(source, size, canvas);
+        }
+        clip
     } else {
         if a.item.is_some() || a.source_in.is_some() || a.duration.is_some() {
             return Err(bad("Only clip.add takes item, source_in or duration."));

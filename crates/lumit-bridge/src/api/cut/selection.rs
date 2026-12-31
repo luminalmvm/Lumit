@@ -626,13 +626,13 @@ impl Edit<'_> {
                 }
                 spans.sort();
                 for (start, end, id, peers) in spans.into_iter().rev() {
-                    let (r, i) = selected.locate(id)?;
+                    let (r, i) = self.still(*id)?;
                     let before = self.rows[r].clips[i].clone();
                     let after = before.stretched(start, end).ok_or(BridgeCutResult::Limit)?;
                     let mut primary = vec![r];
                     self.place_stretch((r, i), after.clone(), ripple)?;
                     for peer in peers {
-                        let (r, i) = selected.locate(peer)?;
+                        let (r, i) = self.still(*peer)?;
                         let mut mate = self.rows[r].clips[i].clone();
                         mate.follow_timing(&before, &after)
                             .ok_or(BridgeCutResult::Limit)?;
@@ -648,6 +648,10 @@ impl Edit<'_> {
             }
         }
         Ok(())
+    }
+
+    fn still(&self, clip: Uuid) -> Cut<(usize, usize)> {
+        self.find(clip).map_err(|_| BridgeCutResult::Stale.into())
     }
 
     fn place_stretch(&mut self, (r, i): (usize, usize), next: Clip, ripple: bool) -> Cut {

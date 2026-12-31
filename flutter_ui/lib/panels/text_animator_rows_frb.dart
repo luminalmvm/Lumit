@@ -66,6 +66,7 @@ class TextAnimatorRowsFrb extends StatefulWidget {
 
   /// Which panel the rows are in, so a rename opens only there.
   final String renameScope;
+  final bool sliver;
 
   const TextAnimatorRowsFrb({
     super.key,
@@ -79,6 +80,7 @@ class TextAnimatorRowsFrb extends StatefulWidget {
     required this.onToggle,
     this.solid = false,
     this.renameScope = 'fx',
+    this.sliver = false,
   });
 
   @override
@@ -106,16 +108,18 @@ class _TextAnimatorRowsFrbState extends State<TextAnimatorRowsFrb> {
   @override
   Widget build(BuildContext context) {
     // Drawn from the read model. Only the style is asked of the engine.
-    final entry = Provider.of<LumitUiState>(context, listen: false)
-        .model
-        .byId(widget.layer.internallayerId);
+    final entry = widget.artwork == null
+        ? context.read<LumitUiState>().model.byId(widget.layer.internallayerId)
+        : null;
     if (widget.artwork case final artwork?) {
       _held = artwork.text?.animators;
     } else if (entry != null) {
       _held = entry.info.textSource?.animators;
     }
     final animators = _held;
-    if (animators == null) return const SizedBox.shrink();
+    if (animators == null) {
+      return widget.sliver ? const SliverToBoxAdapter() : const SizedBox.shrink();
+    }
     if (!identical(animators, _styleFor) &&
         animators.any((a) => a.axes.isNotEmpty)) {
       _styleFor = animators;
@@ -198,6 +202,7 @@ class _AnimatorSection extends StatelessWidget {
     }
     return FxSection(
       title: l10n.textAnimatorsSection,
+      sliver: of.sliver,
       scope: animatorsPath(layer.internallayerId.toString()),
       open: open,
       onToggle: onToggle,

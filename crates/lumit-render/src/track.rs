@@ -505,9 +505,7 @@ pub(crate) fn start(media: Uuid, work: impl FnOnce(&AtomicBool) + Send + 'static
         held.running = Some((media, Arc::clone(&cancel)));
         held.progress.insert(media, Progress::Queued);
     }
-    let spawned = std::thread::Builder::new()
-        .name("lumit-track".into())
-        .spawn(move || work(&cancel));
+    let spawned = crate::drawing_thread::start("lumit-track", move || work(&cancel));
     if spawned.is_err() {
         // The slot was claimed above and nothing will ever release it, so it is
         // released here — otherwise one failed spawn would answer `Busy` for the
@@ -535,7 +533,7 @@ pub fn warm_jobs(doc: &Document) -> Vec<Job> {
         for layer in &comp.layers {
             // A bake is filed under its instance and may sit on any kind of
             // layer, so it is read back before the footage test below.
-            let bakes = layer.effects.iter().filter(is_bake_points);
+            let bakes = lumit_core::planes::sources::worn(layer).filter(is_bake_points);
             out.extend(bakes.map(|fx| Job {
                 media: fx.id,
                 key: Some(AnalysisKey::bake_on_disk(doc.id, fx.id)),

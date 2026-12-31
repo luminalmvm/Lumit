@@ -73,6 +73,23 @@ fn fs_copy(in: VsOut) -> @location(0) vec4<f32> {
 }
 
 @fragment
+fn fs_table(in: VsOut) -> @location(0) vec4<f32> {
+    return tabled(shade(in));
+}
+
+@fragment
+fn fs_table_alpha_in(in: VsOut) -> @location(0) vec4<f32> {
+    return alpha_in(tabled(shade(in)));
+}
+
+fn tabled(s: vec4<f32>) -> vec4<f32> {
+    if (SAME_READ) {
+        return vec4<f32>(srgb_as_nvidia(s.rgbb).rgb, s.a);
+    }
+    return s;
+}
+
+@fragment
 fn fs_snapshot(in: VsOut) -> @location(0) vec4<f32> {
     return textureLoad(src, vec2<u32>(in.pos.xy) + view.origin, 0);
 }

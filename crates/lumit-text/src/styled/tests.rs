@@ -5,14 +5,18 @@ use super::*;
 const WHITE: LinearColour = LinearColour([1.0, 1.0, 1.0, 1.0]);
 
 /// Kerned Inter, which is enough to take the styled path.
-fn kerned() -> TextStyle {
+pub(super) fn kerned() -> TextStyle {
     TextStyle {
         kerning: Kerning::Metrics,
         ..TextStyle::default()
     }
 }
 
-fn block<'a>(text: &'a str, style: &'a TextStyle, paragraph: &'a ParagraphStyle) -> TextBlock<'a> {
+pub(super) fn block<'a>(
+    text: &'a str,
+    style: &'a TextStyle,
+    paragraph: &'a ParagraphStyle,
+) -> TextBlock<'a> {
     TextBlock {
         text,
         size: 72.0,
@@ -778,25 +782,28 @@ fn an_emoji_is_decoded_once() {
 }
 
 #[test]
-fn a_letter_on_a_rising_path_leans_with_it() {
-    let (style, paragraph) = (kerned(), ParagraphStyle::default());
-    let path = MaskPolyline {
-        points: vec![[20.0, 180.0], [180.0, 20.0]],
-        arc: vec![0.0, 160.0 * std::f32::consts::SQRT_2],
-        ..MaskPolyline::default()
+fn a_small_emoji_keeps_every_part_of_its_picture() {
+    let (style, paragraph) = (TextStyle::default(), ParagraphStyle::default());
+    let mean = |scale: f64| {
+        let window = crate::window::Window {
+            scale,
+            corner: (0.0, 0.0),
+            size: ((256.0 * scale) as u32, (256.0 * scale) as u32),
+        };
+        let one = block("\u{1F3C1}", &style, &paragraph);
+        let px = crate::window::rasterise(&one, &[], None, [0; 4], &window, false);
+        let part = |y: usize, x: usize| {
+            let side = window.size.0 as usize / 16;
+            let at = |i: usize| f64::from(px[i * 4 + 1]) * f64::from(px[i * 4 + 3]) / 65025.0;
+            let rows = (y * side..(y + 1) * side)
+                .flat_map(|r| (x * side..(x + 1) * side).map(move |c| r * side * 16 + c));
+            rows.map(at).sum::<f64>() / (side * side) as f64
+        };
+        (0..256).map(|i| part(i / 16, i % 16)).collect::<Vec<_>>()
     };
-    let window = crate::window::Window {
-        scale: 1.0,
-        corner: (0.0, 0.0),
-        size: (200, 200),
-    };
-    let one = block("l", &style, &paragraph);
-    let along = Some((&path, 90.0));
-    let rgba = crate::window::rasterise(&one, &[], along, [0; 4], &window, false);
-    let inked = |(i, p): (usize, &[u8])| (p[3] > 128).then_some(((i % 200) as i32, i / 200));
-    let ink: Vec<(i32, usize)> = rgba.chunks_exact(4).enumerate().filter_map(inked).collect();
-    let (top, foot) = (ink.first().expect("ink"), ink.last().expect("ink"));
-    assert!(foot.0 - top.0 > 20, "top {top:?}, foot {foot:?}");
+    let (full, small) = (mean(1.0), mean(0.0625));
+    let worst = (full.iter().zip(&small)).fold(0.0, |w: f64, (a, b)| w.max((a - b).abs()));
+    assert!(worst < 0.08, "{worst}");
 }
 
 #[test]

@@ -13,14 +13,17 @@ import '../state/external_links.dart';
 import '../state/library.dart' show LibraryStatus;
 import '../state/profiles.dart';
 import '../theme/brand.dart';
+import '../theme/style_sheet.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../widgets/pro_button.dart';
 import 'library_parts.dart';
 import 'library_window.dart' show showLibrary;
 import 'portfolio_window.dart' show portfolioOffered, showPortfolio;
 import 'pro_window.dart';
 import 'settings_window_frb.dart';
 import 'sign_in_window.dart';
+import 'splash_pro_badge.dart' show paintProPlate;
 
 const double profileCardWidth = 288;
 
@@ -39,22 +42,34 @@ Widget proSwept(Widget child) => ShaderMask(
       child: child,
     );
 
+Gradient _proRound(LumitTheme t, [double turn = 0]) {
+  final dark = t.mode == ThemeMode2.dark;
+  final jade = dark ? brandKeyJade : Color.lerp(brandKeyJade, brandKeyBlue, 0.15)!;
+  final blue = dark ? brandKeyBlueLight : Color.lerp(brandKeyBlueLight, brandKeyBlue, 0.45)!;
+  final dim = Color.lerp(t.hairlineStrong, brandKeyBlueLight, 0.35)!;
+  return SweepGradient(
+    transform: GradientRotation((turn + 0.3) * 2 * math.pi),
+    colors: [jade, jade, dim, blue, blue, dim, jade],
+    stops: const [0, 0.06, 0.26, 0.44, 0.56, 0.76, 1],
+  );
+}
+
 class ProfileAvatar extends StatelessWidget {
   final Profile profile;
   final double size;
   final bool pro;
 
+  final bool turning;
+
   const ProfileAvatar(this.profile,
-      {super.key, required this.size, this.pro = false});
+      {super.key, required this.size, this.pro = false, this.turning = false});
 
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final tint = t.personColour(profile.colour);
     final picture = profile.account?.avatar;
-    // The ring is a tenth of the disc and never thinner than a pixel and a
-    // half, with the same again of the surface showing between the two.
-    final ring = pro ? math.max(1.5, size / 14) : 0.0;
+    final ring = pro ? math.max(1.5, size / 18) : 0.0;
     final inner = size - ring * 4;
     final called = profileName(profile);
     final initial = Container(
@@ -88,49 +103,185 @@ class ProfileAvatar extends StatelessWidget {
                   frame == null ? initial : child,
             ),
           );
-    if (!pro) return SizedBox(width: size, height: size, child: Center(child: face));
-    return Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: const BoxDecoration(shape: BoxShape.circle, gradient: proSweep),
-      child: Container(
-        width: size - ring * 2,
-        height: size - ring * 2,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(shape: BoxShape.circle, color: t.surface1),
-        child: face,
+    final centred = SizedBox(width: size, height: size, child: Center(child: face));
+    return pro ? _ProRing(width: ring, turning: turning, child: centred) : centred;
+  }
+}
+
+class _ProRing extends StatefulWidget {
+  final double width;
+  final bool turning;
+  final Widget child;
+  const _ProRing(
+      {required this.width, required this.turning, required this.child});
+
+  @override
+  State<_ProRing> createState() => _ProRingState();
+}
+
+class _ProRingState extends State<_ProRing>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _turn = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 2600));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _run();
+  }
+
+  @override
+  void didUpdateWidget(_ProRing old) {
+    super.didUpdateWidget(old);
+    _run();
+  }
+
+  void _run() {
+    if (!loops(context)) {
+      _turn.value = 0;
+    } else if (widget.turning) {
+      if (!_turn.isAnimating) _turn.repeat();
+    } else if (_turn.isAnimating) {
+      _turn.animateTo(1);
+    }
+  }
+
+  @override
+  void dispose() {
+    _turn.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+        painter:
+            _ProRingPainter(ThemeScope.of(context).theme, widget.width, _turn),
+        child: widget.child,
+      );
+}
+
+class _ProRingPainter extends CustomPainter {
+  final LumitTheme t;
+  final double width;
+  final Animation<double> turn;
+  _ProRingPainter(this.t, this.width, this.turn) : super(repaint: turn);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final box = Offset.zero & size;
+    final Gradient ink = size.width < 24 ? proSweep : _proRound(t, turn.value);
+    final pen = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width
+      ..shader = ink.createShader(box);
+    final ring = box.deflate(width / 2);
+    if (size.width >= 24 && !StyleSheet.solid && t.mode == ThemeMode2.dark) {
+      canvas.drawOval(
+          ring,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = width
+            ..shader = pen.shader
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3));
+    }
+    canvas.drawOval(ring, pen);
+  }
+
+  @override
+  bool shouldRepaint(_ProRingPainter old) =>
+      old.t != t || old.width != width || old.turn != turn;
+}
+
+class ProBadge extends StatefulWidget {
+  final bool preview, open, glint;
+  const ProBadge(
+      {super.key, this.preview = false, this.open = false, this.glint = false});
+
+  @override
+  State<ProBadge> createState() => _ProBadgeState();
+}
+
+class _ProBadgeState extends State<ProBadge>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pass = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1350));
+  bool _met = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_met) _shine();
+    _met = true;
+  }
+
+  @override
+  void didUpdateWidget(ProBadge old) {
+    super.didUpdateWidget(old);
+    if (old.open && !widget.open) _shine();
+  }
+
+  void _shine() {
+    if (widget.glint && !widget.open && loops(context)) _pass.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _pass.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return CustomPaint(
+      painter: _BadgePainter(
+        t,
+        widget.open,
+        t.tokens.rAction == 0 ? 0 : math.max(3, t.tokens.rSm),
+        CurvedAnimation(
+            parent: _pass,
+            curve: const Interval(0.18, 1, curve: Curves.easeInOutCubic)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        child: Text(
+          (widget.preview ? l10n.proPreviewTag : l10n.proTag).toUpperCase(),
+          style: t.kicker.copyWith(
+              color: widget.open ? t.textSecondary : brandWordmarkInk,
+              fontWeight: widget.open ? null : FontWeight.w600,
+              height: 1.2),
+        ),
       ),
     );
   }
 }
 
-class ProBadge extends StatelessWidget {
-  final bool preview;
-  const ProBadge({super.key, this.preview = false});
+class _BadgePainter extends CustomPainter {
+  final LumitTheme t;
+  final bool open;
+  final double radius;
+  final Animation<double> pass;
+  _BadgePainter(this.t, this.open, this.radius, this.pass)
+      : super(repaint: pass);
 
   @override
-  Widget build(BuildContext context) {
-    final t = ThemeScope.of(context).theme;
-    final radius = BorderRadius.circular(
-        t.tokens.rAction == 0 ? 0 : math.max(3, t.tokens.rSm));
-    return Container(
-      padding: const EdgeInsets.all(1),
-      decoration: BoxDecoration(gradient: proSweep, borderRadius: radius),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-        decoration: BoxDecoration(color: t.surface1, borderRadius: radius),
-        child: ShaderMask(
-          blendMode: BlendMode.srcIn,
-          shaderCallback: (bounds) => proSweep.createShader(bounds),
-          child: Text(
-            (preview ? l10n.proPreviewTag : l10n.proTag).toUpperCase(),
-            style: t.kicker.copyWith(color: t.textPrimary, height: 1.2),
-          ),
-        ),
-      ),
-    );
+  void paint(Canvas canvas, Size size) {
+    final box = Offset.zero & size;
+    if (!open) {
+      return paintProPlate(canvas, box, radius,
+          pass: pass.value,
+          glow: !StyleSheet.solid && t.mode == ThemeMode2.dark);
+    }
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(box.deflate(0.5), Radius.circular(radius)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..shader = _proRound(t).createShader(box));
   }
+
+  @override
+  bool shouldRepaint(_BadgePainter old) =>
+      old.t != t || old.open != open || old.radius != radius;
 }
 
 class ProfileChip extends StatefulWidget {
@@ -375,7 +526,10 @@ class _ProfileCard extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
         child: Row(
           children: [
-            ProfileAvatar(profile, size: 36, pro: account?.pro ?? false),
+            ProfileAvatar(profile,
+                size: 36,
+                pro: account?.pro ?? false,
+                turning: ui.profiles.status == SyncStatus.syncing),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -393,7 +547,7 @@ class _ProfileCard extends StatelessWidget {
                       ),
                       if (account?.pro ?? false) ...[
                         const SizedBox(width: 6),
-                        ProBadge(preview: account!.preview),
+                        ProBadge(preview: account!.preview, glint: true),
                       ],
                     ],
                   ),
@@ -419,74 +573,34 @@ Future<void> openSubscriptionPage(LumitState app, AccountState account) async {
   }
 }
 
-class _ProInvite extends StatefulWidget {
+class _ProInvite extends StatelessWidget {
   final VoidCallback onSee;
   const _ProInvite({required this.onSee});
 
   @override
-  State<_ProInvite> createState() => _ProInviteState();
-}
-
-class _ProInviteState extends State<_ProInvite> {
-  bool _hover = false;
-
-  @override
   Widget build(BuildContext context) {
-    final scope = ThemeScope.of(context);
-    final t = scope.theme;
-    final radius = BorderRadius.circular(
-        math.max(t.tokens.rSm, t.tokens.rMd));
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
-        key: const ValueKey('profile-pro'),
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onSee,
-        child: AnimatedContainer(
-          duration: scope.motion.hoverIn.duration,
-          curve: scope.motion.hoverIn.curve,
-          padding: const EdgeInsets.all(1),
-          decoration: BoxDecoration(
-            borderRadius: radius,
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                for (final stop in brandProSweep)
-                  stop.withValues(alpha: _hover ? 0.9 : 0.45),
-              ],
-            ),
+    final t = ThemeScope.of(context).theme;
+    return ProButton(
+      key: const ValueKey('profile-pro'),
+      onPressed: onSee,
+      radius: t.m.rMd,
+      face: Color.lerp(t.m.panel, t.m.raised, 0.45),
+      padding: const EdgeInsets.fromLTRB(11, 9, 11, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(l10n.proCardTitle),
+              const Spacer(),
+              Text(l10n.proCardAction,
+                  style: t.small.copyWith(color: t.textSecondary)),
+            ],
           ),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
-            decoration: BoxDecoration(
-              borderRadius: radius,
-              color: Color.alphaBlend(
-                  brandKeyJade.withValues(alpha: _hover ? 0.10 : 0.06),
-                  t.surface2),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(l10n.proCardTitle,
-                        style: t.bodyStrong.copyWith(color: t.textPrimary)),
-                    const Spacer(),
-                    Text(l10n.proCardAction,
-                        style: t.small.copyWith(
-                            color: _hover ? t.textPrimary : t.textSecondary)),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Text(l10n.proCardLine,
-                    style: t.small.copyWith(color: t.textSecondary)),
-              ],
-            ),
-          ),
-        ),
+          const SizedBox(height: 3),
+          Text(l10n.proCardLine,
+              style: t.small.copyWith(color: t.textSecondary)),
+        ],
       ),
     );
   }

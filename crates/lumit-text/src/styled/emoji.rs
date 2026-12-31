@@ -350,6 +350,26 @@ impl Bitmap {
     }
 
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    fn gather(&self, p: Point, share: f32, pixel: &mut [f32; 4]) {
+        let (u, v) = ((p.x - 0.5).max(0.), (p.y - 0.5).max(0.));
+        let (dx, dy) = (u.fract(), v.fract());
+        for (j, wy) in [(v as u32, 1. - dy), (v as u32 + 1, dy)] {
+            for (i, wx) in [(u as u32, 1. - dx), (u as u32 + 1, dx)] {
+                let at =
+                    ((j.min(self.height - 1) * self.width + i.min(self.width - 1)) * 4) as usize;
+                let Some(c) = self.rgba.get(at..at + 4) else {
+                    return;
+                };
+                let a = share * wx * wy * f32::from(c[3]);
+                for k in 0..3 {
+                    pixel[k] += a * f32::from(c[k]);
+                }
+                pixel[3] += a;
+            }
+        }
+    }
+
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     fn draw(
         &self,
         dest: &mut [u8],
@@ -357,8 +377,8 @@ impl Bitmap {
         matrix: Transform,
         opacity: f32,
     ) -> Option<[u32; 4]> {
-        let map = self.units.then(&matrix);
-        let inverse = map.invert()?;
+        let map = super::columns::after(&self.units, &matrix);
+        let inverse = super::columns::inverse(&map)?;
         let (mut l, mut t, mut r, mut b) = (w, h, 0, 0);
         for x in [0., self.width as f32] {
             for y in [0., self.height as f32] {
@@ -369,25 +389,21 @@ impl Bitmap {
                 b = b.max(p.y.ceil() as u32).min(h);
             }
         }
+        let across = |x: f32, y: f32| (x.hypot(y) - 0.01).ceil().clamp(1., 16.) as u32;
+        let nx = across(inverse.xx, inverse.xy);
+        let ny = across(inverse.yx, inverse.yy);
+        let share = 1. / (nx * ny) as f32;
         for y in t..b {
             for x in l..r {
-                let p = inverse.transform_point(Point::new(x as f32 + 0.5, y as f32 + 0.5));
-                if p.x < 0. || p.y < 0. || p.x >= self.width as f32 || p.y >= self.height as f32 {
-                    continue;
-                }
-                let (u, v) = ((p.x - 0.5).max(0.), (p.y - 0.5).max(0.));
-                let (dx, dy) = (u.fract(), v.fract());
                 let mut pixel = [0.; 4];
-                for (j, wy) in [(v as u32, 1. - dy), (v as u32 + 1, dy)] {
-                    for (i, wx) in [(u as u32, 1. - dx), (u as u32 + 1, dx)] {
-                        let at = ((j.min(self.height - 1) * self.width + i.min(self.width - 1)) * 4)
-                            as usize;
-                        let c = self.rgba.get(at..at + 4)?;
-                        let a = wx * wy * f32::from(c[3]);
-                        for k in 0..3 {
-                            pixel[k] += a * f32::from(c[k]);
-                        }
-                        pixel[3] += a;
+                for n in 0..nx * ny {
+                    let p = inverse.transform_point(Point::new(
+                        x as f32 + ((n % nx) as f32 + 0.5) / nx as f32,
+                        y as f32 + ((n / nx) as f32 + 0.5) / ny as f32,
+                    ));
+                    if p.x >= 0. && p.y >= 0. && p.x < self.width as f32 && p.y < self.height as f32
+                    {
+                        self.gather(p, share, &mut pixel);
                     }
                 }
                 if pixel[3] > 0. {

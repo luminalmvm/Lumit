@@ -33,7 +33,6 @@ import 'package:lumit_flutter/src/rust/api/audio_plugins.dart';
 import 'package:lumit_flutter/src/rust/api/blender.dart';
 import 'package:lumit_flutter/src/rust/api/cache.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart' show BridgeShuttleAudio;
-import 'package:lumit_flutter/l10n/engine_labels.dart';
 import 'package:lumit_flutter/panels/cut_kinds.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart'
     show BridgeExpressionLanguage, BridgeFfxImport, BridgeScanProgress, importFfxPresets;
@@ -42,7 +41,6 @@ import 'package:lumit_flutter/src/rust/api/extensions.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/mixer.dart' show setTouchReturnMs;
 import 'package:lumit_flutter/src/rust/api/project.dart';
-import 'package:lumit_flutter/src/rust/api/script.dart' show listScripts;
 import 'package:lumit_flutter/src/rust/api/shell.dart';
 import 'package:lumit_flutter/src/rust/api/surface.dart';
 import 'package:lumit_flutter/src/rust/api/system.dart';
@@ -62,6 +60,7 @@ import '../state/extensions.dart';
 import '../state/external_links.dart';
 import '../state/file_dialogs.dart';
 import '../state/keymap.dart';
+import '../state/script_files.dart';
 import '../state/setting_defaults.dart';
 import '../state/settings.dart';
 import '../state/updates.dart';
@@ -79,6 +78,7 @@ import '../widgets/escape_ladder.dart';
 import 'about_window_frb.dart';
 import 'cache_confirm_frb.dart';
 import 'dialog_frame.dart' show dialogSurface;
+import 'export_presets.dart';
 import 'usage_notice.dart' show showUsageSent;
 import 'extension_install_frb.dart';
 import 'export_dialog_frb.dart'
@@ -91,7 +91,7 @@ import 'export_dialog_frb.dart'
 import 'keymap_keyboard.dart';
 import 'menu_bar_frb.dart';
 import 'resolve_install.dart';
-import 'run_script_frb.dart' show scriptsFolderIn;
+import 'settings_addons.dart';
 import 'settings_account.dart';
 import 'settings_rows.dart';
 import 'settings_timeline_cache.dart';
@@ -201,15 +201,18 @@ enum SettingsPage {
 /// scrolled to the row called [row] when it has a reason to send them to one
 /// setting (the command palette).
 Future<void> showSettingsWindowFrb(BuildContext context,
-        {SettingsPage initialPage = SettingsPage.general, String? row}) =>
-    showLumitModal<void>(
-      context: context,
-      id: 'settings',
-      initialSize: settingsWindowSize,
-      minSize: settingsMinSize,
-      builder: (close) => _SettingsWindow(
-          onClose: () => close(null), initialPage: initialPage, row: row),
-    );
+    {SettingsPage initialPage = SettingsPage.general, String? row}) {
+  _SettingsWindowState._up?.widget.onClose();
+  return showLumitModal<void>(
+    context: context,
+    ofProject: false,
+    id: 'settings',
+    initialSize: settingsWindowSize,
+    minSize: settingsMinSize,
+    builder: (close) => _SettingsWindow(
+        onClose: () => close(null), initialPage: initialPage, row: row),
+  );
+}
 
 /// The name of every row on [page], for the command palette.
 ///
@@ -218,7 +221,8 @@ Future<void> showSettingsWindowFrb(BuildContext context,
 /// lists what the page lists, and a row added to a page is found there too. A
 /// page that cannot be built this way offers no rows, rather than stopping the
 /// palette opening.
-List<String> settingsRowNames(SettingsPage page, LumitUiState ui) {
+List<String> settingsRowNames(SettingsPage page, LumitUiState ui,
+    {required bool hasResolve}) {
   // The shortcuts are the keymap's, and the palette teaches a chord on the
   // command it runs.
   if (page == SettingsPage.shortcuts) return const [];
@@ -227,6 +231,7 @@ List<String> settingsRowNames(SettingsPage page, LumitUiState ui) {
   final names = window._names = <String>{};
   try {
     if (page == SettingsPage.previewAndCache) window._pollPerf();
+    window._resolveLinkShown = hasResolve;
     window._sectionsOf(page, ui.theme, ui);
   } catch (_) {
     // Whatever was noted before the builder gave up still stands.
@@ -272,8 +277,27 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
   /// "Render plugins on the graphics card", read once as the window opens.
   bool _pluginsOnCard = true;
-  final bool _resolveLinkShown = resolveLinkAvailable();
-  bool _resolveLink = resolveLinkInstalled();
+  bool _resolveLinkShown = false;
+  bool _resolveLink = false;
+
+  Future<void> _readResolveLink() async {
+    if (!await resolveLinkAvailable || !mounted) return;
+    final installed = await resolveLinkInstalled();
+    if (!mounted) return;
+    _resolveLinkShown = true;
+    _resolveLink = installed;
+    if (_everywhere || _page == SettingsPage.addons) {
+      setState(() {});
+      if (widget.row == l10n.settingsResolveLink) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _showWantedRow());
+      }
+    }
+  }
+
+  void _showWantedRow() {
+    final wanted = _wantedRow.currentContext;
+    if (wanted != null) Scrollable.ensureVisible(wanted, alignment: 0.2);
+  }
 
   /// The largest picture and the sizes this machine can take, read once as
   /// the window opens.
@@ -285,43 +309,62 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   int get _largestShipped => _largestChoices
       .lastWhere((side) => side <= 8192, orElse: () => _largestChoices.first);
 
+  static _SettingsWindowState? _up;
+
   @override
   void initState() {
     super.initState();
+    _up = this;
     _pluginsOnCard = pluginsOnGraphicsCard();
     _largest = largestPicture();
     _largestChoices = largestPictureChoices();
-    unawaited(_findBlender());
+    _blender = findBlender();
+    final scripts = Provider.of<LumitUiState>(context, listen: false).scripts;
+    _scripts = scripts;
+    scripts.addListener(_scriptsChanged);
+    scripts.refresh();
     // The surfaces' rows follow the hardware while the window is up: a
     // device plugged in, the Hub starting, a control learned.
     if (!kIsWeb) {
       final surfaces =
           Provider.of<LumitUiState>(context, listen: false).surfaces;
       _surfaces = surfaces;
-      surfaces.watchPorts();
       surfaces.tangent.addListener(_surfacesMoved);
       surfaces.ports.addListener(_surfacesMoved);
       surfaces.learning.addListener(_surfacesMoved);
     }
     // Preview and cache draws its readings in the first frame, so a window
     // opened straight onto it has to have them by then.
-    if (widget.initialPage == SettingsPage.previewAndCache) _pollPerf();
+    if (_page == SettingsPage.previewAndCache) _pollPerf();
+    if (_page == SettingsPage.export) _readExportDefaults();
     // A page that reads something on entry has to be given its entry, and that
     // cannot happen while the first frame is being built.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _showPage(widget.initialPage);
-      final wanted = _wantedRow.currentContext;
-      if (wanted != null) Scrollable.ensureVisible(wanted, alignment: 0.2);
+      _surfaces?.watchPorts();
+      _showPage(_page);
+      WidgetsBinding.instance.scheduleFrameCallback((_) => _indexChanges());
+      _showWantedRow();
+      unawaited(_readResolveLink());
     });
   }
 
   final GlobalKey _wantedRow = GlobalKey();
 
+  late final ScriptFiles _scripts;
+
+  void _scriptsChanged() {
+    if (mounted && (_everywhere || _page == SettingsPage.general)) {
+      setState(() {});
+    }
+  }
+
   ControlSurfaces? _surfaces;
 
   void _surfacesMoved() {
-    if (mounted) setState(() {});
+    if (mounted && (_everywhere || _page == SettingsPage.general)) {
+      setState(() {});
+    }
   }
 
   late final List<BridgeSurfaceTarget> _surfaceTargets = surfaceTargets();
@@ -329,26 +372,16 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
   /// The Blender 3D models open with, once looked for. Asking each one its
   /// version takes a moment, so the row fills in when the answer comes.
-  BridgeBlender? _blender;
-  bool _blenderLooked = false;
-
-  Future<void> _findBlender() async {
-    final found = await findBlender();
-    if (mounted) {
-      setState(() {
-        _blender = found;
-        _blenderLooked = true;
-      });
-    }
-  }
+  Future<BridgeBlender?>? _blender;
 
   void _chooseBlender(LumitUiState ui, String path) {
     ui.workspace.setBlenderPath(path);
     chooseBlender(path: path);
     ui.requestFrame();
     // The old answer stays until the new one lands, so the line doesn't blink.
-    setState(() {});
-    unawaited(_findBlender());
+    setState(() {
+      _blender = findBlender();
+    });
   }
 
   /// Whether this build has put [_wantedRow] on a row yet. A name can be on a
@@ -381,6 +414,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     BridgeDiskCacheStats disk,
     BridgePlaybackTier tier,
     BridgeMemoryReport? memory,
+    List<BridgeVideoDecoder> decoders,
     BridgeGovernorReport governor,
     BridgeProjectCacheLocation? own,
   })? _perf;
@@ -409,6 +443,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       vram: vramCacheStats(),
       disk: diskCacheStats(),
       tier: playbackTier(),
+      decoders: videoDecoderOptions(),
       // Only read when it is going to be drawn: the report is a debug-build
       // instrument, and a release build should not be making the call at all.
       memory: kDebugMode ? memoryReport() : null,
@@ -419,9 +454,10 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       // Unmounted is [settingsRowNames], which wants the names and no more.
       own: mounted ? _project(context)?.cacheLocation() : null,
     );
-    if (!mounted) return;
+    if (!mounted || !_everywhere && _page != SettingsPage.previewAndCache) return;
     diskCacheCeiling().then((ceiling) {
-      if (mounted && ceiling != _diskCeiling) {
+      if (mounted && (_everywhere || _page == SettingsPage.previewAndCache) &&
+          ceiling != _diskCeiling) {
         setState(() => _diskCeiling = ceiling);
       }
     });
@@ -430,23 +466,22 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// Front [page]. Preview and cache polls on entry and keeps a slow tick while
   /// it is up, so its readouts stay live without a bridge call in `build()`.
   void _showPage(SettingsPage page) {
-    setState(() {
-      if (page != _page) _pageTurns++;
-      _page = page;
-      if (page == SettingsPage.previewAndCache) _pollPerf();
-      // Re-read rather than cache for the session: a device can be plugged in
-      // while Settings is open, and stepping off the page and back is the
-      // obvious way to ask again.
-      if (page == SettingsPage.audio) _readAudio();
-      if (page == SettingsPage.export) _readExportDefaults();
-      if (page == SettingsPage.shortcuts) {
-        _keymapState()?.query = _shortcutSearch.text;
-      }
-    });
-    // Outside the setState above because the service notifies as it reads, and
-    // a setState inside a setState is a rebuild asked for twice.
+    if (page != _page) {
+      setState(() {
+        if (_page == SettingsPage.addons) _blender = findBlender();
+        _pageTurns++;
+        _page = page;
+        if (page == SettingsPage.previewAndCache) _pollPerf();
+        if (page == SettingsPage.export) _readExportDefaults();
+      });
+    }
+    if (page == SettingsPage.audio) _readAudio();
+    if (page == SettingsPage.shortcuts) {
+      _keymapState()?.query = _shortcutSearch.text;
+    }
     if (page == SettingsPage.addons) {
       _watchAddons();
+      _addonService().open();
     } else {
       _unwatchAddons();
     }
@@ -612,13 +647,18 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// said as it was last built. The keymap is asked whole, as a search may
   /// have built only some of its rows; Preview and cache also puts the
   /// quality tier back.
-  bool _changedOn(SettingsPage page) =>
-      (page == SettingsPage.shortcuts &&
-          (Provider.of<LumitUiState>(context, listen:false).workspace.interface.cutVegasDrags || (_keymapState()?.groups.any(
-                      (g) => g.bindings.any((b) => b.chord != b.stock)) ??
-                  false))) ||
-      (_settingsOn[page]?.any((s) => s.changed) ?? false) ||
-      (page == SettingsPage.previewAndCache && (_perf?.tier.tier ?? 1) != 1);
+  bool _changedOn(SettingsPage page) {
+    if (_settingsOn[page]?.any((setting) => setting.changed) ?? false) {
+      return true;
+    }
+    if (page == SettingsPage.shortcuts) {
+      final ui = context.read<LumitUiState>();
+      return ui.workspace.interface.cutVegasDrags ||
+          ui.keymap.groups.any((group) => group.bindings.any(
+              (binding) => binding.chord != binding.stock));
+    }
+    return page == SettingsPage.previewAndCache && (_perf?.tier.tier ?? 1) != 1;
+  }
 
   /// [_changedOn] for a page that may not be on screen: the page is built
   /// unseen first, so its rows say where they stand.
@@ -627,29 +667,21 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     return _changedOn(page);
   }
 
-  /// The pages holding a change, which the sidebar marks with the rows' dot.
-  /// Worked out as the window opens and after each change made in it, every
-  /// row counted whatever the search hides, and never while building.
-  Set<SettingsPage> _changedPages = const {};
+  final _indexed = ValueNotifier(false);
 
-  void _searched() {}
-
-  @override
-  void setState(VoidCallback fn) {
-    super.setState(fn);
-    // Not on the cache readings' tick or a keystroke in the search, which
-    // change no setting.
-    if (fn == _pollPerf || fn == _searched) return;
-    final keep = _keepEveryRow;
-    _keepEveryRow = true;
-    try {
-      _changedPages = {
-        for (final page in SettingsPage.shown)
-          if (_resettable(page) && _pageChanged(page)) page,
-      };
-    } finally {
-      _keepEveryRow = keep;
+  void _indexChanges() {
+    if (!mounted) return;
+    var changed = false;
+    for (final page in SettingsPage.shown) {
+      if (!_resettable(page) ||
+          page == SettingsPage.shortcuts ||
+          _settingsOn.containsKey(page)) {
+        continue;
+      }
+      _collect(page);
+      if (_changedOn(page)) changed = true;
     }
+    if (changed) _indexed.value = true;
   }
 
   void _collect(SettingsPage page) {
@@ -689,6 +721,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     required String Function(T) label,
     required ValueChanged<T> onChanged,
     String? Function(T)? group,
+    String? Function(T)? aside,
+    String Function(T)? words,
     double width = _ddNarrow,
     ValueChanged<T>? onPreview,
     VoidCallback? onPreviewEnd,
@@ -702,6 +736,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           options: options,
           label: label,
           group: group,
+          aside: aside,
+          words: words,
           onChanged: onChanged,
           onPreview: onPreview,
           onPreviewEnd: onPreviewEnd,
@@ -713,8 +749,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// right-click puts the page back.
   List<Widget> _sections(
     LumitTheme t,
-    List<(String, List<Widget?>)> sections,
-  ) {
+    List<(String, List<Widget?>)> sections, {
+    bool first = true,
+  }) {
     final page = _building;
     final reset = page != null && _resettable(page) && _names == null
         ? () => _resetPage(page)
@@ -730,7 +767,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           : built.where(_matched.contains).toList();
       if (kept.isEmpty) continue;
       out.add(settingsSection(t, title, kept,
-          first: out.isEmpty, onResetPage: reset, pageChanged: changed));
+          first: first && out.isEmpty,
+          onResetPage: reset,
+          pageChanged: changed));
     }
     return out;
   }
@@ -759,26 +798,26 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     return dialogSurface(
       context,
       t,
-      Entrance.content(
-        spec: ThemeScope.of(context).motion.content,
-        rise: ThemeScope.of(context).motion.contentRise,
-        blur: ThemeScope.of(context).motion.contentBlur,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              width: _sidebarWidth(t),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(child: _sidebar(t)),
-                  Container(width: 1, color: t.m.line),
-                ],
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: _sidebarWidth(t),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                child: ListenableBuilder(
+                  listenable: _indexed,
+                  builder: (context, _) => _sidebar(t),
+                ),
               ),
+                Container(width: 1, color: t.m.line),
+              ],
             ),
-            Expanded(child: page),
-          ],
-        ),
+          ),
+          Expanded(child: page),
+        ],
       ),
     );
   }
@@ -970,7 +1009,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           LumitTheme t, SettingsPage page, double height, Widget row) =>
       Stack(children: [
         row,
-        if (_changedPages.contains(page))
+        if (_resettable(page) && _changedOn(page))
           PositionedDirectional(
             start: 6,
             top: (height - settingsChangedMark) / 2,
@@ -1088,6 +1127,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           axis: Axis.vertical,
           child: ScrollConfiguration(
           behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          child: LayoutBuilder(builder: (context, box) => SettingsPageHeight(
+          height: box.maxHeight,
           child: NotificationListener<ScrollMetricsNotification>(
             onNotification: (_) {
               _resized.value++;
@@ -1130,6 +1171,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             ),
           ),
           ),
+          )),
         ),
         ),
       ),
@@ -1197,6 +1239,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       if (setting.changed) setting.reset?.call();
     }
     if (page == SettingsPage.previewAndCache) _perfEdit(resetRealtime);
+    if (page != _page && !_everywhere) _collect(page);
     setState(() {});
   }
 
@@ -1204,6 +1247,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     await km.loadPreset(BridgeKeymapPreset.lumit);
     if (!mounted) return;
     _vegasDrags(false);
+    _settingsOn.remove(SettingsPage.shortcuts);
     setState(() {});
   }
 
@@ -1222,6 +1266,55 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             : l10n.settingsShareLimitValue(limit),
         onChanged: (limit) => setState(() => set(limit)),
       );
+
+  Widget? _blenderRow(LumitTheme t, LumitUiState ui) {
+    final title = l10n.settingsBlender;
+    if (!_matches(title)) return null;
+    final setting = _setting('settings-blender', ui.workspace.blenderPath,
+        (String path) => _chooseBlender(ui, path));
+    final control = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        HouseButton(
+          key: const ValueKey('settings-blender'),
+          small: true,
+          onPressed: () async {
+            final path = await pickProgram();
+            if (path == null || !mounted) return;
+            _chooseBlender(ui, path);
+          },
+          child: Text(l10n.chooseEllipsis, style: t.small),
+        ),
+        if (ui.workspace.blenderPath.isNotEmpty) ...[
+          const SizedBox(width: 6),
+          HouseButton(
+            key: const ValueKey('settings-blender-clear'),
+            small: true,
+            onPressed: () => _chooseBlender(ui, ''),
+            child: Text(l10n.clear, style: t.small),
+          ),
+        ],
+      ],
+    );
+    return _listed(title, FutureBuilder<BridgeBlender?>(
+      future: _blender,
+      builder: (context, result) {
+        final found = result.data;
+        final description = switch ((result.connectionState, found)) {
+          (_, BridgeBlender(addon: true)) => l10n.blendAddon,
+          (_, final blender?) =>
+            l10n.settingsBlenderFound(blender.version, blender.path),
+          (ConnectionState.done, null) => l10n.settingsBlenderNotFound,
+          _ => '',
+        };
+        final current = found == null
+            ? setting
+            : SettingState(changed: setting?.changed ?? false,
+                reset: setting?.reset, copy: _path(found.path));
+        return settingsRow(t, title, description, _carry(current, control));
+      },
+    ));
+  }
 
   List<Widget> _general(LumitTheme t, LumitUiState ui) => _sections(t, [
         (
@@ -1454,42 +1547,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             ),
             // Picked here, or the one found on the machine. Clear goes back
             // to looking.
-            _row(
-              t,
-              l10n.settingsBlender,
-              _carry(_setting('settings-blender', ui.workspace.blenderPath,
-                  (String path) => _chooseBlender(ui, path),
-                  copy: _path(_blender?.path ?? '')), Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  HouseButton(
-                    key: const ValueKey('settings-blender'),
-                    small: true,
-                    onPressed: () async {
-                      final path = await pickProgram();
-                      if (path == null || !mounted) return;
-                      _chooseBlender(ui, path);
-                    },
-                    child: Text(l10n.chooseEllipsis, style: t.small),
-                  ),
-                  if (ui.workspace.blenderPath.isNotEmpty) ...[
-                    const SizedBox(width: 6),
-                    HouseButton(
-                      key: const ValueKey('settings-blender-clear'),
-                      small: true,
-                      onPressed: () => _chooseBlender(ui, ''),
-                      child: Text(l10n.clear, style: t.small),
-                    ),
-                  ],
-                ],
-              )),
-              description: switch ((_blenderLooked, _blender)) {
-                (false, _) => '',
-                (true, null) => l10n.settingsBlenderNotFound,
-                (true, final found?) =>
-                  l10n.settingsBlenderFound(found.version, found.path),
-              },
-            ),
+            _blenderRow(t, ui),
           ],
         ),
         (l10n.settingsGroupControlSurfaces, _controlSurfaces(t, ui)),
@@ -1503,7 +1561,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               _carry(_setting('settings-scripts-folder',
                   ui.workspace.scriptsFolder, ui.workspace.setScriptsFolder,
                   copy: _path(ui.workspace.scriptsFolder.isEmpty
-                      ? _ownScriptsFolder
+                      ? (ui.scripts.folder ?? '')
                       : ui.workspace.scriptsFolder)), Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -1530,7 +1588,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 ],
               )),
               description: ui.workspace.scriptsFolder.isEmpty
-                  ? _ownScriptsFolder
+                  ? (ui.scripts.folder ?? '')
                   : ui.workspace.scriptsFolder,
             ),
             // The script each event runs, from the Scripts folder. None is
@@ -1548,10 +1606,10 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                   value: ui.workspace.eventScripts[event],
                   options: [
                     null,
-                    ..._scriptsIn(ui.workspace.scriptsFolder),
+                    ...ui.scripts.names,
                     // One set before the folder changed stays until replaced.
                     if (ui.workspace.eventScripts[event] case final set?
-                        when !_scriptsIn(ui.workspace.scriptsFolder)
+                        when !ui.scripts.names
                             .contains(set))
                       set,
                   ],
@@ -1577,24 +1635,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// every update-service notification, and the installed version cannot
   /// change under a running process.
   late final String _installed = lumitProductVersion();
-
-  late final String _ownScriptsFolder = scriptsFolderIn('') ?? '';
-
-  /// The scripts in the Scripts folder, read from disk once for each folder
-  /// the window shows.
-  (String, List<String>)? _scripts;
-  List<String> _scriptsIn(String chosen) {
-    if (_scripts case (final folder, final scripts) when folder == chosen) {
-      return scripts;
-    }
-    var scripts = const <String>[];
-    try {
-      final folder = scriptsFolderIn(chosen);
-      if (folder != null) scripts = listScripts(folder: folder);
-    } catch (_) {}
-    _scripts = (chosen, scripts);
-    return scripts;
-  }
 
   String _updateStatusLine(LumitUiState ui) => switch (ui.updates.stage) {
         UpdateStage.upToDate => l10n.updateUpToDate(_installed),
@@ -2300,7 +2340,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       final base = workspace.customThemeName == null
           ? workspace.colorScheme
           : workspace.activeCustomTheme?.base;
-      await File(path).writeAsString(
+      writeWhole(File(path),
           encodeThemeFile(CustomTheme.from(name, workspace.solidTheme, base: base)));
       if (mounted) setState(() => _themeMessage = l10n.themeExported(name));
     } catch (e) {
@@ -3013,9 +3053,11 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     final defaults = _exportDefaults ?? _noExportDefaults;
     // A default naming a preset that has since been deleted reads as none,
     // rather than as a name the list cannot show.
-    final preset = _exportPresets.any((p) => p.name == defaults.preset)
-        ? defaults.preset
-        : '';
+    final preset = defaults.changed
+        ? _ownDefault
+        : _exportPresets.any((p) => p.name == defaults.preset)
+            ? defaults.preset
+            : '';
     final folder = defaults.destination == exportDestinationFolder;
     return _sections(t, [
       (
@@ -3027,11 +3069,23 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             _dropdown<String>(
               key: 'settings-export-preset',
               value: preset,
-              options: ['', ..._exportPresets.map((p) => p.name)],
+              options: [
+                '',
+                if (defaults.changed) _ownDefault,
+                ..._exportPresets.map((p) => p.name),
+              ],
               width: _ddWide,
-              label: (name) =>
-                  name.isEmpty ? l10n.settingsExportPresetNone : name,
-              onChanged: (name) => _setExportDefaults(preset: name),
+              label: (name) => switch (name) {
+                '' => l10n.settingsExportPresetLast,
+                _ownDefault => l10n.custom,
+                _ => name,
+              },
+              group: _exportPresets.heading,
+              aside: _exportPresets.beside,
+              words: _exportPresets.words,
+              onChanged: (name) => name == _ownDefault
+                  ? null
+                  : _setExportDefaults(preset: name),
             ),
           ),
           _row(
@@ -3116,9 +3170,11 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     ]);
   }
 
+  static const _ownDefault = '\n';
+
   static const BridgeExportDefaults _noExportDefaults = BridgeExportDefaults(
     preset: '',
-    codec: '',
+    changed: false,
     filenameTemplate: '',
     destination: exportDestinationAsk,
     folder: '',
@@ -3147,9 +3203,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     final now = _exportDefaults ?? _noExportDefaults;
     _writeExportDefaults(BridgeExportDefaults(
       preset: preset ?? now.preset,
-      // Not a row on this page: the format is remembered by the dialog's own
-      // *Set as default*, and a preset chosen here brings its own.
-      codec: preset == null ? now.codec : '',
+      changed: preset == null && now.changed,
       filenameTemplate: template ?? now.filenameTemplate,
       destination: destination ?? now.destination,
       folder: folder ?? now.folder,
@@ -3192,8 +3246,11 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       _addons = service;
     }
     // The page's one engine read: the scan, the runtime and the folder. Every
-    // other reading it draws came with this one.
-    service.refresh();
+    // other reading it draws came with this one. A search finds what was listed
+    // last, and fetches nothing.
+    service
+      ..refresh()
+      ..recall();
     // The extensions are listed on the same page, from their own service,
     // registered again in case another Lumit installed one.
     final extensions = context.read<LumitUiState>().extensions;
@@ -3266,6 +3323,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
   List<Widget?> _extensionRows(LumitTheme t, LumitUiState ui) {
     final service = ui.extensions;
+    final own = service.scanFolders.own;
     return [
       for (final extension in service.installed)
         _extensionRow(t, ui, extension),
@@ -3281,43 +3339,27 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         ),
       _row(
         t,
-        l10n.settingsExtensionsInstallPackage,
+        l10n.settingsExtensionsFolder,
         HouseButton(
-          key: const ValueKey('settings-extension-install-package'),
+          key: const ValueKey('settings-extension-show-folder'),
           small: true,
-          onPressed: service.busy
-              ? null
-              : () => unawaited(installExtensionFromPackage(
-                  context, context.read<LumitState>(), service)),
-          child: Text(l10n.chooseEllipsis, style: t.small),
+          onPressed: own == null ? null : () => unawaited(_showFolder(own)),
+          child: Text(l10n.settingsAddonsShow, style: t.small),
         ),
+        description: own ?? '',
       ),
-      _row(
-        t,
-        l10n.settingsExtensionsInstall,
-        HouseButton(
-          key: const ValueKey('settings-extension-install'),
-          small: true,
-          onPressed: service.busy
-              ? null
-              : () => unawaited(installExtensionFromFolder(
-                  context, context.read<LumitState>(), service)),
-          child: Text(l10n.chooseEllipsis, style: t.small),
+      for (final folder in service.scanFolders.extra)
+        _row(
+          t,
+          folder,
+          HouseButton(
+            key: ValueKey<String>('settings-extension-folder-remove-$folder'),
+            small: true,
+            frameless: true,
+            onPressed: () => unawaited(service.removeFolder(folder)),
+            child: Text(l10n.settingsAddonsRemove, style: t.small),
+          ),
         ),
-      ),
-      _row(
-        t,
-        l10n.settingsExtensionsMakePackage,
-        HouseButton(
-          key: const ValueKey('settings-extension-make-package'),
-          small: true,
-          onPressed: service.busy
-              ? null
-              : () => unawaited(makeExtensionPackage(
-                  context.read<LumitState>(), service)),
-          child: Text(l10n.chooseEllipsis, style: t.small),
-        ),
-      ),
       _row(
         t,
         service.silentPlugins > 0
@@ -3336,65 +3378,18 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               style: t.small),
         ),
       ),
+      if (_resolveLinkShown)
+        _flag(t, 'settings-resolve-link', l10n.settingsResolveLink,
+            value: _resolveLink,
+            set: (on) => unawaited(setResolveLink(on).then((done) {
+                  if (done && mounted) setState(() => _resolveLink = on);
+                }))),
     ];
   }
 
-  /// Where extensions are found: Lumit's own folder, the machine-wide ones
-  /// and the ones the person added, in the order they are scanned.
-  List<Widget?> _extensionFolderRows(LumitTheme t, ExtensionService service) {
-    final folders = service.scanFolders;
-    final own = folders.own;
-    return [
-      _row(
-        t,
-        l10n.settingsExtensionsFolder,
-        HouseButton(
-          key: const ValueKey('settings-extension-show-folder'),
-          small: true,
-          onPressed: own == null ? null : () => revealInFolder(path: own),
-          child: Text(l10n.settingsAddonsShow, style: t.small),
-        ),
-        description: own ?? '',
-      ),
-      if (folders.machine.isNotEmpty)
-        _row(
-          t,
-          l10n.settingsExtensionsMachineFolder,
-          const SizedBox.shrink(),
-          description: folders.machine.join('\n'),
-        ),
-      for (final folder in folders.extra)
-        _row(
-          t,
-          folder,
-          HouseButton(
-            key: ValueKey<String>('settings-extension-folder-remove-$folder'),
-            small: true,
-            frameless: true,
-            onPressed: () async {
-              await service.removeFolder(folder);
-            },
-            child: Text(l10n.settingsAddonsRemove, style: t.small),
-          ),
-        ),
-      _row(
-        t,
-        l10n.settingsExtensionsAddFolder,
-        HouseButton(
-          key: const ValueKey('settings-extension-folder-add'),
-          small: true,
-          onPressed: () async {
-            final folder = await pickFolder();
-            if (folder == null || await service.addFolder(folder)) return;
-            if (!mounted) return;
-            context
-                .read<LumitState>()
-                .postNotice(l10n.settingsExtensionsFolderNotAdded, error: true);
-          },
-          child: Text(l10n.chooseEllipsis, style: t.small),
-        ),
-      ),
-    ];
+  Future<void> _showFolder(String folder) async {
+    await Directory(folder).create(recursive: true);
+    revealInFolder(path: folder);
   }
 
   void _addonsChanged() {
@@ -3403,130 +3398,103 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
   List<Widget> _addonsPage(LumitTheme t, LumitUiState ui) {
     final service = ui.addons;
-    return _sections(t, [
-      (
-        l10n.settingsGroupAddonRuntime,
-        [
-          _runtimeRow(t, service),
-          if (service.showCuda) _cudaRow(t, service, ui),
-          if (service.runtimeInstalled?.devices case final devices? when devices.length > 1)
-            _row(
-              t,
-              l10n.settingsAddonsDevice,
-              _dropdown<String>(
-                key: 'settings-addon-device',
-                width: 224,
-                value: devices.contains(ui.workspace.interface.modelDevice)
-                    ? ui.workspace.interface.modelDevice
-                    : '',
-                options: ['', ...devices],
-                label: (choice) => choice.isEmpty ? l10n.speechAutomatic : choice,
-                onChanged: (value) => _setDevice(ui, value),
-              ),
+    // The list whole, or the rows of it that a search and the palette want.
+    final whole = _names == null && !_keepEveryRow;
+    return [
+      if (whole)
+        AddonCatalogue(
+          service: service,
+          wanted: widget.row,
+          onInstall: _installAddon,
+          onRemove: _removeAddon,
+          onFile: () => unawaited(_installFromFile(ui)),
+        ),
+      ..._sections(t, first: !whole, [
+        if (!whole)
+          for (final group in addonGroups(service))
+            (
+              group.title,
+              [
+                for (final addon in group.addons)
+                  _addonRow(service, group, addon),
+              ],
             ),
-        ],
-      ),
-      (
-        l10n.speechPreferences,
-        [
-          _row(
-            t,
-            l10n.speechRecognitionModel,
-            _dropdown<String>(
-              key: 'settings-speech-model',
-              width: 224,
-              value: ui.workspace.interface.speechModel,
-              options: const ['', 'nano'],
-              label: (choice) => switch (choice) {
-                'nano' => l10n.speechNano,
-                _ => l10n.speechAutomatic,
-              },
-              onChanged: (value) => setState(() {
-                ui.workspace.interface.speechModel = value;
-                ui.workspace.settingsChanged();
-              }),
-            ),
-          ),
-        ],
-      ),
-      (
-        l10n.settingsGroupAddonsInstalled,
-        [
-          for (final pack in service.packs) _packRow(t, service, pack),
-          // Not a row with a name, so a search has nothing to find it by.
-          if (service.packs.isEmpty && _query.isEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(settingsRowPadding, 4,
-                  settingsRowPadding, settingsSectionGap),
-              child: Text(
-                l10n.settingsAddonsNoneInstalled,
-                key: const ValueKey('settings-addons-none'),
-                style: t.small.copyWith(color: t.textMuted),
-              ),
-            ),
-        ]
-      ),
-      (
-        l10n.settingsGroupAddonsAvailable,
-        [
-          _row(
-            t,
-            l10n.settingsAddonsCatalogue,
-            HouseButton(
-              key: const ValueKey('settings-addon-check'),
-              small: true,
-              onPressed:
-                  service.busy ? null : () => unawaited(service.check()),
-              child: Text(l10n.settingsAddonsCheck, style: t.small),
-            ),
-            description: _addonsMessage(service),
-          ),
-          for (final offer in service.available) _offerRow(t, service, offer),
-          _row(
-            t,
-            l10n.settingsAddonsInstallFromFile,
-            HouseButton(
-              key: const ValueKey('settings-addon-install-from-file'),
-              small: true,
-              onPressed: service.busy
-                  ? null
-                  : () => unawaited(_installAddonFromFile(service)),
-              child: Text(l10n.chooseEllipsis, style: t.small),
-            ),
-          ),
-          if (_resolveLinkShown)
-            _flag(t, 'settings-resolve-link', l10n.settingsResolveLink,
-                value: _resolveLink,
-                set: (on) => unawaited(setResolveLink(on).then((done) {
-                      if (done && mounted) setState(() => _resolveLink = on);
-                    }))),
-          _row(
-            t,
-            l10n.settingsAddonsFolder,
-            HouseButton(
-              key: const ValueKey('settings-addon-show-folder'),
-              small: true,
-              onPressed: service.folder == null
-                  ? null
-                  : () => revealInFolder(path: service.folder!),
-              child: Text(l10n.settingsAddonsShow, style: t.small),
-            ),
-          ),
-        ]
-      ),
-      (l10n.settingsGroupExtensions, _extensionRows(t, ui)),
-      (
-        l10n.settingsGroupExtensionFolders,
-        _extensionFolderRows(t, ui.extensions)
-      ),
-    ]);
+        (l10n.settingsGroupAddonModels, _modelRows(t, ui)),
+        (l10n.settingsGroupExtensions, _extensionRows(t, ui)),
+      ]),
+    ];
   }
 
-  /// The runtime: what state it is in, and the one thing worth doing about it.
-  ///
-  /// It is the largest download on the page, so while it is coming down its row
-  /// carries the bar and the Cancel every other row does. The Available section
-  /// never lists it, and without this there would be minutes of nothing.
+  Widget? _addonRow(AddonService service, AddonGroup group, Addon addon) {
+    if (!_matches(addonName(addon))) return null;
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: settingsCardPadding),
+      child: AddonRow(
+        key: ValueKey<String>('settings-found-addon-${addon.id}'),
+        service: service,
+        addon: addon,
+        onInstall: _installAddon,
+        onRemove: _removeAddon,
+      ),
+    );
+    if (_saysQuery(addonSearchWords(service, group, addon))) _matched.add(row);
+    return row;
+  }
+
+  List<Widget?> _modelRows(LumitTheme t, LumitUiState ui) {
+    final service = ui.addons;
+    return [
+      _runtimeRow(t, service),
+      if (service.showCuda) _cudaRow(t, service, ui),
+      if (service.runtimeInstalled?.devices case final devices?
+          when devices.length > 1)
+        _row(
+          t,
+          l10n.settingsAddonsDevice,
+          _dropdown<String>(
+            key: 'settings-addon-device',
+            width: _ddWide,
+            value: devices.contains(ui.workspace.interface.modelDevice)
+                ? ui.workspace.interface.modelDevice
+                : '',
+            options: ['', ...devices],
+            label: (choice) => choice.isEmpty ? l10n.speechAutomatic : choice,
+            onChanged: (value) => _setDevice(ui, value),
+          ),
+        ),
+      _row(
+        t,
+        l10n.speechRecognitionModel,
+        _dropdown<String>(
+          key: 'settings-speech-model',
+          width: _ddWide,
+          value: ui.workspace.interface.speechModel,
+          options: const ['', 'nano'],
+          label: (choice) => switch (choice) {
+            'nano' => l10n.speechNano,
+            _ => l10n.speechAutomatic,
+          },
+          onChanged: (value) => setState(() {
+            ui.workspace.interface.speechModel = value;
+            ui.workspace.settingsChanged();
+          }),
+        ),
+      ),
+      _row(
+        t,
+        l10n.settingsAddonsFolder,
+        HouseButton(
+          key: const ValueKey('settings-addon-show-folder'),
+          small: true,
+          onPressed: service.folder == null
+              ? null
+              : () => unawaited(_showFolder(service.folder!)),
+          child: Text(l10n.settingsAddonsShow, style: t.small),
+        ),
+      ),
+    ];
+  }
+
   void _setDevice(LumitUiState ui, String value) {
     selectModelDevice(value);
     setState(() {
@@ -3548,10 +3516,10 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           HouseButton(
             small: true,
             frameless: installed,
-            onPressed: service.busy || service.runtimeInUse
+            onPressed: service.installing || service.runtimeInUse
                 ? null
                 : () async {
-                    await service.setCuda(!installed);
+                    await _change((service) => service.setCuda(!installed));
                     if (mounted &&
                         !service.cudaInstalled &&
                         ui.workspace.interface.modelDevice == 'CUDA') {
@@ -3594,9 +3562,10 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                     HouseButton(
                       key: const ValueKey('settings-addon-runtime-install'),
                       small: true,
-                      onPressed: service.busy || offered == null
+                      onPressed: service.installing || offered == null
                           ? null
-                          : () => unawaited(service.install(offered.id)),
+                          : () => unawaited(_change(
+                              (service) => service.install(offered.id))),
                       child: Text(l10n.settingsAddonsInstall, style: t.small),
                     ),
                   ]
@@ -3611,18 +3580,19 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                     if (update)
                       HouseButton(
                         small: true,
-                        onPressed: service.busy || service.runtimeInUse
+                        onPressed: service.installing || service.runtimeInUse
                             ? null
-                            : () => unawaited(service.install(offered.id)),
+                            : () => unawaited(_change(
+                                (service) => service.install(offered.id))),
                         child: Text(l10n.settingsAddonsUpdate, style: t.small),
                       ),
                     HouseButton(
                       key: const ValueKey('settings-addon-runtime-remove'),
                       small: true,
                       frameless: true,
-                      onPressed: service.busy || service.runtimeInUse
+                      onPressed: service.installing || service.runtimeInUse
                           ? null
-                          : () => service.remove(installed.id),
+                          : () => _removeAddon(installed),
                       child: Text(l10n.settingsAddonsRemove, style: t.small),
                     ),
                   ],
@@ -3657,7 +3627,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           key: const ValueKey('settings-addon-cancel'),
           small: true,
           frameless: true,
-          onPressed: service.cancel,
+          onPressed:
+              service.stage == AddonStage.installing ? null : service.cancel,
           child: Text(l10n.cancel, style: t.small),
         ),
       ];
@@ -3691,91 +3662,41 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           '${l10n.settingsAddonsStateFailed} ${status.detail}'.trim(),
       };
 
-  Widget? _packRow(LumitTheme t, AddonService service, Addon pack) => _row(
-        t,
-        pack.name.isEmpty ? pack.id : pack.name,
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (pack.broken) ...[
-              Text(l10n.settingsAddonsBroken,
-                  style: t.small.copyWith(color: t.warning)),
-              const SizedBox(width: 8),
-            ],
-            if (service.finished == pack.id) _justInstalled,
-            _licenceLink(t, pack),
-            HouseButton(
-              key: ValueKey<String>('settings-addon-remove-${pack.id}'),
-              small: true,
-              frameless: true,
-              onPressed: service.busy ? null : () => service.remove(pack.id),
-              child: Text(l10n.settingsAddonsRemove, style: t.small),
-            ),
-          ],
-        ),
-        description: l10n.settingsAddonsPackDetail(pack.licence,
-            byteSize(pack.sizeBytes), addonTask(pack.task)),
-      );
-
-  /// One pack the catalogue offers. While it is coming down the row is the bar
-  /// and a Cancel; every other button on the page is unpressable meanwhile.
-  Widget? _offerRow(LumitTheme t, AddonService service, Addon offer) {
-    final coming = service.working == offer.id;
-    final size = service.hasRuntime ? byteSize(offer.sizeBytes)
-        : l10n.settingsAddonsWithRuntime(byteSize(offer.sizeBytes + service.runtimeDownload));
-    return _row(
-      t,
-      offer.name.isEmpty ? offer.id : offer.name,
-      Row(
-        mainAxisSize: MainAxisSize.min,
-        children: coming
-            ? _comingDown(t, service)
-            : [
-                _licenceLink(t, offer),
-                HouseButton(
-                  key: ValueKey<String>('settings-addon-install-${offer.id}'),
-                  small: true,
-                  onPressed: service.busy || (!service.hasRuntime && service.runtimeOffered == null)
-                      ? null
-                      : () => unawaited(_installOffer(service, offer)),
-                  child: Text(_offerLabel(service, offer), style: t.small),
-                ),
-              ],
-      ),
-      // A pack whose training set carries terms of its own says so here, in the
-      // catalogue's own words, before anything is fetched (docs/12 §6).
-      description: offer.notes.isEmpty
-          ? l10n.settingsAddonsOfferDetail(offer.licence, size)
-          : l10n.settingsAddonsOfferTerms(offer.licence, size, offer.notes),
-    );
-  }
-
-  Future<void> _installOffer(AddonService service, Addon offer) async {
-    if (offer.nonCommercial &&
+  Future<void> _installAddon(Addon addon) async {
+    final service = _addonService();
+    if (addon.nonCommercial &&
+        service.failureOf(addon.id) == null &&
         !await askBefore(context,
-            l10n.settingsAddonsInstallAsk(offer.name), l10n.settingsAddonsInstall,
+            l10n.settingsAddonsInstallAsk(addonName(addon)),
+            l10n.settingsAddonsInstall,
             summary: l10n.settingsAddonsNonCommercial)) {
       return;
     }
-    await service.install(offer.id);
+    await service.queue(addon.id);
   }
 
-  String _offerLabel(AddonService service, Addon offer) {
-    if (!service.hasRuntime && service.runtimeOffered == null) return l10n.settingsAddonsNeedsRuntime;
-    return service.installedById(offer.id) == null
-        ? l10n.settingsAddonsInstall
-        : l10n.settingsAddonsUpdate;
+  /// An extension's package, or the `addon.json` of a pack with its files
+  /// beside it.
+  Future<void> _installFromFile(LumitUiState ui) async {
+    final app = context.read<LumitState>();
+    final path = await pickAddonOrExtension();
+    if (path == null || !mounted) return;
+    if (path.toLowerCase().endsWith('.lfx')) {
+      return installExtensionPackage(context, app, ui.extensions, path);
+    }
+    await _change((service) => service.installFromFile(path));
   }
 
-  String _addonsMessage(AddonService service) {
-    final why = service.failure;
-    return why == null ? '' : addonFailureText(why);
-  }
+  void _removeAddon(Addon addon) =>
+      unawaited(_change((service) => service.remove(addon.id)));
 
-  Future<void> _installAddonFromFile(AddonService service) async {
-    final manifest = await pickAddonManifest();
-    if (manifest == null || !mounted) return;
-    await service.installFromFile(manifest);
+  Future<void> _change(FutureOr<void> Function(AddonService service) act) async {
+    final app = context.read<LumitState>();
+    final service = _addonService();
+    await act(service);
+    if (service.failure case final why?) {
+      app.postNotice(addonFailureText(why), error: true);
+    }
   }
 
   /// Every shortcut, grouped by where it is live. The table is the engine's —
@@ -3831,7 +3752,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             chosen: _boardKeys,
             onKey: (key) {
               _boardKeys = boardKeysAfter(_boardKeys, key);
-              setState(_searched);
+              setState(() {});
             },
           ),
         ]),
@@ -4198,7 +4119,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     final path = await pickKeymapSaveLocation();
     if (path == null) return;
     try {
-      await File(path).writeAsString(km.toJson());
+      writeWhole(File(path), km.toJson());
       if (mounted) setState(() => _keymapMessage = l10n.keymapExported);
     } catch (e) {
       if (mounted) {
@@ -4214,7 +4135,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   late final TextEditingController _shortcutSearch = TextEditingController()
     ..addListener(() {
       _keymapState()?.query = _shortcutSearch.text;
-      if (mounted) setState(_searched);
+      if (mounted) setState(() {});
     });
   final ScrollController _scroll = ScrollController();
   final ValueNotifier<int> _resized = ValueNotifier(0);
@@ -4222,6 +4143,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
   @override
   void dispose() {
+    if (_up == this) _up = null;
     _pluginScan?.cancel();
     // A window shut with the pointer still on a swatch gets no exit, so the
     // previewed accent is put back here, once the tree has settled.
@@ -4239,6 +4161,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     _shortcutSearch.dispose();
     _filenameTemplate.dispose();
     _scroll.dispose();
+    _indexed.dispose();
+    _scripts.removeListener(_scriptsChanged);
     _resized.dispose();
     super.dispose();
   }
@@ -4255,7 +4179,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         // out of one, only those of the page that is left showing.
         if (_everywhere && !was) _readEveryPage();
         if (was && !_everywhere) _showPage(_page);
-        setState(_searched);
+        setState(() {});
       });
     _search = created;
     return created;
@@ -4330,14 +4254,25 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             ui.followCapsLock();
             ui.workspace.settingsChanged();
           }),
-          // D3D11VA on Windows, NVDEC or VA-API on Linux, VideoToolbox on macOS.
-          if (Platform.isWindows || Platform.isLinux || Platform.isMacOS)
-            _flag(t, 'settings-hardware-decode', l10n.settingsHardwareDecode,
-                value: ui.workspace.performance.hardwareDecode, set: (on) {
-              ui.workspace.performance.hardwareDecode = on;
-              setHardwareDecode(on_: on);
-              ui.workspace.settingsChanged();
-            }),
+          if (perf.decoders.length > 2)
+            _row(
+              t,
+              l10n.settingsVideoDecoder,
+              _dropdown<BridgeVideoDecoder>(
+                key: 'settings-video-decoder',
+                value: perf.decoders.contains(ui.workspace.performance.videoDecoder)
+                    ? ui.workspace.performance.videoDecoder
+                    : BridgeVideoDecoder.automatic,
+                options: perf.decoders,
+                width: _ddWide,
+                label: videoDecoderLabel,
+                onChanged: (mode) => setState(() {
+                  ui.workspace.performance.videoDecoder = mode;
+                  setVideoDecoder(mode: mode);
+                  ui.workspace.settingsChanged();
+                }),
+              ),
+            ),
           _flag(t, 'settings-plugins-on-card', l10n.settingsPluginsOnCard,
               value: _pluginsOnCard, set: (on) {
             _pluginsOnCard = on;

@@ -12,6 +12,7 @@ import 'package:lumit_flutter/state/saved_gradients.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/profiles.dart';
 import 'package:lumit_flutter/state/secret_store.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/state/workspace.dart';
 import 'package:lumit_flutter/theme/custom_theme.dart';
 import 'package:lumit_flutter/theme/theme.dart';
@@ -98,6 +99,14 @@ void main() {
       expect(jsonDecode(at(name).readAsStringSync()), isNotNull);
       expect(at('$name.bad').readAsStringSync(), startsWith(name));
     }
+    final told = <String>[];
+    onUnread = told.add;
+    expect(told.toSet(), {
+      l10n.settingsReset,
+      l10n.profilesReset,
+      l10n.easingsReset,
+      l10n.gradientsReset,
+    });
   });
 
   test('a profile comes back as it was left, and the machine stays put',
@@ -230,17 +239,17 @@ void main() {
     expect(w.activeUserWorkspace, 'Mine');
     change(Panel.notes);
     w.applyWorkspacePreset(WorkspacePreset.edit);
-    change(Panel.text);
+    change(Panel.easing);
 
     await profiles.switchTo(mine);
     expect(w.activeUserWorkspace, 'Mine');
     expect(shown(Panel.notes), isTrue);
     w.applyWorkspacePreset(WorkspacePreset.edit);
-    expect((shown(Panel.align), shown(Panel.text)), (false, true));
+    expect((shown(Panel.align), shown(Panel.easing)), (false, true));
 
     await profiles.switchTo(theirs);
     expect(w.activePreset, WorkspacePreset.edit);
-    expect(shown(Panel.text), isFalse);
+    expect(shown(Panel.easing), isFalse);
     w.applyUserWorkspace('Mine');
     expect(shown(Panel.notes), isFalse);
   });

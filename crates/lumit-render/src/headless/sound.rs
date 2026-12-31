@@ -111,6 +111,14 @@ impl AudioJobsBuilder {
     }
 
     #[must_use]
+    pub fn from_memory() -> Self {
+        Self {
+            from_memory: true,
+            ..Self::default()
+        }
+    }
+
+    #[must_use]
     pub fn folded() -> Self {
         Self {
             fold: true,
@@ -312,7 +320,7 @@ impl AudioJobsBuilder {
                 });
             }
             LayerKind::Precomp { comp: nested_id } => {
-                if visited.contains(nested_id) {
+                if lumit_core::nesting::stops(visited, nested_id) {
                     return;
                 }
                 let Some(nested) = doc.comp(*nested_id) else {
@@ -537,7 +545,7 @@ impl AudioJobsBuilder {
                 );
                 let doc = made.as_ref().unwrap_or(doc);
                 let Some(nested) = lumit_core::multicam::nested_for(doc, clip)
-                    .filter(|_| !visited.contains(&nested_id))
+                    .filter(|_| !lumit_core::nesting::stops(visited, &nested_id))
                 else {
                     continue;
                 };

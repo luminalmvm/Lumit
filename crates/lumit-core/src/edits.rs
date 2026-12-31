@@ -5,8 +5,8 @@
 //! ops or values. Nothing commits, and nothing reaches for global state.
 
 use lumit_core::model::{
-    EffectValue, Folder, Layer, LayerKind, LinearColour, ProjectItem, SolidDef, Switches,
-    TransformGroup,
+    EffectInstance, EffectValue, Folder, Layer, LayerKind, LinearColour, ProjectItem, SolidDef,
+    Switches, TransformGroup,
 };
 use lumit_core::ops::{AutoFolderKind, Op};
 use lumit_core::time::{CompTime, Rational};
@@ -387,43 +387,49 @@ pub struct LinkCopies {
     pub outside_ids: std::collections::HashMap<Uuid, Uuid>,
 }
 
-fn picture_rows(layer: &mut Layer) -> impl Iterator<Item = &mut Uuid> {
-    let (mut own, mut materials) = (Vec::new(), None);
+fn each_read(layer: &mut Layer, mut read: impl FnMut(&mut Uuid)) {
+    fn rows<'a>(
+        effects: impl Iterator<Item = &'a mut EffectInstance>,
+        read: &mut impl FnMut(&mut Uuid),
+    ) {
+        for param in effects.flat_map(|e| &mut e.params) {
+            if let EffectValue::Layer(Some(id)) | EffectValue::Clip(Some(id)) = &mut param.value {
+                read(id);
+            }
+        }
+    }
+    rows(layer.stored_effects_mut(), &mut read);
+    if let Some(matte) = &mut layer.matte {
+        read(&mut matte.layer);
+    }
     match &mut layer.kind {
         LayerKind::Light { light } => {
             let e = &mut light.environment;
-            own = vec![&mut e.source, &mut e.background_source];
+            let sources = e.source.iter_mut().chain(&mut e.background_source);
+            sources.for_each(read);
         }
-        LayerKind::Camera { solve_link, .. } => own = vec![solve_link],
-        LayerKind::Model { settings, .. } => materials = Some(&mut settings.materials),
+        LayerKind::Camera { solve_link, .. } => solve_link.iter_mut().for_each(read),
+        LayerKind::Sequence { clips } => {
+            for clip in clips {
+                rows(clip.stored_effects_mut(), &mut read);
+            }
+        }
+        LayerKind::Text { document } => {
+            for a in &mut document.animators {
+                std::iter::once(&mut a.selector)
+                    .chain(&mut a.selectors)
+                    .filter(|s| s.kind == lumit_core::text::selector::SelectorKind::Proximity)
+                    .filter_map(|s| s.target.as_mut())
+                    .for_each(&mut read);
+            }
+        }
         _ => {}
     }
-    (layer.effects.iter_mut())
-        .chain(&mut layer.graph.nodes)
-        .chain(materials.into_iter().flatten().flatten())
-        .flat_map(|e| &mut e.params)
-        .filter_map(|p| match &mut p.value {
-            EffectValue::Layer(id) => Some(id),
-            _ => None,
-        })
-        .chain(own)
-        .flatten()
-        .chain(layer.matte.as_mut().map(|m| &mut m.layer))
 }
 
 fn repoint_effects(layer: &mut Layer, ids: &std::collections::HashMap<Uuid, Uuid>) {
-    for id in picture_rows(layer) {
-        *id = ids.get(id).copied().unwrap_or(*id);
-    }
-    if let LayerKind::Text { document } = &mut layer.kind {
-        for a in &mut document.animators {
-            for id in std::iter::once(&mut a.selector)
-                .chain(&mut a.selectors)
-                .filter_map(|s| s.target.as_mut())
-            {
-                *id = ids.get(id).copied().unwrap_or(*id);
-            }
-        }
+    if !ids.is_empty() {
+        each_read(layer, |id| *id = ids.get(id).copied().unwrap_or(*id));
     }
 }
 
@@ -726,31 +732,7 @@ pub fn new_comp_ops(
         settings.name
     };
 
-    let mut ops: Vec<Op> = Vec::new();
-    let folder_id = match doc
-        .auto_folders
-        .compositions
-        .filter(|id| doc.folder(*id).is_some())
-    {
-        Some(id) => id,
-        None => {
-            let id = Uuid::now_v7();
-            ops.push(Op::AddItem {
-                index: doc.items.len(),
-                item: Box::new(ProjectItem::Folder(Folder {
-                    id,
-                    name: "Compositions".into(),
-                    children: Vec::new(),
-                    extra: serde_json::Map::new(),
-                })),
-            });
-            ops.push(Op::SetAutoFolder {
-                kind: AutoFolderKind::Compositions,
-                folder: Some(id),
-            });
-            id
-        }
-    };
+    let (folder_id, mut ops) = ensure_auto_folder_ops(doc, AutoFolderKind::Compositions);
 
     let comp = Composition {
         graph,
@@ -797,17 +779,7 @@ pub fn new_comp_ops(
         item: Box::new(ProjectItem::Composition(comp.into())),
     });
 
-    // The folder may have been created earlier in this same batch, so it is
-    // absent from `doc` and its children start empty.
-    let mut children = doc
-        .folder(folder_id)
-        .map(|f| f.children.clone())
-        .unwrap_or_default();
-    children.push(comp_id);
-    ops.push(Op::SetFolderChildren {
-        folder: folder_id,
-        children,
-    });
+    ops.push(file_into_folder_op(doc, folder_id, comp_id));
 
     (comp_id, ops)
 }

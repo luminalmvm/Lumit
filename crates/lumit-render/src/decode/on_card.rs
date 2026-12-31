@@ -73,6 +73,14 @@ impl std::ops::DerefMut for Opened {
 
 pub(super) fn before_open(decoders: &mut super::OpenDecoders, item: Uuid) {
     refresh(decoders);
+    #[cfg(not(target_arch = "wasm32"))]
+    if decoders
+        .open
+        .get(&item)
+        .is_some_and(|(_, opened)| opened.fallback.is_none() && !opened.uses_current_preference())
+    {
+        decoders.open.remove(&item);
+    }
     if !decoders.open.contains_key(&item) {
         decoders.make_room(1);
     }

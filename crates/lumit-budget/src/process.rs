@@ -4,6 +4,7 @@ use crate::Tier;
 
 static USED: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 static OUTSIDE: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+static KEPT_BACK: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 static CEILING: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 static DRAWING: AtomicU64 = AtomicU64::new(0);
 static EXPORTS: AtomicU64 = AtomicU64::new(0);
@@ -57,6 +58,14 @@ pub(crate) fn outside(tier: Tier) -> u64 {
 
 pub(crate) fn set_outside(tier: Tier, bytes: u64) {
     OUTSIDE[at(tier)].store(bytes, Ordering::Relaxed);
+}
+
+pub(crate) fn kept_back(tier: Tier) -> u64 {
+    KEPT_BACK[at(tier)].load(Ordering::Relaxed)
+}
+
+pub(crate) fn keep_back(tier: Tier, bytes: u64) {
+    KEPT_BACK[at(tier)].store(bytes, Ordering::Relaxed);
 }
 
 #[must_use]

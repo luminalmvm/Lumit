@@ -354,12 +354,13 @@ impl GroupOrder {
             .take_while(|s| s.depth > root.depth)
             .count();
         let innermost_first = spans[first..=first + inside].iter().rev();
-        let ops = layers
-            .iter()
-            .map(|layer| Op::RemoveLayer {
+        let removed = layers.iter().map(|l| l.id).collect();
+        let ops = crate::edits::layers::let_go(comp, &removed)
+            .into_iter()
+            .chain(layers.iter().map(|layer| Op::RemoveLayer {
                 comp: comp.id,
                 layer: layer.id,
-            })
+            }))
             .chain(innermost_first.map(|s| Op::UngroupLayers {
                 comp: comp.id,
                 group: s.id,
@@ -612,6 +613,10 @@ impl GroupOrder {
         }
         siblings.splice(at.index..at.index, ids.iter().copied());
         Ok(())
+    }
+
+    pub(crate) fn append(&mut self, layers: &[Layer]) {
+        self.root.extend(layers.iter().map(|layer| layer.id));
     }
 
     pub(crate) fn insert_layer(

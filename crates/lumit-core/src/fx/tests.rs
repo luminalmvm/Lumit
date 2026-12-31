@@ -18,8 +18,8 @@ mod round_corners;
 mod slow_motion_blur;
 
 // These tests are about *parameter resolution*, not about expressions, so they
-// call the resolvers without an expression context and get the detached one.
-// Shadowing the two entry points here keeps that out of every call below —
+// call the resolver without an expression context and get the detached one.
+// Shadowing the entry point here keeps that out of every call below —
 // otherwise the same argument would be spelled out ninety times. They also
 // reduce the resolved stack to its `Shape`: which effects ran, in what order,
 // with what numbers, which is what the ordering assertions below compare. A test
@@ -51,25 +51,6 @@ fn resolve_stack(
     shape(&super::resolved::resolve_stack(
         effects,
         lt,
-        diag_px,
-        px_scale,
-        markers,
-        Arc::new(ExpressionContext::detached()),
-    ))
-}
-
-fn resolve_stack_temporal(
-    effects: &[EffectInstance],
-    sample_lt: f64,
-    frame_lt: f64,
-    diag_px: f32,
-    px_scale: f32,
-    markers: &MarkerContext,
-) -> Shape {
-    shape(&super::resolved::resolve_stack_temporal(
-        effects,
-        sample_lt,
-        frame_lt,
         diag_px,
         px_scale,
         markers,
@@ -440,8 +421,9 @@ fn resolve_stack_temporal_pins_non_sampling_effects_to_the_frame_time() {
         }
     }
     fn radius_of(e: &EffectInstance) -> f32 {
-        let ops = super::resolved::resolve_stack_temporal(
+        let (_, ops) = super::resolved::resolve_stack_temporal_named(
             std::slice::from_ref(e),
+            super::drivers::ResolvedDrivers::NONE,
             0.2,
             0.8,
             1000.0,
@@ -455,23 +437,10 @@ fn resolve_stack_temporal_pins_non_sampling_effects_to_the_frame_time() {
     assert!((radius_of(&e) - 200.0).abs() < 0.01);
     e.sample_temporally = false;
     assert!((radius_of(&e) - 800.0).abs() < 0.01);
-    assert_eq!(
-        resolve_stack_temporal(
-            std::slice::from_ref(&e),
-            0.5,
-            0.5,
-            1000.0,
-            1.0,
-            &MarkerContext::NONE
-        ),
-        resolve_stack(
-            std::slice::from_ref(&e),
-            0.5,
-            1000.0,
-            1.0,
-            &MarkerContext::NONE
-        ),
-    );
+    let none = &MarkerContext::NONE;
+    let half: effects::blur::Blur =
+        resolve_migrated(std::slice::from_ref(&e), 0.5, 1000.0, 1.0, none);
+    assert!((half.radius - 500.0).abs() < 0.01);
 }
 
 /// A neutral Depth of field bundle with the given per-side radii: every control
@@ -5001,6 +4970,7 @@ fn every_parameter_declares_a_unit() {
             ("flow_points", "radius"),
             ("sort_points", "centre_x"),
             ("sort_points", "centre_y"),
+            ("film_strip", "width"),
             // What a full channel of a Motion vectors layer means, in pixels
             // of movement.
             ("motion_blur", "vector_scale"),
@@ -6704,7 +6674,13 @@ fn a_mask_path_emitter_with_no_path_emits_nothing() {
 
     let mut rgba = vec![0.25f32; 16 * 16 * 4];
     let before = rgba.clone();
-    raster::draw_discs(&mut rgba, 16, 16, &s, 1.0);
+    let style = points::DrawStyle {
+        mode: points::RenderMode::Disc,
+        feather: 1.0,
+        streak_seconds: 0.0,
+        mix: 1.0,
+    };
+    raster::draw_stream(&mut rgba, 16, 16, &s, &[], &style, None);
     assert_eq!(rgba, before, "the input did not pass through untouched");
 
     let path = MaskPolyline {

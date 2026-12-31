@@ -11,7 +11,9 @@ void _inspect(BuildContext context, PresetPreviews panel, LibraryPreset item,
       builder: (close) {
         final t = ThemeScope.of(context).theme;
         final area = MediaQuery.sizeOf(context);
-        final width = math.min(area.width * .88, (area.height - 132) * 16 / 9);
+        final chrome = item.usesText ? 170 : 132;
+        final width =
+            math.min(area.width * .88, (area.height - chrome) * 16 / 9);
         return DialogFrame(width: width.clamp(200.0, 1920.0), children: [
           dialogTitleBar(t,
               title: item.name,
@@ -19,13 +21,19 @@ void _inspect(BuildContext context, PresetPreviews panel, LibraryPreset item,
               keyPrefix: 'preset-preview'),
           Padding(
               padding: dialogBodyPadding,
-              child: _PresetPreview(
-                  item: item,
-                  panel: panel,
-                  animate: animate,
-                  compare: false,
-                  seed: seed,
-                  large: true))
+              child: item.kind == PresetKind.models
+                  ? _ModelStandView(item: item, panel: panel, seed: seed)
+                  : _PresetPreview(
+                      item: item,
+                      panel: panel,
+                      animate: animate,
+                      compare: false,
+                      seed: seed,
+                      large: true)),
+          if (item.usesText)
+            Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: _PreviewTextField(panel.host))
         ]);
       }).whenComplete(() => seed?.dispose());
 }
@@ -41,6 +49,114 @@ Widget _previewButton(
           onPressed: action,
           child: glyph.LumitIcon(icon,
               size: 13, colour: action == null ? t.textMuted : t.textPrimary)));
+}
+
+class _PreviewTextField extends StatefulWidget {
+  final LumitUiState ui;
+  const _PreviewTextField(this.ui);
+
+  @override
+  State<_PreviewTextField> createState() => _PreviewTextFieldState();
+}
+
+class _PreviewTextFieldState extends State<_PreviewTextField> {
+  final _focus = FocusNode();
+  final _limit = LengthLimitingTextInputFormatter(120);
+  late final _sample = widget.ui.workspace.presetPreviewText;
+  late final _controller = TextEditingController(text: _sample.value);
+  Timer? _delay;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_edit);
+    _sample.addListener(_sync);
+  }
+
+  @override
+  void dispose() {
+    _delay?.cancel();
+    _sample.removeListener(_sync);
+    _controller.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _sync() {
+    if (_focus.hasFocus || _controller.text == _sample.value) return;
+    _controller.text = _sample.value;
+  }
+
+  void _edit() {
+    _delay?.cancel();
+    if (!_focus.hasFocus || !_controller.value.composing.isCollapsed) return;
+    final value = _controller.value;
+    final limited = _limit.formatEditUpdate(TextEditingValue.empty, value);
+    if (limited != value) {
+      _controller.value = limited;
+      return;
+    }
+    _delay = Timer(const Duration(milliseconds: 300), _apply);
+  }
+
+  void _apply() {
+    _delay?.cancel();
+    final text = _controller.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    widget.ui.workspace.setPresetPreviewText(text);
+  }
+
+  void _finish() {
+    _apply();
+    _focus.unfocus();
+    _controller.text = _sample.value;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return LayoutBuilder(builder: (_, box) {
+      final label = box.maxWidth >= 280;
+      return Row(children: [
+        if (label) ...[
+          Text(l10n.presetPreviewText,
+              style: t.small.copyWith(color: t.textSecondary)),
+          const SizedBox(width: 8),
+        ],
+        Expanded(
+            child: LumitTooltip(
+                message: l10n.presetPreviewText,
+                child: HouseTextField(
+                  key: const ValueKey('preset-preview-text'),
+                  controller: _controller,
+                  focusNode: _focus,
+                  leading: label
+                      ? null
+                      : glyph.LumitIcon(LumitIcons.text,
+                          size: 12, colour: t.textMuted),
+                  hint: l10n.presetPreviewDefault,
+                  submitOnLostFocus: true,
+                  onSubmitted: (_) => _finish(),
+                  onCancelled: () {
+                    _controller.text = _sample.value;
+                    _focus.unfocus();
+                  },
+                ))),
+        const SizedBox(width: 4),
+        ValueListenableBuilder(
+            valueListenable: _controller,
+            builder: (_, value, __) => _previewButton(
+                l10n.reset,
+                LumitIcons.reset,
+                value.text.isEmpty
+                    ? null
+                    : () {
+                        _controller.clear();
+                        _finish();
+                      },
+                t)),
+      ]);
+    });
+  }
 }
 
 class _ListPreview extends StatefulWidget {
@@ -178,7 +294,7 @@ class _PresetPreviewState extends State<_PresetPreview> {
 
   void _measure(double width, double density) {
     final pixels = width * density;
-    final oversample = widget.item.kind == PresetKind.text ? 3 : 2;
+    final oversample = widget.item.usesText ? 3 : 2;
     final edge =
         widget.large ? 0 : (pixels * oversample / 64).ceil().clamp(2, 30) * 64;
     if (_pending == edge) return;
@@ -187,11 +303,7 @@ class _PresetPreviewState extends State<_PresetPreview> {
     void change() {
       if (!mounted || _pending != edge || edge == _edge) return;
       _edge = edge;
-      _failed = false;
-      _reset();
-      _request();
-      if (_over) _start();
-      setState(() {});
+      _refresh();
     }
 
     if (_edge < 0) {
@@ -199,6 +311,18 @@ class _PresetPreviewState extends State<_PresetPreview> {
     } else {
       _resize = Timer(const Duration(milliseconds: 125), change);
     }
+  }
+
+  bool get _model => widget.item.kind == PresetKind.models;
+  int get _steps => _model ? _turnFrames : 24;
+
+  Future<ui.Image?> _modelPicture(bool turn) async {
+    final drawn = await modelPreview(path: widget.item.path!, turn: turn);
+    if (drawn == null) return null;
+    final made = Completer<ui.Image>();
+    ui.decodeImageFromPixels(drawn.rgba, drawn.width, drawn.height,
+        ui.PixelFormat.rgba8888, made.complete);
+    return made.future;
   }
 
   double? _position;
@@ -222,11 +346,37 @@ class _PresetPreviewState extends State<_PresetPreview> {
       widget.panel.inspect(this);
     }
     widget.panel.host.playing.addListener(_playback);
+    if (widget.item.usesText) _phrase.addListener(_refresh);
+  }
+
+  ValueNotifier<String> get _phrase =>
+      widget.panel.host.workspace.presetPreviewText;
+  String get _text => widget.item.usesText ? _phrase.value : '';
+
+  void _refresh() {
+    _failed = false;
+    _posterEdge = -1;
+    _reset();
+    _request();
+    if (_over) _start();
+    setState(() {});
   }
 
   @override
   void didUpdateWidget(_PresetPreview old) {
     super.didUpdateWidget(old);
+    if (old.panel.host != widget.panel.host) {
+      old.panel.host.playing.removeListener(_playback);
+      widget.panel.host.playing.addListener(_playback);
+    }
+    if (old.item.usesText != widget.item.usesText ||
+        old.panel.host != widget.panel.host) {
+      if (old.item.usesText) {
+        old.panel.host.workspace.presetPreviewText.removeListener(_refresh);
+      }
+      if (widget.item.usesText) _phrase.addListener(_refresh);
+      _refresh();
+    }
     if (_over && widget.animate != old.animate) {
       _reset();
       if (_moving) {
@@ -256,16 +406,21 @@ class _PresetPreviewState extends State<_PresetPreview> {
       return;
     }
     _loop?.cancel();
-    final duration = widget.item.kind == PresetKind.transitions ? 1000 : 2000;
-    _loop = Timer.periodic(Duration(milliseconds: duration ~/ 24), (timer) {
+    final duration = switch (widget.item.kind) {
+      PresetKind.transitions => 1000,
+      PresetKind.models => 2400,
+      _ => 2000
+    };
+    _loop = Timer.periodic(Duration(milliseconds: duration ~/ _steps), (timer) {
       if (_loading || _playing || !TickerMode.valuesOf(context).enabled) return;
-      _position = (_step++ % 24) / 23;
+      _position = (_step++ % _steps) / (_steps - 1);
       _request();
       setState(() {});
     });
   }
 
   void _request() {
+    if (widget.item.kind == PresetKind.palettes) return;
     if (_loading || _failed || _playing || _edge < 0) return;
     final frame = _position == null ? -1 : widget.item.sampleFrame(_position!);
     if (frame < 0 &&
@@ -290,20 +445,27 @@ class _PresetPreviewState extends State<_PresetPreview> {
     ui.Image? picture;
     final p = widget.item;
     final edge = _edge;
+    final text = _text;
     final template = p.template;
     var embedded = template != null &&
         template.previewStart != null &&
         edge > 0 &&
         edge <= (frame < 0 ? 640 : 320);
     try {
-      if (embedded) {
+      if (_model) {
+        picture = await _modelPicture(frame >= 0);
+      } else if (embedded) {
         picture = await decodeAssetTile(frame < 0
             ? await templatePoster(path: template.path)
             : await templatePreview(path: template.path));
       }
       final path = p.file?.path;
-      if (frame < 0 && (!widget.large || p.group == 'Visualisers') && p.builtIn &&
-          path != null && path.endsWith('.lumfx')) {
+      if (text.isEmpty &&
+          frame < 0 &&
+          (!widget.large || p.group == 'Visualisers') &&
+          p.builtIn &&
+          path != null &&
+          path.endsWith('.lumfx')) {
         final poster = File(path.replaceFirst(RegExp(r'\.lumfx$'), '.jpg'));
         if (await poster.exists()) {
           try {
@@ -313,10 +475,10 @@ class _PresetPreviewState extends State<_PresetPreview> {
           }
         }
       }
-      if (picture == null) {
+      if (picture == null && !_model) {
         embedded = false;
-        final sample = _sample ??= PresetSample(p, edge);
-        picture = await sample.image(frame < 0 ? p.posterFrame : frame);
+        final sample = _sample ??= PresetSample(p, edge, text: text);
+        picture = await sample.image(frame < 0 ? p.posterFrame(text) : frame);
         _curve = sample.curve;
         _graph = sample.graph;
       }
@@ -329,11 +491,16 @@ class _PresetPreviewState extends State<_PresetPreview> {
       picture?.dispose();
       return;
     }
-    if (edge != _edge) {
+    if (edge != _edge || text != _text) {
       picture?.dispose();
       _sample?.dispose();
       _sample = null;
       _request();
+      return;
+    }
+    if (picture == null && _model && frame >= 0) {
+      _loop?.cancel();
+      setState(() => _position = null);
       return;
     }
     if (picture == null && _graph == null && _curve == null) {
@@ -350,7 +517,7 @@ class _PresetPreviewState extends State<_PresetPreview> {
       _posterEdge = edge;
     } else if (_position == null) {
       picture?.dispose();
-    } else if (embedded) {
+    } else if (embedded || _model) {
       _strip = picture;
     } else if (picture != null) {
       final bytes = picture.width * picture.height * 4;
@@ -396,6 +563,7 @@ class _PresetPreviewState extends State<_PresetPreview> {
   void dispose() {
     _resize?.cancel();
     widget.panel.host.playing.removeListener(_playback);
+    if (widget.item.usesText) _phrase.removeListener(_refresh);
     widget.panel.forget(this);
     _reset();
     _sample?.dispose();
@@ -404,7 +572,22 @@ class _PresetPreviewState extends State<_PresetPreview> {
   }
 
   Widget _face(LumitTheme t) {
+    if (widget.item.kind == PresetKind.palettes) {
+      return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final c in presetColours(widget.item))
+              Expanded(
+                  child: ColoredBox(
+                      color: PickedColour(c.r, c.g, c.b).clipped)),
+          ]);
+    }
     final template = widget.item.template;
+    if (_strip != null && _model && _position != null) {
+      return CustomPaint(
+          painter: _TurnPainter(
+              _strip!, (_position! * (_turnFrames - 1)).round()));
+    }
     if (_strip != null && template != null && _position != null) {
       final shape =
           template.height > 0 ? template.width / template.height : 16 / 9;
@@ -472,7 +655,7 @@ class _PresetPreviewState extends State<_PresetPreview> {
                 _loop?.cancel();
                 setState(() => _position =
                     (event.localPosition.dx / context.size!.width).clamp(0, 1));
-                _step = (_position! * 23).round();
+                _step = (_position! * (_steps - 1)).round();
                 _request();
                 _loop = Timer(const Duration(milliseconds: 700), _start);
               },
@@ -491,9 +674,13 @@ class _PresetPreviewState extends State<_PresetPreview> {
               child: Container(
                   clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(
-                      color: widget.item.kind == PresetKind.text
-                          ? t.surface1
-                          : t.viewerSurround,
+                      color: switch (widget.item.kind) {
+                        _ when widget.item.usesText => t.surface1,
+                        PresetKind.models => t.surface3,
+                        _ => t.viewerSurround,
+                      },
+                      borderRadius: BorderRadius.circular(t.tokens.rMd)),
+                  foregroundDecoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(t.tokens.rMd),
                       border: Border.all(
                           color: widget.picked
@@ -503,10 +690,10 @@ class _PresetPreviewState extends State<_PresetPreview> {
                                   : t.hairline,
                           width: widget.picked ? 1.5 : 1)),
                   child: Stack(fit: StackFit.expand, children: [
-                    if (_poster != null ||
+                    if (!_model && (_poster != null ||
                         widget.seed != null ||
                         _strip != null ||
-                        _images.isNotEmpty)
+                        _images.isNotEmpty))
                       LayoutBuilder(builder: (_, box) {
                         final bounds = box.biggest;
                         final image = _images[_display] ??
@@ -563,6 +750,33 @@ class _PresetPreviewState extends State<_PresetPreview> {
                   ])));
         }));
   }
+}
+
+const _turnFrames = 48, _turnAcross = 8;
+
+class _TurnPainter extends CustomPainter {
+  final ui.Image sheet;
+  final int step;
+  const _TurnPainter(this.sheet, this.step);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cell = Size(sheet.width / _turnAcross,
+        sheet.height / (_turnFrames / _turnAcross).ceil());
+    final from = Offset((step % _turnAcross) * cell.width,
+            (step ~/ _turnAcross) * cell.height) &
+        cell;
+    final fit = applyBoxFit(BoxFit.contain, cell, size);
+    canvas.drawImageRect(
+        sheet,
+        from,
+        Alignment.center.inscribe(fit.destination, Offset.zero & size),
+        Paint()..filterQuality = FilterQuality.medium);
+  }
+
+  @override
+  bool shouldRepaint(_TurnPainter old) =>
+      old.sheet != sheet || old.step != step;
 }
 
 class _NodeSample extends CustomPainter {

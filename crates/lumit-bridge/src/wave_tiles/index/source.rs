@@ -137,7 +137,7 @@ impl Page {
         })
     }
 
-    fn cell(&self, bytes: &[u8], index: usize, c: usize) -> Stats {
+    fn cell(&self, bytes: &[u8], index: usize, band: usize, channel: usize) -> Stats {
         if index >= self.cells {
             return Stats {
                 low: 0,
@@ -145,9 +145,12 @@ impl Page {
                 squares: 0,
             };
         }
-        let pos =
-            self.offset + (index * self.bands + c % self.bands) * CELL_BYTES + (c / self.bands) * 2;
-        let get = |o| i16::from_le_bytes([bytes[pos + o], bytes[pos + o + 1]]);
+        let pos = self.offset + (index * self.bands + band) * CELL_BYTES;
+        let cell = &bytes[pos..pos + CELL_BYTES];
+        let get = |offset: usize| {
+            let at = offset + 2 * channel;
+            i16::from_le_bytes([cell[at], cell[at + 1]])
+        };
         Stats {
             low: get(0),
             high: get(6),
@@ -248,7 +251,7 @@ impl Shard {
                             for (c, stats) in
                                 rows[i / GROUP].iter_mut().enumerate().take(p.channels)
                             {
-                                stats.add(p.cell(bytes, i, c * bands + band), 1);
+                                stats.add(p.cell(bytes, i, band, c), 1);
                             }
                         }
                         let (parts, total) = rows.split_at_mut(GROUPS - 1);
@@ -363,6 +366,17 @@ impl SourceRange {
         })
     }
 
+    pub(crate) fn coverage(&self, mut first: u32, mut last: u32) -> (u32, u32) {
+        let present = |index: u32| self.page(u64::from(index) * PAGE as u64).is_some();
+        while first > self.first && present(first - 1) {
+            first -= 1;
+        }
+        while last < u32::MAX && present(last + 1) {
+            last += 1;
+        }
+        (first, last)
+    }
+
     pub(crate) fn columns(&self, edges: &[f64]) -> Option<Vec<f32>> {
         if !(2..=32769).contains(&edges.len())
             || edges
@@ -371,29 +385,49 @@ impl SourceRange {
         {
             return None;
         }
-        let mut out = Vec::with_capacity((edges.len() - 1) * 6);
+        let (p, _, _) = self.page(edges[0].min(edges[1]).floor() as u64)?;
+        match (p.bands, p.channels) {
+            (1, 1) => self.read_columns::<1, 1>(edges),
+            (1, 2) => self.read_columns::<1, 2>(edges),
+            (3, 1) => self.read_columns::<3, 3>(edges),
+            (3, 2) => self.read_columns::<3, 6>(edges),
+            _ => None,
+        }
+    }
+
+    fn page(&self, sample: u64) -> Option<(&Page, &Groups, &[u8])> {
+        let page = (sample / PAGE as u64).checked_sub(u64::from(self.first))?;
+        let shard = self.shards.get(usize::try_from(page / SHARD_PAGES).ok()?)?;
+        let j = (page % SHARD_PAGES) as usize;
+        Some((
+            shard.pages.get(j)?.as_ref()?,
+            &shard.groups[j],
+            shard.storage.bytes(),
+        ))
+    }
+
+    fn read_columns<const BANDS: usize, const PLANES: usize>(
+        &self,
+        edges: &[f64],
+    ) -> Option<Vec<f32>> {
+        let mut out = Vec::with_capacity((edges.len() - 1) * 3 * PLANES);
         for pair in edges.windows(2) {
             let mut at = pair[0].min(pair[1]).floor() as u64;
             let end = ((pair[0].max(pair[1]) - 1e-8).ceil() as u64).max(at + 1);
             let weight = (end - at) as f64;
-            let mut low = [f64::INFINITY; 6];
-            let mut high = [f64::NEG_INFINITY; 6];
-            let mut energy = [0.; 6];
-            let mut planes = 0;
+            let mut low = [f64::INFINITY; PLANES];
+            let mut high = [f64::NEG_INFINITY; PLANES];
+            let mut energy = [0.; PLANES];
+
             while at < end {
-                let page = (at / PAGE as u64).checked_sub(u64::from(self.first))?;
-                let shard = self.shards.get(usize::try_from(page / SHARD_PAGES).ok()?)?;
-                let j = (page % SHARD_PAGES) as usize;
-                let p = shard.pages.get(j)?.as_ref()?;
-                if planes != 0 && planes != p.channels * p.bands {
+                let (p, groups, bytes) = self.page(at)?;
+                if PLANES != p.channels * p.bands || BANDS != p.bands {
                     return None;
                 }
-                planes = p.channels * p.bands;
-                let groups = &shard.groups[j];
                 let local = (at % PAGE as u64) as usize;
                 let stop = local + ((end - at).min((PAGE - local) as u64) as usize);
                 let mut i = local;
-                let mut sums = [Stats::default(); 6];
+                let mut sums = [Stats::default(); PLANES];
                 while i < stop {
                     let (step, group) = if i == 0 && stop == PAGE {
                         (PAGE, Some(CELLS / GROUP))
@@ -402,26 +436,23 @@ impl SourceRange {
                     } else {
                         ((stop - i).min(BLOCK - i % BLOCK), None)
                     };
-                    for c in 0..planes {
+                    for (c, sum) in sums.iter_mut().enumerate() {
                         if let Some(g) = group {
-                            sums[c].add(
-                                groups[(c % p.bands) * GROUPS + g][c / p.bands],
-                                BLOCK as i64,
-                            );
+                            sum.add(groups[(c % BANDS) * GROUPS + g][c / BANDS], BLOCK as i64);
                         } else {
-                            sums[c].add(p.cell(shard.storage.bytes(), i / BLOCK, c), step as i64);
+                            sum.add(p.cell(bytes, i / BLOCK, c % BANDS, c / BANDS), step as i64);
                         }
                     }
                     i += step;
                 }
-                for c in 0..planes {
+                for c in 0..PLANES {
                     low[c] = low[c].min(f64::from(sums[c].low) * p.scale);
                     high[c] = high[c].max(f64::from(sums[c].high) * p.scale);
                     energy[c] += sums[c].squares as f64 * p.scale * p.scale;
                 }
                 at += (stop - local) as u64;
             }
-            for c in 0..planes {
+            for c in 0..PLANES {
                 out.extend([
                     low[c] as f32,
                     high[c] as f32,
@@ -474,6 +505,8 @@ mod tests {
             shards: vec![Arc::new(Shard::open(&path, Generation::now(), 1).unwrap())],
         };
         let first = source();
+        assert_eq!(first.coverage(1, 1), (0, 1));
+        assert_eq!(first.coverage(0, 0), (0, 1));
         let points = [
             0.,
             31.25,
@@ -526,6 +559,7 @@ mod tests {
         bytes[100] ^= 1;
         std::fs::write(&path, bytes).unwrap();
         let damaged = source();
+        assert_eq!(damaged.coverage(1, 1), (1, 1));
         assert!(damaged.columns(&points).is_none());
         assert!(damaged
             .columns(&[PAGE as f64, (PAGE + 13) as f64])

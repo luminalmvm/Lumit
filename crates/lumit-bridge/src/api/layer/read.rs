@@ -39,6 +39,13 @@ pub(crate) fn info<'a>(
         precomp_camera: crate::api::precomp_camera::selection(doc, layer),
         caption_row,
         reactions: super::reactions::reacting(layer),
+        linked_colours: lumit_core::palette::links::live(doc, layer)
+            .into_iter()
+            .map(|link| crate::api::palettes::BridgeColourSpot {
+                owner: link.owner,
+                slot: link.slot,
+            })
+            .collect(),
         has_timeline_span: occupied.is_some(),
         name: layer.name.clone(),
         kind: bridge_kind(layer),
@@ -68,7 +75,7 @@ pub(crate) fn info<'a>(
                 .find(|l| l.id == p)
                 .map(|l| l.name.clone())
         }),
-        transform: BridgeTransform::read_layer(layer),
+        transform: BridgeTransform::read_layer(doc, layer),
         axis_modes: BridgeAxisModes::of(layer.transform.axis_modes),
         effects: layer
             .effects
@@ -275,7 +282,7 @@ pub(crate) fn info<'a>(
             }),
             _ => None,
         },
-        material: (layer.switches.three_d && layer.can_adjust())
+        material: crate::api::scene_layers::has_material(layer)
             .then(|| BridgeMaterialSettings::of(layer.transform.material.settings())),
         waveform_streams: (!layer.audio_streams.places().is_empty())
             .then(|| layer.audio_streams.places().to_vec()),

@@ -241,9 +241,9 @@ fn a_wire_into_beat_triggers_threshold_is_read() {
     assert_eq!(count(Some(0.9)), 0.0);
 }
 
-struct Starts;
+struct Beat(std::ops::Range<f64>);
 
-impl AudioTap for Starts {
+impl AudioTap for Beat {
     fn samples(&self, _: Uuid, _: f64, _: f64, _: &mut Vec<f32>) -> Option<f64> {
         None
     }
@@ -256,15 +256,14 @@ impl AudioTap for Starts {
         _: f64,
         out: &mut Vec<f32>,
     ) -> Option<f64> {
-        out.resize(480, if by > 0.0 { 0.9 } else { 0.0 });
+        out.resize(480, if self.0.contains(&by) { 0.9 } else { 0.0 });
         Some(48_000.0)
     }
 }
 
-#[test]
-fn smooth_reads_a_level_at_each_of_its_times() {
+fn smoothed(time: f64, beat: Beat) -> f32 {
     let (level, mut smooth, blur) = (inst("audio_level"), inst("smooth"), inst("blur"));
-    set(&mut smooth, "time", 1.0);
+    set(&mut smooth, "time", time);
     let graph = LayerGraph {
         edges: vec![
             edge(&level, "amplitude", NodeRef::Driver(smooth.id), "value"),
@@ -273,9 +272,23 @@ fn smooth_reads_a_level_at_each_of_its_times() {
         nodes: vec![level, smooth],
         ..LayerGraph::default()
     };
-    let read = resolve_drivers(&graph, 3.0, ctx(), Some(&Starts))
+    resolve_drivers(&graph, 3.0, ctx(), Some(&beat))
         .param(NodeRef::Effect(blur.id), ParamId::new("radius"))
         .expect("the wire carries something")
-        .as_f32();
+        .as_f32()
+}
+
+#[test]
+fn smooth_reads_a_level_at_each_of_its_times() {
+    let read = smoothed(0.2, Beat(1e-6..1.0));
     assert!((read - 0.4).abs() < 1e-3, "{read}");
+}
+
+#[test]
+fn a_long_smooth_never_misses_a_beat() {
+    for at in -8..=8 {
+        let at = f64::from(at) * 0.05;
+        let read = smoothed(1.0, Beat(at - 0.03..at + 0.03));
+        assert!(read > 0.02, "{read} at {at}");
+    }
 }

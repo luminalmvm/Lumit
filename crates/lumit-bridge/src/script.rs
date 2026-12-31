@@ -597,7 +597,8 @@ impl Host for AppHost<'_> {
         out: Option<&Path>,
         options: lumit_script::ExportOptions,
     ) -> Result<u64, ScriptError> {
-        let settings = crate::script_export::settings(options)?;
+        let doc = self.store.snapshot();
+        let settings = crate::script_export::settings(options, doc.comp(comp), out)?;
         let spec = crate::export::from_export_spec(&settings)
             .ok_or_else(|| failed("This build of Lumit cannot export."))?;
         let reference = CompositionReference::new(self.project.id, comp);
@@ -613,8 +614,7 @@ impl Host for AppHost<'_> {
                     .composition()
                     .map(|c| c.name.clone())
                     .map_err(|_| failed("That comp has gone."))?;
-                let file = crate::api::export::export_preset(String::new(), name, "{comp}".into())
-                    .default_name;
+                let file = crate::export::names::export_default_file_name("", &name, "{comp}");
                 project
                     .with_file_name(file)
                     .with_extension(settings.format.extension())
@@ -660,7 +660,7 @@ impl Host for AppHost<'_> {
         let spec = crate::export::from_export_spec(&lumit_render::export::ExportSpec::default())
             .ok_or_else(|| failed("This build of Lumit cannot export."))?;
         let doc = self.store.snapshot();
-        if !lumit_render::decode::addon_needs(&doc).is_empty() {
+        if crate::export::check::addon_missing(&doc, comp, &spec).is_some() {
             return Err(failed("The comp needs an addon that is not installed."));
         }
         if let Some(dir) = out.parent() {

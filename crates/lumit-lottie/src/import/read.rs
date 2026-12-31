@@ -107,6 +107,10 @@ pub(super) fn text<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(Value::as_str)
 }
 
+pub(super) fn named(v: &Value) -> Option<&str> {
+    text(v, "nm").filter(|n| !n.trim().is_empty())
+}
+
 /// A switch written as `1`, `true` or nothing.
 pub(super) fn on(v: Option<&Value>) -> bool {
     num(v).is_some_and(|n| n != 0.0)

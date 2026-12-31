@@ -14,6 +14,7 @@ import 'captions.dart';
 import 'composition.dart';
 import 'effect.dart';
 import 'effect/dynamic_side.dart';
+import 'film_path.dart';
 import 'folder.dart';
 import 'footage.dart';
 import 'grade_groups.dart';
@@ -26,17 +27,17 @@ import 'layer/clip_transform.dart';
 import 'layer/editorial_clips.dart';
 import 'layer/property_edit.dart';
 import 'layer/puppet.dart';
-import 'layer/reactions.dart';
-import 'layer/reactions/retimed.dart';
 import 'lens.dart';
 import 'mixer.dart';
 import 'model.dart';
 import 'model_rows.dart';
+import 'model_texture.dart';
 import 'multicam.dart';
 import 'orient.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
+import 'palettes.dart';
 import 'particle_wires.dart';
 import 'precomp_camera.dart';
 import 'project_item.dart';
@@ -55,9 +56,9 @@ import 'transcript.dart';
 import 'wire_tie.dart';
 part 'layer.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `bands_of`, `bridge_switches`, `clamped_property`, `clip_under`, `commit_clips_with_offset`, `commit_clips`, `commit_shape_items`, `commit`, `comp_time`, `composition`, `core`, `core`, `core`, `core`, `core`, `document`, `edit_shape_item`, `empty`, `empty`, `exr_path`, `group_stack_holding`, `instance_home`, `is_graph_inputs`, `item`, `leaving_document`, `leaving`, `migrate_in`, `of`, `of`, `of`, `of`, `path_key_order`, `placed_graph_of`, `placed`, `project`, `rational_of`, `read_at`, `read_at`, `read_at`, `read_layer`, `read`, `read`, `reload_extract_channels`, `seed_extract_channels`, `shape_ops_by`, `shape_ops`, `shown_moment`, `transform_ops`, `trimmed`, `with_effects`, `with_instances`, `write_at`, `write_at`, `write_fade`, `write_layer`, `write_over`, `write`, `write`, `write`, `zero_before`
+// These functions are ignored because they are not marked as `pub`: `bands_of`, `bridge_switches`, `clamped_property`, `clip_under`, `commit_clips_with_offset`, `commit_clips`, `commit_shape_items`, `commit`, `comp_time`, `composition`, `core`, `core`, `core`, `core`, `core`, `document`, `edit_shape_item`, `empty`, `empty`, `exr_path`, `group_stack_holding`, `instance_home`, `is_graph_inputs`, `item`, `leaving_document`, `leaving`, `migrate_in`, `of`, `of`, `of`, `of`, `path_key_order`, `placed_graph_of`, `placed`, `project`, `rational_of`, `read_at`, `read_at`, `read_at`, `read_layer`, `read`, `read`, `reload_extract_channels`, `seed_extract_channels`, `shape_ops_by`, `shape_ops`, `shown_moment`, `transform_ops`, `trimmed`, `with_effects`, `with_instances`, `with_stack_of`, `write_at`, `write_at`, `write_fade`, `write_layer`, `write_over`, `write`, `write`, `write`, `zero_before`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `InstanceHome`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `comp_id`, `id`, `new`, `project_id`
 
 /// Where a fixed view looks from, for a comp of this size
@@ -431,7 +432,6 @@ enum BridgeCameraView {
 /// starts on the layer's own timeline and how long it occupies there.
 class BridgeClip {
   final UuidValue id;
-  final List<BridgeReacting> reactions;
   final List<BridgeRational>? keyTimes;
   final BridgeSourceMap? sourceMap;
   final UuidValue? componentLink;
@@ -568,7 +568,6 @@ class BridgeClip {
 
   const BridgeClip({
     required this.id,
-    this.reactions = const [],
     this.keyTimes,
     this.sourceMap,
     this.componentLink,
@@ -619,7 +618,6 @@ class BridgeClip {
   @override
   int get hashCode =>
       id.hashCode ^
-      reactions.hashCode ^
       keyTimes.hashCode ^
       sourceMap.hashCode ^
       componentLink.hashCode ^
@@ -672,7 +670,6 @@ class BridgeClip {
       other is BridgeClip &&
           runtimeType == other.runtimeType &&
           id == other.id &&
-          reactions == other.reactions &&
           keyTimes == other.keyTimes &&
           sourceMap == other.sourceMap &&
           componentLink == other.componentLink &&
@@ -837,7 +834,7 @@ enum BridgeFadeShape {
 /// out of the snapshot — plus two time↔frame trips per bar.
 class BridgeLayerInfo {
   final bool captionRow;
-  final List<BridgeReacting> reactions;
+  final List<BridgeColourSpot> linkedColours;
   final bool hasTimelineSpan;
   final String name;
   final BridgeLayerKind kind;
@@ -1058,7 +1055,7 @@ class BridgeLayerInfo {
 
   const BridgeLayerInfo({
     this.captionRow = false,
-    this.reactions = const [],
+    this.linkedColours = const [],
     required this.hasTimelineSpan,
     required this.name,
     required this.kind,
@@ -1118,7 +1115,7 @@ class BridgeLayerInfo {
   @override
   int get hashCode =>
       captionRow.hashCode ^
-      reactions.hashCode ^
+      linkedColours.hashCode ^
       hasTimelineSpan.hashCode ^
       name.hashCode ^
       kind.hashCode ^
@@ -1180,7 +1177,7 @@ class BridgeLayerInfo {
       other is BridgeLayerInfo &&
           runtimeType == other.runtimeType &&
           captionRow == other.captionRow &&
-          reactions == other.reactions &&
+          linkedColours == other.linkedColours &&
           hasTimelineSpan == other.hasTimelineSpan &&
           name == other.name &&
           kind == other.kind &&
@@ -1996,6 +1993,30 @@ class BridgeMotionPath {
           samples == other.samples &&
           depths == other.depths &&
           keys == other.keys;
+}
+
+class BridgeOwnColour {
+  final BridgeScalar r;
+  final BridgeScalar g;
+  final BridgeScalar b;
+
+  const BridgeOwnColour({
+    required this.r,
+    required this.g,
+    required this.b,
+  });
+
+  @override
+  int get hashCode => r.hashCode ^ g.hashCode ^ b.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeOwnColour &&
+          runtimeType == other.runtimeType &&
+          r == other.r &&
+          g == other.g &&
+          b == other.b;
 }
 
 /// What a paint stroke does to the pixels under it.
@@ -2874,6 +2895,7 @@ class BridgeTransform {
   /// Orientation, Anchor Z and Scale Z, on a 3D layer, a camera or a light;
   /// `None` on a 2D layer, which has none of them.
   final BridgeDepthChannels? depth;
+  final BridgeOwnColour? ownColour;
 
   const BridgeTransform({
     required this.anchorX,
@@ -2893,6 +2915,7 @@ class BridgeTransform {
     this.light,
     this.material,
     this.depth,
+    this.ownColour,
   });
 
   @override
@@ -2913,7 +2936,8 @@ class BridgeTransform {
       camera.hashCode ^
       light.hashCode ^
       material.hashCode ^
-      depth.hashCode;
+      depth.hashCode ^
+      ownColour.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2936,7 +2960,8 @@ class BridgeTransform {
           camera == other.camera &&
           light == other.light &&
           material == other.material &&
-          depth == other.depth;
+          depth == other.depth &&
+          ownColour == other.ownColour;
 }
 
 /// Which two-axis transform property an axis-mode edit names
@@ -3007,6 +3032,9 @@ enum BridgeTransformProp {
   grazingColourR,
   grazingColourG,
   grazingColourB,
+  ownColourR,
+  ownColourG,
+  ownColourB,
   ;
 }
 
@@ -3268,9 +3296,6 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceAdoptTransformCrop(
           that: this, clip: clip, crop: crop);
 
-  void aimBand({required UuidValue id, UuidValue? at}) => BridgeLib.instance.api
-      .crateApiLayerLayerReferenceAimBand(that: this, id: id, at: at);
-
   void applyCaptionStyle({required BridgeTextDocument document}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceApplyCaptionStyle(
           that: this, document: document);
@@ -3307,6 +3332,11 @@ class LayerReference {
           required int atFrame}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceApplySavedPreset(
           that: this, effect: effect, text: text, atFrame: atFrame);
+
+  void applyTextPlacement(
+          {required BridgeTextDocument document, required String placement}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceApplyTextPlacement(
+          that: this, document: document, placement: placement);
 
   /// Ask the render for this layer's mesh before it has a puppet — what
   /// arming a puppet tool does, and what makes the first pin placeable
@@ -3414,14 +3444,6 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceAudioStreams(
         that: this,
       );
-
-  void bendReaction(
-          {required UuidValue effect,
-          required String param,
-          required BridgeHitSide side,
-          required BridgeScalar curve}) =>
-      BridgeLib.instance.api.crateApiLayerLayerReferenceBendReaction(
-          that: this, effect: effect, param: param, side: side, curve: curve);
 
   /// This camera's evaluated placement in the comp at `frame`: the eye, the
   /// effective rotation with a two-node camera's aim already in it, and the
@@ -3628,6 +3650,10 @@ class LayerReference {
           {required UuidValue clip, required int maxEdge, double? along}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceClipThumbnail(
           that: this, clip: clip, maxEdge: maxEdge, along: along);
+
+  BridgeColourLink? colourLink({required BridgeColourSpot spot}) =>
+      BridgeLib.instance.api
+          .crateApiLayerLayerReferenceColourLink(that: this, spot: spot);
 
   int colourMixingOf({required UuidValue effect, required String param}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceColourMixingOf(
@@ -3849,6 +3875,12 @@ class LayerReference {
   void duplicateSystem({required UuidValue effect}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceDuplicateSystem(that: this, effect: effect);
 
+  Future<CompositionReference> editTexture(
+          {required BridgeEffectInstance material,
+          required BridgeTextureNames names}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceEditTexture(
+          that: this, material: material, names: names);
+
   void enableWordTiming({required UuidValue clip}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceEnableWordTiming(that: this, clip: clip);
 
@@ -3937,10 +3969,6 @@ class LayerReference {
   void freezeAtPlayhead({required int frame, required int holdFrames}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceFreezeAtPlayhead(
           that: this, frame: frame, holdFrames: holdFrames);
-
-  List<BridgeBand> frequencyBands({required int frame}) =>
-      BridgeLib.instance.api
-          .crateApiLayerLayerReferenceFrequencyBands(that: this, frame: frame);
 
   /// This layer's blend mode, as an index into [`list_blend_modes`].
   int getBlend() => BridgeLib.instance.api.crateApiLayerLayerReferenceGetBlend(
@@ -4421,22 +4449,6 @@ class LayerReference {
         that: this,
       );
 
-  Future<BridgeHeard> hearBand(
-          {required BridgeBand band,
-          required double decay,
-          required int frame,
-          required double low,
-          required double high,
-          required int points}) =>
-      BridgeLib.instance.api.crateApiLayerLayerReferenceHearBand(
-          that: this,
-          band: band,
-          decay: decay,
-          frame: frame,
-          low: low,
-          high: high,
-          points: points);
-
   /// The footage this layer plays sound from, down through any Precomp
   /// layers, each once: what has to be heard to caption it.
   List<FootageReference> heardItems() =>
@@ -4487,6 +4499,19 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceIsVectorLayer(
         that: this,
       );
+
+  void layDrawnFilm({required UuidValue strip, required List<double> points}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceLayDrawnFilm(
+          that: this, strip: strip, points: points);
+
+  void layFilm({required UuidValue strip, required BridgeNewPath path}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceLayFilm(
+          that: this, strip: strip, path: path);
+
+  bool linkColours(
+          {required List<BridgeColourSpot> spots, BridgeColourLink? link}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceLinkColours(
+          that: this, spots: spots, link: link);
 
   void listenAudioSidechain(
           {required UuidValue effect, required bool listen}) =>
@@ -4676,12 +4701,13 @@ class LayerReference {
   BridgeOrientTurn? orientTurnAt({required int frame}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceOrientTurnAt(that: this, frame: frame);
 
-  void paintReaction(
-          {required UuidValue effect,
-          required String param,
-          required List<BridgeListedColour> colours}) =>
-      BridgeLib.instance.api.crateApiLayerLayerReferencePaintReaction(
-          that: this, effect: effect, param: param, colours: colours);
+  bool paintColours(
+          {required List<BridgeColourSpot> spots,
+          required double r,
+          required double g,
+          required double b}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferencePaintColours(
+          that: this, spots: spots, r: r, g: g, b: b);
 
   List<BridgeEffectInstance> particlePresetSystems(
           {required String text, required int atFrame}) =>
@@ -4703,10 +4729,6 @@ class LayerReference {
           seed: seed,
           count: count,
           wide: wide);
-
-  void pasteBand({required BridgeBand band, required List<UuidValue> onto}) =>
-      BridgeLib.instance.api.crateApiLayerLayerReferencePasteBand(
-          that: this, band: band, onto: onto);
 
   /// Lay a copied stack or a preset onto this layer, **timed to the playhead**:
   /// whatever its earliest keyframe was, it lands at `at_frame` and the rest
@@ -4817,30 +4839,6 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceRaiseCues(
           that: this, cues: cues, raised: raised);
 
-  UuidValue react(
-          {UuidValue? effect,
-          required List<String> params,
-          required String reaction,
-          required BridgeHearing hearing,
-          required int frame}) =>
-      BridgeLib.instance.api.crateApiLayerLayerReferenceReact(
-          that: this,
-          effect: effect,
-          params: params,
-          reaction: reaction,
-          hearing: hearing,
-          frame: frame);
-
-  Future<void> reactRetime(
-          {required BridgeRetimeChange change, required bool linked}) =>
-      BridgeLib.instance.api.crateApiLayerLayerReferenceReactRetime(
-          that: this, change: change, linked: linked);
-
-  BridgeReaction? reactionOn(
-          {UuidValue? effect, required String param, required int frame}) =>
-      BridgeLib.instance.api.crateApiLayerLayerReferenceReactionOn(
-          that: this, effect: effect, param: param, frame: frame);
-
   /// Delete these captions.
   void removeCues({required List<int> cues}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceRemoveCues(that: this, cues: cues);
@@ -4852,14 +4850,6 @@ class LayerReference {
   void removeEffect({required BridgeEffectInstance effect}) =>
       BridgeLib.instance.api
           .crateApiLayerLayerReferenceRemoveEffect(that: this, effect: effect);
-
-  void removeReaction({required UuidValue effect, required String param}) =>
-      BridgeLib.instance.api.crateApiLayerLayerReferenceRemoveReaction(
-          that: this, effect: effect, param: param);
-
-  void removeRetimeReaction({required bool linked}) =>
-      BridgeLib.instance.api.crateApiLayerLayerReferenceRemoveRetimeReaction(
-          that: this, linked: linked);
 
   void removeSystem({required UuidValue effect}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceRemoveSystem(that: this, effect: effect);
@@ -5056,6 +5046,11 @@ class LayerReference {
           effects: effects,
           transformKeys: transformKeys,
           textAnimators: textAnimators);
+
+  String saveTextPlacement() =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceSaveTextPlacement(
+        that: this,
+      );
 
   String saveTransformPreset({required String name}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceSaveTransformPreset(that: this, name: name);
@@ -5612,15 +5607,17 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceSetShapePathKeys(
           that: this, id: id, keys: keys);
 
-  /// Change this solid layer's colour and size. With `all_layers`, or when
-  /// no other layer uses the solid, the solid itself is edited. Otherwise
-  /// the layer gets a solid of its own with the new settings and the others
-  /// keep theirs. On a shared solid the name stays the layer's own and never
-  /// renames it. One undo step.
+  /// Change this solid layer's colour and size, or its clip `clip`'s. With
+  /// `all_layers`, or when nothing else uses the solid, the solid itself is
+  /// edited. Otherwise the layer or clip gets a solid of its own with the new
+  /// settings and the others keep theirs. On a shared solid the name stays
+  /// the layer's own and never renames it. One undo step.
   void setSolidSettings(
-          {required BridgeSolidDef definition, required bool allLayers}) =>
+          {required BridgeSolidDef definition,
+          required bool allLayers,
+          UuidValue? clip}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceSetSolidSettings(
-          that: this, definition: definition, allLayers: allLayers);
+          that: this, definition: definition, allLayers: allLayers, clip: clip);
 
   /// A solo safe layer keeps sounding while another layer is soloed.
   void setSoloSafe({required bool enabled}) => BridgeLib.instance.api
@@ -5699,13 +5696,6 @@ class LayerReference {
           {required int cue, required int word, required bool on_}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceSetWordEmphasis(
           that: this, cue: cue, word: word, on_: on_);
-
-  void shapeBand(
-          {required BridgeBand band,
-          required double decay,
-          required int frame}) =>
-      BridgeLib.instance.api.crateApiLayerLayerReferenceShapeBand(
-          that: this, band: band, decay: decay, frame: frame);
 
   /// Share node `node` of this shot with `shots`: it moves into a new
   /// shared node, this shot keeps it where it was, and each of `shots`
@@ -5816,18 +5806,6 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceStretchTo(
           that: this, inPoint: inPoint, outPoint: outPoint);
 
-  void swapReaction(
-          {required UuidValue effect,
-          required String param,
-          required String reaction,
-          required int frame}) =>
-      BridgeLib.instance.api.crateApiLayerLayerReferenceSwapReaction(
-          that: this,
-          effect: effect,
-          param: param,
-          reaction: reaction,
-          frame: frame);
-
   /// Show version `version` in place of the one showing.
   void switchGradeVersion({UuidValue? clip, required UuidValue version}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceSwitchGradeVersion(
@@ -5911,14 +5889,6 @@ class LayerReference {
           required int endFrame}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceTrimClip(
           that: this, clip: clip, startFrame: startFrame, endFrame: endFrame);
-
-  void tuneReaction(
-          {required UuidValue effect,
-          required String param,
-          required BridgeDial dial,
-          required double value}) =>
-      BridgeLib.instance.api.crateApiLayerLayerReferenceTuneReaction(
-          that: this, effect: effect, param: param, dial: dial, value: value);
 
   @override
   int get hashCode =>

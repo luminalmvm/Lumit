@@ -14,6 +14,7 @@ impl HeadlessRenderer {
     }
 
     pub fn aside(&mut self, aside: bool) {
+        lumit_media::aside(aside);
         if let Some(parts) = self.parts.as_ref() {
             parts.fx_cache.borrow_mut().set_aside(aside);
         }
@@ -23,6 +24,12 @@ impl HeadlessRenderer {
         let on = on && cfg!(not(target_arch = "wasm32"));
         if let Some(parts) = self.parts.as_ref() {
             parts.fx_cache.borrow_mut().file_repeats(on);
+        }
+    }
+
+    pub(crate) fn drawn_again(&mut self, again: bool) {
+        if let Some(parts) = self.parts.as_ref() {
+            parts.fx_cache.borrow_mut().drawn_again(again);
         }
     }
 

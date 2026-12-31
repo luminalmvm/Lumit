@@ -165,6 +165,13 @@ pub(super) fn rebuild_renderer(state: &mut WorkerState, stream: &mut WorkerRespo
     // A renderer replaced is not a renderer reset: the way the user was
     // looking at the picture is session state, not something the device owned.
     apply_viewer_look(&mut renderer, &state.applied_look.1);
+    #[cfg(all(windows, feature = "desktop-vulkan"))]
+    if !renderer.window_draws_it() {
+        let said = "The window's graphics device is gone; reopening Lumit";
+        note!("{said}");
+        crate::faults::record(said);
+        crate::claim::reopen_after_card_loss();
+    }
     lumit_budget::Ledger::stop_drawing(std::mem::replace(&mut state.renderer, renderer).ledger());
     // A card that faulted can be away for a while as its driver resets it,
     // and a rebuild in that window lands on the CPU rasteriser, which draws a
@@ -266,13 +273,15 @@ pub(super) fn return_to_hardware(state: &mut WorkerState, stream: &mut WorkerRes
     let Some(at) = state.hardware_check else {
         return;
     };
-    if web_time::Instant::now() < at {
+    #[cfg(target_arch = "wasm32")]
+    let back = state.renderer.device_lost() && lumit_gpu::device::web_device_ready();
+    #[cfg(not(target_arch = "wasm32"))]
+    let back = false;
+    if !back && web_time::Instant::now() < at {
         return;
     }
     #[cfg(not(target_arch = "wasm32"))]
     let back = lumit_gpu::hardware_adapter_ready();
-    #[cfg(target_arch = "wasm32")]
-    let back = false;
     if !back && !state.renderer.device_lost() {
         state.hardware_check = Some(web_time::Instant::now() + HARDWARE_RETRY);
         return;
@@ -373,6 +382,7 @@ pub(super) fn worker_loop(
         hardware_check: None,
         last_request: web_time::Instant::now(),
         bakes_seen: 0,
+        frames_seen: 0,
         black: None,
         layer_sample: None,
         pending_measure: None,
@@ -502,8 +512,7 @@ fn wait_for_card(state: &WorkerState) -> Turn {
     if state.project.state().is_err() {
         return Turn::Stop;
     }
-    #[cfg(not(target_arch = "wasm32"))]
-    std::thread::sleep(
+    crate::turns::pause(
         state
             .hardware_check
             .map_or(std::time::Duration::ZERO, |at| {
@@ -621,10 +630,16 @@ pub(super) fn one_turn(
                     if !state.ahead_done && (state.fill_exhausted || state.ahead_turn) {
                         ahead::read_sims_ahead(state);
                     }
+                    if rested >= viewer_engines::REST_AFTER
+                        && state.caches_idle()
+                        && !waited.cancelled()
+                    {
+                        state.renderer.rest_once();
+                    }
                     if state.caches_idle() && crate::turns::in_background() {
                         state.renderer.drop_attachments();
-                        crate::render::let_go_if_unused();
                     }
+                    crate::render::let_go_if_unused();
                 }
                 None
             }
@@ -640,6 +655,9 @@ pub(super) fn one_turn(
     } else {
         waited
     };
+    if request.is_some() || state.playback.is_some() {
+        crate::api::export::forecast::step_aside();
+    }
     if let Some(request) = request {
         // No second sync before serving. There used to be one, and it
         // mattered: a commit landing while the worker was parked in `recv`

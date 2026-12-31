@@ -75,6 +75,36 @@ pub fn map_placement(e: &EffectInstance, row: &str, room: bool) -> MapPlacement 
     }
 }
 
+const UNPLACED_COPIES: &str = "clone_layer_placement";
+
+#[must_use]
+pub fn stamps_unplaced(e: &EffectInstance, row: &str) -> bool {
+    e.effect.match_name == "clone_to_points"
+        && row.starts_with("clone_layer")
+        && e.param(UNPLACED_COPIES).is_some()
+}
+
+#[must_use]
+pub fn unplaced_copies(doc: &crate::model::Document) -> Vec<uuid::Uuid> {
+    let marked = doc
+        .all_effects()
+        .filter(|e| stamps_unplaced(e, "clone_layer"));
+    marked.map(|e| e.id).collect()
+}
+
+pub fn keep_unplaced_copies(doc: &mut crate::model::Document, of: impl Fn(uuid::Uuid) -> bool) {
+    for e in doc.all_effects_mut().filter(|e| of(e.id)) {
+        if e.effect.match_name == "clone_to_points" && e.param(UNPLACED_COPIES).is_none() {
+            e.params.push(EffectParam {
+                id: UNPLACED_COPIES.into(),
+                value: EffectValue::Choice(MapPlacement::Stretch as u32),
+                seed_keys: None,
+                extra: Default::default(),
+            });
+        }
+    }
+}
+
 /// Look a schema up by its match name. `None` for a name this build does not
 /// know — an unknown effect is preserved as an inert placeholder.
 ///

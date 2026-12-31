@@ -115,9 +115,11 @@ impl PresetStage {
         if matches!(kind, PresetScene::Text) {
             let sheet = comp.composition()?;
             let starter = crate::api::composition::text::starter(&sheet, String::new());
-            let lumit_core::model::LayerKind::Text { document } = starter.kind else {
+            let lumit_core::model::LayerKind::Text { mut document } = starter.kind else {
                 return Err(BridgeError::NotText);
             };
+            document.paragraph.align = lumit_core::text::TextAlign::Centre;
+            document.paragraph.vertical = lumit_core::text::orientation::VerticalAlign::Bottom;
             let look = crate::api::assets::BridgeTextDocument::read(
                 &document,
                 lumit_core::time::Rational::ZERO,
@@ -125,9 +127,9 @@ impl PresetStage {
             crate::captioning::make::from_bytes(
                 &comp,
                 "sample.vtt",
-                b"WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nLumit <00:00:00.700>in <00:00:01.100>motion\n",
+                b"WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nCaption <00:00:01.000>here\n",
                 "Lumit".into(),
-                look,
+                (look, None),
             )?;
         } else {
             let first = project.import_footage(plate(false)?)?;
@@ -176,33 +178,86 @@ impl PresetStage {
     }
 }
 
-static CACHE: Mutex<Option<DiskCache>> = Mutex::new(None);
+#[frb(ignore)]
+pub(crate) struct PreviewCache {
+    folder: &'static str,
+    most: u64,
+    open: Mutex<Option<DiskCache>>,
+}
 
 #[frb(ignore)]
-pub(crate) fn clear() {
-    if let Ok(mut guard) = CACHE.lock() {
-        if let Some(cache) = guard.as_mut() {
+impl PreviewCache {
+    pub(crate) const fn new(folder: &'static str, most: u64) -> Self {
+        Self {
+            folder,
+            most,
+            open: Mutex::new(None),
+        }
+    }
+
+    pub(crate) fn name(parts: &[&[u8]]) -> u128 {
+        let mut digest = blake3::Hasher::new();
+        digest.update(env!("CARGO_PKG_VERSION").as_bytes());
+        for part in parts {
+            digest.update(part);
+        }
+        let mut bytes = [0; 16];
+        bytes.copy_from_slice(&digest.finalize().as_bytes()[..16]);
+        u128::from_le_bytes(bytes)
+    }
+
+    fn root(&self) -> Option<std::path::PathBuf> {
+        Some(lumit_project::cache_dir()?.join(self.folder))
+    }
+
+    fn with<T>(&self, f: impl FnOnce(&mut DiskCache) -> T) -> Option<T> {
+        let root = self.root()?;
+        let limit = crate::framecache::disk::budget().min(self.most);
+        if limit == 0 {
+            return None;
+        }
+        let mut slot = self.open.lock().ok()?;
+        let cache = slot.get_or_insert_with(|| DiskCache::open(root, limit));
+        cache.set_cap(limit);
+        Some(f(cache))
+    }
+
+    pub(crate) fn load(&self, hash: u128) -> Option<BridgeRenderedFrame> {
+        let kept = self.with(|cache| cache.load(hash))??;
+        Some(BridgeRenderedFrame {
+            frame: 0,
+            width: kept.width,
+            height: kept.height,
+            rgba: kept.bytes,
+        })
+    }
+
+    pub(crate) fn store(&self, cleared: u64, picture: Parked<'_>) {
+        self.with(|cache| {
+            if cleared == crate::framecache::disk::clears() {
+                cache.store(picture);
+            }
+        });
+    }
+
+    pub(crate) fn clear(&self) {
+        let Ok(mut open) = self.open.lock() else {
+            return;
+        };
+        if let Some(cache) = open.as_mut() {
             cache.clear();
-        } else if let Some(root) = root() {
+        } else if let Some(root) = self.root() {
             DiskCache::open(root, 0).clear();
         }
     }
 }
 
-fn root() -> Option<std::path::PathBuf> {
-    Some(lumit_project::cache_dir()?.join("preset-previews"))
-}
+static CACHE: PreviewCache = PreviewCache::new("preset-previews", 128 << 20);
 
-fn with_cache<T>(f: impl FnOnce(&mut DiskCache) -> T) -> Option<T> {
-    let root = root()?;
-    let limit = crate::framecache::disk::budget().min(128 << 20);
-    if limit == 0 {
-        return None;
-    }
-    let mut slot = CACHE.lock().ok()?;
-    let cache = slot.get_or_insert_with(|| DiskCache::open(root, limit));
-    cache.set_cap(limit);
-    Some(f(cache))
+#[frb(ignore)]
+pub(crate) fn clear() {
+    CACHE.clear();
+    super::models::clear();
 }
 
 pub fn preset_image(
@@ -212,21 +267,9 @@ pub fn preset_image(
     scene: Option<CompositionReference>,
 ) -> Result<Option<BridgeRenderedFrame>, BridgeError> {
     let edge = if edge == 0 { 0 } else { edge.clamp(64, 1920) };
-    let mut digest = blake3::Hasher::new();
-    digest.update(env!("CARGO_PKG_VERSION").as_bytes());
-    digest.update(&frame.to_le_bytes());
-    digest.update(&edge.to_le_bytes());
-    digest.update(key.as_bytes());
-    let mut bytes = [0; 16];
-    bytes.copy_from_slice(&digest.finalize().as_bytes()[..16]);
-    let hash = u128::from_le_bytes(bytes);
-    if let Some(Some(p)) = with_cache(|c| c.load(hash)) {
-        return Ok(Some(BridgeRenderedFrame {
-            frame,
-            width: p.width,
-            height: p.height,
-            rgba: p.bytes,
-        }));
+    let hash = PreviewCache::name(&[&frame.to_le_bytes(), &edge.to_le_bytes(), key.as_bytes()]);
+    if let Some(kept) = CACHE.load(hash) {
+        return Ok(Some(BridgeRenderedFrame { frame, ..kept }));
     }
     let Some(comp) = scene else {
         return Ok(None);
@@ -241,33 +284,30 @@ pub fn preset_image(
         .map_err(|_| BridgeError::ReadFailed)?
         .store
         .snapshot();
-    let picture = crate::render::preset_picture(
-        &document,
-        comp.id(),
-        frame,
-        edge,
-        crate::render::PreviewAlpha::Premultiplied,
-    )
-    .map(|(rgba, width, height)| BridgeRenderedFrame {
-        frame,
-        width,
-        height,
-        rgba,
-    });
-    if let Some(p) = &picture {
-        with_cache(|c| {
-            if clear == crate::framecache::disk::clears() {
-                c.store(Parked {
-                    hash,
-                    width: p.width,
-                    height: p.height,
-                    bytes: &p.rgba,
-                    bgra: false,
-                    cost_ms: 1,
-                    scale_q: 1000,
-                });
-            }
+    let alpha = crate::render::PreviewAlpha::Premultiplied;
+    let asked = crate::render::asked::Asked::by(comp.project_id());
+    let draw = || crate::render::preset_picture(&document, comp.id(), frame, edge, alpha);
+    let picture = asked
+        .during(draw)
+        .map(|(rgba, width, height)| BridgeRenderedFrame {
+            frame,
+            width,
+            height,
+            rgba,
         });
+    if let Some(p) = &picture {
+        CACHE.store(
+            clear,
+            Parked {
+                hash,
+                width: p.width,
+                height: p.height,
+                bytes: &p.rgba,
+                bgra: false,
+                cost_ms: 1,
+                scale_q: 1000,
+            },
+        );
     }
     Ok(picture)
 }

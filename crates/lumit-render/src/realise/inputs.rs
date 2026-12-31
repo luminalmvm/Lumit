@@ -296,21 +296,24 @@ impl Realiser<'_> {
     ///
     /// One op's whole list of pictures, each rendered as it would be alone and
     /// with its own size kept beside it.
-    pub(super) fn several(
+    pub(crate) fn several(
         &self,
         list: &[LayerInputDraw],
         w: u32,
         h: u32,
         of: (f32, f32),
-        below: Option<&wgpu::Texture>,
+        below: Option<super::layer_inputs::Behind<'_>>,
     ) -> crate::fxops::LayerInput {
         use crate::fxops::LayerInput;
+        let ground = below.and_then(|b| b.ground);
         let moment = |slot: &LayerInputDraw| match slot {
-            LayerInputDraw::Layer(d) if d.moment => Some(self.kept_moment(d, (w, h), of, || {
-                self.render_layer_inputs(std::slice::from_ref(slot), w, h, of, below)
-                    .pop()
-                    .unwrap_or(LayerInput::Absent)
-            })),
+            LayerInputDraw::Layer(d) if d.moment => {
+                Some(self.kept_moment(d, (w, h), (of, ground), || {
+                    self.render_layer_inputs(std::slice::from_ref(slot), w, h, of, below)
+                        .pop()
+                        .unwrap_or(LayerInput::Absent)
+                }))
+            }
             LayerInputDraw::Absent => Some(LayerInput::Absent),
             _ => None,
         };

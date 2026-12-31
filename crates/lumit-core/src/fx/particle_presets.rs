@@ -613,10 +613,9 @@ pub fn fit(
     text: &str,
     effects: &mut [crate::model::EffectInstance],
     comp: (u32, u32),
-    (w, h): (u32, u32),
+    size: [f64; 2],
 ) {
     use crate::model::EffectValue;
-    let size = [f64::from(w), f64::from(h)];
     let mut whole = false;
     for e in effects.iter_mut() {
         whole |= e.extra.remove(super::visualisers::WHOLE_FRAME).is_some();

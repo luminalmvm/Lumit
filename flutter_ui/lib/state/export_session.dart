@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:math' show max;
+import 'dart:typed_data';
 import 'dart:ui' as pixels;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -8,20 +10,37 @@ import 'package:provider/provider.dart';
 import '../src/rust/api/composition.dart';
 import '../src/rust/api/export.dart';
 import '../src/rust/api/export/preview.dart';
-import '../src/rust/api/state.dart';
+import '../src/rust/api/export/strip.dart';
 import '../l10n/strings.dart';
+import '../shell/export_dialog_frb.dart' show exportCapsOf, exportDefaultFolder;
+import '../shell/status_line_frb.dart' show statusLineExportStarted;
 import 'app_state.dart';
 import 'export_delivery.dart';
+import 'export_plan.dart';
+import 'preset_export.dart' show rememberPreset;
 import 'dock.dart';
 import 'ui_state.dart';
 
 typedef ExportTarget = ({
   CompositionReference comp,
-  int? queued,
   String? on,
   bool cut,
   ({int start, int end})? timeRange,
 });
+
+abstract interface class ExportPage {
+  int? get row;
+  (int, int) get range;
+  ExportSpan get span;
+  List<ExportSpan> get spans;
+  (int, int)? get clips;
+  void turnTo(ExportSpan span);
+  void mark(int start, int end);
+  void ending(String extension);
+  void take(int start, int end);
+  bool keep();
+  bool drop();
+}
 
 Future<void> openExportPage({
   required BuildContext context,
@@ -38,59 +57,126 @@ Future<void> openExportPage({
       ui.workspace.activePreset == WorkspacePreset.audio ||
       nle && (!panels.contains(Panel.timeline) || ui.isCutEditing);
   if (ui.playing.value) ui.stopPlayback(restorePlayhead: false);
-  if (cut && ui.workspace.activePreset != WorkspacePreset.export) {
+  if (ui.workspace.activePreset != WorkspacePreset.export) {
     ui.workspace.applyWorkspacePreset(WorkspacePreset.export);
   }
   if (comp != null) {
-    ui.exportSession._front(comp);
-    ui.exportSession.target.value = (
-      comp: comp,
-      queued: queued,
-      on: on,
-      cut: cut,
-      timeRange: timeRange,
-    );
+    final session = ui.exportSession;
+    final row = exportQueueList().where((r) => r.id == queued).firstOrNull;
+    if (!kIsWeb && row?.state is BridgeExportQueueState_Waiting) {
+      session
+        ..refresh()
+        ..pick(row!);
+    } else if (session._close()) {
+      if (queued != null ||
+          timeRange != null ||
+          session.looked?.state is! BridgeExportQueueState_Running) {
+        session.pickSettings();
+      }
+      session._front(comp);
+      if (queued == null) {
+        session.target.value =
+            (comp: comp, on: on, cut: cut, timeRange: timeRange);
+      }
+      session.opened.value = queued;
+    }
   }
-  if (comp == null || ui.workspace.activePreset == WorkspacePreset.export) {
-    revealExportPanel(ui, Panel.exportQueue);
-  }
+  revealExportPanel(ui, Panel.exportQueue);
   if (comp != null) revealExportPanel(ui, Panel.exportSettings);
 }
 
-/// Bring an export panel to the front. Outside the Export workspace one that
-/// isn't open yet joins the Timeline's tabs, so exporting from a compositing
-/// workspace leaves the rest of it where it was.
-void revealExportPanel(LumitUiState ui, Panel panel) {
-  final dock = ui.split;
-  final panes = panesIn(dock);
-  final timeline = panes.where((p) => p.panel == Panel.timeline).firstOrNull;
-  final existing = panes.where((p) => p.panel == panel).firstOrNull;
-  final pane = existing ?? panel.pane();
-  if (timeline != null &&
-      ui.workspace.activePreset != WorkspacePreset.export &&
-      groupOf(dock, timeline)?.children.any((p) => p.id == pane) != true) {
-    movePanel(dock, pane, timeline, DropPosition.stack, added: existing == null);
-    ui.workspace.touch();
+Future<void> exportAgain(
+    BuildContext context, CompositionReference comp) async {
+  final app = context.read<LumitState>();
+  if (!kIsWeb && (ExportList.lastOf(comp)?.folder.isNotEmpty ?? false)) {
+    final list = ExportList.of(comp, app, folder: '');
+    BridgeExportSpec? spec;
+    try {
+      for (final job in await list.jobsFor(list.files)) {
+        spec = job.spec;
+        comp.queueExport(spec: spec, path: job.path, start: true);
+      }
+      list.remember(list.files);
+    } catch (error) {
+      app.postNotice(
+          spec != null && comp.addonNeeded(spec: spec) != null
+              ? l10n.exportAddonMissing
+              : '$error',
+          error: true);
+    } finally {
+      list.dispose();
+    }
+    statusLineExportStarted.value++;
+    return;
   }
+  BridgeExportQueueItem? last;
+  for (final item in kIsWeb ? const [] : exportQueueList()) {
+    if (item.comp == comp.internalid &&
+        item.group == null &&
+        item.state is! BridgeExportQueueState_Waiting &&
+        item.id > (last?.id ?? -1)) {
+      last = item;
+    }
+  }
+  final over = context.read<LumitUiState>().exportSession.over;
+  if (last == null ||
+      !exportItemAgain(context, comp, last, over: over.contains(comp))) {
+    unawaited(openExportPage(context: context, comp: comp));
+  }
+}
+
+bool exportItemAgain(
+    BuildContext context, CompositionReference comp, BridgeExportQueueItem item,
+    {required bool over}) {
+  final spec = exportQueueSpec(id: item.id);
+  if (spec == null) return false;
+  try {
+    comp.queueExport(
+        spec: spec,
+        path: over ? item.path : comp.exportUntaken(spec: spec, path: item.path),
+        start: true);
+  } catch (error) {
+    context.read<LumitState>().postNotice(
+        comp.addonNeeded(spec: spec) != null
+            ? l10n.exportAddonMissing
+            : '$error',
+        error: true);
+    return true;
+  }
+  unawaited(rememberPreset(comp, spec));
+  if (item.state is BridgeExportQueueState_Failed) {
+    exportQueueRemove(id: item.id);
+  }
+  statusLineExportStarted.value++;
+  return true;
+}
+
+void revealExportPanel(LumitUiState ui, Panel panel) {
   ui.revealPanel(panel);
-  if (!shownMaximised(dock, ui.maximisedPane.value, pane)) {
+  final pane =
+      panesIn(ui.split).where((p) => p.panel == panel).firstOrNull ??
+          panel.pane();
+  if (!shownMaximised(ui.split, ui.maximisedPane.value, pane)) {
     ui.maximisedPane.value = null;
   }
 }
 
-Future<pixels.Image> decodeExportFrame(BridgeRenderedFrame frame) {
+Future<pixels.Image> decodeExportFrame(Uint8List rgba, int width, int height) {
   final image = Completer<pixels.Image>();
-  pixels.decodeImageFromPixels(frame.rgba, frame.width, frame.height,
+  pixels.decodeImageFromPixels(rgba, width, height,
       pixels.PixelFormat.rgba8888, image.complete);
   return image.future;
 }
 
 class ExportSession extends ChangeNotifier {
-  ExportSession(this._ui, this._app);
+  ExportSession(this._ui, this._app) {
+    _ui.playheadFrame.addListener(_moved);
+  }
 
   final LumitUiState _ui;
   final LumitState _app;
   final delivery = ExportDelivery();
+  final over = <CompositionReference>{};
   final rows = ValueNotifier<List<BridgeExportQueueItem>>(const []);
   Timer? _queueTimer;
   bool _closed = false;
@@ -122,22 +208,274 @@ class ExportSession extends ChangeNotifier {
     final items = exportQueueList();
     observeQueue(items);
     rows.value = items;
+    for (final list in _lists) {
+      list.saw(items);
+    }
+    _open();
     _scheduleQueue();
   }
 
-  CompositionReference? get source {
-    final item = delivery.active;
-    if (item == null) return null;
-    return _app
-        .comps()
-        .where((p) => p.$1.internalid == item.comp)
-        .firstOrNull
-        ?.$1;
+  CompositionReference? get source => _compOf(delivery.active);
+
+  CompositionReference? _compOf(BridgeExportQueueItem? item) =>
+      item == null || item.facts.elsewhere
+          ? null
+          : _app
+              .comps()
+              .where((p) => p.$1.internalid == item.comp)
+              .firstOrNull
+              ?.$1;
+
+  final look = ValueNotifier<int?>(null);
+  int? _ran;
+  bool _following = false;
+  bool _driving = false;
+
+  bool get following => _following;
+
+  BridgeExportQueueItem? get looked => rows.value
+      .where((r) =>
+          r.id == look.value &&
+          r.job.isEmpty &&
+          !r.facts.elsewhere &&
+          r.comp == _ui.selectedComp?.internalid)
+      .firstOrNull;
+
+  final beside = ValueNotifier<ExportFile?>(null);
+
+  final opened = ValueNotifier<int?>(null);
+  final drafts = <Object, ExportDraft>{};
+  ExportPage? page;
+
+  final _lists = <ExportList>[];
+
+  @visibleForTesting
+  bool get settled => _lists.every((list) => list.settled);
+
+  ExportList listOf(CompositionReference comp) {
+    final list = _lists.where((l) => l.front(comp)).firstOrNull ??
+        ExportList.of(comp, _app,
+            folder: exportDefaultFolder(exportDefaultsGet(),
+                projectPath: _app.project?.path()));
+    if (_lists.firstOrNull != list) {
+      _lists
+        ..remove(list)
+        ..insert(0, list);
+    }
+    return list;
+  }
+
+  void addComp(ExportList list, CompositionReference comp) {
+    final own = _lists.where((l) => l != list && l.holds(comp)).firstOrNull;
+    list.addComp(comp,
+        own: own?.groups.firstWhere((g) => g.comp == comp));
+    show(comp);
+  }
+
+  bool canPair(ExportList list, ExportFile file) =>
+      file != list.open &&
+      list.group.files.contains(file) &&
+      file.draft != null &&
+      [file, list.open].every((f) =>
+          !exportIsStill(f.format) && exportCapsOf(f.format).video);
+
+  void pairFile(ExportList list, ExportFile file) {
+    if (!canPair(list, file)) return;
+    pickSettings();
+    beside.value = beside.value == file ? null : file;
+  }
+
+  (ExportList, ExportFile)? get pair {
+    final file = beside.value;
+    final list = _lists.firstOrNull;
+    return file == null ||
+            list == null ||
+            !canPair(list, file) ||
+            looked != null && page?.row != looked?.id
+        ? null
+        : (list, file);
+  }
+
+  void pickFile(ExportList list, ExportFile file) {
+    beside.value = null;
+    list.pick(file);
+    if (list.open == file) show(list.groupOf(file).comp);
+  }
+
+  void show(CompositionReference comp) {
+    pickSettings();
+    _front(comp);
+  }
+
+  bool keep() => page?.keep() ?? true;
+
+  void _open() {
+    final item = looked;
+    if (item?.state is BridgeExportQueueState_Waiting) opened.value = item!.id;
+  }
+
+  bool _close() {
+    if (opened.value == null) return true;
+    if (!keep()) return false;
+    opened.value = null;
+    return true;
+  }
+
+  void leaveComp() {
+    _close();
+    opened.value = null;
+    target.value = null;
+  }
+
+  bool pickComposition() {
+    if (opened.value == null) return false;
+    if (_close()) pickSettings();
+    return true;
+  }
+
+  int _since(BridgeExportQueueItem item) =>
+      item.facts.clock == null || item.comp != _ui.selectedComp?.internalid
+          ? 0
+          : _ui.model.trimmed - item.facts.clock!.trimmed;
+
+  (int, int) rangeOf(BridgeExportQueueItem item) {
+    if (page case final page? when page.row == item.id) return page.range;
+    final start = item.activity?.first ?? item.rangeStartFrame;
+    final end = item.activity?.end ?? item.rangeEndFrame;
+    if (start >= 0 && end > start) return rangeBy((start, end), -_since(item));
+    final area = _ui.model.heldWorkArea;
+    return (area.start, area.end);
+  }
+
+  void pick(BridgeExportQueueItem item) {
+    final comp = _compOf(item);
+    if (comp == null || item.job.isNotEmpty) return;
+    if (item.id != opened.value && !_close()) return;
+    look.value = item.id;
+    _following = item.state is BridgeExportQueueState_Running;
+    _drive(() {
+      _front(comp);
+      final (start, end) = rangeOf(item);
+      final at = _ui.playheadFrame.value;
+      if (!_following && (at < start || at >= end)) _ui.scrubTo(start);
+    });
+    _open();
+    notifyListeners();
+    _ui.requestFrame();
+  }
+
+  void showLayer(BridgeExportQueueItem item) {
+    final (comp, fault) = (_compOf(item), item.fault);
+    if (comp == null || fault == null || !_close()) return;
+    pickSettings();
+    final space = _ui.workspace;
+    space.openWorkspace(space.compWorkspace(comp.internalid.toString(),
+        nle: comp.durationInfo().$1));
+    _front(comp, frame: fault.frame);
+    _ui.scrubTo(fault.frame);
+    final layer = _ui.model.byId(fault.layer)?.layer;
+    if (layer != null) _ui.setSelection([layer]);
+  }
+
+  void pickSettings() {
+    if (look.value == null || look.value == opened.value) return;
+    look.value = null;
+    _stopFollowing();
+  }
+
+  void _stopFollowing() {
+    if (!_following) return;
+    _following = false;
+    notifyListeners();
+    _ui.requestFrame();
+  }
+
+  void _moved() {
+    if (!_driving) _stopFollowing();
+  }
+
+  void _drive(VoidCallback move) {
+    _driving = true;
+    try {
+      move();
+    } finally {
+      _driving = false;
+    }
+  }
+
+  void trim(BridgeExportQueueItem item, int start, int end) {
+    final spec = exportQueueSpec(id: item.id);
+    if (spec == null) return;
+    final (first, last) = rangeBy((start, end), _since(item));
+    try {
+      exportQueueUpdate(
+          id: item.id,
+          spec: exportSpecOver(spec: spec, first: first, end: last),
+          path: item.path);
+      if (page case final page? when page.row == item.id) page.take(start, end);
+    } catch (_) {
+      _app.postNotice(l10n.exportQueueNotWaiting, error: true);
+    }
+    refresh();
+  }
+
+  ExportSource? get shown {
+    final item = looked;
+    if (item == null || page?.row == item.id) return _ui.exportSource.value;
+    final comp = _compOf(item);
+    if (comp == null) return null;
+    return ExportSource(comp, (at, playback) {
+      final spec = exportQueueSpec(id: item.id);
+      return spec == null
+          ? null
+          : _sampled(spec, rangeOf(item), at, playback,
+              size: (item.facts.width, item.height),
+              fps: item.fps,
+              frames: item.facts.frames);
+    }, range: rangeOf(item));
+  }
+
+  ExportSource? get shownBeside {
+    if (pair case (final list, final file)) {
+      final of = list.group;
+      return ExportSource(of.comp, (at, playback) {
+        final spec = file.draft!.spec;
+        final fps = of.rateOf(spec);
+        final most = of.spansOf(file).map((s) => s.$3 - s.$2).reduce(max);
+        return _sampled(spec, of.range, at, playback,
+            size: of.sizeOf(spec),
+            fps: fps,
+            frames: (most * fps / of.fps).round());
+      }, range: of.range);
+    }
+    return null;
+  }
+
+  static BridgeExportSpec? _sampled(
+      BridgeExportSpec spec, (int, int) range, int at, bool playback,
+      {required (int, int) size, required double fps, required int frames}) {
+    final (first, last) = range;
+    if (at < first ||
+        at >= last ||
+        !exportFormatCaps(codec: spec.codec).video) {
+      return null;
+    }
+    final (width, height) = size;
+    final pixels = width * height * 4;
+    final ahead = (96 * 1024 * 1024 ~/ pixels.clamp(1, 1 << 32)).clamp(1, 16);
+    return exportSpecSample(
+        spec: spec,
+        first: playback || spec.fps > 0 ? at : (at - 2).clamp(first, at),
+        end: playback ? (at + ahead).clamp(at + 1, last) : at + 1,
+        width: width,
+        height: height,
+        fps: fps,
+        frames: frames);
   }
 
   void showSource() {
     final comp = source;
-    if (comp != null) _front(comp);
+    if (comp != null) _drive(() => _front(comp));
   }
 
   void toggle(int id, {bool original = false, bool restart = false}) {
@@ -174,6 +512,7 @@ class ExportSession extends ChangeNotifier {
   final target = ValueNotifier<ExportTarget?>(null);
   CompositionReference? running;
   pixels.Image? image;
+  int imageFrame = 0;
   Timer? _timer;
   bool _active = false;
   bool _polling = false;
@@ -186,11 +525,12 @@ class ExportSession extends ChangeNotifier {
     _scheduleQueue();
     _revision++;
     if (active) {
+      if (_ran != null && look.value == _ran) _following = true;
       scheduleMicrotask(refresh);
       if (!kIsWeb && !_polling) _timer = Timer(Duration.zero, _poll);
     } else {
       _timer?.cancel();
-      target.value = null;
+      leaveComp();
       _job = null;
       _paused = false;
       _clear();
@@ -205,14 +545,9 @@ class ExportSession extends ChangeNotifier {
         .where((r) => r.state is BridgeExportQueueState_Running)
         .firstOrNull;
     final held = job?.held ?? false;
-    final canRevise = job?.activity?.canRevise == true;
-    final comp = canRevise && held
-        ? _app
-            .comps()
-            .where((p) => p.$1.internalid == job?.comp)
-            .firstOrNull
-            ?.$1
-        : null;
+    final canRevise =
+        job?.activity?.canRevise == true && !job!.facts.elsewhere;
+    final comp = canRevise && held ? _compOf(job) : null;
     var edited = false;
     if (comp != null && job != null) {
       try {
@@ -221,19 +556,33 @@ class ExportSession extends ChangeNotifier {
     }
     delivery.read(items,
         available: canRevise && (!held || comp != null), changed: edited);
-    final editing = target.value?.queued;
-    if (editing != null &&
-        !items.any((item) =>
-            item.id == editing &&
-            (item.state is BridgeExportQueueState_Waiting ||
-                item.state is BridgeExportQueueState_Failed))) {
-      target.value = null;
+    if (opened.value case final editing?) {
+      final item = items.where((i) => i.id == editing).firstOrNull;
+      if (item?.state
+          case null ||
+              BridgeExportQueueState_Running() ||
+              BridgeExportQueueState_Done()) {
+        final lost = page?.row == editing && page!.drop();
+        opened.value = null;
+        if (lost && item != null) {
+          _app.postNotice(
+              l10n.exportStartedUnchanged(
+                  item.path.split(RegExp(r'[/\\]')).last),
+              error: true);
+        }
+      }
+    }
+    if (job?.id != _ran) {
+      if (_ran == null) _following = _close();
+      if (job == null) _following = false;
+      if (job != null && _following) look.value = job.id;
+      _ran = job?.id;
     }
     if (!_active) return;
-    if (delivery.rewindFrame case final frame?) {
+    if (delivery.rewindFrame case final frame? when _following) {
       final current = _ui.selectedComp;
-      if (current != null && current.internalid == job?.comp) {
-        _ui.followExportFrame(current, frame);
+      if (current != null && current == _compOf(job)) {
+        _drive(() => _ui.followExportFrame(current, frame));
       }
     }
     if (_job == job?.id && _paused == held) return;
@@ -247,7 +596,7 @@ class ExportSession extends ChangeNotifier {
       return;
     }
     _job = job?.id;
-    if (job == null) return;
+    if (job == null || !_following) return;
     showSource();
   }
 
@@ -284,8 +633,9 @@ class ExportSession extends ChangeNotifier {
       }
       if (running?.internalid != id ||
           running?.internalproject != _app.project?.internalid) {
-        final comp =
-            _app.comps().where((p) => p.$1.internalid == id).firstOrNull?.$1;
+        final comp = delivery.active?.facts.elsewhere == true
+            ? null
+            : _app.comps().where((p) => p.$1.internalid == id).firstOrNull?.$1;
         if (comp == null) {
           if (running != null) {
             _clear();
@@ -295,13 +645,15 @@ class ExportSession extends ChangeNotifier {
         }
         _clear();
         running = comp;
-        _front(comp, frame: state.image?.frame.toInt());
+        if (_following) {
+          _drive(() => _front(comp, frame: state.image?.frame.toInt()));
+        }
         notifyListeners();
       }
       if (state.image case final frame?) {
         final source = running;
         if (source == null) return;
-        final decoded = await decodeExportFrame(frame);
+        final decoded = await decodeExportFrame(frame.rgba, frame.width, frame.height);
         if (revision != _revision ||
             source.internalproject != _app.project?.internalid) {
           decoded.dispose();
@@ -309,7 +661,10 @@ class ExportSession extends ChangeNotifier {
         }
         image?.dispose();
         image = decoded;
-        _ui.followExportFrame(source, frame.frame.toInt());
+        imageFrame = frame.frame.toInt();
+        if (_following) {
+          _drive(() => _ui.followExportFrame(source, imageFrame));
+        }
         notifyListeners();
       }
       delay = Duration.zero;
@@ -329,9 +684,16 @@ class ExportSession extends ChangeNotifier {
     _queueTimer?.cancel();
     delivery.dispose();
     rows.dispose();
+    look.dispose();
+    beside.dispose();
+    _ui.playheadFrame.removeListener(_moved);
     _timer?.cancel();
     _clear();
     target.dispose();
+    opened.dispose();
+    for (final list in _lists) {
+      list.dispose();
+    }
     super.dispose();
   }
 }

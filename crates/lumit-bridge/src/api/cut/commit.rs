@@ -45,7 +45,8 @@ pub(super) fn publish(of: &CompositionReference, pending: PendingEdit) -> Cut<u6
 impl Edit<'_> {
     pub(super) fn prepare(mut self) -> Cut<(PendingEdit, sequence::ownership::Divisions)> {
         let base = self.base.take().ok_or(BridgeError::WriteFailed)?;
-        let mut pending = PendingEdit::over(base.clone(), self.revision);
+        let over = || PendingEdit::over(base.clone(), self.revision);
+        let mut pending = self.brought.take().unwrap_or_else(over);
         let (op, divisions) = self.planned(&base)?;
         if let Some(op) = op {
             pending = pending.stage(op).map_err(BridgeError::OpError)?;
@@ -59,13 +60,16 @@ impl Edit<'_> {
         publish(of, pending).map(|_| ())
     }
 
-    pub(super) fn batch(self, doc: &lumit_core::model::Document) -> Cut<Option<Op>> {
+    pub(super) fn batch(
+        self,
+        doc: &std::sync::Arc<lumit_core::model::Document>,
+    ) -> Cut<Option<Op>> {
         Ok(self.planned(doc)?.0)
     }
 
     fn planned(
         mut self,
-        doc: &lumit_core::model::Document,
+        doc: &std::sync::Arc<lumit_core::model::Document>,
     ) -> Cut<(Option<Op>, sequence::ownership::Divisions)> {
         self.divisions
             .connect(&self.comp, &mut self.rows, &mut self.first)?;
@@ -100,7 +104,8 @@ impl Edit<'_> {
                 background: original.background,
             });
         }
-        Ok((op, self.divisions))
+        let op = op.map(|op| crate::freed::over(self.of.project_id(), doc, op));
+        Ok((op.transpose()?, self.divisions))
     }
 }
 

@@ -36,6 +36,7 @@
 // one undo entry rather than one per tick, which is the whole reason the staged
 // shape exists.
 
+import 'animation_lane_controls.dart';
 import '../panels/paste_attributes.dart';
 import '../shell/menu_bar_frb.dart' show newLayerFrb;
 import 'package:lumit_flutter/state/group_clock.dart';
@@ -68,6 +69,7 @@ import '../state/file_dialogs.dart';
 import '../l10n/strings.dart';
 import '../widgets/controls.dart';
 import '../widgets/curve_editor.dart';
+import '../widgets/outlived.dart';
 import 'cut_kinds.dart';
 import 'clip_curve_clock.dart';
 import 'clip_artwork_controls.dart';
@@ -149,7 +151,8 @@ class EffectControlsPanelFrb extends StatefulWidget {
   State<EffectControlsPanelFrb> createState() => _EffectControlsPanelFrbState();
 }
 
-class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
+class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
+    with Outlived {
   /// The drag in progress, and the writes that end it. Shared with the
   /// Timeline's fold-out, which shows the same rows.
   final EffectStackEditor _effects = EffectStackEditor();
@@ -359,8 +362,10 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
               ],
               [
                 if (text?.getText()!=null)
-                  row('save-text',MenuLabel(l10n.presetBrowserText),
-                      ()=>saveTextStylePreset(context,ui,text!)),
+                  row('save-text',MenuLabel(target != null &&
+                      ui.model.byId(target.layer.internallayerId)?.info.captionRow == true
+                      ? l10n.presetSaveCaption : l10n.presetBrowserText),
+                      ()=>saveTextStylePreset(context,ui,text!,row:target?.layer)),
                 if (target != null && effects.isNotEmpty)
                   row('save', MenuLabel(l10n.savePresetEllipsis),
                       () => saveLayerPreset(context,ui,target.layer.forGraph(target.clip))),
@@ -442,6 +447,38 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       frame: ui.playheadFrame.value,
     ).whenComplete(ui.model.refresh));
   }
+
+  List<BridgeEffectInstanceInfo> _systemsIn(BridgeEffectInstanceInfo fx,
+          List<BridgeEffectInstanceInfo> stack) =>
+      fx.name != 'particulate'
+          ? const []
+          : [fx, ...stack.where((e) => e.partOf == fx.id)];
+
+  BridgeEffectInstanceInfo? _systemShown(
+          List<BridgeEffectInstanceInfo> systems) =>
+      systems.where((e) => e.id == _systemOf[systems.first.id]).firstOrNull ??
+      systems.firstOrNull;
+
+  Widget? _systemList(LumitUiState ui, LayerReference layer,
+          List<BridgeEffectInstanceInfo> systems,
+          {required List<UuidValue> Function() order,
+          required VoidCallback onChanged}) =>
+      systems.isEmpty
+          ? null
+          : ParticulateSystems(
+              key: ValueKey<String>('fx-systems-${systems.first.id}'),
+              systems: systems,
+              selected: _systemShown(systems)!.id,
+              layer: layer,
+              atFrame: () => ui.playheadFrame.value,
+              onSelect: (id) {
+                setState(() => _systemOf[systems.first.id] = id);
+                ui.pickEffect(layer.forGraph(null), id,
+                    clip: layer.graphClip, order: order());
+              },
+              onChanged: onChanged,
+              onDesign: (id) => _openDesigner(layer, systems.first.id, id),
+            );
 
   void _press(BuildContext context, LumitUiState ui, LayerReference layer,
       BridgeEffectInstanceInfo fx, UuidValue effect, String param,
@@ -676,7 +713,15 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   void _readSelectedArtwork() {
     final ui = _boundUi;
     final comp = ui?.selectedComp;
-    if (ui == null || comp == null || !editsSeveralClips(ui)) return;
+    if (ui == null || comp == null) return;
+    final pick = ui.cutClip.value;
+    if (pick != null && !editsSeveralClips(ui)) {
+      final clip = ui.model.placement(pick.clip.toString())?.clip;
+      if (clip != null && clipHasAuthoredLayer(clip)) {
+        ui.artworkTargets.read(comp, ui.model, pick);
+      }
+      return;
+    }
     for (final p in selectedEffectClips(ui)) {
       if (clipHasAuthoredLayer(p.clip)) {
         ui.artworkTargets.read(comp, ui.model, (layer: p.entry.layer, clip: p.clip.id));
@@ -735,7 +780,24 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     if (!mounted || ui == null || !_editsLayers(ui)) {
       return _priorDeleteClaim?.call() ?? false;
     }
-    return _deletePickedEffects(ui) || (_priorDeleteClaim?.call() ?? false);
+    return _deletePickedEffects(ui) ||
+        _deletePickedLanes(ui) ||
+        (_priorDeleteClaim?.call() ?? false);
+  }
+
+  bool _deletePickedLanes(LumitUiState ui) {
+    if (ui.activePanel != Panel.effectControls) return false;
+    final app = Provider.of<LumitState>(context, listen: false);
+    final picked = ui.selectedProperties.value.where((p) => p.contains('/lane/')).toSet();
+    var deleted = false;
+    asOneUndoStep(app.project, () => deleted = deletePickedLanes(ui, picked));
+    if (!deleted) return false;
+    ui.selectedProperties.value = [
+      for (final path in ui.selectedProperties.value)
+        if (!picked.contains(path)) path
+    ];
+    app.notifyDocumentChanged();
+    return true;
   }
 
   /// Remove every picked effect from the layer this panel is showing.
@@ -853,9 +915,11 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                 from: into[BridgeInputRef.param(node: n.node, port: p.id)],
               ),
     };
-    final effects = layer == null
+    final info = layer == null
         ? null
-        : _boundUi?.model.byId(layer.internallayerId)?.info.effects;
+        : _boundUi?.model.byId(layer.internallayerId, placement: true)?.info;
+    final effects = info == null ? null
+        : [...info.effects, for (final clip in info.clips) ...clip.effects];
     _lensLayer = effects == null ||
             effects.any((fx) => fx.values.any((p) => p.id == 'ignore_camera'))
         ? layer
@@ -1054,9 +1118,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   fit: StackFit.expand,
                   children: [...previous, if (current != null) current],
                 ),
-                child: KeyedSubtree(
-                  key: ValueKey<String>(
-                      onClip ? 'fx-subject-${pick.clip}' : 'fx-subject-layer'),
+                child: RepaintBoundary(
+                  key: ValueKey<bool>(onClip),
                   child: onClip
                       ? _clipBody(context, comp, pick.layer, pick.clip)
                       : _body(context, comp, shown!),
@@ -1229,14 +1292,17 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                 on: comp,
                 spanStart: first,
                 spanFrames: length < 1 ? 1 : length,
-                child: ListView(
-                  key: const ValueKey('fx-overlap-ground'),
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  children: [
-                    _clipEffectCard(
-                        context, ui, comp, layer, clipId, fx, 0, changed,
-                        stack: [fx], hideRows: swept),
-                  ],
+                child: ReadOnlyRows(
+                  locked: entry.info.switches.locked,
+                  child: ListView(
+                    key: const ValueKey('fx-overlap-ground'),
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    children: [
+                      _clipEffectCard(
+                          context, ui, comp, layer, clipId, fx, 0, changed,
+                          stack: [fx], hideRows: swept),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1262,10 +1328,12 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     return ListenableBuilder(
       listenable: ui.model,
       builder: (context, _) {
-        final entry = ui.model.byId(layer.internallayerId, placement: true);
-        final clip = entry?.info.clips.where((c) => c.id == clipId).firstOrNull;
-        if (entry == null || clip == null) return const SizedBox.shrink();
-        final stack = _clipRead.read((entry: entry, clip: clip));
+        final placement = ui.model.placement(clipId.toString());
+        if (placement == null || placement.entry.layer != layer) {
+          return const SizedBox.shrink();
+        }
+        final (:entry, :clip) = placement;
+        final stack = _clipRead.read(placement);
         final applied = stack.where((fx) => !fx.transformCrop && clip.isAppliedEffect(fx.id)).toList();
         final first = clip.startFrame.toInt();
         final length = clip.endFrame.toInt() - first;
@@ -1299,7 +1367,9 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                 ],
                 changed);
 
-        return Column(
+        return ReadOnlyRows(
+          locked: entry.info.switches.locked,
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _Header(
@@ -1309,7 +1379,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
               onMenu: stackMenu,
             ),
             if (entry.info.kind != BridgeLayerKind.audio)
-              _ClipBlendRow(
+              lockedRow(entry.info.switches.locked, _ClipBlendRow(
                 blend: clip.blend,
                 onChanged: (index) {
                   try {
@@ -1318,12 +1388,13 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   }
                   changed();
                 },
-              ),
+              )),
             Expanded(
               // The keyframe strip spans the clip, and the keys cross on the
               // comp's clock, so its lanes need no offset.
               child: FxKeyStripHost(
                 on: comp,
+                of: target,
                 spanStart: span.$1,
                 spanFrames: span.$2,
                 child: ProjectGraphDrop(target: target,
@@ -1342,10 +1413,9 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   child: GestureDetector(
                     behavior: HitTestBehavior.translucent,
                     onSecondaryTapUp: (d) => stackMenu(d.globalPosition),
-                    child: ListView(
+                    child: ClipPropertyList(
                       key: const ValueKey('fx-clip-ground'),
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      children: [
+                      before: [
                         if (copyCard != null) copyCard,
                         if (clip.reactions.isNotEmpty && _filter.needle.isEmpty)
                           ReactionsBox(
@@ -1359,21 +1429,25 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                         if (entry.info.kind == BridgeLayerKind.audio)
                           AudioControls(comp: comp, entry: entry, clip: clip,
                               filter: _filter.needle, onChanged: changed),
-                        if ((clip.placementTransform != null || clip.artworkLabel != null) && copy == null)
-                          ClipArtworkControls(
-                            key: ValueKey(('clip-artwork', clipId)),
-                            comp: comp,
-                            row: entry,
-                            clip: clip,
-                            onChanged: changed,
-                            effectFilter: _filter.needle,
-                          ),
+                      ],
+                      properties: copy == null && (clip.placementTransform != null ||
+                              clip.artworkLabel != null)
+                          ? ClipArtworkControls(
+                              comp: comp,
+                              row: entry,
+                              clip: clip,
+                              onChanged: changed,
+                              effectFilter: _filter.needle,
+                            )
+                          : null,
+                      after: [
                         if (applied.isEmpty) _EmptyStack(onAdd: addToClip)
                         else ...[
                           _groupHeading(context, 'clip-effects', l10n.clipEffectsHeading),
                           if (_isOpen('clip-effects'))
                             for (var i = 0; i < stack.length; i++)
-                              if (!stack[i].transformCrop && clip.isAppliedEffect(stack[i].id))
+                              if (!stack[i].transformCrop && stack[i].partOf == null &&
+                                  clip.isAppliedEffect(stack[i].id))
                               _clipEffectCard(context, ui, comp, layer, clipId, stack[i], i,
                                   changed, stack: stack),
                         ],
@@ -1385,7 +1459,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
               ),
             ),
           ],
-        );
+        ));
       },
     );
   }
@@ -1530,6 +1604,13 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     );
   }
 
+  VoidCallback? _interfaceOf(BuildContext context, LumitUiState ui,
+          BridgeEffectInstanceInfo fx) =>
+      ui.extensions.carrying(fx.name)?.$2.interface_ ?? false
+          ? () => showLfxInterface(context,
+              matchName: fx.name, title: effectLabelOf(fx.name))
+          : null;
+
   /// One clip effect's card: the layer card with the clip as the list its
   /// commands read. Like a group header's, it takes no part in the effect
   /// selection, and its heading only twirls.
@@ -1545,8 +1626,18 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     required List<BridgeEffectInstanceInfo> stack,
     Set<String> hideRows = const {},
   }) {
+    final systems = _systemsIn(fx, stack);
+    final system = _systemShown(systems);
+    final worn = layer.forGraph(clip);
+    void openShader() => ui.enterShaderGraph(worn, fx.id,
+        effectName: fx.customName ?? effectLabelOf(fx.name));
     return _EffectSection(
       key: ValueKey<String>('fx-card-clip-$index'),
+      system: system,
+      systemList: _systemList(ui, worn, systems,
+          order: () => [for (final e in stack) e.id], onChanged: changed),
+      onDesign:
+          system == null ? null : () => _openDesigner(worn, fx.id, system.id),
       hideRows: hideRows,
       info: fx,
       graphName: _graphNameOf(context, fx),
@@ -1555,7 +1646,15 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       onToggle: () => _toggleEffect(fx.id, ui.selectedEffects.value),
       onFoldAll: (open) =>
           _foldAll(stack, open),
-      driven: const {},
+      driven: _driven,
+      points: _points,
+      cameraRows: _cameraRows,
+      trackCorrected: ui.model.byId(layer.internallayerId)?.info.trackCorrected ?? false,
+      vectorReason: fx.name == 'clone_deformer'
+          ? cloneVectorReason(stack, stack.indexOf(fx), ui.model.layers)
+          : null,
+      onOpenInterface: _interfaceOf(context, ui, fx),
+      onOpenShaderGraph: fx.name == 'custom_shader' ? openShader : null,
       stagedValue: _effects.stagedValue,
       onStackChanged: changed,
       onCancelLive: fx.audio ? () => setState(_effects.clear) : null,
@@ -1591,6 +1690,10 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         if (ui.cutOverlap.value != null) return;
         ui.pickEffect(layer, fx.id, clip: clip,
             order: [for (final e in stack) e.id]);
+        if (fx.name == 'custom_shader' &&
+            _headingTaps.putIfAbsent(fx.id, DoubleTap.new).tap()) {
+          openShader();
+        }
       },
       layer: layer,
       allLayers: ui.model.layers,
@@ -1757,6 +1860,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       graphName: _graphNameOf(context, fx),
       group: group.id,
       open: _isOpen('fx-${fx.id}'),
+      onOpenInterface: _interfaceOf(context, ui, fx),
       onToggle: () => _toggleEffect(fx.id, ui.selectedEffects.value),
       onFoldAll: (open) => _foldAll(group.effects, open),
       driven: const {},
@@ -1872,7 +1976,9 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         onAdd: addToLayer,
         layer: layer);
 
-    return Column(
+    return ReadOnlyRows(
+      locked: info.switches.locked,
+      child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SameCard(
@@ -2112,7 +2218,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
           ),
         ),
       ],
-    );
+    ));
   }
 
   Widget _boxedCard(
@@ -2364,13 +2470,10 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     }
     final interface =
         !fixed && (ui.extensions.carrying(fx.name)?.$2.interface_ ?? false);
-    final systems = fixed || material || fx.name != 'particulate'
+    final systems = fixed || material
         ? const <BridgeEffectInstanceInfo>[]
-        : [fx, ...info.effects.where((e) => e.partOf == fx.id)];
-    final system = systems
-            .where((e) => e.id == _systemOf[fx.id])
-            .firstOrNull ??
-        systems.firstOrNull;
+        : _systemsIn(fx, info.effects);
+    final system = _systemShown(systems);
     return SameCard(
       effect: fx.id,
       key: ValueKey<String>(
@@ -2439,28 +2542,20 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       ],
       card: () => _EffectSection(
         info: fx,
-        system: systems.isEmpty ? null : system,
-        systemList: systems.isEmpty
+        system: system,
+        systemList: _systemList(ui, layer, systems,
+            order: () => [
+                  for (final e in ui.model
+                          .byId(layer.internallayerId)
+                          ?.info
+                          .effects ??
+                      info.effects)
+                    e.id,
+                ],
+            onChanged: ui.model.refresh),
+        onDesign: system == null
             ? null
-            : ParticulateSystems(
-                key: ValueKey<String>('fx-systems-${fx.id}'),
-                systems: systems,
-                selected: system!.id,
-                layer: layer,
-                atFrame: () => ui.playheadFrame.value,
-                onSelect: (id) {
-                  setState(() => _systemOf[fx.id] = id);
-                  final stack =
-                      ui.model.byId(layer.internallayerId)?.info.effects ??
-                          info.effects;
-                  ui.pickEffect(layer, id, order: [for (final e in stack) e.id]);
-                },
-                onChanged: ui.model.refresh,
-                onDesign: (id) => _openDesigner(layer, fx.id, id),
-              ),
-        onDesign: systems.isEmpty
-            ? null
-            : () => _openDesigner(layer, fx.id, system!.id),
+            : () => _openDesigner(layer, fx.id, system.id),
         vectorReason: vectorReason,
         graphName: graphName,
         style: style,
@@ -2534,10 +2629,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                 effectName: fx.customName ?? effectLabelOf(fx.name));
           }
         },
-        onOpenInterface: interface
-            ? () => showLfxInterface(context,
-                matchName: fx.name, title: effectLabelOf(fx.name))
-            : null,
+        onOpenInterface: interface ? _interfaceOf(context, ui, fx) : null,
         onOpenShaderGraph: fx.name == 'custom_shader' && !style
             ? () => ui.enterShaderGraph(layer, fx.id,
                 effectName: fx.customName ?? effectLabelOf(fx.name))
@@ -3041,7 +3133,8 @@ class _AddEffectMenuState extends State<_AddEffectMenu> {
           ..._addEffectRows(widget.close, widget.onAdd, _groups)
         else if (_found.isEmpty)
           Padding(
-            padding: const EdgeInsets.fromLTRB(10, 2, 10, 6),
+            padding: const EdgeInsets.fromLTRB(
+                menuRowInset, 2, menuRowInset, 6),
             child: Text(l10n.noMatches,
                 style: t.small.copyWith(color: t.textMuted)),
           )
@@ -3425,6 +3518,14 @@ class _EffectSection extends StatelessWidget {
 
   String get _compositingPath => 'fx-compositing-${info.id}';
 
+  bool _onModelLayer(BuildContext context) =>
+      Provider.of<LumitUiState>(context, listen: false)
+          .model
+          .byId(layer.internallayerId)
+          ?.info
+          .kind ==
+      BridgeLayerKind.model;
+
   void _resetMaterialRow(String param) {
     for (final instance in _instances()) {
       if (instance.id() != info.id) continue;
@@ -3688,7 +3789,10 @@ class _EffectSection extends StatelessWidget {
                 input.value.label, input.value.from),
         if (drawsRows)
           ...(systemList == null
-              ? _paramRows(named, base, id, values)
+              ? _paramRows(named, base, id, values,
+                  onEditTexture: material && _onModelLayer(context)
+                      ? () => _commands.editTexture(context)
+                      : null)
               : _systemRows(named, base, id, values)),
       ],
     );
@@ -3719,6 +3823,7 @@ class _EffectSection extends StatelessWidget {
   Widget _pointsRow(BuildContext context, String port, String label,
       BridgeOutputRef? from) {
     final t = ThemeScope.of(context).theme;
+    final layer = clip == null ? this.layer : this.layer.forGraph(clip);
     final node = BridgeNodeRef.effect(info.id);
     final to = BridgeInputRef.param(node: node, port: port);
     return fxTwoColumnRow(
@@ -3822,7 +3927,8 @@ class _EffectSection extends StatelessWidget {
   /// - two adjacent Float params `foo_x`, `foo_y` fold into one point row
   ///   (with the position dropper for the declared %-of-frame pairs).
   List<Widget> _paramRows(ShareRows? named, String base, UuidValue id,
-      Map<String, BridgeEffectValue> values, {Set<String> hide = const {}}) {
+      Map<String, BridgeEffectValue> values,
+      {Set<String> hide = const {}, VoidCallback? onEditTexture}) {
     Widget marked(String param, String? other, Widget row) => named == null
         ? row
         : named.row('$base/$param', row,
@@ -3973,6 +4079,8 @@ class _EffectSection extends StatelessWidget {
         onAction: onAction,
         driven: driven['$id/${param.id}'],
         onReset: material ? () => _resetMaterialRow(param.id) : null,
+        onEditTexture:
+            param.id == 'base_colour_layer' ? onEditTexture : null,
         rowPath: base.isEmpty ? _rowPathBase(id) == null ? null : '${_rowPathBase(id)}/${param.id}' : '$base/${param.id}',
       ));
     }
@@ -4318,7 +4426,7 @@ List<Widget> effectRowsFor({
       pressed: 0,
     )._paramRows(null, '', info.id, values, hide: hide);
 
-class _ParamGroupSection extends StatelessWidget {
+class _ParamGroupSection extends StatelessWidget implements FoldsItsOwnRows {
   final String label;
   final bool open;
   final VoidCallback onToggle;
@@ -4340,7 +4448,10 @@ class _ParamGroupSection extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) {
+    final locked = ReadOnlyRows.of(context);
+    final onReset = locked ? null : this.onReset;
+    return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // The shared header row, so a group's twirl sits in the stopwatch
@@ -4381,11 +4492,12 @@ class _ParamGroupSection extends StatelessWidget {
             open: open,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: rows,
+              children: [for (final row in rows) lockedRow(locked, row)],
             ),
           ),
         ],
       );
+  }
 }
 
 class _SwapPair extends StatefulWidget {
@@ -4529,9 +4641,11 @@ class TransformCard extends StatelessWidget {
     required this.onChanged,
     required this.open,
     required this.onToggle,
+    this.ownColour = true,
     this.filter = '',
   });
 
+  final bool ownColour;
   final String filter;
 
   @override
@@ -4562,6 +4676,7 @@ class TransformCard extends StatelessWidget {
       onSeek: onSeek,
       onChanged: onChanged,
       twoColumn: true,
+      ownColour: ownColour,
       filter: needle,
     ).rows(context);
     final crop = artwork == null && const {

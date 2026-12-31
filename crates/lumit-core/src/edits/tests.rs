@@ -464,6 +464,48 @@ fn text_packed_without_its_attributes_keeps_the_path_it_runs_along() {
 }
 
 #[test]
+fn a_packed_title_lets_go_of_the_sound_it_ducked_behind() {
+    let mut doc = Document::new();
+    let id = add_comp(&mut doc, CompSettings::default());
+    let voice = spanned("voice", 0, 4);
+    let words = lumit_core::model::TextDocument {
+        text: "m".into(),
+        expression: None,
+        keys: None,
+        number: None,
+        size: 12.0,
+        fill: LinearColour([1.0; 4]),
+        path: None,
+        path_offset: Property::zero(),
+        animators: Vec::new(),
+        style: Default::default(),
+        paragraph: Default::default(),
+        captions: None,
+        extra: serde_json::Map::new(),
+    };
+    let mut title = layer("title", LayerKind::Text { document: words });
+    title.duck = Some(lumit_core::mixer::Duck::behind(voice.id));
+    let asked = Precompose {
+        layers: &[title.id],
+        name: String::new(),
+        leave_attributes: false,
+        adjust_duration: false,
+        group: None,
+        keep_group: true,
+        source_length: &no_length,
+        source_size: &|_| None,
+    };
+    doc.comp_mut(id).unwrap().layers = vec![title.clone(), voice];
+    let (ops, pre) = precompose_ops(&doc, comp(&doc, id), asked).unwrap();
+    run(&mut doc, &ops);
+    let placed = comp(&doc, id).layers.iter().find(|l| l.id == pre).unwrap();
+    let LayerKind::Precomp { comp: inner } = placed.kind else {
+        panic!("a Precomp layer");
+    };
+    assert!(comp(&doc, inner).layers[0].duck.is_none());
+}
+
+#[test]
 fn a_text_layers_target_follows_it_across_the_cut() {
     use lumit_core::text::{selector::SelectorKind, TextAnimator};
     let mut doc = Document::new();
@@ -938,6 +980,107 @@ fn precompose_keeps_the_layers_effects_point_at() {
     );
     assert_eq!(on_the_left(left.id).duck.unwrap().behind, id);
     assert_eq!(pre.audio_routes.output, Some(bus.id));
+}
+
+#[test]
+fn precompose_keeps_what_a_clips_effects_read() {
+    let mut doc = Document::new();
+    let c = add_comp(&mut doc, CompSettings::default());
+    let reading = |name: &str, id: Uuid| {
+        let mut inst = lumit_core::fx::builtins::instantiate("set_matte").unwrap();
+        let matte = inst.params.iter_mut().find(|p| p.id == "matte");
+        matte.unwrap().value = EffectValue::Layer(Some(id));
+        let mut clip = lumit_core::sequence::Clip::new(
+            lumit_core::sequence::ClipSource::Footage(Uuid::now_v7()),
+            Rational::ZERO,
+            rat(4, 1),
+            Rational::ZERO,
+            rat(4, 1),
+        );
+        clip.effects = vec![inst];
+        let mut layer = spanned(name, 2, 6);
+        layer.start_offset = CompTime(rat(1, 1));
+        layer.kind = LayerKind::Sequence {
+            clips: vec![clip].into(),
+        };
+        layer
+    };
+    let read_by = |layer: &Layer| match &layer.kind {
+        LayerKind::Sequence { clips } => clips[0].effects[0].layer_ref("matte").unwrap(),
+        _ => panic!("a Sequence layer"),
+    };
+    let depth = spanned("depth", 0, 9);
+    let video = reading("video", depth.id);
+    let LayerKind::Sequence { clips } = &video.kind else {
+        panic!("a Sequence layer");
+    };
+    let over = reading("over", clips[0].id);
+    doc.comp_mut(c).unwrap().layers = vec![over.clone(), video.clone(), depth.clone()];
+
+    for leave_attributes in [false, true] {
+        let mut doc = doc.clone();
+        let (ops, id) = precompose_ops(
+            &doc,
+            comp(&doc, c),
+            Precompose {
+                layers: &[video.id],
+                name: "Packed".into(),
+                leave_attributes,
+                adjust_duration: false,
+                group: None,
+                keep_group: true,
+                source_length: &no_length,
+                source_size: &|_| None,
+            },
+        )
+        .unwrap();
+        run(&mut doc, &ops);
+        let outer = comp(&doc, c);
+        let pre = outer.layers.iter().find(|l| l.id == id).unwrap();
+        let LayerKind::Precomp { comp: inner } = pre.kind else {
+            panic!("a Precomp layer");
+        };
+        let inner = comp(&doc, inner);
+        let packed = inner.layers.iter().find(|l| l.name == "video").unwrap();
+        let copy = (inner.layers.iter()).find(|l| l.id == read_by(packed));
+        let begins = i64::from(leave_attributes);
+        let copy = copy.expect("a copy of what the clip reads");
+        assert_eq!(
+            (copy.name.as_str(), copy.in_point.0),
+            ("depth", rat(-begins, 1))
+        );
+        let over = outer.layers.iter().find(|l| l.id == over.id).unwrap();
+        let read = outer.layers.iter().find(|l| match &l.kind {
+            LayerKind::Sequence { clips } => clips[0].id == read_by(over),
+            _ => l.id == read_by(over),
+        });
+        assert_eq!(read.map(|l| l.id == id), Some(leave_attributes));
+    }
+}
+
+#[test]
+fn precompose_leaving_attributes_keeps_the_layers_that_follow_it() {
+    let mut doc = Document::new();
+    let c = add_comp(&mut doc, CompSettings::default());
+    let rig = spanned("rig", 0, 4);
+    let mut child = spanned("child", 0, 4);
+    child.parent = Some(rig.id);
+    child.duck = Some(lumit_core::mixer::Duck::behind(rig.id));
+    doc.comp_mut(c).unwrap().layers = vec![rig.clone(), child.clone()];
+    let asked = Precompose {
+        layers: &[rig.id],
+        name: "Packed".into(),
+        leave_attributes: true,
+        adjust_duration: false,
+        group: None,
+        keep_group: true,
+        source_length: &no_length,
+        source_size: &|_| None,
+    };
+    let (ops, _) = precompose_ops(&doc, comp(&doc, c), asked).unwrap();
+    run(&mut doc, &ops);
+    let after = comp(&doc, c).layers.iter().find(|l| l.id == child.id);
+    assert_eq!(after, Some(&child));
 }
 
 #[test]

@@ -1,8 +1,10 @@
 use super::Realiser;
-use crate::draw::{CompLayerDraw, DofInputDraw, DrawSource, LayerInputDraw};
+use crate::draw::{CompLayerDraw, DofInputDraw, DrawSource, LayerInputDraw, NestedInputDraw};
 use crate::fxops::LayerInput;
 
 pub(super) const CLEARED: u128 = 0;
+
+type Lie = ((f32, f32), Option<[f64; 4]>);
 
 fn done(h: blake3::Hasher) -> u128 {
     let mut k = [0u8; 16];
@@ -74,6 +76,7 @@ impl Realiser<'_> {
         let seed = seed?;
         let mut h = blake3::Hasher::new();
         h.update(b"below/1/");
+        h.update(&[u8::from(lumit_gpu::same_read::asked())]);
         h.update(&seed.to_le_bytes());
         h.update(format!("{camera:?}").as_bytes());
         h.update(&width.to_le_bytes());
@@ -150,6 +153,8 @@ impl Realiser<'_> {
             u8::from(l.three_d),
             u8::from(l.ends_run),
             u8::from(l.display_blend),
+            u8::from(l.reads.source),
+            u8::from(l.reads.placed),
         ]);
         h.update(format!("{:?}|{:?}", l.blend, l.pre).as_bytes());
     }
@@ -251,30 +256,49 @@ impl Realiser<'_> {
         .flatten()
     }
 
-    fn moment_name(&self, d: &DofInputDraw, (w, h): (u32, u32), of: (f32, f32)) -> Option<u128> {
-        let plain = d.resident.is_none()
+    fn nameable(&self, d: &DofInputDraw) -> bool {
+        d.resident.is_none()
             && d.graph_fx.is_empty()
             && d.roto_mattes.iter().all(Option::is_none)
             && d.planes.iter().all(Option::is_none)
-            && d.flare_lens_files.iter().all(Option::is_none);
-        if !plain || !self.keeps_composites() {
+            && d.flare_lens_files.iter().all(Option::is_none)
+            && self.keeps_composites()
+    }
+
+    fn nested_name(&self, n: &NestedInputDraw, ground: Option<[f64; 4]>) -> Option<u128> {
+        if n.read.is_some() || !n.paint.is_empty() || n.mask_cov.is_some() {
+            return None;
+        }
+        let size = (n.width, n.height);
+        let ground = ground.unwrap_or(n.background);
+        let below = || self.composite_name(n.camera, size, ground, &n.draws);
+        let named = |key| crate::fxops::nested_texture_key(key, self.render_scale, self.samples);
+        n.key.map(named).or_else(below)
+    }
+
+    fn moment_name(&self, d: &DofInputDraw, size: (u32, u32), lie: Lie) -> Option<u128> {
+        if !self.nameable(d) {
             return None;
         }
         let source = if let Some(n) = &d.nested {
-            if n.read.is_some() || !n.paint.is_empty() || n.mask_cov.is_some() {
-                return None;
-            }
-            let size = (n.width, n.height);
-            let below = || self.composite_name(n.camera, size, n.background, &n.draws);
-            let named =
-                |key| crate::fxops::nested_texture_key(key, self.render_scale, self.samples);
-            n.key.map(named).or_else(below)?
+            self.nested_name(n, lie.1)?
         } else {
             let size = d.rgba.dimensions((d.tex_w, d.tex_h));
             let stacked = !d.fx.is_empty();
             let picture = self.kept_input(&d.rgba, size, d.format, &d.colour_space, stacked);
             self.kept_name(&picture)?
         };
+        self.name_from(source, d, size, lie.0)
+    }
+
+    fn name_from(
+        &self,
+        source: u128,
+        d: &DofInputDraw,
+        (w, h): (u32, u32),
+        of: (f32, f32),
+    ) -> Option<u128> {
+        let (inputs, mattes) = (named_inputs(&d.dof_inputs)?, named_inputs(&d.mattes)?);
         let made = if d.fx.is_empty() {
             source
         } else {
@@ -286,9 +310,9 @@ impl Realiser<'_> {
                 &d.fx,
                 false,
                 &self.load_tables(&d.colour_tables),
+                &inputs,
                 &[],
-                &[],
-                &[],
+                &mattes,
                 &d.mask_paths,
                 &d.points_schedules,
                 &crate::fxops::Side::NONE,
@@ -300,20 +324,78 @@ impl Realiser<'_> {
         let sizes = [w, h, d.tex_w, d.tex_h].map(u32::to_le_bytes).concat();
         let place = d.place.as_ref().map(|p| (p.placed, p.ground, p.part));
         let lie = format!("{:?}", (place, d.natural, d.room(), of));
-        let working = format!("{:?}", self.ctx.working());
+        let working = format!("{:?}{}", self.ctx.working(), lumit_gpu::same_read::asked());
         let made = crate::cache::folded(b"moment/", made, &sizes);
         let made = crate::cache::folded(b"place/", made, lie.as_bytes());
         Some(crate::cache::folded(b"working/", made, working.as_bytes()))
+    }
+
+    pub(crate) fn film_cell(
+        &self,
+        slot: &LayerInputDraw,
+        ([w, h], [wide, tall]): ([u32; 2], [f32; 2]),
+        (size, crop): ([u32; 2], [f32; 2]),
+    ) -> Option<wgpu::Texture> {
+        let LayerInputDraw::Layer(d) = slot else {
+            return None;
+        };
+        let of = (wide, tall);
+        let make = || {
+            let slot = std::slice::from_ref(slot);
+            let LayerInput::Several(mut made) = self.several(slot, w, h, of, None) else {
+                return None;
+            };
+            let (picture, spare) = match made.pop()?.0 {
+                LayerInput::Texture(t) => (t, true),
+                LayerInput::Named(t, _) => (t, false),
+                _ => return None,
+            };
+            let cell = self.fx.film_cell(&self.ctx, &picture, size, crop);
+            if spare {
+                self.ctx.recycle(picture);
+            }
+            Some(cell)
+        };
+        let source = match &d.nested {
+            _ if !self.nameable(d) => None,
+            Some(n) => self.nested_name(n, None),
+            None => Some(CLEARED),
+        };
+        let Some(name) = source.and_then(|source| self.name_from(source, d, (w, h), of)) else {
+            return make();
+        };
+        let laid = [size, crop.map(f32::to_bits)].concat();
+        let laid: Vec<u8> = laid.into_iter().flat_map(u32::to_le_bytes).collect();
+        let name = crate::cache::folded(b"film/", name, &laid);
+        let read = (
+            size[0],
+            size[1],
+            d.format,
+            d.colour_space.clone(),
+            false,
+            false,
+            Some(name),
+        );
+        let known = (&d.rgba, d.nested.as_ref().map(|_| name));
+        if let Some(held) = self.held_picture(known, &read) {
+            return Some(held);
+        }
+        let marks = self.nested_marks();
+        let cell = make()?;
+        if !crate::cancel::requested() && self.nested_marks() == marks {
+            self.keep_shrunk(known, read, &cell);
+        }
+        Some(cell)
     }
 
     pub(super) fn kept_moment(
         &self,
         d: &DofInputDraw,
         size: (u32, u32),
-        of: (f32, f32),
+        lie: Lie,
         make: impl FnOnce() -> LayerInput,
     ) -> LayerInput {
-        let named = (!self.timing()).then(|| self.moment_name(d, size, of));
+        let named = (!self.timing()).then(|| self.moment_name(d, size, lie));
         let Some(name) = named.flatten() else {
             return make();
         };
@@ -400,6 +482,7 @@ impl Realiser<'_> {
             return held;
         }
         let marks = self.nested_marks();
+        let _afresh = key.map(|_| lumit_gpu::same_read::start_afresh());
         let made = self.realise_moment(camera, (width, height), background, draws);
         if let Some(key) =
             key.filter(|_| !crate::cancel::requested() && self.nested_marks() == marks)
@@ -440,7 +523,7 @@ impl Realiser<'_> {
             return make();
         };
         if let Some(held) = (!self.timing())
-            .then(|| self.fx_cache.borrow_mut().kept(key))
+            .then(|| self.fx_cache.borrow_mut().held(&key))
             .flatten()
         {
             return held;

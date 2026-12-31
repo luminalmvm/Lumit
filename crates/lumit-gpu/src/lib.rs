@@ -28,6 +28,8 @@ pub struct GpuContext {
     pub queue: wgpu::Queue,
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
     pub video_queues: Option<desktop_vulkan::VideoQueues>,
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    adapter: Option<wgpu::Adapter>,
     /// True when the adapter is a CPU rasteriser (Mesa's lavapipe in CI, WARP
     /// on Windows) rather than real hardware. Only tests read it, and only to
     /// choose how strict a *bit-exactness* claim may be: two mathematically
@@ -642,6 +644,7 @@ type DeferredRenderPipeline = OnFirstUse<wgpu::RenderPipeline>;
 /// on its first draw at this working format.
 struct LinearisePair {
     plain: DeferredRenderPipeline,
+    table: DeferredRenderPipeline,
     decode: DeferredRenderPipeline,
     ocio: DeferredRenderPipeline,
 }
@@ -953,11 +956,13 @@ mod pace;
 mod pacing;
 pub mod pipeline_cache;
 pub mod readback;
+pub mod same_read;
 pub mod scope;
 #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
 pub mod shared_linux;
 #[cfg(all(target_os = "macos", feature = "shared-texture-macos"))]
 pub mod shared_metal;
+pub mod stop;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod test_support;
 #[cfg(target_os = "macos")]

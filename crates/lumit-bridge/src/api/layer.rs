@@ -1165,6 +1165,7 @@ pub struct BridgeLayerInfo {
     pub caption_row: bool,
     #[frb(default = "const []")]
     pub reactions: Vec<reactions::BridgeReacting>,
+    pub linked_colours: Vec<crate::api::palettes::BridgeColourSpot>,
     pub has_timeline_span: bool,
     pub name: String,
     pub kind: BridgeLayerKind,
@@ -1565,6 +1566,7 @@ pub struct BridgeTransform {
     /// Orientation, Anchor Z and Scale Z, on a 3D layer, a camera or a light;
     /// `None` on a 2D layer, which has none of them.
     pub depth: Option<BridgeDepthChannels>,
+    pub own_colour: Option<BridgeOwnColour>,
 }
 
 /// After Effects' Orientation, three angles keyed as one turn, and the z of
@@ -1580,6 +1582,14 @@ pub struct BridgeDepthChannels {
     /// X, Y and Z Rotation turn in After Effects' `Rx · Ry · Rz`, as an
     /// imported layer's do, rather than Lumit's `Ry · Rx · Rz`.
     pub after_effects_order: bool,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeOwnColour {
+    pub r: BridgeScalar,
+    pub g: BridgeScalar,
+    pub b: BridgeScalar,
 }
 
 /// A layer's Material options, percentages as After Effects shows them.
@@ -1939,6 +1949,9 @@ pub enum BridgeTransformProp {
     GrazingColourR,
     GrazingColourG,
     GrazingColourB,
+    OwnColourR,
+    OwnColourG,
+    OwnColourB,
 }
 
 /// Which two-axis transform property an axis-mode edit names
@@ -2107,6 +2120,9 @@ impl BridgeTransformProp {
             BridgeTransformProp::GrazingColourR => P::GrazingColourR,
             BridgeTransformProp::GrazingColourG => P::GrazingColourG,
             BridgeTransformProp::GrazingColourB => P::GrazingColourB,
+            BridgeTransformProp::OwnColourR => P::OwnColourR,
+            BridgeTransformProp::OwnColourG => P::OwnColourG,
+            BridgeTransformProp::OwnColourB => P::OwnColourB,
         }
     }
 }
@@ -2139,14 +2155,19 @@ impl BridgeTransform {
             light: None,
             material: None,
             depth: None,
+            own_colour: None,
         }
     }
 
     /// A layer's transform with its camera channels, when it has any.
     #[frb(ignore)]
-    pub(crate) fn read_layer(layer: &lumit_core::model::Layer) -> BridgeTransform {
+    pub(crate) fn read_layer(
+        doc: &lumit_core::model::Document,
+        layer: &lumit_core::model::Layer,
+    ) -> BridgeTransform {
         let offset = layer.start_offset.0;
         let mut out = Self::read_at(&layer.transform, offset);
+        out.own_colour = crate::api::layer_solid::own_colour_of(doc, layer);
         if let lumit_core::model::LayerKind::Camera { zoom, options, .. } = &layer.kind {
             out.camera = Some(BridgeCameraChannels {
                 poi_x: BridgeScalar::read_at(&options.point_of_interest[0], offset),
@@ -2201,7 +2222,7 @@ impl BridgeTransform {
                 after_effects_order: tr.after_effects_order,
             });
         }
-        if layer.switches.three_d && layer.can_adjust() {
+        if crate::api::scene_layers::has_material(layer) {
             let m = &layer.transform.material;
             let read = |p: &lumit_core::anim::Property| BridgeScalar::read_at(p, offset);
             out.material = Some(BridgeMaterialChannels {
@@ -2371,6 +2392,11 @@ impl BridgeTransform {
                 from.put(to, from.animation_at(offset)?, offset);
             }
         }
+        if let Some(own) = &self.own_colour {
+            for (to, from) in target.own_colour.iter_mut().zip([&own.r, &own.g, &own.b]) {
+                from.put(to, from.animation_at(offset)?, offset);
+            }
+        }
         if let Some(m) = &self.material {
             let to = &mut target.material;
             let [red, green, blue] = &mut to.grazing_colour;
@@ -2518,7 +2544,7 @@ impl LayerReference {
     }
 
     #[frb(ignore)]
-    fn leaving_document(&self) -> Result<Arc<lumit_core::model::Document>, BridgeError> {
+    pub(crate) fn leaving_document(&self) -> Result<Arc<lumit_core::model::Document>, BridgeError> {
         let doc = self.document()?;
         // Only a packed project that was opened here holds such a path.
         if doc.packed.values().all(|entry| entry.original.is_none()) {
@@ -3212,11 +3238,14 @@ impl LayerReference {
         // A row left with no clips goes, rather than staying as a silent bar
         // with nothing on it to take hold of.
         let emptied = clips.is_empty();
+        let links = || lumit_core::edits::layers::let_go(&comp, &[self.layer_id].into());
         let mut ops = if emptied {
-            vec![lumit_core::ops::Op::RemoveLayer {
+            let mut ops = links();
+            ops.push(lumit_core::ops::Op::RemoveLayer {
                 comp: self.comp_id,
                 layer: self.layer_id,
-            }]
+            });
+            ops
         } else {
             self.clip_ops(clips, layer.start_offset)?
         };
@@ -3262,8 +3291,11 @@ impl LayerReference {
                 // Directly below the row it came off, where the eye looks,
                 // or in its place when that row has gone.
                 if emptied {
-                    ops = GroupOrder::replace(&comp, self.layer_id, row)
-                        .map_err(BridgeError::OpError)?;
+                    ops = links();
+                    ops.extend(
+                        GroupOrder::replace(&comp, self.layer_id, row)
+                            .map_err(BridgeError::OpError)?,
+                    );
                 } else {
                     let below = GroupOrder::add_below(&comp, self.layer_id, row);
                     ops.push(below.map_err(BridgeError::OpError)?);
@@ -3438,28 +3470,23 @@ impl LayerReference {
         #[cfg(feature = "media")]
         {
             let project = self.project()?;
-            // **Everything under the read lock, then let it go.** Decoding a
-            // video frame is slow enough that holding the project across it
-            // stalls every other reader, and the render worker is one of them
-            // (docs/14 §3). The lock comes back only to store the result.
-            let (src, at, cached) = {
+            let (doc, path) = crate::api::state::lookup::snapshot(&project)?;
+            let Some(lumit_core::model::ProjectItem::Footage(f)) = doc.item(item) else {
+                return Ok(None);
+            };
+            let Some(src) = crate::api::footage::FootageReference::source_at(path.as_deref(), f)
+            else {
+                return Ok(None);
+            };
+            // The media's own rate turns its seconds into its frames.
+            let fps = crate::probe::ensure_probed(&src)
+                .and_then(|i| i.video.as_ref().map(|v| v.fps()))
+                .filter(|fps| *fps > 0.0)
+                .unwrap_or(1.0);
+            let at = (opens_at * fps).round() as i64;
+            let cached = {
                 let proj = project.read().map_err(|_| BridgeError::ReadFailed)?;
-                let doc = proj.store.snapshot();
-                let Some(lumit_core::model::ProjectItem::Footage(f)) = doc.item(item) else {
-                    return Ok(None);
-                };
-                let Some(src) = crate::api::footage::FootageReference::resolve_source(&proj, f)
-                else {
-                    return Ok(None);
-                };
-                // The media's own rate turns its seconds into its frames.
-                let fps = crate::probe::ensure_probed(&src)
-                    .and_then(|i| i.video.as_ref().map(|v| v.fps()))
-                    .filter(|fps| *fps > 0.0)
-                    .unwrap_or(1.0);
-                let at = (opens_at * fps).round() as i64;
-                let cached = crate::media::thumb_cached(&proj.media, item, &src, max_edge, at);
-                (src, at, cached)
+                crate::media::thumb_cached(&proj.media, item, &src, max_edge, at)
             };
 
             let thumb = match cached {
@@ -4126,6 +4153,7 @@ impl LayerReference {
         if let Some(edit) = &self.edit {
             return edit.stage(self.project_id, None, op, true);
         }
+        let op = crate::freed::over(self.project_id, &self.document()?, op)?;
         let proj = self.project()?;
         let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
         proj.store.commit(op).map_err(BridgeError::OpError)?;
@@ -4136,7 +4164,7 @@ impl LayerReference {
     #[frb(sync)]
     pub fn get_transform(&self) -> Result<BridgeTransform, BridgeError> {
         let layer = self.item()?;
-        Ok(BridgeTransform::read_layer(&layer))
+        Ok(BridgeTransform::read_layer(&*self.document()?, &layer))
     }
 
     /// This layer's **motion path** (docs/07 §2.4), or `None` while its
@@ -4761,7 +4789,9 @@ impl LayerReference {
         // Confirm the layer is there before committing, so a stale reference is
         // a calm error rather than a failed op — and its offset is what carries
         // the keys back onto its own clock.
-        let mut ops = self.transform_ops(&self.item()?, prop, &value)?;
+        let layer = self.item()?;
+        let mut ops = self.transform_ops(&layer, prop, &value)?;
+        ops.extend(self.own_colour_ops(&layer, &[(prop, value)])?);
         // An expression's note rides with it as a second op, and the two are
         // one step.
         let op = match ops.len() {
@@ -4870,6 +4900,17 @@ impl LayerReference {
         edit: impl FnOnce(&mut Vec<EffectInstance>) -> Result<(), BridgeError>,
     ) -> Result<(), BridgeError> {
         self.with_instances(InstanceHome::Effects, edit)
+    }
+
+    #[frb(ignore)]
+    pub(crate) fn with_stack_of(
+        &self,
+        effect: Uuid,
+        edit: impl FnOnce(&mut Vec<EffectInstance>) -> Result<(), BridgeError>,
+    ) -> Result<(), BridgeError> {
+        let worn = lumit_core::planes::sources::wearing(&self.item()?, effect).map(|c| c.id);
+        let home = worn.or(self.graph_clip);
+        self.with_instances(home.map_or(InstanceHome::Effects, InstanceHome::Clip), edit)
     }
 
     /// [`Self::with_effects`] for any list a param command can land on
@@ -4999,9 +5040,14 @@ impl LayerReference {
     /// out of one render with one set of passes, so which file is read for the
     /// list does not matter, and the first is the one that is certainly there.
     #[cfg(feature = "media")]
-    fn exr_path(&self) -> Option<std::path::PathBuf> {
+    fn exr_path(&self, clip: Option<Uuid>) -> Option<std::path::PathBuf> {
+        use lumit_core::sequence::ClipSource;
         let layer = self.item().ok()?;
-        let item = layer.single_footage()?;
+        let on_clip = |id| match crate::editorial_placement::find(&layer, id).ok()?.source {
+            ClipSource::Footage(item) => Some(item),
+            _ => None,
+        };
+        let item = clip.map_or_else(|| layer.single_footage(), on_clip)?;
         let proj = self.project().ok()?;
         let proj = proj.read().ok()?;
         let doc = proj.store.snapshot();
@@ -5017,12 +5063,18 @@ impl LayerReference {
     /// an effect with no list shows four None dropdowns, which is the honest
     /// picture of "there is nothing here to extract".
     #[cfg(feature = "media")]
-    pub(crate) fn seed_extract_channels(&self, instance: &mut lumit_core::model::EffectInstance) {
+    pub(crate) fn seed_extract_channels(
+        &self,
+        clip: Option<Uuid>,
+        instance: &mut lumit_core::model::EffectInstance,
+    ) {
         use lumit_core::fx::effects::extract_channels as ec;
         if instance.effect.match_name != "extract_channels" {
             return;
         }
-        let Some(path) = self.exr_path() else { return };
+        let Some(path) = self.exr_path(clip) else {
+            return;
+        };
         let Ok(channels) = lumit_media::exr::channels(&path) else {
             return;
         };
@@ -5043,10 +5095,11 @@ impl LayerReference {
     #[cfg(feature = "media")]
     pub(crate) fn reload_extract_channels(&self, effect: Uuid) -> Result<(), BridgeError> {
         use lumit_core::fx::effects::extract_channels as ec;
-        let path = self.exr_path().ok_or(BridgeError::NotFootage)?;
+        let clip = lumit_core::planes::sources::wearing(&self.item()?, effect).map(|c| c.id);
+        let path = self.exr_path(clip).ok_or(BridgeError::NotFootage)?;
         let channels =
             lumit_media::exr::channels(&path).map_err(|_| BridgeError::MediaPathUnresolved)?;
-        self.with_effects(move |effects| {
+        self.with_stack_of(effect, move |effects| {
             let inst = effects
                 .iter_mut()
                 .find(|e| e.id == effect)
@@ -5081,7 +5134,12 @@ impl LayerReference {
     /// Extract channels lands with four None dropdowns. The same picture the
     /// effect shows on a layer that is not an OpenEXR.
     #[cfg(not(feature = "media"))]
-    pub(crate) fn seed_extract_channels(&self, _instance: &mut lumit_core::model::EffectInstance) {}
+    pub(crate) fn seed_extract_channels(
+        &self,
+        _clip: Option<Uuid>,
+        _instance: &mut lumit_core::model::EffectInstance,
+    ) {
+    }
 
     /// The Reload channels button in a build with no decoder: nothing to read,
     /// said plainly rather than by doing nothing.

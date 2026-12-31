@@ -112,7 +112,7 @@ impl<'a> Lease<'a> {
     }
 
     fn read(&mut self, frame: u64, width: Option<u32>) -> Option<DecodedFrame> {
-        let mut decoder = match self.decoder.take() {
+        let mut decoder = match self.decoder.take().filter(|d| d.uses_current_preference()) {
             Some(decoder) => decoder,
             None => {
                 let index = crate::media_index::load_or_build_index(self.source).ok()?;

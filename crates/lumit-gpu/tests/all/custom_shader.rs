@@ -125,6 +125,90 @@ fn a_broken_shader_refuses_calmly_with_the_users_own_line_number() {
     }
 }
 
+fn answering(answer: &str) -> &'static shader::ShaderProgram {
+    program(&format!(
+        "fn shade(uv: vec2<f32>) -> vec4<f32> {{\n    {answer}\n}}\n"
+    ))
+}
+
+#[test]
+fn a_shader_that_nests_too_deeply_is_refused_with_its_line_number() {
+    let many = 20_000;
+    let ladder = "else if (uv.x > 0.5) { return vec4<f32>(1.0); }\n".repeat(many);
+    for (name, answer) in [
+        (
+            "brackets",
+            format!(
+                "return vec4<f32>({}1.0{});",
+                "(".repeat(many),
+                ")".repeat(many)
+            ),
+        ),
+        (
+            "indexes",
+            format!(
+                "return vec4<f32>({}0{});",
+                "uv[".repeat(many),
+                "]".repeat(many)
+            ),
+        ),
+        (
+            "signs",
+            format!("return vec4<f32>({}1.0);", "- ".repeat(many)),
+        ),
+        (
+            "a sum",
+            format!("return vec4<f32>(uv.x{});", " + uv.x".repeat(many)),
+        ),
+        (
+            "a sum in steps",
+            format!(
+                "return vec4<f32>({}uv.x{});",
+                "(".repeat(150),
+                format!("{})", " * uv.x".repeat(20)).repeat(150)
+            ),
+        ),
+        ("members", format!("return uv{};", ".xy".repeat(many))),
+        (
+            "branches",
+            format!("if (uv.x > 0.9) {{ return vec4<f32>(0.0); }}\n{ladder}return vec4<f32>(0.5);"),
+        ),
+    ] {
+        let custom = answering(&answer);
+        let raw = validate(&custom.assembled).expect_err(name);
+        let shown = custom.remap_error(&raw);
+        assert!(
+            shown.starts_with("error: the shader nests too deeply\n") && shown.contains("wgsl:"),
+            "{name}: {}",
+            shown.chars().take(200).collect::<String>()
+        );
+        assert!(
+            name == "branches" || shown.contains("wgsl:2:"),
+            "{name} names the line it is on"
+        );
+    }
+}
+
+#[test]
+fn a_long_shader_that_does_not_nest_deeply_is_accepted() {
+    let table = "vec2<f32>(0.25 * 2.0, -1.0), ".repeat(2_000);
+    let steps = "c = c * 0.5 + vec4<f32>(uv.x, -uv.y, (1.0 - uv.x) * 0.5, 1.0);\n".repeat(300);
+    let blur = " + lumit_sample(uv + vec2<f32>(1.0, -1.0) * 0.01).rgba * 0.01".repeat(25);
+    let checks =
+        "if (uv.x > 0.5) { c.x += 1.0; } else if (uv.y > 0.5) { c.y += 1.0; }\n".repeat(300);
+    let source = format!(
+        "const TABLE = array<vec2<f32>, 2000>({table});\n\
+         /* ((((( /* else if */ ((((( */\n\
+         fn shade(uv: vec2<f32>) -> vec4<f32> {{\n\
+         \x20   var c = vec4<f32>(TABLE[3], 0.0, 1.0){blur};\n\
+         {steps}{checks}\x20   return c; // {}\n\
+         }}\n",
+        "(".repeat(500)
+    );
+    let custom = program(&source);
+    assert_eq!(validate(&custom.assembled), Ok(()));
+}
+
 #[test]
 fn a_golden_shader_renders_deterministically() {
     let Some(ctx) = lumit_gpu::test_support::lease() else {
@@ -301,6 +385,43 @@ fn a_light_sweep_thinner_than_a_pixel_fades_with_its_width() {
         let got = light(width);
         assert!((got - want).abs() < 2e-3, "{width}: {got} for {want}");
     }
+}
+
+#[test]
+fn a_new_water_drop_leaves_the_earlier_rings_spreading() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (w, h) = (96u32, 4u32);
+    let img = [0.0, 0.0, 0.0, 1.0].repeat((w * h) as usize);
+    let at = |fell: &str| {
+        let source = with(
+            include_str!("../../../lumit-extensions/builtin/siceliot/water-drop.wgsl"),
+            &[
+                ("@default(960, 540)", "@default(0, 2)"),
+                ("@default(60) @unit(px)", "@default(12) @unit(px)"),
+                ("@default(400) Speed", "@default(24) Speed"),
+                (
+                    "@default(0) @unit(s) Start",
+                    &format!("@default({fell}) @unit(s) Start"),
+                ),
+                ("@default(0) @unit(s) Repeat", "@default(1) @unit(s) Repeat"),
+                ("lumit.time", "0.0"),
+            ],
+        );
+        at_defaults(&ctx, (&source, &["shade"]), &img, w, h)
+    };
+    let (before, after) = (at("-9.9999"), at("-10.0001"));
+    let apart = before.iter().zip(&after).map(|(a, b)| (a - b).abs());
+    let apart = apart.fold(0.0, f32::max);
+    assert!(apart < 0.02, "the picture jumped by {apart}");
+    let far = after.chunks(4).take(w as usize).skip(70).map(|px| px[0]);
+    let (low, high) = far.fold((1.0f32, 0.0f32), |(l, h), v| (l.min(v), h.max(v)));
+    assert!(
+        high - low > 0.1,
+        "the oldest rings are gone: {low} to {high}"
+    );
 }
 
 #[test]

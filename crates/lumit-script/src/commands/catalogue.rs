@@ -1,6 +1,6 @@
 use crate::Command;
 
-macro_rules! clip_row {
+macro_rules! layer_row {
     () => {
         concat!(
             r#"{"type":"object","properties":{"comp":"#,
@@ -190,10 +190,7 @@ pub(super) const ALL: &[Command] = &[
         name: "layer.read",
         summary: "One layer whole, in the form a .lum file keeps it, to change and give back to layer.write",
         schema: concat!(
-            r#"{"type":"object","properties":{"comp":"#,
-            comp!(),
-            r#","layer":"#,
-            layer!(),
+            layer_row!(),
             r#"},"required":["comp","layer"],"additionalProperties":false}"#
         ),
     },
@@ -201,10 +198,7 @@ pub(super) const ALL: &[Command] = &[
         name: "layer.write",
         summary: "Change any part of a layer, in the form a .lum file keeps it: its kind and contents, text, transform, masks, effects, styles, paint, switches and the rest",
         schema: concat!(
-            r#"{"type":"object","properties":{"comp":"#,
-            comp!(),
-            r#","layer":"#,
-            layer!(),
+            layer_row!(),
             r#","fields":{"type":"object","description":"Laid over the layer as JSON Merge Patch does: objects merge key by key, null takes a field away, anything else replaces it, and a choice such as {\"Keyframed\": [...]} replaces another such as {\"Static\": 1}. Times are exact seconds as [num, den], colours linear-light RGBA. The layer keeps its id and its place. A text layer keeps its words where they were when its text, style or animators change, as the app does, unless these set its anchor. Fields Lumit does not know are kept but do nothing, and the answer's warnings name them"},"recentre":{"type":"boolean","description":"For text: turn about the middle of the new words, so they stay centred on the layer's position"}},"required":["comp","layer","fields"],"additionalProperties":false}"#
         ),
     },
@@ -248,10 +242,7 @@ pub(super) const ALL: &[Command] = &[
         name: "layer.composite",
         summary: "Set how a layer meets the layers below: its blend mode, and a matte from another layer of its comp",
         schema: concat!(
-            r#"{"type":"object","properties":{"comp":"#,
-            comp!(),
-            r#","layer":"#,
-            layer!(),
+            layer_row!(),
             r#","blend":{"type":"string","description":"A blend mode as a .lum file names it: Normal, Add, Screen, Multiply, Overlay, SoftLight and the rest"},"matte":{"type":["string","null"],"description":"The matte layer's id or name, or null for none"},"luma":{"type":"boolean","description":"Matte by brightness rather than alpha"},"inverted":{"type":"boolean"}},"required":["comp","layer"],"additionalProperties":false}"#
         ),
     },
@@ -259,10 +250,7 @@ pub(super) const ALL: &[Command] = &[
         name: "layer.get",
         summary: "One layer: its span, parent, switches and transform",
         schema: concat!(
-            r#"{"type":"object","properties":{"comp":"#,
-            comp!(),
-            r#","layer":"#,
-            layer!(),
+            layer_row!(),
             r#"},"required":["comp","layer"],"additionalProperties":false}"#
         ),
     },
@@ -270,10 +258,7 @@ pub(super) const ALL: &[Command] = &[
         name: "layer.sample",
         summary: "Sample a property or effect control at each time, following keys and expressions. Retime gives source seconds, or layer time when off",
         schema: concat!(
-            r#"{"type":"object","properties":{"comp":"#,
-            comp!(),
-            r#","layer":"#,
-            layer!(),
+            layer_row!(),
             ",",
             times!(),
             r#","property":{"enum":["anchor","position","scale","rotation","rotation_x","rotation_y","orientation","opacity","point_of_interest","zoom","focus_distance","aperture","retime"]},"effect":{"description":"The effect's id or name, or its place in the stack, 0 the top","oneOf":[{"type":"string"},{"type":"integer","minimum":0}]},"param":{"type":"string","description":"With effect, a control's id or name"}},"required":["comp","layer","times"],"additionalProperties":false}"#
@@ -283,10 +268,7 @@ pub(super) const ALL: &[Command] = &[
         name: "layer.place",
         summary: "Where points of a layer land at each of some times, through its parents: in the comp's space, and on the picture through the camera",
         schema: concat!(
-            r#"{"type":"object","properties":{"comp":"#,
-            comp!(),
-            r#","layer":"#,
-            layer!(),
+            layer_row!(),
             ",",
             times!(),
             r#","points":{"type":"array","items":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3},"description":"In the layer's own pixels. Its anchor point when left out"}},"required":["comp","layer","times"],"additionalProperties":false}"#
@@ -307,10 +289,7 @@ pub(super) const ALL: &[Command] = &[
         name: "layer.set",
         summary: "Change a layer's name, parent, span, switches, 3D switch, rotation order, motion path or place in the stack",
         schema: concat!(
-            r#"{"type":"object","properties":{"comp":"#,
-            comp!(),
-            r#","layer":"#,
-            layer!(),
+            layer_row!(),
             r#","name":{"type":"string"},"parent":{"type":["string","null"],"description":"The parent's id or name, or null for none. The layer stays where it is at the comp's start"},"jump":{"type":"boolean","description":"With parent: leave the transform as it is, so the layer moves with its new parent"},"in":"#,
             time!(),
             r#","out":"#,
@@ -324,10 +303,7 @@ pub(super) const ALL: &[Command] = &[
         name: "layer.delete",
         summary: "Delete a layer",
         schema: concat!(
-            r#"{"type":"object","properties":{"comp":"#,
-            comp!(),
-            r#","layer":"#,
-            layer!(),
+            layer_row!(),
             r#"},"required":["comp","layer"],"additionalProperties":false}"#
         ),
     },
@@ -335,15 +311,15 @@ pub(super) const ALL: &[Command] = &[
         name: "clip.list",
         summary: "List the clips on a Sequence layer with their ids, sources, times, fades, gain and transitions",
         schema: concat!(
-            clip_row!(),
+            layer_row!(),
             r#"},"required":["comp","layer"],"additionalProperties":false}"#
         ),
     },
     Command {
         name: "clip.add",
-        summary: "Place footage, a solid or a comp on a Sequence layer. Two clips can overlap",
+        summary: "Place footage, a solid or a comp on a Sequence layer, centred, with footage fitted to the comp. Two clips can overlap",
         schema: concat!(
-            clip_row!(),
+            layer_row!(),
             r#","item":{"type":"string","description":"The source item's id or name"},"source_in":"#,
             time!(),
             r#","duration":"#,
@@ -356,7 +332,7 @@ pub(super) const ALL: &[Command] = &[
         name: "clip.set",
         summary: "Trim or extend a clip to trim_start and trim_end in comp time, then move its start to at. The end is exclusive",
         schema: concat!(
-            clip_row!(),
+            layer_row!(),
             r#","clip":{"type":"string","description":"The clip's id"},"trim_start":"#,
             time!(),
             r#","trim_end":"#,
@@ -369,7 +345,7 @@ pub(super) const ALL: &[Command] = &[
         name: "clip.delete",
         summary: "Remove a clip without moving the others",
         schema: concat!(
-            clip_row!(),
+            layer_row!(),
             r#","clip":{"type":"string","description":"The clip's id"}},"required":["comp","layer","clip"],"additionalProperties":false}"#
         ),
     },
@@ -404,10 +380,7 @@ pub(super) const ALL: &[Command] = &[
         name: "markers.set",
         summary: "Replace a comp's markers, or a layer's when a layer is named",
         schema: concat!(
-            r#"{"type":"object","properties":{"comp":"#,
-            comp!(),
-            r#","layer":"#,
-            layer!(),
+            layer_row!(),
             r#","markers":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string","description":"An existing marker's id, to keep what it was"},"time":"#,
             time!(),
             r#","label":{"type":"string"},"colour":{"type":"integer","minimum":0,"maximum":255,"description":"Its place in the label palette, from 0"},"duration":{"type":"integer","description":"Frames it spans"},"chapter":{"type":"boolean","description":"Whether it starts a chapter"},"beat":{"type":"number","minimum":0,"maximum":1,"description":"Makes it a beat marker with this confidence, as Detect beats does. Beat trigger fires on beat markers"}},"required":["time"],"additionalProperties":false}}},"required":["comp","markers"],"additionalProperties":false}"#
@@ -417,10 +390,7 @@ pub(super) const ALL: &[Command] = &[
         name: "effect.press",
         summary: "Press a built-in action on a layer effect and wait for the bake, analysis or edit to finish",
         schema: concat!(
-            r#"{"type":"object","properties":{"comp":"#,
-            comp!(),
-            r#","layer":"#,
-            layer!(),
+            layer_row!(),
             r#","effect":{"description":"The effect's id or name, or its position from 0","oneOf":[{"type":"string"},{"type":"integer","minimum":0}]},"param":{"type":"string","description":"The action id, such as analyse, bake or learn"},"time":"#,
             time!(),
             r#"},"required":["comp","layer","effect","param"],"additionalProperties":false}"#
@@ -491,10 +461,7 @@ pub(super) const ALL: &[Command] = &[
         name: "model.set",
         summary: "Set one row of a Model layer's material or part, named as model.info names it: a value, a list of keys, or an expression",
         schema: concat!(
-            r#"{"type":"object","properties":{"comp":"#,
-            comp!(),
-            r#","layer":"#,
-            layer!(),
+            layer_row!(),
             r#","material":{"description":"The material's name, or its number from 0","oneOf":[{"type":"string"},{"type":"integer","minimum":0}]},"part":{"description":"The part's path or name, or its number from 0","oneOf":[{"type":"string"},{"type":"integer","minimum":0}]},"param":{"type":"string","description":"A row's id or name: base_colour, roughness, metallic and the rest on a material; visible, position_x, rotation_y, scale and the rest on a part"},"value":{"description":"A number, a list for a colour, or true or false"},"keys":{"type":"array","minItems":1,"items":"#,
             key!(r#"{"oneOf":[{"type":"number"},{"type":"array","items":{"type":"number"},"minItems":1,"maxItems":4}]}"#),
             r#"},"expression":"#,
@@ -506,10 +473,7 @@ pub(super) const ALL: &[Command] = &[
         name: "layer.drive",
         summary: "Drive an effect's control from a driver on the layer's node graph, as Drive with does: Audio level and Beat trigger through Remap (and Smooth), Wiggle about the control's number, or any other driver straight in",
         schema: concat!(
-            r#"{"type":"object","properties":{"comp":"#,
-            comp!(),
-            r#","layer":"#,
-            layer!(),
+            layer_row!(),
             r#","effect":{"description":"The driven effect's id or name, or its place in the stack, 0 the top","oneOf":[{"type":"string"},{"type":"integer","minimum":0}]},"param":{"type":"string","description":"The control's id or name"},"driver":{"type":"string","description":"The driver's id: audio_level, beat_trigger, wiggle, colour_cycle, expression, oscillator, value_noise, ring_wave and the rest"},"listen":{"type":"string","description":"For Audio level and Beat trigger, the layer whose sound they hear, by id or name. The whole comp when left out"},"output":{"type":"string","description":"The driver's output to wire, its first (Amplitude, Envelope) when left out"},"low":{"type":"number","description":"For a sound: the control's value in silence, its own number when left out"},"high":{"type":"number","description":"For a sound: the control's value at the loud end, the top of its range when left out"},"in_high":{"type":"number","description":"For a sound: the level that reaches high, 0.3 for Audio level and 1 for Beat trigger when left out"},"settings":{"type":"object","description":"The driver's own controls, by id or name, to their values: band, decay, window, frequency, amount and so on"},"expression":{"type":"string","description":"For the Expression driver, its source"}},"required":["comp","layer","effect","param","driver"],"additionalProperties":false}"#
         ),
     },
@@ -528,10 +492,7 @@ pub(super) const ALL: &[Command] = &[
         name: "grade.get",
         summary: "A shot's grade versions, which one is showing, and the grade group it is in",
         schema: concat!(
-            r#"{"type":"object","properties":{"comp":"#,
-            comp!(),
-            r#","layer":"#,
-            layer!(),
+            layer_row!(),
             r#","clip":{"type":"string","description":"For one clip on a Sequence layer, its id"}},"required":["comp","layer"],"additionalProperties":false}"#
         ),
     },
@@ -539,10 +500,7 @@ pub(super) const ALL: &[Command] = &[
         name: "grade.set",
         summary: "Show another version of a shot's grade, or put the shot in a grade group, move it to another, or take it out",
         schema: concat!(
-            r#"{"type":"object","properties":{"comp":"#,
-            comp!(),
-            r#","layer":"#,
-            layer!(),
+            layer_row!(),
             r#","clip":{"type":"string","description":"For one clip on a Sequence layer, its id"},"version":{"type":"string","description":"The version's id or name"},"group":{"type":["string","null"],"description":"The grade group's id or name, or null for none"}},"required":["comp","layer"],"additionalProperties":false}"#
         ),
     },
@@ -619,10 +577,7 @@ pub(super) const ALL: &[Command] = &[
         name: "layer.values",
         summary: "The values a copy of a graphics template has: its own, set or fed by a data row, or the template's",
         schema: concat!(
-            r#"{"type":"object","properties":{"comp":"#,
-            comp!(),
-            r#","layer":"#,
-            layer!(),
+            layer_row!(),
             r#","clip":{"type":"string","description":"For a copy that is a clip on a Sequence layer: the clip's id"},"set":"#,
             control_values!(),
             r#","reset":{"description":"Controls that follow the template again, by id or label, or true for all","oneOf":[{"type":"boolean"},{"type":"array","items":{"type":"string"}}]},"row":{"type":["integer","null"],"minimum":1,"description":"The data row to follow, counting from 1, or null to stop"}},"required":["comp","layer"],"additionalProperties":false}"#

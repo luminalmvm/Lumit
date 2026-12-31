@@ -220,6 +220,7 @@ Future<BridgeTranscribeOptions?> showSpeechInstallDialog(
   final service = context.read<LumitUiState>().addons;
   final done = await showLumitModal<bool>(
     context: context,
+    ofProject: false,
     id: 'speech-install',
     builder: (close) =>
         SpeechInstallBody(service: service, onClose: close, options: options),
@@ -302,9 +303,8 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
   void initState() {
     super.initState();
     _service.addListener(_changed);
-    _service.refresh();
+    _service.open();
     _read();
-    if (_service.entries.isEmpty) unawaited(_service.check());
   }
 
   @override
@@ -531,7 +531,7 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
                       style: t.body),
             )
           else ...[
-            group(l10n.addonTaskSpeech, BridgeSpeechGroup.recognition),
+            group(l10n.speechPreferences, BridgeSpeechGroup.recognition),
             if (_of(BridgeSpeechGroup.wordTiming).isNotEmpty)
               group(l10n.speechWordTiming, BridgeSpeechGroup.wordTiming),
             if (_of(BridgeSpeechGroup.speakers).isNotEmpty)

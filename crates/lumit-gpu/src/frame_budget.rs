@@ -221,7 +221,6 @@ impl crate::GpuContext {
         self.over_budget.errors.load(Ordering::Relaxed)
     }
 
-    #[cfg(any(test, feature = "test-fixtures"))]
     pub fn starve(&self) {
         self.over_budget.note_error(crate::device::NO_ROOM);
     }

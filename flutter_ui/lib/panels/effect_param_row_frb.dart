@@ -26,6 +26,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/assets.dart' show BridgeColourRgba;
 import 'package:lumit_flutter/src/rust/api/colour.dart'
     show BridgeColourItem, BridgeColourSummary;
@@ -69,6 +70,7 @@ import '../widgets/layer_picker.dart';
 import '../state/template_controls.dart' show ControlRow;
 import 'control_rows.dart' show ControlMark;
 import 'expression_editor.dart';
+import 'film_path_menu.dart';
 import 'fx_key_strip.dart';
 import 'gradient_ramp.dart';
 import 'gradient_stops_popover.dart';
@@ -85,6 +87,7 @@ import 'timeline_extras_frb.dart' show showMenuAt;
 import 'property_link.dart';
 import 'package:syntax_highlight/syntax_highlight.dart';
 import 'package:lumit_flutter/state/group_clock.dart';
+import '../state/colour_links.dart';
 
 /// Where a **logarithmic** slider's thumb sits, and what it is worth there.
 ///
@@ -138,6 +141,7 @@ String? unitRiderText(BridgeUnit unit) => switch (unit) {
       BridgeUnit.degrees => l10n.unitSymbolDegrees,
       BridgeUnit.seconds => l10n.unitSymbolSeconds,
       BridgeUnit.frames => l10n.unitSymbolFrames,
+      BridgeUnit.perSecond => l10n.unitSymbolPerSecond,
       BridgeUnit.raw => null,
     };
 
@@ -264,6 +268,7 @@ class EffectParamRowFrb extends StatelessWidget {
   /// What the reset arrow does in place of writing the declared default: a
   /// 3D model's material row goes back to its file's value.
   final VoidCallback? onReset;
+  final VoidCallback? onEditTexture;
 
   /// The group this row came out of, drawn before its name on a **flat
   /// sheet**: the dope sheet lists `Glow · Intensity`, where the
@@ -359,6 +364,7 @@ class EffectParamRowFrb extends StatelessWidget {
     this.onLabelTap,
     this.graphColour,
     this.onReset,
+    this.onEditTexture,
     this.asTick = false,
     this.twoColumn = false,
     this.siblings = const {},
@@ -393,7 +399,8 @@ class EffectParamRowFrb extends StatelessWidget {
     if(axes==null || axes.isEmpty)return child;
     final path=rowPath ?? ParamRowPath.of(context) ?? '${effectPath('$ownerLayerId','$effectId')}/${param.id}';
     return effectAnimationRows(context,child,path,comp,axes,onSeek,
-      ()=>context.read<LumitUiState>().model.refreshIfMoved());
+      ()=>context.read<LumitUiState>().model.refreshIfMoved(),
+      colour:value is BridgeEffectValue_Colour);
   }
 
   DrivenParam? get _held => driven?.adds ?? false ? null : driven;
@@ -529,7 +536,8 @@ class EffectParamRowFrb extends StatelessWidget {
     // in the value column with the name column left empty, rather than as a
     // label beside a button repeating it: the row is one statement, and the
     // house style is that a control carrying words does not need them twice.
-    final action = param.kind is BridgeParamKind_Action;
+    final action =
+        param.kind is BridgeParamKind_Action && param.id != newPathParam;
     if (action && twoColumn && valueColumn == null) {
       return fxTwoColumnRow(
         context: context,
@@ -1080,7 +1088,8 @@ class EffectParamRowFrb extends StatelessWidget {
         scalars.any((s) => s is BridgeScalar_Expression)) {
       return null;
     }
-    return (time) => sampledColour(_colourFrom(scalars), time, owner);
+    return (time) => sampledColour(
+        _colourFrom([for (final s in scalars) s.baseCurve]), time, owner);
   }
 
   BridgeEffectValue _valueOfScalars(List<BridgeScalar> next) => next.length == 4
@@ -1127,6 +1136,13 @@ class EffectParamRowFrb extends StatelessWidget {
   BridgeEffectValue? get _baseValue => switch (value) {
     BridgeEffectValue_Float(field0: final BridgeScalar_Layered s) =>
         BridgeEffectValue.float(s.baseCurve),
+    BridgeEffectValue_Colour(field0: final c)
+        when [c.r, c.g, c.b, c.a].any((s) => s.lanes.isNotEmpty) =>
+      BridgeEffectValue.colour(BridgeColour(
+          r: c.r.baseCurve,
+          g: c.g.baseCurve,
+          b: c.b.baseCurve,
+          a: c.a.baseCurve)),
     _ => value,
   };
 
@@ -1320,6 +1336,17 @@ class EffectParamRowFrb extends StatelessWidget {
         valueListenable: actionsResting,
         builder: (context, resting, _) {
           final rests = resting[id]?.contains(param.id) ?? false;
+          if (param.id == newPathParam) {
+            return SizedBox(
+              width: choiceCellWidth,
+              child: NewPathDropdown(
+                key: ValueKey<String>('fx-action-$id-${param.id}'),
+                onPressed: onAction == null || !enabled
+                    ? null
+                    : (chosen) => onAction!(id, chosen),
+              ),
+            );
+          }
           return HouseButton(
             key: ValueKey<String>('fx-action-$id-${param.id}'),
             small: true,
@@ -1764,7 +1791,24 @@ class EffectParamRowFrb extends StatelessWidget {
       case BridgeParamKind_Layer():
         if (value case BridgeEffectValue_Layer(:final field0)
             when ownerLayers.isNotEmpty) {
-          return _layerPicker(context, id, field0);
+          final picker = _layerPicker(context, id, field0);
+          if (onEditTexture == null) return picker;
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(child: picker),
+              const SizedBox(width: 6),
+              LumitTooltip(
+                message: l10n.editTexture,
+                child: HouseButton(
+                  key: ValueKey<String>('fx-edit-texture-$id'),
+                  small: true,
+                  onPressed: enabled ? onEditTexture : null,
+                  child: Text(l10n.editTextureShort, softWrap: false),
+                ),
+              ),
+            ],
+          );
         }
         return Text('—', style: t.small);
 
@@ -2358,6 +2402,8 @@ class EffectParamRowFrb extends StatelessWidget {
     final held = [colour.r, colour.g, colour.b, colour.a].any(_bareExpression);
 
     final shown = now.onScreen.clipped;
+    final linked =
+        owner != null && colourLinked(context, owner, id, param.id);
 
     // The value written for a picked colour: the three channels clamped to the
     // parameter's declared range, with alpha left alone.
@@ -2407,6 +2453,7 @@ class EffectParamRowFrb extends StatelessWidget {
                         color: Color.lerp(
                             t.hairlineStrong, t.textPrimary, 0.7 * lit)!),
                   ),
+                  child: linked ? PaletteMark(on: shown) : null,
                 ),
               ),
             ),
@@ -3579,6 +3626,7 @@ Map<String, BridgeEffectValue> restingMesh(BridgeEffectInstanceInfo warp) => {
 
 void pressEffectAction(BuildContext context, LayerReference layer,
     UuidValue effect, String param, int frame) {
+  if (pressNewPath(context, layer, effect, param)) return;
   try {
     fireEffectAction(
         layer: layer, effect: effect, param: param, frame: frame);
@@ -3644,7 +3692,15 @@ List<BridgeParamInfo> cachedListParameters(String effect) =>
 /// An extension's compositing rows come after its own rows: it declares them
 /// before the rows its shader derives.
 List<BridgeParamInfo> instanceParameters(BridgeEffectInstanceInfo info) {
-  var rows = [...cachedListParameters(info.name), ...info.derivedParams];
+  var rows = [...cachedListParameters(info.name)];
+  for (final row in info.derivedParams) {
+    final index = row.derived ? -1 : rows.indexWhere((p) => p.id == row.id);
+    if (index < 0) {
+      rows.add(row);
+    } else {
+      rows[index] = row;
+    }
+  }
   if (info.name.startsWith('lfx:')) rows = blendAfterOwnRows(rows);
   if (info.rowLabels.isEmpty) return rows;
   final names = {for (final l in info.rowLabels) l.id: l.label};
@@ -5072,7 +5128,15 @@ class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
     super.dispose();
   }
 
-  void _redraw() => setState(() => _fault = _faultNow());
+  void _redraw() {
+    final String? fault;
+    try {
+      fault = _faultNow();
+    } on BridgeError {
+      return;
+    }
+    setState(() => _fault = fault);
+  }
 
   // Held per time and document, so a rebuild at the same frame asks nothing.
   double get _value => sampledExpression(

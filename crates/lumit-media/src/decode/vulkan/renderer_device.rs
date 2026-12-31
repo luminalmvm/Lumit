@@ -5,8 +5,14 @@ use std::ffi::{c_char, c_void, CStr};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
 
 #[derive(Clone)]
-pub struct MediaDevice(Arc<Mutex<AVHWDeviceContext>>);
-type Entry = (usize, Option<Weak<Mutex<AVHWDeviceContext>>>);
+pub struct MediaDevice(Arc<Device>);
+
+struct Device {
+    context: Mutex<AVHWDeviceContext>,
+    operations: u32,
+}
+
+type Entry = (usize, Option<Weak<Device>>);
 static DEVICES: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
 static READY: Condvar = Condvar::new();
 struct Opening(usize);
@@ -30,8 +36,11 @@ impl Opening {
         }
     }
 
-    fn finish(self, device: AVHWDeviceContext) -> MediaDevice {
-        let shared = Arc::new(Mutex::new(device));
+    fn finish(self, device: AVHWDeviceContext, operations: u32) -> MediaDevice {
+        let shared = Arc::new(Device {
+            context: Mutex::new(device),
+            operations,
+        });
         let mut devices = DEVICES.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((_, entry)) = devices.iter_mut().find(|(id, _)| *id == self.0) {
             *entry = Some(Arc::downgrade(&shared));
@@ -54,9 +63,18 @@ impl Drop for Opening {
 impl MediaDevice {
     pub fn reference(&self) -> AVHWDeviceContext {
         self.0
+            .context
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    pub(in crate::decode) fn decoder(&self) -> crate::decode::hw::Vulkan {
+        crate::decode::hw::Vulkan {
+            context: self.reference(),
+            operations: self.0.operations,
+            device: Some(self.clone()),
+        }
     }
 
     pub(crate) fn for_cpu_reader() -> Option<Self> {
@@ -82,6 +100,7 @@ pub struct Handles<'a> {
     pub graphics_family: u32,
     pub decode_family: u32,
     pub decode_operations: u32,
+    pub guard_av1: bool,
     pub encode_family: u32,
     pub encode_operations: u32,
 }
@@ -104,7 +123,8 @@ extern "C" {
         device_count: usize,
         graphics: u32,
         decode: u32,
-        operations: u32,
+        operations: *mut u32,
+        guard_av1: bool,
         encode: u32,
         encode_operations: u32,
         owner: *mut c_void,
@@ -136,6 +156,7 @@ pub unsafe fn attach<T: Send + Sync + 'static>(
     let names = |ext: &[&CStr]| ext.iter().map(|name| name.as_ptr()).collect::<Vec<_>>();
     let instance_ext = names(handles.instance_extensions);
     let device_ext = names(handles.device_extensions);
+    let mut operations = handles.decode_operations;
     let status = unsafe {
         lumit_vk_attach_device(
             device.as_mut_ptr(),
@@ -154,7 +175,8 @@ pub unsafe fn attach<T: Send + Sync + 'static>(
             device_ext.len(),
             handles.graphics_family,
             handles.decode_family,
-            handles.decode_operations,
+            &mut operations,
+            handles.guard_av1,
             handles.encode_family,
             handles.encode_operations,
             Box::into_raw(Box::new(owner)).cast(),
@@ -166,5 +188,5 @@ pub unsafe fn attach<T: Send + Sync + 'static>(
             "initialize FFmpeg on the render device: {status}"
         )));
     }
-    Ok(opening.finish(device))
+    Ok(opening.finish(device, operations))
 }

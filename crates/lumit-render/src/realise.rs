@@ -379,14 +379,14 @@ impl Realiser<'_> {
             // them the same way the per-layer path does, so preview stays
             // identical to export. The adjustment stack runs on the
             // comp-sized composite, so its depth inputs resample to comp size.
+            let _same = lumit_gpu::same_read::ask(l.reads.source);
             let tables = self.load_tables(&l.colour_tables);
-            let layer_inputs = self.render_op_inputs(
-                &l.fx,
-                &l.dof_inputs,
-                (tw, th),
-                l.natural_size,
-                depth.as_ref(),
-            );
+            let behind = layer_inputs::Behind {
+                depth: depth.as_ref(),
+                ground: (background != [0.0; 4]).then_some(background),
+            };
+            let layer_inputs =
+                self.render_op_inputs(&l.fx, &l.dof_inputs, (tw, th), l.natural_size, Some(behind));
             let mattes = self.render_layer_inputs(&l.mattes, tw, th, l.natural_size, None);
             let flare_lens = self.load_flare_lens(&l.flare_lens_files);
             // The stack was resolved against the comp raster; this render

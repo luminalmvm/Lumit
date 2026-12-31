@@ -1,6 +1,7 @@
 use super::*;
+use lumit_core::anim::{Animation, Keyframe, SideInterp};
 use lumit_core::edits::base_layer;
-use lumit_core::model::{FootageItem, LinearColour, MediaRef, TransformGroup};
+use lumit_core::model::{FootageItem, LinearColour, MediaRef, SolidDef, TransformGroup};
 use lumit_core::sequence::{Clip, ClipSource};
 use lumit_core::time::{Duration, FrameRate};
 
@@ -18,7 +19,6 @@ fn solid() -> Layer {
     })
 }
 
-#[cfg(feature = "media")]
 fn sound(item: Uuid) -> Layer {
     let mut sound = layer(LayerKind::Footage { item });
     sound.audio_only = true;
@@ -70,7 +70,6 @@ fn footage(file: &Path) -> ProjectItem {
     })
 }
 
-#[cfg(feature = "media")]
 fn tone(file: &Path) {
     let samples = [0u8, 16].repeat(4800);
     let mut wav = b"RIFF".to_vec();
@@ -114,6 +113,7 @@ fn asked(
 
 fn clean() -> BridgeExportFaults {
     BridgeExportFaults {
+        silent: true,
         shows_to: 120,
         ..Default::default()
     }
@@ -138,6 +138,94 @@ fn a_fault_is_found_and_its_fix_clears_it() {
     let found = faults(&[gone], &[&outer, &inner], "");
     assert_eq!(found.missing.len(), 1);
     assert_eq!(found.missing_name, "clip.mov");
+}
+
+fn seen(
+    (width, height): (u32, u32),
+    solid: (u32, u32),
+    quiet: bool,
+    change: impl Fn(&mut Composition),
+) -> Option<bool> {
+    let colour = SolidDef {
+        id: Uuid::now_v7(),
+        name: "Colour".into(),
+        colour: LinearColour([0.2, 0.4, 0.6, 1.0]),
+        width: solid.0,
+        height: solid.1,
+        extra: serde_json::Map::new(),
+    };
+    let mut comp = scene(vec![layer(LayerKind::Solid { def: colour.id })]);
+    (comp.width, comp.height) = (width, height);
+    change(&mut comp);
+    let (id, middle) = (comp.id, (comp.duration.0.to_f64() * 15.0) as u32);
+    let mut doc = Document::new();
+    doc.items.push(ProjectItem::Solid(colour));
+    doc.items.push(ProjectItem::Composition(Arc::new(comp)));
+    let doc = Arc::new(doc);
+    crate::render::thumbnail(&doc, id, 0, 0.1)?;
+    let asked = Asked {
+        project: Uuid::nil(),
+        doc,
+        comp: id,
+        spec: &BridgeExportSpec::default(),
+    };
+    Some(asked.see_through(middle, || quiet))
+}
+
+#[test]
+fn only_a_title_over_the_default_black_is_see_through() {
+    for size in [(1920, 1080), (1366, 768), (1000, 777), (607, 1080)] {
+        let title = (size.0 / 2, size.1 / 4);
+        let Some(over_black) = seen(size, title, false, |_| ()) else {
+            eprintln!("no graphics adapter; skipping");
+            return;
+        };
+        assert!(over_black, "a title, {size:?}");
+        let blue = |comp: &mut Composition| {
+            comp.background = LinearColour([0.0, 0.0, 0.5, 1.0]);
+        };
+        assert_eq!(seen(size, title, true, blue), Some(false), "a background");
+        assert_eq!(seen(size, size, true, |_| ()), Some(false), "{size:?}");
+    }
+}
+
+#[test]
+fn a_gap_away_from_the_middle_is_see_through_and_a_fade_is_not() {
+    let size = (640, 360);
+    let short =
+        |comp: &mut Composition| comp.layers[0].out_point = CompTime(Rational::new(5, 2).unwrap());
+    let Some(gap) = seen(size, size, true, short) else {
+        eprintln!("no graphics adapter; skipping");
+        return;
+    };
+    assert!(gap, "nothing in the last quarter");
+    let busy = seen(size, size, false, short);
+    assert_eq!(
+        busy,
+        Some(false),
+        "only the middle while something else draws"
+    );
+
+    let fades = |comp: &mut Composition| {
+        comp.duration = Duration(seconds(10));
+        let layer = &mut comp.layers[0];
+        layer.out_point = CompTime(seconds(10));
+        let keys = [(0, 0.0), (1, 100.0), (9, 100.0), (10, 0.0)];
+        layer.transform.opacity.animation = Animation::Keyframed(
+            keys.map(|(at, value)| Keyframe {
+                time: seconds(at),
+                value,
+                interp_in: SideInterp::Linear,
+                interp_out: SideInterp::Linear,
+            })
+            .into(),
+        );
+    };
+    assert_eq!(
+        seen(size, size, true, fades),
+        Some(false),
+        "a fade at each end"
+    );
 }
 
 #[test]
@@ -169,7 +257,6 @@ fn the_frames_where_nothing_shows_are_left_out() {
 }
 
 #[test]
-#[cfg(feature = "media")]
 fn sound_that_is_all_muted_is_said() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("music.wav");
@@ -182,10 +269,10 @@ fn sound_that_is_all_muted_is_said() {
     assert!(muted(&comp).is_empty());
     comp.layers[2].switches.audible = false;
     assert_eq!(muted(&comp), [comp.layers[1].id, comp.layers[2].id]);
+    assert!(!faults(std::slice::from_ref(&music), &[&comp], "").silent);
 }
 
 #[test]
-#[cfg(feature = "media")]
 fn a_file_in_the_way_is_named_and_left_alone() {
     let dir = tempfile::tempdir().unwrap();
     let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
@@ -207,7 +294,6 @@ fn a_file_in_the_way_is_named_and_left_alone() {
 }
 
 #[test]
-#[cfg(feature = "media")]
 fn a_stem_in_the_way_is_named() {
     let dir = tempfile::tempdir().unwrap();
     let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
@@ -223,4 +309,48 @@ fn a_stem_in_the_way_is_named() {
     let found = asked(&[], &[&comp], &at("shot.mp4"), &spec);
     assert_eq!(found.there.as_deref(), Some("shot - Music.m4a"));
     assert_eq!(found.free, Some(at("shot_2.mp4")));
+
+    std::fs::write(at("shot.wav"), b"the whole mix").unwrap();
+    let alone = BridgeExportSpec {
+        codec: "wav_stems".into(),
+        ..Default::default()
+    };
+    let found = asked(&[], &[&comp], &at("shot.wav"), &alone);
+    assert_eq!((found.there, found.free), (None, None));
+    std::fs::write(at("shot - Music.wav"), b"finished").unwrap();
+    let found = asked(&[], &[&comp], &at("shot.wav"), &alone);
+    assert_eq!(found.there.as_deref(), Some("shot - Music.wav"));
+}
+
+#[test]
+fn only_a_model_the_export_draws_is_asked_about() {
+    let item = Uuid::now_v7();
+    let settings = Default::default();
+    let model = layer(LayerKind::Model { item, settings });
+    let mut inner = scene(vec![model]);
+    let nested = layer(LayerKind::Precomp { comp: inner.id });
+    let mut outer = scene(vec![nested, solid()]);
+    let asked = |outer: &Composition, inner: &Composition, range| {
+        let mut doc = Document::new();
+        for comp in [outer, inner] {
+            let comp = Arc::new(comp.clone());
+            doc.items.push(ProjectItem::Composition(comp));
+        }
+        let spec = ExportSpec {
+            range: Some(range),
+            ..Default::default()
+        };
+        !models(&doc, outer.id, &spec).is_empty()
+    };
+    assert!(asked(&outer, &inner, (0, 120)));
+
+    outer.layers[0].in_point = CompTime(seconds(2));
+    assert!(!asked(&outer, &inner, (0, 60)));
+    assert!(asked(&outer, &inner, (0, 61)));
+
+    inner.layers[0].switches.visible = false;
+    assert!(!asked(&outer, &inner, (0, 120)));
+    inner.layers[0].switches.visible = true;
+    outer.layers[1].switches.solo = true;
+    assert!(!asked(&outer, &inner, (0, 120)));
 }

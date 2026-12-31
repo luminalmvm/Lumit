@@ -3,6 +3,7 @@
 //! A group is a folder inside the library, so the folders on disk are the
 //! only record of which groups there are and what is in them.
 
+pub mod models;
 pub mod preview;
 
 use std::path::{Component, Path, PathBuf};
@@ -226,7 +227,8 @@ fn folder_of(library: &Path, group: &str) -> Option<PathBuf> {
     Some(folder)
 }
 
-fn is_stills(group: &str) -> bool {
+#[frb(ignore)]
+pub(crate) fn is_stills(group: &str) -> bool {
     let first = group.split('/').find(|step| !step.is_empty());
     first.is_some_and(|step| step.eq_ignore_ascii_case(crate::api::stills::STILLS_FOLDER))
 }
@@ -327,7 +329,7 @@ fn write_ffx_as_lumfx(ffx: &Path, library: &Path, into: &Path) -> bool {
     if into != library && same_effects(&top, &text) {
         return std::fs::rename(&top, &to).is_ok();
     }
-    std::fs::write(&to, text).is_ok()
+    lumit_ingress::files::write_whole(&to, text.as_bytes()).is_ok()
 }
 
 /// Whether the preset at `path` is `text` but for its effects' ids and random

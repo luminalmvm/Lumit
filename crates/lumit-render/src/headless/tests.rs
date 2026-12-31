@@ -708,9 +708,12 @@ mod neutral_export;
 
 mod cache;
 mod clip_shutter;
+mod damaged;
 mod depths;
 mod edges;
+mod film_strip;
 mod fixtures;
+mod rebuilt_pictures;
 use audio_driven::audio_driven_doc;
 use fixtures::*;
 mod graph_host;
@@ -718,6 +721,7 @@ mod graph_time;
 mod keep_width;
 mod matrix;
 mod motion;
+mod nested_comps;
 mod particles;
 mod playback;
 mod scene;
@@ -725,3 +729,11 @@ mod sequence;
 mod sound;
 mod submission;
 mod video;
+
+#[test]
+fn from_memory_a_file_never_read_counts_as_having_sound() {
+    let (item, path) = (Uuid::now_v7(), std::path::Path::new("/never/read.mov"));
+    let streams = |mut sound: AudioJobsBuilder| sound.item_audio_streams(item, path);
+    assert_eq!(streams(AudioJobsBuilder::from_memory()), 1);
+    assert_eq!(streams(AudioJobsBuilder::new()), 0);
+}

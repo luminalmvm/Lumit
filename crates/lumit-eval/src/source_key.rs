@@ -100,7 +100,7 @@ pub(super) fn feed_source(
             }
             Some(sd) => {
                 h.update(b"solid/");
-                for c in sd.colour.0 {
+                for c in solid_colour(doc, owner, layer, sd.colour, (lt, own)).0 {
                     h.update(&c.to_le_bytes());
                 }
                 h.update(&sd.width.to_le_bytes());
@@ -121,6 +121,7 @@ pub(super) fn feed_source(
                 current_depth: 0,
                 inputs: None,
             });
+            let shades = context.clone();
             let blend = document.resolved_blend(&context);
             let (line, spoken, [x, y]) = lumit_core::captions::show::spoken(document, context);
             h.update(line.as_bytes());
@@ -146,8 +147,17 @@ pub(super) fn feed_source(
                 h.update(&font);
             }
             feed_f64(h, document.size);
-            for c in document.fill.0 {
+            let fill = layer.shaded(document.fill, &|p| {
+                p.value_at_with_context(lt, shades.clone())
+            });
+            for c in fill.0 {
                 h.update(&c.to_le_bytes());
+            }
+            if !layer.own_colour_is_plain() {
+                h.update(b"fillstart/");
+                for c in layer.shaded(document.fill, &|p| p.value_at(0.0)).0 {
+                    h.update(&c.to_le_bytes());
+                }
             }
             // The style and the paragraph, once there is one. An unstyled
             // layer feeds nothing here and keeps the key it has always had.
@@ -370,7 +380,7 @@ pub(super) fn feed_source(
                             feed_f64(h, st);
                         }
                     }
-                    ClipSource::Solid(def) => feed_solid(h, doc, def),
+                    ClipSource::Solid(def) => feed_solid(h, doc, (owner, layer), def, (lt, own)),
                     ClipSource::Adjustment => {
                         h.update(b"adjustment-clip");
                     }
@@ -828,15 +838,38 @@ pub(super) fn feed_depth(
     }
 }
 
+fn solid_colour(
+    doc: &Arc<Document>,
+    owner: &Composition,
+    layer: &lumit_core::model::Layer,
+    base: lumit_core::model::LinearColour,
+    (lt, comp_time): (f64, f64),
+) -> lumit_core::model::LinearColour {
+    if layer.own_colour_is_plain() {
+        return base;
+    }
+    let context = Arc::new(ExpressionContext {
+        document: doc.clone(),
+        comp: Some(owner.id),
+        layer: Some(layer.id),
+        comp_time,
+        current_depth: 0,
+        inputs: None,
+    });
+    layer.clip_colour(doc, base, &|p| p.value_at_with_context(lt, context.clone()))
+}
+
 pub(super) fn feed_solid(
     h: &mut blake3::Hasher,
-    doc: &lumit_core::model::Document,
+    doc: &Arc<Document>,
+    (owner, layer): (&Composition, &lumit_core::model::Layer),
     def: uuid::Uuid,
+    times: (f64, f64),
 ) {
     h.update(b"seq-solid/");
     match doc.solid(def) {
         Some(sd) => {
-            for ch in sd.colour.0 {
+            for ch in solid_colour(doc, owner, layer, sd.colour, times).0 {
                 h.update(&ch.to_le_bytes());
             }
             h.update(&sd.width.to_le_bytes());

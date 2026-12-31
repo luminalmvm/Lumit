@@ -46,6 +46,9 @@ mod audio;
 use audio::{open_audio, pump_audio};
 pub mod audio_codec;
 pub mod gif;
+mod hap;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod image_alpha;
 #[cfg(not(target_arch = "wasm32"))]
 mod planes;
 #[cfg(not(target_arch = "wasm32"))]
@@ -80,6 +83,9 @@ pub enum VideoCodec {
     /// QuickTime Animation in a `.mov`: lossless eight-bit RGB with an alpha
     /// channel, the classic QuickTime file with transparency.
     QtAnimation,
+    Hap,
+    HapAlpha,
+    HapQ,
 }
 
 impl VideoCodec {
@@ -95,19 +101,22 @@ impl VideoCodec {
             VideoCodec::ProRes4444Xq => "ProRes 4444 XQ",
             VideoCodec::Vp9 => "VP9",
             VideoCodec::QtAnimation => "Animation",
+            VideoCodec::Hap => "HAP",
+            VideoCodec::HapAlpha => "HAP Alpha",
+            VideoCodec::HapQ => "HAP Q",
         }
     }
 
     /// `prores_ks`'s own number for the profile, None for the other codecs.
     fn prores_profile(self) -> Option<i64> {
         match self {
-            VideoCodec::H264 | VideoCodec::Hevc | VideoCodec::Vp9 | VideoCodec::QtAnimation => None,
             VideoCodec::ProRes422Proxy => Some(0),
             VideoCodec::ProRes422Lt => Some(1),
             VideoCodec::ProRes422 => Some(2),
             VideoCodec::ProRes422Hq => Some(3),
             VideoCodec::ProRes4444 => Some(4),
             VideoCodec::ProRes4444Xq => Some(5),
+            _ => None,
         }
     }
 
@@ -122,13 +131,14 @@ impl VideoCodec {
                 | VideoCodec::ProRes4444Xq
                 | VideoCodec::Vp9
                 | VideoCodec::QtAnimation
+                | VideoCodec::HapAlpha
         )
     }
 
     /// The kinds written lossless or near it, with no bitrate to choose:
-    /// ProRes and Animation.
+    /// ProRes, HAP and Animation.
     pub fn intra(self) -> bool {
-        self.is_prores() || self == VideoCodec::QtAnimation
+        self.is_prores() || self.any_size() || self == VideoCodec::QtAnimation
     }
 
     /// The container's extension. ProRes lives in a `.mov`; the mp4 muxer
@@ -436,6 +446,7 @@ pub fn encoder_candidates(codec: VideoCodec) -> &'static [&'static str] {
         ],
         VideoCodec::Vp9 => &["libvpx-vp9"],
         VideoCodec::QtAnimation => &["qtrle"],
+        c if c.any_size() => &["hap"],
         _ => &["prores_ks"],
     }
 }
@@ -458,6 +469,7 @@ pub fn pix_fmt_for(codec: VideoCodec, encoder: &str) -> i32 {
     match codec {
         VideoCodec::Vp9 => ffi::AV_PIX_FMT_YUVA420P,
         VideoCodec::QtAnimation => ffi::AV_PIX_FMT_ARGB,
+        c if c.any_size() => ffi::AV_PIX_FMT_RGBA,
         c if c.has_alpha() => ffi::AV_PIX_FMT_YUVA444P10LE,
         c if c.is_prores() => ffi::AV_PIX_FMT_YUV422P10LE,
         _ if encoder.ends_with("_qsv") || encoder.ends_with("_vaapi") => ffi::AV_PIX_FMT_NV12,
@@ -477,6 +489,7 @@ pub fn encoder_label(encoder: &str) -> &'static str {
         "prores_ks" => "software ProRes",
         "libvpx-vp9" => "software VP9",
         "qtrle" => "software Animation",
+        "hap" => "software HAP",
         _ => "software",
     }
 }
@@ -594,6 +607,7 @@ pub struct ImageSequenceEncoder(pub(crate) std::convert::Infallible);
 /// has nowhere for sound to go.
 #[cfg(not(target_arch = "wasm32"))]
 pub struct ImageSequenceEncoder {
+    alpha: Option<(ImageFormat, image_alpha::ImageAlpha)>,
     output: AVFormatContextOutput,
     video: AVCodecContext,
     width: i32,
@@ -674,7 +688,9 @@ pub struct Encoder {
     /// ([`Self::open_with_sound`]). Empty for every export.
     more_audio: Vec<AudioTrack>,
     subtitles: Vec<subtitles::SubtitleStream>,
+    indexed_last: Option<std::path::PathBuf>,
     finished: bool,
+    closed: bool,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -763,6 +779,11 @@ fn video_track(
     // and the muxer writes `hev1` unless told, whichever rung encoded it.
     let apple_hevc = video.codec == VideoCodec::Hevc
         && matches!(output.oformat().name().to_bytes(), b"mp4" | b"mov");
+    let side =
+        |n: u32| i32::try_from(n).map_err(|_| MediaError::Ffmpeg("frame size overflows".into()));
+    let (width, height) = (side(video.width)?, side(video.height)?);
+    let coded = video.coded_size();
+    let coded = (side(coded.0)?, side(coded.1)?);
     {
         let mut par = ctx.extract_codecpar();
         if let Some(headers) = driver_headers {
@@ -776,16 +797,18 @@ fn video_track(
                 (*par.as_mut_ptr()).codec_tag = u32::from_le_bytes(*b"hvc1");
             }
         }
+        // SAFETY: as above, two plain fields of a copy this function owns.
+        #[allow(unsafe_code)]
+        unsafe {
+            (*par.as_mut_ptr()).width = width;
+            (*par.as_mut_ptr()).height = height;
+        }
         let mut stream = output.new_stream();
         stream.set_codecpar(par);
         stream.set_time_base(ctx.time_base);
         stream.set_avg_frame_rate(ctx.framerate);
     }
 
-    let width = i32::try_from(video.width)
-        .map_err(|_| MediaError::Ffmpeg("frame width overflows".into()))?;
-    let height = i32::try_from(video.height)
-        .map_err(|_| MediaError::Ffmpeg("frame height overflows".into()))?;
     let encode_pix_fmt = pix_fmt_for(video.codec, encoder);
     let (src_pix_fmt, src_bytes_per_px) = match video.depth {
         BitDepth::Eight => (ffi::AV_PIX_FMT_RGBA, 4),
@@ -799,12 +822,12 @@ fn video_track(
     let input = match input {
         Some(ready) => ready,
         None => {
-            let mut sws = sliced_scaler(width, height, src_pix_fmt, encode_pix_fmt)?;
+            let mut sws = sliced_scaler(coded.0, coded.1, src_pix_fmt, encode_pix_fmt)?;
             crate::probe::use_yuv_matrix(&mut sws, video.colour.av().2, height, false);
 
             let mut source = AVFrame::new();
-            source.set_width(width);
-            source.set_height(height);
+            source.set_width(coded.0);
+            source.set_height(coded.1);
             source.set_format(src_pix_fmt);
             source.alloc_buffer()?;
             VideoInput::Cpu {
@@ -903,6 +926,8 @@ mod context;
 #[cfg(not(target_arch = "wasm32"))]
 use context::*;
 #[cfg(not(target_arch = "wasm32"))]
+mod front;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod prefix;
 
 /// Move every ready packet from `ctx` into the container, interleaved with
@@ -916,9 +941,23 @@ fn drain_packets(
     stream_index: usize,
     at_eof: bool,
 ) -> Result<(), MediaError> {
+    drain_tagged(ctx, output, stream_index, at_eof, None)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn drain_tagged(
+    ctx: &mut AVCodecContext,
+    output: &mut AVFormatContextOutput,
+    stream_index: usize,
+    at_eof: bool,
+    alpha: Option<(ImageFormat, image_alpha::ImageAlpha)>,
+) -> Result<(), MediaError> {
     loop {
         match ctx.receive_packet() {
             Ok(mut packet) => {
+                if let Some((format, mode)) = alpha {
+                    packet = image_alpha::tagged(&packet, format, mode)?;
+                }
                 packet.set_stream_index(
                     i32::try_from(stream_index)
                         .map_err(|_| MediaError::Ffmpeg("stream index overflows".into()))?,

@@ -16,6 +16,8 @@ import 'package:lumit_flutter/src/rust/api/graph.dart' show BridgeNodeRef;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/routes.dart';
 import 'package:lumit_flutter/src/rust/api/template.dart' show BridgeRowKind;
+import 'package:lumit_flutter/src/rust/api/model_texture.dart'
+    show BridgeTextureNames;
 import 'package:lumit_flutter/src/rust/api/model.dart'
     show listMaterialPresets, materialPreset;
 import 'package:provider/provider.dart';
@@ -41,6 +43,9 @@ typedef PickedEffect = ({
   BridgeEffectInstanceInfo info,
   bool style,
 });
+
+bool isAudioPlugin(BridgeEffectInstanceInfo effect) =>
+    effect.name.startsWith('vst3:') || effect.name.startsWith('clap:');
 
 /// One effect, on whichever list holds it, and everything its menu can do.
 ///
@@ -88,7 +93,7 @@ class EffectCommands {
   bool get canOpenNativeEditor =>
       !kIsWeb && const {TargetPlatform.windows, TargetPlatform.linux, TargetPlatform.macOS}.contains(defaultTargetPlatform) &&
       (onStack || clip != null) &&
-      (info.name.startsWith('vst3:') || info.name.startsWith('clap:'));
+      isAudioPlugin(info);
 
   void openNativeEditor(BuildContext context) {
     if (!canOpenNativeEditor) return;
@@ -124,9 +129,15 @@ class EffectCommands {
     if (!onStack && clip==null) return alone;
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final ids = ui.effectsToCopy(layer, info.id);
-    final entry = ui.model.byId(layer.internallayerId);
+    final entry = ui.model.byId(layer.internallayerId, placement: clip != null);
+    final selected = entry?.info.clips.where((c) => c.id == clip).firstOrNull;
+    final effects = clip == null
+        ? entry?.info.effects ?? const <BridgeEffectInstanceInfo>[]
+        : selected != null && selected.controlsLoaded
+            ? selected.effects
+            : instances().map((fx) => fx.getInfo());
     final run = [
-      for (final e in clip!=null ? instances().map((fx)=>fx.getInfo()) : entry?.info.effects ?? const <BridgeEffectInstanceInfo>[])
+      for (final e in effects)
         if (ids.contains(e.id)) (layer: layer, info: e, style: false),
     ];
     return run.any((p) => p.info.id == info.id) ? run : alone;
@@ -318,6 +329,39 @@ class EffectCommands {
       return;
     }
     onStackChanged();
+  }
+
+  Future<void> editTexture(BuildContext context) async {
+    final app = Provider.of<LumitState>(context, listen: false);
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    final material =
+        instances().where((e) => e.id() == info.id).firstOrNull;
+    if (material == null) return;
+    if (material.getValue(id: 'base_colour_layer')
+        case BridgeEffectValue_Layer(:final field0?)) {
+      final kind = ui.model.byId(field0)?.info.kind;
+      if (kind != null && kind != BridgeLayerKind.precomp) {
+        app.postNotice(l10n.editTextureNotComp);
+        return;
+      }
+    }
+    final name = info.customName ?? effectLabelOf(info.name);
+    final model = (ui.model.byId(layer.internallayerId)?.info.name ?? name)
+        .replaceFirst(RegExp(r'\.[A-Za-z0-9]{1,5}$'), '');
+    try {
+      final made = await layer.editTexture(
+          material: material,
+          names: BridgeTextureNames(
+            folder: l10n.editTextureFolder(model),
+            comp: l10n.editTextureName(name),
+            picture: l10n.editTexturePicture(name),
+            lines: l10n.editTextureLines(name),
+          ));
+      onStackChanged();
+      ui.setSelectedComp(made);
+    } catch (_) {
+      app.postNotice(l10n.editTextureFailed, error: true);
+    }
   }
 
   bool _copy(BuildContext context) {
@@ -528,6 +572,11 @@ class EffectCommands {
                   row('rename', l10n.rename, start,
                       action: 'effect.rename',
                       enabled: !locked),
+                if (material &&
+                    ui.model.byId(layer.internallayerId)?.info.kind ==
+                        BridgeLayerKind.model)
+                  row('edit-texture', l10n.editTexture,
+                      () => editTexture(context), enabled: !locked),
                 if (!material)
                   row('reset', l10n.reset, () => reset(context),
                       enabled: !resting && !locked),

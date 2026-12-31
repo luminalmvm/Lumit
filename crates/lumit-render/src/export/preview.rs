@@ -1,4 +1,4 @@
-use super::{captions, frame, sink, write, ExportFormat, ExportSpec};
+use super::{captions, frame, sink, write, ExportSpec};
 use crate::headless::HeadlessRenderer;
 #[cfg(not(target_arch = "wasm32"))]
 use glam::{Mat3, Vec3};
@@ -16,7 +16,8 @@ pub struct Picture {
 }
 
 use std::sync::Condvar;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 struct Monitor {
     comp: Option<Uuid>,
@@ -200,9 +201,34 @@ pub fn sample(
     path: &std::path::Path,
     cancel: &AtomicBool,
 ) -> Result<Vec<u64>, String> {
-    if !matches!(spec.format, ExportFormat::Video(_)) || !spec.also.is_empty() {
+    if spec.format.video_codec().is_none() || !spec.also.is_empty() {
         return Err("unsupported sample format".into());
     }
+    let (tx, _) = std::sync::mpsc::channel();
+    let shape = |mut span: frame::Span| {
+        let last = (span.end - span.first - 1) as f64;
+        span.total = ((last * span.out_fps / span.fps).round() as usize) + 1;
+        (span.total <= 32)
+            .then_some(span)
+            .ok_or_else(|| "sample too long".to_owned())
+    };
+    let outs = [(path.to_path_buf(), spec.clone())];
+    let span = draw(renderer, doc, id, &outs, shape, &tx, cancel)?;
+    Ok((0..span.total).map(|n| span.source(n) as u64).collect())
+}
+
+pub(super) fn draw(
+    renderer: &mut HeadlessRenderer,
+    doc: &Arc<Document>,
+    id: Uuid,
+    files: &[(std::path::PathBuf, ExportSpec)],
+    shape: impl FnOnce(frame::Span) -> Result<frame::Span, String>,
+    tx: &std::sync::mpsc::Sender<super::ExportEvent>,
+    cancel: &AtomicBool,
+) -> Result<frame::Span, String> {
+    let Some((_, spec)) = files.first() else {
+        return Err("no file to sample".into());
+    };
     let overrides = super::apply_render_overrides(doc, &spec.render_options());
     let doc = overrides.as_ref().unwrap_or(doc);
     let hidden = captions::leave_out(doc, id, spec);
@@ -210,31 +236,33 @@ pub fn sample(
     let paced = super::rate::drawn(doc, id, spec);
     let doc = paced.as_ref().unwrap_or(doc);
     let comp = doc.comp(id).ok_or("missing composition")?;
-    let mut span = frame::Span::of(comp, spec);
-    span.total =
-        (((span.end - span.first - 1) as f64 * span.out_fps / span.fps).round() as usize) + 1;
-    if span.total > 32 {
-        return Err("sample too long".into());
-    }
+    let span = shape(frame::Span::of(comp, spec))?;
     renderer.sync_colour(doc);
     spec.check_with_colour(renderer.colour())?;
-    let (tx, _) = std::sync::mpsc::channel();
-    let subtitles = captions::Embedded::of(doc, id, spec, &|| cancel.load(Ordering::Relaxed));
-    let sink = sink::open(
-        spec,
-        comp,
-        path,
-        span.out_fps,
-        false,
-        &subtitles,
-        None,
-        &tx,
-        &AtomicBool::new(false),
-        0,
-        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-        Some(renderer),
-    )?;
-    let mut output = write::Out::new(spec.clone(), path.to_path_buf(), subtitles, sink, comp);
+    let mut outs = Vec::with_capacity(files.len());
+    for (path, spec) in files {
+        let subtitles = captions::Embedded::of(doc, id, spec, &|| cancel.load(Ordering::Relaxed));
+        let sink = sink::open(
+            spec,
+            comp,
+            path,
+            span.out_fps,
+            false,
+            &subtitles,
+            None,
+            tx,
+            0,
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            (files.len() == 1).then_some(&*renderer),
+        )?;
+        outs.push(write::Out::new(
+            spec.clone(),
+            path.clone(),
+            subtitles,
+            sink,
+            comp,
+        ));
+    }
     renderer.set_colour_output(spec.colour_space.ocio_name().map(str::to_owned));
     let result = write::frames(
         renderer,
@@ -242,9 +270,9 @@ pub fn sample(
         doc,
         id,
         &span,
-        std::slice::from_mut(&mut output),
+        &mut outs,
         None,
-        &tx,
+        tx,
         cancel,
         false,
         #[cfg(not(target_arch = "wasm32"))]
@@ -252,7 +280,7 @@ pub fn sample(
     );
     renderer.set_colour_output(None);
     renderer.keep_time(None);
-    result.map(|()| (0..span.total).map(|n| span.source(n) as u64).collect())
+    result.map(|_| span)
 }
 
 #[cfg(test)]

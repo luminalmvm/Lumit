@@ -84,7 +84,7 @@ fn hevc_round_trips_through_our_own_probe() {
         &Metadata::new(),
     )
     .unwrap();
-    eprintln!("hevc ladder picked: {}", enc.encoder_name());
+    eprintln!("hevc ladder picked: {}", enc.encoder_label());
     let rgba = vec![90u8; 320 * 240 * 4];
     for _ in 0..30 {
         enc.write_rgba(&rgba).unwrap();
@@ -557,5 +557,102 @@ fn sixteen_bit_stills_write_wide_files() {
         let probe = crate::probe::probe(sequence_frame_path(&path, 1)).unwrap();
         let video = probe.video.expect("a still is a one-frame video");
         assert_eq!((video.width, video.height), (w, h), "{name}");
+    }
+}
+
+#[test]
+fn padding_repeats_the_last_column_and_row() {
+    let mut frame = AVFrame::new();
+    frame.set_width(4);
+    frame.set_height(4);
+    frame.set_format(ffi::AV_PIX_FMT_RGBA);
+    frame.alloc_buffer().unwrap();
+    let px = |n: u8| [n, n + 1, n + 2, n + 3];
+    let rgba = (0..9).flat_map(|n| px(n * 4)).collect::<Vec<_>>();
+    copy_pixels_into(&mut frame, &rgba, 3, 3, 4, false).unwrap();
+    let mut got = vec![0; 64];
+    frame.image_copy_to_buffer(&mut got, 1).unwrap();
+    let want = [0, 1, 2, 2, 3, 4, 5, 5, 6, 7, 8, 8, 6, 7, 8, 8];
+    assert_eq!(got, want.map(|n| px(n * 4)).concat());
+}
+
+#[test]
+fn hap_keeps_its_exact_size_colour_alpha_and_sound() {
+    if cfg!(target_os = "macos") && AVCodec::find_encoder_by_name(c"hap").is_none() {
+        eprintln!("skipped: this FFmpeg was built without Snappy");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    for (codec, tag) in [
+        (VideoCodec::Hap, b"Hap1"),
+        (VideoCodec::HapAlpha, b"Hap5"),
+        (VideoCodec::HapQ, b"HapY"),
+    ] {
+        for (w, h) in [(320u32, 240u32), (183, 109), (2201, 1085)] {
+            let path = dir.path().join(format!("{}-{w}.mov", codec.label()));
+            let mut enc = Encoder::open(
+                &path,
+                Some(&video_settings(codec, w, h)),
+                Some(&AudioSettings {
+                    rate: 48_000,
+                    bit_rate: 0,
+                    codec: AudioCodec::PcmS24,
+                    channels: 2,
+                }),
+                &Metadata::new(),
+            )
+            .unwrap();
+            let left = [200u8, 60, 40, 255];
+            let right = if codec.has_alpha() {
+                [30, 90, 210, 128]
+            } else {
+                [30, 90, 210, 255]
+            };
+            let row = [left.repeat(w as usize / 8 * 4), right.repeat(w as usize)].concat();
+            let rgba = row[..w as usize * 4].repeat(h as usize);
+            for _ in 0..3 {
+                enc.write_rgba(&rgba).unwrap();
+                enc.write_audio(&[0.5; 800 * 2]).unwrap();
+            }
+            enc.finish().unwrap();
+
+            let probe = crate::probe::probe(&path).unwrap();
+            let video = probe.video.unwrap();
+            assert_eq!(video.codec, "hap");
+            assert_eq!((video.width, video.height), (w, h), "{codec:?}");
+            let mut input = crate::probe::open_input(&(&path).into()).unwrap();
+            let written = input.streams()[0].codecpar().codec_tag;
+            assert_eq!(&written.to_le_bytes(), tag);
+            let packet = std::iter::from_fn(|| input.read_packet().unwrap())
+                .find(|p| p.stream_index == 0)
+                .unwrap();
+            let split = std::fs::read(&path).unwrap()[packet.pos as usize + 3] >> 4 == 0xc;
+            assert_eq!(split, w > 1920, "{codec:?} {w}x{h}");
+
+            let index = crate::index::build_frame_index(&path).unwrap();
+            assert_eq!(index.frame_count(), 3);
+            let mut dec =
+                crate::decode::VideoDecoder::open_with(&path, index, codec.has_alpha()).unwrap();
+            let frame = dec.frame_rgba(2, None).unwrap();
+            assert_eq!((frame.width, frame.height), (w, h));
+            for (x, y, want) in [
+                (0, 0, left),
+                (0, h - 1, left),
+                (w - 1, 0, right),
+                (w - 1, h - 1, right),
+            ] {
+                let at = ((y * w + x) * 4) as usize;
+                for (got, want) in frame.rgba[at..at + 4].iter().zip(want) {
+                    assert!(
+                        got.abs_diff(want) <= 6,
+                        "{codec:?} {w}x{h} at {x},{y}: {:?}",
+                        &frame.rgba[at..at + 4]
+                    );
+                }
+            }
+            let sound = crate::audio::decode_all(&path, 48_000).unwrap();
+            assert_eq!(sound.frames(), 2400);
+            assert!((sound.samples[1200] - 0.5).abs() < 1e-3);
+        }
     }
 }

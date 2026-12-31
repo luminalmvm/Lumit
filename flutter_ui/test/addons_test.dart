@@ -6,6 +6,7 @@
 // walking an install through its stages, refusing a file that is not the one
 // that was published, stopping part way, and taking a pack away again.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' hide Platform;
 
@@ -128,10 +129,34 @@ void main() {
     scan = <Addon>[];
   });
 
+  final program = {
+    'format': 2,
+    'id': blendAddonId,
+    'kind': 'program',
+    'name': 'Blender import',
+    'version': '5.2.6',
+    'licence': 'GPL-3.0',
+    'platforms': {
+      'windows-x86_64': {
+        'runs': 'program/program.exe',
+        'installed_bytes': 9000,
+        'downloads': [
+          {
+            'url': 'https://example.invalid/release/program.zip',
+            'sha256': digest,
+            'size': 2048,
+            'unpack': 'folder',
+          },
+        ],
+      },
+    },
+  };
+
   AddonService serviceWith({
     TextFetcher? fetch,
     AssetDownloader? download,
     AddonSpace? space,
+    RuntimeState runtime = RuntimeState.present,
   }) =>
       AddonService(
         list: () => scan,
@@ -142,7 +167,7 @@ void main() {
           removed.add(id);
           scan = [for (final a in scan) if (a.id != id) a];
         },
-        runtime: () => const RuntimeStatus(state: RuntimeState.present),
+        runtime: () => RuntimeStatus(state: runtime),
         folder: () => scratch.path,
         space: space,
         fetch: fetch ?? (url) async => indexJson(),
@@ -167,7 +192,7 @@ void main() {
       expect(service.failure, isNull);
       expect([for (final e in service.entries) e.id], ['runtime', 'rife']);
       expect(service.runtimeOffered?.name, 'ONNX Runtime');
-      expect([for (final e in service.available) e.id], ['rife'],
+      expect([for (final e in service.listed) e.id], ['rife'],
           reason: 'the runtime has its own section');
       final rife = service.entries.last;
       expect(rife.kind, AddonKind.model);
@@ -241,6 +266,30 @@ void main() {
       await service.install('rife');
       expect(service.failure, isNull, reason: 'the disk would not say');
       expect(asked, 2);
+    });
+
+    test('a program needs no runtime, and room for its folder', () async {
+      var free = 11047;
+      final service = serviceWith(
+        runtime: RuntimeState.missing,
+        space: () async => free,
+        fetch: (url) async => jsonEncode({
+          'addons': [],
+          'programs': [program],
+        }),
+      );
+      await service.check();
+      final offer = service.listed.single;
+      expect(offer.kind, AddonKind.program);
+      expect(service.runsAlone(offer), isTrue);
+
+      await service.install(blendAddonId);
+      expect(service.failure, AddonFailure.room);
+
+      free++;
+      await service.install(blendAddonId);
+      expect(service.stage, AddonStage.done);
+      expect(jsonDecode(installs.single.manifest), program);
     });
 
     test('an interrupted GPU install keeps the shared runtime usable',
@@ -366,6 +415,181 @@ void main() {
     });
   });
 
+  group('the kept list', () {
+    test('is drawn at once, and nothing is installed from it', () async {
+      final first = serviceWith()..open();
+      await first.check();
+      expect(first.fresh, isTrue);
+
+      final asked = Completer<String>();
+      final service = serviceWith(fetch: (_) => asked.future)..open();
+      expect([for (final e in service.listed) e.id], ['rife']);
+      expect(service.fresh, isFalse);
+
+      final done = service.queue('rife');
+      await pumpEventQueue();
+      expect(service.isWaiting('rife'), isTrue);
+      expect(installs, isEmpty);
+
+      asked.complete(indexJson());
+      await done;
+      expect(installs, hasLength(1));
+    });
+
+    test('stays when there is no network, and says how old it is', () async {
+      await serviceWith().check();
+
+      final service = serviceWith(fetch: (_) async => throw 'offline')..open();
+      await service.check();
+      expect([for (final e in service.listed) e.id], ['rife']);
+      expect(service.listFailure, AddonFailure.network);
+      expect(service.listedOn, isNotNull);
+
+      await service.queue('rife');
+      expect(service.failureOf('rife'), AddonFailure.network);
+      expect(installs, isEmpty);
+    });
+
+    test('is fetched again before an install on a later visit', () async {
+      var asked = 0;
+      final service = serviceWith(fetch: (_) async {
+        asked++;
+        return indexJson();
+      });
+      await service.check();
+      service.recall();
+      await service.queue('rife');
+      expect(asked, 2);
+      expect(installs, hasLength(1));
+    });
+
+    test('an install stopped while it is on its way never starts', () async {
+      final asked = Completer<String>();
+      final service = serviceWith(fetch: (_) => asked.future);
+      final done = service.install('rife');
+      service.cancel();
+      asked.complete(indexJson());
+      await done;
+      expect(service.stage, AddonStage.idle);
+      expect(installs, isEmpty);
+    });
+  });
+
+  group('more than one at a time', () {
+    test('they are fetched in turn, and one still waiting can be stopped',
+        () async {
+      late AddonService service;
+      service = serviceWith(
+        download: chunked(between: () {
+          service.queue(blendAddonId);
+          expect(service.isWaiting(blendAddonId), isTrue);
+          service.stop(blendAddonId);
+          expect(service.isWaiting(blendAddonId), isFalse);
+          expect(service.canRemove('rife'), isFalse);
+          expect(service.canRemove('elsewhere'), isTrue);
+        }),
+      );
+      await service.check();
+      await service.queue('rife');
+      expect(service.stage, AddonStage.done);
+      expect(installs, hasLength(1));
+    });
+
+    test('one that fails says so on its own row, and the next still comes',
+        () async {
+      final service = serviceWith(
+        fetch: (_) async => jsonEncode({
+          ...jsonDecode(indexJson()) as Map<String, dynamic>,
+          'programs': [program],
+        }),
+        download: (url, into, {required onProgress, required cancelled}) =>
+            url.path.contains('rife')
+                ? throw 'the line went'
+                : chunked()(url, into,
+                    onProgress: onProgress, cancelled: cancelled),
+      );
+      await service.check();
+      final first = service.queue('rife');
+      final second = service.queue(blendAddonId);
+      await Future.wait([first, second]);
+
+      expect(service.failureOf('rife'), AddonFailure.network);
+      expect(service.failureOf(blendAddonId), isNull);
+      expect(jsonDecode(installs.single.manifest), program);
+    });
+
+    test('one waiting for the list outlasts another begun meanwhile', () async {
+      final asked = Completer<String>();
+      final service = serviceWith(fetch: (_) => asked.future);
+      final runtime = service.install('runtime');
+      final queued = service.queue('rife');
+      asked.complete(indexJson());
+      await Future.wait([runtime, queued]);
+      expect(installs, hasLength(2));
+      expect(service.failureOf('rife'), isNull);
+    });
+
+    test('a failure goes once the addon is installed another way', () async {
+      var down = true;
+      final service = serviceWith(
+        download: (url, into, {required onProgress, required cancelled}) => down
+            ? throw 'the line went'
+            : chunked()(url, into,
+                onProgress: onProgress, cancelled: cancelled),
+      );
+      await service.queue('rife');
+      expect(service.failureOf('rife'), AddonFailure.network);
+      down = false;
+      await service.install('rife');
+      expect(service.failureOf('rife'), isNull);
+    });
+
+    test('one the engine throws on does not hold up the rest', () async {
+      var bad = false;
+      final service = AddonService(
+        list: () => bad ? throw 'gone' : scan,
+        install: (manifest, files) async => bad = !bad,
+        remove: removed.add,
+        runtime: () => const RuntimeStatus(state: RuntimeState.present),
+        folder: () => scratch.path,
+        fetch: (_) async => indexJson(),
+        download: chunked(),
+        platformKey: 'windows-x86_64',
+      );
+      await service.check();
+      await service.queue('rife');
+      expect(service.failureOf('rife'), AddonFailure.refused);
+      await service.queue('rife');
+      expect(service.failureOf('rife'), isNull);
+      expect(service.stage, AddonStage.done);
+    });
+
+    test('a first model counts the runtime it brings with it', () async {
+      final seen = <(int, int)>[];
+      var state = RuntimeState.missing;
+      late AddonService service;
+      service = AddonService(
+        list: () => scan,
+        remove: removed.add,
+        runtime: () => RuntimeStatus(state: state),
+        folder: () => scratch.path,
+        fetch: (_) async => indexJson(),
+        platformKey: 'windows-x86_64',
+        download:
+            chunked(between: () => seen.add((service.fetched, service.toFetch))),
+        install: (manifest, files) async {
+          state = RuntimeState.present;
+          scan = [...scan, Addon.fromManifest(jsonDecode(manifest))!];
+        },
+      );
+      await service.check();
+      await service.queue('rife');
+
+      expect([for (final a in scan) a.id], ['runtime', 'rife']);
+      expect(seen, [for (var i = 1; i <= 8; i++) (i * 512, 4096)]);
+    });
+  });
+
   group('what is installed', () {
     test('remove tells the engine and reads the folder again', () {
       scan = const [
@@ -381,6 +605,21 @@ void main() {
       expect(removed, ['rife']);
       expect(service.packs, isEmpty, reason: 'the row goes with the re-read');
       expect(service.folder, scratch.path);
+    });
+
+    test('a removal the engine refuses says so', () {
+      final service = AddonService(
+        list: () => const [Addon(id: 'rife', kind: AddonKind.model, name: 'RIFE')],
+        install: (manifest, files) async {},
+        remove: (_) => throw 'in use',
+        runtime: () => const RuntimeStatus(state: RuntimeState.present),
+        folder: () => scratch.path,
+        fetch: (_) async => indexJson(),
+        platformKey: 'windows-x86_64',
+      )..refresh();
+      service.remove('rife');
+      expect(service.failure, AddonFailure.removeRefused);
+      expect(service.packs, hasLength(1));
     });
   });
 
@@ -425,6 +664,32 @@ void main() {
       expect(downloads.single['sha256'], digest,
           reason: 'the digest is the file that is actually there');
       expect(downloads.single['size'], 2048);
+    });
+
+    test('is a program only when it is the published file', () async {
+      final sep = Platform.pathSeparator;
+      final manifest = File('${scratch.path}${sep}addon.json')
+        ..writeAsStringSync(jsonEncode(program));
+      final archive = File('${scratch.path}${sep}program.zip')
+        ..writeAsBytesSync([...body.skip(1), 1]);
+
+      final service = serviceWith(runtime: RuntimeState.missing);
+      await service.installFromFile(manifest.path);
+      expect(service.failure, AddonFailure.checksum);
+      expect(installs, isEmpty);
+
+      final nameless = File('${scratch.path}${sep}nameless.json')
+        ..writeAsStringSync(jsonEncode(program)
+            .replaceAll(RegExp('"url":"[^"]*"'), '"url":5'));
+      await service.installFromFile(nameless.path);
+      expect(service.failure, AddonFailure.manifest);
+      expect(installs, isEmpty);
+
+      archive.writeAsBytesSync(body);
+      await service.installFromFile(manifest.path);
+      expect(service.stage, AddonStage.done);
+      expect(jsonDecode(installs.single.manifest), program);
+      expect(installs.single.files, [archive.path]);
     });
   });
 }

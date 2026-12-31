@@ -6,7 +6,7 @@ use lumit_core::fx::schema::MATTE_PARAM;
 use lumit_core::fx::temporal::{
     held_in, layer_shutter, stack_accumulation_mb, AccumulationMbParams,
 };
-use lumit_core::group::retime::{GroupClocks, Moment, On};
+use lumit_core::group::retime::{GroupClocks, Moment};
 use lumit_core::model::{
     CameraPose, Composition, Document, EffectInstance, EffectNamespace, Layer, LayerKind,
     MotionBlur,
@@ -30,7 +30,7 @@ pub(super) fn below(
     (t_comp, frame_t): (f64, f64),
     pixels_by_layer: &HashMap<Uuid, &CompLayerPixels>,
     visited: &mut Vec<Uuid>,
-    clone: ((u32, u32), Option<On>, f32),
+    clone: super::walk::Copied,
 ) -> Option<AccumulationBelow> {
     let clocks = GroupClocks::new(comp);
     let lt = clocks.local_time(layer, t_comp);
@@ -56,14 +56,14 @@ pub(super) fn below(
                 !own_moments_at(doc, comp, clocks, l, &at, frame_t).is_empty()
             };
             let warped: Vec<Uuid> = below.iter().filter(warped).map(|l| l.id).collect();
-            for lp in pixels_by_layer
-                .values()
-                .filter(|lp| comp.layers.iter().any(|l| l.id == lp.layer))
-                .filter(|lp| !warped.contains(&lp.layer))
+            for (id, lp) in pixels_by_layer
+                .iter()
+                .filter(|(id, _)| comp.layers.iter().any(|l| l.id == **id))
+                .filter(|(id, _)| !warped.contains(id))
             {
                 match lp.shutter.iter().find(|(o, _)| o.to_bits() == bits) {
-                    Some((_, Some(moment))) => at_moment_by_layer.insert(lp.layer, &**moment),
-                    Some((_, None)) => at_moment_by_layer.remove(&lp.layer),
+                    Some((_, Some(moment))) => at_moment_by_layer.insert(*id, &**moment),
+                    Some((_, None)) => at_moment_by_layer.remove(id),
                     None => None,
                 };
             }

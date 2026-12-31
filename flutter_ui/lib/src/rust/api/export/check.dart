@@ -8,13 +8,18 @@ import '../footage.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
+// These functions are ignored because they are not marked as `pub`: `stop_looking`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`
+
+void cancelExportSeeThrough() =>
+    BridgeLib.instance.api.crateApiExportCheckCancelExportSeeThrough();
 
 class BridgeExportFaults {
   final List<FootageReference> missing;
   final String missingName;
   final int solo;
   final List<UuidValue> muted;
+  final bool silent;
   final int showsFrom;
   final int showsTo;
   final String? there;
@@ -27,6 +32,7 @@ class BridgeExportFaults {
     required this.missingName,
     required this.solo,
     required this.muted,
+    required this.silent,
     required this.showsFrom,
     required this.showsTo,
     this.there,
@@ -44,6 +50,7 @@ class BridgeExportFaults {
       missingName.hashCode ^
       solo.hashCode ^
       muted.hashCode ^
+      silent.hashCode ^
       showsFrom.hashCode ^
       showsTo.hashCode ^
       there.hashCode ^
@@ -60,6 +67,7 @@ class BridgeExportFaults {
           missingName == other.missingName &&
           solo == other.solo &&
           muted == other.muted &&
+          silent == other.silent &&
           showsFrom == other.showsFrom &&
           showsTo == other.showsTo &&
           there == other.there &&
