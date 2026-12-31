@@ -53,6 +53,13 @@ void main() {
         final words = scene.getLayers().single.captions()!.cues.single.words;
         expect(words.length, greaterThan(1));
         expect(words.any((word) => word.emphasis), isFalse);
+        final sample = scene.getLayers().single;
+        sample.setCueText(cue: 0, text: 'Ready for take two');
+        final custom = sample.captions()!.cues.single.words;
+        expect(custom.map((w) => w.text), ['Ready', 'for', 'take', 'two']);
+        expect(custom.every((w) => w.start != null && w.end != null), isTrue);
+        expect(custom.first.start, words.first.start);
+        expect(custom.last.end, words.last.end);
         final picture = await presetImage(
             key: const Uuid().v4(), frame: 30, edge: 0, scene: scene);
         if (picture != null) {

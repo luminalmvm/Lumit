@@ -14,6 +14,7 @@ import '../src/rust/api/layer.dart';
 import '../src/rust/api/presets/preview.dart';
 import '../main.dart' show LumitState, LumitUiState;
 import '../state/effect_target.dart';
+import '../state/layer_bounds.dart' show measuredText;
 import '../state/text_documents.dart';
 import 'caption_styles.dart' show CaptionStyle;
 import 'preset_actions.dart';
@@ -74,7 +75,8 @@ extension PreviewType on LibraryPreset {
 class PresetSample {
   final LibraryPreset item;
   final int edge;
-  PresetSample(this.item, this.edge);
+  final String text;
+  PresetSample(this.item, this.edge, {this.text = ''});
   String? _key;
   PresetStage? _stage;
   CompositionReference? _scene;
@@ -87,6 +89,7 @@ class PresetSample {
     final stat = path == null ? null : await File(path).stat();
     return jsonEncode([
       item.usesText ? 11 : 8,
+      if (item.usesText && text.isNotEmpty) {'text': text},
       item.id,
       item.data,
       path,
@@ -110,6 +113,9 @@ class PresetSample {
     final comp = await stage.scene(kind: item.scene);
     if (_closed) return;
     final layers = comp.getLayers();
+    if (item.usesText && text.isNotEmpty) {
+      layers.first.setCueText(cue: 0, text: text);
+    }
     if (item.kind == PresetKind.expressions) {
       final code = item.data!['code'] as String;
       final language = BridgeExpressionLanguage.values
@@ -136,26 +142,41 @@ class PresetSample {
         [for (final layer in layers) (layer: layer, clip: transition ? layer.getClips().last.id : null)], transition ? 30 : 0, const []);
     if (_closed || !applied) return;
     if (item.usesText && item.textPlacement == null) {
-      final sample = layers.first.getText();
+      var sample = layers.first.getText();
       if (sample == null) return;
       final paragraph = sample.paragraph;
       if (paragraph.align != BridgeTextAlign.centre ||
           paragraph.vertical != BridgeVerticalAlign.bottom) {
-        layers.first.setText(document: sample.copyWith(
+        sample = sample.copyWith(
             paragraph: paragraph.copyWith(
                 align: BridgeTextAlign.centre,
-                vertical: BridgeVerticalAlign.bottom)));
+                vertical: BridgeVerticalAlign.bottom));
+        layers.first.setText(document: sample);
       }
       final settings = comp.getSettings();
       final height = settings.height;
       final size = sample.size;
-      final zoom = (height * .19 / size).clamp(.05, 3.1) * 100;
+      var scale = (height * .19 / size).clamp(.05, 3.1);
+      var anchor = height * .925 - size * .65;
+      if (text.isNotEmpty) {
+        final block = measuredText(sample, text: text);
+        final span = block.lines.last.baseline - block.lines.first.baseline;
+        anchor -= span / 2;
+        scale = math.min(scale, height * .76 / (span + size));
+        for (final line in block.lines) {
+          if (line.carets.isEmpty) continue;
+          final width =
+              line.carets.reduce(math.max) - line.carets.reduce(math.min);
+          if (width > 0) scale = math.min(scale, settings.width * .84 / width);
+        }
+      }
+      final zoom = scale * 100;
       layers.first.setTransforms(props: const [
         BridgeTransformProp.anchorY,
         BridgeTransformProp.scaleX,
         BridgeTransformProp.scaleY
       ], values: [
-        BridgeScalar.static_(height * .925 - size * .65),
+        BridgeScalar.static_(anchor),
         BridgeScalar.static_(zoom),
         BridgeScalar.static_(zoom)
       ]);

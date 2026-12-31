@@ -93,16 +93,17 @@ class _TextStylePickerState extends State<TextStylePicker> {
                 }));
       }),
       const SizedBox(height: 6),
-      Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: HouseButton(
+      Row(children: [
+        Expanded(child: _PreviewTextField(widget.ui)),
+        const SizedBox(width: 6),
+        HouseButton(
           small: true,
           frameless: true,
           onPressed: widget.onBrowse,
           child: Text(l10n.presetBrowseText,
               maxLines: 1, overflow: TextOverflow.ellipsis),
         ),
-      ),
+      ]),
     ]);
   }
 }

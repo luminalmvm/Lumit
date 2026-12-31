@@ -1070,6 +1070,19 @@ class Workspace extends ChangeNotifier {
   /// without this file learning about effect schemas.
   final Map<String, dynamic> assetBrowser = {};
   final Map<String, dynamic> presetBrowser = {};
+  late final presetPreviewText =
+      ValueNotifier<String>(presetBrowser['sampleText'] as String? ?? '');
+
+  void setPresetPreviewText(String text) {
+    if (text == presetPreviewText.value) return;
+    if (text.isEmpty) {
+      presetBrowser.remove('sampleText');
+    } else {
+      presetBrowser['sampleText'] = text;
+    }
+    presetPreviewText.value = text;
+    _saveLater();
+  }
 
   final Set<String> favouriteEffects = <String>{};
 
@@ -3050,6 +3063,10 @@ class Workspace extends ChangeNotifier {
   void rememberSession(String path, SavedSession session) {
     if (sessions[path] == session) return;
     sessions[path] = session;
+    _saveLater();
+  }
+
+  void _saveLater() {
     _sessionSoon?.cancel();
     _sessionSoon = Timer(const Duration(seconds: 1), save);
   }

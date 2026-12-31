@@ -393,15 +393,26 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
                                 width: 1, child: ColoredBox(color: t.hairline)),
                           ],
                           Expanded(
-                              child: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: () => _pickTile(null),
-                                  onSecondaryTapUp: (d) {
-                                    _pickTile(null);
-                                    _groundMenu(d.globalPosition, ui);
-                                  },
-                                  child: _results(t, ui, needle, shown, mine,
-                                      box.maxWidth - (wide ? 159 : 0)))),
+                              child: Column(children: [
+                            if (box.maxHeight >= 176 &&
+                                (_kind == PresetKind.text ||
+                                    _kind == PresetKind.animation &&
+                                        shown.any((p) => p.usesText)))
+                              Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(10, 8, 8, 4),
+                                  child: _PreviewTextField(ui)),
+                            Expanded(
+                                child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () => _pickTile(null),
+                                    onSecondaryTapUp: (d) {
+                                      _pickTile(null);
+                                      _groundMenu(d.globalPosition, ui);
+                                    },
+                                    child: _results(t, ui, needle, shown, mine,
+                                        box.maxWidth - (wide ? 159 : 0)))),
+                          ])),
                         ])),
                     if (_tiles && box.maxWidth >= 126 && box.maxHeight >= 145)
                       Padding(

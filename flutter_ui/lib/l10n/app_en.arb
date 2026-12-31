@@ -40478,6 +40478,14 @@
   "@presetAnimatedStyles": {
     "description": "Group of text styles with animation in Presets."
   },
+  "presetPreviewText": "Preview text",
+  "@presetPreviewText": {
+    "description": "Label for the sample words displayed in text and caption preset previews."
+  },
+  "presetPreviewDefault": "Lumit in motion",
+  "@presetPreviewDefault": {
+    "description": "Placeholder showing the default sample when the preview text field is empty."
+  },
   "presetBrowseText": "Browse presets",
   "@presetBrowseText": {
     "description": "Open the Text and captions category of Presets from the style picker."
