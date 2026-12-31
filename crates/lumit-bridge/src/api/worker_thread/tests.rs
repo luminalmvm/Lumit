@@ -4,6 +4,12 @@ use std::sync::mpsc::channel;
 use uuid::Uuid;
 
 mod fill_tests;
+#[cfg(any(
+    feature = "desktop-vulkan",
+    feature = "shared-texture-linux",
+    feature = "shared-texture-macos"
+))]
+mod short_tests;
 
 #[test]
 fn a_dequeued_seek_survives_its_own_send() {

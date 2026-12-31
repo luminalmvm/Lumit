@@ -182,7 +182,7 @@ BridgeRowRef? controlRowOfPath(String path, List<BridgeLayerEntry> layers) {
   final layer = entry.layer.internallayerId;
   UuidValue? id(String text) {
     try {
-      return UuidValue.withValidation(text);
+      return UuidValue.withFormatValidation(text);
     } catch (_) {
       return null;
     }

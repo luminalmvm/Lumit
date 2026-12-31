@@ -1830,7 +1830,7 @@ class LumitUiState extends ChangeNotifier {
           : null;
     }
     if (project == null) return null;
-    final uuid = UuidValue.withValidation(id);
+    final uuid = UuidValue.withFormatValidation(id);
     if (uuid == _selectedComp?.internalid) return _selectedComp;
     return CompositionReference(
       internalproject: project.internalid,
@@ -4725,7 +4725,7 @@ class LumitUiState extends ChangeNotifier {
     if (project == null || id == null || view.angles) return null;
     return FootageReference(
       internalproject: project.internalid,
-      internalid: UuidValue.withValidation(id),
+      internalid: UuidValue.withFormatValidation(id),
     );
   }
 
@@ -5655,7 +5655,7 @@ class LumitUiState extends ChangeNotifier {
     if (project == null || id == null || !view.angles) return null;
     return CompositionReference(
       internalproject: project.internalid,
-      internalid: UuidValue.withValidation(id),
+      internalid: UuidValue.withFormatValidation(id),
     );
   }
 
