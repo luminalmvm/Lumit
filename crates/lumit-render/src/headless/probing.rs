@@ -41,16 +41,23 @@ impl HeadlessRenderer {
             return false;
         };
         let probes = self.probes.get_mut();
-        let still = [&mut probes.originals, &mut probes.proxies]
+        let held = [&mut probes.originals, &mut probes.proxies]
             .into_iter()
             .filter_map(|held| held.get_mut(&item))
-            .find(|(src, probe)| {
-                src.path == path && matches!(probe, Probe::Ok { frames: ..=1, .. })
-            });
-        let Some((_, probe)) = still else {
+            .find(|(src, _)| src.path == path);
+        let Some((_, probe)) = held else {
             return false;
         };
-        *probe = Probe::Slate;
+        let &mut Probe::Ok {
+            frames: ..=1,
+            width,
+            height,
+            ..
+        } = probe
+        else {
+            return false;
+        };
+        *probe = Probe::Damaged { width, height };
         lumit_media::sequence::note_still(&path);
         crate::decode::SLATED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         true
@@ -172,6 +179,7 @@ pub(crate) fn seen(probe: Option<&Probe>) -> SourceProbe {
         None => SourceProbe::Unprobed,
         Some(Probe::NoVideo) => SourceProbe::AudioOnly,
         Some(Probe::Slate) => SourceProbe::Missing,
+        Some(&Probe::Damaged { width, height }) => SourceProbe::Damaged { width, height },
         Some(Probe::Ok {
             fps,
             frames,

@@ -12,7 +12,7 @@ fn one_picture_that_wont_read_does_not_stop_the_composition() {
     };
     let dir = tempfile::tempdir().expect("a directory");
     let (mut doc, comp_id, _) = matrix_base(64, 64, LinearColour::BLACK);
-    let half = still_item(&mut doc, dir.path(), bin, "half.png", "testsrc=s=64x64");
+    let half = still_item(&mut doc, dir.path(), bin, "half.png", "testsrc=s=64x32");
     let blue = still_item(&mut doc, dir.path(), bin, "blue.png", "color=blue:s=32x64");
     let gone = push_footage_item(&mut doc, "gone.png");
     let file = dir.path().join("half.png");
@@ -44,11 +44,14 @@ fn one_picture_that_wont_read_does_not_stop_the_composition() {
         kept,
         "not kept as the picture's own"
     );
-    assert_eq!(
-        bars.0,
-        draw(&mut r, gone).0,
-        "as a missing picture is drawn"
-    );
+    let lit = |px: &Result<Vec<u8>, String>, y: usize| {
+        let px = px.as_ref().expect("a picture");
+        let at = (y * 64 + 40) * 4;
+        px[at..at + 3].iter().any(|&v| v > 30)
+    };
+    let missing = draw(&mut r, gone).0;
+    assert!(lit(&bars.0, 8) && lit(&missing, 8), "bars in its place");
+    assert!(!lit(&bars.0, 48) && lit(&missing, 48), "at its own size");
     let kept = r.flare_substitutions();
     assert_eq!(draw(&mut r, half), bars);
     assert_eq!(r.flare_substitutions(), kept, "it is only found out once");
