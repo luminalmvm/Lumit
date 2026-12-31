@@ -1,4 +1,4 @@
-// It shows the selected layer when that is a caption layer, and the top
+// The panel shows the selected layer when that is a caption layer, and the top
 // caption layer of the composition otherwise; a dropdown picks among several.
 // The captions are read when the document moves, never while drawing, and the
 // list is lazy, so a two-hour layer scrolls as freely as a short one.

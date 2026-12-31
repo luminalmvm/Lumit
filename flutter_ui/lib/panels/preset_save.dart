@@ -307,9 +307,9 @@ Future<(String, bool, bool, bool)?> _ask(
 Future<({String name, bool appearance, bool animators, bool placement})?>
     askTextStyleParts(BuildContext context) async {
   final answer = await _chooseParts(context, l10n.captionsSaveStyleTitle, '', {
-    'appearance': (l10n.presetPartTextAppearance, true),
+    'appearance': (l10n.presetPartAppearance, true),
     'animators': (l10n.textAnimatorsSection, true),
-    'placement': (l10n.presetPartPlacement, true),
+    'placement': (l10n.transformSection, true),
   });
   if (answer == null) return null;
   final (name, selected) = answer;
