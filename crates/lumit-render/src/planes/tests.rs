@@ -189,7 +189,7 @@ fn an_analysis_reads_the_clip_and_files_a_plane_a_frame() {
     let steps = seen.lock().expect("the log").clone();
     assert_eq!(
         steps,
-        (1..=5)
+        (0..=5)
             .map(|done| Progress::Solving { done, total: 5 })
             .collect::<Vec<_>>(),
         "the reading the card polls walks the clip"
@@ -453,6 +453,25 @@ fn a_model_that_gives_up_part_way_keeps_what_it_read() {
         analyse(matte_job(9, 0), None, &mut model, &never(), &|_| {}).expect("the frames it read");
     assert_eq!(ended, Some(PlaneFailure::ModelFailed));
     assert_eq!((run.first_frame, run.last_frame), (0, 3));
+
+    struct Interrupted(Clip);
+    impl RotoFrames for Interrupted {
+        fn info(&self) -> (usize, u32, u32, f64) {
+            self.0.info()
+        }
+
+        fn rgba(&mut self, n: usize) -> Option<Vec<u8>> {
+            (n < 4).then(|| self.0.rgba(n)).flatten()
+        }
+    }
+    let interrupted = PlaneJob {
+        open: Box::new(|| Some(Box::new(Interrupted(Clip { frames: 9 })))),
+        ..matte_job(9, 0)
+    };
+    let (run, ended) = analyse(interrupted, None, &mut Cut { reads: 0 }, &never(), &|_| {})
+        .expect("the frames it read");
+    assert_eq!(ended, Some(PlaneFailure::Unreadable));
+    assert_eq!((run.first_frame, run.last_frame), (0, 3));
 }
 
 #[test]
@@ -664,6 +683,26 @@ fn closing_stops_an_unfinished_depth_analysis() {
     finish(instance, Some(Progress::Done), true);
     assert!(analysed(instance).is_none());
     assert!(progress(instance).is_none());
+}
+
+#[test]
+fn a_retry_cannot_end_the_reading_it_is_waiting_for() {
+    let _guard = serially();
+    let job = job(4);
+    let instance = job.instance;
+    let flag = Arc::new(AtomicBool::new(false));
+    jobs().lock().unwrap().running = Some((instance, flag.clone()));
+    let step = Progress::Solving { done: 1, total: 4 };
+    report(instance, step.clone());
+    cancel(instance);
+    assert!(flag.load(Ordering::Relaxed));
+    assert_eq!(request(job), Requested::Refused(PlaneFailure::Busy));
+    note_refusal(instance, PlaneFailure::Busy);
+    assert_eq!(progress(instance), Some(step));
+    finish(instance, Some(Progress::Done), true);
+    cancel(instance);
+    assert_eq!(progress(instance), Some(Progress::Done));
+    clear();
 }
 
 #[test]
