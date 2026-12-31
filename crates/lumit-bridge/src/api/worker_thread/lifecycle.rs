@@ -631,8 +631,8 @@ pub(super) fn one_turn(
                     }
                     if state.caches_idle() && crate::turns::in_background() {
                         state.renderer.drop_attachments();
-                        crate::render::let_go_if_unused();
                     }
+                    crate::render::let_go_if_unused();
                 }
                 None
             }

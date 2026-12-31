@@ -255,6 +255,7 @@ impl ProjectReference {
             crate::api::state::discard_unsaved_journal(&state);
         }
         drop(removed);
+        crate::render::let_go();
         Ok(())
     }
 
