@@ -16,6 +16,7 @@ use folder::Folder;
 pub use left::Left;
 
 pub const NO_ROOM: &str = "there is no room to carry on";
+const NO_FOLDER: &str = "the folder is missing";
 
 pub type FreeSpace = fn(&Path) -> Option<u64>;
 
@@ -422,6 +423,15 @@ fn place(path: &Path) -> Result<(&Path, &std::ffi::OsStr), String> {
         .filter(|d| !d.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
     Ok((dir, path.file_name().ok_or("missing export filename")?))
+}
+
+pub(super) fn why(path: &Path, error: String) -> String {
+    let gone = error != "cancelled" && place(path).is_ok_and(|(dir, _)| !dir.exists());
+    if gone {
+        NO_FOLDER.into()
+    } else {
+        error
+    }
 }
 
 fn check(doc: &Document, comp_id: Uuid, path: &Path, spec: &ExportSpec) -> Result<(), String> {

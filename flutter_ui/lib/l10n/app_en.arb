@@ -41195,6 +41195,10 @@
       }
     }
   },
+  "exportFolderMissing": "Folder missing",
+  "@exportFolderMissing": {
+    "description": "Export queue and notice. Why an export failed, when the folder or drive it was writing to is gone."
+  },
   "exportChangeFolder": "Change folder",
   "@exportChangeFolder": {
     "description": "Export queue. Goes on with a stopped export in another folder."

@@ -24,7 +24,7 @@ import '../state/settings.dart' show ScriptEvent;
 import '../widgets/controls.dart';
 import '../widgets/notice_stack.dart';
 import 'export_queue_frb.dart' show exportTimeLeft;
-import 'export_queue_rows.dart' show exportHaltedWhy;
+import 'export_queue_rows.dart' show exportErrorWords, exportHaltedWhy;
 import 'portfolio_window.dart' show showPortfolio;
 import 'question_window.dart';
 import 'share_dialog_frb.dart';
@@ -221,9 +221,11 @@ class _ActivityHostState extends State<ActivityHost> {
         for (final item in exportQueueList())
           if (item.stopped != null && item.state == state) item,
       ]..sort((a, b) => a.facts.ended.compareTo(b.facts.ended));
-      return halted.isEmpty ? error : exportHaltedWhy(halted.last);
+      return halted.isEmpty
+          ? exportErrorWords(error)
+          : exportHaltedWhy(halted.last);
     } catch (_) {
-      return error;
+      return exportErrorWords(error);
     }
   }
 
