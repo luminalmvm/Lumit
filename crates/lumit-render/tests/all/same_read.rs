@@ -1,9 +1,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
-use lumit_core::edits::{base_layer, centred_transform, new_comp_ops, CompSettings};
+use lumit_core::edits::{
+    adjustment_layer, base_layer, centred_transform, new_comp_ops, CompSettings,
+};
 use lumit_core::fx::builtins::instantiate_for_raster;
-use lumit_core::model::{Document, FootageItem, LayerKind, MediaRef, ProjectItem};
+use lumit_core::model::{Document, EffectValue, FootageItem, LayerKind, MediaRef, ProjectItem};
 use lumit_core::ops::{apply, Op};
 use lumit_core::time::{FrameRate, Rational};
 use lumit_gpu::test_support::keep_the_cards_own_read;
@@ -41,6 +43,7 @@ fn picture(path: &Path) {
             let (x, y) = (i % w, i / w);
             let house = (x / 62).wrapping_mul(2_654_435_761) >> 24;
             let roof = 420 + house;
+            let speck = (x ^ y.wrapping_mul(40_503)).wrapping_mul(2_654_435_761) >> 9;
             let window = ((x / 9) ^ (y / 11).wrapping_mul(40_503)).wrapping_mul(2_654_435_761);
             let lit = x % 9 > 3 && y % 11 > 4 && window >> 30 == 0;
             match (y > roof, lit) {
@@ -48,14 +51,14 @@ fn picture(path: &Path) {
                 (true, false) => [24 + house / 8, 18 + house / 9, 40 + house / 7],
                 (true, true) => [250, 190 + house / 5, 120 + (window >> 24)],
             }
-            .map(|v| v.min(255) as u8)
+            .map(|v| (v + speck % 25).min(255) as u8)
         })
         .collect();
     let mut png = png.write_header().unwrap();
     png.write_image_data(&px).unwrap();
 }
 
-fn scene(file: &Path, effect: &str, w: u32, h: u32) -> (Arc<Document>, Uuid) {
+fn scene(file: &Path, effect: &str, turn: f64, (w, h): (u32, u32)) -> (Arc<Document>, Uuid) {
     let mut doc = Document::new();
     let settings = CompSettings {
         width: w,
@@ -89,7 +92,7 @@ fn scene(file: &Path, effect: &str, w: u32, h: u32) -> (Arc<Document>, Uuid) {
         "Photo".into(),
         LayerKind::Footage { item },
         long,
-        centred_transform(fw, fh, PICTURE.0, PICTURE.1),
+        centred_transform(f64::from(PICTURE.0), f64::from(PICTURE.1), w, h),
     );
     let key = |t, value| Keyframe {
         time: Rational::new(t, 1).unwrap(),
@@ -97,21 +100,22 @@ fn scene(file: &Path, effect: &str, w: u32, h: u32) -> (Arc<Document>, Uuid) {
         interp_in: SideInterp::Linear,
         interp_out: SideInterp::Linear,
     };
-    photo.transform.scale_x = Property::fixed(fw / 19.2);
-    photo.transform.scale_y = Property::fixed(fw / 19.2);
+    photo.transform.scale_x = Property::fixed(fw / 18.7);
+    photo.transform.scale_y = Property::fixed(fw / 18.7);
+    photo.transform.rotation = Property::fixed(turn);
     photo.transform.position_x = Property {
         animation: Animation::Keyframed(vec![key(0, fw * 0.5), key(1, fw * 0.54)]),
         extra: Default::default(),
     };
-    let mut above = base_layer(
-        "Effect".into(),
-        LayerKind::Adjustment,
-        long,
-        centred_transform(fw, fh, w, h),
-    );
+    let mut above = adjustment_layer(doc.comp(comp).unwrap());
     if effect != "none" {
-        let fx = instantiate_for_raster(effect, fw, fh);
-        above.effects.push(fx.expect("a built-in"));
+        let mut fx = instantiate_for_raster(effect, fw, fh).expect("a built-in");
+        for param in &mut fx.params {
+            if let EffectValue::Seed(seed) = &mut param.value {
+                *seed = 7;
+            }
+        }
+        above.effects.push(fx);
     }
     for (index, layer) in [above, photo].into_iter().enumerate() {
         let layer = Box::new(layer);
@@ -157,20 +161,25 @@ fn every_card_draws_the_same_frames() {
     picture(&file);
     for own in [true, false] {
         keep_the_cards_own_read(own);
-        for effect in EFFECTS {
-            let (doc, comp) = scene(&file, effect, 960, 540);
+        let turned = |effect| [(effect, "", 0.0), (effect, " turned", 7.0)];
+        for (effect, name, turn) in EFFECTS.into_iter().flat_map(turned) {
+            let (doc, comp) = scene(&file, effect, turn, (480, 270));
             let (px, w, h) = r.render_rgba(&doc, comp, 5, 1.0).unwrap();
-            let path = folder.join(format!("{}.png", effect.replace(['/', ':'], "-")));
+            assert!(
+                px.chunks(4).any(|c| c[..3] != px[..3]),
+                "{effect}: it draws"
+            );
+            let path = folder.join(format!("{effect}{name}.png").replace(['/', ':', ' '], "-"));
             let Some(saved) = load(&path) else {
                 save(&path, &px, w, h);
-                eprintln!("{effect}: saved");
+                eprintln!("{effect}{name}: saved");
                 continue;
             };
             let most = |(a, b): (&[u8], &[u8])| a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).max();
             let apart: Vec<u8> = px.chunks(4).zip(saved.chunks(4)).filter_map(most).collect();
             let seen = apart.iter().filter(|d| **d > 2).count();
             eprintln!(
-                "{effect}, {}: {seen} of {} pixels over 2 steps, most {}",
+                "{effect}{name}, {}: {seen} of {} pixels over 2 steps, most {}",
                 if own { "own read" } else { "shared read" },
                 apart.len(),
                 apart.iter().max().unwrap(),
@@ -192,13 +201,17 @@ fn what_the_shared_read_costs() {
     let file = made.path().join("picture.png");
     picture(&file);
     for effect in EFFECTS {
-        let (doc, comp) = scene(&file, effect, 1920, 1080);
+        let (doc, comp) = scene(&file, effect, 0.0, (1920, 1080));
         let mut times = [Vec::new(), Vec::new()];
         for frame in 0..36 {
             let own = frame % 2 == 1;
             keep_the_cards_own_read(own);
             let from = Instant::now();
-            r.render_rgba(&doc, comp, frame, 1.0).unwrap();
+            let (px, ..) = r.render_rgba(&doc, comp, frame, 1.0).unwrap();
+            assert!(
+                px.chunks(4).any(|c| c[..3] != px[..3]),
+                "{effect}: it draws"
+            );
             if frame > 5 {
                 times[usize::from(own)].push(from.elapsed().as_secs_f64() * 1e3);
             }
