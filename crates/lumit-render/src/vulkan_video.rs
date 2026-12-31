@@ -243,7 +243,7 @@ mod tests {
     }
 
     #[test]
-    fn a_reader_keeps_the_decoding_device_it_opened_on() -> Result<(), Box<dyn std::error::Error>> {
+    fn a_clip_keeps_the_decoding_device_it_opened_on() -> Result<(), Box<dyn std::error::Error>> {
         let Ok(ctx) = GpuContext::headless() else {
             lumit_gpu::no_adapter();
             return Ok(());
@@ -257,10 +257,9 @@ mod tests {
             return Ok(());
         };
         let index = lumit_media::index::load_or_build_index(&path, None)?;
-        if VulkanVideoDecoder::open(&path, index.clone(), &device).is_err() {
+        let Ok(reader) = VulkanVideoDecoder::open(&path, index, &device) else {
             return Ok(());
-        }
-        let reader = lumit_media::decode::VideoDecoder::open_with(&path, index, true)?;
+        };
         let opened_on = device.reference().data;
         drop(device);
         assert_eq!(media_device(&ctx)?.reference().data, opened_on);
