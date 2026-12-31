@@ -773,7 +773,8 @@ fn table() -> Table {
         name: "Captions".into(),
         fillers: false,
     };
-    comp.create_captions(row, options, look).expect("captions");
+    comp.create_captions(row, options, look, None)
+        .expect("captions");
     Table { project, footage }
 }
 

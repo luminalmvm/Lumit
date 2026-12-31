@@ -28,6 +28,7 @@ import '../shell/precompose_dialog_frb.dart' show showPrecomposeDialogFrb;
 import '../shell/stretch_dialog_frb.dart';
 import 'layer_source_menu.dart';
 import 'template_place.dart' show decomposeInPlace;
+import 'preset_actions.dart' show saveTextStylePreset;
 import 'text_animation_presets.dart' show textPresetRows;
 import '../state/beats_notice.dart' show detectCompBeats;
 import '../state/dock.dart';
@@ -251,6 +252,9 @@ List<MenuEntry> layerMenuEntries(
           _clipRetimeRows(context, ui, own, soleClips(unlocked),
               at ?? _menuOrigin(context))),
     MenuEntry.submenu(l10n.menuMarkers, markerRows(app, ui)),
+    if (!many && (info.captionRow || kind == BridgeLayerKind.text))
+      MenuEntry(info.captionRow ? l10n.presetSaveCaption : l10n.presetBrowserText,
+          () => saveTextStylePreset(context, ui, layer)),
     if (kind == BridgeLayerKind.text)
       MenuEntry.submenu(l10n.menuAnimateText, textPresetRows(app, ui)),
     if (canReplaceSource(entry))

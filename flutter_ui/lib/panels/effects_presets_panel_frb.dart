@@ -1,8 +1,8 @@
 import 'asset_preview_frame.dart';
 import 'cut_kinds.dart';
+import 'caption_layers.dart' show isCaptionLayer;
 import 'dart:io';
 import 'preset_library.dart';
-import 'caption_styles.dart';
 import 'preset_actions.dart';
 import 'dart:async';
 import '../shell/dialog_frame.dart';
@@ -14,6 +14,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -34,7 +35,7 @@ import '../shell/theme_name_dialog.dart';
 import '../shell/template_save_dialog.dart';
 import '../src/rust/api/composition.dart';
 import '../src/rust/api/project_item.dart';
-import '../state/dock.dart' show Panel;
+import '../state/dock.dart' show Panel, PanelPane;
 import '../theme/theme.dart';
 import '../state/drag_payloads.dart';
 import '../state/effect_target.dart';
@@ -43,6 +44,7 @@ import '../state/file_dialogs.dart';
 import '../state/template_library.dart';
 import '../widgets/colour_picker.dart' show PickedColour;
 import '../widgets/controls.dart';
+import '../widgets/name_direction.dart';
 import '../widgets/edge_fade.dart';
 import '../widgets/twirl_sweep.dart';
 import 'effect_param_row_frb.dart'
@@ -58,6 +60,7 @@ part 'presets_browser.dart';
 part 'preset_selection.dart';
 part 'model_stand_view.dart';
 part 'preset_previews.dart';
+part 'text_style_picker.dart';
 
 class EffectsPresetsPanelFrb extends StatefulWidget {
   /// The preset file seams, injected by tests so no plugin channel opens.
@@ -195,6 +198,10 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
     _boundUi!.extensions.addListener(_extensionsChanged);
     if(_inLibrary){
       _boundUi!.presetsChanged.addListener(_refreshPresets);
+      _boundUi!.presetCategoryRequest.addListener(_openCategory);
+      if (_boundUi!.presetCategoryRequest.value != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _openCategory());
+      }
       savedGroupsChanged.addListener(_refreshPresets);
       _boundUi!.workspace.addListener(_redraw);
       _bindTileKeys(_boundUi!);
@@ -210,6 +217,22 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
 
       _catalogue=widget.effectsLister?.call()??effectSchema.effects;
     }
+  }
+
+  void _openCategory() {
+    if (!mounted) return;
+    final request = _boundUi!.presetCategoryRequest;
+    final kind = PresetKind.values.asNameMap()[request.value];
+    if (kind == null) return;
+    request.value = null;
+    _search.clear();
+    _clearTiles();
+    setState(() {
+      _kind = kind;
+      _scope = 0;
+      _shut.remove(_presetsKey);
+      _shut.remove('stock:${kind.name}');
+    });
   }
 
   void _redraw(){if(mounted)setState((){});}
@@ -238,7 +261,6 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
       }else{
         library=await PresetLibrary.read(_boundUi!,refresh:true);
         if(!mounted||id!=_readId)return;
-        await loadCaptionStyles(_boundUi!.workspace);
       }
       if(!mounted||id!=_readId)return;
       setState((){
@@ -263,6 +285,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
   void dispose() {
     _boundUi?.panelSearchRequest.removeListener(_onSearchRequested);
     _boundUi?.presetsChanged.removeListener(_refreshPresets);
+    _boundUi?.presetCategoryRequest.removeListener(_openCategory);
     savedGroupsChanged.removeListener(_refreshPresets);
     _boundUi?.extensions.removeListener(_extensionsChanged);
     _search.dispose();
