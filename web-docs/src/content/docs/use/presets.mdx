@@ -97,6 +97,43 @@ The project keeps its own copy. Placing the same version again reuses that copy.
 Saving a newer version leaves existing projects alone until you choose
 [Update](/use/graphics-templates/#the-library).
 
+## Text and captions
+
+Choose **Text & captions** to browse styles for titles and captions.
+Your saved styles appear under **My presets**, above the **Built-in** styles.
+Use folders to organise your own styles.
+
+Enter up to 120 characters in **Preview text** to try your own words in
+thumbnails, enlarged previews and **Create captions**. Lumit remembers
+the phrase on this device.
+Clear the field or click **Reset** to restore the sample. This leaves your
+presets and timeline text untouched.
+
+<Shot file="use-captions-saved-style.webp" caption="Saved and built-in styles preview the same words in Text & captions." />
+
+Double-click a style to apply it to the selected title or captions, or drag
+it onto one clip. Apply it to a caption layer to change its defaults.
+[Individual overrides](/use/captions/#styles) stay in place.
+
+Select a title, caption or caption track and use **+** to save a style.
+All three parts start selected. Keep any combination.
+
+| Part | What it saves |
+| --- | --- |
+| **Appearance** | Font, emoji style, fill, outline, background, paragraph formatting and [Words per caption](/use/captions/#styles). |
+| **Animators** | The text animator stack. |
+| **Transform** | Anchor point, Position, Scale, Rotation, Opacity, built-in Crop, their keyframes and the paragraph box dimensions. |
+
+Clear **Transform** to leave existing titles where they are.
+When included, placement adapts to the destination composition size. Transform
+keys keep their timing relative to the start of the layer or clip.
+Applying a style keeps the words and their timings. Changing or
+deleting a saved preset leaves previously styled clips alone.
+
+For an editable title with its original text, select the title clip and
+choose **+ ▸ Save title as generator…**. Find it under **Generators**.
+For animators alone, use the animator menu and look under **Animation**.
+
 ## Save Transform
 
 Right-click **Transform** in Effect controls or the timeline and choose **Save preset**.
@@ -114,7 +151,7 @@ the same number of channels to reuse it there. Use [Easing](/panels/easing/) for
 | To reuse | Where to start |
 | --- | --- |
 | Effects, colour and audio | Right-click the heading in Effect controls to save the clip or layer stack. Right-click an effect to save it alone. Grading looks appear under Colour. |
-| Text | Right-click the heading in Effect controls or use **+** to save a text style. Save animators from their menu. Apply them to a title or a caption to keep its words. |
+| Text & captions | Right-click a title, caption or caption track header to save its style. Saved styles are also available in [Create captions](/use/captions/#styles). |
 | Expressions | The built-in examples from Expressions are here too. Right-click a property in Effect Controls or the timeline and choose **Save expression…**. You can also select the property and use **+ → Save expression…** in Presets. For new code, enter a name and click **Save** in Expressions. Drag a saved expression onto a property or select properties and double-click. |
 | Nodes | Save a selection as a group in Nodes. Drag it to a matching graph canvas to place a fresh copy. |
 | Transitions | Right-click the transition strip and choose **Save transition…**. Drag it to the start or end of a clip, or to the cut between shots. Double-click to use the edge closest to the playhead on a selected clip. |
@@ -173,7 +210,7 @@ drivers. An effect on a layer group's header has no **Save preset…**.
 
 **Save as preset…** and **Save all as preset…** on a text animator's **More** menu save a
 different kind of preset. It is kept in a folder of its own and listed under **My presets**
-in **Add animator** and in the Presets panel under Text. See [Text](/use/text/#animators).
+in **Add animator** and in the Presets panel under **Animation**. See [Text](/use/text/#animators).
 
 ## Apply a preset
 

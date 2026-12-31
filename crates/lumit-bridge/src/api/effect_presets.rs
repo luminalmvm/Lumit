@@ -350,21 +350,9 @@ impl LayerReference {
         // Comp frame -> the layer's own clock, the space keyframes live in.
         let comp = self.composition()?;
         let mut layer = self.graph_subject()?;
-        if let Some([source, canvas]) = parts.transform_space.filter(|_| !layer.audio_only) {
+        if parts.transform_space.is_some() && !layer.audio_only {
             let item = self.preset_picture()?;
-            for row in &mut parts.transform {
-                use lumit_core::model::TransformProp::*;
-                let (from, to) = match row.prop {
-                    AnchorX => (source.0, item.source.0),
-                    AnchorY => (source.1, item.source.1),
-                    PositionX => (canvas.0, item.canvas.0),
-                    PositionY => (canvas.1, item.canvas.1),
-                    _ => continue,
-                };
-                if from > 0. && to > 0. && from != to {
-                    row.animation.scale_values(to / from);
-                }
-            }
+            parts.fit_transform(item.source, item.canvas);
         }
         if layer.audio_only || at_frame.is_none() {
             parts.transform.clear();

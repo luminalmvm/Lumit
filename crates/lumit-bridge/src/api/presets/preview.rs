@@ -115,9 +115,11 @@ impl PresetStage {
         if matches!(kind, PresetScene::Text) {
             let sheet = comp.composition()?;
             let starter = crate::api::composition::text::starter(&sheet, String::new());
-            let lumit_core::model::LayerKind::Text { document } = starter.kind else {
+            let lumit_core::model::LayerKind::Text { mut document } = starter.kind else {
                 return Err(BridgeError::NotText);
             };
+            document.paragraph.align = lumit_core::text::TextAlign::Centre;
+            document.paragraph.vertical = lumit_core::text::orientation::VerticalAlign::Bottom;
             let look = crate::api::assets::BridgeTextDocument::read(
                 &document,
                 lumit_core::time::Rational::ZERO,
@@ -127,7 +129,7 @@ impl PresetStage {
                 "sample.vtt",
                 b"WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nLumit <00:00:00.700>in <00:00:01.100>motion\n",
                 "Lumit".into(),
-                look,
+                (look, None),
             )?;
         } else {
             let first = project.import_footage(plate(false)?)?;

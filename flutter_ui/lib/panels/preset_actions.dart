@@ -10,6 +10,7 @@ import '../shell/lottie_import_frb.dart' show asOneImport;
 import '../shell/theme_name_dialog.dart';
 import '../src/rust/api/assets.dart';
 import 'cut_kinds.dart';
+import '../src/rust/api/captions.dart' show BridgeCaptionLimits;
 import '../src/rust/api/cut.dart' show BridgeCutResult;
 import '../src/rust/api/effect.dart';
 import '../src/rust/api/layer.dart';
@@ -31,22 +32,48 @@ import 'layer_fold_frb.dart';
 import 'media_placement.dart' show importLibraryFiles;
 import 'place_items.dart' show placeItems;
 import 'preset_library.dart';
+import 'preset_save.dart' show askTextStyleParts;
 import '../src/rust/api/effect/samples.dart';
 import 'keyframe_controls_frb.dart' show keysOfScalar;
 import 'template_place.dart';
 import 'text_animator_rows_frb.dart' show addTextAnimator;
 
 Future<void> saveTextStylePreset(
-    BuildContext context, LumitUiState ui, LayerReference text) async {
-  final name =
-      await askThemeName(context, title: l10n.presetBrowserText, suggested: '');
-  if (name == null || name.trim().isEmpty || !context.mounted) return;
-  if (ui.workspace.captionStyles.any((s) => s['name'] == name.trim()) &&
-      !await askBefore(
-          context, l10n.presetReplace(name), l10n.gradeLookReplaceYes)) {
-    return;
+    BuildContext context, LumitUiState ui, LayerReference text,
+    {LayerReference? row}) async {
+  final app = context.read<LumitState>();
+  final chosen = await askTextStyleParts(context);
+  if (chosen == null || !context.mounted) return;
+  final name = chosen.name;
+  try {
+    final document = text.getText();
+    if (document == null) return;
+    final style = await encodeTextStyle(
+      document,
+      appearance: chosen.appearance,
+      animators: chosen.animators,
+      placement: chosen.placement ? text.saveTextPlacement() : null,
+      words: (row ?? text).captions()?.limits.words,
+    );
+    final library = await PresetLibrary.read(ui);
+    final root = library.index.root;
+    if (root == null) {
+      app.postNotice(l10n.presetBrowserWriteFailed);
+      return;
+    }
+    final existing = library.disk.where((p) => p.isTextStyle && p.name == name).firstOrNull;
+    if (!context.mounted) return;
+    if (existing != null && !await askBefore(
+        context, l10n.presetReplace(name), l10n.gradeLookReplaceYes)) {
+      return;
+    }
+    final id = existing?.data?['id'] as String? ?? const Uuid().v4();
+    await writeTextPreset(File(existing?.path ?? '$root/$id.lumprop'),
+        id, name, style);
+    ui.presetsChanged.value++;
+  } catch (_) {
+    app.postNotice(l10n.presetBrowserWriteFailed, error: true);
   }
-  await saveCaptionStyle(ui.workspace, name.trim(), text);
 }
 
 String? transitionName(BridgeClip c, bool? edge) => switch (edge) {
@@ -274,13 +301,15 @@ bool compatiblePreset(
   if (item.kind == PresetKind.audio || item.data?['audio'] == true) {
     return false;
   }
-  if (item.kind == PresetKind.text) {
+  if (item.usesText) {
     if (target.clip == null) {
       return row.info.textSource != null ||
           row.info.kind == BridgeLayerKind.text;
     }
-    return ui.model.placement(target.clip.toString())?.clip.artworkLabel !=
-        null;
+    final clip = ui.model.placement(target.clip.toString())?.clip;
+    if (clip?.artworkLabel == null) return false;
+    final held = ui.artworkTargets.heldClip(ui.selectedComp, ui.model, target.clip.toString());
+    return held == null || held.info.kind == BridgeLayerKind.text;
   }
   return !item.composition;
 }
@@ -294,32 +323,40 @@ bool putExpression(Iterable<GraphChannel> channels, String code,
   });
 }
 
-bool _writeLook(LumitUiState ui, EffectTarget target, BridgeTextDocument look) {
+bool _writeLook(LumitUiState ui, EffectTarget target, LibraryPreset item,
+    BridgeTextDocument look, BridgeCaptionLimits? limits) {
   final art = presetArtwork(ui, target);
   bool changed = false;
   void write(LayerReference layer) {
     final now = layer.getText();
     if (now == null) return;
-    layer.setText(
-        document: BridgeTextDocument(
-            text: now.text,
-            keys: now.keys,
-            expression: now.expression,
-            number: now.number,
-            path: now.path,
-            pathOffset: now.pathOffset,
-            size: look.size,
-            fill: look.fill,
-            style: look.style,
-            paragraph: look.paragraph.copyWith(
-                boxWidth: now.paragraph.boxWidth,
-                boxHeight: now.paragraph.boxHeight),
-            animators: look.animators));
+    final appearance = item.includesAppearance;
+    final document = now.copyWith(
+      size: appearance ? look.size : now.size,
+      fill: appearance ? look.fill : now.fill,
+      style: appearance ? look.style : now.style,
+      paragraph: appearance
+          ? look.paragraph.copyWith(
+              boxWidth: now.paragraph.boxWidth,
+              boxHeight: limits == null
+                  ? now.paragraph.boxHeight
+                  : (look.style.leading ?? look.size * 1.2) * limits.lines)
+          : now.paragraph,
+      animators: item.includesAnimators ? look.animators : now.animators,
+    );
+    if (item.textPlacement case final String placement) {
+      layer.applyTextPlacement(document: document, placement: placement);
+    } else {
+      layer.setText(document: document);
+    }
+    if (limits != null) {
+      layer.setCaptionLimits(limits: limits, rebuild: true);
+    }
     changed = true;
   }
 
   if (art != null) {
-    if (!art.edit(write)) return false;
+    if (art.info.kind != BridgeLayerKind.text || !art.edit(write)) return false;
   } else if (target.clip == null) {
     write(target.layer);
   }
@@ -540,7 +577,7 @@ Future<bool> applyLibraryPreset(
             text: text, at: timeOfFrame(onClock(comp, layer), at));
       }
     }
-    final style = data?['style'];
+    final look = item.isTextStyle ? await item.textStyle(comp.getSettings().height) : null;
     final motion = item.animatorFile
         ? await File(item.path!).readAsString()
         : data?['animators'] as String?;
@@ -555,8 +592,19 @@ Future<bool> applyLibraryPreset(
                 : timeOfFrame(art.source, art.sourceFrame(at)));
       }
     }
-    if (style != null) {
-      await loadCaptionStyles(ui.workspace, additional: style as Map);
+    final regroup = <LayerReference, BridgeCaptionLimits>{};
+    if (item.captionWords case final words?) {
+      for (final t in targets.where((t) => t.clip == null)) {
+        final limits = t.layer.captions()?.limits;
+        if (limits != null && limits.words != words) {
+          regroup[t.layer] = limits.grouped(words);
+        }
+      }
+      if (regroup.isNotEmpty &&
+          !preview &&
+          await app.askRegroup?.call(item.name, words) == false) {
+        return false;
+      }
     }
     if (ui.selectedComp != comp || ui.model.heldRevision != revision) {
       return false;
@@ -624,7 +672,7 @@ Future<bool> applyLibraryPreset(
             }
           } else if (text != null) {
             final art =
-                item.kind == PresetKind.text || intrinsic ? presetArtwork(ui, t) : null;
+                item.usesText || intrinsic ? presetArtwork(ui, t) : null;
             if (art == null) {
               t.paste(text, at);
             } else {
@@ -633,13 +681,9 @@ Future<bool> applyLibraryPreset(
                 continue;
               }
             }
-          } else if (item.kind == PresetKind.text) {
-            final look = style != null
-                ? storedCaptionLook(ui.workspace, style as Map<String, dynamic>)
-                : captionLook(
-                    CaptionStyle.values.byName(data!['caption'] as String),
-                    height: comp.getSettings().height);
-            if (!_writeLook(ui, t, look)) continue;
+          } else if (look != null) {
+            final limits = t.clip == null ? regroup[t.layer] : null;
+            if (!_writeLook(ui, t, item, look, limits)) continue;
           } else {
             continue;
           }
