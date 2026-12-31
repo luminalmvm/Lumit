@@ -399,10 +399,6 @@ class SourceWaveViews {
     final map = mapping ?? time(0);
     final viewport = (start: start, end: end, step: secondsPerPixel);
     final remapped = old?.source != source || old?.mapping != map;
-    if (remapped || old?.viewport != viewport) {
-      _dirty.add(row);
-      if (!_ticker.isActive) _ticker.start();
-    }
     _Extent? extent;
     if (open != null && spans.isNotEmpty) {
       final bounds = sourceBounds ?? warm;
@@ -423,6 +419,10 @@ class SourceWaveViews {
     final query = extent == null
         ? null
         : (old?.extent == extent ? old?.query : null) ?? store._query(extent);
+    if (remapped || old?.viewport != viewport || old?.query != query) {
+      _dirty.add(row);
+      if (!_ticker.isActive) _ticker.start();
+    }
     final view = _views[id] = _Window(
         source, row, time, read, spans, map, viewport, extent, open, query);
     if (old?.extent != extent || old?.query != query) _requestsChanged = true;

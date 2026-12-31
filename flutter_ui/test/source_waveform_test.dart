@@ -420,6 +420,34 @@ void main() {
     views.dispose();
   });
 
+  testWidgets('a waveform that came with a neighbour is drawn at once',
+      (tester) async {
+    final views = SourceWaveViews(SourceWaveStore(), tester)..animate = false;
+    final opens = <int, Completer<SourceWaveIndex?>>{};
+    void want(String id, double at) => views.want(id, id, 'file', (t) => t + at,
+        0, 1, .01, (_, __, ___) => throw StateError('unexpected page request'),
+        open: (first, last) => (opens[first] = Completer()).future);
+    want('near', 0);
+    want('far', 30);
+    views.keep({'near', 'far'});
+    await tester.pump();
+    var redraws = 0;
+    views.animationFor('far').addListener(() => redraws++);
+    opens[0]!.complete((
+      first: 0,
+      last: 20,
+      query: (Float64List edges) => Float32List((edges.length - 1) * 3)
+    ));
+    await tester.pump();
+    want('far', 30);
+    views.keep({'near', 'far'});
+    opens[10]!.complete(null);
+    await tester.pump();
+    expect(views.hasSound('far'), isTrue);
+    expect(redraws, 1);
+    views.dispose();
+  });
+
   testWidgets('a quiet lead-in stays visible at the clip edge', (tester) async {
     final views = SourceWaveViews(SourceWaveStore(), tester)..animate = false;
     addTearDown(views.dispose);
