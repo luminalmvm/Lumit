@@ -2864,6 +2864,7 @@ dependencies = [
  "lumit-colour",
  "lumit-core",
  "lumit-eval",
+ "lumit-extensions",
  "lumit-flow",
  "lumit-gpu",
  "lumit-ingress",
