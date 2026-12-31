@@ -35,6 +35,8 @@ use rsmpeg::UnsafeDerefMut;
 
 pub mod backend;
 #[cfg(not(target_arch = "wasm32"))]
+mod checked;
+#[cfg(not(target_arch = "wasm32"))]
 mod damaged;
 #[cfg(not(target_arch = "wasm32"))]
 use backend::Decoder;
@@ -634,7 +636,7 @@ impl VideoDecoder {
             }
             if pts == want_pts {
                 self.next_sequential = Some(n + 1);
-                let frame = self.handed_out(frame)?;
+                let frame = self.handed_out(n, frame)?;
                 if self.report_video {
                     self.backend.record();
                 }

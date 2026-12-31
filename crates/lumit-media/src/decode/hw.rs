@@ -4,7 +4,7 @@
 //! decoder.
 
 use super::scaler::Scalers;
-use super::{backend::Decoder, thread_cap, VideoDecoder};
+use super::{backend::Decoder, checked::refused, thread_cap, VideoDecoder};
 use crate::MediaError;
 use rsmpeg::avcodec::{AVCodec, AVCodecContext, AVCodecParameters, AVCodecRef};
 use rsmpeg::avutil::{AVFrame, AVHWDeviceContext};
@@ -95,9 +95,17 @@ pub(super) fn open(
     single_frame: bool,
 ) -> Result<Opened, MediaError> {
     if let Some(device) = surface {
+        if refused(Decoder::Vulkan, par.codec_id, par.format) {
+            return Err(MediaError::Ffmpeg(
+                "hardware frame differs from software".into(),
+            ));
+        }
         return open_vulkan(codec, par, device);
     }
     for backend in mode.candidates(after) {
+        if refused(backend, par.codec_id, par.format) {
+            continue;
+        }
         let result = match backend {
             Decoder::Software => return open_context(codec, par, backend, None, single_frame),
             Decoder::Vulkan => {
@@ -487,7 +495,7 @@ fn surface_format(frame: &AVFrame) -> Option<ffi::AVPixelFormat> {
 }
 
 impl VideoDecoder {
-    pub(super) fn handed_out(&mut self, frame: AVFrame) -> Result<AVFrame, MediaError> {
+    pub(super) fn handed_out(&mut self, n: usize, frame: AVFrame) -> Result<AVFrame, MediaError> {
         self.hardware = !frame.hw_frames_ctx.is_null();
         if self.decoder.hw_device_ctx.is_null() {
             return Ok(frame);
@@ -532,6 +540,7 @@ impl VideoDecoder {
         if self.spare.len() > 2 {
             self.spare.remove(0);
         }
+        self.check_once(n, &frame)?;
         Ok(frame)
     }
 
