@@ -19,9 +19,15 @@ pub(super) struct Started {
     connected: bool,
 }
 
-pub(super) type ProbeJob = Weak<parking_lot::Mutex<BTreeMap<u32, Started>>>;
+#[derive(Default)]
+pub(super) struct Programs {
+    running: BTreeMap<u32, Started>,
+    one_connected: bool,
+}
 
-type Jobs = Arc<parking_lot::Mutex<BTreeMap<u32, Started>>>;
+pub(super) type ProbeJob = Weak<parking_lot::Mutex<Programs>>;
+
+type Jobs = Arc<parking_lot::Mutex<Programs>>;
 
 pub(crate) struct Probe {
     jobs: Jobs,
@@ -73,7 +79,8 @@ impl Probe {
             } else {
                 idle.max(STARTING_AT_MOST)
             };
-            if now.moved_on_from(&seen) || connected != running {
+            let moved_on = now.moved_on_from(&seen) || seen.moved_on_from(&now);
+            if moved_on || connected != running {
                 seen = now;
                 running = connected;
                 moved = Instant::now();
@@ -84,16 +91,17 @@ impl Probe {
     }
 
     pub(crate) fn connected(&self) -> bool {
-        self.work().1
+        self.jobs.lock().one_connected
     }
 
     fn work(&self) -> (Work, bool) {
         let jobs = self.jobs.lock();
+        let running = &jobs.running;
         let mut whole = Work::default();
-        for started in jobs.values() {
+        for started in running.values() {
             whole += started.job.work().unwrap_or_default();
         }
-        let connected = !jobs.is_empty() && jobs.values().all(|started| started.connected);
+        let connected = !running.is_empty() && running.values().all(|started| started.connected);
         (whole, connected)
     }
 }
@@ -225,7 +233,7 @@ impl Broker {
                 job: bound,
                 connected: false,
             };
-            slot.lock().insert(child.id(), started);
+            slot.lock().running.insert(child.id(), started);
             None
         } else {
             Some(bound)
@@ -259,7 +267,9 @@ impl Broker {
             return Err(BrokerError::NoHandshake);
         };
         if let Some(slot) = self.probe_job.as_ref().and_then(Weak::upgrade) {
-            if let Some(started) = slot.lock().get_mut(&child.id()) {
+            let mut programs = slot.lock();
+            programs.one_connected = true;
+            if let Some(started) = programs.running.get_mut(&child.id()) {
                 started.connected = true;
             }
         }
@@ -330,7 +340,7 @@ impl Broker {
 
     fn end_probe_job(&self, process: u32) {
         if let Some(slot) = self.probe_job.as_ref().and_then(Weak::upgrade) {
-            let job = slot.lock().remove(&process);
+            let job = slot.lock().running.remove(&process);
             drop(job);
         }
     }
@@ -381,14 +391,13 @@ mod tests {
             began: Instant::now(),
         };
         let started = Started { job, connected };
-        probe.jobs.lock().insert(child.id(), started);
+        probe.jobs.lock().running.insert(child.id(), started);
         let late = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(3000));
             let _ = tx.send(Err(BrokerError::NoHandshake));
         });
         let idle = Some(Duration::from_millis(200));
         let answered = probe.wait(Duration::from_secs(60), idle).is_some();
-        assert_eq!(probe.connected(), connected);
         drop(probe);
         let _ = child.kill();
         child.wait().unwrap();

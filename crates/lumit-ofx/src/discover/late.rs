@@ -159,6 +159,9 @@ impl Late {
                 ..
             } = &self.waiting[heard.at];
             let vendor = vendors.entry(vendor.clone()).or_default();
+            if let Some((list, changed)) = &mut self.known {
+                *changed |= heard.connected && list.connected(binary);
+            }
             match heard.described {
                 Some(Ok(broker)) => {
                     if !vendor.answers {
@@ -190,7 +193,8 @@ impl Late {
                     if matches!(failed, None | Some(Err(BrokerError::NoHandshake))) {
                         vendor.stuck += 1;
                         if let Some((list, changed)) = &mut self.known {
-                            *changed |= list.set_aside(binary, *before, heard.connected);
+                            *changed |= (heard.connected || !options.again)
+                                && list.set_aside(binary, *before, heard.connected);
                         }
                     }
                 }

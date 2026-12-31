@@ -437,15 +437,16 @@ pub fn start(
             let answer = match Probe::start(BrokerConfig::new(path, SCAN_FRAME)) {
                 Ok(probe) => match probe.wait(deadline, Some(idle)) {
                     Some(Err(BrokerError::NoHandshake)) => Answer::Later(None),
-                    Some(described) => Answer::Now(described.map(Box::new)),
+                    Some(described) => Answer::Now(described.map(Box::new), probe.connected()),
                     None => {
+                        let connected = probe.connected();
                         if let Ok(mut silent) = silent.lock() {
                             silent.insert(vendor);
                         }
-                        Answer::Later(Some(probe))
+                        Answer::Later(Some((probe, connected)))
                     }
                 },
-                Err(error) => Answer::Now(Err(error)),
+                Err(error) => Answer::Now(Err(error), false),
             };
             let _ = tx.send(answer);
         };
@@ -467,7 +468,7 @@ pub fn start(
             }
             Scan::Cached(broker) => *broker,
             Scan::Asked(rx, before, slow) => match rx.recv().unwrap_or(Answer::Later(None)) {
-                Answer::Now(Ok(broker)) => {
+                Answer::Now(Ok(broker), _) => {
                     if let Some(cache) = &mut cache {
                         cache.record(binary, &broker, before);
                     }
@@ -476,20 +477,26 @@ pub fn start(
                     }
                     *broker
                 }
-                Answer::Now(Err(error)) => {
+                Answer::Now(Err(error), connected) => {
+                    if let Some((list, changed)) = &mut known {
+                        *changed |= connected && list.connected(binary);
+                    }
                     outcome.skipped.push(skip_line(binary, &error.to_string()));
                     continue;
                 }
                 Answer::Later(probe) => {
-                    if let (Some(probe), Some((list, changed))) = (&probe, &mut known) {
-                        *changed |= list.set_aside(binary, before, probe.connected());
+                    if let (Some((_, connected)), Some((list, changed))) = (&probe, &mut known) {
+                        *changed |= (*connected || !options.again)
+                            && list.set_aside(binary, before, *connected);
                     }
                     let held = late.waiting.iter().filter(|w| w.probe.is_some()).count();
                     late.waiting.push(late::Waiting {
                         binary: binary.clone(),
                         before,
                         vendor: vendor(binary),
-                        probe: probe.filter(|_| held < late::HELD_AT_MOST),
+                        probe: probe
+                            .map(|(probe, _)| probe)
+                            .filter(|_| held < late::HELD_AT_MOST),
                         slow,
                     });
                     continue;
@@ -539,7 +546,12 @@ struct KnownEmpty {
     bundles: BTreeMap<String, (u64, u128)>,
     slow: BTreeMap<String, (u64, u128)>,
     slow_build: String,
+    unconnected: BTreeMap<String, ((u64, u128), u8)>,
+    #[serde(skip)]
+    counted: BTreeSet<String>,
 }
+
+const UNCONNECTED_AT_MOST: u8 = 2;
 
 impl KnownEmpty {
     fn load(file: &std::path::Path) -> Self {
@@ -555,6 +567,7 @@ impl KnownEmpty {
         if known.slow_build != build {
             known.slow_build = build;
             known.slow.clear();
+            known.unconnected.clear();
         }
         known
     }
@@ -587,22 +600,38 @@ impl KnownEmpty {
         stamp: Option<(u64, u128)>,
         connected: bool,
     ) -> bool {
-        let Some(stamp) = stamp.filter(|_| connected) else {
-            return false;
-        };
+        let Some(stamp) = stamp else { return false };
         let name = binary.to_string_lossy().into_owned();
-        self.slow.insert(name, stamp) != Some(stamp)
+        if connected {
+            let was_unconnected = self.connected(binary);
+            return self.slow.insert(name, stamp) != Some(stamp) || was_unconnected;
+        }
+        if !self.counted.insert(name.clone()) {
+            return false;
+        }
+        let before = self.unconnected.get(&name).filter(|(was, _)| *was == stamp);
+        let starts = before.map_or(0, |(_, starts)| *starts) + 1;
+        let now = (stamp, starts.min(UNCONNECTED_AT_MOST));
+        self.unconnected.insert(name, now) != Some(now)
+    }
+
+    fn connected(&mut self, binary: &std::path::Path) -> bool {
+        let name = binary.to_string_lossy();
+        self.unconnected.remove(name.as_ref()).is_some()
     }
 
     fn answered(&mut self, binary: &std::path::Path) -> bool {
-        self.slow
-            .remove(&binary.to_string_lossy().into_owned())
-            .is_some()
+        let was_unconnected = self.connected(binary);
+        let name = binary.to_string_lossy();
+        self.slow.remove(name.as_ref()).is_some() || was_unconnected
     }
 
     fn slow_holds(&self, binary: &std::path::Path) -> bool {
-        stamp(binary)
-            .is_some_and(|now| self.slow.get(&binary.to_string_lossy().into_owned()) == Some(&now))
+        let name = binary.to_string_lossy();
+        stamp(binary).is_some_and(|now| {
+            self.slow.get(name.as_ref()) == Some(&now)
+                || self.unconnected.get(name.as_ref()) == Some(&(now, UNCONNECTED_AT_MOST))
+        })
     }
 }
 
@@ -633,8 +662,8 @@ fn stamp(binary: &std::path::Path) -> Option<(u64, u128)> {
 }
 
 enum Answer {
-    Now(Result<Box<Broker>, BrokerError>),
-    Later(Option<Probe>),
+    Now(Result<Box<Broker>, BrokerError>, bool),
+    Later(Option<(Probe, bool)>),
 }
 
 enum Scan {
@@ -913,15 +942,37 @@ mod known_empty_tests {
     }
 
     #[test]
-    fn only_a_plugin_whose_program_had_started_is_remembered_as_slow() {
+    fn a_program_that_does_not_connect_at_two_starts_in_a_row_is_slow_until_it_does() {
         let dir = tempfile::tempdir().unwrap();
         let binary = dir.path().join("late.ofx");
         std::fs::write(&binary, b"one").unwrap();
-        let mut list = KnownEmpty::default();
-        assert!(!list.set_aside(&binary, super::stamp(&binary), false));
+        let file = dir.path().join("known.json");
+        let start = |connected: &[bool]| {
+            let mut list = KnownEmpty::load(&file);
+            for connected in connected {
+                list.set_aside(&binary, super::stamp(&binary), *connected);
+            }
+            list.save(&file);
+            KnownEmpty::load(&file)
+        };
+        assert!(!start(&[false, false]).slow_holds(&binary), "one start");
+        let mut list = KnownEmpty::load(&file);
+        assert!(list.connected(&binary));
+        list.save(&file);
+        assert!(!start(&[false]).slow_holds(&binary), "not in a row");
+        assert!(start(&[false]).slow_holds(&binary));
+        assert!(start(&[false]).slow_holds(&binary));
+
+        let mut list = KnownEmpty::load(&file);
+        assert!(list.connected(&binary));
         assert!(!list.slow_holds(&binary));
-        assert!(list.set_aside(&binary, super::stamp(&binary), true));
-        assert!(list.slow_holds(&binary));
+        list.save(&file);
+        assert!(start(&[true]).slow_holds(&binary), "it connected and hung");
+        assert!(KnownEmpty::load(&file).answered(&binary));
+
+        start(&[false]);
+        std::fs::write(&binary, b"changed").unwrap();
+        assert!(!start(&[false]).slow_holds(&binary), "a changed plug-in");
     }
 
     #[test]
