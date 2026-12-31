@@ -474,7 +474,7 @@ fn surface_format(frame: &AVFrame) -> Option<ffi::AVPixelFormat> {
     }
 }
 
-fn device_type(ctx: &AVCodecContext) -> Option<ffi::AVHWDeviceType> {
+pub(super) fn device_type(ctx: &AVCodecContext) -> Option<ffi::AVHWDeviceType> {
     let device = ctx.hw_device_ctx;
     if device.is_null() {
         return None;
@@ -725,28 +725,6 @@ impl VideoDecoder {
             return Ok(());
         }
         self.reopen(Some(HwKind::Private), false)
-    }
-
-    pub(super) fn reopen(
-        &mut self,
-        kind: Option<HwKind>,
-        single_frame: bool,
-    ) -> Result<(), MediaError> {
-        let (par, codec) = self
-            .input
-            .streams()
-            .iter()
-            .find(|s| s.index == self.stream_index)
-            .map(|s| (s.codecpar().clone(), crate::alpha::decoder(s)))
-            .ok_or(MediaError::NoStreams)?;
-        let codec = codec.ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
-        (self.decoder, self.device) = open_codec_ctx(&codec, &par, kind, single_frame)?;
-        self.next_sequential = None;
-        self.last = None;
-        self.reference_packet = None;
-        self.spare.clear();
-        self.hardware = false;
-        Ok(())
     }
 }
 
