@@ -11,7 +11,7 @@
 //! start.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use lumit_core::expression::ExpressionContext;
 use lumit_core::fx::effects::particulate::Particulate as P;
@@ -206,6 +206,7 @@ const KEPT_BYTES: usize = 512 << 20;
 
 struct Store {
     ledger: Arc<lumit_budget::Ledger>,
+    card: Weak<std::sync::atomic::AtomicU64>,
     pictures: lumit_cache::ByteLru<u128, CachedTex>,
     latest: HashMap<[u8; 32], i64>,
 }
@@ -223,11 +224,32 @@ fn with_store<R>(ctx: &GpuContext, f: impl FnOnce(&mut Store) -> R) -> Option<R>
         pictures.account_against(Arc::clone(ctx.ledger()), lumit_budget::Tier::Vram);
         *slot = Some(Store {
             ledger: Arc::clone(ctx.ledger()),
+            card: ctx.card(),
             pictures,
             latest: HashMap::new(),
         });
     }
     slot.as_mut().map(f)
+}
+
+fn drop_if(gone: impl Fn(&Store) -> bool) {
+    if let Ok(mut slot) = KEPT.lock() {
+        if slot.as_ref().is_some_and(gone) {
+            *slot = None;
+        }
+    }
+}
+
+pub(crate) fn let_go() {
+    drop_if(|_| true);
+}
+
+pub(crate) fn let_go_on(ctx: &GpuContext) {
+    drop_if(|s| Arc::ptr_eq(&s.ledger, ctx.ledger()));
+}
+
+pub(crate) fn let_go_of_closed() {
+    drop_if(|s| s.card.strong_count() == 0);
 }
 
 pub(crate) fn kept(ctx: &GpuContext, walk: &[u8; 32], frame: i64, from: i64) -> Option<(i64, Tex)> {

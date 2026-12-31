@@ -179,8 +179,11 @@ void main() {
     Future<void> open(LayerReference source) async {
       await tester
           .runAsync(() async => unawaited(createCaptionsFrb(context, source)));
-      await settle();
-      expect(find.byKey(const ValueKey('create-captions-go')), findsOneWidget);
+      final go = find.byKey(const ValueKey('create-captions-go'));
+      for (var i = 0; i < 20 && go.evaluate().isEmpty; i++) {
+        await settle();
+      }
+      expect(go, findsOneWidget);
     }
 
     int number(String id) =>

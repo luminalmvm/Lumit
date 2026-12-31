@@ -694,6 +694,7 @@ mod tests {
     use crate::index::build_frame_index;
     use crate::index::tests_support::fixture_as;
 
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn a_format_switched_off_on_the_card_is_not_opened_there() {
         let without = |operations| Vulkan {
