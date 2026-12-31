@@ -208,13 +208,16 @@ impl Quality {
         specified
     }
 
-    /// [`Self::target_width`] for a layer shown no larger than `shown` of its
-    /// own size ([`lumit_core::shown_size::ShownSize::largest_scale`]), when
-    /// [`Self::shown_size`] is on. The plan and the frame's name both come
-    /// here, so the width in the name is the width decoded.
+    /// [`Self::target_width`] for a layer shown at `shown` of its own size
+    /// ([`lumit_core::shown_size::ShownSize::scale`]). The plan and the frame's
+    /// name both come here, so the width in the name is the width decoded.
     #[must_use]
     pub fn target_width_shown(self, natural_w: u32, shown: Option<f32>) -> Option<u32> {
         let base = self.target_width(natural_w);
+        if let Some(larger) = shown.filter(|&s| s > 1.0 && !self.draft) {
+            let w = (base? as f32 * larger).ceil() as u32;
+            return (w < natural_w).then_some(w);
+        }
         let Some(shown) = shown.filter(|_| self.shown_size) else {
             return base;
         };

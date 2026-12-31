@@ -110,6 +110,38 @@ fn a_layer_shown_smaller_decodes_no_larger_than_it_is_shown() {
 }
 
 #[test]
+fn enlarged_footage_is_decoded_at_the_size_a_reduced_preview_shows() {
+    let quarter = Quality {
+        auto_res: true,
+        display_scale: 0.25,
+        ..Quality::default()
+    };
+    assert_eq!(quarter.target_width_shown(960, None), Some(240));
+    assert_eq!(quarter.target_width_shown(960, Some(2.0)), Some(480));
+    assert_eq!(
+        quarter.target_width_shown(960, Some(4.0)),
+        None,
+        "all of it"
+    );
+    let half = Quality {
+        divisor: 2,
+        ..Quality::default()
+    };
+    assert_eq!(half.target_width_shown(1920, Some(1.5)), Some(1440));
+    let full = Quality::default();
+    assert_eq!(full.target_width_shown(1920, Some(4.0)), None);
+    let draft = Quality {
+        draft: true,
+        ..quarter
+    };
+    assert_eq!(
+        draft.target_width_shown(3840, Some(4.0)),
+        draft.target_width(3840),
+        "a draft keeps its own cap"
+    );
+}
+
+#[test]
 fn target_width_follows_the_quality_policy() {
     let full = Quality::default();
     assert_eq!(full.target_width(1920), None, "Full decodes at native");
