@@ -2288,6 +2288,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
   }
 
   void _scrolledUnder() {
+    if (_edgeScroll == null) return;
     final box = context.findRenderObject() as RenderBox?;
     if (box == null || !box.attached) return;
     _seek(box.globalToLocal(_pointer).dx);
