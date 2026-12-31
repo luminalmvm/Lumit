@@ -59,14 +59,6 @@ fn nt_fill(t: NcTiles, slot: u32, lane: u32, least: vec2<f32>, most: vec2<f32>) 
 
 fn nt_fill_slots(t: NcTiles, second: u32, slot: u32, slots: u32, lane: u32, least: vec2<f32>, most: vec2<f32>) {
     let octaves = clamp(t.octaves, 1u, 10u);
-    if (lane < octaves) {
-        let freq = nt_rate(t, lane);
-        let start = floor(nt_place(t, least, lane, freq));
-        let held = all(floor(nt_place(t, most, lane, freq)) - start < vec2<f32>(f32(NT_SIDE - 1)));
-        for (var i = 0u; i < slots; i = i + 1u) {
-            nt_first[(slot + i) * 10u + lane] = vec3<i32>(vec2<i32>(start), i32(held));
-        }
-    }
     var three = 0u;
     var wide = max(most.x - least.x, most.y - least.y);
     while (three < octaves && wide < 0.999) {
@@ -95,8 +87,12 @@ fn nt_fill_slots(t: NcTiles, second: u32, slot: u32, slots: u32, lane: u32, leas
         let freq = nt_rate(t, o);
         let start = floor(nt_place(t, least, o, freq));
         let held = all(floor(nt_place(t, most, o, freq)) - start < vec2<f32>(f32(NT_SIDE - 1)));
+        let at = (slot + i_slot) * 10u + o;
+        if (k == 0u) {
+            nt_first[at] = vec3<i32>(vec2<i32>(start), i32(held));
+        }
         if (held) {
-            nt_corners[((slot + i_slot) * 10u + o) * NT_CORNERS + step.y * u32(NT_SIDE) + step.x] = nt_corner(mine, o, vec2<i32>(start) + vec2<i32>(step));
+            nt_corners[at * NT_CORNERS + step.y * u32(NT_SIDE) + step.x] = nt_corner(mine, o, vec2<i32>(start) + vec2<i32>(step));
         }
     }
 }
