@@ -5,7 +5,7 @@
 //! the page decodes in between. So a render whose frame is not here yet asks
 //! for it and draws the nearest frame of the file that is, and counts that
 //! ([`stand_ins`]) so the picture is never kept. When the frame lands,
-//! [`landed`] moves and the picture is made again.
+//! [`shown_landed`] moves and the picture is made again.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, VecDeque};
@@ -30,11 +30,15 @@ struct Store {
     /// order they go in when the budget is spent.
     order: VecDeque<Key>,
     bytes: usize,
+    missed: BTreeMap<Key, bool>,
 }
 
 thread_local! {
     static STORE: RefCell<Store> = RefCell::new(Store::default());
     static LANDED: Cell<u64> = const { Cell::new(0) };
+    static MISSED_LANDED: Cell<u64> = const { Cell::new(0) };
+    static SHOWN_LANDED: Cell<u64> = const { Cell::new(0) };
+    static ASIDE: Cell<bool> = const { Cell::new(false) };
     static STAND_INS: Cell<u64> = const { Cell::new(0) };
 }
 
@@ -55,6 +59,18 @@ pub(crate) fn landed() -> u64 {
     LANDED.with(Cell::get)
 }
 
+pub(crate) fn missed_landed() -> u64 {
+    MISSED_LANDED.with(Cell::get)
+}
+
+pub(crate) fn shown_landed() -> u64 {
+    SHOWN_LANDED.with(Cell::get)
+}
+
+pub(crate) fn aside(on: bool) {
+    ASIDE.with(|aside| aside.set(on));
+}
+
 pub(crate) fn stand_ins() -> u64 {
     STAND_INS.with(Cell::get)
 }
@@ -66,6 +82,10 @@ pub fn land(path: &Path, frame: usize, width: u32, height: u32, rgba: Vec<u8>) {
     STORE.with(|store| {
         let mut store = store.borrow_mut();
         let key = (path.to_path_buf(), frame, width);
+        if let Some(shown) = store.missed.remove(&key) {
+            MISSED_LANDED.with(|n| n.set(n.get() + 1));
+            SHOWN_LANDED.with(|n| n.set(n.get() + u64::from(shown)));
+        }
         store.bytes += rgba.len();
         let frame = DecodedFrame {
             width,
@@ -154,6 +174,11 @@ fn keep(path: &Path, want: &Want) -> bool {
 }
 
 fn ask(path: &Path, want: &Want, ahead: bool) {
+    if !ahead {
+        let key = (path.to_path_buf(), want.raw, want.width);
+        let shown = !ASIDE.with(Cell::get);
+        STORE.with(|store| *store.borrow_mut().missed.entry(key).or_default() |= shown);
+    }
     let path = path.to_string_lossy();
     let _ = page_want(&path, want.raw, want.at, want.width, want.height, ahead);
 }

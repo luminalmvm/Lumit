@@ -83,7 +83,7 @@ pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn once_let_go<T>(mut attempt: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+pub fn once_let_go<T>(mut attempt: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     let mut wait = std::time::Duration::from_millis(5);
     loop {
         match attempt() {

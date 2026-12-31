@@ -2786,6 +2786,24 @@
       }
     }
   },
+  "rotoMatteReady": "Matte ready · {span}",
+  "@rotoMatteReady": {
+    "description": "Roto brush has finished. The span gives the source frames with a matte.",
+    "placeholders": {
+      "span": {
+        "type": "String"
+      }
+    }
+  },
+  "rotoStoppedSpan": "Stopped · {span}",
+  "@rotoStoppedSpan": {
+    "description": "Roto brush was cancelled. The span names the frames that kept their matte.",
+    "placeholders": {
+      "span": {
+        "type": "String"
+      }
+    }
+  },
   "rotoSpanPartial": "Frames {first} to {last}",
   "@rotoSpanPartial": {
     "description": "Roto brush status line: the matte covers part of the clip, and outside that span the effect does nothing. Both numbers are source frame indices.",
@@ -7090,6 +7108,10 @@
   "fxAllFrames": "All frames",
   "@fxAllFrames": {
     "description": "Effect controls - a Frames option on Depth, Remove background and Roto brush: read every frame of the footage, however the layer is trimmed."
+  },
+  "fxClipInToOut": "Clip in to out",
+  "@fxClipInToOut": {
+    "description": "Effect controls - the Frames option for reading the source frames shown by one clip."
   },
   "fxLayerInToOut": "Layer in to out",
   "@fxLayerInToOut": {
@@ -21960,6 +21982,10 @@
   "profilesReset": "Profiles reset",
   "@profilesReset": {
     "description": "Error notice as Lumit starts, when the list of profiles is lost, because its file on this computer was damaged. One profile is made from the settings in use. Keep it as short as the English, with no reason."
+  },
+  "exportQueueReset": "Export queue reset",
+  "@exportQueueReset": {
+    "description": "Error notice as Lumit starts, when the list of queued and finished exports is lost, because its file on this computer was damaged. The exported files themselves are untouched. Keep it as short as the English, with no reason."
   },
   "libraryReset": "Library reset",
   "@libraryReset": {
@@ -41190,6 +41216,10 @@
         "type": "String"
       }
     }
+  },
+  "exportFolderMissing": "Folder missing",
+  "@exportFolderMissing": {
+    "description": "Export queue and notice. Why an export failed, when the folder or drive it was writing to is gone."
   },
   "exportChangeFolder": "Change folder",
   "@exportChangeFolder": {
