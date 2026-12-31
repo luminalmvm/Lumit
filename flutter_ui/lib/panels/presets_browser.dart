@@ -137,7 +137,7 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
       if (text?.getText() != null)
         (
           caption ? l10n.presetSaveCaption : l10n.presetBrowserText,
-          () => saveTextStylePreset(context, ui, text!),
+          () => saveTextStylePreset(context, ui, text!, row: pick?.layer),
           null
         ),
       if (clip != null && (ui.cutOverlap.value?.edge != null || clip.transition != null))

@@ -133,9 +133,9 @@ void main() {
           comp.artworkLayer(layer: track.internallayerId, clip: clips.first)!;
       first.setText(document: text(0).copyWith(size: 77));
       ui.model.refresh();
-      final large = chosenTextPreset(library.textStyles, 'oneWord');
+      final boxed = chosenTextPreset(library.textStyles, 'wordBox');
       expect(
-          await applyLibraryPreset(p.state, ui, large,
+          await applyLibraryPreset(p.state, ui, boxed,
               target: (layer: track, clip: null)),
           isTrue);
       expect(text(0).size, 77);

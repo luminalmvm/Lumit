@@ -3675,7 +3675,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
           if (text != null)
             _row(close, 'ctl-title-save-style',
                 timed || isCaptionLayer(track.entry) ? l10n.presetSaveCaption : l10n.presetBrowserText,
-                () => saveTextStylePreset(context, ui, title!)),
+                () => saveTextStylePreset(context, ui, title!, row: track.entry.layer)),
           if (text != null && text.text.trim().isNotEmpty) ...[
             _row(close, 'ctl-title-timing', l10n.speechWordTiming, () {
               if (!timed) {

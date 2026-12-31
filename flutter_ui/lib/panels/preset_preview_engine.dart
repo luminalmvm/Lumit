@@ -88,7 +88,7 @@ class PresetSample {
     final path = item.path;
     final stat = path == null ? null : await File(path).stat();
     return jsonEncode([
-      item.usesText ? 11 : 8,
+      item.usesText ? 12 : 8,
       if (item.usesText && text.isNotEmpty) {'text': text},
       item.id,
       item.data,
@@ -156,11 +156,15 @@ class PresetSample {
       final settings = comp.getSettings();
       final height = settings.height;
       final size = sample.size;
-      var scale = (height * .19 / size).clamp(.05, 3.1);
+      final single = item.captionWords == 1;
+      var scale = (height * (single ? .34 : .19) / size).clamp(.05, 3.1);
       var anchor = height * .925 - size * .65;
       if (text.isNotEmpty) {
-        final block = measuredText(sample, text: text);
-        final span = block.lines.last.baseline - block.lines.first.baseline;
+        final block = measuredText(sample,
+            text: single ? text.replaceAll(RegExp(r'\s+'), '\n') : text);
+        final span = single
+            ? 0.0
+            : block.lines.last.baseline - block.lines.first.baseline;
         anchor -= span / 2;
         scale = math.min(scale, height * .76 / (span + size));
         for (final line in block.lines) {

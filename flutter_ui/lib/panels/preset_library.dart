@@ -9,6 +9,7 @@ import '../src/rust/api/presets.dart';
 import '../src/rust/api/presets/models.dart';
 import '../src/rust/api/template/library.dart';
 import '../main.dart' show LumitState, LumitUiState;
+import '../state/text_documents.dart';
 import '../state/workspace.dart';
 import '../l10n/strings.dart';
 import '../l10n/engine_labels.dart';
@@ -99,6 +100,11 @@ class LibraryPreset {
       data?['animators'] is String;
 
   String? get textPlacement => data?['style']?['placement'] as String?;
+  int? get captionWords => switch (data) {
+        {'caption': 'oneWord'} => 1,
+        {'style': {'words': final int words}} when words > 0 => words,
+        _ => null,
+      };
   bool get includesAppearance => builtIn || data?['style']?['look'] != null;
   bool get includesAnimators => builtIn ||
       data?['style']?['motion'] != null ||
@@ -110,6 +116,18 @@ class LibraryPreset {
     }
     return captionLook(CaptionStyle.values.byName(data!['caption'] as String),
         height: height);
+  }
+
+  Future<BridgeTextDocument> newCaptionStyle(int height) async {
+    final look = await textStyle(height);
+    final savedBeforeAlignment = switch (data) {
+      {'style': {'look': final Map look}} => !look.containsKey('vertical'),
+      _ => false,
+    };
+    return savedBeforeAlignment
+        ? look.copyWith(
+            paragraph: look.paragraph.copyWith(align: BridgeTextAlign.centre))
+        : look;
   }
 
   bool matches(String needle) =>
@@ -454,7 +472,7 @@ Future<void> _migrateStyles(Workspace ws, String root) async {
             file,
             id,
             name,
-            {...entry}
+            {...entry, if (entry['single'] == true) 'words': 1}
               ..remove('name')
               ..remove('single'));
       } else {

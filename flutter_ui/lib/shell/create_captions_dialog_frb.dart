@@ -343,7 +343,7 @@ Future<void> createCaptionsFrb(
           : l10n.captionsLayerNamed(named),
       fillers: settings.fillers,
     );
-    final look = await choice.textStyle(comp.getSettings().height);
+    final look = await choice.newCaptionStyle(comp.getSettings().height);
     if (ui.selectedComp != comp) return;
     final layer = source != null
         ? comp.createCaptions(source: source, options: options, look: look,
@@ -384,7 +384,7 @@ Future<void> importCaptionsFrb(BuildContext context, {String? path}) async {
   final dot = file.lastIndexOf('.');
   final choice = chosenTextPreset(styles, ui.workspace.captionSettings['style'] as String?);
   try {
-    final look = await choice.textStyle(comp.getSettings().height);
+    final look = await choice.newCaptionStyle(comp.getSettings().height);
     if (ui.selectedComp != comp) return;
     final layer = comp.importCaptions(
       path: picked,
@@ -500,6 +500,19 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
         ),
         _stream,
       ));
+
+  void _pickStyle(LibraryPreset item) {
+    final was = chosenTextPreset(widget.styles, _style).captionWords;
+    setState(() {
+      _style = item.id;
+      if (item.captionWords case final words?) {
+        _limits = _limits.grouped(words);
+      } else if (was != null) {
+        final usual = widget.usual(_language);
+        _limits = _limits.copyWith(words: usual.words, lines: usual.lines);
+      }
+    });
+  }
 
   /// A new language brings its own line length and reading speed.
   void _pickLanguage(String language) {
@@ -788,7 +801,7 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
                           ui: w.ui,
                           items: w.styles,
                           selected: _style,
-                          onPick: (item) => setState(() => _style = item.id),
+                          onPick: _pickStyle,
                           onBrowse: () {
                             w.onClose(null);
                             browseTextPresets(w.ui);

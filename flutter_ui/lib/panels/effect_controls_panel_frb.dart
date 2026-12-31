@@ -364,7 +364,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
                   row('save-text',MenuLabel(target != null &&
                       ui.model.byId(target.layer.internallayerId)?.info.captionRow == true
                       ? l10n.presetSaveCaption : l10n.presetBrowserText),
-                      ()=>saveTextStylePreset(context,ui,text!)),
+                      ()=>saveTextStylePreset(context,ui,text!,row:target?.layer)),
                 if (target != null && effects.isNotEmpty)
                   row('save', MenuLabel(l10n.savePresetEllipsis),
                       () => saveLayerPreset(context,ui,target.layer.forGraph(target.clip))),

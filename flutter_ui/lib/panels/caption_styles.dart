@@ -29,7 +29,7 @@ enum CaptionStyle {
         karaoke => l10n.captionStyleKaraoke,
         pop => l10n.captionStylePop,
         wordBox => l10n.captionStyleWordBox,
-        oneWord => l10n.presetLargePop,
+        oneWord => l10n.captionStyleOneWord,
       };
 }
 
@@ -109,6 +109,9 @@ BridgeTextAnimator _emphasis(CaptionStyle style) {
 }
 
 extension CaptionLimitsCopy on BridgeCaptionLimits {
+  BridgeCaptionLimits grouped(int words) =>
+      copyWith(words: words, lines: words == 1 ? 1 : null);
+
   BridgeCaptionLimits shortest(num seconds) {
     final ms = (seconds * 1000).round();
     return copyWith(
@@ -162,6 +165,7 @@ Future<Map<String, dynamic>> encodeTextStyle(
   bool appearance = true,
   bool animators = true,
   String? placement,
+  int? words,
 }) async =>
     {
       if (appearance) 'look': _encodeLook(document),
@@ -169,6 +173,7 @@ Future<Map<String, dynamic>> encodeTextStyle(
         'motion': await textAnimatorsToJson(
             animators: document.animators, from: _origin),
       if (placement != null) 'placement': placement,
+      if (appearance && words != null && words > 0) 'words': words,
     };
 
 Future<BridgeTextDocument> decodeTextStyle(

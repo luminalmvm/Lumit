@@ -10,6 +10,7 @@ import '../shell/lottie_import_frb.dart' show asOneImport;
 import '../shell/theme_name_dialog.dart';
 import '../src/rust/api/assets.dart';
 import 'cut_kinds.dart';
+import '../src/rust/api/captions.dart' show BridgeCaptionLimits;
 import '../src/rust/api/cut.dart' show BridgeCutResult;
 import '../src/rust/api/effect.dart';
 import '../src/rust/api/layer.dart';
@@ -38,7 +39,8 @@ import 'template_place.dart';
 import 'text_animator_rows_frb.dart' show addTextAnimator;
 
 Future<void> saveTextStylePreset(
-    BuildContext context, LumitUiState ui, LayerReference text) async {
+    BuildContext context, LumitUiState ui, LayerReference text,
+    {LayerReference? row}) async {
   final app = context.read<LumitState>();
   final chosen = await askTextStyleParts(context);
   if (chosen == null || !context.mounted) return;
@@ -51,6 +53,7 @@ Future<void> saveTextStylePreset(
       appearance: chosen.appearance,
       animators: chosen.animators,
       placement: chosen.placement ? text.saveTextPlacement() : null,
+      words: (row ?? text).captions()?.limits.words,
     );
     final library = await PresetLibrary.read(ui);
     final root = library.index.root;
@@ -321,7 +324,7 @@ bool putExpression(Iterable<GraphChannel> channels, String code,
 }
 
 bool _writeLook(LumitUiState ui, EffectTarget target, LibraryPreset item,
-    BridgeTextDocument look) {
+    BridgeTextDocument look, BridgeCaptionLimits? limits) {
   final art = presetArtwork(ui, target);
   bool changed = false;
   void write(LayerReference layer) {
@@ -335,7 +338,9 @@ bool _writeLook(LumitUiState ui, EffectTarget target, LibraryPreset item,
       paragraph: appearance
           ? look.paragraph.copyWith(
               boxWidth: now.paragraph.boxWidth,
-              boxHeight: now.paragraph.boxHeight)
+              boxHeight: limits == null
+                  ? now.paragraph.boxHeight
+                  : (look.style.leading ?? look.size * 1.2) * limits.lines)
           : now.paragraph,
       animators: item.includesAnimators ? look.animators : now.animators,
     );
@@ -343,6 +348,9 @@ bool _writeLook(LumitUiState ui, EffectTarget target, LibraryPreset item,
       layer.applyTextPlacement(document: document, placement: placement);
     } else {
       layer.setText(document: document);
+    }
+    if (limits != null) {
+      layer.setCaptionLimits(limits: limits, rebuild: true);
     }
     changed = true;
   }
@@ -584,6 +592,20 @@ Future<bool> applyLibraryPreset(
                 : timeOfFrame(art.source, art.sourceFrame(at)));
       }
     }
+    final regroup = <LayerReference, BridgeCaptionLimits>{};
+    if (item.captionWords case final words?) {
+      for (final t in targets.where((t) => t.clip == null)) {
+        final limits = t.layer.captions()?.limits;
+        if (limits != null && limits.words != words) {
+          regroup[t.layer] = limits.grouped(words);
+        }
+      }
+      if (regroup.isNotEmpty &&
+          !preview &&
+          await app.askRegroup?.call(item.name, words) == false) {
+        return false;
+      }
+    }
     if (ui.selectedComp != comp || ui.model.heldRevision != revision) {
       return false;
     }
@@ -660,7 +682,8 @@ Future<bool> applyLibraryPreset(
               }
             }
           } else if (look != null) {
-            if (!_writeLook(ui, t, item, look)) continue;
+            final limits = t.clip == null ? regroup[t.layer] : null;
+            if (!_writeLook(ui, t, item, look, limits)) continue;
           } else {
             continue;
           }

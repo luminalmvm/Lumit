@@ -23115,6 +23115,10 @@
   "@captionStyleWordBox": {
     "description": "A caption style: bold capitals, with a box round the word being said."
   },
+  "captionStyleOneWord": "One word",
+  "@captionStyleOneWord": {
+    "description": "A caption style: one large word at a time."
+  },
   "speechInstallTitle": "Speech models",
   "@speechInstallTitle": {
     "description": "Title of the dialog that installs what Lumit needs to hear speech."
@@ -40486,10 +40490,6 @@
   "@presetSaveCaption": {
     "description": "Save the appearance and animation of a caption in Presets."
   },
-  "presetLargePop": "Large pop",
-  "@presetLargePop": {
-    "description": "A bold, large text style with a pop on each spoken word."
-  },
   "presetBrowserText": "Save text style…",
   "@presetBrowserText": {
     "description": "Presets panel. Save text style."
@@ -41834,6 +41834,15 @@
     "description": "Confirm regrouping without replacing manual work",
     "placeholders": {
       "count": {
+        "type": "int"
+      }
+    }
+  },
+  "speechGroupWord": "{words, plural, =1{Regroup into one word per caption?} other{Regroup into up to {words} words per caption?}} Hand-edited captions stay together.",
+  "@speechGroupWord": {
+    "description": "Asked before a caption style that sets the words per caption is put on a caption track. {words} is that number.",
+    "placeholders": {
+      "words": {
         "type": "int"
       }
     }
