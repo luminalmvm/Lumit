@@ -115,7 +115,8 @@ class _ExportRowPictureState extends State<ExportRowPicture>
     try {
       final frame = await exportQueuePicture(id: item.id, maxEdge: 138);
       if (frame == null || !mounted || asked != _asked) return;
-      final image = await decodeExportFrame(frame);
+      final image =
+          await decodeExportFrame(frame.rgba, frame.width, frame.height);
       mounted && asked == _asked ? _show(image) : image.dispose();
     } catch (_) {}
   }

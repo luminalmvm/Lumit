@@ -1,7 +1,6 @@
-
 import 'package:flutter/widgets.dart';
 
-import '../widgets/controls.dart' show ThemeScope;
+import '../widgets/edge_fade.dart';
 
 class GraphCutFade extends StatelessWidget {
   final bool left;
@@ -51,39 +50,17 @@ class GraphCutFade extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
-    // Only the alpha of the mask counts, so any opaque theme colour will do.
-    final ink = ThemeScope.of(context).theme.textPrimary;
-    final clear = ink.withValues(alpha: 0);
-    Widget out = child;
-    if (left || right) {
-      out = ShaderMask(
-        blendMode: BlendMode.dstIn,
-        shaderCallback: (bounds) {
-          final edge = (reach / bounds.width).clamp(0.0, 0.5);
-          return LinearGradient(
-            colors: [left ? clear : ink, ink, ink, right ? clear : ink],
-            stops: [0, edge, 1 - edge, 1],
-          ).createShader(bounds);
-        },
-        child: out,
+  Widget build(BuildContext context) => EdgeFadeMask(
+        axis: Axis.vertical,
+        before: top,
+        after: bottom,
+        reach: reach,
+        child: EdgeFadeMask(
+          axis: Axis.horizontal,
+          before: left,
+          after: right,
+          reach: reach,
+          child: child,
+        ),
       );
-    }
-    if (top || bottom) {
-      out = ShaderMask(
-        blendMode: BlendMode.dstIn,
-        shaderCallback: (bounds) {
-          final edge = (reach / bounds.height).clamp(0.0, 0.5);
-          return LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [top ? clear : ink, ink, ink, bottom ? clear : ink],
-            stops: [0, edge, 1 - edge, 1],
-          ).createShader(bounds);
-        },
-        child: out,
-      );
-    }
-    return out;
-  }
 }

@@ -570,7 +570,7 @@ abstract class BridgeLibApi extends BaseApi {
           required int pages,
           required bool background});
 
-  Future<(BridgeAnalysisStatus, WaveformSource?)>
+  Future<(BridgeAnalysisStatus, BridgeWaveformWindow?)>
       crateApiFootageAnalysisTimelineSourceOpenWaveformSource(
           {required TimelineSource that,
           required int first,
@@ -1469,7 +1469,7 @@ abstract class BridgeLibApi extends BaseApi {
       required BridgeSelectionEdit action,
       int? revision});
 
-  Future<List<BridgeRenderedFrame>>
+  Stream<BridgeSampleFrame>
       crateApiCompositionCompositionReferenceEncodedPreview(
           {required CompositionReference that,
           required BridgeExportSpec spec,
@@ -4519,7 +4519,7 @@ abstract class BridgeLibApi extends BaseApi {
   List<BridgePresetInfo> crateApiEffectPresetsListPresetsFor(
       {required String name});
 
-  List<String> crateApiScriptListScripts({required String folder});
+  Future<List<String>> crateApiScriptListScripts({required String folder});
 
   List<BridgeShaderNodeKind> crateApiEffectListShaderNodes();
 
@@ -5353,7 +5353,7 @@ abstract class BridgeLibApi extends BaseApi {
   Future<String> crateApiLensSaveUserLens(
       {required BridgeLens lens, String? path});
 
-  String? crateApiScriptScriptsFolder();
+  Future<String?> crateApiScriptScriptsFolder();
 
   void crateApiTemplateMediaLibraryScrubSource(
       {required String path, int? frame, BridgeSequenceRate? rate});
@@ -8596,7 +8596,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
           );
 
   @override
-  Future<(BridgeAnalysisStatus, WaveformSource?)>
+  Future<(BridgeAnalysisStatus, BridgeWaveformWindow?)>
       crateApiFootageAnalysisTimelineSourceOpenWaveformSource(
           {required TimelineSource that,
           required int first,
@@ -8617,7 +8617,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       },
       codec: SseCodec(
         decodeSuccessData:
-            sse_decode_record_bridge_analysis_status_opt_box_autoadd_auto_owned_rust_opaque_flutter_rust_bridgefor_generated_rust_auto_opaque_inner_waveform_source,
+            sse_decode_record_bridge_analysis_status_opt_box_autoadd_bridge_waveform_window,
         decodeErrorData: null,
       ),
       constMeta:
@@ -15027,37 +15027,40 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
           );
 
   @override
-  Future<List<BridgeRenderedFrame>>
+  Stream<BridgeSampleFrame>
       crateApiCompositionCompositionReferenceEncodedPreview(
           {required CompositionReference that,
           required BridgeExportSpec spec,
           required bool playback}) {
-    return handler.executeNormal(NormalTask(
+    final sink = RustStreamSink<BridgeSampleFrame>();
+    unawaited(handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_box_autoadd_composition_reference(that, serializer);
         sse_encode_box_autoadd_bridge_export_spec(spec, serializer);
         sse_encode_bool(playback, serializer);
+        sse_encode_StreamSink_bridge_sample_frame_Dco(sink, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
             funcId: 309, port: port_);
       },
       codec: SseCodec(
-        decodeSuccessData: sse_decode_list_bridge_rendered_frame,
+        decodeSuccessData: sse_decode_unit,
         decodeErrorData:
             sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
       ),
       constMeta:
           kCrateApiCompositionCompositionReferenceEncodedPreviewConstMeta,
-      argValues: [that, spec, playback],
+      argValues: [that, spec, playback, sink],
       apiImpl: this,
-    ));
+    )));
+    return sink.stream;
   }
 
   TaskConstMeta
       get kCrateApiCompositionCompositionReferenceEncodedPreviewConstMeta =>
           const TaskConstMeta(
             debugName: "composition_reference_encoded_preview",
-            argNames: ["that", "spec", "playback"],
+            argNames: ["that", "spec", "playback", "sink"],
           );
 
   @override
@@ -36915,12 +36918,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       );
 
   @override
-  List<String> crateApiScriptListScripts({required String folder}) {
-    return handler.executeSync(SyncTask(
-      callFfi: () {
+  Future<List<String>> crateApiScriptListScripts({required String folder}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(folder, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1053)!;
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 1053, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_String,
@@ -43750,11 +43754,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       );
 
   @override
-  String? crateApiScriptScriptsFolder() {
-    return handler.executeSync(SyncTask(
-      callFfi: () {
+  Future<String?> crateApiScriptScriptsFolder() {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1304)!;
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 1304, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_opt_String,
@@ -47169,6 +47174,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  RustStreamSink<BridgeSampleFrame>
+      dco_decode_StreamSink_bridge_sample_frame_Dco(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    throw UnimplementedError();
+  }
+
+  @protected
   RustStreamSink<BridgeScanProgress>
       dco_decode_StreamSink_bridge_scan_progress_Sse(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -47300,15 +47312,6 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
           dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
-        raw);
-  }
-
-  @protected
-  WaveformSource
-      dco_decode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource(
-          dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource(
         raw);
   }
 
@@ -48486,6 +48489,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeViewerPacing dco_decode_box_autoadd_bridge_viewer_pacing(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_bridge_viewer_pacing(raw);
+  }
+
+  @protected
+  BridgeWaveformWindow dco_decode_box_autoadd_bridge_waveform_window(
+      dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_bridge_waveform_window(raw);
   }
 
   @protected
@@ -54820,6 +54830,21 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeSampleFrame dco_decode_bridge_sample_frame(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return BridgeSampleFrame(
+      offset: dco_decode_u_32(arr[0]),
+      duration: dco_decode_u_32(arr[1]),
+      width: dco_decode_u_32(arr[2]),
+      height: dco_decode_u_32(arr[3]),
+      rgba: dco_decode_list_prim_u_8_strict(arr[4]),
+    );
+  }
+
+  @protected
   BridgeSampledPixels dco_decode_bridge_sampled_pixels(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -57554,6 +57579,21 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeWaveformWindow dco_decode_bridge_waveform_window(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return BridgeWaveformWindow(
+      first: dco_decode_u_32(arr[0]),
+      last: dco_decode_u_32(arr[1]),
+      source:
+          dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource(
+              arr[2]),
+    );
+  }
+
+  @protected
   BridgeWheelAction dco_decode_bridge_wheel_action(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return BridgeWheelAction.values[raw as int];
@@ -58749,14 +58789,6 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
-  List<BridgeRenderedFrame> dco_decode_list_bridge_rendered_frame(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return (raw as List<dynamic>)
-        .map(dco_decode_bridge_rendered_frame)
-        .toList();
-  }
-
-  @protected
   List<BridgeRotoPrompt> dco_decode_list_bridge_roto_prompt(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_bridge_roto_prompt).toList();
@@ -59547,17 +59579,6 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     return raw == null
         ? null
         : dco_decode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
-            raw);
-  }
-
-  @protected
-  WaveformSource?
-      dco_decode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource(
-          dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return raw == null
-        ? null
-        : dco_decode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource(
             raw);
   }
 
@@ -60484,6 +60505,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeWaveformWindow? dco_decode_opt_box_autoadd_bridge_waveform_window(
+      dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_bridge_waveform_window(raw);
+  }
+
+  @protected
   CompositionReference? dco_decode_opt_box_autoadd_composition_reference(
       dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -60806,24 +60836,6 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   @protected
   (
     BridgeAnalysisStatus,
-    WaveformSource?
-  ) dco_decode_record_bridge_analysis_status_opt_box_autoadd_auto_owned_rust_opaque_flutter_rust_bridgefor_generated_rust_auto_opaque_inner_waveform_source(
-      dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 2) {
-      throw Exception('Expected 2 elements, got ${arr.length}');
-    }
-    return (
-      dco_decode_bridge_analysis_status(arr[0]),
-      dco_decode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource(
-          arr[1]),
-    );
-  }
-
-  @protected
-  (
-    BridgeAnalysisStatus,
     BridgeAudioPeaks?,
     bool
   ) dco_decode_record_bridge_analysis_status_opt_box_autoadd_bridge_audio_peaks_bool(
@@ -60837,6 +60849,23 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       dco_decode_bridge_analysis_status(arr[0]),
       dco_decode_opt_box_autoadd_bridge_audio_peaks(arr[1]),
       dco_decode_bool(arr[2]),
+    );
+  }
+
+  @protected
+  (
+    BridgeAnalysisStatus,
+    BridgeWaveformWindow?
+  ) dco_decode_record_bridge_analysis_status_opt_box_autoadd_bridge_waveform_window(
+      dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) {
+      throw Exception('Expected 2 elements, got ${arr.length}');
+    }
+    return (
+      dco_decode_bridge_analysis_status(arr[0]),
+      dco_decode_opt_box_autoadd_bridge_waveform_window(arr[1]),
     );
   }
 
@@ -61958,6 +61987,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  RustStreamSink<BridgeSampleFrame>
+      sse_decode_StreamSink_bridge_sample_frame_Dco(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    throw UnimplementedError('Unreachable ()');
+  }
+
+  @protected
   RustStreamSink<BridgeScanProgress>
       sse_decode_StreamSink_bridge_scan_progress_Sse(
           SseDeserializer deserializer) {
@@ -62099,15 +62136,6 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
           SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
-        deserializer));
-  }
-
-  @protected
-  WaveformSource
-      sse_decode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource(
-          SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource(
         deserializer));
   }
 
@@ -63399,6 +63427,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_bridge_viewer_pacing(deserializer));
+  }
+
+  @protected
+  BridgeWaveformWindow sse_decode_box_autoadd_bridge_waveform_window(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bridge_waveform_window(deserializer));
   }
 
   @protected
@@ -70178,6 +70213,23 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeSampleFrame sse_decode_bridge_sample_frame(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_offset = sse_decode_u_32(deserializer);
+    var var_duration = sse_decode_u_32(deserializer);
+    var var_width = sse_decode_u_32(deserializer);
+    var var_height = sse_decode_u_32(deserializer);
+    var var_rgba = sse_decode_list_prim_u_8_strict(deserializer);
+    return BridgeSampleFrame(
+        offset: var_offset,
+        duration: var_duration,
+        width: var_width,
+        height: var_height,
+        rgba: var_rgba);
+  }
+
+  @protected
   BridgeSampledPixels sse_decode_bridge_sampled_pixels(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -73247,6 +73299,19 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeWaveformWindow sse_decode_bridge_waveform_window(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_first = sse_decode_u_32(deserializer);
+    var var_last = sse_decode_u_32(deserializer);
+    var var_source =
+        sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource(
+            deserializer);
+    return BridgeWaveformWindow(
+        first: var_first, last: var_last, source: var_source);
+  }
+
+  @protected
   BridgeWheelAction sse_decode_bridge_wheel_action(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -75260,19 +75325,6 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
-  List<BridgeRenderedFrame> sse_decode_list_bridge_rendered_frame(
-      SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    var len_ = sse_decode_i_32(deserializer);
-    var ans_ = <BridgeRenderedFrame>[];
-    for (var idx_ = 0; idx_ < len_; ++idx_) {
-      ans_.add(sse_decode_bridge_rendered_frame(deserializer));
-    }
-    return ans_;
-  }
-
-  @protected
   List<BridgeRotoPrompt> sse_decode_list_bridge_roto_prompt(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -76684,20 +76736,6 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
-          deserializer));
-    } else {
-      return null;
-    }
-  }
-
-  @protected
-  WaveformSource?
-      sse_decode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource(
-          SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    if (sse_decode_bool(deserializer)) {
-      return (sse_decode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource(
           deserializer));
     } else {
       return null;
@@ -78187,6 +78225,18 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeWaveformWindow? sse_decode_opt_box_autoadd_bridge_waveform_window(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bridge_waveform_window(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   CompositionReference? sse_decode_opt_box_autoadd_composition_reference(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -78684,20 +78734,6 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   @protected
   (
     BridgeAnalysisStatus,
-    WaveformSource?
-  ) sse_decode_record_bridge_analysis_status_opt_box_autoadd_auto_owned_rust_opaque_flutter_rust_bridgefor_generated_rust_auto_opaque_inner_waveform_source(
-      SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_field0 = sse_decode_bridge_analysis_status(deserializer);
-    var var_field1 =
-        sse_decode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource(
-            deserializer);
-    return (var_field0, var_field1);
-  }
-
-  @protected
-  (
-    BridgeAnalysisStatus,
     BridgeAudioPeaks?,
     bool
   ) sse_decode_record_bridge_analysis_status_opt_box_autoadd_bridge_audio_peaks_bool(
@@ -78708,6 +78744,19 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_decode_opt_box_autoadd_bridge_audio_peaks(deserializer);
     var var_field2 = sse_decode_bool(deserializer);
     return (var_field0, var_field1, var_field2);
+  }
+
+  @protected
+  (
+    BridgeAnalysisStatus,
+    BridgeWaveformWindow?
+  ) sse_decode_record_bridge_analysis_status_opt_box_autoadd_bridge_waveform_window(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_bridge_analysis_status(deserializer);
+    var var_field1 =
+        sse_decode_opt_box_autoadd_bridge_waveform_window(deserializer);
+    return (var_field0, var_field1);
   }
 
   @protected
@@ -79815,6 +79864,19 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  void sse_encode_StreamSink_bridge_sample_frame_Dco(
+      RustStreamSink<BridgeSampleFrame> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(
+        self.setupAndSerialize(
+            codec: DcoCodec(
+          decodeSuccessData: dco_decode_bridge_sample_frame,
+          decodeErrorData: dco_decode_AnyhowException,
+        )),
+        serializer);
+  }
+
+  @protected
   void sse_encode_StreamSink_bridge_scan_progress_Sse(
       RustStreamSink<BridgeScanProgress> self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -80008,15 +80070,6 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
           UnpackDrag self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
-        self, serializer);
-  }
-
-  @protected
-  void
-      sse_encode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource(
-          WaveformSource self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource(
         self, serializer);
   }
 
@@ -81312,6 +81365,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       BridgeViewerPacing self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_bridge_viewer_pacing(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_bridge_waveform_window(
+      BridgeWaveformWindow self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_waveform_window(self, serializer);
   }
 
   @protected
@@ -86436,6 +86496,17 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  void sse_encode_bridge_sample_frame(
+      BridgeSampleFrame self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.offset, serializer);
+    sse_encode_u_32(self.duration, serializer);
+    sse_encode_u_32(self.width, serializer);
+    sse_encode_u_32(self.height, serializer);
+    sse_encode_list_prim_u_8_strict(self.rgba, serializer);
+  }
+
+  @protected
   void sse_encode_bridge_sampled_pixels(
       BridgeSampledPixels self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -88764,6 +88835,16 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  void sse_encode_bridge_waveform_window(
+      BridgeWaveformWindow self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.first, serializer);
+    sse_encode_u_32(self.last, serializer);
+    sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource(
+        self.source, serializer);
+  }
+
+  @protected
   void sse_encode_bridge_wheel_action(
       BridgeWheelAction self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -90330,16 +90411,6 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
-  void sse_encode_list_bridge_rendered_frame(
-      List<BridgeRenderedFrame> self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.length, serializer);
-    for (final item in self) {
-      sse_encode_bridge_rendered_frame(item, serializer);
-    }
-  }
-
-  @protected
   void sse_encode_list_bridge_roto_prompt(
       List<BridgeRotoPrompt> self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -91487,19 +91558,6 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
-          self, serializer);
-    }
-  }
-
-  @protected
-  void
-      sse_encode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource(
-          WaveformSource? self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    sse_encode_bool(self != null, serializer);
-    if (self != null) {
-      sse_encode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource(
           self, serializer);
     }
   }
@@ -92858,6 +92916,17 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_bridge_waveform_window(
+      BridgeWaveformWindow? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bridge_waveform_window(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_composition_reference(
       CompositionReference? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -93304,17 +93373,6 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
 
   @protected
   void
-      sse_encode_record_bridge_analysis_status_opt_box_autoadd_auto_owned_rust_opaque_flutter_rust_bridgefor_generated_rust_auto_opaque_inner_waveform_source(
-          (BridgeAnalysisStatus, WaveformSource?) self,
-          SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_bridge_analysis_status(self.$1, serializer);
-    sse_encode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource(
-        self.$2, serializer);
-  }
-
-  @protected
-  void
       sse_encode_record_bridge_analysis_status_opt_box_autoadd_bridge_audio_peaks_bool(
           (BridgeAnalysisStatus, BridgeAudioPeaks?, bool) self,
           SseSerializer serializer) {
@@ -93322,6 +93380,16 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bridge_analysis_status(self.$1, serializer);
     sse_encode_opt_box_autoadd_bridge_audio_peaks(self.$2, serializer);
     sse_encode_bool(self.$3, serializer);
+  }
+
+  @protected
+  void
+      sse_encode_record_bridge_analysis_status_opt_box_autoadd_bridge_waveform_window(
+          (BridgeAnalysisStatus, BridgeWaveformWindow?) self,
+          SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_analysis_status(self.$1, serializer);
+    sse_encode_opt_box_autoadd_bridge_waveform_window(self.$2, serializer);
   }
 
   @protected
@@ -94736,7 +94804,7 @@ class TimelineSourceImpl extends RustOpaque implements TimelineSource {
       BridgeLib.instance.api.crateApiFootageAnalysisTimelineSourceColorStripRun(
           that: this, page: page, pages: pages, background: background);
 
-  Future<(BridgeAnalysisStatus, WaveformSource?)> openWaveformSource(
+  Future<(BridgeAnalysisStatus, BridgeWaveformWindow?)> openWaveformSource(
           {required int first,
           required int last,
           required List<int> streams,

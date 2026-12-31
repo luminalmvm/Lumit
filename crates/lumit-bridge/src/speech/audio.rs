@@ -27,7 +27,7 @@ impl Pages {
             .duration_since(std::time::UNIX_EPOCH)
             .ok()?;
         let mut key = blake3::Hasher::new();
-        key.update(b"placed");
+        key.update(SoundReader::TIMING_VERSION.as_bytes());
         key.update(fingerprint.head_tail_hash.as_bytes());
         key.update(&modified.as_nanos().to_le_bytes());
         key.update(&stream.to_le_bytes());
