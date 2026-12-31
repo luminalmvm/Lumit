@@ -929,7 +929,9 @@ class _SubmenuRowState extends State<SubmenuRow> {
       final box = _flyoutKey.currentContext?.findRenderObject();
       if (box is! RenderBox || !box.attached) return;
       _surface?._armFlyoutGuard(
-          this, box.localToGlobal(Offset.zero) & box.size);
+          this,
+          MatrixUtils.transformRect(
+              box.getTransformTo(null), Offset.zero & box.size));
     });
   }
 
@@ -945,7 +947,8 @@ class _SubmenuRowState extends State<SubmenuRow> {
       context: context,
       position: at,
       // A click on this row, while its flyout is out, keeps both open.
-      keepOpenOn: box.localToGlobal(Offset.zero) & box.size,
+      keepOpenOn: MatrixUtils.transformRect(
+          box.getTransformTo(null), Offset.zero & box.size),
       // So the menu underneath still feels the pointer: moving to another row
       // is what takes this flyout back.
       hoverThrough: true,

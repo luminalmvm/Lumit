@@ -137,7 +137,6 @@ class LayerPicker extends StatelessWidget {
 
   Future<void> _open(BuildContext context) async {
     final box = context.findRenderObject()! as RenderBox;
-    final origin = box.localToGlobal(Offset.zero);
     final rows = [
       for (var i = 0; i < layers.length; i++)
         if (offered(layers[i])) i,
@@ -148,7 +147,7 @@ class LayerPicker extends StatelessWidget {
     // being dismissed.
     final picking = showLumitPopup<(UuidValue?,)>(
       context: context,
-      position: origin + Offset(0, box.size.height + 2),
+      position: box.localToGlobal(Offset(0, box.size.height + 2)),
       builder: (close) => FloatSurface(
         child: Builder(builder: (context) {
           final t = ThemeScope.of(context).theme;
