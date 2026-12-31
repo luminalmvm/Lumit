@@ -22724,9 +22724,33 @@
       }
     }
   },
-  "planeSpanPartial": "Frames {first} to {last}",
+  "planeCachedFrames": "Reused cached frames {first} to {last}",
+  "@planeCachedFrames": {
+    "description": "Status after Analyse reuses saved depth or matte data. The numbers are the first and last source frames in the saved result.",
+    "placeholders": {
+      "first": {
+        "type": "int"
+      },
+      "last": {
+        "type": "int"
+      }
+    }
+  },
+  "planeSpanPartial": "Analysed frames {first} to {last}",
   "@planeSpanPartial": {
     "description": "Status line on the Depth and Remove background effects: the reading covers part of the clip, and outside that span the effect does nothing. Both numbers are source frame indices.",
+    "placeholders": {
+      "first": {
+        "type": "int"
+      },
+      "last": {
+        "type": "int"
+      }
+    }
+  },
+  "planeStoppedSpan": "Analysis stopped, frames {first} to {last} kept",
+  "@planeStoppedSpan": {
+    "description": "Status on Depth and Remove background after cancellation. The first and last source frame indices mark the retained analysis.",
     "placeholders": {
       "first": {
         "type": "int"

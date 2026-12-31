@@ -48,6 +48,8 @@ pub enum BridgePlaneStage {
     Solving,
     /// There is an answer in the store.
     Done,
+    Cached,
+    Restored,
     /// Stopped between frames. **The finished prefix was kept**, so the span
     /// below is real and a later Analyse carries on from it.
     Cancelled,
@@ -158,6 +160,8 @@ pub(crate) fn status_of(
             (BridgePlaneStage::Solving, done as u32, total as u32, None)
         }
         Some(lumit_render::planes::Progress::Done) => (BridgePlaneStage::Done, 0, 0, None),
+        Some(lumit_render::planes::Progress::Cached) => (BridgePlaneStage::Cached, 0, 0, None),
+        Some(lumit_render::planes::Progress::Restored) => (BridgePlaneStage::Restored, 0, 0, None),
         Some(lumit_render::planes::Progress::Cancelled) => {
             (BridgePlaneStage::Cancelled, 0, 0, None)
         }
@@ -239,10 +243,7 @@ pub(crate) fn press(
                 // Every refusal has a name and the status row reads it back;
                 // what the *press* owes the caller is only that it did not
                 // start, which is one error rather than seven.
-                lumit_render::planes::Requested::Refused(e) => {
-                    lumit_render::planes::note_refusal(fx.id, e);
-                    Err(BridgeError::AnalysisBusy)
-                }
+                lumit_render::planes::Requested::Refused(_) => Err(BridgeError::AnalysisBusy),
             }
         }
         _ => Err(BridgeError::InvalidParam),

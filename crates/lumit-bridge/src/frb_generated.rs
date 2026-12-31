@@ -44808,8 +44808,10 @@ impl SseDecode for crate::api::planes::BridgePlaneStage {
             1 => crate::api::planes::BridgePlaneStage::Queued,
             2 => crate::api::planes::BridgePlaneStage::Solving,
             3 => crate::api::planes::BridgePlaneStage::Done,
-            4 => crate::api::planes::BridgePlaneStage::Cancelled,
-            5 => crate::api::planes::BridgePlaneStage::Failed,
+            4 => crate::api::planes::BridgePlaneStage::Cached,
+            5 => crate::api::planes::BridgePlaneStage::Restored,
+            6 => crate::api::planes::BridgePlaneStage::Cancelled,
+            7 => crate::api::planes::BridgePlaneStage::Failed,
             _ => unreachable!("Invalid variant for BridgePlaneStage: {}", inner),
         };
     }
@@ -63535,8 +63537,10 @@ impl flutter_rust_bridge::IntoDart for crate::api::roto::BridgeRotoStage {
             Self::Queued => 1.into_dart(),
             Self::Solving => 2.into_dart(),
             Self::Done => 3.into_dart(),
-            Self::Cancelled => 4.into_dart(),
-            Self::Failed => 5.into_dart(),
+            Self::Cached => 4.into_dart(),
+            Self::Restored => 5.into_dart(),
+            Self::Cancelled => 6.into_dart(),
+            Self::Failed => 7.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -72762,8 +72766,10 @@ impl SseEncode for crate::api::planes::BridgePlaneStage {
                 crate::api::planes::BridgePlaneStage::Queued => 1,
                 crate::api::planes::BridgePlaneStage::Solving => 2,
                 crate::api::planes::BridgePlaneStage::Done => 3,
-                crate::api::planes::BridgePlaneStage::Cancelled => 4,
-                crate::api::planes::BridgePlaneStage::Failed => 5,
+                crate::api::planes::BridgePlaneStage::Cached => 4,
+                crate::api::planes::BridgePlaneStage::Restored => 5,
+                crate::api::planes::BridgePlaneStage::Cancelled => 6,
+                crate::api::planes::BridgePlaneStage::Failed => 7,
                 _ => {
                     unimplemented!("");
                 }

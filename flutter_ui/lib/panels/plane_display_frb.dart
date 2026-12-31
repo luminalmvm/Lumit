@@ -91,7 +91,9 @@ String planeStatusSentence(PlaneCard card, BridgePlaneStatus? status) {
       return l10n.planeQueued;
     case BridgePlaneStage.solving:
       return l10n.planeReading(status.done, status.total);
+    case BridgePlaneStage.cached:
     case BridgePlaneStage.done:
+    case BridgePlaneStage.restored:
     case BridgePlaneStage.cancelled:
       return _span(card, status);
     case BridgePlaneStage.failed:
@@ -102,15 +104,16 @@ String planeStatusSentence(PlaneCard card, BridgePlaneStatus? status) {
 }
 
 /// How far the answer reaches, and whether that is the whole shot.
-///
-/// A **cancelled** run says exactly the same thing as a finished one, because
-/// it is the same kind of answer: the frames it got to are correct and are
-/// kept, and the honest reading is how far it got, never "stopped", which
-/// would suggest there was nothing to show.
 String _span(PlaneCard card, BridgePlaneStatus status) {
   final first = status.firstFrame;
   final last = status.lastFrame;
   if (first == null || last == null) return card._nothing;
+  if (status.stage == BridgePlaneStage.cached) {
+    return l10n.planeCachedFrames(first, last);
+  }
+  if (status.stage == BridgePlaneStage.cancelled) {
+    return l10n.planeStoppedSpan(first, last);
+  }
   final covered = last - first + 1;
   return covered >= status.clipFrames
       ? l10n.planeSpanWhole(covered)
@@ -203,17 +206,24 @@ class _PlaneDisplayFrbState extends State<PlaneDisplayFrb>
     final t = ThemeScope.of(context).theme;
     final status = this.status;
     final key = widget.card._key;
+    final moving = isMoving(status);
+    final covered = status == null ? 0 : planeCoveredFrames(status);
+    final total = switch (status?.stage) {
+      BridgePlaneStage.done || BridgePlaneStage.cached => covered,
+      BridgePlaneStage.queued || BridgePlaneStage.solving => status!.total,
+      _ => status?.clipFrames ?? 0,
+    };
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (status != null && status.clipFrames > 0)
+          if (status != null && total > 0)
             TrackSpanBar(
               key: ValueKey<String>('$key-span'),
-              analysed: planeCoveredFrames(status),
-              total: status.clipFrames,
+              analysed: moving ? status.done : covered,
+              total: total,
             ),
           Text(
             planeStatusSentence(widget.card, status),
@@ -225,7 +235,7 @@ class _PlaneDisplayFrbState extends State<PlaneDisplayFrb>
           // graphics card to the processor paints a slightly different picture
           // and takes a hundred times longer, so it is never left unsaid
           // (docs/impl/addons.md §8). Empty until something has been read.
-          if (status != null && status.provider.isNotEmpty)
+          if (!moving && status != null && status.provider.isNotEmpty)
             Text(
               l10n.planeProvider(status.provider),
               key: ValueKey<String>('$key-provider'),

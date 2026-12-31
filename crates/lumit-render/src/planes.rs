@@ -279,6 +279,8 @@ pub enum Progress {
         total: usize,
     },
     Done,
+    Cached,
+    Restored,
     /// Stopped between frames. **The finished prefix was kept.**
     Cancelled,
     Failed(PlaneFailure),
@@ -1041,6 +1043,7 @@ pub fn run_from_planes(
 pub fn request(mut job: PlaneJob) -> Requested {
     let instance = job.instance;
     if job.key.is_none() {
+        note_refusal(instance, PlaneFailure::Unreadable);
         return Requested::Refused(PlaneFailure::Unreadable);
     }
     let cancel = Arc::new(AtomicBool::new(false));
@@ -1048,7 +1051,11 @@ pub fn request(mut job: PlaneJob) -> Requested {
         let Ok(mut held) = jobs().lock() else {
             return Requested::Refused(PlaneFailure::Busy);
         };
-        if held.running.is_some() {
+        if let Some((running, _)) = &held.running {
+            if *running != instance {
+                held.progress
+                    .insert(instance, Progress::Failed(PlaneFailure::Busy));
+            }
             return Requested::Refused(PlaneFailure::Busy);
         }
         held.running = Some((instance, Arc::clone(&cancel)));
@@ -1061,7 +1068,7 @@ pub fn request(mut job: PlaneJob) -> Requested {
         .spawn(move || run(job, &cancel));
     if spawned.is_err() {
         // The slot was claimed above and nothing would ever release it.
-        finish(instance, None, true);
+        finish(instance, Some(Progress::Failed(PlaneFailure::Busy)), true);
         return Requested::Refused(PlaneFailure::Busy);
     }
     Requested::Started
@@ -1079,14 +1086,24 @@ pub fn cancel(instance: Uuid) {
             return;
         }
     }
-    held.progress.insert(instance, Progress::Cancelled);
+    if !matches!(
+        held.progress.get(&instance),
+        Some(Progress::Done | Progress::Cached | Progress::Restored)
+    ) {
+        held.progress.insert(instance, Progress::Cancelled);
+    }
 }
 
 /// Record a refusal answered without ever spawning a thread, so the status row
 /// can say *why* the button did nothing. A press is an event and has nothing to
 /// poll against, so the reason is left where the next status read will find it.
 pub fn note_refusal(instance: Uuid, failure: PlaneFailure) {
-    report(instance, Progress::Failed(failure));
+    if let Ok(mut held) = jobs().lock() {
+        if held.running.as_ref().is_some_and(|(id, _)| *id == instance) {
+            return;
+        }
+        held.progress.insert(instance, Progress::Failed(failure));
+    }
 }
 
 fn report(instance: Uuid, step: Progress) {
@@ -1157,7 +1174,12 @@ pub(crate) fn run(job: PlaneJob, cancel: &AtomicBool) {
         // on to the frames, where the kept ones cost a file check each.
         if !job.analyse || (satisfied && !rendered && job.folder.is_none()) {
             publish(instance, hit);
-            finish(instance, Some(Progress::Done), owns_slot);
+            let stage = if owns_slot {
+                Progress::Cached
+            } else {
+                Progress::Restored
+            };
+            finish(instance, Some(stage), owns_slot);
             return;
         }
         // Its frames were read by this model under this key, which is the whole
@@ -1253,6 +1275,13 @@ pub fn analyse(
         (a.clamp(0, last_index), b.clamp(0, last_index))
     });
 
+    let fresh = resume.is_none() || !resumes(job.settings);
+    if fresh {
+        report(Progress::Solving {
+            done: 0,
+            total: (first..=last).count(),
+        });
+    }
     let made_with = model.made_with();
     // Frames another runtime made are not this run's to keep (§7).
     let kept = resume.filter(|run| run.made_with == made_with);
@@ -1266,6 +1295,12 @@ pub fn analyse(
     let todo: Vec<i64> = (first..=last)
         .filter(|f| records.binary_search_by_key(f, |r| r.frame).is_err())
         .collect();
+    if !fresh && !todo.is_empty() {
+        report(Progress::Solving {
+            done: 0,
+            total: todo.len(),
+        });
+    }
     // A model that carries its state between frames must see every frame in
     // order, so a frame from the folder would break the chain after it.
     let folder = job.folder.as_deref();
@@ -1281,8 +1316,7 @@ pub fn analyse(
             Some(out) => out,
             None => {
                 let Some(rgba) = frames.rgba(usize::try_from(at).unwrap_or(usize::MAX)) else {
-                    // A clip that stops decoding part-way is analysed as far
-                    // as it went, exactly as a partial track is.
+                    ended = Some(PlaneFailure::Unreadable);
                     break;
                 };
                 let out = model.run(&rgba, width, height);

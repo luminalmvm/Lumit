@@ -15,8 +15,11 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/panels/camera_track_display_frb.dart'
+    show TrackSpanBar;
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/plane_display_frb.dart';
+import 'package:lumit_flutter/panels/status_poller.dart' show statusPoll;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/planes.dart';
 
@@ -159,5 +162,40 @@ void main() {
       expect(asked[0], 3);
     });
 
+    testWidgets('a cached clip finishes the reading and stops polling',
+        (tester) async {
+      final p = withLayer('remove_background');
+      var calls = 0;
+      var landed = 0;
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        child: PlaneDisplayFrb(
+          card: PlaneCard.matte,
+          layer: p.layer,
+          effectId: p.layer.getEffects().single.id(),
+          onChanged: () => landed++,
+          pressed: 1,
+          fetch: () {
+            calls++;
+            if (calls == 1) return read(stage: BridgePlaneStage.queued);
+            return read(
+              stage: BridgePlaneStage.cached,
+              firstFrame: 20,
+              lastFrame: 29,
+              clipFrames: 80,
+            );
+          },
+        ),
+      ));
+      await tester.pump();
+      await tester.pump(statusPoll);
+      final bar = tester.widget<TrackSpanBar>(find.byType(TrackSpanBar));
+      expect(bar.analysed, 10);
+      expect(bar.total, bar.analysed);
+      expect(landed, 1);
+      await tester.pump(statusPoll);
+      expect(calls, 2);
+    });
   }, skip: !engineAvailable);
 }

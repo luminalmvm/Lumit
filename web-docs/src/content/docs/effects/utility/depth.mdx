@@ -73,8 +73,8 @@ The planes are kept at the model's own size, a few hundred pixels on the long si
 
 ## The status line
 
-Under **Analyse** and **Cancel**, a bar shows how much of the shot has been read, and a
-line says where the analysis stands.
+The bar fills as Analyse reads the requested frames. It is full when the
+requested range is ready. The status line gives the range of saved source frames.
 
 | Line | Means |
 | --- | --- |
@@ -82,7 +82,9 @@ line says where the analysis stands.
 | **Waiting to start** | The analysis is accepted and has not begun. |
 | **Frame**, a count, **of** the total | The model is reading the shot. |
 | **The whole shot** and a frame count | Every frame is read. |
-| **Frames**, the first, **to** the last | Part of the shot is read. A cancelled run that kept frames reads this way. |
+| **Analysed frames**, the first, **to** the last | Part of the shot has depth data. |
+| **Reused cached frames** | Saved depth already covered the requested frames. |
+| **Analysis stopped** | The run was cancelled and kept the frames shown. |
 | **No depth yet** | The run kept no frames, as after a Cancel before the first frame. |
 | **The model runtime is not installed** | Refused. The runtime is missing. |
 | **The model runtime would not load** | Refused. The runtime is installed and would not open. Its own reason follows, when it gives one. |

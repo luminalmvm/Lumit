@@ -69,6 +69,8 @@ enum BridgePlaneStage {
 
   /// There is an answer in the store.
   done,
+  cached,
+  restored,
 
   /// Stopped between frames. **The finished prefix was kept**, so the span
   /// below is real and a later Analyse carries on from it.
