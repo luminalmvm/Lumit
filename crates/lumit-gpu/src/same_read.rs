@@ -100,7 +100,8 @@ mod tests {
             ..Default::default()
         });
         let text = format!(
-            "{}{}",
+            "const SAME_READ: bool = {};\n{}{}",
+            super::wanted(),
             include_str!("same_read.wgsl"),
             r"
 @group(0) @binding(0) var picture: texture_2d<f32>;
@@ -158,8 +159,18 @@ fn both(@builtin(global_invocation_id) at: vec3<u32>) {
             drop(encoder);
             let [card, same] = out.map(|t| readback_linear_f32(&ctx, &t, 256, 64).unwrap());
             assert!(card.iter().any(|v| *v > 0.5), "eight {eight}: it reads");
-            let gap = card.iter().zip(&same).map(|(a, b)| (a - b).abs());
-            let worst = gap.fold(0.0, f32::max);
+            let gaps = |seen: fn(f32) -> f32| {
+                let each = card.iter().zip(&same);
+                each.map(move |(a, b)| (seen(*a) - seen(*b)).abs())
+            };
+            let worst = gaps(|v| v).fold(0.0, f32::max);
+            let steps = |v: f32| v.max(0.0).powf(1.0 / 2.2) * 255.0;
+            eprintln!(
+                "eight {eight}: {worst} apart, {} steps of 255, {} of {} over half a step",
+                gaps(steps).fold(0.0, f32::max),
+                gaps(steps).filter(|v| *v > 0.5).count(),
+                card.len(),
+            );
             let room = if nvidia { 0.0 } else { 0.015 };
             assert!(worst <= room, "eight {eight}: {worst} apart");
         }
@@ -171,16 +182,17 @@ fn both(@builtin(global_invocation_id) at: vec3<u32>) {
             crate::no_adapter();
             return;
         };
-        let known = crate::adapter_ids().is_some_and(|(v, _)| v == NVIDIA || v == super::AMD);
-        if !known {
-            return;
-        }
         let _asked = super::ask(true);
         let engine = ctx.colour();
         let ramp: Vec<u8> = (0..=255u8).flat_map(|b| [b, b, b, 255]).collect();
         let src = engine.upload_srgb8(&ctx, &ramp, 256, 1);
         let linear = engine.linearise(&ctx, &src);
         let light = readback_linear_f32(&ctx, &linear, 256, 1).unwrap();
+        let levels = light.chunks(4).map(|v| (v[0] * 65536.0) as u32);
+        eprintln!("levels {:?}", levels.collect::<Vec<_>>());
+        if !crate::adapter_ids().is_some_and(|(v, _)| v == NVIDIA || v == super::AMD) {
+            return;
+        }
         for (byte, want) in [
             (0, 0.0),
             (7, 140.0),

@@ -38,6 +38,9 @@ fn blend_as_nvidia(v: vec4<f32>, share: vec4<f32>, eight: bool) -> f32 {
 }
 
 fn srgb_as_nvidia(v: vec4<f32>) -> vec4<f32> {
+    if (!SAME_READ) {
+        return v;
+    }
     let x = v * 65536.0;
     let step = bitcast<vec4<f32>>(bitcast<vec4<u32>>(x) & vec4<u32>(0x7f800000u)) / 128.0;
     let up = (x == vec4<f32>(426.0)) | (x == vec4<f32>(458.0)) | (x == vec4<f32>(996.0))
