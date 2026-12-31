@@ -805,6 +805,7 @@ impl FxEngine {
             noise,
             fractal_noise: fractal("fx-fractal-noise", "fractal_noise"),
             fractal_shaped: fractal("fx-fractal-shaped", "fractal_shaped"),
+            fractal_alone: fractal("fx-fractal-alone", "fractal_alone"),
             fractal_tiles: fractal("fx-fractal-tiles", "fractal_tiles"),
             beam,
             lightning,

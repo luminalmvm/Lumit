@@ -434,6 +434,24 @@ fn fractal_shaped(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_
 }
 
 @compute @workgroup_size(8, 8)
+fn fractal_alone(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let size = vec2<i32>(textureDimensions(src));
+    let xy = vec2<i32>(gid.xy);
+    if (xy.x >= size.x || xy.y >= size.y) {
+        return;
+    }
+    let field = FractalField(p.seed, p.octaves, p.gain, p.lacunarity, p.flags & 3u, p.cycle);
+    var at = field_at(vec2<f32>(xy) + 0.5);
+    let fz = p.inv_scale_z_contrast.z;
+    if (p.distortion != 0.0) {
+        let dx = nc_perlin3(p.seed, 0x00d15700u, at.x, at.y, fz, p.cycle);
+        let dy = nc_perlin3(p.seed, 0x00d15701u, at.x, at.y, fz, p.cycle);
+        at = at + p.distortion * vec2<f32>(dx, dy);
+    }
+    lay(xy, nc_fractal_typed(field, p.base, p.kind, at.x, at.y, fz));
+}
+
+@compute @workgroup_size(8, 8)
 fn fractal_tiles(
     @builtin(global_invocation_id) gid: vec3<u32>,
     @builtin(workgroup_id) tile: vec3<u32>,
