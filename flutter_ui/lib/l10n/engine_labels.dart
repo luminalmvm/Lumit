@@ -616,6 +616,7 @@ Map<String, String> get _built => {
       "Jitter z": l10n.fxJitterZ,
       "Kill": l10n.fxKill,
       "Knee": l10n.fxKnee,
+      "Clip in to out": l10n.fxClipInToOut,
       "Layer in to out": l10n.fxLayerInToOut,
       "Layer knocks out shadow": l10n.fxLayerKnocksOutShadow,
       "Left trim": l10n.fxLeftTrim,

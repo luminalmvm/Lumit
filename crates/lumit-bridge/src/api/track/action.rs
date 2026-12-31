@@ -18,6 +18,31 @@ pub(super) fn press(
     let shown = sources::behind(&item, effect);
     let shown = shown.as_deref();
 
+    if lumit_core::planes::task_of(fx).is_some() {
+        let source = crate::api::roto::source_of(layer.project_id, shown);
+        if param != crate::api::planes::ANALYSE {
+            return crate::api::planes::press(source, fx, &param, None);
+        }
+        let source = source?;
+        let comp = layer.composition()?;
+        use lumit_core::planes::AnalysisSpan;
+        let range = match lumit_core::planes::analysis_span(fx, Some(&item), &comp) {
+            AnalysisSpan::All => None,
+            AnalysisSpan::Empty => {
+                lumit_render::planes::note_refusal(
+                    fx.id,
+                    lumit_render::planes::PlaneFailure::NoFrames,
+                );
+                return Err(BridgeError::InvalidTime);
+            }
+            AnalysisSpan::Bounded(a, b) => Some((
+                crate::api::roto::source_frame_at(source, a)?,
+                crate::api::roto::source_frame_at(source, b)?,
+            )),
+        };
+        return crate::api::planes::press(Ok(source), fx, &param, range);
+    }
+
     let span = layer
         .composition()
         .ok()
@@ -127,11 +152,6 @@ pub(super) fn press(
         };
     }
 
-    if lumit_core::planes::task_of(fx).is_some() {
-        let source = crate::api::roto::source_of(layer.project_id, shown);
-        let range = crate::api::roto::analysis_range(&source, span);
-        return crate::api::planes::press(source, fx, &param, range);
-    }
     if matches!(fx.effect.namespace, EffectNamespace::Ofx) {
         return press_plugin(layer, effect, param, frame.unwrap_or(0));
     }

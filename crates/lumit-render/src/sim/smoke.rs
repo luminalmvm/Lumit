@@ -848,7 +848,7 @@ pub fn timed(
     warm: i64,
     runs: i64,
 ) -> Option<(f64, f64)> {
-    use std::time::Instant;
+    use web_time::Instant;
     let src = Source::find(doc, comp, layer, effect, NO_CLONE)?;
     let ctx = GpuContext::headless().ok()?;
     let fx = FxEngine::new(&ctx);

@@ -949,19 +949,6 @@ impl Sink {
         }
     }
 
-    pub(super) fn files(&self, chosen_path: &std::path::Path) -> Vec<PathBuf> {
-        match self {
-            Sink::Images {
-                written,
-                still: None,
-                ..
-            } => (1..=*written)
-                .map(|n| lumit_media::encode::sequence_frame_path(chosen_path, n))
-                .collect(),
-            _ => vec![chosen_path.to_path_buf()],
-        }
-    }
-
     pub(super) fn leave(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
         if let Sink::Video { encoder, .. } = self {

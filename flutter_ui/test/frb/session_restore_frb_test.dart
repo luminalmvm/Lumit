@@ -67,6 +67,7 @@ void main() {
     SavedSession? onFile() => (Workspace()..load()).sessionFor(path);
     ui.rememberSession();
     await tester.pump(const Duration(seconds: 1));
+    await settleFrb(tester, until: () => onFile() != null);
     expect(onFile()?.preset, 'edit');
     expect(onFile()?.folds?['folded_groups'], ['a-group']);
     ui.playheadFrame.value = 19;
