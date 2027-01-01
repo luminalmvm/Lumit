@@ -70,7 +70,7 @@ impl Prefix {
         let name = CString::new(path.to_str().ok_or(MediaError::BadPath)?)
             .map_err(|_| MediaError::BadPath)?;
         let input = AVFormatContextInput::open(&name)?;
-        let base = {
+        let (base, delay) = {
             let streams = input.streams();
             let video = streams
                 .first()
@@ -82,7 +82,7 @@ impl Prefix {
             {
                 return Err(MediaError::Ffmpeg("video settings changed".into()));
             }
-            video.time_base
+            (video.time_base, settings.delay.max(params.video_delay))
         };
         let annex_b =
             settings.header.starts_with(&[0, 0, 0, 1]) || settings.header.starts_with(&[0, 0, 1]);
@@ -90,7 +90,7 @@ impl Prefix {
             input,
             base,
             origin: None,
-            decoded: -i64::from(settings.delay),
+            decoded: -i64::from(delay),
             annex_b,
         })
     }
