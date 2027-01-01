@@ -289,6 +289,16 @@ fn kept_in_place(
         return Vec::new();
     };
     let carry = lumit_gpu::composite::concat_place(out, was);
+    let read = lumit_core::model::context_reader(&context, t_comp);
+    let free = attach::unspun(comp, layer, t_comp, &read).map(|(free, _)| free);
+    let path = free.as_ref().map_or(carry, |free| {
+        let was = parent_world_placement(comp, free, t_comp, context.clone()).unwrap_or(identity);
+        if was == now {
+            identity
+        } else {
+            lumit_gpu::composite::concat_place(out, was)
+        }
+    });
 
     let lt = lumit_core::time::layer_time(t_comp, layer.start_offset.0);
     let tr = &layer.transform;
@@ -317,19 +327,34 @@ fn kept_in_place(
         (to.scale.0, to.scale.1, to.rotation_deg)
     };
 
+    let moves = reparent_position::carried_position(layer, path, lt, &context);
+    let turns = tr.orient.is_off() || free.is_some();
+    let facing = (free.filter(|_| !tr.orient.is_off())).and_then(|_| {
+        let mut there = child.clone();
+        for (prop, animation) in &moves {
+            there.transform.get_mut(*prop)?.animation = animation.clone();
+        }
+        let solves = crate::track::solves_for(&context.document);
+        lumit_core::orient::turn_at(&after, &there, t_comp, &read, solves)
+    });
+
     // A 3D layer keeps its rotations and its Orientation takes the turn, as
     // After Effects does it, unless an expression drives the Orientation.
     let reorient = layer.switches.three_d
-        && tr.orient.is_off()
+        && turns
         && !tr.orientation.iter().any(|p| p.animation.has_expression());
     let mut edits = Vec::new();
     if layer.switches.three_d {
         let orientation = tr.orientation_at(lt, &at);
-        let turn = (
+        let mut turn = (
             f64::from(to.rotation_x_deg),
             f64::from(to.rotation_y_deg),
             f64::from(rz),
         );
+        if let Some(lumit_core::orient::Turn::Rows(facing)) = facing {
+            let facing = lumit_core::camera::euler_xyz(&facing);
+            turn = lumit_core::camera::unoriented(facing, turn, false, turn);
+        }
         let rows = (at(&tr.rotation_x), at(&tr.rotation_y), at(&tr.rotation));
         let ae_order = tr.after_effects_order;
         if reorient {
@@ -339,6 +364,8 @@ fn kept_in_place(
             let (x, y, z) = lumit_core::camera::unoriented(orientation, turn, ae_order, rows);
             (to.rotation_x_deg, to.rotation_y_deg, rz) = (x as f32, y as f32, z as f32);
         }
+    } else if let Some(lumit_core::orient::Turn::Flat(facing)) = facing {
+        rz -= facing as f32;
     }
 
     let mut edit = |prop: P, to: f32, turns: bool, gain: Option<f64>| {
@@ -354,20 +381,18 @@ fn kept_in_place(
     };
     edit(P::ScaleX, sx, false, None);
     edit(P::ScaleY, sy, false, None);
-    if !reorient && tr.orient.is_off() {
+    if !reorient && turns {
         edit(P::Rotation, rz, true, Some(1.0));
     }
     // A 2D layer's hidden 3D values are kept for when it goes 3D again.
     if layer.switches.three_d {
-        if !reorient && tr.orient.is_off() {
+        if !reorient && turns {
             edit(P::RotationX, to.rotation_x_deg, true, Some(1.0));
             edit(P::RotationY, to.rotation_y_deg, true, Some(1.0));
         }
         edit(P::ScaleZ, sz, false, None);
     }
-    edits.extend(reparent_position::carried_position(
-        layer, carry, lt, &context,
-    ));
+    edits.extend(moves);
     edits
 }
 

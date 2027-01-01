@@ -124,14 +124,20 @@ pub(super) fn reparented_eye(
     );
     let read = lumit_core::model::context_reader(context, t_comp);
     let solves = crate::track::solves_for(&context.document);
-    let was = parent_space(comp, layer, t_comp, &read, solves).unwrap_or(identity);
+    let spun = super::attach::unspun(comp, layer, t_comp, &read);
+    let (free, spin) = match &spun {
+        Some((free, spin)) => (free, *spin),
+        None => (layer, identity),
+    };
+    let was = parent_space(comp, free, t_comp, &read, solves).unwrap_or(identity);
     let now = parent_space(after, child, t_comp, &read, solves).unwrap_or(identity);
-    if was == now {
+    if was == now && spun.is_none() {
         return Vec::new();
     }
     let Some(carry) = now.invert().map(|back| was.within(&back)) else {
         return Vec::new();
     };
+    let aim = spin.within(&carry);
     let two_node = match &layer.kind {
         LayerKind::Camera { options, .. } => options.two_node,
         LayerKind::Light { light } => light.two_node,
@@ -167,11 +173,17 @@ pub(super) fn reparented_eye(
         };
         let o = read_o(lt);
         let rows = (at(P::RotationX), at(P::RotationY), at(P::Rotation));
-        let eye = carry.carry(Eye {
+        let mut eye = Eye {
             position: (at(P::PositionX), at(P::PositionY), at(P::PositionZ)),
             rotation_deg: lumit_core::camera::oriented(o, rows, ae_order),
             point_of_interest: two_node.then(|| (at(P::PoiX), at(P::PoiY), at(P::PoiZ))),
-        });
+        };
+        if spun.is_some() {
+            let (p, off) = (eye.position, spin.vector(eye.position));
+            let t = (p.0 - off.0, p.1 - off.1, p.2 - off.2);
+            eye = lumit_core::camera::Place { m: spin.m, t }.carry(eye);
+        }
+        let eye = carry.carry(eye);
         let poi = eye.point_of_interest.unwrap_or_default();
         let (p, r) = if reorient {
             let o = lumit_core::camera::reoriented(eye.rotation_deg, rows, ae_order, o);
@@ -243,7 +255,7 @@ pub(super) fn reparented_eye(
         if property.animation.has_expression() && differs(seen, now[i]) {
             let gain = match i {
                 0..=2 => carry.m[i][i],
-                6..=8 => carry.m[i - 6][i - 6],
+                6..=8 => aim.m[i - 6][i - 6],
                 _ => 1.0,
             };
             let animation = property.corrected(gain, now[i], lt, context);
@@ -284,7 +296,7 @@ pub(super) fn reparented_eye(
             )
             .collect();
         let eases = eases?;
-        let row = carry.m[i - first];
+        let row = if first == 0 { carry.m[i] } else { aim.m[i - 6] };
         Some(SideInterp::Bezier {
             speed: row[0] * eases[0].0 + row[1] * eases[1].0 + row[2] * eases[2].0,
             influence: eases[i - first].1,
