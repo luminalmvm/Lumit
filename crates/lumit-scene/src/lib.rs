@@ -437,7 +437,7 @@ pub const EXTENSIONS: [&str; 13] = [
     "gltf", "glb", "fbx", "obj", "vdb", "stl", "ply", "dae", "abc", "usd", "usda", "usdc", "usdz",
 ];
 
-pub const READS_AS: u32 = 3;
+pub const READS_AS: u32 = 4;
 
 pub fn is_model(path: impl AsRef<FilePath>) -> bool {
     let ext = extension(path.as_ref());
