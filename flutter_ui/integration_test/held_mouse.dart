@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 class _Mouse {
@@ -109,8 +110,9 @@ Future<void> main() async {
   await _wait(1000);
   await _sway('output HEADLESS-1 power off');
   await _wait(500);
-  await _sway('resize set 900 600');
-  await _wait(1000);
+  await const MethodChannel('lumit/window')
+      .invokeMethod<bool>('backdrop', {'kind': 'none'});
+  await _wait(500);
   await mouse.move(500, 500);
   await _wait(200);
   mouse.hold();
