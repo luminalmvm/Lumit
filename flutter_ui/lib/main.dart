@@ -217,7 +217,8 @@ Future<void> _start(List<String> args) async {
   unawaited(applyBackground(ui.workspace));
   WidgetsBinding.instance.addPostFrameCallback((_) async {
     if (!kIsWeb && Platform.isWindows && BootSplash.isUp) {
-      await WidgetsBinding.instance.waitUntilFirstFrameRasterized;
+      await WidgetsBinding.instance.waitUntilFirstFrameRasterized
+          .timeout(const Duration(seconds: 10), onTimeout: () {});
     }
     await BootSplash.handOver();
   });
