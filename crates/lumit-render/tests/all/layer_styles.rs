@@ -392,6 +392,28 @@ fn cpu_and_gpu_agree_on_every_shipped_style() {
         choose(&mut s, "source", 1);
         s
     };
+    let satin_inverted = {
+        let mut s = style("style_satin", &[("distance", 4.0), ("softness", 3.0)]);
+        for p in s.params.iter_mut().filter(|p| p.id == "invert") {
+            p.value = EffectValue::Bool(true);
+        }
+        s
+    };
+    let bevel = |shape: u32, technique: u32, direction: u32| {
+        let mut s = style(
+            "style_bevel_emboss",
+            &[("size", 4.0), ("softness", f64::from(shape))],
+        );
+        choose(&mut s, "bevel_style", shape);
+        choose(&mut s, "technique", technique);
+        choose(&mut s, "direction", direction);
+        s
+    };
+    let gradient_radial = {
+        let mut s = style("style_gradient_overlay", &[("scale", 80.0)]);
+        choose(&mut s, "gradient_type", 1);
+        s
+    };
     let stroke_centre = {
         let mut s = style("style_stroke", &[("size", 3.5), ("opacity", 80.0)]);
         choose(&mut s, "position", 2);
@@ -410,6 +432,7 @@ fn cpu_and_gpu_agree_on_every_shipped_style() {
             "style_gradient_overlay",
             &[("angle", 60.0), ("scale", 140.0)],
         )],
+        vec![gradient_radial],
         vec![style("style_colour_overlay", &[("mix", 60.0)])],
         vec![style(
             "style_inner_glow",
@@ -420,8 +443,17 @@ fn cpu_and_gpu_agree_on_every_shipped_style() {
             "style_inner_shadow",
             &[("distance", 4.0), ("softness", 3.0)],
         )],
+        vec![style(
+            "style_satin",
+            &[("distance", 4.0), ("softness", 3.0)],
+        )],
+        vec![satin_inverted],
         vec![style("style_stroke", &[("size", 3.0)])],
         vec![stroke_centre],
+        vec![bevel(0, 1, 0)],
+        vec![bevel(1, 0, 0)],
+        vec![bevel(2, 2, 1)],
+        vec![bevel(3, 1, 0)],
     ] {
         let name = styles[0].effect.match_name.clone();
         let gpu = gpu_agreeing_with_cpu(&ctx, &source, (w, h), &styles, &name);

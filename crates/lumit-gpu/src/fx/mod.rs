@@ -13,9 +13,11 @@ use crate::pipeline_cache::DevicePipelines as _;
 use crate::scratch::work_texture_desc;
 use crate::GpuContext;
 
+mod alpha_box;
 pub mod audio_spectrum;
 mod bake_aside;
 mod baker;
+pub mod bevel;
 pub mod blur;
 pub mod camera_sensor;
 pub mod clone_cover;
@@ -202,6 +204,10 @@ pub struct FxEngine {
     matte_despot: EffectPipeline,
     stroke_morph: EffectPipeline,
     stroke_combine: EffectPipeline,
+    bevel_nearest: EffectPipeline,
+    bevel_ramp: EffectPipeline,
+    bevel_shade: EffectPipeline,
+    bevel_combine: EffectPipeline,
     matte_mask: EffectPipeline,
     vignette: EffectPipeline,
     exposure: EffectPipeline,
@@ -252,6 +258,7 @@ pub struct FxEngine {
     shadow_highlight: EffectPipeline,
     fill: EffectPipeline,
     gradient: EffectPipeline,
+    alpha_box: EffectPipeline,
     noise: EffectPipeline,
     /// Fractal noise (docs/08 §3.37): the seeded multi-octave generator, and
     /// the WGSL twin of the shared `lumit_core::fx::noise` core the

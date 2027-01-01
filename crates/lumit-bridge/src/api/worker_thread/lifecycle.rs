@@ -624,7 +624,7 @@ pub(super) fn one_turn(
                     // the budget lasts, thus "when the fill is finished"
                     // would mean "never" — and never is how long the disk
                     // tier stayed empty.
-                    if !state.backup_exhausted {
+                    if !state.backup_exhausted && rested >= BACKUP_LULL {
                         idle_backup(state);
                     }
                     state.ahead_turn = !state.ahead_turn;
@@ -670,6 +670,7 @@ pub(super) fn one_turn(
         // of: the edited document asks for different names and misses.
         state.black = None;
         state.ahead_done = false;
+        state.backup_exhausted = false;
         handle_requests(request, receiver, state, stream);
         state.last_request = web_time::Instant::now();
     }

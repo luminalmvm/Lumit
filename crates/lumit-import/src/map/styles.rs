@@ -365,7 +365,6 @@ fn satin(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Effect
     fx.float(conv, "chromeFX/blur", "softness", 1.0, 0.0);
     fx.toggle(conv, "chromeFX/invert", "invert");
     interior_blend(&mut fx, conv, "chromeFX/mode2");
-    unrendered(&mut fx, conv);
     fx.done()
 }
 
@@ -412,10 +411,7 @@ fn bevel(
         1.0,
         0.0,
     );
-    // Two blend modes on one style, and Lumit's Blend row is one: neither is
-    // carried, which costs nothing while the style draws nothing.
     fx.drop_params(conv, &["Highlight Mode", "Shadow Mode"]);
-    unrendered(&mut fx, conv);
     fx.done()
 }
 
@@ -544,13 +540,6 @@ fn outer_blend(fx: &mut Fx<'_>, conv: &mut Conv<'_>, ae_id: &str) {
         "Blend Mode",
         "the ordinary composite — an outer style is drawn underneath the layer, where a blend \
          mode has nothing to combine with",
-    );
-}
-
-fn unrendered(fx: &mut Fx<'_>, conv: &mut Conv<'_>) {
-    fx.differs(
-        conv,
-        "is kept with every value and every keyframe, and is not drawn in this version",
     );
 }
 

@@ -295,7 +295,7 @@ fn an_evicted_frame_comes_back_down_and_can_go_back_up() {
     let newest = r.frame_key(&doc, comp_id, 0, q).expect("nameable");
     r.render_prepared(&doc, comp_id, 0, q, false, true)
         .expect("a fourth picture beside it");
-    let parked = |key: u128| key != first && key != newest;
+    let parked = |key: u128, _: &_| key != first && key != newest;
     assert!(
         r.start_backup(&parked),
         "a frame already held below doesn't stop the next one being copied"

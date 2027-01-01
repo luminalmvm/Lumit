@@ -45,7 +45,7 @@ import '../theme/motion.dart';
 import '../theme/style_sheet.dart';
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
-import '../panels/timeline_extras_frb.dart' show showMenuAt;
+import '../panels/timeline_extras_frb.dart' show DoubleTap, showMenuAt;
 import '../widgets/controls.dart';
 import 'menu_bar_frb.dart'
     show MenuEntry, showMenuEntries, workspaceEntryRows, workspaceRows;
@@ -1671,6 +1671,16 @@ class _ToolButtonState extends State<_ToolButton> {
   /// be told from a hover.
   bool? _wasActive;
 
+  final _taps = DoubleTap();
+
+  void _press(ToolMode member) {
+    if (_taps.tap() && widget.group == ToolGroup.shape) {
+      widget.tools.makeFullShape();
+    } else {
+      widget.tools.select(member);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final scope = ThemeScope.of(context);
@@ -1713,7 +1723,7 @@ class _ToolButtonState extends State<_ToolButton> {
         onExit: (_) => setState(() => _hover = false),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: enabled ? () => widget.tools.select(member) : null,
+          onTap: enabled ? () => _press(member) : null,
           onLongPress:
               enabled && members.length > 1 ? () => _openFlyout(context) : null,
           onSecondaryTapUp: (d) => _openMenu(context, d.globalPosition),

@@ -395,6 +395,32 @@ fn clone_to_points_keys_the_other_moments_it_shows() {
 }
 
 #[test]
+fn a_clone_index_is_reached_through_a_clip() {
+    use lumit_core::fx::drivers::clone_index::reaches;
+    use lumit_core::sequence::{Clip, ClipSource};
+    let r = |n| Rational::new(n, 1).unwrap();
+    let mut numbered = text_layer("n", 0.0, 10.0, 0.0);
+    let index = lumit_core::fx::builtins::instantiate("clone_index").unwrap();
+    numbered.graph.nodes.push(index);
+    let inner = comp_with(vec![numbered]);
+    let mut row = text_layer("", 0.0, 10.0, 0.0);
+    row.kind = LayerKind::Sequence {
+        clips: vec![Clip::new(
+            ClipSource::Comp(inner.id),
+            r(0),
+            r(2),
+            r(0),
+            r(2),
+        )]
+        .into(),
+    };
+    let mut doc = Document::new();
+    assert!(!reaches(&doc, &row));
+    doc.items.push(ProjectItem::Composition(Arc::new(inner)));
+    assert!(reaches(&doc, &row));
+}
+
+#[test]
 fn trail_keys_the_earlier_moments_it_reads_its_stream_at() {
     use lumit_core::graph::{Edge, InputRef, LayerGraph, NodeRef, OutputRef};
     use lumit_core::model::EffectValue;
