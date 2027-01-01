@@ -602,7 +602,7 @@ fn phys_flakes(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) gr
         atomicMax(&phys_light[phys_tail() + job.level], 1u);
     }
     let least = max(PHYS_LANES / max(job.n, 1u), 1u);
-    let turns = min(phys_pick.pieces.x, 1u << firstLeadingBit(max(job.n / PHYS_LANES, 1u)));
+    let turns = min(phys_pick.pieces.x, 1u << (31u - countLeadingZeros(max(job.n / PHYS_LANES, 1u))));
     let lanes = least * (phys_pick.pieces.x / turns);
     let first = lane % least + least * (band / turns);
     let rim = f32(phys_level_rim(job.level));
