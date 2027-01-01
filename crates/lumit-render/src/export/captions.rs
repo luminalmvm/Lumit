@@ -25,7 +25,7 @@ use lumit_core::time::Rational;
 use lumit_ingress::names::composed;
 use uuid::Uuid;
 
-use super::{apply_render_overrides, frame::Span, write::Sink, ExportSpec};
+use super::{apply_render_overrides, frame::Span, out::File, write::Sink, ExportSpec};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub enum CaptionsOut {
@@ -273,22 +273,20 @@ pub(super) fn write_files(
     out: &Path,
     spec: &ExportSpec,
     stop: &dyn Fn() -> bool,
-) -> Result<Vec<PathBuf>, String> {
-    let mut written: Vec<PathBuf> = Vec::new();
+) -> Vec<File> {
     let files = files(doc, comp, out, spec, stop);
     if stop() {
-        return Ok(written);
+        return Vec::new();
     }
-    for (path, text) in files {
-        if let Err(e) = lumit_ingress::files::write(&path, text.as_bytes()) {
-            for done in &written {
-                let _ = lumit_ingress::files::remove_file(done);
-            }
-            return Err(format!("{}: {e}", path.display()));
-        }
-        written.push(path);
-    }
-    Ok(written)
+    let write = |(path, text): (PathBuf, String)| {
+        let wrote = lumit_ingress::files::write(&path, text.as_bytes());
+        let wrote = wrote.map_err(|e| {
+            let _ = lumit_ingress::files::remove_file(&path);
+            e.to_string()
+        });
+        (path, wrote)
+    };
+    files.into_iter().map(write).collect()
 }
 
 pub(super) struct Embedded {

@@ -1,4 +1,4 @@
-use super::{captions, frame, sink, write, ExportSpec};
+use super::{captions, frame, out, sink, write, ExportSpec};
 use crate::headless::HeadlessRenderer;
 #[cfg(not(target_arch = "wasm32"))]
 use glam::{Mat3, Vec3};
@@ -255,7 +255,7 @@ pub(super) fn draw(
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
             (files.len() == 1).then_some(&*renderer),
         )?;
-        outs.push(write::Out::new(
+        outs.push(out::Out::new(
             spec.clone(),
             path.clone(),
             subtitles,
@@ -280,7 +280,8 @@ pub(super) fn draw(
     );
     renderer.set_colour_output(None);
     renderer.keep_time(None);
-    result.map(|_| span)
+    result?.into_iter().collect::<Result<Vec<_>, _>>()?;
+    Ok(span)
 }
 
 #[cfg(test)]

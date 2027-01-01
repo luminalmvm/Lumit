@@ -34,7 +34,7 @@ const CAUSES: [(&str, &[&str]); 15] = [
     ("encoder_library", &["external library"]),
     ("encoder_refused", &["Invalid argument"]),
     ("encoder", &["ffmpeg:"]),
-    ("size", &["Could not fit in"]),
+    ("size", &["Too big for", "Could not fit in"]),
     ("other_process", &["lumit-cli"]),
     (
         "writer",
@@ -51,10 +51,19 @@ const CAUSES: [(&str, &[&str]); 15] = [
     ),
 ];
 
+pub(super) fn no_room(error: &str) -> bool {
+    let full = if cfg!(windows) { [39, 112] } else { [28, 122] };
+    error.contains("No space left on device") || os_error(error).is_some_and(|e| full.contains(&e))
+}
+
 pub fn cause(error: &str) -> String {
     if error == "cancelled" {
         return "cancelled".into();
     }
+    let error = error
+        .split_once(": ")
+        .filter(|(name, _)| ends_as_a_file(name))
+        .map_or(error, |(_, why)| why);
     if let Some(code) = os_error(error) {
         return format!("os_{code}");
     }
@@ -68,6 +77,11 @@ pub fn cause(error: &str) -> String {
         None => "other",
     }
     .into()
+}
+
+fn ends_as_a_file(name: &str) -> bool {
+    let (_, extension) = name.rsplit_once('.').unwrap_or_default();
+    !extension.is_empty() && extension.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
 fn without_path(error: &str) -> String {
