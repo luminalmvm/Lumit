@@ -6,12 +6,19 @@ use rsmpeg::ffi;
 
 impl VideoDecoder {
     pub(super) fn restart_on(&mut self, packet: &AVPacket) -> Result<(), MediaError> {
-        if !std::mem::take(&mut self.damage.jumped)
-            || self.backend != Decoder::Vulkan
-            || self.decoder.codec_id != ffi::AV_CODEC_ID_H264
-        {
+        let keyframe = packet.flags & ffi::AV_PKT_FLAG_KEY as i32 != 0;
+        if self.backend == Decoder::Direct3d11 && !keyframe {
             return Ok(());
         }
+        let jumped = std::mem::take(&mut self.damage.jumped);
+        if !jumped || self.decoder.codec_id != ffi::AV_CODEC_ID_H264 {
+            return Ok(());
+        }
+        let (backend, device) = match self.backend {
+            Decoder::Vulkan => (Decoder::Vulkan, self.device.clone()),
+            Decoder::Direct3d11 => (Decoder::Software, None),
+            _ => return Ok(()),
+        };
         let (par, codec) = self.stream()?;
         // SAFETY: both pointers hold as many bytes as their sizes say for as
         // long as `par` and `packet` live, and neither is read when null.
@@ -23,9 +30,8 @@ impl VideoDecoder {
             )
         };
         if !whole {
-            let device = self.device.clone();
             (self.decoder, self.device, self.backend) =
-                hw::open_context(&codec, &par, Decoder::Vulkan, device, false)?;
+                hw::open_context(&codec, &par, backend, device, false)?;
         }
         Ok(())
     }
