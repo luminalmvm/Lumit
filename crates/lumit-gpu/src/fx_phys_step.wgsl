@@ -160,10 +160,6 @@ fn phys_felt(p: vec3<f32>, t: f32, age: f32, entered: f32) -> PhysFelt {
     return PhysFelt(push.air, push.grip, phys_force_speedup(p), phys_force_drag(p));
 }
 
-fn phys_killed(p: vec3<f32>) -> bool {
-    return PHYS_FORCES && phys_forces.head.x != 0u && phys_force_removes(p);
-}
-
 fn phys_mask_byte(b: u32) -> f32 {
     return f32(textureLoad(phys_masks, vec2<u32>(b % PHYS_MASK_ROW, b / PHYS_MASK_ROW), 0).x);
 }
@@ -649,7 +645,7 @@ fn phys_step(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_in
                 clock = clock + h;
                 age = a1;
                 turns = turns - 1;
-                if (a1 > life || phys_killed(pos)) {
+                if (a1 > life) {
                     alive = false;
                     done = true;
                     continue;
@@ -1063,7 +1059,8 @@ fn phys_step(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_in
                     continue;
                 }
             }
-            if (phys_killed(x1) || abs(x1.z) + (abs(x1.y) + abs(x1.x)) >= PHYS_OUTSIDE) {
+            let killed = PHYS_FORCES && phys_forces.head.x != 0u && phys_force_removes(x1);
+            if (killed || abs(x1.z) + (abs(x1.y) + abs(x1.x)) >= PHYS_OUTSIDE) {
                 alive = false;
                 done = true;
                 continue;
