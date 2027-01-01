@@ -1185,6 +1185,7 @@ struct HeldMoves {
   GSource source;
   gdouble x;
   gdouble y;
+  gint64 moved;
 };
 
 static gboolean held_moves_prepare(GSource* source, gint* timeout) {
@@ -1211,12 +1212,16 @@ static gboolean held_moves_prepare(GSource* source, gint* timeout) {
   }
   held->x = x;
   held->y = y;
+  held->moved = g_get_monotonic_time();
   return TRUE;
 }
 
-static gboolean held_moves_dispatch(GSource*, GSourceFunc, gpointer) {
+static gboolean held_moves_dispatch(GSource* source, GSourceFunc, gpointer) {
   g_autoptr(GdkEvent) behind = gdk_event_new(GDK_NOTHING);
   gdk_display_put_event(gdk_display_get_default(), behind);
+  const gint64 now = g_get_monotonic_time();
+  const gint64 rested = now - reinterpret_cast<HeldMoves*>(source)->moved;
+  g_source_set_ready_time(source, rested < 100000 ? now + 10000 : -1);
   return G_SOURCE_CONTINUE;
 }
 

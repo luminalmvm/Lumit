@@ -64,9 +64,11 @@ class _Mouse {
       _socket.add(Uint8List.sublistView(Uint32List.fromList(
           [object, (words.length + 2) * 4 << 16 | request, ...words])));
 
-  void move(int x, int y) => this
-    .._send(_mouse, 1, [_clock.elapsedMilliseconds, x, y, 1000, 1000])
-    .._send(_mouse, 4, []);
+  Future<void> move(int x, int y) async {
+    _send(_mouse, 1, [_clock.elapsedMilliseconds, x, y, 1000, 1000]);
+    await _wait(5);
+    _send(_mouse, 4, []);
+  }
 
   void hold() => this
     .._send(_mouse, 2, [_clock.elapsedMilliseconds, 0x110, 1])
@@ -84,11 +86,15 @@ Future<void> _wait(int milliseconds) =>
     Future<void>.delayed(Duration(milliseconds: milliseconds));
 
 Future<void> main() async {
-  var held = false, moves = 0;
+  Offset? held, last;
+  var moves = 0;
   runApp(Listener(
     behavior: HitTestBehavior.opaque,
-    onPointerDown: (_) => held = true,
-    onPointerMove: (_) => moves++,
+    onPointerDown: (event) => held = event.localPosition,
+    onPointerMove: (event) {
+      moves++;
+      last = event.localPosition;
+    },
     child: const SizedBox.expand(),
   ));
   await WidgetsBinding.instance.waitUntilFirstFrameRasterized;
@@ -98,14 +104,16 @@ Future<void> main() async {
   await _sway('output HEADLESS-1 power off');
   await _sway('resize set 900 600');
   await _wait(1000);
-  mouse.move(500, 500);
+  await mouse.move(500, 500);
   await _wait(200);
   mouse.hold();
   await _wait(200);
   for (var i = 1; i <= 20; i++) {
-    mouse.move(500 + i * 5, 500);
-    await _wait(20);
+    await mouse.move(500 + i * 5, 500);
+    await _wait(15);
   }
-  stdout.writeln('held: $held, $moves of 20 moves came through');
-  exit(held && moves >= 15 ? 0 : 1);
+  await _wait(300);
+  final far = held == null || last == null ? 0 : last!.dx - held!.dx;
+  stdout.writeln('held at $held, $moves moves, $far of 128 pixels');
+  exit(moves >= 10 && (far - 128).abs() < 2 ? 0 : 1);
 }
