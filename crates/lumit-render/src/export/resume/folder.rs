@@ -212,7 +212,7 @@ pub fn finish_moving(folder: &Path, chosen: &Path, over: bool) -> Option<Result<
     Some(moved)
 }
 
-pub(super) fn could_not_replace(target: &Path, why: &io::Error) -> String {
+pub(in crate::export) fn could_not_replace(target: &Path, why: &io::Error) -> String {
     let name = name(target);
     match why.raw_os_error() {
         Some(code @ (32 | 33)) if cfg!(windows) => format!("{name} is in use (os error {code})"),
