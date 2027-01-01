@@ -24,6 +24,7 @@ pub(super) struct Paced<'a> {
     pub(super) targets: &'a [(&'a wgpu::TextureView, wgpu::Color)],
     pub(super) within: [u32; 4],
     pub(super) marches: u64,
+    pub(super) clear: bool,
 }
 
 pub(super) struct Gases {
@@ -92,6 +93,13 @@ impl Compositor {
             size,
             self.gases.pace.each(ctx.unified_memory, marches as u64),
         )
+    }
+
+    pub(super) fn gas_marches(&self, pixels: u64) -> u32 {
+        let room = self.gases.pace.units().min(MOST_IN_ONE);
+        #[cfg(any(test, feature = "test-fixtures"))]
+        let room = crate::test_support::cut().map_or(room, |cut| cut as u64);
+        (room / pixels.max(1)).clamp(1, u64::from(u32::MAX)) as u32
     }
 
     pub(super) fn gas_soft(&self, ctx: &GpuContext, gas: &Gas) -> &Soft {
@@ -239,7 +247,7 @@ impl Compositor {
         }
     }
 
-    fn gas_base(
+    pub(super) fn gas_base(
         &self,
         ctx: &GpuContext,
         below: &wgpu::Texture,
@@ -302,6 +310,7 @@ impl Compositor {
             targets: &[(&target_view, wgpu::Color::TRANSPARENT)],
             within: [0, 0, w, h],
             marches: 1,
+            clear: true,
         };
         let draw = |pass: &mut wgpu::RenderPass<'_>| {
             pass.set_pipeline(&pipeline);
@@ -326,7 +335,7 @@ impl Compositor {
     ) {
         let ([left, top, w, h], marches) = (paced.within, paced.marches.max(1));
         let mut run = self.gases.pace.run();
-        let mut fresh = true;
+        let mut fresh = paced.clear;
         let stopped = || {
             crate::stop::stopping() && {
                 crate::stop::cut_short(true);
@@ -335,7 +344,7 @@ impl Compositor {
         };
         if w == 0 || h == 0 || stopped() {
             let mut encoder = ctx.encoder("composite-gas-base");
-            drop(paced.pass(&mut encoder, true));
+            drop(paced.pass(&mut encoder, paced.clear));
             return;
         }
         let (mut x, mut y, mut tall) = (0, 0, 0);
