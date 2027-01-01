@@ -897,6 +897,12 @@ void main() {
       statusLineExportStarted.value++;
       await tester.pump(const Duration(milliseconds: 600));
       expect(find.text('Export cancelled'), findsWidgets);
+
+      state = const BridgeExportState.failed(
+          error: 'ffmpeg: writing to the file: AVERROR(-5): `I/O error`');
+      statusLineExportStarted.value++;
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text(l10n.exportFailed('I/O error')), findsWidgets);
       await tester.pump(const Duration(seconds: 5));
     });
 

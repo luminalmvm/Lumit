@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::format::{AudioDepth, AudioFormat};
 use super::frame::{carries_sound, desk, range_sound, Sound, Span};
-use super::{ExportEvent, ExportFormat, ExportSpec};
+use super::{out::File, ExportEvent, ExportFormat, ExportSpec};
 use crate::mix::jobs::AudioJob;
 
 pub(super) fn run_audio_only(
@@ -96,7 +96,7 @@ pub(super) fn write_stems(
     out_path: &Path,
     spec: &ExportSpec,
     cancel: &AtomicBool,
-) -> Result<Vec<PathBuf>, String> {
+) -> Result<Vec<File>, String> {
     if !spec.stems || !carries_sound(spec) {
         return Ok(Vec::new());
     }
@@ -105,11 +105,7 @@ pub(super) fn write_stems(
     let (plan, info) = desk(spec, doc, comp, jobs, cancel)?;
     let format = stem_format(spec.format);
     let mut written: Vec<PathBuf> = Vec::new();
-    let tidy = |written: &[PathBuf]| {
-        for path in written {
-            let _ = std::fs::remove_file(path);
-        }
-    };
+    let mut files: Vec<File> = Vec::new();
     for (i, node) in info.nodes.iter().enumerate().filter(|(_, n)| n.bus) {
         if cancel.load(Ordering::Relaxed) {
             break;
@@ -126,16 +122,18 @@ pub(super) fn write_stems(
         let path = next_stem(out_path, name, format, &written);
         written.push(path.clone());
         let result = write_sound(&path, format, spec, audio, cancel, &mut |_| {}, &mut |_| {});
-        if let Err(e) = result {
-            tidy(&written);
-            return Err(e);
+        if result.is_err() {
+            let _ = std::fs::remove_file(&path);
         }
+        files.push((path, result));
     }
     if cancel.load(Ordering::Relaxed) {
-        tidy(&written);
-        written.clear();
+        for path in &written {
+            let _ = std::fs::remove_file(path);
+        }
+        files.clear();
     }
-    Ok(written)
+    Ok(files)
 }
 
 pub fn stem_names(comp: &Composition, spec: &ExportSpec) -> Vec<String> {

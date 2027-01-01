@@ -55231,6 +55231,18 @@ impl SseDecode for crate::api::export::opens::BridgeExportOpening {
     }
 }
 
+impl SseDecode for crate::api::export::session::BridgeExportPart {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_finished = <Vec<String>>::sse_decode(deserializer);
+        let mut var_failed = <Vec<String>>::sse_decode(deserializer);
+        return crate::api::export::session::BridgeExportPart {
+            finished: var_finished,
+            failed: var_failed,
+        };
+    }
+}
+
 impl SseDecode for crate::api::export::session::BridgeExportPhase {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -55279,6 +55291,8 @@ impl SseDecode for crate::api::export::BridgeExportQueueItem {
             <Option<crate::api::export::session::BridgeExportStopped>>::sse_decode(deserializer);
         let mut var_fault =
             <Option<crate::api::export::session::BridgeExportFault>>::sse_decode(deserializer);
+        let mut var_partly =
+            <Option<crate::api::export::session::BridgeExportPart>>::sse_decode(deserializer);
         let mut var_held = <bool>::sse_decode(deserializer);
         let mut var_id = <u32>::sse_decode(deserializer);
         let mut var_group = <Option<u32>>::sse_decode(deserializer);
@@ -55303,6 +55317,7 @@ impl SseDecode for crate::api::export::BridgeExportQueueItem {
             activity: var_activity,
             stopped: var_stopped,
             fault: var_fault,
+            partly: var_partly,
             held: var_held,
             id: var_id,
             group: var_group,
@@ -69138,6 +69153,19 @@ impl SseDecode for Option<crate::api::export::opens::BridgeExportOpening> {
     }
 }
 
+impl SseDecode for Option<crate::api::export::session::BridgeExportPart> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::export::session::BridgeExportPart>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::export::BridgeExportSpec> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -78188,6 +78216,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::export::opens::BridgeExportOp
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::export::session::BridgeExportPart {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.finished.into_into_dart().into_dart(),
+            self.failed.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::export::session::BridgeExportPart
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::export::session::BridgeExportPart>
+    for crate::api::export::session::BridgeExportPart
+{
+    fn into_into_dart(self) -> crate::api::export::session::BridgeExportPart {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::export::session::BridgeExportPhase {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
@@ -78246,6 +78295,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::export::BridgeExportQueueItem
             self.activity.into_into_dart().into_dart(),
             self.stopped.into_into_dart().into_dart(),
             self.fault.into_into_dart().into_dart(),
+            self.partly.into_into_dart().into_dart(),
             self.held.into_into_dart().into_dart(),
             self.id.into_into_dart().into_dart(),
             self.group.into_into_dart().into_dart(),
@@ -93659,6 +93709,14 @@ impl SseEncode for crate::api::export::opens::BridgeExportOpening {
     }
 }
 
+impl SseEncode for crate::api::export::session::BridgeExportPart {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<String>>::sse_encode(self.finished, serializer);
+        <Vec<String>>::sse_encode(self.failed, serializer);
+    }
+}
+
 impl SseEncode for crate::api::export::session::BridgeExportPhase {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -93706,6 +93764,10 @@ impl SseEncode for crate::api::export::BridgeExportQueueItem {
         );
         <Option<crate::api::export::session::BridgeExportFault>>::sse_encode(
             self.fault, serializer,
+        );
+        <Option<crate::api::export::session::BridgeExportPart>>::sse_encode(
+            self.partly,
+            serializer,
         );
         <bool>::sse_encode(self.held, serializer);
         <u32>::sse_encode(self.id, serializer);
@@ -104229,6 +104291,16 @@ impl SseEncode for Option<crate::api::export::opens::BridgeExportOpening> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::export::opens::BridgeExportOpening>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::export::session::BridgeExportPart> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::export::session::BridgeExportPart>::sse_encode(value, serializer);
         }
     }
 }
