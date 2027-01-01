@@ -3511,6 +3511,13 @@ class LayerReference {
       BridgeLib.instance.api
           .crateApiLayerLayerReferenceChangeCues(that: this, changes: changes);
 
+  Future<void> chooseTexture(
+          {required BridgeEffectInstance material,
+          required String path,
+          required BridgeTextureNames names}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceChooseTexture(
+          that: this, material: material, path: path, names: names);
+
   /// Let rows of this copy follow the template again. An empty list is
   /// every row, which is the card's **Reset**.
   void clearCopyRows({required List<String> rows, UuidValue? clip}) =>

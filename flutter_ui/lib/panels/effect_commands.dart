@@ -28,6 +28,7 @@ import '../l10n/strings.dart';
 import '../state/clipboard.dart';
 import '../state/effect_target.dart';
 import '../state/external_links.dart';
+import '../state/file_dialogs.dart' show pickPicture;
 import '../state/layer_bounds.dart' show geometryOptionsNames;
 import '../state/workspace.dart' show writeWhole;
 import '../widgets/controls.dart';
@@ -361,32 +362,60 @@ class EffectCommands {
     onStackChanged();
   }
 
-  Future<void> editTexture(BuildContext context) async {
+  Future<void> chooseTexture(BuildContext context) async {
+    final path = await pickPicture();
+    if (path == null || !context.mounted) return;
+    final app = Provider.of<LumitState>(context, listen: false);
+    final material =
+        instances().where((e) => e.id() == info.id).firstOrNull;
+    if (material == null) return;
+    try {
+      await layer.chooseTexture(
+          material: material, path: path, names: _textureNames(context));
+      onStackChanged();
+    } catch (error) {
+      app.postNotice(l10n.chooseTextureFailed, error: true, cause: error);
+    }
+  }
+
+  BridgeEffectInstance? _textureMaterial(BuildContext context) {
     final app = Provider.of<LumitState>(context, listen: false);
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final material =
         instances().where((e) => e.id() == info.id).firstOrNull;
-    if (material == null) return;
+    if (material == null) return null;
     if (material.getValue(id: 'base_colour_layer')
         case BridgeEffectValue_Layer(:final field0?)) {
       final kind = ui.model.byId(field0)?.info.kind;
       if (kind != null && kind != BridgeLayerKind.precomp) {
         app.postNotice(l10n.editTextureNotComp);
-        return;
+        return null;
       }
     }
+    return material;
+  }
+
+  BridgeTextureNames _textureNames(BuildContext context) {
+    final ui = Provider.of<LumitUiState>(context, listen: false);
     final name = info.customName ?? effectLabelOf(info.name);
     final model = (ui.model.byId(layer.internallayerId)?.info.name ?? name)
         .replaceFirst(RegExp(r'\.[A-Za-z0-9]{1,5}$'), '');
+    return BridgeTextureNames(
+      folder: l10n.editTextureFolder(model),
+      comp: l10n.editTextureName(name),
+      picture: l10n.editTexturePicture(name),
+      lines: l10n.editTextureLines(name),
+    );
+  }
+
+  Future<void> editTexture(BuildContext context) async {
+    final app = Provider.of<LumitState>(context, listen: false);
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    final material = _textureMaterial(context);
+    if (material == null) return;
     try {
       final made = await layer.editTexture(
-          material: material,
-          names: BridgeTextureNames(
-            folder: l10n.editTextureFolder(model),
-            comp: l10n.editTextureName(name),
-            picture: l10n.editTexturePicture(name),
-            lines: l10n.editTextureLines(name),
-          ));
+          material: material, names: _textureNames(context));
       onStackChanged();
       ui.setSelectedComp(made);
     } catch (error) {
@@ -606,9 +635,12 @@ class EffectCommands {
                       enabled: !locked),
                 if (material &&
                     ui.model.byId(layer.internallayerId)?.info.kind ==
-                        BridgeLayerKind.model)
+                        BridgeLayerKind.model) ...[
                   row('edit-texture', l10n.editTexture,
                       () => editTexture(context), enabled: !locked),
+                  row('choose-texture', l10n.chooseTexture,
+                      () => chooseTexture(context), enabled: !locked),
+                ],
                 if (!material)
                   row('reset', l10n.reset, () => reset(context),
                       enabled: !resting && !locked),

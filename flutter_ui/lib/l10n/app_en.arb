@@ -33576,6 +33576,10 @@
       }
     }
   },
+  "chooseTexture": "Choose picture",
+  "@chooseTexture": {
+    "description": "A 3D model material's menu, and the tooltip of the small button beside Edit in Effect controls: picks a picture file to put on the material."
+  },
   "editTextureFolder": "{model} textures",
   "@editTextureFolder": {
     "description": "Name of the Project panel folder that holds what Edit texture makes for one 3D model.",
@@ -33606,6 +33610,10 @@
   "editTextureNotComp": "Base colour layer not a composition",
   "@editTextureNotComp": {
     "description": "Status-line notice when Edit texture is pressed on a 3D model's material whose Base colour layer is a clip or another layer with no composition to open."
+  },
+  "chooseTextureFailed": "Choose picture failed",
+  "@chooseTextureFailed": {
+    "description": "Status-line notice when Choose picture can't read the file or the model has nowhere to show one."
   },
   "editTextureFailed": "Edit texture failed",
   "@editTextureFailed": {
