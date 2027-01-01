@@ -5,6 +5,7 @@
     clippy::type_complexity
 )]
 
+use std::io::Write;
 use std::path::Path;
 
 use lumit_core::mask::{BezierPath, MaskMode};
@@ -454,4 +455,43 @@ fn an_arc_too_large_to_draw_is_refused() {
     ] {
         assert!(art(fair).is_ok(), "{fair}");
     }
+}
+
+#[test]
+fn an_svg_opens_in_the_text_encodings_other_programs_save() {
+    let svg = |encoding: &str| {
+        format!(
+            "<?xml version=\"1.0\" encoding=\"{encoding}\"?>\n\
+             <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\">\
+             <rect id=\"Caf\u{e9}\" width=\"5\" height=\"5\"/></svg>"
+        )
+    };
+    let units: Vec<u16> = format!("\u{feff}{}", svg("UTF-16"))
+        .encode_utf16()
+        .collect();
+    let little = units.iter().flat_map(|u| u.to_le_bytes()).collect();
+    let big = units.iter().flat_map(|u| u.to_be_bytes()).collect();
+    let western: Vec<u8> = svg("ISO-8859-1").chars().map(|c| c as u8).collect();
+    let mut packed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    packed.write_all(svg("UTF-8").as_bytes()).unwrap();
+    let files: [(&str, Vec<u8>); 4] = [
+        ("UTF-16, low byte first", little),
+        ("UTF-16, high byte first", big),
+        ("Western", western),
+        ("packed", packed.finish().unwrap()),
+    ];
+    for (what, bytes) in files {
+        let imported = import_as(&bytes, Path::new("art.svg"), SvgLayers::Parts);
+        let imported = imported.unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert_eq!(comp(&imported).layers[0].name, "Caf\u{e9}", "{what}");
+    }
+}
+
+#[test]
+fn a_packed_svg_that_unpacks_too_large_is_refused() {
+    let mut packed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    packed.write_all(&vec![b' '; 1 << 20]).unwrap();
+    let blanks = packed.finish().unwrap().repeat(257);
+    let got = import_as(&blanks, Path::new("art.svg"), SvgLayers::Parts);
+    assert!(matches!(got, Err(LottieError::TooLarge(_))));
 }

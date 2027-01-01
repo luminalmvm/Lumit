@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -12,6 +13,7 @@ use lumit_core::model::{
     BlendMode, Composition, Layer, LayerKind, LinearColour, MotionBlur, ProjectItem, TransformGroup,
 };
 use lumit_core::shape::modifier::{ShapeEntry, ShapeGroup};
+use lumit_core::text_file::text_of;
 use lumit_core::time::Rational;
 use lumit_import::report::{ItemPath, Outcome, Reason, ReportRow};
 use lumit_ingress::{Budget, IngressError};
@@ -82,7 +84,8 @@ fn build(
         image_href_resolver: pictures(beside.clone(), Arc::clone(&lost)),
         ..usvg::Options::default()
     };
-    let text = std::str::from_utf8(bytes).map_err(|_| LottieError::NotSvg)?;
+    let unpacked = unpacked(bytes, &mut budget)?;
+    let text = text_of(&unpacked);
     let parse = |text| {
         let xml = roxmltree::ParsingOptions {
             allow_dtd: true,
@@ -91,7 +94,7 @@ fn build(
         };
         roxmltree::Document::parse_with_options(text, xml).map_err(|_| LottieError::NotSvg)
     };
-    let first = parse(text)?;
+    let first = parse(&text)?;
     refuse_deep(&first)?;
     let (named, lengths) = path_lengths(&first);
     let doc = match &named {
@@ -210,6 +213,19 @@ fn build(
         report: cx.report,
         layers: cx.layers,
     })
+}
+
+fn unpacked<'a>(bytes: &'a [u8], budget: &mut Budget) -> Result<Cow<'a, [u8]>, LottieError> {
+    if !bytes.starts_with(&[0x1F, 0x8B]) {
+        return Ok(Cow::Borrowed(bytes));
+    }
+    let mut out = Vec::new();
+    flate2::read::MultiGzDecoder::new(bytes)
+        .take(LIMITS.bytes + 1)
+        .read_to_end(&mut out)
+        .map_err(|_| LottieError::NotSvg)?;
+    budget.take_bytes(u64::try_from(out.len()).map_err(|_| IngressError::Overflow)?)?;
+    Ok(Cow::Owned(out))
 }
 
 fn refuse_deep(doc: &roxmltree::Document<'_>) -> Result<(), IngressError> {
