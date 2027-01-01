@@ -170,6 +170,22 @@ class CameraTrackDisplayFrb extends StatefulWidget {
 
 class _CameraTrackDisplayFrbState extends State<CameraTrackDisplayFrb>
     with StatusPoller<BridgeTrackStatus, CameraTrackDisplayFrb> {
+  int? _revision;
+  late final ValueNotifier<int> _solves;
+
+  @override
+  void initState() {
+    super.initState();
+    _solves = Provider.of<LumitUiState>(context, listen: false).solveLanded
+      ..addListener(sample);
+  }
+
+  @override
+  void dispose() {
+    _solves.removeListener(sample);
+    super.dispose();
+  }
+
   @override
   BridgeTrackStatus fetchStatus() => trackStatus(layer: widget.layer);
 
@@ -177,8 +193,12 @@ class _CameraTrackDisplayFrbState extends State<CameraTrackDisplayFrb>
   VoidCallback get onChanged => widget.onChanged;
 
   @override
-  bool shouldResample(CameraTrackDisplayFrb old) =>
-      old.pressed != widget.pressed;
+  bool shouldResample(CameraTrackDisplayFrb old) {
+    final was = _revision;
+    _revision =
+        Provider.of<LumitUiState>(context, listen: false).model.heldRevision;
+    return old.pressed != widget.pressed || was != _revision;
+  }
 
   @override
   bool isMoving(BridgeTrackStatus? status) => switch (status?.stage) {

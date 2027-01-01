@@ -1334,12 +1334,7 @@ fn comp_walk(
         let carried: Vec<_> = effects
             .iter()
             .enumerate()
-            .filter(|(_, e)| e.enabled && e.effect.namespace == EffectNamespace::Builtin)
-            .filter_map(|(i, e)| {
-                let def = lumit_core::fx::catalogue::BUILTIN_DEFS.get(&e.effect.match_name)?;
-                let wants = lumit_core::fx::points::wants_carriage_of(def) && def.is_image_op();
-                wants.then_some((i, e, def))
-            })
+            .filter_map(|(i, e)| Some((i, e, points::carrying(e)?)))
             .collect();
         // The room is for the points effects the stack ends on, and the first
         // of them is where it starts. Anything drawn after a points effect
@@ -3976,6 +3971,7 @@ fn comp_walk(
                 && !layer.styles.iter().any(|s| s.enabled) =>
             {
                 points_room(
+                    &layer.effects,
                     (comp.width as f32, comp.height as f32),
                     natural,
                     (*tex_w, *tex_h),

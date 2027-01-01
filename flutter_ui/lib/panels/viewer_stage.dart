@@ -1442,6 +1442,8 @@ class ViewerStage extends StatelessWidget {
                       generation: uiState.solveLanded.value,
                       accent: t.accent,
                       mark: t.textPrimary,
+                      surface: t.success,
+                      poor: t.warning,
                       onChanged: onChanged,
                       onPictureMenu: (d) => menus.openPicture?.call(d),
                     ),

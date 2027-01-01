@@ -11,7 +11,9 @@
 //! a progress bar in the save file.
 
 use crate::fx::{registry::EffectDef, registry::EffectMetadata, schema::EffectSchema};
+use crate::model::{EffectInstance, Layer};
 use lumit_fx_macros::Effect;
+use uuid::Uuid;
 
 pub const DENSITY_OPTIONS: &[&str] = &["Low", "Normal", "High"];
 
@@ -41,7 +43,7 @@ pub fn density(index: u32) -> (usize, usize, usize) {
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "camera_track",
-    label = "Camera track",
+    label = "3D camera track",
     version = 1,
     category = Utility,
     cost = Trivial,
@@ -81,6 +83,84 @@ pub struct CameraTrack {
 }
 
 pub struct CameraTrackDef;
+
+pub const REMOVED_KEY: &str = "camera_track_removed";
+pub const REMOVED_UNIT: f64 = 0.1;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Removed {
+    pub track: u32,
+    pub frame: i64,
+    pub at: [i64; 2],
+}
+
+#[must_use]
+pub fn removed(inst: &EffectInstance) -> Vec<Removed> {
+    let entry = |v: &serde_json::Value| {
+        let n = |k: usize| v.get(k)?.as_i64();
+        Some(Removed {
+            track: u32::try_from(n(0)?).ok()?,
+            frame: n(1)?,
+            at: [n(2)?, n(3)?],
+        })
+    };
+    let list = inst.extra.get(REMOVED_KEY).and_then(|v| v.as_array());
+    let mut out: Vec<Removed> = list.into_iter().flatten().filter_map(entry).collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+#[must_use]
+pub fn with_removed(inst: &EffectInstance, more: &[Removed]) -> EffectInstance {
+    let mut all = removed(inst);
+    all.extend_from_slice(more);
+    all.sort_unstable();
+    all.dedup();
+    let mut out = inst.clone();
+    if all.is_empty() {
+        out.extra.remove(REMOVED_KEY);
+        return out;
+    }
+    let list = all
+        .iter()
+        .map(|r| serde_json::json!([r.track, r.frame, r.at[0], r.at[1]]))
+        .collect();
+    out.extra
+        .insert(REMOVED_KEY.to_owned(), serde_json::Value::Array(list));
+    out
+}
+
+#[must_use]
+pub fn repaired(source: Uuid, removed: &[Removed]) -> Uuid {
+    if removed.is_empty() {
+        return source;
+    }
+    let mut h = blake3::Hasher::new();
+    h.update(b"lumit-track/removed/");
+    h.update(source.as_bytes());
+    for r in removed {
+        h.update(&r.track.to_le_bytes());
+        for v in [r.frame, r.at[0], r.at[1]] {
+            h.update(&v.to_le_bytes());
+        }
+    }
+    let mut id = [0u8; 16];
+    id.copy_from_slice(&h.finalize().as_bytes()[..16]);
+    uuid::Builder::from_custom_bytes(id).into_uuid()
+}
+
+pub fn filed_under<'a>(source: Uuid, worn: impl IntoIterator<Item = &'a EffectInstance>) -> Uuid {
+    let ours = |e: &&EffectInstance| e.effect.match_name == crate::track::CAMERA_TRACK;
+    let inst = worn.into_iter().filter(ours).min_by_key(|e| !e.enabled);
+    inst.map_or(source, |e| repaired(source, &removed(e)))
+}
+
+#[must_use]
+pub fn solve_id(layer: &Layer) -> Option<Uuid> {
+    let source = crate::track::tracked_source_id(layer)?;
+    Some(filed_under(source, crate::planes::sources::worn(layer)))
+}
 
 impl EffectDef for CameraTrackDef {
     fn schema(&self) -> &'static EffectSchema {

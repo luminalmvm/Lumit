@@ -50,6 +50,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::anim::{Animation, Keyframe, SideInterp};
+use crate::fx::effects::camera_track::filed_under;
 use crate::group::retime::{on_own_clock, stilled};
 use crate::model::{stored_camera_pose, CameraPose, Composition, Document, Layer, LayerKind};
 use crate::ops::Op;
@@ -472,11 +473,11 @@ fn tracked_source_at(
     let l = comp.layers.iter().find(|l| l.id == layer)?;
     let lt = crate::time::layer_time(t, l.start_offset.0);
     match &l.kind {
-        LayerKind::Footage { item } => Some((*item, l.source_time_at(lt))),
+        LayerKind::Footage { item } => Some((filed_under(*item, &l.effects), l.source_time_at(lt))),
         LayerKind::Precomp { comp: nested } => {
             let st = l.source_time_at(lt);
             if wears_camera_track(l) || wears_planar_track(l) {
-                Some((*nested, st))
+                Some((filed_under(*nested, &l.effects), st))
             } else {
                 descend(doc, *nested, st, depth)
             }
@@ -486,9 +487,11 @@ fn tracked_source_at(
             // shows — trimmed extent and retime included, which is exactly why
             // reordering the cuts or ramping one of them changes nothing about
             // which solved frame comes back.
-            let (_, source, st) = crate::sequence::resolve(clips, lt)?;
+            let (id, source, st) = crate::sequence::resolve(clips, lt)?;
+            let on_clip = clips.iter().filter(|c| c.id == id).flat_map(|c| &c.effects);
+            let worn = l.effects.iter().chain(on_clip);
             match source {
-                ClipSource::Footage(item) => Some((item, st)),
+                ClipSource::Footage(item) => Some((filed_under(item, worn), st)),
                 ClipSource::Comp(nested) => descend(doc, nested, st, depth),
                 ClipSource::Solid(_) | ClipSource::Adjustment => None,
             }

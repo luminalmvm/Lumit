@@ -141,6 +141,7 @@ import 'api/template/rows.dart';
 import 'api/text_keys.dart';
 import 'api/timeline_preset.dart';
 import 'api/track.dart';
+import 'api/track/pick.dart';
 import 'api/transcript.dart';
 import 'api/vector.dart';
 import 'api/viewer_pacing.dart';
@@ -1312,6 +1313,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeTrackPicture dco_decode_box_autoadd_bridge_track_picture(dynamic raw);
+
+  @protected
+  BridgeTrackSurface dco_decode_box_autoadd_bridge_track_surface(dynamic raw);
 
   @protected
   BridgeTranscribeEvent dco_decode_box_autoadd_bridge_transcribe_event(
@@ -3171,6 +3175,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeTrackFailure dco_decode_bridge_track_failure(dynamic raw);
 
   @protected
+  BridgeTrackItem dco_decode_bridge_track_item(dynamic raw);
+
+  @protected
   BridgeTrackLane dco_decode_bridge_track_lane(dynamic raw);
 
   @protected
@@ -3193,6 +3200,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeTrackStatus dco_decode_bridge_track_status(dynamic raw);
+
+  @protected
+  BridgeTrackSurface dco_decode_bridge_track_surface(dynamic raw);
 
   @protected
   BridgeTrackWay dco_decode_bridge_track_way(dynamic raw);
@@ -4642,6 +4652,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeTrackPicture? dco_decode_opt_box_autoadd_bridge_track_picture(
+      dynamic raw);
+
+  @protected
+  BridgeTrackSurface? dco_decode_opt_box_autoadd_bridge_track_surface(
       dynamic raw);
 
   @protected
@@ -6151,6 +6165,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeTrackPicture sse_decode_box_autoadd_bridge_track_picture(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeTrackSurface sse_decode_box_autoadd_bridge_track_surface(
       SseDeserializer deserializer);
 
   @protected
@@ -8324,6 +8342,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeTrackItem sse_decode_bridge_track_item(SseDeserializer deserializer);
+
+  @protected
   BridgeTrackLane sse_decode_bridge_track_lane(SseDeserializer deserializer);
 
   @protected
@@ -8347,6 +8368,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeTrackStatus sse_decode_bridge_track_status(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeTrackSurface sse_decode_bridge_track_surface(
       SseDeserializer deserializer);
 
   @protected
@@ -10082,6 +10107,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeTrackSurface? sse_decode_opt_box_autoadd_bridge_track_surface(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeTranscribeEvent? sse_decode_opt_box_autoadd_bridge_transcribe_event(
       SseDeserializer deserializer);
 
@@ -11622,6 +11651,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_track_picture(
       BridgeTrackPicture self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_track_surface(
+      BridgeTrackSurface self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_transcribe_event(
@@ -14011,6 +14044,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeTrackFailure self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_track_item(
+      BridgeTrackItem self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_track_lane(
       BridgeTrackLane self, SseSerializer serializer);
 
@@ -14041,6 +14078,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_track_status(
       BridgeTrackStatus self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_track_surface(
+      BridgeTrackSurface self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_track_way(
@@ -15798,6 +15839,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_track_picture(
       BridgeTrackPicture? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_track_surface(
+      BridgeTrackSurface? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_transcribe_event(

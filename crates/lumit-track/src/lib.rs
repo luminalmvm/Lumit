@@ -60,12 +60,14 @@
 //! # Ok::<(), lumit_track::TrackError>(())
 //! ```
 
+pub mod align;
 pub mod blobs;
 mod bundle;
 mod carry;
 mod detect;
 pub mod exclude;
 pub mod geom;
+pub mod kept;
 mod klt;
 pub mod moving;
 pub mod pairs;
@@ -75,6 +77,7 @@ mod pyramid;
 pub mod segment;
 pub mod solve;
 pub mod stabilise;
+pub mod surface;
 pub mod window;
 
 #[cfg(test)]

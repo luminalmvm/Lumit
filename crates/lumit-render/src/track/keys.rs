@@ -1,4 +1,5 @@
 use super::*;
+use lumit_core::fx::effects::camera_track::Removed;
 
 /// Bump when the record's meaning changes. Old files then hash to a different
 /// name and are simply never asked for, which is the same disposal the frame
@@ -286,6 +287,34 @@ impl AnalysisKey {
             h.update(&v.to_le_bytes());
         }
         AnalysisKey(*h.finalize().as_bytes())
+    }
+
+    pub(super) fn without(self, removed: &[Removed]) -> Self {
+        let mut h = blake3::Hasher::new();
+        h.update(b"lumit-track/removed/");
+        h.update(&self.0);
+        for r in removed {
+            h.update(&r.track.to_le_bytes());
+            for v in [r.frame, r.at[0], r.at[1]] {
+                h.update(&v.to_le_bytes());
+            }
+        }
+        AnalysisKey(*h.finalize().as_bytes())
+    }
+
+    fn beside(self, what: &[u8]) -> Self {
+        let mut h = blake3::Hasher::new();
+        h.update(what);
+        h.update(&self.0);
+        AnalysisKey(*h.finalize().as_bytes())
+    }
+
+    pub(super) fn tracks(self) -> Self {
+        self.beside(b"lumit-track/tracks/")
+    }
+
+    pub(super) fn misfits(self) -> Self {
+        self.beside(b"lumit-track/misfits/")
     }
 
     fn within(self, a: f64, b: f64) -> Self {

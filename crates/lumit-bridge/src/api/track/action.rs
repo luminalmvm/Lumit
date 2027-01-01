@@ -1,5 +1,9 @@
 use super::*;
-use lumit_core::{model::EffectNamespace, planes::sources};
+use lumit_core::{
+    fx::effects::camera_track,
+    model::{EffectInstance, EffectNamespace, Layer},
+    planes::sources,
+};
 
 pub(super) fn press(
     layer: LayerReference,
@@ -159,27 +163,44 @@ pub(super) fn press(
         return Err(BridgeError::InvalidParam);
     }
 
-    let item = shown.ok_or(BridgeError::NotFootage)?;
-    let media = lumit_core::track::tracked_source_id(item).ok_or(BridgeError::NotFootage)?;
+    let worn = &item;
+    let shown = shown.ok_or(BridgeError::NotFootage)?;
+    let media = lumit_core::track::tracked_source_id(shown).ok_or(BridgeError::NotFootage)?;
+    let gone = camera_track::removed(fx);
     match param.as_str() {
         CANCEL => {
-            lumit_render::track::cancel(media);
+            lumit_render::track::cancel(camera_track::repaired(media, &gone));
             Ok(())
         }
         ANALYSE => {
-            let job = match item.kind {
-                LayerKind::Footage { .. } => {
-                    let (path, fingerprint) = media_source(&layer, media)?;
-                    lumit_render::track::job_for(item, path, &fingerprint, true)
-                }
-                _ => lumit_render::track::job_for_precomp(&snapshot(&layer)?, item, true),
-            }
-            .ok_or(BridgeError::NotFootage)?;
-            match lumit_render::track::request(job.within(span)) {
+            let job = camera_job(&layer, worn, fx, gone)?;
+            match lumit_render::track::request(job) {
                 lumit_render::track::Requested::Started => Ok(()),
                 _ => Err(BridgeError::AnalysisBusy),
             }
         }
         _ => Err(BridgeError::InvalidParam),
     }
+}
+
+pub(super) fn camera_job(
+    layer: &LayerReference,
+    worn: &Layer,
+    fx: &EffectInstance,
+    gone: Vec<camera_track::Removed>,
+) -> Result<lumit_render::track::Job, BridgeError> {
+    let item = sources::behind(worn, fx.id).ok_or(BridgeError::NotFootage)?;
+    let item = item.as_ref();
+    let media = lumit_core::track::tracked_source_id(item).ok_or(BridgeError::NotFootage)?;
+    let job = match item.kind {
+        LayerKind::Footage { .. } => {
+            let (path, fingerprint) = media_source(layer, media)?;
+            lumit_render::track::job_for(item, path, &fingerprint, true)
+        }
+        _ => lumit_render::track::job_for_precomp(&snapshot(layer)?, item, true),
+    }
+    .ok_or(BridgeError::NotFootage)?;
+    let comp = layer.composition()?;
+    let span = lumit_core::planes::source_span(fx, Some(worn), &comp);
+    Ok(job.within(span).repaired(gone))
 }

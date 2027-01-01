@@ -1,4 +1,8 @@
 use super::*;
+use std::collections::HashSet;
+
+const POOR: f32 = 2.5;
+const POOR_LEAST: f32 = 1.0;
 
 impl Solved {
     pub(super) fn new(fps: f64, clip_frames: usize, solve: CameraSolve) -> Option<Self> {
@@ -11,7 +15,24 @@ impl Solved {
             last_frame: last,
             poses: solve.poses.iter().map(to_camera_pose).collect(),
             solve,
+            misfits: Vec::new(),
         })
+    }
+
+    pub(super) fn with_misfits(mut self, misfits: Vec<(u32, f32)>) -> Self {
+        self.misfits = misfits;
+        self
+    }
+
+    fn poor(&self) -> HashSet<u32> {
+        let mut sizes: Vec<f32> = self.misfits.iter().map(|(_, off)| *off).collect();
+        sizes.sort_by(f32::total_cmp);
+        let Some(typical) = sizes.get(sizes.len() / 2) else {
+            return HashSet::new();
+        };
+        let limit = (typical * POOR).max(POOR_LEAST);
+        let over = self.misfits.iter().filter(|(_, off)| *off > limit);
+        over.map(|(track, _)| *track).collect()
     }
 
     /// Whether the clip runs on past what was solved — a run that stopped at a
@@ -107,21 +128,21 @@ impl PlanarTrackStore for Store {
     }
 }
 
+pub(super) fn pose_near(solve: &CameraSolve, frame: i64) -> Option<&SolvedPose> {
+    let exact = solve.poses.iter().find(|p| p.frame == frame);
+    exact.or_else(|| solve.poses.first())
+}
+
 pub(super) fn projected_points(media: Uuid, frame: i64) -> Vec<ProjectedPoint> {
     let Some(solved) = solved(media, frame) else {
         return Vec::new();
     };
-    let Some(pose) = solved
-        .solve
-        .poses
-        .iter()
-        .find(|p| p.frame == frame)
-        .or_else(|| solved.solve.poses.first())
-    else {
+    let Some(pose) = pose_near(&solved.solve, frame) else {
         return Vec::new();
     };
     let r = pose.rotation;
     let c = pose.position;
+    let poor = solved.poor();
     let mut out: Vec<ProjectedPoint> = Vec::with_capacity(solved.solve.points.len());
     // Only the points followed on this frame: the whole cloud at once buries
     // the picture, and a feature hidden here is not one to pick.
@@ -146,6 +167,7 @@ pub(super) fn projected_points(media: Uuid, frame: i64) -> Vec<ProjectedPoint> {
             x: pose.focal_px * p[0] / p[2],
             y: pose.focal_px * p[1] / p[2],
             depth: p[2],
+            poor: poor.contains(&point.track),
         });
     }
     // `depth` carries the camera-space distance until here; turn it into the
