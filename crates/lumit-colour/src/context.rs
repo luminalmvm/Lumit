@@ -187,6 +187,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_path_a_variable_fills_is_looked_for_on_the_servers_this_machine_uses() {
+        use lumit_core::connections::set_known;
+
         let places = |folder: &str, src: &str| {
             let text = format!(
                 "ocio_profile_version: 2\nsearch_path: ['{folder}']\nenvironment: \
@@ -217,6 +219,30 @@ mod tests {
             config.places(&name, own).len()
         };
         for src in [
+            r"$ROOT\a.cube",
+            "//nas/shows/$SHOT.cube",
+            "$FARM/a.cube",
+            "//elsewhere/luts/a.cube",
+        ] {
+            assert_eq!(places("luts", src), 0, "{src} before it is allowed");
+        }
+        let known = [
+            "elsewhere",
+            "sh020.elsewhere",
+            "nas4.elsewhere",
+            "10",
+            "10.0.0.5",
+            "nas",
+            "nas2",
+            "nas3",
+            "nas4",
+            "nas4.studio.local",
+            "nas6",
+            "nas7",
+            "nas8",
+        ];
+        set_known(known.map(String::from).into());
+        for src in [
             r"\\elsewhere\$SHOT\a.cube",
             "//elsewhere/luts/%SHOT%.cube",
             "//elsewhere/luts/${GRADE_$SHOT}.cube",
@@ -240,7 +266,7 @@ mod tests {
             "//nas4.studio.local/shows/$SHOT.cube",
             "//nas4/shows/$SHOT.cube",
             "//10.0.0.5/shows/$SHOT.cube",
-            r"\\?\Volume{6d2c}\luts\$SHOT.cube",
+            r"\\?\Volume{09a54e07-37f8-4c63-a704-45fb1333b3b5}\luts\$SHOT.cube",
             r"C:\luts\$SHOT.cube",
             "$FARM/a.cube",
             "//nas7/luts/$SHOT.cube",
@@ -249,5 +275,6 @@ mod tests {
         ] {
             assert_eq!(places("luts", src), 1, "{src}");
         }
+        set_known(Default::default());
     }
 }
