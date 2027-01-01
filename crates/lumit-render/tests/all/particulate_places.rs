@@ -311,3 +311,93 @@ fn persistence_keeps_particles_on_their_words() {
         "{once:?} with nothing kept, {kept:?} with Persistence"
     );
 }
+
+#[test]
+fn a_later_system_draws_its_pictures_as_large_as_the_first() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (mut doc, comp) = blank();
+    let (_, plate) = clear(&mut doc, W / 4, H / 4);
+    let (white, mut picture) = clear(&mut doc, W / 4, H / 4);
+    for item in &mut doc.items {
+        if let ProjectItem::Solid(s) = item {
+            if s.id == white {
+                s.colour = LinearColour([1.0; 4]);
+            }
+        }
+    }
+    picture.switches.visible = false;
+    let mut quiet = particles();
+    put(&mut quiet, &[("physical_rate", 0.0)]);
+    let mut tile = instantiate_for_raster("tile", f64::from(W), f64::from(H)).unwrap();
+    put(
+        &mut tile,
+        &[("output_width", 300.0), ("output_height", 300.0)],
+    );
+    let mut stamped = particles();
+    put(
+        &mut stamped,
+        &[
+            ("emitter_position_x", 60.0),
+            ("emitter_position_y", 33.0),
+            ("particle_size", 12.0),
+            ("physical_rate", 60.0),
+            ("brightness", 1.0),
+            ("particle_speed", 10.0),
+            ("motion_gravity", 0.0),
+            ("turbulence", 0.0),
+        ],
+    );
+    choose(&mut stamped, "particle_shape", EffectValue::Choice(2));
+    let mut spread = stamped.clone();
+    choose(&mut spread, "particle_shape", EffectValue::Choice(0));
+    choose(&mut spread, "emitter_shape", EffectValue::Choice(5));
+    put(
+        &mut spread,
+        &[
+            ("particle_size", 4.0),
+            ("physical_rate", 900.0),
+            ("particle_speed", 0.0),
+        ],
+    );
+    for (what, row, mut system) in [
+        ("sprite", "sprite_layer", stamped),
+        ("emitter", "physical_emitter_layer", spread),
+    ] {
+        choose(&mut system, row, EffectValue::Layer(Some(picture.id)));
+        for solid in [false, true] {
+            let mut light = |before: &[&EffectInstance], scale: f32| {
+                let mut doc = doc.clone();
+                let mut layer = plate.clone();
+                layer.switches.three_d = solid;
+                layer.effects = before.iter().map(|e| (*e).clone()).collect();
+                layer.effects.push(system.clone());
+                for e in &mut layer.effects {
+                    if e.effect.match_name == "particulate" {
+                        choose(e, "in_scene", EffectValue::Bool(solid));
+                    }
+                }
+                doc.comp_mut(comp).unwrap().layers = vec![layer, picture.clone()];
+                let (px, w, h) = r.render_rgba(&Arc::new(doc), comp, AT, scale).unwrap();
+                let sum: f64 = px.chunks(4).map(|p| f64::from(p[0])).sum();
+                sum / f64::from(w * h)
+            };
+            let alone = light(&[], 1.0);
+            assert!(alone > 1.0, "the {what} system draws: {alone}");
+            for (after, seen) in [
+                ("another system", light(&[&quiet], 1.0)),
+                ("another system, at half size", light(&[&quiet], 0.5)),
+                ("two systems", light(&[&quiet, &quiet], 1.0)),
+                ("Tile", light(&[&tile], 1.0)),
+            ] {
+                let wider = after == "Tile" && !solid && seen > alone;
+                assert!(
+                    wider || (seen / alone - 1.0).abs() < 0.08,
+                    "{what}, in the scene {solid}: {seen} after {after}, {alone} alone"
+                );
+            }
+        }
+    }
+}
