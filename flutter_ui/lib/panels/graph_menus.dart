@@ -67,6 +67,8 @@ extension _GraphMenus on GraphEditorFrbState {
         context,
         close: () => close(null),
         keyPrefix: 'graph-key-menu',
+        at: position,
+        clicked: channel.path,
         channels: () => _channels,
         picked: (_) => keys,
         count: keys.length,

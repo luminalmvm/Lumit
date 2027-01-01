@@ -702,6 +702,66 @@ BridgeSideInterp sideWithInfluence(
           (percent / 100).clamp(minTangentReach, maxInfluence).toDouble(),
     ));
 
+Object channelRole(GraphChannel c) => (
+      c.prop,
+      c.effect?.name,
+      c.param?.id,
+      c.component,
+      c.animatorValue,
+      c.maskValue,
+      c.shapeValue,
+      c.retime,
+      c.property.runtimeType,
+    );
+
+List<({GraphChannel channel, double value})> pickedValues(
+    {required List<GraphChannel> channels,
+    required Set<String> selectedKeys,
+    required String path}) {
+  selectedKeys = withoutFilledKeys(channels, selectedKeys);
+  final out = <({GraphChannel channel, double value})>[];
+  for (final channel in channels) {
+    if (channel.isPath || channel.isWords || channel.retime) continue;
+    if (channel.path != path) continue;
+    for (final (i, key) in channel.keys.indexed) {
+      if (!selectedKeys.contains('${channel.id}#$i')) continue;
+      out.add((channel: channel, value: key.value));
+      break;
+    }
+  }
+  return out;
+}
+
+void applyValueToSelection({
+  required List<GraphChannel> channels,
+  required Set<String> selectedKeys,
+  required Object role,
+  required double value,
+}) {
+  selectedKeys = withoutFilledKeys(channels, selectedKeys);
+  final edits = <GraphChannel, BridgeScalar>{};
+  for (final channel in channels) {
+    if (channelRole(channel) != role) continue;
+    final picked = [
+      for (var i = 0; i < channel.keys.length; i++)
+        selectedKeys.contains('${channel.id}#$i'),
+    ];
+    if (!picked.contains(true)) continue;
+    edits[channel] = BridgeScalar.keyframed([
+      for (final (i, key) in channel.keys.indexed)
+        picked[i]
+            ? BridgeKeyframe(
+                time: key.time,
+                value: channel.clampToBounds(value),
+                interpIn: key.interpIn,
+                interpOut: key.interpOut,
+              )
+            : key,
+    ]);
+  }
+  if (edits.isNotEmpty) commitChannelEdits(edits);
+}
+
 void applyInterpToSelection({
   required List<GraphChannel> channels,
   required Set<String> selectedKeys,
@@ -1247,13 +1307,33 @@ bool moveSelectedKeys({
   required double Function(GraphChannel channel, double frame) frameOf,
   bool swapSides = false,
   bool preserveOrder = false,
+  bool overwrite = false,
 }) {
   final mates = rowMatesOf(channels, selectedKeys);
   final edits = <GraphChannel, BridgeScalar>{};
   final refused = <String>{};
   for (final channel in channels) {
-    final (:keys, picked: _, :moving) =
+    var (:keys, picked: _, :moving) =
         keysToMove(channel, selectedKeys, mates);
+    BridgeRational landing(double frame) =>
+        timeOfSubframe(frame, fpsNum, fpsDen, channel.on);
+    if (overwrite) {
+      final taken = {
+        for (final i in moving)
+          rationalSeconds(landing(
+              frameOf(channel, laneKeyFrame(keys[i], fps, channel.on)))),
+      };
+      final kept = [
+        for (final (i, key) in keys.indexed)
+          if (moving.contains(i) || !taken.contains(rationalSeconds(key.time)))
+            i,
+      ];
+      moving = {
+        for (final (at, i) in kept.indexed)
+          if (moving.contains(i)) at,
+      };
+      keys = [for (final i in kept) keys[i]];
+    }
     var touched = false;
     final moved = <double>{};
     final next = <BridgeKeyframe>[];
@@ -1276,7 +1356,7 @@ bool moveSelectedKeys({
               retime: channel.retime || channel.groupRetime != null)
           : (keys[i].interpIn, keys[i].interpOut);
       next.add(BridgeKeyframe(
-        time: timeOfSubframe(now, fpsNum, fpsDen, channel.on),
+        time: landing(now),
         value: keys[i].value,
         interpIn: into,
         interpOut: out,
@@ -1350,6 +1430,7 @@ void reverseSelection({
   required int fpsNum,
   required int fpsDen,
   double? about,
+  bool overwrite = false,
 }) {
   final frames = selectedKeyFrames(
       channels: channels, selectedKeys: selectedKeys, fps: fps);
@@ -1368,6 +1449,7 @@ void reverseSelection({
     fpsNum: fpsNum,
     fpsDen: fpsDen,
     swapSides: true,
+    overwrite: overwrite,
     frameOf: (_, frame) => sum - frame,
   );
 }

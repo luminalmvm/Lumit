@@ -138,6 +138,22 @@ impl DocumentStore {
         Some(s.seq)
     }
 
+    pub fn stage_view(&self) -> Arc<Document> {
+        let base = self.snapshot();
+        let ops = self
+            .staging
+            .stage
+            .lock()
+            .as_ref()
+            .map(|s| s.tick.clone().unwrap_or_else(|| s.ops.to_vec()));
+        let Some(ops) = ops.filter(|ops| !ops.is_empty()) else {
+            return base;
+        };
+        let mut doc = Document::clone(&base);
+        replay(&mut doc, &ops);
+        Arc::new(doc)
+    }
+
     pub fn stage_end(&self) -> Option<u64> {
         let mut stage = self.staging.stage.lock();
         self.staging.ended.store(false, Ordering::Release);
