@@ -180,7 +180,9 @@ abstract final class ValueScrub {
 /// row, so an edit on a row with several picked keys can move them all.
 class ValueEditScope extends InheritedWidget {
   static void through(BuildContext context, bool typed, VoidCallback edit) {
-    final scope = context.getInheritedWidgetOfExactType<ValueEditScope>();
+    final scope = context.mounted
+        ? context.getInheritedWidgetOfExactType<ValueEditScope>()
+        : null;
     scope == null ? edit() : scope.run(typed, edit);
   }
 
