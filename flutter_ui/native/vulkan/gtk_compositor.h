@@ -33,6 +33,7 @@ class GtkCompositor {
   uint64_t Reads(uint64_t token) const { return reads_(token); }
   bool Attached(FlutterViewId id) { return Find(id) != nullptr; }
   void SeeThrough(bool on) { see_through_ = on; }
+  std::pair<uint64_t, uint64_t> NextFrame(uint64_t now);
   // Whether the frame just refused is worth asking for again.
   bool Retry() { return std::exchange(retry_, false); }
 
@@ -55,6 +56,7 @@ class GtkCompositor {
   enum class Notice : gint32 { kLost = 1, kSolid = 2, kUnavailable = 3 };
   void Missed(View& view, VkResult status);
   void Tell(Notice notice);
+  uint64_t SlowestInterval();
   void* bridge_{};
   void* loader_{};
   LumitCloseDesktop close_{};
@@ -77,6 +79,9 @@ class GtkCompositor {
   bool retry_{};
   bool lost_{};
   bool solid_{};
+  uint64_t start_{};
+  uint64_t interval_{};
+  uint64_t measured_{};
   std::mutex lock_;
   std::map<FlutterViewId, std::shared_ptr<View>> views_;
 };

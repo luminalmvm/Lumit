@@ -429,7 +429,7 @@ index 66797b32..7f33e4a4 100644
      "fl_framebuffer.cc",
      "fl_gnome_settings.cc",
 diff --git a/engine/src/flutter/shell/platform/linux/fl_engine.cc b/engine/src/flutter/shell/platform/linux/fl_engine.cc
-index f88d08cb..0931dd72 100644
+index f88d08cb..c4905744 100644
 --- a/engine/src/flutter/shell/platform/linux/fl_engine.cc
 +++ b/engine/src/flutter/shell/platform/linux/fl_engine.cc
 @@ -35,6 +35,8 @@ static constexpr size_t kPlatformTaskRunnerIdentifier = 1;
@@ -568,7 +568,16 @@ index f88d08cb..0931dd72 100644
    args.assets_path = fl_dart_project_get_assets_path(self->project);
    args.icu_data_path = fl_dart_project_get_icu_data_path(self->project);
    args.command_line_argc = command_line_args->len;
-@@ -881,6 +905,7 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
+@@ -878,9 +902,16 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
+   args.dart_entrypoint_argv =
+       reinterpret_cast<const char* const*>(dart_entrypoint_args);
+   args.engine_id = reinterpret_cast<int64_t>(self);
++  args.vsync_callback = [](void* data, intptr_t baton) {
++    auto* self = static_cast<FlEngine*>(data);
++    const auto [start, due] =
++        self->vulkan->NextFrame(self->embedder_api.GetCurrentTime());
++    self->embedder_api.OnVsync(self->engine, baton, start, due);
++  };
  
    FlutterCompositor compositor = {};
    compositor.struct_size = sizeof(FlutterCompositor);
@@ -576,7 +585,7 @@ index f88d08cb..0931dd72 100644
    compositor.user_data = self;
    compositor.create_backing_store_callback =
        compositor_create_backing_store_callback;
-@@ -1596,3 +1621,30 @@ FlMouseCursorHandler* fl_engine_get_mouse_cursor_handler(FlEngine* self) {
+@@ -1596,3 +1627,30 @@ FlMouseCursorHandler* fl_engine_get_mouse_cursor_handler(FlEngine* self) {
    g_return_val_if_fail(FL_IS_ENGINE(self), nullptr);
    return self->mouse_cursor_handler;
  }
@@ -622,6 +631,140 @@ index bb36656d..98ac78c5 100644
  G_END_DECLS
  
  #endif  // FLUTTER_SHELL_PLATFORM_LINUX_FL_ENGINE_PRIVATE_H_
+diff --git a/engine/src/flutter/shell/platform/linux/fl_task_runner.cc b/engine/src/flutter/shell/platform/linux/fl_task_runner.cc
+index 66b6b2f9..82191293 100644
+--- a/engine/src/flutter/shell/platform/linux/fl_task_runner.cc
++++ b/engine/src/flutter/shell/platform/linux/fl_task_runner.cc
+@@ -6,7 +6,6 @@
+ #include "flutter/shell/platform/linux/fl_engine_private.h"
+ 
+ static constexpr int kMicrosecondsPerNanosecond = 1000;
+-static constexpr int kMillisecondsPerMicrosecond = 1000;
+ 
+ struct _FlTaskRunner {
+   GObject parent_instance;
+@@ -16,7 +15,8 @@ struct _FlTaskRunner {
+   GMutex mutex;
+   GCond cond;
+ 
+-  guint timeout_source_id;
++  GSource* timeout_source;
++
+   GList /*<FlTaskRunnerTask>*/* pending_tasks;
+ };
+ 
+@@ -70,27 +70,34 @@ static void fl_task_runner_process_expired_tasks_locked(FlTaskRunner* self) {
+ 
+ static void fl_task_runner_tasks_did_change_locked(FlTaskRunner* self);
+ 
+-// Invoked from a timeout source. Removes and executes expired tasks
++// Invoked from the timeout source. Removes and executes expired tasks
+ // and reschedules timeout if needed.
+ static gboolean fl_task_runner_on_expired_timeout(gpointer data) {
+-  FlTaskRunner* self = FL_TASK_RUNNER(data);
++  // Keep the runner alive until the mutex is released, in case a task drops
++  // the last reference.
++  g_autoptr(FlTaskRunner) self = FL_TASK_RUNNER(g_object_ref(data));
+ 
+   g_autoptr(GMutexLocker) locker = g_mutex_locker_new(&self->mutex);
+   (void)locker;  // unused variable
+ 
+-  g_object_ref(self);
+-
+-  self->timeout_source_id = 0;
+   fl_task_runner_process_expired_tasks_locked(self);
+ 
+   // reschedule timeout
+   fl_task_runner_tasks_did_change_locked(self);
+ 
+-  g_object_unref(self);
++  return G_SOURCE_CONTINUE;
++}
+ 
+-  return G_SOURCE_REMOVE;
++static gboolean timeout_source_dispatch(GSource* source,
++                                        GSourceFunc callback,
++                                        gpointer user_data) {
++  return callback(user_data);
+ }
+ 
++static GSourceFuncs timeout_source_funcs = {
++    .dispatch = timeout_source_dispatch,
++};
++
+ // Returns the absolute time of next expired task (in microseconds, based on
+ // g_get_monotonic_time). If no task is scheduled returns G_MAXINT64.
+ static gint64 fl_task_runner_next_task_expiration_time_locked(
+@@ -106,21 +113,30 @@ static gint64 fl_task_runner_next_task_expiration_time_locked(
+ }
+ 
+ static void fl_task_runner_tasks_did_change_locked(FlTaskRunner* self) {
+-  // Reschedule timeout
+-  if (self->timeout_source_id != 0) {
+-    g_source_remove(self->timeout_source_id);
+-    self->timeout_source_id = 0;
++  if (self->timeout_source == nullptr) {
++    return;
+   }
++
++  // Ready time uses the same clock as g_get_monotonic_time, -1 disables it.
+   gint64 min_time = fl_task_runner_next_task_expiration_time_locked(self);
+-  if (min_time != G_MAXINT64) {
+-    gint64 remaining = MAX(min_time - g_get_monotonic_time(), 0);
+-    self->timeout_source_id =
+-        g_timeout_add(remaining / kMillisecondsPerMicrosecond + 1,
+-                      fl_task_runner_on_expired_timeout, self);
++  g_source_set_ready_time(self->timeout_source,
++                          min_time != G_MAXINT64 ? min_time : -1);
++}
++
++static void fl_task_runner_dispose(GObject* object) {
++  FlTaskRunner* self = FL_TASK_RUNNER(object);
++
++  g_mutex_lock(&self->mutex);
++  if (self->timeout_source != nullptr) {
++    g_source_destroy(self->timeout_source);
++    g_clear_pointer(&self->timeout_source, g_source_unref);
+   }
++  g_mutex_unlock(&self->mutex);
++
++  G_OBJECT_CLASS(fl_task_runner_parent_class)->dispose(object);
+ }
+ 
+-void fl_task_runner_dispose(GObject* object) {
++static void fl_task_runner_finalize(GObject* object) {
+   FlTaskRunner* self = FL_TASK_RUNNER(object);
+ 
+   g_weak_ref_clear(&self->engine);
+@@ -128,20 +144,24 @@ void fl_task_runner_dispose(GObject* object) {
+   g_cond_clear(&self->cond);
+ 
+   g_list_free_full(self->pending_tasks, g_free);
+-  if (self->timeout_source_id != 0) {
+-    g_source_remove(self->timeout_source_id);
+-  }
+ 
+-  G_OBJECT_CLASS(fl_task_runner_parent_class)->dispose(object);
++  G_OBJECT_CLASS(fl_task_runner_parent_class)->finalize(object);
+ }
+ 
+ static void fl_task_runner_class_init(FlTaskRunnerClass* klass) {
+   G_OBJECT_CLASS(klass)->dispose = fl_task_runner_dispose;
++  G_OBJECT_CLASS(klass)->finalize = fl_task_runner_finalize;
+ }
+ 
+ static void fl_task_runner_init(FlTaskRunner* self) {
+   g_mutex_init(&self->mutex);
+   g_cond_init(&self->cond);
++
++  self->timeout_source = g_source_new(&timeout_source_funcs, sizeof(GSource));
++  g_source_set_name(self->timeout_source, "FlTaskRunner");
++  g_source_set_callback(self->timeout_source, fl_task_runner_on_expired_timeout,
++                        self, nullptr);
++  g_source_attach(self->timeout_source, nullptr);
+ }
+ 
+ FlTaskRunner* fl_task_runner_new(FlEngine* engine) {
 diff --git a/engine/src/flutter/shell/platform/linux/fl_view.cc b/engine/src/flutter/shell/platform/linux/fl_view.cc
 index 43407460..0256ebac 100644
 --- a/engine/src/flutter/shell/platform/linux/fl_view.cc
