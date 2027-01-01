@@ -308,7 +308,10 @@ impl PlannedShaders {
             &[lumit_core::shape::modifier::ShapeEntry],
         ),
         t: f64,
-        seen: &crate::build::raster_scale::Seen,
+        seen: (
+            &crate::build::raster_scale::Seen,
+            &crate::build::region::Readers,
+        ),
     ) {
         let art = crate::build::kept_raster::planned_shape(doc, (comp, layer), contents, t, seen);
         self.shapes.borrow_mut().extend(art);

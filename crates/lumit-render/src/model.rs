@@ -63,7 +63,7 @@ const KEPT_BYTES: usize = 2 << 30;
 /// A file by its path, the stamp it had when it was read and the Blender
 /// choices made by then, so a model saved over is read again, and so is one
 /// that wanted a Blender once one is picked.
-type Key = (PathBuf, u64, Option<SystemTime>, u64, bool);
+type Key = (PathBuf, u64, Option<SystemTime>, u64, bool, Vec<String>);
 
 /// A read that failed is kept too, so a broken file isn't read every frame.
 struct Kept(Option<Arc<ModelScene>>);
@@ -378,8 +378,12 @@ fn key_of_file(f: &FootageItem) -> Option<Key> {
     set_file_access();
     let path = PathBuf::from(f.media.on_disk());
     let (len, at) = MediaSource::file(&path).stamp_now()?;
-    let ours = f.interpretation.read_by_lumit;
-    Some((path, len, Some(at), lumit_scene::blender::choices(), ours))
+    let (ours, found) = (
+        f.interpretation.read_by_lumit,
+        f.interpretation.found_pictures.clone(),
+    );
+    let choices = lumit_scene::blender::choices();
+    Some((path, len, Some(at), choices, ours, found))
 }
 
 /// What reading `key` came to, `None` when it hasn't been read. A file saved
@@ -520,6 +524,43 @@ pub fn missing(doc: &Document, item: Uuid) -> Vec<String> {
         names.push(TOO_LARGE_TO_MOVE.to_owned());
     }
     names
+}
+
+pub fn can_find_pictures(doc: &Document, item: Uuid) -> bool {
+    let Some(ProjectItem::Footage(f)) = doc.item(item) else {
+        return false;
+    };
+    let lacks = || {
+        scene_if_read(doc, item)
+            .flatten()
+            .is_some_and(|s| s.lacks_pictures())
+    };
+    lumit_scene::takes_pictures(Path::new(f.media.on_disk()))
+        && (!f.interpretation.found_pictures.is_empty() || lacks())
+}
+
+pub fn with_found_pictures(
+    doc: &Document,
+    item: Uuid,
+    found: Vec<String>,
+) -> Option<Vec<lumit_core::ops::Op>> {
+    let Some(ProjectItem::Footage(f)) = doc.item(item) else {
+        return None;
+    };
+    let mut next = f.clone();
+    next.interpretation.found_pictures = found;
+    let was = scene(doc, item)?;
+    let key = key_of_file(&next)?;
+    let now = match kept(&key) {
+        Some(scene) => scene?,
+        None => read_and_keep(key)?,
+    };
+    let mut ops = vec![lumit_core::ops::Op::SetFootageInterpretation {
+        id: item,
+        interpretation: Box::new(next.interpretation),
+    }];
+    ops.extend(crate::model_material::follow_file(doc, item, &was, &now));
+    Some(ops)
 }
 
 pub const TOO_LARGE_TO_MOVE: &str = "Skins and morph targets, too large for this graphics card";
@@ -680,7 +721,16 @@ pub fn set_file_access() {
 fn read_and_keep(key: Key) -> Option<Arc<ModelScene>> {
     let stop = STOP.with(|s| s.borrow().clone()).unwrap_or_default();
     let cache = converted_dir();
-    let read = lumit_scene::read(&key.0, key.4, lumit_ingress::Limits::MODEL, &cache, &stop);
+    let limits = lumit_ingress::Limits::MODEL;
+    let plain = || lumit_scene::read(&key.0, key.4, limits, &cache, &stop);
+    let read = match lumit_scene::takes_pictures(&key.0) && !key.5.is_empty() {
+        false => plain(),
+        true => match lumit_scene::read_with_pictures(&key.0, &key.5, limits, &stop) {
+            Err(lumit_scene::SceneError::Cancelled) => return None,
+            Err(_) => plain(),
+            read => read,
+        },
+    };
     // A read stopped part way says nothing about the file, so it isn't kept.
     if matches!(read, Err(lumit_scene::SceneError::Cancelled)) {
         return None;
@@ -826,6 +876,7 @@ mod tests {
             None,
             lumit_scene::blender::choices(),
             false,
+            Vec::new(),
         );
         KEPT.lock()
             .unwrap()

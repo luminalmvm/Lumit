@@ -1958,11 +1958,14 @@ BridgeSideInterp turnedSide(BridgeSideInterp side, BridgeSideInterp? across,
         BridgeSideInterp_Dynamic() => after == null
             ? const BridgeSideInterp.linear()
             : turnedSide(after.interpIn, null, retime: retime),
+        BridgeSideInterp_Hold() when after != null =>
+          turnedSide(after.interpIn, null, retime: retime),
         final side => turnedSide(side, after?.interpIn, retime: retime),
       },
       switch (before?.interpOut) {
         BridgeSideInterp_Dynamic(:final field0) =>
           BridgeSideInterp.dynamic_(reversedDynamicSide(field0)),
+        BridgeSideInterp_Hold() => const BridgeSideInterp.hold(),
         _ => turnedSide(key.interpIn, before?.interpOut, retime: retime),
       },
     );

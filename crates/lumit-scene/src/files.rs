@@ -10,7 +10,7 @@ use crate::{Image, SceneError};
 /// charged before it is read rather than after.
 pub(crate) const VERTEX_BYTES: usize = 128;
 
-const SENT: &str = "shared-footage";
+pub(crate) const SENT: &str = "shared-footage";
 
 pub(crate) struct Reader<'a> {
     pub path: &'a Path,
@@ -18,6 +18,8 @@ pub(crate) struct Reader<'a> {
     pub budget: Budget,
     pub cancel: &'a AtomicBool,
     pub missing: Vec<String>,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub pictures: Vec<PathBuf>,
 }
 
 impl<'a> Reader<'a> {
@@ -29,6 +31,7 @@ impl<'a> Reader<'a> {
             budget,
             cancel,
             missing: Vec::new(),
+            pictures: Vec::new(),
         }
     }
 
@@ -225,13 +228,16 @@ fn place(path: &str) -> Option<[String; 2]> {
     Some([(); 2].map(|()| parts.next().unwrap_or_default()))
 }
 
+pub(crate) fn allowed(path: &Path) -> bool {
+    crate::ACCESS.get().is_none_or(|(permits, _)| permits(path))
+}
+
 /// Where a file a model names really is. Models often carry paths from the
 /// machine they were made on, so after the path itself this looks for the
 /// file's name beside the model, in the folders beside it, and in the folders
 /// beside the model's own folder.
 pub(crate) fn find(dir: &Path, named: &str) -> Option<PathBuf> {
     let as_named = Path::new(named);
-    let allowed = |path: &Path| crate::ACCESS.get().is_none_or(|(permits, _)| permits(path));
     if !allowed(dir) {
         return None;
     }

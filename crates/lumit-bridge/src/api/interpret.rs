@@ -307,6 +307,7 @@ fn to_engine(
         preserve_rgb: to.preserve_rgb,
         render_pass: to.render_pass.clone().filter(|p| !p.is_empty()),
         read_by_lumit: f.interpretation.read_by_lumit,
+        found_pictures: f.interpretation.found_pictures.clone(),
         extra: f.interpretation.extra.clone(),
     })
 }

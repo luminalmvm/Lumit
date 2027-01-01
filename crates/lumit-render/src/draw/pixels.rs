@@ -36,6 +36,13 @@ impl Raster {
         }
     }
 
+    pub(crate) fn address(&self) -> u128 {
+        match self {
+            Self::Bytes(b) => Arc::as_ptr(b) as usize as u128,
+            Self::Spans(s) => Arc::as_ptr(s) as usize as u128,
+        }
+    }
+
     pub(crate) fn downgrade(&self) -> WeakRaster {
         match self {
             Self::Bytes(b) => WeakRaster::Bytes(Arc::downgrade(b)),
@@ -45,6 +52,13 @@ impl Raster {
 }
 
 impl WeakRaster {
+    pub(crate) fn address(&self) -> u128 {
+        match self {
+            Self::Bytes(b) => b.as_ptr() as usize as u128,
+            Self::Spans(s) => s.as_ptr() as usize as u128,
+        }
+    }
+
     pub(crate) fn upgrade(&self) -> Option<Raster> {
         match self {
             Self::Bytes(b) => b.upgrade().map(Raster::Bytes),
