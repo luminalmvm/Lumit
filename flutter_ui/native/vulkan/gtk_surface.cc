@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <vector>
 
 namespace lumit {
 struct GtkSurface::Native {
@@ -19,6 +20,7 @@ struct GtkSurface::Native {
   wl_subcompositor* subcompositor{};
   wl_subsurface* subsurface{};
   wl_surface* child{};
+  std::vector<wl_output*> outputs;
   ~Native() {
     if (subsurface) wl_subsurface_destroy(subsurface);
     if (child) wl_surface_destroy(child);
@@ -84,6 +86,21 @@ std::shared_ptr<GtkSurface> GtkSurface::Create(GtkWidget* widget,
     wl_event_queue_destroy(events);
     if (roundtrip < 0 || !n.subcompositor) return nullptr;
     n.child = wl_compositor_create_surface(n.compositor);
+    if (wl_surface_get_version(n.child) < 6) {
+      static const wl_surface_listener crossings = [] {
+        wl_surface_listener on{};
+        on.enter = [](void* data, wl_surface*, wl_output* output) {
+          static_cast<Native*>(data)->outputs.push_back(output);
+        };
+        on.leave = [](void* data, wl_surface*, wl_output* output) {
+          auto& outputs = static_cast<Native*>(data)->outputs;
+          outputs.erase(std::remove(outputs.begin(), outputs.end(), output),
+                        outputs.end());
+        };
+        return on;
+      }();
+      wl_surface_add_listener(n.child, &crossings, &n);
+    }
     n.subsurface =
         wl_subcompositor_get_subsurface(n.subcompositor, n.child, parent);
     wl_subsurface_set_desync(n.subsurface);
@@ -129,10 +146,21 @@ void GtkSurface::Position(GtkWidget* widget) {
 
 int GtkSurface::VisibleMillihertz() const {
   if (!gdk_window_is_visible(window_)) return 0;
-  auto* monitor = gdk_display_get_monitor_at_window(
-      gdk_window_get_display(window_), window_);
-  const int rate = monitor ? gdk_monitor_get_refresh_rate(monitor) : 0;
-  return rate >= 20'000 && rate <= 1'000'000 ? rate : 60'000;
+  auto* display = gdk_window_get_display(window_);
+  const auto rate = [](GdkMonitor* monitor) {
+    const int found = monitor ? gdk_monitor_get_refresh_rate(monitor) : 0;
+    return found >= 20'000 && found <= 1'000'000 ? found : 60'000;
+  };
+  const auto& on = native_->outputs;
+  int slowest = 0;
+  for (int i = 0; !on.empty() && i < gdk_display_get_n_monitors(display); i++) {
+    auto* monitor = gdk_display_get_monitor(display, i);
+    if (std::find(on.begin(), on.end(),
+                  gdk_wayland_monitor_get_wl_output(monitor)) != on.end())
+      slowest = slowest ? std::min(slowest, rate(monitor)) : rate(monitor);
+  }
+  return slowest ? slowest
+                 : rate(gdk_display_get_monitor_at_window(display, window_));
 }
 
 // X destroys what a window holds along with it, and a frame still being drawn
