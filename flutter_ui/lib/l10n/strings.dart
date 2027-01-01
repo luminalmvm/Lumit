@@ -100,3 +100,7 @@ const Map<String, String> languageNames = {
   'zh': '简体中文',
   'zh-Hant': '繁體中文',
 };
+
+String namingFile(String message, String path) => message.contains(path)
+    ? message
+    : l10n.failedFile(message.replaceFirst(RegExp(r'[.。]$'), ''), path);

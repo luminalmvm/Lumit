@@ -36,7 +36,8 @@ pub(super) fn feed_effect_stack(
     visited: &mut Vec<Uuid>,
     allow_after_effects_refs: bool,
 ) -> Option<()> {
-    if !(fx_on && effects.iter().any(|e| e.enabled)) {
+    let shaped = marker.is_some_and(|(l, _)| lumit_core::reactions::shapes::drives(l));
+    if !(fx_on && (shaped || effects.iter().any(|e| e.enabled))) {
         return Some(());
     }
     h.update(b"effects/");
@@ -378,7 +379,12 @@ pub(super) fn feed_effect_stack(
         // every beat marker passed. So both are fed whole, as an Emit rate
         // track is. A marker or a key after this frame renames it too, which
         // costs a render and never serves a stale one.
-        if e.effect.match_name == lumit_core::fx::drivers::beat_trigger::MATCH_NAME {
+        if [
+            lumit_core::fx::drivers::beat_trigger::MATCH_NAME,
+            lumit_core::fx::drivers::frequency_band::MATCH_NAME,
+        ]
+        .contains(&e.effect.match_name.as_str())
+        {
             h.update(b"beat-trigger/");
             lumit_core::feed_json::feed_json(h, &e.params);
             let markers = match marker_layer {
@@ -756,13 +762,8 @@ pub(super) fn feed_effect_stack(
                     if p.id == "audio" && crate::graph_host_key::is_spectrum(e) {
                         crate::graph_host_key::feed_clock(h, comp, t);
                     }
-                    let mix = (e.effect.namespace == lumit_core::model::EffectNamespace::Builtin
-                        && matches!(
-                            e.effect.match_name.as_str(),
-                            "audio_level" | "beat_trigger" | "audio_spectrum"
-                        )
-                        && p.id == "audio")
-                        .then(|| stamper.mix_fingerprint(doc, comp))
+                    let mix = (p.id == "audio")
+                        .then(|| crate::graph_host_key::sound_of(doc, comp, e, stamper))
                         .flatten()
                         .or_else(|| points_stamp(doc, comp, marker_layer, e, &p.id, t));
                     if let Some(sig) = mix {

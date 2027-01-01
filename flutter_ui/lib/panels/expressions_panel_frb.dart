@@ -428,8 +428,9 @@ class _ExpressionsPanelFrbState extends State<ExpressionsPanelFrb> {
     try {
       writeWhole(File(path), ui.workspace.encodeExpressions());
       app.postNotice(l10n.expressionsExported, done: true);
-    } catch (_) {
-      app.postNotice(l10n.workspaceFileUnwritable, error: true);
+    } catch (error) {
+      app.postNotice(l10n.exportFailed(path),
+          error: true, cause: error, path: path);
     }
   }
 
@@ -443,7 +444,7 @@ class _ExpressionsPanelFrbState extends State<ExpressionsPanelFrb> {
       count = null;
     }
     if (count == null) {
-      app.postNotice(l10n.expressionsFileNotExpressions, error: true);
+      app.postNotice(l10n.expressionsFileNotExpressions, error: true, path: path);
       return;
     }
     app.postNotice(l10n.expressionsImported(count));

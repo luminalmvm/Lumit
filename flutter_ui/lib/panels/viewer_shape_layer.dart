@@ -793,8 +793,8 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
       );
       widget.onChanged();
       selectArtwork(widget.uiState, made);
-    } catch (_) {
-      widget.state.postNotice(l10n.couldNotAddShapeLayer, error: true);
+    } catch (error) {
+      widget.state.postNotice(l10n.couldNotAddShapeLayer, error: true, cause: error);
     }
   }
 

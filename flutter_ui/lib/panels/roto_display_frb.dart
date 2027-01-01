@@ -40,10 +40,10 @@ import 'status_poller.dart';
 String rotoFailureSentence(BridgeRotoFailure failure) => switch (failure) {
       BridgeRotoFailure.offline => l10n.rotoFailedOffline,
       BridgeRotoFailure.flowUnavailable => l10n.rotoFailedFlowUnavailable,
-      BridgeRotoFailure.busy => l10n.rotoFailedBusy,
+      BridgeRotoFailure.busy => l10n.planeFailedBusy,
       BridgeRotoFailure.noBaseFrame => l10n.rotoFailedNoBaseFrame,
-      BridgeRotoFailure.unreadable => l10n.rotoFailedUnreadable,
-      BridgeRotoFailure.noFrames => l10n.rotoFailedNoFrames,
+      BridgeRotoFailure.unreadable => l10n.trackFailedUnreadable,
+      BridgeRotoFailure.noFrames => l10n.trackFailedNoFrames,
       BridgeRotoFailure.noSeeds => l10n.rotoFailedNoSeeds,
       BridgeRotoFailure.modelMissing => l10n.rotoFailedModelMissing,
       BridgeRotoFailure.modelFailed => l10n.rotoFailedModelFailed,

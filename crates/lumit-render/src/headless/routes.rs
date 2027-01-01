@@ -42,6 +42,7 @@ impl Routes {
         comp: &Composition,
         base_s: f64,
         named: Option<Uuid>,
+        end: Option<Uuid>,
         sounds: &mut dyn FnMut(&Layer) -> bool,
     ) -> Self {
         let layers = &comp.layers;
@@ -55,10 +56,13 @@ impl Routes {
         for (me, l) in layers.iter().enumerate() {
             let routes = &l.audio_routes;
             let named = named == Some(l.id);
-            let solo = l.switches.solo && (l.audio_only || sounds(l));
+            let last = end == Some(l.id);
+            let solo = last || l.switches.solo && (l.audio_only || sounds(l));
             edges.push(Edges {
-                out: routes.output.and_then(|id| bus(id, me)),
-                sends: routes.sends.iter().filter_map(|s| bus(s.bus, me)).collect(),
+                out: routes.output.filter(|_| !last).and_then(|id| bus(id, me)),
+                sends: (routes.sends.iter().filter(|_| !last))
+                    .filter_map(|s| bus(s.bus, me))
+                    .collect(),
                 quiet: routes
                     .sends
                     .iter()
@@ -114,7 +118,8 @@ impl Routes {
             if on[i].0 {
                 match edges[l].out {
                     Some(to) => out.extend_from_slice(beyond(to)),
-                    None => out.push(Way::default()),
+                    None if end.is_none_or(|id| id == layer.id) => out.push(Way::default()),
+                    None => {}
                 }
             }
             for (k, &to) in edges[l].sends.iter().enumerate() {

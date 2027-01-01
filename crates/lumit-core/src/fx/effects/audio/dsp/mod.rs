@@ -18,6 +18,7 @@ pub mod delay_line;
 pub mod envelope;
 pub mod lfo;
 pub mod oversample;
+pub mod pitch;
 pub mod smoother;
 pub mod spectral;
 pub mod stft;

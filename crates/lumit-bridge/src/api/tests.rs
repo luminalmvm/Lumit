@@ -38,6 +38,7 @@ mod beat_tests;
 #[cfg(feature = "media")]
 mod blend_addon_tests;
 mod caption_tests;
+mod driver_level_tests;
 mod effect_duplicate_tests;
 mod film_strip_tests;
 mod freed_tests;
@@ -57,6 +58,8 @@ mod random_edit_tests;
 mod template_tests;
 mod texture_tests;
 mod transcript_tests;
+#[cfg(all(unix, feature = "media"))]
+mod waiting_tests;
 
 /// A project holding a folder that lists one footage item, plus a second
 /// footage item at the root. Returns the project and the three references.

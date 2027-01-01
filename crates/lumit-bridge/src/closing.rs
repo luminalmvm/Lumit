@@ -21,4 +21,5 @@ pub(crate) fn let_go(project: &ProjectReference) {
         crate::export::keep_analyses(|doc| doc == id);
     }
     project.stop_blenders_where(true);
+    lumit_project::conversions::closed();
 }

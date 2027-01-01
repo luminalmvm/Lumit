@@ -35,6 +35,7 @@ pub(super) fn bytes(out_path: &str, also: &[BridgeExportAlso]) -> u64 {
         .into_iter()
         .map(|(path, _)| path)
         .chain(std::iter::once(out_path.to_owned()))
+        .filter(|path| lumit_core::connections::allowed(path))
         .map(|path| std::fs::metadata(path).map_or(0, |m| m.len()))
         .sum()
 }

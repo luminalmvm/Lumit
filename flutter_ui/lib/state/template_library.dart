@@ -96,8 +96,8 @@ class TemplateUpdates extends ChangeNotifier {
     for (final comp in comps.toList()) {
       try {
         await project.updateTemplate(comp: comp, folder: l10n.templatesFolder);
-      } catch (_) {
-        app.postNotice(l10n.templateUpdateFailed, error: true);
+      } catch (error) {
+        app.postNotice(l10n.templateUpdateFailed, error: true, cause: error);
         break;
       }
     }

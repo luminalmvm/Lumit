@@ -343,8 +343,7 @@ class MulticamState {
           working.value = null;
           edited();
           if (unsynced.isNotEmpty) {
-            notice(l10n.multicamUnsynced(
-                unsynced.length, unsynced.join(', ')));
+            notice(l10n.multicamUnsynced(unsynced.join(', ')));
           }
           if (uncertain.isNotEmpty) {
             notice(l10n.multicamUncertain(

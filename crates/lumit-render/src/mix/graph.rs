@@ -590,7 +590,7 @@ fn edges_of(
             .collect(),
         marked: l.switches.solo || l.switches.solo_safe || named || heard,
         solo: l.switches.solo || heard,
-        muted: !l.switches.audible && !spec.has_jobs,
+        muted: !l.switches.audible && !spec.has_jobs && !heard,
         rank,
     }
 }

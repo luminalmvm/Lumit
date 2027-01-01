@@ -23,6 +23,7 @@ pub mod format;
 mod frame;
 mod held;
 mod options;
+mod out;
 pub mod outputs;
 pub mod own_footage;
 pub mod preview;
@@ -251,6 +252,8 @@ pub enum RateControl {
 /// per pixel, and HEVC buys roughly a quarter off that.
 const H264_BITS_PER_PIXEL: f64 = 0.13;
 const HEVC_BITS_PER_PIXEL: f64 = 0.10;
+const AV1_BITS_PER_PIXEL: f64 = 0.08;
+const MPEG2_BITS_PER_PIXEL: f64 = 0.26;
 
 /// The VBR peak as a multiple of the target, when no peak was given — the
 /// same 1.5× the spec resolver has always fallen back to.
@@ -274,6 +277,8 @@ pub fn auto_bitrate(
         lumit_media::encode::VideoCodec::H264 => H264_BITS_PER_PIXEL,
         lumit_media::encode::VideoCodec::Hevc => HEVC_BITS_PER_PIXEL,
         lumit_media::encode::VideoCodec::Vp9 => HEVC_BITS_PER_PIXEL,
+        lumit_media::encode::VideoCodec::Av1 => AV1_BITS_PER_PIXEL,
+        lumit_media::encode::VideoCodec::Mpeg2 => MPEG2_BITS_PER_PIXEL,
         // ProRes has no bitrate to choose, so this is never asked.
         _ => H264_BITS_PER_PIXEL,
     };
@@ -808,7 +813,8 @@ pub fn start_from(
         crate::model::stop_reads_with(Arc::clone(&flag));
         let stopped = Arc::clone(&flag);
         let _stop = crate::cancel::Scope::when(Box::new(move || stopped.load(Ordering::Relaxed)));
-        if let Some(dir) = out_path.parent() {
+        let allowed = lumit_core::connections::permits(&out_path);
+        if let Some(dir) = out_path.parent().filter(|_| allowed) {
             let _ = lumit_ingress::files::create_dir_all(dir);
         }
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -821,7 +827,14 @@ pub fn start_from(
                 resume::once(&doc, comp_id, &audio, &out_path, &spec, &tx, &flag, &edits)
             };
             #[cfg(target_arch = "wasm32")]
-            deliver::run(&doc, comp_id, &audio, &out_path, &spec, &tx, &flag).map(|_| ())
+            deliver::run(&doc, comp_id, &audio, &out_path, &spec, &tx, &flag).and_then(|wrote| {
+                let wrote = wrote.into_iter().map(|file| file.map(|_| ()));
+                out::verdict(
+                    &outputs::paths(&out_path, &spec)
+                        .zip(wrote)
+                        .collect::<Vec<_>>(),
+                )
+            })
         }))
         .unwrap_or_else(|_| Err("the export stopped unexpectedly".into()));
         let _ = tx.send(match result {

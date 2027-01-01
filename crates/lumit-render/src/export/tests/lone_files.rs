@@ -2,7 +2,7 @@ use super::*;
 use lumit_core::model::LayerKind;
 use lumit_media::encode::{sequence_frame_path, ImageFormat};
 
-fn names(dir: &std::path::Path) -> Vec<String> {
+pub(in crate::export) fn names(dir: &std::path::Path) -> Vec<String> {
     let mut names: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
         .map(|file| file.unwrap().file_name().into_string().unwrap())

@@ -15,6 +15,7 @@ import 'package:uuid/uuid.dart';
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../state/camera_rows.dart';
 import '../state/drag_payloads.dart';
 import '../state/timeline_columns.dart';
 import '../theme/theme.dart';
@@ -24,6 +25,7 @@ import '../widgets/row_marquee.dart' show NoRowMarquee;
 import 'graph_editor_frb.dart';
 import 'graph_maths.dart';
 import 'clip_property_edit.dart';
+import 'effect_param_row_frb.dart' show switchedOffRows;
 import 'keyframe_controls_frb.dart' show RowPlayhead;
 import 'layer_fold_frb.dart';
 import 'timeline_timings.dart';
@@ -880,6 +882,72 @@ class _LayerBlockState extends State<LayerBlock> {
   }
 }
 
+class _CameraRow extends StatefulWidget {
+  final LayerReference layer;
+  final FoldEffectParamRow row;
+  final Widget Function(CameraValues camera) builder;
+
+  const _CameraRow(
+      {required this.layer, required this.row, required this.builder});
+
+  @override
+  State<_CameraRow> createState() => _CameraRowState();
+}
+
+class _CameraRowState extends State<_CameraRow> {
+  late CameraRows _camera;
+  late (BridgeEffectValue?, bool, String?) _shown;
+
+  (BridgeEffectValue?, bool, String?) _read() {
+    final (:values, :off, :why) =
+        switchedOffRows(widget.row.info, _camera.value);
+    final id = widget.row.param.id;
+    return (values[id], off.contains(id), why[id]);
+  }
+
+  void _listen() {
+    _camera = context.read<LumitUiState>().cameraRows(widget.layer)
+      ..addListener(_follow);
+    _shown = _read();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _listen();
+  }
+
+  @override
+  void didUpdateWidget(covariant _CameraRow old) {
+    super.didUpdateWidget(old);
+    final before = _camera;
+    _listen();
+    before.removeListener(_follow);
+  }
+
+  @override
+  void dispose() {
+    _camera.removeListener(_follow);
+    super.dispose();
+  }
+
+  void _follow() {
+    final next = _read();
+    if (next != _shown) setState(() => _shown = next);
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(_camera.value);
+}
+
+Widget _followingCamera(LayerReference layer, LayerFoldRow row,
+        Widget Function(CameraValues camera) line) =>
+    switch (effectRowOf(row)) {
+      final own? when takesCamera(own.info) =>
+        _CameraRow(layer: layer, row: own, builder: line),
+      _ => line(const {}),
+    };
+
 Widget timelinePropertyRow({
   required LayerRow owner,
   Map<UuidValue, LayerReference>? clipLayers,
@@ -910,7 +978,7 @@ Widget timelinePropertyRow({
     final local = artwork?.placement.layerPath(path) ?? path;
     String programme(String key) =>
         artwork?.placement.propertyPath(key) ?? key;
-    Widget decorate(Widget widget) {
+    Widget decorate(Widget widget, CameraValues camera) {
       if (outside || owner.entry.info.switches.locked ||
           artwork?.info.switches.locked == true || animationAxes(row).isEmpty ||
           owner.shared.containsKey(row)) {
@@ -919,11 +987,12 @@ Widget timelinePropertyRow({
       return withLaneButton(FxRowHoverRegion(child: widget), path, comp, onChanged,
           expanded: owner.laneGroups[row],
           axes: animationAxes(row),
+          adds: switchedOffRow(row, camera) == null,
           setExpanded: (open) => onFoldPaths == null
               ? onToggle('$path/lane')
               : onFoldPaths(['$path/lane'], open));
     }
-    final line = Listener(
+    Widget line(CameraValues camera) => Listener(
       onPointerDown: (event) {
         onPointerDown(event);
         if (event.buttons == kPrimaryMouseButton && artwork != null &&
@@ -969,11 +1038,13 @@ Widget timelinePropertyRow({
         onChanged: onChanged,
         locked: outside || owner.entry.info.switches.locked ||
             artwork?.info.switches.locked == true,
-      )),
+        camera: camera,
+      ), camera),
     );
-    return artwork == null || row is FoldAnimationRow
-        ? line
-        : RowPlayhead(frame: artwork.playhead, child: line);
+    if (artwork == null) return _followingCamera(layer, row, line);
+    return row is FoldAnimationRow
+        ? line(const {})
+        : RowPlayhead(frame: artwork.playhead, child: line(const {}));
   }
 
   if (!owner.shared.containsKey(row)) return controls(row, playheadFrame);
@@ -1192,7 +1263,7 @@ class Outline extends StatelessWidget {
                 for (final row in rows[i].drawnGroupRows)
                   Listener(
                     onPointerDown: (_) => onHighlight(rows[i].id),
-                    child: NoRowMarquee(child: FoldRow(
+                    child: NoRowMarquee(child: _followingCamera(rows[i].entry.layer, row, (camera) => FoldRow(
                       key: ValueKey<String>(
                           'tl-keys-prop-${foldRowPath(rows[i].id, row)}'),
                       comp: onClock(comp, rows[i].entry.layer),
@@ -1219,7 +1290,8 @@ class Outline extends StatelessWidget {
                       onFoldPaths: onFoldPaths,
                       onChanged: onChanged,
                       locked: false,
-                    )),
+                      camera: camera,
+                    ))),
                   ),
                 // A shut fold draws the header and nothing else: the carrier's
                 // own row is one of the rows the fold hid.

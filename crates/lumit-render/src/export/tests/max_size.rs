@@ -34,7 +34,7 @@ fn a_size_becomes_the_bit_rate_that_fits_it() {
 
     let long = of(20_000_000, 600).unwrap();
     assert!(long.audio_bit_rate < 192_000 && rate(&long) >= long.audio_bit_rate);
-    assert_eq!(of(2_000_000, 600).unwrap_err(), "Could not fit in 2 MB");
+    assert_eq!(of(2_000_000, 600).unwrap_err(), "Too big for 2 MB");
 
     let short = of(1_000_000_000, 5).unwrap();
     let auto = auto_bitrate(1920, 1080, 30.0, VideoCodec::H264).0;

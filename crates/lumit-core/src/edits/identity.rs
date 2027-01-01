@@ -129,6 +129,10 @@ impl Pass<'_> {
         if let Some(graph) = &mut clip.graph {
             self.stack_connections(graph);
         }
+        if matches!(self, Self::Connect(_)) {
+            let link = &mut |value: &mut EffectValue| self.value(value);
+            crate::reactions::retime::relink(clip.retime.as_mut(), link);
+        }
         self.grades(&mut clip.grade_versions);
     }
 

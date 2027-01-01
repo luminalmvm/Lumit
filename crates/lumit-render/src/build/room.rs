@@ -139,7 +139,7 @@ pub(super) fn of(
     })
 }
 
-pub(super) fn texels(source: &crate::draw::DrawSource) -> Option<((u32, u32), [u32; 2])> {
+pub(super) fn texels(source: &crate::draw::DrawSource) -> Option<Texels> {
     match source {
         crate::draw::DrawSource::Pixels {
             rgba, tex_w, tex_h, ..
@@ -149,6 +149,48 @@ pub(super) fn texels(source: &crate::draw::DrawSource) -> Option<((u32, u32), [u
             Some(((texture.width(), texture.height()), [0; 2]))
         }
         _ => None,
+    }
+}
+
+type Texels = ((u32, u32), [u32; 2]);
+
+pub(super) fn spare(
+    layer: &lumit_core::model::Layer,
+    source: &crate::draw::DrawSource,
+) -> Option<Texels> {
+    texels(source).or(match source {
+        crate::draw::DrawSource::Nested { width, height, .. }
+            if lumit_core::fx::room::wanted(layer) =>
+        {
+            Some(((*width, *height), [0; 2]))
+        }
+        _ => None,
+    })
+}
+
+pub(super) fn give(
+    comp: &lumit_core::model::Composition,
+    layer: &lumit_core::model::Layer,
+    draw: &mut crate::draw::CompLayerDraw,
+) {
+    if !lumit_core::fx::room::wanted(layer) {
+        return;
+    }
+    let placed = lumit_gpu::composite::MbSample {
+        position: draw.position,
+        anchor: draw.anchor,
+        scale: draw.scale,
+        rotation_deg: draw.rotation_deg,
+        z: draw.z,
+        rotation_x_deg: draw.rotation_x_deg,
+        rotation_y_deg: draw.rotation_y_deg,
+        pre: draw.pre,
+    };
+    let raster = raster(placed, draw.pre);
+    let room =
+        spare(layer, &draw.source).and_then(|at| of(comp, layer, at, draw.natural_size, raster));
+    if let Some(room) = room {
+        draw.fx.set_room(room.texels);
     }
 }
 

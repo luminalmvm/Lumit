@@ -148,6 +148,8 @@ mod tests {
             also: vec![stills],
             ..spec(format, 64, 48)
         };
+        let stopped = &crate::export::out::tests::STOPPED;
+        stopped.lock().unwrap().push(dir.path().to_path_buf());
         let handle = start(doc.clone(), comp, vec![], path.clone(), setup.clone());
         let aside = dir.path().join("aside");
         let block = if crashed { 140 } else { 120 };
@@ -276,6 +278,8 @@ mod tests {
             (Hevc, Mp4),
             (Vp9, WebM),
             (Vp9, Mkv),
+            (Av1, WebM),
+            (Av1, Mkv),
             (HapQ, Mov),
             (ProRes422, Mov),
             (ProRes422, Mkv),
@@ -284,6 +288,10 @@ mod tests {
             for crashed in [false, true] {
                 carries_on(format, container.extension(), crashed);
             }
+        }
+        let mp4 = ExportFormat::video(Av1, Mp4, Sound::Aac).unwrap();
+        for crashed in [false, true] {
+            carries_on(mp4, "mp4", crashed);
         }
     }
 }

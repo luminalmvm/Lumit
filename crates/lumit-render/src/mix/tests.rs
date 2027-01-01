@@ -19,6 +19,7 @@ use crate::headless::AudioJobsBuilder;
 use lumit_core::model::LayerKind;
 
 mod nested;
+mod seek;
 
 #[test]
 fn a_clip_that_is_not_playing_is_not_decoded() {

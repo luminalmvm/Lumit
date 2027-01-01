@@ -287,7 +287,10 @@ Future<CompositionReference?> showNewCompositionFrb({
     );
     timed = timed || lasts;
   }
-  if (!context.mounted) return null;
+  if (!context.mounted ||
+      Provider.of<LumitState>(context, listen: false).project != project) {
+    return null;
+  }
 
   final name = nodeGraph ? project.nextNodeGraphName() : project.nextCompName();
   var placed = const <LayerReference>[];

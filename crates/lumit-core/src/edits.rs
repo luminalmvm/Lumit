@@ -387,49 +387,9 @@ pub struct LinkCopies {
     pub outside_ids: std::collections::HashMap<Uuid, Uuid>,
 }
 
-fn each_read(layer: &mut Layer, mut read: impl FnMut(&mut Uuid)) {
-    fn rows<'a>(
-        effects: impl Iterator<Item = &'a mut EffectInstance>,
-        read: &mut impl FnMut(&mut Uuid),
-    ) {
-        for param in effects.flat_map(|e| &mut e.params) {
-            if let EffectValue::Layer(Some(id)) | EffectValue::Clip(Some(id)) = &mut param.value {
-                read(id);
-            }
-        }
-    }
-    rows(layer.stored_effects_mut(), &mut read);
-    if let Some(matte) = &mut layer.matte {
-        read(&mut matte.layer);
-    }
-    match &mut layer.kind {
-        LayerKind::Light { light } => {
-            let e = &mut light.environment;
-            let sources = e.source.iter_mut().chain(&mut e.background_source);
-            sources.for_each(read);
-        }
-        LayerKind::Camera { solve_link, .. } => solve_link.iter_mut().for_each(read),
-        LayerKind::Sequence { clips } => {
-            for clip in clips {
-                rows(clip.stored_effects_mut(), &mut read);
-            }
-        }
-        LayerKind::Text { document } => {
-            for a in &mut document.animators {
-                std::iter::once(&mut a.selector)
-                    .chain(&mut a.selectors)
-                    .filter(|s| s.kind == lumit_core::text::selector::SelectorKind::Proximity)
-                    .filter_map(|s| s.target.as_mut())
-                    .for_each(&mut read);
-            }
-        }
-        _ => {}
-    }
-}
-
 fn repoint_effects(layer: &mut Layer, ids: &std::collections::HashMap<Uuid, Uuid>) {
     if !ids.is_empty() {
-        each_read(layer, |id| *id = ids.get(id).copied().unwrap_or(*id));
+        link_copies::each_read(layer, |id| *id = ids.get(id).copied().unwrap_or(*id));
     }
 }
 

@@ -28,14 +28,14 @@ in a message count from the first line of your text.
 - **Apply**, or `Ctrl+Enter`, puts the text on the effect as one undo step.
 - **Cancel** leaves the effect as it was.
 - `Tab` indents.
-- The window is resized by its grip and opens at the size it was left.
+- The window resizes from any corner and opens at the size it was left.
 
 **Load from file…** reads a `.wgsl` file. Its text is copied into the project, and the
 file is not read again. On a shader built from a graph it asks to detach
 the graph first.
 
 A shader that will not compile draws its input unchanged, and its card in
-[Effect controls](/panels/effect-controls/#badges) wears **This shader did not compile**
+[Effect controls](/panels/effect-controls/#badges) wears **Shader failed to compile**
 with the compiler's message beneath.
 
 ## The program
@@ -157,13 +157,13 @@ input takes one wire, and a new wire replaces the one there. A wire that would s
 working graph compiling is refused, a loop among them. A graph that does not compile can
 still be edited, and says why at the foot of the canvas:
 
-- **The wire into** a box's socket **doesn't fit**. That wire is drawn dashed.
-- **There's no Result box**
-- **There's more than one Result box**
-- **Two wires go into one socket**
-- **The wires make a loop**
-- **A Parameter box has a setting it can't use**
-- **This graph can't be read**
+- **Wrong wire into**, then a box's socket. That wire is drawn dashed.
+- **No Result box**
+- **More than one Result box**
+- **Two wires in one socket**
+- **Wires in a loop**
+- **Unusable Parameter setting**
+- **Graph unreadable**
 
 <Shot file="shaders-graph-error.webp" caption="A graph that does not compile: the wire into Mix's a is dashed, and the foot of the canvas says why." />
 

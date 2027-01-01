@@ -195,7 +195,9 @@ void main() {
         driven: (
           driver: 'Wobble',
           type: BridgePortType.number,
-          noStream: false
+          noStream: false,
+          reacts: false,
+          adds: false
         ));
 
     // A mask's values: its Opacity at the 100 every mask is drawn with,

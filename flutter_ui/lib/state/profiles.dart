@@ -75,6 +75,7 @@ enum ProfileGroup {
             'precompose_adjust_duration',
             'precompose_open_new_comp',
             'last_comp_settings',
+            'added_codecs',
             'start_in_cut',
             'timeline_columns',
             'default_expression_language',

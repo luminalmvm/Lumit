@@ -143,9 +143,14 @@ class ViewerBar extends StatelessWidget {
       final height = viewerStripHeightFor(t);
       final gathered = title != null;
       final minimum = gathered ? (transport ? 940 : 760) : _barMinimum;
-      return LayoutSelector<bool>(
-        select: (box) => box.maxWidth - padding.horizontal < minimum,
-        builder: (context, compact) {
+      final gap = detached ? t.tokens.tileGap : 0.0;
+      return LayoutSelector<(bool, bool)>(
+        select: (box) => (
+          box.maxWidth - padding.horizontal < minimum,
+          box.maxHeight < 2 * height + gap,
+        ),
+        builder: (context, room) {
+          final (compact, short) = room;
           Widget strip(Widget contents,
                   {bool handle = false, bool wrap = false}) =>
               Container(
@@ -227,20 +232,7 @@ class ViewerBar extends StatelessWidget {
                 ),
                 handle: true);
           }
-          final controls = strip(
-            viewerControlRows([
-              if (title != null) title!,
-              ...viewerPickerControls(pickers),
-              ..._looking(context, t, wrap: true),
-              if (transport) ...[
-                ...buttons.map(transportMenu),
-                loopMark,
-              ],
-            ], height, detached),
-            handle: true,
-            wrap: true,
-          );
-          final status = strip(LayoutBuilder(
+          final reads = LayoutBuilder(
               builder: (_, space) => Row(children: [
                     if (gathered)
                       Expanded(
@@ -267,14 +259,35 @@ class ViewerBar extends StatelessWidget {
                               (space.maxWidth - viewerHeaderGap).clamp(0, 300)),
                       child: reading,
                     ),
-                  ])));
+                  ]));
+          final moving = [if (transport) ...buttons.map(transportMenu)];
+          final controls = strip(
+            viewerControlRows(
+              [
+                if (title != null) title!,
+                ...viewerPickerControls(pickers),
+                ..._looking(context, t, wrap: true),
+                ...moving,
+                if (transport) loopMark,
+              ],
+              height,
+              detached,
+              mark: 'viewer-overflow',
+              keep: [...moving, if (title != null) title!],
+              extra: short ? SizedBox(height: height, child: reads) : null,
+            ),
+            handle: true,
+            wrap: true,
+          );
+          if (short) return controls;
+          final status = strip(reads);
           return Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                top ? controls : status,
-                if (detached) SizedBox(height: t.tokens.tileGap),
-                top ? status : controls,
+                top ? Flexible(child: controls) : status,
+                if (detached) SizedBox(height: gap),
+                top ? status : Flexible(child: controls),
               ]);
         },
       );

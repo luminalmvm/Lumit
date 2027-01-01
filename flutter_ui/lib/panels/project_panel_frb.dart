@@ -62,6 +62,7 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/audio.dart' show audioClock, audioStop;
 import 'package:lumit_flutter/src/rust/api/blender.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/connections.dart' show mayOpen;
 import 'package:lumit_flutter/src/rust/api/folder.dart' show FolderReference;
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
@@ -174,6 +175,11 @@ Future<bool> importDroppedPaths(LumitState state, List<String> dropped, {FolderR
   }
 
   for (final path in dropped) {
+    if (!mayOpen(path: path)) {
+      media.add(path);
+      bins.add('');
+      continue;
+    }
     final folder = Directory(path);
     if (folder.existsSync()) {
       walk(folder, nameOf(folder));
@@ -1813,7 +1819,12 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
             ? (dropped) => _fileInto(item, dropped)
             : null,
         onFileOut: row.depth == 0 ? null : (items) => _fileOut(item, items),
-        onRelink: _relink,
+        onRelink: (footage) async {
+          final app = context.read<LumitState>();
+          if (!await app.offerConnections(footage) && mounted) {
+            await _relink(footage);
+          }
+        },
         onUpdate: switch (item) {
           ItemReference_Composition(:final field0)
               when _updates.forComp(field0.internalid) != null =>

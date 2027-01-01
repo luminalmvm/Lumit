@@ -9,6 +9,8 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/export_timeline_frb.dart';
 import 'package:lumit_flutter/shell/export_dialog_frb.dart';
 import 'package:lumit_flutter/shell/export_queue_frb.dart';
+import 'package:lumit_flutter/shell/export_queue_rows.dart'
+    show exportFailedNotice;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/export/files.dart';
@@ -131,7 +133,10 @@ void main() {
   }
 
   BridgeExportQueueItem at(int id, BridgeExportQueueState state,
-      {BridgeExportStopped? stopped, BridgeExportFault? fault, String? path}) {
+      {BridgeExportStopped? stopped,
+      BridgeExportFault? fault,
+      BridgeExportPart? part,
+      String? path}) {
     final item = row(id);
     return BridgeExportQueueItem(
         byScript: item.byScript,
@@ -149,6 +154,7 @@ void main() {
         state: state,
         stopped: stopped,
         fault: fault,
+        partly: part,
         job: item.job,
         also: item.also,
         facts: item.facts);
@@ -445,6 +451,48 @@ void main() {
       expect(ui.playheadFrame.value, 30);
       expect(ui.selectedLayers.value.map((l) => l.internallayerId),
           [layer.internallayerId]);
+    });
+
+    check('a row that finished some of its files says so and shows them',
+        (tester) async {
+      final first = queue('first', from: 0, to: 40);
+      Finder folder() => find.byKey(ValueKey('export-queue-part-$first'));
+      Future<void> fail(BridgeExportPart? part) async {
+        ui.exportSession.rows.value = [
+          at(first, const BridgeExportQueueState.failed(error: 'c.mp4: full'),
+              path: 'first.mp4', part: part),
+        ];
+        await shown(tester);
+      }
+
+      await fail(null);
+      await tap(tester, find.text('first.mp4'));
+      expect(find.text(l10n.exportQueueFailed), findsOneWidget);
+      expect(folder(), findsNothing);
+
+      await fail(const BridgeExportPart(
+          finished: ['a.mov', 'b.webm'], failed: ['c.mp4']));
+      expect(
+          find.text('${l10n.exportQueueRunDone(2, 3)} · '
+              '${l10n.exportQueueRunFailed(1)}'),
+          findsOneWidget);
+      expect(folder(), findsOneWidget);
+    });
+
+    check('a failed export is announced by what failed', (tester) async {
+      final first = queue('first', from: 0, to: 40);
+      String said(List<String>? failed) => exportFailedNotice(
+          at(first, const BridgeExportQueueState.failed(error: 'full'),
+              path: 'out/first.mp4',
+              part: failed == null
+                  ? null
+                  : BridgeExportPart(finished: ['out/a.mov'], failed: failed)),
+          'full');
+      expect(said(null), l10n.exportFailed('first.mp4'));
+      expect(said(['out/b.png']), l10n.exportFailed('b.png'));
+      expect(said(['out/b.png', 'out/c.webm']),
+          l10n.exportFailed(l10n.templateRowsFiles(2)));
+      expect(exportFailedNotice(null, 'full'), l10n.exportFailed('full'));
     });
 
     check('the arrows pick rows and stay in the queue', (tester) async {

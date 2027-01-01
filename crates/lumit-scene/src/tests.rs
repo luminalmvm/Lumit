@@ -300,6 +300,7 @@ fn a_model_in_an_old_project_keeps_its_converted_copy() {
         let script = "#!/bin/sh\n[ \"$1\" = --version ] || exit 3\necho Blender 9.0.0\n";
         std::fs::write(&newer, script).unwrap();
         std::fs::set_permissions(&newer, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::set_file_access(|_| true, |_| true);
         crate::blender::choose(Some(newer.clone()));
         assert_eq!(crate::blender::find().unwrap().exe, newer);
         let scene = read(false);
