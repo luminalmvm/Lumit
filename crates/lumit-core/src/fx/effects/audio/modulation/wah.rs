@@ -196,7 +196,7 @@ impl AudioProcessor for WahAudio {
             for ((filter, dry), slot) in state.filters.iter_mut().zip([l, r]).zip(mixed.iter_mut())
             {
                 filter.set(swept, resonance, self.rate);
-                let band = filter.process(dry).band * normalise;
+                let band = filter.process(dry) * normalise;
                 *slot = dry + (band - dry) * wet;
             }
 

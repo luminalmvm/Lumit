@@ -12,28 +12,7 @@
 
 use lumit_core::linalg::{cholesky, cholesky_solve, Dense};
 
-use crate::geom::Mat3;
-
-/// Inverse of a symmetric 3×3, by cofactors. `None` when it is singular — a
-/// point observed from one place has no 3D position, and that is the shape the
-/// degeneracy takes here.
-pub(crate) fn invert_sym3(m: &[[f64; 3]; 3]) -> Option<[[f64; 3]; 3]> {
-    let d = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
-        - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
-        + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
-    if !d.is_finite() || d.abs() < 1e-300 {
-        return None;
-    }
-    let mut out = [[0.0f64; 3]; 3];
-    for (r, row) in out.iter_mut().enumerate() {
-        for (c, cell) in row.iter_mut().enumerate() {
-            let (r0, r1) = ((c + 1) % 3, (c + 2) % 3);
-            let (c0, c1) = ((r + 1) % 3, (r + 2) % 3);
-            *cell = (m[r0][c0] * m[r1][c1] - m[r0][c1] * m[r1][c0]) / d;
-        }
-    }
-    Some(out)
-}
+use crate::geom::{invert3_over, Mat3};
 
 /// Which focal parameters a camera reads, and how: the value is
 /// `(1 − t)·focals[a] + t·focals[b]` — one knot for a camera inside a
@@ -87,13 +66,6 @@ pub(crate) struct BundleObs {
     pub(crate) cam: usize,
     pub(crate) point: usize,
     pub(crate) image: [f64; 2],
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct BundleReport {
-    pub(crate) iterations: usize,
-    pub(crate) initial_mean_px: f64,
-    pub(crate) mean_px: f64,
 }
 
 /// Where `x` lands in `cam`'s image, together with the camera-frame vector the
@@ -258,9 +230,17 @@ fn columns(
     }
 }
 
-/// `∂r/∂X`, 2×3: the same chain rule as the position column, without the sign.
-fn point_jacobian(rot: &Mat3, jv: &[[f64; 3]; 2]) -> [[f64; 3]; 2] {
-    compose23(jv, rot)
+fn step_pose(cam: &mut BundleCamera, step: &[f64]) {
+    let mut w = [0.0f64; 3];
+    let mut dp = [0.0f64; 3];
+    for (k, (cell, pcell)) in w.iter_mut().zip(dp.iter_mut()).enumerate() {
+        *cell = step.get(k).copied().unwrap_or(0.0);
+        *pcell = step.get(3 + k).copied().unwrap_or(0.0);
+    }
+    cam.rot = crate::geom::mul3(&so3_exp(w), &cam.rot);
+    for (c, d) in cam.pos.iter_mut().zip(dp.iter()) {
+        *c += d;
+    }
 }
 
 /// One point's contribution, kept between damping trials so a rejected step
@@ -326,16 +306,11 @@ pub(crate) fn bundle_adjust(
     // Asked once per iteration; `true` stops the loop where it stands. The
     // caller discards the half-adjusted model — see `solve_camera_cancellable`.
     cancel: &dyn Fn() -> bool,
-) -> BundleReport {
+) -> f64 {
     let width = layout_width(cams.len(), focals.len());
-    let (mut cost, initial_mean_px) = evaluate(cams, focals, points, obs, centre, huber_px);
-    let mut report = BundleReport {
-        iterations: 0,
-        initial_mean_px,
-        mean_px: initial_mean_px,
-    };
+    let (mut cost, mut mean_px) = evaluate(cams, focals, points, obs, centre, huber_px);
     if width == 0 || points.is_empty() || obs.is_empty() || !cost.is_finite() {
-        return report;
+        return mean_px;
     }
     let focal_base = cams.len().saturating_sub(1) * 6;
 
@@ -388,7 +363,7 @@ pub(crate) fn bundle_adjust(
                         .any(|k| focal_base.saturating_add(*k) == *c)
                 });
             }
-            let jp = point_jacobian(&cam.rot, &jv);
+            let jp = compose23(&jv, &cam.rot);
             let Some(block) = blocks.get_mut(o.point) else {
                 continue;
             };
@@ -437,7 +412,7 @@ pub(crate) fn bundle_adjust(
                 for (k, row) in vd.iter_mut().enumerate() {
                     row[k] += lambda * block.v[k][k] + floor;
                 }
-                let Some(vi) = invert_sym3(&vd) else {
+                let Some(vi) = invert3_over(&vd, 1e-300) else {
                     inverses.push(None);
                     continue;
                 };
@@ -473,16 +448,7 @@ pub(crate) fn bundle_adjust(
             let mut trial_points = points.to_vec();
             for (i, cam) in trial_cams.iter_mut().enumerate() {
                 let Some(base) = camera_base(i) else { continue };
-                let mut w = [0.0f64; 3];
-                let mut dp = [0.0f64; 3];
-                for (k, (cell, pcell)) in w.iter_mut().zip(dp.iter_mut()).enumerate() {
-                    *cell = dc.get(base + k).copied().unwrap_or(0.0);
-                    *pcell = dc.get(base + 3 + k).copied().unwrap_or(0.0);
-                }
-                cam.rot = crate::geom::mul3(&so3_exp(w), &cam.rot);
-                for (c, d) in cam.pos.iter_mut().zip(dp.iter()) {
-                    *c += d;
-                }
+                step_pose(cam, dc.get(base..).unwrap_or_default());
             }
             for (s_index, focal) in trial_focals.iter_mut().enumerate() {
                 if pinned_focals.contains(&s_index) {
@@ -526,8 +492,7 @@ pub(crate) fn bundle_adjust(
                 points.copy_from_slice(&trial_points);
                 let relative = (cost - trial_cost) / cost.max(1e-300);
                 cost = trial_cost;
-                report.mean_px = trial_mean;
-                report.iterations += 1;
+                mean_px = trial_mean;
                 lambda = (lambda / 3.0).max(1e-12);
                 improved = relative > 1e-12;
                 break;
@@ -538,7 +503,7 @@ pub(crate) fn bundle_adjust(
             break;
         }
     }
-    report
+    mean_px
 }
 
 /// Refine one camera's pose against fixed 3D points — six unknowns, Gauss–
@@ -600,17 +565,8 @@ pub(crate) fn refine_pose(
         if d.iter().any(|v| !v.is_finite()) {
             return;
         }
-        let mut w = [0.0f64; 3];
-        let mut dp = [0.0f64; 3];
-        for (k, (cell, pcell)) in w.iter_mut().zip(dp.iter_mut()).enumerate() {
-            *cell = d.get(k).copied().unwrap_or(0.0);
-            *pcell = d.get(3 + k).copied().unwrap_or(0.0);
-        }
-        cam.rot = crate::geom::mul3(&so3_exp(w), &cam.rot);
-        for (c, delta) in cam.pos.iter_mut().zip(dp.iter()) {
-            *c += delta;
-        }
-        if w.iter().chain(dp.iter()).all(|v| v.abs() < 1e-12) {
+        step_pose(cam, &d);
+        if d.iter().all(|v| v.abs() < 1e-12) {
             return;
         }
     }

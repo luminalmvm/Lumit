@@ -254,17 +254,10 @@ fn crossing_layers_by_depth_show_the_nearer() {
         three_d: true,
         ..bare(if deg > 0.0 { &red } else { &blue }, (16.0, 16.0))
     };
-    let depth = compositor.composite_depth(
-        &ctx,
-        32,
-        32,
-        &[&[card(30.0), card(-30.0)]],
-        cam,
-        1.0,
-        0.0,
-        1.0,
-        None,
-    );
+    let depth_of = |runs: &[&[CompositeLayer<'_>]], under: Option<&wgpu::Texture>| {
+        compositor.composite_depth_joined(&ctx, 32, 32, runs, cam, 1.0, 0.0, 1.0, under, &[])
+    };
+    let depth = depth_of(&[&[card(30.0), card(-30.0)]], None);
     let px = crate::fx::common::readback_linear_f32(&ctx, &depth, 32, 32).unwrap();
     let hit = |x: f32, deg: f32| {
         let (s, c) = deg.to_radians().sin_cos();
@@ -302,13 +295,13 @@ fn crossing_layers_by_depth_show_the_nearer() {
             "pixel {x} shows {p:?}"
         );
     }
-    let red = compositor.composite_depth(&ctx, 32, 32, &[&[card(30.0)]], cam, 1.0, 0.0, 1.0, None);
+    let red = depth_of(&[&[card(30.0)]], None);
     for under in [None, Some(&red)] {
         let runs: &[&[CompositeLayer<'_>]] = match under {
             None => &[&[card(30.0)], &[card(-30.0)]],
             Some(_) => &[&[card(-30.0)]],
         };
-        let depth = compositor.composite_depth(&ctx, 32, 32, runs, cam, 1.0, 0.0, 1.0, under);
+        let depth = depth_of(runs, under);
         let px = crate::fx::common::readback_linear_f32(&ctx, &depth, 32, 32).unwrap();
         for x in [10u32, 21] {
             let (got, blue) = (px[((16 * 32 + x) * 4) as usize], hit(x as f32 + 0.5, -30.0));

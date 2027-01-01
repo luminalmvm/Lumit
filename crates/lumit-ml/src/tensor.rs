@@ -69,22 +69,19 @@ pub(crate) fn unpack_u16(planes: &[f32], pixels: usize) -> Vec<u8> {
 }
 
 #[must_use]
-pub fn unpack_u8(planes: &[f32], width: usize, height: usize, norm: Option<Normalise>) -> Vec<u8> {
+pub fn unpack_u8(planes: &[f32], width: usize, height: usize) -> Vec<u8> {
     let pixels = width * height;
     let mut out = vec![255u8; 4 * pixels];
     for channel in 0..3 {
-        let (mean, std) = scale(norm, channel);
         for pixel in 0..pixels {
-            let value = planes
-                .get(channel * pixels + pixel)
-                .map_or(0.0, |v| v * std + mean);
+            let value = planes.get(channel * pixels + pixel).copied().unwrap_or(0.0);
             out[pixel * 4 + channel] = (value.clamp(0.0, 1.0) * 255.0).round() as u8;
         }
     }
     out
 }
 
-/// Grow a `[channels, height, width]` plane so both sides are a multiple of
+/// Grow a `[3, height, width]` plane so both sides are a multiple of
 /// `multiple`, repeating the edge pixel outward.
 ///
 /// Repeating the edge rather than filling with black, because a black border
@@ -95,7 +92,6 @@ pub fn pad(
     planes: &[f32],
     width: usize,
     height: usize,
-    channels: usize,
     multiple: usize,
 ) -> (Vec<f32>, usize, usize) {
     let up = |n: usize| {
@@ -110,8 +106,8 @@ pub fn pad(
         return (planes.to_vec(), width, height);
     }
 
-    let mut out = vec![0.0f32; channels * grown_width * grown_height];
-    for channel in 0..channels {
+    let mut out = vec![0.0f32; 3 * grown_width * grown_height];
+    for channel in 0..3 {
         for y in 0..grown_height {
             let from_y = y.min(height.saturating_sub(1));
             for x in 0..grown_width {
@@ -133,10 +129,9 @@ pub fn crop(
     grown_height: usize,
     width: usize,
     height: usize,
-    channels: usize,
 ) -> Vec<f32> {
-    let mut out = Vec::with_capacity(channels * width * height);
-    for channel in 0..channels {
+    let mut out = Vec::with_capacity(3 * width * height);
+    for channel in 0..3 {
         for y in 0..height {
             let row = channel * grown_width * grown_height + y * grown_width;
             out.extend_from_slice(planes.get(row..row + width).unwrap_or(&[]));
@@ -349,7 +344,7 @@ mod tests {
             (planes[width * height] - f32::from(rgba[1]) / 255.0).abs() < 1e-6,
             "green starts one plane in"
         );
-        assert_eq!(unpack_u8(&planes, width, height, None), rgba);
+        assert_eq!(unpack_u8(&planes, width, height), rgba);
 
         let wide: Vec<_> = rgba
             .iter()
@@ -364,13 +359,13 @@ mod tests {
         for multiple in [32usize, 14] {
             let (width, height) = (37, 21);
             let planes: Vec<f32> = (0..3 * width * height).map(|n| n as f32).collect();
-            let (grown, grown_width, grown_height) = pad(&planes, width, height, 3, multiple);
+            let (grown, grown_width, grown_height) = pad(&planes, width, height, multiple);
             assert_eq!(grown_width % multiple, 0);
             assert_eq!(grown_height % multiple, 0);
             assert!(grown_width >= width && grown_height >= height);
             assert_eq!(grown.len(), 3 * grown_width * grown_height);
             assert_eq!(
-                crop(&grown, grown_width, grown_height, width, height, 3),
+                crop(&grown, grown_width, grown_height, width, height),
                 planes
             );
         }

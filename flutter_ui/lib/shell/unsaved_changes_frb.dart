@@ -35,6 +35,15 @@ void installUnsavedQuestion(BuildContext context) {
       onlyTourDemo(app) || await askUnsavedChangesFrb(context, app, ui);
   app.askSamePalette = (name) async =>
       context.mounted ? await askSamePalette(context, name) : null;
+  app.askRegroup = (style, words) async =>
+      context.mounted &&
+      await askLumitChoice<bool>(
+            context: context,
+            title: style,
+            question: l10n.speechGroupWord(words),
+            answers: [(l10n.apply, true)],
+          ) ==
+          true;
   // Quitting stops an export, so closing in the middle of one asks first.
   // Quit in the tray can come with no window up, so it is shown first.
   app.askQuitExporting = () async {
@@ -82,8 +91,12 @@ void installUnsavedQuestion(BuildContext context) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
   };
-  app.offerRecovery = (path) => showRecoveryDialogFrb(
-      context: context, state: app, projectPath: path, crashed: true);
+  app.offerRecovery = (path, {neverSaved = false}) => showRecoveryDialogFrb(
+      context: context,
+      state: app,
+      projectPath: path,
+      crashed: true,
+      neverSaved: neverSaved);
 }
 
 /// Ask, and answer whether the project may go.

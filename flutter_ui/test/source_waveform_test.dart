@@ -10,6 +10,7 @@ import 'package:lumit_flutter/panels/waveform_frb.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 
 import 'package:lumit_flutter/src/rust/api/footage/analysis.dart';
+import 'package:lumit_flutter/theme/theme.dart' show LumitTheme;
 
 SourceWavePage page(int index, bool samples) {
   final width = samples ? 1 : 64;
@@ -315,7 +316,9 @@ void main() {
           warm: (0, 1024), open: (first, last) {
         final next = Completer<SourceWaveQuery?>();
         opens.add(next);
-        return next.future;
+        return next.future.then((query) => query == null
+            ? null
+            : (first: first, last: last, query: query));
       });
       waves.keep({'clip'});
     }
@@ -382,6 +385,69 @@ void main() {
     waves.dispose();
   });
 
+  testWidgets('neighbouring waveforms survive an incomplete shared window',
+      (tester) async {
+    final views = SourceWaveViews(SourceWaveStore(), tester)..animate = false;
+    final reads = <(int, int)>[];
+    final painted = <(int, int)>[];
+    for (final (id, at) in [('one', 0.0), ('two', 3.0)]) {
+      views.want(id, 'track', 'file', (t) => t + at, 0, 1, .01,
+          (_, __, ___) => throw StateError('unexpected page request'),
+          open: (first, last) async {
+        reads.add((first, last));
+        if (first != last) return null;
+        return (
+          first: first,
+          last: last,
+          query: (Float64List edges) {
+            painted.add((first, edges.first.round()));
+            return Float32List((edges.length - 1) * 3);
+          }
+        );
+      });
+    }
+    views.keep({'one', 'two'});
+    await tester.pump();
+    expect(reads, [(0, 1), (0, 0), (1, 1)]);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
+    for (final id in ['one', 'two']) {
+      views.paint(canvas, id, const Rect.fromLTWH(0, 0, 100, 64),
+          0, 100, .01, 0, 0, LumitTheme.opaqueWhite);
+    }
+    recorder.endRecording().dispose();
+    expect(painted, [(0, 0), (1, 144000)]);
+    views.dispose();
+  });
+
+  testWidgets('a waveform that came with a neighbour is drawn at once',
+      (tester) async {
+    final views = SourceWaveViews(SourceWaveStore(), tester)..animate = false;
+    final opens = <int, Completer<SourceWaveIndex?>>{};
+    void want(String id, double at) => views.want(id, id, 'file', (t) => t + at,
+        0, 1, .01, (_, __, ___) => throw StateError('unexpected page request'),
+        open: (first, last) => (opens[first] = Completer()).future);
+    want('near', 0);
+    want('far', 30);
+    views.keep({'near', 'far'});
+    await tester.pump();
+    var redraws = 0;
+    views.animationFor('far').addListener(() => redraws++);
+    opens[0]!.complete((
+      first: 0,
+      last: 20,
+      query: (Float64List edges) => Float32List((edges.length - 1) * 3)
+    ));
+    await tester.pump();
+    want('far', 30);
+    views.keep({'near', 'far'});
+    opens[10]!.complete(null);
+    await tester.pump();
+    expect(views.hasSound('far'), isTrue);
+    expect(redraws, 1);
+    views.dispose();
+  });
+
   testWidgets('a quiet lead-in stays visible at the clip edge', (tester) async {
     final views = SourceWaveViews(SourceWaveStore(), tester)..animate = false;
     addTearDown(views.dispose);
@@ -424,13 +490,13 @@ void main() {
         step, (p, samples, _) async {
       if (samples) await ready.future;
       return page(p, samples);
-    }, open: (_, __) async => (edges) {
+    }, open: (first, last) async => (first: first, last: last, query: (Float64List edges) {
           final signal = Float32List((edges.length - 1) * 3);
           for (var x = 0; x < edges.length - 1; x++) {
             if (edges[x] >= 12224) signal[x * 3 + 1] = 1;
           }
           return signal;
-        });
+        }));
     views.keep({'clip'});
     await tester.pump();
     Future<int> alpha(int x) async {
@@ -536,10 +602,10 @@ void main() {
         open: (first, last) async {
           opens++;
           if (built.isEmpty) return null;
-          return (edges) {
+          return (first: first, last: last, query: (Float64List edges) {
             queries++;
             return Float32List((edges.length - 1) * 3);
-          };
+          });
         });
     views.keep({'id'});
     await tester.pump();

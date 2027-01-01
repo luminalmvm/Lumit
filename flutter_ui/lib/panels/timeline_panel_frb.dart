@@ -4887,7 +4887,8 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     // the model refreshes — which happens once per committed change.
     return ListenableBuilder(
       listenable: Listenable.merge([
-        ui.model, ui.cutClip,
+        ui.model,
+        if (!_editorial || _graph) ui.cutClip,
         if (_editorial) ui.focusedTimelineLayers,
       ]),
       builder: (context, _) => _body(context, ui, comp),

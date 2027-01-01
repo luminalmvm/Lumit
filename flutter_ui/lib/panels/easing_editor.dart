@@ -373,7 +373,7 @@ class _EasingEditorState extends State<EasingEditor>
   /// middle, which keeps an in out shape even.
   void _drag(Offset local) {
     final handle = _dragging;
-    if (handle == null) return;
+    if (handle == null || !mounted) return;
     final b = _geom.box;
     local -= _grabOffset;
     if (_before case DynamicEasingCurve(:final side)) {

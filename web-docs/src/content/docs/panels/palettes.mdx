@@ -5,11 +5,15 @@ sidebar:
   order: 8.5
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 A **palette** is a named set of up to 64 colours. Open the panel from **Window ▸ Panels ▸
 Palettes**.
 
 **Project** lists the palettes saved in the `.lum`, which travel with it. **Library** lists
 the ones every project can use. A new palette goes to whichever is shown.
+
+<Shot file="palettes-panel.webp" caption="Three palettes in a project, one from a frame and two made by hand." eager/>
 
 ## Make a palette
 
@@ -67,6 +71,8 @@ instead of editing them. The colours fill the panel, each with its hex code.
 - With a colour's lane selected, a click sets the colour of the lane.
 - Double-click a colour to [link](#link-colours) the selection to it.
 
+<Shot file="palettes-use-colours.webp" caption="Use colours on, with two palettes sharing the panel and a chain on the colour the selected layer is linked to." />
+
 The sizes and places are kept with the palette. Several palettes share the height of the
 panel. The eye beside a palette's name, shown while **Use colours** is off, sets whether the
 palette is listed while it is on. Drag over the eyes to change several.
@@ -89,6 +95,8 @@ linked colour takes the one in the same place of that palette.
 
 A linked colour shows a link mark on its swatch in **Effect controls**, the Timeline and the
 **Text** panel.
+
+<Shot file="palettes-link-mark.webp" caption="A Fill effect's colour in Effect controls, with the link mark on its swatch." />
 
 Right-click the marked colour and choose **Unlink** to let go of it and keep the colour.
 Giving a linked property another base colour, or a keyframe on it, also unlinks it. Linking to a library palette
@@ -113,5 +121,6 @@ type **Palettes**, go into preset packs, and with Lumit Pro they
 
 ## Related
 
+- [A title in the colours of the shot](/tutorials/colour-palettes/)
 - [Presets](/use/presets/)
 - [The Library window](/use/library/)

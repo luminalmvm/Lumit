@@ -10,7 +10,7 @@
 //! discs unless Mix is 0. Nothing wired draws nothing.
 
 use crate::fx::effects::point_pattern::{Pattern, PatternKind};
-use crate::fx::effects::vary_points::{POINTS_IN, POINTS_OUT};
+use crate::fx::effects::vary_points::{group, POINTS_IN, POINTS_OUT};
 use crate::fx::points::PointsStream;
 use crate::fx::{
     builtins::MAP_PLACEMENT_OPTIONS, params::ParamId, params::Params, params::ShortText,
@@ -19,20 +19,6 @@ use crate::fx::{
     schema::ParamGroup,
 };
 use lumit_fx_macros::Effect;
-
-const fn group(
-    label: &'static str,
-    params: &'static [&'static str],
-    visible_when: Option<(&'static str, &'static [u32])>,
-) -> ParamGroup {
-    ParamGroup {
-        label,
-        params,
-        collapsed: false,
-        visible_when,
-        visible_when_lens_elements: None,
-    }
-}
 
 pub const PICK_GROUPS: &[ParamGroup] = &[
     group("Pattern", &["pattern", "from", "to", "invert"], None),

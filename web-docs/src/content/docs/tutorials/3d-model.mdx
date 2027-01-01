@@ -1,0 +1,66 @@
+---
+title: Put a 3D model in a scene
+description: Import a model, stand it on a floor, change its materials and draw on its texture.
+sidebar:
+  order: 20.5
+---
+
+import Shot from "../../../components/Shot.astro";
+
+This stands a [3D model](/use/importing/#3d-models) on a floor with its shadow, changes what
+one part is made of, and puts a word on another. It needs a glTF or GLB file with a picture
+for a texture. A `.gltf` keeps its `.bin` and its pictures beside it.
+
+**1. Make a composition.** Choose **Composition ▸ New composition…**, set **Size** to
+1920 × 1080 and press **Create**.
+
+**2. Import the model.** Choose **File ▸ Import footage…** and pick the file. Its row in the
+Project panel has a cube.
+
+**3. Place it.** Drag the row onto the Viewer. **Model settings** opens. If the model lies on
+its side, change **Up axis**. Leave **Fit to comp** ticked and press **Done**. An **Ambient
+light** and a **Key light** arrive with it. In the Timeline, twirl the model open and set
+**Scale** to 70, which leaves room for a floor.
+
+**4. Lay a floor.** Choose **Layer ▸ New ▸ Solid…**, pick a mid grey and press **Create**.
+Choose **Layer ▸ 3D layer**. Twirl the layer open in the Timeline and set **Rotation x** to 90
+and **Scale** to 400. Drag the second box of **Position** until the floor meets the underside
+of the model. The model's shadow falls on it.
+
+<Shot file="3d-model-floor.webp" caption="The model on its floor, with its shadow, and the two lights that came with it in the Timeline." eager/>
+
+**5. Move the light.** Select **Key light** and drag its **Position**. The light stays aimed at
+the middle of the composition, and the shadow turns with it. Under **Light options**, a larger
+**Shadow diffusion** softens the shadow's edge.
+
+**6. Change a material.** Select the model. In [Effect controls](/panels/effect-controls/),
+**Materials** holds a group for each material in the file. On one of their heading menus,
+choose **Presets ▸ Gold**. The preset turns **Textures** off, so the material's picture goes.
+**Roughness** sets how sharp its highlights are, and **Reset** on the same menu puts the
+file's values back.
+
+**7. Open a texture.** On another material, one with a picture, click **Edit** beside **Base
+colour layer**. In a file with one material, choose **Reset** on it first. A composition opens
+with the file's picture at the bottom and, over it, the lines of the model's faces.
+
+**8. Put a word on it.** Choose **Layer ▸ New ▸ Text** and type a word. With the **Selection**
+tool, drag it inside the lines of one face.
+
+<Shot file="3d-model-texture.webp" caption="The texture's composition: the file's picture, the lines of the model's faces and a word placed inside one." />
+
+**9. Go back to the scene.** Click the first composition's tab at the top of the Timeline. The
+word is on the model. If its face is turned away from you, go back and drag the word to
+another. The lines are a [guide layer](/use/layers/#guide-layers) and do not show.
+
+**10. Turn the model.** Move the playhead to the start and turn on the stopwatch on the
+model's **Rotation y**. Move it to the end and set **Rotation y** to 360. Press `Space` to
+play.
+
+<Shot file="3d-model-finished.webp" caption="The model part of the way round, with one material on Gold and the word on another." />
+
+## Related
+
+- [3D models](/use/importing/#3d-models)
+- [Light layers](/use/layers/#light-layers)
+- [Cameras and 3D](/use/camera/)
+- [Moving a camera through layers](/tutorials/camera-move/)

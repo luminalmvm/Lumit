@@ -55,7 +55,7 @@ fn rows(p: &Place) -> [[f32; 4]; 3] {
     })
 }
 
-fn mat_rows(m: &Mat4) -> [[f32; 4]; 3] {
+pub(super) fn mat_rows(m: &Mat4) -> [[f32; 4]; 3] {
     let r = m.transpose().to_cols_array_2d();
     [r[0], r[1], r[2]]
 }

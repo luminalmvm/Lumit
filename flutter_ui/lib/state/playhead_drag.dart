@@ -1,17 +1,18 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../src/rust/api/audio.dart' show audioEndScrub, setPlayheadDragged;
 import '../src/rust/api/composition.dart';
 import 'ui_state.dart';
 
-bool _held = false;
+final playheadHeld = ValueNotifier<bool>(false);
 
 void playheadDragged(bool on) {
-  if (on == _held) return;
-  _held = on;
+  if (on == playheadHeld.value) return;
   try {
     setPlayheadDragged(held: on);
   } catch (_) {}
+  playheadHeld.value = on;
 }
 
 class PlayheadScrub {

@@ -1128,7 +1128,7 @@ fn comp_walk(
             let lumit_core::model::LayerKind::Precomp { comp: nested_id } = &src.kind else {
                 return clip_source_draw(src, mode);
             };
-            if visited_path.contains(nested_id) {
+            if lumit_core::nesting::stops(&visited_path, nested_id) {
                 return None;
             }
             let nested = doc.comp(*nested_id)?;
@@ -2576,6 +2576,7 @@ fn comp_walk(
             flow_below: Vec::new(),
             before: None,
             in_scene: None,
+            reads: Default::default(),
         });
     };
     // The open unit while the walk is inside a live span: the span's start
@@ -2658,7 +2659,7 @@ fn comp_walk(
         // This layer's effects (docs/08 §3.25): a Posterize time scoped to *this
         // layer* holds this layer's OWN effect stack on the coarse grid — its
         // effects sample the held time while the transform and source below stay
-        // live. Fed to resolve_stack_temporal as the *sample* time, so a
+        // live. Fed to resolve_stack_temporal_named as the *sample* time, so a
         // sample_temporally == false effect still holds at the true playhead
         // (§5); equal to `lt` when the stack has no this-layer Posterize.
         let effect_lt = lumit_core::fx::temporal::effect_time_on(layer, lt);
@@ -2901,6 +2902,7 @@ fn comp_walk(
                         shadow_sides,
                         ..shading::shading_material(comp, layer, t_comp, &context)
                     },
+                    reads: Default::default(),
                     in_scene: crate::realise::scene::carried(
                         doc,
                         comp,
@@ -3008,7 +3010,7 @@ fn comp_walk(
                         lumit_core::template::placed::for_clip(doc, comp, layer, clip, lt, t_comp);
                     let doc = placed.as_ref().unwrap_or(doc);
                     let nested = lumit_core::multicam::nested_for(doc, clip)
-                        .filter(|_| !visited.contains(&nested_id))?;
+                        .filter(|_| !lumit_core::nesting::stops(visited, &nested_id))?;
                     let forced = match then {
                         Some((_, Some(mb))) => {
                             Some(lumit_core::fx::temporal::motion_blur_forced(&nested, mb))
@@ -3199,7 +3201,7 @@ fn comp_walk(
             // Guarded so a Precomp acting as an adjustment falls
             // through to the adjustment arm below rather than drawing its comp.
             LayerKind::Precomp { comp: nested_id } if !adjusts => {
-                if visited.contains(nested_id) {
+                if lumit_core::nesting::stops(visited, nested_id) {
                     continue; // cycle guard
                 }
                 let lt = shown_lt;
@@ -3766,6 +3768,7 @@ fn comp_walk(
                         )
                     },
                     in_scene: None,
+                    reads: Default::default(),
                 }));
                 continue;
             }
@@ -4087,6 +4090,7 @@ fn comp_walk(
             accumulation_below,
             flow_below,
             before,
+            reads: Default::default(),
             in_scene: crate::realise::scene::carried(
                 doc,
                 comp,
@@ -4123,6 +4127,9 @@ fn comp_walk(
         crate::haze::add(&mut draws, doc, comp, t_comp, pixels_by_layer);
         crate::environment::add(&mut draws, doc, comp, t_comp, pixels_by_layer);
         blending::stamp(&mut draws, comp);
+    }
+    if let Some(known) = crate::same_read::known(doc) {
+        known.stamp(&mut draws, comp.id);
     }
     draws
 }
@@ -4355,6 +4362,7 @@ pub(crate) fn read_draw(
         flow_below: Vec::new(),
         before: None,
         in_scene: None,
+        reads: Default::default(),
     }
 }
 

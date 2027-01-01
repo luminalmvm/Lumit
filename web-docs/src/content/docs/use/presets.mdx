@@ -7,7 +7,9 @@ sidebar:
 
 import Shot from "../../../components/Shot.astro";
 
-Open **Window ▸ Panels ▸ Presets**. Click a preset to select it in the library.
+The **Presets** panel lists them by [type](/panels/effects-presets/#in-presets). In the
+**Compositing** workspace, click **Presets** in the stack at the right. In a workspace
+without it, choose **Window ▸ Panels ▸ Presets**. Click a preset to select it in the library.
 Right-click its picture or name for its menu. Arrow keys move the selection.
 Use **F2** to rename one of your presets.
 
@@ -18,6 +20,8 @@ in both thumbnail and list view.
 
 Double-click or press **Enter** to apply a preset to the selection, or
 drag it to its destination. You can also find presets in the command palette.
+
+<Shot file="presets-panel-preview.webp" caption="The Presets panel in Thumbnail view: My presets in their groups, then the presets that come with Lumit, with one playing under the pointer." />
 
 ## Preview a preset
 
@@ -49,7 +53,10 @@ Each plays up to five seconds. Click Stop to end the audition early.
 inside it, under **3D models**. Nothing is copied, and the files stay where they are. Add as
 many folders as you like. Each lists up to 5,000 models, eight folders deep. Hidden folders,
 links to other folders, VDB volumes and models that only [Blender](/use/importing/#3d-models)
-opens are left out. A new file is listed the next time the panel opens.
+opens are left out. A new file is listed the next time the panel opens, or at once with
+**Refresh** on the **3D models** heading.
+
+<Shot file="presets-models.webp" caption="3D models in Thumbnail view, with the crate turning under the pointer." />
 
 In **Thumbnail view**, hover a model to turn it, and move sideways to turn it yourself. The
 first time a model is on screen, and the first time it turns, Lumit reads the file and keeps
@@ -82,13 +89,50 @@ Choose **Generators** to find it again. Search also matches exposed controls and
 | A node graph canvas | A nested Node graph box for a graph, or a Read box for a layer composition |
 | A picture clip, layer or Effect controls | A graph with a picture Input becomes a Node graph effect |
 
-Double-click to place at the playhead. NLE creates a clip. In a layer composition on Edit,
-Lumit places a layer. With a node graph open or no composition selected, it opens the generator.
+Double-click to place at the playhead. NLE creates a clip, and Compositing places a layer.
+With a node graph open or no composition selected, it opens the generator.
 Use **Apply as effect** on a graph's menu to process a single selected picture.
 
 The project keeps its own copy. Placing the same version again reuses that copy.
 Saving a newer version leaves existing projects alone until you choose
 [Update](/use/graphics-templates/#the-library).
+
+## Text and captions
+
+Choose **Text & captions** to browse styles for titles and captions.
+Your saved styles appear under **My presets**, above the **Built-in** styles.
+Use folders to organise your own styles.
+
+Enter up to 120 characters in **Preview text** to try your own words in
+thumbnails, enlarged previews and **Create captions**. Lumit remembers
+the phrase on this device.
+Clear the field or click **Reset** to restore the sample. This leaves your
+presets and timeline text untouched.
+
+<Shot file="use-captions-saved-style.webp" caption="Saved and built-in styles preview the same words in Text & captions." />
+
+Double-click a style to apply it to the selected title or captions, or drag
+it onto one clip. Apply it to a caption layer to change its defaults.
+[Individual overrides](/use/captions/#styles) stay in place.
+
+Select a title, caption or caption track and use **+** to save a style.
+All three parts start selected. Keep any combination.
+
+| Part | What it saves |
+| --- | --- |
+| **Appearance** | Font, emoji style, fill, outline, background, paragraph formatting and [Words per caption](/use/captions/#styles). |
+| **Animators** | The text animator stack. |
+| **Transform** | Anchor point, Position, Scale, Rotation, Opacity, built-in Crop, their keyframes and the paragraph box dimensions. |
+
+Clear **Transform** to leave existing titles where they are.
+When included, placement adapts to the destination composition size. Transform
+keys keep their timing relative to the start of the layer or clip.
+Applying a style keeps the words and their timings. Changing or
+deleting a saved preset leaves previously styled clips alone.
+
+For an editable title with its original text, select the title clip and
+choose **+ ▸ Save title as generator…**. Find it under **Generators**.
+For animators alone, use the animator menu and look under **Animation**.
 
 ## Save Transform
 
@@ -107,7 +151,7 @@ the same number of channels to reuse it there. Use [Easing](/panels/easing/) for
 | To reuse | Where to start |
 | --- | --- |
 | Effects, colour and audio | Right-click the heading in Effect controls to save the clip or layer stack. Right-click an effect to save it alone. Grading looks appear under Colour. |
-| Text | Right-click the heading in Effect controls or use **+** to save a text style. Save animators from their menu. Apply them to a title or a caption to keep its words. |
+| Text & captions | Right-click a title, caption or caption track header to save its style. Saved styles are also available in [Create captions](/use/captions/#styles). |
 | Expressions | The built-in examples from Expressions are here too. Right-click a property in Effect Controls or the timeline and choose **Save expression…**. You can also select the property and use **+ → Save expression…** in Presets. For new code, enter a name and click **Save** in Expressions. Drag a saved expression onto a property or select properties and double-click. |
 | Nodes | Save a selection as a group in Nodes. Drag it to a matching graph canvas to place a fresh copy. |
 | Transitions | Right-click the transition strip and choose **Save transition…**. Drag it to the start or end of a clip, or to the cut between shots. Double-click to use the edge closest to the playhead on a selected clip. |
@@ -166,7 +210,7 @@ drivers. An effect on a layer group's header has no **Save preset…**.
 
 **Save as preset…** and **Save all as preset…** on a text animator's **More** menu save a
 different kind of preset. It is kept in a folder of its own and listed under **My presets**
-in **Add animator** and in the Presets panel under Text. See [Text](/use/text/#animators).
+in **Add animator** and in the Presets panel under **Animation**. See [Text](/use/text/#animators).
 
 ## Apply a preset
 
@@ -193,11 +237,13 @@ A preset that carries transform keys or animators wears a key mark in the panel.
 
 ## Presets that come with Lumit
 
-They are in groups of their own under **Saved presets**. **Film**, **Lens** and
-**Particles** are covered on the pages of [Film](/effects/stylise/film/), the lens effects
-and [Particulate](/effects/generate/particulate/).
+They are listed under their type, below **My presets**. A search for *film*, *lens*,
+*looks*, *stylise* or *particles* finds each set. The presets of
+[Film](/effects/stylise/film/), the [Lens stack](/use/lens/) and the presets of
+[Particulate](/effects/generate/particulate/) are under **Effects**, and are covered on
+those pages.
 
-**Looks** holds colour grades, which are also in the [Grade panel](/panels/grade/#look):
+Six colour grades are under **Colour**, and in the [Grade panel](/panels/grade/#look):
 
 | Preset | What it does |
 | --- | --- |
@@ -208,7 +254,7 @@ and [Particulate](/effects/generate/particulate/).
 | **Solarised** | A black and white picture with its bright parts turned negative. |
 | **X-ray** | A pale blue negative. |
 
-**Stylise** holds stacks of effects:
+Three stacks of effects are under **Effects**:
 
 | Preset | What it does |
 | --- | --- |
@@ -236,5 +282,5 @@ Files saved outside the default preset library folder don't appear in the Preset
 ## Related
 
 - [Effects](/use/effects/)
-- [Presets](/panels/effects-presets/)
+- [Effects and Presets panels](/panels/effects-presets/)
 - [Layers](/use/layers/)

@@ -82,7 +82,7 @@ fn captions_from_a_transcript_edit_and_write_out() {
         fillers: false,
     };
     let layer = comp
-        .create_captions(source, options, look)
+        .create_captions(source, options, look, None)
         .expect("captions made");
     let made = texts(&layer);
     assert_eq!(made, ["Hello there.", "How are you?"]);
@@ -221,6 +221,7 @@ fn captioned(language: &str, words: Vec<BridgeWord>) -> LayerReference {
             fillers: false,
         },
         look,
+        None,
     )
     .expect("captions made")
 }
@@ -342,6 +343,7 @@ fn captions_follow_a_clip_made_into_a_composition() {
                 fillers: false,
             },
             look.clone(),
+            None,
         )
         .expect("captions made")
     };
@@ -407,6 +409,7 @@ fn a_word_put_right_keeps_its_speaker_and_its_time() {
                 fillers: false,
             },
             layer.get_text().expect("read").expect("a text layer"),
+            None,
         )
         .expect("captions made");
     assert_eq!(texts(&layer), ["- Hi.\n- Oh helo you."]);
@@ -440,6 +443,7 @@ fn a_rebuild_keeps_imported_names_and_raised_captions() {
         file.to_string_lossy().into_owned(),
         "Captions".into(),
         made.get_text().expect("read").expect("a text layer"),
+        None,
     )
     .expect("imported");
     let _ = std::fs::remove_file(&file);
@@ -484,7 +488,7 @@ fn a_caption_after_a_files_last_goes_before_the_next_files() {
         fillers: false,
     };
     let layer = comp
-        .create_captions(row, options, look.get_text().unwrap().unwrap())
+        .create_captions(row, options, look.get_text().unwrap().unwrap(), None)
         .expect("captions made");
     assert_eq!(texts(&layer), ["one", "two"]);
     let index = layer.add_cue(BridgeRational { num: 2, den: 1 }, "added".into());

@@ -109,6 +109,11 @@ pub(super) fn input(
         Some(input),
     ))
 }
+
+pub(super) fn same_layout(one: &CompLayerPixels, other: &CompLayerPixels) -> bool {
+    (one.width, one.height, one.format) == (other.width, other.height, other.format)
+}
+
 pub(super) fn shutter_average(
     layer: &Layer,
     lp: &CompLayerPixels,
@@ -136,7 +141,7 @@ pub(super) fn shutter_average(
     for bits in offsets.iter().map(|off| off.to_bits()) {
         let moment = match lp.shutter.iter().find(|(o, _)| o.to_bits() == bits) {
             Some((_, None)) => continue,
-            Some((_, Some(m))) if m.format == lp.format => m
+            Some((_, Some(m))) if same_layout(m, lp) => m
                 .source
                 .host()
                 .filter(|v| v.len() == n)
@@ -216,7 +221,7 @@ fn wide_average(
                 .find(|(o, _)| o.to_bits() == off.to_bits())
             {
                 Some((_, None)) => None,
-                Some((_, Some(m))) if m.format == format => Some((
+                Some((_, Some(m))) if same_layout(m, lp) => Some((
                     m.source
                         .host()
                         .filter(|v| v.len() == rgba.len())

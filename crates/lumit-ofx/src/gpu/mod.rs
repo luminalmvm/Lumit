@@ -437,12 +437,6 @@ pub(crate) struct DeviceImages {
     complete: std::cell::Cell<bool>,
 }
 
-/// A GPU fault as the render's error, which the broker answers with a CPU
-/// render of the same frame.
-fn gpu_error(why: String) -> RenderError {
-    RenderError::Gpu(why)
-}
-
 impl DeviceImages {
     /// Put every image on the instance onto the card, and its device address
     /// where the plugin will read its data pointer.
@@ -450,8 +444,8 @@ impl DeviceImages {
         let device = CARD
             .get()
             .and_then(|card| card.device(render.api))
-            .ok_or_else(|| gpu_error("the graphics card is not open".to_owned()))?;
-        device.prepare().map_err(gpu_error)?;
+            .ok_or_else(|| RenderError::Gpu("the graphics card is not open".to_owned()))?;
+        device.prepare().map_err(RenderError::Gpu)?;
         // Off the instance for the copies, so no host lock is held across the
         // driver, and back on whatever happened.
         let (mut images, mut images_at) = take_all_images(handle)?;
@@ -476,7 +470,7 @@ impl DeviceImages {
             }
         }
         set_images(handle, images, images_at)?;
-        uploaded.map_err(gpu_error)?;
+        uploaded.map_err(RenderError::Gpu)?;
         Ok(frames)
     }
 
@@ -498,7 +492,7 @@ impl DeviceImages {
     }
 
     pub(crate) fn download(&self, handle: Handle) -> Result<(), RenderError> {
-        self.device.finish().map_err(gpu_error)?;
+        self.device.finish().map_err(RenderError::Gpu)?;
         let (mut images, mut images_at) = take_all_images(handle)?;
         let read = match (self.output, images.get_mut(OUTPUT_CLIP)) {
             (Some(_), Some(output)) if output.external.is_some() => Ok(()),
@@ -510,7 +504,7 @@ impl DeviceImages {
         }
         set_images(handle, images, images_at)?;
         self.complete.set(read.is_ok());
-        read.map_err(gpu_error)
+        read.map_err(RenderError::Gpu)
     }
 }
 

@@ -129,6 +129,12 @@ impl PropertySet {
         );
     }
 
+    pub(crate) fn seed_string(&mut self, key: &str, text: &str) {
+        if let Ok(value) = PropValue::string(text) {
+            self.seed(key, value);
+        }
+    }
+
     /// Replace a property's whole value, leaving any default alone.
     pub fn set(&mut self, key: &str, value: PropValue) {
         match self.props.get_mut(key) {

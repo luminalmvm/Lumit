@@ -9,6 +9,7 @@ import 'package:lumit_flutter/src/rust/api/audio.dart'
     show audioMeters;
 import 'package:lumit_flutter/src/rust/api/effect.dart' show pluginMessages;
 import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/src/rust/api/export/files.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/plugin_questions.dart';
 import 'package:lumit_flutter/src/rust/api/remote.dart';
@@ -23,7 +24,7 @@ import '../state/settings.dart' show ScriptEvent;
 import '../widgets/controls.dart';
 import '../widgets/notice_stack.dart';
 import 'export_queue_frb.dart' show exportTimeLeft;
-import 'export_queue_rows.dart' show exportHaltedWhy;
+import 'export_queue_rows.dart' show exportErrorWords, exportHaltedWhy;
 import 'portfolio_window.dart' show showPortfolio;
 import 'question_window.dart';
 import 'share_dialog_frb.dart';
@@ -220,9 +221,11 @@ class _ActivityHostState extends State<ActivityHost> {
         for (final item in exportQueueList())
           if (item.stopped != null && item.state == state) item,
       ]..sort((a, b) => a.facts.ended.compareTo(b.facts.ended));
-      return halted.isEmpty ? error : exportHaltedWhy(halted.last);
+      return halted.isEmpty
+          ? exportErrorWords(error)
+          : exportHaltedWhy(halted.last);
     } catch (_) {
-      return error;
+      return exportErrorWords(error);
     }
   }
 
@@ -276,7 +279,9 @@ class _ActivityHostState extends State<ActivityHost> {
           codec: item.codec,
           height: item.height,
           fps: item.fps,
-          error: failed is BridgeExportQueueState_Failed ? failed.error : null);
+          failure: failed is BridgeExportQueueState_Failed
+              ? exportFailureCause(error: failed.error)
+              : null);
       if (script &&
           item.state is BridgeExportQueueState_Done &&
           !item.byScript &&

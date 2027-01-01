@@ -14,7 +14,8 @@
       "api": 1,
       "shader": "contours.wgsl",
       "passes": [{ "name": "across" }, { "name": "down" }, { "name": "shade" }],
-      "input": { "label": "Source", "kind": "image" }
+      "input": { "label": "Source", "kind": "image" },
+      "same_read": true
     },
     {
       "id": "hatch",
@@ -24,7 +25,8 @@
       "api": 1,
       "shader": "hatch.wgsl",
       "passes": [{ "name": "fall" }, { "name": "across" }, { "name": "down" }, { "name": "shade" }],
-      "input": { "label": "Map", "kind": "image" }
+      "input": { "label": "Map", "kind": "image" },
+      "same_read": true
     }
   ]
 }

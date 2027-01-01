@@ -29,11 +29,17 @@ impl Compositor {
         format: wgpu::TextureFormat,
         cut: Option<wgpu::CompareFunction>,
     ) -> std::sync::Arc<PipelineSet> {
-        let key = (samples, format, cut);
+        let same = crate::same_read::asked();
+        let key = (samples, format, cut, same);
         let build = || {
             std::sync::Arc::new(Self::build_set(
                 &ctx.device,
-                &self.shader,
+                if same {
+                    self.same_read_shader
+                        .get_or_init(|| Self::layer_shader(ctx))
+                } else {
+                    &self.shader
+                },
                 &self.pipeline_layout,
                 samples,
                 format,
@@ -72,6 +78,8 @@ impl Compositor {
                 return false;
             }
             if ctx.sample_count(samples) == samples {
+                self.pipelines(ctx, samples, None);
+                let _asked = crate::same_read::ask(true);
                 self.pipelines(ctx, samples, None);
             }
             if ctx.cut_sample_count(ctx.sample_count(samples)).max(1) == samples {

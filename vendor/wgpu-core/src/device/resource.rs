@@ -399,14 +399,7 @@ impl Device {
                     .last_successful_submission_index
                     .load(Ordering::Acquire);
 
-                if submission_index > last_successful_submission_index {
-                    return Err(WaitIdleError::WrongSubmissionIndex(
-                        submission_index,
-                        last_successful_submission_index,
-                    ));
-                }
-
-                submission_index
+                submission_index.min(last_successful_submission_index)
             }
             wgt::Maintain::Wait => self
                 .last_successful_submission_index
@@ -441,12 +434,9 @@ impl Device {
         // our caller. This will complete the steps for both destroy and for
         // "lose the device".
         let mut device_lost_invocations = SmallVec::new();
-        let mut should_release_gpu_resource = false;
         if !self.is_valid() && queue_empty {
-            // We can release gpu resources associated with this device (but not
-            // while holding the life_tracker lock).
-            should_release_gpu_resource = true;
-
+            // Its buffers and textures go as their handles are dropped. The
+            // window may still be drawing one, and a thread reading another.
             // If we have a DeviceLostClosure, build an invocation with the
             // reason DeviceLostReason::Destroyed and no message.
             if let Some(device_lost_closure) = self.device_lost_closure.lock().take() {
@@ -458,13 +448,8 @@ impl Device {
             }
         }
 
-        // Don't hold the locks while calling release_gpu_resources.
         drop(fence);
         drop(snatch_guard);
-
-        if should_release_gpu_resource {
-            self.release_gpu_resources();
-        }
 
         let closures = UserClosures {
             mappings: mapping_closures,
@@ -3735,29 +3720,6 @@ impl Device {
         // since that will prevent any new work from being added to the queues.
         // Future calls to poll_devices will continue to check the work queues
         // until they are cleared, and then drop the device.
-    }
-
-    pub(crate) fn release_gpu_resources(&self) {
-        // This is called when the device is lost, which makes every associated
-        // resource invalid and unusable. This is an opportunity to release all of
-        // the underlying gpu resources, even though the objects remain visible to
-        // the user agent. We purge this memory naturally when resources have been
-        // moved into the appropriate buckets, so this function just needs to
-        // initiate movement into those buckets, and it can do that by calling
-        // "destroy" on all the resources we know about.
-
-        // During these iterations, we discard all errors. We don't care!
-        let trackers = self.trackers.lock();
-        for buffer in trackers.buffers.used_resources() {
-            if let Some(buffer) = Weak::upgrade(buffer) {
-                let _ = buffer.destroy();
-            }
-        }
-        for texture in trackers.textures.used_resources() {
-            if let Some(texture) = Weak::upgrade(texture) {
-                let _ = texture.destroy();
-            }
-        }
     }
 
     pub(crate) fn new_usage_scope(&self) -> UsageScope<'_> {

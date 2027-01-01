@@ -311,6 +311,7 @@ const IN_USE_SECS: u64 = 10 * 60;
 ///
 /// ponytail: the delete runs on the caller's thread, a few seconds for a big
 /// folder. Move it to a thread of its own if opening a project feels it.
+#[allow(clippy::disallowed_methods)]
 pub fn make_room_beside(root: &Path, own_bytes: u64, cap_bytes: u64) -> u64 {
     let Some(entries) = root.parent().and_then(|p| fs::read_dir(p).ok()) else {
         return 0;

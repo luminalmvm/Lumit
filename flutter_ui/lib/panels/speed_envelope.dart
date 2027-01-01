@@ -106,6 +106,11 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   /// A right-button press, which opens a point's menu and is no part of a
   /// click or a drag.
   final _escape = DragEscape();
+  @override
+  void setState(VoidCallback fn) {
+    if (mounted) super.setState(fn);
+  }
+
   void _abandon() => setState(() {
     _preview.cancel();
     _drag = null;

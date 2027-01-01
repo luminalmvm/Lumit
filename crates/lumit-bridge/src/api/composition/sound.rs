@@ -1,4 +1,5 @@
 use super::*;
+use lumit_core::edits::layers::{duck_behind, let_go, link_only};
 
 impl CompositionReference {
     /// This comp's **master fader**, in dB (docs/09 §3.1). 0 is unity;
@@ -292,6 +293,11 @@ impl CompositionReference {
             mix_layers.push(row_layer);
         }
 
+        let gone = rows.iter().map(|row| row.id).collect();
+        for row in &mut mix_layers {
+            link_only(row, &gone);
+        }
+
         // The comp's markers go in with the rows, as a precompose's do: a
         // packed section that loses its cues has lost the map to itself.
         let mix = new_comp(
@@ -329,6 +335,7 @@ impl CompositionReference {
             });
         }
         ops.push(Op::SetFolderChildren { folder, children });
+        ops.extend(let_go(&comp, &gone));
         for row in &rows {
             ops.push(Op::RemoveLayer {
                 comp: self.id,
@@ -355,6 +362,7 @@ impl CompositionReference {
             index,
             layer: Box::new(layer),
         });
+        ops.extend(duck_behind(&comp, &gone, layer_id));
 
         let group = |begin: bool| -> Result<(), BridgeError> {
             let proj = self.project()?;

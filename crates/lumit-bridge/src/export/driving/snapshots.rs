@@ -1,4 +1,28 @@
 use super::*;
+use crate::api::composition::{ranges::clock_of, BridgeCompClock};
+
+fn carried(spec: &mut BridgeExportSpec, was: BridgeCompClock, now: BridgeCompClock) {
+    let back = now.trimmed - was.trimmed;
+    if back == 0 && now.frames >= was.frames {
+        return;
+    }
+    let own = spec.also.iter_mut().filter_map(|also| also.spec.as_mut());
+    let mut ranges: Vec<_> = own
+        .map(|spec| (&mut spec.range_start_frame, &mut spec.range_end_frame))
+        .collect();
+    ranges.push((&mut spec.range_start_frame, &mut spec.range_end_frame));
+    for (start, end) in ranges {
+        if *start >= 0 && *end > *start {
+            let most = if *end <= was.frames {
+                now.frames.max(1)
+            } else {
+                i64::MAX
+            };
+            *start = (*start - back).clamp(0, most - 1);
+            *end = (*end - back).clamp(*start + 1, most);
+        }
+    }
+}
 
 pub(crate) fn has_edits(
     id: u32,
@@ -34,11 +58,16 @@ pub(crate) fn update_snapshot(
     {
         return false;
     }
+    let mut spec = item.spec.clone();
+    if let Some(was) = previous.comp(comp).map(clock_of) {
+        carried(&mut spec, was, clock_of(source));
+    }
     match item.state {
         ItemState::Waiting if !restart => {}
         #[cfg(not(target_arch = "wasm32"))]
         ItemState::Running
-            if guard.current == Some(id)
+            if spec == item.spec
+                && guard.current == Some(id)
                 && item.paused
                 && super::super::export_format(&item.spec.codec)
                     .is_ok_and(|format| format.resumable()) =>
@@ -64,6 +93,7 @@ pub(crate) fn update_snapshot(
     if !matches!(&item.source, Source::Document(was) if std::sync::Arc::ptr_eq(was, &doc)) {
         item.tries.folders.clear();
     }
+    item.spec = spec;
     item.comp_name.clone_from(&source.name);
     item.source = Source::Document(doc);
     item.facts = facts::Facts::default();

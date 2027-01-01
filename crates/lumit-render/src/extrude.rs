@@ -320,6 +320,15 @@ fn text_colours(layer: &Layer, document: &lumit_core::model::TextDocument) -> [[
     [fill, if stroked { style.stroke.0 } else { fill }]
 }
 
+fn plastic() -> Material {
+    Material {
+        metallic: 0.0,
+        roughness: 0.5,
+        soft_turns: true,
+        ..Material::default()
+    }
+}
+
 /// `layer`'s faces, Front, Bevel, Side and Back, each its default material:
 /// the first colours it paints with at its start, so turning up the depth
 /// shows the user's own colour, lit, as a matte plastic. A 3D shape has one,
@@ -330,11 +339,8 @@ pub(crate) fn faces(layer: &Layer) -> Vec<Material> {
         return vec![Material {
             name: "Surface".to_owned(),
             base_colour: [0.8, 0.8, 0.8, 1.0],
-            metallic: 0.0,
-            roughness: 0.5,
             double_sided: shape == MeshShape::Plane,
-            soft_turns: true,
-            ..Material::default()
+            ..plastic()
         }];
     }
     let [fill, edge] = match &layer.kind {
@@ -347,10 +353,7 @@ pub(crate) fn faces(layer: &Layer) -> Vec<Material> {
         .map(|k| Material {
             name: lumit_core::extrude::FACES[k].to_owned(),
             base_colour: [tinted[k][0], tinted[k][1], tinted[k][2], 1.0],
-            metallic: 0.0,
-            roughness: 0.5,
-            soft_turns: true,
-            ..Material::default()
+            ..plastic()
         })
         .collect()
 }
@@ -600,10 +603,7 @@ fn scene_of(pieces: &[Piece], profile: &Profile, tinted: [bool; 4]) -> Arc<Model
             // White, as a vertex or a look gives each face its colour.
             materials: std::array::from_fn::<_, 4, _>(|k| Material {
                 name: lumit_core::extrude::FACES[k].to_owned(),
-                metallic: 0.0,
-                roughness: 0.5,
-                soft_turns: true,
-                ..Material::default()
+                ..plastic()
             })
             .to_vec(),
             bounds,
@@ -714,12 +714,7 @@ pub(crate) fn made(
             if !looks.iter().any(|l| l.index == index) {
                 looks.push(Look {
                     index,
-                    material: Material {
-                        metallic: 0.0,
-                        roughness: 0.5,
-                        soft_turns: true,
-                        ..Material::default()
-                    },
+                    material: plastic(),
                     pictures: Vec::new(),
                     textures: true,
                     projector: None,

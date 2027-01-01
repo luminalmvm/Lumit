@@ -32,6 +32,7 @@
 //! stroke — keep their own Opacity, because there it means how dark the shadow
 //! is and not how much of the style you take.
 
+use crate::fx::effects::drop_shadow::shadow_base;
 use crate::fx::{
     cpu, params::Params, registry::EffectDef, registry::EffectMetadata, schema::EffectSchema,
 };
@@ -126,21 +127,10 @@ impl DropShadowStyle {
         let theta = self.direction.to_radians();
         let (sin, cos) = theta.sin_cos();
         cpu::DropShadowParams {
-            colour: [
-                self.shadow_colour[0],
-                self.shadow_colour[1],
-                self.shadow_colour[2],
-            ],
-            opacity: (self.opacity / 100.0).clamp(0.0, 1.0),
             offset: [self.distance * sin, self.distance * -cos],
-            softness_px: self.softness.max(0.0),
-            shadow_only: false,
-            mix: (self.mix / 100.0).clamp(0.0, 1.0),
             spread_scale: cpu::spread_scale(self.spread),
             knockout: self.knockout,
-            invert: false,
-            inner: false,
-            twin: false,
+            ..shadow_base(self.shadow_colour, self.opacity, self.softness, self.mix)
         }
     }
 }
@@ -283,24 +273,12 @@ impl OuterGlow {
     #[must_use]
     pub fn packed(self) -> cpu::DropShadowParams {
         cpu::DropShadowParams {
-            colour: [
-                self.glow_colour[0],
-                self.glow_colour[1],
-                self.glow_colour[2],
-            ],
-            opacity: (self.opacity / 100.0).clamp(0.0, 1.0),
-            offset: [0.0, 0.0],
-            softness_px: self.softness.max(0.0),
-            shadow_only: false,
-            mix: (self.mix / 100.0).clamp(0.0, 1.0),
             spread_scale: cpu::spread_scale(self.spread),
             // A glow is not knocked out by its own layer: it is meant to be seen
             // through a semi-transparent one, which is half of what makes it
             // read as light rather than as a shadow with a colour.
             knockout: false,
-            invert: false,
-            inner: false,
-            twin: false,
+            ..shadow_base(self.glow_colour, self.opacity, self.softness, self.mix)
         }
     }
 }
@@ -601,21 +579,10 @@ impl InnerGlow {
     #[must_use]
     pub fn packed(self) -> cpu::DropShadowParams {
         cpu::DropShadowParams {
-            colour: [
-                self.glow_colour[0],
-                self.glow_colour[1],
-                self.glow_colour[2],
-            ],
-            opacity: (self.opacity / 100.0).clamp(0.0, 1.0),
-            offset: [0.0, 0.0],
-            softness_px: self.softness.max(0.0),
-            shadow_only: false,
-            mix: (self.mix / 100.0).clamp(0.0, 1.0),
             spread_scale: cpu::spread_scale(self.choke),
-            knockout: false,
             invert: self.source == 0,
             inner: true,
-            twin: false,
+            ..shadow_base(self.glow_colour, self.opacity, self.softness, self.mix)
         }
     }
 }
@@ -705,23 +672,13 @@ impl InnerShadow {
         let theta = self.direction.to_radians();
         let (sin, cos) = theta.sin_cos();
         cpu::DropShadowParams {
-            colour: [
-                self.shadow_colour[0],
-                self.shadow_colour[1],
-                self.shadow_colour[2],
-            ],
-            opacity: (self.opacity / 100.0).clamp(0.0, 1.0),
             offset: [self.distance * sin, self.distance * -cos],
-            softness_px: self.softness.max(0.0),
-            shadow_only: false,
-            mix: (self.mix / 100.0).clamp(0.0, 1.0),
             // Choke is Spread's twin on an interior style: the same remap of the
             // same ramp, pulling the softened edge back in rather than out.
             spread_scale: cpu::spread_scale(self.choke),
-            knockout: false,
             invert: true,
             inner: true,
-            twin: false,
+            ..shadow_base(self.shadow_colour, self.opacity, self.softness, self.mix)
         }
     }
 }

@@ -11,6 +11,7 @@ use lumit_render::export::{
     apply_render_overrides, frame_span, own_footage, sound_only, ExportSpec,
 };
 use lumit_render::headless::AudioJobsBuilder;
+use lumit_render::mix::jobs::AudioJob;
 use uuid::Uuid;
 
 use super::{taken, to_export_spec, with_format_extension};
@@ -150,7 +151,7 @@ impl Asked<'_> {
         if let Some(there) = in_the_way(&path, except) {
             let outs = writes.files(&path).into_iter().map(PathBuf::from);
             let outs: Vec<_> = outs.chain([there.clone()]).collect();
-            let jobs = sound.audio_jobs(doc, comp);
+            let jobs = jobs(sound, doc, comp);
             let outs = outs.iter().map(PathBuf::as_path);
             found.own = own_footage::refuse(doc, comp.id, &jobs, outs).is_err();
             found.there = there.file_name().map(|n| n.to_string_lossy().into_owned());
@@ -216,9 +217,14 @@ fn models(doc: &Document, comp: Uuid, spec: &ExportSpec) -> Vec<Uuid> {
     found
 }
 
+fn jobs(sound: &mut AudioJobsBuilder, doc: &Arc<Document>, comp: &Composition) -> Vec<AudioJob> {
+    let made = lumit_render::drawing_thread::within(|| sound.audio_jobs(doc, comp));
+    made.unwrap_or_default()
+}
+
 fn muted(doc: &Arc<Document>, comp: &Composition, sound: &mut AudioJobsBuilder) -> Vec<Uuid> {
     let layers = || comp.layers.iter().filter(|l| l.audio_only && !l.is_bus());
-    if layers().any(|l| l.switches.audible) || !sound.audio_jobs(doc, comp).is_empty() {
+    if layers().any(|l| l.switches.audible) || !jobs(sound, doc, comp).is_empty() {
         return Vec::new();
     }
     layers()

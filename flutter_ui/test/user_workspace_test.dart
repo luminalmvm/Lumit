@@ -33,6 +33,45 @@ Workspace _workspace(String name) {
 Workspace _reopened() => Workspace()..loadUserWorkspaces();
 
 void main() {
+  test('closing during a save keeps the final layout and another window’s edits',
+      () async {
+    final home = Directory.systemTemp.createTempSync('workspace-writing-');
+    Workspace.storeOverride = '${home.path}${Platform.pathSeparator}workspace.json';
+    addTearDown(() {
+      Workspace.storeOverride = null;
+      home.deleteSync(recursive: true);
+    });
+
+    final editor = Workspace.open();
+    final other = Workspace.open();
+    editor.applyWorkspacePreset(WorkspacePreset.edit);
+    await Future<void>.delayed(Duration.zero);
+    editor.applyWorkspacePreset(WorkspacePreset.audio);
+    editor.applyWorkspacePreset(WorkspacePreset.cut);
+    await editor.save();
+    other.paletteRecents.add('Undo');
+    await other.save();
+
+    final restored = Workspace()..load();
+    expect(restored.activePreset, WorkspacePreset.cut);
+    expect(restored.paletteRecents, contains('Undo'));
+  });
+
+  test('a layout is kept where its lock cannot be taken', () async {
+    final home = Directory.systemTemp.createTempSync('workspace-unlocked-');
+    Workspace.storeOverride = '${home.path}${Platform.pathSeparator}workspace.json';
+    addTearDown(() {
+      Workspace.storeOverride = null;
+      home.deleteSync(recursive: true);
+    });
+    Directory('${Workspace.storeOverride}.lock').createSync();
+
+    final editor = Workspace.open()..applyWorkspacePreset(WorkspacePreset.cut);
+    await editor.save();
+
+    expect((Workspace()..load()).activePreset, WorkspacePreset.cut);
+  });
+
   test('Cut retains reordered panels across page switches and reopening', () {
     final w = _workspace('cut-reopen')..applyWorkspacePreset(WorkspacePreset.cut);
     setPanelVisible(w.dock, Panel.captions, true);
@@ -100,7 +139,7 @@ void main() {
     test('a failed change of capitals keeps the saved workspace', () {
       final w = _workspace('user-workspace-rename');
       w.saveWorkspaceAs('Mine');
-      Directory('${Workspace.userWorkspaceFile('MINE').path}.next').createSync();
+      Directory('${Workspace.userWorkspaceFile('MINE').path}.$pid.next').createSync();
       expect(w.renameUserWorkspace('Mine', 'MINE'), 'Mine');
       expect(w.activeUserWorkspace, 'Mine');
       expect(_reopened().userWorkspaces.single.name, 'Mine');

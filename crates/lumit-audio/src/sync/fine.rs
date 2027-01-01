@@ -178,9 +178,7 @@ fn peak(g: &[f32]) -> Option<f64> {
         .copied()
         .enumerate()
         .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))?;
-    let mut sorted = mag.clone();
-    let at = sorted.len() / 2;
-    let median = *sorted.select_nth_unstable_by(at, f32::total_cmp).1;
+    let median = super::coarse::median(&mut mag.clone());
     if top <= 0.0 || top < PEAK_RATIO * median {
         return None;
     }

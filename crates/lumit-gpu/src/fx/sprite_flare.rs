@@ -15,6 +15,7 @@ use super::blur::BlurParams;
 use super::gaussian::{LINES, TILE};
 use super::lens_blur::{bind_layout, Slot};
 use super::lens_flare::detect::{DetectParams, DETECT_TILE, TILE_BYTES};
+use super::phys_draw::bind as entry;
 use super::{work_texture, work_texture_as, FxEngine};
 
 /// Floats in one instance, as `lumit_core::fx::flare::instances` packs it.
@@ -309,10 +310,6 @@ impl SpriteFlareFx {
 
 /// Built on first use: most projects never draw a Sprite flare.
 pub(super) type LazySpriteFlare = super::warm::Warm<SpriteFlareFx>;
-
-fn entry(binding: u32, resource: wgpu::BindingResource<'_>) -> wgpu::BindGroupEntry<'_> {
-    wgpu::BindGroupEntry { binding, resource }
-}
 
 impl FxEngine {
     /// The flare in `op` added to `src`, alpha untouched. With nothing to

@@ -30,6 +30,15 @@ pub(super) fn from_engine(
         .collect()
 }
 
+pub(super) fn bytes(out_path: &str, also: &[BridgeExportAlso]) -> u64 {
+    paths(out_path, also)
+        .into_iter()
+        .map(|(path, _)| path)
+        .chain(std::iter::once(out_path.to_owned()))
+        .map(|path| std::fs::metadata(path).map_or(0, |m| m.len()))
+        .sum()
+}
+
 /// Where each extra file of an export to `out_path` is written, with its
 /// format key. A key this build cannot write has no file.
 pub(crate) fn paths(out_path: &str, also: &[BridgeExportAlso]) -> Vec<(String, String)> {

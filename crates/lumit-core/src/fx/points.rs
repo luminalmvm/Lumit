@@ -32,7 +32,7 @@
 //!    it since. All four — gravity, wind through drag, drag, turbulence as a
 //!    displacement — were chosen *because* they can be integrated on paper;
 //!    that is the selection criterion, not a styling choice.
-//! 3. **The reference draw** ([`draw_discs`]). The CPU oracle for the picture:
+//! 3. **The reference draw** ([`raster::draw_stream`]). The CPU oracle for the picture:
 //!    a feathered disc stamped per particle, which is the shape the GPU's
 //!    instanced quad has to agree with (docs/08 §1.6).
 //!
@@ -352,6 +352,17 @@ pub struct DrawStyle {
     /// run as a second pass: for a premultiplied `over`, scaling the source's
     /// coverage by the Mix **is** the dissolve, exactly.
     pub mix: f32,
+}
+
+impl DrawStyle {
+    pub(crate) fn disc(feather: f32, mix: f32) -> Self {
+        Self {
+            mode: RenderMode::Disc,
+            feather: (feather / 100.0).clamp(0.0, 1.0),
+            streak_seconds: 0.0,
+            mix: (mix / 100.0).clamp(0.0, 1.0),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

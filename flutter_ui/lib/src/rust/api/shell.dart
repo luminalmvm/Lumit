@@ -7,8 +7,8 @@ import '../api.dart';
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `journal_file`, `memory_takes`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `decoder`, `journal_file`, `memory_takes`, `restore_from`, `restore_left`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
 
 /// What this build can truthfully say about itself at load time.
 ///
@@ -64,14 +64,14 @@ void setLiveUpdate({required bool on_}) =>
 void setDecodeAtShownSize({required bool on_}) =>
     BridgeLib.instance.api.crateApiShellSetDecodeAtShownSize(on_: on_);
 
-/// Let footage be decoded by the graphics card's video unit, or keep it on the
-/// processor.
-///
-/// On is quicker. Off is the way out on a machine whose graphics driver
-/// misbehaves with it. It reaches footage opened from here on, so a project
-/// already open wants reopening. Held the way the drag setting above is.
-void setHardwareDecode({required bool on_}) =>
-    BridgeLib.instance.api.crateApiShellSetHardwareDecode(on_: on_);
+List<BridgeVideoDecoder> videoDecoderOptions() =>
+    BridgeLib.instance.api.crateApiShellVideoDecoderOptions();
+
+List<BridgeVideoDecoder> activeVideoDecoders() =>
+    BridgeLib.instance.api.crateApiShellActiveVideoDecoders();
+
+void setVideoDecoder({required BridgeVideoDecoder mode}) =>
+    BridgeLib.instance.api.crateApiShellSetVideoDecoder(mode: mode);
 
 /// The widest and tallest picture the renderer makes, in pixels. Held to what
 /// the graphics card takes.
@@ -125,9 +125,8 @@ void setDiscordStatus({required bool show_, String? project, String? comp}) =>
 /// change. The timer itself is the engine's, because the document is.
 ///
 /// Nothing is written for a project that has not moved since its last save or
-/// its own last autosave, and nothing is written for one that has never been
-/// saved: the copies live beside the project file, and the crash journal is
-/// what covers a project with no file yet.
+/// its own last autosave. One that has never been saved is copied beside its
+/// crash journal.
 void setAutosave({required int minutes, required int keep}) =>
     BridgeLib.instance.api
         .crateApiShellSetAutosave(minutes: minutes, keep: keep);
@@ -139,6 +138,12 @@ void setAutosave({required int minutes, required int keep}) =>
 /// function — the recovery dialogue runs before anything is loaded.
 List<BridgeAutosave> listAutosaves({required String project}) =>
     BridgeLib.instance.api.crateApiShellListAutosaves(project: project);
+
+Future<String?> neverSavedLeft() =>
+    BridgeLib.instance.api.crateApiShellNeverSavedLeft();
+
+Future<void> discardNeverSaved() =>
+    BridgeLib.instance.api.crateApiShellDiscardNeverSaved();
 
 /// Show a finished file in the desktop's own file manager.
 ///
@@ -230,4 +235,15 @@ class BridgeRecovery {
           found == other.found &&
           replayed == other.replayed &&
           cancelled == other.cancelled;
+}
+
+enum BridgeVideoDecoder {
+  automatic,
+  vulkan,
+  nvdec,
+  direct3D11,
+  vaapi,
+  videoToolbox,
+  software,
+  ;
 }

@@ -255,16 +255,9 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
 
     for stack in &root.anim_stacks {
         r.check()?;
-        let limit = memory_limit(r);
         let opts = BakeOpts {
-            temp_allocator: AllocatorOpts {
-                memory_limit: limit,
-                ..AllocatorOpts::default()
-            },
-            result_allocator: AllocatorOpts {
-                memory_limit: limit,
-                ..AllocatorOpts::default()
-            },
+            temp_allocator: allocator(r),
+            result_allocator: allocator(r),
             trim_start_time: true,
             ..BakeOpts::default()
         };
@@ -366,8 +359,11 @@ fn is_obj(r: &Reader) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("obj"))
 }
 
-fn memory_limit(r: &Reader) -> usize {
-    usize::try_from(r.budget.bytes_remaining()).unwrap_or(usize::MAX)
+fn allocator(r: &Reader) -> AllocatorOpts {
+    AllocatorOpts {
+        memory_limit: usize::try_from(r.budget.bytes_remaining()).unwrap_or(usize::MAX),
+        ..AllocatorOpts::default()
+    }
 }
 
 /// The file loaded by ufbx into glTF's space, Y up and in metres, held to the
@@ -408,16 +404,9 @@ fn load(r: &mut Reader, light: bool) -> Result<ufbx::SceneRoot, SceneError> {
             ProgressResult::Continue
         }
     };
-    let limit = memory_limit(r);
     let opts = LoadOpts {
-        temp_allocator: AllocatorOpts {
-            memory_limit: limit,
-            ..AllocatorOpts::default()
-        },
-        result_allocator: AllocatorOpts {
-            memory_limit: limit,
-            ..AllocatorOpts::default()
-        },
+        temp_allocator: allocator(r),
+        result_allocator: allocator(r),
         ignore_geometry: light,
         ignore_animation: light,
         target_axes: CoordinateAxes::right_handed_y_up(),
@@ -446,6 +435,8 @@ fn load(r: &mut Reader, light: bool) -> Result<ufbx::SceneRoot, SceneError> {
     })
 }
 
+const UNNAMED_GREY: f64 = 0.8;
+
 fn material(
     root: &ufbx::Scene,
     m: &ufbx::Material,
@@ -462,18 +453,37 @@ fn material(
     let tex = |map: &MaterialMap| texture_of(root, map, id);
     // A picture named with no colour (an OBJ's map_Kd with no Kd) shows as it
     // is, rather than multiplied down to black.
-    let base = match p.base_color.has_value || p.base_color.texture.is_none() {
-        true => p.base_color.value_vec4,
-        false => ufbx::Vec4 {
-            x: 1.0,
-            y: 1.0,
-            z: 1.0,
-            w: 1.0,
-        },
+    let even = |v: f64| ufbx::Vec4 {
+        x: v,
+        y: v,
+        z: v,
+        w: 1.0,
+    };
+    let base = match (p.base_color.has_value, p.base_color.texture.is_some()) {
+        (true, _) => p.base_color.value_vec4,
+        (false, true) => even(1.0),
+        (false, false) => even(UNNAMED_GREY),
     };
     let factor = real(&p.base_factor, 1.0);
     let opacity = real(&p.opacity, 1.0);
     let emit = p.emission_color.value_vec4;
+    let clear = real(&p.transmission_factor, 0.0);
+    let through = &p.transmission_color;
+    let plain = matches!(
+        m.shader_type,
+        ufbx::ShaderType::Unknown | ufbx::ShaderType::FbxLambert | ufbx::ShaderType::FbxPhong
+    );
+    let colour_says_how_clear =
+        plain && clear >= 1.0 && through.has_value && through.texture.is_none();
+    let clear = match colour_says_how_clear {
+        true => {
+            let c = through.value_vec4;
+            let solid = m.element.props.find_prop("Opacity");
+            let solid = solid.map_or(1.0, |p| p.value_vec4.x);
+            c.x.max(c.y).max(c.z).max(1.0 - solid).clamp(0.0, 1.0) as f32
+        }
+        false => clear,
+    };
     let defaults = Material::default();
     Material {
         name: m.element.name.to_string(),
@@ -503,7 +513,7 @@ fn material(
         double_sided: m.features.double_sided.enabled,
         soft_turns: false,
         unlit: m.features.unlit.enabled,
-        transmission: real(&p.transmission_factor, 0.0),
+        transmission: clear,
         ior: real(&p.specular_ior, defaults.ior),
         clearcoat: real(&p.coat_factor, 0.0),
         clearcoat_roughness: real(&p.coat_roughness, 0.0),

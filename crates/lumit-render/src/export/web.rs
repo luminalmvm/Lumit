@@ -215,9 +215,12 @@ impl WebExport {
         let quality = self.spec.render.quality;
         let src = self.span.drawn(self.started) as u64;
         let stand_ins = lumit_media::stand_ins();
+        lumit_media::aside(true);
         let coming = self
             .renderer
-            .start_preview(&self.doc, self.comp, src, quality)?;
+            .start_preview(&self.doc, self.comp, src, quality);
+        lumit_media::aside(false);
+        let coming = coming?;
         // A frame drawn while footage was still being decoded is never
         // written: it is drawn again once more has landed.
         if lumit_media::stand_ins() != stand_ins {

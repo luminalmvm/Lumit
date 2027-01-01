@@ -27,9 +27,12 @@ class TimelineMemory {
 
   void add(TimelinePool pool) => _pools.add(pool);
 
+  void remove(TimelinePool pool) => _pools.remove(pool);
+
+  int get available => limit - _pools.fold<int>(0, (sum, pool) => sum + pool.bytes);
+
   void trim() {
-    final limit = this.limit;
-    while (_pools.fold(0, (sum, pool) => sum + pool.bytes) > limit) {
+    while (available < 0) {
       final held = _pools.fold(0, (most, pool) => math.max(most, pool.bytes));
       final largest = _pools.firstWhere((pool) => pool.bytes == held);
       if (!largest.evict() && !_pools.any((pool) => pool.evict())) return;

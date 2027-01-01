@@ -103,6 +103,47 @@ fn a_composition_gives_each_colour_its_shown_elements_use_once() {
 }
 
 #[test]
+fn a_composition_gives_the_colours_of_two_hundred_nested_comps_and_no_more() {
+    use crate::edits::{base_layer, new_comp_ops, CompSettings};
+    use crate::model::{Document, LayerKind, LinearColour, ProjectItem, SolidDef};
+    use crate::ops::apply;
+    use uuid::Uuid;
+
+    let mut doc = Document::new();
+    let (first, ops) = new_comp_ops(&doc, CompSettings::default(), None);
+    for op in &ops {
+        apply(&mut doc, op).unwrap();
+    }
+    let blank = doc.comp(first).unwrap().clone();
+    let layer = |kind| base_layer("Layer".into(), kind, blank.duration.0, Default::default());
+    let mut next = None;
+    for level in (1..=201).rev() {
+        let mut comp = blank.clone();
+        comp.id = Uuid::now_v7();
+        if let Some(inner) = next.replace(comp.id) {
+            comp.layers.push(layer(LayerKind::Precomp { comp: inner }));
+        }
+        if level >= 200 {
+            let def = Uuid::now_v7();
+            let green = f32::from(level == 201);
+            doc.items.push(ProjectItem::Solid(SolidDef {
+                id: def,
+                name: "Solid".into(),
+                colour: LinearColour([1.0 - green, green, 0.0, 1.0]),
+                width: 8,
+                height: 8,
+                extra: serde_json::Map::new(),
+            }));
+            comp.layers.push(layer(LayerKind::Solid { def }));
+        }
+        doc.items.push(ProjectItem::Composition(comp.into()));
+    }
+    let found = super::of_composition(&doc, next.unwrap(), 0.0);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0][0] > found[0][1], "{found:?}");
+}
+
+#[test]
 fn linked_colours_follow_their_palette_and_let_go_when_edited_by_hand() {
     use super::links::{self, ColourLink};
     use super::Palette;

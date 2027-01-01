@@ -24,6 +24,8 @@ use lumit_core::pixels::Resample;
 use lumit_media::encode::{BitDepth, ImageFormat, VideoCodec};
 use std::path::{Path, PathBuf};
 
+mod older;
+
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NamedPreset {
     pub name: String,
@@ -318,7 +320,7 @@ impl PresetLibrary {
                 Vec::new()
             });
         for value in kept {
-            match serde_json::from_value(value.clone()) {
+            match older::read(value.clone()) {
                 Ok(preset) => library.user.push(preset),
                 Err(_) => library.unread.push(value),
             }
@@ -349,7 +351,7 @@ impl PresetLibrary {
         let text = self
             .user
             .iter()
-            .map(serde_json::to_value)
+            .map(older::write)
             .chain(self.unread.iter().cloned().map(Ok))
             .collect::<Result<Vec<_>, _>>()
             .and_then(|all| serde_json::to_string_pretty(&all))
@@ -450,6 +452,9 @@ impl PresetLibrary {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
+    use crate::export::captions::SubtitleFormat;
+    use crate::export::container::{Container, Sound};
+    use crate::export::outputs::AlsoWrite;
     use crate::export::{AlphaMode, Crop, WhenDone};
     use lumit_core::mixer::LoudnessTarget;
     use lumit_core::model::LinearColour;
@@ -506,6 +511,119 @@ mod tests {
         lib.save(&path).unwrap();
         assert!(read().contains(&newer));
         assert_eq!(PresetLibrary::load(&path).user_count(), 2);
+    }
+
+    fn newer_kinds() -> PresetLibrary {
+        let mut lib = PresetLibrary::default();
+        lib.put("Plain", a_spec()).unwrap();
+        for (name, format) in [
+            ("Still", ExportFormat::Still(ImageFormat::Png)),
+            ("Stems", ExportFormat::Stems(AudioFormat::Wav)),
+            ("Captions", ExportFormat::Captions(SubtitleFormat::Srt)),
+            ("Hap", ExportFormat::Video(VideoCodec::Hap)),
+            (
+                "Mkv",
+                ExportFormat::video(VideoCodec::H264, Container::Mkv, Sound::Aac).unwrap(),
+            ),
+        ] {
+            let spec = ExportSpec {
+                format,
+                bitrate: Bitrate::MaxSize { bytes: 9, aim: 8 },
+                audio_depth: AudioDepth::Float,
+                also: vec![AlsoWrite {
+                    format,
+                    suffix: "b".to_owned(),
+                    own: Some(ExportSpec::default()),
+                }],
+                ..a_spec()
+            };
+            lib.put(name, spec).unwrap();
+        }
+        lib
+    }
+
+    #[test]
+    fn presets_saved_before_older_versions_were_catered_for_keep_every_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("export-presets.json");
+        let lib = newer_kinds();
+        std::fs::write(&path, serde_json::to_string(&lib.user).unwrap()).unwrap();
+        assert_eq!(PresetLibrary::load(&path), lib);
+        lib.save(&path).unwrap();
+        assert_eq!(PresetLibrary::load(&path), lib);
+    }
+
+    #[test]
+    fn version_0_12_1_can_read_every_preset() {
+        #[derive(serde::Deserialize)]
+        struct Preset {
+            #[serde(rename = "name")]
+            _name: String,
+            spec: Spec,
+        }
+        #[derive(serde::Deserialize)]
+        struct Spec {
+            format: Format,
+            bitrate: Rate,
+            audio_depth: Depth,
+            also: Vec<Also>,
+            target: Option<(u32, u32)>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Also {
+            format: Format,
+            suffix: String,
+        }
+        #[derive(Debug, PartialEq, serde::Deserialize)]
+        enum Format {
+            Video(Codec),
+            Images(Image),
+            Audio(AudioFormat),
+        }
+        #[derive(Debug, PartialEq, serde::Deserialize)]
+        enum Codec {
+            H264,
+            ProRes422Hq,
+        }
+        #[derive(Debug, PartialEq, serde::Deserialize)]
+        enum Image {
+            Png,
+        }
+        #[derive(Debug, PartialEq, serde::Deserialize)]
+        enum Rate {
+            Auto,
+        }
+        #[derive(Debug, PartialEq, serde::Deserialize)]
+        enum Depth {
+            Sixteen,
+            TwentyFour,
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("export-presets.json");
+        newer_kinds().save(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let read: Vec<Preset> = serde_json::from_str(&text).unwrap();
+        let formats: Vec<_> = read.iter().map(|p| &p.spec.format).collect();
+        assert_eq!(
+            formats,
+            [
+                &Format::Images(Image::Png),
+                &Format::Images(Image::Png),
+                &Format::Audio(AudioFormat::Wav),
+                &Format::Video(Codec::H264),
+                &Format::Video(Codec::ProRes422Hq),
+                &Format::Video(Codec::H264),
+            ]
+        );
+        assert_eq!(read[0].spec.audio_depth, Depth::Sixteen);
+        for Preset { spec, .. } in &read[1..] {
+            assert_eq!(spec.target, a_spec().target);
+            assert_eq!(spec.bitrate, Rate::Auto);
+            assert_eq!(spec.audio_depth, Depth::TwentyFour);
+            assert_eq!(spec.also[0].format, spec.format);
+            assert_eq!(spec.also[0].suffix, "b");
+        }
     }
 
     fn comp(width: u32, height: u32, fps: u32) -> Composition {

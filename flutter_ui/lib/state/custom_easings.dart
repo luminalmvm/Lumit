@@ -22,6 +22,7 @@ import 'dart:io' hide Platform;
 import 'package:lumit_flutter/panels/easing_curve.dart';
 import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 
+import '../l10n/strings.dart';
 import 'workspace.dart';
 import 'package:lumit_flutter/state/platform.dart'
     if (dart.library.js_interop) 'package:lumit_flutter/state/platform_web.dart';
@@ -129,7 +130,7 @@ class CustomEasings {
       if (!f.existsSync()) return;
       _list = _parse(f.readAsStringSync());
     } catch (_) {
-      setAside(storeFile());
+      setAside(storeFile(), () => l10n.easingsReset);
     }
   }
 
@@ -179,7 +180,7 @@ class CustomEasings {
     return tried;
   }
 
-  static void exportTo(String path) => File(path).writeAsStringSync(_encode());
+  static void exportTo(String path) => writeWhole(File(path), _encode());
 
   /// The shapes in the file at [path] kept after the ones already here, a
   /// clashing name numbered. Returns how many came in, none for a file that

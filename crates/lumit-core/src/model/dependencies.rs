@@ -25,7 +25,7 @@ impl Reference {
     }
 }
 
-type Edge = (Uuid, Reference);
+pub(crate) type Edge = (Uuid, Reference);
 
 pub(crate) fn applied(inst: &EffectInstance) -> Option<Edge> {
     if inst.effect.match_name != NODE_GRAPH {

@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
+use std::sync::mpsc::TrySendError;
 use std::sync::{Arc, Weak};
 
 use lumit_share::bulk::{Footage, News, Wanted};
@@ -113,15 +114,11 @@ impl Footage for End {
         let Some(remote) = self.remote.upgrade() else {
             return;
         };
-        // Progress that finds no room is dropped: more is coming. The rest
-        // waits its turn, which is never long.
-        let event = Event::Told(self.job, news);
-        match &event {
-            Event::Told(_, News::Moving { .. }) => {
-                let _ = remote.events.try_send(event);
-            }
-            _ => {
-                let _ = remote.events.send(event);
+        // Progress that finds no room is dropped: more is coming.
+        let sent = remote.events.try_send(Event::Told(self.job, news));
+        if let Err(TrySendError::Full(Event::Told(job, news))) = sent {
+            if !matches!(news, News::Moving { .. }) {
+                remote.told(job, news);
             }
         }
     }
@@ -294,4 +291,49 @@ pub(super) fn holds(holding: &HashMap<Uuid, (PathBuf, u64)>) -> Vec<lumit_share:
             bytes: *bytes,
         })
         .collect()
+}
+
+#[cfg(all(test, feature = "media"))]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn news_is_taken_while_the_jobs_thread_is_busy_and_its_queue_is_full() {
+        let dir = tempfile::tempdir().unwrap();
+        let remote = Remote::start(dir.path().to_path_buf());
+        let id = Uuid::now_v7();
+        let job = job::Job {
+            job: id,
+            sent: true,
+            account: "another".into(),
+            ..Default::default()
+        };
+        remote.jobs.lock().unwrap().insert(id, job);
+        remote.asked.lock().unwrap().insert(id, Instant::now());
+
+        let busy = remote.account.lock().unwrap();
+        let fill = || {
+            let queued = || remote.events.try_send(Event::Heard(String::new())).ok();
+            std::iter::from_fn(queued).count()
+        };
+        while fill() > 0 {
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        let end = End {
+            remote: Arc::downgrade(&remote),
+            job: id,
+        };
+        let (done, told) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let wanted = Wanted::Export { job: id };
+            end.told(News::Refused { wanted });
+            let _ = done.send(());
+        });
+        let taken = told.recv_timeout(Duration::from_secs(5));
+        assert!(taken.is_ok(), "news waited for a thread that was busy");
+        assert!(!remote.asked.lock().unwrap().contains_key(&id));
+        remote.shut();
+        drop(busy);
+    }
 }

@@ -55,6 +55,7 @@ extension _AudioPluginSettings on _SettingsWindowState {
     try {
       ui.selectedComp?.audioPrepare();
     } catch (_) {}
+    ui.model.reread();
     app.notifyDocumentChanged();
   }
 

@@ -18,6 +18,7 @@ import 'package:lumit_flutter/panels/node_panel.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/widgets/controls.dart';
 import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
@@ -212,6 +213,13 @@ void main() {
           reason: 'and it is a row of its own, not the layer picker\'s empty '
               'entry');
 
+      final drivers = p.layer.getGraphDrivers();
+      drivers
+          .singleWhere((d) => d.id() == id)
+          .setValue(id: 'source', value: const BridgeEffectValue.choice(1));
+      p.layer.setGraph(drivers: drivers, wiring: p.layer.getGraph().wiring);
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(ValueKey<String>('fx-layer-$id-audio')));
       await tester.pumpAndSettle();
       final names = [for (final e in p.uiState.model.layers) e.info.name];
@@ -222,6 +230,54 @@ void main() {
       expect(find.textContaining(nulls.single.info.name), findsWidgets,
           reason: 'a layer that draws nothing may still be the one that sounds');
     });
+
+    for (final (where, panel, prefix) in [
+      ('its box', const GraphPanelFrb(), 'graph-row-driver:'),
+      ('the Node panel', const NodePanelFrb(), 'node-row-'),
+    ]) {
+      testWidgets('a menu another choice rules out says so on $where',
+          (tester) async {
+        final p = withBlur();
+        final made = p.layer.newDriver(name: 'beat_trigger');
+        final id = made.id();
+        p.layer.setGraph(
+            drivers: [made], wiring: p.layer.getGraph().wiring);
+        p.uiState.model.refresh();
+        p.uiState.graphNode.value = BridgeNodeRef.driver(id);
+        await mount(tester, p, panel, width: 1000);
+
+        Future<bool> opens(String param) async {
+          await tester.tap(
+              find.byKey(ValueKey<String>('fx-choice-$id-$param')),
+              warnIfMissed: false);
+          await tester.pumpAndSettle();
+          final open = lumitPopupOpen;
+          closeLumitPopups();
+          await tester.pumpAndSettle();
+          return open;
+        }
+
+        final band = find.byKey(ValueKey<String>('$prefix$id-band'));
+        String? why() => tester.widget<EffectParamRowFrb>(band).disabledReason;
+
+        expect(await opens('events'), isTrue);
+        expect(await opens('band'), isFalse,
+            reason: 'beat markers have no band to listen to');
+        expect(why(), l10n.tipGreyedUnlessIs('Events', ''));
+        expect(await drawnBright(tester, band), isFalse);
+
+        final drivers = p.layer.getGraphDrivers();
+        drivers.single
+            .setValue(id: 'events', value: const BridgeEffectValue.choice(1));
+        p.layer.setGraph(
+            drivers: drivers, wiring: p.layer.getGraph().wiring);
+        p.uiState.model.refresh();
+        await tester.pump();
+        expect(await drawnBright(tester, band), isTrue);
+        expect(await opens('band'), isTrue);
+        expect(why(), isNull);
+      });
+    }
 
     /// **A driver's number is dragged live** (WP4). The drag stages the value
     /// through the same `setGraph` the release makes, staged, so the graph's

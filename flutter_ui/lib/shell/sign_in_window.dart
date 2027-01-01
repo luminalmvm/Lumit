@@ -41,6 +41,7 @@ Future<bool> showSignIn(BuildContext context) async {
   final ui = context.read<LumitUiState>();
   final signedIn = await showLumitModal<bool>(
     context: context,
+    ofProject: false,
     id: 'sign-in',
     builder: (close) => _SignIn(account: ui.account, close: close),
   );

@@ -74,11 +74,7 @@ impl<'a> Landing<'a> {
             Option<&Arc<Transcript>>,
         ) -> Result<Option<Transcript>, BridgeError>,
     ) -> Result<(), BridgeError> {
-        let project = {
-            let projects = PROJECTS.read().map_err(|_| BridgeError::ReadFailed)?;
-            projects.get(&self.project).cloned()
-        }
-        .ok_or(BridgeError::InvalidProject)?;
+        let project = crate::api::state::lookup::project(self.project)?;
         let state = project.write().map_err(|_| BridgeError::WriteFailed)?;
         let live = state.store.snapshot();
         let item = self.plan.item;
