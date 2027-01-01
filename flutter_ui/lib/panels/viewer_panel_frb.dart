@@ -1095,39 +1095,35 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
             ? _snapshotWiped(ui, stage)
             : stage;
 
+    Widget stacked(Key? key, Widget picture) => CustomMultiChildLayout(
+          key: key,
+          delegate: ViewerStack(
+            above: above.length,
+            below: below.length,
+            gap: round ? t.tokens.tileGap : 0,
+            strip: math.max(viewerStripHeightFor(t), t.density.headerStrip),
+          ),
+          children: [
+            for (final (i, child) in [...above, picture, ...below].indexed)
+              LayoutId(id: i, child: child),
+          ],
+        );
+
     // Keyed either way: the picture with its strips, which is only here while
     // a composition is shown.
-    if (!round) {
-      return Column(
-        key: const ValueKey('viewer-comp-view'),
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [...above, Expanded(child: picture), ...below],
-      );
-    }
+    if (!round) return stacked(const ValueKey('viewer-comp-view'), picture);
     // The room shows between the pills and the picture, the same ground that
     // shows between panels; the pane draws no card of its own under Lantern.
-    final column = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final strip in above) ...[
-          strip,
-          SizedBox(height: t.tokens.tileGap)
-        ],
-        Expanded(
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(t.tokens.cardRadius),
-              boxShadow: wipe == null ? t.m.cardShadow : null,
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: picture,
-          ),
+    final column = stacked(
+      null,
+      Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(t.tokens.cardRadius),
+          boxShadow: wipe == null ? t.m.cardShadow : null,
         ),
-        for (final strip in below) ...[
-          SizedBox(height: t.tokens.tileGap),
-          strip
-        ],
-      ],
+        clipBehavior: Clip.antiAlias,
+        child: picture,
+      ),
     );
     if (wipe != null) {
       return KeyedSubtree(
