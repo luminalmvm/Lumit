@@ -12,12 +12,10 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
-import 'package:lumit_flutter/src/rust/api/layer/reactions.dart';
 import 'package:lumit_flutter/src/rust/api/layer/reactions/retimed.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
-import '../icons/lumit_icon.dart' as glyph;
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../shell/menu_animation_frb.dart' show addExpressionRow;
@@ -25,7 +23,6 @@ import '../widgets/colour_picker.dart'
     show ColourClipboard, PickedColour, numbersOnly;
 import '../widgets/controls.dart';
 import 'drive_chain.dart';
-import 'reaction_dials.dart' show reactionGlyph;
 import 'reaction_marks.dart' show startRetimeReaction;
 import 'reaction_window.dart';
 import 'effect_param_row_frb.dart' show newExpressionLanguage;
@@ -429,11 +426,8 @@ List<Widget> _driveRows(
     final wiggle = drive.wiggle;
     if (wiggle == null && drive.moves.isEmpty) return const [];
     Widget moving(List<String> params, String label, VoidCallback close) =>
-        reactionsSubmenu(context, drive.layer, label, close,
-            effect: drive.subject,
-            params: params,
-            colour: drive.colour,
-            changed: changed);
+        reactionRow(context, drive.layer, label, close,
+            effect: drive.subject, params: params, changed: changed);
     return [
       SubmenuRow(
         key: const ValueKey<String>('param-menu-drive'),
@@ -545,11 +539,8 @@ List<Widget> _driveRows(
                   DriveKind.beatTrigger, dismiss),
             ],
             if (drive.instance case final instance?)
-              reactionsSubmenu(context, drive.layer, l10n.reactionMenu, dismiss,
-                  effect: instance,
-                  params: [drive.port],
-                  colour: drive.colour,
-                  changed: changed),
+              reactionRow(context, drive.layer, l10n.reactionMenu, dismiss,
+                  effect: instance, params: [drive.port], changed: changed),
             if (drive.colour)
               _row('param-menu-drive-cycle', engineLabel('Colour cycle'), () {
                 dismiss();
@@ -579,103 +570,44 @@ List<Widget> _driveRows(
   ];
 }
 
-Widget reactionsSubmenu(BuildContext context, LayerReference layer, String label,
+Widget reactionRow(BuildContext context, LayerReference layer, String label,
     VoidCallback close,
     {required UuidValue? effect,
     required List<String> params,
-    bool colour = false,
     required VoidCallback changed}) {
   final ui = Provider.of<LumitUiState>(context, listen: false);
   final frame = ui.playheadFrame.value;
-  final id = params.join('-');
-  Widget heard(String reaction, String name, VoidCallback shut) {
-    void stage(BridgeHearing hearing) {
-      if (effect == retimeSubject()) {
-        unawaited(startRetimeReaction(context, layer, reaction, hearing));
-        return;
-      }
-      final moved = stageReaction(
-          layer: layer,
-          effect: effect,
-          params: params,
-          reaction: reaction,
-          hearing: hearing,
-          frame: frame);
-      if (moved == null) {
-        sayDriveRefused(context);
-        return;
-      }
-      changed();
+  final now = reactionAt(layer, effect, params.first, frame);
+  final key = 'param-menu-react-${params.join('-')}';
+  if (now != null) {
+    return _row('$key-edit', l10n.reactionEdit, () {
+      close();
       showReactionWindow(context,
-          layer: layer, effect: moved, param: params.first);
-    }
-
-    final key = 'param-menu-react-$id-$reaction';
-    return SubmenuRow(
-      key: ValueKey<String>(key),
-      closeParent: shut,
-      submenu: (dismiss) {
-        final bands = effect == retimeSubject()
-            ? const <BridgeBand>[]
-            : bandsOf(layer, frame);
-        final sources = soundLayers(ui);
-        Widget pick(String at, String name, BridgeHearing hearing) =>
-            _row('$key-$at', name, () {
-              dismiss();
-              stage(hearing);
-            });
-        return FloatSurface(
-          width: 180,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final b in bands)
-                pick('${b.id}', bandName(b), BridgeHearing.band(b.id)),
-              if (bands.isNotEmpty) const MenuDivider(),
-              for (final (name, source) in sources)
-                pick('$source', name, BridgeHearing.layer(source)),
-              if (sources.isNotEmpty) const MenuDivider(),
-              pick('comp', l10n.driveWholeComposition,
-                  const BridgeHearing.comp()),
-            ],
-          ),
-        );
-      },
-      child: Row(children: [
-        glyph.LumitIcon(reactionGlyph(reaction)),
-        const SizedBox(width: 8),
-        Expanded(child: MenuLabel(name)),
-      ]),
-    );
+          layer: layer, effect: now.effect, param: params.first);
+    });
   }
-
-  return SubmenuRow(
-    key: ValueKey<String>('param-menu-react-$id'),
-    closeParent: close,
-    submenu: (dismiss) => FloatSurface(
-      width: 214,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (reactionAt(layer, effect, params.first, frame)
-              case final now?) ...[
-            _row('param-menu-react-$id-edit', l10n.reactionEdit, () {
-              dismiss();
-              showReactionWindow(context,
-                  layer: layer, effect: now.effect, param: params.first);
-            }),
-            const MenuDivider(),
-          ],
-          for (final (reaction, name) in reactions)
-            if (!colour || colourReactions.contains(reaction))
-              heard(reaction, name, dismiss),
-        ],
-      ),
-    ),
-    child: MenuLabel(label),
-  );
+  return _row(key, '$label…', () {
+    close();
+    final hearing = likelySound(ui, layer, frame);
+    if (effect == retimeSubject()) {
+      unawaited(startRetimeReaction(context, layer, 'pulse', hearing));
+      return;
+    }
+    final moved = stageReaction(
+        layer: layer,
+        effect: effect,
+        params: params,
+        reaction: 'pulse',
+        hearing: hearing,
+        frame: frame);
+    if (moved == null) {
+      sayDriveRefused(context);
+      return;
+    }
+    changed();
+    showReactionWindow(context,
+        layer: layer, effect: moved, param: params.first);
+  });
 }
 
 /// Paste link: the copied row, written as this row's expression and opened

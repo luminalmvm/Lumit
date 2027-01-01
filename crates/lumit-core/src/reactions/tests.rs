@@ -63,6 +63,16 @@ pub(super) fn scene() -> Composition {
 }
 
 fn read(reaction: Reaction, base: f64, times: &[f64]) -> Vec<f64> {
+    falling(reaction, base, false, times)
+}
+
+pub(super) fn at_once(graph: &mut LayerGraph) {
+    for band in &mut graph.nodes {
+        let _ = set_number(band, "decay", 0.0);
+    }
+}
+
+fn falling(reaction: Reaction, base: f64, soft: bool, times: &[f64]) -> Vec<f64> {
     let comp = scene();
     let mut blur = builtins::instantiate("blur").unwrap();
     set_number(&mut blur, "radius", base).unwrap();
@@ -72,7 +82,10 @@ fn read(reaction: Reaction, base: f64, times: &[f64]) -> Vec<f64> {
         amount: Some(8.0),
         at: 0.0,
     };
-    let graph = react(&comp, &LayerGraph::default(), &blur, &["radius"], ask).unwrap();
+    let mut graph = react(&comp, &LayerGraph::default(), &blur, &["radius"], ask).unwrap();
+    if !soft {
+        at_once(&mut graph);
+    }
     graph.validate(std::slice::from_ref(&blur)).unwrap();
     let id = comp.id;
     let mut document = Document::new();
@@ -142,6 +155,16 @@ fn each_reaction_moves_as_its_name_says() {
         strobe.contains(&20.0) && strobe.iter().any(|v| *v > 27.0),
         "{strobe:?}"
     );
+}
+
+#[test]
+fn a_new_pulse_falls_away_and_a_gate_still_shuts_at_once() {
+    let pulse = falling(Reaction::Pulse, 20.0, true, &[1.2, 1.6, 1.7, 1.95]);
+    assert!((pulse[0] - 28.0).abs() < 0.2, "{pulse:?}");
+    assert!(pulse.is_sorted_by(|a, b| a > b), "{pulse:?}");
+    assert!(pulse[3] > 20.0 && pulse[3] < 23.0, "{pulse:?}");
+    let gate = falling(Reaction::Gate, 20.0, true, &[1.2, 1.7]);
+    assert!((gate[1] - 20.0).abs() < 0.2, "{gate:?}");
 }
 
 #[test]

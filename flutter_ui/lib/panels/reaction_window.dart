@@ -27,6 +27,7 @@ import '../widgets/controls.dart';
 import 'drive_chain.dart';
 import 'reaction_dials.dart';
 import 'reaction_marks.dart' show carriesSound;
+import 'viewer_panel_frb.dart' show viewerPictureRect;
 import 'viewer_strips.dart' show ViewerSpeedPicker;
 
 const Size _opens = Size(560, 580);
@@ -64,6 +65,7 @@ void showReactionWindow(BuildContext context,
     modeless: true,
     initialSize: _opens,
     minSize: _smallest,
+    beside: viewerPictureRect(context),
     builder: (close) {
       _closeOpen = own = () => close(null);
       return ReactionWindow(
@@ -685,34 +687,38 @@ class _ReactionWindowState extends State<ReactionWindow> {
   Widget _kind(LumitTheme t, BridgeReaction now) {
     final names = {
       if (now.reaction == null) '': l10n.reactionCustom,
-      for (final (id, name) in reactions)
+      for (final (id, name) in reactionKinds)
         if (now.colours.isEmpty || colourReactions.contains(id)) id: name,
     };
+    final kind = reactionKindOf(now.reaction) ?? '';
     return dialogDropdown<String>(t,
         id: 'reaction-kind',
-        value: now.reaction ?? '',
+        value: kind,
         options: names.keys.toList(),
         label: (id) => names[id] ?? '',
         face: Row(mainAxisSize: MainAxisSize.min, children: [
           glyph.LumitIcon(reactionGlyph(now.reaction)),
           const SizedBox(width: 6),
-          Text(names[now.reaction ?? ''] ?? ''),
+          Text(names[kind] ?? ''),
         ]),
         mark: (id) => glyph.LumitIcon(reactionGlyph(id)),
         onChanged: _locked
             ? null
             : (id) {
-                if (id.isEmpty || id == now.reaction) return;
-                if (_retime) {
-                  _bake(BridgeRetimeChange.swap(reaction: id));
-                  return;
-                }
-                _write(() => widget.layer.swapReaction(
-                    effect: now.effect,
-                    param: widget.param,
-                    reaction: id,
-                    frame: _frame));
+                if (id.isNotEmpty && id != kind) _swap(now, id);
               });
+  }
+
+  void _swap(BridgeReaction now, String id) {
+    if (_retime) {
+      _bake(BridgeRetimeChange.swap(reaction: id));
+      return;
+    }
+    _write(() => widget.layer.swapReaction(
+        effect: now.effect,
+        param: widget.param,
+        reaction: id,
+        frame: _frame));
   }
 
   @override
@@ -810,7 +816,23 @@ class _ReactionWindowState extends State<ReactionWindow> {
                           .copyWith(color: warns ? t.warning : t.textMuted)),
                 ),
               ),
-              row(l10n.reactionKind, _kind(t, now)),
+              row(
+                  l10n.reactionKind,
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    Flexible(child: _kind(t, now)),
+                    if (reactionSwitch(now.reaction,
+                            colour: now.colours.isNotEmpty)
+                        case final way?) ...[
+                      const SizedBox(width: 12),
+                      HouseCheckbox(
+                        key: const ValueKey('reaction-switch'),
+                        value: way.on,
+                        label: way.label,
+                        onChanged:
+                            _locked ? null : (_) => _swap(now, way.other),
+                      ),
+                    ],
+                  ])),
               row(l10n.reactionSound, _sound(t, now)),
               for (final dial in reactionDials(
                   reaction: now.reaction,

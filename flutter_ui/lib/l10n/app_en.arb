@@ -25867,6 +25867,14 @@
   "@reactionStepBack": {
     "description": "An entry of Drive with, Audio reaction: one step per hit, up and then back down."
   },
+  "reactionAddingUp": "Adding up",
+  "@reactionAddingUp": {
+    "description": "The audio reaction window and the Reactions heading in Effect controls: a switch on Pulse and Oscillate. The value moves on with each sound and never goes back."
+  },
+  "reactionBackAndForth": "Back and forth",
+  "@reactionBackAndForth": {
+    "description": "The audio reaction window and the Reactions heading in Effect controls: a switch on Step. The steps go up and then back down."
+  },
   "reactionRise": "Rise",
   "@reactionRise": {
     "description": "An entry of Drive with, Audio reaction: grows until the next hit, then starts again."

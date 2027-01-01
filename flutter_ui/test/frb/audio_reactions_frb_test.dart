@@ -7,11 +7,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/panels/drive_chain.dart' show likelySound;
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/effect_param_row_frb.dart';
 import 'package:lumit_flutter/panels/graph_panel.dart';
 import 'package:lumit_flutter/panels/layer_fold_frb.dart'
-    show ShapeValue, isGradientStopValue;
+    show
+        FoldGroupRow,
+        ShapeValue,
+        everyFoldPath,
+        isGradientStopValue,
+        layerFoldRows;
 import 'package:lumit_flutter/panels/reaction_marks.dart';
 import 'package:lumit_flutter/panels/reaction_window.dart';
 import 'package:lumit_flutter/panels/retime_commands.dart';
@@ -25,6 +31,7 @@ import 'package:lumit_flutter/src/rust/api/layer/reactions.dart';
 import 'package:lumit_flutter/src/rust/api/layer/reactions/retimed.dart';
 import 'package:lumit_flutter/state/copies.dart';
 import 'package:lumit_flutter/state/dock.dart';
+import 'package:lumit_flutter/state/effect_target.dart';
 import 'package:lumit_flutter/state/timeline_columns.dart' show ValueColumn;
 import 'package:lumit_flutter/widgets/controls.dart';
 import 'package:uuid/uuid.dart';
@@ -101,9 +108,15 @@ void main() {
     }
   }
 
+  Finder titled(String words) => find.byWidgetPredicate((w) =>
+      w is Text && w.data?.toLowerCase() == words.toLowerCase());
+
+  Future<void> unfold(WidgetTester tester, String reaction) =>
+      choose(tester, ['fx-twirl-reaction-$reaction']);
+
   int bandsOn(LayerReference layer) => layer.frequencyBands(frame: 0).length;
 
-  testWidgets('an effect row takes a reaction, and a second shares its band',
+  testWidgets('an effect row takes a reaction at once, and its menu opens it again',
       (tester) async {
     final p = scene();
     p.layer.addEffect(name: 'blur');
@@ -121,23 +134,19 @@ void main() {
     await choose(tester, [
       'param-menu-drive',
       'param-menu-react-radius',
-      'param-menu-react-radius-pulse',
-      'param-menu-react-radius-pulse-comp',
     ]);
     expect(bandsOn(p.layer), 1);
-    final band = p.layer.frequencyBands(frame: 0).single;
+    expect(find.byType(ReactionWindow), findsOneWidget);
     await choose(tester, ['reaction-close']);
 
     await open();
     await choose(tester, [
       'param-menu-drive',
-      'param-menu-react-radius',
-      'param-menu-react-radius-bounce',
-      'param-menu-react-radius-bounce-${band.id}',
+      'param-menu-react-radius-edit',
     ]);
+    expect(find.byType(ReactionWindow), findsOneWidget);
     expect(bandsOn(p.layer), 1);
 
-    p.state.project!.undo();
     p.state.project!.undo();
     expect(bandsOn(p.layer), 0);
   });
@@ -153,8 +162,6 @@ void main() {
     await choose(tester, [
       'param-menu-drive',
       'param-menu-react-scale_x-scale_y',
-      'param-menu-react-scale_x-scale_y-pulse',
-      'param-menu-react-scale_x-scale_y-pulse-comp',
     ]);
     expect(p.layer.getEffects().single.name(), 'transform');
     expect(find.byType(ReactionWindow), findsOneWidget);
@@ -383,8 +390,6 @@ void main() {
     await choose(tester, [
       'param-menu-drive',
       'param-menu-react-scale_x-scale_y',
-      'param-menu-react-scale_x-scale_y-pulse',
-      'param-menu-react-scale_x-scale_y-pulse-comp',
       'reaction-close',
     ]);
     expect(row.getEffects(), isEmpty);
@@ -487,7 +492,7 @@ void main() {
     expect(find.byType(ReactionWindow), findsOneWidget);
   });
 
-  testWidgets('a Transform row and the top of the panel show the reaction',
+  testWidgets('a Transform row and the Reactions heading show the reaction',
       (tester) async {
     final p = scene();
     p.uiState.workspace.interface.transformInEffectControls = true;
@@ -507,8 +512,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ReactionWindow), findsOneWidget);
     await choose(tester, ['reaction-close']);
-    expect(find.byType(ReactionsBox), findsOneWidget);
-    expect(find.text('Scale · Pulse'), findsOneWidget);
+    expect(find.byType(ReactionLine), findsOneWidget);
+    expect(titled('Scale · Pulse'), findsOneWidget);
   });
 
   testWidgets('the window changes the reaction, its numbers, and removes it',
@@ -577,10 +582,13 @@ void main() {
     await tester.tapAt(const Offset(1200, 700));
     await tester.pumpAndSettle();
     const menu = 'param-menu-react-speed';
-    await choose(tester,
-        [menu, '$menu-gate', '$menu-gate-${sound.internallayerId}']);
+    await choose(tester, [menu]);
     await settle(() => find.byType(ReactionWindow).evaluate().isNotEmpty);
     expect(find.byType(ReactionWindow), findsOneWidget);
+    expect((now()!.reaction, now()!.hears), ('pulse', sound.internallayerId));
+    await choose(tester, ['reaction-kind']);
+    await tester.tap(find.text('Gate').last);
+    await settle(() => now()!.reaction == 'gate' && keys() > 2);
     expect((now()!.base, now()!.amount), (100, 100));
     expect(keys(), greaterThan(2));
 
@@ -603,7 +611,7 @@ void main() {
     expect(find.byType(ReactionWindow), findsNothing);
   });
 
-  testWidgets('a colour steps through a list kept in the Reactions box',
+  testWidgets('a colour steps through a list kept under Reactions',
       (tester) async {
     final p = scene();
     p.layer.addEffect(name: 'glow');
@@ -619,14 +627,14 @@ void main() {
         buttons: kSecondaryButton);
     await tester.pumpAndSettle();
     await choose(tester, ['param-menu-drive', 'param-menu-react-tint']);
-    expect(find.byKey(const ValueKey('param-menu-react-tint-bounce')),
-        findsNothing);
-    await choose(tester, [
-      'param-menu-react-tint-step',
-      'param-menu-react-tint-step-comp',
-    ]);
     expect(find.byType(ReactionWindow), findsOneWidget);
+    await choose(tester, ['reaction-kind']);
+    expect(find.text('Bounce'), findsNothing);
+    await tester.tap(find.text('Step').last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reaction-switch')), findsNothing);
     await choose(tester, ['reaction-close']);
+    await unfold(tester, '$glow-tint');
     final first = now()!.colours;
     expect(first, hasLength(3));
 
@@ -665,10 +673,10 @@ void main() {
 
     await choose(tester, ['fx-reaction-remove-$glow-tint']);
     expect(now(), isNull);
-    expect(find.byType(ReactionsBox), findsNothing);
+    expect(find.byType(ReactionLine), findsNothing);
   });
 
-  testWidgets('the Reactions box changes a number without the window',
+  testWidgets('a reaction opens to its numbers, and its name to the window',
       (tester) async {
     final p = scene();
     p.layer.addEffect(name: 'blur');
@@ -681,6 +689,7 @@ void main() {
         frame: 0);
     p.uiState.model.refresh();
     await mount(tester, p, const EffectControlsPanelFrb());
+    await unfold(tester, '$blur-radius');
     void type(String dial, double v) => tester
         .widget<DragValueField>(
             find.byKey(ValueKey<String>('fx-reaction-$blur-radius-$dial')))
@@ -691,8 +700,134 @@ void main() {
     await tester.pumpAndSettle();
     final now = p.layer.reactionOn(effect: blur, param: 'radius', frame: 0)!;
     expect((now.amount, now.decay), (33, 0.5));
-    await choose(tester, ['fx-reaction-$blur-radius']);
+    await tester.tap(titled('Gaussian blur · Radius · Pulse'));
+    await tester.pumpAndSettle();
     expect(find.byType(ReactionWindow), findsOneWidget);
+  });
+
+  testWidgets('a reaction shows once, and its boxes nowhere else',
+      (tester) async {
+    final p = scene();
+    final layer = p.layer;
+    layer.addEffect(name: 'blur');
+    final blur = layer.getEffects().single.id();
+    void react(UuidValue? effect, List<String> params) => layer.react(
+        effect: effect,
+        params: params,
+        reaction: 'pulse',
+        hearing: const BridgeHearing.comp(),
+        frame: 0);
+    react(blur, ['radius']);
+    react(null, ['scale_x', 'scale_y']);
+    p.uiState.model.refresh();
+    await mount(tester, p, const EffectControlsPanelFrb());
+    List<String> groups() => [
+          for (final row in layerFoldRows(
+              entry: p.uiState.model.byId(layer.internallayerId)!,
+              open: everyFoldPath,
+              hasAudio: false))
+            if (row is FoldGroupRow) row.label,
+        ];
+    expect(layer.getEffects(), hasLength(2));
+    expect(find.byType(ReactionLine), findsNWidgets(2));
+    final card = find.byKey(ValueKey<String>('fx-card-$blur'));
+    final effects = find.byKey(const ValueKey('fx-effects-group'));
+    double top(Finder f) => tester.getTopLeft(f).dy;
+    expect(top(find.byType(ReactionLine).last), lessThan(top(effects)));
+    expect(top(effects), lessThan(top(card)));
+    await tester.tap(effects);
+    await tester.pumpAndSettle();
+    expect(card, findsNothing);
+    await choose(tester, ['fx-filter-mark']);
+    await tester.enterText(
+        find.descendant(
+            of: find.byKey(const ValueKey('fx-filter')),
+            matching: find.byType(EditableText)),
+        'blur');
+    await tester.pumpAndSettle();
+    expect(card, findsOneWidget);
+    expect(effects, findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(card, findsNothing);
+    p.uiState.revealEffect.value = blur;
+    await tester.pumpAndSettle();
+    expect(card, findsOneWidget);
+    expect(find.byKey(const ValueKey('fx-drivers-group')), findsNothing);
+    expect(titled('Transform'), findsNothing);
+    expect(groups(), isNot(contains('Drivers')));
+    expect(groups().where((g) => g == 'Transform'), hasLength(1));
+
+    final graph = layer.getGraph();
+    final last = graph.wiring.edges
+        .firstWhere((e) => e.to ==
+            BridgeInputRef.param(
+                node: BridgeNodeRef.effect(blur), port: 'radius'));
+    layer.setGraph(
+        drivers: layer.getGraphDrivers(),
+        wiring: BridgeGraphWiring(
+            edges: [...graph.wiring.edges]..remove(last),
+            layout: graph.wiring.layout,
+            exposed: graph.wiring.exposed,
+            groups: graph.wiring.groups,
+            outUnwired: graph.wiring.outUnwired));
+    p.state.notifyDocumentChanged();
+    p.uiState.model.refresh();
+    await tester.pumpAndSettle();
+    expect(find.byType(ReactionLine), findsOneWidget);
+    expect(find.byKey(const ValueKey('fx-drivers-group')), findsOneWidget);
+    expect(groups(), contains('Drivers'));
+  });
+
+  testWidgets('a reaction switches off, and switches to adding up',
+      (tester) async {
+    final p = scene();
+    p.layer.addEffect(name: 'blur');
+    final blur = p.layer.getEffects().single.id();
+    p.layer.react(
+        effect: blur,
+        params: ['radius'],
+        reaction: 'pulse',
+        hearing: const BridgeHearing.comp(),
+        frame: 0);
+    p.uiState.model.refresh();
+    await mount(tester, p, const EffectControlsPanelFrb());
+    BridgeReacting now() => p.uiState.model
+        .byId(p.layer.internallayerId)!
+        .info
+        .reactions
+        .single;
+    await choose(tester, ['fx-enabled-hit-reaction-$blur-radius']);
+    expect((now().on_, now().reaction), (false, 'pulse'));
+    await choose(tester, ['fx-enabled-hit-reaction-$blur-radius']);
+    expect(now().on_, isTrue);
+    await unfold(tester, '$blur-radius');
+    await choose(tester, ['fx-reaction-$blur-radius-switch']);
+    expect(now().reaction, 'pulse_running');
+    await tester.tap(titled('Gaussian blur · Radius · Pulse, adding up'));
+    await tester.pumpAndSettle();
+    await choose(tester, ['reaction-switch']);
+    expect(now().reaction, 'pulse');
+  });
+
+  testWidgets('a new reaction hears what the last one hears', (tester) async {
+    final p = scene();
+    final comp = p.uiState.selectedComp!;
+    final song = p.state.project!.importFootage(path: _tone());
+    await tester.runAsync(() => comp.addAudioLayer(footage: song));
+    final sound = comp
+        .getLayers()
+        .firstWhere((l) => l.internallayerId != p.layer.internallayerId);
+    p.uiState.model.refresh();
+    expect(likelySound(p.uiState, p.layer, 0),
+        BridgeHearing.layer(sound.internallayerId));
+    p.layer.react(
+        params: ['rotation'],
+        reaction: 'pulse',
+        hearing: const BridgeHearing.comp(),
+        frame: 0);
+    p.uiState.model.refresh();
+    expect(likelySound(p.uiState, p.layer, 0), const BridgeHearing.comp());
   });
 
   testWidgets('a clip in a Sequence layer takes a Retime reaction and gives it up',
@@ -734,11 +869,16 @@ void main() {
     await tester.tapAt(const Offset(1200, 700));
     await tester.pumpAndSettle();
     const menu = 'param-menu-react-speed';
-    await choose(tester,
-        [menu, '$menu-gate', '$menu-gate-${sound.internallayerId}']);
+    await choose(tester, [menu]);
     await settle(() => find.byType(ReactionWindow).evaluate().isNotEmpty);
     expect(clip().retimed, isTrue);
-    expect(clip().reactions.single.reaction, 'gate');
+    expect(clip().reactions.single.reaction, 'pulse');
+    expect(
+        row
+            .forGraph(clip().id)
+            .reactionOn(effect: retimeSubject(), param: retimeSpeed, frame: 0)
+            ?.hears,
+        sound.internallayerId);
     await choose(tester, ['reaction-remove']);
     expect(clip().retimed, isFalse);
     expect(clip().reactions, isEmpty);
@@ -846,15 +986,14 @@ void main() {
     await choose(tester, [
       'param-menu-drive',
       'param-menu-react-$port',
-      'param-menu-react-$port-pulse',
-      'param-menu-react-$port-pulse-comp',
       'reaction-close',
     ]);
     final subject = shapesSubject();
     BridgeReaction? now() =>
         layer.reactionOn(effect: subject, param: port, frame: 0);
     expect(now()!.reaction, 'pulse');
-    expect(find.text('Ring · Stroke width · Pulse'), findsOneWidget);
+    expect(titled('Ring · Stroke width · Pulse'), findsOneWidget);
+    await unfold(tester, '$subject-$port');
     final amount =
         find.byKey(ValueKey<String>('fx-reaction-$subject-$port-amount'));
     await tester.tap(amount);

@@ -20,6 +20,8 @@ use crate::sequence::{effect_stack::is_intrinsic, geometry::read_group};
 pub const ROOM_KEY: &str = "reaction_room";
 
 const STEPS: f64 = 4.0;
+const SHARE: f64 = 0.05;
+const FALL: f64 = 0.25;
 const SPEED: f64 = 2.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -239,7 +241,7 @@ fn row_of(effect: &EffectInstance, port: &str, at: f64) -> Option<Row> {
     let span = (high - low).abs().max(1e-3);
     let amount = match hard {
         Some((floor, top)) => reach(base, floor, top),
-        None => span * 0.1,
+        None => span * SHARE,
     };
     Some(Row {
         port: port.to_owned(),
@@ -258,7 +260,7 @@ fn band(graph: &LayerGraph, chain: &mut Chain, hearing: Hearing) -> Result<Uuid,
             .map(|n| n.id)
             .ok_or(ReactionError::NoBand);
     }
-    let id = chain.mint(frequency_band::MATCH_NAME, "", &[])?;
+    let id = chain.mint(frequency_band::MATCH_NAME, "", &[("decay", FALL)])?;
     if let Hearing::Layer(layer) = hearing {
         let node = chain.nodes.last_mut().ok_or(ReactionError::NotBuilt)?;
         set_number(node, "source", f64::from(SOURCE_LAYER))?;

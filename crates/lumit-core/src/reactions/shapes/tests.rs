@@ -28,7 +28,8 @@ fn reacting(comp: &mut Composition, port: &str, reaction: Reaction) {
         amount: None,
         at: 0.0,
     };
-    let graph = react(comp, &comp.layers[0], &[port], ask).unwrap();
+    let mut graph = react(comp, &comp.layers[0], &[port], ask).unwrap();
+    crate::reactions::tests::at_once(&mut graph);
     graph.validate(&[]).unwrap();
     comp.layers[0].graph = graph;
 }

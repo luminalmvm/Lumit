@@ -2724,7 +2724,7 @@ void removeAllEffects(LumitState app, LumitUiState ui, List<EffectTarget> target
   asOneUndoStep(app.project, () {
     for (final target in targets) {
       try {
-        for (final effect in target.appliedInstances()) {
+        for (final effect in target.appliedInstances(ui)) {
           target.layer.removeEffect(effect: effect);
         }
       } catch (_) {}

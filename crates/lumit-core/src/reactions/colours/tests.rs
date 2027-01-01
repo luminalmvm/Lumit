@@ -21,7 +21,8 @@ fn glowing(reaction: Reaction) -> (EffectInstance, LayerGraph) {
         amount: None,
         at: 0.0,
     };
-    let graph = react_on(&scene(), &LayerGraph::default(), &glow, &["tint"], ask).unwrap();
+    let mut graph = react_on(&scene(), &LayerGraph::default(), &glow, &["tint"], ask).unwrap();
+    crate::reactions::tests::at_once(&mut graph);
     graph.validate(std::slice::from_ref(&glow)).unwrap();
     (glow, graph)
 }

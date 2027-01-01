@@ -44,6 +44,8 @@ pub struct Live {
     pub rows: Vec<String>,
     pub shared: bool,
     pub colours: Vec<[f64; 4]>,
+    pub on: bool,
+    pub parts: Vec<Uuid>,
 }
 
 pub(super) fn mark(node: &mut EffectInstance, reaction: Reaction, part: &str) {
@@ -308,7 +310,16 @@ pub fn live(graph: &LayerGraph, effect: Uuid, port: &str) -> Option<Live> {
                 if *from == found.band
                     && !matches!(node, NodeRef::Driver(id) if found.chain.contains(id)))
     });
+    let parts = match found.reaction {
+        Some(_) => found.chain.iter().copied().chain([found.band]).collect(),
+        None => Vec::new(),
+    };
     Some(Live {
+        parts,
+        on: found.rows.iter().all(|(_, tail)| {
+            let tail = graph.node(*tail);
+            tail.is_none_or(|n| n.enabled)
+        }),
         reaction: found.reaction,
         band: found.band,
         amount: of(Dial::Amount),
@@ -393,6 +404,22 @@ pub fn tune(
             if let (Some(amount), false) = (amount, ends.is_empty()) {
                 write(&mut next, &ends, Dial::Amount, value + amount);
             }
+        }
+    }
+    Ok(next)
+}
+
+pub fn switch(
+    graph: &LayerGraph,
+    effect: Uuid,
+    port: &str,
+    on: bool,
+) -> Result<LayerGraph, ReactionError> {
+    let found = find(graph, effect, port).ok_or(ReactionError::NoBand)?;
+    let mut next = graph.clone();
+    for node in &mut next.nodes {
+        if found.rows.iter().any(|(_, tail)| *tail == node.id) {
+            node.enabled = on;
         }
     }
     Ok(next)

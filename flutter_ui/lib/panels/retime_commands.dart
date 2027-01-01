@@ -21,7 +21,7 @@ import '../widgets/controls.dart';
 import 'clip_curve_clock.dart';
 import 'graph_maths.dart';
 import 'layer_fold_frb.dart';
-import 'param_row_menu.dart' show reactionsSubmenu;
+import 'param_row_menu.dart' show reactionRow;
 import 'reaction_marks.dart' show retimeSpeed;
 import 'retime_popovers.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
@@ -729,7 +729,7 @@ void showRetimeMenu(BuildContext context, LumitUiState ui,
           () => setRetime(context, targets, !retimed),
           action: 'layer.retime.enable', keyName: 'retime-menu-toggle'),
       if (targets.length == 1 && canRetime(targets.single))
-        reactionsSubmenu(
+        reactionRow(
           context,
           targets.single.layer,
           l10n.reactionMenu,
@@ -791,7 +791,7 @@ void showClipRetimeMenu(BuildContext context, LumitUiState ui,
         row(close, 'retime-clip-menu-enable', l10n.menuEnableRetime,
             () => enableClipRetime(context, clips)),
       if (clips.length == 1 && canRetimeClip(clips.single.clip))
-        reactionsSubmenu(
+        reactionRow(
           context,
           clips.single.layer.forGraph(clips.single.clip.id),
           l10n.reactionMenu,

@@ -100,6 +100,8 @@ pub struct BridgeReacting {
     pub base: Option<f64>,
     pub shape: Option<BridgeHitShape>,
     pub colours: Vec<BridgeListedColour>,
+    pub on: bool,
+    pub parts: Vec<uuid::Uuid>,
 }
 
 impl BridgeReacting {
@@ -121,6 +123,8 @@ impl BridgeReacting {
             base: now.base,
             shape,
             colours: painted(&now.colours),
+            on: now.on,
+            parts: now.parts,
         }
     }
 }
@@ -187,7 +191,10 @@ fn listed(
     let recipe = map.and_then(Recipe::read);
     if let Some(r) = recipe {
         let now = live::live(&r.graph, retime::SUBJECT, retime::SPEED);
-        found.extend(now.map(|now| BridgeReacting::of(&r.graph, retime::SUBJECT, now)));
+        found.extend(now.map(|now| BridgeReacting {
+            parts: Vec::new(),
+            ..BridgeReacting::of(&r.graph, retime::SUBJECT, now)
+        }));
     }
     for edge in &graph.edges {
         let (effect, port) = match &edge.to {
@@ -223,7 +230,48 @@ fn listed(
             });
         }
     }
+    own_parts(graph, effects, &mut found);
     found
+}
+
+fn own_parts(graph: &LayerGraph, effects: &[EffectInstance], found: &mut [BridgeReacting]) {
+    let whole = found.to_vec();
+    let inside = |to: &InputRef| match to {
+        InputRef::Param { node, port } => whole.iter().any(|r| match node {
+            NodeRef::Driver(id) => r.parts.contains(id),
+            node => {
+                !r.parts.is_empty() && live::subject(r.effect) == *node && r.params.contains(port)
+            }
+        }),
+        InputRef::Matte { .. } => false,
+    };
+    let used_outside = |id: &uuid::Uuid| {
+        graph.edges.iter().any(|e| {
+            matches!(&e.from, OutputRef::Driver { node, .. } if node == id) && !inside(&e.to)
+        })
+    };
+    for r in found {
+        r.parts.retain(|id| !used_outside(id));
+        let moved = effects.iter().find(|e| e.id == r.effect);
+        if r.reaction.is_some() && moved.is_some_and(only_moved) {
+            r.parts.push(r.effect);
+        }
+    }
+}
+
+fn only_moved(e: &EffectInstance) -> bool {
+    let centred = ["x", "y"].iter().all(|axis| {
+        e.float_at(&format!("position_{axis}"), 0.0) == e.float_at(&format!("anchor_{axis}"), 0.0)
+    });
+    let placed = ["anchor_x", "anchor_y", "position_x", "position_y"];
+    e.enabled
+        && centred
+        && !moves(e)
+        && reactions::keeps_room(e)
+        && lumit_core::fx::builtins::instantiate("transform").is_some_and(|new| {
+            let mut rows = e.params.iter();
+            rows.all(|p| placed.contains(&p.id.as_str()) || new.param(&p.id) == Some(&p.value))
+        })
 }
 
 #[frb(non_opaque)]
@@ -394,6 +442,19 @@ impl LayerReference {
         let comp = self.composition()?;
         let graph = live::tune(&comp, &layer.graph, effect, &param, dial_of(dial), value)
             .map_err(|_| BridgeError::InvalidItem)?;
+        self.commit_graph(graph, None)
+    }
+
+    #[frb(sync)]
+    pub fn switch_reaction(
+        &self,
+        effect: uuid::Uuid,
+        param: String,
+        on: bool,
+    ) -> Result<(), BridgeError> {
+        let graph = self.graph_subject()?.graph;
+        let graph =
+            live::switch(&graph, effect, &param, on).map_err(|_| BridgeError::InvalidItem)?;
         self.commit_graph(graph, None)
     }
 

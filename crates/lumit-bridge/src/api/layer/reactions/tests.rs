@@ -84,6 +84,65 @@ fn the_window_hears_the_range_it_is_dragged_to_before_it_is_written() {
 }
 
 #[test]
+fn a_reaction_switches_off_and_owns_only_the_boxes_nothing_else_uses() {
+    let project = LumitBridgeState::new_project(None).unwrap();
+    let comp = project.new_composition("Scene".into(), None).unwrap();
+    comp.add_solid_layer(None).unwrap();
+    let solid = comp.get_layers().unwrap().remove(0);
+    solid.add_effect("blur".into()).unwrap();
+    let blur = solid.get_effects().unwrap()[0].id();
+    let rows = vec!["scale_x".to_owned(), "scale_y".to_owned()];
+    let made = solid.react(None, rows, "pulse".into(), BridgeHearing::Comp, 0);
+    let moved = made.unwrap();
+    let subject = || solid.graph_subject().unwrap();
+    let now = || {
+        let mut all = reacting(&subject()).into_iter();
+        all.find(|r| r.effect == moved).unwrap()
+    };
+    let first = now();
+    assert!(first.on && first.parts.contains(&moved));
+    assert!(subject()
+        .graph
+        .nodes
+        .iter()
+        .all(|n| first.parts.contains(&n.id)));
+
+    solid
+        .switch_reaction(moved, "scale_x".into(), false)
+        .unwrap();
+    assert!(!now().on);
+    assert_eq!(now().parts, first.parts);
+    solid
+        .switch_reaction(moved, "scale_x".into(), true)
+        .unwrap();
+    assert_eq!(now(), first);
+
+    let band = first.band.unwrap().id;
+    let mut graph = subject().graph;
+    graph.edges.push(Edge {
+        from: OutputRef::Driver {
+            node: band,
+            port: "level".into(),
+        },
+        to: InputRef::Param {
+            node: NodeRef::Effect(blur),
+            port: "radius".into(),
+        },
+    });
+    solid.commit_graph(graph, None).unwrap();
+    assert!(!now().parts.contains(&band));
+    assert_eq!(now().parts.len(), first.parts.len() - 1);
+
+    let mut effects = subject().effects;
+    let helper = effects.iter_mut().find(|e| e.id == moved).unwrap();
+    assert!(only_moved(helper));
+    let turned = helper.params.iter_mut().find(|p| p.id == "rotation");
+    turned.unwrap().value =
+        lumit_core::model::EffectValue::Float(lumit_core::anim::Property::fixed(10.0));
+    assert!(!only_moved(helper));
+}
+
+#[test]
 fn a_shipped_visualiser_arrives_wired_and_opens_in_the_window() {
     let project = LumitBridgeState::new_project(None).unwrap();
     let comp = project.new_composition("Scene".into(), None).unwrap();

@@ -9,7 +9,6 @@ import '../../l10n/strings.dart';
 import '../../state/background.dart' show showWindow;
 import '../../state/workspace.dart';
 import '../../theme/motion.dart';
-import '../../theme/theme.dart';
 import '../escape_ladder.dart';
 import 'base.dart';
 import 'menus.dart';
@@ -111,6 +110,7 @@ Future<T?> showLumitModal<T>({
   bool modeless = false,
   bool still = false,
   bool ofProject = true,
+  Rect? beside,
 }) {
   if (!modeless && !inLumitPopup(context)) closeLumitPopups();
   final overlay = _overlayFor(context);
@@ -205,6 +205,7 @@ Future<T?> showLumitModal<T>({
             initialSize: initialSize,
             minSize: minSize,
             modeless: modeless,
+            beside: beside,
             onDismiss: modeless ? null : () => close(null),
             // The window arrives once and leaves at once (docs/15 §8): what
             // was dismissed is gone, and the caller's next window never opens
@@ -273,7 +274,7 @@ void markModalMounted() => _openModals++;
 void markModalUnmounted() => _openModals--;
 
 /// A window that can be dragged around the app window and, when it has a size,
-/// resized from any corner.
+/// resized from its bottom-right corner.
 ///
 /// It sits at the centre and carries an *offset* from there rather than an
 /// absolute position: that way it needs to know nothing about how big it is to
@@ -289,6 +290,7 @@ class _MovableWindow extends StatefulWidget {
   final VoidCallback? onDismiss;
 
   final bool modeless;
+  final Rect? beside;
 
   const _MovableWindow({
     required this.id,
@@ -297,16 +299,51 @@ class _MovableWindow extends StatefulWidget {
     required this.child,
     this.onDismiss,
     this.modeless = false,
+    this.beside,
   });
 
   @override
   State<_MovableWindow> createState() => _MovableWindowState();
 }
 
+@visibleForTesting
+(Offset, Size) placeBeside(Rect taken, Size room, Size size, Size least) {
+  const margin = 12.0;
+  final held = (Offset.zero & room).deflate(margin);
+  final covered = taken.intersect(Offset.zero & room);
+  var best = (Offset.zero, size);
+  var fewest = double.infinity;
+  for (final (width, height) in [
+    (size.width, size.height),
+    (size.width, least.height),
+    (least.width, size.height),
+    (least.width, least.height),
+  ]) {
+    final at = Size(
+        math.min(width, held.width), math.min(height, held.height));
+    for (final corner in [
+      Alignment.bottomRight,
+      Alignment.topRight,
+      Alignment.bottomLeft,
+      Alignment.topLeft,
+    ]) {
+      final box = corner.inscribe(at, held);
+      final over = box.intersect(covered);
+      final area = math.max(over.width, 0) * math.max(over.height, 0);
+      if (area >= fewest) continue;
+      fewest = area.toDouble();
+      best = (box.center - room.center(Offset.zero), at);
+    }
+  }
+  return best;
+}
+
 class _MovableWindowState extends State<_MovableWindow> {
   final FocusScopeNode _focus = FocusScopeNode();
   Offset _offset = Offset.zero;
   Size? _size;
+  late bool _placed;
+  Size? _room;
 
   @override
   void initState() {
@@ -327,6 +364,7 @@ class _MovableWindowState extends State<_MovableWindow> {
     _size = widget.initialSize;
     final id = widget.id;
     final saved = id == null ? null : modalPlacementStore?.windowPlacements[id];
+    _placed = saved != null;
     if (saved != null) {
       _offset = saved.offset;
       // A fixed-size window keeps its natural size however big it was when the
@@ -360,8 +398,11 @@ class _MovableWindowState extends State<_MovableWindow> {
     setState(() {
       _offset = Offset.zero;
       _size = widget.initialSize;
+      _placed = false;
     });
-    _remember();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _remember();
+    });
   }
 
   Offset _clampOffset(Offset o, BoxConstraints box) => Offset(
@@ -379,51 +420,6 @@ class _MovableWindowState extends State<_MovableWindow> {
               box.maxHeight),
         );
 
-  static const _corners = [
-    (Alignment.topLeft, SystemMouseCursors.resizeUpLeft),
-    (Alignment.topRight, SystemMouseCursors.resizeUpRight),
-    (Alignment.bottomLeft, SystemMouseCursors.resizeDownLeft),
-    (Alignment.bottomRight, SystemMouseCursors.resizeDownRight),
-  ];
-
-  Widget _grip(LumitTheme t, BoxConstraints box, Alignment corner,
-      MouseCursor cursor) {
-    final marked = corner == Alignment.bottomRight;
-    return MouseRegion(
-      cursor: cursor,
-      child: GestureDetector(
-        supportedDevices: dragDevices,
-        key: ValueKey(marked
-            ? 'window-resize-grip'
-            : 'window-resize-grip-${corner.x < 0 ? 'left' : 'right'}'
-                '-${corner.y < 0 ? 'top' : 'bottom'}'),
-        behavior: HitTestBehavior.opaque,
-        onPanUpdate: (d) => setState(() => _resize(d.delta, corner, box)),
-        onPanEnd: (_) => _remember(),
-        child: marked
-            ? CustomPaint(
-                size: const Size(14, 14), painter: _GripPainter(t.hairline))
-            : const SizedBox(width: 8, height: 8),
-      ),
-    );
-  }
-
-  void _resize(Offset by, Alignment corner, BoxConstraints box) {
-    final was = _clampSize(_size, box)!;
-    final now = _clampSize(
-        Size(was.width + by.dx * corner.x, was.height + by.dy * corner.y),
-        box)!;
-    // The window is anchored at its centre, so growing it by one pixel means
-    // moving it half a pixel towards the held corner for the opposite one to
-    // stay put.
-    _offset = _clampOffset(
-        _offset +
-            Offset((now.width - was.width) / 2 * corner.x,
-                (now.height - was.height) / 2 * corner.y),
-        box);
-    _size = now;
-  }
-
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
@@ -433,8 +429,23 @@ class _MovableWindowState extends State<_MovableWindow> {
         // several pointer moves can arrive between two frames, and every one of
         // them would read the same stale value from this build and the window
         // would move a fraction of the distance dragged.
-        final offset = _clampOffset(_offset, box);
+        if (!_placed) {
+          _placed = true;
+          if ((widget.beside, _size) case (final beside?, final size?)) {
+            final (at, held) =
+                placeBeside(beside, box.biggest, size, widget.minSize);
+            _offset = at;
+            _size = held;
+          }
+        }
         final size = _clampSize(_size, box);
+        if (size != null && _room != null && _room != box.biggest) {
+          final x = (box.maxWidth - size.width) / 2;
+          final y = (box.maxHeight - size.height) / 2;
+          _offset = Offset(_offset.dx.clamp(-x, x), _offset.dy.clamp(-y, y));
+        }
+        _room = box.biggest;
+        final offset = _clampOffset(_offset, box);
 
         return Center(
           child: Transform.translate(
@@ -475,14 +486,43 @@ class _MovableWindowState extends State<_MovableWindow> {
                   ),
                 ),
                 if (size != null)
-                  for (final (corner, cursor) in _corners)
-                    Positioned(
-                      left: corner.x < 0 ? 0 : null,
-                      right: corner.x > 0 ? 0 : null,
-                      top: corner.y < 0 ? 0 : null,
-                      bottom: corner.y > 0 ? 0 : null,
-                      child: _grip(t, box, corner, cursor),
+                  Positioned(
+                    right: 0,
+                    bottom: 0,
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.resizeDownRight,
+                      child: GestureDetector(
+                        supportedDevices: dragDevices,
+                        key: const ValueKey('window-resize-grip'),
+                        behavior: HitTestBehavior.opaque,
+                        onPanUpdate: (d) => setState(() {
+                          final was = _clampSize(_size, box)!;
+                          final now = _clampSize(
+                            Size(
+                              was.width + d.delta.dx,
+                              was.height + d.delta.dy,
+                            ),
+                            box,
+                          )!;
+                          // The window is anchored at its centre, so growing it
+                          // by one pixel to the right means moving it half a
+                          // pixel right for the left edge to stay put.
+                          _offset = _clampOffset(
+                            _offset +
+                                Offset((now.width - was.width) / 2,
+                                    (now.height - was.height) / 2),
+                            box,
+                          );
+                          _size = now;
+                        }),
+                        onPanEnd: (_) => _remember(),
+                        child: CustomPaint(
+                          size: const Size(14, 14),
+                          painter: _GripPainter(t.hairline),
+                        ),
+                      ),
                     ),
+                  ),
               ],
             ),
           ),
