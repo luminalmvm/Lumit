@@ -29,6 +29,8 @@ impl GpuContext {
             frame: std::cell::RefCell::new(None),
             frame_uniforms: Default::default(),
             staging: Default::default(),
+            #[cfg(all(windows, feature = "desktop-vulkan"))]
+            planes: Default::default(),
             staged: Default::default(),
             lending: Default::default(),
             uniform_pool: Default::default(),
@@ -172,6 +174,8 @@ impl GpuContext {
             frame: std::cell::RefCell::new(None),
             frame_uniforms: Default::default(),
             staging: std::sync::Arc::clone(&self.staging),
+            #[cfg(all(windows, feature = "desktop-vulkan"))]
+            planes: std::sync::Arc::clone(&self.planes),
             staged: Default::default(),
             lending: Default::default(),
             uniform_pool: self.uniform_pool.clone(),
@@ -485,6 +489,8 @@ impl GpuContext {
             frame: std::cell::RefCell::new(None),
             frame_uniforms: Default::default(),
             staging: Default::default(),
+            #[cfg(all(windows, feature = "desktop-vulkan"))]
+            planes: Default::default(),
             staged: Default::default(),
             lending: Default::default(),
             uniform_pool: Default::default(),
