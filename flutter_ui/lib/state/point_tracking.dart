@@ -6,7 +6,7 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/camera_track_display_frb.dart'
     show trackFailureSentence;
 import 'package:lumit_flutter/panels/layer_fold_frb.dart'
-    show asOneUndoStep, trackPointPath, trackPointsIn;
+    show asOneUndoStep, trackPointPath, trackPointsIn, trackingPath;
 import 'package:lumit_flutter/panels/layer_link.dart' show withAncestors;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/layer/tracking.dart';
@@ -377,12 +377,19 @@ class PointTracking extends ChangeNotifier {
   }
 
   bool deleteAllPicked() {
-    final on = [
+    final paths = _ui.selectedProperties.value;
+    final on = {
       for (final entry in _ui.model.layers)
-        if (picked(entry.layer).isNotEmpty) entry.layer,
-    ];
+        entry.layer: [
+          for (final point in paths
+                  .contains(trackingPath('${entry.layer.internallayerId}'))
+              ? entry.info.trackedPoints
+              : picked(entry.layer))
+            point.id,
+        ],
+    }..removeWhere((_, ids) => ids.isEmpty);
     if (on.isEmpty) return false;
-    asOneUndoStep(_app.project, () => on.forEach(deletePicked));
+    asOneUndoStep(_app.project, () => on.forEach(delete));
     return true;
   }
 

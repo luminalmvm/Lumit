@@ -3599,7 +3599,8 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       if (active != null && active != Panel.timeline) return false;
       if (_selectedProperties.length == 1) {
         final parts = _selectedProperties.single.split('/');
-        if (parts.length == 3 && parts[1] == 'contents') {
+        if (parts.length == 3 &&
+            (parts[1] == 'contents' || parts[1] == 'tracking')) {
           ui.renameItemRequest.value = parts[2];
           return true;
         }

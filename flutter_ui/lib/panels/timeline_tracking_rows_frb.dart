@@ -41,6 +41,7 @@ class _TrackPointRowState extends State<TrackPointRow>
     with InlineRename<TrackPointRow> {
   LumitUiState get _ui => Provider.of<LumitUiState>(context, listen: false);
   PointTracking get _tracking => _ui.pointTracking;
+  late final ValueNotifier<String?> _requests;
 
   @override
   String get renameCurrent => widget.point.name;
@@ -52,11 +53,19 @@ class _TrackPointRowState extends State<TrackPointRow>
   void initState() {
     super.initState();
     pointSpots.add(_spotAt);
+    _requests = _ui.renameItemRequest..addListener(_onRenameRequest);
+  }
+
+  void _onRenameRequest() {
+    if (_requests.value != '${widget.point.id}') return;
+    _requests.value = null;
+    startRename();
   }
 
   @override
   void dispose() {
     pointSpots.remove(_spotAt);
+    _requests.removeListener(_onRenameRequest);
     super.dispose();
   }
 

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/layer/tracking.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart';
@@ -612,6 +613,12 @@ class _ViewerPointsLayerState extends State<ViewerPointsLayer>
     if (box == null) return false;
     final picked = _tracking.picked(box.layer);
     if (picked.isEmpty) return false;
+    if (picked.length == 1 &&
+        _ui.keymap.actionFor(BridgeKeyContext.timeline, event) ==
+            'layer.rename') {
+      if (event is KeyDownEvent) _rename(box.layer, picked.single.id);
+      return true;
+    }
     final keys = HardwareKeyboard.instance;
     if (keys.isControlPressed || keys.isMetaPressed || keys.isAltPressed) {
       return false;
