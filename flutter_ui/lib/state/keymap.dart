@@ -24,6 +24,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show SingleActivator;
 import 'package:flutter_rust_bridge/flutter_rust_bridge.dart';
 
+import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../src/rust/api/keymap.dart';
 import 'key_layout.dart';
@@ -457,6 +458,9 @@ class KeymapState extends ChangeNotifier {
                       (asked != null && chordAnswers(b.chord, asked)) ||
                       (!oneKey &&
                           (b.description.toLowerCase().contains(shown) ||
+                              engineLabel(b.description)
+                                  .toLowerCase()
+                                  .contains(shown) ||
                               b.action.contains(shown) ||
                               chordLabel(b.chord)
                                   .toLowerCase()

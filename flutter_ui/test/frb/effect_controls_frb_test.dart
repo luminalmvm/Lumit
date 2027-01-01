@@ -3,6 +3,7 @@ import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart';
 import 'package:lumit_flutter/state/effect_target.dart';
@@ -144,6 +145,20 @@ void main() {
         );
       });
     }
+
+    testWidgets('group headings read in the language in use', (tester) async {
+      tester.view.physicalSize = const Size(900, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      useLocale(const Locale('de'));
+      addTearDown(() => useLocale(const Locale('en')));
+      final p = withLayer();
+      p.layer.addEffect(name: 'glow');
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      expect(find.text(l10n.fxChromaticAberration), findsOneWidget);
+      expect(find.text('Chromatic aberration'), findsNothing);
+    });
 
     testWidgets('a locked layer can be read and folded but not changed',
         (tester) async {
