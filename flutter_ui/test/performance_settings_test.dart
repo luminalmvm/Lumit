@@ -14,6 +14,7 @@ void main() {
     expect(p.wireframeDrags, isFalse);
     expect(p.capsLockSuspends, isTrue);
     expect(p.decodeAtShownSize, isTrue);
+    expect(p.fullWhenPaused, isFalse);
     expect(p.videoDecoder, BridgeVideoDecoder.automatic);
     expect(
         PerformanceSettings.fromJson(const {'hardware_decode': false})
@@ -35,7 +36,8 @@ void main() {
         wireframeDrags: true,
         capsLockSuspends: false,
         videoDecoder: BridgeVideoDecoder.vulkan,
-        decodeAtShownSize: false);
+        decodeAtShownSize: false,
+        fullWhenPaused: true);
     final back = PerformanceSettings.fromJson(p.toJson());
     expect(back.dragResolutionLimit, 8);
     final fixed = PerformanceSettings(dragResolutionLimit: 1);
@@ -43,6 +45,7 @@ void main() {
     expect(back.wireframeDrags, isTrue);
     expect(back.capsLockSuspends, isFalse);
     expect(back.decodeAtShownSize, isFalse);
+    expect(back.fullWhenPaused, isTrue);
     expect(back.videoDecoder, BridgeVideoDecoder.vulkan);
     expect(
         PerformanceSettings.fromJson(const {'drag_resolution_limit': 3})

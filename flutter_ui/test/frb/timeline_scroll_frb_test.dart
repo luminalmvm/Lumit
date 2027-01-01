@@ -18,6 +18,7 @@ import 'package:lumit_flutter/panels/timeline_extras_frb.dart' show TimelineRule
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/state/playhead_drag.dart' show playheadHeld;
 
 import 'frb_test_support.dart';
 
@@ -162,8 +163,19 @@ void main() {
       final under = axis.frameAt(box.globalToLocal(back).dx);
       expect(p.uiState.playheadFrame.value, closeTo(under, 1),
           reason: 'the playhead is the frame under the pointer');
+
+      position.jumpTo(0);
+      await tester.sendEventToBinding(pointer.move(edge));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 5));
+      expect(position.isScrollingNotifier.value, isTrue,
+          reason: 'let go while the lanes are moving');
+      final left = p.uiState.playheadFrame.value;
       await tester.sendEventToBinding(pointer.up());
       await tester.pumpAndSettle();
+      expect(p.uiState.playheadFrame.value, left,
+          reason: 'the playhead stays where it was let go');
+      expect(playheadHeld.value, isFalse, reason: 'and nothing holds it');
     });
     testWidgets('a middle-button drag pans the lanes both ways',
         (tester) async {

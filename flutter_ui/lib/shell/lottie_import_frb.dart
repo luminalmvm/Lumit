@@ -36,7 +36,8 @@ Future<List<String>> importLottieFrb(
       // Only a .json, .lottie, .svg or .eps can be one, so only those are asked
       // about: the rest go on in the order they came, without a round trip.
       final dot = path.lastIndexOf('.');
-      final ext = dot < 0 ? '' : path.substring(dot + 1).toLowerCase();
+      final named = dot < 0 ? '' : path.substring(dot + 1).toLowerCase();
+      final ext = named == 'svgz' ? 'svg' : named;
       final drawing = ext == 'svg' || ext == 'eps';
       if (!mayOpen(path: path) ||
           !drawing &&

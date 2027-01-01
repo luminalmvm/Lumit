@@ -192,7 +192,7 @@ pub trait Host {
             path.extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case(ext))
         };
-        let imported = if named("svg") {
+        let imported = if named("svg") || named("svgz") {
             lumit_lottie::import::svg::import_as(&bytes, path, layers)
         } else if named("eps") {
             lumit_lottie::import::eps::import_as(&bytes, path, layers, &mut |_| true)

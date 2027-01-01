@@ -1907,7 +1907,7 @@
   "flutter_ui/lib/panels/easing_panel_frb.dart": 22,
   "flutter_ui/lib/panels/effect_commands.dart": 48,
   "flutter_ui/lib/panels/effect_controls_panel_frb.dart": 696,
-  "flutter_ui/lib/panels/effect_param_row_frb.dart": 895,
+  "flutter_ui/lib/panels/effect_param_row_frb.dart": 890,
   "flutter_ui/lib/panels/effects_presets_panel_frb.dart": 101,
   "flutter_ui/lib/panels/effects_presets_templates.dart": 10,
   "flutter_ui/lib/panels/expression_editor.dart": 55,

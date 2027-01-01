@@ -364,7 +364,7 @@ pub fn video_memory_bytes() -> u64 {
         {
             static INITIAL: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
             *INITIAL.get_or_init(|| {
-                engine_instance()
+                device::instance()
                     .enumerate_adapters(wgpu::Backends::VULKAN)
                     .iter()
                     .filter(|a| a.get_info().device_type != wgpu::DeviceType::Cpu)
@@ -590,14 +590,6 @@ pub fn no_adapter() {
 #[must_use]
 fn adapter_is_required(value: Option<&str>) -> bool {
     matches!(value, Some(v) if !v.is_empty() && v != "0")
-}
-
-#[cfg(all(windows, feature = "desktop-vulkan"))]
-fn engine_instance() -> wgpu::Instance {
-    wgpu::Instance::new(&wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::VULKAN,
-        ..wgpu::InstanceDescriptor::from_env_or_default()
-    })
 }
 
 /// Whether the adapter a new engine device would be made on is real hardware

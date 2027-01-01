@@ -21,7 +21,7 @@ The panel's name and the composition's sit at the left. Four pickers sit at the 
 | Picker | Sets |
 | --- | --- |
 | **Magnification** | How big the picture is drawn: a [box with a list](/panels/effect-controls/#a-box-with-a-list), from 2% to 3200%. The wheel zooms too, anchored on the pointer. |
-| **Preview quality** | The **preview resolution**, full, half, third, quarter or auto, and the **playback** behaviour, every frame or adaptive. |
+| **Preview quality** | The **preview resolution**, full, half, third, quarter or auto, **Full when paused**, and the **playback** behaviour, every frame or adaptive. |
 | **Playback speed** | How fast playback runs: **1×**, **0.5×** or **0.25×**. See [Preview and playback](/use/preview/#playback-speed). |
 | **Playback FPS** | The upper-right badge shows the rate at which the Viewer draws new frames during desktop composition playback. On Windows and Linux this follows the latest frame interval and shows the recent peak gap. |
 | **Colour pipeline** | The display transform the picture is shown through. Where the project loads a colour configuration it grows a section per display, each of its views a row. **Tone mapping** sits under them while **Edit ▸ Settings ▸ Viewer ▸ Show Tone mapping** is on, and **Project settings…** at the foot. |
@@ -152,7 +152,7 @@ about playing sits in a strip under it:
 | **Transport** and **Clock** | As on the bar. |
 | **Frame count** | The playhead's frame out of the composition's length, as `F12/300`. |
 | **Playback** | Every frame, or adaptive resolution. |
-| **Preview resolution** | Auto, full, half, third or quarter. |
+| **Preview resolution** | Auto, full, half, third or quarter, with **Full when paused** under them. |
 | **Playback speed** | 1×, 0.5× or 0.25×. |
 | **Loop** | As on the bar. |
 | **Shown size** | Switches **Decode footage at shown size**. Lit while it is on. See [Preview and playback](/use/preview/#footage-at-shown-size). |
@@ -160,7 +160,7 @@ about playing sits in a strip under it:
 | **Adaptive resolution limit** | Choose **Disable** to keep the selected resolution during scrubbing, edits and adaptive playback. **Auto** and the fractions allow smaller previews. |
 | **Suspend updates** | An eye. A press keeps the Viewer on the picture it has, and the eye turns red and shut. Another press, **Resume updates**, draws the frame. See [Preview and playback](/use/preview/#suspend-updates). |
 | **Mute** | Silences the sound output. It is not remembered between launches. |
-| **Cache ready** | How much of the work area is cached at the size the Viewer shows, as a meter and a percentage. The percentage updates as frames are cached. |
+| **Cache ready** | How much of the work area is cached at the chosen preview resolution, as a meter and a percentage. The percentage updates as frames are cached. |
 
 <Shot file="viewer-deck.webp" caption="The Viewer with its bars set to Deck." />
 

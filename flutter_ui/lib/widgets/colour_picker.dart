@@ -755,13 +755,14 @@ Color inkOn(LumitTheme t, Color fill) {
 
 class PaletteMark extends StatelessWidget {
   final Color on;
+  final LumitTheme? theme;
 
-  const PaletteMark({super.key, required this.on});
+  const PaletteMark({super.key, required this.on, this.theme});
 
   @override
   Widget build(BuildContext context) => Center(
         child: LumitIcon(LumitIcons.link,
-            size: 12, colour: inkOn(ThemeScope.of(context).theme, on)),
+            size: 12, colour: inkOn(theme ?? ThemeScope.of(context).theme, on)),
       );
 }
 

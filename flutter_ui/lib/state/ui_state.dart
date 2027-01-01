@@ -51,7 +51,7 @@ import 'timeline_selection.dart';
 import 'animation_targets.dart';
 import 'media_library.dart' show MediaLibrary;
 import 'drag_payloads.dart' show EffectDragData;
-import 'playhead_drag.dart' show PlayheadScrub;
+import 'playhead_drag.dart' show PlayheadScrub, playheadHeld;
 import 'ripple_playhead.dart';
 import 'audio_plugin_editors.dart';
 import 'package:lumit_flutter/shell/live_endpoint_frb.dart';
@@ -1458,8 +1458,8 @@ class LumitUiState extends ChangeNotifier {
     return false;
   }
 
-  double _scaleOf(ViewerSurface view) =>
-      _scaleFor(view) * (views.isViewport(view) ? view.canvasShare : 1);
+  double _playScaleOf(ViewerSurface view) =>
+      _playScaleFor(view) * (views.isViewport(view) ? view.canvasShare : 1);
 
   void _playFrom(CompositionReference comp, int frame) {
     final lead = (playing.value ? _surfaceOf(_lead) : null) ??
@@ -1473,7 +1473,7 @@ class LumitUiState extends ChangeNotifier {
     _viewportWaiting.remove(_lead);
     comp.play(
       from: frame,
-      scale: lead == null ? viewerScale : _scaleOf(lead),
+      scale: lead == null ? playbackScale : _playScaleOf(lead),
       mode: workspace.performance.playback == PlaybackMode.adaptive
             ? BridgePlaybackMode.adaptive
             : BridgePlaybackMode.everyFrame,
@@ -1735,10 +1735,15 @@ class LumitUiState extends ChangeNotifier {
     final frame = along?.frame ?? frameFor(view);
     // A viewport draws at its own tier, every other view at the comp's, and
     // half that while a slow one is being moved.
-    final scale = _scaleOf(view) *
+    final playScale = _playScaleOf(view) *
         (_drafting(view) ? 0.5 : 1) /
         (viewport ? 1 : along?.tier ?? 1);
-    final stamp = '${comp.internalid}/$frame/$scale/${model.heldRevision}/'
+    final sharper = _fullAtRest(view) &&
+        !playing.value &&
+        !cameraDragging &&
+        !cameraFlying;
+    final scale = sharper ? 1.0 : playScale;
+    final stamp = '${comp.internalid}/$frame/$scale/$playScale/${model.heldRevision}/'
         '${view.look.stops}/${view.look.toneMap}/${view.region}/'
         '${view.colourView}/${view.id == views.activeId ? viewerPrefixStamp : ''}';
     if (!force && _askedFor[view.engineId] == stamp) return;
@@ -1761,6 +1766,7 @@ class LumitUiState extends ChangeNotifier {
         prefix: view.id == views.activeId ? viewerPrefix : null,
         view: view.engineId,
         active: leads && view.id == views.activeId,
+        playScale: playScale,
       );
       if (beside) _viewportAsked[view.engineId] = DateTime.now();
       if (cameraDragging || cameraFlying) {
@@ -3352,8 +3358,37 @@ class LumitUiState extends ChangeNotifier {
   /// in step.
   double get viewerScale => _scaleFor(views.active);
 
+  double get playbackScale => _playScaleFor(views.active);
+
   double _scaleFor(ViewerSurface? view) =>
+      _fullAtRest(view) && !_moving ? 1 : _playScaleFor(view);
+
+  double _playScaleFor(ViewerSurface? view) =>
       _resolutionFor(view).scaleFor(view?.panelScale ?? 1);
+
+  bool _fullAtRest(ViewerSurface? view) =>
+      workspace.performance.fullWhenPaused &&
+      (view == null || !views.isViewport(view));
+
+  bool get _moving =>
+      playing.value ||
+      sourcePlaying.value ||
+      playheadHeld.value ||
+      cameraDragging ||
+      cameraFlying;
+
+  void setFullWhenPaused(bool on) {
+    workspace.performance.fullWhenPaused = on;
+    workspace.settingsChanged();
+    requestFrame();
+  }
+
+  void _rested() {
+    if (_moving || _frameBlocked || !workspace.performance.fullWhenPaused) {
+      return;
+    }
+    views.views.forEach(_askForView);
+  }
 
   /// Called by the Viewer as it lays out. Clamped to (0, 1]: rendering *above*
   /// comp resolution would cost more for no visible gain, and a zero or negative
@@ -3632,6 +3667,8 @@ class LumitUiState extends ChangeNotifier {
         };
     this.workspace.addListener(_applyNewKeys);
     views.addListener(_keepLead);
+    playheadHeld.addListener(_rested);
+    sourcePlaying.addListener(_rested);
     _applyNewKeys();
     try {
       chooseBlender(path: this.workspace.blenderPath);
@@ -4267,6 +4304,7 @@ class LumitUiState extends ChangeNotifier {
     playheadFrame.removeListener(artworkTargets.followPlayhead);
     playheadFrame.removeListener(_followMulticam);
     workspace.presetApplied.removeListener(_onPresetApplied);
+    playheadHeld.removeListener(_rested);
     sourcePlaying.dispose();
     playbackRate.dispose();
     clipGraph.dispose();
@@ -5749,7 +5787,7 @@ class LumitUiState extends ChangeNotifier {
     if (width <= 0 || height <= 0) return;
     final frame = anglesFollowing(view)?.frame ?? view.sourceFrame;
     final page = multicam.page.value;
-    final scale = _scaleFor(view);
+    final scale = _playScaleFor(view);
     final stamp = 'angles/${view.itemId}/$frame/$page/$scale/$width/$height/'
         '${model.heldRevision}';
     if (!force && _askedFor[view.engineId] == stamp) return;
@@ -6604,7 +6642,10 @@ class LumitUiState extends ChangeNotifier {
       return;
     }
     _askedAt.clear();
-    if (draft == null) return;
+    if (draft == null) {
+      _rested();
+      return;
+    }
     draftView.value = null;
     _askedFor.remove(draft);
     requestFrame();
