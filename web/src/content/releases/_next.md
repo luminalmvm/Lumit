@@ -240,3 +240,4 @@ section below, and when the release note is written the lines move into it.
 - A transition from an OpenFX plugin shows the incoming clip, where it was missing.
 - A numbered run of pictures of different sizes blends at one size, where the picture broke up. Echo and Accumulation motion blur leave out a picture of another size.
 - A **Kill** force now removes Particulate particles with **Converge** on, where they passed through it.
+- On a 3D layer with several Particulates and **Composition camera** on, every one after the first now shows its **Sprite layer** and uses its emitter layer at full size, where both shrank as the frame got larger. Its particles can look bigger and start from a wider area, most of all in a full size export. A Particulate below a Tile that widens the picture does the same.

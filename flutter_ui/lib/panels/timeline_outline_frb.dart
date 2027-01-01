@@ -940,6 +940,14 @@ class _CameraRowState extends State<_CameraRow> {
   Widget build(BuildContext context) => widget.builder(_camera.value);
 }
 
+Widget _followingCamera(LayerReference layer, LayerFoldRow row,
+        Widget Function(CameraValues camera) line) =>
+    switch (effectRowOf(row)) {
+      final own? when takesCamera(own.info) =>
+        _CameraRow(layer: layer, row: own, builder: line),
+      _ => line(const {}),
+    };
+
 Widget timelinePropertyRow({
   required LayerRow owner,
   Map<UuidValue, LayerReference>? clipLayers,
@@ -1033,11 +1041,8 @@ Widget timelinePropertyRow({
         camera: camera,
       ), camera),
     );
-    if (effectRowOf(row) case final own?
-        when artwork == null && takesCamera(own.info)) {
-      return _CameraRow(layer: layer, row: own, builder: line);
-    }
-    return artwork == null || row is FoldAnimationRow
+    if (artwork == null) return _followingCamera(layer, row, line);
+    return row is FoldAnimationRow
         ? line(const {})
         : RowPlayhead(frame: artwork.playhead, child: line(const {}));
   }
@@ -1258,7 +1263,7 @@ class Outline extends StatelessWidget {
                 for (final row in rows[i].drawnGroupRows)
                   Listener(
                     onPointerDown: (_) => onHighlight(rows[i].id),
-                    child: NoRowMarquee(child: FoldRow(
+                    child: NoRowMarquee(child: _followingCamera(rows[i].entry.layer, row, (camera) => FoldRow(
                       key: ValueKey<String>(
                           'tl-keys-prop-${foldRowPath(rows[i].id, row)}'),
                       comp: onClock(comp, rows[i].entry.layer),
@@ -1285,7 +1290,8 @@ class Outline extends StatelessWidget {
                       onFoldPaths: onFoldPaths,
                       onChanged: onChanged,
                       locked: false,
-                    )),
+                      camera: camera,
+                    ))),
                   ),
                 // A shut fold draws the header and nothing else: the carrier's
                 // own row is one of the rows the fold hid.
