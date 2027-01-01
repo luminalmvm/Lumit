@@ -222,6 +222,110 @@ fn a_slow_editor_callback_cannot_block_audio_or_polling() {
     });
 }
 
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn a_plugin_busy_in_its_own_window_is_left_running() {
+    use lumit_aplug::ipc::proto::EditorCommand;
+    use std::time::Instant;
+
+    struct Closing<'a>(&'a Path);
+
+    impl Drop for Closing<'_> {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(self.0);
+        }
+    }
+
+    let root = tempfile::tempdir().expect("a scratch directory");
+    let window = root.path().join("window");
+    let mut broker = a_vst3_broker(
+        root.path(),
+        &[
+            ("LUMIT_APLUG_TEST_NATIVE_GESTURE", "idle"),
+            (
+                "LUMIT_APLUG_TEST_OWN_WINDOW",
+                window.to_str().expect("path"),
+            ),
+        ],
+    )
+    .expect("a broker with the window fixture");
+    let plugin_id = broker
+        .descriptors()
+        .iter()
+        .find(|desc| desc.label == name_of(Kind::Gain))
+        .expect("gain is available")
+        .id
+        .clone();
+    let [instance, other] = [0, 1].map(|_| {
+        broker
+            .create_instance(Bring {
+                plugin_id: plugin_id.clone(),
+                rate: 48_000,
+                params: vec![(PARAM_GAIN, 0.5)],
+                ..Default::default()
+            })
+            .expect("a live gain instance")
+            .instance
+    });
+    let play = |broker: &mut Broker, block: i64, value: f64| {
+        let mut output = a_flat_block(0.0);
+        let events = [ParamEvent {
+            time: 0,
+            id: PARAM_GAIN,
+            value,
+        }];
+        broker
+            .process(
+                instance,
+                &a_flat_block(0.5),
+                &mut output,
+                &events,
+                Transport::new(block * 512, 0, 48000, None),
+                Duration::from_secs(1),
+            )
+            .map(|()| output)
+    };
+    play(&mut broker, 0, 0.5).expect("warmup");
+    let shared = Exclusive::new(broker);
+    std::thread::scope(|scope| {
+        let closing = Closing(&window);
+        let opening = scope.spawn(|| {
+            Broker::editor_shared(
+                &shared,
+                instance,
+                EditorCommand::Show {
+                    title: "Busy editor".into(),
+                    placement: Default::default(),
+                },
+            )
+        });
+        let start = Instant::now();
+        while !window.exists() && start.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(window.exists(), "the plugin's own window did not open");
+        shared.with(|broker| {
+            for block in 1..=2 {
+                let dry = play(broker, block, 0.25).expect_err("the plugin is busy");
+                assert_eq!(dry, "the plugin is busy in its own window");
+            }
+            broker.destroy(other);
+            assert_eq!((broker.strikes(), broker.restarts()), (0, 0));
+        });
+        let asked = Broker::editor_shared(&shared, instance, EditorCommand::Opening)
+            .expect("an answer while the window is open");
+        assert!(asked.visible);
+        drop(closing);
+        let shown = opening.join().expect("opening thread").expect("the editor");
+        assert!(shown.visible);
+    });
+    shared.with(|broker| {
+        let output = play(broker, 3, 0.25).expect("audio once the window is closed");
+        assert!(output.iter().all(|sample| (*sample - 0.125).abs() < 1e-6));
+        assert_eq!((broker.strikes(), broker.restarts()), (0, 0));
+    });
+}
+
 #[test]
 fn a_native_edit_reaches_audio_while_the_gesture_is_held() {
     if !can_show() {

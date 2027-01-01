@@ -21,22 +21,6 @@ impl Encoder {
         Self::open_with_sound(path, video, audio, 0, metadata)
     }
 
-    /// The FFmpeg name of the video encoder actually in use (e.g.
-    /// "h264_nvenc"); the audio codec's own name on an audio-only export.
-    pub fn encoder_name(&self) -> &'static str {
-        match (&self.video, &self.audio) {
-            (Some(v), _) => v.encoder,
-            (None, Some(a)) => match a.codec {
-                AudioCodec::Aac => "aac",
-                AudioCodec::PcmS16 => "pcm_s16le",
-                AudioCodec::PcmS24 => "pcm_s24le",
-                AudioCodec::PcmF32 => "pcm_f32le",
-                AudioCodec::Opus => "libopus",
-            },
-            (None, None) => "",
-        }
-    }
-
     pub fn encoder_label(&self) -> &'static str {
         match (&self.video, &self.audio) {
             (Some(v), _) => encoder_label(v.encoder),

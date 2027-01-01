@@ -179,21 +179,7 @@ fn to_metres(n: &NestedInputDraw, from_camera: bool, pose: lumit_core::model::Ca
     if !from_camera {
         return scale * Mat4::from_translation(Vec3::new(-w / 2.0, -h / 2.0, 0.0));
     }
-    let frame = lumit_gpu::composite::camera_frame(
-        w,
-        h,
-        pose.zoom as f32,
-        (
-            pose.position.0 as f32,
-            pose.position.1 as f32,
-            pose.position.2 as f32,
-        ),
-        (
-            pose.rotation_deg.0 as f32,
-            pose.rotation_deg.1 as f32,
-            pose.rotation_deg.2 as f32,
-        ),
-    );
+    let frame = super::dof::frame_of(pose, (n.width, n.height), pose.zoom as f32);
     // The camera's frame has its eye behind the comp's middle.
     let zoom = pose.zoom.max(1.0) as f32;
     scale * Mat4::from_translation(Vec3::new(-w / 2.0, -h / 2.0, zoom)) * frame

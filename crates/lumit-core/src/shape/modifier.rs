@@ -156,7 +156,7 @@ pub struct Repeater {
     pub anchor_x: Property,
     #[serde(default = "Property::zero", with = "crate::mask::still_or_keyed")]
     pub anchor_y: Property,
-    #[serde(default = "hundred", with = "crate::mask::still_or_keyed")]
+    #[serde(default = "crate::paint::full", with = "crate::mask::still_or_keyed")]
     pub position_x: Property,
     #[serde(default = "Property::zero", with = "crate::mask::still_or_keyed")]
     pub position_y: Property,
@@ -286,10 +286,6 @@ fn three() -> Property {
 
 fn four() -> Property {
     Property::fixed(4.0)
-}
-
-fn hundred() -> Property {
-    Property::fixed(100.0)
 }
 
 /// The most copies one repeater draws.

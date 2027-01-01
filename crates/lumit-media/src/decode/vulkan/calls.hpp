@@ -43,6 +43,7 @@
 
 // In a namespace, so no library in the process takes these for its own.
 namespace lumit_vk {
+bool find_calls(VkInstance instance, PFN_vkGetInstanceProcAddr find);
 #define LUMIT_VK_CALL(name) extern PFN_##name name;
 LUMIT_VK_CALLS(LUMIT_VK_CALL)
 #undef LUMIT_VK_CALL

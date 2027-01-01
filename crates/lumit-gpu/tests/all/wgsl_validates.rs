@@ -95,6 +95,7 @@ fn every_wgsl_kernel_parses_and_validates() {
             || name == "cloud_bindings.wgsl"
             || name == "fx_meshwarp.wgsl"
             || name == "in_between.wgsl"
+            || name == "same_read.wgsl"
         {
             continue;
         }
@@ -390,6 +391,14 @@ fn every_wgsl_kernel_parses_and_validates() {
         let source = if name == "fx_phys_emit_shape.wgsl" {
             lumit_gpu::fx::phys_pipes::shaped_emit_source(
                 &lumit_core::fx::phys::emit_plan::kernel_words(),
+            )
+        } else {
+            source
+        };
+        let source = if source.contains("SAME_READ") {
+            let read = include_str!("../../src/same_read.wgsl");
+            format!(
+                "const SAME_READ: bool = true;\nconst AMD_LEVELS: bool = false;\n{read}{source}"
             )
         } else {
             source

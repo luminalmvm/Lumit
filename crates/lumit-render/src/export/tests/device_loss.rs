@@ -26,7 +26,6 @@ fn a_device_lost_while_a_frame_is_drawn_draws_it_again() {
         &subtitles,
         None,
         &tx,
-        &AtomicBool::new(false),
         0,
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
         None,

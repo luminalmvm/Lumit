@@ -754,24 +754,15 @@ impl FxEngine {
                 }),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
-        let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fx-smoke-splat"),
-            layout: &fx.splat.0,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: parts.state.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: work.emitted.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: u.as_entire_binding(),
-                },
+        let bind = ctx.bind_group(
+            "fx-smoke-splat",
+            &fx.splat.0,
+            [
+                (0, parts.state.as_entire_binding()),
+                (1, work.emitted.as_entire_binding()),
+                (2, u.as_entire_binding()),
             ],
-        });
+        );
         let mut enc = ctx.encoder("fx-smoke-splat");
         if !add {
             enc.clear_buffer(&work.emitted, 0, None);
@@ -804,24 +795,15 @@ impl FxEngine {
                 contents: bytemuck::cast_slice(solids),
                 usage: wgpu::BufferUsages::STORAGE,
             });
-        let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fx-smoke-solids"),
-            layout: &fx.solids.0,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 24,
-                    resource: work.distances.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 23,
-                    resource: list.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 22,
-                    resource: work.solid.as_entire_binding(),
-                },
+        let bind = ctx.bind_group(
+            "fx-smoke-solids",
+            &fx.solids.0,
+            [
+                (24, work.distances.as_entire_binding()),
+                (23, list.as_entire_binding()),
+                (22, work.solid.as_entire_binding()),
             ],
-        });
+        );
         let [x, y, z] = thirds(work.air);
         let mut enc = ctx.encoder("fx-smoke-solids");
         let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {

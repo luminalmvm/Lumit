@@ -29,13 +29,14 @@ fn draws_own_lens(l: &crate::draw::CompLayerDraw) -> bool {
     })
 }
 
-/// Comp pixels as the camera's eye sees them: the eye at nought, looking
-/// down +z.
-fn from_eye(cam: lumit_core::model::CameraPose, comp: (u32, u32), zoom: f32) -> glam::Mat4 {
-    let (cw, ch) = (comp.0 as f32, comp.1 as f32);
-    let frame = lumit_gpu::composite::camera_frame(
-        cw,
-        ch,
+pub(super) fn frame_of(
+    cam: lumit_core::model::CameraPose,
+    (w, h): (u32, u32),
+    zoom: f32,
+) -> glam::Mat4 {
+    lumit_gpu::composite::camera_frame(
+        w as f32,
+        h as f32,
         zoom,
         (
             cam.position.0 as f32,
@@ -47,7 +48,14 @@ fn from_eye(cam: lumit_core::model::CameraPose, comp: (u32, u32), zoom: f32) -> 
             cam.rotation_deg.1 as f32,
             cam.rotation_deg.2 as f32,
         ),
-    );
+    )
+}
+
+/// Comp pixels as the camera's eye sees them: the eye at nought, looking
+/// down +z.
+fn from_eye(cam: lumit_core::model::CameraPose, comp: (u32, u32), zoom: f32) -> glam::Mat4 {
+    let (cw, ch) = (comp.0 as f32, comp.1 as f32);
+    let frame = frame_of(cam, comp, zoom);
     // In the camera's frame the eye is at the comp centre, zoom back.
     glam::Mat4::from_translation(glam::Vec3::new(-cw * 0.5, -ch * 0.5, zoom)) * frame
 }

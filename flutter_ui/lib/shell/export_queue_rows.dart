@@ -115,7 +115,8 @@ class _ExportRowPictureState extends State<ExportRowPicture>
     try {
       final frame = await exportQueuePicture(id: item.id, maxEdge: 138);
       if (frame == null || !mounted || asked != _asked) return;
-      final image = await decodeExportFrame(frame);
+      final image =
+          await decodeExportFrame(frame.rgba, frame.width, frame.height);
       mounted && asked == _asked ? _show(image) : image.dispose();
     } catch (_) {}
   }
@@ -228,10 +229,16 @@ String exportHaltedWhy(BridgeExportQueueItem item) {
     return drive == null ? l10n.exportNoSpace : l10n.exportDriveFull(drive);
   }
   return switch (item.state) {
-    BridgeExportQueueState_Failed(:final error) => error,
+    BridgeExportQueueState_Failed(:final error) => exportErrorWords(error),
     _ => l10n.exportStopped,
   };
 }
+
+String exportErrorWords(String error) => switch (error) {
+      'cancelled' => l10n.exportCancelled,
+      'the folder is missing' => l10n.exportFolderMissing,
+      _ => error,
+    };
 
 String? _drive(String path) {
   if (Platform.isWindows) {

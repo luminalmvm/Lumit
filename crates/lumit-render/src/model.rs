@@ -124,13 +124,7 @@ pub(crate) fn named_as_shown(base: u128) -> u128 {
     if code == 0 {
         return base;
     }
-    let mut h = blake3::Hasher::new();
-    h.update(b"models/");
-    h.update(&base.to_le_bytes());
-    h.update(&[code]);
-    let mut k = [0u8; 16];
-    k.copy_from_slice(&h.finalize().as_bytes()[..16]);
-    u128::from_le_bytes(k)
+    crate::cache::folded(b"models/", base, &[code])
 }
 
 pub(crate) fn stop_reads_with(flag: Arc<AtomicBool>) {

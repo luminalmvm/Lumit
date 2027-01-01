@@ -215,16 +215,15 @@ impl CompositionReference {
             cut_after(g.part_mut(part), node)?;
         }
         let scale = (f64::from(max_edge.max(1)) / f64::from(longest)).clamp(1e-4, 1.0) as f32;
-        Ok(
-            crate::render::thumbnail(&Arc::new(alone), self.id, frame, scale).map(
-                |(rgba, width, height)| BridgeRenderedFrame {
-                    frame,
-                    width,
-                    height,
-                    rgba,
-                },
-            ),
-        )
+        let alone = Arc::new(alone);
+        let asked = crate::render::asked::Asked::by(self.project_id());
+        let made = asked.during(|| crate::render::thumbnail(&alone, self.id, frame, scale));
+        Ok(made.map(|(rgba, width, height)| BridgeRenderedFrame {
+            frame,
+            width,
+            height,
+            rgba,
+        }))
     }
 
     /// The project as it stands, read under the lock and let go of at once.

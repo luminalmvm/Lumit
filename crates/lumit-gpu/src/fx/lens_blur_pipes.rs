@@ -2,6 +2,7 @@ use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::Mutex;
 
+use super::hologram::pipeline_layout;
 use super::lens_blur::{bind_layout, LensBlurFx, Slot};
 use super::lens_blur_rays::SCENE_LAYERS_MAX;
 use crate::compiling::Compiling;
@@ -19,11 +20,7 @@ impl LensBlurFx {
         };
         let compute = |label: &'static str, entry: &'static str, slots: &[(u32, Slot)]| {
             let bgl = layout(label, slots, wgpu::ShaderStages::COMPUTE);
-            let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(label),
-                bind_group_layouts: &[&bgl],
-                push_constant_ranges: &[],
-            });
+            let pl = pipeline_layout(device, label, &bgl);
             let (device, module) = (device.clone(), module.clone());
             let pipe = Compiling::start(move || {
                 device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -97,11 +94,7 @@ impl LensBlurFx {
             ],
         );
         let gather_half = {
-            let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("fx-lens-blur-gather-half"),
-                bind_group_layouts: &[&gather.0],
-                push_constant_ranges: &[],
-            });
+            let pl = pipeline_layout(device, "fx-lens-blur-gather-half", &gather.0);
             let (device, module) = (device.clone(), module.clone());
             Compiling::start(move || {
                 device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -302,11 +295,7 @@ impl LensBlurFx {
             ],
             wgpu::ShaderStages::VERTEX_FRAGMENT,
         );
-        let sprite_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("fx-lens-blur-sprite"),
-            bind_group_layouts: &[&sprite_bgl],
-            push_constant_ranges: &[],
-        });
+        let sprite_pl = pipeline_layout(device, "fx-lens-blur-sprite", &sprite_bgl);
         let add = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::One,
             dst_factor: wgpu::BlendFactor::One,

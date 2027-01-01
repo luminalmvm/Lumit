@@ -127,7 +127,6 @@ pub struct Plan {
     /// A hash of the analysis generation and the rows, unique enough to name
     /// the frames drawn with it.
     pub id: u64,
-    pub first: i64,
     pub frames: usize,
     pub size: [f64; 2],
     /// Output pixel to input pixel per analysed frame, before the scale.
@@ -357,7 +356,6 @@ pub fn build(analysis: &Analysis, generation: u64, rows: &PlanRows) -> Plan {
     let motion = super::shutter::motions(&steps, frames);
     Plan {
         id: rows.key(generation),
-        first: analysis.first,
         frames,
         size,
         maps,

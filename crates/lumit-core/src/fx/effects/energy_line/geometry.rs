@@ -110,7 +110,8 @@ pub fn pieces(poly: &MaskPolyline, scale: f32, trim: [f32; 3], sample: u32, widt
         (start / 100.0).clamp(0.0, 1.0),
         (end / 100.0).clamp(0.0, 1.0),
     );
-    if poly.is_empty() || total <= 0.0 || b0 <= a0 || !offset.is_finite() {
+    let lit = total > 0.0 && total.is_finite();
+    if poly.is_empty() || !lit || b0 <= a0 || !offset.is_finite() {
         return out;
     }
     let shift = offset / 100.0;

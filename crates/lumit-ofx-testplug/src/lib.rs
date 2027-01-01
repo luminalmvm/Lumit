@@ -286,10 +286,10 @@ unsafe fn dispatch(
 
     match action {
         actions::LOAD => on_load(),
-        actions::UNLOAD => Status::Ok.code(),
+        actions::UNLOAD | actions::DESTROY_INSTANCE => Status::Ok.code(),
         actions::DESCRIBE => describe(variant, handle.cast_mut()),
         actions::DESCRIBE_IN_CONTEXT => describe_in_context(variant, handle.cast_mut()),
-        actions::CREATE_INSTANCE | actions::DESTROY_INSTANCE => Status::Ok.code(),
+        actions::CREATE_INSTANCE => hang::make(),
         actions::BEGIN_SEQUENCE_RENDER | actions::END_SEQUENCE_RENDER => Status::Ok.code(),
         actions::GET_REGION_OF_DEFINITION => region_of_definition(handle.cast_mut()),
         actions::IS_IDENTITY => is_identity(variant, out_args),
@@ -747,18 +747,11 @@ fn region_of_definition(handle: *mut c_void) -> OfxStatus {
     let Some(effect_suite) = image_effect_suite() else {
         return Status::ErrMissingHostFeature.code();
     };
-    let mut clip: OfxImageClipHandle = std::ptr::null_mut();
-    let mut props: OfxPropertySetHandle = std::ptr::null_mut();
-    // SAFETY: the host's own functions, given the handle it passed us and
-    // valid out-parameters.
+    let clip = clip_handle(effect_suite, handle, c"Source");
+    // SAFETY: the host's own function, given the handle it passed us and a
+    // valid out-parameter.
     let seen = unsafe {
-        let got = (effect_suite.clip_get_handle)(
-            handle,
-            c"Source".as_ptr(),
-            &raw mut clip,
-            &raw mut props,
-        );
-        if got != Status::Ok.code() || clip.is_null() {
+        if clip.is_null() {
             2
         } else {
             let mut bounds = OfxRectD::default();

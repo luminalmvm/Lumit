@@ -42,6 +42,7 @@
 //! nothing while costing a second registered texture and its VRAM. See
 //! `docs/archive/flutter-port/06-REMAINING-WORK.md` for the recorded reasoning.
 
+use crate::fx::lens_blur::{bind_layout, Slot};
 use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
 use crate::{GpuContext, GpuError};
@@ -183,17 +184,11 @@ fn colour_slot(rgb: [u8; 3]) -> [f32; 4] {
     ]
 }
 
-/// Pixel strides (x, y) that keep the sampled pixel count near [`MAX_SAMPLES`],
-/// scaling both axes by the same factor so coverage stays even — a copy of the
-/// CPU path's `strides`, so the GPU walks the identical sampled grid.
-pub fn strides(width: usize, height: usize) -> (usize, usize) {
-    let total = width.saturating_mul(height).max(1);
-    if total <= MAX_SAMPLES {
-        return (1, 1);
-    }
-    let factor = ((total as f64 / MAX_SAMPLES as f64).sqrt()).max(1.0);
-    let s = (factor.ceil() as usize).max(1);
-    (s, s)
+/// Pixel stride that keeps the sampled pixel count near [`MAX_SAMPLES`], the
+/// same on both axes so coverage stays even.
+fn stride(width: usize, height: usize) -> usize {
+    let total = width.saturating_mul(height);
+    (total as f64 / MAX_SAMPLES as f64).sqrt().ceil().max(1.0) as usize
 }
 
 pub struct ScopeEngine {
@@ -213,28 +208,19 @@ impl ScopeEngine {
         // Bin + peak share one layout: src texture (0), counts (1), peak (2),
         // uniform (3). The peak pass ignores `src`, but sharing the layout keeps
         // a single bind group for both passes.
-        let bin_layout = ctx
-            .device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("scope-bin-layout"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::COMPUTE,
-                        ty: wgpu::BindingType::Texture {
-                            // textureLoad only (no sampler), so unfilterable is
-                            // the tightest honest declaration.
-                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
-                    },
-                    storage_entry(1, false),
-                    storage_entry(2, false),
-                    uniform_entry(3),
-                ],
-            });
+        let bin_layout = bind_layout(
+            &ctx.device,
+            "scope-bin-layout",
+            &[
+                // textureLoad only (no sampler), so unfilterable is
+                // the tightest honest declaration.
+                (0, Slot::Tex),
+                (1, Slot::StorageRw),
+                (2, Slot::StorageRw),
+                (3, Slot::Uniform),
+            ],
+            wgpu::ShaderStages::COMPUTE,
+        );
         let bin_pl = ctx
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -243,26 +229,17 @@ impl ScopeEngine {
                 push_constant_ranges: &[],
             });
 
-        let colourise_layout =
-            ctx.device
-                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                    label: Some("scope-colourise-layout"),
-                    entries: &[
-                        storage_entry(4, true),
-                        storage_entry(5, true),
-                        uniform_entry(6),
-                        wgpu::BindGroupLayoutEntry {
-                            binding: 7,
-                            visibility: wgpu::ShaderStages::COMPUTE,
-                            ty: wgpu::BindingType::StorageTexture {
-                                access: wgpu::StorageTextureAccess::WriteOnly,
-                                format: TRACE_FORMAT,
-                                view_dimension: wgpu::TextureViewDimension::D2,
-                            },
-                            count: None,
-                        },
-                    ],
-                });
+        let colourise_layout = bind_layout(
+            &ctx.device,
+            "scope-colourise-layout",
+            &[
+                (4, Slot::Spans),
+                (5, Slot::Spans),
+                (6, Slot::Uniform),
+                (7, Slot::Store(TRACE_FORMAT)),
+            ],
+            wgpu::ShaderStages::COMPUTE,
+        );
         let colourise_pl = ctx
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -444,11 +421,9 @@ impl ScopeEngine {
         w: u32,
         h: u32,
     ) -> wgpu::Texture {
-        let (sx, sy) = strides(w as usize, h as usize);
-        let sx = sx.max(1) as u32;
-        let sy = sy.max(1) as u32;
-        let n_cols = w.div_ceil(sx).max(1);
-        let n_rows = h.div_ceil(sy).max(1);
+        let step = stride(w as usize, h as usize) as u32;
+        let n_cols = w.div_ceil(step).max(1);
+        let n_rows = h.div_ceil(step).max(1);
         let count_len = kind.count_len();
 
         let uniform = ScopeUniform {
@@ -456,8 +431,8 @@ impl ScopeEngine {
             grid: GRID,
             n_cols,
             n_rows,
-            sx,
-            sy,
+            sx: step,
+            sy: step,
             width: w,
             height: h,
             count_len,
@@ -574,32 +549,6 @@ impl ScopeEngine {
 /// bytes the frontend blits as-is, the same as the CPU path's raw buffer.
 const TRACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
-fn storage_entry(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::COMPUTE,
-        ty: wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Storage { read_only },
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        },
-        count: None,
-    }
-}
-
-fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::COMPUTE,
-        ty: wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Uniform,
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        },
-        count: None,
-    }
-}
-
 /// Read the `GRID × GRID` trace textures back as tight RGBA8, one after
 /// another in a single buffer and a single map. The row is exactly
 /// `GRID * 4 = 1024` bytes, already a multiple of `COPY_BYTES_PER_ROW_ALIGNMENT`
@@ -693,7 +642,7 @@ mod tests {
 
     fn waveform_luma_counts(rgba: &[u8], w: usize, h: usize) -> Vec<u32> {
         let mut grid = vec![0u32; g() * g()];
-        let (sx, sy) = strides(w, h);
+        let step = stride(w, h);
         let (mut y, gg) = (0, g());
         while y < h {
             let mut x = 0;
@@ -702,9 +651,9 @@ mod tests {
                 let by = value_row(luma8(rgba[i], rgba[i + 1], rgba[i + 2]));
                 let bx = (x * gg / w).min(gg - 1);
                 grid[by * gg + bx] += 1;
-                x += sx;
+                x += step;
             }
-            y += sy;
+            y += step;
         }
         grid
     }

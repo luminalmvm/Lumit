@@ -67,25 +67,23 @@ pub(crate) fn name_ahead(
         let held = Arc::clone(&leash);
         let (tx, rx) = sync_channel(LEAD as usize);
         let comp = key.2;
-        let thread = std::thread::Builder::new()
-            .name("lumit-name-ahead".into())
-            .spawn(move || {
-                let mut next = frame.saturating_add(step);
-                while next <= last && !held.stop.load(Ordering::Relaxed) {
-                    if next > held.at.load(Ordering::Relaxed).saturating_add(LEAD) {
-                        std::thread::park();
-                        continue;
-                    }
-                    if let Some(base) = namer.base_name(comp, next, quality) {
-                        if tx.send((next, base)).is_err() {
-                            return;
-                        }
-                    }
-                    next = next.saturating_add(step);
+        let thread = lumit_render::drawing_thread::start("lumit-name-ahead", move || {
+            let mut next = frame.saturating_add(step);
+            while next <= last && !held.stop.load(Ordering::Relaxed) {
+                if next > held.at.load(Ordering::Relaxed).saturating_add(LEAD) {
+                    std::thread::park();
+                    continue;
                 }
-            })
-            .ok()
-            .map(|handle| handle.thread().clone());
+                if let Some(base) = namer.base_name(comp, next, quality) {
+                    if tx.send((next, base)).is_err() {
+                        return;
+                    }
+                }
+                next = next.saturating_add(step);
+            }
+        })
+        .ok()
+        .map(|handle| handle.thread().clone());
         names.ahead = Some(NameAhead {
             key,
             from: frame,

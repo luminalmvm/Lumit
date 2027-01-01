@@ -6,16 +6,19 @@ import '../main.dart' show LumitState, LumitUiState;
 import '../src/rust/api/composition.dart';
 import '../src/rust/api/layer.dart';
 import '../state/effect_target.dart';
-import '../widgets/controls.dart' show dragDevices;
+import '../widgets/controls.dart' show ThemeScope, dragDevices;
+import '../widgets/controls/selection.dart';
 import 'template_place.dart';
 import 'timeline_bar_frb.dart' show BarGrab, barGrabAt;
 import 'timeline_clip.dart';
+import 'timeline_source_wave.dart';
 
 typedef SequenceEdge = ({
   BridgeClip clip,
   double left,
   double width,
-  Color colour
+  Color label,
+  SourceWavePainter? wave,
 });
 
 class SequenceEdges extends StatefulWidget {
@@ -24,6 +27,9 @@ class SequenceEdges extends StatefulWidget {
     required this.entry,
     required this.edges,
     required this.look,
+    required this.muted,
+    required this.picked,
+    this.waves,
     required this.razor,
     required this.onSelect,
     required this.onMenu,
@@ -36,6 +42,9 @@ class SequenceEdges extends StatefulWidget {
   final BridgeLayerEntry entry;
   final List<SequenceEdge> edges;
   final ClipLook look;
+  final bool muted;
+  final Set<String> picked;
+  final Listenable? waves;
   final bool razor;
   final ValueChanged<BridgeClip> onSelect;
   final void Function(BridgeClip, Offset, double) onMenu;
@@ -48,7 +57,32 @@ class SequenceEdges extends StatefulWidget {
   State<SequenceEdges> createState() => _SequenceEdgesState();
 }
 
-class _SequenceEdgesState extends State<SequenceEdges> {
+class _SequenceEdgesState extends State<SequenceEdges>
+    with SingleTickerProviderStateMixin {
+  late final _motion = SelectionMotion<String>(this);
+
+  @override
+  void didUpdateWidget(SequenceEdges oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(widget.picked, oldWidget.picked)) return;
+    final changed = <String>{};
+    for (final edge in widget.edges) {
+      final id = edge.clip.id.toString();
+      if (widget.picked.contains(id) != oldWidget.picked.contains(id)) {
+        changed.add(id);
+      }
+    }
+    if (changed.isNotEmpty) {
+      _motion.change(oldWidget.picked, changed, ThemeScope.of(context).motion.mark);
+    }
+  }
+
+  @override
+  void dispose() {
+    _motion.dispose();
+    super.dispose();
+  }
+
   BridgeClip? _over;
   BarGrab? _grab;
 
@@ -140,13 +174,8 @@ class _SequenceEdgesState extends State<SequenceEdges> {
           onHorizontalDragEnd: !enabled ? null : widget.onEnd,
           onHorizontalDragCancel: !enabled ? null : widget.onCancel,
           child: CustomPaint(
-              painter: _Marks(
-                  widget.edges,
-                  _hit,
-                  enabled ? _over : null,
-                  incoming.isEmpty
-                      ? widget.look.m.ink
-                      : widget.look.m.t.accent)),
+              painter: _Marks(widget, _motion, _hit, enabled ? _over : null,
+                _grab, incoming.isNotEmpty)),
         ),
       ),
     );
@@ -154,11 +183,15 @@ class _SequenceEdgesState extends State<SequenceEdges> {
 }
 
 class _Marks extends CustomPainter {
-  _Marks(this.edges, this.hit, this.over, this.ink);
-  final List<SequenceEdge> edges;
+  _Marks(this.row, this.motion, this.hit, this.over, this.grab, this.dropping)
+      : super(repaint: Listenable.merge([motion, row.waves]));
+
+  final SequenceEdges row;
+  final SelectionMotion<String> motion;
   final SequenceEdge? Function(double) hit;
   final BridgeClip? over;
-  final Color ink;
+  final BarGrab? grab;
+  final bool dropping;
 
   @override
   bool hitTest(Offset position) => hit(position.dx) != null;
@@ -166,14 +199,42 @@ class _Marks extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final runs = ClipEdgeRuns(canvas, size.height);
-    for (final edge in edges) {
-      runs.add(edge.left, edge.width,
-          identical(edge.clip, over) ? ink : edge.colour);
+    final look = row.look;
+    for (final edge in row.edges) {
+      final lit = identical(edge.clip, over);
+      final id = edge.clip.id.toString();
+      final picked = row.picked.contains(id);
+      final amount = motion.amount(id, picked);
+      if (edge.width <= clipDetailWidth) {
+        final colour = look.edge(edge.label, muted: row.muted);
+        final tint = amount == 0 ? colour : Color.lerp(colour, look.m.ink, amount)!;
+        runs.add(edge.left, edge.width, !lit ? tint : dropping ? look.m.t.accent : look.m.ink);
+        continue;
+      }
+      runs.flush();
+      final box = Rect.fromLTWH(edge.left, 0, edge.width, size.height);
+      final shape = look.fill(canvas, box, edge.label,
+          selected: picked, muted: row.muted, amount: amount);
+      if (edge.wave case final wave?) {
+        canvas.save();
+        canvas.clipRRect(shape);
+        canvas.translate(edge.left, 0);
+        wave.paint(canvas, box.size);
+        canvas.restore();
+      }
+      final trim = lit && grab != null && grab != BarGrab.move;
+      look.marks(canvas, box, edge.label, selected: picked, muted: row.muted,
+          amount: amount, trimEnd: trim ? grab == BarGrab.trimOut : null);
+      if (lit && dropping) {
+        canvas.drawRRect(shape.deflate(.5), Paint()
+          ..color = look.m.t.accent
+          ..style = PaintingStyle.stroke);
+      }
     }
     runs.flush();
   }
 
   @override
   bool shouldRepaint(_Marks old) =>
-      edges != old.edges || over != old.over || ink != old.ink;
+      row != old.row || over != old.over || grab != old.grab || dropping != old.dropping;
 }

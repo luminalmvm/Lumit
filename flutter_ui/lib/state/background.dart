@@ -8,7 +8,8 @@
 // linux/runner/my_application.cc). This file says what Settings asked for and
 // answers the runner.
 
-import 'dart:ui' show AppExitType;
+import 'dart:async';
+import 'dart:ui' show AppExitResponse, AppExitType;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -79,6 +80,32 @@ Future<void> closeWindow() async {
     await _channel.invokeMethod<void>('close');
   } catch (_) {
     // No runner listening.
+  }
+}
+
+Future<AppExitResponse> answerQuit(
+    Future<AppExitResponse> Function() ask) async {
+  _quitQuestion(up: true);
+  var answer = AppExitResponse.exit;
+  try {
+    return answer = await ask();
+  } finally {
+    if (answer == AppExitResponse.exit) {
+      await _quitQuestion(up: false);
+    } else {
+      Timer.run(() => _quitQuestion(up: false));
+    }
+  }
+}
+
+Future<void> listenForQuit() => _quitQuestion(up: false);
+
+Future<void> _quitQuestion({required bool up}) async {
+  if (defaultTargetPlatform != TargetPlatform.macOS) return;
+  try {
+    await _channel.invokeMethod<void>('quitQuestion', up);
+  } on MissingPluginException {
+    return;
   }
 }
 

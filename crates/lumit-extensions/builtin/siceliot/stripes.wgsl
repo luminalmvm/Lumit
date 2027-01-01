@@ -23,7 +23,7 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
         return lumit_sample(uv);
     }
     let w = max(p.width, 1.0);
-    let folded = n - w * floor(n / w + 0.5);
+    let folded = n - w * floor((n + 2e-3) / w + 0.5);
     let line = p.centre + across * dot(q, across);
     let c = st_read(line + along * folded);
     let share = 0.5 - (w * 0.5 - abs(folded)) * lumit.comp_scale;

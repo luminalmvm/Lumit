@@ -9,14 +9,14 @@
 //! What makes a path in the first place is here too: a rectangle, an ellipse
 //! and a star, as After Effects draws them.
 
-use lumit_core::anim::{Animation, Keyframe, Property as LumProperty, SideInterp};
+use lumit_core::anim::Property as LumProperty;
 use lumit_core::mask::{BezierPath, Vertex};
 use lumit_core::time::Rational;
 
 use crate::capture::Property;
 use crate::report::ItemPath;
 
-use super::props::{child, from_node, starting_value};
+use super::props::ramp;
 use super::Conv;
 
 #[derive(Clone)]
@@ -46,15 +46,9 @@ pub(super) enum Bake {
 pub(super) fn read(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Op> {
     let props = node.children();
     let one = |conv: &mut Conv<'_>, name: &str, default: f64| {
-        child(props, name).map_or(LumProperty::fixed(default), |n| {
-            from_node(conv, path, n, 0, default)
-        })
+        super::shapes::one(conv, path, props, name, default)
     };
-    let still = |name: &str, default: f64| {
-        child(props, name)
-            .and_then(|n| starting_value(n).0)
-            .unwrap_or(default)
-    };
+    let still = |name: &str, default: f64| super::shapes::still_value(props, name, default);
     Some(match super::props::match_name_of(node) {
         "ADBE Vector Filter - RC" => Op::Bake(Bake::Round(one(
             conv,
@@ -89,21 +83,12 @@ pub(super) fn read(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Opt
             // across the layer at its speed, a turn a wiggle.
             let (from, to) = conv.span;
             let turn = |t: Rational| phase + rate * 360.0 * t.to_f64();
-            let key = |time: Rational| Keyframe {
-                time,
-                value: turn(time),
-                interp_in: SideInterp::Linear,
-                interp_out: SideInterp::Linear,
-            };
             Op::Wiggle(lumit_core::shape::modifier::Deform {
                 mode: 0,
                 amount: one(conv, "ADBE Vector Roughen Size", 10.0),
                 // Detail is After Effects' points to an inch.
                 scale: LumProperty::fixed(72.0),
-                evolution: LumProperty {
-                    animation: Animation::Keyframed(vec![key(from), key(to)]),
-                    extra: serde_json::Map::new(),
-                },
+                evolution: ramp(from, turn(from), to, turn(to)),
                 seed: LumProperty::fixed(still("ADBE Vector Random Seed", 0.0)),
                 detail: one(conv, "ADBE Vector Roughen Detail", 10.0),
                 extra: serde_json::Map::new(),

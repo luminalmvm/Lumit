@@ -88,7 +88,6 @@ class _TransformCropState extends State<_TransformCrop> {
           playheadFrame: widget.playhead,
           onSeek: widget.onSeek,
           onLabelTap: focus,
-          enabled: !entry.info.switches.locked,
           twoColumn: true,
           controlRow: stored == null || clip != null
               ? null

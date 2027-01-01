@@ -549,6 +549,10 @@ pub struct ImportReport {
     /// without a single adjustment.
     pub imported: usize,
     pub rows: Vec<ReportRow>,
+    #[serde(skip)]
+    pub(crate) shape_points: u64,
+    #[serde(skip)]
+    pub(crate) shape_keys_apart: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

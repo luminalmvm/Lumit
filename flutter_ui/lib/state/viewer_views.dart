@@ -188,6 +188,7 @@ class ViewerSurface {
   /// angle viewer keeps its grid's size here too, in screen pixels.
   (int, int) canvas = (0, 0);
   double canvasShare = 1;
+  double? panelScale;
 
   /// How this view shows models in a fixed or custom view, and through the
   /// comp's own camera. Null until picked, which is shaded in a light of the

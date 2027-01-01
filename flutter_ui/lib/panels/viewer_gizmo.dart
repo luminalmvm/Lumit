@@ -4691,9 +4691,9 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       for (final box in widget.boxes)
         if (box.isClip) box.id,
     });
-    if (hit == null || !_canMove(hit)) {
-      // The layer whose path is being edited sweeps its points rather than
-      // moving.
+    if (hit == null || !_canMove(hit) || (only != null && _selectionTool)) {
+      // While a path is being edited, a drag sweeps its points rather than
+      // moving a layer.
       _beginMarquee();
       setState(() => _drag = _GizmoDrag.marquee);
       return;

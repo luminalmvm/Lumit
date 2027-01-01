@@ -250,6 +250,21 @@ fn probe_once(src: &MediaSource, stamp: Stamp, off_thread: bool) -> Probed {
     probed
 }
 
+#[cfg(all(test, feature = "media"))]
+pub(crate) fn while_being_read<T>(src: MediaSource, f: impl FnOnce() -> T) -> T {
+    let src = whole_file(src);
+    if let Ok(mut held) = cache().lock() {
+        held.by_path.remove(&src);
+        held.probing.insert(src.clone());
+    }
+    let done = f();
+    if let Ok(mut held) = cache().lock() {
+        held.probing.remove(&src);
+    }
+    probe_ended().notify_all();
+    done
+}
+
 /// Open the container and read its statistics. The one place this crate calls
 /// `lumit_media::probe::probe`.
 #[cfg(feature = "media")]

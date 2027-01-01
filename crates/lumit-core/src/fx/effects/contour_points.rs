@@ -12,7 +12,7 @@
 //! drawn as discs unless Mix is 0.
 
 use crate::fx::effects::vary_points::POINTS_OUT;
-use crate::fx::points::{self, DrawStyle, PointsStream, Projection, RenderMode};
+use crate::fx::points::{DrawStyle, PointsStream, Projection};
 use crate::fx::{
     params::ParamId, params::Params, params::Value, registry::EffectDef, registry::EffectMetadata,
     registry::ResolveCx, registry::Signature, schema::EffectSchema, schema::EnabledCond,
@@ -139,48 +139,21 @@ impl ContourPoints {
 
     #[must_use]
     pub fn stream(self, path: &MaskPolyline, projection: Projection) -> PointsStream {
-        let mut out = PointsStream {
-            projection,
-            ..PointsStream::default()
-        };
-        // Premultiplied, as every colour in the working space is.
-        let a = self.colour[3];
-        let colour = [
-            self.colour[0] * a,
-            self.colour[1] * a,
-            self.colour[2] * a,
-            a,
-        ];
-        for (i, piece) in pieces(path).into_iter().enumerate() {
-            if out.len() >= points::CAP_HARD as usize {
-                break;
-            }
-            let ([x, y], area) = centre_of(piece);
+        let stills = pieces(path).into_iter().map(|piece| {
+            let (at, area) = centre_of(piece);
             let size = if self.size_from_area {
                 2.0 * (area / std::f32::consts::PI).sqrt()
             } else {
                 self.size.max(0.0)
             };
-            out.position.push([x, y, 0.0]);
-            out.speed.push([0.0; 3]);
-            out.age.push(0.0);
-            out.life.push(1.0);
-            out.size.push(size);
-            out.rotation.push(0.0);
-            out.colour.push(colour);
-            out.id.push(i as u64);
-        }
-        out
+            (at, size, 0.0)
+        });
+        PointsStream::still(stills, self.colour, projection)
     }
 
     #[must_use]
     pub fn draw_style(self) -> DrawStyle {
-        DrawStyle {
-            mode: RenderMode::Disc,
-            feather: (self.feather / 100.0).clamp(0.0, 1.0),
-            streak_seconds: 0.0,
-            mix: (self.mix / 100.0).clamp(0.0, 1.0),
-        }
+        DrawStyle::disc(self.feather, self.mix)
     }
 }
 

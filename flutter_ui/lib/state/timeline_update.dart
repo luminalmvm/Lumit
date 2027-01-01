@@ -39,6 +39,7 @@ BridgeCompModel mergeTimelineRead(
   return BridgeCompModel(
       durationFrames: next.durationFrames,
       startFrame: next.startFrame,
+      trimmed: next.trimmed,
       fps: next.fps,
       fpsNum: next.fpsNum,
       fpsDen: next.fpsDen,

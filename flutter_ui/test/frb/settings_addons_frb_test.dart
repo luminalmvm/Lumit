@@ -10,14 +10,16 @@
 // where the page keeps it.
 
 import 'dart:convert';
-import 'dart:io' show File;
+import 'dart:io' show Directory, File, Platform, Process;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart' show LumitUiState;
 import 'package:lumit_flutter/shell/settings_addons.dart' show AddonRow;
 import 'package:lumit_flutter/shell/settings_window_frb.dart';
 import 'package:lumit_flutter/src/rust/api/addons.dart' show addonsDir;
+import 'package:lumit_flutter/src/rust/api/blender.dart' show chooseBlender;
 import 'package:lumit_flutter/state/addons.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 
@@ -180,6 +182,32 @@ void main() {
       expect(await search('Russian'), containsAll(<String>['gigaam-v4']));
       expect(await search('RIFE'), {'rife'});
     });
+
+    testWidgets('the Blender line holds until the next answer lands',
+        (tester) async {
+      final made = Directory.systemTemp.createTempSync('lumit-blender');
+      final program = File('${made.path}/blender')
+        ..writeAsStringSync('#!/bin/sh\necho "Blender 9.8.7"\n');
+      Process.runSync('chmod', ['+x', program.path]);
+      addTearDown(() {
+        chooseBlender(path: '');
+        made.deleteSync(recursive: true);
+      });
+      final ui = await open(tester);
+      ui.workspace.setBlenderPath(program.path);
+      chooseBlender(path: program.path);
+      await tester.tap(find.byKey(const ValueKey('settings-page-general')));
+      await tester.pump();
+      await tester.enterText(
+          find.byKey(const ValueKey('settings-search')), l10n.settingsBlender);
+      final line = find.textContaining('9.8.7');
+      await settleFrb(tester, until: () => line.evaluate().isNotEmpty);
+      expect(line, findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('settings-blender-clear')));
+      await tester.pump();
+      expect(line, findsOneWidget);
+      await settleFrb(tester);
+    }, skip: Platform.isWindows);
 
     testWidgets('plugins that never answered can be asked again',
         (tester) async {

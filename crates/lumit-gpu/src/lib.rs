@@ -28,6 +28,8 @@ pub struct GpuContext {
     pub queue: wgpu::Queue,
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
     pub video_queues: Option<desktop_vulkan::VideoQueues>,
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    adapter: Option<wgpu::Adapter>,
     /// True when the adapter is a CPU rasteriser (Mesa's lavapipe in CI, WARP
     /// on Windows) rather than real hardware. Only tests read it, and only to
     /// choose how strict a *bit-exactness* claim may be: two mathematically
@@ -362,7 +364,7 @@ pub fn video_memory_bytes() -> u64 {
         {
             static INITIAL: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
             *INITIAL.get_or_init(|| {
-                engine_instance()
+                device::instance()
                     .enumerate_adapters(wgpu::Backends::VULKAN)
                     .iter()
                     .filter(|a| a.get_info().device_type != wgpu::DeviceType::Cpu)
@@ -590,14 +592,6 @@ fn adapter_is_required(value: Option<&str>) -> bool {
     matches!(value, Some(v) if !v.is_empty() && v != "0")
 }
 
-#[cfg(all(windows, feature = "desktop-vulkan"))]
-fn engine_instance() -> wgpu::Instance {
-    wgpu::Instance::new(&wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::VULKAN,
-        ..wgpu::InstanceDescriptor::from_env_or_default()
-    })
-}
-
 /// Whether the adapter a new engine device would be made on is real hardware
 /// rather than a CPU rasteriser (WARP, lavapipe). False while the card a
 /// faulted device was on is still being reset by its driver, which is when a
@@ -642,6 +636,7 @@ type DeferredRenderPipeline = OnFirstUse<wgpu::RenderPipeline>;
 /// on its first draw at this working format.
 struct LinearisePair {
     plain: DeferredRenderPipeline,
+    table: DeferredRenderPipeline,
     decode: DeferredRenderPipeline,
     ocio: DeferredRenderPipeline,
 }
@@ -953,11 +948,13 @@ mod pace;
 mod pacing;
 pub mod pipeline_cache;
 pub mod readback;
+pub mod same_read;
 pub mod scope;
 #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
 pub mod shared_linux;
 #[cfg(all(target_os = "macos", feature = "shared-texture-macos"))]
 pub mod shared_metal;
+pub mod stop;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod test_support;
 #[cfg(target_os = "macos")]

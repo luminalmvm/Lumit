@@ -41,6 +41,7 @@ Future<void> installExtensionPackage(BuildContext context, LumitState app,
   }
   final agreed = await showLumitModal<bool>(
     context: context,
+    ofProject: false,
     id: 'extension-install',
     builder: (close) =>
         _InstallQuestion(extension: read.extension_, onChoose: close),

@@ -877,3 +877,85 @@ fn particles_walk_again_after_the_card_ran_out() {
     assert!(whole.iter().any(|v| *v != whole[0] && *v != 255), "drawn");
     assert_eq!(frame(1), whole);
 }
+
+fn alone(test: &str) -> bool {
+    const ALONE: &str = "LUMIT_PARTICLES_TEST_ALONE";
+    if std::env::var_os(ALONE).is_some() {
+        return true;
+    }
+    let name = format!("headless::tests::particles::{test}");
+    let run = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &name, "--nocapture"])
+        .env(ALONE, "1")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&run.stdout);
+    let passed = run.status.success() && said.contains("1 passed");
+    assert!(passed, "{said}{}", String::from_utf8_lossy(&run.stderr));
+    false
+}
+
+fn with_and_without_trails() -> Vec<lumit_core::model::EffectInstance> {
+    let plain = particle_field(64, 64, 400.0, 6.0, 2e3);
+    let mut trails = particle_field(64, 64, 400.0, 6.0, 2e3);
+    let row = trails.params.iter_mut().find(|p| p.id == "persistence");
+    row.unwrap().value = lumit_core::model::EffectValue::Float(Property::fixed(80.0));
+    vec![plain, trails]
+}
+
+#[test]
+fn a_closed_project_leaves_no_particles_on_the_card() {
+    if !alone("a_closed_project_leaves_no_particles_on_the_card") {
+        return;
+    }
+    let Ok(mut r) = HeadlessRenderer::new() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let ledger = std::sync::Arc::clone(r.ledger());
+    let held = || [lumit_budget::Tier::Vram, lumit_budget::Tier::Ram].map(|tier| ledger.used(tier));
+    let black = LinearColour([0.0, 0.0, 0.0, 1.0]);
+    let (mut doc, comp, _) = matrix_base(64, 64, black);
+    matrix_top(&mut doc, comp, LinearColour([0.0, 0.0, 0.0, 0.0]));
+    doc.comp_mut(comp).unwrap().layers[1].effects = with_and_without_trails();
+    let doc = DocumentStore::new(doc).snapshot();
+    r.render_rgba(&doc, comp, 20, 1.0).unwrap();
+    assert!(
+        held()[0] > 0,
+        "the walks are kept while the project is open"
+    );
+    let engines = r.into_engines().unwrap();
+    engines.settle();
+    assert_eq!(held()[0], 0);
+    assert!(
+        held()[1] > 0,
+        "the next project uploads through the same room"
+    );
+    HeadlessRenderer::reusing(engines).rest_once();
+    assert_eq!(held(), [0, 0]);
+}
+
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+#[test]
+fn a_closed_renderer_takes_its_particles_with_it() {
+    if !alone("a_closed_renderer_takes_its_particles_with_it") {
+        return;
+    }
+    let Ok(_window) = lumit_gpu::desktop_device::DesktopDevice::open(None) else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let viewer = HeadlessRenderer::new().unwrap();
+    let left = || viewer.ledger().others(lumit_budget::Tier::Vram);
+    let before = left();
+    let black = LinearColour([0.0, 0.0, 0.0, 1.0]);
+    let (mut doc, comp, _) = matrix_base(64, 64, black);
+    matrix_top(&mut doc, comp, LinearColour([0.0, 0.0, 0.0, 0.0]));
+    doc.comp_mut(comp).unwrap().layers[1].effects = with_and_without_trails();
+    let doc = DocumentStore::new(doc).snapshot();
+    let mut export = HeadlessRenderer::new().unwrap();
+    export.render_rgba(&doc, comp, 20, 1.0).unwrap();
+    assert!(left() > before, "the export keeps its walk while it runs");
+    drop(export);
+    assert_eq!(left(), before, "and nothing after it");
+}

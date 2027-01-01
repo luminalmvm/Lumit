@@ -21,6 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/graph_maths.dart';
 import 'package:lumit_flutter/panels/key_block.dart';
 import 'package:lumit_flutter/panels/layer_fold_frb.dart';
+import 'package:lumit_flutter/panels/timeline_bar_frb.dart' show paintSummaryFrames;
 import 'package:lumit_flutter/panels/timeline_metrics_frb.dart';
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
 import 'package:lumit_flutter/panels/timeline_key_block_frb.dart';
@@ -147,6 +148,23 @@ List<BridgeKeyframe> _bakedKeys(int count) => [
     ];
 
 void main() {
+  test('a narrow clip at fractional zoom still paints its keyframe', () async {
+    const axis = TimelineAxis(frames: 20, width: 20, inset: 0);
+    final recorder = ui.PictureRecorder();
+    paintSummaryFrames(
+        Canvas(recorder),
+        const Rect.fromLTRB(4.8, 0, 12.9, 20),
+        axis,
+        const [5],
+        (colour: LumitTheme.opaqueWhite, outlined: false));
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(20, 20);
+    final pixels = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    image.dispose();
+    picture.dispose();
+    expect(pixels!.getUint8((10 * 20 + 8) * 4 + 3), greaterThan(0));
+  });
+
   const laneWidth = 806.0;
   const rowId = 'layer/transform/volume';
 

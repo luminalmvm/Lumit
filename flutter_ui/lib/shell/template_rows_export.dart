@@ -207,7 +207,7 @@ class _RowsExportState extends State<_RowsExport> {
       text: text.replaceRange(at.start, at.end, token),
       selection: TextSelection.collapsed(offset: at.start + token.length),
     );
-    _patternFocus.requestFocus();
+    focusAtCaret(_patternFocus, _pattern);
   }
 
   int get _files => widget.rows.length - (_skip ? _faulty : 0);

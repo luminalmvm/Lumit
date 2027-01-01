@@ -4,6 +4,29 @@ import 'package:flutter/widgets.dart';
 import '../../theme/motion.dart';
 import 'base.dart';
 
+class SelectionBuilder extends StatelessWidget {
+  const SelectionBuilder({
+    super.key,
+    required this.selection,
+    required this.selected,
+    required this.builder,
+  });
+
+  final Listenable selection;
+  final bool Function() selected;
+  final Widget Function(bool) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    late final picked = builder(true);
+    late final rest = builder(false);
+    return ListenableBuilder(
+      listenable: selection,
+      builder: (context, _) => selected() ? picked : rest,
+    );
+  }
+}
+
 class SelectionMotion<T> extends ValueNotifier<int> {
   SelectionMotion(TickerProvider vsync)
     : _clock = AnimationController(vsync: vsync, value: 1),

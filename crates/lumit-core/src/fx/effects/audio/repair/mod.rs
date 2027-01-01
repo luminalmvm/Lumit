@@ -36,11 +36,7 @@ mod wpe;
 use crate::fx::params::ParamId;
 
 fn row(values: &[(ParamId, f64)], id: ParamId, default: f64) -> f64 {
-    values
-        .iter()
-        .find(|(held, _)| *held == id)
-        .map_or(default, |(_, value)| *value)
-        .clamp(-1e9, 1e9)
+    super::modulation::row(values, id, default).clamp(-1e9, 1e9)
 }
 
 /// A switch row: the bake sends a switch as nought or one.

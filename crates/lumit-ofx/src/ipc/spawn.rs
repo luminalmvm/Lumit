@@ -1,6 +1,7 @@
 //! The process side of the supervisor: naming a broker, starting it with no
 //! console, and reading what it says.
 
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::Child;
 use std::sync::mpsc::{self, Receiver};
@@ -15,7 +16,7 @@ use crate::ipc::proto::BrokerMessage;
 pub(crate) struct Link {
     pub(crate) child: Child,
     pub(crate) job: Option<lumit_tether::Job>,
-    pub(crate) sender: SendHalf,
+    pub(crate) sender: Outgoing,
     pub(crate) incoming: Receiver<Incoming>,
 }
 
@@ -24,6 +25,45 @@ pub(crate) enum Incoming {
     Message(Box<BrokerMessage>),
     /// The pipe closed — which, for a child process, means it died.
     Gone,
+}
+
+const MOST_UNSENT: usize = 16;
+
+pub(crate) struct Outgoing {
+    ready: Vec<u8>,
+    unsent: mpsc::SyncSender<Vec<u8>>,
+}
+
+impl Outgoing {
+    pub(crate) fn over(mut pipe: SendHalf) -> std::io::Result<Self> {
+        let (unsent, waiting) = mpsc::sync_channel::<Vec<u8>>(MOST_UNSENT);
+        std::thread::Builder::new()
+            .name("ofx-send".to_owned())
+            .spawn(move || {
+                while let Ok(bytes) = waiting.recv() {
+                    if pipe.write_all(&bytes).is_err() {
+                        return;
+                    }
+                }
+            })?;
+        Ok(Self {
+            ready: Vec::new(),
+            unsent,
+        })
+    }
+}
+
+impl Write for Outgoing {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.ready.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.unsent
+            .try_send(std::mem::take(&mut self.ready))
+            .map_err(|_| std::io::ErrorKind::BrokenPipe.into())
+    }
 }
 
 /// A name no other pipe or ring on this machine will have, and none of them can
@@ -107,5 +147,26 @@ mod describe_deadline_tests {
         let quirks = Quirks::default();
         assert!(quirks.control_timeout < DESCRIBE_TIMEOUT);
         assert_eq!(describe_deadline(&quirks), DESCRIBE_TIMEOUT);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod outgoing_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_large_message_the_broker_is_not_reading_never_holds_the_host() {
+        let name = pipe::pipe_name(&fresh_identifier().unwrap());
+        let listener = pipe::listen(&name).unwrap();
+        let far = std::thread::spawn(move || pipe::connect(&name).unwrap());
+        let (_receiver, sender) = pipe::split(pipe::accept(&listener).unwrap());
+        let far = far.join().unwrap();
+        let mut outgoing = Outgoing::over(sender).unwrap();
+        let began = Instant::now();
+        pipe::send(&mut outgoing, &vec![7_u8; 1024 * 1024]).unwrap();
+        assert!(began.elapsed() < Duration::from_secs(1));
+        drop(far);
     }
 }

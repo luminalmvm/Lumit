@@ -1,4 +1,4 @@
-use super::{Material, MaterialSettings, ShadowMode, TransformProp};
+use super::{LightDef, Material, MaterialSettings, ShadowMode, TransformProp};
 use crate::anim::Property;
 
 impl Material {
@@ -90,11 +90,7 @@ impl Default for Material {
             light_transmission: Property::zero(),
             reflection: Property::zero(),
             grazing: Property::zero(),
-            grazing_colour: [
-                Property::fixed(1.0),
-                Property::fixed(1.0),
-                Property::fixed(1.0),
-            ],
+            grazing_colour: LightDef::white(),
             holdout: false,
             geometry: Vec::new(),
         }

@@ -3,7 +3,7 @@ use lumit_core::model::TextDocument;
 use crate::capture::Property;
 use crate::report::{ItemPath, Outcome, Reason};
 
-use super::props::{axis_of, child, display_name, group, match_name_of, scalar, still};
+use super::props::{axis_of, child, display_name, expressed, group, match_name_of, scalar, still};
 use super::{linear_colour, Conv};
 
 const SOFT_BREAK: char = '\u{3}';
@@ -84,11 +84,7 @@ pub(super) fn text(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> 
         );
     let changes = node.is_some_and(|node| {
         (keys.is_none() && node.keyframes.as_deref().is_some_and(|k| !k.is_empty()))
-            || (node.expression_enabled == Some(true)
-                && node
-                    .expression
-                    .as_deref()
-                    .is_some_and(|s| !s.trim().is_empty()))
+            || expressed(node)
     });
     if changes
         || !group(parts, "ADBE Text Animators").is_empty()

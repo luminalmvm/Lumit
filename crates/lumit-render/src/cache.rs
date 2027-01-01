@@ -287,7 +287,11 @@ impl Stamper<'_> {
         // here would instead make every frame of the comp unkeyable, so a
         // project with one lost file would cache nothing at all.
         if probe.slates() {
-            return Some((format!("missing#{}", media.relative_path), 0));
+            let state = match probe {
+                SourceProbe::Damaged { width, height } => format!("damaged{width}x{height}"),
+                _ => "missing".into(),
+            };
+            return Some((format!("{state}#{}", media.relative_path), 0));
         }
         // Audio-only contributes no picture but is fully known, so it is a
         // stable stamp rather than an unkeyable unknown.
@@ -362,6 +366,10 @@ pub fn frame_key_at(
     .map(|k| match doc.colour_depth {
         lumit_core::model::ColourDepth::Sixteen => k.0,
         depth => folded(b"depth/", k.0, &depth.bits().to_le_bytes()),
+    })
+    .map(|key| match crate::same_read::known(doc) {
+        Some(known) => known.name(doc, comp, key),
+        None => key,
     })
 }
 

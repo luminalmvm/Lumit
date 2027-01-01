@@ -1,5 +1,12 @@
 part of 'project_panel_frb.dart';
 
+Widget _browserWidth(_Browse b, WidgetBuilder build) => LayoutSelector<bool>(
+    select: (box) => b.tree && box.maxWidth >= _treeRoom,
+    builder: (context, beside) {
+      b.nav.beside = beside;
+      return Builder(builder: build);
+    });
+
 Widget _browserPane(
         _Browse b, void Function(String, int) enter, Widget child) =>
     Listener(onPointerDown: (e) {

@@ -58,62 +58,20 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
             let morph_targets = reader
                 .read_morph_targets()
                 .map(|(pos, nor, tan)| MorphTarget {
-                    positions: fit(pos.map(Iterator::collect).unwrap_or_default(), n),
-                    normals: fit(nor.map(Iterator::collect).unwrap_or_default(), n),
-                    tangents: fit(tan.map(Iterator::collect).unwrap_or_default(), n),
+                    positions: fit(pos, n),
+                    normals: fit(nor, n),
+                    tangents: fit(tan, n),
                     ..MorphTarget::default()
                 })
                 .collect();
             primitives.push(Primitive {
-                normals: fit(
-                    reader
-                        .read_normals()
-                        .map(Iterator::collect)
-                        .unwrap_or_default(),
-                    n,
-                ),
-                tangents: fit(
-                    reader
-                        .read_tangents()
-                        .map(Iterator::collect)
-                        .unwrap_or_default(),
-                    n,
-                ),
-                uv0: fit(
-                    reader
-                        .read_tex_coords(0)
-                        .map(|t| t.into_f32().collect())
-                        .unwrap_or_default(),
-                    n,
-                ),
-                uv1: fit(
-                    reader
-                        .read_tex_coords(1)
-                        .map(|t| t.into_f32().collect())
-                        .unwrap_or_default(),
-                    n,
-                ),
-                colours: fit(
-                    reader
-                        .read_colors(0)
-                        .map(|c| c.into_rgba_f32().collect())
-                        .unwrap_or_default(),
-                    n,
-                ),
-                joints: fit(
-                    reader
-                        .read_joints(0)
-                        .map(|j| j.into_u16().collect())
-                        .unwrap_or_default(),
-                    n,
-                ),
-                weights: fit(
-                    reader
-                        .read_weights(0)
-                        .map(|w| w.into_f32().collect())
-                        .unwrap_or_default(),
-                    n,
-                ),
+                normals: fit(reader.read_normals(), n),
+                tangents: fit(reader.read_tangents(), n),
+                uv0: fit(reader.read_tex_coords(0).map(|t| t.into_f32()), n),
+                uv1: fit(reader.read_tex_coords(1).map(|t| t.into_f32()), n),
+                colours: fit(reader.read_colors(0).map(|c| c.into_rgba_f32()), n),
+                joints: fit(reader.read_joints(0).map(|j| j.into_u16()), n),
+                weights: fit(reader.read_weights(0).map(|w| w.into_f32()), n),
                 morph_targets,
                 positions,
                 indices,
@@ -246,18 +204,12 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
 
     for skin in document.skins() {
         let joints: Vec<usize> = skin.joints().map(|j| j.index()).collect();
-        let identity = [
-            [1.0, 0.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-            [0.0, 0.0, 0.0, 1.0],
-        ];
         let mut inverse_bind: Vec<_> = skin
             .reader(data)
             .read_inverse_bind_matrices()
             .map(Iterator::collect)
             .unwrap_or_default();
-        inverse_bind.resize(joints.len(), identity);
+        inverse_bind.resize(joints.len(), glam::Mat4::IDENTITY.to_cols_array_2d());
         scene.skins.push(Skin {
             joints,
             inverse_bind,
@@ -389,7 +341,8 @@ fn triangles(mode: Mode, raw: &[u32]) -> Option<Vec<u32>> {
 }
 
 /// An attribute as long as the positions, or none at all.
-fn fit<T>(v: Vec<T>, n: usize) -> Vec<T> {
+fn fit<T>(v: Option<impl Iterator<Item = T>>, n: usize) -> Vec<T> {
+    let v: Vec<T> = v.map(Iterator::collect).unwrap_or_default();
     if v.len() == n {
         v
     } else {

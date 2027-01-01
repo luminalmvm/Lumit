@@ -1,0 +1,64 @@
+---
+title: Drawing a gradient on the picture
+description: Fill a shape with a gradient, aim it and slide its colours in the Viewer, then move a light across it.
+sidebar:
+  order: 11.5
+---
+
+import Shot from "../../../components/Shot.astro";
+
+A shape's [gradient](/use/shapes/#gradient-fills) can be aimed and coloured on the picture
+itself. This makes a banner with a band of light that crosses it.
+
+## Make the gradient
+
+**1. Draw the banner.** Press `Ctrl+Shift+A` to deselect everything. Press and hold the shape
+button on the [toolbar](/panels/toolbar/) and pick **Rectangle**, then drag a wide box in the
+Viewer.
+
+**2. Turn its fill into a gradient.** Hold `Alt` and click the colour beside **Fill** on the
+toolbar. The fill runs from its own colour at the top to black at the bottom. Further
+`Alt`-clicks step on to Radial, Angle and back to a flat colour. Stop on the first.
+
+**3. Show the gradient on the picture.** Press `V` for the Selection tool. In the Timeline,
+twirl the new layer open, then **Contents**, then **Rectangle**, and click the word **Fill**.
+A line crosses the banner with a ring at each end.
+
+**4. Aim it.** Drag the arc outside the top ring to the banner's left edge, and the arc
+outside the bottom ring to its right edge. The gradient runs across.
+
+**5. Colour the ends.** Click the ramp on the **Gradient stops** row. In the editor,
+double-click the handle at the left, pick a dark blue and press **Apply**. Double-click the
+handle at the right and do the same with a purple.
+
+**6. Add a light in the middle.** Click the ramp half way along. A handle appears. Click
+**Colour** under the ramp, pick a pale blue and press **Apply**.
+
+<Shot file="gradients-on-the-canvas-rings.webp" caption="The banner after step 6: a ring for each colour along the line, and the Gradient stops editor open." eager/>
+
+**7. Slide it on the picture.** Drag the pale ring along the line in the Viewer. The editor
+stays open and follows. `Shift` moves it in steps of 5 per cent.
+
+**8. Tighten one side.** In the editor, drag the dot between two handles towards the pale
+one. The first colour holds for longer and the light comes in more sharply.
+
+**9. Keep the gradient.** Press **+** at the bottom of the editor. The gradient is there for
+any shape in any project. Press `Escape` to close the editor.
+
+## Move the light across
+
+**1. Start at the left.** Press `Home`. Click the stopwatch on **Stop 1 position**, further
+down the rectangle's rows, then drag the pale ring to 0 per cent, at the left end of the line.
+
+**2. End at the right.** Move the playhead two seconds on and drag the pale ring to the right
+end of the line. The second keyframe is set.
+
+**3. Play it.** Press `Home`, then `Space`. The light crosses the banner.
+
+<Shot file="gradients-on-the-canvas-light.webp" caption="The light part way across, with Stop 1 position's two keyframes in the Timeline." />
+
+## Related
+
+- [Shapes](/use/shapes/#gradient-fills)
+- [A spinning arc from a circle](/tutorials/shape-modifiers/)
+- [Keyframes](/use/keyframes/)

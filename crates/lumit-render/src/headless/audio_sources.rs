@@ -55,7 +55,14 @@ pub(super) fn seed(item: Uuid, path: PathBuf) {
 }
 
 /// The compositions already looked in, each in the document it was read from.
-type Seen = Vec<(Arc<Document>, Uuid)>;
+type Seen = Vec<(Arc<Document>, Uuid, usize)>;
+
+fn look_in(doc: &Arc<Document>, comp: Uuid, depth: usize, seen: &mut Seen) {
+    let seen_already = |(d, c, _): &(Arc<Document>, Uuid, usize)| *c == comp && Arc::ptr_eq(d, doc);
+    if depth <= lumit_core::nesting::MOST_NESTED && !seen.iter().any(seen_already) {
+        seen.push((Arc::clone(doc), comp, depth));
+    }
+}
 
 impl AudioJobsBuilder {
     /// Whether this layer could make a sound, which is when its row shows a
@@ -70,7 +77,18 @@ impl AudioJobsBuilder {
             ProjectItem::Composition(c) if c.layers.iter().any(|l| l.id == layer.id) => Some(c),
             _ => None,
         });
-        layer.is_bus() || self.could_sound(doc, owner.map(|c| &**c), layer, &mut Seen::new())
+        let mut seen = Seen::new();
+        if layer.is_bus() || self.could_sound(doc, owner.map(|c| &**c), layer, 1, &mut seen) {
+            return true;
+        }
+        let mut next = 0;
+        while let Some((doc, comp, depth)) = seen.get(next).cloned() {
+            if self.comp_has_audio(&doc, comp, depth, &mut seen) {
+                return true;
+            }
+            next += 1;
+        }
+        false
     }
 
     fn could_sound(
@@ -78,6 +96,7 @@ impl AudioJobsBuilder {
         doc: &Arc<Document>,
         owner: Option<&Composition>,
         layer: &lumit_core::model::Layer,
+        depth: usize,
         seen: &mut Seen,
     ) -> bool {
         use lumit_core::template::placed;
@@ -94,7 +113,8 @@ impl AudioJobsBuilder {
                 // A copy of a template sounds as its own values make it.
                 let made =
                     owner.and_then(|o| placed::for_layer(doc, o, layer, local(first), first, None));
-                self.comp_has_audio(made.as_ref().unwrap_or(doc), *comp, seen)
+                look_in(made.as_ref().unwrap_or(doc), *comp, depth + 1, seen);
+                false
             }
             LayerKind::Sequence { clips } => {
                 clips
@@ -107,7 +127,8 @@ impl AudioJobsBuilder {
                             let made = owner.and_then(|o| {
                                 placed::for_clip(doc, o, layer, clip, at, at + start)
                             });
-                            self.comp_has_audio(made.as_ref().unwrap_or(doc), comp, seen)
+                            look_in(made.as_ref().unwrap_or(doc), comp, depth + 1, seen);
+                            false
                         }
                         ClipSource::Solid(_) | ClipSource::Adjustment => false,
                     })
@@ -116,11 +137,13 @@ impl AudioJobsBuilder {
         }
     }
 
-    fn comp_has_audio(&mut self, doc: &Arc<Document>, id: Uuid, seen: &mut Seen) -> bool {
-        if seen.iter().any(|(d, c)| *c == id && Arc::ptr_eq(d, doc)) {
-            return false;
-        }
-        seen.push((Arc::clone(doc), id));
+    fn comp_has_audio(
+        &mut self,
+        doc: &Arc<Document>,
+        id: Uuid,
+        depth: usize,
+        seen: &mut Seen,
+    ) -> bool {
         let Some(nested) = doc.comp(id) else {
             return false;
         };
@@ -130,14 +153,14 @@ impl AudioJobsBuilder {
         nested
             .layers
             .iter()
-            .any(|l| self.could_sound(doc, Some(nested), l, seen))
+            .any(|l| self.could_sound(doc, Some(nested), l, depth, seen))
             || boxes.any(|node| {
                 let lumit_core::comp_graph::GraphNode::Read { id, item, .. } = node else {
                     return false;
                 };
                 let item = doc.item(*item);
                 let read = item.and_then(|i| lumit_core::comp_graph::read_layer(*id, i, nested));
-                read.is_some_and(|l| self.could_sound(doc, Some(nested), &l, seen))
+                read.is_some_and(|l| self.could_sound(doc, Some(nested), &l, depth, seen))
             })
     }
 

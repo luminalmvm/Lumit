@@ -65,6 +65,7 @@
 #![forbid(unsafe_code)]
 
 pub mod files;
+pub mod names;
 
 use std::io::Read;
 use std::path::{Path, PathBuf};

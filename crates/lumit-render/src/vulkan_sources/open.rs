@@ -8,7 +8,7 @@ impl Decoder {
         source: &MediaSource,
         index: FrameIndex,
     ) -> Option<Box<Self>> {
-        let video = VulkanVideoDecoder::open(source, index, &device.reference()).ok()?;
+        let video = VulkanVideoDecoder::open(source, index, device).ok()?;
         let held = if budget.ledger.exports() {
             None
         } else {

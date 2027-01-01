@@ -115,9 +115,11 @@ impl PresetStage {
         if matches!(kind, PresetScene::Text) {
             let sheet = comp.composition()?;
             let starter = crate::api::composition::text::starter(&sheet, String::new());
-            let lumit_core::model::LayerKind::Text { document } = starter.kind else {
+            let lumit_core::model::LayerKind::Text { mut document } = starter.kind else {
                 return Err(BridgeError::NotText);
             };
+            document.paragraph.align = lumit_core::text::TextAlign::Centre;
+            document.paragraph.vertical = lumit_core::text::orientation::VerticalAlign::Bottom;
             let look = crate::api::assets::BridgeTextDocument::read(
                 &document,
                 lumit_core::time::Rational::ZERO,
@@ -125,9 +127,9 @@ impl PresetStage {
             crate::captioning::make::from_bytes(
                 &comp,
                 "sample.vtt",
-                b"WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nLumit <00:00:00.700>in <00:00:01.100>motion\n",
+                b"WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nCaption <00:00:01.000>here\n",
                 "Lumit".into(),
-                look,
+                (look, None),
             )?;
         } else {
             let first = project.import_footage(plate(false)?)?;
@@ -282,19 +284,17 @@ pub fn preset_image(
         .map_err(|_| BridgeError::ReadFailed)?
         .store
         .snapshot();
-    let picture = crate::render::preset_picture(
-        &document,
-        comp.id(),
-        frame,
-        edge,
-        crate::render::PreviewAlpha::Premultiplied,
-    )
-    .map(|(rgba, width, height)| BridgeRenderedFrame {
-        frame,
-        width,
-        height,
-        rgba,
-    });
+    let alpha = crate::render::PreviewAlpha::Premultiplied;
+    let asked = crate::render::asked::Asked::by(comp.project_id());
+    let draw = || crate::render::preset_picture(&document, comp.id(), frame, edge, alpha);
+    let picture = asked
+        .during(draw)
+        .map(|(rgba, width, height)| BridgeRenderedFrame {
+            frame,
+            width,
+            height,
+            rgba,
+        });
     if let Some(p) = &picture {
         CACHE.store(
             clear,

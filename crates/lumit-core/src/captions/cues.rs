@@ -193,6 +193,10 @@ fn width(words: &[CueWord]) -> usize {
     total
 }
 
+fn seconds_between(start: Rational, end: Rational) -> f64 {
+    end.checked_sub(start).map_or(0.0, Rational::to_f64)
+}
+
 impl Cue {
     #[must_use]
     pub fn lines(&self) -> Vec<String> {
@@ -260,10 +264,7 @@ impl Cue {
     #[must_use]
     pub fn reading_speed(&self) -> f64 {
         let chars: usize = self.lines().iter().map(|l| l.chars().count()).sum();
-        let seconds = self
-            .end
-            .checked_sub(self.start)
-            .map_or(0.0, Rational::to_f64);
+        let seconds = seconds_between(self.start, self.end);
         if seconds <= 0.0 {
             return 0.0;
         }
@@ -355,10 +356,7 @@ fn passages(words: &[CueWord], limits: &Limits) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut from = 0;
     for i in 1..words.len() {
-        let pause = words[i]
-            .start
-            .checked_sub(words[i - 1].end)
-            .map_or(0.0, Rational::to_f64);
+        let pause = seconds_between(words[i - 1].end, words[i].start);
         let new_speaker = words[i].speaker != words[i - 1].speaker;
         let dashed = new_speaker && limits.speaker_labels == SpeakerLabels::Dashes;
         if (limits.pause > Rational::ZERO && pause >= limits.pause.to_f64())
@@ -412,10 +410,7 @@ fn fits(words: &[CueWord], limits: &Limits) -> bool {
     if limits.words > 0 && words.len() > limits.words as usize {
         return false;
     }
-    let seconds = words[words.len() - 1]
-        .end
-        .checked_sub(words[0].start)
-        .map_or(0.0, Rational::to_f64);
+    let seconds = seconds_between(words[0].start, words[words.len() - 1].end);
     if seconds > limits.max_duration.to_f64() {
         return false;
     }
@@ -427,12 +422,12 @@ fn fits(words: &[CueWord], limits: &Limits) -> bool {
                 .chunk_by(|a, b| a.speaker == b.speaker)
                 .all(|line| width(line) + 2 <= per_line);
     }
-    lay(words, limits).is_some()
+    lay(words, limits).len() <= limits.lines.max(1) as usize
 }
 
-/// The fewest lines `words` fill at `limits.chars_per_line`, if that is
-/// within `limits.lines`, each line as the index of its first word.
-fn lay(words: &[CueWord], limits: &Limits) -> Option<Vec<usize>> {
+/// The fewest lines `words` fill at `limits.chars_per_line`, each line as the
+/// index of its first word.
+fn lay(words: &[CueWord], limits: &Limits) -> Vec<usize> {
     let per_line = limits.chars_per_line.max(1) as usize;
     let mut starts = vec![0];
     let mut from = 0;
@@ -442,7 +437,7 @@ fn lay(words: &[CueWord], limits: &Limits) -> Option<Vec<usize>> {
             from = i;
         }
     }
-    (starts.len() <= limits.lines.max(1) as usize).then_some(starts)
+    starts
 }
 
 /// The best way to cut one passage into captions, each as `(from, to)` into
@@ -490,10 +485,7 @@ fn cost(piece: &[CueWord], next: Option<&CueWord>, limits: &Limits, room: f64) -
     let Some(next) = next else {
         return cost;
     };
-    let pause = next
-        .start
-        .checked_sub(piece[piece.len() - 1].end)
-        .map_or(0.0, Rational::to_f64);
+    let pause = seconds_between(piece[piece.len() - 1].end, next.start);
     let (sentence, clause) = ending(&piece[piece.len() - 1].text);
     cost += if sentence {
         0.0
@@ -503,10 +495,7 @@ fn cost(piece: &[CueWord], next: Option<&CueWord>, limits: &Limits, room: f64) -
         0.6
     };
     cost -= pause.min(0.5) * 0.5;
-    let seconds = piece[piece.len() - 1]
-        .end
-        .checked_sub(piece[0].start)
-        .map_or(0.0, Rational::to_f64);
+    let seconds = seconds_between(piece[0].start, piece[piece.len() - 1].end);
     if seconds < limits.min_duration.to_f64() {
         cost += 0.3;
     }
@@ -528,10 +517,11 @@ fn breaks(words: &[CueWord], limits: &Limits, dashes: bool) -> Vec<usize> {
             .filter(|&i| words[i].speaker != words[i - 1].speaker)
             .collect();
     }
-    let Some(starts) = lay(words, limits) else {
-        return greedy(words, limits);
-    };
+    let starts = lay(words, limits);
     let lines = starts.len();
+    if lines > limits.lines.max(1) as usize {
+        return starts[1..].to_vec();
+    }
     if lines <= 1 {
         return Vec::new();
     }
@@ -607,19 +597,6 @@ fn score(words: &[CueWord], cuts: &[usize], per_line: usize) -> f64 {
         }
     }
     score
-}
-
-fn greedy(words: &[CueWord], limits: &Limits) -> Vec<usize> {
-    let per_line = limits.chars_per_line.max(1) as usize;
-    let mut out = Vec::new();
-    let mut from = 0;
-    for i in 1..words.len() {
-        if width(&words[from..=i]) > per_line {
-            out.push(i);
-            from = i;
-        }
-    }
-    out
 }
 
 fn label(cues: &mut [Cue], limits: &Limits, names: &dyn Fn(Uuid) -> Option<String>) {

@@ -1,7 +1,4 @@
-// The Captions panel: a caption layer's captions, a row each, in the order
-// they show, to read, retype, retime, split, join, find and restyle.
-//
-// It shows the selected layer when that is a caption layer, and the top
+// The panel shows the selected layer when that is a caption layer, and the top
 // caption layer of the composition otherwise; a dropdown picks among several.
 // The captions are read when the document moves, never while drawing, and the
 // list is lazy, so a two-hour layer scrolls as freely as a short one.
@@ -31,6 +28,7 @@ import '../state/group_clock.dart';
 import '../state/timecode.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../widgets/layout_selector.dart';
 import '../widgets/measured_list.dart';
 import 'caption_layers.dart';
 import 'captions_rows_frb.dart';
@@ -145,7 +143,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     super.initState();
     _ui.captionTracks.addListener(_sync);
     _ui.model.addListener(_sync);
-    _ui.selectedLayer.addListener(_sync);
+    _ui.selectedLayer.addListener(_selectionChanged);
     _ui.playheadFrame.addListener(_playheadMoved);
     _ui.captionSelection.addListener(_redraw);
     _ui.panelSearchRequest.addListener(_searchAsked);
@@ -172,7 +170,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     if (_ui.cutClaim == _cutClaim) _ui.cutClaim = _priorCut;
     if (_ui.deleteClaim == _deleteClaim) _ui.deleteClaim = _priorDelete;
     _ui.model.removeListener(_sync);
-    _ui.selectedLayer.removeListener(_sync);
+    _ui.selectedLayer.removeListener(_selectionChanged);
     _ui.playheadFrame.removeListener(_playheadMoved);
     _ui.captionSelection.removeListener(_redraw);
     _ui.panelSearchRequest.removeListener(_searchAsked);
@@ -190,7 +188,14 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
   }
 
   void _redraw() {
-    if (mounted) setState(() {});
+    if (mounted && _replacing && _findScope == null) setState(() {});
+  }
+
+  void _selectionChanged() {
+    if (_layers.length > 1 &&
+        shownCaptionLayer(_ui, _layers, picked: _picked)?.layer != _entry?.layer) {
+      _sync();
+    }
   }
 
   (int, int) get _fps => _ui.model.fpsExact;
@@ -216,7 +221,9 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
           identical(data, current.track) &&
           current.fps == _fps &&
           current.clock == clockOf(layer.layer)) {
-        changed |= current.order != i || current.entry.info != layer.info;
+        changed |= current.order != i ||
+            current.entry.info.name != layer.info.name ||
+            current.entry.info.switches.locked != layer.info.switches.locked;
         current.entry = layer;
         current.order = i;
       } else {
@@ -808,8 +815,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final comp = _ui.selectedComp;
-    if (comp == null) {
+    if (_ui.selectedComp == null) {
       return PlaceholderPanel(
         icon: LumitIcon.text,
         title: l10n.panelCaptions,
@@ -833,7 +839,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _bar(t, comp, entry, captions),
+        _bar(t, entry, captions),
         if (_replacing && (_findScope != null || _picks.isNotEmpty))
           Align(
               alignment: Alignment.centerLeft,
@@ -878,8 +884,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     );
   }
 
-  Widget _bar(LumitTheme t, CompositionReference comp, BridgeLayerEntry entry,
-      BridgeCaptions captions) {
+  Widget _bar(LumitTheme t, BridgeLayerEntry entry, BridgeCaptions captions) {
     final layer = entry.layer;
     final hasRows = _rows.isNotEmpty;
     const gap = SizedBox(width: 6);
@@ -895,7 +900,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
       color: t.surface1,
       padding: const EdgeInsets.symmetric(horizontal: 6),
       child: panelBar(
-        least: _layers.length > 1 ? 400 : 300,
+        least: _layers.length > 1 ? 380 : 280,
         child: Row(
           children: [
             if (_layers.length > 1) ...[
@@ -995,17 +1000,6 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
             gap,
             captionsMark(
                 t,
-                'captions-style',
-                l10n.captionsStyle,
-                LumitIcons.paint,
-                (context) => unawaited(showCaptionStylePopover(context,
-                    app: _app,
-                    ui: _ui,
-                    comp: comp,
-                    layer: layer,
-                    onEdited: _edited))),
-            captionsMark(
-                t,
                 'captions-limits',
                 l10n.captionsLimits,
                 LumitIcons.switches,
@@ -1053,11 +1047,124 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     )..layout();
     final timeWidth = painter.width.ceilToDouble() + 1;
     painter.dispose();
-    final picks = _picks;
     final find = _find.text;
-    return LayoutBuilder(builder: (context, box) {
-      final wide = box.maxWidth >= timeWidth * 2 + 320;
-      final words = box.maxWidth -
+    IndexedWidgetBuilder rows(bool wide) => (context, place) {
+        final item = _shown[place];
+        final source = item.source;
+        final row = item.row;
+        final i = item.index;
+        final active = source.id == _readLayer;
+        final editable = !source.entry.info.switches.locked;
+        final typing = active && row.index == _typing;
+        final timing = active && _timing?.$1 == row.index ? _timing : null;
+        final view = SelectionBuilder(
+          key: ValueKey((source.id, row.index)),
+          selection: _ui.captionSelection,
+          selected: () => active && _picks.contains(row.index),
+          builder: (selected) => CaptionRowView(
+            row: row,
+            fps: (n, d),
+            startFrame: startFrame,
+            wide: wide,
+            timeWidth: timeWidth,
+            selected: selected,
+            cursor: source.cursor,
+            readingSpeed: source.track.captions.limits.readingSpeed,
+            find: find,
+            activeHit: active && _foundAt >= 0 && _found[_foundAt].$1 == i
+                ? _found[_foundAt].$2
+                : null,
+            matchCase: _matchCase,
+            wholeWord: _wholeWord,
+            typing: typing
+                ? CaptionTypingField(
+                    controller: _typeText,
+                    focusNode: _typeFocus,
+                    onCommit: _commitTyping,
+                    onCancel: _cancelTyping,
+                  )
+                : null,
+            timing: timing == null
+                ? null
+                : HouseTextField(
+                    key: const ValueKey('caption-timing'),
+                    controller: _timeText,
+                    autofocus: true,
+                    style: captionTimeStyle(t),
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    width: double.infinity,
+                    onSubmitted: (_) => _commitTime(),
+                    onTapOutside: _commitTime,
+                    onCancelled: () => setState(() => _timing = null),
+                  ),
+            timingEnd: timing?.$2 ?? false,
+            onPress: (at, word, end) {
+              if (_focusRow(item)) _press(i, at, word, end);
+            },
+            onMenu: (at, word) {
+              if (_focusRow(item)) _rowMenu(row, at, word);
+            },
+            onPrevious: editable &&
+                    i > 0 &&
+                    source.rows[i - 1].cue.canGroupNext &&
+                    source.rows[i - 1].index == row.index - 1
+                ? () {
+                    if (_focusRow(item)) _moveWord(row, true);
+                  }
+                : null,
+            onNext: editable &&
+                    row.cue.canGroupNext &&
+                    i + 1 < source.rows.length &&
+                    source.rows[i + 1].index == row.index + 1
+                ? () {
+                    if (_focusRow(item)) _moveWord(row, false);
+                  }
+                : null,
+            onSplit: !editable
+                ? null
+                : (word) {
+                    if (!_focusRow(item)) return;
+                    final layer = _entry?.layer;
+                    if (layer != null &&
+                        _try(() =>
+                            layer.splitCue(cue: row.index, atWord: word))) {
+                      _choose({row.index + 1});
+                    }
+                  },
+          ),
+        );
+        if (!_combined) return view;
+        return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                  height: 18,
+                  child: Row(children: [
+                    const SizedBox(width: 8),
+                    Container(
+                        height: 6,
+                        width: 6,
+                        decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: t.labelColour(source.order + 1))),
+                    const SizedBox(width: 6),
+                    Expanded(
+                        child: Text(source.entry.info.name,
+                            style: t.small,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis)),
+                  ])),
+              Expanded(child: view)
+            ]);
+        };
+
+    final compactRows = rows(false);
+    final wideRows = rows(true);
+    return LayoutSelector<double>(
+      select: (box) => box.maxWidth,
+      builder: (context, width) {
+      final wide = width >= timeWidth * 2 + 320;
+      final words = width -
           (wide ? (timeWidth + 8) * 2 + 6 : timeWidth + 8) -
           (2 + 6 + 2 + 8 + 22 + 8 + captionArrowWidth);
       final editing = (_typing, _timing?.$1);
@@ -1080,111 +1187,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
           key: const ValueKey('captions-list'),
           controller: _scroll,
           rows: _places,
-          itemBuilder: (context, place) {
-            final item = _shown[place];
-            final source = item.source;
-            final row = item.row;
-            final i = item.index;
-            final active = source.id == _readLayer;
-            final editable = !source.entry.info.switches.locked;
-            final typing = active && row.index == _typing;
-            final timing = active && _timing?.$1 == row.index ? _timing : null;
-            final view = CaptionRowView(
-              key: ValueKey((source.id, row.index)),
-              row: row,
-              fps: (n, d),
-              startFrame: startFrame,
-              wide: wide,
-              timeWidth: timeWidth,
-              selected: active && picks.contains(row.index),
-              cursor: source.cursor,
-              readingSpeed: source.track.captions.limits.readingSpeed,
-              find: find,
-              activeHit: active && _foundAt >= 0 && _found[_foundAt].$1 == i
-                  ? _found[_foundAt].$2
-                  : null,
-              matchCase: _matchCase,
-              wholeWord: _wholeWord,
-              typing: typing
-                  ? CaptionTypingField(
-                      controller: _typeText,
-                      focusNode: _typeFocus,
-                      onCommit: _commitTyping,
-                      onCancel: _cancelTyping,
-                    )
-                  : null,
-              timing: timing == null
-                  ? null
-                  : HouseTextField(
-                      key: const ValueKey('caption-timing'),
-                      controller: _timeText,
-                      autofocus: true,
-                      style: captionTimeStyle(t),
-                      padding: const EdgeInsets.symmetric(horizontal: 3),
-                      width: double.infinity,
-                      onSubmitted: (_) => _commitTime(),
-                      onTapOutside: _commitTime,
-                      onCancelled: () => setState(() => _timing = null),
-                    ),
-              timingEnd: timing?.$2 ?? false,
-              onPress: (at, word, end) {
-                if (_focusRow(item)) _press(i, at, word, end);
-              },
-              onMenu: (at, word) {
-                if (_focusRow(item)) _rowMenu(row, at, word);
-              },
-              onPrevious: editable &&
-                      i > 0 &&
-                      source.rows[i - 1].cue.canGroupNext &&
-                      source.rows[i - 1].index == row.index - 1
-                  ? () {
-                      if (_focusRow(item)) _moveWord(row, true);
-                    }
-                  : null,
-              onNext: editable &&
-                      row.cue.canGroupNext &&
-                      i + 1 < source.rows.length &&
-                      source.rows[i + 1].index == row.index + 1
-                  ? () {
-                      if (_focusRow(item)) _moveWord(row, false);
-                    }
-                  : null,
-              onSplit: !editable
-                  ? null
-                  : (word) {
-                      if (!_focusRow(item)) return;
-                      final layer = _entry?.layer;
-                      if (layer != null &&
-                          _try(() =>
-                              layer.splitCue(cue: row.index, atWord: word))) {
-                        _choose({row.index + 1});
-                      }
-                    },
-            );
-            if (!_combined) return view;
-            return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                      height: 18,
-                      child: Row(children: [
-                        const SizedBox(width: 8),
-                        Container(
-                            height: 6,
-                            width: 6,
-                            decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: t.labelColour(source.order + 1))),
-                        const SizedBox(width: 6),
-                        Expanded(
-                            child: Text(source.entry.info.name,
-                                style: t.small,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis)),
-                      ])),
-                  Expanded(child: view)
-                ]);
-          },
+          itemBuilder: wide ? wideRows : compactRows,
         ),
       );
     });

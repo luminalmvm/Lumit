@@ -9,19 +9,30 @@ static DESKTOP: Mutex<Weak<Mutex<GpuContext>>> = Mutex::new(Weak::new());
 static WINDOW: AtomicU64 = AtomicU64::new(0);
 
 /// Whether the window can draw a picture made on `device`, a raw `VkDevice`.
-/// A renderer rebuilt after a fault is on a device of its own while the window
-/// is still on the old one.
+/// A renderer rebuilt after the card stopped answering is on a device of its
+/// own while the window is still on the old one.
 #[must_use]
 pub fn window_draws_on(device: u64) -> bool {
     let window = WINDOW.load(Ordering::Acquire);
     window == 0 || window == device
 }
 
+#[must_use]
+pub fn window_draws(ctx: &GpuContext) -> bool {
+    #[allow(unsafe_code)]
+    // SAFETY: the handle is only compared.
+    unsafe {
+        ctx.device.as_hal::<wgpu::hal::api::Vulkan, _, _>(|device| {
+            device.is_none_or(|device| window_draws_on(device.raw_device().handle().as_raw()))
+        })
+    }
+}
+
 pub(crate) fn existing() -> Option<GpuContext> {
     let owner = DESKTOP.lock().ok()?.upgrade()?;
-    let ctx = owner.lock().ok()?;
+    let mut ctx = owner.lock().ok()?;
     if ctx.device_lost() {
-        return None;
+        *ctx = ctx.reopened()?;
     }
     let ledger = lumit_budget::Ledger::with_budgets(
         ctx.ledger().budget(lumit_budget::Tier::Vram),
@@ -33,6 +44,7 @@ pub(crate) fn existing() -> Option<GpuContext> {
         over_budget: Arc::new(ctx.over_budget.for_renderer()),
         scratch: Default::default(),
         staging: Default::default(),
+        submits: Default::default(),
         ..ctx.clone_handle()
     })
 }
@@ -115,6 +127,8 @@ impl DesktopDevice {
                         .map(|name| name.as_ptr())
                         .collect();
                     let handle = |v: u64| v as usize as *mut c_void;
+                    let shared_lock: &wgpu::hal::vulkan::ExternalQueueLock =
+                        device.share_queue_with_embedder();
                     let (family, queue, queue_lock) = match dedicated {
                         Some((family, index)) => (
                             family,
@@ -124,7 +138,7 @@ impl DesktopDevice {
                         None => (
                             device.queue_family_index(),
                             device.raw_queue(),
-                            std::ptr::from_ref(device.share_queue_with_embedder()).cast(),
+                            std::ptr::from_ref(shared_lock).cast(),
                         ),
                     };
                     let info = DesktopDeviceInfo {

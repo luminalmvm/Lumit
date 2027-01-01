@@ -309,6 +309,8 @@ bool FlutterWindow::OnCreate() {
   flutter_controller_ = std::make_unique<flutter::FlutterViewController>(
       frame.right - frame.left, frame.bottom - frame.top, project_);
   if (!flutter_controller_->engine() || !flutter_controller_->view()) {
+    flutter_controller_ = nullptr;
+    ::RemovePropW(GetHandle(), kOpenProp);
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
@@ -735,7 +737,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       }
       break;
     case WM_FONTCHANGE:
-      flutter_controller_->engine()->ReloadSystemFonts();
+      if (flutter_controller_) {
+        flutter_controller_->engine()->ReloadSystemFonts();
+      }
       break;
     // A display came, went or changed: the floating windows' places are
     // looked at again (lib/shell/dock_widget.dart).

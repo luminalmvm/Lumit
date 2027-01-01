@@ -1,6 +1,4 @@
-use i_overlay::core::fill_rule::FillRule;
 use i_overlay::core::overlay_rule::OverlayRule;
-use i_overlay::float::single::SingleFloatOverlay;
 
 use super::ends::StrokeEnds;
 use super::raster::{runs, Art};
@@ -34,12 +32,8 @@ fn brushed(
 ) -> Vec<Vec<[f64; 2]>> {
     let round = StrokeEnds::new(super::ends::ROUND, super::ends::ROUND);
     let ends = ends.unwrap_or(&round);
-    let none: Vec<Vec<[f64; 2]>> = Vec::new();
-    super::ends::outline_polygons(line, pressures, width.max(0.0), ends, t)
-        .overlay(&none, OverlayRule::Subject, FillRule::NonZero)
-        .into_iter()
-        .flatten()
-        .collect()
+    let polygons = super::ends::outline_polygons(line, pressures, width.max(0.0), ends, t);
+    cleaned(polygons)
 }
 
 /// `contours` with the part of a brush `width` wide that falls outside them, so
@@ -55,7 +49,7 @@ pub fn with_stroke(
     if width <= 0.0 {
         return contours.to_vec();
     }
-    let mut out = cleaned(contours);
+    let mut out = cleaned(contours.to_vec());
     for c in contours {
         let mut ring = c.clone();
         if let (Some(first), true) = (c.first().copied(), c.first() != c.last()) {
@@ -66,12 +60,8 @@ pub fn with_stroke(
     out
 }
 
-fn cleaned(contours: &[Vec<[f64; 2]>]) -> Vec<Vec<[f64; 2]>> {
-    let none: Vec<Vec<[f64; 2]>> = Vec::new();
-    let clean = contours
-        .to_vec()
-        .overlay(&none, OverlayRule::Subject, FillRule::NonZero);
-    clean.into_iter().flatten().collect()
+fn cleaned(contours: Vec<Vec<[f64; 2]>>) -> Vec<Vec<[f64; 2]>> {
+    super::join::joined(&contours, &[], OverlayRule::Subject)
 }
 
 /// The outlines of `contents` at `t`, in the order they're painted. A run with a fill gives its fill's
@@ -114,7 +104,7 @@ pub fn solids(contents: &[ShapeEntry], t: f64) -> Vec<Solid> {
                 Some(_) => {
                     let flat: Vec<_> = placed.iter().map(crate::extrude::flattened).collect();
                     match stroke {
-                        Some(_) => cleaned(&flat),
+                        Some(_) => cleaned(flat),
                         None => flat,
                     }
                 }

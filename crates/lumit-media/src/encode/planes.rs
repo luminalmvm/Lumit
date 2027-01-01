@@ -40,14 +40,9 @@ pub(super) fn blank_frame(pix_fmt: i32, width: u32, height: u32) -> Result<AVFra
     if pix_fmt == ffi::AV_PIX_FMT_YUVA420P {
         fill_plane(frame.data[3], frame.linesize[3], rows, 255)?;
     }
-    match pix_fmt {
-        ffi::AV_PIX_FMT_NV12 => {
-            fill_plane(frame.data[1], frame.linesize[1], chroma_rows, 128)?;
-        }
-        _ => {
-            fill_plane(frame.data[1], frame.linesize[1], chroma_rows, 128)?;
-            fill_plane(frame.data[2], frame.linesize[2], chroma_rows, 128)?;
-        }
+    fill_plane(frame.data[1], frame.linesize[1], chroma_rows, 128)?;
+    if pix_fmt != ffi::AV_PIX_FMT_NV12 {
+        fill_plane(frame.data[2], frame.linesize[2], chroma_rows, 128)?;
     }
     Ok(frame)
 }

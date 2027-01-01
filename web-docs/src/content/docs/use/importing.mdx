@@ -47,7 +47,7 @@ menus, and on the [NLE timeline](/use/cutting/)'s.
   timelines was active last.
 - A file already in the project is used again, not imported twice. PSD, AI and Lottie
   files come in afresh each time, and so does every file in the browser.
-- A file that can't be read is imported but not placed, and the status line names it. The
+- A file that can't be read is imported but not placed, and a notice names it. The
   rest are placed.
 
 ## Paste a picture
@@ -277,12 +277,20 @@ Lumit only looks when asked, so that importing stays quick. Undo takes the pictu
 picture as a composition to work in. The first time, it makes that composition with the
 file's picture at the bottom, or a solid in the Base colour where there is none, and sets it
 as the Base colour layer, hidden in the comp. With Textures off it starts from the Base colour
-too. Where the Base colour layer is already a Precomp layer, Edit opens that composition, and
-any other layer is left as it is. The layer above the picture shows the lines of the model,
-where its faces sit. It is a [guide layer](/use/layers/#guide-layers), so it doesn't show on
-the model. The composition and its pictures are filed together in a folder named after the
-model, beside the model in the Project panel. On disk the pictures are kept in a `.textures`
-folder next to a saved project, or in Lumit's local textures folder for an unsaved project.
+too. The layer above the picture shows the lines of the model, where its faces sit. It is a
+[guide layer](/use/layers/#guide-layers), so it doesn't show on the model.
+
+<Shot file="importing-model-texture.webp" caption="Edit beside Base colour layer in Effect controls, and the model's lines over the picture it opens." />
+
+Where the Base colour layer is already a Precomp layer, Edit opens that composition. Any
+other layer is left as it is, and a notice says *The Base colour layer isn't a composition.*
+A material with no texture coordinates gets *Couldn't make a texture for this material.*
+
+The composition and its pictures are filed together in a folder named after the model, beside
+the model in the Project panel. On disk the pictures are kept in a `.textures` folder next to
+a saved project, or in Lumit's local textures folder for an unsaved project. See
+[Put a 3D model in a scene](/tutorials/3d-model/).
+
 **Projected from** names a Camera layer, and the Base colour layer is then read where that
 camera saw each point, not on the model's uvs. Where the camera can't see a point, behind it,
 outside its frame or hidden by another model on the same camera, the point keeps **Base
@@ -317,12 +325,14 @@ again to have Lumit read it.
 A USD file opens with the other files it is made of: layers, references, payloads and the
 variants it has chosen. Meshes, cubes, spheres, cylinders, cones, capsules, planes, cameras,
 instances, skeletons, blend shapes and moving points come in, and so do materials made with
-**USD Preview Surface**. A material made any other way comes in plain grey under its own
-name, and a skewed part is straightened. These are left out, and the rest of the file still opens:
+**USD Preview Surface**. Instances can move, appear and disappear. A material made any other way
+comes in plain grey under its own name, and a skewed part is straightened. A mesh whose faces
+change through the file stays at its first sample, and so does a part whose movement would take
+more than 2 GB of memory. These are left out, and the rest of the file still opens:
 
 - lights, curves, points, volumes, patches and text;
 - subdivision, creases and displacement;
-- visibility that changes over time, and instances that move on their own;
+- visibility that changes over time, except on instances;
 - value clips, splines and in-between blend shapes;
 - a colour set on a group instead of a mesh, a mesh's own opacity, and a material given to a
   collection or forced on from a parent;
@@ -471,6 +481,9 @@ Until then the item's layers draw colour bars, its row in the
 [Project panel](/panels/project/#missing-files) wears a `missing` badge, and the
 [Viewer](/panels/viewer/) counts the missing files.
 
+A damaged picture that is still on disk draws colour bars too, and its row wears an
+`unreadable` badge. An export that shows it stops with an error.
+
 <Shot file="importing-missing-files.webp" caption="One file missing: colour bars in the Viewer, the count over them, and the badge on the file's row."/>
 
 ## Proxies
@@ -503,8 +516,8 @@ the file, and its pictures are written beside the file in a folder named after i
 
 ## SVG and EPS files
 
-An SVG (`.svg`) or an EPS (`.eps`) picked in the import dialogue, or dropped on the window,
-becomes a composition of Shape layers, one for each top-level part of the drawing or one for
+An SVG (`.svg` or `.svgz`) or an EPS (`.eps`) picked in the import dialogue, or dropped on the
+window, becomes a composition of Shape layers, one for each top-level part of the drawing or one for
 each path. The shapes stay vectors. See [Import an SVG](/use/lottie-and-svg/#import-an-svg)
 and [Import an EPS](/use/lottie-and-svg/#import-an-eps).
 
@@ -680,3 +693,4 @@ open project out as a folder ending `.lum-bundle`, and Lumit imports a zip of th
 - [Layers](/use/layers/)
 - [The Project panel](/panels/project/)
 - [Bringing in an After Effects project](/tutorials/after-effects-import/)
+- [Put a 3D model in a scene](/tutorials/3d-model/)

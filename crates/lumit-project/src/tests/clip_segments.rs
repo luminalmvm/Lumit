@@ -11,7 +11,7 @@ fn a_clips_segment_store_becomes_the_retime_property() {
         Rational::new(2, 1).unwrap(),
     );
     let doc = serde_json::json!({
-        "comps": [{
+        "items": [{ "Composition": {
             "layers": [{
                 "kind": { "Sequence": { "clips": [{
                     "id": Uuid::now_v7(),
@@ -23,12 +23,12 @@ fn a_clips_segment_store_becomes_the_retime_property() {
                     "retime": serde_json::to_value(&store).unwrap(),
                 }]}}
             }]
-        }]
+        } }]
     });
 
     let out = run_migrations(MIGRATIONS, doc, (0, 1, 0));
     let clip: lumit_core::sequence::Clip = serde_json::from_value(
-        out["comps"][0]["layers"][0]["kind"]["Sequence"]["clips"][0].clone(),
+        out["items"][0]["Composition"]["layers"][0]["kind"]["Sequence"]["clips"][0].clone(),
     )
     .expect("a clip");
     assert_eq!(

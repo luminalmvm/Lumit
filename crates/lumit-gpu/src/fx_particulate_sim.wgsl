@@ -548,10 +548,7 @@ fn sim_out(@builtin(global_invocation_id) gid: vec3<u32>) {
     let i = gid.x;
     let n = min(out_state.count, p.cap);
     if (i == 0u) {
-        args[0] = 6u;
-        args[1] = n;
-        args[2] = 0u;
-        args[3] = 0u;
+        pt_piles(n);
     }
     if (i >= n) {
         return;

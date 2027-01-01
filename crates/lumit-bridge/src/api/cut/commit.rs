@@ -60,13 +60,16 @@ impl Edit<'_> {
         publish(of, pending).map(|_| ())
     }
 
-    pub(super) fn batch(self, doc: &lumit_core::model::Document) -> Cut<Option<Op>> {
+    pub(super) fn batch(
+        self,
+        doc: &std::sync::Arc<lumit_core::model::Document>,
+    ) -> Cut<Option<Op>> {
         Ok(self.planned(doc)?.0)
     }
 
     fn planned(
         mut self,
-        doc: &lumit_core::model::Document,
+        doc: &std::sync::Arc<lumit_core::model::Document>,
     ) -> Cut<(Option<Op>, sequence::ownership::Divisions)> {
         self.divisions
             .connect(&self.comp, &mut self.rows, &mut self.first)?;
@@ -101,7 +104,8 @@ impl Edit<'_> {
                 background: original.background,
             });
         }
-        Ok((op, self.divisions))
+        let op = op.map(|op| crate::freed::over(self.of.project_id(), doc, op));
+        Ok((op.transpose()?, self.divisions))
     }
 }
 

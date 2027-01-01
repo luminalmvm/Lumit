@@ -19,6 +19,7 @@ use std::sync::{Arc, Weak};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::shared::stacks;
 use super::{edit, is_grade, Chain, GradeError, Shot};
 use crate::fx::effects::grade_group::{
     group_of, is_reference, is_shared, part_of, reference, Part,
@@ -204,29 +205,10 @@ pub fn set_list(
 
 #[must_use]
 pub fn members(doc: &Document, id: Uuid) -> Vec<Shot> {
-    let mut out = Vec::new();
-    let comps = doc.items.iter().filter_map(|i| match i {
-        ProjectItem::Composition(c) => Some(c),
-        _ => None,
-    });
-    for comp in comps {
-        for layer in &comp.layers {
-            let shot = |clip| Shot {
-                comp: comp.id,
-                layer: layer.id,
-                clip,
-            };
-            if group_in(&layer.effects) == Some(id) {
-                out.push(shot(None));
-            }
-            if let LayerKind::Sequence { clips } = &layer.kind {
-                for c in clips.iter().filter(|c| group_in(&c.effects) == Some(id)) {
-                    out.push(shot(Some(c.id)));
-                }
-            }
-        }
-    }
-    out
+    stacks(doc)
+        .filter(|(_, stack)| group_in(stack) == Some(id))
+        .map(|(shot, _)| shot)
+        .collect()
 }
 
 fn place(stack: &mut Vec<EffectInstance>, group: Option<Uuid>) {
