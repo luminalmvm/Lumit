@@ -8,12 +8,24 @@ use glam::{Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+const SUMS: [wgpu::TextureFormat; 2] = [
+    wgpu::TextureFormat::Rgba32Float,
+    wgpu::TextureFormat::R32Float,
+];
+const BLOCK: u32 = 1024;
+const CLEAR: wgpu::Color = wgpu::Color {
+    r: 0.0,
+    g: 0.0,
+    b: 0.0,
+    a: 1.0,
+};
 const FARTHEST: [u8; 8] = [0xff, 0x7b, 0xff, 0x7b, 0xff, 0x7b, 0xff, 0x7b];
 
 pub(super) struct Soft {
     pub(super) layout: wgpu::BindGroupLayout,
     front_layout: wgpu::BindGroupLayout,
     front: wgpu::RenderPipeline,
+    part: wgpu::RenderPipeline,
     lens: LensFx,
     farthest: wgpu::Texture,
 }
@@ -111,7 +123,12 @@ impl Soft {
         });
         let front_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("cloud-front"),
-            entries: &[entry(0, uniform), entry(1, seen)],
+            entries: &[
+                entry(0, uniform),
+                entry(1, seen),
+                entry(2, seen),
+                entry(3, seen),
+            ],
         });
         let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("cloud-front"),
@@ -124,32 +141,37 @@ impl Soft {
             bind_group_layouts: &[&front_layout, &gas.layout],
             push_constant_ranges: &[],
         });
-        let into = Some(wgpu::ColorTargetState {
-            format: FORMAT,
-            blend: None,
-            write_mask: wgpu::ColorWrites::ALL,
-        });
-        let front = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("cloud-front"),
-            layout: Some(&pl),
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vs_front"),
-                buffers: &[],
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some("fs_front"),
-                targets: &[into.clone(), into],
-                compilation_options: Default::default(),
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview: None,
-            cache: None,
-        });
+        let made = |formats: [wgpu::TextureFormat; 2]| {
+            let into = formats.map(|format| {
+                Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })
+            });
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("cloud-front"),
+                layout: Some(&pl),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("vs_front"),
+                    buffers: &[],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("fs_front"),
+                    targets: &into,
+                    compilation_options: Default::default(),
+                }),
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview: None,
+                cache: None,
+            })
+        };
+        let (front, part) = (made([FORMAT; 2]), made(SUMS));
         let farthest = device.create_texture_with_data(
             &ctx.queue,
             &wgpu::TextureDescriptor {
@@ -173,14 +195,19 @@ impl Soft {
             layout,
             front_layout,
             front,
+            part,
             lens: LensFx::new(ctx),
             farthest,
         }
     }
 }
 
-fn target(ctx: &GpuContext, (width, height): (u32, u32)) -> wgpu::Texture {
-    ctx.charge_vram(crate::texture_bytes(FORMAT, width, height));
+fn target(
+    ctx: &GpuContext,
+    format: wgpu::TextureFormat,
+    (width, height): (u32, u32),
+) -> wgpu::Texture {
+    ctx.charge_vram(crate::texture_bytes(format, width, height));
     ctx.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("cloud-front"),
         size: wgpu::Extent3d {
@@ -191,7 +218,7 @@ fn target(ctx: &GpuContext, (width, height): (u32, u32)) -> wgpu::Texture {
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: FORMAT,
+        format,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
     })
@@ -233,61 +260,105 @@ impl Compositor {
         let lens = gas.lens.unwrap_or_default();
         let [left, top, wide, tall] = bounds(front, size, lens.widest);
         let held = (wide.max(1), tall.max(1));
-        let (light, middle) = (target(ctx, held), target(ctx, held));
+        let (light, middle) = (target(ctx, FORMAT, held), target(ctx, FORMAT, held));
         let views = [&light, &middle].map(|t| t.create_view(&Default::default()));
-        let uniform = ctx
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("cloud-front"),
-                contents: bytemuck::bytes_of(&[
-                    over_w(front, (size.0 as f32, size.1 as f32)),
-                    [left as f32, top as f32, 0.0, 0.0],
-                ]),
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
+        let uniform = |[x, y]: [u32; 2], turn: [f32; 4]| {
+            ctx.device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("cloud-front"),
+                    contents: bytemuck::bytes_of(&[
+                        over_w(front, (size.0 as f32, size.1 as f32)),
+                        [x as f32, y as f32, 0.0, 0.0],
+                        turn,
+                    ]),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                })
+        };
+        let whole = uniform([left, top], [0.0; 4]);
         let depth = match front {
             Front::Depth(depth) => depth,
             _ => &soft.farthest,
+        }
+        .create_view(&Default::default());
+        let none = soft.farthest.create_view(&Default::default());
+        let n = gas.samples;
+        let block = (wide.min(BLOCK), tall.min(BLOCK));
+        let pixels = u64::from(block.0) * u64::from(block.1);
+        let sums: Option<[[wgpu::TextureView; 2]; 2]> =
+            (pixels > 0 && self.gas_marches(pixels) < n).then(|| {
+                [(); 2]
+                    .map(|()| SUMS.map(|f| target(ctx, f, block).create_view(&Default::default())))
+            });
+        let tiles = match sums {
+            Some(_) => (0..tall)
+                .step_by(BLOCK as usize)
+                .flat_map(|y| (0..wide).step_by(BLOCK as usize).map(move |x| [x, y]))
+                .collect(),
+            None => vec![[0, 0]],
         };
-        let own = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("cloud-front"),
-            layout: &soft.front_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniform.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(
-                        &depth.create_view(&Default::default()),
-                    ),
-                },
-            ],
-        });
-        let targets = [
-            (
-                &views[0],
-                wgpu::Color {
-                    r: 0.0,
-                    g: 0.0,
-                    b: 0.0,
-                    a: 1.0,
-                },
-            ),
-            (&views[1], wgpu::Color::TRANSPARENT),
-        ];
-        let paced = Paced {
-            targets: &targets,
-            within: [0, 0, wide, tall],
-            marches: u64::from(gas.samples),
-        };
-        self.gas_paced(ctx, &paced, |pass| {
-            pass.set_pipeline(&soft.front);
-            pass.set_bind_group(0, &own, &[]);
-            pass.set_bind_group(1, group, &[]);
-            pass.draw(0..3, 0..1);
-        });
+        for (k, &[x, y]) in tiles.iter().enumerate() {
+            let (w, h) = match sums {
+                Some(_) => ((wide - x).min(BLOCK), (tall - y).min(BLOCK)),
+                None => (wide, tall),
+            };
+            let (mut from, mut turn) = (0, 0);
+            while from < n {
+                let most = match sums {
+                    Some(_) => self.gas_marches(u64::from(w) * u64::from(h)),
+                    None => n,
+                };
+                let to = n.min(from.saturating_add(most));
+                let last = to == n;
+                let kept = sums.as_ref().map(|s| &s[turn % 2]);
+                let (at, off) = if last {
+                    ([left, top], [x as f32, y as f32])
+                } else {
+                    ([left + x, top + y], [0.0; 2])
+                };
+                let part = uniform(at, [from as f32, to as f32, off[0], off[1]]);
+                let seen =
+                    |k: usize| wgpu::BindingResource::TextureView(kept.map_or(&none, |v| &v[k]));
+                let own = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("cloud-front"),
+                    layout: &soft.front_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: part.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::TextureView(&depth),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: seen(0),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: seen(1),
+                        },
+                    ],
+                });
+                let into = match &sums {
+                    Some(s) if !last => &s[(turn + 1) % 2],
+                    _ => &views,
+                };
+                let paced = Paced {
+                    targets: &[(&into[0], CLEAR), (&into[1], wgpu::Color::TRANSPARENT)],
+                    within: if last { [x, y, w, h] } else { [0, 0, w, h] },
+                    marches: u64::from(to - from),
+                    clear: !last || k == 0,
+                };
+                self.gas_paced(ctx, &paced, |pass| {
+                    pass.set_pipeline(if last { &soft.front } else { &soft.part });
+                    pass.set_bind_group(0, &own, &[]);
+                    pass.set_bind_group(1, group, &[]);
+                    pass.draw(0..3, 0..1);
+                });
+                (from, turn) = (to, turn + 1);
+            }
+        }
         let numbers = [lens.reach, lens.focus, lens.widest, 0.0, 1.0, 0.0, 0.0, 0.0];
         let blurred = match gas.lens {
             Some(_) => soft
@@ -307,7 +378,7 @@ impl Compositor {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: uniform.as_entire_binding(),
+                    resource: whole.as_entire_binding(),
                 },
             ],
         })
