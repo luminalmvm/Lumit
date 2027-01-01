@@ -171,6 +171,20 @@ class CameraTrackDisplayFrb extends StatefulWidget {
 class _CameraTrackDisplayFrbState extends State<CameraTrackDisplayFrb>
     with StatusPoller<BridgeTrackStatus, CameraTrackDisplayFrb> {
   int? _revision;
+  late final ValueNotifier<int> _solves;
+
+  @override
+  void initState() {
+    super.initState();
+    _solves = Provider.of<LumitUiState>(context, listen: false).solveLanded
+      ..addListener(sample);
+  }
+
+  @override
+  void dispose() {
+    _solves.removeListener(sample);
+    super.dispose();
+  }
 
   @override
   BridgeTrackStatus fetchStatus() => trackStatus(layer: widget.layer);
