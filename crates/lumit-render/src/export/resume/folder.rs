@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -76,7 +77,7 @@ impl Folder {
             .sum()
     }
 
-    pub(super) fn deliver(mut self, chosen: &Path) -> Result<(), String> {
+    pub(super) fn deliver(mut self, chosen: &Path) -> (Landed, Result<(), String>) {
         if let Some(lock) = self.lock.take() {
             let _ = lock.set_len(1);
         }
@@ -84,52 +85,101 @@ impl Folder {
         let moves =
             std::fs::remove_file(self.path().join(LOCK)).and_then(|()| moves(self.path(), chosen));
         match moves {
-            Ok(moves) => self.place(&moves, chosen, |_, to| settled(to)),
-            Err(e) => self.keep(chosen, e.to_string()),
+            Ok(moves) => self.place(moves, chosen, |_, to| settled(to)),
+            Err(e) => (
+                Landed::default(),
+                Err(self.keep(chosen, vec![e.to_string()])),
+            ),
         }
     }
 
     fn place(
         self,
-        moves: &[(PathBuf, PathBuf)],
+        moves: Vec<Move>,
         chosen: &Path,
         ready: impl Fn(&Path, &Path) -> io::Result<()>,
-    ) -> Result<(), String> {
-        let refused = moves
-            .iter()
-            .find_map(|(from, to)| ready(from, to).err().map(|e| (to, e)))
-            .or_else(|| {
-                moves
-                    .iter()
-                    .find_map(|(from, to)| rename(from, to).err().map(|e| (to, e)))
-            });
-        let Some((target, why)) = refused else {
-            return Ok(());
-        };
-        let why = could_not_replace(target, &why);
-        if let [(from, to)] = moves {
-            let kept = free_name(to);
-            if rename(from, &kept).is_ok() {
-                return Err(format!("{why}. The export was saved as {}", name(&kept)));
+    ) -> (Landed, Result<(), String>) {
+        let (mut landed, mut refused, mut kept) = (Landed::default(), Vec::new(), Vec::new());
+        for file in whole_files(moves, |(_, to)| to) {
+            let each = |act: &dyn Fn(&Path, &Path) -> io::Result<()>| {
+                file.iter()
+                    .find_map(|(from, to)| Some((to, act(from, to).err()?)))
+            };
+            let Some((target, why)) = each(&ready).or_else(|| each(&rename)) else {
+                landed
+                    .files
+                    .extend(file.into_iter().map(|(_, to)| to).min());
+                continue;
+            };
+            let why = could_not_replace(target, &why);
+            landed.failed.push(target.clone());
+            if let [(from, to)] = &file[..] {
+                let free = free_name(to);
+                if rename(from, &free).is_ok() {
+                    refused.push(format!("{why}. Saved as {}", name(&free)));
+                    continue;
+                }
             }
+            kept.push(why);
         }
-        self.keep(chosen, why)
+        if !kept.is_empty() {
+            refused.push(self.keep(chosen, kept));
+        }
+        let moved = if refused.is_empty() {
+            Ok(())
+        } else {
+            Err(refused.join("; "))
+        };
+        (landed, moved)
     }
 
-    fn keep(mut self, chosen: &Path, why: String) -> Result<(), String> {
+    fn keep(mut self, chosen: &Path, why: Vec<String>) -> String {
         let hidden = std::mem::take(&mut self.folder);
         let kept = free_name(&chosen.with_extension(""));
         let kept = rename(&hidden, &kept).map_or(hidden, |()| kept);
-        Err(format!("{why}. The finished files are in {}", name(&kept)))
+        format!("{}. Saved in {}", why.join("; "), name(&kept))
     }
 }
 
-fn moves(folder: &Path, chosen: &Path) -> io::Result<Vec<(PathBuf, PathBuf)>> {
+#[derive(Default)]
+pub struct Landed {
+    pub files: Vec<PathBuf>,
+    pub failed: Vec<PathBuf>,
+}
+
+type Move = (PathBuf, PathBuf);
+
+pub(super) fn whole_files<T>(files: Vec<T>, path: impl Fn(&T) -> &PathBuf) -> Vec<Vec<T>> {
+    let mut whole: Vec<Vec<T>> = Vec::new();
+    let mut at = HashMap::new();
+    for file in files {
+        let next = whole.len();
+        let n = *at.entry(numbered(path(&file))).or_insert(next);
+        match whole.get_mut(n) {
+            Some(parts) => parts.push(file),
+            None => whole.push(vec![file]),
+        }
+    }
+    whole
+}
+
+fn numbered(path: &Path) -> PathBuf {
+    let extension = path.extension().unwrap_or_default();
+    let stem = Path::new(path.file_stem().unwrap_or_default());
+    let number = stem.extension().unwrap_or_default().as_encoded_bytes();
+    if number.len() < 5 || !number.iter().all(u8::is_ascii_digit) {
+        return path.to_path_buf();
+    }
+    path.with_file_name(stem.with_extension(extension))
+}
+
+fn moves(folder: &Path, chosen: &Path) -> io::Result<Vec<Move>> {
     let dir = chosen.parent().unwrap_or_else(|| Path::new(""));
     let mut moves = std::fs::read_dir(folder)?
         .map(|file| file.map(|f| (f.path(), dir.join(f.file_name()))))
+        .filter(|file| !file.as_ref().is_ok_and(|(from, _)| from.is_dir()))
         .collect::<io::Result<Vec<_>>>()?;
-    moves.sort_by_key(|(_, to)| to.file_name() == chosen.file_name());
+    moves.sort_by_cached_key(|(_, to)| (to.file_name() == chosen.file_name(), to.clone()));
     Ok(moves)
 }
 
@@ -153,16 +203,21 @@ pub fn finish_moving(folder: &Path, chosen: &Path, over: bool) -> Option<Result<
         folder: folder.to_path_buf(),
     };
     let at = |path: &Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
-    Some(folder.place(&moves, chosen, |from, to| {
+    let (_, moved) = folder.place(moves, chosen, |from, to| {
         if to.exists() && (!over || at(to) > at(from)) {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
         settled(to)
-    }))
+    });
+    Some(moved)
 }
 
-pub(super) fn could_not_replace(target: &Path, why: &io::Error) -> String {
-    format!("could not replace {}: {why}", name(target))
+pub(in crate::export) fn could_not_replace(target: &Path, why: &io::Error) -> String {
+    let name = name(target);
+    match why.raw_os_error() {
+        Some(code @ (32 | 33)) if cfg!(windows) => format!("{name} is in use (os error {code})"),
+        _ => format!("{name}: {why}"),
+    }
 }
 
 fn name(path: &Path) -> std::borrow::Cow<'_, str> {
@@ -279,8 +334,9 @@ mod tests {
         std::fs::create_dir(&out).unwrap();
         let why = finished(dir.path(), &["shot.mp4"])
             .deliver(&out)
+            .1
             .unwrap_err();
-        assert!(why.contains("saved as shot_1.mp4"), "{why}");
+        assert!(why.contains("Saved as shot_1.mp4"), "{why}");
         assert_eq!(left(dir.path()), ["shot.mp4", "shot_1.mp4"]);
         let kept = std::fs::read(dir.path().join("shot_1.mp4")).unwrap();
         assert_eq!(kept, b"finished");
@@ -314,7 +370,7 @@ mod tests {
         std::fs::write(dir.path().join("shot.00002.png"), b"somebody's").unwrap();
         let late = ended(None, &stills);
         let why = finish_moving(&late, &chosen, false).unwrap().unwrap_err();
-        assert!(why.contains("are in shot_1"), "{why}");
+        assert!(why.contains("Saved in shot_1"), "{why}");
         let kept = std::fs::read(dir.path().join("shot.00002.png")).unwrap();
         assert_eq!(kept, b"somebody's");
         assert_eq!(left(&dir.path().join("shot_1")), stills);
@@ -341,24 +397,46 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let folder = finished(dir.path(), &["shot.mp4"]);
         std::fs::remove_file(folder.path().join(LOCK)).unwrap();
-        let why = folder.deliver(&dir.path().join("shot.mp4")).unwrap_err();
-        assert!(why.contains("are in shot_1"), "{why}");
+        let why = folder.deliver(&dir.path().join("shot.mp4")).1.unwrap_err();
+        assert!(why.contains("Saved in shot_1"), "{why}");
         let kept = std::fs::read(dir.path().join("shot_1/shot.mp4")).unwrap();
         assert_eq!(kept, b"finished");
     }
 
     #[test]
-    fn a_set_with_one_file_in_the_way_replaces_none_and_is_kept_whole() {
+    fn a_file_in_the_way_stops_only_its_own() {
         let dir = tempfile::tempdir().unwrap();
-        let set = ["shot.mp4", "shot.srt", "shot_sound.wav"];
+        let set = [
+            "shot.00001.png",
+            "shot.00002.png",
+            "shot.mp4",
+            "shot.srt",
+            "shot_sound.wav",
+        ];
         std::fs::write(dir.path().join("shot.mp4"), b"earlier").unwrap();
         std::fs::create_dir(dir.path().join("shot_sound.wav")).unwrap();
+        std::fs::create_dir(dir.path().join("shot.00002.png")).unwrap();
         let out = dir.path().join("shot.mp4");
-        let why = finished(dir.path(), &set).deliver(&out).unwrap_err();
-        assert!(why.contains("are in shot_1"), "{why}");
-        assert_eq!(left(&dir.path().join("shot_1")), set);
-        assert_eq!(std::fs::read(&out).unwrap(), b"earlier");
-        assert_eq!(left(dir.path()), ["shot.mp4", "shot_1", "shot_sound.wav"]);
+        let (landed, moved) = finished(dir.path(), &set).deliver(&out);
+        let why = moved.unwrap_err();
+        assert!(why.contains("Saved as shot_sound_1.wav"), "{why}");
+        assert!(why.contains("shot.00002.png: "), "{why}");
+        assert!(why.ends_with(". Saved in shot_1"), "{why}");
+        let at = ["shot.srt", "shot.mp4"];
+        assert_eq!(landed.files, at.map(|name| dir.path().join(name)));
+        let refused = ["shot.00002.png", "shot_sound.wav"];
+        assert_eq!(landed.failed, refused.map(|name| dir.path().join(name)));
+        assert_eq!(std::fs::read(&out).unwrap(), b"finished");
+        assert_eq!(left(&dir.path().join("shot_1")), &set[..2]);
+        let there = [
+            "shot.00002.png",
+            "shot.mp4",
+            "shot.srt",
+            "shot_1",
+            "shot_sound.wav",
+            "shot_sound_1.wav",
+        ];
+        assert_eq!(left(dir.path()), there);
     }
 
     #[test]

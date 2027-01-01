@@ -1233,6 +1233,20 @@ class _ExportQueueState extends State<ExportQueueBody> {
                   ],
                 ),
               ),
+            if (item.partly case final part? when !kIsWeb)
+              Padding(
+                padding: EdgeInsetsDirectional.only(
+                    start: exportRowPicture.width + 10, bottom: 10),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: HouseButton(
+                    key: ValueKey<String>('export-queue-part-$id'),
+                    small: true,
+                    onPressed: () => revealInFolder(path: part.finished.last),
+                    child: Text(l10n.projectShowInFolder),
+                  ),
+                ),
+              ),
             if (newest)
               Padding(
                 padding: EdgeInsetsDirectional.only(
@@ -1519,7 +1533,10 @@ class _ExportQueueState extends State<ExportQueueBody> {
                 here ? () => _openFile(item.path) : null),
           if (done && !kIsWeb)
             row('open', l10n.projectShowInFolder,
-                here ? () => revealInFolder(path: item.path) : null),
+                here ? () => revealInFolder(path: item.path) : null)
+          else if (item.partly case final part? when !kIsWeb)
+            row('open', l10n.projectShowInFolder,
+                () => revealInFolder(path: part.finished.last)),
           if (done && !job && !kIsWeb) ...[
             row('copy', l10n.exportCopyFile,
                 here ? () => unawaited(_copy(item.id)) : null),
