@@ -10,6 +10,7 @@ import 'package:pasteboard/pasteboard.dart';
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../state/export_plan.dart' show exportHalted;
 import '../state/export_session.dart';
 import '../state/platform.dart'
     if (dart.library.js_interop) '../state/platform_web.dart';
@@ -232,6 +233,17 @@ String exportHaltedWhy(BridgeExportQueueItem item) {
     BridgeExportQueueState_Failed(:final error) => exportErrorWords(error),
     _ => l10n.exportStopped,
   };
+}
+
+String exportFailedWord(BridgeExportQueueItem item) {
+  if (exportHalted(item)) return l10n.exportStopped;
+  final part = item.partly;
+  if (part == null) return l10n.exportQueueFailed;
+  final done = part.finished.length;
+  return [
+    l10n.exportQueueRunDone(done, done + part.failed),
+    l10n.exportQueueRunFailed(part.failed),
+  ].join(' · ');
 }
 
 String exportErrorWords(String error) => switch (error) {

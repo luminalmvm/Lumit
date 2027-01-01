@@ -23,6 +23,7 @@ pub mod format;
 mod frame;
 mod held;
 mod options;
+mod out;
 pub mod outputs;
 pub mod own_footage;
 pub mod preview;
@@ -821,7 +822,14 @@ pub fn start_from(
                 resume::once(&doc, comp_id, &audio, &out_path, &spec, &tx, &flag, &edits)
             };
             #[cfg(target_arch = "wasm32")]
-            deliver::run(&doc, comp_id, &audio, &out_path, &spec, &tx, &flag).map(|_| ())
+            deliver::run(&doc, comp_id, &audio, &out_path, &spec, &tx, &flag).and_then(|wrote| {
+                let wrote = wrote.into_iter().map(|file| file.map(|_| ()));
+                out::verdict(
+                    &outputs::paths(&out_path, &spec)
+                        .zip(wrote)
+                        .collect::<Vec<_>>(),
+                )
+            })
         }))
         .unwrap_or_else(|_| Err("the export stopped unexpectedly".into()));
         let _ = tx.send(match result {

@@ -51,10 +51,21 @@ const CAUSES: [(&str, &[&str]); 15] = [
     ),
 ];
 
+pub(super) const NOT_WRITTEN: &str = "Could not write ";
+
+pub(super) fn no_room(error: &str) -> bool {
+    let full = if cfg!(windows) { [39, 112] } else { [28, 122] };
+    error.contains("No space left on device") || os_error(error).is_some_and(|e| full.contains(&e))
+}
+
 pub fn cause(error: &str) -> String {
     if error == "cancelled" {
         return "cancelled".into();
     }
+    let error = error
+        .split_once(NOT_WRITTEN)
+        .and_then(|(_, named)| named.split_once(": "))
+        .map_or(error, |(_, why)| why);
     if let Some(code) = os_error(error) {
         return format!("os_{code}");
     }

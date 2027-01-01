@@ -593,6 +593,12 @@ needed. Frames whose footage has changed since are drawn again.
 **Remove** on the row removes its frames. Changing its settings does too. The frames wait in a
 hidden folder beside the file, and an earlier export of the same name stays until the new one is done.
 
+An export of several files goes on when one of them cannot be written, and saves the rest under
+their own names. That goes for caption files and stems too. Its row names each failed file with
+the reason, and **Show in folder** opens the rest. On a full drive, the file that failed is
+removed to make room for the others. Where that would not leave room for any of them, the export
+stops and keeps its frames as above.
+
 A cancelled export removes what it wrote, and so does a failed one that has no frames to
 keep: its file, the frames of a sequence, its caption files and its **Also write** files. An earlier export it was to replace stays as it was, with
 its frames, stems and captions.

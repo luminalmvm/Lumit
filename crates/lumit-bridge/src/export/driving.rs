@@ -436,6 +436,7 @@ pub(super) fn queue_list() -> Vec<super::QueueRow> {
             #[cfg(target_arch = "wasm32")]
             stopped: None,
             fault: item.fault,
+            partly: item.facts.partly(&item.state),
             id: item.id,
             group: item.group,
             group_name: item
@@ -914,6 +915,8 @@ fn hear(run: &mut Run) {
             #[cfg(not(target_arch = "wasm32"))]
             let fault = carry::fault(run);
             #[cfg(not(target_arch = "wasm32"))]
+            let parts = carry::landed(run);
+            #[cfg(not(target_arch = "wasm32"))]
             let left = match (&state, run.queue.iter().find(|item| item.id == id)) {
                 (State::Failed { error }, Some(item)) => {
                     carry::Kept::after(run, &item.out_path, error)
@@ -928,6 +931,7 @@ fn hear(run: &mut Run) {
                     }
                     item.left = left;
                     item.fault = fault;
+                    (item.facts.finished, item.facts.failed) = parts;
                 }
                 item.paused = false;
                 item.facts.ended = facts::now();

@@ -43,6 +43,13 @@ pub struct BridgeExportFault {
     pub frame: u64,
 }
 
+#[frb(non_opaque)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BridgeExportPart {
+    pub finished: Vec<String>,
+    pub failed: u32,
+}
+
 #[frb(sync)]
 pub fn export_queue_carry_on(id: u32, path: Option<String>) -> bool {
     #[cfg(not(target_arch = "wasm32"))]

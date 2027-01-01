@@ -131,7 +131,10 @@ void main() {
   }
 
   BridgeExportQueueItem at(int id, BridgeExportQueueState state,
-      {BridgeExportStopped? stopped, BridgeExportFault? fault, String? path}) {
+      {BridgeExportStopped? stopped,
+      BridgeExportFault? fault,
+      BridgeExportPart? part,
+      String? path}) {
     final item = row(id);
     return BridgeExportQueueItem(
         byScript: item.byScript,
@@ -149,6 +152,7 @@ void main() {
         state: state,
         stopped: stopped,
         fault: fault,
+        partly: part,
         job: item.job,
         also: item.also,
         facts: item.facts);
@@ -445,6 +449,31 @@ void main() {
       expect(ui.playheadFrame.value, 30);
       expect(ui.selectedLayers.value.map((l) => l.internallayerId),
           [layer.internallayerId]);
+    });
+
+    check('a row that finished some of its files says so and shows them',
+        (tester) async {
+      final first = queue('first', from: 0, to: 40);
+      Finder folder() => find.byKey(ValueKey('export-queue-part-$first'));
+      Future<void> fail(BridgeExportPart? part) async {
+        ui.exportSession.rows.value = [
+          at(first, const BridgeExportQueueState.failed(error: 'Could not write'),
+              path: 'first.mp4', part: part),
+        ];
+        await shown(tester);
+      }
+
+      await fail(null);
+      await tap(tester, find.text('first.mp4'));
+      expect(find.text(l10n.exportQueueFailed), findsOneWidget);
+      expect(folder(), findsNothing);
+
+      await fail(const BridgeExportPart(finished: ['a.mov', 'b.webm'], failed: 1));
+      expect(
+          find.text('${l10n.exportQueueRunDone(2, 3)} · '
+              '${l10n.exportQueueRunFailed(1)}'),
+          findsOneWidget);
+      expect(folder(), findsOneWidget);
     });
 
     check('the arrows pick rows and stay in the queue', (tester) async {

@@ -148,6 +148,8 @@ mod tests {
             also: vec![stills],
             ..spec(format, 64, 48)
         };
+        let stopped = &crate::export::out::tests::STOPPED;
+        stopped.lock().unwrap().push(dir.path().to_path_buf());
         let handle = start(doc.clone(), comp, vec![], path.clone(), setup.clone());
         let aside = dir.path().join("aside");
         let block = if crashed { 140 } else { 120 };

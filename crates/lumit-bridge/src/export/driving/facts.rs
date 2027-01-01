@@ -1,4 +1,5 @@
 use super::{slot, BridgeExportSpec, ItemState, Source, Uuid};
+use crate::api::export::session::BridgeExportPart;
 use crate::export::first_file;
 use lumit_core::model::{Document, MediaRef, ProjectItem};
 use std::collections::HashMap;
@@ -20,6 +21,8 @@ pub(crate) struct Facts {
     pub frames: u64,
     pub ended: u64,
     pub project: Uuid,
+    pub finished: Vec<String>,
+    pub failed: u32,
     #[serde(skip)]
     pub known: bool,
     #[serde(skip)]
@@ -31,6 +34,14 @@ pub(crate) struct Facts {
 }
 
 impl Facts {
+    pub(super) fn partly(&self, state: &ItemState) -> Option<BridgeExportPart> {
+        let failed = matches!(state, ItemState::Failed(_));
+        (failed && !self.finished.is_empty()).then(|| BridgeExportPart {
+            finished: self.finished.clone(),
+            failed: self.failed,
+        })
+    }
+
     pub(super) fn read(
         &mut self,
         doc: &Document,
@@ -259,6 +270,8 @@ fn write_back(rows: Vec<Row>) {
         item.facts = Facts {
             ended: item.facts.ended,
             earlier: item.facts.earlier,
+            finished: std::mem::take(&mut item.facts.finished),
+            failed: item.facts.failed,
             ..row.facts
         };
     }

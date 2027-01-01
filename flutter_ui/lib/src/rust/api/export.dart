@@ -431,6 +431,7 @@ class BridgeExportQueueItem {
   final BridgeExportActivity? activity;
   final BridgeExportStopped? stopped;
   final BridgeExportFault? fault;
+  final BridgeExportPart? partly;
   final bool held;
   final int id;
 
@@ -475,6 +476,7 @@ class BridgeExportQueueItem {
     this.activity,
     this.stopped,
     this.fault,
+    this.partly,
     this.held = false,
     required this.id,
     this.group,
@@ -501,6 +503,7 @@ class BridgeExportQueueItem {
       activity.hashCode ^
       stopped.hashCode ^
       fault.hashCode ^
+      partly.hashCode ^
       held.hashCode ^
       id.hashCode ^
       group.hashCode ^
@@ -529,6 +532,7 @@ class BridgeExportQueueItem {
           activity == other.activity &&
           stopped == other.stopped &&
           fault == other.fault &&
+          partly == other.partly &&
           held == other.held &&
           id == other.id &&
           group == other.group &&

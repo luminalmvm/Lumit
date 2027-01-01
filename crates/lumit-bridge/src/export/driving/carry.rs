@@ -104,6 +104,16 @@ pub(super) fn fault(run: &Run) -> Option<BridgeExportFault> {
     })
 }
 
+pub(super) fn landed(run: &Run) -> (Vec<String>, u32) {
+    let Some(handle) = run.handle.as_ref() else {
+        return Default::default();
+    };
+    let landed = handle.landed();
+    let files = landed.files.iter();
+    let files = files.map(|file| file.to_string_lossy().into_owned());
+    (files.collect(), landed.failed as u32)
+}
+
 pub(crate) fn carry_on(id: u32, out_path: Option<String>) -> bool {
     let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
     let kept = |item: &&mut Item| item.id == id && item.left.is_some();
@@ -199,10 +209,19 @@ impl Before {
         if let Some(Err(why)) = moved {
             return (!away(folder)).then(|| (ItemState::Failed(why), facts::now()));
         }
-        let last = std::fs::metadata(frame_file(&self.path, &self.spec.codec, frames)).ok()?;
-        let ended = last.modified().ok()?.duration_since(std::time::UNIX_EPOCH);
-        let ended = ended.ok()?.as_secs();
-        let gone = self.interrupted && !folder.exists() && ended >= self.tries.began;
+        let ended = |path: &str, codec: &str| {
+            let last = std::fs::metadata(frame_file(path, codec, frames)).ok()?;
+            let ended = last.modified().ok()?.duration_since(std::time::UNIX_EPOCH);
+            Some(ended.ok()?.as_secs())
+        };
+        let mut ends = vec![ended(&self.path, &self.spec.codec)?];
+        for (path, codec) in crate::export::also::paths(&self.path, &self.spec.also) {
+            ends.push(ended(&path, &codec)?);
+        }
+        let gone = self.interrupted
+            && !folder.exists()
+            && ends.iter().all(|ended| *ended >= self.tries.began);
+        let ended = ends.into_iter().max()?;
         (moved.is_some() || gone).then(|| {
             let done = ItemState::Done {
                 seconds: ended.saturating_sub(self.tries.began) as u32,
