@@ -9,7 +9,7 @@ import 'frb_test_support.dart';
 void main() {
   setUpAll(initEngineForTests);
 
-  testWidgets('Find pictures is offered where a model can use it',
+  testWidgets('Find textures is offered where a model can use it',
       (tester) async {
     final dir = Directory.systemTemp.createTempSync('lumit_pictures');
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -50,7 +50,7 @@ void main() {
     final before = comp.documentRevision();
     await tester.tap(button);
     await settleFrb(tester, until: () => p.state.recentNotices.isNotEmpty);
-    expect(p.state.recentNotices.map((n) => n.message), ['No pictures found']);
+    expect(p.state.recentNotices.map((n) => n.message), ['No textures found']);
     expect(comp.documentRevision(), before);
   });
 }

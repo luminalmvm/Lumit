@@ -33660,26 +33660,26 @@
       }
     }
   },
-  "chooseTexture": "Choose picture",
+  "chooseTexture": "Choose texture",
   "@chooseTexture": {
     "description": "A 3D model material's menu, and the tooltip of the small button beside Edit in Effect controls: picks a picture file to put on the material."
   },
-  "findModelPictures": "Find pictures",
+  "findModelPictures": "Find textures",
   "@findModelPictures": {
     "description": "Effect controls: tooltip of the button on the Materials heading of a 3D model. Looks beside the model's file for pictures named after its materials and puts them on."
   },
-  "modelPicturesFound": "{count, plural, =0{No pictures found} =1{1 picture found} other{{count} pictures found}}",
+  "modelPicturesFound": "{count, plural, =0{No textures found} =1{1 texture found} other{{count} textures found}}",
   "@modelPicturesFound": {
-    "description": "Status line after Find pictures on a 3D model: how many picture files were found beside it.",
+    "description": "Status line after Find textures on a 3D model: how many picture files were found beside it.",
     "placeholders": {
       "count": {
         "type": "int"
       }
     }
   },
-  "modelPicturesFailed": "Find pictures failed",
+  "modelPicturesFailed": "Find textures failed",
   "@modelPicturesFailed": {
-    "description": "Status line when Find pictures on a 3D model fails."
+    "description": "Status line when Find textures on a 3D model fails."
   },
   "editTextureFolder": "{model} textures",
   "@editTextureFolder": {
@@ -33712,9 +33712,9 @@
   "@editTextureNotComp": {
     "description": "Status-line notice when Edit texture is pressed on a 3D model's material whose Base colour layer is a clip or another layer with no composition to open."
   },
-  "chooseTextureFailed": "Choose picture failed",
+  "chooseTextureFailed": "Choose texture failed",
   "@chooseTextureFailed": {
-    "description": "Status-line notice when Choose picture can't read the file or the model has nowhere to show one."
+    "description": "Status-line notice when Choose texture can't read the file or the model has nowhere to show one."
   },
   "editTextureFailed": "Edit texture failed",
   "@editTextureFailed": {
