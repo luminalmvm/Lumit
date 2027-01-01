@@ -357,7 +357,7 @@ pub(super) fn render_comp(
     stream: &mut WorkerResponseStream,
 ) -> Result<(), BridgeError> {
     #[cfg(any(windows, target_os = "macos"))]
-    state.resolve_scales.insert(req.comp.id, req.scale);
+    state.resolve_scales.insert(req.comp.id, req.play_scale);
     let (document, revision, can_undo) = {
         let document = state.project.state()?;
         let document = document.read().map_err(|_| BridgeError::ReadFailed)?;
@@ -376,7 +376,8 @@ pub(super) fn render_comp(
     // not pull either over to itself.
     let prefix = if req.active {
         state.last_shown = Some((req.view, req.comp.clone(), req.frame, req.scale));
-        state.fill_at = None;
+        state.fill_at =
+            (req.play_scale != req.scale).then(|| (req.comp.clone(), req.frame, req.play_scale));
         state.fill_exhausted = false;
         set_prefix(state, req.prefix.clone());
         state.prefix.clone()
@@ -394,7 +395,7 @@ pub(super) fn render_comp(
                 && p.comp.id == req.comp.id
                 && p.view == req.view
                 && p.next == req.frame
-                && p.scale == req.scale
+                && p.scale == req.play_scale
                 && p.revision == revision
         });
     let view = state.camera_view();
@@ -406,9 +407,7 @@ pub(super) fn render_comp(
     let cacheable = crate::framecache::preview_enabled() && !draft;
     let before = over_budget::mark(state);
     let yields = state.renderer.frames_yielded();
-    if state.sharpen.as_ref().is_some_and(|s| s.view() == req.view) {
-        state.sharpen = None;
-    }
+    sharpen::forget(state, req.view);
     let size = sharpen::still_size(state, &req, &document, cacheable, draft, revision);
     let divisor = size.divisor;
     if playing && (!size.edited || divisor == 1) {
@@ -419,10 +418,20 @@ pub(super) fn render_comp(
     } else {
         document.clone()
     };
-    if draft || size.edited || scrub::ready(state, stream, &req, &shown_doc, divisor, cacheable) {
+    if draft
+        || size.edited
+        || scrub::ready(
+            state,
+            stream,
+            &req,
+            &shown_doc,
+            (size.scale, divisor),
+            cacheable,
+        )
+    {
         let _draft = (divisor > 1).then(|| {
             lumit_render::plan::drag_preview(
-                super::still_quality(req.scale / divisor as f32).display_scale,
+                super::still_quality(size.scale / divisor as f32).display_scale,
             )
         });
         watched(state, stream, req.frame, size.measure, |state, stream| {
@@ -430,7 +439,7 @@ pub(super) fn render_comp(
                 state,
                 req.comp.id,
                 req.frame,
-                req.scale / divisor as f32,
+                size.scale / divisor as f32,
                 &shown_doc,
                 stream,
                 req.mode,
@@ -443,7 +452,7 @@ pub(super) fn render_comp(
         return Ok(());
     }
     if cacheable && req.active && divisor == 1 && !size.edited && !size.scrubbing {
-        let quality = still_quality(req.scale);
+        let quality = still_quality(req.play_scale);
         let last = document.comp(req.comp.id).map_or(0, |c| {
             c.frame_rate
                 .frame_at(lumit_core::time::CompTime(c.duration.0))

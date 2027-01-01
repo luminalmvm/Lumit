@@ -1724,7 +1724,7 @@ class _TimelineCacheBarState extends State<TimelineCacheBar> {
     TickerMode.valuesOf(context);
     final axis = widget.axis;
     final frames = axis is TimelineAxis ? axis.outputFrames : axis.frames;
-    final scale = Provider.of<LumitUiState>(context, listen: false).viewerScale;
+    final scale = Provider.of<LumitUiState>(context, listen: false).playbackScale;
     if (_readFrames != frames || _readScale != scale) {
       _runs = frames <= 0
           ? const []
@@ -2288,6 +2288,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
   }
 
   void _scrolledUnder() {
+    if (_edgeScroll == null) return;
     final box = context.findRenderObject() as RenderBox?;
     if (box == null || !box.attached) return;
     _seek(box.globalToLocal(_pointer).dx);

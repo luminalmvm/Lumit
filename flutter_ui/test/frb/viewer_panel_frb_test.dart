@@ -702,6 +702,21 @@ void main() {
       expect(p.uiState.workspace.performance.playback, PlaybackMode.everyFrame);
 
       expect(find.byKey(const ValueKey('viewer-quality-auto')), findsOneWidget);
+
+      const paused = ValueKey('viewer-full-when-paused');
+      await pick('viewer-full-when-paused');
+      expect(p.uiState.workspace.performance.fullWhenPaused, isTrue);
+      expect(p.uiState.viewerScale, 1);
+      expect(find.byKey(paused), findsOneWidget, reason: 'the menu stays open');
+      final views = p.uiState.views;
+      views.viewportPanes.addAll(views.paneViews.keys);
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
+      await pressBar(tester, 'viewer-resolution');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('viewer-quality-auto')), findsOneWidget);
+      expect(find.byKey(paused), findsNothing,
+          reason: 'a 3D viewport keeps one resolution');
     });
 
     /// A scrub of [pixels] on a [DragValueField]. The first `kDragSlopDefault`
