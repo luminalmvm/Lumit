@@ -1028,10 +1028,13 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
   bool _onKey(KeyEvent event) {
     if (event is! KeyDownEvent || !mounted) return false;
     if (lumitModalOpen) return false;
-    final focused = FocusManager.instance.primaryFocus?.context;
-    if (focused != null &&
-        (focused.widget is EditableText ||
-            focused.findAncestorWidgetOfExactType<EditableText>() != null)) {
+    final focus = FocusManager.instance.primaryFocus;
+    final focused = focus?.context;
+    if (focus is ControlFocusNode ||
+        focused != null &&
+            (focused.widget is EditableText ||
+                focused.findAncestorWidgetOfExactType<EditableText>() !=
+                    null)) {
       return false;
     }
     final ui = Provider.of<LumitUiState>(context, listen: false);
@@ -2540,6 +2543,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
     final t = ThemeScope.of(context).theme;
     final open = _isOpen(storageKey);
     return HoverMark(
+      onPressed: () => _toggle(storageKey),
       builder: (context, lit) {
         final ink = Color.lerp(t.textMuted, t.textPrimary, lit)!;
         return GestureDetector(
@@ -3995,7 +3999,11 @@ class _EffectSection extends StatelessWidget {
             mark: LumitIcons.close,
             tip: l10n.tipRemove,
             key: 'fx-remove-$id',
-            onPressed: () => _commands.remove(context),
+            onPressed: () {
+              final settle = keepFocusNear(context);
+              _commands.remove(context);
+              settle();
+            },
           ),
       ],
       // Drag the heading to move the effect (docs/07 §6): the gesture the rest
