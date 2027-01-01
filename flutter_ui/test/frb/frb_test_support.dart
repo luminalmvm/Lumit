@@ -158,6 +158,7 @@ Widget hostPanel({
   /// that is what every behaviour test wants to assert against; a test about
   /// Round's own geometry asks for it.
   ThemeShape shape = ThemeShape.studio,
+  LumitColorScheme scheme = LumitColorScheme.dark,
 
   /// How much room a row gets. Regular by default, because that is
   /// what the editor ships as and what every mockup renders; a test about the
@@ -174,7 +175,7 @@ Widget hostPanel({
           child: ChangeNotifierProvider<LumitUiState>.value(
             value: uiState,
             child: ThemeScope(
-              theme: LumitTheme.forScheme(LumitColorScheme.dark, shape)
+              theme: LumitTheme.forScheme(scheme, shape)
                   .copyWith(density: density),
               animationLevel: animationLevel,
               showTooltips: false,

@@ -8,6 +8,11 @@ import 'materials.dart';
 
 Color _rgb(int r, int g, int b) => Color.fromARGB(0xff, r, g, b);
 
+double contrastOf(Color a, Color b) {
+  final x = a.computeLuminance() + 0.05, y = b.computeLuminance() + 0.05;
+  return x > y ? x / y : y / x;
+}
+
 enum ThemeMode2 { dark, light }
 
 /// The two arrangements the chrome can be laid out in. A shape names an
@@ -730,6 +735,14 @@ class LumitTheme {
   Color get roomInk => room.computeLuminance() > 0.35
       ? _rgb(0x1a, 0x1d, 0x20)
       : _rgb(0xee, 0xf1, 0xf2);
+
+  Color readable(Color ink) {
+    for (var step = 0; step < 20; step++) {
+      final c = Color.lerp(ink, textPrimary, step / 20)!;
+      if (contrastOf(c, surface1) >= 4.5) return c;
+    }
+    return textPrimary;
+  }
 
   /// The squares of a code a phone scans, and the ground they stand on. The
   /// same under every scheme: a camera reads dark on light far more surely
