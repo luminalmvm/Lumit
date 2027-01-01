@@ -98,6 +98,7 @@ rest are in `widgets/` and `shell/`.
 | Drag and drop | `LiftDraggable`, `DropZone`, `DropSlot`, `MarqueeSelect` |
 | Selection | `SelectionFrame` for outlines, `SelectionPaint` for sets drawn by a painter. Keep the same key as items move. |
 | Hover and twirls | `HoverFill` for rows, `HoverMark` for single marks, `TwirlTurn`, `TwirlSweep` so a drag from one twirl sets the rest, `OpenReveal` |
+| A box that scrolls inside a page | `BoxScroll` (`widgets/box_scroll.dart`) |
 | Narrow toolbars | `FoldingRow` |
 | Time, paths, cut edges | `TimeReadout`, `MiddleEllipsis`, `EdgeFade` |
 

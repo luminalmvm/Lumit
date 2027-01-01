@@ -215,10 +215,20 @@ fn the_caps_row_says_what_the_engine_says() {
         "hap",
         "hap_alpha",
         "hap_q",
+        "dnxhr_sq",
+        "dnxhr_hqx",
+        "cineform",
+        "ffv1",
+        "utvideo",
+        "magicyuv",
+        "jpeg2000",
+        "mpeg2",
+        "mjpeg",
         "png",
         "tiff",
         "m4a",
         "wav",
+        "flac",
     ] {
         let engine = export_format(codec).unwrap().caps();
 
@@ -248,7 +258,27 @@ fn the_caps_row_says_what_the_engine_says() {
 fn a_container_and_codec_keep_their_key_and_their_file_ending() {
     use lumit_render::export::container::Container;
     let mut pairs = 0;
-    for codec in ["h264", "hevc", "av1", "prores_hq", "hap", "qtrle", "vp9"] {
+    for codec in [
+        "h264",
+        "hevc",
+        "av1",
+        "prores_hq",
+        "hap",
+        "qtrle",
+        "vp9",
+        "dnxhr_lb",
+        "dnxhr_sq",
+        "dnxhr_hq",
+        "dnxhr_hqx",
+        "dnxhr_444",
+        "cineform",
+        "ffv1",
+        "utvideo",
+        "magicyuv",
+        "jpeg2000",
+        "mpeg2",
+        "mjpeg",
+    ] {
         for container in Container::ALL.map(Container::extension) {
             for sound in ["aac", "pcm", "opus"] {
                 let Ok(format) = export_format(&format!("{codec}.{container}.{sound}")) else {
@@ -256,6 +286,8 @@ fn a_container_and_codec_keep_their_key_and_their_file_ending() {
                 };
                 let key = format_key(format);
                 assert_eq!(export_format(&key), Ok(format));
+                let sent = serde_json::to_string(&format).unwrap();
+                assert_eq!(serde_json::from_str::<ExportFormat>(&sent).unwrap(), format);
                 assert!(key.starts_with(codec) && format_caps(&key).video);
                 let named = with_format_extension("film", &key);
                 assert_eq!(named, format!("film.{container}"));
@@ -263,7 +295,7 @@ fn a_container_and_codec_keep_their_key_and_their_file_ending() {
             }
         }
     }
-    assert_eq!(pairs, 30);
+    assert_eq!(pairs, 91);
     assert_eq!(pairs::in_file("h264", "film.mov".as_ref()), "h264.mov.aac");
     assert_eq!(pairs::in_file("h264.mov.pcm", "film.mp4".as_ref()), "h264");
     assert_eq!(pairs::in_file("av1", "film.mp4".as_ref()), "av1.mp4.aac");

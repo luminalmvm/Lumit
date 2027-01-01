@@ -241,6 +241,7 @@ Future<T?> showLumitPopup<T>({
   bool passes = false,
   bool hangsFromEnd = false,
   bool keepsTop = false,
+  bool scrolls = true,
 }) {
   final opener = context.findRenderObject();
   final from = (opener: opener, position: position);
@@ -330,6 +331,11 @@ Future<T?> showLumitPopup<T>({
     return built = builder(close);
   }
 
+  Widget scrolled(Widget body) => scrolls
+      ? EdgeFade(
+          axis: Axis.vertical, child: SingleChildScrollView(child: body))
+      : body;
+
   entry = OverlayEntry(
     // LayoutBuilder, not MediaQuery: what matters is the room the overlay
     // actually has, and the two disagree wherever a MediaQuery has been
@@ -359,24 +365,20 @@ Future<T?> showLumitPopup<T>({
             child: CustomSingleChildLayout(
               delegate: _PopupLayout(anchor,
                   above: above, flipped: flipped, rtl: rtl, held: held),
-              child: EdgeFade(
-                axis: Axis.vertical,
-                child: SingleChildScrollView(
-                  child: _PopupScope(
-                    depth: depth,
-                    child: Directionality(
-                      textDirection: direction,
-                      child: ValueListenableBuilder<bool>(
-                        valueListenable: flipped,
-                        child: RepaintBoundary(
-                            key: ghost, child: content()),
-                        builder: (_, up, child) => _PopupEntrance(
-                          flyout: depth > 0,
-                          still: takesOver,
-                          up: up,
-                          rtl: rtl,
-                          child: child!,
-                        ),
+              child: scrolled(
+                _PopupScope(
+                  depth: depth,
+                  child: Directionality(
+                    textDirection: direction,
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: flipped,
+                      child: RepaintBoundary(key: ghost, child: content()),
+                      builder: (_, up, child) => _PopupEntrance(
+                        flyout: depth > 0,
+                        still: takesOver,
+                        up: up,
+                        rtl: rtl,
+                        child: child!,
                       ),
                     ),
                   ),

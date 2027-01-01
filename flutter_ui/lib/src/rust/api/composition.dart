@@ -2352,6 +2352,11 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceExportIsDefault(
               that: this, opening: opening);
 
+  bool exportIsPreset({required BridgeExportOpening opening}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportIsPreset(
+              that: this, opening: opening);
+
   BridgeExportList? exportLast() =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceExportLast(
         that: this,

@@ -85,6 +85,93 @@ List<_Format> get _desktopFormats => [
           ExportOutputType.audioOnly),
       _Format('m4a', l10n.formatM4a, 'm4a', l10n.formatM4aPicker,
           ExportOutputType.audioOnly),
+      ..._extras,
+    ];
+
+const Map<String, (String, String, String)> _extraCodecs = {
+  'cineform': ('CineForm', 'mov', 'gopro cfhd'),
+  'dnxhr': ('DNxHR', 'mov', 'dnxhd avid lb sq hq hqx 444'),
+  'ffv1': ('FFV1', 'mkv', 'lossless archive'),
+  'flac': ('FLAC', 'flac', 'audio sound lossless'),
+  'jpeg2000': ('JPEG 2000', 'mov', 'jp2 j2k dcp lossless'),
+  'magicyuv': ('MagicYUV', 'mov', 'lossless'),
+  'mjpeg': ('Motion JPEG', 'mov', 'mjpeg mjpg'),
+  'mp3': ('MP3', 'mp3', 'audio sound'),
+  'mpeg2': ('MPEG-2', 'mp4', 'mpeg2 dvd broadcast'),
+  'utvideo': ('Ut Video', 'mov', 'utvideo lossless'),
+};
+
+const Map<String, String> _dnxhrKinds = {
+  'dnxhr_lb': 'LB',
+  'dnxhr_sq': 'SQ',
+  'dnxhr_hq': 'HQ',
+  'dnxhr_hqx': 'HQX',
+  'dnxhr_444': '444',
+};
+
+const String _usualDnxhr = 'dnxhr_hqx';
+
+Iterable<_Format> get _extras => [
+      for (final MapEntry(key: codec, value: (name, ending, _))
+          in _extraCodecs.entries)
+        for (final key in codec == 'dnxhr' ? _dnxhrKinds.keys : [codec])
+          _Format(
+              key,
+              '$name (.$ending)',
+              ending,
+              switch (ending) {
+                'mov' => l10n.formatMovPicker,
+                'mp4' => l10n.formatMp4Picker,
+                _ => name,
+              },
+              codec == ending
+                  ? ExportOutputType.audioOnly
+                  : ExportOutputType.video),
+    ];
+
+String? exportExtraOf(String key) {
+  final codec = exportCodecOf(key).split('_').first;
+  return _extraCodecs.containsKey(codec) ? codec : null;
+}
+
+List<String> exportOffered(List<String> added, Iterable<String> used) {
+  final here = used.map(exportCodecOf).toSet();
+  final dnxhr = here.where(_dnxhrKinds.containsKey).firstOrNull;
+  bool offers(String key) => switch (exportExtraOf(key)) {
+        null => true,
+        'dnxhr' => key == (dnxhr ?? _usualDnxhr) &&
+            (dnxhr != null || added.contains('dnxhr')),
+        final codec => here.contains(key) || added.contains(codec),
+      };
+  return [
+    for (final f in _formats)
+      if (offers(f.key)) f.key,
+  ];
+}
+
+typedef ExportExtra = ({
+  String codec,
+  String name,
+  String words,
+  String containers,
+  bool alpha,
+});
+
+List<ExportExtra> get exportExtras => [
+      if (!kIsWeb)
+        for (final MapEntry(key: codec, value: (name, _, words))
+            in _extraCodecs.entries)
+          if (codec == 'dnxhr' ? _usualDnxhr : codec case final key)
+            (
+              codec: codec,
+              name: name,
+              words: words,
+              containers: exportContainers
+                  .where(exportContainersOf(key).contains)
+                  .map(exportContainerName)
+                  .join(', '),
+              alpha: exportCapsOf(key).alpha,
+            ),
     ];
 
 List<_Format> get _loneFormats => [
@@ -98,6 +185,10 @@ List<_Format> get _loneFormats => [
           ExportOutputType.stems),
       _Format('m4a_stems', l10n.formatM4a, 'm4a', l10n.formatM4aPicker,
           ExportOutputType.stems),
+      for (final f in _extras)
+        if (f.type == ExportOutputType.audioOnly)
+          _Format('${f.key}_stems', f.label, f.extension, f.pickerLabel,
+              ExportOutputType.stems),
       _Format('srt', l10n.exportCaptionsSrt, 'srt', l10n.exportCaptionsSrt,
           ExportOutputType.captions),
       _Format('vtt', l10n.exportCaptionsVtt, 'vtt', l10n.exportCaptionsVtt,
@@ -124,8 +215,12 @@ String exportFormatLabel(String key) => _formatOf(key)?.label ?? key;
 String exportEnding(String key) =>
     (_formatOf(key) ?? _formats.first).extension;
 
-Set<String> get exportEndings =>
-    {for (final f in [..._formats, ..._loneFormats]) f.extension, 'mkv'};
+Set<String> exportEndings(List<String> added) => {
+      for (final key in exportOffered(added, const [])) exportEnding(key),
+      for (final f in _loneFormats)
+        if (exportExtraOf(f.key) == null) f.extension,
+      'mkv',
+    };
 
 String exportFormatName(String key) => switch (key.split('.').first) {
       'h264' => 'H.264',

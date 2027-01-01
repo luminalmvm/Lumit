@@ -66,6 +66,7 @@ Widget settingsSection(
   String title,
   List<Widget> rows, {
   bool first = false,
+  bool flush = false,
   VoidCallback? onResetPage,
   bool pageChanged = true,
 }) {
@@ -87,8 +88,10 @@ Widget settingsSection(
             changed: () => pageChanged),
         Container(
           clipBehavior: Clip.antiAlias,
-          padding: const EdgeInsets.symmetric(
-              vertical: settingsCardPadding + 1, horizontal: 1),
+          padding: flush
+              ? EdgeInsets.zero
+              : const EdgeInsets.symmetric(
+                  vertical: settingsCardPadding + 1, horizontal: 1),
           decoration: BoxDecoration(
             color: t.m.wash,
             borderRadius: BorderRadius.circular(t.m.rMd),
