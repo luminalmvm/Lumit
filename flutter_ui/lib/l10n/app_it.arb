@@ -1133,6 +1133,7 @@
   "exportCropTop": "A",
   "exportCurrentSettings": "Impostazioni correnti",
   "exportDepth": "Profondità",
+  "exportDepth10": "10 bit",
   "exportDepth16": "16 bit",
   "exportDepth8": "8 bit",
   "exportDismiss": "Chiudi",

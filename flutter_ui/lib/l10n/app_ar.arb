@@ -950,6 +950,7 @@
   "exportCropReading": "بعد الاقتصاص: {width} × {height}",
   "exportCurrentSettings": "الإعدادات الحالية",
   "exportDepth": "العمق",
+  "exportDepth10": "10 بت",
   "exportDepth16": "16 بت",
   "exportDepth8": "8 بت",
   "exportDismiss": "تجاهل",

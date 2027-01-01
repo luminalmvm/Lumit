@@ -773,6 +773,7 @@
   "exportCopyFile": "Файлды көшіру",
   "exportCurrentSettings": "Ағымдағы баптаулар",
   "exportDepth": "Тереңдік",
+  "exportDepth10": "10 бит",
   "exportDepth16": "16 бит",
   "exportDepth8": "8 бит",
   "exportEffects": "Эффекттер",

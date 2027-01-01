@@ -1142,6 +1142,7 @@
   "exportCropTop": "上",
   "exportCurrentSettings": "当前设置",
   "exportDepth": "深度",
+  "exportDepth10": "10 位",
   "exportDepth16": "16 位",
   "exportDepth8": "8 位",
   "exportDismiss": "关闭",

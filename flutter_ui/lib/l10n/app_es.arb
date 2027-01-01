@@ -1133,6 +1133,7 @@
   "exportCropReading": "Recortado a {width} × {height}",
   "exportCurrentSettings": "Ajustes actuales",
   "exportDepth": "Profundidad",
+  "exportDepth10": "10 bits",
   "exportDepth16": "16 bits",
   "exportDepth8": "8 bits",
   "exportDismiss": "Descartar",
