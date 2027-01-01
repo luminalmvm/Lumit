@@ -236,7 +236,7 @@ fn bevel(psd: &PsdDocument, record: &PsdLayer) -> Option<EffectInstance> {
         ("depth", float(number("srgR"))),
         ("size", float(number("blur"))),
         ("softness", float(number("Sftn"))),
-        ("angle", float(light.map(|light| 90.0 - light))),
+        ("angle", float(light.map(|light| 270.0 - light))),
         ("altitude", float(number("Lald"))),
         ("highlight_colour", colour("hglC")),
         ("highlight_opacity", float(number("hglO"))),

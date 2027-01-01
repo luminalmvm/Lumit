@@ -883,10 +883,72 @@ pub struct BevelEmboss {
     pub mix: f32,
 }
 
+impl BevelEmboss {
+    #[must_use]
+    pub fn packed(self) -> super::bevel::BevelParams {
+        let (sin, cos) = self.angle.to_radians().sin_cos();
+        let (up, along) = self.altitude.clamp(0.0, 90.0).to_radians().sin_cos();
+        let size = self.size.max(0.0);
+        let chisel = self.technique != 0;
+        let reach_px = if self.bevel_style < 2 {
+            size
+        } else {
+            size * 0.5
+        };
+        let depth = (self.depth / 100.0).max(0.0) * if chisel { size } else { reach_px };
+        let lit = |colour: [f32; 4], opacity: f32| {
+            let [r, g, b, _] = colour;
+            [r, g, b, (opacity / 100.0).clamp(0.0, 1.0)]
+        };
+        super::bevel::BevelParams {
+            light: [-sin * along, cos * along, up],
+            gain: if self.direction == 1 { -depth } else { depth },
+            highlight: lit(self.highlight_colour, self.highlight_opacity),
+            shadow: lit(self.shadow_colour, self.shadow_opacity),
+            reach: reach_px.min(super::bevel::BEVEL_MAX_PX).ceil() as i32 + 1,
+            ramp: 1.0 / size.max(1e-3),
+            bias: match self.bevel_style {
+                0 => 1.0,
+                1 => 0.0,
+                _ => 0.5,
+            },
+            height_blur_px: match self.technique {
+                0 => reach_px,
+                1 => 1.0,
+                _ => (size * 0.25).max(1.0),
+            },
+            chisel,
+            pillow: self.bevel_style == 3,
+            inside: self.bevel_style != 0,
+            outside: self.bevel_style != 1,
+            softness_px: self.softness.max(0.0),
+            mix: if size > 0.0 {
+                (self.mix / 100.0).clamp(0.0, 1.0)
+            } else {
+                0.0
+            },
+        }
+    }
+}
+
 pub struct BevelEmbossDef;
 
 impl EffectDef for BevelEmbossDef {
     fn schema(&self) -> &'static EffectSchema {
         &<BevelEmboss as EffectMetadata>::SCHEMA
+    }
+
+    fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
+        super::bevel::bevel_emboss(rgba, w, h, &BevelEmboss::read(p).packed());
+    }
+
+    fn spread_px(&self, p: Params<'_>) -> [f32; 2] {
+        let bevel = BevelEmboss::read(p).packed();
+        if !bevel.outside || bevel.mix <= 0.0 {
+            return [0.0, 0.0];
+        }
+        let ramp = if bevel.chisel { bevel.reach } else { 1 };
+        let blurs = cpu::blur_reach(bevel.height_blur_px) + cpu::blur_reach(bevel.softness_px);
+        [(i64::from(ramp) + blurs) as f32; 2]
     }
 }

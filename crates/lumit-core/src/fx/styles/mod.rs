@@ -25,6 +25,7 @@ use crate::model::EffectInstance;
 
 use super::registry::{Catalogue, EffectDef};
 
+pub mod bevel;
 pub mod defs;
 pub mod stroke;
 
@@ -127,13 +128,7 @@ pub fn all() -> impl Iterator<Item = &'static dyn EffectDef> {
     STYLE_DEFS.builtins()
 }
 
-/// The style v1 **declares but does not render** (§8): Bevel and emboss's
-/// lighting model.
-///
-/// It has a struct so that an imported project keeps every value losslessly
-/// and no `.lum` migrates the day its kernel lands — but a menu must not
-/// offer a style that draws nothing, so [`offered`] leaves it out.
-pub const UNRENDERED: [&str; 1] = ["style_bevel_emboss"];
+pub const UNRENDERED: [&str; 0] = [];
 
 pub fn offered() -> impl Iterator<Item = &'static dyn EffectDef> {
     all().filter(|d| !UNRENDERED.contains(&d.schema().match_name))
