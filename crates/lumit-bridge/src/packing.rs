@@ -207,6 +207,10 @@ pub(crate) fn sources(doc: &Document, project_dir: &Path, all: bool) -> Vec<Pack
         let mut files: Vec<PathBuf> = if lumit_scene::is_model(&first) {
             lumit_render::model::set_file_access();
             let mut rest = lumit_scene::dependants(&first);
+            let found = lumit_scene::found_files(&first, &f.interpretation.found_pictures);
+            rest.extend(found);
+            rest.sort();
+            rest.dedup();
             if let Some(dir) = first.parent().filter(|dir| read_out(doc, dir)) {
                 rest.retain(|file| lumit_scene::below(dir, file));
             }

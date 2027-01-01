@@ -162,6 +162,8 @@ BuildContext? effectControlsShown;
 
 class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
     with Outlived {
+  bool _findingPictures = false;
+
   /// The drag in progress, and the writes that end it. Shared with the
   /// Timeline's fold-out, which shows the same rows.
   final EffectStackEditor _effects = EffectStackEditor();
@@ -2295,7 +2297,10 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
                         when materials.isNotEmpty) ...[
                       if (!isGeometryOptions(materials.first))
                         _groupHeading(
-                            context, 'materials-group', l10n.foldMaterials),
+                            context, 'materials-group', l10n.foldMaterials,
+                            trailing: layer.canFindPictures()
+                                ? _findPictures(context, layer)
+                                : null),
                       if (isGeometryOptions(materials.first) ||
                           _isOpen('materials-group'))
                         for (var i = 0; i < materials.length; i++)
@@ -2678,13 +2683,46 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                if (trailing != null) trailing,
+                if (trailing != null) ...[
+                  trailing,
+                  SizedBox(width: FxKeyStripScope.widthOf(context)),
+                ],
               ],
             ),
           ),
         );
       },
     );
+  }
+
+  Widget _findPictures(BuildContext context, LayerReference layer) {
+    final t = ThemeScope.of(context).theme;
+    return LumitTooltip(
+      message: l10n.findModelPictures,
+      child: HouseButton(
+        key: const ValueKey<String>('fx-find-pictures'),
+        frameless: true,
+        small: true,
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+        onPressed: _findingPictures ? null : () => _seekPictures(layer),
+        child: glyph.LumitIcon(LumitIcons.link, size: 12, colour: t.textMuted),
+      ),
+    );
+  }
+
+  Future<void> _seekPictures(LayerReference layer) async {
+    final app = Provider.of<LumitState>(context, listen: false);
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    setState(() => _findingPictures = true);
+    try {
+      final found = await layer.findPictures();
+      app.postNotice(l10n.modelPicturesFound(found));
+      if (found > 0) ui.model.refresh();
+    } catch (_) {
+      app.postNotice(l10n.modelPicturesFailed, error: true);
+    } finally {
+      if (mounted) setState(() => _findingPictures = false);
+    }
   }
 
   /// The **Styles** heading over the layer's styles

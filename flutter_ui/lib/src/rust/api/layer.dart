@@ -3495,6 +3495,11 @@ class LayerReference {
       BridgeLib.instance.api
           .crateApiLayerLayerReferenceCameraOwnPoseAt(that: this, frame: frame);
 
+  bool canFindPictures() =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceCanFindPictures(
+        that: this,
+      );
+
   /// Whether Project from camera has a picture to use.
   bool canProjectFromCamera(
           {required List<UuidValue> selected, required int frame}) =>
@@ -3962,6 +3967,11 @@ class LayerReference {
   void fadeOut({required double seconds, required BridgeFadeShape shape}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceFadeOut(
           that: this, seconds: seconds, shape: shape);
+
+  Future<int> findPictures() =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceFindPictures(
+        that: this,
+      );
 
   /// Whether the model engine is painting this layer, and what stands in its
   /// way when it is not.

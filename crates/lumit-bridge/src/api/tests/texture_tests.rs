@@ -311,3 +311,55 @@ fn a_chosen_picture_leaves_a_composition_of_the_users_alone() {
     assert_eq!(chosen.is_ok(), cfg!(feature = "media"));
     assert_eq!(m.doc().comp(painted).expect("still there").layers, was);
 }
+
+#[test]
+fn found_pictures_leave_the_users_rows_alone_and_undo_in_one_step() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let text = "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nusemtl Oak\nf 1/1 2/2 3/3\n";
+    let (models, textures) = (dir.path().join("models"), dir.path().join("textures"));
+    for folder in [&models, &textures] {
+        std::fs::create_dir(folder).expect("a folder");
+    }
+    std::fs::write(models.join("oak.obj"), text).expect("the model");
+    let paint = |name: &str, colour: [u8; 4]| {
+        let picture = crate::render::png_of(&colour.repeat(16), 4, 4).expect("a png");
+        std::fs::write(textures.join(name), picture).expect("the picture");
+    };
+    let m = Modelled::of(None, &models.join("oak.obj"));
+    assert!(m.model.can_find_pictures().expect("read"));
+    let none = m.doc();
+    assert_eq!(m.model.find_pictures(), Ok(0));
+    assert!(
+        Arc::ptr_eq(&none, &m.doc()),
+        "nothing found, nothing changed"
+    );
+
+    paint("Oak_BaseColor.png", [200, 20, 20, 255]);
+    paint("Oak_Metallic.png", [255; 4]);
+    m.set(
+        0,
+        "base_colour",
+        EffectValue::Colour([0.1, 0.2, 0.3, 1.0].map(lumit_core::anim::Property::fixed)),
+    );
+    let before = m.doc();
+    let row = |id: &str| {
+        let rows = lumit_render::model_material::rows(&m.doc(), &m.model.item().expect("layer"));
+        rows.expect("read")[0].param(id).expect("the row").clone()
+    };
+    let fixed = |v: f64| EffectValue::Float(lumit_core::anim::Property::fixed(v));
+    let own = row("base_colour");
+    assert_ne!(row("metallic"), fixed(100.0));
+    assert_eq!(m.model.find_pictures(), Ok(2));
+    assert_eq!(row("base_colour"), own, "the user's own colour");
+    assert_eq!(row("metallic"), fixed(100.0), "as the picture says");
+    let found = m.doc();
+    assert_eq!(m.model.find_pictures(), Ok(2));
+    assert!(Arc::ptr_eq(&found, &m.doc()), "found already");
+
+    let packed = crate::packing::sources(&found, dir.path(), true);
+    assert_eq!(packed[0].files.len(), 3, "the pictures travel with it");
+
+    super::undo_once(&m.project);
+    assert_eq!(*m.doc(), *before);
+    assert!(m.model.can_find_pictures().expect("read"));
+}

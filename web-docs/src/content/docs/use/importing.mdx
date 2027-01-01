@@ -265,6 +265,19 @@ pixel art. **Base colour layer**, **Emission layer**, **Opacity layer** and
 **Normal layer** each take a layer of the comp as the picture on the model's own uvs. A
 Normal layer is read as a normal map saved to a PNG would be.
 
+Some FBX and OBJ files don't say which pictures they use, and arrive plain. The link button on
+the **Materials** heading in Effect controls, **Find pictures**, shows when a material has no
+picture of its own. It looks in the model's own folder, the folders inside it and a **textures** folder
+beside it, and goes by the names of the materials: `Cabin_BaseColor.png`, `Cabin_Normal.png`
+and `Cabin_Roughness.png`, or `Cabin_D.png`, `Cabin_N.png` and `Cabin_R.png`, go on the
+material **Cabin**. With one material and one set of pictures there, it takes those whatever
+they are named. A colour picture that shares a word with just one material goes on that one,
+as `tyre3.png` does on `obj_tyre0`. A picture the file already shows is kept, and so is a
+value you have set.
+
+The project keeps which pictures were found, so one added later waits until you press
+**Find pictures** again. Undo takes them off.
+
 **Edit** beside Base colour layer, or **Edit texture** on a material's menu, opens its
 picture as a composition to work in. The first time, it makes that composition with the
 file's picture at the bottom, or a solid in the Base colour where there is none, and sets it
