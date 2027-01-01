@@ -31,6 +31,40 @@ struct Params {
 @group(0) @binding(1) var orig: texture_2d<f32>;
 @group(0) @binding(2) var dst: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(3) var<uniform> p: Params;
+@group(0) @binding(4) var box: texture_2d<f32>;
+
+struct Aim {
+    start: vec2<f32>,
+    axis: vec2<f32>,
+    inv_len2: f32,
+    inv_len: f32,
+};
+
+fn aim(size: vec2<i32>) -> Aim {
+    if (p.origin.z == 0) {
+        return Aim(p.start_axis.xy, p.start_axis.zw, p.inv_len2, p.inv_len);
+    }
+    var lo = vec2<f32>(0.0);
+    var hi = vec2<f32>(size);
+    let near = textureLoad(box, vec2<i32>(0, 0), 0);
+    let past = textureLoad(box, vec2<i32>(1, 0), 0);
+    if (near.x >= 0.0) {
+        lo = vec2<f32>(near.x * 1024.0 + near.y, near.z * 1024.0 + near.w);
+        hi = vec2<f32>(past.x * 1024.0 + past.y, past.z * 1024.0 + past.w);
+    }
+    let span = hi - lo;
+    let middle = lo + span * 0.5;
+    let dir = p.start_axis.xy;
+    var start = middle;
+    var axis = vec2<f32>(length(span) * 0.5 * p.start_axis.z, 0.0);
+    if (p.shape != 1u) {
+        let reach = dot(abs(dir), span) * 0.5 * p.start_axis.z;
+        start = middle - dir * reach;
+        axis = dir * reach * 2.0;
+    }
+    let len2 = max(dot(axis, axis), 1e-6);
+    return Aim(start, axis, 1.0 / len2, 1.0 / sqrt(len2));
+}
 
 // A 32-bit avalanche mixer (== lumit_core::fx::splitmix32, identical wrapping
 // u32 ops in the same order — exact on every GPU, so CPU and GPU agree on the
@@ -114,11 +148,12 @@ fn gradient(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let o = textureLoad(src, xy, 0);
-    let dx = f32(xy.x) + 0.5 - p.start_axis.x;
-    let dy = f32(xy.y) + 0.5 - p.start_axis.y;
+    let to = aim(size);
+    let dx = f32(xy.x) + 0.5 - to.start.x;
+    let dy = f32(xy.y) + 0.5 - to.start.y;
     var t: f32;
     if (p.shape == 1u && p.shape_k.y == 0.0 && p.shape_k.z == 0.0) {
-        t = sqrt(dx * dx + dy * dy) * p.inv_len;
+        t = sqrt(dx * dx + dy * dy) * to.inv_len;
     } else if (p.shape == 1u) {
         // == cpu::gradient: the share of the way from the off-centre centre
         // through the pixel to the outer edge.
@@ -136,7 +171,7 @@ fn gradient(@builtin(global_invocation_id) gid: vec3<u32>) {
         let turns = (atan2(dy, select(dx, 1.0, dx == 0.0 && dy == 0.0)) - p.shape_k.x) / 6.2831855;
         t = turns - floor(turns);
     } else {
-        t = (dx * p.start_axis.z + dy * p.start_axis.w) * p.inv_len2;
+        t = (dx * to.axis.x + dy * to.axis.y) * to.inv_len2;
     }
     if (p.scatter > 0.0) {
         t = t + (hash01(0u, xy.x - p.origin.x, xy.y - p.origin.y, 0) - 0.5) * p.scatter;

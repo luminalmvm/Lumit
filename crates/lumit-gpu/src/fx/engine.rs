@@ -350,6 +350,7 @@ impl FxEngine {
             "fx-shadow-highlight",
         );
         let fill_mod = module(include_str!("../fx_fill.wgsl"), "fx-fill");
+        let alpha_box_mod = module(include_str!("../fx_alpha_box.wgsl"), "fx-alpha-box");
         let gradient_mod = module(
             concat!(
                 include_str!("../fx_colour_mix.wgsl"),
@@ -626,6 +627,7 @@ impl FxEngine {
         );
         let fill = pipeline(&fill_mod, "fx-fill", "fill");
         let gradient = pipeline(&gradient_mod, "fx-gradient", "gradient");
+        let alpha_box = pipeline(&alpha_box_mod, "fx-alpha-box", "alpha_box");
         let noise = pipeline(&noise_mod, "fx-noise", "noise");
         let fractal =
             |name, entry| pipeline_zeroed(&pipeline_layout, &fractal_noise_mod, name, entry, false);
@@ -811,6 +813,7 @@ impl FxEngine {
             shadow_highlight,
             fill,
             gradient,
+            alpha_box,
             noise,
             fractal_noise: fractal("fx-fractal-noise", "fractal_noise"),
             fractal_shaped: fractal("fx-fractal-shaped", "fractal_shaped"),

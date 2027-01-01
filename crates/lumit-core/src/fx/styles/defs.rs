@@ -368,17 +368,15 @@ impl GradientOverlay {
     }
 
     #[must_use]
-    pub fn packed_in(self, p: Params<'_>, w: u32, h: u32) -> cpu::gradient::GradientParams {
-        self.packed_on(crate::fx::effects::vignette::frame_in(p, w, h))
+    pub fn aim(self) -> [f32; 3] {
+        let (sin, cos) = self.angle.to_radians().sin_cos();
+        [sin, -cos, (self.scale / 100.0).max(0.01)]
     }
 
-    fn packed_on(self, [left, top, wf, hf]: [f32; 4]) -> cpu::gradient::GradientParams {
-        let theta = self.angle.to_radians();
-        let (sin, cos) = theta.sin_cos();
-        // "From straight up, clockwise" on a raster whose y grows downward —
-        // the convention every angle in this file follows.
-        let dir = [sin, -cos];
-        let s = (self.scale / 100.0).max(0.01);
+    #[must_use]
+    pub fn packed_on(self, [left, top, wf, hf]: [f32; 4]) -> cpu::gradient::GradientParams {
+        let [across, down, s] = self.aim();
+        let dir = [across, down];
         let centre = [left + wf * 0.5, top + hf * 0.5];
         let (start, axis) = if self.gradient_type == 1 {
             // Radial reads only the axis's LENGTH, so the direction is spent on
@@ -423,7 +421,14 @@ impl EffectDef for GradientOverlayDef {
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
         let display = crate::fx::effects::gradient::in_display(p);
-        let g = GradientOverlay::read(p).packed(w, h).in_display(display);
+        let shown = |i: usize| rgba[i * 4 + 3];
+        let on = crate::fx::effects::clone_deformer::alpha_bounds(shown, w, h);
+        let style = GradientOverlay::read(p);
+        let whole = [0.0, 0.0, w as f32, h as f32];
+        let [left, top, right, bottom] = on.unwrap_or(whole);
+        let g = style
+            .packed_on([left, top, right - left, bottom - top])
+            .in_display(display);
         cpu::gradient::gradient(rgba, w, h, &g);
     }
 }
