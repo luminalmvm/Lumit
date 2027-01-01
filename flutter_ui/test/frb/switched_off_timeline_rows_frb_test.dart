@@ -1,11 +1,14 @@
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/effect_param_row_frb.dart';
+import 'package:lumit_flutter/panels/graph_clipboard.dart';
 import 'package:lumit_flutter/panels/layer_fold_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
+import 'package:lumit_flutter/shell/menu_bar_frb.dart' show copySelectionFrb;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -168,6 +171,135 @@ void main() {
       expect(stops(), isNotEmpty);
     });
   }
+
+  testWidgets('keys on a switched-off row are all there and can all be edited',
+      (tester) async {
+    final p = _scene();
+    final off = _onLayer(p);
+    BridgeScalar keyed(List<(int, double)> keys) => BridgeScalar.keyframed([
+          for (final (frame, value) in keys)
+            BridgeKeyframe(
+              time: p.comp.timeOfFrame(frame: frame),
+              value: value,
+              interpIn: const BridgeSideInterp.linear(),
+              interpOut: const BridgeSideInterp.linear(),
+            ),
+        ]);
+    final lane = UuidValue.fromString(const Uuid().v4());
+    p.layer.setEffects(
+        effects: p.layer.getEffects()
+          ..first.setValue(
+              id: off.param,
+              value: BridgeEffectValue.float(BridgeScalar.layered(
+                  keyed([(600, 4), (2400, 9)]), [
+                BridgeAnimationLane(
+                    id: lane,
+                    name: '',
+                    enabled: true,
+                    linked: false,
+                    blend: BridgeLaneBlend.additive,
+                    value: keyed([(600, 1), (2400, 2)]),
+                    weight: const BridgeScalar.static_(100)),
+              ]))));
+    final path = '${off.open.last}/${off.param}';
+    p.uiState.setSelection([p.layer]);
+    p.uiState.activePane.value = Panel.timeline.pane();
+    await _mount(tester, p, [...off.open, '$path/lane']);
+
+    BridgeScalar_Layered held() =>
+        (p.layer.getEffects().single.getValue(id: off.param)
+                as BridgeEffectValue_Float)
+            .field0 as BridgeScalar_Layered;
+    List<(int, double)> keysOf(BridgeScalar scalar) => [
+          for (final k in (scalar as BridgeScalar_Keyframed).field0)
+            (p.comp.frameAtTime(time: k.time), k.value)
+        ];
+    List<(int, double)> keys() => keysOf(held().field0);
+    List<(int, double)> laneKeys() => keysOf(held().field1.single.value);
+
+    final row = find.byKey(ValueKey<String>('tl-fx-${off.id}-${off.param}'));
+    final lanePath = '$path/lane/$lane/value';
+    final laneField = find.byKey(ValueKey<String>('animation-$lanePath-0'));
+    Finder key(String path, int index) =>
+        find.byKey(ValueKey<String>('tl-key-$path#$index'));
+    Future<void> tryControls(String path, String rowKey) async {
+      for (final button in ['stopwatch', 'toggle', 'next', 'prev']) {
+        await tester.tap(
+            find.byKey(ValueKey<String>('kf-$button-$rowKey')),
+            warnIfMissed: false);
+        await tester.pumpAndSettle();
+      }
+    }
+
+    p.uiState.playheadFrame.value = 1200;
+    await settleFrb(tester);
+    expect(tester.widget<EffectParamRowFrb>(row).enabled, isFalse);
+    final revision = p.comp.documentRevision();
+    await tryControls(path, '${off.id}-${off.param}');
+    await tryControls(lanePath, lanePath);
+    await tester.drag(laneField, const Offset(40, 0), warnIfMissed: false);
+    await tester.drag(
+        find.byKey(ValueKey<String>('fx-float-${off.id}-${off.param}')),
+        const Offset(40, 0),
+        warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(p.comp.documentRevision(), revision);
+    expect(p.uiState.playheadFrame.value, 1200);
+    expect(find.byKey(ValueKey<String>('animation-menu-$path-add')),
+        findsNothing);
+    await tester.tap(row, buttons: kSecondaryButton);
+    await settleFrb(tester);
+    expect(find.byKey(const ValueKey('param-menu-stop')), findsOneWidget);
+    closeLumitPopups();
+    await tester.pumpAndSettle();
+
+    for (final (path, read) in [(path, keys), (lanePath, laneKeys)]) {
+      final before = read();
+      expect(key(path, 0), findsOneWidget);
+      expect(key(path, 1), findsOneWidget);
+
+      await tester.tap(key(path, 0));
+      await tester.pumpAndSettle();
+      graphKeyClipboard = const [];
+      expect(copySelectionFrb(p.uiState), isTrue);
+      expect(graphKeyClipboard.single.keys, hasLength(1));
+
+      await tester.drag(key(path, 0), const Offset(60, 0));
+      await tester.pumpAndSettle();
+      final moved = read();
+      expect(moved.first.$1, greaterThan(before.first.$1));
+      expect(moved.first.$2, before.first.$2);
+      expect(moved.last, before.last);
+
+      await tester.tap(key(path, 0));
+      await tester.pumpAndSettle();
+      expect(p.uiState.deleteClaim!(), isTrue);
+      await settleFrb(tester);
+      expect(read(), [before.last]);
+
+      p.state.undo();
+      await settleFrb(tester);
+      expect(read(), moved);
+    }
+
+    final every = [keys(), laneKeys()];
+    off.allow();
+    p.uiState.model.refresh();
+    await settleFrb(tester);
+    expect([keys(), laneKeys()], every);
+    expect(key(path, 0), findsOneWidget);
+    expect(key(lanePath, 0), findsOneWidget);
+    expect(find.byKey(ValueKey<String>('animation-menu-$path-add')),
+        findsOneWidget);
+    for (final (rowKey, read) in [
+      ('${off.id}-${off.param}', keys),
+      (lanePath, laneKeys)
+    ]) {
+      await tester.tap(find.byKey(ValueKey<String>('kf-toggle-$rowKey')));
+      await settleFrb(tester);
+      expect(read(), hasLength(3));
+    }
+  });
 
   testWidgets('searching Effect controls keeps a ruled-out row switched off',
       (tester) async {

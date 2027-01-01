@@ -962,6 +962,7 @@ class FoldRow extends StatelessWidget {
 
   Widget _control(BuildContext context) {
     final t = ThemeScope.of(context).theme;
+    final off = switchedOffRow(row);
     return switch (row) {
       FoldAnimationRow(:final parent, :final lane, :final weight, :final scalars, :final expanded) =>
         AnimationLaneControl(
@@ -977,6 +978,8 @@ class FoldRow extends StatelessWidget {
           select: (_) => onSelectProperty(path),
           selected: selectedProperties.contains(path),
           column: valueColumn,
+          switchedOff: off != null,
+          offReason: off == null ? null : switchedOffWhy(off),
           expanded: weight ? null : expanded,
           onToggle: () => onFoldPaths == null
               ? onToggle(path)
@@ -990,7 +993,8 @@ class FoldRow extends StatelessWidget {
             alignment: Alignment.centerLeft,
             child: Text(
               t.propertyCase(l10n.fxExpression),
-              style: t.body.copyWith(color: t.textMuted),
+              style: t.body.copyWith(
+                  color: off == null ? t.textMuted : t.textDisabled),
               overflow: TextOverflow.ellipsis,
             ),
           ),

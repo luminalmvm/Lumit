@@ -123,9 +123,11 @@ Iterable<FoldAnimationRow> animationChildren(
 }
 
 FoldEffectParamRow? switchedOffRow(LayerFoldRow row) => switch (row) {
+      FoldAnimationRow(:final parent) ||
+      FoldExpressionRow(:final parent) =>
+        switchedOffRow(parent),
       FoldEffectParamRow(:final info, :final param)
-          when switchedOffRows(info).off.contains(param.id) &&
-              laneKeysOf(row).isEmpty =>
+          when switchedOffRows(info).off.contains(param.id) =>
         row,
       _ => null,
     };
