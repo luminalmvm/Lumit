@@ -21,7 +21,7 @@ pub(super) fn verdict(files: &[File]) -> Result<(), String> {
     }
     let said = |(path, why): (&PathBuf, &String)| {
         let name = path.file_name().unwrap_or(path.as_os_str());
-        format!("{}{}: {why}", cause::NOT_WRITTEN, name.to_string_lossy())
+        format!("{}: {why}", name.to_string_lossy())
     };
     Err(failed().map(said).collect::<Vec<_>>().join("; "))
 }

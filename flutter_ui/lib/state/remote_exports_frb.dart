@@ -579,7 +579,7 @@ class RemoteExports extends ChangeNotifier {
     final (title, body) = switch (news.kind) {
       BridgeExportNewsKind.exported => (l10n.notifyExported(news.file), folder),
       BridgeExportNewsKind.failed => (
-          l10n.notifyFailed(news.compName),
+          l10n.exportFailed(news.compName),
           remoteWhy(news.error)
         ),
       BridgeExportNewsKind.landed => (

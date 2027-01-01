@@ -1,5 +1,6 @@
 use super::*;
 use crate::export::outputs::AlsoWrite;
+use crate::export::resume::folder;
 use crate::export::tests::lone_files::names;
 use crate::export::tests::{solid_doc, spec};
 use crate::export::{cause, sink, start, Bitrate, Channels, ExportEvent, ExportFormat};
@@ -87,7 +88,7 @@ fn a_file_that_cannot_start_leaves_the_rest_as_they_would_be_alone() {
     let Some(end) = ended(&out, see_through, &[]) else {
         return;
     };
-    assert_eq!(end.why, "Could not write shot.webm: Could not fit in 0 MB");
+    assert_eq!(end.why, "shot.webm: Too big for 0 MB");
     assert_eq!((end.landed.len(), end.failed), (2, vec![out]));
     assert_eq!(names(dir.path()).len(), TOTAL + 1);
     assert_eq!(frames(&dir.path().join("shot.mp4")), TOTAL);
@@ -118,7 +119,7 @@ fn a_file_that_fails_partway_leaves_the_rest_to_finish() {
         let Some(end) = ended(&out, both, &["shot.00030.png"]) else {
             return;
         };
-        assert!(end.why.starts_with("Could not write shot.png: "));
+        assert!(end.why.starts_with("shot.png: "));
         assert!(end.left.is_none(), "there is nothing to carry on");
         assert_eq!(names(dir.path()), ["shot.mp4"], "{}", end.why);
         assert_eq!(end.landed, [dir.path().join("shot.mp4")]);
@@ -145,16 +146,47 @@ fn an_export_ends_once_every_file_has_failed_and_keeps_what_it_drew() {
 }
 
 #[test]
+fn a_failure_keeps_its_kind_whatever_it_says() {
+    let [used, refused] = [32, 5].map(std::io::Error::from_raw_os_error);
+    let in_the_way = |why| folder::could_not_replace(Path::new("out/shot.mp4"), why);
+    for (error, kind) in [
+        ("Too big for 3 MB", "size"),
+        ("shot.webm: Too big for 3 MB", "size"),
+        ("Could not fit in 3 MB", "size"),
+        ("a.mp4: ffmpeg: No space left on device", "no_room"),
+        (
+            "a.mp4: ffmpeg: opening: AVERROR(-13): `Permission denied`",
+            "denied",
+        ),
+        ("this is missing.mp4: is a directory", "other"),
+        (
+            "could not replace a.mp4: Denied. (os error 5). The export was saved as a_1.mp4",
+            "os_5",
+        ),
+        (
+            &format!("{}. Saved as shot_1.mp4", in_the_way(&used)),
+            "os_32",
+        ),
+        (
+            &format!("{}. Saved as shot_1.mp4", in_the_way(&refused)),
+            "os_5",
+        ),
+    ] {
+        assert_eq!(cause::cause(error), kind, "{error}");
+    }
+    assert!(in_the_way(&refused).starts_with("shot.mp4: "));
+    if cfg!(windows) {
+        assert_eq!(in_the_way(&used), "shot.mp4 is in use (os error 32)");
+    }
+}
+
+#[test]
 fn a_full_disk_costs_the_file_that_met_it_only_when_that_saves_another() {
     let (doc, comp) = solid_doc(64, 32);
     let comp = doc.comp(comp).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let (tx, _events) = std::sync::mpsc::channel();
     let full = "ffmpeg: No space left on device";
-    assert_eq!(
-        cause::cause(&format!("{}missing.mp4: {full}", cause::NOT_WRITTEN)),
-        "no_room"
-    );
     for (total, saved) in [(10, true), (100, false)] {
         let mut outs: Vec<_> = ["a.png", "b.png"]
             .map(|name| {

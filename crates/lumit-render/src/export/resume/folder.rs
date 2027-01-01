@@ -116,7 +116,7 @@ impl Folder {
             if let [(from, to)] = &file[..] {
                 let free = free_name(to);
                 if rename(from, &free).is_ok() {
-                    refused.push(format!("{why}. The export was saved as {}", name(&free)));
+                    refused.push(format!("{why}. Saved as {}", name(&free)));
                     continue;
                 }
             }
@@ -137,11 +137,7 @@ impl Folder {
         let hidden = std::mem::take(&mut self.folder);
         let kept = free_name(&chosen.with_extension(""));
         let kept = rename(&hidden, &kept).map_or(hidden, |()| kept);
-        format!(
-            "{}. The finished files are in {}",
-            why.join("; "),
-            name(&kept)
-        )
+        format!("{}. Saved in {}", why.join("; "), name(&kept))
     }
 }
 
@@ -217,7 +213,11 @@ pub fn finish_moving(folder: &Path, chosen: &Path, over: bool) -> Option<Result<
 }
 
 pub(super) fn could_not_replace(target: &Path, why: &io::Error) -> String {
-    format!("Could not replace {}: {why}", name(target))
+    let name = name(target);
+    match why.raw_os_error() {
+        Some(code @ (32 | 33)) if cfg!(windows) => format!("{name} is in use (os error {code})"),
+        _ => format!("{name}: {why}"),
+    }
 }
 
 fn name(path: &Path) -> std::borrow::Cow<'_, str> {
@@ -336,7 +336,7 @@ mod tests {
             .deliver(&out)
             .1
             .unwrap_err();
-        assert!(why.contains("saved as shot_1.mp4"), "{why}");
+        assert!(why.contains("Saved as shot_1.mp4"), "{why}");
         assert_eq!(left(dir.path()), ["shot.mp4", "shot_1.mp4"]);
         let kept = std::fs::read(dir.path().join("shot_1.mp4")).unwrap();
         assert_eq!(kept, b"finished");
@@ -370,7 +370,7 @@ mod tests {
         std::fs::write(dir.path().join("shot.00002.png"), b"somebody's").unwrap();
         let late = ended(None, &stills);
         let why = finish_moving(&late, &chosen, false).unwrap().unwrap_err();
-        assert!(why.contains("are in shot_1"), "{why}");
+        assert!(why.contains("Saved in shot_1"), "{why}");
         let kept = std::fs::read(dir.path().join("shot.00002.png")).unwrap();
         assert_eq!(kept, b"somebody's");
         assert_eq!(left(&dir.path().join("shot_1")), stills);
@@ -398,7 +398,7 @@ mod tests {
         let folder = finished(dir.path(), &["shot.mp4"]);
         std::fs::remove_file(folder.path().join(LOCK)).unwrap();
         let why = folder.deliver(&dir.path().join("shot.mp4")).1.unwrap_err();
-        assert!(why.contains("are in shot_1"), "{why}");
+        assert!(why.contains("Saved in shot_1"), "{why}");
         let kept = std::fs::read(dir.path().join("shot_1/shot.mp4")).unwrap();
         assert_eq!(kept, b"finished");
     }
@@ -419,9 +419,9 @@ mod tests {
         let out = dir.path().join("shot.mp4");
         let (landed, moved) = finished(dir.path(), &set).deliver(&out);
         let why = moved.unwrap_err();
-        assert!(why.contains("saved as shot_sound_1.wav"), "{why}");
-        assert!(why.contains("replace shot.00002.png"), "{why}");
-        assert!(why.ends_with("are in shot_1"), "{why}");
+        assert!(why.contains("Saved as shot_sound_1.wav"), "{why}");
+        assert!(why.contains("shot.00002.png: "), "{why}");
+        assert!(why.ends_with(". Saved in shot_1"), "{why}");
         let at = ["shot.srt", "shot.mp4"];
         assert_eq!(landed.files, at.map(|name| dir.path().join(name)));
         let refused = ["shot.00002.png", "shot_sound.wav"];

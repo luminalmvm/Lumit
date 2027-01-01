@@ -246,6 +246,15 @@ String exportFailedWord(BridgeExportQueueItem item) {
   ].join(' · ');
 }
 
+String exportFailedNotice(BridgeExportQueueItem? item, String error) {
+  final failed = item?.partly?.failed ?? [if (item != null) item.path];
+  return l10n.exportFailed(switch (failed) {
+    [] => exportErrorWords(error),
+    [final file] => file.split(RegExp(r'[/\\]')).last,
+    final several => l10n.templateRowsFiles(several.length),
+  });
+}
+
 String exportErrorWords(String error) => switch (error) {
       'cancelled' => l10n.exportCancelled,
       'the folder is missing' => l10n.exportFolderMissing,

@@ -243,7 +243,7 @@ mod tests {
             return;
         }
         let landed = handle.landed();
-        assert!(error.starts_with("Could not replace shot_b.mp4"), "{error}");
+        assert!(error.starts_with("shot_b.mp4: "), "{error}");
         let still = sequence_frame_path(&dir.path().join("shot.png"), 1);
         assert_eq!(landed.files, [still, path]);
         assert_eq!(landed.failed, std::slice::from_ref(&blocked));
