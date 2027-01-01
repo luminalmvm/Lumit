@@ -4092,7 +4092,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       try {
         if ((ui.itemFacts(item) ?? await item.mediaInfo()) != null) continue;
       } catch (_) {}
-      if (mounted) ui.reportCut(BridgeCutResult.missingStreams);
+      if (mounted && ui.selectedComp == comp) {
+        ui.reportCut(BridgeCutResult.missingStreams);
+      }
       return;
     }
     if (!mounted || ui.selectedComp != comp) return;
