@@ -53,6 +53,8 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/layer/reactions.dart'
+    show BridgeReacting;
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -78,6 +80,7 @@ import 'properties_panel_frb.dart' show LayerPropertySections, hasAuthoredProper
 import 'effect_param_row_frb.dart';
 import 'viewer_effect_points.dart' show pickForPoint;
 import 'graph_panel.dart' show DrivenParam, drivenParamsIn, graphCompById;
+import 'reaction_marks.dart' show ReactionLine, reactionKey;
 import 'node_panel.dart' show NodePanelFrb;
 import 'camera_track_display_frb.dart';
 import 'denoise_display_frb.dart';
@@ -91,6 +94,7 @@ import 'stabilise_display_frb.dart';
 import 'levels_display_frb.dart';
 import 'roto_display_frb.dart';
 import 'flare_window.dart';
+import '../state/camera_rows.dart';
 import '../state/preview_throttle.dart';
 import 'lens_window.dart';
 import 'lfx_interface_panel.dart';
@@ -105,6 +109,7 @@ import 'layer_fold_frb.dart'
         asOneUndoStep,
         clipFoldPrefix,
         effectPath,
+        driverPath,
         groupFoldPrefix,
         inputsPath,
         modelMaterialPath,
@@ -133,6 +138,9 @@ import 'effect_commands.dart';
 import 'param_row_menu.dart' show menuGroups;
 import 'placeholder.dart';
 import 'preset_save.dart';
+import 'drive_chain.dart';
+import 'driver_levels.dart';
+import 'drives_row.dart';
 import 'preset_actions.dart';
 import 'row_filter.dart';
 import 'flow_rows_frb.dart';
@@ -150,11 +158,14 @@ class EffectControlsPanelFrb extends StatefulWidget {
   State<EffectControlsPanelFrb> createState() => _EffectControlsPanelFrbState();
 }
 
+BuildContext? effectControlsShown;
+
 class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
     with Outlived {
   /// The drag in progress, and the writes that end it. Shared with the
   /// Timeline's fold-out, which shows the same rows.
   final EffectStackEditor _effects = EffectStackEditor();
+  final EffectStackEditor _drivers = EffectStackEditor()..drivers = true;
 
   /// Which sections are twirled shut, by their path. Held closed-set rather than
   /// open-set so a newly applied effect arrives open, which is what you want the
@@ -375,8 +386,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
                     if (path == null) return;
                     try {
                       target.paste(await readEffectPreset(path:path),ui.playheadFrame.value);
-                    } catch (_) {
-                      app.postNotice(l10n.presetFileNotPreset, error: true);
+                    } catch (error) {
+                      app.postNotice(l10n.presetFileNotPreset, error: true, cause: error);
                       return;
                     }
                     changed();
@@ -548,13 +559,16 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
   /// path is exactly the traffic `bridge_call_budget_test` guards against.
   /// Empty for every layer that has never been wired, which is nearly all of
   /// them, and empty costs one call that answers "no drivers".
-  Map<String, ({String driver, BridgePortType type, bool noStream})> _driven =
+  Map<String, DrivenParam> _driven =
       const {};
 
   /// Every Points input on the layer's effects, by `effectId/portId`, with
   /// the port's label and the output it is wired from. Taken from the same
   /// read as [_driven].
   Map<String, ({String label, BridgeOutputRef? from})> _points = const {};
+  Map<UuidValue, List<DriverEnd>> _driverEnds = const {};
+  Map<UuidValue, UuidValue> _driverHosts = const {};
+  List<BridgeEffectInstanceInfo> _clipDrivers = const [];
   final _lensThrottle = PreviewThrottle();
   LayerReference? _lensLayer;
   Map<String, BridgeEffectValue> _cameraRows = const {};
@@ -562,6 +576,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
 
   final RowFilter _filter = RowFilter();
   final ScrollController _scroll = ScrollController();
+  final ScrollController _clipScroll = ScrollController();
   List<UuidValue> _boxedOnto = const [];
   VoidCallback? _restoreBox;
 
@@ -580,6 +595,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
   @override
   void initState() {
     super.initState();
+    effectControlsShown = context;
     _passThroughEffects = CompositionReference.groupPassThroughEffects().toSet();
     _filter.addListener(_onFilter);
     // `Enter` renames the selected effect — registered on the
@@ -633,6 +649,40 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
     final id = ui?.revealEffect.value;
     if (ui == null || id == null || !mounted) return;
     ui.revealEffect.value = null;
+    for (final r in _shownReactions(ui)) {
+      if (r.reaction == null || !r.parts.contains(id)) continue;
+      setState(() {
+        _folds += 1;
+        _shut.remove('reactions-group');
+        _shut.add('fx-reaction-${reactionKey(r)}');
+      });
+      return _bringIntoView('reaction-${reactionKey(r)}');
+    }
+    final driver = _shownDrivers(ui).where((d) => d.id == id).firstOrNull;
+    if (driver != null) {
+      setState(() {
+        _folds += 1;
+        _shut.remove('drivers-group');
+        if (_driverHosts[id] case final host?) _shut.add('fx-$host');
+      });
+    } else {
+      setState(() => _shut.remove('effects-group'));
+    }
+    _bringIntoView(id);
+  }
+
+  List<BridgeReacting> _shownReactions(LumitUiState ui) {
+    final layer = ui.graphLayer ?? _lastLayer;
+    return switch (ui.cutClip.value?.clip) {
+          final clip? => ui.model.placement('$clip')?.clip.reactions,
+          null when layer != null =>
+            ui.model.byId(layer.internallayerId)?.info.reactions,
+          _ => null,
+        } ??
+        const [];
+  }
+
+  void _bringIntoView(Object id, {bool below = false}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final wanted = ValueKey<String>('fx-twirl-$id');
@@ -651,7 +701,18 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
         final step = ThemeScope.of(context).motion.makeWay;
         Scrollable.ensureVisible(card,
             alignment: 0.1, duration: step.duration, curve: step.curve);
+        return;
       }
+      final scroll =
+          _boundUi?.cutClip.value == null ? _scroll : _clipScroll;
+      if (!scroll.hasClients) return;
+      final at = scroll.position;
+      if (below && at.pixels >= at.maxScrollExtent) return;
+      scroll.jumpTo(below
+          ? (at.pixels + at.viewportDimension).clamp(0, at.maxScrollExtent)
+          : 0);
+      _bringIntoView(id, below: true);
+      WidgetsBinding.instance.scheduleFrame();
     });
   }
 
@@ -780,8 +841,35 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
       return _priorDeleteClaim?.call() ?? false;
     }
     return _deletePickedEffects(ui) ||
+        _deletePickedDriver(ui) ||
         _deletePickedLanes(ui) ||
         (_priorDeleteClaim?.call() ?? false);
+  }
+
+  List<BridgeEffectInstanceInfo> _shownDrivers(LumitUiState ui) {
+    if (ui.cutClip.value != null) return _clipDrivers;
+    final layer = ui.graphLayer ?? _lastLayer;
+    return layer == null
+        ? const []
+        : ui.model.byId(layer.internallayerId)?.info.drivers ?? const [];
+  }
+
+  bool _deletePickedDriver(LumitUiState ui) {
+    final layer = ui.graphLayer ?? _lastLayer;
+    final comp = ui.selectedComp;
+    final driver =
+        _shownDrivers(ui).where((d) => d.id == ui.pickedDriver).firstOrNull;
+    if (driver == null || layer == null || comp == null) return false;
+    EffectCommands(
+      info: driver,
+      layer: layer,
+      comp: comp,
+      driver: true,
+      onStackChanged: ui.model.refresh,
+    ).remove(context);
+    ui.pickDriver(null);
+    Provider.of<LumitState>(context, listen: false).notifyDocumentChanged();
+    return true;
   }
 
   bool _deletePickedLanes(LumitUiState ui) {
@@ -849,21 +937,13 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
     if (layer == null) return;
     final target = selectedEffectTargets(ui, [layer]).singleOrNull;
     if (target == null) return;
-    ui.setEffectSelection(target.layer, [for (final e in target.appliedInstances()) e.id()], clip: target.clip);
+    ui.setEffectSelection(target.layer, [for (final e in target.appliedInstances(ui)) e.id()], clip: target.clip);
   }
 
   /// The one read behind the *driven* rows. A wire's colour is its **source**
   /// port's type, which is what the parameter is now following.
-  Map<String, BridgeEffectValue> _readCameraRows() {
-    final layer = _lensLayer;
-    if (layer == null) return const {};
-    try {
-      final at = _boundUi?.playheadFrame.value ?? 0;
-      return {for (final v in layer.cameraLensRows(atFrame: at)) v.id: v.value};
-    } catch (_) {
-      return const {};
-    }
-  }
+  CameraValues _readCameraRows() =>
+      readCamera(_lensLayer, _boundUi?.playheadFrame.value ?? 0);
 
   void _onLensFrame() {
     if (_lensLayer == null) return;
@@ -920,16 +1000,33 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
     final effects = info == null ? null
         : [...info.effects, for (final clip in info.clips) ...clip.effects];
     _lensLayer = effects == null ||
-            effects.any((fx) => fx.values.any((p) => p.id == 'ignore_camera'))
+            effects.any(takesCamera)
         ? layer
         : null;
     final camera = _readCameraRows();
-    if (!mapEquals(next, _driven) ||
+    final ends = graph == null
+        ? const <UuidValue, List<DriverEnd>>{}
+        : driverEnds(graph);
+    final hosts =
+        graph == null ? const <UuidValue, UuidValue>{} : driverHosts(graph);
+    final clipDrivers = [
+      if (layer?.graphClip != null && ends.isNotEmpty)
+        for (final d in layer!.getGraphDrivers()) d.getInfo(),
+    ];
+    if (clipDrivers.isNotEmpty ||
+        _clipDrivers.isNotEmpty ||
+        ends.length != _driverEnds.length ||
+        ends.entries.any((e) => !listEquals(e.value, _driverEnds[e.key])) ||
+        !mapEquals(hosts, _driverHosts) ||
+        !mapEquals(next, _driven) ||
         !mapEquals(points, _points) ||
         !mapEquals(camera, _cameraRows)) {
       setState(() {
         _driven = next;
         _points = points;
+        _driverEnds = ends;
+        _driverHosts = hosts;
+        _clipDrivers = clipDrivers;
         _cameraRows = camera;
       });
     }
@@ -937,30 +1034,40 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
 
   @override
   void dispose() {
+    if (identical(effectControlsShown, context)) effectControlsShown = null;
     _effects.clear();
     _share?.roster.removeListener(_onRoster);
     _filter.dispose();
     _scroll.dispose();
+    _clipScroll.dispose();
     _unbindDriven();
     HardwareKeyboard.instance.removeHandler(_onKey);
     _effects.clear();
+    _drivers.clear();
     super.dispose();
   }
 
   bool _onKey(KeyEvent event) {
     if (event is! KeyDownEvent || !mounted) return false;
     if (lumitModalOpen) return false;
-    final focused = FocusManager.instance.primaryFocus?.context;
-    if (focused != null &&
-        (focused.widget is EditableText ||
-            focused.findAncestorWidgetOfExactType<EditableText>() != null)) {
+    final focus = FocusManager.instance.primaryFocus;
+    final focused = focus?.context;
+    if (focus is ControlFocusNode ||
+        focused != null &&
+            (focused.widget is EditableText ||
+                focused.findAncestorWidgetOfExactType<EditableText>() !=
+                    null)) {
       return false;
     }
     final ui = Provider.of<LumitUiState>(context, listen: false);
     if (ui.activePanel != Panel.effectControls) return false;
     final action = ui.keymap.actionFor(BridgeKeyContext.effects, event);
     if (action == 'effect.rename') {
-      final picked = ui.selectedEffects.value;
+      final driver = ui.pickedDriver;
+      final picked = [
+        ...ui.selectedEffects.value,
+        if (_shownDrivers(ui).any((d) => d.id == driver)) driver!,
+      ];
       if (picked.length != 1 || _renamingEffect != null) return false;
       setState(() => _renamingEffect = picked.first);
       return true;
@@ -1333,7 +1440,9 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
         }
         final (:entry, :clip) = placement;
         final stack = _clipRead.read(placement);
-        final applied = stack.where((fx) => !fx.transformCrop && clip.isAppliedEffect(fx.id)).toList();
+        final parts = clip.reactions.parts;
+        final applied = stack.where((fx) => !fx.transformCrop &&
+            !parts.contains(fx.id) && clip.isAppliedEffect(fx.id)).toList();
         final first = clip.startFrame.toInt();
         final length = clip.endFrame.toInt() - first;
         final span = (first, length < 1 ? 1 : length);
@@ -1349,6 +1458,12 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
         final target = (layer: layer, clip: clipId);
         void stackMenu(Offset at) => _showStackMenu(context, at,
             effects: applied, onAdd: addToClip, clipTarget: target);
+
+        final onClip = layer.forGraph(clipId);
+        final lines = _reactionLines(
+            context, onClip, stack, clip.reactions, _clipDrivers);
+        final cards = _driverCards(
+            context, ui, comp, onClip, parts, _clipDrivers, changed);
 
         _effects.clipInputs = null;
         final copy = clip.copy;
@@ -1412,10 +1527,18 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
                   child: GestureDetector(
                     behavior: HitTestBehavior.translucent,
                     onSecondaryTapUp: (d) => stackMenu(d.globalPosition),
-                    child: ClipPropertyList(
+                    child: DriverLevels(
+                      key: const ValueKey('fx-driver-levels'),
+                      layer: onClip,
+                      active: _sectionShows('reactions-group', lines) ||
+                          _sectionShows('drivers-group', cards),
+                      child: ClipPropertyList(
                       key: const ValueKey('fx-clip-ground'),
+                      controller: _clipScroll,
                       before: [
                         if (copyCard != null) copyCard,
+                        ..._section(context, 'reactions-group',
+                            l10n.reactionsBox, lines),
                         if (entry.info.kind == BridgeLayerKind.audio)
                           AudioControls(comp: comp, entry: entry, clip: clip,
                               filter: _filter.needle, onChanged: changed),
@@ -1437,11 +1560,15 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
                           if (_isOpen('clip-effects'))
                             for (var i = 0; i < stack.length; i++)
                               if (!stack[i].transformCrop && stack[i].partOf == null &&
+                                  !parts.contains(stack[i].id) &&
                                   clip.isAppliedEffect(stack[i].id))
                               _clipEffectCard(context, ui, comp, layer, clipId, stack[i], i,
                                   changed, stack: stack),
                         ],
+                        ..._section(
+                            context, 'drivers-group', l10n.fxDrivers, cards),
                       ],
+                    ),
                     ),
                   ),
                 ),
@@ -1844,7 +1971,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
     int index,
   ) {
     final fx = group.effects[index];
-    return _EffectSection(
+    Widget card(CameraValues camera) => _EffectSection(
       key: ValueKey<String>('fx-card-group-$index'),
       info: fx,
       graphName: _graphNameOf(context, fx),
@@ -1854,6 +1981,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
       onToggle: () => _toggleEffect(fx.id, ui.selectedEffects.value),
       onFoldAll: (open) => _foldAll(group.effects, open),
       driven: const {},
+      cameraRows: camera,
       stagedValue: _effects.stagedValue,
       onStackChanged: ui.model.refresh,
       onWrite: (id, param, value) {
@@ -1884,6 +2012,10 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
           context, ui, layer, fx, effect, param,
           read: () => comp.getGroupEffects(group: group.id)),
     );
+    if (!takesCamera(fx)) return card(const {});
+    final camera = ui.cameraRows(layer);
+    return ListenableBuilder(
+        listenable: camera, builder: (_, __) => card(camera.value));
   }
 
   Widget _body(
@@ -1958,11 +2090,20 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
       );
     }
     final info = entry.info;
+    final parts = info.reactions.parts;
+    final lines = _reactionLines(
+        context, layer, info.effects, info.reactions, info.drivers);
+    final cards = _driverCards(
+        context, ui, comp, layer, parts, info.drivers, ui.model.refresh);
+    final stacked = _stackIndices(info, audio: false);
+    final headed =
+        lines.isNotEmpty && stacked.isNotEmpty && _filter.needle.isEmpty;
     final layersRead = _layersRead(ui.model.layers);
     void addToLayer(String name) => ui.addEffect(layer, name);
     void stackMenu(Offset at) => _showStackMenu(context, at,
         effects: (ui.model.byId(layer.internallayerId)?.info.effects ?? info.effects)
-            .where((fx) => !fx.transformCrop).toList(),
+            .where((fx) => !fx.transformCrop && !parts.contains(fx.id))
+            .toList(),
         onAdd: addToLayer,
         layer: layer);
 
@@ -2015,9 +2156,14 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
               child: GestureDetector(
                 key: const ValueKey('fx-ground'),
                 behavior: HitTestBehavior.translucent,
-                onTap: ui.clearEffectSelection,
+                onTap: () => ui.pickDriver(null),
                 onSecondaryTapUp: (d) => stackMenu(d.globalPosition),
-                child: RowMarquee(
+                child: DriverLevels(
+                  key: const ValueKey('fx-driver-levels'),
+                  layer: layer,
+                  active: _sectionShows('reactions-group', lines) ||
+                      _sectionShows('drivers-group', cards),
+                  child: RowMarquee(
                   scroll: _scroll,
                   onStart: (additive) {
                     final target = ui.selectedEffectTarget;
@@ -2044,6 +2190,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
                             context, ui, comp, copies, ui.model.refresh);
                       },
                     ),
+                    ..._section(
+                        context, 'reactions-group', l10n.reactionsBox, lines),
                     // Source (a text layer's words, a solid's colour) and Retime
                     // ride with Transform behind the same choice: all three are
                     // the *layer*, and this panel is about the effects on it.
@@ -2156,20 +2304,23 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
                               style: true,
                               material: true),
                     ],
-                    if (info.effects.every((fx) => fx.transformCrop))
+                    if (info.effects.every((fx) => fx.transformCrop ||
+                        parts.contains(fx.id)))
                       _EmptyStack(onAdd: addToLayer)
                     else ...[
+                      if (headed)
+                        _groupHeading(context, 'effects-group', l10n.attrStack),
                       // The rack sits under its own Audio heading at the foot
                       // of the stack (AP5, "the stack is the rack"): an audio
                       // plugin is an ordinary stack entry, so its card is the
                       // same card, and only where it is *listed* changes. The
                       // indices stay stack indices, which is what keeps a drag
                       // within the group a reorder of the chain.
-                      for (final index
-                          in _stackIndices(info.effects, audio: false))
-                        _boxedCard(context, ui, comp, layer, info, index,
-                            layersRead: layersRead),
-                      if (_stackIndices(info.effects, audio: true)
+                      if (!headed || _isOpen('effects-group'))
+                        for (final index in stacked)
+                          _boxedCard(context, ui, comp, layer, info, index,
+                              layersRead: layersRead),
+                      if (_stackIndices(info, audio: true)
                           case final rack when rack.isNotEmpty) ...[
                         _groupHeading(
                             context, 'audio-group', l10n.workspaceAudio),
@@ -2179,6 +2330,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
                                 layersRead: layersRead),
                       ],
                     ],
+                    ..._section(
+                        context, 'drivers-group', l10n.fxDrivers, cards),
                     // Styles under the stack, because that is where they render
                     // (docs/impl/layer-styles.md §3) — and only once the layer
                     // wears one: an empty heading is a promise the row cannot
@@ -2193,6 +2346,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
                   ]),
                 ),
                 ),
+                ),
               ),
             ),
           )),
@@ -2200,6 +2354,243 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
         ),
       ],
     ));
+  }
+
+  List<Widget> _reactionLines(BuildContext context, LayerReference layer,
+          List<BridgeEffectInstanceInfo> effects, List<BridgeReacting> reactions,
+          List<BridgeEffectInstanceInfo> drivers) =>
+      [
+        for (final r in reactions)
+          if (r.reaction != null)
+            if (_reactionFilter(context, layer, effects, r) case final filter?)
+              ReactionLine(
+                key: ValueKey<String>('fx-reaction-${reactionKey(r)}'),
+                layer: layer,
+                effects: effects,
+                drivers: drivers,
+                reaction: r,
+                filter: filter,
+                open: filter.isNotEmpty ||
+                    _shut.contains('fx-reaction-${reactionKey(r)}'),
+                onToggle: () => _toggle('fx-reaction-${reactionKey(r)}'),
+              ),
+      ];
+
+  List<Widget> _driverCards(
+    BuildContext context,
+    LumitUiState ui,
+    CompositionReference comp,
+    LayerReference layer,
+    Set<UuidValue> parts,
+    List<BridgeEffectInstanceInfo> drivers,
+    VoidCallback changed,
+  ) =>
+      [
+        for (final driver in drivers)
+          if (!_driverHosts.containsKey(driver.id) && !parts.contains(driver.id))
+            for (final shown in [
+              driver,
+              if (_shut.contains('fx-${driver.id}') || _filter.needle.isNotEmpty)
+                ...drivers.where((d) => _driverHosts[d.id] == driver.id),
+            ])
+              if (_driverFilter(shown) case final filter?)
+                _driverCard(context, ui, comp, layer, shown, filter, changed),
+      ];
+
+  bool _sectionShows(String storageKey, List<Widget> rows) =>
+      rows.isNotEmpty && (_isOpen(storageKey) || _filter.needle.isNotEmpty);
+
+  List<Widget> _section(BuildContext context, String storageKey, String label,
+          List<Widget> rows) =>
+      [
+        if (rows.isNotEmpty)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _groupHeading(context, storageKey, label),
+              if (_sectionShows(storageKey, rows)) ...rows,
+            ],
+          ),
+      ];
+
+  String? _reactionFilter(BuildContext context, LayerReference layer,
+      List<BridgeEffectInstanceInfo> effects, BridgeReacting r) {
+    final needle = _filter.needle;
+    bool holds(String words) => words.toLowerCase().contains(needle);
+    if (holds(ReactionLine.titleOf(layer, effects, r))) return '';
+    return ReactionLine.rowsOf(context, layer, r).any((row) => holds(row.label))
+        ? needle
+        : null;
+  }
+
+  String? _driverFilter(BridgeEffectInstanceInfo driver) {
+    final needle = _filter.needle;
+    bool holds(String words) => words.toLowerCase().contains(needle);
+    if (holds(driver.customName ?? effectLabelOf(driver.name))) return '';
+    return !_driverHosts.containsKey(driver.id) &&
+                (holds(l10n.fxDrives) ||
+                    (_driverEnds[driver.id] ?? const [])
+                        .any((e) => holds(e.label))) ||
+            instanceParameters(driver).any((p) => holds(engineLabel(p.label)))
+        ? needle
+        : null;
+  }
+
+  Widget _driverCard(
+    BuildContext context,
+    LumitUiState ui,
+    CompositionReference comp,
+    LayerReference layer,
+    BridgeEffectInstanceInfo driver,
+    String filter,
+    VoidCallback changed,
+  ) {
+    final id = driver.id;
+    final ends = _driverEnds[id] ?? const <DriverEnd>[];
+    final hosted = _driverHosts.containsKey(id);
+    final open = _shut.contains('fx-$id');
+    final renaming = _renamingEffect == id;
+    final params = instanceParameters(driver);
+    final playhead = ui.playheadFrame.value;
+    EffectCommands commands() => EffectCommands(
+          info: driver,
+          layer: layer,
+          comp: comp,
+          driver: true,
+          onStackChanged: changed,
+        );
+    return SameCard(
+      effect: id,
+      key: ValueKey<String>('fx-card-$id'),
+      reading: [
+        id,
+        driver.name,
+        driver.customName,
+        driver.enabled,
+        driver.values,
+        driver.linkedPairs,
+        driver.badgeReason,
+        driver.badgeDetail,
+        driver.derivedParams,
+        driver.hiddenRows,
+        driver.disabledRows,
+        [
+          for (final r in driver.rowOptions) [r.id, r.options],
+        ],
+        ends,
+        hosted,
+        open,
+        renaming,
+        playhead,
+        _folds,
+        _driven,
+        filter,
+        driver.hideDisabledRows && showAllEffectRows,
+        layer,
+        comp,
+        ui.workspace.themedEffectGraphs,
+        ui.workspace.curvePlotSize,
+        l10n.localeName,
+        [for (final p in params) _drivers.stagedValue(id, p.id)],
+        if (params.any(_listsLayers)) _layersRead(ui.model.layers),
+      ],
+      card: () => Padding(
+        padding: EdgeInsetsDirectional.only(start: hosted ? 12 : 0),
+        child: _EffectSection(
+          info: driver,
+          driver: true,
+          level: hosted ? null : DriverLevelBar(driver: id),
+          open: open || filter.isNotEmpty,
+          filter: filter,
+          onToggle: () => _toggle('fx-$id'),
+          onFoldAll: (open) => setState(() {
+            _folds += 1;
+            for (final other in _shownDrivers(ui)) {
+              open
+                  ? _shut.add('fx-${other.id}')
+                  : _shut.remove('fx-${other.id}');
+            }
+          }),
+          pick: DriverPick(ui, id),
+          onSelect: () => ui.pickDriver(id),
+          driven: _driven,
+          renaming: renaming,
+          onRenamed: (name) {
+            setState(() => _renamingEffect = null);
+            commands().rename(name);
+          },
+          onRenameCancelled: () => setState(() => _renamingEffect = null),
+          onStartRename: () => setState(() => _renamingEffect = id),
+          lead: [
+            for (final (i, end) in (ends.isEmpty ? const [null] : ends).indexed)
+              if (!hosted &&
+                  '${l10n.fxDrives} ${end?.label ?? ''}'
+                      .toLowerCase()
+                      .contains(filter))
+                DrivesRow(
+                  key: ValueKey<String>('fx-drives-$id-$i'),
+                  layer: layer,
+                  comp: comp,
+                  driver: id,
+                  end: end,
+                  hiddenRows: () => _hiddenRowsOn(ui, layer),
+                  onChanged: changed,
+                ),
+          ],
+          stagedValue: _drivers.stagedValue,
+          onStackChanged: changed,
+          onWrite: (effect, param, value) {
+            _drivers.write(layer, effect, param, value);
+            changed();
+          },
+          onWritePair: (effect, values) {
+            _drivers.writeAll(layer, effect, values);
+            changed();
+          },
+          onLive: (effect, param, value) => _drivers.live(
+              comp, layer, effect, param, value,
+              frame: ui.playheadFrame.value, scale: ui.viewerScale),
+          layer: layer,
+          allLayers: ui.model.layers,
+          comp: comp,
+          playheadFrame: playhead,
+          onSeek: ui.scrubTo,
+          isGroupOpen: _isGroupOpen,
+          onToggleGroup: _toggleGroup,
+          pressed: _actionPressed,
+          themedGraphs: ui.workspace.themedEffectGraphs,
+          curvePlotSize: ui.workspace.curvePlotSize,
+          onCurvePlotSize: ui.workspace.setCurvePlotSize,
+          onAction: (effect, param) {
+            if (driver.name != 'expression' ||
+                !editExpressionOn(
+                  context: context,
+                  home: InstanceHome.drivers(layer),
+                  effect: effect,
+                  param: param,
+                  onApplied: changed,
+                )) {
+              pressEffectAction(
+                  context, layer, effect, param, ui.playheadFrame.value);
+            }
+          },
+        ),
+      ),
+    );
+  }
+
+  Set<String> _hiddenRowsOn(LumitUiState ui, LayerReference layer) {
+    final effects = layer.graphClip == null
+        ? ui.model.byId(layer.internallayerId)?.info.effects
+        : ui.model.placement('${layer.graphClip}')?.clip.effects;
+    final parts = layer.graphTarget.reactionParts(ui);
+    return {
+      for (final fx in [...?effects, ..._shownDrivers(ui)])
+        for (final row in parts.contains(fx.id)
+            ? fx.values.map((v) => v.id)
+            : fx.hiddenRows)
+          '${fx.id}/$row',
+    };
   }
 
   Widget _boxedCard(
@@ -2231,12 +2622,14 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
     }
   }
 
-  List<int> _stackIndices(List<BridgeEffectInstanceInfo> effects,
-          {required bool audio}) =>
-      [
-        for (var i = 0; i < effects.length; i++)
-          if (!effects[i].transformCrop && effects[i].audio == audio && effects[i].partOf == null) i,
-      ];
+  List<int> _stackIndices(BridgeLayerInfo info, {required bool audio}) {
+    final (effects, parts) = (info.effects, info.reactions.parts);
+    return [
+      for (var i = 0; i < effects.length; i++)
+        if (!effects[i].transformCrop && effects[i].audio == audio &&
+            effects[i].partOf == null && !parts.contains(effects[i].id)) i,
+    ];
+  }
 
   /// One twirling heading over a group of cards — the Audio rack's and the
   /// Styles fold's, which are the same row: a twirl, a word, and at most one
@@ -2253,6 +2646,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
     final t = ThemeScope.of(context).theme;
     final open = _isOpen(storageKey);
     return HoverMark(
+      onPressed: () => _toggle(storageKey),
+      ringInside: true,
       builder: (context, lit) {
         final ink = Color.lerp(t.textMuted, t.textPrimary, lit)!;
         return GestureDetector(
@@ -3228,13 +3623,13 @@ class _EffectSection extends StatelessWidget {
   /// The heading follows the selection itself ([FxPick]), so a pick recolours
   /// it without this card being rebuilt. Null on the cards that take no part
   /// in the selection: a layer style, a group's header effect.
-  final FxPick? pick;
+  final SectionPick? pick;
   final VoidCallback onSelect;
 
   /// Which of this layer's parameters a driver is wired to, by
   /// `effectId/paramId`. Read once by the panel and passed down, so a
   /// card costs no question of its own.
-  final Map<String, ({String driver, BridgePortType type, bool noStream})>
+  final Map<String, DrivenParam>
       driven;
 
   /// The layer's Points inputs, by `effectId/portId`, with each port's label
@@ -3260,6 +3655,10 @@ class _EffectSection extends StatelessWidget {
   /// §5.3). The layer carries exactly one and the graph reads it whatever its
   /// switch says, so the card is its rows, Reset and nothing else.
   final bool inputs;
+
+  final bool driver;
+  final Widget? level;
+  final List<Widget> lead;
 
   final bool drawsRows;
 
@@ -3375,6 +3774,9 @@ class _EffectSection extends StatelessWidget {
     this.style = false,
     this.inputs = false,
     this.material = false,
+    this.driver = false,
+    this.level,
+    this.lead = const [],
     this.group,
     this.clip,
     this.hideRows = const {},
@@ -3476,6 +3878,7 @@ class _EffectSection extends StatelessWidget {
         style: style,
         inputs: inputs,
         material: material,
+        driver: driver,
         group: group,
         clip: clip,
       );
@@ -3537,7 +3940,7 @@ class _EffectSection extends StatelessWidget {
         return;
       }
       try {
-        layer.setEffects(effects: stack);
+        _commands.commit(layer, stack);
       } catch (_) {
         // The stack changed under us; re-reading is the recovery.
       }
@@ -3553,7 +3956,7 @@ class _EffectSection extends StatelessWidget {
       if (instance.id() != info.id) continue;
       try {
         instance.swapColours(id: first);
-        layer.setEffects(effects: stack);
+        _commands.commit(layer, stack);
       } catch (_) {
       }
       break;
@@ -3566,8 +3969,7 @@ class _EffectSection extends StatelessWidget {
     final id = info.id;
     final values = {
       for (final v in info.values) v.id: v.value,
-      for (final v in info.values)
-        if (cameraRows['$id/${v.id}'] case final camera?) v.id: camera,
+      ...cameraTaken(info, cameraRows),
     };
     // What this effect and its rows are called in a shared project: the path
     // the Timeline gives them, so a row taken in hand in either panel is
@@ -3577,17 +3979,7 @@ class _EffectSection extends StatelessWidget {
     final owner = layer.internallayerId.toString();
     final base = named == null
         ? ''
-        : inputs
-            ? inputsPath(owner)
-            : material
-                ? modelMaterialPath(owner, '$id')
-                : style
-                    ? stylePath(owner, '$id')
-                    : group != null
-                        ? effectPath(groupFoldPrefix(group!), '$id')
-                        : clip != null
-                            ? effectPath(clipFoldPrefix(clip!), '$id')
-                            : effectPath(owner, '$id');
+        : _rowPathBase(id) ?? effectPath(owner, '$id');
 
     // The effect's own display, read at `at` — the Levels histogram traces the
     // frame under the playhead, so this one *is* rebuilt on a scrub, alone.
@@ -3690,7 +4082,11 @@ class _EffectSection extends StatelessWidget {
       // its row in the Timeline shows, from the same measurement (docs/13
       // §7.1). Blank unless the Timeline's render-time column is measuring,
       // so this panel neither turns the cost on nor shows a stale figure.
-      status: inputs ? null : TimingsCell(effectId: '$id'),
+      status: inputs
+          ? null
+          : driver
+              ? level
+              : TimingsCell(effectId: '$id'),
       hoverActions: [
         if (material || !_commands.atDefault)
           _headingButton(
@@ -3706,7 +4102,11 @@ class _EffectSection extends StatelessWidget {
             mark: LumitIcons.close,
             tip: l10n.tipRemove,
             key: 'fx-remove-$id',
-            onPressed: () => _commands.remove(context),
+            onPressed: () {
+              final settle = keepFocusNear(context);
+              _commands.remove(context);
+              settle();
+            },
           ),
       ],
       // Drag the heading to move the effect (docs/07 §6): the gesture the rest
@@ -3714,7 +4114,7 @@ class _EffectSection extends StatelessWidget {
       // owner asked for.
       // A style is not draggable: its place in the list is Photoshop's, not
       // the user's (docs/impl/layer-styles.md §2).
-      dragKey: style || inputs ? null : '$id',
+      dragKey: style || inputs || driver ? null : '$id',
       onDropped: (from, after) {
         fxMoveEffect(layer, _instances(), from, '$id', after);
         onStackChanged();
@@ -3747,6 +4147,7 @@ class _EffectSection extends StatelessWidget {
                 detail: info.badgeDetail ?? vectorReason?.why)
             case final badge?)
           badge,
+        ...lead,
         if (displayAt(playheadFrame) != null)
           AtPlayhead(builder: (context, at) => displayAt(at)!),
         if (onOpenShaderGraph case final open?)
@@ -3780,7 +4181,7 @@ class _EffectSection extends StatelessWidget {
               : _systemRows(named, base, id, values)),
       ],
     );
-    if (style || inputs || material || group != null) return section;
+    if (style || inputs || material || driver || group != null) return section;
     final target = (layer: layer, clip: clip);
     return FxDropZone<Object>(
       accepts: (data) => graphEffectDrop(data) && target.acceptsGraph(context.read<LumitUiState>()),
@@ -3886,7 +4287,9 @@ class _EffectSection extends StatelessWidget {
 
   String? _rowPathBase(UuidValue id) {
     final owner = layer.internallayerId.toString();
-    return inputs
+    return driver
+        ? driverPath(layer.graphTarget.path, '$id')
+        : inputs
         ? inputsPath(owner)
         : material
             ? modelMaterialPath(owner, '$id')
@@ -3967,14 +4370,13 @@ class _EffectSection extends StatelessWidget {
     // checkbox greys its dependent row on the spot rather than after the commit
     // round-trips.
     final shown = {
-      for (final p in params)
+      for (final p in _rows)
         if ((stagedValue(id, p.id) ?? values[p.id]) case final v?) p.id: v,
     };
     final disabled = {
       ...disabledParams(info.name, shown),
       ...info.disabledRows,
-      for (final p in params)
-        if (cameraRows.containsKey('$id/${p.id}')) p.id,
+      ...cameraTaken(info, cameraRows).keys,
     };
     final whyDisabled = disabledReasons(info.name, shown);
 
@@ -4000,7 +4402,7 @@ class _EffectSection extends StatelessWidget {
     // a row of the layer's own stack or styles, and on a copy's card the
     // control of the template placed there. Nothing on any other card.
     final owner = layer.internallayerId;
-    final onStack = !material && group == null && clip == null;
+    final onStack = !material && !driver && group == null && clip == null;
     final copy = !inputs
         ? null
         : allLayers

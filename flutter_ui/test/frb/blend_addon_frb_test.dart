@@ -15,6 +15,7 @@ import 'package:lumit_flutter/panels/viewer_view_cube.dart';
 import 'package:lumit_flutter/shell/app_shell.dart';
 import 'package:lumit_flutter/src/rust/api/addons.dart';
 import 'package:lumit_flutter/src/rust/api/blender.dart';
+import 'package:lumit_flutter/src/rust/api/connections.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/addons.dart';
@@ -132,7 +133,7 @@ void main() {
       bool says(String what) =>
           find.byWidgetPredicate((w) => w is ViewLookTag && w.look == what)
               .evaluate().isNotEmpty;
-      final refusal = find.text(l10n.exportAddonMissing);
+      final refusal = find.text(l10n.importAddonMissing);
       Future<void> until(String what, bool Function() done) async {
         for (var i = 0; i < 60 && !done(); i++) {
           await settleFrb(tester, slice: const Duration(milliseconds: 40));
@@ -141,6 +142,7 @@ void main() {
         expect(done(), isTrue, reason: what);
       }
 
+      await tester.runAsync(() => pickedFiles(paths: [blend.path]));
       comp.addFootageLayer(
           footage: p.state.project!.importFootage(path: blend.path));
       p.state.notifyDocumentChanged();

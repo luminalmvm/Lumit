@@ -258,11 +258,11 @@ extension _TemplateShelf on _EffectsPresetsPanelFrbState {
     try {
       _moved(ui, template.path,
           await renameTemplate(path: template.path, name: name));
-    } catch (_) {
+    } catch (error) {
       // A name already taken, or a file that has gone: nothing changes.
       if (mounted) {
         context.read<LumitState>()
-            .postNotice(l10n.libraryNotRenamed(template.name), error: true);
+            .postNotice(l10n.libraryNotRenamed(template.name), error: true, cause: error);
       }
       ui.presetsChanged.value++;
     }

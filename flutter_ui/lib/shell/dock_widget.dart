@@ -22,6 +22,7 @@ import '../theme/style_sheet.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
+import '../widgets/path_words.dart';
 import '../widgets/tab_wheel.dart';
 import '../widgets/ui_scale.dart';
 import '../widgets/window_drag.dart';
@@ -134,7 +135,7 @@ double panelMinHeight(Panel panel, [double width = double.infinity]) =>
       Panel.timeline || Panel.audioTimeline || Panel.cutTimeline => 250,
       Panel.audio => 350,
       Panel.exportTimeline => 160,
-      Panel.viewer when width < 300 => 260,
+      Panel.viewer => width < 300 ? 260 : 120,
       _ => 0,
     };
 
@@ -3325,7 +3326,7 @@ class _PaneChrome extends StatelessWidget {
         // the event (the egui edge follows the last click the same way).
         onPointerDown: (_) => activePanel.value = pane,
         onPointerHover: (_) => pointedPane = pane,
-        child: GestureDetector(
+        child: FocusTraversalGroup(child: GestureDetector(
           behavior: HitTestBehavior.translucent,
           child: frosted(
             edged,
@@ -3379,7 +3380,7 @@ class _PaneChrome extends StatelessWidget {
             ),
           ),
           ),
-        ),
+        )),
       );
       },
     );
@@ -3773,8 +3774,11 @@ class _WindowNoticeState extends State<_WindowNotice> {
     if (notice == null) return const SizedBox.shrink();
     final scope = ThemeScope.of(context);
     final t = scope.theme;
+    final style =
+        t.small.copyWith(color: notice.error ? t.warning : t.textPrimary);
     return Positioned(
       left: 12,
+      top: 12,
       right: 12,
       bottom: 12,
       child: Align(
@@ -3792,13 +3796,21 @@ class _WindowNoticeState extends State<_WindowNotice> {
                   Flexible(
                     child: GestureDetector(
                       onTap: notice.onTap,
-                      child: Text(
-                        notice.message,
-                        key: const ValueKey('floating-notice'),
-                        style: t.small.copyWith(
-                            color: notice.error ? t.warning : t.textPrimary),
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      child: notice.path == null
+                          ? Text(
+                              notice.message,
+                              key: const ValueKey('floating-notice'),
+                              style: style,
+                              overflow: TextOverflow.ellipsis,
+                            )
+                          : SingleChildScrollView(
+                              child: PathWords(
+                                notice.message,
+                                key: const ValueKey('floating-notice'),
+                                path: notice.path,
+                                style: style,
+                              ),
+                            ),
                     ),
                   ),
                   if (notice.action case final action?) ...[

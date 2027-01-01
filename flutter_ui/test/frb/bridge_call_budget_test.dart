@@ -26,11 +26,19 @@ import 'package:lumit_flutter/panels/graph_panel.dart';
 import 'package:lumit_flutter/panels/project_panel_frb.dart';
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
-import 'package:lumit_flutter/panels/layer_fold_frb.dart' show transformPath;
+import 'package:lumit_flutter/panels/effect_param_row_frb.dart';
+import 'package:lumit_flutter/panels/layer_fold_frb.dart'
+    show
+        effectPath,
+        effectsPath,
+        groupFoldPrefix,
+        groupParamsPath,
+        transformPath;
 import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/comp_graph.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/lens.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart';
 import 'package:lumit_flutter/state/animated_mask_paths.dart';
@@ -995,6 +1003,113 @@ void main() {
       expect(many - few, lessThan(3),
           reason: 'the scrub got dearer as lanes were opened: '
               '$few calls at two layers, $many at four');
+    });
+
+    testWidgets('a moving playhead costs the rows a camera takes over nothing',
+        (tester) async {
+      const size = Size(900, 1000);
+      tester.view
+        ..physicalSize = size
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'Scene');
+      final layers = [comp.addSolidLayer(), comp.addSolidLayer()];
+      for (final layer in layers) {
+        layer.addEffect(name: 'dof_pro');
+        final id = '${layer.internallayerId}';
+        p.uiState.folds.timelineOpen.addAll([
+          id,
+          effectsPath(id),
+          effectPath(id, '${layer.getEffects().single.id()}'),
+        ]);
+      }
+      final group = comp.groupLayers(
+          layerIds: [for (final l in layers) l.internallayerId], name: 'Band');
+      comp.setGroupPassThrough(group: group, enabled: false);
+      comp.addGroupEffect(group: group, name: 'dof_pro');
+      final root = groupFoldPrefix(group);
+      p.uiState.folds.timelineOpen.addAll([
+        root,
+        groupParamsPath(group),
+        effectsPath(root),
+        effectPath(root, '${comp.getGroupEffects(group: group).single.id()}'),
+      ]);
+      final camera = comp.addCameraLayer()
+        ..setCameraZoom(
+            zoom: BridgeScalar.keyframed([
+          for (final (f, v) in [(0, 1000.0), (90, 4000.0)])
+            BridgeKeyframe(
+              time: comp.timeOfFrame(frame: f),
+              value: v,
+              interpIn: const BridgeSideInterp.linear(),
+              interpOut: const BridgeSideInterp.linear(),
+            ),
+        ]));
+      camera.setCameraSettingsAndLens(
+          settings: camera.getCameraSettings()!,
+          lens: const BridgeCameraLensChoice(
+              drives: true, lensModel: 17, character: 1));
+      p.uiState.setSelectedComp(comp);
+
+      Iterable<EffectParamRowFrb> rows(String param) =>
+          tester.widgetList<EffectParamRowFrb>(find.byWidgetPredicate((w) =>
+              w is EffectParamRowFrb &&
+              w.param.id == param &&
+              '${w.key}'.contains('tl-fx-')));
+      Future<List<int>> reads(Iterable<int> frames) async {
+        final each = <int>[];
+        for (final frame in frames) {
+          counter
+            ..reset()
+            ..counting = true;
+          p.uiState.playheadFrame.value = frame;
+          await tester.pump(const Duration(milliseconds: 40));
+          counter.counting = false;
+          each.add(
+              counter.calls['layer_reference_camera_lens_rows'] ?? 0);
+        }
+        return each;
+      }
+
+      const both = Row(children: [
+        SizedBox(width: 500, child: TimelinePanelFrb()),
+        Expanded(child: EffectControlsPanelFrb()),
+      ]);
+      for (final (Widget panel, header, live) in [
+        (const TimelinePanelFrb(), null, 0),
+        (both, null, 1),
+        (both, group, 0),
+      ]) {
+        p.uiState.setSelection([if (header == null) layers.first]);
+        p.uiState.selectedGroupHeader.value = header;
+        p.uiState.playheadFrame.value = 0;
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(hostPanel(
+            state: p.state, uiState: p.uiState, size: size, child: panel));
+        await settleFrb(tester, minRounds: 8);
+        List<EffectParamRowFrb> drawn() =>
+            [...rows('focal_mm'), ...rows('fstop'), ...rows('sensor')];
+        expect(drawn(), hasLength(9));
+        expect(drawn().every((r) => !r.enabled), isTrue);
+
+        for (final playing in [false, true]) {
+          p.uiState.playing.value = playing;
+          await settleFrb(tester);
+          final before = drawn();
+          expect(await reads([for (var f = 1; f < 31; f++) f]),
+              List.filled(30, live));
+          for (final (i, row) in drawn().indexed) {
+            expect(identical(row, before[i]), isTrue);
+          }
+          p.uiState.playing.value = false;
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(drawn().first.value, isNot(before.first.value));
+          expect(identical(drawn().last, before.last), isTrue);
+          p.uiState.playheadFrame.value = 0;
+          await tester.pump(const Duration(milliseconds: 300));
+        }
+      }
     });
 
     /// **The Viewer must ask the engine nothing to show a frame it has.**
@@ -2030,6 +2145,49 @@ void main() {
         reason: 'the settings of every comp in the project were re-read:\n'
             '${counter.ranking()}',
       );
+    });
+
+    testWidgets('the driver levels cost one call for each frame shown',
+        (tester) async {
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'Scene');
+      comp.addSolidLayer().addEffect(name: 'glow');
+      final layer = comp.getLayers().single;
+      p.uiState
+        ..setSelectedComp(comp)
+        ..selectedLayer.value = layer;
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        child: const EffectControlsPanelFrb(),
+      ));
+      await settleFrb(tester);
+
+      Future<void> scrubTo(int frame) async {
+        counter
+          ..reset()
+          ..counting = true;
+        p.uiState.playheadFrame.value = frame;
+        await tester.pump();
+        await settleFrb(tester);
+        counter.counting = false;
+      }
+
+      await scrubTo(3);
+      expect(counter.calls['driver_levels'] ?? 0, 0,
+          reason: counter.ranking());
+
+      for (final name in ['oscillator', 'audio_level', 'wiggle']) {
+        layer.addEffect(name: name);
+      }
+      p.uiState.model.refresh();
+      await settleFrb(tester);
+      await scrubTo(4);
+      expect(counter.calls['driver_levels'], 1, reason: counter.ranking());
+      expect(counter.calls['layer_reference_get_graph'] ?? 0, 0,
+          reason: counter.ranking());
+      expect(counter.calls['layer_reference_get_graph_drivers'] ?? 0, 0,
+          reason: counter.ranking());
     });
   }, skip: !engineAvailable);
 }

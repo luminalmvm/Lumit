@@ -14,6 +14,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/shell/update_dialog_frb.dart';
 import 'package:lumit_flutter/state/download.dart';
 import 'package:lumit_flutter/state/install_site.dart';
@@ -134,7 +135,7 @@ void main() {
           _service(fetch: (_) async => throw const SocketException('no route'));
       await service.check();
       expect(service.stage, UpdateStage.failed);
-      expect(service.failure, 'Could not check for updates');
+      expect(service.failure, l10n.updateCheckFailed);
       expect(service.menuLabel, 'Check for updates');
     });
   });
@@ -243,7 +244,7 @@ void main() {
       await service.downloadUpdate();
 
       expect(service.stage, UpdateStage.failed);
-      expect(service.failure, 'The downloaded update was incomplete');
+      expect(service.failure, l10n.updateIncomplete);
       expect(scratch.listSync(), isEmpty);
     });
 
@@ -254,10 +255,7 @@ void main() {
       await service.downloadUpdate();
 
       expect(service.stage, UpdateStage.failed);
-      expect(
-          service.failure,
-          'The downloaded update did not match its '
-          'checksum');
+      expect(service.failure, l10n.updateChecksumMismatch);
       expect(scratch.listSync(), isEmpty);
     });
 

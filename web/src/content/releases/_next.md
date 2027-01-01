@@ -232,8 +232,12 @@ section below, and when the release note is written the lines move into it.
 - A see-through 3D material keeps the colours of its **Base colour layer** along soft edges, where they came out too dark.
 - A 3D model's material with no colour of its own, as in an OBJ without its `.mtl` file, is light grey, where it was black.
 - Pictures a 3D model names on a different network share are no longer loaded. Copy them beside the model to keep them.
+- Files a project keeps on another computer, such as a network share, show as missing until you choose **Connect**, where they opened straight away. Lumit asks once for each computer, and an export from the command line leaves them out until then. This includes look-up tables an OpenColorIO configuration names there, whose colours use Lumit's own handling until you connect. Drives with a letter and mounted volumes open as before.
+- 3D models that came with a project and still have to be converted are left out until you choose **Convert**, where they were converted by themselves.
 - Motion blur and Datamosh hold steady on slowed video, and on video with fewer frames a second than the composition, where they came and went from frame to frame. Such clips can look more blurred than before.
 - Motion blur covers the last frame before a cut, which came out sharp or smeared towards the next shot.
 - An FBX model whose material lets no light through is solid, where it was drawn as clear glass. One that lets only some through is less clear.
 - A transition from an OpenFX plugin shows the incoming clip, where it was missing.
 - A numbered run of pictures of different sizes blends at one size, where the picture broke up. Echo and Accumulation motion blur leave out a picture of another size.
+- A **Kill** force now removes Particulate particles with **Converge** on, where they passed through it.
+- On a 3D layer with several Particulates and **Composition camera** on, every one after the first now shows its **Sprite layer** and uses its emitter layer at full size, where both shrank as the frame got larger. Its particles can look bigger and start from a wider area, most of all in a full size export. A Particulate below a Tile that widens the picture does the same.

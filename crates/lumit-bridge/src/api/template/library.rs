@@ -617,6 +617,7 @@ pub(crate) fn in_project(doc: &Document, id: Uuid, version: Option<u32>) -> Opti
 /// footage read out and its fonts registered, and what it says of itself.
 #[frb(ignore)]
 pub(crate) fn opened(path: &Path) -> Result<(Document, TemplateInfo), BridgeError> {
+    let path = &lumit_core::connections::target(path).ok_or(BridgeError::MediaPathUnresolved)?;
     let info = template_file::read_info(path).map_err(|_| BridgeError::InvalidPreset)?;
     let media =
         template_file::media_dir(info.id, info.version).ok_or(BridgeError::NoProjectPath)?;

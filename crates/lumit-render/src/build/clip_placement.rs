@@ -119,6 +119,10 @@ impl Placement {
         };
     }
 
+    pub(super) fn under(&self, world: Matrix) -> Matrix {
+        concat_place(world, self.matrix)
+    }
+
     pub(crate) fn apply(&self, draw: &mut CompLayerDraw) {
         let mut placed = MbSample {
             position: draw.position,

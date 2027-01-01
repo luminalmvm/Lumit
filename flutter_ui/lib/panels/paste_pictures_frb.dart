@@ -11,6 +11,7 @@ import 'dart:typed_data' show Uint8List;
 
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/connections.dart' show pickedFiles;
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
@@ -43,6 +44,7 @@ Future<bool> pasteSystemPictures(
     }
     paths = [saved];
   }
+  await pickedFiles(paths: paths);
   final known = {for (final f in _footage(app.project)) f.internalid};
   if (!await app.importFootagePaths(paths)) return true;
   final fresh = [

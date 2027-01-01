@@ -276,8 +276,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
       _modelsListed=true;
       await PresetLibrary.listModels(_boundUi!.workspace,again:!listed);
       if(mounted)setState((){});
-    }catch(_){
-      if(mounted)Provider.of<LumitState>(context,listen:false).postNotice(l10n.presetBrowserFailed);
+    }catch(error){
+      if(mounted)Provider.of<LumitState>(context,listen:false).postNotice(l10n.presetBrowserFailed, cause: error);
     }
   }
 

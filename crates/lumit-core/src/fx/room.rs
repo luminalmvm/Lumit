@@ -2,6 +2,14 @@ use crate::model::{EffectInstance, EffectNamespace, EffectParam, EffectValue, La
 
 #[must_use]
 pub fn wanted(layer: &Layer) -> bool {
+    if layer.switches.fx
+        && layer
+            .effects
+            .iter()
+            .any(|e| e.enabled && crate::reactions::keeps_room(e))
+    {
+        return true;
+    }
     layer.switches.effect_room
         && layer.switches.fx
         && matches!(layer.kind, LayerKind::Shape { .. } | LayerKind::Text { .. })

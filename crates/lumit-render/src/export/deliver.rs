@@ -16,7 +16,7 @@ pub(super) fn run(
     tx: &Sender<ExportEvent>,
     cancel: &AtomicBool,
     #[cfg(not(target_arch = "wasm32"))] mut pass: Option<&mut resume::Pass<'_>>,
-) -> Result<Vec<f64>, String> {
+) -> Result<Vec<Result<f64, String>>, String> {
     if let ExportFormat::Stems(_) | ExportFormat::Captions(_) = spec.format {
         return Ok(Vec::new());
     }
@@ -50,14 +50,19 @@ pub(super) fn run(
             _ => None,
         })
         .collect();
-    let specs = specs
+    let mut wrote = Vec::with_capacity(specs.len());
+    let specs: Vec<_> = specs
         .iter()
         .map(|file| {
             let mut file = file.clone();
             file.include_audio &= !audio_jobs.is_empty();
-            file.fitted(frame::delivered(&file, comp), out_fps, total)
+            let fitted = file.fitted(frame::delivered(&file, comp), out_fps, total);
+            wrote.push(fitted.as_ref().map(|_| 0.0).map_err(String::clone));
+            fitted.ok()
         })
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect();
+    let paths: Vec<_> = outputs::paths(out_path, spec).collect();
+    all_failed(&paths, &wrote)?;
     #[cfg(not(target_arch = "wasm32"))]
     let skip = match pass.as_deref_mut() {
         Some(p) => p.prepare(doc, comp, &span, spec, cancel)?,
@@ -66,14 +71,10 @@ pub(super) fn run(
     #[cfg(target_arch = "wasm32")]
     let skip = 0;
     let _ = tx.send(ExportEvent::Progress { frame: skip, total });
-    let mut picking: Vec<_> = std::iter::once(out_path.to_path_buf())
-        .chain(
-            spec.also
-                .iter()
-                .map(|also| outputs::path_for(out_path, also)),
-        )
+    let mut picking: Vec<_> = paths
+        .iter()
         .zip(&specs)
-        .map(|(path, out)| sink::pick(out, spec.also.is_empty(), comp, &path, out_fps))
+        .map(|(path, out)| sink::pick(out.as_ref()?, spec.also.is_empty(), comp, path, out_fps))
         .collect();
 
     let alone = matches!(spec.format, ExportFormat::Audio(_));
@@ -86,6 +87,7 @@ pub(super) fn run(
     // carries none, so a video beside one still has its sound.
     let sounding = specs
         .iter()
+        .flatten()
         .find(|s| frame::carries_sound(s))
         .unwrap_or(spec);
     #[cfg(not(target_arch = "wasm32"))]
@@ -114,48 +116,48 @@ pub(super) fn run(
             tx,
             cancel,
         )
-        .map(|()| Vec::new());
+        .map(|()| wrote);
     }
 
     // Made again if its device is lost partway.
     let open = || write::renderer(doc, spec);
     let mut renderer = open()?;
-    // Every file is opened before the first frame, so one that cannot be
-    // stops the export before anything is written. Only the chosen file
+    // Every file is opened before the first frame. Only the first of them
     // reports its encoder and its progress.
     let (quiet, _) = channel();
     let mut outs = Vec::with_capacity(specs.len());
-    let mut result = Ok(Vec::new());
-    for (n, ((out_spec, subtitles), limit)) in
-        specs.into_iter().zip(subtitles).zip(limits).enumerate()
-    {
-        let (path, events) = match n.checked_sub(1) {
-            None => (out_path.to_path_buf(), tx),
-            Some(i) => (outputs::path_for(out_path, &spec.also[i]), &quiet),
+    let mut opened = Vec::with_capacity(specs.len());
+    let files = specs.into_iter().zip(subtitles).zip(limits).zip(&paths);
+    for (n, (((out_spec, subtitles), limit), path)) in files.enumerate() {
+        let Some(out_spec) = out_spec else {
+            continue;
         };
         let sound = audio_mix.is_some() && frame::carries_sound(&out_spec);
         let picked = picking.get_mut(n).and_then(Option::take);
         match sink::open(
             &out_spec,
             comp,
-            &path,
+            path,
             out_fps,
             sound,
             &subtitles,
             picked,
-            events,
+            if outs.is_empty() { tx } else { &quiet },
             skip,
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
             (spec.also.is_empty()).then_some(&renderer),
         ) {
             Ok(sink) => {
-                let mut out = write::Out::new(out_spec, path, subtitles, sink, comp);
+                let mut out = out::Out::new(out_spec, path.clone(), subtitles, sink, comp);
                 out.limit = limit;
                 outs.push(out);
+                opened.push(n);
             }
             Err(e) => {
-                result = Err(e);
-                break;
+                let _ = std::fs::remove_file(path);
+                if let Some(file) = wrote.get_mut(n) {
+                    *file = Err(e);
+                }
             }
         }
     }
@@ -163,8 +165,9 @@ pub(super) fn run(
     let kept = pass.is_some();
     #[cfg(target_arch = "wasm32")]
     let kept = false;
+    let mut result = all_failed(&paths, &wrote);
     if result.is_ok() {
-        result = write::frames(
+        let drawn = write::frames(
             &mut renderer,
             &open,
             doc,
@@ -178,6 +181,13 @@ pub(super) fn run(
             #[cfg(not(target_arch = "wasm32"))]
             pass,
         );
+        result = drawn.map(|drawn| {
+            for (n, file) in opened.into_iter().zip(drawn) {
+                if let Some(slot) = wrote.get_mut(n) {
+                    *slot = file;
+                }
+            }
+        });
     }
     renderer.ledger().end_export();
     // The one way out of a run that did not finish. Its files are in a folder
@@ -191,5 +201,13 @@ pub(super) fn run(
             out.sink.remove_written();
         }
     }
-    result
+    result.map(|()| wrote)
+}
+
+fn all_failed(paths: &[PathBuf], wrote: &[Result<f64, String>]) -> Result<(), String> {
+    if wrote.iter().any(Result::is_ok) {
+        return Ok(());
+    }
+    let wrote = wrote.iter().map(|file| file.clone().map(|_| ()));
+    out::verdict(&paths.iter().cloned().zip(wrote).collect::<Vec<_>>())
 }

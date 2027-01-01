@@ -255,6 +255,15 @@ void main() {
     expect(files(), ['workspace.json']);
   });
 
+  test('a delete waits for whoever is reading the file', () async {
+    store.writeAsStringSync('old');
+    final read = await readFor(60);
+    deleteWhole(store);
+    expect(store.existsSync(), isFalse);
+    expect(await read, 'old');
+    deleteWhole(store);
+  });
+
   test('a save that is never let through is made at quitting', () async {
     final w = opened();
     final was = store.readAsStringSync();

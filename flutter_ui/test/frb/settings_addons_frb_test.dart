@@ -155,7 +155,7 @@ void main() {
       await answered(tester);
       expect(service.listFailure, AddonFailure.network);
       if (service.packs.isEmpty) {
-        expect(find.text('Lumit could not reach the list.'), findsOneWidget);
+        expect(find.text(l10n.settingsAddonsNoList), findsOneWidget);
         expect(find.byKey(const ValueKey('settings-addons-again')),
             findsOneWidget);
       }
@@ -222,7 +222,7 @@ void main() {
         ..scanningPlugins = true;
       await tester.runAsync(service.refresh);
       await tester.pumpAndSettle();
-      expect(find.text("2 plugin files aren't answering"), findsOneWidget);
+      expect(find.text(l10n.pluginsNotAnswering(2)), findsOneWidget);
       expect(tester.widget<HouseButton>(again).onPressed, isNull,
           reason: 'one scan at a time');
     });

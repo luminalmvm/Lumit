@@ -87,10 +87,10 @@ class ViewerClipTools extends StatelessWidget {
       final layer = source.getLayers().singleOrNull;
       if (layer != null) ui.setSelection([layer]);
       if (!clip.sourceIsComp) onChanged();
-    } catch (_) {
+    } catch (error) {
       context
           .read<LumitState>()
-          .postNotice(l10n.cutCouldNotEditClipContents, error: true);
+          .postNotice(l10n.editFailed, error: true, cause: error);
     }
   }
 }

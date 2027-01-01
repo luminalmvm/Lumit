@@ -941,8 +941,8 @@ pub fn warm_jobs(doc: &Document) -> Vec<RotoJob> {
             _ => None,
         })?;
         let fingerprint = footage.media.fingerprint.as_ref()?;
-        (!footage.media.absolute_path.is_empty()).then(|| {
-            let path = PathBuf::from(&footage.media.absolute_path);
+        footage.media.resolved().map(|path| {
+            let path = PathBuf::from(path);
             crate::source::analysed(footage, path, fingerprint)
         })
     };

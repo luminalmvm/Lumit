@@ -11,7 +11,7 @@ use uuid::Uuid;
 struct Asked {
     epoch: u64,
     document: Uuid,
-    own: Option<CacheLocation>,
+    chosen: Location,
     path: Option<PathBuf>,
 }
 
@@ -32,11 +32,11 @@ impl KeptRoot {
         let asked = Asked {
             epoch,
             document: document.id,
-            own: document.cache_location.clone(),
+            chosen: chosen(&document, location),
             path: project.path.clone(),
         };
         if self.asked.as_ref() != Some(&asked) {
-            let by_file = matches!(chosen(&document, location), Location::Custom(_));
+            let by_file = matches!(asked.chosen, Location::Custom(_));
             let there = || !by_file || asked.path.as_deref().is_none_or(Path::exists);
             let before = there();
             self.root = root(project, location);
@@ -51,7 +51,9 @@ fn chosen(document: &Document, location: &Location) -> Location {
     match document.cache_location.clone() {
         Some(CacheLocation::AppData) => Location::AppData,
         Some(CacheLocation::BesideProject) => Location::BesideProject,
-        Some(CacheLocation::Custom { folder }) if !folder.is_empty() => {
+        Some(CacheLocation::Custom { folder })
+            if !folder.is_empty() && lumit_core::connections::allowed(&folder) =>
+        {
             Location::Custom(PathBuf::from(folder))
         }
         // A custom location with no folder in it is not a location.
@@ -134,4 +136,37 @@ pub(crate) fn reading(
         u32::try_from(baked.frames.len()).unwrap_or(u32::MAX),
         baked.span,
     ))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use lumit_core::ops::Op;
+    use lumit_project::connections::{forget, picked};
+
+    #[test]
+    fn connecting_moves_a_project_cache_without_opening_the_project_again() {
+        let folder = r"\\scratch.invalid\cache";
+        let project = LumitBridgeState::new_project(None).unwrap();
+        let state = project.state().unwrap();
+        let state = state.read().unwrap();
+        let location = Some(CacheLocation::Custom {
+            folder: folder.into(),
+        });
+        state
+            .store
+            .commit(Op::SetCacheLocation { location })
+            .unwrap();
+        let mut kept = KeptRoot::default();
+        let mut away = || {
+            let root = kept.root(&state, 0, &Location::AppData).unwrap();
+            root.starts_with(folder)
+        };
+        assert!(!away());
+        picked([folder]);
+        assert!(away());
+        forget("scratch.invalid").unwrap();
+        assert!(!away());
+    }
 }

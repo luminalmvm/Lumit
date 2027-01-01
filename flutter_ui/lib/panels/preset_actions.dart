@@ -58,7 +58,7 @@ Future<void> saveTextStylePreset(
     final library = await PresetLibrary.read(ui);
     final root = library.index.root;
     if (root == null) {
-      app.postNotice(l10n.presetBrowserWriteFailed);
+      app.postNotice(l10n.particleSaveFailed);
       return;
     }
     final existing = library.disk.where((p) => p.isTextStyle && p.name == name).firstOrNull;
@@ -71,8 +71,8 @@ Future<void> saveTextStylePreset(
     await writeTextPreset(File(existing?.path ?? '$root/$id.lumprop'),
         id, name, style);
     ui.presetsChanged.value++;
-  } catch (_) {
-    app.postNotice(l10n.presetBrowserWriteFailed, error: true);
+  } catch (error) {
+    app.postNotice(l10n.particleSaveFailed, error: true, cause: error);
   }
 }
 
@@ -118,7 +118,7 @@ Future<void> saveTransitionPreset(
     final root = presetsDirPath();
     final data = await readTransition(ui, clip, edge);
     if (root == null || data == null) {
-      app.postNotice(l10n.presetBrowserWriteFailed);
+      app.postNotice(l10n.particleSaveFailed);
       return;
     }
     final id = const Uuid().v4();
@@ -131,8 +131,8 @@ Future<void> saveTransitionPreset(
       ...data,
     }));
     ui.presetsChanged.value++;
-  } catch (_) {
-    app.postNotice(l10n.presetBrowserWriteFailed);
+  } catch (error) {
+    app.postNotice(l10n.particleSaveFailed, cause: error);
   }
 }
 
@@ -497,8 +497,8 @@ Future<bool> addPresetPalette(LumitState app, LibraryPreset item) async {
         freshPalette(
             same == null ? item.name : nameBeside(item.name, held), colours),
     ]);
-  } catch (_) {
-    app.postNotice(l10n.paletteNotSaved, error: true);
+  } catch (error) {
+    app.postNotice(l10n.paletteNotSaved, error: true, cause: error);
     return false;
   }
   app.notifyDocumentChanged();
@@ -700,8 +700,8 @@ Future<bool> applyLibraryPreset(
     ui.model.refresh();
     app.notifyDocumentChanged();
     return true;
-  } catch (_) {
-    if (!preview) app.postNotice(l10n.presetBrowserFailed);
+  } catch (error) {
+    if (!preview) app.postNotice(l10n.presetBrowserFailed, cause: error);
     return false;
   }
 }

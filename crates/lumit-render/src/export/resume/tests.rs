@@ -14,6 +14,7 @@ fn revised_export_keeps_the_prefix_and_replaces_the_changed_frames() {
         (H264, "mp4"),
         (Hevc, "mp4"),
         (Vp9, "webm"),
+        (Av1, "webm"),
         (QtAnimation, "mov"),
         (HapQ, "mov"),
         (ProRes422Proxy, "mov"),
@@ -22,10 +23,19 @@ fn revised_export_keeps_the_prefix_and_replaces_the_changed_frames() {
         (ProRes422Hq, "mov"),
         (ProRes4444, "mov"),
         (ProRes4444Xq, "mov"),
+        (DnxhrSq, "mov"),
+        (DnxhrHqx, "mov"),
+        (CineForm, "mov"),
+        (UtVideo, "mov"),
+        (MagicYuv, "mov"),
+        (Jpeg2000, "mov"),
+        (MotionJpeg, "mov"),
+        (Mpeg2, "mp4"),
+        (Ffv1, "mkv"),
     ] {
         check(ExportFormat::Video(codec), extension);
     }
-    for codec in [H264, Hevc, Vp9, ProRes422] {
+    for codec in [H264, Hevc, Vp9, Av1, ProRes422, Dnxhr444, CineForm, Mpeg2] {
         let mkv = ExportFormat::video(codec, Container::Mkv, Sound::usual(codec)).unwrap();
         check(mkv, "mkv");
     }
@@ -91,7 +101,7 @@ fn check(format: ExportFormat, ext: &str) {
     let dir = tempfile::tempdir().unwrap();
     let sound = matches!(
         format.video_codec(),
-        Some(VideoCodec::H264 | VideoCodec::Vp9 | VideoCodec::ProRes422)
+        Some(VideoCodec::H264 | VideoCodec::Vp9 | VideoCodec::Av1 | VideoCodec::ProRes422)
     );
     if sound {
         let file = lumit_media::index::tests_support::tone(dir.path()).unwrap();

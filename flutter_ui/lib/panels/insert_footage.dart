@@ -156,6 +156,7 @@ Future<void> insertFootage(
         try {
           facts = ui.itemFacts(f) ?? await f.mediaInfo();
         } catch (_) {}
+        if (app.project != project) return;
         if (facts != null &&
             (facts.audioCodec != null ||
                 (facts.videoCodec != null && facts.width > 0))) {
@@ -163,7 +164,8 @@ Future<void> insertFootage(
           continue;
         }
         footage.remove(f);
-        app.postNotice(l10n.couldNotOpen(f.filePath()), error: true);
+        final path = f.filePath();
+        app.postNotice(l10n.couldNotOpen(path), error: true, path: path);
       }
     } finally {
       app.busy.value = null;

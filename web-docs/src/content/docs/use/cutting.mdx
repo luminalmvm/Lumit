@@ -1162,19 +1162,18 @@ An edit that cannot be made changes nothing, and a notice says why.
 
 | The notice says | When |
 | --- | --- |
-| *That would overlap another clip.* | A clip the edit carries along would land on one that stays. |
-| *Clips can't start before the composition.* | A clip would start before the composition does. |
-| *Video Track 1 is locked.* | The named track is locked and the edit has to change it. |
-| *A track this edit needs is locked.* | A layer the edit has to change is locked. |
-| *No more footage in that direction.* | An edge would pass the clip's other edge, a neighbour would be left with no length, or a slip would run off the source. |
-| *Clips with a Retime expression can't be cut.* | The expression uses the clip's own clock. A Retime brought across from Layers keeps its original clock and supports cuts. |
-| *Nothing there to edit.* | There is no clip under the razor, no gap at that time, or no edit point at that edge. |
-| *Picture goes on picture tracks, sound on sound tracks.* | A clip is moved or dropped onto a track of the other kind. |
-| *Clips don't go on a bus track.* | A clip is pasted or dropped onto a bus. |
-| *A composition can't contain itself.* | Placing, pasting or replacing would put a composition inside itself. |
-| *The new source is missing a picture or sound stream this edit needs.* | The footage given to **Replace** or added as a take has no picture, or no sound, for a clip that plays it. |
-| *That clip has no sound to detach.* | **Detach audio** found no picture clip with sound in its footage. |
-| *The selection has changed. Select it again.* | A clip the edit was given is no longer there. |
+| *Another clip in the way* | A clip the edit carries along would land on one that stays. |
+| *Composition start reached* | A clip would start before the composition does. |
+| *Video Track 1 locked* | The named track is locked and the edit has to change it. |
+| *Locked* | A layer the edit has to change is locked. |
+| *No more footage* | An edge would pass the clip's other edge, a neighbour would be left with no length, or a slip would run off the source. |
+| *Retime driven by an expression* | The expression uses the clip's own clock. A Retime brought across from Layers keeps its original clock and supports cuts. |
+| *Nothing to edit* | There is no clip under the razor, no gap at that time, or no edit point at that edge. |
+| *Wrong kind of track* | A clip is moved or dropped onto a track of the other kind, or pasted or dropped onto a bus. |
+| *Composition would contain itself* | Placing, pasting or replacing would put a composition inside itself. |
+| *Picture or sound missing from the source* | The footage given to **Replace** or added as a take has no picture, or no sound, for a clip that plays it. |
+| *No sound to detach* | **Detach audio** found no picture clip with sound in its footage. |
+| *Selection changed* | A clip the edit was given is no longer there. |
 
 Gathering clips into a composition, moving them in or out of one and **Decompose in place**
 have refusals of their own.
@@ -1188,7 +1187,7 @@ have refusals of their own.
 | *This composition has other uses. Choose Make independent on this clip first.* | The composition the clips move into or out of is used elsewhere. |
 | *The selection must fit inside the shot and the shot must play forwards at a constant speed.* | The selection runs past the shot's ends, or the shot has a ramp, a freeze or a reverse. |
 | *The composition or its placement changes the picture or sound. Move clips through a plain placement.* | The composition clip has a blend mode, a gain, an opacity below full or a fade over the clips, its track alters the picture, or a layer in either composition is on solo. |
-| *Can't unpack this composition without changing the result. Check effects, timing and layer links.* | **Decompose in place** cannot carry something on the composition clip across. |
+| *Decompose would change the result* | **Decompose in place** cannot carry something on the composition clip across, such as an effect, its timing or a layer link. |
 
 ## The Vegas shortcuts
 

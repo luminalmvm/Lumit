@@ -3,6 +3,8 @@
 // and in the Timeline's fold-out, so a property answers the same way wherever it
 // is shown and wherever on the row it is pressed.
 
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'preset_actions.dart';
@@ -10,6 +12,7 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/layer/reactions/retimed.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
@@ -20,6 +23,8 @@ import '../widgets/colour_picker.dart'
     show ColourClipboard, PickedColour, numbersOnly;
 import '../widgets/controls.dart';
 import 'drive_chain.dart';
+import 'reaction_marks.dart' show startRetimeReaction;
+import 'reaction_window.dart';
 import 'effect_param_row_frb.dart' show newExpressionLanguage;
 import 'expression_editor.dart' show expressionTakenOff;
 import 'graph_channels.dart' show GraphChannel, currentGraphChannels;
@@ -122,11 +127,12 @@ class ParamMenu {
 /// and port it is, whether it takes a colour, and the number it shows with
 /// its range, so a drive starts from the value that was there.
 ///
-/// A transform row has no socket, so it leaves [instance] null and gives
-/// [wiggle], which writes the wobble as an expression instead.
+/// A transform row has no socket, so it leaves [instance] null, gives
+/// [wiggle], and in [moves] the rows of a Transform effect that stand for it.
 class DriveRow {
   final LayerReference layer;
   final UuidValue? instance;
+  final UuidValue? subject;
   final String port;
   final bool colour;
   /// The number the row shows, read when the menu opens rather than at
@@ -135,16 +141,19 @@ class DriveRow {
   final double low;
   final double high;
   final VoidCallback? wiggle;
+  final List<(String, List<String>)> moves;
 
   const DriveRow({
     required this.layer,
     this.instance,
+    this.subject,
     this.port = '',
     this.colour = false,
     this.current = _nought,
     this.low = 0,
     this.high = 100,
     this.wiggle,
+    this.moves = const [],
   });
 }
 
@@ -206,6 +215,7 @@ ParamMenu scalarRowMenu(
   void Function(BuildContext, Offset, List<Widget> Function(VoidCallback))? host,
   ControlRow? control,
   LayerReference? layer,
+  DriveRow? drive,
   double scale = 1,
 }) {
   final scalars = keys.scalars;
@@ -222,6 +232,7 @@ ParamMenu scalarRowMenu(
   return ParamMenu(
     host: host,
     control: control,
+    drive: drive,
     onCurves: true,
     keys: held ? null : keys,
     reset: defaults == null
@@ -413,7 +424,10 @@ List<Widget> _driveRows(
 
   if (drive.instance == null) {
     final wiggle = drive.wiggle;
-    if (wiggle == null) return const [];
+    if (wiggle == null && drive.moves.isEmpty) return const [];
+    Widget moving(List<String> params, String label, VoidCallback close) =>
+        reactionRow(context, drive.layer, label, close,
+            effect: drive.subject, params: params, changed: changed);
     return [
       SubmenuRow(
         key: const ValueKey<String>('param-menu-drive'),
@@ -424,10 +438,18 @@ List<Widget> _driveRows(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _row('param-menu-drive-wiggle', engineLabel('Wiggle'), () {
-                dismiss();
-                wiggle();
-              }),
+              if (wiggle != null)
+                _row('param-menu-drive-wiggle', engineLabel('Wiggle'), () {
+                  dismiss();
+                  wiggle();
+                }),
+              for (final (axis, params) in drive.moves)
+                moving(
+                    params,
+                    axis.isEmpty
+                        ? l10n.reactionMenu
+                        : l10n.reactionMenuAxis(axis),
+                    dismiss),
             ],
           ),
         ),
@@ -469,17 +491,7 @@ List<Widget> _driveRows(
     }
   }
 
-  final sources = [
-    for (final e in ui.model.heldLayers)
-      if (const {
-        BridgeLayerKind.footage,
-        BridgeLayerKind.audio,
-        BridgeLayerKind.sequence,
-        BridgeLayerKind.precomp,
-        BridgeLayerKind.bus,
-      }.contains(e.info.kind))
-        (e.info.name, e.layer.internallayerId),
-  ];
+  final sources = soundLayers(ui);
   Widget listening(String key, String label, DriveKind kind, VoidCallback close) =>
       SubmenuRow(
         key: ValueKey<String>('param-menu-drive-$key'),
@@ -526,6 +538,9 @@ List<Widget> _driveRows(
               listening('beat', engineLabel('Beat trigger'),
                   DriveKind.beatTrigger, dismiss),
             ],
+            if (drive.instance case final instance?)
+              reactionRow(context, drive.layer, l10n.reactionMenu, dismiss,
+                  effect: instance, params: [drive.port], changed: changed),
             if (drive.colour)
               _row('param-menu-drive-cycle', engineLabel('Colour cycle'), () {
                 dismiss();
@@ -553,6 +568,46 @@ List<Widget> _driveRows(
       child: MenuLabel(l10n.paramMenuDriveWith),
     ),
   ];
+}
+
+Widget reactionRow(BuildContext context, LayerReference layer, String label,
+    VoidCallback close,
+    {required UuidValue? effect,
+    required List<String> params,
+    required VoidCallback changed}) {
+  final ui = Provider.of<LumitUiState>(context, listen: false);
+  final frame = ui.playheadFrame.value;
+  final now = reactionAt(layer, effect, params.first, frame);
+  final key = 'param-menu-react-${params.join('-')}';
+  if (now != null) {
+    return _row('$key-edit', l10n.reactionEdit, () {
+      close();
+      showReactionWindow(context,
+          layer: layer, effect: now.effect, param: params.first);
+    });
+  }
+  return _row(key, '$label…', () {
+    close();
+    final hearing = likelySound(ui, layer, frame);
+    if (effect == retimeSubject()) {
+      unawaited(startRetimeReaction(context, layer, 'pulse', hearing));
+      return;
+    }
+    final moved = stageReaction(
+        layer: layer,
+        effect: effect,
+        params: params,
+        reaction: 'pulse',
+        hearing: hearing,
+        frame: frame);
+    if (moved == null) {
+      sayDriveRefused(context);
+      return;
+    }
+    changed();
+    showReactionWindow(context,
+        layer: layer, effect: moved, param: params.first);
+  });
 }
 
 /// Paste link: the copied row, written as this row's expression and opened

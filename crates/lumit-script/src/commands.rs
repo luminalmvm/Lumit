@@ -8,7 +8,8 @@ mod items;
 mod keys;
 mod layers;
 mod models;
-mod project;
+pub(crate) mod project;
+mod react;
 pub(crate) mod read;
 mod sample;
 mod templates;
@@ -220,6 +221,7 @@ pub(crate) fn run(
         "model.info" => models::model_info(host, parse(args)?),
         "model.set" => models::model_set(host, parse(args)?),
         "layer.drive" => drive::drive(host, parse(args)?),
+        "layer.react" => react::react(host, parse(args)?),
         "grade.get" => grade::get(host, parse(args)?),
         "grade.set" => grade::set(host, parse(args)?),
         "grade.groups" => grade::group_list(host, parse(args)?),

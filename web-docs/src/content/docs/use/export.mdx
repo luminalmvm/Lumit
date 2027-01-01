@@ -223,7 +223,8 @@ The Composition section names any 3D model in the composition that cannot be rea
 
 ## Presets
 
-A **preset** fills in every section at once.
+A **preset** fills in every section at once. **Preset** reads **Custom** while the settings differ
+from it, and picking the preset again puts them back.
 
 The page opens on what you last exported or added to the queue with, in any project. That is
 the preset, or **Custom** with the same settings if you had changed any. A preset is worked
@@ -291,13 +292,33 @@ stored as.
 
 | Container | Codecs | Sound |
 | --- | --- | --- |
-| **MP4** | H.264, HEVC | AAC |
+| **MP4** | H.264, HEVC, AV1 | AAC |
 | **MOV** | H.264, HEVC, every ProRes, every HAP, Animation | AAC or PCM |
-| **MKV** | H.264, HEVC, every ProRes, VP9 | AAC, PCM or Opus |
-| **WebM** | VP9 | Opus |
+| **MKV** | H.264, HEVC, AV1, every ProRes, VP9 | AAC, PCM or Opus |
+| **WebM** | AV1, VP9 | Opus |
 | **Animated image** | GIF, WebP, WebP lossless | None |
 | **Image sequence** | PNG, TIFF, OpenEXR | None |
 | **Sound only** | WAV, M4A | Its own |
+
+**Add codecs…**, at the foot of the codec list, opens [**Settings ▸ Export ▸
+Codecs**](/use/settings/#codecs), which has ten more:
+
+| Codec | Containers |
+| --- | --- |
+| **CineForm** | MOV, MKV |
+| **DNxHR** | MOV, MKV |
+| **FFV1** | MOV, MKV |
+| **FLAC** | Sound only |
+| **JPEG 2000** | MOV, MKV |
+| **MagicYUV** | MOV, MKV |
+| **Motion JPEG** | MOV, MKV |
+| **MP3** | Sound only |
+| **MPEG-2** | MP4, MOV, MKV |
+| **Ut Video** | MOV, MKV |
+
+One that has been added comes after the others its container holds. A project, a preset or a
+queued export that uses one works whether it has been added or not, and the list has it while it
+is in use.
 
 The codec list starts with the codecs the container holds. The rest are greyed under a line,
 beside the containers that hold them, and cannot be picked. A mark is on each codec that keeps
@@ -322,12 +343,19 @@ limit*, *Needs alpha*, *Audio off*, *No picture*, *No sound* or *No metadata*.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **H.264** | Yes | Yes | No | 8 bit | Yes | Stated in the file | Yes |
 | **HEVC** | Yes | Yes | No | 8 bit | Yes | Stated in the file | Yes |
+| **AV1** | Yes | Yes | No | 8 or 10 bit | Yes | Stated in the file | Yes |
 | **ProRes 422 Proxy, LT, 422, HQ** | Yes | Yes | No | 8 or 16 bit | No | Stated in the file | Yes |
 | **ProRes 4444, 4444 XQ** | Yes | Yes | Yes | 8 or 16 bit | No | Stated in the file | Yes |
 | **Animation** | Yes | Yes | Yes | 8 bit | No | Stated in the file | Yes |
 | **HAP, HAP Q** | Yes | Yes | No | 8 bit | No | Stated in the file | Yes |
 | **HAP Alpha** | Yes | Yes | Yes | 8 bit | No | Stated in the file | Yes |
 | **VP9** | Yes | Yes | Yes | 8 bit | Yes | Stated in the file | Yes |
+| **CineForm, FFV1, JPEG 2000** | Yes | Yes | Yes | 8 or 16 bit | No | Stated in the file | Yes |
+| **DNxHR LB, SQ, HQ** | Yes | Yes | No | 8 bit | No | Stated in the file | Yes |
+| **DNxHR HQX, 444** | Yes | Yes | No | 8 or 16 bit | No | Stated in the file | Yes |
+| **MagicYUV, Ut Video** | Yes | Yes | Yes | 8 bit | No | Stated in the file | Yes |
+| **Motion JPEG** | Yes | Yes | No | 8 bit | No | Stated in the file | Yes |
+| **MPEG-2** | Yes | Yes | No | 8 bit | Yes | Stated in the file | Yes |
 | **GIF** | Yes | No | Yes | 8 bit | No | None stated | No |
 | **WebP, WebP lossless** | Yes | No | Yes | 8 bit | No | None stated | No |
 | **PNG** | Yes | No | Yes | 8 or 16 bit | No | None stated | No |
@@ -335,17 +363,24 @@ limit*, *Needs alpha*, *Audio off*, *No picture*, *No sound* or *No metadata*.
 | **OpenEXR** | Yes | No | Yes | 16 or 32 bit float | No | None stated | No |
 | **M4A** | No | Yes | No | 16 bit | Yes | None | Yes |
 | **WAV** | No | Yes | No | 16 bit, 24 bit or 32 bit float | No | None | Yes |
+| **FLAC** | No | Yes | No | 16 or 24 bit | No | None | Yes |
+| **MP3** | No | Yes | No | 16 bit | Yes | None | Yes |
 
 HEVC is tagged `hvc1`, so Apple's players open it.
 
 ProRes files carry a ten-bit picture even when 4444 reads as twelve-bit. At **16 bit**
 they are filled from the sixteen-bit picture.
 
-Animation is lossless.
+Animation, FFV1, JPEG 2000, MagicYUV and Ut Video are lossless.
 
-The sound starts as AAC with H.264 and HEVC, as uncompressed PCM at 16 or 24 bit with ProRes,
-HAP and Animation, and as Opus at 48 kHz with VP9. **Codec** under **Audio** changes it in a MOV
-or an MKV.
+DNxHR has a **Quality** in **Picture**: **LB**, **SQ**, **HQ**, **HQX** or **444**, from the
+smallest file to the largest. HQX and 444 are 10 bit. It is written at 256×120 or larger.
+
+CineForm is 12 bit. MPEG-2 is written at no more than 60 frames a second.
+
+The sound starts as AAC with H.264, HEVC and MPEG-2, as uncompressed PCM at 16 or 24 bit with
+every other codec a MOV holds and FFV1, and as Opus at 48 kHz with VP9 and AV1. AV1 in an MP4 has AAC. **Codec** under
+**Audio** changes it in a MOV or an MKV.
 
 HAP is made for media servers and video walls. **HAP** has the smallest files, **HAP Q** has
 better colour at about twice the size, and **HAP Alpha** keeps transparency. Choosing **HAP
@@ -380,9 +415,10 @@ An OpenEXR sequence is written scene-linear, with no colour transform and nothin
 A video other than HAP, a GIF or a WebP is written at an even width and height, one pixel
 smaller where a side is odd.
 
-H.264 and HEVC are encoded by the graphics card where it has an encoder: NVENC, AMD AMF,
-Intel Quick Sync, or VAAPI on Linux. Otherwise, and for every other format, the file is
-encoded in software. On macOS every export is encoded in software.
+H.264, HEVC and AV1 are encoded by the graphics card where it has an encoder for them: NVENC,
+AMD AMF, Intel Quick Sync, or VAAPI on Linux. Otherwise, and for every other format, the file is
+encoded in software. On macOS every export is encoded in software. Many cards that encode H.264 and
+HEVC cannot encode AV1.
 
 ## What each row does
 
@@ -454,7 +490,7 @@ timecode, counted from the composition's [**Start timecode**](/use/compositions/
 | **Depth** | The bits in each channel. |
 | **Bit rate** | **Auto** works one out from the size and the rate. **Custom** takes a number up to 400 Mb/s, and at 0 the encoder chooses. **Max size** takes a file size, from 0.5 to 4000 MB. |
 | **Bitrate encoding** | Not shown with **Max size**. **VBR** spends more where the picture is busy, up to **Maximum**. **CBR** holds the bit rate throughout. |
-| **Maximum** | The most a VBR file may spend, up to 800 Mb/s, with a bit rate typed. Left empty, and under **Auto**, it is 1.5 × the bit rate. |
+| **Maximum** | The most a VBR file may spend, up to 800 Mb/s, with a bit rate typed. Left empty, and under **Auto**, it is 1.5 × the bit rate. AV1 encoded in software can go over it. |
 | **Resize** | A size in pixels, from 16 to 16384 each way. The picture is centred in it. |
 | **Lock aspect** | Changes the other side with the one typed. |
 | **Shape** | Shown when the size is another shape than the composition. *Fit* keeps the whole picture, with bars where it doesn't reach. *Fill* covers the whole size and cuts off what falls outside. |
@@ -471,7 +507,7 @@ rate. If it still does not fit after three more tries, the export stops. The web
 <Shot file="export-picture-section.webp" caption="Picture open, on an HEVC export with the bit rate on Auto."/>
 
 With *RGB + alpha*, the file says whether its alpha is *Straight* or *Premultiplied*, and importing
-it reads that back. ProRes 4444, ProRes 4444 XQ, Animation, HAP Alpha and VP9 files do, and so does
+it reads that back. Every video codec that keeps transparency does, and so does
 each frame of a PNG, TIFF or OpenEXR sequence, so frames can be renamed or moved. Footage already in
 a project keeps its [**Interpret footage**](/use/importing/#interpretation) settings. PNG is meant to
 hold straight alpha, so other programs may read a *Premultiplied* one wrongly.
@@ -479,9 +515,9 @@ hold straight alpha, so other programs may read a *Premultiplied* one wrongly.
 ### Audio
 
 **Sound** is *Auto*, which writes the composition's sound, or *Off*. Beside it on the row
-are the sample rate (44.1, 48 or 96 kHz, or those of them the format takes), the sample width (16 bit, 24 bit for PCM or
+are the sample rate (44.1, 48 or 96 kHz, or those of them the format takes), the sample width (16 bit, 24 bit for PCM and FLAC or
 **32 bit float** for WAV alone), **Stereo** or **Mono** (folded down), and the bit rate
-of AAC or Opus sound (128, 192, 256 or 320 kb/s). They start at 48 kHz, 16 bit, stereo and
+of AAC, Opus or MP3 sound (128, 192, 256 or 320 kb/s). They start at 48 kHz, 16 bit, stereo and
 320 kb/s. **Codec**, on a MOV or an MKV, is how the sound is stored: **AAC**, **PCM** or, in an
 MKV, **Opus**.
 
@@ -504,9 +540,9 @@ off. A field with no name or no value is not written.
 ## Sound only
 
 **Sound only** on the **Format** row writes sound and no picture: the composition's finished
-mix as an M4A or a WAV. The Audio section sets the sample rate (44.1, 48 or 96 kHz), the
-width (16 bit, 24 bit or **32 bit float** for WAV) and the layout (stereo, or folded down
-to mono). An AAC bit rate is 128, 192, 256 or 320 kb/s. A composition with no sound in it
+mix as an M4A or a WAV, or as a FLAC or an MP3 once [added](/use/settings/#codecs). The Audio section sets the sample rate (44.1, 48 or 96 kHz), the
+width (16 bit, 24 bit for WAV and FLAC or **32 bit float** for WAV) and the layout (stereo, or folded down
+to mono). An AAC or MP3 bit rate is 128, 192, 256 or 320 kb/s. A composition with no sound in it
 is written as silence, for the length of the span.
 
 ## Loudness and stems
@@ -592,6 +628,12 @@ needed. Frames whose footage has changed since are drawn again.
 
 **Remove** on the row removes its frames. Changing its settings does too. The frames wait in a
 hidden folder beside the file, and an earlier export of the same name stays until the new one is done.
+
+An export of several files goes on when one of them cannot be written, and saves the rest under
+their own names. That goes for caption files and stems too. Its row names each failed file with
+the reason, and **Show in folder** opens the rest. On a full drive, the file that failed is
+removed to make room for the others. Where that would not leave room for any of them, the export
+stops and keeps its frames as above.
 
 A cancelled export removes what it wrote, and so does a failed one that has no frames to
 keep: its file, the frames of a sequence, its caption files and its **Also write** files. An earlier export it was to replace stays as it was, with
@@ -733,13 +775,13 @@ the export.
 
 ## In the browser
 
-The browser version of Lumit offers the formats the browser has an encoder for. **AV1**,
-in a WebM, is offered there and nowhere else. There is no MKV, and each codec has one container. There is no
+The browser version of Lumit offers the formats the browser has an encoder for. There is no MKV,
+and each codec has one container, a WebM for **AV1**. AV1 is 8 bit there. There is no
 **Browse…**: the browser asks where to save as the export starts. A file written there
 carries no metadata and no captions inside it, and is offered sRGB / Rec. 709 only.
 
 :::note[Not built yet]
-DNxHR, and an export priority control. The **Managed by** row reads back the configuration
+An export priority control. The **Managed by** row reads back the configuration
 the project names, or *No OCIO configuration*, and cannot be set from here.
 :::
 

@@ -1322,7 +1322,13 @@ pub fn run_ops(
                 Some(before) if !resolved.def.points_need_picture(params) => before,
                 _ => (w, h),
             };
+            let on_particles = schema.match_name == "particulate";
             let fitted = |l: &LayerInput, size: Option<[f32; 2]>| {
+                let (lw, lh) = match l {
+                    LayerInput::ThisLayer => (lw, lh),
+                    _ if on_particles => stamps,
+                    _ => (lw, lh),
+                };
                 let part = match l {
                     LayerInput::Part(_, part) => Some(part.fitted(lw, lh)),
                     _ => None,
@@ -1374,12 +1380,19 @@ pub fn run_ops(
                 .and_then(|k| layer_pictures.get_mut(k))
                 .filter(|slot| slot.is_none())
             {
-                let picture = LayerInput::Texture(own.clone().unwrap_or_else(|| tex.clone()));
+                let picture = own.clone().unwrap_or_else(|| tex.clone());
                 let name = match own {
                     Some(_) => own_name,
                     None => input_name(i, [stamps.into(), [w, h], moved]),
                 };
-                *slot = fitted(&picture, None).map(|p| LayerPicture { name, ..p });
+                *slot = Some(LayerPicture {
+                    tex: lumit_gpu::fx::fit_centred(ctx, picture, lw, lh),
+                    part: None,
+                    size: None,
+                    depth: false,
+                    scene: None,
+                    name,
+                });
             }
             let flows = matches!(gpu.aux(), AuxKind::FlowField | AuxKind::FlowFields);
             let grown = |list: &[(i32, Tex)]| -> Vec<(i32, Tex)> {

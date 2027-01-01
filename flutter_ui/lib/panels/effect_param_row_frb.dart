@@ -18,6 +18,7 @@ import 'animation_lanes.dart';
 // Getting this wrong is what stopped effect parameters being draggable at all:
 // the first preview tick killed the handles and the rest of the gesture threw.
 
+import '../state/camera_rows.dart';
 import '../state/preview_throttle.dart';
 import '../shell/model_settings_dialog.dart' show modelLightNames;
 import 'dart:math' as math;
@@ -40,7 +41,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/effect_colour_pairs.dart';
 import 'package:lumit_flutter/src/rust/api/colour_expression.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart'
-    show BridgeInputRef, BridgeNodeRef, BridgeOutputRef_Driver, BridgePortType;
+    show BridgeInputRef, BridgeNodeRef, BridgeOutputRef_Driver;
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard, rootBundle;
@@ -50,7 +51,8 @@ import '../icons/lumit_icon.dart';
 import '../icons/lumit_icons.dart';
 import '../state/dock.dart' show Panel;
 import '../state/staged_edit.dart';
-import 'drive_chain.dart' show driveRange, graphNodeWithId, wiredInto;
+import 'drive_chain.dart'
+    show driveRange, graphNodeWithId, reactionAt, wiredInto;
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../state/comp_model.dart';
@@ -76,9 +78,11 @@ import 'gradient_stops_popover.dart';
 import 'layer_fold_frb.dart' show stillColour;
 import 'fx_section.dart';
 import 'graph_editor_frb.dart';
-import 'graph_panel.dart' show portColour;
+import 'graph_panel.dart' show DrivenParam, portInk;
 import 'keyframe_controls_frb.dart';
 import 'layer_fold_frb.dart' show effectPath;
+import 'reaction_marks.dart' show ReactionMark;
+import 'reaction_window.dart';
 import 'param_row_menu.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'property_link.dart';
@@ -318,7 +322,7 @@ class EffectParamRowFrb extends StatelessWidget {
   /// is the documented empty-stream answer rather than anything the picture
   /// contains. It is a fact about the *wiring*, not a value — the panel never
   /// asks for a driven number, which is what keeps this off the rebuild path.
-  final ({String driver, BridgePortType type, bool noStream})? driven;
+  final DrivenParam? driven;
 
   /// Whether a closed range draws its track beside the number. The Timeline's
   /// fold-out passes false: its value column is one well wide, and the track
@@ -393,7 +397,7 @@ class EffectParamRowFrb extends StatelessWidget {
       valueListenable: playhead,
       builder: (context, frame, _) => _build(context, frame),
     );
-    if(!twoColumn || valueColumn!=null || !enabled || driven!=null) return child;
+    if(!twoColumn || valueColumn!=null || !enabled || _held!=null) return child;
     final axes=_animatableScalarsOf(value);
     if(axes==null || axes.isEmpty)return child;
     final path=rowPath ?? ParamRowPath.of(context) ?? '${effectPath('$ownerLayerId','$effectId')}/${param.id}';
@@ -402,8 +406,10 @@ class EffectParamRowFrb extends StatelessWidget {
       colour:value is BridgeEffectValue_Colour);
   }
 
+  DrivenParam? get _held => driven?.adds ?? false ? null : driven;
+
   bool get _still {
-    if (driven != null) return false;
+    if (_held != null) return false;
     // A Curve's plot draws the shape its keyed Ease out / Ease in make of it
     // at the playhead (Stagger's), so it moves while the curve itself is still.
     if (param.kind is BridgeParamKind_Curve &&
@@ -442,7 +448,7 @@ class EffectParamRowFrb extends StatelessWidget {
     // has none either**: the wire decides its value, so there is no key
     // to add and no neighbour to step to, and the mark takes the column.
     final fixed = twoColumn && valueColumn == null;
-    final keyframes = driven != null
+    final keyframes = _held != null
         ? _drivenMark(t, id, alone: fixed)
         : scalars == null
             ? null
@@ -467,7 +473,7 @@ class EffectParamRowFrb extends StatelessWidget {
     // tooltip an [IgnorePointer] would swallow.
     final keyframeSlot = keyframes == null
         ? null
-        : (driven != null ? keyframes : _greyed(keyframes));
+        : (_held != null ? keyframes : _greyed(keyframes));
 
     // The name is the row's handle for the graph editor, so it is built once
     // and drawn by whichever layout the row takes. A greyed row's name is
@@ -489,18 +495,28 @@ class EffectParamRowFrb extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
       );
       final why = disabledReason;
-      return !enabled && driven == null && why != null
+      return !enabled && _held == null && why != null
           ? LumitTooltip(message: why, child: text)
           : text;
     }
     Widget name(double lit) => GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onLabelTap,
-          child: nameGroup == null && controlRow == null && valueColumn == null
+          child: nameGroup == null &&
+                  controlRow == null &&
+                  valueColumn == null &&
+                  !(driven?.reacts ?? false)
               ? labelText(lit)
               : Row(mainAxisSize: MainAxisSize.min, children: [
                   propertyLabel(t, nameGroup, labelText(lit)),
                   ControlMark(controlRow),
+                  if ((driven?.reacts ?? false) && currentLayer != null)
+                    ReactionMark(
+                      key: ValueKey<String>('fx-reacts-$effectId-${param.id}'),
+                      layer: currentLayer!,
+                      effect: effectId,
+                      params: [param.id],
+                    ),
                 ]),
         );
     final label = onLabelTap == null
@@ -517,7 +533,7 @@ class EffectParamRowFrb extends StatelessWidget {
     final greyed = _greyed(_withReset(context, t, id, _withRiders(t, id,
         noRider ? drawn : withUnitRider(t, param.unit, drawn))));
     final control =
-        driven == null ? greyed : Opacity(opacity: 0.5, child: greyed);
+        _held == null ? greyed : Opacity(opacity: 0.5, child: greyed);
 
     // **An Action is a button, and a button says its own name**. Drawn
     // in the value column with the name column left empty, rather than as a
@@ -549,13 +565,13 @@ class EffectParamRowFrb extends StatelessWidget {
           keyframeControls: keyframeSlot,
           control: control,
           grows: riders.isNotEmpty,
-          rowEnd: driven == null ? null : _drivenWord(t, id),
+          rowEnd: _held == null ? null : _drivenWord(t, id),
           trailing: _linkMark(scalars),
           compactControl: param.kind is BridgeParamKind_Bool ? 40 : null,
           controlNeeds: _needs(t),
           // The keyframe strip's lane: the same channels and write the
           // stopwatch has, so a key moved there is committed as one added here.
-          lane: scalars == null || driven != null
+          lane: scalars == null || _held != null
               ? null
               : FxKeyLane(
                   rowKey: '$id-${param.id}',
@@ -612,7 +628,7 @@ class EffectParamRowFrb extends StatelessWidget {
   /// so you can read what Focus distance *would* be.
   /// **A driven row is off for the same reason**: the wire decides the
   /// value, so the field draws what the row holds and answers nothing.
-  bool get _off => !enabled || driven != null;
+  bool get _off => !enabled || _held != null;
 
   Widget _greyed(Widget child) {
     if (!_off) return child;
@@ -636,11 +652,11 @@ class EffectParamRowFrb extends StatelessWidget {
   /// [alone] is the panel's fixed columns, where the column holds the ring and
   /// the word stands at the far end of the row ([_drivenWord]).
   Widget _drivenMark(LumitTheme t, UuidValue id, {bool alone = false}) {
-    final it = driven!;
+    final it = _held!;
     // The wire is honest about its type until it is dry: a source with no
     // stream behind it draws in the warning family, because what this row is
     // following is a no-op and not a measurement.
-    final colour = it.noStream ? t.warning : portColour(t, it.type);
+    final colour = _drivenInk(t);
     return LumitTooltip(
       message: l10n.tipDrivenBy(it.driver),
       // Bounded to the column it stands in, so the word shortens rather than
@@ -674,18 +690,8 @@ class EffectParamRowFrb extends StatelessWidget {
   /// by anything, it is following a documented no-op, so the row says which of
   /// the two it is.
   Widget _drivenWord(LumitTheme t, UuidValue id) {
-    final it = driven!;
-    final word = Text(
-      it.noStream ? l10n.graphNoStream : l10n.graphDriven,
-      key: it.noStream
-          ? ValueKey<String>('fx-no-stream-$id-${param.id}')
-          : null,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: t.kicker.copyWith(
-          letterSpacing: 0.54,
-          color: it.noStream ? t.warning : portColour(t, it.type)),
-    );
+    final it = _held!;
+    final ink = _drivenInk(t);
     return Builder(
       builder: (context) => HoverMark(
         cursor: SystemMouseCursors.click,
@@ -695,16 +701,35 @@ class EffectParamRowFrb extends StatelessWidget {
           onTap: () => _showDriver(context),
           child: Padding(
             padding: const EdgeInsetsDirectional.only(start: 6),
-            child: Opacity(opacity: 0.8 + 0.2 * lit, child: word),
+            child: Text(
+              it.noStream ? l10n.graphNoStream : l10n.graphDriven,
+              key: it.noStream
+                  ? ValueKey<String>('fx-no-stream-$id-${param.id}')
+                  : null,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: t.kicker.copyWith(
+                  letterSpacing: 0.54,
+                  color: Color.lerp(ink, t.textPrimary, lit)),
+            ),
           ),
         ),
       ),
     );
   }
 
+  Color _drivenInk(LumitTheme t) =>
+      t.readable(_held!.noStream ? t.warning : portInk(t, _held!.type));
+
   void _showDriver(BuildContext context) {
     final layer = currentLayer;
     if (layer == null) return;
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    if (reactionAt(layer, effectId, param.id, ui.playheadFrame.value) != null) {
+      showReactionWindow(context,
+          layer: layer, effect: effectId, param: param.id);
+      return;
+    }
     try {
       final graph = layer.getGraph();
       final node = graphNodeWithId(graph, effectId);
@@ -859,7 +884,7 @@ class EffectParamRowFrb extends StatelessWidget {
       BridgeEffectValue_Float(field0: final BridgeScalar_Expression e) => e,
       _ => null,
     };
-    final numeric = scalars != null && expression == null && driven == null;
+    final numeric = scalars != null && expression == null && _held == null;
     final float = param.kind is! BridgeParamKind_Colour;
     final colourExpression = numeric &&
         !float &&
@@ -888,7 +913,7 @@ class EffectParamRowFrb extends StatelessWidget {
           : (link) => _linkRef(link, ui.model.byId(ownerLayerId)),
       linkFrom: _link(scalars),
       keys: numeric ? keys : null,
-      reset: driven != null || fallback == null
+      reset: _held != null || fallback == null
           ? null
           : onReset ?? () => _resetTo(context, fallback),
       canReset: onReset != null ||
@@ -1010,7 +1035,7 @@ class EffectParamRowFrb extends StatelessWidget {
                 colour: !float,
                 current: () => _seed
                     ? (low + high) / 2
-                    : float && driven == null
+                    : float && _held == null
                         ? read(scalars.first)
                         : 0,
                 low: low,
@@ -1193,7 +1218,7 @@ class EffectParamRowFrb extends StatelessWidget {
     if (_seed) return null;
     if (scalars == null ||
         scalars.length != 1 ||
-        driven != null ||
+        _held != null ||
         scalars.first is BridgeScalar_Expression ||
         param.kind is BridgeParamKind_Colour ||
         currentLayer == null) {
@@ -1348,8 +1373,7 @@ class EffectParamRowFrb extends StatelessWidget {
 
     // Driven: the field shows what the wire carries at this frame (the
     // engine samples it in the row's place), not what the row holds.
-    if (driven case (noStream: false, driver: _, type: _)
-        when currentLayer != null) {
+    if (_held?.noStream == false && currentLayer != null) {
       BridgeScalar carried(BridgeScalar held) =>
           BridgeScalar.static_(sampleScalarWithContext(
               scalar: held,
@@ -3621,14 +3645,15 @@ void pressEffectAction(BuildContext context, LayerReference layer,
   try {
     fireEffectAction(
         layer: layer, effect: effect, param: param, frame: frame);
-  } catch (_) {
+  } catch (error) {
     final said = switch (param) {
       'pin' || 'transform_keys' => l10n.actionNeedsPinLayer,
       'analyse' || 'propagate' || 'bake' || 'learn' => l10n.actionNotStarted,
       _ => null,
     };
     if (said != null) {
-      Provider.of<LumitState>(context, listen: false).postNotice(said);
+      Provider.of<LumitState>(context, listen: false)
+          .postNotice(said, cause: error);
     }
   }
 }
@@ -4049,6 +4074,35 @@ Map<String, String> disabledReasons(
     out[rule.param] = why(rule.cond);
   }
   return out;
+}
+
+typedef SwitchedOffRows = ({
+  Map<String, BridgeEffectValue> values,
+  Set<String> off,
+  Map<String, String> why,
+});
+
+final _switchedOff = Expando<(Object, CameraValues, SwitchedOffRows)>();
+
+SwitchedOffRows switchedOffRows(
+    BridgeEffectInstanceInfo info, CameraValues camera) {
+  if (_switchedOff[info] case (final words, final held, final rows)
+      when identical(words, l10n) && identical(held, camera)) {
+    return rows;
+  }
+  final taken = cameraTaken(info, camera);
+  final values = {for (final v in info.values) v.id: v.value, ...taken};
+  final rows = (
+    values: values,
+    off: {
+      ...disabledParams(info.name, values),
+      ...info.disabledRows,
+      ...taken.keys,
+    },
+    why: disabledReasons(info.name, values),
+  );
+  _switchedOff[info] = (l10n, camera, rows);
+  return rows;
 }
 
 String? optionNoteOf(String effect, String param, int option) =>
@@ -4479,7 +4533,7 @@ class EffectStackEditor {
       return;
     }
     if (!preview || groupStack != null && !gradeList) return;
-    if (drivers) {
+    if (drivers && layer.graphClip == null) {
       _throttle.request(() => comp.renderFrameWithDriverPreview(
             occurrence: occurrence,
             frame: frame,
@@ -4501,9 +4555,13 @@ class EffectStackEditor {
 return;}
     _tick.tick(
         ProjectReference(internalid: layer.internalprojectId),
-        () => layer.setEffects(
-            effects: stackWith(layer), lightNames: modelLightNames()));
+        () => _commit(layer, stackWith(layer)));
   }
+
+  void _commit(LayerReference layer, List<BridgeEffectInstance> stack) =>
+      drivers && layer.graphClip != null
+          ? layer.setGraph(drivers: stack, wiring: layer.getGraph().wiring)
+          : layer.setEffects(effects: stack, lightNames: modelLightNames());
 
   /// A release, or a typed value: the whole stack as one op.
   ///
@@ -4545,7 +4603,7 @@ return;}
         layer.adoptTransformCrop(clip: clip, crop: _newCrop(layer, clip));
         committed = true;
       } else if (_stackAt(layer, clip, onCompClock) case final stack?) {
-        layer.setEffects(effects: stack, lightNames: modelLightNames());
+        _commit(layer, stack);
         committed = true;
       }
     } catch (_) {

@@ -44,10 +44,12 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/middle_ellipsis.dart';
 import 'dialog_frame.dart';
+import '../state/export_delivery.dart' show exportIsSound;
 import '../state/export_plan.dart' show exportHalted;
 import '../state/export_session.dart';
 import '../state/external_links.dart';
 import '../state/file_dialogs.dart' show pickFolder;
+import '../state/media_library.dart' show assetName;
 import 'export_dialog_frb.dart'
     show exportNumberWell, exportFormatLabel, exportFormatName;
 import 'export_pick_frb.dart';
@@ -1232,6 +1234,20 @@ class _ExportQueueState extends State<ExportQueueBody> {
                   ],
                 ),
               ),
+            if (item.partly case final part? when !kIsWeb)
+              Padding(
+                padding: EdgeInsetsDirectional.only(
+                    start: exportRowPicture.width + 10, bottom: 10),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: HouseButton(
+                    key: ValueKey<String>('export-queue-part-$id'),
+                    small: true,
+                    onPressed: () => revealInFolder(path: part.finished.last),
+                    child: Text(l10n.projectShowInFolder),
+                  ),
+                ),
+              ),
             if (newest)
               Padding(
                 padding: EdgeInsetsDirectional.only(
@@ -1440,10 +1456,14 @@ class _ExportQueueState extends State<ExportQueueBody> {
 
   void _takeEdit(BridgeExportQueueItem item) {
     final comp = _compOf(item);
+    Object? cause;
     try {
       if (comp != null && comp.updateExportSnapshot(id: item.id)) return;
-    } catch (_) {}
-    context.read<LumitState>().postNotice(l10n.exportRefreshRefused, error: true);
+    } catch (error) {
+      cause = error;
+    }
+    context.read<LumitState>()
+        .postNotice(l10n.exportRefreshRefused, error: true, cause: cause);
   }
 
   void _togglePause(BridgeExportQueueItem item) {
@@ -1459,7 +1479,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
 
   Future<void> _openFile(String path) async {
     if (!await openExportFile(path) && mounted) {
-      context.read<LumitState>().postNotice(l10n.exportOpenFailed,error:true);
+      context.read<LumitState>().postNotice(l10n.couldNotOpen(assetName(path)), error: true);
     }
   }
 
@@ -1518,7 +1538,10 @@ class _ExportQueueState extends State<ExportQueueBody> {
                 here ? () => _openFile(item.path) : null),
           if (done && !kIsWeb)
             row('open', l10n.projectShowInFolder,
-                here ? () => revealInFolder(path: item.path) : null),
+                here ? () => revealInFolder(path: item.path) : null)
+          else if (item.partly case final part? when !kIsWeb)
+            row('open', l10n.projectShowInFolder,
+                () => revealInFolder(path: part.finished.last)),
           if (done && !job && !kIsWeb) ...[
             row('copy', l10n.exportCopyFile,
                 here ? () => unawaited(_copy(item.id)) : null),

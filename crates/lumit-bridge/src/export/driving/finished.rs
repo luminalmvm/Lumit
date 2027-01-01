@@ -28,7 +28,7 @@ pub(crate) fn files(id: u32) -> Vec<String> {
             let last = if numbered { frames.max(1) } else { 1 };
             (1..=last).map(|n| frame_file(path, codec, n)).collect()
         })
-        .filter(|file| file.exists())
+        .filter(|file| lumit_media::exists(file))
         .map(|file| file.to_string_lossy().into_owned())
         .collect()
 }

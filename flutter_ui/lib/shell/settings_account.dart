@@ -408,7 +408,7 @@ class AccountSettings extends StatelessWidget {
           ],
           description: switch (profiles.status) {
             SyncStatus.syncing => l10n.syncStatusSyncing,
-            SyncStatus.failed => l10n.syncStatusFailed,
+            SyncStatus.failed => l10n.libraryStatusFailed,
             SyncStatus.idle => l10n.syncStatusSynced,
             SyncStatus.off => '',
           },

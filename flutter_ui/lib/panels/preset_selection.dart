@@ -88,8 +88,8 @@ extension _PresetManagement on _EffectsPresetsPanelFrbState {
           final folder = name.trim();
           try {
             if (!groups.contains(folder)) makePresetGroup(group: folder);
-          } catch (_) {
-            _app.postNotice(l10n.libraryNotMade(folder), error: true);
+          } catch (error) {
+            _app.postNotice(l10n.libraryNotMade(folder), error: true, cause: error);
             return;
           }
           await _moveItems(ui, items, folder);
@@ -123,13 +123,13 @@ extension _PresetManagement on _EffectsPresetsPanelFrbState {
       try {
         final paths = await movePresetFiles(paths: files, group: folder);
         moved.addAll(Map.fromIterables(files, paths));
-      } catch (_) {
+      } catch (error) {
         if (mounted) {
           _app.postNotice(
               pending.length == 1
                   ? l10n.libraryNotMoved(pending.single.name)
                   : l10n.presetBatchFailed(pending.length),
-              error: true);
+              error: true, cause: error);
         }
         return;
       }

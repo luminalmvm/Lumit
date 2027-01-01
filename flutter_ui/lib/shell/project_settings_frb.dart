@@ -14,9 +14,11 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/colour.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/shell.dart' show largestPicture;
+import 'package:provider/provider.dart';
 
 import '../l10n/engine_labels.dart' show colourProblem;
 import '../l10n/strings.dart';
+import '../state/app_state.dart' show LumitState;
 import '../state/file_dialogs.dart' show pickOcioConfig;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -108,9 +110,12 @@ class _ProjectSettingsWindowState extends State<_ProjectSettingsWindow> {
 
   /// Point the project at a config, or at none. An ordinary op, so it is one
   /// undo step and it travels in the `.lum`.
-  void _setConfig(String? path) {
+  Future<void> _setConfig(String? path) async {
     widget.project.setColourConfig(path: path);
     setState(() => _colour = _readColour());
+    if (path == null) return;
+    await context.read<LumitState>().offerConnections();
+    if (mounted) setState(() => _colour = _readColour());
   }
 
   @override
@@ -275,7 +280,7 @@ class _ProjectSettingsWindowState extends State<_ProjectSettingsWindow> {
                 onPressed: () async {
                   final path = await widget.configPicker();
                   if (path == null || !mounted) return;
-                  _setConfig(path);
+                  await _setConfig(path);
                 },
                 child: Text(l10n.chooseEllipsis),
               ),

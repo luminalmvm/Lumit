@@ -11,6 +11,9 @@ import 'layer/property_edit.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
+// These functions are ignored because they are not marked as `pub`: `shown_time`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`
+
 /// What the wire into `effect`'s row `param` on `layer` carries at `frame`,
 /// or `None` while the row is unwired.
 double? drivenValueAt(
@@ -20,3 +23,32 @@ double? drivenValueAt(
         required int frame}) =>
     BridgeLib.instance.api.crateApiDriveDrivenValueAt(
         layer: layer, effect: effect, param: param, frame: frame);
+
+Future<List<BridgeDriverLevel>> driverLevels(
+        {required LayerReference layer, required int frame}) =>
+    BridgeLib.instance.api
+        .crateApiDriveDriverLevels(layer: layer, frame: frame);
+
+class BridgeDriverLevel {
+  final UuidValue driver;
+  final double fill;
+  final F32Array4? colour;
+
+  const BridgeDriverLevel({
+    required this.driver,
+    required this.fill,
+    this.colour,
+  });
+
+  @override
+  int get hashCode => driver.hashCode ^ fill.hashCode ^ colour.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeDriverLevel &&
+          runtimeType == other.runtimeType &&
+          driver == other.driver &&
+          fill == other.fill &&
+          colour == other.colour;
+}

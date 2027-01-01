@@ -5,7 +5,8 @@ use crate::api::export::session::{BridgeExportFault, BridgeExportStopped};
 use crate::export::frame_file;
 use crate::export::taken::{free_beside, Writes};
 use crate::framecache::disk::free_bytes;
-use lumit_core::{model::Document, ops::Op};
+use lumit_core::{connections::permits, model::Document, ops::Op};
+use lumit_media::exists;
 use lumit_render::export::resume::folder::finish_moving;
 use lumit_render::export::resume::{Left, NO_ROOM};
 use lumit_render::export::{frame_total, Carried};
@@ -104,6 +105,18 @@ pub(super) fn fault(run: &Run) -> Option<BridgeExportFault> {
     })
 }
 
+pub(super) fn landed(run: &Run) -> (Vec<String>, Vec<String>) {
+    let Some(handle) = run.handle.as_ref() else {
+        return Default::default();
+    };
+    let landed = handle.landed();
+    let named = |files: Vec<std::path::PathBuf>| {
+        let files = files.iter().map(|file| file.to_string_lossy());
+        files.map(|file| file.into_owned()).collect()
+    };
+    (named(landed.files), named(landed.failed))
+}
+
 pub(crate) fn carry_on(id: u32, out_path: Option<String>) -> bool {
     let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
     let kept = |item: &&mut Item| item.id == id && item.left.is_some();
@@ -152,7 +165,7 @@ pub(super) fn look_again() {
         waits.filter_map(|item| Before::of(item, false)).collect()
     };
     for before in waits {
-        if !before.tries.folders.iter().any(|folder| folder.exists()) {
+        if !before.tries.folders.iter().any(|folder| exists(folder)) {
             continue;
         }
         let id = before.id;
@@ -167,12 +180,12 @@ pub(super) fn look_again() {
 }
 
 fn away(folder: &Path) -> bool {
-    !folder.parent().is_some_and(Path::exists)
+    !permits(folder) || !folder.parent().is_some_and(Path::exists)
 }
 
 impl Tries {
     pub(super) fn keep_out_of_reach(&mut self) {
-        self.folders.retain(|f| f.exists() || away(f));
+        self.folders.retain(|f| exists(f) || away(f));
     }
 }
 
@@ -195,14 +208,26 @@ impl Before {
 
     pub(super) fn landed(&self, frames: usize) -> Option<(ItemState, u64)> {
         let folder = self.tries.folders.last()?;
+        if !permits(folder) || !permits(Path::new(&self.path)) {
+            return None;
+        }
         let moved = finish_moving(folder, Path::new(&self.path), self.tries.over);
         if let Some(Err(why)) = moved {
             return (!away(folder)).then(|| (ItemState::Failed(why), facts::now()));
         }
-        let last = std::fs::metadata(frame_file(&self.path, &self.spec.codec, frames)).ok()?;
-        let ended = last.modified().ok()?.duration_since(std::time::UNIX_EPOCH);
-        let ended = ended.ok()?.as_secs();
-        let gone = self.interrupted && !folder.exists() && ended >= self.tries.began;
+        let ended = |path: &str, codec: &str| {
+            let last = std::fs::metadata(frame_file(path, codec, frames)).ok()?;
+            let ended = last.modified().ok()?.duration_since(std::time::UNIX_EPOCH);
+            Some(ended.ok()?.as_secs())
+        };
+        let mut ends = vec![ended(&self.path, &self.spec.codec)?];
+        for (path, codec) in crate::export::also::paths(&self.path, &self.spec.also) {
+            ends.push(ended(&path, &codec)?);
+        }
+        let gone = self.interrupted
+            && !folder.exists()
+            && ends.iter().all(|ended| *ended >= self.tries.began);
+        let ended = ends.into_iter().max()?;
         (moved.is_some() || gone).then(|| {
             let done = ItemState::Done {
                 seconds: ended.saturating_sub(self.tries.began) as u32,

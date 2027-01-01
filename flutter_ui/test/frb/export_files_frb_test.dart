@@ -176,6 +176,75 @@ void main() {
       expect(heard, isFalse);
     });
 
+    List<String> codecsListed(WidgetTester tester) => [
+          for (final row in tester.widgetList<BareDropdown<String>>(
+              find.byKey(const ValueKey('export-codec'))))
+            for (final codec in row.options) exportFormatName(codec),
+        ];
+
+    check('a codec added in Settings is listed at once', (tester) async {
+      expect(codecsListed(tester), hasLength(22));
+      ui.workspace.setCodecAdded('dnxhr', true);
+      await shown(tester);
+      expect(codecsListed(tester).where((name) => name == 'DNxHR'), hasLength(1));
+      tester
+          .widget<BareDropdown<String>>(
+              find.byKey(const ValueKey('export-codec')))
+          .foot!
+          .$2(const ['mjpeg']);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('settings-codec-mjpeg')));
+      await tester.pumpAndSettle();
+      expect(ui.workspace.addedCodecs, ['dnxhr', 'mjpeg']);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(codecsListed(tester), contains('Motion JPEG'));
+      ui.workspace.clearAddedCodecs();
+    });
+
+    check('DNxHR has a quality to choose, and stays listed while it is used',
+        (tester) async {
+      exportOpenSections.add(ExportSection.picture);
+      addTearDown(() => exportOpenSections.remove(ExportSection.picture));
+      await rename(tester, 0, 'Titles.mov');
+      ui.workspace.setCodecAdded('dnxhr', true);
+      await shown(tester);
+      tester
+          .widget<BareDropdown<String>>(
+              find.byKey(const ValueKey('export-codec')))
+          .onChanged!('dnxhr_hqx');
+      await shown(tester);
+      expect(names(), ['Titles.mov']);
+      ui.workspace.clearAddedCodecs();
+      await shown(tester);
+      expect(codecsListed(tester).first, 'H.264');
+      expect(codecsListed(tester), contains('DNxHR'));
+
+      await tester.ensureVisible(find.byKey(const ValueKey('export-dnxhr_sq')));
+      await tap(tester, 'export-dnxhr_sq');
+      expect(list().files.single.format, 'dnxhr_sq');
+      expect(list().open.draft!.spec.depth, 8);
+      await tap(tester, 'export-dnxhr_444');
+      expect(list().files.single.format, 'dnxhr_444');
+      tester
+          .widget<BareDropdown<String>>(
+              find.byKey(const ValueKey('export-codec')))
+          .onChanged!('prores_hq');
+      await shown(tester);
+      expect(codecsListed(tester), isNot(contains('DNxHR')));
+    });
+
+    check('a typed ending picks a sound codec once it has been added',
+        (tester) async {
+      await add(tester, 'Sound only');
+      await rename(tester, 1, 'Song.flac');
+      expect(names().last, 'Song.flac.wav');
+      ui.workspace.setCodecAdded('flac', true);
+      await rename(tester, 1, 'Song.flac');
+      expect(names().last, 'Song.flac');
+      ui.workspace.clearAddedCodecs();
+    });
+
     check('files are added, named and taken away', (tester) async {
       expect(names(), ['Titles.mp4']);
 

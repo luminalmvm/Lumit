@@ -144,8 +144,8 @@ extension _PlayerColumn on _VectorWindowState {
       if (png == null) throw StateError('no picture');
       await File(path).writeAsBytes(png);
       widget.app.postNotice(l10n.viewerFrameSaved);
-    } catch (_) {
-      widget.app.postNotice(l10n.viewerFrameNotSaved);
+    } catch (error) {
+      widget.app.postNotice(l10n.viewerFrameNotSaved, cause: error);
     }
   }
 

@@ -9,6 +9,7 @@ struct PhysPick {
     into_step: f32,
     eye: vec3<f32>,
     ahead: f32,
+    pieces: vec4<u32>,
 }
 
 @group(0) @binding(13) var<storage, read> phys_state: array<vec4<u32>>;

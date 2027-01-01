@@ -83,6 +83,14 @@ pub fn path_for(primary: &Path, also: &AlsoWrite) -> PathBuf {
     primary.with_file_name(format!("{stem}{}.{}", also.suffix, also.format.extension()))
 }
 
+pub(super) fn paths<'a>(
+    primary: &'a Path,
+    spec: &'a ExportSpec,
+) -> impl Iterator<Item = PathBuf> + 'a {
+    let beside = spec.also.iter().map(|also| path_for(primary, also));
+    std::iter::once(primary.to_path_buf()).chain(beside)
+}
+
 fn not_in_a_name(c: char) -> bool {
     c.is_control() || "/\\:*?\"<>|".contains(c)
 }
@@ -202,7 +210,7 @@ mod tests {
     }
 
     #[test]
-    fn an_extra_that_cannot_open_leaves_nothing_behind() {
+    fn an_extra_in_the_way_of_a_folder_is_saved_beside_it() {
         let (doc, comp) = solid_doc(32, 16);
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("shot.mp4");
@@ -234,11 +242,12 @@ mod tests {
             lumit_gpu::no_adapter();
             return;
         }
-        assert!(!path.exists(), "the chosen file was removed");
-        assert!(
-            !sequence_frame_path(&dir.path().join("shot.png"), 1).exists(),
-            "no stills were written"
-        );
+        let landed = handle.landed();
+        assert!(error.starts_with("shot_b.mp4: "), "{error}");
+        let still = sequence_frame_path(&dir.path().join("shot.png"), 1);
+        assert_eq!(landed.files, [still, path]);
+        assert_eq!(landed.failed, std::slice::from_ref(&blocked));
+        assert!(dir.path().join("shot_b_1.mp4").is_file());
         assert!(blocked.is_dir(), "the folder in the way is left alone");
     }
 }

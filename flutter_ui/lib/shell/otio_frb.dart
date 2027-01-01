@@ -33,8 +33,10 @@ Future<void> importOtioFrb(BuildContext context, LumitState app) async {
     ui.setSelectedComp(result.composition);
     app.notifyDocumentChanged();
     await _report(context, result.issues);
-  } catch (_) {
-    app.postNotice(l10n.otioImportFailed, error: true);
+    await app.offerConnections();
+  } catch (error) {
+    app.postNotice(l10n.importFailed(path),
+        error: true, cause: error, path: path);
   }
 }
 
@@ -42,8 +44,10 @@ Future<void> exportOtioFrb(
     BuildContext context, LumitState app, CompositionReference comp) async {
   final project = app.project;
   final transfer = OtioTransfer();
+  var file = '';
+  String? to;
   try {
-    final name = comp.getSettings().name;
+    final name = file = comp.getSettings().name;
     final prepared = await app.withBusyCard(
       l10n.otioChecking,
       (progress) =>
@@ -63,6 +67,7 @@ Future<void> exportOtioFrb(
       label: l10n.otioFileType,
     );
     if (path == null || !context.mounted || app.project != project) return;
+    file = to = path;
     final written = await app.withBusyCard(
       l10n.otioExporting,
       (progress) => transfer.writeTimeline(
@@ -71,8 +76,9 @@ Future<void> exportOtioFrb(
       after: const Duration(milliseconds: 150),
     );
     if (written == true && context.mounted) app.postNotice(l10n.otioExported);
-  } catch (_) {
-    app.postNotice(l10n.otioExportFailed, error: true);
+  } catch (error) {
+    app.postNotice(l10n.exportFailed(file),
+        error: true, cause: error, path: to);
   }
 }
 

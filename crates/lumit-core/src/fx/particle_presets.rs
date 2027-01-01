@@ -542,6 +542,14 @@ const PLACES: &[(&str, usize)] = &[
     ("emitter_position_y", 1),
     ("target_x", 0),
     ("target_y", 1),
+    ("from_x", 0),
+    ("from_y", 1),
+    ("to_x", 0),
+    ("to_y", 1),
+    ("anchor_x", 0),
+    ("anchor_y", 1),
+    ("position_x", 0),
+    ("position_y", 1),
 ];
 
 #[must_use]
@@ -608,8 +616,18 @@ pub fn fit(
     size: [f64; 2],
 ) {
     use crate::model::EffectValue;
-    let k = f64::from(comp.1) / MADE_FOR[1];
-    if (k == 1.0 && size == MADE_FOR) || k <= 0.0 || !PRESETS.iter().any(|p| p.2 == text) {
+    let mut whole = false;
+    for e in effects.iter_mut() {
+        whole |= e.extra.remove(super::visualisers::WHOLE_FRAME).is_some();
+    }
+    let tall = f64::from(comp.1) / MADE_FOR[1];
+    let k = if whole {
+        tall.min(f64::from(comp.0) / MADE_FOR[0])
+    } else {
+        tall
+    };
+    let ours = whole || PRESETS.iter().any(|p| p.2 == text);
+    if (k == 1.0 && size == MADE_FOR) || k <= 0.0 || !ours {
         return;
     }
     super::builtins::backfill_builtin_params(effects);
