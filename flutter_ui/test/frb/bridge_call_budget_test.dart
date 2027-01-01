@@ -28,7 +28,12 @@ import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/effect_param_row_frb.dart';
 import 'package:lumit_flutter/panels/layer_fold_frb.dart'
-    show effectPath, effectsPath, transformPath;
+    show
+        effectPath,
+        effectsPath,
+        groupFoldPrefix,
+        groupParamsPath,
+        transformPath;
 import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/comp_graph.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -1019,6 +1024,17 @@ void main() {
           effectPath(id, '${layer.getEffects().single.id()}'),
         ]);
       }
+      final group = comp.groupLayers(
+          layerIds: [for (final l in layers) l.internallayerId], name: 'Band');
+      comp.setGroupPassThrough(group: group, enabled: false);
+      comp.addGroupEffect(group: group, name: 'dof_pro');
+      final root = groupFoldPrefix(group);
+      p.uiState.folds.timelineOpen.addAll([
+        root,
+        groupParamsPath(group),
+        effectsPath(root),
+        effectPath(root, '${comp.getGroupEffects(group: group).single.id()}'),
+      ]);
       final camera = comp.addCameraLayer()
         ..setCameraZoom(
             zoom: BridgeScalar.keyframed([
@@ -1035,7 +1051,6 @@ void main() {
           lens: const BridgeCameraLensChoice(
               drives: true, lensModel: 17, character: 1));
       p.uiState.setSelectedComp(comp);
-      p.uiState.setSelection([layers.first]);
 
       Iterable<EffectParamRowFrb> rows(String param) =>
           tester.widgetList<EffectParamRowFrb>(find.byWidgetPredicate((w) =>
@@ -1057,16 +1072,17 @@ void main() {
         return each;
       }
 
-      for (final (panel, live) in [
-        (const TimelinePanelFrb() as Widget, 0),
-        (
-          const Row(children: [
-            SizedBox(width: 500, child: TimelinePanelFrb()),
-            Expanded(child: EffectControlsPanelFrb()),
-          ]),
-          1
-        ),
+      const both = Row(children: [
+        SizedBox(width: 500, child: TimelinePanelFrb()),
+        Expanded(child: EffectControlsPanelFrb()),
+      ]);
+      for (final (Widget panel, header, live) in [
+        (const TimelinePanelFrb(), null, 0),
+        (both, null, 1),
+        (both, group, 0),
       ]) {
+        p.uiState.setSelection([if (header == null) layers.first]);
+        p.uiState.selectedGroupHeader.value = header;
         p.uiState.playheadFrame.value = 0;
         await tester.pumpWidget(const SizedBox());
         await tester.pumpWidget(hostPanel(
@@ -1074,7 +1090,7 @@ void main() {
         await settleFrb(tester, minRounds: 8);
         List<EffectParamRowFrb> drawn() =>
             [...rows('focal_mm'), ...rows('fstop'), ...rows('sensor')];
-        expect(drawn(), hasLength(6));
+        expect(drawn(), hasLength(9));
         expect(drawn().every((r) => !r.enabled), isTrue);
 
         for (final playing in [false, true]) {
