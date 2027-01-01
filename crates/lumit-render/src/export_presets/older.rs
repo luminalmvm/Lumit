@@ -1,7 +1,7 @@
 use super::NamedPreset;
 use crate::export::format::{AudioDepth, ExportFormat};
 use crate::export::{Bitrate, ExportSpec};
-use lumit_media::encode::VideoCodec;
+use lumit_media::encode::{BitDepth, VideoCodec};
 use serde_json::Value;
 
 const WHOLE: &str = "whole";
@@ -27,6 +27,9 @@ fn for_0_12_1(spec: &ExportSpec) -> ExportSpec {
     let mut plain = spec.clone();
     plain.format = plain_format(spec.format);
     plain.stems |= matches!(spec.format, ExportFormat::Stems(_));
+    if plain.format != spec.format && !plain.format.caps().depths.contains(&spec.depth) {
+        plain.depth = BitDepth::Eight;
+    }
     if matches!(spec.bitrate, Bitrate::MaxSize { .. }) {
         plain.bitrate = Bitrate::Auto;
     }
@@ -58,6 +61,7 @@ fn plain_codec(codec: VideoCodec) -> VideoCodec {
     match codec {
         VideoCodec::Hap | VideoCodec::HapQ => VideoCodec::ProRes422Hq,
         VideoCodec::HapAlpha => VideoCodec::ProRes4444,
+        VideoCodec::Av1 => VideoCodec::Hevc,
         other => other,
     }
 }

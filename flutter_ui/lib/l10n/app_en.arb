@@ -3046,7 +3046,7 @@
   },
   "formatAv1": "AV1 video (.webm)",
   "@formatAv1": {
-    "description": "Export format, offered in the browser version only. AV1 and .webm are technical names and stay as they are."
+    "description": "Export format. AV1 and .webm are technical names and stay as they are."
   },
   "formatMp4Picker": "MP4 video",
   "@formatMp4Picker": {
@@ -20326,6 +20326,10 @@
   "exportDepth8": "8 bit",
   "@exportDepth8": {
     "description": "Export dialog, Depth list: eight bits a channel — what every video codec Lumit writes carries."
+  },
+  "exportDepth10": "10 bit",
+  "@exportDepth10": {
+    "description": "Export dialog, Depth list: ten bits a channel, for AV1 video."
   },
   "exportDepth16": "16 bit",
   "@exportDepth16": {

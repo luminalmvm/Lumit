@@ -251,6 +251,7 @@ pub enum RateControl {
 /// per pixel, and HEVC buys roughly a quarter off that.
 const H264_BITS_PER_PIXEL: f64 = 0.13;
 const HEVC_BITS_PER_PIXEL: f64 = 0.10;
+const AV1_BITS_PER_PIXEL: f64 = 0.08;
 
 /// The VBR peak as a multiple of the target, when no peak was given — the
 /// same 1.5× the spec resolver has always fallen back to.
@@ -274,6 +275,7 @@ pub fn auto_bitrate(
         lumit_media::encode::VideoCodec::H264 => H264_BITS_PER_PIXEL,
         lumit_media::encode::VideoCodec::Hevc => HEVC_BITS_PER_PIXEL,
         lumit_media::encode::VideoCodec::Vp9 => HEVC_BITS_PER_PIXEL,
+        lumit_media::encode::VideoCodec::Av1 => AV1_BITS_PER_PIXEL,
         // ProRes has no bitrate to choose, so this is never asked.
         _ => H264_BITS_PER_PIXEL,
     };
