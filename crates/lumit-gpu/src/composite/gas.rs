@@ -327,7 +327,13 @@ impl Compositor {
         let ([left, top, w, h], marches) = (paced.within, paced.marches.max(1));
         let mut run = self.gases.pace.run();
         let mut fresh = true;
-        if w == 0 || h == 0 {
+        let stopped = || {
+            crate::stop::stopping() && {
+                crate::stop::cut_short(true);
+                true
+            }
+        };
+        if w == 0 || h == 0 || stopped() {
             let mut encoder = ctx.encoder("composite-gas-base");
             drop(paced.pass(&mut encoder, true));
             return;
@@ -354,6 +360,9 @@ impl Compositor {
                     ctx.flush();
                 }
             });
+            if stopped() {
+                return;
+            }
             x += wide;
             if x >= w {
                 (x, y) = (0, y + tall);

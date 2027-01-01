@@ -5,9 +5,9 @@
 //! waits a layer rather than a whole frame. The composite itself is never cut
 //! short: it records into one command buffer and caches precomps as it goes,
 //! and stopping half way would leave a cached picture that was never drawn.
-//! Particulate's Trails do stop inside it, so once a stop is asked nothing
-//! more is filed, and a frame a trail cut short is not shown. A frame that
-//! finished is shown even if a newer one is waiting.
+//! Particulate's Trails and a Cloud do stop inside it, so once a stop is
+//! asked nothing more is filed, and a frame they cut short is not shown. A
+//! frame that finished is shown even if a newer one is waiting.
 
 use lumit_eval::epoch::EpochToken;
 use lumit_gpu::stop;
