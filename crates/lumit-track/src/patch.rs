@@ -5,11 +5,16 @@ use crate::FramePlane;
 const SIDE: usize = 31;
 const LIKE: f64 = 0.8;
 const LIKE_AGAIN: f64 = 0.94;
+const PARTLY: f64 = 0.68;
 const CERTAIN: f64 = 0.95;
 const FLAT: f64 = 1e-3;
 const STARTS: usize = 3;
 const ROUND_A_SURFACE: f64 = 1.15;
 const SHARP: usize = 61;
+const TILES: usize = 8;
+const LENIENT: f64 = 0.15;
+const NEAR: f64 = 0.008;
+const STRAY: f64 = 4.0 / 255.0;
 
 pub struct Frame(Pyramid);
 
@@ -87,58 +92,52 @@ impl Look {
         }
     }
 
-    fn find(&self, frame: &Frame, from: &Mat3, reach: f64) -> (Mat3, f64) {
+    fn find(&self, frame: &Frame, from: &Mat3, reach: f64, sure: bool) -> (Mat3, f64) {
         let [fine, middle, _] = self.levels;
         let from = &grown(from, self.shape.margin());
         let mut best = *from;
         let (mut score, mut rank) = (0.0, f64::MIN);
+        let looks = |i: usize| (self.seen[i].as_slice(), self.ground());
         for start in self.seek(frame, from, reach) {
-            let h = refine(frame, middle, (&self.seen[1], &[]), &start, Model::Turn, 10);
-            let h = refine(frame, fine, (&self.seen[0], &[]), &h, Model::Turn, 10);
+            let h = refine(frame, middle, looks(1), &start, None, Model::Turn, 10);
+            let h = refine(frame, fine, looks(0), &h, None, Model::Turn, 10);
             let far = (h[0][2] - from[0][2]).hypot(h[1][2] - from[1][2]);
             let like = self.likeness(frame, &h);
-            if like - 0.02 * far / reach > rank {
-                (best, score, rank) = (h, like, like - 0.02 * far / reach);
+            let like_near = like - self.shape.nearness() * far / reach;
+            if like_near > rank {
+                (best, score, rank) = (h, like, like_near);
             }
         }
         if let Some((level, seen, open)) = &self.sharp {
-            for start in [best, *from] {
-                let h = refine(
-                    frame,
-                    middle,
-                    (&self.seen[1], &self.open),
-                    &start,
-                    Model::Flat,
-                    12,
-                );
-                let h = refine(
-                    frame,
-                    fine,
-                    (&self.seen[0], &self.open),
-                    &h,
-                    Model::Flat,
-                    12,
-                );
-                let h = refine(frame, *level, (seen, open), &h, Model::Flat, 8);
-                let close = furthest_apart(&h, &start).is_some_and(|far| far < 0.2 * side(&start));
+            let near = sure.then_some(from);
+            rank = f64::MIN;
+            for start in [*from, best] {
+                let h = refine(frame, middle, looks(1), &start, near, Model::Flat, 12);
+                let h = refine(frame, fine, looks(0), &h, near, Model::Flat, 12);
+                let h = refine(frame, *level, (seen, Some(open)), &h, near, Model::Flat, 8);
+                let Some(far) = furthest_apart(&h, from) else {
+                    continue;
+                };
                 let like = self.likeness(frame, &h);
-                if close && like > score {
-                    (best, score) = (h, like);
+                let like_near = like - self.shape.nearness() * far / reach;
+                if like_near > rank {
+                    (best, score, rank) = (h, like, like_near);
                 }
             }
         }
         (grown(&best, 1.0 / self.shape.margin()), score)
     }
 
+    fn ground(&self) -> Option<&[f64]> {
+        (self.shape == Shape::Surface).then_some(self.open.as_slice())
+    }
+
     fn likeness(&self, frame: &Frame, warp: &Mat3) -> f64 {
-        let here = read(frame, self.levels[0], warp, SIDE);
-        match self.shape {
-            Shape::Point => correlation(&here, &self.seen[0]),
-            Shape::Surface => {
-                let here_too = open(frame, warp, SIDE);
-                agreement(&here, &self.seen[0], &both(&self.open, &here_too))
-            }
+        if let Some((level, seen, always)) = &self.sharp {
+            let usable = both(always, &open(frame, warp, SHARP));
+            return agreement(&tiles(&read(frame, *level, warp, SHARP), seen, &usable));
         }
+        correlation(&read(frame, self.levels[0], warp, SIDE), &self.seen[0])
     }
 
     fn seek(&self, frame: &Frame, from: &Mat3, reach: f64) -> Vec<Mat3> {
@@ -176,6 +175,7 @@ pub struct Follower {
     carried: Vec<Option<Mat3>>,
     gone: u32,
     speed: [f64; 2],
+    usual: f64,
 }
 
 impl Follower {
@@ -188,6 +188,7 @@ impl Follower {
             steps: vec![from],
             carried: vec![None],
             speed: [0.0; 2],
+            usual: 1.0,
         }
     }
 
@@ -200,7 +201,7 @@ impl Follower {
         let was = self.steps.last().map_or(geom::IDENTITY, |s| s.warp);
         if self.gone == 0 {
             let guess = shifted(&was, self.speed[0], self.speed[1]);
-            if let Some(step) = self.looked(now, &guess, &was, self.reach, LIKE) {
+            if let Some(step) = self.looked(now, &guess, &was, self.reach, self.enough()) {
                 let moved = [step.warp[0][2] - was[0][2], step.warp[1][2] - was[1][2]];
                 self.speed = [0, 1].map(|i| 0.5 * moved[i] + 0.5 * self.speed[i]);
                 return self.took(step, None);
@@ -209,7 +210,7 @@ impl Follower {
         let carry = drift(before, now);
         let carried = unit(&geom::mul3(&carry, &was));
         let reach = self.reach * (1.0 + (f64::from(self.gone) / 8.0).min(1.0));
-        let enough = if self.gone == 0 { LIKE } else { LIKE_AGAIN };
+        let enough = self.enough();
         if let Some(step) = self.looked(now, &carried, &carried, reach, enough) {
             self.gone = 0;
             self.speed = [0.0; 2];
@@ -225,6 +226,17 @@ impl Follower {
             hidden: true,
         };
         self.took(step, Some(carry))
+    }
+
+    fn enough(&self) -> f64 {
+        match (self.look.shape, self.gone) {
+            (Shape::Point, 0) => LIKE,
+            (Shape::Surface, 0) => PARTLY,
+            (Shape::Point, _) => LIKE_AGAIN,
+            (Shape::Surface, gone) => {
+                (0.97 * self.usual - 0.002 * f64::from(gone)).clamp(LIKE, LIKE_AGAIN)
+            }
+        }
     }
 
     pub fn skip(&mut self) {
@@ -245,9 +257,12 @@ impl Follower {
         reach: f64,
         enough: f64,
     ) -> Option<Step> {
-        let (warp, score) = self.look.find(now, from, reach);
+        let (warp, score) = self.look.find(now, from, reach, self.gone == 0);
         let grew = side(&warp) / side(was);
-        let jump = (warp[0][2] - from[0][2]).hypot(warp[1][2] - from[1][2]);
+        let jump = match self.look.shape {
+            Shape::Point => (warp[0][2] - from[0][2]).hypot(warp[1][2] - from[1][2]),
+            Shape::Surface => furthest_apart(&warp, from)?,
+        };
         let found = score > enough
             && grew > 0.7
             && grew < 1.4
@@ -260,6 +275,10 @@ impl Follower {
     }
 
     fn took(&mut self, step: Step, carry: Option<Mat3>) -> Step {
+        if !step.hidden {
+            let rate = if step.score < self.usual { 0.03 } else { 0.2 };
+            self.usual += rate * (step.score - self.usual);
+        }
         self.steps.push(step);
         self.carried.push(carry);
         step
@@ -317,6 +336,15 @@ impl Shape {
         match self {
             Shape::Point => 1.0,
             Shape::Surface => ROUND_A_SURFACE,
+        }
+    }
+}
+
+impl Shape {
+    fn nearness(self) -> f64 {
+        match self {
+            Shape::Point => 0.02,
+            Shape::Surface => 0.25,
         }
     }
 }
@@ -384,14 +412,12 @@ fn correlation(a: &[f64], b: &[f64]) -> f64 {
     ab / (aa * bb).sqrt()
 }
 
-fn lit(here: &[f64], seen: &[f64], weight: &[f64]) -> (f64, f64, f64) {
-    let all = weight.iter().sum::<f64>().max(1e-9);
-    let mean = |v: &[f64]| v.iter().zip(weight).map(|(v, w)| v * w).sum::<f64>() / all;
+fn lit(here: &[f64], seen: &[f64]) -> (f64, f64, f64) {
     let (mh, ms) = (mean(here), mean(seen));
     let (mut own, mut both) = (0.0, 0.0);
-    for ((x, y), w) in here.iter().zip(seen).zip(weight) {
-        own += w * (x - mh) * (x - mh);
-        both += w * (x - mh) * (y - ms);
+    for (x, y) in here.iter().zip(seen) {
+        own += (x - mh) * (x - mh);
+        both += (x - mh) * (y - ms);
     }
     let gain = if own > FLAT * FLAT {
         (both / own).clamp(0.4, 2.5)
@@ -401,32 +427,87 @@ fn lit(here: &[f64], seen: &[f64], weight: &[f64]) -> (f64, f64, f64) {
     (mh, ms, gain)
 }
 
-fn agreement(here: &[f64], seen: &[f64], open: &[f64]) -> f64 {
-    let all = mean(open);
-    if all < 0.3 {
-        return 0.0;
+#[derive(Debug, Clone, Copy, Default)]
+struct Tile {
+    here: f64,
+    seen: f64,
+    gain: f64,
+    like: f64,
+    spread: f64,
+}
+
+impl Tile {
+    fn unlike(self) -> f64 {
+        1.0 - self.like * self.like
     }
-    let middle = mean(&both(seen, open)) / all;
-    let away = seen.iter().zip(open).map(|(v, w)| w * (v - middle).powi(2));
-    let spread = (away.sum::<f64>() / seen.len() as f64 / all).sqrt();
-    let near = 0.5 * spread.max(4.0 / 255.0);
-    let mut weight = open.to_vec();
-    for _ in 0..6 {
-        let (mh, ms, gain) = lit(here, seen, &weight);
-        for (((w, x), y), open) in weight.iter_mut().zip(here).zip(seen).zip(open) {
-            let off = gain * (x - mh) - (y - ms);
-            *w = if off.abs() < near { *open } else { 0.0 };
+
+    fn cost(self) -> f64 {
+        self.spread * self.unlike() * (1.0 + LENIENT) / (self.unlike() + LENIENT)
+    }
+
+    fn vote(self) -> f64 {
+        ((self.like - 0.6) / 0.3).clamp(0.0, 1.0)
+    }
+
+    fn trust(self) -> f64 {
+        (LENIENT / (self.unlike() + LENIENT)).powi(2)
+    }
+}
+
+fn tile_of(k: usize, side: usize) -> usize {
+    let across = (side / 5).clamp(3, TILES);
+    (k / side) * across / side * TILES + (k % side) * across / side
+}
+
+fn tiles(here: &[f64], seen: &[f64], open: &[f64]) -> Vec<Tile> {
+    let side = seen.len().isqrt();
+    let mut sums = [[0.0f64; 7]; TILES * TILES];
+    for (k, ((x, y), w)) in here.iter().zip(seen).zip(open).enumerate() {
+        let each = [*w, w * x, w * y, w * x * x, w * y * y, w * x * y, 1.0];
+        for (sum, v) in sums[tile_of(k, side)].iter_mut().zip(each) {
+            *sum += v;
         }
     }
-    let share = mean(&weight) / all;
-    if share < 0.55 {
-        return correlation(here, seen).min(share);
-    }
-    let kept = |v: &[f64]| -> Vec<f64> {
-        let kept = v.iter().zip(&weight).filter(|(_, w)| **w > 0.0);
-        kept.map(|(v, _)| *v).collect()
+    let tile = |[n, x, y, xx, yy, xy, all]: &[f64; 7]| {
+        if *n < 0.6 * all.max(1.0) {
+            return Tile::default();
+        }
+        let (here, seen) = (x / n, y / n);
+        let least = FLAT * FLAT;
+        let own = (xx / n - here * here).max(least);
+        let spread = (yy / n - seen * seen).max(least);
+        let both = (xy / n - here * seen).max(0.0);
+        Tile {
+            here,
+            seen,
+            gain: both / own,
+            like: (both / (own * spread).sqrt()).min(1.0),
+            spread,
+        }
     };
-    correlation(&kept(here), &kept(seen)) * (0.8 + 0.2 * share)
+    sums.iter().map(tile).collect()
+}
+
+fn covered(tiles: &[Tile]) -> f64 {
+    let all: f64 = tiles.iter().map(|t| t.spread).sum();
+    let agreed: f64 = tiles.iter().map(|t| t.spread * t.vote()).sum();
+    1.0 - agreed / all.max(1e-9)
+}
+
+fn agreement(tiles: &[Tile]) -> f64 {
+    let strength = |t: &Tile| (t.spread.sqrt() - 1.5 / 255.0).max(0.0);
+    let all: f64 = tiles.iter().map(strength).sum();
+    let votes = |t: &Tile| strength(t) * t.vote();
+    let agreed: f64 = tiles.iter().map(votes).sum();
+    if all <= 0.0 || agreed <= 0.0 {
+        return 0.0;
+    }
+    let like = tiles.iter().map(|t| votes(t) * t.like).sum::<f64>() / agreed;
+    let share = agreed / all;
+    if share < 0.3 {
+        return share;
+    }
+    like * (0.8 + 0.2 * share)
 }
 
 fn unit(h: &Mat3) -> Mat3 {
@@ -492,18 +573,20 @@ struct Sums {
 fn refine(
     frame: &Frame,
     level: usize,
-    (seen, open): (&[f64], &[f64]),
+    look: (&[f64], Option<&[f64]>),
     start: &Mat3,
+    near: Option<&Mat3>,
     model: Model,
     passes: usize,
 ) -> Mat3 {
     let n = model.knobs();
     let mut damping = 5e-4;
-    let telling = match model {
-        Model::Flat => telling(seen, open),
-        _ => Vec::new(),
-    };
-    let sums = |h: &Mat3| sums(frame, level, (seen, open), h, model, &telling);
+    let near = near.zip(look.1).map(|(near, always)| {
+        let usable = both(always, &open(frame, start, look.0.len().isqrt()));
+        let here = read(frame, level, start, look.0.len().isqrt());
+        (near, NEAR * covered(&tiles(&here, look.0, &usable)))
+    });
+    let sums = |h: &Mat3| sums(frame, level, look, h, near, model);
     let mut held = (*start, sums(start));
     for _ in 0..passes {
         let Some(change) = solved(&held.1, damping, n) else {
@@ -531,71 +614,63 @@ fn refine(
     held.0
 }
 
-fn telling(seen: &[f64], open: &[f64]) -> Vec<usize> {
-    let side = seen.len().isqrt();
-    let at = |i: usize, j: usize| seen[j.min(side - 1) * side + i.min(side - 1)];
-    let steep = |k: usize| {
-        let (i, j) = (k % side, k / side);
-        let across = at(i + 1, j) - at(i.saturating_sub(1), j);
-        across.hypot(at(i, j + 1) - at(i, j.saturating_sub(1)))
-    };
-    let steep: Vec<f64> = (0..seen.len()).map(steep).collect();
-    let usual = mean(&steep);
-    (0..seen.len())
-        .filter(|&k| steep[k] >= usual && open[k] > 0.0)
-        .collect()
-}
-
 fn sums(
     frame: &Frame,
     level: usize,
-    (seen, always): (&[f64], &[f64]),
+    (seen, always): (&[f64], Option<&[f64]>),
     h: &Mat3,
+    near: Option<(&Mat3, f64)>,
     model: Model,
-    telling: &[usize],
 ) -> Sums {
     let n = model.knobs();
     let plane = frame.level(level);
     let scale = (1u64 << level) as f64;
     let side = seen.len().isqrt();
     let here = read(frame, level, h, side);
-    let usable = match model {
-        Model::Flat => both(always, &open(frame, h, side)),
-        _ => vec![1.0; seen.len()],
+    let mut pull_back = 0.0;
+    let (pulls, error): (Vec<[f64; 4]>, f64) = match always {
+        Some(always) => {
+            let usable = both(always, &open(frame, h, side));
+            let tiles = tiles(&here, seen, &usable);
+            let all = tiles.iter().map(|t| t.spread).sum::<f64>().max(1e-9);
+            let error = tiles.iter().map(|t| t.cost()).sum::<f64>() / all;
+            pull_back =
+                all * usable.len() as f64 / (TILES * TILES) as f64 * LENIENT / (1.0 + LENIENT);
+            let pull = |(k, ((x, y), w)): (usize, ((&f64, &f64), &f64))| {
+                let t = tiles[tile_of(k, side)];
+                let lit = x - t.here;
+                let off = t.gain * lit - (y - t.seen);
+                let usual = 6.0 * t.spread * t.unlike() + STRAY * STRAY;
+                [
+                    t.gain,
+                    off,
+                    w * t.trust() / (1.0 + off * off / usual).powi(2),
+                    lit,
+                ]
+            };
+            let each = here.iter().zip(seen).zip(&usable).enumerate();
+            (each.map(pull).collect(), error)
+        }
+        None => {
+            let (mh, ms, gain) = lit(&here, seen);
+            let off = |(x, y): (&f64, &f64)| gain * (x - mh) - (y - ms);
+            let off: Vec<f64> = here.iter().zip(seen).map(off).collect();
+            let error = off.iter().map(|r| r.abs()).sum::<f64>() / off.len().max(1) as f64;
+            let cut = (3.0 * error).max(4.0 / 255.0);
+            let pull = |r: &f64| [gain, *r, (1.0 + (r / cut) * (r / cut)).powi(-2), 0.0];
+            (off.iter().map(pull).collect(), error)
+        }
     };
-    let all = usable.iter().sum::<f64>().max(1.0);
-    let mut weight = usable.clone();
-    let (mut gain, mut error, mut off) = (1.0, 0.0, Vec::new());
-    for _ in 0..if model == Model::Flat { 4 } else { 1 } {
-        let (mh, ms, by) = lit(&here, seen, &weight);
-        gain = by;
-        off = (here.iter().zip(seen))
-            .map(|(x, y)| gain * (x - mh) - (y - ms))
-            .collect();
-        let size = |limit: f64| {
-            let each = off.iter().zip(&usable).map(|(r, w)| w * r.abs().min(limit));
-            each.sum::<f64>() / all
-        };
-        error = size(f64::MAX);
-        let mut cut = (3.0 * error).max(4.0 / 255.0);
-        if model == Model::Flat {
-            let mut sizes: Vec<f64> = (telling.iter().filter(|&&k| usable[k] > 0.0))
-                .map(|&k| off[k].abs())
-                .collect();
-            cut = (4.0 * geom::median(&mut sizes).unwrap_or(error)).clamp(4.0 / 255.0, cut);
-            error = size(cut);
-        }
-        for ((w, r), usable) in weight.iter_mut().zip(&off).zip(&usable) {
-            let one = 1.0 / (1.0 + (r / cut) * (r / cut));
-            *w = usable * one * one;
-        }
-    }
     let mut out = Sums {
         a: [[0.0; 8]; 8],
         b: [0.0; 8],
         error,
     };
-    for (((u, v), r), w) in grid(side).zip(&off).zip(&weight) {
+    let mut lights = vec![Light::default(); if always.is_some() { TILES * TILES } else { 0 }];
+    for (k, ((u, v), [gain, r, w, lit])) in grid(side).zip(&pulls).enumerate() {
+        if *w <= 0.0 {
+            continue;
+        }
         let Some([x, y]) = project(h, [u, v]) else {
             continue;
         };
@@ -622,8 +697,60 @@ fn sums(
                 out.a[i][k] += w * pi * pk;
             }
         }
+        if let Some(light) = lights.get_mut(tile_of(k, side)) {
+            light.all += w;
+            light.own += w * lit * lit;
+            for (i, p) in pull.iter().enumerate() {
+                light.level[i] += w * p;
+                light.gain[i] += w * p * lit;
+            }
+        }
+    }
+    for corner in CORNERS.iter().filter(|_| model == Model::Flat) {
+        let Some((near, firm)) = near else {
+            break;
+        };
+        let (Some(now), Some(near)) = (project(h, *corner), project(near, *corner)) else {
+            continue;
+        };
+        let (off, [u, v]) = ([now[0] - near[0], now[1] - near[1]], *corner);
+        let far = 1.0 + (off[0] * off[0] + off[1] * off[1]) / 9.0;
+        out.error += firm * (far - 1.0) * 9.0 / far;
+        let (w, q) = (
+            firm * pull_back / (far * far),
+            h[2][0] * u + h[2][1] * v + h[2][2],
+        );
+        for axis in 0..2 {
+            let mut pull = [0.0; 8];
+            pull[3 * axis..3 * axis + 3].copy_from_slice(&[u / q, v / q, 1.0 / q]);
+            pull[6] = -now[axis] * u / q;
+            pull[7] = -now[axis] * v / q;
+            for i in 0..8 {
+                out.b[i] -= w * pull[i] * off[axis];
+                for k in 0..8 {
+                    out.a[i][k] += w * pull[i] * pull[k];
+                }
+            }
+        }
+    }
+    for light in lights.iter().filter(|l| l.all > 0.0) {
+        let own = light.own.max(FLAT * FLAT * light.all);
+        for i in 0..n {
+            for k in 0..n {
+                let level = light.level[i] * light.level[k] / light.all;
+                out.a[i][k] -= level + light.gain[i] * light.gain[k] / own;
+            }
+        }
     }
     out
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Light {
+    all: f64,
+    own: f64,
+    level: [f64; 8],
+    gain: [f64; 8],
 }
 
 fn nudged(h: &Mat3, d: &[f64; 8], model: Model) -> Mat3 {
@@ -701,7 +828,7 @@ pub fn drift(before: &Frame, now: &Frame) -> Mat3 {
         let mut moved = start;
         for level in (fine..=(fine + 3).min(before.top())).rev() {
             let seen = read(before, level, &start, SIDE);
-            moved = refine(now, level, (&seen, &[]), &moved, Model::Move, 8);
+            moved = refine(now, level, (&seen, None), &moved, None, Model::Move, 8);
         }
         let like = correlation(
             &read(now, fine, &moved, SIDE),

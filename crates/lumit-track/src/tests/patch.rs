@@ -174,3 +174,61 @@ fn a_blank_screen_is_held_by_its_edges_with_a_finger_over_it() {
         }
     }
 }
+
+fn wall(n: usize, over: &dyn Fn(f64, f64, f64) -> f64) -> Frame {
+    let back = crate::geom::invert3(&lean(n)).unwrap();
+    let mut luma = vec![0.0f32; W * H];
+    for (i, out) in luma.iter_mut().enumerate() {
+        let (x, y) = ((i % W) as f64 + 0.5, (i / W) as f64 + 0.5);
+        let on = project(&back, [x, y]).filter(|p| p[0].abs() < 50.0 && p[1].abs() < 50.0);
+        let own = match on {
+            Some(p) => texture(p[0] + 300.0, p[1] + 300.0),
+            None => 0.8 * texture(x - 1.5 * n as f64 + 50.0, y + 40.0),
+        };
+        *out = over(f64::from(own), x, y) as f32;
+    }
+    Frame::new(FramePlane::new(&luma, W, H).unwrap())
+}
+
+#[test]
+fn a_surface_is_held_while_something_wide_passes_in_front() {
+    for (wide, most_seen, most_hidden) in [(0.4, 1.0, 0), (0.6, 1.0, 0), (1.5, 1.0, 20)] {
+        let passing = |n: usize| {
+            let at = lean(n)[0][2] - 60.0 + 4.1 * n as f64;
+            wall(n, &move |own, x, y| match x - at {
+                over if over.abs() < wide * 24.0 => f64::from(texture(over * 1.7 + 900.0, y)),
+                _ => own,
+            })
+        };
+        let frames: Vec<Frame> = (0..45).map(passing).collect();
+        let found = follow(&frames, placed(&lean(0), 24.0), Shape::Surface);
+        let far = corners_off(&found, [24.0; 2]);
+        let hidden = found.iter().filter(|s| s.hidden).count();
+        assert!(hidden <= most_hidden, "{wide}: {hidden}");
+        assert!(far.iter().all(|far| *far < most_seen), "{wide}: {far:?}");
+        assert!(!found[44].hidden && far[44] < 0.1, "{wide}: {}", far[44]);
+    }
+}
+
+#[test]
+fn a_shadow_and_a_glare_crossing_a_surface_do_not_pull_it_along() {
+    let shadow = |n: usize| {
+        wall(n, &move |own, x, _| {
+            own * if x < 90.0 + 4.0 * n as f64 { 0.45 } else { 1.0 }
+        })
+    };
+    let glare = |n: usize| {
+        wall(n, &move |own, x, y| {
+            let far = (x - 40.0 - 7.0 * n as f64).powi(2) + (y - 100.0).powi(2);
+            (own + 1.2 * (-far / 300.0).exp()).min(1.0)
+        })
+    };
+    let all: [(&dyn Fn(usize) -> Frame, f64); 2] = [(&shadow, 0.3), (&glare, 2.0)];
+    for (light, most) in all {
+        let frames: Vec<Frame> = (0..30).map(light).collect();
+        let found = follow(&frames, placed(&lean(0), 24.0), Shape::Surface);
+        let far = corners_off(&found, [24.0; 2]);
+        assert!(found.iter().all(|s| !s.hidden), "{most}");
+        assert!(far.iter().all(|far| *far < most), "{most}: {far:?}");
+    }
+}

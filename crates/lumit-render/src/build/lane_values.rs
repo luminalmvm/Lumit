@@ -538,7 +538,9 @@ fn seen(doc: Document, comp: Composition) -> Vec<(String, f64)> {
         let own = on(&doc, comp, dust, t);
         let hit = Collider::of_in_3d(&doc, comp, dust, wall, t, &own);
         add("wall edges".into(), told(&hit.edges()));
-        add("wall from dust".into(), told(hit.to_layer()));
+        let at = hit.to_layer();
+        add("wall from dust".into(), told(&(at.m, at.t)));
+        assert_eq!(at.lean, lumit_core::camera::UPRIGHT);
         let forces = force::placed(&doc, comp, dust, t);
         add("forces on dust".into(), told(&forces));
         let (e, none) = (&dust.effects[0], drivers::NO_CLONE);
