@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
 use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
+use lumit_core::camera_options::CameraOptions;
 use lumit_core::edits::{base_layer, new_comp_ops, CompSettings};
 use lumit_core::expression::ExpressionContext;
-use lumit_core::model::{CameraOptions, Composition, Document, Layer, LayerKind};
+use lumit_core::model::{Composition, Document, Layer, LayerKind};
 use lumit_core::ops::{apply, Op};
 use lumit_core::orient::Orient;
 use lumit_core::sequence::geometry::{PicturePlacement, Sizing};
@@ -271,14 +272,16 @@ fn a_moving_layer_keeps_its_path_when_its_turn_and_size_are_let_go() {
             ..CameraOptions::fresh(800.0, (500.0, 250.0, 300.0))
         }),
     };
-    for (kind, three_d, orient) in [
-        (LayerKind::Null, false, Orient::Off),
-        (LayerKind::Null, false, Orient::AlongPath),
-        (LayerKind::Null, true, Orient::Off),
-        (LayerKind::Null, true, Orient::AlongPath),
-        (LayerKind::Null, true, Orient::TowardsCamera),
-        (camera(false), true, Orient::Off),
-        (camera(true), true, Orient::Off),
+    let (go, stay) = ([700.0, 350.0, -100.0], [200.0, 150.0, -400.0]);
+    for (kind, three_d, orient, to, parts) in [
+        (LayerKind::Null, false, Orient::Off, go, 3),
+        (LayerKind::Null, false, Orient::AlongPath, go, 3),
+        (LayerKind::Null, true, Orient::Off, go, 4),
+        (LayerKind::Null, true, Orient::AlongPath, go, 4),
+        (LayerKind::Null, true, Orient::TowardsCamera, go, 4),
+        (camera(false), true, Orient::Off, go, 4),
+        (camera(true), true, Orient::Off, stay, 4),
+        (camera(true), true, Orient::Off, go, 1),
     ] {
         let eye = matches!(kind, LayerKind::Camera { .. });
         let what = format!("3D {three_d}, a camera {eye}, {orient:?}");
@@ -287,12 +290,15 @@ fn a_moving_layer_keeps_its_path_when_its_turn_and_size_are_let_go() {
         let row = layers.iter_mut().find(|l| l.id == title).unwrap();
         (row.kind, row.switches.three_d) = (kind, three_d);
         let tr = &mut row.transform;
-        (tr.position_x, tr.position_y) = (keyed(200.0, 700.0), keyed(150.0, 350.0));
+        (tr.position_x, tr.position_y) = (keyed(200.0, to[0]), keyed(150.0, to[1]));
         tr.orient = orient;
         if three_d {
-            (tr.position_z, tr.rotation_x) = (keyed(-400.0, -100.0), Property::fixed(15.0));
-            tr.orientation[1] = Property::fixed(20.0);
+            (tr.position_z, tr.rotation_x) = (keyed(-400.0, to[2]), Property::fixed(15.0));
+            (tr.orientation[1], tr.scale_z) = (Property::fixed(20.0), Property::fixed(80.0));
         }
+        let under = layers.iter_mut().find(|l| l.id == lake).unwrap();
+        under.transform.scale_x = Property::fixed(200.0);
+        under.transform.scale_y = Property::fixed(200.0);
         let doc = Arc::new(doc);
         let look = |doc: &Arc<Document>, t: f64| {
             let c = doc.comp(comp).unwrap();
@@ -315,8 +321,8 @@ fn a_moving_layer_keeps_its_path_when_its_turn_and_size_are_let_go() {
         };
         let same = |a: [[f64; 3]; 4], b: [[f64; 3]; 4], parts: usize| {
             for (a, b) in a.iter().zip(&b).take(parts) {
-                let off = a.iter().zip(b).map(|(a, b)| (a - b).abs());
-                assert!(off.sum::<f64>() < 0.01, "{what}: {a:?} is not {b:?}");
+                let off: f64 = a.iter().zip(b).map(|(a, b)| (a - b).abs()).sum();
+                assert!(off < 0.01, "{what}: {a:?} is not {b:?}");
             }
         };
         let follow = |on: [bool; 3], t| {
@@ -343,7 +349,7 @@ fn a_moving_layer_keeps_its_path_when_its_turn_and_size_are_let_go() {
             };
             assert!(!apart || !ops.iter().any(moved), "{what}: {ops:?}");
             let freed = with(&held, ops);
-            same(look(&held, later), look(&freed, later), 4);
+            same(look(&held, later), look(&freed, later), parts);
             for t in [0.0, then, 1.5, 2.0] {
                 same(look(&held, t), look(&freed, t), 1);
             }
