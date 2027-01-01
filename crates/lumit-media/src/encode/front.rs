@@ -108,6 +108,10 @@ mod tests {
             (VideoCodec::H264, "a.mkv", true),
             (VideoCodec::Vp9, "a.webm", false),
             (VideoCodec::Vp9, "a.webm", true),
+            (VideoCodec::Av1, "b.mp4", false),
+            (VideoCodec::Av1, "b.mp4", true),
+            (VideoCodec::Av1, "b.mkv", true),
+            (VideoCodec::Av1, "b.webm", true),
         ] {
             let (path, cut) = (
                 dir.path().join(name),

@@ -1,6 +1,6 @@
 //! VAAPI, which is how AMD and Intel cards encode on Linux. Unlike the other
 //! hardware encoders it only takes frames that are already on the card, so
-//! each frame is copied over after it is converted to NV12.
+//! each frame is copied over after it is converted to NV12 or P010.
 
 use crate::MediaError;
 use rsmpeg::avcodec::{AVCodecContext, AVCodecParameters};
@@ -17,7 +17,7 @@ pub(crate) fn attach(ctx: &mut AVCodecContext, width: i32, height: i32) -> Resul
     let mut frames = device.hwframe_ctx_alloc();
     let pool = frames.data();
     pool.format = ffi::AV_PIX_FMT_VAAPI;
-    pool.sw_format = ffi::AV_PIX_FMT_NV12;
+    pool.sw_format = ctx.pix_fmt;
     pool.width = width;
     pool.height = height;
     // FFmpeg's own VAAPI encode example uses 20, which covers what the

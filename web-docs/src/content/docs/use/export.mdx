@@ -291,10 +291,10 @@ stored as.
 
 | Container | Codecs | Sound |
 | --- | --- | --- |
-| **MP4** | H.264, HEVC | AAC |
+| **MP4** | H.264, HEVC, AV1 | AAC |
 | **MOV** | H.264, HEVC, every ProRes, every HAP, Animation | AAC or PCM |
-| **MKV** | H.264, HEVC, every ProRes, VP9 | AAC, PCM or Opus |
-| **WebM** | VP9 | Opus |
+| **MKV** | H.264, HEVC, AV1, every ProRes, VP9 | AAC, PCM or Opus |
+| **WebM** | AV1, VP9 | Opus |
 | **Animated image** | GIF, WebP, WebP lossless | None |
 | **Image sequence** | PNG, TIFF, OpenEXR | None |
 | **Sound only** | WAV, M4A | Its own |
@@ -322,6 +322,7 @@ limit*, *Needs alpha*, *Audio off*, *No picture*, *No sound* or *No metadata*.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **H.264** | Yes | Yes | No | 8 bit | Yes | Stated in the file | Yes |
 | **HEVC** | Yes | Yes | No | 8 bit | Yes | Stated in the file | Yes |
+| **AV1** | Yes | Yes | No | 8 or 10 bit | Yes | Stated in the file | Yes |
 | **ProRes 422 Proxy, LT, 422, HQ** | Yes | Yes | No | 8 or 16 bit | No | Stated in the file | Yes |
 | **ProRes 4444, 4444 XQ** | Yes | Yes | Yes | 8 or 16 bit | No | Stated in the file | Yes |
 | **Animation** | Yes | Yes | Yes | 8 bit | No | Stated in the file | Yes |
@@ -344,8 +345,8 @@ they are filled from the sixteen-bit picture.
 Animation is lossless.
 
 The sound starts as AAC with H.264 and HEVC, as uncompressed PCM at 16 or 24 bit with ProRes,
-HAP and Animation, and as Opus at 48 kHz with VP9. **Codec** under **Audio** changes it in a MOV
-or an MKV.
+HAP and Animation, and as Opus at 48 kHz with VP9 and AV1. AV1 in an MP4 has AAC. **Codec** under
+**Audio** changes it in a MOV or an MKV.
 
 HAP is made for media servers and video walls. **HAP** has the smallest files, **HAP Q** has
 better colour at about twice the size, and **HAP Alpha** keeps transparency. Choosing **HAP
@@ -380,9 +381,10 @@ An OpenEXR sequence is written scene-linear, with no colour transform and nothin
 A video other than HAP, a GIF or a WebP is written at an even width and height, one pixel
 smaller where a side is odd.
 
-H.264 and HEVC are encoded by the graphics card where it has an encoder: NVENC, AMD AMF,
-Intel Quick Sync, or VAAPI on Linux. Otherwise, and for every other format, the file is
-encoded in software. On macOS every export is encoded in software.
+H.264, HEVC and AV1 are encoded by the graphics card where it has an encoder for them: NVENC,
+AMD AMF, Intel Quick Sync, or VAAPI on Linux. Otherwise, and for every other format, the file is
+encoded in software. On macOS every export is encoded in software. Many cards that encode H.264 and
+HEVC cannot encode AV1.
 
 ## What each row does
 
@@ -454,7 +456,7 @@ timecode, counted from the composition's [**Start timecode**](/use/compositions/
 | **Depth** | The bits in each channel. |
 | **Bit rate** | **Auto** works one out from the size and the rate. **Custom** takes a number up to 400 Mb/s, and at 0 the encoder chooses. **Max size** takes a file size, from 0.5 to 4000 MB. |
 | **Bitrate encoding** | Not shown with **Max size**. **VBR** spends more where the picture is busy, up to **Maximum**. **CBR** holds the bit rate throughout. |
-| **Maximum** | The most a VBR file may spend, up to 800 Mb/s, with a bit rate typed. Left empty, and under **Auto**, it is 1.5 × the bit rate. |
+| **Maximum** | The most a VBR file may spend, up to 800 Mb/s, with a bit rate typed. Left empty, and under **Auto**, it is 1.5 × the bit rate. AV1 encoded in software can go over it. |
 | **Resize** | A size in pixels, from 16 to 16384 each way. The picture is centred in it. |
 | **Lock aspect** | Changes the other side with the one typed. |
 | **Shape** | Shown when the size is another shape than the composition. *Fit* keeps the whole picture, with bars where it doesn't reach. *Fill* covers the whole size and cuts off what falls outside. |
@@ -733,8 +735,8 @@ the export.
 
 ## In the browser
 
-The browser version of Lumit offers the formats the browser has an encoder for. **AV1**,
-in a WebM, is offered there and nowhere else. There is no MKV, and each codec has one container. There is no
+The browser version of Lumit offers the formats the browser has an encoder for. There is no MKV,
+and each codec has one container, a WebM for **AV1**. AV1 is 8 bit there. There is no
 **Browse…**: the browser asks where to save as the export starts. A file written there
 carries no metadata and no captions inside it, and is offered sRGB / Rec. 709 only.
 

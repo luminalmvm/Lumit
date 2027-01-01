@@ -394,10 +394,7 @@ pub(super) fn walk(
                     } else {
                         // Decode footage at shown size: the cache key asks the same in
                         // `Stamper::stamp_layer`.
-                        let shown = quality
-                            .shown_size
-                            .then(|| shown_size.largest_scale(layer))
-                            .flatten();
+                        let shown = shown_size.scale(layer, item, quality.shown_size);
                         quality.target_width_shown(nat_w, shown)
                     };
                     let target_width = fit_texture(target_width, nat_w, nat_h);
@@ -878,10 +875,7 @@ pub(super) fn walk(
                 } else {
                     // Decode footage at shown size; the frame's name asks the
                     // same in `Stamper::stamp_layer`.
-                    let shown = quality
-                        .shown_size
-                        .then(|| shown_size.largest_scale(layer))
-                        .flatten();
+                    let shown = shown_size.scale(layer, *item, quality.shown_size);
                     quality.target_width_shown(nat_w, shown)
                 };
                 let target_width = fit_texture(target_width, nat_w, nat_h);

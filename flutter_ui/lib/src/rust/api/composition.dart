@@ -3497,7 +3497,8 @@ class CompositionReference {
           required BridgePlaybackMode mode,
           BridgePrefixPoint? prefix,
           required int view,
-          required bool active}) =>
+          required bool active,
+          double? playScale}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceRenderFrame(
           that: this,
           frame: frame,
@@ -3505,7 +3506,8 @@ class CompositionReference {
           mode: mode,
           prefix: prefix,
           view: view,
-          active: active);
+          active: active,
+          playScale: playScale);
 
   void renderFrameWithClipRetime(
           {required int frame,
