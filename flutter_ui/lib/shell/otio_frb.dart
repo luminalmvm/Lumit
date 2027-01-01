@@ -33,6 +33,7 @@ Future<void> importOtioFrb(BuildContext context, LumitState app) async {
     ui.setSelectedComp(result.composition);
     app.notifyDocumentChanged();
     await _report(context, result.issues);
+    await app.offerConnections();
   } catch (_) {
     app.postNotice(l10n.otioImportFailed, error: true);
   }

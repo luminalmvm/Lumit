@@ -49,6 +49,7 @@ import 'package:lumit_flutter/shell/about_window_frb.dart';
 import 'usage_data.dart';
 import 'timeline_selection.dart';
 import 'animation_targets.dart';
+import 'camera_rows.dart';
 import 'media_library.dart' show MediaLibrary;
 import 'drag_payloads.dart' show EffectDragData;
 import 'playhead_drag.dart' show PlayheadScrub, playheadHeld;
@@ -648,6 +649,9 @@ class LumitUiState extends ChangeNotifier {
       for (final a in addons.installed) '${a.id}@${a.version}:${a.devices.join(',')}',
     ].join(' ');
     if (now == _addonsTold) return;
+    final converts = _addonsTold.isNotEmpty &&
+        !_addonsTold.contains(blendAddonId) &&
+        now.contains(blendAddonId);
     _addonsTold = now;
     // After this turn, not within it: the service's first reading can come
     // from a dialogue's initState, and telling every listener then would be
@@ -660,6 +664,7 @@ class LumitUiState extends ChangeNotifier {
       // The sound too: a mix already loaded was made without the model, and
       // nothing in its jobs moved to say it should be made again.
       _soundAgain();
+      if (converts) unawaited(_app.offerConnections());
     });
   }
 
@@ -2448,6 +2453,13 @@ class LumitUiState extends ChangeNotifier {
   /// The fronted comp as the panels draw it — refreshed by one bridge
   /// call when the engine reports a change, read by everything else for free.
   final CompModel model = CompModel();
+  final _cameraRows = <(UuidValue, UuidValue, UuidValue), CameraRows>{};
+
+  CameraRows cameraRows(LayerReference layer) => _cameraRows.putIfAbsent(
+      (layer.internalprojectId, layer.internalcompId, layer.internallayerId),
+      () => CameraRows(layer,
+          model: model, frame: playheadFrame, playing: playing));
+
   late final artworkTargets = ArtworkEditTargets(
     (revision) => PropertyScope(_app, model, revision, _stageClipCurves),
     playheadFrame,

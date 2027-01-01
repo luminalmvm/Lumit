@@ -48,6 +48,16 @@ const ON_VIDEO_HARDWARE: [ffi::AVCodecID; 4] = [
 ];
 
 const LEAST_SIDE: i32 = 64;
+const MOST_INTERLACED_BLOCKS: i32 = 8192;
+
+fn past_interlaced_h264(par: &AVCodecParameters) -> bool {
+    let fields = matches!(
+        par.field_order,
+        ffi::AV_FIELD_TT | ffi::AV_FIELD_BB | ffi::AV_FIELD_TB | ffi::AV_FIELD_BT
+    );
+    let blocks = (par.width / 16).saturating_mul(par.height / 16);
+    par.codec_id == ffi::AV_CODEC_ID_H264 && fields && blocks > MOST_INTERLACED_BLOCKS
+}
 
 fn offers_vulkan(codec: &AVCodec) -> bool {
     if !ON_VIDEO_HARDWARE.contains(&codec.id) {
@@ -96,8 +106,9 @@ pub(super) fn open(
     surface: Option<Vulkan>,
     single_frame: bool,
 ) -> Result<Opened, MediaError> {
+    let software_only = past_interlaced_h264(par);
     if let Some(device) = surface {
-        if refused(Decoder::Vulkan, par.codec_id, par.format) {
+        if software_only || refused(Decoder::Vulkan, par.codec_id, par.format) {
             return Err(MediaError::Ffmpeg(
                 "hardware frame differs from software".into(),
             ));
@@ -105,7 +116,8 @@ pub(super) fn open(
         return open_vulkan(codec, par, device);
     }
     for backend in mode.candidates(after) {
-        if refused(backend, par.codec_id, par.format) {
+        let on_card = backend != Decoder::Software;
+        if (software_only && on_card) || refused(backend, par.codec_id, par.format) {
             continue;
         }
         let result = match backend {

@@ -181,6 +181,9 @@ pub(crate) fn here(footage: &FootageItem) -> Here {
 }
 
 pub(crate) fn sized_here(footage: &FootageItem) -> (Here, u64) {
+    if footage.media.waiting() {
+        return (Here::Missing, 0);
+    }
     let path = PathBuf::from(&footage.media.absolute_path);
     let file = std::fs::metadata(&path).ok().filter(|file| file.is_file());
     let Some(file) = file else {
@@ -224,7 +227,7 @@ pub(crate) fn restore(doc: &mut Document) {
         let ProjectItem::Footage(footage) = item else {
             continue;
         };
-        if here(footage) != Here::Missing {
+        if footage.media.waiting() || here(footage) != Here::Missing {
             continue;
         }
         let sent = [original_path(None, footage), stand_in_path(None, footage)];

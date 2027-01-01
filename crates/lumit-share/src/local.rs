@@ -250,7 +250,7 @@ fn find(
     root: Option<&Path>,
     moved: &mut MovedFiles,
 ) {
-    let there = |media: &MediaRef| Path::new(&media.absolute_path).is_file();
+    let there = |media: &MediaRef| is_file(Path::new(&media.absolute_path));
     let had_file = had.filter(|had| !had.absolute_path.is_empty() && !there(media));
     if let Some(had) = had_file {
         let now = || MediaRef {
@@ -294,10 +294,14 @@ fn under(root: &Path, media: &MediaRef, moved: &mut MovedFiles) -> Option<String
     }
 }
 
+fn is_file(path: &Path) -> bool {
+    lumit_core::connections::permits(path) && path.is_file()
+}
+
 fn linked(own: &MediaRef) -> bool {
     let path = Path::new(&own.absolute_path);
     let sent = lumit_project::shared_footage_dir();
-    path.is_file() && !sent.is_some_and(|sent| path.starts_with(sent))
+    is_file(path) && !sent.is_some_and(|sent| path.starts_with(sent))
 }
 
 fn is_own(had: &MediaRef, media: &MediaRef) -> bool {

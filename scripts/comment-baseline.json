@@ -191,7 +191,7 @@
   "crates/lumit-bridge/src/api/shell.rs": 156,
   "crates/lumit-bridge/src/api/solid.rs": 3,
   "crates/lumit-bridge/src/api/stabilise.rs": 118,
-  "crates/lumit-bridge/src/api/state.rs": 421,
+  "crates/lumit-bridge/src/api/state.rs": 417,
   "crates/lumit-bridge/src/api/state/change_callback.rs": 30,
   "crates/lumit-bridge/src/api/state/prefix.rs": 45,
   "crates/lumit-bridge/src/api/stills.rs": 66,

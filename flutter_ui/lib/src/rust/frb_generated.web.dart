@@ -26,6 +26,7 @@ import 'api/composition.dart';
 import 'api/composition/groups.dart';
 import 'api/composition/layer_edit.dart';
 import 'api/composition/timeline_model.dart';
+import 'api/connections.dart';
 import 'api/cut.dart';
 import 'api/cut/attributes.dart';
 import 'api/cut/fold.dart';
@@ -1742,6 +1743,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeComputer dco_decode_bridge_computer(dynamic raw);
 
   @protected
+  BridgeConnection dco_decode_bridge_connection(dynamic raw);
+
+  @protected
   BridgeControl dco_decode_bridge_control(dynamic raw);
 
   @protected
@@ -3398,6 +3402,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeComputer> dco_decode_list_bridge_computer(dynamic raw);
+
+  @protected
+  List<BridgeConnection> dco_decode_list_bridge_connection(dynamic raw);
 
   @protected
   List<BridgeControl> dco_decode_list_bridge_control(dynamic raw);
@@ -6496,6 +6503,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeComputer sse_decode_bridge_computer(SseDeserializer deserializer);
 
   @protected
+  BridgeConnection sse_decode_bridge_connection(SseDeserializer deserializer);
+
+  @protected
   BridgeControl sse_decode_bridge_control(SseDeserializer deserializer);
 
   @protected
@@ -8440,6 +8450,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeComputer> sse_decode_list_bridge_computer(
+      SseDeserializer deserializer);
+
+  @protected
+  List<BridgeConnection> sse_decode_list_bridge_connection(
       SseDeserializer deserializer);
 
   @protected
@@ -11832,6 +11846,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeComputer self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_connection(
+      BridgeConnection self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_control(BridgeControl self, SseSerializer serializer);
 
   @protected
@@ -13965,6 +13983,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_list_bridge_computer(
       List<BridgeComputer> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_connection(
+      List<BridgeConnection> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bridge_control(

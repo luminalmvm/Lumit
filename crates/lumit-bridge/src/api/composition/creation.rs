@@ -479,7 +479,7 @@ impl CompositionReference {
         let Some(lumit_core::model::ProjectItem::Footage(f)) = doc.item(item) else {
             return Err(BridgeError::InvalidItem);
         };
-        if lumit_scene::is_model(f.media.on_disk()) {
+        if lumit_scene::is_model(f.media.stored()) {
             return Ok((crate::api::model::dropped_layer(comp, f), Vec::new()));
         }
 

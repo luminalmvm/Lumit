@@ -81,6 +81,7 @@ Future<bool> bringCompositionFrom(BuildContext context, String path,
     return false;
   }
   app.notifyDocumentChanged();
+  await app.offerConnections();
   ui.projectPickRequest.value = ItemReference.composition(made.first);
   // The name it got, which is not the one it had when that was taken.
   var name = chosen.name;

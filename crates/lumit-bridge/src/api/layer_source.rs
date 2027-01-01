@@ -63,7 +63,7 @@ impl<'a> Targets<'a> {
                 }
                 Ok(LayerKind::Precomp { comp: c.id })
             }
-            ProjectItem::Footage(f) if !lumit_scene::is_model(f.media.on_disk()) => {
+            ProjectItem::Footage(f) if !lumit_scene::is_model(f.media.stored()) => {
                 let source = crate::editorial_placement::sources::Source::footage(self.file, f);
                 if (self.picture && !source.picture()) || (self.sound && !source.accepts_sound()) {
                     return Err(BridgeError::NotConvertible);
@@ -190,7 +190,7 @@ impl Choices<'_> {
                         }))
             }),
             ProjectItem::Footage(f) => {
-                !lumit_scene::is_model(f.media.on_disk())
+                !lumit_scene::is_model(f.media.stored())
                     && picture_and_sound_if_read(self.state, f).is_none_or(|(picture, sound)| {
                         (!self.pictures || picture) && (!self.sounds || sound)
                     })

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/connections.dart' show mayOpen;
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:provider/provider.dart';
@@ -36,7 +37,8 @@ Future<void> insertCutGraphic(LumitState app, LumitUiState ui,
   final title = artwork is BridgeArtwork_Title;
   final path = ui.workspace.titleTemplate;
   CompositionReference? template;
-  if (title && !startTyping && path.isNotEmpty && File(path).existsSync()) {
+  if (title && !startTyping && path.isNotEmpty &&
+      mayOpen(path: path) && File(path).existsSync()) {
     template = await bringTemplate(app, path);
     if (template == null || ui.selectedComp != comp) return;
   }

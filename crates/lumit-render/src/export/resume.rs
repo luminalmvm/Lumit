@@ -208,6 +208,7 @@ fn sources(doc: &Document, comp: &Composition) -> Sources {
 }
 
 fn file_stamp(path: &Path) -> Option<(u64, std::time::SystemTime)> {
+    let path = lumit_core::connections::target(path)?;
     let meta = std::fs::metadata(path).ok()?;
     Some((meta.len(), meta.modified().ok()?))
 }
@@ -444,7 +445,9 @@ fn place(path: &Path) -> Result<(&Path, &std::ffi::OsStr), String> {
 }
 
 pub(super) fn why(path: &Path, error: String) -> String {
-    let gone = error != "cancelled" && place(path).is_ok_and(|(dir, _)| !dir.exists());
+    let gone = error != "cancelled"
+        && own_footage::permitted(path).is_ok()
+        && place(path).is_ok_and(|(dir, _)| !dir.exists());
     if gone {
         NO_FOLDER.into()
     } else {
@@ -453,6 +456,7 @@ pub(super) fn why(path: &Path, error: String) -> String {
 }
 
 fn check(doc: &Document, comp_id: Uuid, path: &Path, spec: &ExportSpec) -> Result<(), String> {
+    own_footage::permitted(path)?;
     outputs::check(spec)?;
     let targets = own_footage::files(doc, comp_id, path, spec)?;
     let in_the_way = |target: &PathBuf| {

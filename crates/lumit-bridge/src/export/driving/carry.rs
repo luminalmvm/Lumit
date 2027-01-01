@@ -5,7 +5,8 @@ use crate::api::export::session::{BridgeExportFault, BridgeExportStopped};
 use crate::export::frame_file;
 use crate::export::taken::{free_beside, Writes};
 use crate::framecache::disk::free_bytes;
-use lumit_core::{model::Document, ops::Op};
+use lumit_core::{connections::permits, model::Document, ops::Op};
+use lumit_media::exists;
 use lumit_render::export::resume::folder::finish_moving;
 use lumit_render::export::resume::{Left, NO_ROOM};
 use lumit_render::export::{frame_total, Carried};
@@ -164,7 +165,7 @@ pub(super) fn look_again() {
         waits.filter_map(|item| Before::of(item, false)).collect()
     };
     for before in waits {
-        if !before.tries.folders.iter().any(|folder| folder.exists()) {
+        if !before.tries.folders.iter().any(|folder| exists(folder)) {
             continue;
         }
         let id = before.id;
@@ -179,12 +180,12 @@ pub(super) fn look_again() {
 }
 
 fn away(folder: &Path) -> bool {
-    !folder.parent().is_some_and(Path::exists)
+    !permits(folder) || !folder.parent().is_some_and(Path::exists)
 }
 
 impl Tries {
     pub(super) fn keep_out_of_reach(&mut self) {
-        self.folders.retain(|f| f.exists() || away(f));
+        self.folders.retain(|f| exists(f) || away(f));
     }
 }
 
@@ -207,6 +208,9 @@ impl Before {
 
     pub(super) fn landed(&self, frames: usize) -> Option<(ItemState, u64)> {
         let folder = self.tries.folders.last()?;
+        if !permits(folder) || !permits(Path::new(&self.path)) {
+            return None;
+        }
         let moved = finish_moving(folder, Path::new(&self.path), self.tries.over);
         if let Some(Err(why)) = moved {
             return (!away(folder)).then(|| (ItemState::Failed(why), facts::now()));

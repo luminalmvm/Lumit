@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use lumit_core::model::{AntiAliasing, ColourDepth, Document, WorkingSpace};
 use lumit_core::oklab;
@@ -23,8 +23,17 @@ pub(super) fn pack(
     reach: Option<&Reach>,
     a: PackArgs,
 ) -> Result<Value, ScriptError> {
-    let mut path = reach::plain(&a.path)?.to_path_buf();
-    if a.collect {
+    pack_to(host, reach, reach::plain(&a.path)?, a.collect)
+}
+
+pub(crate) fn pack_to(
+    host: &dyn Host,
+    reach: Option<&Reach>,
+    path: &Path,
+    collect: bool,
+) -> Result<Value, ScriptError> {
+    let mut path = path.to_path_buf();
+    if collect {
         path.push("project.lum");
     } else if path.extension().is_none() {
         path.set_extension("lum");
@@ -40,7 +49,7 @@ pub(super) fn pack(
             .save(host, Some(&path))?
             .ok_or_else(|| super::bad("Give a new file."))?;
     }
-    host.pack(&path, a.collect, &|file| {
+    host.pack(&path, collect, &|file| {
         if let Some(r) = reach {
             r.footage(host, reach::plain(file)?)?;
         }

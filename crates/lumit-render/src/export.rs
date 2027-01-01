@@ -811,7 +811,8 @@ pub fn start_from(
         crate::model::stop_reads_with(Arc::clone(&flag));
         let stopped = Arc::clone(&flag);
         let _stop = crate::cancel::Scope::when(Box::new(move || stopped.load(Ordering::Relaxed)));
-        if let Some(dir) = out_path.parent() {
+        let allowed = lumit_core::connections::permits(&out_path);
+        if let Some(dir) = out_path.parent().filter(|_| allowed) {
             let _ = lumit_ingress::files::create_dir_all(dir);
         }
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

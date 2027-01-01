@@ -459,7 +459,7 @@ impl Host for AppHost<'_> {
     }
 
     fn blender_scene(&self, path: &Path) -> Result<String, ScriptError> {
-        lumit_scene::blender::to_jsx(path, &self.stop)
+        crate::api::blender::to_jsx(path, &self.stop)
             .map_err(|e| ScriptError::Failed(e.to_string()))
     }
 

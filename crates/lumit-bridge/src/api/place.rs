@@ -57,7 +57,7 @@ impl CompositionReference {
         let mut sizes = Vec::new();
         let filmed = (comp.layers.iter()).any(|l| matches!(l.kind, LayerKind::Camera { .. }));
         let mut footage = |item: &lumit_core::model::FootageItem, dropped: bool| {
-            if lumit_scene::is_model(item.media.on_disk()) {
+            if lumit_scene::is_model(item.media.stored()) {
                 let layer = crate::api::model::dropped_layer(comp, item);
                 if let (LayerKind::Model { settings, .. }, false) = (&layer.kind, filmed) {
                     sizes.extend(
