@@ -3,6 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use lumit_core::connections::permits;
 use lumit_ingress::files::rename;
 
 const PREFIX: &str = ".lumit-export-";
@@ -43,7 +44,7 @@ impl Folder {
     }
 
     pub(super) fn left_at(folder: &Path) -> Option<(Self, Vec<u8>)> {
-        if !folder.file_name()?.to_string_lossy().starts_with(PREFIX) {
+        if !permits(folder) || !folder.file_name()?.to_string_lossy().starts_with(PREFIX) {
             return None;
         }
         let frames = std::fs::read(folder.join(FRAMES)).ok()?;
@@ -134,7 +135,7 @@ fn moves(folder: &Path, chosen: &Path) -> io::Result<Vec<(PathBuf, PathBuf)>> {
 
 pub fn finish_moving(folder: &Path, chosen: &Path, over: bool) -> Option<Result<(), String>> {
     let ours = folder.file_name()?.to_string_lossy().starts_with(PREFIX);
-    if !ours || folder.join(FRAMES).exists() {
+    if !ours || !permits(folder) || !permits(chosen) || folder.join(FRAMES).exists() {
         return None;
     }
     match std::fs::metadata(folder.join(LOCK)) {
@@ -227,6 +228,9 @@ fn ours(dir: &Path) -> impl Iterator<Item = PathBuf> {
 }
 
 pub fn clear_left(dir: &Path, all: bool) {
+    if !permits(dir) {
+        return;
+    }
     for folder in ours(dir) {
         let Ok(lock) = File::options().write(true).open(folder.join(LOCK)) else {
             continue;

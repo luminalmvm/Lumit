@@ -516,6 +516,7 @@ List<Widget> viewerQualityRows(LumitUiState ui, {int? viewId}) => [
                         ui.previewResolutionOf(viewId ?? ui.activeViewId),
                   ),
                 ),
+              ...viewerPausedRows(ui, () => redraw(() {}), viewId: viewId),
               MenuHeading(l10n.viewerQualityPlayback),
               for (final mode in PlaybackMode.values)
                 MenuRow.option(

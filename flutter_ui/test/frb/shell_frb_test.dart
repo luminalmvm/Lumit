@@ -216,6 +216,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('This project').last);
       await tester.pumpAndSettle();
+      await settleFrb(tester, until: () => p.state.project!.cacheLocation() != null);
       final own = p.state.project!.cacheLocation();
       expect((own?.location, own?.folder),
           (BridgeCacheLocation.custom, '/a/cache'));

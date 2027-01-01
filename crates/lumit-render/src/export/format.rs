@@ -181,6 +181,12 @@ impl ExportFormat {
                 subtitles: false,
                 any_size: false,
             },
+            ExportFormat::Video(lumit_media::encode::VideoCodec::Av1) => FormatCaps {
+                alpha: false,
+                alpha_mode: false,
+                depths: EIGHT_OR_SIXTEEN,
+                ..ExportFormat::Video(lumit_media::encode::VideoCodec::Vp9).caps()
+            },
             ExportFormat::Video(c) if c.intra() => FormatCaps {
                 video: true,
                 audio: true,
@@ -331,9 +337,9 @@ impl ExportFormat {
     pub fn audio_codec(self, depth: AudioDepth) -> lumit_media::encode::audio_codec::AudioCodec {
         match self {
             ExportFormat::VideoIn(pair) => pair.audio_codec(depth),
-            ExportFormat::Video(lumit_media::encode::VideoCodec::Vp9) => {
-                lumit_media::encode::audio_codec::AudioCodec::Opus
-            }
+            ExportFormat::Video(
+                lumit_media::encode::VideoCodec::Vp9 | lumit_media::encode::VideoCodec::Av1,
+            ) => lumit_media::encode::audio_codec::AudioCodec::Opus,
             ExportFormat::Video(c) if c.intra() => AudioFormat::Wav.codec(depth),
             ExportFormat::Audio(f) | ExportFormat::Stems(f) => f.codec(depth),
             _ => lumit_media::encode::audio_codec::AudioCodec::Aac,

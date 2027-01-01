@@ -1,6 +1,6 @@
 //! The largest size a footage layer is shown at, as a fraction of its own
-//! size, so a preview can decode it no bigger (Settings → Performance →
-//! Decode footage at shown size).
+//! size: a preview decodes it no smaller, and can decode it no bigger
+//! (Settings → Performance → Decode footage at shown size).
 //!
 //! The idea follows Venturi's "Decode at the size media show at"
 //! (github.com/VenturiVideo/Venturi pull 108, GPL-3.0-or-later): the largest
@@ -18,14 +18,15 @@
 //! same document, so the width the pixels are decoded at is the width the name
 //! says.
 
-use std::cell::OnceCell;
-use std::collections::HashSet;
+use std::cell::{OnceCell, RefCell};
+use std::collections::{HashMap, HashSet};
 
 use uuid::Uuid;
 
 use crate::anim::{Animation, Property};
 use crate::fx::builtins::stamps_unplaced;
 use crate::model::{Document, Layer, LayerKind, ProjectItem};
+use crate::sequence::{Clip, ClipSource};
 
 /// The smallest fraction a layer is decoded at, however small it is shown.
 const SMALLEST: f64 = 1.0 / 16.0;
@@ -36,6 +37,8 @@ const HEADROOM: f64 = 1.1;
 pub struct ShownSize<'a> {
     doc: &'a Document,
     own_size: OnceCell<HashSet<Uuid>>,
+    layers: OnceCell<HashMap<Uuid, &'a Layer>>,
+    clips: RefCell<HashMap<(Uuid, Uuid), f64>>,
 }
 
 impl<'a> ShownSize<'a> {
@@ -44,13 +47,55 @@ impl<'a> ShownSize<'a> {
         Self {
             doc,
             own_size: OnceCell::new(),
+            layers: OnceCell::new(),
+            clips: RefCell::default(),
         }
     }
 
-    /// The fraction of its own size `layer` can be decoded at, or `None` to
-    /// decode it at its own size.
+    /// The fraction of its own size `item` is shown at on `layer`: over 1 where
+    /// enlarged, under 1 only if `smaller`, or `None` to decode it as it is.
     #[must_use]
-    pub fn largest_scale(&self, layer: &Layer) -> Option<f32> {
+    pub fn scale(&self, layer: &Layer, item: Uuid, smaller: bool) -> Option<f32> {
+        let placed = match &layer.kind {
+            LayerKind::Sequence { clips } => *self
+                .clips
+                .borrow_mut()
+                .entry((layer.id, item))
+                .or_insert_with(|| clips_scale(clips, item)),
+            _ => 1.0,
+        };
+        enlarged(own_scale(layer) * placed * self.parents_scale(layer)).or_else(|| {
+            smaller
+                .then(|| self.largest_scale(layer, placed.max(1.0)))
+                .flatten()
+        })
+    }
+
+    fn parents_scale(&self, layer: &Layer) -> f64 {
+        let (mut next, mut scale) = (layer.parent, 1.0);
+        if next.is_none() {
+            return scale;
+        }
+        let layers = self.layers.get_or_init(|| {
+            let comps = self.doc.items.iter().filter_map(|item| match item {
+                ProjectItem::Composition(comp) => Some(comp),
+                _ => None,
+            });
+            comps
+                .flat_map(|comp| comp.layers.iter().map(|l| (l.id, l)))
+                .collect()
+        });
+        for _ in 0..layers.len() {
+            let Some(parent) = next.and_then(|id| layers.get(&id)) else {
+                break;
+            };
+            scale *= own_scale(parent);
+            next = parent.parent;
+        }
+        scale
+    }
+
+    fn largest_scale(&self, layer: &Layer, placed: f64) -> Option<f32> {
         if layer.parent.is_some()
             || layer.is_3d()
             || layer.adjustment
@@ -65,7 +110,7 @@ impl<'a> ShownSize<'a> {
         }
         let x = most(&layer.transform.scale_x)?;
         let y = most(&layer.transform.scale_y)?;
-        let scale = step(x.max(y) / 100.0 * HEADROOM)?;
+        let scale = step(x.max(y) / 100.0 * placed * HEADROOM)?;
         let own_size = self.own_size.get_or_init(|| {
             let mut layers = collapsed(self.doc);
             layers.extend(stamped(self.doc));
@@ -73,6 +118,34 @@ impl<'a> ShownSize<'a> {
         });
         (!own_size.contains(&layer.id)).then_some(scale)
     }
+}
+
+fn own_scale(layer: &Layer) -> f64 {
+    let t = &layer.transform;
+    most(&t.scale_x)
+        .zip(most(&t.scale_y))
+        .map_or(1.0, |(x, y)| x.max(y) / 100.0)
+}
+
+fn clips_scale(clips: &[Clip], item: Uuid) -> f64 {
+    let placed = clips
+        .iter()
+        .filter(|clip| clip.source == ClipSource::Footage(item))
+        .map(|clip| {
+            let Some(placement) = &clip.placement else {
+                return 1.0;
+            };
+            let (t, (x, y)) = (&placement.transform, placement.factors());
+            most(&t.scale_x)
+                .zip(most(&t.scale_y))
+                .map_or(1.0, |(sx, sy)| (sx * x.abs()).max(sy * y.abs()) / 100.0)
+        });
+    placed.reduce(f64::max).unwrap_or(1.0)
+}
+
+fn enlarged(scale: f64) -> Option<f32> {
+    (scale.is_finite() && scale > 1.001)
+        .then(|| ((scale.log2() * 4.0 - 1e-6).ceil() / 4.0).exp2() as f32)
 }
 
 /// The largest magnitude `p` takes, or `None` when an expression drives it.
@@ -148,6 +221,59 @@ mod tests {
     }
 
     #[test]
+    fn enlarged_footage_is_asked_for_at_the_size_it_is_shown() {
+        use crate::edits::{base_layer, new_comp_ops, CompSettings};
+        use crate::time::{Duration, FrameRate, Rational};
+
+        let seconds = Rational::new(4, 1).unwrap();
+        let mut doc = Document::new();
+        let settings = CompSettings {
+            name: String::new(),
+            width: 64,
+            height: 64,
+            frame_rate: FrameRate::new(25, 1).unwrap(),
+            duration: Duration(seconds),
+            background: [0.0; 4],
+            shutter_angle: 180.0,
+            motion_blur_samples: 1,
+            motion_blur_limit: 1,
+        };
+        let (comp, ops) = new_comp_ops(&doc, settings, None);
+        for op in &ops {
+            crate::ops::apply(&mut doc, op).unwrap();
+        }
+        let item = Uuid::now_v7();
+        let made = |x: f64, y: f64| {
+            let mut layer = base_layer(
+                "clip".into(),
+                LayerKind::Footage { item },
+                seconds,
+                Default::default(),
+            );
+            layer.transform.scale_x = Property::fixed(x);
+            layer.transform.scale_y = Property::fixed(y);
+            layer
+        };
+        let null = made(400.0, 400.0);
+        doc.comp_mut(comp).unwrap().layers.push(null.clone());
+        let ask = |layer: &Layer, smaller| ShownSize::new(&doc).scale(layer, item, smaller);
+
+        for smaller in [false, true] {
+            assert_eq!(ask(&made(400.0, 400.0), smaller), Some(4.0));
+            assert_eq!(ask(&made(100.0, -200.0), smaller), Some(2.0), "either way");
+            assert_eq!(ask(&made(100.0, 100.0), smaller), None);
+            let mut child = made(50.0, 50.0);
+            child.parent = Some(null.id);
+            assert_eq!(ask(&child, smaller), Some(2.0), "its parent enlarges it");
+        }
+        assert_eq!(ask(&made(50.0, 50.0), false), None);
+        assert_eq!(ask(&made(50.0, 50.0), true), step(0.55));
+        let mut worn = made(400.0, 400.0);
+        worn.effects = vec![crate::fx::builtins::instantiate("blur").unwrap()];
+        assert_eq!(ask(&worn, false), Some(4.0), "whatever it wears");
+    }
+
+    #[test]
     fn a_still_or_keyed_scale_is_read_at_its_largest() {
         assert_eq!(most(&Property::fixed(-40.0)), Some(40.0));
         assert_eq!(
@@ -185,9 +311,8 @@ mod tests {
             id
         };
         let (outer, inner) = (comp(), comp());
-        let kind = LayerKind::Footage {
-            item: Uuid::now_v7(),
-        };
+        let item = Uuid::now_v7();
+        let kind = LayerKind::Footage { item };
         let mut small = base_layer(
             "clip".into(),
             kind,
@@ -200,9 +325,9 @@ mod tests {
         let nested = precomp_layer(&doc, doc.comp(outer).unwrap(), doc.comp(inner).unwrap());
         doc.comp_mut(outer).unwrap().layers.push(nested);
 
-        assert_eq!(ShownSize::new(&doc).largest_scale(&small), step(0.275));
+        assert_eq!(ShownSize::new(&doc).scale(&small, item, true), step(0.275));
         doc.comp_mut(outer).unwrap().layers[0].switches.collapse = true;
-        assert_eq!(ShownSize::new(&doc).largest_scale(&small), None);
+        assert_eq!(ShownSize::new(&doc).scale(&small, item, true), None);
         doc.comp_mut(outer).unwrap().layers[0].switches.collapse = false;
 
         let mut copies = crate::fx::builtins::instantiate("clone_to_points").unwrap();
@@ -213,8 +338,8 @@ mod tests {
         owner.id = Uuid::now_v7();
         owner.effects = vec![copies];
         doc.comp_mut(inner).unwrap().layers.push(owner);
-        assert_eq!(ShownSize::new(&doc).largest_scale(&small), step(0.275));
+        assert_eq!(ShownSize::new(&doc).scale(&small, item, true), step(0.275));
         crate::fx::builtins::keep_unplaced_copies(&mut doc, |_| true);
-        assert_eq!(ShownSize::new(&doc).largest_scale(&small), None);
+        assert_eq!(ShownSize::new(&doc).scale(&small, item, true), None);
     }
 }

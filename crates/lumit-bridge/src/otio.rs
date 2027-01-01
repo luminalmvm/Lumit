@@ -170,13 +170,18 @@ fn media_path(parent: &Path, target: &str) -> Option<PathBuf> {
         if target.contains("://") {
             return None;
         }
-        if target.contains('%') && !parent.join(target).is_file() {
+        let written = lumit_core::connections::joined(parent, target);
+        if target.contains('%') && !written.is_some_and(|path| path.is_file()) {
             decode_path(target).unwrap_or_else(|| target.to_owned())
         } else {
             target.to_owned()
         }
     };
-    Some(parent.join(path))
+    Some(if lumit_core::connections::local(&path) {
+        parent.join(path)
+    } else {
+        path.into()
+    })
 }
 
 fn decode_path(text: &str) -> Option<String> {

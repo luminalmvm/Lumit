@@ -39,6 +39,7 @@ import 'package:lumit_flutter/widgets/controls.dart'
         FloatSurface,
         HouseTextField,
         markModalMounted, markModalUnmounted;
+import 'package:lumit_flutter/state/playhead_drag.dart' show playheadDragged;
 import 'package:lumit_flutter/state/viewer_view.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:provider/provider.dart';
@@ -894,6 +895,24 @@ void main() {
       await pick('Auto');
       expect(p.uiState.viewerScale, closeTo(0.25, 1e-9),
           reason: 'and Auto is back to following the panel');
+
+      await pick('Quarter');
+      await pick('Full when paused');
+      expect(p.uiState.viewerScale, 1, reason: 'nothing is moving');
+      expect(p.uiState.playbackScale, closeTo(0.25, 1e-9),
+          reason: 'playback and its cache keep the resolution chosen');
+      expect(p.uiState.previewResolution, PreviewResolution.quarter);
+      playheadDragged(true);
+      expect(p.uiState.viewerScale, closeTo(0.25, 1e-9),
+          reason: 'a scrub is drawn at the resolution chosen');
+      playheadDragged(false);
+      expect(p.uiState.viewerScale, 1, reason: 'and sharpens on release');
+      p.uiState.playing.value = true;
+      expect(p.uiState.viewerScale, closeTo(0.25, 1e-9));
+      p.uiState.playing.value = false;
+
+      await pick('Full when paused');
+      expect(p.uiState.viewerScale, closeTo(0.25, 1e-9));
 
       await dismiss(tester);
       expect(find.text('Quarter'), findsNothing,

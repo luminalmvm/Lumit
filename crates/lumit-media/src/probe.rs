@@ -333,9 +333,10 @@ pub(crate) fn use_yuv_matrix(
 
 #[cfg(not(target_arch = "wasm32"))]
 fn codec_name(id: ffi::AVCodecID) -> String {
-    rsmpeg::avcodec::AVCodec::find_decoder(id)
-        .map(|c| c.name().to_string_lossy().into_owned())
-        .unwrap_or_else(|| format!("codec#{id}"))
+    // SAFETY: FFmpeg answers any id with a name of its own that is never freed.
+    #[allow(unsafe_code)]
+    let name = unsafe { CStr::from_ptr(ffi::avcodec_get_name(id)) };
+    name.to_string_lossy().into_owned()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -366,6 +367,7 @@ pub(crate) fn open_input(src: &MediaSource) -> Result<AVFormatContextInput, Medi
 
 #[cfg(not(target_arch = "wasm32"))]
 fn open(src: &MediaSource, sized: bool) -> Result<AVFormatContextInput, MediaError> {
+    let src = checked_source(src)?;
     if let Some((run, fps)) = src.run() {
         return crate::sequence::open_run(&run, fps, sized);
     }
@@ -454,6 +456,17 @@ pub(crate) fn open_sized(
     }
 }
 
+fn checked_source(src: &MediaSource) -> Result<std::borrow::Cow<'_, MediaSource>, MediaError> {
+    use std::borrow::Cow;
+    match lumit_core::connections::target(&src.path).ok_or(MediaError::BadPath)? {
+        Cow::Borrowed(_) => Ok(Cow::Borrowed(src)),
+        Cow::Owned(path) => Ok(Cow::Owned(MediaSource {
+            path,
+            ..src.clone()
+        })),
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub fn movie_alpha(path: &std::path::Path) -> Option<crate::encode::image_alpha::ImageAlpha> {
     use crate::encode::image_alpha::ImageAlpha;
@@ -493,6 +506,7 @@ impl MediaProbe {
 }
 
 pub fn probe_file(src: &MediaSource) -> Result<MediaProbe, MediaError> {
+    let src = &*checked_source(src)?;
     // ffmpeg opens neither half of an Illustrator document.
     if crate::ai::is_ai(src.on_disk()) {
         let layer = src.source_layer;

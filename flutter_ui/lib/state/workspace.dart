@@ -679,8 +679,10 @@ final Map<String, int> _newer = {};
 
 void _dropAside(File file) {
   _newer.update(file.path, (n) => n + 1, ifAbsent: () => 1);
+  final own = _aside[file.path];
+  if (own == null) return;
   try {
-    _aside[file.path]?.part.deleteSync();
+    whenFree(() => _deleteAny(own.part), tries: own.landing ? _freeTries : 0);
   } on FileSystemException {
     return;
   }
@@ -688,12 +690,17 @@ void _dropAside(File file) {
 
 void deleteWhole(File file) {
   _dropAside(file);
-  file.deleteSync();
+  whenFree(() => _deleteAny(file));
+}
+
+void _deleteAny(File file) {
+  if (file.existsSync()) file.deleteSync();
 }
 
 class _Aside {
   final File part;
   final Completer<void> over = Completer();
+  bool landing = false;
 
   _Aside(this.part);
 }
@@ -711,11 +718,13 @@ Future<bool> writeAside(File file, String text) async {
   try {
     await own.part.writeAsString(text, flush: true);
     for (var tries = _freeTries; !late(); tries--) {
+      own.landing = true;
       try {
         await own.part.rename(path);
         break;
       } on FileSystemException catch (error) {
         if (tries <= 0 || !_mayPass(error)) rethrow;
+        own.landing = false;
         await Future<void>.delayed(_freeWait);
       }
     }
@@ -1748,6 +1757,17 @@ class Workspace extends ChangeNotifier {
     extensionFolders[id] = folders;
     save();
   }
+
+  List<String> get chosenPaths => [
+        projectTemplate,
+        titleTemplate,
+        scriptsFolder,
+        blenderPath,
+        performance.diskCacheFolder ?? '',
+        ...remoteFolders,
+        ...eventScripts.values,
+        for (final folders in extensionFolders.values) ...folders,
+      ];
 
   static const int maxShareHosted = 16;
 

@@ -725,7 +725,7 @@ pub(super) fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Resul
         }
     }
 
-    state.sharpen = None;
+    sharpen::clear(state);
     state.playback = Some(Playback {
         catching_up: None,
         held_up: false,

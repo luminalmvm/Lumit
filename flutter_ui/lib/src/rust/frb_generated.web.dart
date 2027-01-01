@@ -26,6 +26,7 @@ import 'api/composition.dart';
 import 'api/composition/groups.dart';
 import 'api/composition/layer_edit.dart';
 import 'api/composition/timeline_model.dart';
+import 'api/connections.dart';
 import 'api/cut.dart';
 import 'api/cut/attributes.dart';
 import 'api/cut/fold.dart';
@@ -1321,6 +1322,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  double dco_decode_box_autoadd_f_32(dynamic raw);
+
+  @protected
   double dco_decode_box_autoadd_f_64(dynamic raw);
 
   @protected
@@ -1734,6 +1738,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeComputer dco_decode_bridge_computer(dynamic raw);
+
+  @protected
+  BridgeConnection dco_decode_bridge_connection(dynamic raw);
 
   @protected
   BridgeControl dco_decode_bridge_control(dynamic raw);
@@ -3394,6 +3401,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   List<BridgeComputer> dco_decode_list_bridge_computer(dynamic raw);
 
   @protected
+  List<BridgeConnection> dco_decode_list_bridge_connection(dynamic raw);
+
+  @protected
   List<BridgeControl> dco_decode_list_bridge_control(dynamic raw);
 
   @protected
@@ -4512,6 +4522,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   CompositionReference? dco_decode_opt_box_autoadd_composition_reference(
       dynamic raw);
+
+  @protected
+  double? dco_decode_opt_box_autoadd_f_32(dynamic raw);
 
   @protected
   double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
@@ -6000,6 +6013,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  double sse_decode_box_autoadd_f_32(SseDeserializer deserializer);
+
+  @protected
   double sse_decode_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
@@ -6481,6 +6497,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeComputer sse_decode_bridge_computer(SseDeserializer deserializer);
+
+  @protected
+  BridgeConnection sse_decode_bridge_connection(SseDeserializer deserializer);
 
   @protected
   BridgeControl sse_decode_bridge_control(SseDeserializer deserializer);
@@ -8431,6 +8450,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<BridgeConnection> sse_decode_list_bridge_connection(
+      SseDeserializer deserializer);
+
+  @protected
   List<BridgeControl> sse_decode_list_bridge_control(
       SseDeserializer deserializer);
 
@@ -9768,6 +9791,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   CompositionReference? sse_decode_opt_box_autoadd_composition_reference(
       SseDeserializer deserializer);
+
+  @protected
+  double? sse_decode_opt_box_autoadd_f_32(SseDeserializer deserializer);
 
   @protected
   double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer);
@@ -11286,6 +11312,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       CompositionReference self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_f_32(double self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer);
 
   @protected
@@ -11811,6 +11840,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_computer(
       BridgeComputer self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_connection(
+      BridgeConnection self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_control(BridgeControl self, SseSerializer serializer);
@@ -13948,6 +13981,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       List<BridgeComputer> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_bridge_connection(
+      List<BridgeConnection> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_bridge_control(
       List<BridgeControl> self, SseSerializer serializer);
 
@@ -15289,6 +15326,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_composition_reference(
       CompositionReference? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_f_32(double? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer);

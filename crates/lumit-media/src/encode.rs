@@ -50,6 +50,10 @@ mod hap;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod image_alpha;
 #[cfg(not(target_arch = "wasm32"))]
+mod ladder;
+#[cfg(not(target_arch = "wasm32"))]
+use ladder::*;
+#[cfg(not(target_arch = "wasm32"))]
 mod planes;
 #[cfg(not(target_arch = "wasm32"))]
 mod sound;
@@ -68,6 +72,7 @@ pub mod vulkan;
 pub enum VideoCodec {
     H264,
     Hevc,
+    Av1,
     /// The ProRes family, in a `.mov`, every frame a keyframe. The four 422
     /// kinds are ten-bit 4:2:2 at rising data rates; 422 HQ is the usual
     /// master to hand an editor.
@@ -93,6 +98,7 @@ impl VideoCodec {
         match self {
             VideoCodec::H264 => "H.264",
             VideoCodec::Hevc => "HEVC",
+            VideoCodec::Av1 => "AV1",
             VideoCodec::ProRes422Proxy => "ProRes 422 Proxy",
             VideoCodec::ProRes422Lt => "ProRes 422 LT",
             VideoCodec::ProRes422 => "ProRes 422",
@@ -145,7 +151,7 @@ impl VideoCodec {
     /// refuses it.
     pub fn extension(self) -> &'static str {
         match self {
-            VideoCodec::Vp9 => "webm",
+            VideoCodec::Vp9 | VideoCodec::Av1 => "webm",
             c if c.intra() => "mov",
             _ => "mp4",
         }
@@ -421,76 +427,6 @@ impl Metadata {
 
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
-    }
-}
-
-/// The encoder ladder for a codec, best first (docs/impl/media-io.md §7):
-/// NVENC, AMD AMF, Intel Quick Sync, VAAPI for AMD and Intel on Linux,
-/// then software. A rung missing from a platform's FFmpeg build fails
-/// straight away and the next is tried.
-pub fn encoder_candidates(codec: VideoCodec) -> &'static [&'static str] {
-    match codec {
-        VideoCodec::H264 => &[
-            "h264_nvenc",
-            "h264_amf",
-            "h264_qsv",
-            "h264_vaapi",
-            "libx264",
-        ],
-        VideoCodec::Hevc => &[
-            "hevc_nvenc",
-            "hevc_amf",
-            "hevc_qsv",
-            "hevc_vaapi",
-            "libx265",
-        ],
-        VideoCodec::Vp9 => &["libvpx-vp9"],
-        VideoCodec::QtAnimation => &["qtrle"],
-        c if c.any_size() => &["hap"],
-        _ => &["prores_ks"],
-    }
-}
-
-/// First candidate for which `works` returns true — the fallback rule
-/// separated from FFmpeg so the "hardware exists but fails to open" cases
-/// are plain unit tests.
-pub fn pick_first_working<'a>(
-    candidates: &[&'a str],
-    mut works: impl FnMut(&'a str) -> bool,
-) -> Option<&'a str> {
-    candidates.iter().copied().find(|name| works(name))
-}
-
-/// The pixel format each encoder is fed. Quick Sync and VAAPI take NV12 only;
-/// everything else on the H.264 and HEVC ladders accepts planar 4:2:0. ProRes
-/// is ten-bit: 4:4:4 with alpha for the 4444 kinds, 4:2:2 for the rest.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn pix_fmt_for(codec: VideoCodec, encoder: &str) -> i32 {
-    match codec {
-        VideoCodec::Vp9 => ffi::AV_PIX_FMT_YUVA420P,
-        VideoCodec::QtAnimation => ffi::AV_PIX_FMT_ARGB,
-        c if c.any_size() => ffi::AV_PIX_FMT_RGBA,
-        c if c.has_alpha() => ffi::AV_PIX_FMT_YUVA444P10LE,
-        c if c.is_prores() => ffi::AV_PIX_FMT_YUV422P10LE,
-        _ if encoder.ends_with("_qsv") || encoder.ends_with("_vaapi") => ffi::AV_PIX_FMT_NV12,
-        _ => ffi::AV_PIX_FMT_YUV420P,
-    }
-}
-
-pub fn encoder_label(encoder: &str) -> &'static str {
-    match encoder {
-        "h264_nvenc" | "hevc_nvenc" => "NVENC",
-        "h264_vulkan" | "hevc_vulkan" => "Vulkan Video",
-        "h264_amf" | "hevc_amf" => "AMD AMF",
-        "h264_qsv" | "hevc_qsv" => "Intel Quick Sync",
-        "h264_vaapi" | "hevc_vaapi" => "VAAPI",
-        "libx264" => "software x264",
-        "libx265" => "software x265",
-        "prores_ks" => "software ProRes",
-        "libvpx-vp9" => "software VP9",
-        "qtrle" => "software Animation",
-        "hap" => "software HAP",
-        _ => "software",
     }
 }
 
@@ -809,7 +745,7 @@ fn video_track(
         stream.set_avg_frame_rate(ctx.framerate);
     }
 
-    let encode_pix_fmt = pix_fmt_for(video.codec, encoder);
+    let encode_pix_fmt = pix_fmt_for(video.codec, encoder, video.depth);
     let (src_pix_fmt, src_bytes_per_px) = match video.depth {
         BitDepth::Eight => (ffi::AV_PIX_FMT_RGBA, 4),
         BitDepth::Sixteen => (ffi::AV_PIX_FMT_RGBA64LE, 8),

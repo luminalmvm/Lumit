@@ -3046,7 +3046,7 @@
   },
   "formatAv1": "AV1 video (.webm)",
   "@formatAv1": {
-    "description": "Export format, offered in the browser version only. AV1 and .webm are technical names and stay as they are."
+    "description": "Export format. AV1 and .webm are technical names and stay as they are."
   },
   "formatMp4Picker": "MP4 video",
   "@formatMp4Picker": {
@@ -10772,6 +10772,10 @@
   "menuFull": "Full",
   "@menuFull": {
     "description": "Menu item."
+  },
+  "menuFullWhenPaused": "Full when paused",
+  "@menuFullWhenPaused": {
+    "description": "Tick under the preview resolutions, and a setting: draw the frame at full resolution whenever playback is stopped, while playback keeps the resolution chosen above it."
   },
   "menuHalf": "Half",
   "@menuHalf": {
@@ -20326,6 +20330,10 @@
   "exportDepth8": "8 bit",
   "@exportDepth8": {
     "description": "Export dialog, Depth list: eight bits a channel — what every video codec Lumit writes carries."
+  },
+  "exportDepth10": "10 bit",
+  "@exportDepth10": {
+    "description": "Export dialog, Depth list: ten bits a channel, for AV1 video."
   },
   "exportDepth16": "16 bit",
   "@exportDepth16": {
@@ -43209,5 +43217,58 @@
         "type": "String"
       }
     }
+  },
+  "connectToDrive": "Connect to remote drive",
+  "@connectToDrive": {
+    "description": "Title of the question asked before reading project files on another computer."
+  },
+  "connectionFiles": "This project contains {count, plural, =1{1 file which is} other{{count} files which are}} stored on {location}.",
+  "@connectionFiles": {
+    "description": "The question asked before reading project files on another computer. {count} is how many files, {location} the computer and shared folder.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "location": {
+        "type": "String"
+      }
+    }
+  },
+  "connectionNotNow": "Not now",
+  "@connectionNotNow": {
+    "description": "Leave files missing and stop asking for this opening."
+  },
+  "connectionAllow": "Connect",
+  "@connectionAllow": {
+    "description": "Allow access to files on this computer."
+  },
+  "convert3dFiles": "Convert 3D files",
+  "@convert3dFiles": {
+    "description": "Title of the question asked before a project's 3D models are converted by the separate 3D program on this computer. The interface calls it the 3D app and never names it."
+  },
+  "conversionFiles": "This project contains {count, plural, =1{1 file} other{{count} files}} which your 3D app has to convert.",
+  "@conversionFiles": {
+    "description": "The question asked before a project's 3D models are converted by the separate 3D program on this computer. The interface calls it the 3D app and never names it. {count} is how many files.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "conversionAllow": "Convert",
+  "@conversionAllow": {
+    "description": "Button that lets the 3D app convert the files."
+  },
+  "allowedComputers": "Allowed computers",
+  "@allowedComputers": {
+    "description": "Settings section listing computers whose files can be read without asking."
+  },
+  "removeComputer": "Remove",
+  "@removeComputer": {
+    "description": "Remove this computer from the list in Settings."
+  },
+  "computerListFailed": "Could not save the list of computers",
+  "@computerListFailed": {
+    "description": "Shown when a change to the list of allowed computers could not be saved."
   }
 }

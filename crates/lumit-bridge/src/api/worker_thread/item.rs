@@ -73,10 +73,9 @@ pub(super) fn render_item(
     // view, and a view showing this item's scratch comp is no longer one.
     if state.last_shown.as_ref().is_some_and(|s| s.0 == req.view) {
         state.last_shown = None;
+        state.fill_at = None;
     }
-    if state.sharpen.as_ref().is_some_and(|s| s.view() == req.view) {
-        state.sharpen = None;
-    }
+    sharpen::forget(state, req.view);
     watched(state, stream, req.frame, true, |state, stream| {
         publish_frame(
             state,

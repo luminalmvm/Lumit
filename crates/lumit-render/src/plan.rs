@@ -48,6 +48,7 @@ mod synthesis_key;
 /// this wide so a frame comes back fast (the specified resolution reloads the
 /// moment they stop). Chosen to keep even 4K sources instant to draft.
 pub const DRAFT_MAX_WIDTH: u32 = 640;
+const NEAR_ENOUGH: f32 = 1.25;
 
 thread_local! {
     static DRAFT_SCALE: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
@@ -208,13 +209,16 @@ impl Quality {
         specified
     }
 
-    /// [`Self::target_width`] for a layer shown no larger than `shown` of its
-    /// own size ([`lumit_core::shown_size::ShownSize::largest_scale`]), when
-    /// [`Self::shown_size`] is on. The plan and the frame's name both come
-    /// here, so the width in the name is the width decoded.
+    /// [`Self::target_width`] for a layer shown at `shown` of its own size
+    /// ([`lumit_core::shown_size::ShownSize::scale`]). The plan and the frame's
+    /// name both come here, so the width in the name is the width decoded.
     #[must_use]
     pub fn target_width_shown(self, natural_w: u32, shown: Option<f32>) -> Option<u32> {
         let base = self.target_width(natural_w);
+        if let Some(larger) = shown.filter(|&s| s > NEAR_ENOUGH && !self.draft) {
+            let parts = (natural_w as f32 / (base? as f32 * larger)) as u32;
+            return (parts > 1).then(|| natural_w / parts);
+        }
         let Some(shown) = shown.filter(|_| self.shown_size) else {
             return base;
         };

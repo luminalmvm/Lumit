@@ -119,6 +119,9 @@ impl RibbonDraw {
             }
             pipes.lay_queued(ctx, sum, camera, light, occluder, 0);
             first += part;
+            if first < from.slots {
+                ctx.flush();
+            }
         }
     }
 }
