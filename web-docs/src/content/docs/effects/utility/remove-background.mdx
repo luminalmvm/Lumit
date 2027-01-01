@@ -90,13 +90,13 @@ where the analysis stands.
 | **Matte ready** and a range of source frames | The range is read. It can be wider than **Frames** asks for, when more was read before. |
 | **Stopped** and a range of source frames | The run was cancelled and kept those frames. |
 | **No matte yet** | The run kept no frames, as after a Cancel before the first frame. |
-| **The model runtime is not installed** | Refused. The runtime is missing. |
-| **The model runtime would not load** | Refused. The runtime is installed and would not open. Its own reason follows, when it gives one. |
-| **The model this effect asks for is not installed** | Refused. The runtime is installed and the pack **Model** names is not. |
-| **The model would not run here** | Refused. The pack would not open, or the model turned the run down on this machine. |
-| **Another analysis is already running** | Refused. One model analysis runs at a time. |
-| **The media could not be read** | The file would not open or carries no video, or it stopped decoding part of the way. Frames already read are kept. |
-| **There are no frames to read** | Refused. The file opened and holds no pictures. |
+| **Model runtime not installed** | Refused. The runtime is missing. |
+| **Model runtime failed** | Refused. The runtime is installed and would not open. Its own reason follows, when it gives one. |
+| **Model not installed** | Refused. The runtime is installed and the pack **Model** names is not. |
+| **Model failed** | Refused. The pack would not open, or the model turned the run down on this machine. |
+| **Analysis already running** | Refused. One model analysis runs at a time. |
+| **Media unreadable** | The file would not open or carries no video, or it stopped decoding part of the way. Frames already read are kept. |
+| **No frames in the media** | Refused. The file opened and holds no pictures. |
 | **Analysis stopped** | The run stopped before it read anything to keep. |
 
 Once something has been read, a second line reads **Read by** and what ran the model:

@@ -154,8 +154,8 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
       final animators = textPresetAnimators(preset, source, frame);
       commitText(ui, target, (current) =>
           current.copyWith(animators: [...current.animators, ...animators]));
-    } catch (_) {
-      context.read<LumitState>().postNotice(l10n.cutCouldNotEditClipContents, error: true);
+    } catch (error) {
+      context.read<LumitState>().postNotice(l10n.editFailed, error: true, cause: error);
     }
   }
 

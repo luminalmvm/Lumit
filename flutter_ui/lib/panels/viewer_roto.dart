@@ -367,7 +367,7 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
       return whyNotDrawnOn(widget.uiState) ?? l10n.rotoSelectALayer;
     }
     if (_graphBrush == null) return l10n.rotoPickABox;
-    return _graphWired ? l10n.planeFailedUnreadable : l10n.graphBoxNoFootage;
+    return _graphWired ? l10n.trackFailedUnreadable : l10n.graphBoxNoFootage;
   }
 
   /// The three engine answers the overlay draws from, asked for once per frame,

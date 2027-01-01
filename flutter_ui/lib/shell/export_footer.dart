@@ -345,7 +345,7 @@ extension _ListFooter on _ExportDialogState {
           _refused = !here
               ? l10n.remoteNoComputer
               : addon != null
-                  ? l10n.exportAddonMissing
+                  ? l10n.importAddonMissing
                   : '$error';
         });
       }

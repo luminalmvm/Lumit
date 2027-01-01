@@ -1219,8 +1219,9 @@ class LumitUiState extends ChangeNotifier {
     // An engine that refuses the switch says so in the status line rather than
     // leaving a lit stopwatch over a column that will never fill.
     onEngineError: (error) => _app.postNotice(
-      l10n.couldNotMeasureRenderTimes('$error'),
+      l10n.couldNotMeasureRenderTimes,
       error: true,
+      cause: error,
     ),
   );
 
@@ -5407,8 +5408,8 @@ class LumitUiState extends ChangeNotifier {
         before: before,
         at: at == null ? null : (F64Array2.init()..[0] = at.dx..[1] = at.dy),
       );
-    } on BridgeError {
-      _app.postNotice(l10n.graphBoxRefused, error: true);
+    } on BridgeError catch (error) {
+      _app.postNotice(l10n.graphBoxRefused, error: true, cause: error);
       return false;
     }
     _app.notifyDocumentChanged();
@@ -6027,8 +6028,8 @@ class LumitUiState extends ChangeNotifier {
         return;
       }
       edit(files.first);
-    } catch (_) {
-      if (project == _app.project) _app.postNotice(l10n.assetsProblem, error: true);
+    } catch (error) {
+      if (project == _app.project) _app.postNotice(l10n.assetsProblem, error: true, cause: error);
     } finally {
       _placingLibrarySource = false;
     }

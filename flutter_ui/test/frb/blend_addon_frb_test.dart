@@ -133,7 +133,7 @@ void main() {
       bool says(String what) =>
           find.byWidgetPredicate((w) => w is ViewLookTag && w.look == what)
               .evaluate().isNotEmpty;
-      final refusal = find.text(l10n.exportAddonMissing);
+      final refusal = find.text(l10n.importAddonMissing);
       Future<void> until(String what, bool Function() done) async {
         for (var i = 0; i < 60 && !done(); i++) {
           await settleFrb(tester, slice: const Duration(milliseconds: 40));

@@ -48,6 +48,7 @@ import '../state/export_plan.dart' show exportHalted;
 import '../state/export_session.dart';
 import '../state/external_links.dart';
 import '../state/file_dialogs.dart' show pickFolder;
+import '../state/media_library.dart' show assetName;
 import 'export_dialog_frb.dart'
     show exportNumberWell, exportFormatLabel, exportFormatName;
 import 'export_pick_frb.dart';
@@ -1440,10 +1441,14 @@ class _ExportQueueState extends State<ExportQueueBody> {
 
   void _takeEdit(BridgeExportQueueItem item) {
     final comp = _compOf(item);
+    Object? cause;
     try {
       if (comp != null && comp.updateExportSnapshot(id: item.id)) return;
-    } catch (_) {}
-    context.read<LumitState>().postNotice(l10n.exportRefreshRefused, error: true);
+    } catch (error) {
+      cause = error;
+    }
+    context.read<LumitState>()
+        .postNotice(l10n.exportRefreshRefused, error: true, cause: cause);
   }
 
   void _togglePause(BridgeExportQueueItem item) {
@@ -1459,7 +1464,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
 
   Future<void> _openFile(String path) async {
     if (!await openExportFile(path) && mounted) {
-      context.read<LumitState>().postNotice(l10n.exportOpenFailed,error:true);
+      context.read<LumitState>().postNotice(l10n.couldNotOpen(assetName(path)), error: true);
     }
   }
 

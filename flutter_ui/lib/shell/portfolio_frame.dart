@@ -108,7 +108,7 @@ extension _Frame on _PortfolioWindowState {
         );
     if (page == null) return null;
     if (_offline) {
-      return strip('offline', l10n.portfolioStripOffline,
+      return strip('offline', l10n.signInErrorOffline,
           l10n.backupTryAgain, () => unawaited(_p.refresh()),
           more: l10n.portfolioStripOfflineMore);
     }

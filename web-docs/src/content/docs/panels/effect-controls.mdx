@@ -71,7 +71,7 @@ Right-click the header or empty panel:
 | **Filter rows** | Opens the filter. |
 | **Show all rows** | On a layer with an effect that [leaves rows out](#parameter-rows). Shows them greyed. It holds for every layer until Lumit closes. |
 | **Keyframe strip** | Shows or hides the [keyframe strip](#the-keyframe-strip). |
-| **Save preset…**, **Load preset…** | Saves the whole stack as a [preset](/use/presets/), or applies a `.lumfx` or an [`.ffx`](/panels/effects-presets/#after-effects-presets) from disk. For a file that is not a preset, a notice reads **That isn't a Lumit preset file.** |
+| **Save preset…**, **Load preset…** | Saves the whole stack as a [preset](/use/presets/), or applies a `.lumfx` or an [`.ffx`](/panels/effects-presets/#after-effects-presets) from disk. For a file that is not a preset, a notice reads **Not a Lumit preset**. |
 | **Remove all effects** | Clears the stack. |
 
 A clip's and a group header's stack have **Add effect ▸**, the two folds and
@@ -353,18 +353,18 @@ alone. See [Layer styles](/use/layer-styles/).
 An effect that is not drawing wears a line at the top of its card, and passes its picture
 through unchanged.
 
-<Shot file="effect-controls-shader-badge.webp" caption="A Custom shader that did not compile, with the compiler's message under the badge." />
+<Shot file="effect-controls-shader-badge.webp" caption="A Custom shader that failed to compile, with the compiler's message under the badge." />
 
 | Badge | Means |
 | --- | --- |
-| **This plugin did not render this frame** | An [OpenFX plugin](/use/plugins/) crashed, hung or refused. |
-| **This plugin is switched off** | The plugin was switched off in Effects. |
-| **This plugin is not installed on this machine** | The project uses a plugin this machine has not got. |
-| **This build does not know this effect** | The effect was saved by another version of Lumit. |
-| **This effect needs an addon that is not installed** | The effect asks for a [model pack](/use/addons/), named beneath. |
+| **Plugin failed on this frame** | An [OpenFX plugin](/use/plugins/) crashed, hung or refused. |
+| **Plugin switched off** | The plugin was switched off in Effects. |
+| **Plugin not installed** | The project uses a plugin this machine has not got. |
+| **Unknown effect** | The effect was saved by another version of Lumit. |
+| **Addon not installed** | The effect asks for a [model pack](/use/addons/), named beneath. |
 | **Install the** id **extension** | The effect comes from an [extension](/use/extensions/) that is not installed. |
-| **This effect is switched off until Lumit restarts** | An extension's effect was running when the graphics card stopped responding twice. |
-| **This shader did not compile** | A [Custom shader](/use/shaders/)'s text, or an extension effect's shader, has an error, given beneath. |
+| **Effect switched off until Lumit restarts** | An extension's effect was running when the graphics card stopped responding twice. |
+| **Shader failed to compile** | A [Custom shader](/use/shaders/)'s text, or an extension effect's shader, has an error, given beneath. |
 | **Too long for Voice isolation. Split the layer.** | [Voice isolation](/effects/audio/voice-isolation/) was given more sound than it takes. |
 
 The effect's values are kept as they were saved.

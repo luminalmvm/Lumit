@@ -3902,7 +3902,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
       final addon = widget.comp.addonNeeded(spec: _spec);
       setState(() {
         _addon = addon;
-        _refused = addon != null ? l10n.exportAddonMissing : '$error';
+        _refused = addon != null ? l10n.importAddonMissing : '$error';
       });
       return;
     }

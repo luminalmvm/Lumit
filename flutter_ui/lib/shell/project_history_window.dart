@@ -67,7 +67,7 @@ String backupErrorText(CloudError e) => switch (e.code) {
       'not_found' => l10n.backupErrorGone,
       'last_version' => l10n.backupErrorLastVersion,
       'bad_hash' => l10n.backupErrorDownload,
-      'unwritable' => l10n.backupErrorWrite,
+      'unwritable' => l10n.keymapFileUnwritable,
       'signed_out' => l10n.backupErrorSignedOut,
       _ => cloudErrorText(e),
     };
@@ -580,8 +580,8 @@ Future<bool> putBackVersion(
   } on CloudError catch (e) {
     app.postNotice(backupErrorText(e), error: true);
     return false;
-  } on FileSystemException {
-    app.postNotice(l10n.keymapFileUnwritable, error: true);
+  } on FileSystemException catch (error) {
+    app.postNotice(l10n.keymapFileUnwritable, error: true, cause: error);
     return false;
   } finally {
     try {

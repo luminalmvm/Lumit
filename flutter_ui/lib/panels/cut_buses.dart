@@ -12,7 +12,7 @@ import 'cut_timeline_tracks.dart';
 bool cutIsBusLayer(List<CutTrack> tracks, LayerReference layer) => tracks.any(
     (t) => t.bus && t.entry.layer.internallayerId == layer.internallayerId);
 
-void cutRefuseOnBus(LumitState app) => app.postNotice(l10n.cutRefusedBusTrack);
+void cutRefuseOnBus(LumitState app) => app.postNotice(l10n.cutRefusedWrongLayer);
 
 bool cutOverBus(List<CutTrack> tracks, List<double> tops, Offset? at) {
   final index = at == null ? null : cutTrackAt(tracks, at.dy, tops);

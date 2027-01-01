@@ -11,6 +11,7 @@ import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../main.dart';
+import '../state/media_library.dart' show assetName;
 import '../widgets/controls.dart';
 import 'ae_report_frb.dart';
 import 'question_window.dart';
@@ -74,8 +75,8 @@ Future<List<String>> importLottieFrb(
         if (made.report.rows.isNotEmpty) {
           await showAeImportReport(context: context, report: made.report);
         }
-      } catch (_) {
-        app.postNotice(l10n.couldNotOpen(path), error: true);
+      } catch (error) {
+        app.postNotice(l10n.couldNotOpen(assetName(path)), error: true, cause: error);
       }
     }
   } finally {

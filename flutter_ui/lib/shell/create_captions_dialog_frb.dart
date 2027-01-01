@@ -338,7 +338,7 @@ Future<void> createCaptionsFrb(
     );
     if (outcome == null || outcome.cancelled) return;
     if (!unheard.every(_heard)) {
-      app.postNotice(l10n.captionsHearingFailed, error: true);
+      app.postNotice(l10n.transcriptFailed, error: true);
       return;
     }
   }
@@ -370,8 +370,8 @@ Future<void> createCaptionsFrb(
             look: look,
             placement: choice.textPlacement);
     _landed(app, ui, comp, layer, choice);
-  } catch (_) {
-    app.postNotice(l10n.captionsCreateFailed, error: true);
+  } catch (error) {
+    app.postNotice(l10n.captionsCreateFailed, error: true, cause: error);
   }
 }
 
@@ -407,8 +407,8 @@ Future<void> importCaptionsFrb(BuildContext context, {String? path}) async {
       placement: choice.textPlacement,
     );
     _landed(app, ui, comp, layer, choice);
-  } catch (_) {
-    app.postNotice(l10n.captionsImportFailed(file), error: true);
+  } catch (error) {
+    app.postNotice(l10n.importFailed(file), error: true, cause: error);
   }
 }
 

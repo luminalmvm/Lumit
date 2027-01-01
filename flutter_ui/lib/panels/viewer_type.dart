@@ -1091,8 +1091,8 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
       widget.uiState.setSelection([layer]);
       _begin(layer, created: true);
       widget.onChanged();
-    } catch (_) {
-      widget.state.postNotice(l10n.couldNotAddTextLayer, error: true);
+    } catch (error) {
+      widget.state.postNotice(l10n.couldNotAddTextLayer, error: true, cause: error);
     }
   }
 
@@ -1249,8 +1249,8 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
         if (widget.uiState.selectedComp == pending.host) {
           selectArtwork(widget.uiState, made);
         }
-      } catch (_) {
-        widget.state.postNotice(l10n.couldNotAddTextLayer, error: true);
+      } catch (error) {
+        widget.state.postNotice(l10n.couldNotAddTextLayer, error: true, cause: error);
       }
       return;
     }

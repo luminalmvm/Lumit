@@ -13,8 +13,8 @@ Future<void> _assetJob(LumitState app, Future<int> Function(MediaLibrary) task,
       final added = await task(lib);
       if (!lib.cancelled && added > 0) app.postNotice(l10n.assetsSaved);
     });
-  } catch (_) {
-    app.postNotice(problem?.call() ?? l10n.assetsProblem, error: true);
+  } catch (error) {
+    app.postNotice(problem?.call() ?? l10n.assetsProblem, error: true, cause: error);
   }
 }
 
@@ -216,8 +216,8 @@ Future<void> _moveLibrary(
     LumitState app, Set<String> ids, String parent) async {
   try {
     await MediaLibrary.current.move(ids, parent);
-  } catch (_) {
-    app.postNotice(l10n.assetsProblem, error: true);
+  } catch (error) {
+    app.postNotice(l10n.assetsProblem, error: true, cause: error);
   }
 }
 
@@ -334,8 +334,8 @@ extension _AssetActions on _LibraryContentsState {
     final app = context.read<LumitState>();
     try {
       await task();
-    } catch (_) {
-      app.postNotice(l10n.assetsProblem, error: true);
+    } catch (error) {
+      app.postNotice(l10n.assetsProblem, error: true, cause: error);
     }
   }
 
@@ -426,8 +426,8 @@ extension _AssetActions on _LibraryContentsState {
       if (lib.entries.containsKey(item.id)) {
         await lib.used(media.map((e) => e.id));
       }
-    } catch (_) {
-      app.postNotice(l10n.assetsProblem, error: true);
+    } catch (error) {
+      app.postNotice(l10n.assetsProblem, error: true, cause: error);
     }
   }
 

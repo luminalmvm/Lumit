@@ -105,7 +105,7 @@ void main() {
 
       expect(identical(p.state.project, before), isTrue);
       expect(p.state.notice.value?.error, isTrue);
-      expect(p.state.notice.value?.message, l10n.aeAepUnreadable);
+      expect(p.state.notice.value?.message, l10n.bringUnreadable);
       expect(find.text(l10n.aeReportTitle), findsNothing);
     });
 

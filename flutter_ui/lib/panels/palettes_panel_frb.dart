@@ -125,8 +125,8 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
     if (project == null) return false;
     try {
       project.setProjectPalettes(palettes: palettes);
-    } catch (_) {
-      _app.postNotice(l10n.paletteNotSaved, error: true);
+    } catch (error) {
+      _app.postNotice(l10n.paletteNotSaved, error: true, cause: error);
       return false;
     }
     _app.notifyDocumentChanged();
@@ -143,8 +143,8 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
             path: _renamed[path] ?? path, palette: palette));
         if (path != null) _follow(path, kept);
         done.complete(kept);
-      } catch (_) {
-        _app.postNotice(l10n.paletteNotSaved, error: true);
+      } catch (error) {
+        _app.postNotice(l10n.paletteNotSaved, error: true, cause: error);
         done.complete(null);
       }
       if (--_waiting == 0) {
@@ -229,8 +229,8 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
     if (palette.path case final path?) {
       try {
         await deleteLibraryPalette(path: path);
-      } catch (_) {
-        _app.postNotice(l10n.libraryNotDeleted(palette.name), error: true);
+      } catch (error) {
+        _app.postNotice(l10n.libraryNotDeleted(palette.name), error: true, cause: error);
         return false;
       }
       _ui.presetsChanged.value++;
@@ -259,8 +259,8 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
     List<BridgeSwatch>? colours;
     try {
       colours = await read();
-    } catch (_) {
-      _app.postNotice(l10n.paletteReadFailed, error: true);
+    } catch (error) {
+      _app.postNotice(l10n.paletteReadFailed, error: true, cause: error);
     }
     if (!mounted) return;
     setState(() => _taking = false);

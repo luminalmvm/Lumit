@@ -158,8 +158,8 @@ Future<String?> locateResolveProject(LumitState app, String? hint, String? id,
         return await _rememberLocation(path, hint, actual);
       }
       app.postNotice(l10n.resolveDifferentProject, error: true);
-    } catch (_) {
-      app.postNotice(l10n.resolveInvalidProject, error: true);
+    } catch (error) {
+      app.postNotice(l10n.resolveNotAProject, error: true, cause: error);
     }
   }
 }

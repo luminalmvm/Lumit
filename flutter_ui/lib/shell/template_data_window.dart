@@ -372,18 +372,18 @@ class _DataWindowState extends State<_DataWindow> {
     final path = await pickTemplateData();
     if (path == null || !mounted) return;
     await _run(() => _comp.linkData(path: path, folder: l10n.templateDataFolder),
-        l10n.templateDataOpenFailed);
+        l10n.keymapFileUnreadable);
   }
 
   Future<void> _reload() => _run(
       () => _comp.reloadData(folder: l10n.templateDataFolder),
-      l10n.templateDataOpenFailed);
+      l10n.keymapFileUnreadable);
 
   Future<void> _saveStarting() async {
     final path = await pickTemplateDataSaveLocation(_name);
     if (path == null || !mounted) return;
     await _run(() => _comp.saveStartingData(path: path),
-        l10n.templateDataSaveFailed,
+        l10n.keymapFileUnwritable,
         edits: false);
   }
 
@@ -403,8 +403,8 @@ class _DataWindowState extends State<_DataWindow> {
   void _unlink() {
     try {
       _comp.unlinkData();
-    } catch (_) {
-      widget.app.postNotice(l10n.templateEditFailed, error: true);
+    } catch (error) {
+      widget.app.postNotice(l10n.editFailed, error: true, cause: error);
       return;
     }
     _picked.clear();
@@ -417,8 +417,8 @@ class _DataWindowState extends State<_DataWindow> {
     try {
       _comp.setDataFeed(
           column: column, feeds: feed.feeds, control: feed.control);
-    } catch (_) {
-      widget.app.postNotice(l10n.templateEditFailed, error: true);
+    } catch (error) {
+      widget.app.postNotice(l10n.editFailed, error: true, cause: error);
       return;
     }
     _edited();
@@ -434,8 +434,8 @@ class _DataWindowState extends State<_DataWindow> {
     if (host == null || _head == null) return;
     try {
       host.layer.followDataRow(row: _follows ? null : _head, clip: host.clip);
-    } catch (_) {
-      widget.app.postNotice(l10n.templateEditFailed, error: true);
+    } catch (error) {
+      widget.app.postNotice(l10n.editFailed, error: true, cause: error);
       return;
     }
     _edited();
@@ -450,8 +450,8 @@ class _DataWindowState extends State<_DataWindow> {
     final BridgeCutResult result;
     try {
       result = target.cutPlaceRows(template: _comp, rows: rows, atFrame: at);
-    } catch (_) {
-      widget.app.postNotice(l10n.templateDataPlaceFailed, error: true);
+    } catch (error) {
+      widget.app.postNotice(l10n.templateDataPlaceFailed, error: true, cause: error);
       return;
     }
     ui.reportCut(result);

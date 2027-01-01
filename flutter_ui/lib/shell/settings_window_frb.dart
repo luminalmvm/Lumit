@@ -68,6 +68,8 @@ import '../state/updates.dart';
 import '../state/workspace.dart';
 import '../theme/custom_theme.dart';
 import '../icons/icon_style.dart';
+import '../state/faults.dart' show recordFault;
+import '../state/media_library.dart' show assetName;
 import '../theme/motion.dart';
 import '../theme/style_sheet.dart' show styleFileExtension;
 import '../theme/theme.dart';
@@ -359,9 +361,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           ? await knownComputers()
           : await forgetComputer(name: remove);
       if (mounted) setState(() => _computers = list);
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
-        context.read<LumitState>().postNotice(l10n.computerListFailed, error: true);
+        context.read<LumitState>().postNotice(l10n.computerListFailed, error: true, cause: error);
       }
     }
   }
@@ -1679,7 +1681,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         UpdateStage.ready =>
           l10n.updateReady(_installed, '${ui.updates.release?.version}'),
         UpdateStage.failed =>
-          '$_installed. ${ui.updates.failure ?? l10n.updateCheckDidNotFinish}',
+          '$_installed. ${ui.updates.failure ?? l10n.updateCheckFailed}',
         _ => _installed,
       };
 
@@ -2380,8 +2382,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           encodeThemeFile(CustomTheme.from(name, workspace.solidTheme, base: base)));
       if (mounted) setState(() => _themeMessage = l10n.themeExported(name));
     } catch (e) {
+      recordFault('Export failed: $e', null);
       if (mounted) {
-        setState(() => _themeMessage = l10n.keymapFileUnwritable);
+        setState(() => _themeMessage = l10n.exportFailed(assetName(path)));
       }
     }
   }
@@ -4086,6 +4089,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     try {
       text = await File(path).readAsString();
     } catch (e) {
+      recordFault('File unreadable: $e', null);
       if (mounted) {
         setState(() => _keymapMessage = l10n.keymapFileUnreadable);
       }
@@ -4118,7 +4122,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     final BridgeFfxImport done;
     try {
       done = await importFfxPresets(folder: folder);
-    } catch (_) {
+    } catch (error) {
+      recordFault('Import failed: $error', null);
       if (mounted) {
         setState(() => _ffxMessage = l10n.settingsAfterEffectsPresetsFailed);
       }
@@ -4139,6 +4144,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     try {
       text = await File(path).readAsString();
     } catch (e) {
+      recordFault('File unreadable: $e', null);
       if (mounted) {
         setState(() => _afterEffectsMessage = l10n.keymapFileUnreadable);
       }
@@ -4158,8 +4164,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       writeWhole(File(path), km.toJson());
       if (mounted) setState(() => _keymapMessage = l10n.keymapExported);
     } catch (e) {
+      recordFault('Export failed: $e', null);
       if (mounted) {
-        setState(() => _keymapMessage = l10n.keymapFileUnwritable);
+        setState(() => _keymapMessage = l10n.exportFailed(assetName(path)));
       }
     }
   }

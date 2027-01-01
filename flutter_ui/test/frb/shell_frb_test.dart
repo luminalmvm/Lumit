@@ -39,6 +39,7 @@ import 'package:lumit_flutter/src/rust/api/addons.dart' show addonsDir;
 import 'package:lumit_flutter/src/rust/api/shell.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
+import 'package:lumit_flutter/state/faults.dart';
 import 'package:uuid/uuid.dart' show UuidValue;
 
 import 'frb_test_support.dart';
@@ -948,12 +949,16 @@ void main() {
       await tester.pump();
       expect(find.byKey(const ValueKey('notice-message')), findsNothing);
 
-      p.state.postNotice('Could not open C:/gone.lum', error: true);
+      p.state.postNotice('Open failed: gone.lum',
+          error: true, cause: 'no such file');
       await tester.pump();
-      expect(find.textContaining('Could not open'), findsOneWidget);
+      expect(find.text('Open failed: gone.lum'), findsOneWidget);
+      expect(faultLog().readAsStringSync(),
+          contains('Open failed: gone.lum: no such file'),
+          reason: 'the cause is kept for a bug report, not shown');
       expect(find.byKey(const ValueKey('activity-unread')), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
-      expect(find.textContaining('Could not open'), findsOneWidget,
+      expect(find.text('Open failed: gone.lum'), findsOneWidget,
           reason: 'an error waits to be dismissed');
 
       await tester.tap(find.byKey(const ValueKey('notice-close')));
@@ -1403,7 +1408,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('export-start')));
       await tester.pumpAndSettle();
 
-      expect(find.text('An addon this project needs is not installed'),
+      expect(find.text(l10n.importAddonMissing),
           findsOneWidget,
           reason: 'the window says what is wrong, in the reader\'s language');
       expect(find.byKey(const ValueKey('export-check-fix-refused')), findsOneWidget,
@@ -1707,7 +1712,7 @@ void main() {
       await tester.runAsync(() => p.state.openProject('/nowhere/none.lum'));
       await tester.pump(const Duration(seconds: 1));
       expect(
-          find.text(l10n.couldNotOpen('/nowhere/none.lum')), findsOneWidget);
+          find.text(l10n.couldNotOpen('none.lum')), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('welcome-card-new')));
       await tester.pumpAndSettle();

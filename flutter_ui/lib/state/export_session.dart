@@ -100,9 +100,9 @@ Future<void> exportAgain(
     } catch (error) {
       app.postNotice(
           spec != null && comp.addonNeeded(spec: spec) != null
-              ? l10n.exportAddonMissing
+              ? l10n.importAddonMissing
               : '$error',
-          error: true);
+          error: true, cause: error);
     } finally {
       list.dispose();
     }
@@ -138,9 +138,9 @@ bool exportItemAgain(
   } catch (error) {
     context.read<LumitState>().postNotice(
         comp.addonNeeded(spec: spec) != null
-            ? l10n.exportAddonMissing
+            ? l10n.importAddonMissing
             : '$error',
-        error: true);
+        error: true, cause: error);
     return true;
   }
   unawaited(rememberPreset(comp, spec));
@@ -485,6 +485,7 @@ class ExportSession extends ChangeNotifier {
     }
     if (item.held && !original && delivery.canRevise) {
       var ok = false;
+      Object? cause;
       try {
         final comp = source;
         if (comp != null) {
@@ -492,9 +493,11 @@ class ExportSession extends ChangeNotifier {
               ? comp.restartExport(id: id)
               : comp.updateExportSnapshot(id: id);
         }
-      } catch (_) {}
+      } catch (error) {
+        cause = error;
+      }
       if (!ok) {
-        _app.postNotice(l10n.exportRefreshRefused, error: true);
+        _app.postNotice(l10n.exportRefreshRefused, error: true, cause: cause);
         return;
       }
     } else {

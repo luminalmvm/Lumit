@@ -492,8 +492,8 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
       edit();
       _edited();
       return true;
-    } catch (_) {
-      _app.postNotice(refused ?? l10n.captionsEditFailed, error: true);
+    } catch (error) {
+      _app.postNotice(refused ?? l10n.editFailed, error: true, cause: error);
       return false;
     }
   }

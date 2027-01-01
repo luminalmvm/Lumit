@@ -29,6 +29,7 @@ import '../state/account.dart' show CloudError;
 import '../state/app_state.dart';
 import '../state/file_dialogs.dart';
 import '../state/library.dart';
+import '../state/media_library.dart' show assetName;
 import '../state/ui_state.dart';
 import '../theme/motion.dart';
 import '../theme/theme.dart';
@@ -517,8 +518,8 @@ class _LibraryWindowState extends State<LibraryWindow> {
       await work;
     } on CloudError catch (e) {
       widget.app?.postNotice(backupErrorText(e), error: true);
-    } on FileSystemException {
-      widget.app?.postNotice(l10n.keymapFileUnwritable, error: true);
+    } on FileSystemException catch (error) {
+      widget.app?.postNotice(l10n.keymapFileUnwritable, error: true, cause: error);
     }
   }
 
@@ -667,8 +668,8 @@ class _LibraryWindowState extends State<LibraryWindow> {
     final int n;
     try {
       n = await _library.importFrom(file);
-    } on BridgeError {
-      widget.app?.postNotice(l10n.keymapFileUnreadable, error: true);
+    } on BridgeError catch (error) {
+      widget.app?.postNotice(l10n.keymapFileUnreadable, error: true, cause: error);
       return;
     }
     _say(l10n.libraryAdded(n), undo: false);
@@ -686,8 +687,8 @@ class _LibraryWindowState extends State<LibraryWindow> {
     final int n;
     try {
       n = await _library.exportTo(file, _chosen);
-    } on BridgeError {
-      widget.app?.postNotice(l10n.keymapFileUnwritable, error: true);
+    } on BridgeError catch (error) {
+      widget.app?.postNotice(l10n.exportFailed(assetName(file)), error: true, cause: error);
       return;
     }
     _say(l10n.libraryExported(n), undo: false);

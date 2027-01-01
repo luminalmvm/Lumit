@@ -4499,7 +4499,7 @@ String? effectBadge(String key, [String? detail]) {
     // the addon (docs/impl/addons.md §6.1). The detail slot beneath names
     // which one to install, untranslated, because it is an addon id.
     case 'addon_missing':
-      return l10n.badgeAddonMissing;
+      return l10n.importAddonMissing;
     // An LFX effect no installed extension carries. The detail is the
     // extension's id, said in the sentence.
     case 'lfx_missing':

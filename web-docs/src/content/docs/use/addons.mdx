@@ -92,7 +92,7 @@ package.
 
 The runtime loads the first time a model needs it. The line under its row in **Models**
 then names the most recently selected provider and the runtime version, or reads
-**Installed. Would not load.** with the reason. **Where they are kept ▸ Show** opens the
+**Installed, failed to load** with the reason. **Where they are kept ▸ Show** opens the
 folder.
 
 ### When the list is fetched
@@ -102,9 +102,9 @@ speech pack. It asks for one file, `index.json`, from Lumit's addon repository o
 and sends nothing about you or your projects. Nothing is downloaded until you press
 **Install**.
 
-The last list is kept, so the page can show it with no network. It then reads **Couldn't
-refresh.** with the date of that list, and **Try again**. With no list kept it reads
-**Lumit could not reach the list.**
+The last list is kept, so the page can show it with no network. It then reads **Refresh
+failed.** with the date of that list, and **Try again**. With no list kept it reads
+**Addon list unavailable**.
 
 The list holds what this machine can use. The current runtime supports Apple silicon on
 Mac.
@@ -116,19 +116,19 @@ removal, an install from a file and the runtime's own row say it in a notice:
 
 | Line | Means |
 | --- | --- |
-| **Lumit could not reach the download.** | The file could not be fetched. |
-| **The list of addons could not be read.** | The catalogue is not one this version reads. |
-| **That addon description could not be read.** | The `addon.json` is unreadable, or its files are not beside it. |
-| **This addon has nothing for this machine.** | It is published for other platforms only. |
-| **The download did not arrive whole.** | A file is not the published length. Nothing is installed. |
-| **The download is not the file that was published.** | A file does not match its published hash. Nothing is installed. |
-| **Another addon is installing.** | A second install was asked for. |
-| **That addon could not be installed.** | The install was turned down, or there is nowhere to keep it. |
-| **That addon could not be removed.** | A runtime that has loaded stays in use until Lumit is restarted. |
+| **Download failed** | The file could not be fetched. |
+| **Addon list unreadable** | The catalogue is not one this version reads. |
+| **Addon unreadable** | The `addon.json` is unreadable, or its files are not beside it. |
+| **Not available on this computer** | It is published for other platforms only. |
+| **Download incomplete** | A file is not the published length. Nothing is installed. |
+| **Checksum mismatch** | A file does not match its published hash. Nothing is installed. |
+| **Addon install already running** | A second install was asked for. |
+| **Install failed** | The install was turned down, or there is nowhere to keep it. |
+| **Remove failed** | A runtime that has loaded stays in use until Lumit is restarted. |
 
 ## Without a pack
 
-- An effect that needs a pack wears **This effect needs an addon that is not installed**,
+- An effect that needs a pack wears **Addon not installed**,
   names the pack beneath, or `runtime` with no runtime, and passes its picture, or its
   sound, through unchanged.
 - The Flow group, the Roto brush and the Export page show **Open addons**, which opens

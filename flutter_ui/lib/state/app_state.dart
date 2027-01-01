@@ -1,6 +1,7 @@
 import 'package:lumit_flutter/widgets/controls.dart'
     show dismissProjectModals, lumitModalOpen;
 import '../src/rust/api/folder.dart' show FolderReference;
+import 'media_library.dart' show assetName;
 import 'dart:async';
 import 'dart:io' show Directory, File, exit;
 
@@ -308,7 +309,9 @@ class LumitState extends ChangeNotifier {
       String? action,
       VoidCallback? onTap,
       Object? slot,
+      Object? cause,
       ValueListenable<double>? progress}) {
+    if (cause != null) recordFault('$message: $cause', null);
     final posted = LumitNotice(message,
         error: error,
         sticky: sticky,
@@ -408,8 +411,8 @@ class LumitState extends ChangeNotifier {
         if (!identical(opened, project)) return true;
         await opened.connectComputer(name: request.name);
       }
-    } catch (_) {
-      if (project == opened) postNotice(l10n.computerListFailed, error: true);
+    } catch (error) {
+      if (project == opened) postNotice(l10n.computerListFailed, error: true, cause: error);
       return true;
     } finally {
       if (identical(_askingAbout, opened)) _askingAbout = null;
@@ -1006,7 +1009,7 @@ class LumitState extends ChangeNotifier {
         // So does how it stands to a project on another Lumit.
         if (!_quiet && share.writable && share.versions == null) {
           share.online == null
-              ? postNotice(l10n.shareAway)
+              ? postNotice(l10n.shareHostUnreachable)
               : _sayShare(l10n.shareOnlineAway);
         }
       case BridgeShareEvent_Back(:final held, :final refused, :final dropped):
@@ -1036,7 +1039,7 @@ class LumitState extends ChangeNotifier {
                   : share.showActivity?.call());
         } else if (refused > 0) {
           share.setDropped(refused, dropped);
-          _sayShare(l10n.shareBackRefused(refused), error: true, sticky: true);
+          _sayShare(l10n.shareDropped(refused), error: true, sticky: true);
         } else if (!_quiet) {
           postNotice(online ? l10n.shareOnlineBack : l10n.shareBack);
         }
@@ -1419,7 +1422,7 @@ class LumitState extends ChangeNotifier {
       } else if (outcome is BridgeOpened_TooNew) {
         postNotice(l10n.projectTooNew, error: true);
       } else if (!_openCancelled) {
-        postNotice(l10n.couldNotOpen(path), error: true);
+        postNotice(l10n.couldNotOpen(assetName(path)), error: true);
       }
       return;
     }
@@ -1545,7 +1548,7 @@ class LumitState extends ChangeNotifier {
       } catch (_) {}
       postNotice(
           aep
-              ? l10n.aeAepUnreadable
+              ? l10n.bringUnreadable
               : folderOfAep
                   ? l10n.aeBundleFromAep
                   : l10n.aeCouldNotImport(path),

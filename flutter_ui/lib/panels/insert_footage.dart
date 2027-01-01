@@ -15,6 +15,7 @@ import '../shell/lottie_import_frb.dart';
 import '../shell/model_settings_dialog.dart'
     show showDroppedModelSettingsFrb;
 import '../state/file_dialogs.dart';
+import '../state/media_library.dart' show assetName;
 import '../state/platform.dart'
     if (dart.library.js_interop) '../state/platform_web.dart';
 import 'place_items.dart';
@@ -163,7 +164,7 @@ Future<void> insertFootage(
           continue;
         }
         footage.remove(f);
-        app.postNotice(l10n.couldNotOpen(f.filePath()), error: true);
+        app.postNotice(l10n.couldNotOpen(assetName(f.filePath())), error: true);
       }
     } finally {
       app.busy.value = null;

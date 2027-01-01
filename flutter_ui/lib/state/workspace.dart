@@ -2107,7 +2107,8 @@ class Workspace extends ChangeNotifier {
     final String text;
     try {
       text = await File(path).readAsString();
-    } catch (_) {
+    } catch (error) {
+      recordFault('File unreadable: $error', null);
       return l10n.keymapFileUnreadable;
     }
     final file = path.split(RegExp(r'[\\/]')).last;

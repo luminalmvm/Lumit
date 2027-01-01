@@ -34,6 +34,7 @@ import '../l10n/strings.dart';
 import '../state/account.dart';
 import '../state/file_dialogs.dart';
 import '../state/friend_invites.dart';
+import '../state/media_library.dart' show assetName;
 import '../state/online_footage.dart';
 import '../state/share.dart';
 import '../state/timecode.dart';
@@ -93,7 +94,7 @@ String shareOnlineErrorText(String code) => switch (code) {
       'signed_out' || 'unauthorized' => l10n.shareOnlineErrorSignedOut,
       'offline' => l10n.signInErrorOffline,
       'slow_down' => l10n.signInErrorSlow,
-      _ => l10n.shareOnlineErrorRefused,
+      _ => l10n.signInErrorGeneric,
     };
 
 /// What is in the way of a project kept online being in step, for the first
@@ -186,8 +187,8 @@ String shareOnlineErrorText(String code) => switch (code) {
         )
       : (
           words: l10n.shareHostUnreachable,
-          line: l10n.shareAway,
-          said: l10n.shareAway,
+          line: l10n.shareHostUnreachable,
+          said: l10n.shareHostUnreachable,
           wrong: true,
         );
 }
@@ -310,8 +311,8 @@ Future<void> openReturnCopy(BuildContext context, LumitState app,
     // have worked on since, which a fresh copy must not write over. Where
     // they chose the place themselves, the system asked about that.
     if (path == null || !await File(target).exists()) await kept.copy(target);
-  } on FileSystemException {
-    app.postNotice(l10n.couldNotOpen(from), error: true);
+  } on FileSystemException catch (error) {
+    app.postNotice(l10n.couldNotOpen(assetName(from)), error: true, cause: error);
     return;
   }
   close();
@@ -974,7 +975,7 @@ class _ShareDialogState extends State<_ShareDialog> {
           },
         // A wrong password gets no answer either, so it is one of the two.
         BridgeJoinOutcome_Unreachable() when password != null =>
-          l10n.shareUnreachableOrPassword,
+          l10n.shareCouldNotJoin,
         BridgeJoinOutcome_Unreachable() => l10n.shareUnreachable,
         BridgeJoinOutcome_VersionMismatch(:final host) =>
           l10n.shareVersionMismatch(host),
@@ -1022,8 +1023,8 @@ class _ShareDialogState extends State<_ShareDialog> {
       widget.app.postNotice(sent
           ? l10n.shareInviteSent(friend.name)
           : l10n.shareInviteNoComputer(friend.name));
-    } on CloudError {
-      widget.app.postNotice(l10n.shareInviteFailed, error: true);
+    } on CloudError catch (error) {
+      widget.app.postNotice(l10n.shareInviteFailed(friend.name), error: true, cause: error);
     }
   }
 
@@ -3626,7 +3627,7 @@ class _ConflictsDialogState extends State<_ConflictsDialog> {
     final share = widget.app.share;
     final refused = share.resolve(index, mine: mine);
     if (refused > 0) {
-      widget.app.postNotice(l10n.shareResolveRefused(refused), error: true);
+      widget.app.postNotice(l10n.shareDropped(refused), error: true);
     }
     final left = share.conflicts();
     if (left.isEmpty) return widget.onClose();
@@ -3641,7 +3642,7 @@ class _ConflictsDialogState extends State<_ConflictsDialog> {
       refused += share.resolve(0, mine: mine);
     }
     if (refused > 0) {
-      widget.app.postNotice(l10n.shareResolveRefused(refused), error: true);
+      widget.app.postNotice(l10n.shareDropped(refused), error: true);
     }
     widget.onClose();
   }

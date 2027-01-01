@@ -22,6 +22,7 @@ import 'package:provider/provider.dart';
 import '../l10n/strings.dart';
 import '../state/account.dart';
 import '../state/external_links.dart';
+import '../state/faults.dart' show recordFault;
 import '../state/ui_state.dart';
 import '../theme/motion.dart';
 import '../theme/theme.dart';
@@ -168,7 +169,8 @@ class _SignInState extends State<_SignIn> {
       } else if (e.code != 'cancelled') {
         setState(() => _error = cloudErrorText(e));
       }
-    } catch (_) {
+    } catch (error) {
+      recordFault('Sign-in failed: $error', null);
       if (mounted) setState(() => _error = l10n.signInErrorGeneric);
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -292,7 +294,8 @@ class _SignInState extends State<_SignIn> {
         _page = e.code == 'need_birth_date' ? _Page.create : from;
         _error = e.code == 'cancelled' ? null : cloudErrorText(e);
       });
-    } catch (_) {
+    } catch (error) {
+      recordFault('Sign-in failed: $error', null);
       if (!mounted) return;
       setState(() {
         _page = from;
