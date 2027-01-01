@@ -155,6 +155,7 @@ pub struct StatePick {
     pub into_step: f32,
     pub eye: [f32; 3],
     pub ahead: f32,
+    pub pieces: [u32; 4],
 }
 
 #[must_use]
@@ -816,6 +817,9 @@ impl DrawPipelines {
             let view = self.view(ctx, sum, (camera, light), (first, part), Queue::default());
             self.lay_part(ctx, sum, (&view, camera), jobs, occluder);
             first += part;
+            if first < count {
+                ctx.flush();
+            }
         }
     }
 
@@ -977,6 +981,9 @@ impl DrawPipelines {
             let view = self.view(ctx, sum, (camera, light), (0, part), Queue::default());
             self.lay_part(ctx, sum, (&view, camera), &sum.queue, occluder);
             first += part;
+            if first < slots {
+                ctx.flush();
+            }
         }
     }
 }
