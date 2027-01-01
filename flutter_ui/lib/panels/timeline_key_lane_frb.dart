@@ -1,5 +1,4 @@
 
-import '../state/os_keys.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
@@ -27,7 +26,8 @@ import 'timeline_bar_frb.dart';
 import 'timeline_outline_frb.dart';
 import 'timeline_key_block_frb.dart';
 import '../shell/keyframe_dialogs_frb.dart' show showKeyframeSpeedFrb;
-import 'graph_channels.dart' show GraphChannel;
+import 'graph_channels.dart' show GraphChannel, graphChannelUnit;
+import 'graph_key_fields.dart' show showKeyValuesPopover;
 import 'graph_clipboard.dart'
     show
         copySelectedEase,
@@ -194,6 +194,7 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
   /// Whether a modifier was down when the gesture began, so a release that
   /// turns out to have been a click toggles rather than replaces.
   bool _additive = false;
+  bool _holds = false;
 
   /// Whether the start of the gesture already took the key into the selection.
   /// If it did, a release that turns out to have been a click must not act
@@ -332,6 +333,7 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
     final keyboard = HardwareKeyboard.instance;
     // Read at the gesture's **start**, because the modifier decides what the
     // gesture means when it begins.
+    _holds = staggerKeysHeld();
     _additive = keyboard.isShiftPressed ||
         keyboard.isControlPressed ||
         keyboard.isMetaPressed;
@@ -385,9 +387,7 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
       return held.frameOf(
         base,
         row: widget.rowId,
-        whole: widget.magnet &&
-            !snapSuspended(
-                controlPressed: ctrlHeld()),
+        whole: keysSnap(widget.magnet),
       );
     }
     return base;
@@ -410,7 +410,7 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
       for (final frame in laneKeyFrames(widget.keys, widget.fps, widget.on))
         frame + widget.barShift,
     };
-    final enabled = widget.magnet && !snapSuspended(controlPressed: ctrlHeld());
+    final enabled = keysSnap(widget.magnet);
     _caught = _keySnap.update(
       frame: clamped,
       targets: _gestureTargets ?? widget.snapTargets,
@@ -495,6 +495,11 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
     });
     if (wasClick) {
       _tick.cancel();
+      if (_holds) {
+        if (_pickedAtStart) widget.onSelectKey(index, false);
+        KeyHoldScope.toggleIn(context);
+        return;
+      }
       if (!_pickedAtStart) widget.onSelectKey(index, _additive);
       return;
     }
@@ -1053,6 +1058,7 @@ List<Widget> keyMenuRows({
   required VoidCallback onEaseIn,
   required VoidCallback onEaseOut,
   required ValueChanged<TangentMode> onTangents,
+  VoidCallback? onValue,
   VoidCallback? onEase,
   required VoidCallback onSpeed,
   required bool canSpeed,
@@ -1064,6 +1070,7 @@ List<Widget> keyMenuRows({
   VoidCallback? onPaste,
   required VoidCallback onCopyEase,
   required VoidCallback onPasteEase,
+  List<Widget> Function(VoidCallback close)? onSelect,
   required VoidCallback onDelete,
   required bool many,
   String keyPrefix = 'key-menu',
@@ -1118,6 +1125,7 @@ List<Widget> keyMenuRows({
       child: Text(l10n.keyMenuTangents),
     ),
     const MenuDivider(),
+    if (onValue != null) row('value', l10n.keyMenuEditValue, onValue),
     if (onEase != null) row('shape', l10n.keyMenuEase, onEase),
     row('speed', l10n.menuKeyframeSpeed, canSpeed ? onSpeed : null,
         action: 'keyframe.speed'),
@@ -1136,6 +1144,22 @@ List<Widget> keyMenuRows({
     row('paste-ease', l10n.keyMenuPasteEase,
         easeClipboard.isEmpty ? null : onPasteEase),
     const MenuDivider(),
+    if (onSelect != null) ...[
+      SubmenuRow(
+        key: ValueKey<String>('$keyPrefix-select'),
+        closeParent: close,
+        submenu: (dismiss) => FloatSurface(
+          width: 190,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: onSelect(dismiss),
+          ),
+        ),
+        child: Text(l10n.keyMenuSelect),
+      ),
+      const MenuDivider(),
+    ],
     row('delete', many ? l10n.deleteKeys : l10n.deleteKey, onDelete,
         action: 'edit.delete.selection'),
   ];
@@ -1155,12 +1179,15 @@ List<Widget> channelKeyMenuRows(
   required double fps,
   required int fpsNum,
   required int fpsDen,
+  required Offset at,
+  required String clicked,
   VoidCallback? onEase,
   VoidCallback? onSpeed,
   VoidCallback? onCopy,
   VoidCallback? onPaste,
   VoidCallback? onFlip,
   double? reverseAbout,
+  List<Widget> Function(VoidCallback close)? onSelect,
   required VoidCallback onDelete,
   String keyPrefix = 'key-menu',
 }) {
@@ -1180,6 +1207,8 @@ List<Widget> channelKeyMenuRows(
 
   final now = channels();
   final keys = picked(now);
+  final values =
+      pickedValues(channels: now, selectedKeys: keys, path: clicked);
   return keyMenuRows(
     close: close,
     keyPrefix: keyPrefix,
@@ -1190,6 +1219,27 @@ List<Widget> channelKeyMenuRows(
     onEaseOut: () => interp(easyEase, inSide: false),
     onTangents: (mode) => edit((c, keys) => applyTangentModeToSelection(
         channels: c, selectedKeys: keys, mode: mode)),
+    onValue: values.isEmpty
+        ? null
+        : () => showKeyValuesPopover(
+              context: context,
+              position: at,
+              rows: [
+                for (final (:channel, :value) in values)
+                  (
+                    label: channel.label.split(' · ').last,
+                    value: value,
+                    unit: graphChannelUnit(channel),
+                  ),
+              ],
+              onApply: (i, value) => edit((c, keys) => asOneUndoStep(
+                  project,
+                  () => applyValueToSelection(
+                      channels: c,
+                      selectedKeys: keys,
+                      role: channelRole(values[i].channel),
+                      value: value))),
+            ),
     onEase: onEase,
     onSpeed: onSpeed ??
         () async {
@@ -1226,6 +1276,7 @@ List<Widget> channelKeyMenuRows(
       pasteEaseOnSelection(
           project: project, channels: c, selectedKeys: picked(c));
     },
+    onSelect: onSelect,
     onDelete: onDelete,
   );
 }

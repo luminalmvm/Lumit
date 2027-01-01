@@ -144,5 +144,59 @@ fn a_small_blurred_layer_has_the_same_cloud_before_it_as_one_across_the_frame() 
         }
         assert!(high - low > 0.02, "the cloud is flat: {low} to {high}");
         assert!(most < 0.002, "{most} apart with the lens {lens:?}");
+        if gas.ahead() {
+            crate::stop::cut_short(false);
+            let before = crate::stop::stop_when(Some(|| true));
+            smear(4000.0);
+            crate::stop::stop_when(before);
+            assert!(crate::stop::cut_short(false), "a stopped cloud isn't short");
+        }
+    }
+}
+
+#[test]
+fn a_blurred_cloud_drawn_a_sample_at_a_time_is_the_same_picture() {
+    let Some(ctx) = crate::test_support::lease() else {
+        crate::no_adapter();
+        return;
+    };
+    let view = |x: f32| GasView {
+        eye: [EYE[0] + x, EYE[1], EYE[2]],
+        right: [1.0, 0.0, 0.0],
+        down: [0.0, 1.0, 0.0],
+        forward: [0.0, 0.0, 1.0],
+        zoom: 512.0,
+        comp: (1100.0, 512.0),
+        pixel: [1.0, 1.0, 0.0, 0.0],
+        whole: [1.0, 1.0, 0.0, 0.0],
+        lens: None,
+    };
+    let samples: Vec<_> = (0..5).map(|k| (view(k as f32 * 20.0), 0.0)).collect();
+    let (now, clouds) = (view(0.0), [cloud()]);
+    let gas = ctx
+        .fx()
+        .cloud_gas(
+            &ctx,
+            (&now, &samples),
+            (&clouds, &[None]),
+            None,
+            &CloudLight::Draft,
+        )
+        .unwrap();
+    assert_eq!(gas.samples, 5);
+    let ground: Vec<f32> = [0.2, 0.1, 0.05, 1.0].repeat(1100 * 512);
+    let below = crate::fx::common::upload_linear_f32(&ctx, &ground, 1100, 512);
+    let draw = |cut: f64| {
+        crate::test_support::cut_draws_at(Some(cut));
+        let out = ctx
+            .compositor()
+            .gas_base(&ctx, &below, (1100, 512), None, &gas);
+        crate::test_support::cut_draws_at(None);
+        ctx.colour().readback_linear_f32(&ctx, &out).unwrap()
+    };
+    let whole = draw(1e12);
+    assert!(whole != ground, "the cloud isn't drawn");
+    for cut in [1.0, 1_200_000.0] {
+        assert!(draw(cut) == whole, "in turns of {cut}");
     }
 }

@@ -27,6 +27,9 @@ impl ExportAnalyses {
     pub fn new(doc: &Document) -> Arc<Self> {
         let mut results = Self::default();
         let mut points = Points::default();
+        for id in track::repair::repaired_ids(doc) {
+            track::solves::capture(id, &mut results.cameras);
+        }
         for item in &doc.items {
             match item {
                 ProjectItem::Footage(f) => track::solves::capture(f.id, &mut results.cameras),

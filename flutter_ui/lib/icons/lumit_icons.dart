@@ -94,6 +94,8 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="4.5" r="2.5"/><path d="M8 7v7"/></svg>';
   static const String puppetPinOn =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="4.5" r="2.5" fill="currentColor"/><path d="M8 7v7"/></svg>';
+  static const String trackPoint =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3"/><circle cx="8" cy="8" r="1.9" fill="currentColor" stroke="none"/></svg>';
   static const String puppetStarch =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11" stroke-dasharray="2 1.5"/><path d="M4.5 11.5L11.5 4.5M4.5 8L8 4.5M8 11.5L11.5 8"/></svg>';
   static const String puppetOverlap =
@@ -215,6 +217,10 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v10M5 3L13.5 8 5 13"/></svg>';
   static const String pause =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v10M11 3L11 8 11 13"/></svg>';
+  static const String trackBackwards =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3.5L8.5 8l5.5 4.5zM7.5 3.5L2 8l5.5 4.5z"/></svg>';
+  static const String trackForwards =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3.5L7.5 8 2 12.5zM8.5 3.5L14 8l-5.5 4.5z"/></svg>';
   static const String nextFrame =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l7 5-7 5z"/></svg>';
   static const String toEnd =
@@ -377,6 +383,8 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 2v12M13.5 2v12"/><rect x="6" y="4" width="4" height="8" rx=".5"/></svg>';
   static const String distributeDown =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2.5h12M2 13.5h12"/><rect x="4" y="6" width="8" height="4" rx=".5"/></svg>';
+  static const String shareOut =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13.5v-2M8 13.5v-6M13 13.5v-11"/></svg>';
   static const String fitToComp =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="10"/><rect x="5" y="5.5" width="6" height="5" rx=".5"/></svg>';
   static const String fitToCompWidth =
@@ -644,6 +652,7 @@ abstract final class LumitIcons {
     'Refine edge': refineEdge,
     'Puppet pin': puppetPin,
     'Puppet pin on': puppetPinOn,
+    'Track point': trackPoint,
     'Puppet starch': puppetStarch,
     'Puppet overlap': puppetOverlap,
     'Puppet bend': puppetBend,
@@ -703,6 +712,8 @@ abstract final class LumitIcons {
     'Previous frame': previousFrame,
     'Play': play,
     'Pause': pause,
+    'Track backwards': trackBackwards,
+    'Track forwards': trackForwards,
     'Next frame': nextFrame,
     'To end': toEnd,
     'Loop': loop,
@@ -782,6 +793,7 @@ abstract final class LumitIcons {
     'Align edge bottom': alignEdgeBottom,
     'Distribute across': distributeAcross,
     'Distribute down': distributeDown,
+    'Share out': shareOut,
     'Fit to comp': fitToComp,
     'Fit to comp width': fitToCompWidth,
     'Fit to comp height': fitToCompHeight,

@@ -150,3 +150,59 @@ fn read_exact<R: Read>(reader: &mut R, buffer: &mut [u8]) -> Result<(), PipeErro
     }
     Ok(())
 }
+
+pub fn recv_host(receiver: &mut RecvHalf) -> Result<super::proto::HostMessage, PipeError> {
+    let message = recv(receiver)?;
+    #[cfg(unix)]
+    let mut message = message;
+    #[cfg(unix)]
+    if let super::proto::HostMessage::RenderShared { handle, .. } = &mut message {
+        *handle = Some(std::sync::Arc::new(receive_handle(receiver)?));
+    }
+    Ok(message)
+}
+
+#[cfg(unix)]
+pub(super) fn send_handle(sender: &SendHalf, fd: &std::os::fd::OwnedFd) -> std::io::Result<()> {
+    use rustix::net::{sendmsg, SendAncillaryBuffer, SendAncillaryMessage, SendFlags};
+    use std::os::fd::AsFd;
+    let SendHalf::UdSocket(socket) = sender;
+    let mut space = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+    let handles = [fd.as_fd()];
+    let mut control = SendAncillaryBuffer::new(&mut space);
+    let bytes = [std::io::IoSlice::new(&[1])];
+    if !control.push(SendAncillaryMessage::ScmRights(&handles))
+        || sendmsg(socket, &bytes, &mut control, SendFlags::empty())? != 1
+    {
+        return Err(std::io::ErrorKind::BrokenPipe.into());
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn receive_handle(receiver: &RecvHalf) -> std::io::Result<std::os::fd::OwnedFd> {
+    use rustix::net::{recvmsg, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags};
+    let RecvHalf::UdSocket(socket) = receiver;
+    let mut space = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+    let mut control = RecvAncillaryBuffer::new(&mut space);
+    let mut byte = [0];
+    let mut bytes = [std::io::IoSliceMut::new(&mut byte)];
+    #[cfg(target_os = "linux")]
+    let flags = RecvFlags::CMSG_CLOEXEC;
+    #[cfg(not(target_os = "linux"))]
+    let flags = RecvFlags::empty();
+    let result = recvmsg(socket, &mut bytes, &mut control, flags)?;
+    if result.bytes == 1 && byte == [1] && !result.flags.contains(rustix::net::ReturnFlags::CTRUNC)
+    {
+        for message in control.drain() {
+            if let RecvAncillaryMessage::ScmRights(mut fds) = message {
+                if let Some(fd) = fds.next() {
+                    #[cfg(not(target_os = "linux"))]
+                    rustix::io::fcntl_setfd(&fd, rustix::io::FdFlags::CLOEXEC)?;
+                    return Ok(fd);
+                }
+            }
+        }
+    }
+    Err(std::io::ErrorKind::InvalidData.into())
+}

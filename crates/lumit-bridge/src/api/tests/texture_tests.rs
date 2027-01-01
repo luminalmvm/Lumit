@@ -231,3 +231,135 @@ fn editing_a_pixelated_picture_keeps_its_hard_edges() {
     let made = png::Decoder::new(made).read_info().expect("a png");
     assert_eq!((made.info().width, made.info().height), (512, 512));
 }
+
+#[test]
+fn a_chosen_picture_gets_a_composition_of_its_own() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let m = Modelled::of(Some(&dir.path().join("poster.lum")), &wall(dir.path()));
+    for (n, (w, h)) in [(64, 32), (200, 100), (24, 24)].into_iter().enumerate() {
+        let picture = crate::render::png_of(&[90, 200, 40, 128].repeat(w * h), w as u32, h as u32);
+        let path = dir.path().join(format!("skin_{n:04}.png"));
+        std::fs::write(path, picture.expect("a png")).expect("written");
+    }
+    let choose = |n: usize| {
+        let names = crate::api::model_texture::BridgeTextureNames {
+            folder: "Wall textures".into(),
+            comp: "bare texture".into(),
+            picture: "bare picture".into(),
+            lines: "bare lines".into(),
+        };
+        let path = dir.path().join(format!("skin_{n:04}.png"));
+        let materials = m.model.get_materials().expect("materials");
+        (m.model).choose_texture(&materials[1], path.to_string_lossy().into_owned(), names)
+    };
+    let before = m.doc();
+    if !cfg!(feature = "media") {
+        assert!(choose(1).is_err());
+        return;
+    }
+    let shown = |comp: Uuid| {
+        let doc = m.doc();
+        let comp = doc.comp(comp).expect("the texture");
+        let top = (comp.layers.iter())
+            .find(|l| !l.switches.guide)
+            .expect("a layer");
+        let LayerKind::Footage { item } = top.kind else {
+            panic!("not a picture");
+        };
+        let Some(ProjectItem::Footage(f)) = doc.item(item) else {
+            panic!("no file");
+        };
+        assert!(f.sequence.is_none(), "one picture, not a sequence");
+        let ignored = f.interpretation.alpha == lumit_core::interpretation::AlphaMode::Ignore;
+        assert!(ignored, "the material is solid");
+        (f.name.clone(), (comp.width, comp.height), comp.layers.len())
+    };
+    choose(0).expect("chosen");
+    let first = m.edit(1).id();
+    assert_eq!(shown(first), ("skin_0000.png".into(), (64, 32), 2));
+    choose(1).expect("chosen again");
+    let second = m.edit(1).id();
+    assert_ne!(first, second);
+    assert_eq!(shown(second), ("skin_0001.png".into(), (200, 100), 2));
+    assert_eq!(shown(first), ("skin_0000.png".into(), (64, 32), 2));
+
+    m.project.undo().expect("undone");
+    assert_eq!(m.edit(1).id(), first);
+    m.project.undo().expect("undone");
+    assert_eq!(m.doc().items.len(), before.items.len());
+    assert!(choose(9).is_err(), "a file that isn't there");
+    assert_eq!(m.doc().items.len(), before.items.len());
+}
+
+#[test]
+fn a_chosen_picture_leaves_a_composition_of_the_users_alone() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let m = Modelled::of(Some(&dir.path().join("poster.lum")), &wall(dir.path()));
+    let path = dir.path().join("skin.png");
+    let picture = crate::render::png_of(&[9, 9, 9, 255].repeat(32 * 32), 32, 32).expect("a png");
+    std::fs::write(&path, picture).expect("written");
+    let painted = m.edit(1).id();
+    let was = m.doc().comp(painted).expect("painted").layers.clone();
+    let names = crate::api::model_texture::BridgeTextureNames {
+        folder: "Wall textures".into(),
+        comp: "bare texture".into(),
+        picture: "bare picture".into(),
+        lines: "bare lines".into(),
+    };
+    let materials = m.model.get_materials().expect("materials");
+    let chosen = (m.model).choose_texture(&materials[1], path.to_string_lossy().into(), names);
+    assert_eq!(chosen.is_ok(), cfg!(feature = "media"));
+    assert_eq!(m.doc().comp(painted).expect("still there").layers, was);
+}
+
+#[test]
+fn found_pictures_leave_the_users_rows_alone_and_undo_in_one_step() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let text = "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nusemtl Oak\nf 1/1 2/2 3/3\n";
+    let (models, textures) = (dir.path().join("models"), dir.path().join("textures"));
+    for folder in [&models, &textures] {
+        std::fs::create_dir(folder).expect("a folder");
+    }
+    std::fs::write(models.join("oak.obj"), text).expect("the model");
+    let paint = |name: &str, colour: [u8; 4]| {
+        let picture = crate::render::png_of(&colour.repeat(16), 4, 4).expect("a png");
+        std::fs::write(textures.join(name), picture).expect("the picture");
+    };
+    let m = Modelled::of(None, &models.join("oak.obj"));
+    assert!(m.model.can_find_pictures().expect("read"));
+    let none = m.doc();
+    assert_eq!(m.model.find_pictures().expect("looked"), 0);
+    assert!(
+        Arc::ptr_eq(&none, &m.doc()),
+        "nothing found, nothing changed"
+    );
+
+    paint("Oak_BaseColor.png", [200, 20, 20, 255]);
+    paint("Oak_Metallic.png", [255; 4]);
+    m.set(
+        0,
+        "base_colour",
+        EffectValue::Colour([0.1, 0.2, 0.3, 1.0].map(lumit_core::anim::Property::fixed)),
+    );
+    let before = m.doc();
+    let row = |id: &str| {
+        let rows = lumit_render::model_material::rows(&m.doc(), &m.model.item().expect("layer"));
+        rows.expect("read")[0].param(id).expect("the row").clone()
+    };
+    let fixed = |v: f64| EffectValue::Float(lumit_core::anim::Property::fixed(v));
+    let own = row("base_colour");
+    assert_ne!(row("metallic"), fixed(100.0));
+    assert_eq!(m.model.find_pictures().expect("looked"), 2);
+    assert_eq!(row("base_colour"), own, "the user's own colour");
+    assert_eq!(row("metallic"), fixed(100.0), "as the picture says");
+    let found = m.doc();
+    assert_eq!(m.model.find_pictures().expect("looked"), 2);
+    assert!(Arc::ptr_eq(&found, &m.doc()), "found already");
+
+    let packed = crate::packing::sources(&found, dir.path(), true);
+    assert_eq!(packed[0].files.len(), 3, "the pictures travel with it");
+
+    super::undo_once(&m.project);
+    assert_eq!(*m.doc(), *before);
+    assert!(m.model.can_find_pictures().expect("read"));
+}

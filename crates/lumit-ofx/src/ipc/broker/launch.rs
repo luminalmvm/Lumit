@@ -119,7 +119,7 @@ impl Broker {
         let mut broker = Self::idle(config, &identifier)?;
         broker.probe_job = Some(probe);
         if !broker.start(&identifier)? {
-            broker.restart()?;
+            broker.restart_after_fault()?;
         } else if let Err(error) = broker.describe() {
             if broker.descriptors.is_empty() {
                 return Err(error);
@@ -348,7 +348,7 @@ impl Broker {
     pub(super) fn end(&mut self, grace: Duration) {
         if let Some(mut link) = self.link.take() {
             if !grace.is_zero() {
-                let _ = pipe::send(&mut link.sender, &HostMessage::Shutdown);
+                let _ = link.sender.send(&HostMessage::Shutdown);
             }
             let deadline = Instant::now() + grace;
             loop {

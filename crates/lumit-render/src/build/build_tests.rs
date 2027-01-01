@@ -58,6 +58,7 @@ fn footage_geometry_uses_native_size_not_decoded_size() {
         masks: Vec::new(),
         paint: Vec::new(),
         puppet: None,
+        tracking: Default::default(),
         effects: Vec::new(),
         styles: Vec::new(),
         switches: Switches::default(),

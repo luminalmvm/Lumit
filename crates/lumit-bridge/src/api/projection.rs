@@ -141,7 +141,7 @@ impl CompositionReference {
     }
 }
 
-fn solved_at(
+pub(crate) fn solved_at(
     tracked: &LayerReference,
     doc: &lumit_core::model::Document,
     t: f64,
@@ -187,25 +187,10 @@ pub(crate) fn placed_at_points(
     let facing = doc.comp(tracked.comp_id).map_or((0.0, 0.0, 0.0), |c| {
         lumit_render::track::camera_pose(&doc, c, t.0.to_f64()).rotation_deg
     });
-    // The solve's points sit in the space of the camera it drives, so a
-    // parented camera takes them with it.
-    let at = doc
-        .comp(tracked.comp_id)
-        .and_then(|c| {
-            let camera = c.active_camera(t.0.to_f64()).filter(|l| {
-                matches!(l.kind, lumit_core::model::LayerKind::Camera { solve_link: Some(id), .. } if id == tracked.layer_id)
-            })?;
-            let at = t.0.to_f64();
-            let c = &*lumit_core::group::retime::stilled(c, at);
-            let camera = c.layers.iter().find(|l| l.id == camera.id)?;
-            let context = lumit_core::model::comp_context(&doc, c, at);
-            let read = lumit_core::model::context_reader(&context, at);
-            lumit_core::model::parent_space(c, camera, at, &read, lumit_render::track::solves_for(&doc))
-        })
-        .map_or(at, |space| {
-            let p = space.point((at[0], at[1], at[2]));
-            [p.0, p.1, p.2]
-        });
+    let at = solve_space(&doc, tracked, t.0.to_f64()).map_or(at, |space| {
+        let p = space.point((at[0], at[1], at[2]));
+        [p.0, p.1, p.2]
+    });
 
     let transform = TransformGroup {
         position_x: Property::fixed(at[0]),
@@ -217,6 +202,22 @@ pub(crate) fn placed_at_points(
         ..TransformGroup::default()
     };
     Ok((transform, doc))
+}
+
+pub(crate) fn solve_space(
+    doc: &Arc<Document>,
+    tracked: &LayerReference,
+    at: f64,
+) -> Option<lumit_core::camera::Place> {
+    let c = doc.comp(tracked.comp_id)?;
+    let camera = c.active_camera(at).filter(|l| {
+        matches!(l.kind, LayerKind::Camera { solve_link: Some(id), .. } if id == tracked.layer_id)
+    })?;
+    let c = &*lumit_core::group::retime::stilled(c, at);
+    let camera = c.layers.iter().find(|l| l.id == camera.id)?;
+    let context = lumit_core::model::comp_context(doc, c, at);
+    let read = lumit_core::model::context_reader(&context, at);
+    lumit_core::model::parent_space(c, camera, at, &read, lumit_render::track::solves_for(doc))
 }
 
 /// Add a card at solved points `tracks` of `tracked`, filling the frame of the

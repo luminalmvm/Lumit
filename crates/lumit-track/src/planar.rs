@@ -19,6 +19,7 @@
 //! once per frame, which over a long shot is the difference between a handful
 //! of small errors and thousands.
 
+use crate::geom::IDENTITY;
 use crate::geom::{self, project};
 use crate::pairs::homography_ransac;
 use crate::{correspondences, geom::Mat3, pairs::GeometrySettings, Track, TrackSet};
@@ -132,8 +133,6 @@ pub enum PlanarError {
     #[error("the track was cancelled")]
     Cancelled,
 }
-
-const IDENTITY: Mat3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
 /// Follow `quad` — drawn on `reference_frame` in source raster pixels — through
 /// every frame of `set`.

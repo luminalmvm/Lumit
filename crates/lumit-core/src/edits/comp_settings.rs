@@ -18,7 +18,8 @@ impl Default for CompSettings {
     }
 }
 
-pub(crate) fn through_lock(comp: Uuid, layer: &Layer, ops: Vec<Op>) -> Vec<Op> {
+#[must_use]
+pub fn through_lock(comp: Uuid, layer: &Layer, ops: Vec<Op>) -> Vec<Op> {
     if ops.is_empty() || !layer.switches.locked {
         return ops;
     }
@@ -94,9 +95,9 @@ impl FrameChange {
                 continue;
             }
             let canvas = canvas_layers.contains(&l.id);
-            let outer = c
-                .parent_of(l)
-                .is_none_or(|parent| canvas_layers.contains(&parent.id));
+            let outer = l.tracking.follows.is_none()
+                && c.parent_of(l)
+                    .is_none_or(|parent| canvas_layers.contains(&parent.id));
             let mut moves = Vec::new();
             let mut change = |prop, gain, shift| {
                 if gain == 1. && shift == 0. {

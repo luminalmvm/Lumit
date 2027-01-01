@@ -172,10 +172,12 @@ fn layer_turn(context: &Arc<ExpressionContext>) -> Option<[f64; 3]> {
         crate::camera::rotation(crate::model::placement(l, t, &read).rotation_deg)
     };
     let mut m = turn(layer);
-    for id in crate::model::layer_parent_chain(comp, layer.id) {
-        if let Some(parent) = comp.layers.iter().find(|l| l.id == id) {
-            m = mul(&turn(parent), &m);
+    for (parent, child) in crate::tracking::links(comp, layer) {
+        let carried = crate::tracking::carriers(comp, parent, child, t, &read);
+        for on in carried.collect::<Vec<_>>().iter().rev() {
+            m = mul(&crate::camera::rotation(on.rotation_deg), &m);
         }
+        m = mul(&turn(parent), &m);
     }
     if let Some(pose) = crate::track::active_camera_pose(doc, comp, t) {
         let c = crate::camera::rotation(pose.rotation_deg);

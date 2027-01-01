@@ -67,6 +67,15 @@ Future<FileSaveLocation?> _getSaveLocation(
 Future<String?> _getDirectoryPath({String? confirmButtonText}) => whilePicking(
     () => getDirectoryPath(confirmButtonText: confirmButtonText));
 
+// Stills, mirroring the engine's STILL_EXTENSIONS
+const List<String> pictureExtensions = [
+  'png', 'jpg', 'jpeg', 'tif', 'tiff', 'exr', 'tga', 'targa', 'dpx', 'bmp',
+  'webp', 'ppm', 'pgm', 'pnm', 'pbm',
+  // FFmpeg reads HDR panoramas, and the browser has none.
+  if (!kIsWeb) 'hdr',
+  'psd',
+];
+
 XTypeGroup _projectGroup() =>
     XTypeGroup(label: l10n.fileTypeProject, extensions: const ['lum']);
 
@@ -92,12 +101,8 @@ XTypeGroup _templateGroup() => XTypeGroup(
 const List<String> footageExtensions = [
   'mp4', 'mov', 'mkv', 'avi', 'webm', 'm4v', 'mpg', 'mpeg', 'ts', 'mts', 'm2ts',
   'wmv', 'flv', '3gp', 'ogv', 'mxf', 'gif',
-  // Stills, mirroring the engine's STILL_EXTENSIONS
-  'png', 'jpg', 'jpeg', 'tif', 'tiff', 'exr', 'tga', 'targa', 'dpx', 'bmp',
-  'webp', 'ppm', 'pgm', 'pnm', 'pbm',
-  // FFmpeg reads HDR panoramas, and the browser has none.
-  if (!kIsWeb) 'hdr',
-  'psd', 'ai',
+  ...pictureExtensions,
+  'ai',
   'wav', 'mp3', 'flac', 'aac', 'm4a', 'ogg', 'opus', 'aiff', 'aif', 'wma',
   // 3D models, and the ones the user's Blender converts
   'gltf', 'glb', 'fbx', 'obj', 'vdb', 'blend', 'usd', 'usdz', 'usdc', 'usda', 'abc',
@@ -193,6 +198,16 @@ Future<List<String>> pickFootage({bool projects = false}) async {
     ],
   );
   return droppedPaths(files);
+}
+
+Future<String?> pickPicture() async {
+  final here = await pickFilesHere(l10n.fileTypeFootage, pictureExtensions);
+  if (here != null) return here.firstOrNull;
+  final file = await _openFile(acceptedTypeGroups: [
+    XTypeGroup(label: l10n.fileTypeFootage, extensions: pictureExtensions),
+    _anyGroup(),
+  ]);
+  return file == null ? null : keepPicked(file);
 }
 
 Future<List<String>> droppedPaths(List<XFile> files) async {

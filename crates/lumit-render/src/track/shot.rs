@@ -68,9 +68,11 @@ fn warm_file(
     };
     if let Some(job) = job_for(layer, path.clone(), fingerprint, false) {
         let job = job.within(span(camera_track_effect(layer)));
+        let job = job.repaired(super::repair::removed_on(layer));
         let (a, b) = job.range.unwrap_or((f64::MIN, f64::MAX));
-        if seen.iter().all(|s| s.0 != media || s.2 < a || s.1 > b) {
-            seen.push((media, a, b));
+        let filed = job.media;
+        if seen.iter().all(|s| s.0 != filed || s.2 < a || s.1 > b) {
+            seen.push((filed, a, b));
             out.push(job);
         }
     }

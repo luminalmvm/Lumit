@@ -143,6 +143,7 @@ thread_local! {
 
 mod files;
 mod fit;
+pub(crate) mod motion;
 pub mod settling;
 
 #[derive(Clone)]
@@ -166,7 +167,7 @@ pub struct OfxEffectDef {
     defaults: ParamSnapshot,
     host: Arc<dyn PluginHost>,
     plugin: (String, (u32, u32)),
-    shared_unavailable: Arc<std::sync::atomic::AtomicBool>,
+    shared_retry: Arc<Mutex<apply::Retries>>,
     pub(crate) build: u64,
 }
 
@@ -203,7 +204,7 @@ impl OfxEffectDef {
             defaults: ParamSnapshot::from_defaults(descriptor),
             host,
             plugin: (descriptor.identifier.clone(), descriptor.version),
-            shared_unavailable: Default::default(),
+            shared_retry: Default::default(),
             build: 0,
         }
     }
@@ -227,6 +228,13 @@ impl OfxEffectDef {
         for (route, id) in self.routes.iter().zip(&self.quiet_ids) {
             if p.get(*id) == Some(Value::Bool(true)) {
                 snapshot.quiet.insert(route.name.clone());
+            }
+        }
+        if let Some(payload) = p.payload() {
+            snapshot.motion.clone_from(&payload.motion);
+            snapshot.motion_scale = f64::from(p.float(DERIVED_PX_SCALE, 1.0));
+            if let Some(memory) = ParamSnapshot::restore(&mut payload.state.as_slice()) {
+                recall(&self.routes, &mut snapshot, &memory);
             }
         }
         snapshot
@@ -353,7 +361,7 @@ impl OfxEffectDef {
         if memory.is_empty() && self.rows_of(&after.controls) == self.described {
             return None;
         }
-        let mut bytes = bincode::serialize(&memory).ok()?;
+        let mut bytes = memory.saved().ok()?;
         bytes.extend(bincode::serialize(&after.controls).ok()?);
         Some(bytes)
     }
@@ -473,10 +481,6 @@ fn read_component(slot: &PropValue, route: &ValueRoute) -> Option<Value> {
     }
 }
 
-/// The bag id the memory's hash rides under, so a look the user changed
-/// renames the frames it changes.
-const DERIVED_MEMORY: ParamId = ParamId::new("derived.memory");
-
 /// The bag id the layer's frame rides under: what the plugin is told the time
 /// is, in the frames OFX counts in rather than the seconds the resolve walk
 /// speaks. A plugin asks for the frames either side as `time ± 1`, and a
@@ -488,6 +492,8 @@ const DERIVED_FRAME: ParamId = ParamId::new("derived.frame");
 const DERIVED_PATH: ParamId = ParamId::new("derived.path");
 
 const DERIVED_OFF: ParamId = ParamId::new("derived.off");
+
+const DERIVED_PX_SCALE: ParamId = ParamId::new("derived.px_scale");
 
 /// The frame the plugin is told, out of the bag, or `lt` as it stands when no
 /// comp put one there, which is a stack built by hand.
@@ -520,34 +526,9 @@ fn unpack(bytes: &[u8]) -> Option<Kept> {
             .with_limit(bytes.len() as u64)
     };
     let mut rest = bytes;
-    let memory = reader().deserialize_from(&mut rest).ok()?;
+    let memory = ParamSnapshot::restore(&mut rest)?;
     let controls = reader().deserialize_from(&mut rest).ok();
     Some(Kept { memory, controls })
-}
-
-/// What each instance's plugin keeps beyond its rows, decoded once per change
-/// from `EffectInstance::plugin_state` and laid over the snapshot on every
-/// render. Keyed by the effect instance, with the hash it was decoded from.
-static MEMORY: Mutex<BTreeMap<Uuid, (u64, Arc<ParamSnapshot>)>> = Mutex::new(BTreeMap::new());
-
-/// Keep `inst`'s memory where the render can find it, and answer its hash.
-/// Nought for an instance whose plugin keeps nothing.
-fn remember(inst: &EffectInstance) -> i32 {
-    let mut table = MEMORY.lock();
-    let Some(bytes) = inst.plugin_state_bytes() else {
-        table.remove(&inst.id);
-        return 0;
-    };
-    let hash = hash_of(&bytes);
-    let known = matches!(table.get(&inst.id), Some((seen, _)) if *seen == hash);
-    if !known {
-        if let Some(kept) = unpack(&bytes) {
-            table.insert(inst.id, (hash, Arc::new(kept.memory)));
-        }
-    }
-    // Truncated on purpose: the bag carries an int, and any change in the
-    // bytes is still a change in the number.
-    hash as i32
 }
 
 /// Each instance's rows as its plugin state says they are, worked out once
@@ -801,72 +782,107 @@ impl PluginHost for LocalHost {
 }
 
 pub struct SharedBroker {
-    pub(crate) broker: Mutex<Broker>,
-    /// Set for as long as a plugin is inside a press. A Viewer render that finds it
-    /// set answers identity with a badge instead of queueing behind a window
-    /// that may stay open for minutes.
+    worker: Mutex<Option<Box<Worker>>>,
+    ready: parking_lot::Condvar,
     pressing: AtomicBool,
+}
+
+struct Worker {
+    broker: Broker,
+    instances: BTreeMap<(u32, &'static str), crate::kept::Kept>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Access {
+    Frame,
+    Press,
+    Exclusive,
+    Idle,
+}
+
+struct Lease<'a> {
+    owner: &'a SharedBroker,
+    worker: Option<Box<Worker>>,
+}
+
+impl Drop for Lease<'_> {
+    fn drop(&mut self) {
+        let mut slot = self.owner.worker.lock();
+        *slot = self.worker.take();
+        self.owner.pressing.store(false, Ordering::Release);
+        self.owner.ready.notify_all();
+    }
 }
 
 impl SharedBroker {
     #[must_use]
     pub fn new(broker: Broker) -> Self {
         Self {
-            broker: Mutex::new(broker),
+            worker: Mutex::new(Some(Box::new(Worker {
+                broker,
+                instances: BTreeMap::new(),
+            }))),
             pressing: AtomicBool::new(false),
+            ready: parking_lot::Condvar::new(),
         }
     }
 
-    /// The broker, or `None` for the Viewer while a plugin in this bundle is in a press.
-    ///
-    /// A render waits its turn however long the queue is. Every render ahead
-    /// of it ends within the broker's own deadline, and one that gave up here
-    /// would be the layer drawn without its effect, in export too. A project
-    /// with dozens of Sapphire effects queues past any fixed wait.
-    fn lock(&self) -> Option<parking_lot::MutexGuard<'_, Broker>> {
+    fn lease(&self, access: Access) -> Result<Lease<'_>, String> {
         loop {
-            let waits = stepped::waits_for_plugins() && !stepped::stopping();
-            if !waits && self.pressing.load(Ordering::Acquire) {
-                return None;
+            if access == Access::Frame && stepped::stopping() {
+                return Err(lumit_core::fx::registry::STOPPED.to_owned());
             }
-            if let Some(guard) = self.broker.try_lock_for(PRESS_CHECK) {
-                return Some(guard);
+            let mut slot = self.worker.lock();
+            if access == Access::Frame
+                && !stepped::waits_for_plugins()
+                && self.pressing.load(Ordering::Acquire)
+            {
+                return Err(BUSY.to_owned());
+            }
+            if slot.is_some() {
+                if access == Access::Press {
+                    self.pressing.store(true, Ordering::Release);
+                    self.ready.notify_all();
+                }
+                return Ok(Lease {
+                    owner: self,
+                    worker: slot.take(),
+                });
+            }
+            if access == Access::Idle {
+                return Err(BUSY.to_owned());
+            }
+            if access == Access::Frame {
+                self.ready.wait_for(&mut slot, Duration::from_millis(8));
+            } else {
+                self.ready.wait(&mut slot);
+            }
+        }
+    }
+
+    pub(crate) fn exclusive(&self, f: impl FnOnce(&mut Broker)) {
+        if let Ok(mut lease) = self.lease(Access::Exclusive) {
+            if let Some(worker) = lease.worker.as_mut() {
+                f(&mut worker.broker);
+            }
+        }
+    }
+
+    pub(crate) fn park_idle(&self) {
+        if let Ok(mut lease) = self.lease(Access::Idle) {
+            if let Some(worker) = lease.worker.as_mut() {
+                worker.broker.park();
             }
         }
     }
 }
-
-const PRESS_CHECK: Duration = Duration::from_millis(250);
 
 const BUSY: &str = "the plugin is busy in its own window";
 
-fn turned_away() -> String {
-    let why = if stepped::waits_for_plugins() {
-        lumit_core::fx::registry::STOPPED
-    } else {
-        BUSY
-    };
-    why.to_owned()
-}
-
-/// A plugin hosted **in a broker process** — the shipping arrangement
-/// (docs/12 §2.3).
-///
-/// One broker per bundle behind one lock, because a broker owns a pipe and a
-/// shared-memory ring and both are single-conversation things. That lock is the
-/// bundle serialisation an unsafe plugin needs anyway; a fully safe plugin pays
-/// for it too, which is the recorded ceiling — the parallelism is across
-/// *brokers* until one broker can carry two conversations at once.
 pub struct BrokerHost {
-    /// **Shared**, because a bundle holds many plugins and docs/12 §2.3 puts
-    /// one broker process behind the bundle rather than behind each of them:
-    /// openfx-misc alone would otherwise be eighty processes. The lock is the
-    /// bundle serialisation described above, now also serialising the bundle's
-    /// plugins against each other.
     broker: Arc<SharedBroker>,
     plugin: u32,
     context: Context,
-    instances: Mutex<crate::kept::Kept>,
 }
 
 impl BrokerHost {
@@ -876,18 +892,31 @@ impl BrokerHost {
             broker,
             plugin,
             context,
-            instances: Mutex::default(),
         }
     }
 
-    fn instance_of(
+    fn call<T>(
         &self,
-        broker: &mut Broker,
+        access: Access,
         instance: Uuid,
         params: &ParamSnapshot,
-    ) -> Option<InstanceId> {
-        let made = (self.plugin, self.context);
-        self.instances.lock().of(broker, made, instance, params)
+        f: impl FnOnce(&mut Broker, InstanceId) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut lease = self.broker.lease(access)?;
+        let worker = lease.worker.as_mut().ok_or(BUSY)?;
+        let broker = &mut worker.broker;
+        let instances = worker
+            .instances
+            .entry((self.plugin, self.context.ofx_name()))
+            .or_default();
+        let result = instances
+            .of(broker, (self.plugin, self.context), instance, params)
+            .ok_or_else(|| "the plugin would not make an instance".to_owned())
+            .and_then(|id| f(broker, id));
+        let notes = broker.take_notes();
+        drop(lease);
+        file(notes);
+        result
     }
 }
 

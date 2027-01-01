@@ -521,6 +521,9 @@ mod tests {
     }
 }
 
-#[cfg(all(windows, feature = "desktop-vulkan"))]
+#[cfg(any(
+    all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
+    all(target_os = "macos", feature = "shared-texture-macos")
+))]
 #[allow(unsafe_code)]
 pub mod shared;

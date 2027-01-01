@@ -38,6 +38,7 @@ pub(super) fn matrix_layer(
         masks: Vec::new(),
         paint: Vec::new(),
         puppet: None,
+        tracking: Default::default(),
         effects: Vec::new(),
         styles: Vec::new(),
         switches: Switches::default(),

@@ -373,6 +373,15 @@ struct Kept {
 }
 
 impl Kept {
+    fn loose(&self) -> bool {
+        self.name.is_none() && self.raster.is_none()
+    }
+
+    fn marks(&self) -> [Option<u128>; 3] {
+        let address = self.pixels.as_ref().map(WeakRaster::address);
+        [address, self.name, self.raster]
+    }
+
     fn held(&self) -> bool {
         self.name.is_some()
             || self.raster.is_some()
@@ -442,6 +451,9 @@ pub struct NeighbourTextures {
     pressed: bool,
     drawn: Option<(uuid::Uuid, u64)>,
     turned_away: std::collections::HashMap<u128, u64>,
+    marks: std::collections::HashSet<u128>,
+    at_most: u64,
+    loose: bool,
 }
 
 impl super::CompositeFlow {
@@ -453,7 +465,7 @@ impl super::CompositeFlow {
 
     pub(crate) fn holds_raster(&mut self, name: u128) -> bool {
         let n = &mut self.neighbours;
-        if n.pressed {
+        if n.pressed || !n.marks.contains(&name) {
             return false;
         }
         let mut held = false;
@@ -509,6 +521,11 @@ impl NeighbourTextures {
         self.resident.retain(|k| k.used + 1 >= frame);
         self.kept.retain(|k| k.used + 2 >= frame && k.held());
         self.fields.retain(|f| f.last >= frame);
+        self.marks.clear();
+        self.marks
+            .extend(self.kept.iter().flat_map(Kept::marks).flatten());
+        self.at_most = self.kept_bytes();
+        self.loose = self.kept.iter().any(Kept::loose);
         true
     }
 
@@ -637,6 +654,10 @@ impl NeighbourTextures {
         known: (&PicturePixels, Option<u128>),
         read: &Read,
     ) -> Option<wgpu::Texture> {
+        let marks = [known.0.made().map(Raster::address), known.1, known.0.name()];
+        if !marks.iter().flatten().any(|m| self.marks.contains(m)) {
+            return None;
+        }
         let frame = self.frame;
         let mut kept = self.kept.iter_mut();
         let k = kept.find(|k| k.shows(known) && k.read == *read)?;
@@ -654,11 +675,16 @@ impl NeighbourTextures {
     ) {
         let (raster, w, h) = (pixels.name(), read.0, read.1);
         // A frame nobody holds any more will never be asked for again.
-        self.kept.retain(Kept::held);
+        if self.loose {
+            self.kept.retain(Kept::held);
+        }
         // Under pressure nothing new is kept until one frame asks for it twice.
         let bytes = lumit_gpu::texture_bytes(picture.format(), w, h);
         let most = ctx.ledger().budget(lumit_budget::Tier::Vram) / KEPT_SHARE;
-        let mut kept: u64 = self.kept.iter().map(|k| k.charge.bytes()).sum();
+        let mut kept = self.at_most;
+        if kept + bytes > most {
+            kept = self.kept_bytes();
+        }
         if bytes <= most && kept + bytes > most {
             self.kept.sort_by_key(|k| std::cmp::Reverse(k.used));
             while kept + bytes > most {
@@ -680,7 +706,7 @@ impl NeighbourTextures {
             self.turned_away.insert(name, asks);
         }
         if let Some(held) = held {
-            self.kept.push(Kept {
+            let new = Kept {
                 id: uuid::Uuid::now_v7().as_u128(),
                 pixels: pixels.made().map(Raster::downgrade),
                 name,
@@ -690,8 +716,18 @@ impl NeighbourTextures {
                 charge: held,
                 used: self.frame,
                 asks,
-            });
+            };
+            self.at_most = kept + bytes;
+            self.marks.extend(new.marks().into_iter().flatten());
+            self.loose |= new.loose();
+            self.kept.push(new);
+        } else {
+            self.at_most = kept;
         }
+    }
+
+    fn kept_bytes(&self) -> u64 {
+        self.kept.iter().map(|k| k.charge.bytes()).sum()
     }
 
     fn swap_for(&mut self, ledger: &lumit_budget::Ledger, bytes: u64, asks: u64) -> bool {

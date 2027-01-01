@@ -143,7 +143,7 @@ fn send(message: &BrokerMessage) -> Result<(), String> {
 }
 
 fn hear() -> Option<HostMessage> {
-    PIPE.with_borrow_mut(|link| pipe::recv(&mut link.as_mut()?.receiver).ok())
+    PIPE.with_borrow_mut(|link| pipe::recv_host(&mut link.as_mut()?.receiver).ok())
 }
 
 fn ask(question: &Question<'_>) -> Option<Reply> {
@@ -314,25 +314,46 @@ impl Session {
                 uuid,
                 offsets,
             } => {
-                #[cfg(windows)]
+                use lumit_ofx::ipc::proto::SharedMiss;
                 let plane = (|| {
-                    use std::os::windows::io::{FromRawHandle, OwnedHandle};
-                    if handle == 0 || handle == u64::MAX {
-                        return None;
-                    }
-                    let handle = unsafe { OwnedHandle::from_raw_handle(handle as _) };
-                    let live = self.instances.get(&instance)?;
-                    let plugin = self.bundle.plugins().get(live.plugin)?;
+                    #[cfg(windows)]
+                    let handle = {
+                        use std::os::windows::io::{FromRawHandle, OwnedHandle};
+                        if handle == 0 || handle == u64::MAX {
+                            return Err(SharedMiss::Incompatible);
+                        }
+                        unsafe { OwnedHandle::from_raw_handle(handle as _) }
+                    };
+                    #[cfg(unix)]
+                    let handle = handle
+                        .and_then(std::sync::Arc::into_inner)
+                        .ok_or(SharedMiss::Import)?;
+                    let live = self
+                        .instances
+                        .get(&instance)
+                        .ok_or(SharedMiss::Incompatible)?;
+                    let plugin = self
+                        .bundle
+                        .plugins()
+                        .get(live.plugin)
+                        .ok_or(SharedMiss::Incompatible)?;
                     let ring = self.ring.as_ref();
                     let epoch = Epoch::new();
                     let _cancel = ring.and_then(Ring::cancel_word).map(HostCancelScope::new);
-                    live.instance.set_params(params).ok()?;
+                    if self.gpu_failures.get(&live.plugin).copied().unwrap_or(0)
+                        >= GPU_FAILURES_ALLOWED
+                    {
+                        return Err(SharedMiss::Incompatible);
+                    }
+                    live.instance
+                        .set_params(params)
+                        .map_err(|_| SharedMiss::Render)?;
                     lumit_ofx::render::shared::draw(
                         plugin,
                         &live.instance,
                         time,
                         &epoch.token(),
-                        live.gpu?,
+                        live.gpu.ok_or(SharedMiss::Incompatible)?,
                         lumit_ofx::render::shared::Planes {
                             handle,
                             size: (width, height),
@@ -343,14 +364,6 @@ impl Session {
                         &offsets,
                     )
                 })();
-                #[cfg(not(windows))]
-                let plane = {
-                    let _ = (
-                        instance, time, params, width, height, handle, allocation, stride, uuid,
-                        offsets,
-                    );
-                    None
-                };
                 if self.ring.as_ref().is_some_and(Ring::cancel_raised) {
                     return self.reply(&BrokerMessage::Cancelled);
                 }

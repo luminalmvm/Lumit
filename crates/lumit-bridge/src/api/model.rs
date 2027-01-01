@@ -432,6 +432,42 @@ impl LayerReference {
         })
     }
 
+    pub fn find_pictures(&self) -> Result<u32, BridgeError> {
+        let (doc, layer) = (self.document()?, self.item()?);
+        let LayerKind::Model { item, .. } = layer.kind else {
+            return Err(BridgeError::InvalidLayer);
+        };
+        let Some(lumit_core::model::ProjectItem::Footage(file)) = doc.item(item) else {
+            return Err(BridgeError::InvalidItem);
+        };
+        lumit_render::model::set_file_access();
+        let found = lumit_scene::find_pictures(std::path::Path::new(file.media.on_disk()));
+        let count = u32::try_from(found.len()).unwrap_or(u32::MAX);
+        if found.is_empty() || found == file.interpretation.found_pictures {
+            return Ok(count);
+        }
+        let ops = lumit_render::model::with_found_pictures(&doc, item, found)
+            .ok_or(BridgeError::InvalidItem)?;
+        let project = self.project()?;
+        let state = project.write().map_err(|_| BridgeError::WriteFailed)?;
+        let op = lumit_core::ops::Op::Batch { ops };
+        if !(state.store.commit_if_current(&doc, op)).map_err(BridgeError::OpError)? {
+            return Err(BridgeError::StaleEdit);
+        }
+        Ok(count)
+    }
+
+    #[frb(sync)]
+    pub fn can_find_pictures(&self) -> Result<bool, BridgeError> {
+        let LayerKind::Model { item, .. } = self.item()?.kind else {
+            return Ok(false);
+        };
+        Ok(lumit_render::model::can_find_pictures(
+            &*self.document()?,
+            item,
+        ))
+    }
+
     /// A Model layer's material rows as staged copies, one for each material
     /// in its file, in the file's order. Empty until the file has been read,
     /// and on any other kind of layer.

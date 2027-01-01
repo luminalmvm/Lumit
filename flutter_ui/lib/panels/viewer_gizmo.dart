@@ -262,6 +262,7 @@ class LayerBox {
   final double rotationDegrees;
 
   final double orientDegrees;
+  final double orientSize;
 
   /// The layer's puppet, or null on a layer nobody has pinned — which
   /// is most layers. Read from the model with everything else, so drawing the
@@ -310,6 +311,7 @@ class LayerBox {
     this.clipId,
     this.sizing = (1, 1),
     this.orientDegrees = 0,
+    this.orientSize = 1,
     this.masks = const [],
     this.shapeContents = const [],
     this.isShape = false,
@@ -422,6 +424,7 @@ class LayerBox {
         scalable: scalable,
         rotationDegrees: rotationDegrees ?? this.rotationDegrees,
         orientDegrees: orientDegrees,
+        orientSize: orientSize,
         masks: masks,
         shapeContents: shapeContents,
         isShape: isShape,
@@ -444,7 +447,7 @@ class LayerBox {
   /// shape a scale in flight has, before it is committed. Negative is
   /// allowed and means what it says: the layer is turned over.
   LayerBox scaledTo(double sxPercent, double syPercent) =>
-      copyWith(map: map.scaledTo(sxPercent, syPercent));
+      copyWith(map: map.scaledTo(sxPercent * orientSize, syPercent * orientSize));
 
   /// The same box with the pivot moved and Position compensating — the shape a
   /// pan-behind in flight has. The box does not move; the anchor mark
@@ -2729,7 +2732,10 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         return _ViewerFocus.transform;
       case ToolGroup.shape || ToolGroup.pen:
         return _ViewerFocus.path;
-      case ToolGroup.puppet || ToolGroup.paint || ToolGroup.roto:
+      case ToolGroup.puppet ||
+            ToolGroup.paint ||
+            ToolGroup.roto ||
+            ToolGroup.track:
         return _ViewerFocus.tool;
       default:
         return _rowFocus(box);
@@ -2754,7 +2760,11 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           (clip != null && (part == 'effects/$clip' || part.startsWith('effects/$clip/')))) {
         return _ViewerFocus.transform;
       }
-      if (part.startsWith('effects/')) return _ViewerFocus.tool;
+      if (part.startsWith('effects/') ||
+          part == 'tracking' ||
+          part.startsWith('tracking/')) {
+        return _ViewerFocus.tool;
+      }
       if (part == 'masks' || part.startsWith('masks/') || part.startsWith('contents/')) {
         return _ViewerFocus.path;
       }
@@ -5489,6 +5499,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       setState(() => _pickedKey = null);
       return true;
     }
+    if (ui.pointTracking.deleteAllPicked()) return true;
     if (_points.isEmpty) return _priorDeleteClaim?.call() ?? false;
     return _deletePoints() || (_priorDeleteClaim?.call() ?? false);
   }

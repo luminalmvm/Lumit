@@ -17,6 +17,16 @@ impl PluginHost for TwoInputs {
         }
     }
 
+    fn render_shared(
+        &self,
+        _: Uuid,
+        time: f64,
+        _: &ParamSnapshot,
+        planes: &lumit_core::fx::registry::working::Shared,
+    ) -> Result<Option<usize>, String> {
+        Ok((time > 0.0).then_some(planes.offsets.len() + 1))
+    }
+
     fn render_inputs(
         &self,
         _: Uuid,
@@ -126,4 +136,25 @@ fn a_host_that_takes_one_picture_never_drops_the_second_quietly() {
     let why = between(&Absent, None).error;
     assert!(why.is_some());
     assert_eq!(between(&Absent, Some(picture(1.0))).error, why);
+}
+
+#[test]
+fn scanned_plugins_forward_shared_frames_and_retry_after_a_miss() {
+    let identifier = "test.forwarding.shared";
+    let host = scanned(identifier);
+    let planes = lumit_core::fx::registry::working::Shared {
+        handle: Arc::new(tempfile::tempfile().unwrap().into()),
+        allocation: 768,
+        stride: 256,
+        size: (1, 1),
+        uuid: [0; 16],
+        offsets: vec![-1],
+    };
+    let draw = |time| host.render_shared(Uuid::nil(), time, &ParamSnapshot::new(), &planes);
+    assert_eq!(draw(0.0), Ok(None));
+    assert_eq!(draw(1.0), Ok(Some(2)));
+    set_enabled(identifier, false);
+    assert_eq!(draw(2.0), Err(DISABLED_REASON.to_owned()));
+    set_enabled(identifier, true);
+    assert_eq!(draw(3.0), Ok(Some(2)));
 }

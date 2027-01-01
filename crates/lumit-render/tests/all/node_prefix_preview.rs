@@ -103,6 +103,7 @@ fn project(layer_id: Uuid, effects: Vec<EffectInstance>) -> (Arc<Document>, Uuid
         masks: Vec::new(),
         paint: Vec::new(),
         puppet: None,
+        tracking: Default::default(),
         effects,
         styles: Vec::new(),
         switches: Switches::default(),

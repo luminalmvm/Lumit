@@ -346,11 +346,15 @@ impl FootageReference {
 
         {
             let proj = state.write().map_err(|_| BridgeError::WriteFailed)?;
+            let doc = proj.store.snapshot();
+            let rates = [(self.id, frame_rate.fps())];
+            let mut ops = vec![lumit_core::ops::Op::SetSequenceRate {
+                id: self.id,
+                frame_rate,
+            }];
+            ops.extend(lumit_core::tracking::rate_ops(&doc, &rates));
             proj.store
-                .commit(lumit_core::ops::Op::SetSequenceRate {
-                    id: self.id,
-                    frame_rate,
-                })
+                .commit(lumit_core::ops::Op::Batch { ops })
                 .map_err(BridgeError::OpError)?;
         }
 

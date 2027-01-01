@@ -4,6 +4,7 @@ use lumit_core::model::{
     BlendMode, Composition, LinearColour, ProjectItem, Switches, TransformGroup,
 };
 use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
+use std::sync::Mutex;
 
 mod point_track;
 
@@ -184,6 +185,7 @@ fn job(media: Uuid, tag: &str, masks: MaskTrack) -> Job {
         open: Box::new(|| Some(Box::new(Shot::new()) as Box<dyn LumaFrames>)),
         analyse: true,
         range: None,
+        repair: None,
     }
 }
 
@@ -297,6 +299,7 @@ fn layer(name: &str, kind: LayerKind, out: CompTime) -> Layer {
         masks: Vec::new(),
         paint: Vec::new(),
         puppet: None,
+        tracking: Default::default(),
         effects: Vec::new(),
         styles: Vec::new(),
         switches: Switches::default(),
@@ -436,5 +439,6 @@ fn probes(media: Uuid) -> HashMap<Uuid, crate::source::SourceProbe> {
 mod baked_scatter;
 mod crossing;
 mod cut_rows;
+mod repaired;
 mod shots;
 mod two_shots;

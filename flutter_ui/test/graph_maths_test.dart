@@ -47,6 +47,20 @@ void main() {
     }
   });
 
+  test('a Hold turned round is still a step, and comes back as it was', () {
+    final keys = [
+      key(0, 1, 0, interpOut: const BridgeSideInterp.hold()),
+      key(2, 1, 10),
+      key(3, 1, 20),
+    ];
+    BridgeRational at(double s) => rat((s * 1000).round(), 1000);
+    final back = reversedKeys(keys, at);
+    expect(evaluateKeys(back, 2.9), 10);
+    expect(evaluateKeys(back, 0.5), 15);
+    expect([for (final k in reversedKeys(back, at)) (k.interpIn, k.interpOut)],
+        [for (final k in keys) (k.interpIn, k.interpOut)]);
+  });
+
   test('Reset after Reverse plays the same source forwards', () {
     final out = resetEnvelope([key(0, 1, 9), key(4, 1, 5)]);
     expect(out.map((k) => k.value), [closeTo(5, 1e-9), closeTo(9, 1e-9)]);
@@ -565,10 +579,71 @@ void envelopeShapeTests() {
       curves: const [SpeedCurve.linear, SpeedCurve.linear]);
 
   double at(List<BridgeKeyframe> k, double t) => evaluateKeysSpeed(k, t) * 100;
+  List<BridgeKeyframe> level(List<BridgeKeyframe> k, int i, double reach,
+          {required bool isOut}) =>
+      setEnvelopeHandle(k, i, reach,
+          (isOut ? envelopeSpeeds(k) : envelopeArrivals(k))[i],
+          isOut: isOut);
+  double steep(List<BridgeKeyframe> k, int i, {required bool isOut}) {
+    final curve = envelopeCurves(k)[isOut ? i : i - 1];
+    final point = (isOut ? envelopeSpeeds(k) : envelopeArrivals(k))[i];
+    return (envelopeHandleSpeed(k, i, isOut: isOut) - point) /
+        (isOut ? curve.out : -curve.into);
+  }
+
+  test('a handle lies along the curve it leaves, whichever way it is pulled', () {
+    expect(envelopeHandleSpeed(base, 0, isOut: true), closeTo(500 / 3, 1e-6));
+    expect(envelopeHandleSpeed(base, 1, isOut: false), closeTo(700 / 3, 1e-6));
+    for (final from in [
+      base,
+      setEnvelopeCurve(base, 0, SpeedCurve.smooth),
+      setEnvelopeSpeed(base, 1, 100),
+    ]) {
+      for (final reach in [0.1, 0.3, 0.6]) {
+        for (final percent in [-200.0, 60.0, 100.0, 140.0, 450.0]) {
+          final out = setEnvelopeHandle(from, 0, reach, percent, isOut: true);
+          final why = '$percent at $reach';
+          expect(envelopeSpeeds(out).first, closeTo(100, 1e-6), reason: why);
+          expect(envelopeSpeeds(out)[1],
+              closeTo(envelopeSpeeds(from)[1], 1e-6), reason: why);
+          expect(envelopeCurves(out).first.out, closeTo(reach, 0.006));
+          expect(envelopeHandleSpeed(out, 0, isOut: true),
+              closeTo(percent, 0.02 * (percent - 100).abs() + 0.01),
+              reason: why);
+          final off = (percent - 100) / (reach * 4);
+          expect((at(out, 1e-5) - at(out, 1e-8)) / 1e-5,
+              closeTo(off, 0.03 * off.abs() + 0.1), reason: why);
+        }
+      }
+    }
+  });
+
+  test('a pulled handle takes the speed past its point and keeps it in view', () {
+    final flat = setEnvelopeSpeed(base, 1, 100);
+    final bent = setEnvelopeHandle(flat, 0, 0.3, 200, isOut: true);
+    expect(at(bent, 2), greaterThan(150));
+    expect(fitEnvelopeRange([bent]).$2, greaterThan(at(bent, 2)));
+    expect(envelopeSpeedAt(setEnvelopeSpeed(bent, 2, 50), 2),
+        closeTo(at(bent, 2), 1e-6));
+    final planted = envelopeWithPoint(bent, rat(1, 1));
+    for (var t = 0.1; t < 8; t += 0.1) {
+      expect(at(planted, t), closeTo(at(bent, t), 1e-6));
+    }
+  });
+
+  test('the far handle keeps pointing its way while a length lets it', () {
+    final eased = level(level(base, 1, 0.5, isOut: false), 0, 0.2, isOut: true);
+    final settled = level(eased, 1, 0.5, isOut: false);
+    expect(steep(settled, 1, isOut: false), closeTo(0, 1e-3));
+    for (final percent in [110.0, 130.0, 160.0]) {
+      final out = setEnvelopeHandle(settled, 0, 0.2, percent, isOut: true);
+      expect(steep(out, 1, isOut: false), closeTo(0, 1), reason: '$percent');
+    }
+  });
 
   test('a handle holds its point\'s speed for longer and never overshoots', () {
     for (final reach in [0.05, 0.34, 0.6, 0.9]) {
-      final out = setEnvelopeReach(base, 0, reach, isOut: true);
+      final out = level(base, 0, reach, isOut: true);
       expect(envelopeSpeeds(out), [
         closeTo(100, 1e-6),
         closeTo(300, 1e-6),
@@ -585,9 +660,9 @@ void envelopeShapeTests() {
           closeTo(curve.out, 1e-9),
           reason: 'editing another point leaves the handle where it is');
     }
-    expect(at(setEnvelopeReach(base, 0, 0.9, isOut: true), 2),
+    expect(at(level(base, 0, 0.9, isOut: true), 2),
         lessThan(at(base, 2) - 50));
-    expect(at(setEnvelopeReach(base, 1, 0.9, isOut: false), 2),
+    expect(at(level(base, 1, 0.9, isOut: false), 2),
         greaterThan(at(base, 2) + 50));
   });
 
@@ -596,7 +671,8 @@ void envelopeShapeTests() {
       if (curve == SpeedCurve.hold) continue;
       final named = setEnvelopeCurve(base, 0, curve);
       final nudged =
-          setEnvelopeReach(named, 0, curve.out + 0.004, isOut: true);
+          setEnvelopeHandle(named, 0, curve.out + 0.004,
+              envelopeHandleSpeed(named, 0, isOut: true), isOut: true);
       for (var t = 0.2; t < 4; t += 0.2) {
         expect(at(nudged, t), closeTo(at(named, t), 6), reason: '$curve at $t');
       }
@@ -604,8 +680,8 @@ void envelopeShapeTests() {
   });
 
   test('a point planted on a shaped span leaves its speed alone', () {
-    final shaped = setEnvelopeReach(
-        setEnvelopeReach(base, 0, 0.7, isOut: true), 1, 0.2,
+    final shaped = level(
+        level(base, 0, 0.7, isOut: true), 1, 0.2,
         isOut: false);
     final planted = envelopeWithPoint(shaped, rat(5, 2));
     expect(planted, hasLength(4));
@@ -632,7 +708,7 @@ void envelopeShapeTests() {
     for (final kept in [
       setEnvelopeSpeed(jump, 0, 200),
       moveEnvelopePoint(jump, 1, rat(5, 1)),
-      setEnvelopeReach(jump, 1, 0.5, isOut: false),
+      level(jump, 1, 0.5, isOut: false),
       thinEnvelope(jump),
     ]) {
       expect(envelopeArrivals(kept)[1], closeTo(300, 1e-6));
@@ -775,8 +851,8 @@ void envelopeShapeTests() {
   });
 
   test('a shaped span played backwards keeps both its handles', () {
-    final shaped = setEnvelopeReach(
-        setEnvelopeReach(base, 0, 0.34, isOut: true), 1, 0.2,
+    final shaped = level(
+        level(base, 0, 0.34, isOut: true), 1, 0.2,
         isOut: false);
     final back = reversedKeys(shaped, (s) => rat((s * 1000).round(), 1000));
     final was = envelopeCurves(shaped).first;

@@ -33,12 +33,26 @@ impl Past {
     }
 }
 
+pub(super) fn carrying(
+    e: &lumit_core::model::EffectInstance,
+) -> Option<&'static dyn lumit_core::fx::registry::EffectDef> {
+    if !e.enabled || e.effect.namespace != lumit_core::model::EffectNamespace::Builtin {
+        return None;
+    }
+    let def = lumit_core::fx::catalogue::BUILTIN_DEFS.get(&e.effect.match_name)?;
+    (lumit_core::fx::points::wants_carriage_of(def) && def.is_image_op()).then_some(def)
+}
+
 pub(super) fn points_room(
+    effects: &[lumit_core::model::EffectInstance],
     frame: (f32, f32),
     natural: (f32, f32),
     tex: (u32, u32),
     corner: (f32, f32),
 ) -> Option<([u32; 2], f32)> {
+    if !effects.iter().any(|e| carrying(e).is_some()) {
+        return None;
+    }
     let scale = tex.0 as f32 / natural.0.max(1.0);
     let side = |corner: f32, art: f32, frame: f32, tex: u32| {
         // To the further of the frame's two edges, and never past a frame's
@@ -484,6 +498,19 @@ mod tests {
             id: ids.collect(),
             ..PointsStream::default()
         }
+    }
+
+    #[test]
+    fn only_a_layer_with_a_points_effect_asks_for_room() {
+        let room = |names: &[&str]| {
+            let made = |name: &&str| lumit_core::fx::builtins::instantiate(name).unwrap();
+            let effects: Vec<_> = names.iter().map(made).collect();
+            let (frame, art) = ((1920.0, 1080.0), (260.0, 110.0));
+            points_room(&effects, frame, art, (2080, 880), (0.0, 0.0))
+        };
+        assert_eq!(room(&[]), None);
+        assert_eq!(room(&["blur"]), None);
+        assert!(room(&["blur", "clone_to_points"]).is_some());
     }
 
     #[test]

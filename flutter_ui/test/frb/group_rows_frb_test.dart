@@ -140,14 +140,14 @@ void main() {
           const BridgeScalar.keyframed([]), 40, on, one),
     );
     p.uiState.model.refresh();
-    tester.view.physicalSize = const Size(1440, 600);
+    tester.view.physicalSize = const Size(1506, 600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(hostPanel(
       child: const TimelinePanelFrb(),
       state: p.state,
       uiState: p.uiState,
-      size: const Size(1440, 600),
+      size: const Size(1506, 600),
     ));
     await tester.pump();
     final id = layer.internallayerId;
@@ -191,14 +191,14 @@ void main() {
         value: keyed(
             [(0, 0), (2, 80), (4, 90)], const BridgeSideInterp.linear()));
     p.uiState.model.refresh();
-    tester.view.physicalSize = const Size(1440, 600);
+    tester.view.physicalSize = const Size(1506, 600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(hostPanel(
       child: const TimelinePanelFrb(),
       state: p.state,
       uiState: p.uiState,
-      size: const Size(1440, 600),
+      size: const Size(1506, 600),
     ));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('tl-graph')));
@@ -234,14 +234,14 @@ void main() {
     );
     p.uiState.model.refresh();
     p.uiState.playheadFrame.value = (2 * fps).round();
-    tester.view.physicalSize = const Size(1440, 600);
+    tester.view.physicalSize = const Size(1506, 600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(hostPanel(
       child: const TimelinePanelFrb(),
       state: p.state,
       uiState: p.uiState,
-      size: const Size(1440, 600),
+      size: const Size(1506, 600),
     ));
     await tester.pump();
     final id = layer.internallayerId;

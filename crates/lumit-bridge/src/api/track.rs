@@ -21,6 +21,7 @@
 //! arb, the way an import report's reasons are.
 
 mod action;
+pub mod pick;
 
 use flutter_rust_bridge::frb;
 use lumit_core::fx::{registry::PressFrame, settle};
@@ -144,7 +145,7 @@ impl BridgeTrackStatus {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BridgeTrackPoint {
     /// The track this point came from — what a selection names, and what
-    /// [`add_layer_at_points`] takes back.
+    /// [`pick::add_item_at_points`] takes back.
     pub track: u32,
     /// **Composition pixels**, origin top-left, the coordinates every other
     /// overlay in the Viewer works in.
@@ -154,6 +155,7 @@ pub struct BridgeTrackPoint {
     /// already normalised, because a depth cue is arithmetic over the whole
     /// cloud and the interface draws what it is given.
     pub depth: f64,
+    pub poor: bool,
 }
 
 /// How a Camera layer's placement is being arrived at — the bridge form of
@@ -189,7 +191,7 @@ pub struct BridgeCameraLink {
 #[frb(sync)]
 #[must_use]
 pub fn track_status(layer: LayerReference) -> BridgeTrackStatus {
-    let Some(media) = tracked_media(&layer) else {
+    let Some(media) = pick::solve_of(&layer) else {
         return BridgeTrackStatus::idle();
     };
     let mut status = BridgeTrackStatus::idle();
@@ -301,6 +303,7 @@ pub fn tracked_points(layer: LayerReference, frame: i64) -> Vec<BridgeTrackPoint
             x: cx + p.x,
             y: cy + p.y,
             depth: p.depth,
+            poor: p.poor,
         })
         .collect()
 }
@@ -654,94 +657,6 @@ pub fn set_camera_solve_link(
         solve_link: tracked,
         base: None,
     })
-}
-
-/// Put a Null (or a Solid) at the mean solved position of `tracks` — the
-/// Camera track's creation gesture, After Effects' own.
-///
-/// The layer is 3D and sits where the points are, **oriented to face the
-/// camera**: a layer carrying the camera's own rotation is parallel to its image
-/// plane, which is what facing it means. `frame` is the composition frame the
-/// selection was made on, which is the moment whose camera the layer is turned
-/// to.
-///
-/// Refused when none of the ids names a solved point — there is no position to
-/// put anything at, and a layer at the origin would be a silent lie.
-#[frb(sync)]
-pub fn add_layer_at_points(
-    tracked: LayerReference,
-    tracks: Vec<u32>,
-    frame: i64,
-    solid: bool,
-) -> Result<LayerReference, BridgeError> {
-    use lumit_core::anim::Property;
-    use lumit_core::model::{LinearColour, SolidDef, TransformGroup};
-    use lumit_core::ops::AutoFolderKind;
-
-    let comp = tracked.composition()?;
-    let (transform, doc) = crate::api::projection::placed_at_points(&tracked, &tracks, frame)?;
-
-    let mut ops = Vec::new();
-    let (name, kind, transform) = if solid {
-        // A solid is an asset, so it is filed in the Solids auto-folder the
-        // same way `add_solid_layer` files one — one batch, one undo step.
-        let (folder, folder_ops) =
-            crate::edits::ensure_auto_folder_ops(&doc, AutoFolderKind::Solids);
-        ops.extend(folder_ops);
-        let def = Uuid::now_v7();
-        let solids = doc
-            .items
-            .iter()
-            .filter(|i| matches!(i, ProjectItem::Solid(_)))
-            .count();
-        let name = format!("White solid {}", solids + 1);
-        let added = ops
-            .iter()
-            .filter(|o| matches!(o, lumit_core::ops::Op::AddItem { .. }))
-            .count();
-        // A hundred pixels square: big enough to see where the point is,
-        // small enough not to cover the shot it was found in.
-        let edge = 100;
-        ops.push(lumit_core::ops::Op::AddItem {
-            index: doc.items.len() + added,
-            item: Box::new(ProjectItem::Solid(SolidDef {
-                id: def,
-                name: name.clone(),
-                colour: LinearColour([1.0, 1.0, 1.0, 1.0]),
-                width: edge,
-                height: edge,
-                extra: serde_json::Map::new(),
-            })),
-        });
-        ops.push(crate::edits::file_into_folder_op(&doc, folder, def));
-        (
-            name,
-            LayerKind::Solid { def },
-            TransformGroup {
-                // The anchor at the solid's middle, so it pivots about the
-                // point rather than hanging off its corner.
-                anchor_x: Property::fixed(f64::from(edge) * 0.5),
-                anchor_y: Property::fixed(f64::from(edge) * 0.5),
-                ..transform
-            },
-        )
-    } else {
-        ("Track null".to_owned(), LayerKind::Null, transform)
-    };
-
-    let mut layer = crate::edits::base_layer(name, kind, comp.duration.0, transform);
-    // 2.5D, or the position in z means nothing and the layer sits flat over the
-    // picture wherever the camera goes.
-    layer.switches.three_d = true;
-    crate::edits::solo_on_arrival(&mut layer, comp.layers.iter());
-    let id = layer.id;
-    ops.push(lumit_core::ops::Op::AddLayer {
-        comp: tracked.comp_id,
-        index: 0,
-        layer: Box::new(layer),
-    });
-    tracked.commit(lumit_core::ops::Op::Batch { ops })?;
-    Ok(LayerReference::new(tracked.project_id, tracked.comp_id, id))
 }
 
 /// The media item a layer carrying an enabled Camera track reads, or `None` for

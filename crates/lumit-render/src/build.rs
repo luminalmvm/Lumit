@@ -39,6 +39,7 @@ use walk::Walk;
 
 mod accumulation;
 mod art;
+pub mod attach;
 pub(crate) mod clip_placement;
 mod clone_deformer;
 mod decoded;
@@ -63,7 +64,7 @@ use points::{
 pub(crate) mod raster_scale;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod ready;
-mod region;
+pub(crate) mod region;
 pub(crate) mod room;
 mod samples;
 use samples::{
@@ -256,31 +257,48 @@ pub fn reparented(
     new_parent: Option<Uuid>,
     t_comp: f64,
     context: Arc<ExpressionContext>,
-) -> Vec<(
-    lumit_core::model::TransformProp,
-    lumit_core::anim::Animation,
-)> {
+) -> attach::Edits {
+    let mut child = layer.clone();
+    (child.parent, child.tracking.follows) = (new_parent, None);
+    kept_in_place(comp, layer, child, t_comp, context)
+}
+
+fn kept_in_place(
+    comp: &lumit_core::model::Composition,
+    layer: &lumit_core::model::Layer,
+    child: lumit_core::model::Layer,
+    t_comp: f64,
+    context: Arc<ExpressionContext>,
+) -> attach::Edits {
     use lumit_core::model::TransformProp as P;
 
+    let mut after = comp.clone();
+    for l in after.layers.iter_mut().filter(|l| l.id == layer.id) {
+        l.clone_from(&child);
+    }
     if matches!(
         layer.kind,
         lumit_core::model::LayerKind::Camera { .. } | lumit_core::model::LayerKind::Light { .. }
     ) {
-        return reparented_eye(comp, layer, new_parent, t_comp, &context);
+        return reparented_eye((comp, layer), (&after, &child), t_comp, &context);
     }
     let identity = glam::Mat4::IDENTITY.to_cols_array_2d();
     let was = parent_world_placement(comp, layer, t_comp, context.clone()).unwrap_or(identity);
-    let mut child = layer.clone();
-    child.parent = new_parent;
-    let mut after = comp.clone();
-    for l in after.layers.iter_mut().filter(|l| l.id == layer.id) {
-        l.parent = new_parent;
-    }
     let now = parent_world_placement(&after, &child, t_comp, context.clone()).unwrap_or(identity);
     let Some(out) = lumit_gpu::composite::invert_place(now).filter(|_| was != now) else {
         return Vec::new();
     };
     let carry = lumit_gpu::composite::concat_place(out, was);
+    let read = lumit_core::model::context_reader(&context, t_comp);
+    let free = attach::unspun(comp, layer, t_comp, &read).map(|(free, _)| free);
+    let path = free.as_ref().map_or(carry, |free| {
+        let was = parent_world_placement(comp, free, t_comp, context.clone()).unwrap_or(identity);
+        if was == now {
+            identity
+        } else {
+            lumit_gpu::composite::concat_place(out, was)
+        }
+    });
 
     let lt = lumit_core::time::layer_time(t_comp, layer.start_offset.0);
     let tr = &layer.transform;
@@ -309,19 +327,34 @@ pub fn reparented(
         (to.scale.0, to.scale.1, to.rotation_deg)
     };
 
+    let moves = reparent_position::carried_position(layer, path, lt, &context);
+    let turns = tr.orient.is_off() || free.is_some();
+    let facing = (free.filter(|_| !tr.orient.is_off())).and_then(|_| {
+        let mut there = child.clone();
+        for (prop, animation) in &moves {
+            there.transform.get_mut(*prop)?.animation = animation.clone();
+        }
+        let solves = crate::track::solves_for(&context.document);
+        lumit_core::orient::turn_at(&after, &there, t_comp, &read, solves)
+    });
+
     // A 3D layer keeps its rotations and its Orientation takes the turn, as
     // After Effects does it, unless an expression drives the Orientation.
     let reorient = layer.switches.three_d
-        && tr.orient.is_off()
+        && turns
         && !tr.orientation.iter().any(|p| p.animation.has_expression());
     let mut edits = Vec::new();
     if layer.switches.three_d {
         let orientation = tr.orientation_at(lt, &at);
-        let turn = (
+        let mut turn = (
             f64::from(to.rotation_x_deg),
             f64::from(to.rotation_y_deg),
             f64::from(rz),
         );
+        if let Some(lumit_core::orient::Turn::Rows(facing)) = facing {
+            let facing = lumit_core::camera::euler_xyz(&facing);
+            turn = lumit_core::camera::unoriented(facing, turn, false, turn);
+        }
         let rows = (at(&tr.rotation_x), at(&tr.rotation_y), at(&tr.rotation));
         let ae_order = tr.after_effects_order;
         if reorient {
@@ -331,6 +364,8 @@ pub fn reparented(
             let (x, y, z) = lumit_core::camera::unoriented(orientation, turn, ae_order, rows);
             (to.rotation_x_deg, to.rotation_y_deg, rz) = (x as f32, y as f32, z as f32);
         }
+    } else if let Some(lumit_core::orient::Turn::Flat(facing)) = facing {
+        rz -= facing as f32;
     }
 
     let mut edit = |prop: P, to: f32, turns: bool, gain: Option<f64>| {
@@ -346,71 +381,19 @@ pub fn reparented(
     };
     edit(P::ScaleX, sx, false, None);
     edit(P::ScaleY, sy, false, None);
-    if !reorient && tr.orient.is_off() {
+    if !reorient && turns {
         edit(P::Rotation, rz, true, Some(1.0));
     }
     // A 2D layer's hidden 3D values are kept for when it goes 3D again.
     if layer.switches.three_d {
-        if !reorient && tr.orient.is_off() {
+        if !reorient && turns {
             edit(P::RotationX, to.rotation_x_deg, true, Some(1.0));
             edit(P::RotationY, to.rotation_y_deg, true, Some(1.0));
         }
         edit(P::ScaleZ, sz, false, None);
     }
-    edits.extend(reparent_position::carried_position(
-        layer, carry, lt, &context,
-    ));
+    edits.extend(moves);
     edits
-}
-
-/// The ops that make `parent` the parent of `layer` in `comp` and keep the
-/// layer where it is at comp time `t_comp`. The parent goes first: it names
-/// the undo step, and a refused one takes the transform edits down with it.
-pub fn parent_ops(
-    doc: &Arc<lumit_core::model::Document>,
-    comp: Uuid,
-    layer: Uuid,
-    parent: Option<Uuid>,
-    t_comp: f64,
-) -> Vec<lumit_core::ops::Op> {
-    let mut ops = vec![lumit_core::ops::Op::SetLayerParent {
-        comp,
-        layer,
-        parent,
-    }];
-    let Some(c) = doc.comp(comp) else {
-        return ops;
-    };
-    let own = lumit_core::group::retime::GroupClocks::new(c).comp_time(layer, t_comp);
-    let c = &*lumit_core::group::retime::stilled(c, t_comp);
-    let Some(l) = c.layers.iter().find(|l| l.id == layer) else {
-        return ops;
-    };
-    let context = Arc::new(ExpressionContext {
-        document: doc.clone(),
-        comp: Some(comp),
-        layer: Some(layer),
-        comp_time: own,
-        current_depth: 0,
-        inputs: None,
-    });
-    let _on = lumit_core::expression::OnLayer::at(
-        lumit_core::model::comp_context(doc, c, t_comp),
-        t_comp,
-    );
-    ops.extend(
-        reparented(c, l, parent, t_comp, context)
-            .into_iter()
-            .map(
-                |(prop, animation)| lumit_core::ops::Op::SetTransformProperty {
-                    comp,
-                    layer,
-                    prop,
-                    animation,
-                },
-            ),
-    );
-    ops
 }
 
 /// Where the composition's camera puts a particle that sits off `layer`'s own
@@ -708,6 +691,7 @@ fn comp_walk(
         raster_scale::Seen::own(crate::track::camera_pose(doc, &seen, at), comp)
             .magnified(with.magnified)
     });
+    let readers = region::Readers::default();
     let seen_through = seen.camera;
     let shadow_sides = if spliced {
         with.shadow_sides
@@ -954,8 +938,15 @@ fn comp_walk(
             }),
             LayerKind::Text { document } => in_span(layer).then(|| {
                 let times = (lt, t_comp);
-                let (made, at, format, corner) =
-                    text_raster::text(doc, comp, layer, document, times, &context, &seen);
+                let (made, at, format, corner) = text_raster::text(
+                    doc,
+                    comp,
+                    layer,
+                    document,
+                    times,
+                    &context,
+                    (&seen, &readers),
+                );
                 drawn_as.set(format);
                 raster_origins
                     .borrow_mut()
@@ -971,7 +962,15 @@ fn comp_walk(
             // edited.
             LayerKind::Shape { contents } => in_span(layer)
                 .then(|| {
-                    kept_raster::shape(doc, comp, layer, contents, (lt, t_comp), &context, &seen)
+                    kept_raster::shape(
+                        doc,
+                        comp,
+                        layer,
+                        contents,
+                        (lt, t_comp),
+                        &context,
+                        (&seen, &readers),
+                    )
                 })
                 .flatten()
                 .map(|(made, at, format, corner)| {
@@ -1335,12 +1334,7 @@ fn comp_walk(
         let carried: Vec<_> = effects
             .iter()
             .enumerate()
-            .filter(|(_, e)| e.enabled && e.effect.namespace == EffectNamespace::Builtin)
-            .filter_map(|(i, e)| {
-                let def = lumit_core::fx::catalogue::BUILTIN_DEFS.get(&e.effect.match_name)?;
-                let wants = lumit_core::fx::points::wants_carriage_of(def) && def.is_image_op();
-                wants.then_some((i, e, def))
-            })
+            .filter_map(|(i, e)| Some((i, e, points::carrying(e)?)))
             .collect();
         // The room is for the points effects the stack ends on, and the first
         // of them is where it starts. Anything drawn after a points effect
@@ -3977,6 +3971,7 @@ fn comp_walk(
                 && !layer.styles.iter().any(|s| s.enabled) =>
             {
                 points_room(
+                    &layer.effects,
                     (comp.width as f32, comp.height as f32),
                     natural,
                     (*tex_w, *tex_h),

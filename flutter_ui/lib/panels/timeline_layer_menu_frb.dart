@@ -48,6 +48,7 @@ import 'timeline_group_row_frb.dart'
 import 'timeline_razor.dart' show splitSelectionAtPlayhead;
 import 'transform_rows_frb.dart' show hasThreeDSwitch;
 import 'package:lumit_flutter/state/group_clock.dart';
+import 'track_point_menu.dart' show followEntries;
 
 /// Front the Project panel with [item] picked in it. Picking a layer fronts
 /// Effect controls, so the pick alone would land behind that tab.
@@ -764,7 +765,8 @@ List<MenuEntry> _parentRows(LumitState app, LumitUiState ui,
     asOneUndoStep(app.project, () {
       for (final e in unlocked) {
         // Its own parent can't be, and the one it has makes no undo step.
-        if (e.layer.internallayerId == parent || e.info.parent == parent) {
+        if (e.layer.internallayerId == parent ||
+            e.info.parent == parent && e.info.follows == null) {
           continue;
         }
         try {
@@ -784,8 +786,10 @@ List<MenuEntry> _parentRows(LumitState app, LumitUiState ui,
         MenuEntry(
           numberedLayer(i + 1, all[i].info.name),
           unlocked.isEmpty ? null : () => set(all[i].layer.internallayerId),
-          checked: entry.info.parent == all[i].layer.internallayerId,
+          checked: entry.info.follows == null &&
+              entry.info.parent == all[i].layer.internallayerId,
         ),
+    ...followEntries(ui, entry, unlocked),
   ];
 }
 

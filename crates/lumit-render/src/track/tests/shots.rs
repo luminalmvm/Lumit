@@ -623,6 +623,7 @@ fn planar_job(track: Uuid, tag: &str) -> Job {
         open: Box::new(|| Some(Box::new(PlaneShot) as Box<dyn LumaFrames>)),
         analyse: true,
         range: None,
+        repair: None,
     }
 }
 

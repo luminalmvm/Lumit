@@ -15,6 +15,8 @@ use std::sync::atomic::AtomicBool;
 use lumit_ingress::{Budget, Limits};
 
 mod abc_file;
+#[cfg(not(target_arch = "wasm32"))]
+mod by_name;
 mod curves;
 mod dae_file;
 mod faces;
@@ -550,12 +552,66 @@ pub fn read_here(
     read_native(path, limits, cancel)
 }
 
+impl ModelScene {
+    #[must_use]
+    pub fn lacks_pictures(&self) -> bool {
+        let shown = |t: &TextureRef| {
+            let texture = self.textures.get(t.texture);
+            texture.is_some_and(|t| t.image.is_some())
+        };
+        self.materials.iter().any(|m| {
+            let maps = [
+                &m.base_colour_texture,
+                &m.metallic_roughness_texture,
+                &m.normal_texture,
+                &m.occlusion_texture,
+                &m.emissive_texture,
+            ];
+            let mut maps = maps.into_iter().flatten().peekable();
+            maps.peek().is_none() || !maps.all(shown)
+        })
+    }
+}
+
+const MOST_FOUND: usize = 2000;
+
+#[must_use]
+pub fn takes_pictures(path: &FilePath) -> bool {
+    !cfg!(target_arch = "wasm32") && matches!(extension(path).as_str(), "fbx" | "obj")
+}
+
+pub fn read_with_pictures(
+    path: &FilePath,
+    found: &[String],
+    limits: Limits,
+    cancel: &AtomicBool,
+) -> Result<ModelScene, SceneError> {
+    let mut r = files::Reader::new(path, Budget::new(limits), cancel);
+    r.pictures = found_files(path, found);
+    read_by(r)
+}
+
+#[must_use]
+pub fn found_files(path: &FilePath, found: &[String]) -> Vec<PathBuf> {
+    let dir = path.parent().unwrap_or(path);
+    #[cfg(not(target_arch = "wasm32"))]
+    let placed = |name: &String| by_name::placed(dir, name);
+    #[cfg(target_arch = "wasm32")]
+    let placed = |_: &String| Some(dir.to_path_buf()).filter(|_| false);
+    let files = found.iter().take(MOST_FOUND).filter_map(placed);
+    files.filter(|file| files::is_picture(file)).collect()
+}
+
 fn read_native(
     path: &FilePath,
     limits: Limits,
     cancel: &AtomicBool,
 ) -> Result<ModelScene, SceneError> {
-    let mut r = files::Reader::new(path, Budget::new(limits), cancel);
+    read_by(files::Reader::new(path, Budget::new(limits), cancel))
+}
+
+fn read_by(mut r: files::Reader) -> Result<ModelScene, SceneError> {
+    let path = r.path;
     // Both parsers are other people's code, and the gltf crate's panic fixes
     // aren't released yet, so a panic in either is a file that won't open.
     let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -611,6 +667,23 @@ pub fn dependants(path: &FilePath) -> Vec<PathBuf> {
         found
     }));
     found.unwrap_or_default()
+}
+
+#[must_use]
+pub fn find_pictures(path: &FilePath) -> Vec<String> {
+    let seek = || match takes_pictures(path) {
+        #[cfg(not(target_arch = "wasm32"))]
+        true => {
+            let cancel = AtomicBool::new(false);
+            let budget = Budget::new(Limits::MODEL);
+            fbx_file::find_pictures(&mut files::Reader::new(path, budget, &cancel))
+        }
+        _ => Vec::new(),
+    };
+    let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(seek));
+    let mut found: Vec<(PathBuf, String)> = found.unwrap_or_default();
+    found.retain(|(file, _)| files::is_picture(file));
+    found.into_iter().map(|(_, name)| name).collect()
 }
 
 fn usable(model: &FilePath, file: &FilePath) -> bool {

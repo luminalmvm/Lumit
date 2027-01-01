@@ -328,7 +328,7 @@ pub(crate) fn planned_shape(
     (comp, layer): (&Composition, &Layer),
     contents: &[ShapeEntry],
     t: f64,
-    seen: &Seen,
+    (seen, readers): (&Seen, &super::region::Readers),
 ) -> Option<ShapeArt<'static>> {
     let own = lumit_core::group::retime::GroupClocks::new(comp).comp_time(layer.id, t);
     let context = Arc::new(ExpressionContext {
@@ -340,7 +340,18 @@ pub(crate) fn planned_shape(
         inputs: None,
     });
     let lt = lumit_core::time::layer_time(own, layer.start_offset.0);
-    Some(shape_art(doc, comp, layer, contents, (lt, t), &context, seen)?.owned())
+    Some(
+        shape_art(
+            doc,
+            comp,
+            layer,
+            contents,
+            (lt, t),
+            &context,
+            (seen, readers),
+        )?
+        .owned(),
+    )
 }
 
 pub(crate) fn shape_art<'c>(
@@ -350,7 +361,7 @@ pub(crate) fn shape_art<'c>(
     contents: &'c [ShapeEntry],
     (lt, t_comp): (f64, f64),
     context: &Arc<ExpressionContext>,
-    seen: &Seen,
+    (seen, readers): (&Seen, &super::region::Readers),
 ) -> Option<ShapeArt<'c>> {
     let json = lumit_core::shape::static_json(contents, context);
     let (contents, stored) = match &json {
@@ -373,7 +384,7 @@ pub(crate) fn shape_art<'c>(
     // the raster factor off the texture, so they keep their size.
     let size = (natural_w, natural_h);
     let sight = super::region::seen_part((comp, layer), t_comp, context, seen, (size, shift));
-    let reach = super::region::reach((comp, layer), lt, context, seen);
+    let reach = super::region::reach((comp, layer), lt, context, (seen, readers));
     let region = (reach.as_ref()).and_then(|reach| super::region::frame(&sight, size, reach));
     let k = super::region::whole_scale(sight.shown, size).min(
         reach
@@ -467,7 +478,7 @@ pub(super) fn shape(
     contents: &[ShapeEntry],
     times: (f64, f64),
     context: &Arc<ExpressionContext>,
-    seen: &Seen,
+    seen: (&Seen, &super::region::Readers),
 ) -> Option<Lifted> {
     let art = shape_art(doc, comp, layer, contents, times, context, seen)?;
     let (size, name, natural, origin) = (art.size, art.name, art.natural, art.origin);
@@ -605,7 +616,15 @@ mod tests {
             inputs: None,
         });
         let seen = Seen::own(crate::track::camera_pose(&doc, &comp, 1.0), &comp);
-        super::super::text_raster::text(&doc, &comp, &layer, document, (1.0, 1.0), &context, &seen)
+        super::super::text_raster::text(
+            &doc,
+            &comp,
+            &layer,
+            document,
+            (1.0, 1.0),
+            &context,
+            (&seen, &Default::default()),
+        )
     }
 
     /// "hello" keyed at 0 and "goodbye" at 2, the first key leaving `out`.

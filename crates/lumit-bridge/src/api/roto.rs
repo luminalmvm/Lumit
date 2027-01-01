@@ -678,9 +678,7 @@ pub(crate) fn media_rate(
 
     #[cfg(feature = "media")]
     {
-        let src = crate::api::footage::FootageReference::source_at(path.as_deref(), footage)
-            .ok_or(BridgeError::NotFootage)?;
-        let info = crate::probe::ensure_probed(&src).ok_or(BridgeError::NotFootage)?;
+        let info = crate::probe::drawn(path.as_deref(), footage).ok_or(BridgeError::NotFootage)?;
         let video = info.video.as_ref().ok_or(BridgeError::NotFootage)?;
         let fps = video.fps();
         if fps <= 0.0 {

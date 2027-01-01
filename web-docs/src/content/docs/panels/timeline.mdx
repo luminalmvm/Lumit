@@ -99,6 +99,9 @@ for its full path.
 | `E` | Effects. |
 | `M` | Masks. |
 | `Alt+Shift+L` | Audio controls. Twice shows the waveform alone where available. Three presses restore the previous rows. See [Audio](/use/audio/). |
+| `Shift` with `P`, `S`, `R`, `T`, `A` or `E` | Adds that row to the ones already revealed, or takes it out. |
+| `E` twice | The rows with an expression. |
+| `S` twice | Only the selected properties. |
 | `U` | The rows that have keyframes, and colours [linked to a palette](/panels/palettes/#link-colours). |
 | `U` twice | Properties changed from their original values, including those with keys. |
 | `U` three times | Restores the previous rows. |
@@ -179,9 +182,8 @@ times keep their width. Toggles on the
 bottom bar show and hide **Modes**, **Matte and blend**, **Parent** and the render times,
 as does a right-click on the headings or that bar.
 
-**Switches** opens on visibility, mute, solo and lock, and **Modes** on disable effects, 3D
-and motion blur. Drag the seam wider to show the rest. The order, the widths and the hidden
-columns are kept between launches.
+**Switches** opens on visibility, mute, solo and lock. Drag the seam wider to show the rest.
+The order, the widths and the hidden columns are kept between launches.
 
 **Switches** is what the Timeline keeps about a layer, and **Modes** is how the layer is
 rendered. See [Layers](/use/layers/#switches).
@@ -191,7 +193,8 @@ dimmed.
 
 A matte or parent picker shows the number and name of the layer it points at, and its list
 numbers every layer the same way. A layer's number is its place in the composition, and it
-keeps that number while a search or the shy filter hides other layers.
+keeps that number while a search or the shy filter hides other layers. A parent can also be a
+[tracked point](/use/tracking/#attaching-a-layer).
 
 Drag the pick whip, the coil beside a matte or parent picker, onto another layer's row to pick
 that layer. A line runs from it to the pointer, and a row that can be picked is outlined. On
@@ -294,6 +297,7 @@ not dragged. `Tab` and `Shift+Tab` move between
 A text layer has a **Source** heading above Transform, with its
 [words or number](/use/text/#the-source-rows), and an **Animators** heading with **Add
 animator**. A layer with [Puppet](/use/puppet/#pins-in-the-timeline) pins has a **Puppet**
+heading, and one with [tracked points](/use/tracking/#points-in-the-timeline) a **Tracking**
 heading.
 
 Each [animator](/use/text/#animators) has a heading under **Animators**, with a grip,
@@ -367,6 +371,7 @@ that half is a diamond.
 | **An effect's heading** | The same menu as its heading in [Effect controls](/panels/effect-controls/), less **Compositing**. |
 | **An animator's heading** | Its **More** menu. See [Animators](/use/text/#animators). |
 | **Masks** | **Add mask**, a rectangle the size of the composition, **Paste** and **Delete all masks**. |
+| **Tracking** | **Track all** and **Delete all points**. |
 | **Audio** | **Waveform**, ticked while the lane is open, then the rows of the layer's **Audio ▸** menu without **Create captions…**. See [Audio](/use/audio/#waveforms). |
 | **A mask's row** | **Rename**, the Layer menu's Mask rows with **Mode ▸**, **Feather per point**, **Cut**, **Copy**, **Paste**, **Duplicate** and **Delete mask**, on every picked mask. |
 | **A mask's Path** | **Copy path**, **Paste path**, **Add keyframe** or **Remove keyframe** and **Reveal in graph**. **Paste path** writes every picked mask, and a pasted path on a keyed shape is a key at the playhead. |

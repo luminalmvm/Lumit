@@ -3,7 +3,24 @@ import 'dart:async';
 import '../src/rust/api/project.dart';
 import 'preview_throttle.dart';
 
+abstract final class StageFan {
+  static void Function(void Function() edit)? current;
+
+  static void within(
+      void Function(void Function() edit) fan, void Function() body) {
+    final outer = current;
+    current = fan;
+    try {
+      body();
+    } finally {
+      current = outer;
+    }
+  }
+}
+
 class StagedEdit {
+  static bool armed = false;
+
   final PreviewThrottle _throttle = PreviewThrottle();
   ProjectReference? _project;
   void Function()? _last;
@@ -12,9 +29,11 @@ class StagedEdit {
 
   void tick(ProjectReference? project, void Function() edit) {
     if (project == null) return;
+    final fan = StageFan.current;
+    final whole = fan == null ? edit : () => fan(edit);
     _project = project;
-    _last = edit;
-    _throttle.request(() => _stage(project, edit));
+    _last = whole;
+    _throttle.request(() => _stage(project, whole));
   }
 
   void commit() {
@@ -55,11 +74,13 @@ class StagedEdit {
     } catch (_) {
       return;
     }
+    armed = true;
     try {
       edit();
     } catch (_) {
       // A refused tick shows nothing; the release still commits or refuses.
     } finally {
+      armed = false;
       try {
         project.stageDisarm();
       } catch (_) {

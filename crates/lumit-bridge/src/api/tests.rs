@@ -6589,14 +6589,16 @@ pub(super) fn a_tracked_layer() -> (
 #[test]
 fn a_null_lands_at_the_mean_of_the_points_it_was_made_from() {
     use crate::api::layer::BridgeLayerKind;
-    use crate::api::track::{add_layer_at_points, add_solved_camera};
+    use crate::api::track::add_solved_camera;
+    use crate::api::track::pick::{add_item_at_points, BridgeTrackItem};
 
     let (project, comp, layer, _media) = a_tracked_layer();
     // A camera to face: without one the layer is made square to the comp,
     // which is the honest fallback but not the claim being made here.
     add_solved_camera(layer.clone()).expect("a linked camera");
 
-    let made = add_layer_at_points(layer.clone(), vec![7, 9], 0, false).expect("a null");
+    let made = add_item_at_points(layer.clone(), vec![7, 9], 0, BridgeTrackItem::NullLayer)
+        .expect("a null");
     let transform = made.get_transform().expect("transform");
     let still = |s: &BridgeScalar| match s {
         BridgeScalar::Static(v) => *v,
@@ -6613,7 +6615,7 @@ fn a_null_lands_at_the_mean_of_the_points_it_was_made_from() {
 
     // Naming nothing that was solved is a refusal, not a layer at the origin.
     assert!(matches!(
-        add_layer_at_points(layer, vec![404], 0, false),
+        add_item_at_points(layer, vec![404], 0, BridgeTrackItem::NullLayer,),
         Err(BridgeError::NoSolve)
     ));
 

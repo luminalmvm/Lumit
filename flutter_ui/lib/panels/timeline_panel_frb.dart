@@ -95,6 +95,7 @@ import 'ease_popover.dart';
 import 'easing_curve.dart';
 import 'key_block.dart';
 import 'easing_editor.dart';
+import 'fan_edit.dart';
 import 'graph_editor_frb.dart';
 import 'graph_maths.dart';
 import 'graph_lens_guides.dart' show GraphLensSwitch;
@@ -1406,6 +1407,56 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// A row's keys are numbered by their place in the row's own list, which is
   /// the same numbering the marquee, the lanes and the block tools all use, so
   /// a selection made from a name and one made from a box are the same thing.
+  List<Widget> _selectKeyRows(VoidCallback close) {
+    Widget row(String name, String label, bool Function(int, List<int>, List<List<double>>) takes) =>
+        MenuRow(
+          key: ValueKey<String>('tl-key-menu-$name'),
+          onPressed: () {
+            close();
+            _growKeySelection(takes);
+          },
+          child: Text(label),
+        );
+    return [
+      row('select-same', l10n.keyMenuSelectSameValue,
+          (i, picked, values) => picked.any((p) => listEquals(values[p], values[i]))),
+      row('select-previous', l10n.keyMenuSelectPrevious,
+          (i, picked, _) => i <= picked.last),
+      row('select-following', l10n.keyMenuSelectFollowing,
+          (i, picked, _) => i >= picked.first),
+    ];
+  }
+
+  void _growKeySelection(
+      bool Function(int index, List<int> picked, List<List<double>> values)
+          takes) {
+    final rows = <String, List<int>>{};
+    for (final id in _laneKeySelection) {
+      final hash = id.lastIndexOf('#');
+      (rows[id.substring(0, hash)] ??= []).add(int.parse(id.substring(hash + 1)));
+    }
+    final next = <String>{};
+    for (final MapEntry(key: path, value: picked) in rows.entries) {
+      picked.sort();
+      final channels = _channelsFor(_ui!, [path]);
+      final values = [
+        for (var i = 0; i < (_visibleKeys[path]?.length ?? 0); i++)
+          [
+            for (final channel in channels)
+              if (channel.ownKeyIndex(i) case final own?)
+                channel.keys[own].value,
+          ],
+      ];
+      picked.removeWhere((i) => i >= values.length);
+      if (picked.isEmpty) continue;
+      for (var i = 0; i < values.length; i++) {
+        if (takes(i, picked, values)) next.add('$path#$i');
+      }
+    }
+    _onLaneKeysSelected(next);
+    _publishLaneKeys();
+  }
+
   Set<String> _keysOfProperty(String path) => {
         for (final part in _sharedPaths[path] ?? [path])
           for (var i = 0; i < (_visibleKeys[part]?.length ?? 0); i++) '$part#$i',
@@ -1692,7 +1743,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   void _selectOnEdit(String path) {
     if (path.contains('/lane/')) _ui!.animationTargets.focus(path);
     if (!_graph && _keysPickedOn(path).isNotEmpty) {
-      final members = _sharedPaths[path] ?? [path];
+      final members = {...?_sharedPaths[path], path, ..._pickedMatesOf(path)};
       _laneKeySelection.removeWhere((id) => !members.any((part) => id.startsWith('$part#')));
       _publishLaneKeys();
       if (_selectedProperties.any((p) => !members.contains(p))) {
@@ -1729,6 +1780,36 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     }
     setState(() {});
   }
+
+  List<String> _pickedMatesOf(String path) {
+    if (_laneKeySelection.isEmpty) return const [];
+    final layers = _ui!.model.layers;
+    BridgeLayerEntry? owner(String row) {
+      final id = layerIdOfPath(row);
+      return layers.where((e) => '${e.layer.internallayerId}' == id).firstOrNull;
+    }
+
+    final from = owner(path);
+    if (from == null) return const [];
+    return [
+      for (final row in {
+        for (final id in _laneKeySelection)
+          if (id.lastIndexOf('#') case final hash when hash > 0)
+            id.substring(0, hash),
+      })
+        if (owner(row) case final to?
+            when to != from && samePropertyOn(from, path, to).contains(row))
+          row,
+    ];
+  }
+
+  Set<String> _layersWithKeysOn(String path) =>
+      _graph || _keysPickedOn(path).isEmpty
+          ? const {}
+          : {
+              for (final row in [path, ..._pickedMatesOf(path)])
+                layerIdOfPath(row)!,
+            };
 
   Set<int> _keysPickedOn(String path) {
     final channels = _channelsFor(context.read<LumitUiState>(), [path]);
@@ -1965,6 +2046,71 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         _namedReveals['${e.layer.internallayerId}']?.action == action);
     _showLayers(entries, closing ? null : RevealFilter.picked, action: action);
     return true;
+  }
+
+  bool _revealMore(LumitUiState ui, String adding) {
+    final action = adding.replaceFirst('.add', '');
+    if (_properties.hasPickedClips) return _reveal(ui, action);
+    if (ui.selectedLayerIds.isEmpty) return false;
+    final shown = <String, (Set<String>, Set<String>)>{};
+    for (final entry in _foldTargets) {
+      final id = '${entry.layer.internallayerId}';
+      if (!_revealed.containsKey(id)) continue;
+      final now = _namedReveals[id]?.paths ??
+          {
+            for (final path in _visiblePropertyPaths)
+              if (isUnderPath(id, path)) path,
+          };
+      shown[id] = (now, _revealPaths(id, entry, action).toSet());
+    }
+    if (shown.isEmpty) return _reveal(ui, action);
+    final taking =
+        shown.values.every((rows) => rows.$1.containsAll(rows.$2));
+    _lastReveal = null;
+    setState(() {
+      for (final entry in _foldTargets) {
+        final id = '${entry.layer.internallayerId}';
+        final (now, more) = shown[id] ?? (<String>{}, _revealPaths(id, entry, action).toSet());
+        final next = taking ? now.difference(more) : now.union(more);
+        if (next.isEmpty) {
+          _clearLayerReveal(id);
+          continue;
+        }
+        _revealed[id] = RevealFilter.picked;
+        _namedReveals[id] = (action: '', paths: next);
+      }
+    });
+    return true;
+  }
+
+  (String, DateTime, List<String>)? _tapped;
+
+  bool _revealTwice(LumitUiState ui, String action) {
+    final now = clock.now();
+    final last = _tapped;
+    if (last != null &&
+        last.$1 == action &&
+        now.difference(last.$2) <= _revealWindow &&
+        !_properties.hasPickedClips) {
+      _tapped = null;
+      if (action == 'reveal.effects') {
+        _showLayers(_foldTargets, RevealFilter.expressions);
+        return true;
+      }
+      if (last.$3.isNotEmpty) {
+        setState(() => _selectedProperties
+          ..clear()
+          ..addAll(last.$3));
+        _publishPropertySelection();
+        _publishRowSelection();
+        _revealFiltered(ui, RevealFilter.picked);
+        return true;
+      }
+    }
+    final held = [..._selectedProperties];
+    final done = _reveal(ui, action);
+    _tapped = (action, now, held);
+    return done;
   }
 
   /// The FX console has planted a key and wants its row visible: open
@@ -2935,6 +3081,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
             _deleteSelectedLanes() ||
             _deleteSelectedMasks() ||
             _deleteSelectedShapeEntries() ||
+            _deleteSelectedTrackPoints() ||
             _deleteSelectedAnimators() ||
             _deleteSelectedEffects() ||
             _pickedOnLockedLayer() ||
@@ -3182,6 +3329,8 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         context,
         close: () => close(null),
         keyPrefix: 'tl-key-menu',
+        at: position,
+        clicked: id.substring(0, id.lastIndexOf('#')),
         channels: () => _selectionChannels(ui),
         picked: _actionKeySelection,
         count: _selectedKeyCount,
@@ -3193,6 +3342,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         onCopy: () => copySelectionFrb(ui),
         onPaste: () => pasteSelectionFrb(
             app, ui, ui.selectedComp, ui.selectedLayer.value),
+        onSelect: _selectKeyRows,
         onDelete: _deleteSelectedKeys,
       ),
     );
@@ -3294,6 +3444,23 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       );
     });
     ui.model.refresh();
+  }
+
+  void _toggleHold() {
+    final channels = _selectionChannels(_ui!);
+    final picked = _actionKeySelection(channels);
+    final held = [
+      for (final channel in channels)
+        for (final (i, key) in channel.keys.indexed)
+          if (picked.contains('${channel.id}#$i'))
+            key.interpOut is BridgeSideInterp_Hold,
+    ];
+    if (held.isEmpty) return;
+    _applyInterp(
+        held.every((h) => h)
+            ? const BridgeSideInterp.linear()
+            : const BridgeSideInterp.hold(),
+        inSide: false);
   }
 
   void _applyInterp(BridgeSideInterp side,
@@ -3531,22 +3698,121 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     if (_editorial && !_properties.editingProperties) {
       nudgeClips(frames, tracks);
     } else if (frames != 0 && _selectedKeyCount > 0) {
-      if (_editorial && !_graph) {
-        _properties._moveKeys(KeyStretch.shift(
-            keys: _laneKeySelection, by: frames.toDouble()), false);
-      } else {
-        final channels = _selectionChannels(ui);
-        final (n, d) = ui.model.fpsExact;
-        asOneUndoStep(_project, () => moveSelectedKeys(
-            channels: channels,
-            selectedKeys: _actionKeySelection(channels),
-            fps: ui.model.fps,
-            fpsNum: n, fpsDen: d,
-            preserveOrder: true,
-            frameOf: (_, frame) => frame + frames));
-        ui.model.refresh();
+      _shiftKeys(ui, frames);
+    }
+    return true;
+  }
+
+  void _shiftKeys(LumitUiState ui, int frames) {
+    if (_editorial && !_graph) {
+      _properties._moveKeys(KeyStretch.shift(
+          keys: _laneKeySelection, by: frames.toDouble()), false);
+      return;
+    }
+    final channels = _selectionChannels(ui);
+    final (n, d) = ui.model.fpsExact;
+    asOneUndoStep(_project, () => moveSelectedKeys(
+        channels: channels,
+        selectedKeys: _actionKeySelection(channels),
+        fps: ui.model.fps,
+        fpsNum: n, fpsDen: d,
+        preserveOrder: true,
+        frameOf: (_, frame) => frame + frames));
+    ui.model.refresh();
+  }
+
+  void _reversePicked(LumitUiState ui, {double? about, bool overwrite = false}) {
+    final (fpsNum, fpsDen) = ui.model.fpsExact;
+    asOneUndoStep(_project, () {
+      final channels = _selectionChannels(ui);
+      reverseSelection(
+        channels: channels,
+        selectedKeys: _actionKeySelection(channels),
+        fps: ui.model.fps,
+        fpsNum: fpsNum,
+        fpsDen: fpsDen,
+        about: about,
+        overwrite: overwrite,
+      );
+    });
+    ui.model.refresh();
+  }
+
+  bool _pasteReversed(LumitUiState ui) {
+    if (graphKeyClipboard.isEmpty || !ui.clipboard.isEmpty) return false;
+    var pasted = false;
+    asOneUndoStep(_project, () {
+      _laneKeySelection.clear();
+      _graphKeySelection.clear();
+      pasted = _pasteKeysIntoSelection();
+      ui.model.refresh();
+      if (_selectedKeyCount > 1) _reversePicked(ui, overwrite: true);
+    });
+    return pasted;
+  }
+
+  bool _letGoOfProperties() {
+    if (_selectedKeyCount == 0 && _selectedProperties.isEmpty) return false;
+    setState(() {
+      _laneKeySelection.clear();
+      _graphKeySelection.clear();
+      _selectedProperties.clear();
+    });
+    _publishLaneKeys();
+    _publishEffectSelection();
+    _publishPropertySelection();
+    _publishRowSelection();
+    return true;
+  }
+
+  bool _selectEveryKey() {
+    final rows = [
+      for (final path in _graph && _selectedProperties.isNotEmpty
+          ? [..._selectedProperties]
+          : _visiblePropertyPaths)
+        if (_keysOfProperty(path) case final keys when keys.isNotEmpty)
+          (path, keys),
+    ];
+    if (rows.isEmpty) return false;
+    final curves = _graph
+        ? _channelsFor(_ui!, [for (final (path, _) in rows) path])
+        : const <GraphChannel>[];
+    setState(() {
+      _selectedProperties
+        ..clear()
+        ..addAll([for (final (path, _) in rows) path]);
+      _laneKeySelection
+        ..clear()
+        ..addAll([if (!_graph) for (final (_, keys) in rows) ...keys]);
+      _graphKeySelection
+        ..clear()
+        ..addAll([
+          for (final curve in curves)
+            for (var i = 0; i < curve.keys.length; i++) '${curve.id}#$i',
+        ]);
+    });
+    _publishLaneKeys();
+    _publishPropertySelection();
+    _publishRowSelection();
+    return true;
+  }
+
+  bool _stepPickedKeys(LumitUiState ui, {required bool before}) {
+    final rows = _selectedProperties.isNotEmpty ? _selectedProperties : null;
+    if (rows == null) return false;
+    final at = ui.playheadFrame.value;
+    int? to;
+    for (final channel in _channelsFor(ui, [...rows])) {
+      for (final frame in laneKeyFrames(
+          channel.keys, ui.model.fps, channel.on)) {
+        final whole = (frame + 1e-6).floor();
+        if (whole < 0 || whole >= ui.model.durationFrames) continue;
+        if (before ? whole >= at : whole <= at) continue;
+        if (to == null || (before ? whole > to : whole < to)) to = whole;
       }
     }
+    if (to == null) return false;
+    ui.scrubTo(to);
     return true;
   }
 
@@ -3571,6 +3837,19 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   bool _handleAction(LumitUiState ui, String action, KeyEvent event) {
     if (action.startsWith('cut.nudge.')) return _nudgeSelection(ui, action);
     if (_editorial && !_graph && handleTrackAction(ui, action, event)) return true;
+    if (action.startsWith('keyframe.shift.')) {
+      if (_selectedKeyCount == 0) return false;
+      _shiftKeys(ui, switch (action) {
+        'keyframe.shift.earlier' => -1,
+        'keyframe.shift.later' => 1,
+        'keyframe.shift.earlier10' => -10,
+        _ => 10,
+      });
+      return true;
+    }
+    if (action == 'keyframe.prev.picked' || action == 'keyframe.next.picked') {
+      return _stepPickedKeys(ui, before: action == 'keyframe.prev.picked');
+    }
     if (event is! KeyDownEvent) return false;
     if (action == 'graph.toggle') {
       _setMode(_graph ? TimelineMode.layers : TimelineMode.graph);
@@ -3598,7 +3877,8 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       if (active != null && active != Panel.timeline) return false;
       if (_selectedProperties.length == 1) {
         final parts = _selectedProperties.single.split('/');
-        if (parts.length == 3 && parts[1] == 'contents') {
+        if (parts.length == 3 &&
+            (parts[1] == 'contents' || parts[1] == 'tracking')) {
           ui.renameItemRequest.value = parts[2];
           return true;
         }
@@ -3639,6 +3919,10 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     if (action == 'layer.retime.enable') {
       _reveal(ui, action);
       return false;
+    }
+    if (action.startsWith('reveal.add.')) return _revealMore(ui, action);
+    if (action == 'reveal.effects' || action == 'reveal.scale') {
+      return _revealTwice(ui, action);
     }
     if (action.startsWith('reveal.')) return _reveal(ui, action);
     // The zoom keys (docs/07 §4.6): `=` in, `-` out, `\` between the whole
@@ -3689,21 +3973,12 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       return true;
     }
     if (action == 'graph.reverse') {
-      final (fpsNum, fpsDen) = ui.model.fpsExact;
-      asOneUndoStep(_project, () {
-        final channels = _selectionChannels(ui);
-        reverseSelection(
-          channels: channels,
-          selectedKeys: _actionKeySelection(channels),
-          fps: ui.model.fps,
-          fpsNum: fpsNum,
-          fpsDen: fpsDen,
-          about: _graphPane.currentState?.pivotFrame,
-        );
-      });
-      ui.model.refresh();
+      _reversePicked(ui, about: _graphPane.currentState?.pivotFrame);
       return true;
     }
+    if (action == 'keyframe.paste.reversed') return _pasteReversed(ui);
+    if (action == 'keyframe.deselect') return _letGoOfProperties();
+    if (action == 'keyframe.select.all') return _selectEveryKey();
 
     if (!_graph) return false;
 
@@ -3871,6 +4146,12 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     setState(() => _selectedProperties.removeWhere(picked.contains));
     _publishPropertySelection();
     return true;
+  }
+
+  bool _deleteSelectedTrackPoints() {
+    final ui = _ui;
+    if (!mounted || ui == null) return false;
+    return ui.pointTracking.deleteAllPicked();
   }
 
   bool _deleteSelectedMasks() {
@@ -4891,7 +5172,8 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         if (!_editorial || _graph) ui.cutClip,
         if (_editorial) ui.focusedTimelineLayers,
       ]),
-      builder: (context, _) => _body(context, ui, comp),
+      builder: (context, _) => KeyHoldScope(
+          toggle: _toggleHold, child: _body(context, ui, comp)),
     );
   }
 
@@ -5635,7 +5917,9 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                                       },
                                       child: SingleChildScrollView(
                                           controller: _vOutline,
-                                          child: Outline(
+                                          child: FanScope(
+                                            layersWithKeysOn: _layersWithKeysOn,
+                                            child: Outline(
                                             comp: comp,
                                             rows: rows,
                                             stack: ui.model.heldLayers,
@@ -5669,7 +5953,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                                               _publishRowSelection();
                                             },
                                             onChanged: ui.model.refresh,
-                                          ),
+                                          )),
                                         )))),
                               )),
                             ),

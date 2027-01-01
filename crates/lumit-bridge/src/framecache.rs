@@ -219,7 +219,9 @@ static TESTS: Mutex<()> = Mutex::new(());
 /// this has already failed for its own reason.
 #[cfg(test)]
 pub(crate) fn test_guard() -> std::sync::MutexGuard<'static, ()> {
-    TESTS.lock().unwrap_or_else(|p| p.into_inner())
+    let guard = TESTS.lock().unwrap_or_else(|p| p.into_inner());
+    clear();
+    guard
 }
 
 fn with_cache<R>(f: impl FnOnce(&mut Cache) -> R) -> R {

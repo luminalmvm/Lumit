@@ -89,6 +89,11 @@ pub struct GpuContext {
     frame: std::cell::RefCell<Option<wgpu::CommandEncoder>>,
     frame_uniforms: uniforms::Frame,
     staging: std::sync::Arc<std::sync::Mutex<staging::Ring>>,
+    #[cfg(any(
+        all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
+        all(target_os = "macos", feature = "shared-texture-macos")
+    ))]
+    planes: std::sync::Arc<std::sync::Mutex<Option<fx::common::shared::Pool>>>,
     staged: std::cell::RefCell<staging::Staged>,
     lending: std::cell::RefCell<lent::Lending>,
     uniform_pool: std::sync::Arc<uniforms::Pool>,

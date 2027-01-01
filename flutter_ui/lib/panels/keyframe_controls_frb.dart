@@ -604,7 +604,8 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
             onExpression!();
             return;
           }
-          _toggleAnimated(playhead.value);
+          ValueEditScope.through(
+              context, false, () => _toggleAnimated(playhead.value));
         },
       ),
     );
@@ -629,7 +630,8 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
               on: onKey,
               size: iconSize,
               colour: onKey ? t.animated : t.textMuted),
-          onPressed: () => _toggleKeyHere(playhead.value),
+          onPressed: () => ValueEditScope.through(
+              context, false, () => _toggleKeyHere(playhead.value)),
         ),
       ),
       LumitTooltip(

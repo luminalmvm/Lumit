@@ -6,8 +6,11 @@ use lumit_core::fx::effects::blur::Blur;
 use lumit_core::fx::effects::glow::Glow;
 use lumit_core::fx::registry::EffectMetadata;
 use lumit_core::model::{
-    Composition, EffectInstance, EffectNamespace, EffectParam, EffectValue, Layer, LayerKind,
+    Composition, EffectInstance, EffectNamespace, EffectValue, Layer, LayerKind, LightDef,
+    LightKind,
 };
+
+use uuid::Uuid;
 
 use super::raster_scale::{stepped, Part, Seen};
 use super::SHAPE_RASTER_PIXELS;
@@ -77,28 +80,54 @@ fn softness(ops: &lumit_core::fx::params::ResolvedStack, already: f64) -> Option
     })
 }
 
+#[derive(Default)]
+pub(crate) struct Readers(std::cell::OnceCell<Found>);
+
+struct Found {
+    layers: Vec<(Uuid, Uuid)>,
+    shadows: bool,
+    surrounds: bool,
+}
+
+impl Readers {
+    fn of(&self, comp: &Composition) -> &Found {
+        self.0.get_or_init(|| {
+            let rows = (comp.layers.iter()).flat_map(lumit_core::model_material::and_effects);
+            let live = comp.effects().chain(rows).filter(|e| e.enabled);
+            let named = live.flat_map(|e| {
+                e.params.iter().filter_map(|p| match p.value {
+                    EffectValue::Layer(Some(id)) => Some((e.id, id)),
+                    _ => None,
+                })
+            });
+            let light = |wanted: fn(&LightDef) -> bool| {
+                let mut layers = comp.layers.iter();
+                layers.any(|l| matches!(&l.kind, LayerKind::Light { light } if wanted(light)))
+            };
+            Found {
+                layers: named.collect(),
+                shadows: light(|l| l.casts_shadows),
+                surrounds: light(|l| l.kind == LightKind::Environment),
+            }
+        })
+    }
+}
+
 pub(super) fn reach(
     (comp, layer): (&Composition, &Layer),
     lt: f64,
     context: &Arc<ExpressionContext>,
-    seen: &Seen,
+    (seen, readers): (&Seen, &Readers),
 ) -> Option<Reach> {
-    let off = |e: &EffectInstance| {
-        !e.enabled || !layer.switches.fx && layer.effects.iter().any(|own| own.id == e.id)
-    };
-    let reads_this = |e: &EffectInstance| {
-        let this =
-            |p: &EffectParam| matches!(p.value, EffectValue::Layer(Some(id)) if id == layer.id);
-        e.params.iter().any(this) && !off(e)
-    };
-    let shadowed = |l: &Layer| matches!(&l.kind, LayerKind::Light { light } if light.casts_shadows);
+    let found = readers.of(comp);
+    let off = |effect: Uuid| !layer.switches.fx && layer.effects.iter().any(|own| own.id == effect);
+    let reads_this = |&(effect, id): &(Uuid, Uuid)| id == layer.id && !off(effect);
     let lens = seen.blurs(layer.switches.three_d);
-    let rows = (comp.layers.iter()).flat_map(lumit_core::model_material::and_effects);
-    if layer.switches.three_d && comp.layers.iter().any(shadowed)
+    if layer.switches.three_d && found.shadows
         || layer.puppet.is_some()
         || crate::puppet::previewing(layer.id).is_some()
-        || comp.effects().chain(rows).any(reads_this)
-        || comp.feeds_environment(layer.id)
+        || found.layers.iter().any(reads_this)
+        || found.surrounds && comp.feeds_environment(layer.id)
         || lumit_core::group::effects_pass_to(comp, layer.id)
     {
         return None;
@@ -490,13 +519,50 @@ mod tests {
             let doc = Arc::new(doc.clone());
             let context = lumit_core::model::comp_context(&doc, &comp, 0.0);
             let seen = super::Seen::own(crate::track::camera_pose(&doc, &comp, 0.0), &comp);
-            super::reach((&comp, &comp.layers[0]), 0.0, &context, &seen).is_some()
+            super::reach(
+                (&comp, &comp.layers[0]),
+                0.0,
+                &context,
+                (&seen, &Default::default()),
+            )
+            .is_some()
         };
         for name in ["twirl", "lens_flare"] {
             assert!(!framed(name, &|_| {}), "{name} on");
             assert!(framed(name, &|l| l.switches.fx = false), "{name}, fx off");
             assert!(framed(name, &|l| l.effects[0].enabled = false), "{name}");
         }
+    }
+
+    #[test]
+    fn only_the_layer_an_effect_reads_is_drawn_whole() {
+        let mut doc = Document::new();
+        let (comp, ops) = lumit_core::edits::new_comp_ops(&doc, Default::default(), None);
+        for op in &ops {
+            lumit_core::ops::apply(&mut doc, op).unwrap();
+        }
+        let mut comp = doc.comp(comp).unwrap().clone();
+        for _ in 0..4 {
+            comp.layers
+                .push(crate::build::render_below_at_tests::text_layer(0.0));
+        }
+        let read = comp.layers[2].id;
+        let mut e = lumit_core::fx::builtins::instantiate("set_matte").unwrap();
+        for p in &mut e.params {
+            if let lumit_core::model::EffectValue::Layer(named) = &mut p.value {
+                *named = Some(read);
+            }
+        }
+        comp.layers[1].switches.fx = false;
+        comp.layers[1].effects.push(e);
+        let doc = Arc::new(doc);
+        let context = lumit_core::model::comp_context(&doc, &comp, 0.0);
+        let seen = super::Seen::own(crate::track::camera_pose(&doc, &comp, 0.0), &comp);
+        let readers = super::Readers::default();
+        let framed =
+            |layer| super::reach((&comp, layer), 0.0, &context, (&seen, &readers)).is_some();
+        let framed: Vec<bool> = comp.layers.iter().map(framed).collect();
+        assert_eq!(framed, [true, true, false, true]);
     }
 
     #[test]
@@ -522,9 +588,14 @@ mod tests {
         );
         let lens = |camera, three_d| {
             let seen = super::Seen::own(camera, &comp).within(place, three_d);
-            super::reach((&comp, &comp.layers[0]), 0.0, &context, &seen)
-                .unwrap()
-                .lens
+            super::reach(
+                (&comp, &comp.layers[0]),
+                0.0,
+                &context,
+                (&seen, &Default::default()),
+            )
+            .unwrap()
+            .lens
         };
         assert!(!lens(camera, true));
         camera.dof = Some(lumit_core::model::CameraDof {

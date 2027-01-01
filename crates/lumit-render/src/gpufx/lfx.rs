@@ -423,6 +423,7 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
             masks: Vec::new(),
             paint: Vec::new(),
             puppet: None,
+            tracking: Default::default(),
             effects: Vec::new(),
             styles: Vec::new(),
             switches: Switches::default(),

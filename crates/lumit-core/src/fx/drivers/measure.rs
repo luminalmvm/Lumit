@@ -310,10 +310,26 @@ pub(crate) fn world(
     context: &ExpressionContext,
 ) -> Affine {
     let mut world = placement(layer, t, context);
-    for id in crate::model::layer_parent_chain(comp, layer.id) {
-        if let Some(parent) = comp.layers.iter().find(|l| l.id == id) {
-            world = world.then(&placement(parent, t, context));
+    let read = |l: &Layer, p: &crate::anim::Property| {
+        let own = ExpressionContext {
+            layer: Some(l.id),
+            comp_time: t,
+            ..context.clone()
+        };
+        let lt = crate::time::layer_time(t, l.start_offset.0);
+        p.value_at_with_context(lt, Arc::new(own))
+    };
+    for (parent, child) in crate::tracking::links(comp, layer) {
+        let carried = crate::tracking::carriers(comp, parent, child, t, &read);
+        for on in carried.collect::<Vec<_>>().iter().rev() {
+            let (sin, cos) = on.rotation_deg.2.to_radians().sin_cos();
+            let (x, y) = (on.scale.0 / 100.0, on.scale.1 / 100.0);
+            world = world
+                .then(&Affine::translation(-on.anchor.0, -on.anchor.1))
+                .then(&Affine([x * cos, x * sin, -y * sin, y * cos, 0.0, 0.0]))
+                .then(&Affine::translation(on.position.0, on.position.1));
         }
+        world = world.then(&placement(parent, t, context));
     }
     world
 }

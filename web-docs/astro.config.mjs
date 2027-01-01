@@ -36,7 +36,10 @@ const effectCategories = fxReference.categories
 // deployment target rather than a redirect. Shares the marketing site's palette.
 export default defineConfig({
   site: "https://docs.lumitlab.com",
-  redirects: { "/use/lfx-effects/": "/make/lfx-effects/" },
+  redirects: {
+    "/use/lfx-effects/": "/make/lfx-effects/",
+    "/effects/utility/camera-track/": "/effects/utility/3d-camera-track/",
+  },
   integrations: [
     starlight({
       title: "Lumit docs",

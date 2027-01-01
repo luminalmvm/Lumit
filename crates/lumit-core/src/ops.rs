@@ -225,6 +225,11 @@ pub enum Op {
         layer: Uuid,
         puppet: Option<crate::puppet::PuppetBlock>,
     },
+    SetLayerTracking {
+        comp: Uuid,
+        layer: Uuid,
+        tracking: Box<crate::tracking::Tracking>,
+    },
     /// Replace a shape layer's whole contents (docs/03 §7.2).
     ///
     /// The whole list, exactly invertible, like `SetLayerMasks` and
@@ -1052,7 +1057,8 @@ impl Op {
         // Descends one member per turn, so a batch of batches terminates.
         let mut op = self;
         while let Op::Batch { ops } = op {
-            match ops.first() {
+            let lock = |op: &&Op| matches!(op, Op::SetLayerLocked { .. });
+            match ops.iter().find(|op| !lock(op)).or(ops.first()) {
                 Some(first) => op = first,
                 None => return "Several changes",
             }
@@ -1080,6 +1086,7 @@ impl Op {
             Op::SetLayerMasks { .. } => "Edit masks",
             Op::SetLayerPaint { .. } => "Paint",
             Op::SetLayerPuppet { .. } => "Edit puppet",
+            Op::SetLayerTracking { .. } => "Edit tracking",
             Op::SetShapeContents { .. } => "Edit shape",
             Op::SetLayerEffects { .. } => "Edit effects",
             Op::SetLayerStyles { .. } => "Edit layer styles",
@@ -1525,6 +1532,24 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 comp: *comp,
                 layer: *layer,
                 puppet: previous,
+            })
+        }
+        Op::SetLayerTracking {
+            comp,
+            layer,
+            tracking,
+        } => {
+            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
+            let l = c
+                .layers
+                .iter_mut()
+                .find(|l| l.id == *layer)
+                .ok_or(OpError::UnknownLayer)?;
+            let previous = std::mem::replace(&mut l.tracking, (**tracking).clone());
+            Ok(Op::SetLayerTracking {
+                comp: *comp,
+                layer: *layer,
+                tracking: Box::new(previous),
             })
         }
         Op::SetShapeContents {

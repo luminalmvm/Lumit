@@ -257,5 +257,5 @@ impl Drop for Cuda {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub(crate) mod shared;

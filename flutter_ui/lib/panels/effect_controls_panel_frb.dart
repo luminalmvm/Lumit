@@ -99,6 +99,7 @@ import '../state/preview_throttle.dart';
 import 'lens_window.dart';
 import 'lfx_interface_panel.dart';
 import 'shader_editor.dart';
+import 'fan_edit.dart';
 import 'fx_key_strip.dart';
 import 'audio_controls.dart';
 import 'fx_section.dart';
@@ -162,6 +163,8 @@ BuildContext? effectControlsShown;
 
 class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
     with Outlived {
+  bool _findingPictures = false;
+
   /// The drag in progress, and the writes that end it. Shared with the
   /// Timeline's fold-out, which shows the same rows.
   final EffectStackEditor _effects = EffectStackEditor();
@@ -2173,6 +2176,11 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
                   },
                   onCancel: () => _restoreBox?.call(),
                   onSelect: (_, rows) => _boxSelect(ui, layer, rows),
+                  child: ValueEditScope(
+                  shares: () => sharesOut(ui, '${layer.internallayerId}'),
+                  run: (typed, edit) => fanEdit(
+                      ui, context.read<LumitState>().project,
+                      layerId: '${layer.internallayerId}', typed: typed, edit: edit),
                   child: ListView(
                   controller: _scroll,
                   padding: const EdgeInsets.symmetric(vertical: 4),
@@ -2186,8 +2194,10 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
                           _effects.clipInputs = null;
                           return const SizedBox.shrink();
                         }
-                        return _copyCard(
-                            context, ui, comp, copies, ui.model.refresh);
+                        return ValueEditScope(
+                            run: (_, edit) => edit(),
+                            child: _copyCard(
+                                context, ui, comp, copies, ui.model.refresh));
                       },
                     ),
                     ..._section(
@@ -2295,7 +2305,10 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
                         when materials.isNotEmpty) ...[
                       if (!isGeometryOptions(materials.first))
                         _groupHeading(
-                            context, 'materials-group', l10n.foldMaterials),
+                            context, 'materials-group', l10n.foldMaterials,
+                            trailing: layer.canFindPictures()
+                                ? _findPictures(context, layer)
+                                : null),
                       if (isGeometryOptions(materials.first) ||
                           _isOpen('materials-group'))
                         for (var i = 0; i < materials.length; i++)
@@ -2344,6 +2357,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
                               layersRead: layersRead, style: true),
                     ],
                   ]),
+                ),
                 ),
                 ),
                 ),
@@ -2678,13 +2692,46 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                if (trailing != null) trailing,
+                if (trailing != null) ...[
+                  trailing,
+                  SizedBox(width: FxKeyStripScope.widthOf(context)),
+                ],
               ],
             ),
           ),
         );
       },
     );
+  }
+
+  Widget _findPictures(BuildContext context, LayerReference layer) {
+    final t = ThemeScope.of(context).theme;
+    return LumitTooltip(
+      message: l10n.findModelPictures,
+      child: HouseButton(
+        key: const ValueKey<String>('fx-find-pictures'),
+        frameless: true,
+        small: true,
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+        onPressed: _findingPictures ? null : () => _seekPictures(layer),
+        child: glyph.LumitIcon(LumitIcons.link, size: 12, colour: t.textMuted),
+      ),
+    );
+  }
+
+  Future<void> _seekPictures(LayerReference layer) async {
+    final app = Provider.of<LumitState>(context, listen: false);
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    setState(() => _findingPictures = true);
+    try {
+      final found = await layer.findPictures();
+      app.postNotice(l10n.modelPicturesFound(found));
+      if (found > 0) ui.model.refresh();
+    } catch (_) {
+      app.postNotice(l10n.modelPicturesFailed, error: true);
+    } finally {
+      if (mounted) setState(() => _findingPictures = false);
+    }
   }
 
   /// The **Styles** heading over the layer's styles
@@ -4174,6 +4221,9 @@ class _EffectSection extends StatelessWidget {
               ? _paramRows(named, base, id, values,
                   onEditTexture: material && _onModelLayer(context)
                       ? () => _commands.editTexture(context)
+                      : null,
+                  onChooseTexture: material && _onModelLayer(context)
+                      ? () => _commands.chooseTexture(context)
                       : null)
               : _systemRows(named, base, id, values)),
       ],
@@ -4312,7 +4362,8 @@ class _EffectSection extends StatelessWidget {
   ///   (with the position dropper for the declared %-of-frame pairs).
   List<Widget> _paramRows(ShareRows? named, String base, UuidValue id,
       Map<String, BridgeEffectValue> values,
-      {Set<String> hide = const {}, VoidCallback? onEditTexture}) {
+      {Set<String> hide = const {}, VoidCallback? onEditTexture,
+      VoidCallback? onChooseTexture}) {
     Widget marked(String param, String? other, Widget row) => named == null
         ? row
         : named.row('$base/$param', row,
@@ -4464,6 +4515,8 @@ class _EffectSection extends StatelessWidget {
         onReset: material ? () => _resetMaterialRow(param.id) : null,
         onEditTexture:
             param.id == 'base_colour_layer' ? onEditTexture : null,
+        onChooseTexture:
+            param.id == 'base_colour_layer' ? onChooseTexture : null,
         rowPath: base.isEmpty ? _rowPathBase(id) == null ? null : '${_rowPathBase(id)}/${param.id}' : '$base/${param.id}',
       ));
     }

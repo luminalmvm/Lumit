@@ -97,6 +97,7 @@ fn comp_of(path: &str, records: &[u32]) -> (Arc<Document>, Uuid) {
             masks: Vec::new(),
             paint: Vec::new(),
             puppet: None,
+            tracking: Default::default(),
             effects: Vec::new(),
             styles: Vec::new(),
             switches: Switches::default(),

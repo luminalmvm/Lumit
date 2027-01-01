@@ -38,6 +38,7 @@ import 'timeline_outline_frb.dart';
 import 'media_placement.dart';
 import 'timeline_switch.dart';
 import 'transform_rows_frb.dart' show hasThreeDSwitch, hasVisibilitySwitch;
+import 'track_point_menu.dart' show followLabel;
 
 /// The blend-mode names, fetched once per session: the list is static for the
 /// life of the process, and every outline row was re-fetching it per rebuild.
@@ -914,8 +915,11 @@ class _OutlineRowState extends State<OutlineRow> {
   /// bar's Parent toggle hides it and nothing else.
   Widget _parentCell(BridgeLayerInfo info, double width) => LumitTooltip(
         message: switch (layerNumber(widget.stack, info.parent)) {
-          final at? => l10n.tipParentLayer(
-              numberedLayer(at, widget.stack[at - 1].info.name)),
+          final at? => l10n.tipParentLayer(switch (followLabel(info)) {
+              final points? =>
+                l10n.trackPointOn(points, widget.stack[at - 1].info.name),
+              null => numberedLayer(at, widget.stack[at - 1].info.name),
+            }),
           null => l10n.tipParent,
         },
         child: ParentPickerFrb(
