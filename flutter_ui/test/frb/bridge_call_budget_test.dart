@@ -2146,5 +2146,48 @@ void main() {
             '${counter.ranking()}',
       );
     });
+
+    testWidgets('the driver levels cost one call for each frame shown',
+        (tester) async {
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'Scene');
+      comp.addSolidLayer().addEffect(name: 'glow');
+      final layer = comp.getLayers().single;
+      p.uiState
+        ..setSelectedComp(comp)
+        ..selectedLayer.value = layer;
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        child: const EffectControlsPanelFrb(),
+      ));
+      await settleFrb(tester);
+
+      Future<void> scrubTo(int frame) async {
+        counter
+          ..reset()
+          ..counting = true;
+        p.uiState.playheadFrame.value = frame;
+        await tester.pump();
+        await settleFrb(tester);
+        counter.counting = false;
+      }
+
+      await scrubTo(3);
+      expect(counter.calls['driver_levels'] ?? 0, 0,
+          reason: counter.ranking());
+
+      for (final name in ['oscillator', 'audio_level', 'wiggle']) {
+        layer.addEffect(name: name);
+      }
+      p.uiState.model.refresh();
+      await settleFrb(tester);
+      await scrubTo(4);
+      expect(counter.calls['driver_levels'], 1, reason: counter.ranking());
+      expect(counter.calls['layer_reference_get_graph'] ?? 0, 0,
+          reason: counter.ranking());
+      expect(counter.calls['layer_reference_get_graph_drivers'] ?? 0, 0,
+          reason: counter.ranking());
+    });
   }, skip: !engineAvailable);
 }

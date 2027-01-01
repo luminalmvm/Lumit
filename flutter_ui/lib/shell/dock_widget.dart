@@ -3325,7 +3325,7 @@ class _PaneChrome extends StatelessWidget {
         // the event (the egui edge follows the last click the same way).
         onPointerDown: (_) => activePanel.value = pane,
         onPointerHover: (_) => pointedPane = pane,
-        child: GestureDetector(
+        child: FocusTraversalGroup(child: GestureDetector(
           behavior: HitTestBehavior.translucent,
           child: frosted(
             edged,
@@ -3379,7 +3379,7 @@ class _PaneChrome extends StatelessWidget {
             ),
           ),
           ),
-        ),
+        )),
       );
       },
     );
