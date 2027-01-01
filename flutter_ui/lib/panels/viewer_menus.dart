@@ -426,6 +426,7 @@ Future<void> copyViewerFrame(
   final state = Provider.of<LumitState>(context, listen: false);
   Directory? folder;
   var copied = false;
+  Object? cause;
   try {
     final image =
         await _frameImage(host.comp, ui.playheadFrame.value, host.compSize);
@@ -437,15 +438,16 @@ Future<void> copyViewerFrame(
       await file.writeAsBytes(Uint8List.sublistView(png!));
       copied = await _pictureToClipboard(file.path);
     }
-  } catch (_) {
-    // No tool, or nothing to draw: the notice below says it didn't happen.
+  } catch (error) {
+    cause = error;
   }
   try {
     await folder?.delete(recursive: true);
   } catch (_) {
     // Left in the temp folder, which the system clears.
   }
-  state.postNotice(copied ? l10n.viewerFrameCopied : l10n.viewerFrameNotCopied);
+  state.postNotice(copied ? l10n.viewerFrameCopied : l10n.viewerFrameNotCopied,
+      cause: cause);
 }
 
 /// The PNG at [path] on the system clipboard. False if the tool wasn't there or
@@ -505,8 +507,8 @@ Future<void> saveViewerFrame(
     image.dispose();
     await File(path).writeAsBytes(Uint8List.sublistView(png!));
     state.postNotice(l10n.viewerFrameSaved, done: true);
-  } catch (_) {
-    state.postNotice(l10n.viewerFrameNotSaved);
+  } catch (error) {
+    state.postNotice(l10n.viewerFrameNotSaved, cause: error, path: path);
   }
 }
 

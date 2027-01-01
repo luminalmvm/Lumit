@@ -17,6 +17,7 @@ impl Encoder {
     pub fn prefix_settings(&self) -> Option<Settings> {
         let v = self.video.as_ref()?;
         let ctx = &v.ctx;
+        let written = self.output.streams().first()?.codecpar();
         let size = usize::try_from(ctx.extradata_size).ok()?;
         let header = if size == 0 {
             Vec::new()
@@ -31,8 +32,8 @@ impl Encoder {
         };
         Some(Settings {
             encoder: v.encoder.to_owned(),
-            width: v.width,
-            height: v.height,
+            width: written.width,
+            height: written.height,
             rate: (ctx.time_base.num, ctx.time_base.den),
             delay: ctx.has_b_frames,
             header,
@@ -69,7 +70,7 @@ impl Prefix {
         let name = CString::new(path.to_str().ok_or(MediaError::BadPath)?)
             .map_err(|_| MediaError::BadPath)?;
         let input = AVFormatContextInput::open(&name)?;
-        let base = {
+        let (base, delay) = {
             let streams = input.streams();
             let video = streams
                 .first()
@@ -81,7 +82,7 @@ impl Prefix {
             {
                 return Err(MediaError::Ffmpeg("video settings changed".into()));
             }
-            video.time_base
+            (video.time_base, settings.delay.max(params.video_delay))
         };
         let annex_b =
             settings.header.starts_with(&[0, 0, 0, 1]) || settings.header.starts_with(&[0, 0, 1]);
@@ -89,7 +90,7 @@ impl Prefix {
             input,
             base,
             origin: None,
-            decoded: -i64::from(settings.delay),
+            decoded: -i64::from(delay),
             annex_b,
         })
     }

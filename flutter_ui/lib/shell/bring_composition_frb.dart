@@ -53,11 +53,12 @@ Future<bool> bringCompositionFrom(BuildContext context, String path,
   if (project == null) return false;
   final comps = await compsInFile(path: path);
   if (comps == null) {
-    app.postNotice(l10n.bringUnreadable, error: true);
+    app.postNotice(l10n.bringUnreadable,
+        error: true, path: earlierSave ? null : path);
     return false;
   }
   if (comps.isEmpty) {
-    app.postNotice(l10n.bringNoComps);
+    app.postNotice(l10n.bringNoComps, path: earlierSave ? null : path);
     return false;
   }
   if (!context.mounted) return false;
@@ -77,10 +78,12 @@ Future<bool> bringCompositionFrom(BuildContext context, String path,
   } catch (_) {
   }
   if (made == null || made.isEmpty) {
-    app.postNotice(l10n.bringUnreadable, error: true);
+    app.postNotice(l10n.bringUnreadable,
+        error: true, path: earlierSave ? null : path);
     return false;
   }
   app.notifyDocumentChanged();
+  await app.offerConnections();
   ui.projectPickRequest.value = ItemReference.composition(made.first);
   // The name it got, which is not the one it had when that was taken.
   var name = chosen.name;

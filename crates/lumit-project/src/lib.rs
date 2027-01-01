@@ -1,6 +1,8 @@
 pub mod beside;
 pub mod bring;
 mod by_name;
+pub mod connections;
+pub mod conversions;
 mod dirs;
 pub mod fixtures;
 pub mod journal_queue;
@@ -458,18 +460,6 @@ fn run_migrations(
     value
 }
 
-pub fn behind_link(path: PathBuf) -> PathBuf {
-    let Ok(to) = fs::read_link(&path) else {
-        return path;
-    };
-    let real = if cfg!(windows) {
-        std::path::absolute(path.parent().unwrap_or(Path::new("")).join(to))
-    } else {
-        fs::canonicalize(&path)
-    };
-    real.unwrap_or(path)
-}
-
 pub fn save(doc: &Document, path: &Path) -> Result<(), ProjectError> {
     let tmp = beside::temp(path, lumit_ingress::files::process_id());
 
@@ -623,6 +613,9 @@ impl<R: std::io::Read + ?Sized> ZipEntry for zip::read::ZipFile<'_, R> {
 }
 
 pub fn open(path: &Path) -> Result<(Document, Manifest), ProjectError> {
+    if connections::behind_link(path.to_path_buf()).is_none() {
+        return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied).into());
+    }
     let mut zip = ZipArchive::new(lumit_ingress::files::open(path)?)?;
     let manifest = read_manifest(&mut zip, FORMAT)?;
     let doc = read_project(&mut zip, &manifest)?;
@@ -1176,6 +1169,9 @@ const FINGERPRINT_SAMPLE: usize = 64 * 1024;
 /// cheap for multi-gigabyte footage — the relink resolver (step 3) calls it to
 /// recognise a moved file by content rather than path.
 pub fn fingerprint_path(path: &Path) -> std::io::Result<Fingerprint> {
+    if !lumit_core::connections::permits(path) {
+        return Err(std::io::ErrorKind::NotFound.into());
+    }
     let mut file = File::open(path)?;
     let meta = file.metadata()?;
     let size = meta.len();
@@ -1325,15 +1321,28 @@ pub fn keep_original_paths(doc: &mut Document) {
 /// where none was held. A reference whose file cannot be found keeps pointing
 /// where it was, so saving never loses the information a later relink needs.
 fn rebase_one(media: &mut lumit_core::model::MediaRef, project_dir: &Path) {
+    use lumit_core::connections::{computer, joined, target};
+
     let abs = Path::new(&media.absolute_path);
-    let rel = project_dir.join(&media.relative_path);
     let there = lumit_ingress::files::is_file;
-    let located = if !media.absolute_path.is_empty() && there(abs) {
-        abs.to_path_buf()
-    } else if there(&rel) {
+    let Some(abs) = target(abs) else {
+        if computer(&media.absolute_path).is_some() && computer(&media.relative_path).is_none() {
+            media.relative_path.clone_from(&media.absolute_path);
+        }
+        return;
+    };
+    let located = if !media.absolute_path.is_empty() && there(&abs) {
+        abs.into_owned()
+    } else if media
+        .relative_path
+        .get(..5)
+        .is_some_and(|p| p.eq_ignore_ascii_case("file:"))
+    {
+        return;
+    } else if let Some(rel) = joined(project_dir, &media.relative_path).filter(|p| there(p)) {
         rel
     } else {
-        abs.to_path_buf()
+        abs.into_owned()
     };
     // A copy read out of a packed project lives in this machine's cache. The
     // path the file keeps is still the original's, which is where an unpacked
@@ -1360,7 +1369,7 @@ fn rebase_one(media: &mut lumit_core::model::MediaRef, project_dir: &Path) {
     }
     // On another drive, or in a browser's own folders, it keeps its whole path.
     media.relative_path = relative_between(project_dir, &located)
-        .filter(|relative| lumit_ingress::files::is_file(&project_dir.join(relative)))
+        .filter(|relative| joined(project_dir, relative).is_some_and(|p| there(&p)))
         .or_else(|| {
             relative_between(
                 &fs::canonicalize(project_dir).ok()?,
@@ -1384,12 +1393,22 @@ fn keep_place(media: &mut MediaRef, project_dir: &Path) {
     let whole = path.starts_with(['/', '\\']) || path.get(1..2) == Some(":");
     let known = Path::new(&media.absolute_path)
         .parent()
-        .is_some_and(|folder| folder.is_dir());
-    if known || path.is_empty() || whole || media.by_name_only() {
+        .is_some_and(|folder| lumit_core::connections::permits(folder) && folder.is_dir());
+    if known
+        || path.is_empty()
+        || whole
+        || media.by_name_only()
+        || path
+            .get(..5)
+            .is_some_and(|s| s.eq_ignore_ascii_case("file:"))
+    {
         return;
     }
     let mut place = PathBuf::new();
-    for part in unlinked(project_dir).join(path).components() {
+    let Some(joined) = lumit_core::connections::joined(&unlinked(project_dir), path) else {
+        return;
+    };
+    for part in joined.components() {
         match part {
             std::path::Component::ParentDir => {
                 place.pop();
@@ -1397,9 +1416,17 @@ fn keep_place(media: &mut MediaRef, project_dir: &Path) {
             part => place.push(part),
         }
     }
-    if place.is_absolute() {
+    if place.is_absolute() && lumit_core::connections::permits(&place) {
         media.absolute_path = place.to_string_lossy().into_owned();
     }
+}
+
+fn ready_to_resolve(media: &MediaRef, project_dir: &Path) -> bool {
+    let Some(relative) = lumit_core::connections::joined(project_dir, &media.relative_path) else {
+        return false;
+    };
+    !media.waiting()
+        || (media.has_relative_alternative() && lumit_ingress::files::is_file(&relative))
 }
 
 /// Wire the docs/10 §2 resolver over a whole opened document: every footage
@@ -1414,6 +1441,7 @@ pub fn resolve_all_media(
     project_dir: &Path,
     search_roots: &[PathBuf],
 ) -> (usize, Vec<String>) {
+    let mut missing = Vec::new();
     let mut relinked = 0;
     let mut unresolved = Vec::new();
     let footage = doc.items.iter().filter_map(|item| match item {
@@ -1432,7 +1460,13 @@ pub fn resolve_all_media(
         // A packed item `restore_packed` has already placed stays where it
         // was put. The relative path may name a different file of the same
         // name on this machine.
-        if doc.packed.contains_key(&f.id) && Path::new(&f.media.absolute_path).is_file() {
+        if doc.packed.contains_key(&f.id)
+            && f.media.resolved().is_some_and(|p| Path::new(p).is_file())
+        {
+            continue;
+        }
+        if !ready_to_resolve(&f.media, project_dir) {
+            missing.push(f.name.clone());
             continue;
         }
         // An image sequence imported from After Effects arrives pointing at the
@@ -1440,11 +1474,14 @@ pub fn resolve_all_media(
         // folder is not a file, so every step below would call it missing. One
         // look inside turns it into the run's first frame, which is what a
         // sequence item points at everywhere else.
-        if f.sequence.is_some() && !f.media.by_name_only() {
+        if f.sequence.is_some()
+            && !f.media.by_name_only()
+            && lumit_core::connections::allowed(&f.media.relative_path)
+        {
             if let Some(frame) =
                 first_numbered_file(Path::new(&f.media.absolute_path)).or_else(|| {
                     let named = Some(&f.media.relative_path).filter(|name| !name.is_empty())?;
-                    first_numbered_file(&project_dir.join(named))
+                    first_numbered_file(&lumit_core::connections::joined(project_dir, named)?)
                 })
             {
                 f.media.relative_path = relative_between(project_dir, &frame)
@@ -1472,7 +1509,6 @@ pub fn resolve_all_media(
     // otherwise be forty-eight walks of the same folder — and not at all when
     // nothing is lost, which is what the guard is for: the walk is the whole
     // cost of this step, and a project that opened clean must not pay it.
-    let mut missing = Vec::new();
     if !unresolved.is_empty() {
         let beside = by_name::files_by_name(project_dir);
         for index in unresolved {
@@ -1512,10 +1548,10 @@ pub fn resolve_all_media(
     let packed = &doc.packed;
     let placed = |id: Uuid, media: &MediaRef| {
         packed.contains_key(&lumit_core::model::packed_id(id))
-            && Path::new(&media.absolute_path).is_file()
+            && media.resolved().is_some_and(|p| Path::new(p).is_file())
     };
     for (item, proxy) in &mut doc.proxies {
-        if placed(*item, &proxy.media) {
+        if placed(*item, &proxy.media) || !ready_to_resolve(&proxy.media, project_dir) {
             continue;
         }
         if let Resolved::Found { path, .. } =
@@ -1530,7 +1566,10 @@ pub fn resolve_all_media(
     // still keeps every colour space name it was given, and simply previews
     // through the built-in family until the file comes back. Opening the
     // relink dialogue over it would be a lie about what is wrong.
-    if let Some(config) = doc.colour.config.as_mut().filter(|c| !placed(doc.id, c)) {
+    if let Some(config) = doc.colour.config.as_mut() {
+        if placed(doc.id, config) || !ready_to_resolve(config, project_dir) {
+            return (relinked, missing);
+        }
         if let Resolved::Found { path, .. } =
             resolve_among(config, project_dir, search_roots, &mut moved)
         {
@@ -1552,7 +1591,7 @@ pub fn resolve_all_media(
 /// picked as the run's first file. A frame of a sequence has a number in its
 /// name by definition, and those do not.
 fn first_numbered_file(dir: &Path) -> Option<PathBuf> {
-    if !dir.is_dir() {
+    if !lumit_core::connections::permits(dir) || !dir.is_dir() {
         return None;
     }
     let mut names: Vec<String> = fs::read_dir(dir)
@@ -2019,10 +2058,10 @@ mod tests {
         let link = dir.path().join("film.lum");
         std::os::unix::fs::symlink("work/film.lum", &link).unwrap();
         let next = Document::new();
-        save(&next, &behind_link(link.clone())).unwrap();
+        save(&next, &connections::behind_link(link.clone()).unwrap()).unwrap();
         assert_eq!(open(&film).unwrap().0.id, next.id);
         assert_eq!(open(&link).unwrap().0.id, next.id);
-        assert_eq!(behind_link(film.clone()), film);
+        assert_eq!(connections::behind_link(film.clone()), Some(film));
     }
 
     #[cfg(windows)]

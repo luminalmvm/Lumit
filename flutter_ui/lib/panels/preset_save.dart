@@ -96,12 +96,12 @@ Future<bool> saveLayerPreset(
       transformKeys: keys,
       textAnimators: animators,
     ));
-  } catch (_) {
+  } catch (error) {
     // A folder that will not take the file, or a layer that went away under the
     // open dialogue. The document is untouched either way.
     if (context.mounted) {
       Provider.of<LumitState>(context, listen: false)
-          .postNotice(l10n.particleSaveFailed, error: true);
+          .postNotice(l10n.particleSaveFailed, error: true, cause: error);
     }
     return false;
   }
@@ -186,8 +186,8 @@ Future<void> deletePreset(
   }
   try {
     File(preset.path).deleteSync();
-  } catch (_) {
-    app.postNotice(l10n.libraryNotDeleted(preset.name), error: true);
+  } catch (error) {
+    app.postNotice(l10n.libraryNotDeleted(preset.name), error: true, cause: error);
     return;
   }
   if (ui.workspace.isFavouriteEffect('preset:${preset.name}')) {
@@ -429,7 +429,7 @@ Future<void> saveBuiltInTransform(BuildContext context,LayerReference target) as
     final text=target.saveTransformPreset(name:path.split(RegExp(r'[/\\]')).last.replaceAll('.lumfx',''));
     writeWhole(File(path),text);
     ui.presetsChanged.value++;
-  } catch (_) {
-    app.postNotice(l10n.particleSaveFailed,error:true);
+  } catch (error) {
+    app.postNotice(l10n.particleSaveFailed,error:true, cause: error);
   }
 }

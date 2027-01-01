@@ -95,8 +95,8 @@ class AudioPluginEditors {
           await editor.raiseWindow();
         }
       }
-    } catch (_) {
-      if (current()) _app.postNotice(l10n.audioPluginWindowFailed, error: true);
+    } catch (error) {
+      if (current()) _app.postNotice(l10n.audioPluginWindowFailed, error: true, cause: error);
     } finally {
       if (changes != null) {
         _app.removeListener(documentChanged);

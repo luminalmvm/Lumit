@@ -1,3 +1,5 @@
+mod pieces;
+
 use crate::own_shader::OwnShaders as _;
 use lumit_budget::{Reservation, Tier};
 use wgpu::util::DeviceExt;
@@ -5,7 +7,7 @@ use wgpu::util::DeviceExt;
 use super::phys_draw::queue::Queue;
 use super::phys_draw::{
     bind, depth_texture, entry, spread, DrawCamera, DrawLight, DrawPipelines, LightSum, StatePick,
-    PICTURE, QUEUE_JOBS, READ, STORAGE, UNIFORM,
+    PICTURE, READ, STORAGE, UNIFORM,
 };
 use super::phys_floor::FloorState;
 use crate::GpuContext;
@@ -15,6 +17,7 @@ pub type Texel = [f32; 2];
 pub struct FlakeBatch {
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::ComputePipeline,
+    costs: wgpu::ComputePipeline,
     blank: wgpu::Texture,
     shapes: Option<(u32, wgpu::Buffer, Reservation)>,
 }
@@ -51,12 +54,15 @@ impl FlakeBatch {
                 entry(29, READ),
                 entry(30, READ),
                 entry(31, PICTURE),
+                entry(32, STORAGE),
             ],
         });
         let pipeline = super::phys_pipes::compile(device, &module, &[&layout], "phys_flakes");
+        let costs = super::phys_pipes::compile(device, &module, &[&layout], "phys_flake_costs");
         Self {
             layout,
             pipeline: pipeline.wait(),
+            costs: costs.wait(),
             blank: depth_texture(ctx, 1, 1),
             shapes: None,
         }
@@ -113,18 +119,19 @@ impl FlakeBatch {
         let sprite = sprite
             .unwrap_or(&self.blank)
             .create_view(&Default::default());
-        let mut first = 0;
-        while first < from.slots {
-            let part = (from.slots - first).min(QUEUE_JOBS);
+        let chunks = from.slots.div_ceil(pieces::CHUNK);
+        let costs = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("fx-phys-flake-costs"),
+            size: u64::from(chunks.max(1)) * 8,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let run = |pass: &mut wgpu::ComputePass<'_>, pick: StatePick, groups| {
             let picked = ctx
                 .device
                 .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("fx-phys-pick"),
-                    contents: bytemuck::bytes_of(&StatePick {
-                        first,
-                        count: part,
-                        ..from.pick
-                    }),
+                    contents: bytemuck::bytes_of(&pick),
                     usage: wgpu::BufferUsages::UNIFORM,
                 });
             let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -141,18 +148,64 @@ impl FlakeBatch {
                     bind(29, from.lit.as_entire_binding()),
                     bind(30, shapes.as_entire_binding()),
                     bind(31, wgpu::BindingResource::TextureView(&sprite)),
+                    bind(32, costs.as_entire_binding()),
                 ],
             });
+            pass.set_bind_group(0, &group, &[]);
+            let (x, y) = spread(groups);
+            pass.dispatch_workgroups(x, y, 1);
+        };
+        let whole = pieces::Piece {
+            first: 0,
+            count: from.slots,
+            bands: 1,
+            skip: 0,
+            groups: from.slots,
+        };
+        let jobs = if cfg!(target_arch = "wasm32") {
+            vec![vec![whole]]
+        } else {
+            let read = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("fx-phys-flake-costs"),
+                size: costs.size(),
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            {
+                let mut enc = ctx.encoder("fx-phys-flake-costs");
+                let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("fx-phys-flake-costs"),
+                    timestamp_writes: None,
+                });
+                pass.set_pipeline(&self.costs);
+                run(&mut pass, whole.of(from.pick), chunks);
+                drop(pass);
+                enc.copy_buffer_to_buffer(&costs, 0, &read, 0, costs.size());
+            }
+            ctx.flush();
+            let Some(costs) = crate::device::read_buffer::<[f32; 2]>(ctx, "flakes", &read) else {
+                return;
+            };
+            pieces::jobs(&costs, from.slots, pieces::budget(ctx))
+        };
+        for (at, job) in jobs.iter().enumerate() {
+            if at > 0 {
+                ctx.flush();
+                ctx.device.poll(wgpu::Maintain::Wait);
+                if crate::stop::stopping() {
+                    crate::stop::cut_short(true);
+                    return;
+                }
+            }
             let mut enc = ctx.encoder("fx-phys-flakes");
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("fx-phys-flakes"),
                 timestamp_writes: None,
             });
             pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &group, &[]);
-            let (x, y) = spread(part);
-            pass.dispatch_workgroups(x, y, 1);
-            first += part;
+            for piece in job {
+                run(&mut pass, piece.of(from.pick), piece.groups);
+            }
         }
     }
 }

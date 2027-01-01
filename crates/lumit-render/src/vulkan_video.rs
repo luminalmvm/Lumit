@@ -249,6 +249,13 @@ mod tests {
     }
 
     #[test]
+    fn interlaced_h264_past_hd_reads_as_it_does_on_the_processor(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let encode = "-frames:v 6 -c:v libx264 -preset veryfast -pix_fmt yuv420p -flags +ildct+ilme -x264-params tff=1";
+        agrees_with_the_processor("fields.mkv", "testsrc2=s=2560x1440:r=24", encode.split(' '))
+    }
+
+    #[test]
     fn prores_plays_where_the_card_refuses_its_shaders() -> Result<(), Box<dyn std::error::Error>> {
         let clear = "4 -vf format=rgba,colorchannelmixer=ar=0.5:aa=0 -pix_fmt yuva444p10le";
         for format in ["2 -pix_fmt yuv422p10le", clear] {

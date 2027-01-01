@@ -90,6 +90,24 @@ pub const AUDIO_SPECTRUM_GROUPS: &[ParamGroup] = &[
     ),
     group(
         "",
+        &["floor", "ceiling"],
+        false,
+        Some(("shape", &[SHAPE_BARS, SHAPE_LINE, SHAPE_RING])),
+    ),
+    group(
+        "",
+        &["fall"],
+        false,
+        Some(("shape", &[SHAPE_BARS, SHAPE_LINE, SHAPE_RING])),
+    ),
+    group(
+        "",
+        &["peaks", "peak_hold"],
+        false,
+        Some(("shape", &[SHAPE_BARS, SHAPE_RING])),
+    ),
+    group(
+        "",
         &["from_x", "from_y", "to_x", "to_y"],
         false,
         Some(("along", &[ALONG_LINE])),
@@ -111,7 +129,15 @@ const fn between(param: &'static str) -> EnabledWhen {
     }
 }
 
-pub const AUDIO_SPECTRUM_ENABLED_WHEN: &[EnabledWhen] = &[between("span_from"), between("span_to")];
+pub const AUDIO_SPECTRUM_ENABLED_WHEN: &[EnabledWhen] = &[
+    between("span_from"),
+    between("span_to"),
+    EnabledWhen {
+        param: "peak_hold",
+        on: "peaks",
+        cond: EnabledCond::BoolIs(true),
+    },
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
@@ -175,6 +201,26 @@ pub struct AudioSpectrum {
         unit = Raw
     )]
     pub end_frequency: f32,
+
+    #[slider(
+        min = -90.0,
+        max = 0.0,
+        default = -60.0,
+        hard_min = -120.0,
+        hard_max = 0.0,
+        unit = Raw
+    )]
+    pub floor: f32,
+
+    #[slider(
+        min = -90.0,
+        max = 0.0,
+        default = 0.0,
+        hard_min = -120.0,
+        hard_max = 0.0,
+        unit = Raw
+    )]
+    pub ceiling: f32,
 
     #[choice(label = "Span", options = ["Around the frame", "Whole sound", "From and to"], default = 0)]
     pub span: u32,
@@ -269,6 +315,30 @@ pub struct AudioSpectrum {
         unit = Frames
     )]
     pub smoothing: i32,
+
+    #[slider(
+        min = 0.0,
+        max = 2.0,
+        default = 0.0,
+        hard_min = 0.0,
+        hard_max = 5.0,
+        unit = Seconds
+    )]
+    pub fall: f32,
+
+    #[toggle(default = false)]
+    pub peaks: bool,
+
+    #[slider(
+        label = "Peak hold",
+        min = 0.0,
+        max = 2.0,
+        default = 0.4,
+        hard_min = 0.0,
+        hard_max = 5.0,
+        unit = Seconds
+    )]
+    pub peak_hold: f32,
 
     /// Never a row anybody sees: the slot beside the op this frame's reading
     /// arrives in.

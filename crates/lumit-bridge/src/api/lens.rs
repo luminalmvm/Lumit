@@ -424,7 +424,8 @@ impl LayerReference {
             .map_err(|_| BridgeError::InvalidTime)?;
         let context = lumit_core::model::comp_context(&doc, comp, at.0.to_f64());
         let mut out = Vec::new();
-        for e in lumit_core::planes::sources::worn(layer) {
+        let headers = comp.groups.iter().flat_map(|group| &group.effects);
+        for e in lumit_core::planes::sources::worn(layer).chain(headers) {
             let Some(def) = lumit_core::fx::builtins::def(&e.effect.match_name) else {
                 continue;
             };

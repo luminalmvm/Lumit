@@ -167,6 +167,36 @@ pub(in crate::api) fn driven_value(
     })
 }
 
+pub(in crate::api) fn driver_shown(
+    layer: &LayerReference,
+    time: Rational,
+) -> Result<Vec<lumit_core::fx::drivers::level::Level>, BridgeError> {
+    let owner = layer.graph_subject()?;
+    if owner.graph.nodes.is_empty() {
+        return Ok(Vec::new());
+    }
+    let comp_time = time.to_f64();
+    let doc = layer.document()?;
+    let comp = doc.comp(layer.comp_id).ok_or(BridgeError::InvalidComp)?;
+    let context = Arc::new(ExpressionContext {
+        document: doc.clone(),
+        comp: Some(layer.comp_id),
+        layer: Some(layer.layer_id),
+        comp_time,
+        current_depth: 0,
+        inputs: None,
+    });
+    let tap = lumit_render::audio_tap::DocumentAudio::new(&doc, comp, comp_time);
+    let lt = lumit_core::time::layer_time(comp_time, owner.start_offset.0);
+    Ok(lumit_core::fx::drivers::level::levels(
+        &owner.graph,
+        &owner.effects,
+        lt,
+        context,
+        Some(&tap),
+    ))
+}
+
 #[frb(ignore)]
 pub(super) fn sample_scalar_with_context(
     scalar: BridgeScalar,

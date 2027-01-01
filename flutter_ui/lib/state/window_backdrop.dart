@@ -10,8 +10,13 @@
 // transparency switched off, or has no way to blur, and the room stays solid
 // then. Settings ▸ Reduce transparency asks for none at all.
 
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/services.dart';
+import 'package:lumit_flutter/state/platform.dart'
+    if (dart.library.js_interop) 'package:lumit_flutter/state/platform_web.dart';
 
 const MethodChannel _channel = MethodChannel('lumit/window');
 
@@ -34,6 +39,15 @@ abstract final class WindowBackdrop {
   static Color tint = const Color(0x00000000);
 
   static VoidCallback? onChange;
+
+  static Color? _ground;
+
+  static void ground(Color colour) {
+    if (kIsWeb || !Platform.isWindows || colour == _ground) return;
+    _ground = colour;
+    unawaited(_channel.invokeMethod<void>('ground',
+        {'colour': colour.toARGB32()}).catchError((Object _) {}));
+  }
 
   /// Ask for [kind], made dark or light to match the colour scheme. Only a
   /// change is sent.

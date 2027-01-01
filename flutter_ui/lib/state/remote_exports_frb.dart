@@ -18,6 +18,8 @@ import 'package:lumit_flutter/panels/timeline_extras_frb.dart'
     show workAreaFrames;
 import 'package:lumit_flutter/shell/export_dialog_frb.dart'
     show exportDefaultPath;
+import 'package:lumit_flutter/shell/export_queue_rows.dart'
+    show exportErrorWords;
 import 'package:lumit_flutter/shell/pro_window.dart' show writtenDay;
 import 'package:lumit_flutter/shell/project_history_window.dart'
     show backupTime;
@@ -53,13 +55,13 @@ String remoteWhy(String error) => switch (error) {
       'too_old' => l10n.remoteWhyTooOld,
       'no_space' => l10n.remoteWhyNoSpace,
       'lost' => l10n.remoteWhyLost,
-      'not_found' => l10n.remoteWhyGone,
+      'not_found' => l10n.extensionBrokenHint,
       'turned_off' => l10n.remoteNotTaking,
       'cancelled' => l10n.remoteCancelled,
       // Any other code says only that it failed: `failed`, or the room's
       // own, such as `bad_request`.
-      _ when _code.hasMatch(error) => l10n.remoteWhyFailed,
-      _ => error,
+      _ when _code.hasMatch(error) => l10n.signInErrorGeneric,
+      _ => exportErrorWords(error),
     };
 
 final RegExp _code = RegExp(r'^[a-z_]+$');
@@ -102,8 +104,8 @@ Future<void> remoteBringHere(LumitState app, String job, String file) async {
   if (path == null) return;
   try {
     remoteFetch(job: job, path: path);
-  } catch (_) {
-    app.postNotice(l10n.remoteFetchFailed(file), error: true);
+  } catch (error) {
+    app.postNotice(l10n.remoteFetchFailed(file), error: true, cause: error);
   }
 }
 
@@ -577,7 +579,7 @@ class RemoteExports extends ChangeNotifier {
     final (title, body) = switch (news.kind) {
       BridgeExportNewsKind.exported => (l10n.notifyExported(news.file), folder),
       BridgeExportNewsKind.failed => (
-          l10n.notifyFailed(news.compName),
+          l10n.exportFailed(news.compName),
           remoteWhy(news.error)
         ),
       BridgeExportNewsKind.landed => (

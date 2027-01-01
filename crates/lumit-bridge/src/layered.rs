@@ -415,6 +415,9 @@ impl Layered {
     /// `None` unless `path` is a layered file of a kind that is read, holding
     /// two or more layers with a picture, two or more artboards, or pieces.
     pub(crate) fn open(path: &Path, how: BridgeAiImport) -> Option<Self> {
+        if !lumit_core::connections::permits(path) {
+            return None;
+        }
         if lumit_media::psd::is_psd(path) {
             let psd = lumit_media::psd::open(path).ok()?;
             let pictures = psd.layers.iter().filter(|l| l.has_pixels()).count();
@@ -470,7 +473,9 @@ pub(crate) fn remember_ids(doc: &mut Document) {
         let ProjectItem::Footage(f) = item else {
             continue;
         };
-        let path = Path::new(&f.media.absolute_path);
+        let Some(path) = f.media.resolved().map(Path::new) else {
+            continue;
+        };
         let Some(layer) = f.source_layer.as_mut().filter(|l| l.id.is_none()) else {
             continue;
         };

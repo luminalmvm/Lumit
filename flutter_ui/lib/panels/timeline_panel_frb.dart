@@ -3104,9 +3104,9 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     _captions.reread(layer);
     try {
       layer.removeCues(cues: picked.cues.toList());
-    } catch (_) {
+    } catch (error) {
       Provider.of<LumitState>(context, listen: false)
-          .postNotice(l10n.captionsEditFailed, error: true);
+          .postNotice(l10n.editFailed, error: true, cause: error);
       return true;
     }
     picked.choose(layer.internallayerId, const {});

@@ -180,8 +180,9 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
     if (path == null) return;
     try {
       await File(still.pngPath).copy(path);
-    } catch (_) {
-      app.postNotice(l10n.galleryExportFailed, error: true);
+    } catch (error) {
+      app.postNotice(l10n.exportFailed(path),
+          error: true, cause: error, path: path);
       return;
     }
     app.postNotice(l10n.galleryStillExported, done: true);
@@ -199,8 +200,9 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
           path: path,
           size: 33,
           space: BridgeLutSpace.video);
-    } catch (_) {
-      app.postNotice(l10n.gradeLutFailed, error: true);
+    } catch (error) {
+      app.postNotice(l10n.exportFailed(path),
+          error: true, cause: error, path: path);
       return;
     }
     app.postNotice(l10n.gradeLutExported, done: true);

@@ -231,6 +231,10 @@ fn place(path: &str) -> Option<[String; 2]> {
 /// beside the model's own folder.
 pub(crate) fn find(dir: &Path, named: &str) -> Option<PathBuf> {
     let as_named = Path::new(named);
+    let allowed = |path: &Path| crate::ACCESS.get().is_none_or(|(permits, _)| permits(path));
+    if !allowed(dir) {
+        return None;
+    }
     let direct = if as_named.is_absolute() {
         as_named.to_path_buf()
     } else {
@@ -241,7 +245,10 @@ pub(crate) fn find(dir: &Path, named: &str) -> Option<PathBuf> {
         .all(|part| matches!(part, Component::Normal(_) | Component::CurDir));
     let sent = dir.iter().any(|part| part == SENT);
     let model = dir.to_string_lossy();
-    let follow = near(&model, named) && near(&model, &direct.to_string_lossy());
+    let follow = near(&model, named)
+        && near(&model, &direct.to_string_lossy())
+        && allowed(as_named)
+        && allowed(&direct);
     if follow && (inside || !sent) && direct.is_file() {
         return Some(direct);
     }

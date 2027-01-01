@@ -46,6 +46,8 @@ use lumit_media::audio::SoundSource;
 use uuid::Uuid;
 
 mod held;
+mod racked;
+pub mod ranges;
 mod stretch;
 
 /// The rate the tap decodes at, in hertz.
@@ -111,6 +113,7 @@ pub struct DocumentAudio<'a> {
     /// The comp's audio jobs — what the mixer sums — built at most once per
     /// frame, and only when something actually asks for the mix.
     jobs: std::sync::OnceLock<Arc<Vec<crate::mix::jobs::AudioJob>>>,
+    strips: Mutex<Vec<ranges::Strip>>,
 }
 
 impl<'a> DocumentAudio<'a> {
@@ -127,6 +130,7 @@ impl<'a> DocumentAudio<'a> {
             t_comp,
             pre_duck: false,
             jobs: std::sync::OnceLock::new(),
+            strips: Mutex::default(),
         }
     }
 
@@ -172,7 +176,7 @@ impl<'a> DocumentAudio<'a> {
 
     fn analysed(&self, layer: Option<Uuid>, clip: Option<Uuid>) -> Option<Arc<BandAnalysis>> {
         let key = (
-            fingerprint(self.doc, self.comp, self.jobs()),
+            fingerprint(self.doc, self.comp, self.jobs(), true),
             self.pre_duck,
             layer,
             clip,
@@ -370,6 +374,13 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
         Some(rate)
     }
 
+    fn band_track(
+        &self,
+        want: &lumit_core::fx::drivers::frequency_band::track::BandWant<'_>,
+    ) -> Option<lumit_core::fx::drivers::frequency_band::track::BandTrack> {
+        self.ranged(want)
+    }
+
     fn stretch(
         &self,
         want: lumit_core::fx::effects::audio_spectrum::sound::Stretch,
@@ -438,16 +449,34 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
 
 #[must_use]
 pub fn mix_fingerprint(doc: &Arc<Document>, comp: &Composition) -> u64 {
-    held::fingerprint(doc, comp, || {
+    held::fingerprint(doc, comp, None, || {
         let (jobs, files) = crate::headless::AudioJobsBuilder::folded_with_files(doc, comp);
-        (fingerprint(doc, comp, &jobs), files)
+        (fingerprint(doc, comp, &jobs, true), files)
     })
 }
 
-fn fingerprint(doc: &Arc<Document>, comp: &Composition, jobs: &[AudioJob]) -> u64 {
+#[must_use]
+pub fn heard_fingerprint(doc: &Arc<Document>, comp: &Composition, layer: Option<Uuid>) -> u64 {
+    held::fingerprint(doc, comp, Some(layer), || {
+        let (jobs, files) = crate::headless::AudioJobsBuilder::heard(doc, comp, layer);
+        (racked::fingerprint(doc, comp, layer, &jobs), files)
+    })
+}
+
+fn feed_ears(h: &mut blake3::Hasher, driven: &crate::mix::jobs::DrivenVolume, alone: bool) {
+    let Some(comp) = driven.doc.comp(driven.comp) else {
+        return;
+    };
+    let tap = DocumentAudio::pre_duck(&driven.doc, comp, 0.0);
+    racked::feed_ears(h, &tap, &driven.graph, alone);
+}
+
+fn fingerprint(doc: &Arc<Document>, comp: &Composition, jobs: &[AudioJob], master: bool) -> u64 {
     let mut h = blake3::Hasher::new();
-    h.update(&comp.master_volume_db.to_bits().to_le_bytes());
-    if let Some(keys) = &comp.master_keys {
+    if master {
+        h.update(&comp.master_volume_db.to_bits().to_le_bytes());
+    }
+    if let Some(keys) = comp.master_keys.as_ref().filter(|_| master) {
         h.update(format!("{keys:?}").as_bytes());
     }
     let mut sources = DefaultHasher::new();
@@ -487,6 +516,10 @@ fn fingerprint(doc: &Arc<Document>, comp: &Composition, jobs: &[AudioJob]) -> u6
         }
         for wired in job.carriers.iter().filter_map(|c| c.driven.as_ref()) {
             h.update(format!("{:?}", wired.graph).as_bytes());
+        }
+        let carried = job.carriers.iter().filter_map(|c| c.driven.as_ref());
+        for driven in job.driven.iter().chain(carried) {
+            feed_ears(&mut h, driven, !master);
         }
         let buses = job.carriers.iter().filter_map(|c| c.retime.as_ref());
         for bus in buses.clone() {
@@ -541,7 +574,7 @@ mod tests {
         (Arc::new(doc), comp, layer)
     }
 
-    fn doc_with_audio_layers(path: &Path, rows: usize) -> (Document, Uuid, Vec<Uuid>) {
+    pub(super) fn doc_with_audio_layers(path: &Path, rows: usize) -> (Document, Uuid, Vec<Uuid>) {
         use lumit_core::model::{FootageItem, Layer, LinearColour, MediaRef, Switches};
         use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
 
@@ -630,7 +663,7 @@ mod tests {
         (doc, comp_id, layer_ids)
     }
 
-    fn tone(dir: &Path) -> Option<PathBuf> {
+    pub(super) fn tone(dir: &Path) -> Option<PathBuf> {
         let path = lumit_media::index::tests_support::tone(dir);
         if path.is_none() {
             eprintln!("no ffmpeg CLI: the tone row is skipped");

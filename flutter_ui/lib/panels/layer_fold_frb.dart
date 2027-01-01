@@ -1,3 +1,4 @@
+import '../state/camera_rows.dart' show CameraValues;
 import '../state/group_clock.dart';
 import 'animation_lanes.dart';
 // What a layer shows when it is twirled open in the Timeline: the section
@@ -28,7 +29,8 @@ import 'package:flutter/services.dart';
 import 'package:lumit_flutter/l10n/engine_labels.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/state/copies.dart' show clipHasAuthoredLayer, clipNeedsCoverage, copyRowsWithoutLane, shownClipName;
-import '../state/effect_target.dart' show EffectTarget, StackGraphReference;
+import '../state/effect_target.dart'
+    show EffectTarget, ReactionParts, StackGraphReference;
 import 'package:lumit_flutter/state/layer_bounds.dart' show isGeometryOptions, meshKindOf;
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -78,7 +80,7 @@ List<BridgeScalar> animationAxes(LayerFoldRow row) => switch(row) {
   FoldTransformRow(:final group,:final transform)=>[
     for(final a in group.axes)read(transform,a.prop)
   ],
-  FoldEffectParamRow(driven: _?)=> const [],
+  FoldEffectParamRow(held: _?)=> const [],
   FoldEffectParamRow(:final info,:final param,value:BridgeEffectValue_Float(:final field0))=>[
     field0,
     for (final pair in cachedListPairs(info.name))
@@ -120,6 +122,28 @@ Iterable<FoldAnimationRow> animationChildren(
     yield child;
     if (expanded) yield child.weightRow;
   }
+}
+
+FoldEffectParamRow? effectRowOf(LayerFoldRow row) => switch (row) {
+      FoldAnimationRow(:final parent) ||
+      FoldExpressionRow(:final parent) =>
+        effectRowOf(parent),
+      FoldEffectParamRow() => row,
+      _ => null,
+    };
+
+FoldEffectParamRow? switchedOffRow(LayerFoldRow row, CameraValues camera) =>
+    switch (effectRowOf(row)) {
+      final own? when switchedOffRows(own.info, camera).off.contains(own.param.id) =>
+        own,
+      _ => null,
+    };
+
+String? switchedOffWhy(FoldEffectParamRow row, CameraValues camera) {
+  final (:values, off: _, :why) = switchedOffRows(row.info, camera);
+  return waitsForSimulate(row.info.name, row.param.id, values)
+      ? l10n.fxNeedsSimulate
+      : why[row.param.id];
 }
 
 List<LayerFoldRow> withAnimationRows(
@@ -241,6 +265,8 @@ final class FoldEffectParamRow extends LayerFoldRow {
   /// Read once per document revision by the panel and carried here, like every
   /// other answer on a fold row.
   final DrivenParam? driven;
+
+  DrivenParam? get held => driven?.adds ?? false ? null : driven;
 
   /// This row's instance is a **layer style** rather than a stack entry
   /// (docs/impl/layer-styles.md §5).
@@ -3516,8 +3542,9 @@ List<LayerFoldRow> clipFoldRows({
     rows.addAll(pictureToolRows(cid, open, content.masks, content.paint, content.puppet,
         clip: clip.id, depth: 2));
   }
+  final parts = clip.reactions.parts;
   for (final effect in clip.effects) {
-    if (effect.id != clip.transformEffect && (!effect.transformCrop || nativeArtwork)) appendEffect(effect, 2);
+    if (effect.id != clip.transformEffect && !parts.contains(effect.id) && (!effect.transformCrop || nativeArtwork)) appendEffect(effect, 2);
   }
   return withAnimationRows(rows, cid, open);
 }
@@ -4266,7 +4293,9 @@ List<LayerFoldRow> layerFoldRows({
   if (artworkContents) return withAnimationRows(rows, id, open);
 
   final holdsClips = entry.cutInfo != null || info.ownsClipLane;
-  final applied = info.effects.where((fx) => !fx.transformCrop);
+  final parts = info.reactions.parts;
+  final applied = info.effects
+      .where((fx) => !fx.transformCrop && !parts.contains(fx.id));
   if (applied.isNotEmpty || !inlineEffects && !audioOnly && holdsClips) {
     final effectDepth = inlineEffects ? 1 : 2;
     List<LayerFoldRow> paramRows(
@@ -4365,7 +4394,7 @@ List<LayerFoldRow> layerFoldRows({
   // are some, so a Stagger's keyed Maximum has diamonds to see and drag.
   // Off the entry, read with the rest of the layer: a redraw that changes
   // nothing (a column seam dragged) asks the engine nothing.
-  final drivers = info.drivers;
+  final drivers = info.drivers.where((d) => !parts.contains(d.id));
   if (drivers.isNotEmpty) {
     final driversOpen = open.contains(driversPath(id));
     rows.add(FoldGroupRow(

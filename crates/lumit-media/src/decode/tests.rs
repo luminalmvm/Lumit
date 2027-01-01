@@ -454,6 +454,45 @@ fn playing_forward_with_dropped_frames_never_seeks() {
     );
 }
 
+#[cfg(windows)]
+#[test]
+fn windows_own_decoder_jumps_right_to_an_open_keyframe() {
+    let Some(bin) = crate::index::tests_support::ffmpeg_bin() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("open.mkv");
+    let made = std::process::Command::new(bin)
+        .args([
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=640x360:r=24",
+        ])
+        .args(["-frames:v", "18", "-pix_fmt", "yuv420p", "-c:v", "libx264"])
+        .args(["-preset", "veryfast", "-bf", "3", "-g", "8"])
+        .args(["-x264-params", "open-gop=1"])
+        .arg(&path)
+        .status()
+        .unwrap();
+    if !made.success() {
+        return;
+    }
+    let index = build_frame_index(&path).unwrap();
+    let count = index.frame_count();
+    let open = |mode| VideoDecoder::open_reader(&path, index.clone(), mode, None, None, false);
+    let (mut right, _) = open(Decoder::Software).unwrap();
+    let (mut card, _) = open(Decoder::Direct3d11).unwrap();
+    for n in (0..count).chain([17, 3, 9, 0, 14, 13, 5]) {
+        let want = right.frame_rgba(n, None).unwrap().rgba;
+        let got = card.frame_rgba(n, None).unwrap().rgba;
+        let near = got.iter().zip(&want).all(|(a, b)| a.abs_diff(*b) <= 1);
+        assert!(got.len() == want.len() && near, "frame {n}");
+    }
+}
+
 #[test]
 fn hevc_seek_preroll_preserves_reordered_pictures() {
     let Some(bin) = crate::index::tests_support::ffmpeg_bin() else {

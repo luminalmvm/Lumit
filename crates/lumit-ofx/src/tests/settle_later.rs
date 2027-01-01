@@ -90,7 +90,7 @@ fn a_plugin_that_hangs_on_an_edit_answers_it_later() {
     let (release, hold) = std::sync::mpsc::channel();
     let host = std::sync::Arc::new(Hanging(parking_lot::Mutex::new(hold)));
     let def = OfxEffectDef::new(&descriptor, schema, host);
-    let inst = lumit_core::model::EffectInstance {
+    let mut inst = lumit_core::model::EffectInstance {
         id: uuid::Uuid::now_v7(),
         effect: lumit_core::model::EffectKey {
             namespace: lumit_core::model::EffectNamespace::Ofx,
@@ -117,7 +117,20 @@ fn a_plugin_that_hangs_on_an_edit_answers_it_later() {
         asked.elapsed()
     );
 
-    release.send(()).expect("the plugin lets go");
+    let asked = Instant::now();
+    for _ in 0..30 {
+        inst.id = uuid::Uuid::now_v7();
+        assert!(in_background(land, || def.settle(None, &inst)).is_none());
+    }
+    assert!(
+        asked.elapsed() < Duration::from_secs(2),
+        "thirty more layers were held for {:?}",
+        asked.elapsed()
+    );
+
+    for _ in 0..31 {
+        release.send(()).expect("the plugin lets go");
+    }
     let until = Instant::now() + Duration::from_secs(30);
     let rows = loop {
         let landed = LANDED.lock().iter().find(|(id, _)| *id == inst.id).cloned();

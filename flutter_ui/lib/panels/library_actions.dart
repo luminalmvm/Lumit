@@ -13,8 +13,8 @@ Future<void> _assetJob(LumitState app, Future<int> Function(MediaLibrary) task,
       final added = await task(lib);
       if (!lib.cancelled && added > 0) app.postNotice(l10n.assetsSaved);
     });
-  } catch (_) {
-    app.postNotice(problem?.call() ?? l10n.assetsProblem, error: true);
+  } catch (error) {
+    app.postNotice(problem?.call() ?? l10n.assetsProblem, error: true, cause: error);
   }
 }
 
@@ -216,8 +216,8 @@ Future<void> _moveLibrary(
     LumitState app, Set<String> ids, String parent) async {
   try {
     await MediaLibrary.current.move(ids, parent);
-  } catch (_) {
-    app.postNotice(l10n.assetsProblem, error: true);
+  } catch (error) {
+    app.postNotice(l10n.assetsProblem, error: true, cause: error);
   }
 }
 
@@ -334,8 +334,8 @@ extension _AssetActions on _LibraryContentsState {
     final app = context.read<LumitState>();
     try {
       await task();
-    } catch (_) {
-      app.postNotice(l10n.assetsProblem, error: true);
+    } catch (error) {
+      app.postNotice(l10n.assetsProblem, error: true, cause: error);
     }
   }
 
@@ -392,7 +392,9 @@ extension _AssetActions on _LibraryContentsState {
         : [item];
     final files = media.map(lib.resolve).toList();
     try {
-      if (!await File(path).exists()) throw FileSystemException();
+      if (!mayOpen(path: path) || !await File(path).exists()) {
+        throw FileSystemException();
+      }
       if (!mounted || app.project != project || ui.selectedComp != comp) return;
       if (item.package) {
         if (place) {
@@ -424,8 +426,8 @@ extension _AssetActions on _LibraryContentsState {
       if (lib.entries.containsKey(item.id)) {
         await lib.used(media.map((e) => e.id));
       }
-    } catch (_) {
-      app.postNotice(l10n.assetsProblem, error: true);
+    } catch (error) {
+      app.postNotice(l10n.assetsProblem, error: true, cause: error);
     }
   }
 
@@ -450,7 +452,9 @@ extension _AssetActions on _LibraryContentsState {
     }
     if (!mounted || app.project != project) return;
     await _change(() async {
-      if (!await File(path).exists()) throw FileSystemException();
+      if (!mayOpen(path: path) || !await File(path).exists()) {
+        throw FileSystemException();
+      }
       if (!mounted || app.project != project) return;
       await app.relink(target.field0, path);
       if (app.project != project) return;

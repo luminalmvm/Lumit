@@ -3,6 +3,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/graph_panel.dart' show portInk;
+import 'package:lumit_flutter/src/rust/api/graph.dart' show BridgePortType;
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/theme/theme_tokens.dart';
 
@@ -90,6 +92,24 @@ void main() {
             reason: '${scheme.name} would say "keyed" and "in hand" alike');
       }
       expect(LumitTheme.dark().animated, const Color(0xffd8a24a));
+    });
+
+    test('a row on a wire says so in words that read', () {
+      for (final scheme in LumitColorScheme.values) {
+        final t = scheme.build();
+        for (final ink in [
+          t.warning,
+          for (final type in BridgePortType.values) portInk(t, type),
+        ]) {
+          expect(contrast(t.readable(ink), t.surface1),
+              greaterThanOrEqualTo(4.5),
+              reason: scheme.name);
+        }
+        final number = portInk(t, BridgePortType.number);
+        expect(t.readable(number) == number,
+            scheme != LumitColorScheme.catppuccinLatte,
+            reason: scheme.name);
+      }
     });
 
     test('a switched-off value still reads, and reads quieter than a live one',

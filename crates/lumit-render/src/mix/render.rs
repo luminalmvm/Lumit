@@ -248,6 +248,14 @@ impl MixRange {
         self.sent
     }
 
+    pub(crate) fn through(&mut self, frames: usize) -> Vec<f32> {
+        let mut out = Vec::new();
+        while let Ok(Some(step)) = self.read(frames, &AtomicBool::new(false)) {
+            out.extend_from_slice(step);
+        }
+        out
+    }
+
     pub(crate) fn read(
         &mut self,
         through: usize,

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/connections.dart' show mayOpen;
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:provider/provider.dart';
@@ -36,7 +37,8 @@ Future<void> insertCutGraphic(LumitState app, LumitUiState ui,
   final title = artwork is BridgeArtwork_Title;
   final path = ui.workspace.titleTemplate;
   CompositionReference? template;
-  if (title && !startTyping && path.isNotEmpty && File(path).existsSync()) {
+  if (title && !startTyping && path.isNotEmpty &&
+      mayOpen(path: path) && File(path).existsSync()) {
     template = await bringTemplate(app, path);
     if (template == null || ui.selectedComp != comp) return;
   }
@@ -78,7 +80,7 @@ Future<void> insertCutGraphic(LumitState app, LumitUiState ui,
       return;
     }
     app.postNotice(title ? l10n.couldNotAddTextLayer : l10n.couldNotAddShapeLayer,
-        error: true);
+        error: true, cause: error);
   }
 }
 
@@ -111,8 +113,8 @@ Future<void> insertSolid(BuildContext context, CompositionReference comp, int fr
     app.notifyDocumentChanged();
     ui.model.refresh();
     ui.selectTimelineClip(made.layer, made.clip);
-  } catch (_) {
-    app.postNotice(l10n.couldNotInsertSolidClip, error: true);
+  } catch (error) {
+    app.postNotice(l10n.couldNotInsertSolidClip, error: true, cause: error);
   }
 }
 
@@ -126,8 +128,8 @@ void insertAdjustmentClip(LumitState app, LumitUiState ui,
     app.notifyDocumentChanged();
     ui.model.refresh();
     ui.selectTimelineClip(made.layer, made.clip);
-  } catch (_) {
-    app.postNotice(l10n.couldNotInsertAdjustmentClip, error: true);
+  } catch (error) {
+    app.postNotice(l10n.couldNotInsertAdjustmentClip, error: true, cause: error);
   }
 }
 

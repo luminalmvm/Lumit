@@ -347,6 +347,8 @@ pub struct BridgeLayerGraph {
     /// path, because the stack *is* the path (§1.1).
     pub nodes: Vec<BridgeGraphNode>,
     pub wiring: BridgeGraphWiring,
+    #[frb(default = "const []")]
+    pub reactions: Vec<crate::api::layer::reactions::BridgeReacting>,
 }
 
 /// Build one layer's whole graph — the body of `LayerReference::get_graph`.
@@ -402,6 +404,7 @@ pub(crate) fn read_layer_graph(layer: &Layer) -> BridgeLayerGraph {
                     }
                 })
                 .collect(),
+            lumit_core::model::LayerKind::Shape { .. } => shape_ports(layer),
             _ => Vec::new(),
         },
         outputs: vec![
@@ -577,6 +580,7 @@ pub(crate) fn read_layer_graph(layer: &Layer) -> BridgeLayerGraph {
     }
 
     BridgeLayerGraph {
+        reactions: crate::api::layer::reactions::reacting(layer),
         nodes,
         wiring: BridgeGraphWiring::of(g),
     }
@@ -723,4 +727,32 @@ pub(crate) fn wiring_into(
         looks: Default::default(),
         out_unwired: wiring.out_unwired,
     }
+}
+
+fn shape_ports(layer: &Layer) -> Vec<BridgePort> {
+    use lumit_core::fx::schema::PortType;
+    use lumit_core::reactions::shapes;
+    let mut ports = Vec::new();
+    for edge in &layer.graph.edges {
+        let InputRef::Param {
+            node: NodeRef::Source,
+            port,
+        } = &edge.to
+        else {
+            continue;
+        };
+        let Some(ty) = shapes::port_type(port) else {
+            continue;
+        };
+        ports.push(BridgePort {
+            id: port.clone(),
+            label: shapes::name_of(layer, port).unwrap_or_default().to_owned(),
+            port_type: match ty {
+                PortType::Colour => BridgePortType::Colour,
+                _ => BridgePortType::Number,
+            },
+            wired: true,
+        });
+    }
+    ports
 }

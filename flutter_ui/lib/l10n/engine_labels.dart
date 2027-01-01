@@ -297,6 +297,9 @@ Map<String, String> get _built => {
       "Cancel": l10n.fxCancel,
       "Card wipe": l10n.fxCardWipe,
       "Ceiling": l10n.fxCeiling,
+      "Fall": l10n.fxFall,
+      "Peak hold": l10n.fxPeakHold,
+      "Peaks": l10n.fxPeaks,
       "Centre bias": l10n.fxCentreBias,
       "Centre X": l10n.fxCentreX,
       "Centre Y": l10n.fxCentreY,
@@ -1517,6 +1520,9 @@ Map<String, String> get _built => {
       "True peak": l10n.fxTruePeak,
       "Up": l10n.fxUp,
       "Units": l10n.fxUnits,
+      "Pitch shift": l10n.fxPitchShift,
+      "Semitones": l10n.fxSemitones,
+      "Cents": l10n.fxCents,
       "Vibrato": l10n.fxVibrato,
       "Voice": l10n.fxVoice,
       "Voice isolation": l10n.fxVoiceIsolation,
@@ -1728,6 +1734,16 @@ Map<String, String> get _built => {
       "Space": l10n.fxSpace,
       "Comp": l10n.fxComp,
       "Beat trigger": l10n.fxBeatTrigger,
+      "Frequency band": l10n.fxFrequencyBand,
+      "Colour steps": l10n.fxColourSteps,
+      "Hit shape": l10n.fxHitShape,
+      "Colour 7": l10n.fxColour7,
+      "Colour 8": l10n.fxColour8,
+      "Colour 9": l10n.fxColour9,
+      "Colour 10": l10n.fxColour10,
+      "Colour 11": l10n.fxColour11,
+      "Colour 12": l10n.fxColour12,
+      "Total": l10n.fxTotal,
       "Events": l10n.fxEvents,
       "Beat markers": l10n.fxBeatMarkers,
       "Detected beats": l10n.fxDetectedBeats,
@@ -4515,7 +4531,7 @@ String? effectBadge(String key, [String? detail]) {
     // the addon (docs/impl/addons.md §6.1). The detail slot beneath names
     // which one to install, untranslated, because it is an addon id.
     case 'addon_missing':
-      return l10n.badgeAddonMissing;
+      return l10n.importAddonMissing;
     // An LFX effect no installed extension carries. The detail is the
     // extension's id, said in the sentence.
     case 'lfx_missing':

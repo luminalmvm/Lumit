@@ -388,7 +388,7 @@ fn clip_json(
                 issues.insert((Issue::Feature, label.to_owned()));
             }
             let path = Path::new(&item.media.absolute_path);
-            if !path.is_file() {
+            if !lumit_media::is_file(path) {
                 issues.insert((Issue::Media, label.to_owned()));
             }
             json!({"OTIO_SCHEMA": "ExternalReference.1", "metadata": {}, "name": item.name,

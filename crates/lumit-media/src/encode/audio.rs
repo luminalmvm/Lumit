@@ -24,10 +24,17 @@ pub(super) fn open_audio(
     let channels = i32::from(a.channels.clamp(1, 2));
     ctx.set_ch_layout(AVChannelLayout::from_nb_channels(channels).into_inner());
     ctx.set_sample_fmt(a.codec.sample_fmt());
-    if matches!(a.codec, AudioCodec::Aac | AudioCodec::Opus) {
+    if a.codec.has_bit_rate() {
         ctx.set_bit_rate(a.codec.within_reach(a.bit_rate, channels));
     }
     ctx.set_time_base(AVRational { num: 1, den: rate });
+    if a.codec == AudioCodec::FlacS24 {
+        // SAFETY: a plain field of a context that is ours and not yet open.
+        #[allow(unsafe_code)]
+        unsafe {
+            (*ctx.as_mut_ptr()).bits_per_raw_sample = 24;
+        }
+    }
     if global_header {
         ctx.set_flags(ctx.flags | ffi::AV_CODEC_FLAG_GLOBAL_HEADER as i32);
     }
@@ -108,7 +115,7 @@ fn encode_audio_frame(
         .alloc_buffer()
         .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
     match track.codec {
-        AudioCodec::Aac => {
+        AudioCodec::Aac | AudioCodec::Mp3 => {
             for ch in 0..chans {
                 let plane = plane_f32_mut(frame.data[ch], n)?;
                 for (dst, src) in plane
@@ -119,13 +126,13 @@ fn encode_audio_frame(
                 }
             }
         }
-        AudioCodec::PcmS16 => {
+        AudioCodec::PcmS16 | AudioCodec::FlacS16 => {
             let out = plane_i16_mut(frame.data[0], n * chans)?;
             for (dst, src) in out.iter_mut().zip(interleaved.iter()) {
                 *dst = f32_to_i16(*src);
             }
         }
-        AudioCodec::PcmS24 => {
+        AudioCodec::PcmS24 | AudioCodec::FlacS24 => {
             let out = plane_i32_mut(frame.data[0], n * chans)?;
             for (dst, src) in out.iter_mut().zip(interleaved.iter()) {
                 *dst = f32_to_i32(*src);
