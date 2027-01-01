@@ -101,6 +101,13 @@ pixels.
 | **Colour mixing** | How the gradient mixes between the two colours: Project, OKLab, OKLCh or RGB, as on the [Gradient](/effects/generate/gradient/) effect. | Project |
 | **Opacity** | How much of the overlay is taken. | 100% |
 
+<Shot file="layer-styles-gradient.webp" caption="One Gradient overlay on a small word and on a large one. Both run from Colour A to Colour B." />
+
+The gradient is fitted to what is left of the layer after its masks and effects, and again on
+every frame, so it follows a layer whose shape changes. A glow or a blur among the effects
+widens the layer, and the gradient with it. Nothing outside the layer counts, however large
+its frame is.
+
 ## Colour overlay
 
 | Control | Does | Starts at |
@@ -118,6 +125,12 @@ pixels.
 | **Distance** | How far each copy is moved. At 0 there are no folds. | 11 |
 | **Softness** | How far the copies are blurred. | 14 |
 | **Invert** | Colours where the copies match instead of where they differ. | Off |
+
+<Shot file="layer-styles-satin.webp" caption="A word without Satin, and with a Distance of 16, a Softness of 12 and an Opacity of 70%." />
+
+The folds follow the layer's own outline, so letters and rounded shapes show them best. A
+small Distance keeps them along the edges. A larger one brings them across from other parts of
+the shape.
 
 ## Inner glow
 
@@ -167,6 +180,15 @@ of a layer that fills its picture, such as a solid, a photo or a full-frame Prec
 | **Altitude** | How high the light is. At 90° it is straight above. | 30 |
 | **Highlight colour**, **Highlight opacity** | The slopes that face the light. | White, 75% |
 | **Shadow colour**, **Shadow opacity** | The slopes that face away from it. | Black, 75% |
+
+<Shot file="layer-styles-bevel.webp" caption="Inner bevel, Smooth and Chisel hard, above Emboss and Pillow emboss, each with a Size of 12." />
+
+The bevel is light and shade on a flat layer. Turning the layer in 3D does not show a side.
+For a Text or Shape layer with real depth, use
+[Geometry options](/use/text/#give-it-depth).
+
+**Emboss**, **Pillow emboss** and **Stroke emboss** put half of Size on each side of the edge.
+On a layer that fills its picture, such as a solid or a photo, the edge is the picture's own.
 
 ## Related
 

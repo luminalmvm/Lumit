@@ -260,10 +260,16 @@ as the file names it, in the Timeline and in **Effect controls**: **Base colour*
 **Normal strength**, **Textures**, **Pixelated**, **Transmission**, **IOR**, **Coat** and **Coat
 roughness**. They start at the file's own values, keyframe like any other row, and are kept
 on the layer, never in the file. **Textures** off leaves out the file's base colour and
-metal-rough pictures. **Pixelated** shows the material's pictures with hard-edged pixels, for
-pixel art. **Base colour layer**, **Emission layer**, **Opacity layer** and
+metal-rough pictures. **Base colour layer**, **Emission layer**, **Opacity layer** and
 **Normal layer** each take a layer of the comp as the picture on the model's own uvs. A
 Normal layer is read as a normal map saved to a PNG would be.
+
+**Pixelated** draws the material's pictures with hard-edged pixels in place of smooth ones,
+for pixel art and game models. It starts on where a glTF file asks for it, and off elsewhere.
+It covers every picture on the material, the layers set on its rows included, and keeps its
+hard edges in **Edit texture**. Other materials on the model are left as they are.
+
+<Shot file="importing-model-pixelated.webp" caption="A crate with a 16-pixel picture, Pixelated off and on." />
 
 **Edit** beside Base colour layer, or **Edit texture** on a material's menu, opens its
 picture as a composition to work in. The first time, it makes that composition with the
