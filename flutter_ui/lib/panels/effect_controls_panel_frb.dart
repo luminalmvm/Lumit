@@ -3963,7 +3963,7 @@ class _EffectSection extends StatelessWidget {
     // checkbox greys its dependent row on the spot rather than after the commit
     // round-trips.
     final shown = {
-      for (final p in params)
+      for (final p in _rows)
         if ((stagedValue(id, p.id) ?? values[p.id]) case final v?) p.id: v,
     };
     final disabled = {

@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/effect_param_row_frb.dart';
 import 'package:lumit_flutter/panels/layer_fold_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
@@ -167,4 +168,23 @@ void main() {
       expect(stops(), isNotEmpty);
     });
   }
+
+  testWidgets('searching Effect controls keeps a ruled-out row switched off',
+      (tester) async {
+    final p = _scene();
+    final off = _onLayer(p);
+    p.uiState.setSelection([p.layer]);
+    await _mount(tester, p, const [], panel: const EffectControlsPanelFrb());
+    final row = find.byKey(ValueKey<String>('fx-row-${off.id}-${off.param}'));
+    expect(tester.widget<EffectParamRowFrb>(row).enabled, isFalse);
+    await tester.tap(find.byKey(const ValueKey('fx-filter-mark')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.descendant(
+            of: find.byKey(const ValueKey('fx-filter')),
+            matching: find.byType(EditableText)),
+        'edge');
+    await tester.pumpAndSettle();
+    expect(tester.widget<EffectParamRowFrb>(row).enabled, isFalse);
+  });
 }
