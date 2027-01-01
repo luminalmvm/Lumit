@@ -111,6 +111,7 @@ Lumit 目前处于公开测试阶段。欢迎[提交问题](https://github.com/l
   <a href="https://lumitlab.com/translate"><img alt="繁體中文" src="https://img.shields.io/endpoint?url=https%3A%2F%2Flumitlab.com%2Fbadges%2Fzh_Hant.json&style=flat-square"></a>
   <a href="https://lumitlab.com/translate"><img alt="西班牙语" src="https://img.shields.io/endpoint?url=https%3A%2F%2Flumitlab.com%2Fbadges%2Fes.json&style=flat-square"></a>
   <a href="https://lumitlab.com/translate"><img alt="德语" src="https://img.shields.io/endpoint?url=https%3A%2F%2Flumitlab.com%2Fbadges%2Fde.json&style=flat-square"></a>
+  <a href="https://lumitlab.com/translate"><img alt="法语" src="https://img.shields.io/endpoint?url=https%3A%2F%2Flumitlab.com%2Fbadges%2Ffr.json&style=flat-square"></a>
   <a href="https://lumitlab.com/translate"><img alt="巴西葡萄牙语" src="https://img.shields.io/endpoint?url=https%3A%2F%2Flumitlab.com%2Fbadges%2Fpt.json&style=flat-square"></a>
   <a href="https://lumitlab.com/translate"><img alt="意大利语" src="https://img.shields.io/endpoint?url=https%3A%2F%2Flumitlab.com%2Fbadges%2Fit.json&style=flat-square"></a>
   <a href="https://lumitlab.com/translate"><img alt="波兰语" src="https://img.shields.io/endpoint?url=https%3A%2F%2Flumitlab.com%2Fbadges%2Fpl.json&style=flat-square"></a>

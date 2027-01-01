@@ -13,6 +13,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/shell/settings_window_frb.dart';
@@ -37,12 +38,15 @@ void main() {
 
   group('Settings → Keymap (frb)', () {
     Future<({LumitState state, LumitUiState uiState})> openKeymapPage(
-        WidgetTester tester) async {
+        WidgetTester tester,
+        {Locale language = const Locale('en')}) async {
       tester.view.physicalSize = const Size(1400, 1000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
       final p = freshProject();
+      useLocale(language);
+      addTearDown(() => useLocale(const Locale('en')));
       await tester.pumpWidget(hostPanel(
         child: Builder(
           builder: (context) => HouseButton(
@@ -91,6 +95,20 @@ void main() {
         for (final g in keymap.visibleGroups)
           for (final b in g.bindings) b.action
       ], contains(bare.action));
+    });
+
+    testWidgets('shortcuts are listed and found in the language in use',
+        (tester) async {
+      final p = await openKeymapPage(tester, language: const Locale('de'));
+      await reveal(tester, find.text(l10n.keyPlayOrPause));
+      expect(find.text('Anywhere'), findsNothing);
+      for (final words in [l10n.keyPlayOrPause, 'Play or pause']) {
+        p.uiState.keymap.query = words;
+        expect([
+          for (final g in p.uiState.keymap.visibleGroups)
+            for (final b in g.bindings) b.description
+        ], contains('Play or pause'));
+      }
     });
 
     test('resetting a shortcut brings back every key it had', () async {

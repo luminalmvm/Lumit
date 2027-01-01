@@ -1513,7 +1513,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
       rows.add(fxGroupHeaderRow(
         context,
         key: ValueKey<String>('node-group-$path'),
-        label: group.label,
+        label: engineLabel(group.label),
         open: open,
         onToggle: () => setState(() => _groupOpen[path] = !open),
         onContextMenu: (at) => showMenuAt<void>(

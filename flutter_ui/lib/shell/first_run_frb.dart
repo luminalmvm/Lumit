@@ -246,7 +246,7 @@ class _FirstRunState extends State<_FirstRun> {
                               // the same whichever one is in force.
                               label: (tag) => tag == null
                                   ? l10n.languageFollowSystem
-                                  : languageNames[tag]!,
+                                  : languageName(tag),
                               onChanged: (tag) {
                                 workspace.interface.language = tag;
                                 workspace.settingsChanged();
