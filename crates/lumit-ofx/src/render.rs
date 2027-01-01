@@ -540,6 +540,7 @@ struct Answers {
     /// which case no render happened at all.
     identity_of: Option<String>,
     identity_frame: Option<Frame16>,
+    identity_key: Option<i64>,
     unmultiplied: bool,
 }
 
@@ -633,6 +634,7 @@ fn ask(
             frames_needed,
             identity_of: Some(clip),
             identity_frame,
+            identity_key: Some(key),
             unmultiplied,
         });
     }
@@ -643,6 +645,7 @@ fn ask(
         frames_needed,
         identity_of: None,
         identity_frame: None,
+        identity_key: None,
         unmultiplied,
     })
 }

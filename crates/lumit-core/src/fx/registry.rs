@@ -343,7 +343,11 @@ pub struct AudioOpenContext {
 }
 
 pub trait EffectDef: Sync + Send + 'static {
-    fn device_pass(&self) -> Option<&dyn working::DevicePass> {
+    fn device_pass(
+        &self,
+        _instance: uuid::Uuid,
+        _size: (u32, u32),
+    ) -> Option<&dyn working::DevicePass> {
         None
     }
 

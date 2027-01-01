@@ -45,7 +45,7 @@ use crate::describe::{Context, PluginDescriptor};
 use crate::gpu::GpuApi;
 use crate::image::{Frame16, RectI};
 use crate::instance::{ParamSnapshot, Settled};
-use crate::ipc::pipe::{self, PipeError};
+use crate::ipc::pipe::PipeError;
 use crate::ipc::proto::{BrokerMessage, FrameRef, FrameWanted, HostMessage, InstanceId, Slot};
 use crate::ipc::shm::{slot_bytes_for, Ring, ShmError};
 use crate::ipc::spawn::{allow_foreground, fresh_identifier, ring_path, Incoming, Link};
@@ -507,6 +507,7 @@ impl Broker {
         source: &FrameSource<'_>,
         params: Option<&ParamSnapshot>,
     ) -> Result<BrokerRender, BrokerError> {
+        let timing = shared::clock();
         self.wake()?;
         let identity = request
             .inputs
@@ -594,6 +595,7 @@ impl Broker {
                 if header.bounds != request.bounds || !header.premultiplied {
                     return Err(ShmError::Corrupt.into());
                 }
+                shared::report(timing, instance, request.time, "ram", path);
                 Ok(BrokerRender {
                     frame,
                     errored: false,

@@ -2,6 +2,7 @@ use super::*;
 use half::slice::HalfFloatSliceExt;
 use lumit_core::fx::registry::working;
 use lumit_core::sequence::transition::edge;
+use std::time::Instant;
 
 impl edge::Plugin for OfxEffectDef {
     fn progress_row(&self) -> &str {
@@ -61,14 +62,43 @@ impl OfxEffectDef {
     }
 }
 
+type FrameKey = (Uuid, (u32, u32));
+
+#[derive(Default)]
+pub(super) struct Retries(BTreeMap<FrameKey, Instant>);
+
+impl Retries {
+    fn ready(&self, key: FrameKey) -> bool {
+        self.0
+            .get(&key)
+            .is_none_or(|after| Instant::now() >= *after)
+    }
+
+    fn record(&mut self, key: FrameKey, shared: bool) {
+        if shared {
+            self.0.remove(&key);
+        } else if let Some(after) = self.0.get_mut(&key) {
+            *after = Instant::now() + Duration::from_secs(1);
+        } else {
+            if self.0.len() >= crate::kept::MOST {
+                if let Some((&oldest, _)) = self.0.iter().min_by_key(|(_, after)| *after) {
+                    self.0.remove(&oldest);
+                }
+            }
+            self.0.insert(key, Instant::now());
+        }
+    }
+}
+
 impl EffectDef for OfxEffectDef {
-    fn device_pass(&self) -> Option<&dyn working::DevicePass> {
-        (cfg!(windows)
-            && !self
-                .shared_unavailable
-                .load(std::sync::atomic::Ordering::Relaxed)
-            && crate::gpu::path_of(&self.plugin.0, self.plugin.1) == Some(crate::gpu::GpuApi::Cuda))
-        .then_some(self)
+    fn device_pass(&self, instance: Uuid, size: (u32, u32)) -> Option<&dyn working::DevicePass> {
+        if self.switched_off() || crate::gpu::path_of(&self.plugin.0, self.plugin.1).is_none() {
+            return None;
+        }
+        self.shared_retry
+            .lock()
+            .ready((instance, size))
+            .then_some(self)
     }
 
     fn apply_working(&self, frame: working::Frame<'_>) -> Result<Vec<half::f16>, String> {
@@ -309,10 +339,9 @@ impl working::DevicePass for OfxEffectDef {
             ),
         };
         let result = self.host.render_shared(id, time, &params, planes)?;
-        if result.is_none() {
-            self.shared_unavailable
-                .store(true, std::sync::atomic::Ordering::Relaxed);
-        }
+        self.shared_retry
+            .lock()
+            .record((id, planes.size), result.is_some());
         Ok(result)
     }
 }

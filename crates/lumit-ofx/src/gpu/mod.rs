@@ -26,6 +26,7 @@ pub mod cuda;
 #[cfg(target_os = "macos")]
 mod metal;
 pub mod opencl;
+pub(crate) mod shared;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};

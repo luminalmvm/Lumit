@@ -53,7 +53,7 @@ desktop-vulkan = ["dep:ash"]
 test-fixtures = []
 gpu-trace = []
 shared-texture-linux = ["dep:ash"]
-shared-texture-macos = ["dep:metal", "dep:objc", "dep:core-foundation"]
+shared-texture-macos = ["dep:metal", "dep:objc", "dep:core-foundation", "dep:rustix", "dep:memmap2"]
 
 # ash for the Linux DMA-BUF path only. Pinned to 0.38 to match the version
 # wgpu-hal 24 already links, so `vk::Image`/`vk::DeviceMemory` and the Vulkan
@@ -71,6 +71,8 @@ default-features = false
 # surface's property dictionary. macOS-only and optional, so no other target
 # pulls them.
 [target.'cfg(target_os = "macos")'.dependencies]
+rustix = { version = "1", features = ["shm","fs"], optional = true }
+memmap2 = { version = "0.9", optional = true }
 metal = { version = "0.31", optional = true }
 objc = { version = "0.2", optional = true }
 core-foundation = { version = "0.9", optional = true }

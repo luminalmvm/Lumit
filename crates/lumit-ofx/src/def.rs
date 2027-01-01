@@ -167,7 +167,7 @@ pub struct OfxEffectDef {
     defaults: ParamSnapshot,
     host: Arc<dyn PluginHost>,
     plugin: (String, (u32, u32)),
-    shared_unavailable: Arc<std::sync::atomic::AtomicBool>,
+    shared_retry: Arc<Mutex<apply::Retries>>,
     pub(crate) build: u64,
 }
 
@@ -204,7 +204,7 @@ impl OfxEffectDef {
             defaults: ParamSnapshot::from_defaults(descriptor),
             host,
             plugin: (descriptor.identifier.clone(), descriptor.version),
-            shared_unavailable: Default::default(),
+            shared_retry: Default::default(),
             build: 0,
         }
     }

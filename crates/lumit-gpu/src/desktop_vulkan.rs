@@ -105,10 +105,11 @@ pub(crate) fn open(
             };
             let mut extensions = adapter.required_device_extensions(features);
             #[cfg(windows)]
-            if supports(ash::khr::external_memory_win32::NAME)
-                && !extensions.contains(&ash::khr::external_memory_win32::NAME)
-            {
-                extensions.push(ash::khr::external_memory_win32::NAME);
+            let external = ash::khr::external_memory_win32::NAME;
+            #[cfg(target_os = "linux")]
+            let external = ash::khr::external_memory_fd::NAME;
+            if supports(external) && !extensions.contains(&external) {
+                extensions.push(external);
             }
             let video_extensions = [vk::KHR_VIDEO_QUEUE_NAME, vk::KHR_VIDEO_DECODE_QUEUE_NAME];
             let has_video = video_extensions.iter().all(|name| supports(name));

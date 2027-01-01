@@ -40,7 +40,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use half::f16;
-use half::slice::HalfFloatSliceExt;
+use half::slice::{HalfBitsSliceExt, HalfFloatSliceExt};
 use memmap2::MmapMut;
 use thiserror::Error;
 
@@ -169,6 +169,22 @@ pub fn hash_bytes(bytes: &[u8]) -> u64 {
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
     hash
+}
+
+fn frame_hash(bytes: &[u8]) -> u64 {
+    let mut lanes = [0xcbf2_9ce4_8422_2325_u64; 4];
+    let mut blocks = bytes.chunks_exact(32);
+    for block in &mut blocks {
+        for (h, word) in lanes.iter_mut().zip(block.chunks_exact(8)) {
+            *h = (*h ^ u64::from_le_bytes(word.try_into().unwrap_or_default()))
+                .wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    lanes
+        .into_iter()
+        .fold(hash_bytes(blocks.remainder()), |h, lane| {
+            (h ^ lane).wrapping_mul(0x0000_0100_0000_01b3)
+        })
 }
 
 #[must_use]
@@ -404,7 +420,7 @@ impl Ring {
         let hash = self
             .map
             .get(body_start..body_end)
-            .map(hash_bytes)
+            .map(frame_hash)
             .unwrap_or_default();
         let row_bytes = i32::try_from(
             frame
@@ -460,10 +476,9 @@ impl Ring {
             .map
             .get(body_start..body_end)
             .ok_or(ShmError::Corrupt)?;
-        let mut pixels = vec![f16::ZERO; length / size_of::<f16>()];
-        let bytes = bytemuck::cast_slice_mut(pixels.reinterpret_cast_mut());
-        bytes.copy_from_slice(body);
-        if hash_bytes(bytes) != header.hash {
+        let words: &[u16] = bytemuck::try_cast_slice(body).map_err(|_| ShmError::Corrupt)?;
+        let pixels: Vec<f16> = words.reinterpret_cast().to_vec();
+        if frame_hash(bytemuck::cast_slice(pixels.reinterpret_cast())) != header.hash {
             return Err(ShmError::Corrupt);
         }
         let frame = Frame16::from_pixels(width, height, pixels).map_err(|_| ShmError::Corrupt)?;

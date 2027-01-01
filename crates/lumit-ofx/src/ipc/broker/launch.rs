@@ -348,7 +348,7 @@ impl Broker {
     pub(super) fn end(&mut self, grace: Duration) {
         if let Some(mut link) = self.link.take() {
             if !grace.is_zero() {
-                let _ = pipe::send(&mut link.sender, &HostMessage::Shutdown);
+                let _ = link.sender.send(&HostMessage::Shutdown);
             }
             let deadline = Instant::now() + grace;
             loop {

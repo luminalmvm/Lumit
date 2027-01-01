@@ -1,10 +1,12 @@
-#![cfg(windows)]
 use super::*;
-use crate::gpu::{cuda::shared::Mapping, GpuApi, GpuRender};
-use std::os::windows::io::OwnedHandle;
+use crate::gpu::{
+    shared::{Mapping, SharedHandle},
+    GpuRender,
+};
+use crate::ipc::proto::{SharedMiss, SharedPlane};
 
 pub struct Planes {
-    pub handle: OwnedHandle,
+    pub handle: SharedHandle,
     pub size: (u32, u32),
     pub allocation: u64,
     pub stride: u64,
@@ -19,7 +21,8 @@ pub fn draw(
     gpu: GpuRender,
     planes: Planes,
     offsets: &[i32],
-) -> Option<u32> {
+) -> Result<SharedPlane, SharedMiss> {
+    let incompatible = || SharedMiss::Incompatible;
     let Planes {
         handle,
         size: (w, h),
@@ -27,38 +30,29 @@ pub fn draw(
         stride,
         uuid,
     } = planes;
-    if gpu.api != GpuApi::Cuda
-        || check(token).is_err()
-        || w == 0
-        || h == 0
-        || w > i32::MAX as u32 / 16
-    {
-        return None;
+    if check(token).is_err() || w == 0 || h == 0 || w > i32::MAX as u32 / 16 {
+        return Err(incompatible());
     }
-    let bounds = RectI::sized(w as i32, i32::try_from(h).ok()?);
+    let bounds = RectI::sized(w as i32, i32::try_from(h).map_err(|_| incompatible())?);
     let transition = instance.context() == Context::Transition;
     if offsets.len() > 256 || (transition && !offsets.is_empty()) {
-        return None;
+        return Err(incompatible());
     }
     let count = if transition {
         2
     } else {
         1 + offsets.len() as u64
     };
-    let size = stride.checked_mul(count + 1)?;
-    if stride < u64::from(w).checked_mul(u64::from(h))?.checked_mul(16)?
-        || !stride.is_multiple_of(256)
-        || size > allocation
+    let size = stride.checked_mul(count + 1).ok_or_else(incompatible)?;
+    if stride < u64::from(w) * u64::from(h) * 16 || !stride.is_multiple_of(256) || size > allocation
     {
-        return None;
+        return Err(incompatible());
     }
-    let memory = Mapping::open(&handle, uuid, allocation, size)?;
+    let memory =
+        Mapping::open(gpu.api, handle, uuid, allocation, size, stride).ok_or(SharedMiss::Import)?;
     let plane = |i: u64| {
-        Image::external(
-            bounds,
-            memory.base.checked_add(usize::try_from(i * stride).ok()?)?,
-        )
-        .ok()
+        Image::external(bounds, memory.address(i, stride).ok_or_else(incompatible)?)
+            .map_err(|_| incompatible())
     };
     let mut images = BTreeMap::new();
     if let Some(name) = source_clip(instance.context()) {
@@ -89,11 +83,21 @@ pub fn draw(
         images,
         images_at,
     )
-    .ok()?;
-    match answers.identity_of.as_deref() {
-        Some(SOURCE_TO_CLIP) => Some(1),
-        Some(SOURCE_CLIP | SOURCE_FROM_CLIP) => Some(0),
-        Some(_) => None,
-        None => (!answers.unmultiplied).then_some(count as u32),
-    }
+    .map_err(|_| SharedMiss::Render)?;
+    let index = match answers.identity_of.as_deref() {
+        Some(SOURCE_TO_CLIP) => 1,
+        Some(SOURCE_CLIP | SOURCE_FROM_CLIP) if answers.identity_key == Some(time_key(time)) => 0,
+        Some(SOURCE_CLIP | SOURCE_FROM_CLIP) => offsets
+            .iter()
+            .rposition(|offset| Some(time_key(time + f64::from(*offset))) == answers.identity_key)
+            .map_or(0, |index| 1 + index as u32),
+        Some(_) => return Err(incompatible()),
+        None if answers.unmultiplied => return Err(SharedMiss::StraightAlpha),
+        None => count as u32,
+    };
+    Ok(SharedPlane {
+        index,
+        api: gpu.api,
+        virtual_mapping: memory.release().ok_or(SharedMiss::Import)?,
+    })
 }

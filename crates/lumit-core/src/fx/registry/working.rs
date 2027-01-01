@@ -44,8 +44,15 @@ impl Frame<'_> {
     }
 }
 
+#[cfg(windows)]
+pub type SharedHandle = std::os::windows::io::OwnedHandle;
+#[cfg(unix)]
+pub type SharedHandle = std::os::fd::OwnedFd;
+#[cfg(not(any(windows, unix)))]
+pub type SharedHandle = ();
+
 pub struct Shared {
-    pub handle: usize,
+    pub handle: std::sync::Arc<SharedHandle>,
     pub allocation: u64,
     pub stride: u64,
     pub size: (u32, u32),
