@@ -245,7 +245,7 @@ void main() {
     await show(tester, ['h264', 'prores_hq.mkv.pcm']);
     expect(find.text('Mixed'), findsNWidgets(2));
     await openBox(tester, 'codec');
-    expect(offered(tester), ['H.264', 'HEVC']);
+    expect(offered(tester), ['H.264', 'HEVC', 'AV1']);
     await tester.tap(find.text('HEVC'));
     await tester.pumpAndSettle();
     expect(keys, ['hevc', 'hevc.mkv.aac']);
