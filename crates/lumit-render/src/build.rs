@@ -63,7 +63,7 @@ use points::{
 pub(crate) mod raster_scale;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod ready;
-mod region;
+pub(crate) mod region;
 pub(crate) mod room;
 mod samples;
 use samples::{
@@ -708,6 +708,7 @@ fn comp_walk(
         raster_scale::Seen::own(crate::track::camera_pose(doc, &seen, at), comp)
             .magnified(with.magnified)
     });
+    let readers = region::Readers::default();
     let seen_through = seen.camera;
     let shadow_sides = if spliced {
         with.shadow_sides
@@ -954,8 +955,15 @@ fn comp_walk(
             }),
             LayerKind::Text { document } => in_span(layer).then(|| {
                 let times = (lt, t_comp);
-                let (made, at, format, corner) =
-                    text_raster::text(doc, comp, layer, document, times, &context, &seen);
+                let (made, at, format, corner) = text_raster::text(
+                    doc,
+                    comp,
+                    layer,
+                    document,
+                    times,
+                    &context,
+                    (&seen, &readers),
+                );
                 drawn_as.set(format);
                 raster_origins
                     .borrow_mut()
@@ -971,7 +979,15 @@ fn comp_walk(
             // edited.
             LayerKind::Shape { contents } => in_span(layer)
                 .then(|| {
-                    kept_raster::shape(doc, comp, layer, contents, (lt, t_comp), &context, &seen)
+                    kept_raster::shape(
+                        doc,
+                        comp,
+                        layer,
+                        contents,
+                        (lt, t_comp),
+                        &context,
+                        (&seen, &readers),
+                    )
                 })
                 .flatten()
                 .map(|(made, at, format, corner)| {
