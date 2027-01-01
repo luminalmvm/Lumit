@@ -45,7 +45,7 @@ use crate::describe::{Context, PluginDescriptor};
 use crate::gpu::GpuApi;
 use crate::image::{Frame16, RectI};
 use crate::instance::{ParamSnapshot, Settled};
-use crate::ipc::pipe::{self, PipeError};
+use crate::ipc::pipe::PipeError;
 use crate::ipc::proto::{BrokerMessage, FrameRef, FrameWanted, HostMessage, InstanceId, Slot};
 use crate::ipc::shm::{slot_bytes_for, Ring, ShmError};
 use crate::ipc::spawn::{allow_foreground, fresh_identifier, ring_path, Incoming, Link};
@@ -507,6 +507,7 @@ impl Broker {
         source: &FrameSource<'_>,
         params: Option<&ParamSnapshot>,
     ) -> Result<BrokerRender, BrokerError> {
+        let timing = shared::clock();
         self.wake()?;
         let identity = request
             .inputs
@@ -594,6 +595,7 @@ impl Broker {
                 if header.bounds != request.bounds || !header.premultiplied {
                     return Err(ShmError::Corrupt.into());
                 }
+                shared::report(timing, instance, request.time, "ram", path);
                 Ok(BrokerRender {
                     frame,
                     errored: false,
@@ -706,7 +708,7 @@ impl Broker {
             return;
         }
         if process_is_suspect {
-            let _ = self.restart();
+            let _ = self.restart_after_fault();
         }
     }
 
@@ -746,7 +748,18 @@ impl Broker {
         woke
     }
 
-    pub(crate) fn restart(&mut self) -> Result<(), BrokerError> {
+    pub(crate) fn configure_gpu(&mut self, env: &[(String, String)]) {
+        if self.disabled || self.config.env == env {
+            return;
+        }
+        env.clone_into(&mut self.config.env);
+        if !self.is_parked() {
+            self.park();
+            let _ = self.wake();
+        }
+    }
+
+    fn restart_after_fault(&mut self) -> Result<(), BrokerError> {
         self.kill();
         self.restarts = self.restarts.saturating_add(1);
         // A broker that died with plugins on the card comes back on the CPU: a

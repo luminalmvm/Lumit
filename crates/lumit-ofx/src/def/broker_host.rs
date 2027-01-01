@@ -19,17 +19,9 @@ impl PluginHost for BrokerHost {
         params: &ParamSnapshot,
         planes: &lumit_core::fx::registry::working::Shared,
     ) -> Result<Option<usize>, String> {
-        let Some(mut broker) = self.broker.lock() else {
-            return Err(turned_away());
-        };
-        let instance = self
-            .instance_of(&mut broker, id, params)
-            .ok_or("the plugin would not make an instance")?;
-        let result = broker.render_shared(instance, time, params, planes);
-        let notes = broker.take_notes();
-        drop(broker);
-        file(notes);
-        result
+        self.call(Access::Frame, id, params, |broker, instance| {
+            broker.render_shared(instance, time, params, planes)
+        })
     }
 
     fn render_inputs(
@@ -41,32 +33,18 @@ impl PluginHost for BrokerHost {
         neighbours: &[(i32, Frame16)],
         target: Option<Frame16>,
     ) -> Rendering {
-        let Some(mut broker) = self.broker.lock() else {
-            return Rendering {
-                frame: source,
-                error: Some(turned_away()),
-            };
-        };
-        let Some(id) = self.instance_of(&mut broker, instance, params) else {
-            return Rendering {
-                frame: source,
-                error: Some("the plugin would not make an instance".to_owned()),
-            };
-        };
-        let mut request = RenderRequest::filter(time, source.clone());
-        // The layer's decoded neighbours go across with the frame. A plugin
-        // that asks for a frame beyond them gets the frame in hand, which is
-        // what the spec says an unfetchable clip gives.
-        request.neighbours = neighbours.to_vec();
-        if let Some(to) = target {
-            request
-                .inputs
-                .insert(crate::render::SOURCE_TO_CLIP.to_owned(), to);
-        }
-        let answer = broker.render_frame(id, &request, &|_, _| None, Some(params));
-        let notes = broker.take_notes();
-        drop(broker);
-        file(notes);
+        let answer = self.call(Access::Frame, instance, params, |broker, id| {
+            let mut request = RenderRequest::filter(time, source.clone());
+            request.neighbours = neighbours.to_vec();
+            if let Some(to) = target {
+                request
+                    .inputs
+                    .insert(crate::render::SOURCE_TO_CLIP.to_owned(), to);
+            }
+            broker
+                .render_frame(id, &request, &|_, _| None, Some(params))
+                .map_err(|error| error.to_string())
+        });
         match answer {
             Ok(answer) => Rendering {
                 frame: answer.frame,
@@ -74,19 +52,23 @@ impl PluginHost for BrokerHost {
             },
             Err(error) => Rendering {
                 frame: source,
-                error: Some(error.to_string()),
+                error: Some(error),
             },
         }
     }
 
     fn frames_needed(&self, instance: Uuid, time: f64, params: &ParamSnapshot) -> Option<Vec<i32>> {
-        let mut broker = self.broker.lock()?;
-        if broker.is_disabled() {
-            return None;
-        }
-        let id = self.instance_of(&mut broker, instance, params)?;
-        broker.set_params(id, params.clone()).ok()?;
-        broker.frames_needed(id, time)
+        self.call(Access::Frame, instance, params, |broker, id| {
+            if broker.is_disabled() {
+                return Ok(None);
+            }
+            broker
+                .set_params(id, params.clone())
+                .map_err(|e| e.to_string())?;
+            Ok(broker.frames_needed(id, time))
+        })
+        .ok()
+        .flatten()
     }
 
     fn press(
@@ -97,22 +79,14 @@ impl PluginHost for BrokerHost {
         name: &str,
         source: Frame16,
     ) -> Result<Settled, String> {
-        // A render in flight finishes first, then the flag goes up so no other
-        // render queues behind the plugin's window.
-        let mut broker = self.broker.broker.lock();
-        let id = self
-            .instance_of(&mut broker, instance, params)
-            .ok_or_else(|| "the plugin would not make an instance".to_owned())?;
-        broker
-            .set_params(id, params.clone())
-            .map_err(|error| error.to_string())?;
-        self.broker.pressing.store(true, Ordering::Release);
-        let answer = broker.press(id, name, time, &source);
-        self.broker.pressing.store(false, Ordering::Release);
-        let notes = broker.take_notes();
-        drop(broker);
-        file(notes);
-        answer.map_err(|error| error.to_string())
+        self.call(Access::Press, instance, params, |broker, id| {
+            broker
+                .set_params(id, params.clone())
+                .map_err(|e| e.to_string())?;
+            broker
+                .press(id, name, time, &source)
+                .map_err(|e| e.to_string())
+        })
     }
 
     fn settle(
@@ -121,17 +95,11 @@ impl PluginHost for BrokerHost {
         made_with: &ParamSnapshot,
         handed: &ParamSnapshot,
     ) -> Result<Settled, String> {
-        let mut broker = self.broker.lock().ok_or_else(turned_away)?;
-        let id = self
-            .instance_of(&mut broker, instance, made_with)
-            .ok_or_else(|| "the plugin would not make an instance".to_owned())?;
-        broker
-            .set_params(id, handed.clone())
-            .map_err(|error| error.to_string())?;
-        let answer = broker.settle(id, 0.0);
-        let notes = broker.take_notes();
-        drop(broker);
-        file(notes);
-        answer.map_err(|error| error.to_string())
+        self.call(Access::Frame, instance, made_with, |broker, id| {
+            broker
+                .set_params(id, handed.clone())
+                .map_err(|e| e.to_string())?;
+            broker.settle(id, 0.0).map_err(|e| e.to_string())
+        })
     }
 }

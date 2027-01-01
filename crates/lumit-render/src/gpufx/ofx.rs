@@ -136,7 +136,10 @@ impl GpuEffect for PluginPass {
         aux: AuxSlot<'_>,
     ) -> Tex {
         let (instance, lt) = aux.op();
-        #[cfg(all(windows, feature = "desktop-vulkan"))]
+        #[cfg(any(
+            all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
+            all(target_os = "macos", feature = "shared-texture-macos")
+        ))]
         if let Some(output) = shared(
             ctx,
             self.0,
@@ -219,7 +222,10 @@ pub(crate) fn transition(
     let Some(plugin) = edge::plugin(&pair.effect.effect.match_name) else {
         return from;
     };
-    #[cfg(all(windows, feature = "desktop-vulkan"))]
+    #[cfg(any(
+        all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
+        all(target_os = "macos", feature = "shared-texture-macos")
+    ))]
     if let Some(def) = lumit_core::fx::builtins::def(&pair.effect.effect.match_name) {
         if let Some(output) = shared(
             ctx,
@@ -280,7 +286,10 @@ fn finish(
     source.clone()
 }
 
-#[cfg(all(windows, feature = "desktop-vulkan"))]
+#[cfg(any(
+    all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
+    all(target_os = "macos", feature = "shared-texture-macos")
+))]
 fn shared(
     ctx: &GpuContext,
     def: &dyn EffectDef,
@@ -291,11 +300,11 @@ fn shared(
     job: lumit_core::fx::registry::working::Operation<'_>,
 ) -> Option<Tex> {
     use lumit_core::fx::registry::working::Operation;
-    let pass = def.device_pass()?;
     let instance = match &job {
         Operation::Filter { instance, .. } => *instance,
         Operation::Transition { effect, .. } => effect.id,
     };
+    let pass = def.device_pass(instance, size)?;
     let mut inputs = vec![source];
     inputs.extend(target);
     let mut offsets = Vec::with_capacity(neighbours.len());

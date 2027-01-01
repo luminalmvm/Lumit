@@ -14,6 +14,9 @@ use libloading::Library;
 
 use super::cuda::{check, symbol};
 
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) mod shared;
+
 pub type ClInt = i32;
 pub type ClUint = u32;
 pub type ClHandle = *mut c_void;
@@ -169,6 +172,10 @@ impl Api {
 
 pub(crate) struct OpenCl {
     api: Api,
+    #[cfg(any(windows, target_os = "linux"))]
+    platform: ClHandle,
+    #[cfg(any(windows, target_os = "linux"))]
+    device: ClHandle,
     context: ClHandle,
     queue: ClHandle,
 }
@@ -275,6 +282,10 @@ impl OpenCl {
         }
         Some(Self {
             api,
+            #[cfg(any(windows, target_os = "linux"))]
+            platform,
+            #[cfg(any(windows, target_os = "linux"))]
+            device,
             context,
             queue,
         })

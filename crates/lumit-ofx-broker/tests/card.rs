@@ -62,14 +62,35 @@ fn one_start() {
         *NOW.lock().unwrap() = Some(name);
     });
     let began = Instant::now();
-    let (first, late) = discover::start(&options, &mut |_| true, &mut |_, _, _| {});
+    let mut gain = None;
+    let (first, late) = discover::start(
+        &options,
+        &mut |def| {
+            if def.schema().match_name == "ofx:com.lumitlab.testplug" {
+                gain = Some(def);
+            }
+            true
+        },
+        &mut |_, _, _| {},
+    );
     let took = began.elapsed();
     assert!(late.is_empty());
+    let draw = || {
+        let effect = gain.unwrap();
+        let mut pixels = [0.5; 64];
+        effect.apply_cpu(&mut pixels, 4, 4, lumit_core::fx::params::Params::new(&[]));
+        effect.last_error().map_or(Ok(pixels), Err)
+    };
+    let before = another_card.then(draw).and_then(Result::ok);
     opened.join().unwrap();
     std::thread::sleep(Duration::from_millis(500));
     let gives_up = Instant::now() + Duration::from_secs(60);
     while another_card && !names_card() && Instant::now() < gives_up {
         std::thread::sleep(Duration::from_millis(10));
+    }
+    if let Some(pixels) = before {
+        discover::follow_gpu_setting();
+        assert_eq!(draw(), Ok(pixels));
     }
     println!("START {} {}", first.registered.len(), took.as_millis());
 }
@@ -77,6 +98,7 @@ fn one_start() {
 fn start(folder: &Path, card: &str, opens: u64) -> (usize, u128, u64) {
     let out = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "one_start", "--nocapture"])
+        .env(lumit_ofx_testplug::gpu::GPU_ENV, "needed")
         .env(FOLDER, folder)
         .env(CARD, card)
         .env(OPENS, opens.to_string())

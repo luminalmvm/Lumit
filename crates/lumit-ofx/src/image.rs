@@ -409,7 +409,6 @@ impl Image {
         unsafe { std::slice::from_raw_parts_mut(self.block.as_mut_ptr().cast::<f32>(), len) }
     }
 
-    #[cfg(windows)]
     pub(crate) fn external(bounds: RectI, address: usize) -> Result<Self, Status> {
         let mut image = Self::black(RectI::sized(1, 1), RowOrder::BottomUp)?;
         image.bounds = bounds;

@@ -29,7 +29,10 @@ impl GpuContext {
             frame: std::cell::RefCell::new(None),
             frame_uniforms: Default::default(),
             staging: Default::default(),
-            #[cfg(all(windows, feature = "desktop-vulkan"))]
+            #[cfg(any(
+                all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
+                all(target_os = "macos", feature = "shared-texture-macos")
+            ))]
             planes: Default::default(),
             staged: Default::default(),
             lending: Default::default(),
@@ -174,7 +177,10 @@ impl GpuContext {
             frame: std::cell::RefCell::new(None),
             frame_uniforms: Default::default(),
             staging: std::sync::Arc::clone(&self.staging),
-            #[cfg(all(windows, feature = "desktop-vulkan"))]
+            #[cfg(any(
+                all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
+                all(target_os = "macos", feature = "shared-texture-macos")
+            ))]
             planes: std::sync::Arc::clone(&self.planes),
             staged: Default::default(),
             lending: Default::default(),
@@ -489,7 +495,10 @@ impl GpuContext {
             frame: std::cell::RefCell::new(None),
             frame_uniforms: Default::default(),
             staging: Default::default(),
-            #[cfg(all(windows, feature = "desktop-vulkan"))]
+            #[cfg(any(
+                all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
+                all(target_os = "macos", feature = "shared-texture-macos")
+            ))]
             planes: Default::default(),
             staged: Default::default(),
             lending: Default::default(),

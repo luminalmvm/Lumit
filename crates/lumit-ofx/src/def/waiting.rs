@@ -12,27 +12,26 @@ fn an_export_waits_for_a_plugin_that_is_in_its_own_window() {
     let press = {
         let shared = Arc::clone(&shared);
         std::thread::spawn(move || {
-            let held = shared.broker.lock();
-            shared.pressing.store(true, Ordering::Release);
+            let held = shared.lease(Access::Press).unwrap();
             opened.send(()).unwrap();
             closed.recv().unwrap();
             std::thread::sleep(Duration::from_millis(100));
-            shared.pressing.store(false, Ordering::Release);
             drop(held);
         })
     };
     open.recv().unwrap();
-    assert!(shared.lock().is_none());
-    assert_eq!(turned_away(), BUSY);
+    assert_eq!(shared.lease(Access::Frame).err().unwrap(), BUSY);
 
     let waited = stepped::wait_for_plugins(true);
     let stop = stepped::stop_when(Some(|| true));
-    assert!(shared.lock().is_none());
-    assert_eq!(turned_away(), lumit_core::fx::registry::STOPPED);
+    assert_eq!(
+        shared.lease(Access::Frame).err().unwrap(),
+        lumit_core::fx::registry::STOPPED
+    );
     stepped::stop_when(stop);
 
     close.send(()).unwrap();
-    assert!(shared.lock().is_some());
+    assert!(shared.lease(Access::Frame).is_ok());
     stepped::wait_for_plugins(waited);
     press.join().unwrap();
 }

@@ -2,6 +2,7 @@ use super::*;
 use half::slice::HalfFloatSliceExt;
 use lumit_core::fx::registry::working;
 use lumit_core::sequence::transition::edge;
+use std::time::Instant;
 
 impl edge::Plugin for OfxEffectDef {
     fn progress_row(&self) -> &str {
@@ -33,18 +34,6 @@ impl edge::Plugin for OfxEffectDef {
 }
 
 impl OfxEffectDef {
-    fn filter_snapshot(&self, inst: Uuid, p: Params<'_>) -> ParamSnapshot {
-        let mut snapshot = self.snapshot(p);
-        let memory = MEMORY
-            .lock()
-            .get(&inst)
-            .map(|(_, memory)| Arc::clone(memory));
-        if let Some(memory) = memory {
-            recall(&self.routes, &mut snapshot, &memory);
-        }
-        snapshot
-    }
-
     fn transition_snapshot(
         &self,
         effect: &EffectInstance,
@@ -67,20 +56,50 @@ impl OfxEffectDef {
         source: Frame16,
         frames: &[(i32, Frame16)],
     ) -> Rendering {
-        let snapshot = self.filter_snapshot(inst, p);
+        let snapshot = self.snapshot(p);
         self.host
             .render(inst, frame_in_bag(p, lt), &snapshot, source, frames)
     }
 }
 
+type FrameKey = (Uuid, (u32, u32));
+
+#[derive(Default)]
+pub(super) struct Retries(BTreeMap<FrameKey, Instant>);
+
+impl Retries {
+    fn ready(&self, key: FrameKey) -> bool {
+        self.0
+            .get(&key)
+            .is_none_or(|after| Instant::now() >= *after)
+    }
+
+    fn record(&mut self, key: FrameKey, shared: bool) {
+        if shared {
+            self.0.remove(&key);
+        } else if let Some(after) = self.0.get_mut(&key) {
+            *after = Instant::now() + Duration::from_secs(60);
+        } else {
+            if self.0.len() >= crate::kept::MOST {
+                if let Some((&oldest, _)) = self.0.iter().min_by_key(|(_, after)| *after) {
+                    self.0.remove(&oldest);
+                }
+            }
+            self.0.insert(key, Instant::now());
+        }
+    }
+}
+
 impl EffectDef for OfxEffectDef {
-    fn device_pass(&self) -> Option<&dyn working::DevicePass> {
-        (cfg!(windows)
-            && !self
-                .shared_unavailable
-                .load(std::sync::atomic::Ordering::Relaxed)
-            && crate::gpu::path_of(&self.plugin.0, self.plugin.1) == Some(crate::gpu::GpuApi::Cuda))
-        .then_some(self)
+    fn device_pass(&self, instance: Uuid, size: (u32, u32)) -> Option<&dyn working::DevicePass> {
+        let path = crate::gpu::path_of(&self.plugin.0, self.plugin.1);
+        if !cfg!(windows) || self.switched_off() || path != Some(crate::gpu::GpuApi::Cuda) {
+            return None;
+        }
+        self.shared_retry
+            .lock()
+            .ready((instance, size))
+            .then_some(self)
     }
 
     fn apply_working(&self, frame: working::Frame<'_>) -> Result<Vec<half::f16>, String> {
@@ -181,15 +200,15 @@ impl EffectDef for OfxEffectDef {
     /// Asked with the instance's own values, since a plugin's window can
     /// follow its settings and the declared defaults would answer for a
     /// different effect.
-    // ponytail: this question carries the frame and no rate, so a moving row
-    // is read at the frame number as if it were seconds. The render sets it
-    // right before it draws. Hand the rate down if a plugin's window ever
-    // follows a keyframed row.
     fn frames_needed(&self, inst: &EffectInstance, frame: f64) -> Option<Vec<i32>> {
+        self.frames_needed_at(inst, frame, 1.0)
+    }
+
+    fn frames_needed_at(&self, inst: &EffectInstance, frame: f64, fps: f64) -> Option<Vec<i32>> {
         if !self.schema.traits.temporal.iter().any(|&v| v != 0) {
             return None;
         }
-        let params = self.snapshot_of(inst, frame);
+        let params = self.snapshot_of(inst, if fps > 0.0 { frame / fps } else { frame });
         self.host.frames_needed(inst.id, frame, &params)
     }
 
@@ -234,17 +253,26 @@ impl EffectDef for OfxEffectDef {
         settling::settle(self, made_with, handed, before, after)
     }
 
-    /// The plugin's memory reaches the render from here: this is the one hook
-    /// that sees the document's instance every frame, so it files the memory
-    /// for `apply_cpu_temporal` and puts its hash in the bag for the frame key.
-    /// The layer's frame rides in beside it, because this is also the one hook
-    /// that can see the comp's rate.
+    fn frame_payload(
+        &self,
+        cx: &ResolveCx<'_>,
+    ) -> Option<Arc<lumit_core::fx::params::FramePayload>> {
+        let state = cx.inst.plugin_state_bytes().unwrap_or_default();
+        let motion = self.motion(cx);
+        if state.is_empty() && motion.is_none() {
+            return None;
+        }
+        Some(Arc::new(lumit_core::fx::params::FramePayload {
+            state,
+            motion,
+        }))
+    }
+
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         if self.switched_off() {
             push(DERIVED_OFF, Value::Bool(true));
         }
         files::into_bag(&self.routes, cx.inst, cx.lt, push);
-        push(DERIVED_MEMORY, Value::Int(remember(cx.inst)));
         let (identifier, version) = &self.plugin;
         let path = crate::gpu::path_of(identifier, *version);
         push(DERIVED_PATH, Value::Int(crate::gpu::GpuApi::key(path)));
@@ -255,6 +283,9 @@ impl EffectDef for OfxEffectDef {
             .map(|comp| comp.drawn_rate().fps());
         if let Some(fps) = fps {
             push(DERIVED_FRAME, Value::Int((cx.lt * fps).round() as i32));
+        }
+        if cx.inst.params.iter().any(|param| moves(&param.value)) {
+            push(DERIVED_PX_SCALE, Value::Float(cx.px_scale));
         }
         for (route, id) in self.routes.iter().zip(&self.quiet_ids) {
             let moving = cx
@@ -299,11 +330,7 @@ impl working::DevicePass for OfxEffectDef {
                 instance,
                 local,
                 params,
-            } => (
-                instance,
-                frame_in_bag(params, local),
-                self.filter_snapshot(instance, params),
-            ),
+            } => (instance, frame_in_bag(params, local), self.snapshot(params)),
             working::Operation::Transition {
                 effect,
                 local,
@@ -316,10 +343,9 @@ impl working::DevicePass for OfxEffectDef {
             ),
         };
         let result = self.host.render_shared(id, time, &params, planes)?;
-        if result.is_none() {
-            self.shared_unavailable
-                .store(true, std::sync::atomic::Ordering::Relaxed);
-        }
+        self.shared_retry
+            .lock()
+            .record((id, planes.size), result.is_some());
         Ok(result)
     }
 }

@@ -29,25 +29,52 @@ pub(crate) enum Incoming {
 
 const MOST_UNSENT: usize = 16;
 
+#[derive(Default)]
+struct Packet {
+    bytes: Vec<u8>,
+    #[cfg(unix)]
+    handle: Option<std::sync::Arc<std::os::fd::OwnedFd>>,
+}
+
 pub(crate) struct Outgoing {
-    ready: Vec<u8>,
-    unsent: mpsc::SyncSender<Vec<u8>>,
+    ready: Packet,
+    unsent: mpsc::SyncSender<Packet>,
 }
 
 impl Outgoing {
+    pub(super) fn send(
+        &mut self,
+        message: &super::proto::HostMessage,
+    ) -> Result<(), pipe::PipeError> {
+        #[cfg(unix)]
+        {
+            self.ready.handle = match message {
+                super::proto::HostMessage::RenderShared { handle, .. } => handle.clone(),
+                _ => None,
+            };
+        }
+        pipe::send(self, message)
+    }
+
     pub(crate) fn over(mut pipe: SendHalf) -> std::io::Result<Self> {
-        let (unsent, waiting) = mpsc::sync_channel::<Vec<u8>>(MOST_UNSENT);
+        let (unsent, waiting) = mpsc::sync_channel::<Packet>(MOST_UNSENT);
         std::thread::Builder::new()
             .name("ofx-send".to_owned())
             .spawn(move || {
-                while let Ok(bytes) = waiting.recv() {
-                    if pipe.write_all(&bytes).is_err() {
+                while let Ok(packet) = waiting.recv() {
+                    if pipe.write_all(&packet.bytes).is_err() {
                         return;
+                    }
+                    #[cfg(unix)]
+                    if let Some(fd) = packet.handle {
+                        if pipe::send_handle(&pipe, &fd).is_err() {
+                            return;
+                        }
                     }
                 }
             })?;
         Ok(Self {
-            ready: Vec::new(),
+            ready: Packet::default(),
             unsent,
         })
     }
@@ -55,7 +82,7 @@ impl Outgoing {
 
 impl Write for Outgoing {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.ready.extend_from_slice(bytes);
+        self.ready.bytes.extend_from_slice(bytes);
         Ok(bytes.len())
     }
 

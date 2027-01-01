@@ -5,7 +5,7 @@ use crate::instance::ParamSnapshot;
 use crate::ipc::broker::Broker;
 use crate::ipc::proto::InstanceId;
 
-const MOST: usize = 128;
+pub(crate) const MOST: usize = 128;
 
 #[derive(Default)]
 pub(crate) struct Kept(Vec<(Uuid, InstanceId)>);

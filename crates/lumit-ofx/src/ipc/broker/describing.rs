@@ -162,7 +162,7 @@ impl Broker {
         if done.len() == parts.count {
             self.adopt(done.into_values());
         } else {
-            self.restart()?;
+            self.restart_after_fault()?;
         }
         Ok(&self.descriptors)
     }

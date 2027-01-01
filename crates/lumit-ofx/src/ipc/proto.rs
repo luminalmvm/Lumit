@@ -40,7 +40,7 @@ use crate::suites::message::Reply;
 /// its values. 7 added the generator and transition contexts. 8 added the
 /// ring's cancel word, `Cancelled`, and which graphics card path each plugin
 /// renders through. 9 hashes a slot eight bytes at a time. 10 asks questions.
-pub const PROTOCOL_VERSION: u32 = 13;
+pub const PROTOCOL_VERSION: u32 = 17;
 
 /// Which instance a message is about. The host mints these; the broker only
 /// ever quotes one back.
@@ -161,12 +161,31 @@ pub enum HostMessage {
         params: ParamSnapshot,
         width: u32,
         height: u32,
+        #[cfg(windows)]
         handle: u64,
+        #[cfg(unix)]
+        #[serde(skip)]
+        handle: Option<std::sync::Arc<std::os::fd::OwnedFd>>,
         allocation: u64,
         stride: u64,
         uuid: [u8; 16],
         offsets: Vec<i32>,
     },
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct SharedPlane {
+    pub api: GpuApi,
+    pub index: u32,
+    pub virtual_mapping: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub enum SharedMiss {
+    Incompatible,
+    Import,
+    Render,
+    StraightAlpha,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -259,6 +278,6 @@ pub enum BrokerMessage {
         offsets: Option<Vec<i32>>,
     },
     SharedResult {
-        plane: Option<u32>,
+        plane: Result<SharedPlane, SharedMiss>,
     },
 }

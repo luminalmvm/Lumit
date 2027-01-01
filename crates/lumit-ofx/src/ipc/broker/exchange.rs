@@ -113,7 +113,7 @@ impl Broker {
 
     pub(super) fn send(&mut self, message: &HostMessage) -> Result<(), BrokerError> {
         let link = self.link.as_mut().ok_or(BrokerError::NoHandshake)?;
-        pipe::send(&mut link.sender, message)?;
+        link.sender.send(message)?;
         Ok(())
     }
 
