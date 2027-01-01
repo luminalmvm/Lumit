@@ -2,10 +2,10 @@
 import SectionHead from "../SectionHead.astro";
 import { releasesNewestFirst } from "../../scripts/releases";
 
-// Four stages. The next release is already built, so it is drawn as done. The
-// last one is drawn dashed and hollow: past the near work the order is a guess
-// and the site should say so. A done stage opens on its first SHOWN items, the
-// biggest, and the rest are a click away.
+// Three stages. Once the next release is in nightly builds it gets one of its own,
+// drawn as done, after the first. The last is drawn dashed and hollow: past the
+// near work the order is a guess and the site should say so. A done stage opens
+// on its first SHOWN items, the biggest, and the rest are a click away.
 const SHOWN = 12;
 
 // Released takes its version from the newest release note. The items move by hand.
@@ -17,6 +17,7 @@ const roadmap = [
     state: "done",
     count: `in ${latest.data.versionNumber}`,
     items: [
+      "Cutting, animation, and sound in one comp",
       "Multi-edit with friends",
       "Lumit in the browser",
       "Lumit for iPhone and Android",
@@ -24,6 +25,7 @@ const roadmap = [
       "3D models, 3D shapes, and extruded text",
       "3D layers, cameras, lights, and materials",
       "Particle simulation on the graphics card",
+      "Volumetric clouds",
       "Node graph effects and compositions",
       "Colour workspace with grading and scopes",
       "NLE workspace with multicam and transitions",
@@ -33,6 +35,8 @@ const roadmap = [
       "After Effects, PSD, and Illustrator import",
       "DaVinci Resolve link on Windows and macOS",
       "Blender camera, null, and light import",
+      "SVG, EPS, and OpenTimelineIO import",
+      "USD, Alembic, Collada, STL, and PLY models",
       "OFX, CLAP, and VST3 plugin hosting",
       "Sequence layers and Retime",
       "Expressions and drivers",
@@ -47,7 +51,10 @@ const roadmap = [
       "Shape morphing",
       "OKLab colour blending",
       "Layers, masks, mattes, and blend modes",
+      "Layer groups with their own effects and speed",
+      "Colour palettes",
       "Keyframes and the Graph editor",
+      "Graph editor tangent modes, and a transform box for keys",
       "Curved motion paths",
       "Bounce and elastic easing",
       "Roto brush and Puppet",
@@ -80,6 +87,8 @@ const roadmap = [
       "Interface styles and colour themes",
       "A redesigned interface",
       "A more responsive interface, Viewer, and audio",
+      "Faster playback and export on heavy comps",
+      "Lower memory use on heavy frames",
       "A picture that follows drags and scrubs",
       "Redesigned Settings window",
       "Addons with local models",
@@ -87,20 +96,12 @@ const roadmap = [
       "Interpret footage",
       "Packed project files",
       "Setup screen and guided tour",
-      "Export queue with hardware encoding",
+      "Export workspace and queue, with hardware encoding",
+      "Several files from one export",
       "Proxies and background caching",
       "Autosave and crash recovery",
       "Translations, with Arabic right to left",
       "Windows, macOS, and Linux builds",
-    ],
-  },
-  {
-    label: "Next release",
-    state: "done",
-    count: "in nightly builds",
-    items: [
-      "Faster playback and export on heavy comps",
-      "Lower memory use on heavy frames",
     ],
   },
   {
@@ -116,10 +117,7 @@ const roadmap = [
     state: "next",
     count: "planned",
     items: [
-      "Graph editor tangent controls and handle modes",
-      "A transform box for picked keys",
       "Animation presets",
-      "OpenTimelineIO interchange",
       "Exports split across many computers",
     ],
   },
@@ -407,11 +405,11 @@ const roadmap = [
       columns: 3;
     }
   }
-  /* Wide enough for it, what is released keeps the whole width and the three
+  /* Wide enough for it, what is released keeps the whole width and the
      stages after it stand side by side under it, in the order of the bar. */
   @media (min-width: 1600px) {
     .stages {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .stage:first-child {
       grid-column: 1 / -1;

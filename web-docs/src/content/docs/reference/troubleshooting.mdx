@@ -9,9 +9,11 @@ import Shot from "../../../components/Shot.astro";
 
 ## The app will not start
 
-On Windows without a working Vulkan driver, Lumit starts with an empty Viewer. A
-notice reads **No graphics card with a working Vulkan driver**. Lumit writes the
-reason to [the diagnostics file](#the-diagnostics-file).
+Lumit needs a graphics card with a working Vulkan driver on Windows and Linux. Without
+one it says **Lumit could not start Vulkan. Make sure Vulkan is installed.** and closes.
+Vulkan comes with the graphics card's own driver. If the card has no Vulkan driver, the
+last version that opens without it on Windows is
+[0.12.1](https://github.com/luminalmvm/Lumit/releases/tag/v0.12.1).
 
 On Windows, if Lumit stops unexpectedly while opening the graphics card or drawing the first Viewer
 frame, the next run shows **Lumit stopped while starting the graphics card last time, so this run uses
