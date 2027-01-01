@@ -91,5 +91,18 @@ void main() {
       }
       expect(LumitTheme.dark().animated, const Color(0xffd8a24a));
     });
+
+    test('a switched-off value still reads, and reads quieter than a live one',
+        () {
+      for (final scheme in LumitColorScheme.values) {
+        final t = scheme.build();
+        for (final well in [t.surface0, t.surface1, t.surface2]) {
+          final off = contrast(t.dimmed.textPrimary, well);
+          expect(off, greaterThan(4.4), reason: scheme.name);
+          expect(off, lessThan(contrast(t.textPrimary, well) * 0.75),
+              reason: scheme.name);
+        }
+      }
+    });
   });
 }
