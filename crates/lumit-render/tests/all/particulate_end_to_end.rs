@@ -886,3 +886,41 @@ fn a_view_of_particles_in_the_scene_covers_the_frame_at_every_preview_size() {
         "the particles are {near:?} nearer than white, whole and at half size"
     );
 }
+
+#[test]
+fn a_kill_field_takes_particles_with_and_without_converge() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    for converge in [false, true] {
+        let mut light = |kind| {
+            let mut fx =
+                lumit_core::fx::builtins::instantiate_for_raster("particulate", 1920.0, 1080.0)
+                    .expect("particulate is a built-in");
+            for (id, v) in [
+                ("seed", EffectValue::Seed(7)),
+                ("particle_life", f(5.0)),
+                ("converge_on", EffectValue::Bool(converge)),
+                ("force_kind", EffectValue::Choice(kind)),
+                ("force_radius", f(4000.0)),
+                ("composite_on_original", EffectValue::Bool(false)),
+            ] {
+                set(&mut fx, id, v);
+            }
+            let (doc, comp) = project(vec![fx]);
+            let drawn = r.render_preview_linear(&doc, comp, 60, Default::default());
+            let (pixels, ..) = drawn.expect("the particles render");
+            pixels
+                .chunks_exact(4)
+                .map(|p| f64::from(p[0] + p[1] + p[2]))
+                .sum::<f64>()
+        };
+        let (free, killed) = (light(0), light(7));
+        assert!(free > 0.0, "converge {converge}: nothing drawn");
+        assert!(
+            killed < free * 0.1,
+            "converge {converge}: {killed} of {free} is left"
+        );
+    }
+}
