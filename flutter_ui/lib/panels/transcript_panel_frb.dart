@@ -1325,8 +1325,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
           start: w.start,
           end: words[run.to].end,
         );
-      } catch (_) {
-        if (mounted) _app.postNotice(l10n.transcriptFailed, error: true);
+      } catch (error) {
+        if (mounted) _app.postNotice(l10n.transcriptFailed, error: true, cause: error);
       }
       return;
     }
@@ -1373,8 +1373,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     try {
       final result = await comp.previewTranscriptCut(spans: spans);
       if (mounted) _ui.reportCut(result);
-    } catch (_) {
-      if (mounted) _app.postNotice(l10n.transcriptFailed, error: true);
+    } catch (error) {
+      if (mounted) _app.postNotice(l10n.transcriptFailed, error: true, cause: error);
     }
   }
 
@@ -2125,8 +2125,9 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
             dot > 0 ? stem.substring(0, dot) : stem,
             await readScriptFile(path: path)
           );
-        } catch (_) {
-          _app.postNotice(l10n.couldNotOpen(path), error: true);
+        } catch (error) {
+          _app.postNotice(l10n.couldNotOpen(path),
+        error: true, cause: error, path: path);
           return null;
         }
       },

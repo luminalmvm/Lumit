@@ -36,8 +36,8 @@ Future<CompositionReference?> bringTemplate(LumitState app, String path) async {
         path: path, folder: l10n.templatesFolder);
     unawaited(app.offerConnections());
     return placed;
-  } catch (_) {
-    app.postNotice(l10n.templatePlaceFailed, error: true);
+  } catch (error) {
+    app.postNotice(l10n.templatePlaceFailed, error: true, cause: error);
     return null;
   }
 }
@@ -217,8 +217,8 @@ Future<void> _unpack(
       ui.setSelection(layers);
       ui.selectTimelineClips(placed, selectLayer: false);
     }
-  } catch (_) {
-    app.postNotice(l10n.cannotUnpackComposition, error: true);
+  } catch (error) {
+    app.postNotice(l10n.cannotUnpackComposition, error: true, cause: error);
   }
 }
 
@@ -243,8 +243,8 @@ Future<bool> useGenerator(LumitState app, LumitUiState ui, String path,
     final placed = place(source);
     app.notifyDocumentChanged();
     return placed;
-  } catch (_) {
-    app.postNotice(l10n.templatePlaceFailed, error: true);
+  } catch (error) {
+    app.postNotice(l10n.templatePlaceFailed, error: true, cause: error);
     return false;
   } finally {
     project.endUndoGroup();
@@ -379,8 +379,9 @@ Future<void> installTemplateFiles(BuildContext context, LumitState app,
         }
         at = await installTemplate(path: path, replace: true);
       }
-    } catch (_) {
-      app.postNotice(l10n.templateNotAdded(name), error: true);
+    } catch (error) {
+      app.postNotice(l10n.importFailed(path),
+          error: true, cause: error, path: path);
       continue;
     }
     if (at == null) continue;

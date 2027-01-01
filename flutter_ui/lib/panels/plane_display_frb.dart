@@ -62,8 +62,8 @@ String planeFailureSentence(BridgePlaneFailure failure,
       BridgePlaneFailure.packMissing => l10n.planeFailedPackMissing,
       BridgePlaneFailure.modelFailed => l10n.planeFailedModelFailed,
       BridgePlaneFailure.busy => l10n.planeFailedBusy,
-      BridgePlaneFailure.unreadable => l10n.planeFailedUnreadable,
-      BridgePlaneFailure.noFrames => l10n.planeFailedNoFrames,
+      BridgePlaneFailure.unreadable => l10n.trackFailedUnreadable,
+      BridgePlaneFailure.noFrames => l10n.trackFailedNoFrames,
       BridgePlaneFailure.cancelled => l10n.planeFailedCancelled,
     };
 

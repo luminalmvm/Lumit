@@ -331,8 +331,8 @@ class EffectCommands {
     final String text;
     try {
       text = await readEffectPreset(path: path);
-    } catch (_) {
-      app.postNotice(l10n.presetFileNotPreset, error: true);
+    } catch (error) {
+      app.postNotice(l10n.presetFileNotPreset, error: true, cause: error);
       return;
     }
     if (!context.mounted) return;
@@ -354,8 +354,8 @@ class EffectCommands {
           layer.applyMaterialPreset(material: instance, text: text, atFrame: at);
         }
       }
-    } catch (_) {
-      app.postNotice(l10n.presetFileNotPreset, error: true);
+    } catch (error) {
+      app.postNotice(l10n.presetFileNotPreset, error: true, cause: error);
       return;
     }
     onStackChanged();
@@ -389,8 +389,8 @@ class EffectCommands {
           ));
       onStackChanged();
       ui.setSelectedComp(made);
-    } catch (_) {
-      app.postNotice(l10n.editTextureFailed, error: true);
+    } catch (error) {
+      app.postNotice(l10n.editTextureFailed, error: true, cause: error);
     }
   }
 
@@ -422,10 +422,10 @@ class EffectCommands {
               material: instances().firstWhere((e) => e.id() == info.id),
               name: name)
           : layer.forGraph(clip).savePreset(name: name, only: info.id));
-    } catch (_) {
+    } catch (error) {
       if (context.mounted) {
         Provider.of<LumitState>(context, listen: false)
-            .postNotice(l10n.particleSaveFailed, error: true);
+            .postNotice(l10n.particleSaveFailed, error: true, cause: error);
       }
       return;
     }
@@ -739,7 +739,7 @@ class EffectCommands {
                     if (await openExternalLink(url)) return;
                     if (context.mounted) {
                       Provider.of<LumitState>(context, listen: false)
-                          .postNotice(l10n.couldNotOpenLink(url), error: true);
+                          .postNotice(l10n.couldNotOpen(url), error: true);
                     }
                   }),
               ],
@@ -830,8 +830,8 @@ Widget audioSidechainMenu({
                   comp.audioPrepare();
                   onChanged();
                   app.notifyDocumentChanged();
-                } catch (_) {
-                  app.postNotice(l10n.audioSidechainRefused, error: true);
+                } catch (error) {
+                  app.postNotice(l10n.audioSidechainRefused, error: true, cause: error);
                 }
               },
               child: MenuLabel(label, ticked: options.selected == id, enabled: allowed),
@@ -852,8 +852,8 @@ Widget audioSidechainMenu({
                       try {
                         layer.listenAudioSidechain(effect: effect, listen: !options.listening);
                         ui.sidechainMonitorChanged.value++;
-                      } catch (_) {
-                        app.postNotice(l10n.audioSidechainRefused, error: true);
+                      } catch (error) {
+                        app.postNotice(l10n.audioSidechainRefused, error: true, cause: error);
                       }
                     },
                     child: MenuLabel(l10n.listenToSidechain, ticked: options.listening),

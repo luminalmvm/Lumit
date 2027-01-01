@@ -62,7 +62,7 @@ const _bannedWordIsAnotherSense = {
   'keyMoveClipsDownATrack',
   'keyMinimiseEveryTrackOrRestoreThem',
   'cutRefusedLocked',
-  'cutRefusedBusTrack',
+  'cutRefusedWrongLayer',
   'clipColourFromTrack',
   'cutSelectTrack',
   'cutTrackHeightWheel',

@@ -55,12 +55,12 @@ String remoteWhy(String error) => switch (error) {
       'too_old' => l10n.remoteWhyTooOld,
       'no_space' => l10n.remoteWhyNoSpace,
       'lost' => l10n.remoteWhyLost,
-      'not_found' => l10n.remoteWhyGone,
+      'not_found' => l10n.extensionBrokenHint,
       'turned_off' => l10n.remoteNotTaking,
       'cancelled' => l10n.remoteCancelled,
       // Any other code says only that it failed: `failed`, or the room's
       // own, such as `bad_request`.
-      _ when _code.hasMatch(error) => l10n.remoteWhyFailed,
+      _ when _code.hasMatch(error) => l10n.signInErrorGeneric,
       _ => exportErrorWords(error),
     };
 
@@ -104,8 +104,8 @@ Future<void> remoteBringHere(LumitState app, String job, String file) async {
   if (path == null) return;
   try {
     remoteFetch(job: job, path: path);
-  } catch (_) {
-    app.postNotice(l10n.remoteFetchFailed(file), error: true);
+  } catch (error) {
+    app.postNotice(l10n.remoteFetchFailed(file), error: true, cause: error);
   }
 }
 

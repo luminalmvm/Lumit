@@ -3172,8 +3172,8 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
         final graph = layer.promoteNodeGroup(nodes: nodes, name: graphNameFor(members));
         app.notifyDocumentChanged();
         ui.setSelectedComp(graph);
-      } catch (_) {
-        app.postNotice(l10n.graphCopyRefused, error: true);
+      } catch (error) {
+        app.postNotice(l10n.portfolioCopyFailed, error: true, cause: error);
       }
     };
   }

@@ -3631,14 +3631,15 @@ void pressEffectAction(BuildContext context, LayerReference layer,
   try {
     fireEffectAction(
         layer: layer, effect: effect, param: param, frame: frame);
-  } catch (_) {
+  } catch (error) {
     final said = switch (param) {
       'pin' || 'transform_keys' => l10n.actionNeedsPinLayer,
       'analyse' || 'propagate' || 'bake' || 'learn' => l10n.actionNotStarted,
       _ => null,
     };
     if (said != null) {
-      Provider.of<LumitState>(context, listen: false).postNotice(said);
+      Provider.of<LumitState>(context, listen: false)
+          .postNotice(said, cause: error);
     }
   }
 }

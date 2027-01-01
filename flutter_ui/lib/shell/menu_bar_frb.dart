@@ -243,8 +243,9 @@ List<MenuEntry> userWorkspaceRows(
     try {
       writeWhole(File(path), saved.encode());
       app.postNotice(l10n.workspaceExported(active), done: true);
-    } catch (_) {
-      app.postNotice(l10n.workspaceFileUnwritable, error: true);
+    } catch (error) {
+      app.postNotice(l10n.exportFailed(path),
+          error: true, cause: error, path: path);
     }
   }
 
@@ -259,7 +260,7 @@ List<MenuEntry> userWorkspaceRows(
       read = null;
     }
     if (read == null) {
-      app.postNotice(l10n.workspaceFileNotAWorkspace, error: true);
+      app.postNotice(l10n.workspaceFileNotAWorkspace, error: true, path: path);
       return;
     }
     final wanted = read.name;
@@ -1255,9 +1256,9 @@ class LumitMenuBarFrb extends StatelessWidget {
                       onMove: (group) {
                         try {
                           movePreset(path: preset.path!, group: group);
-                        } catch (_) {
+                        } catch (error) {
                           app.postNotice(l10n.libraryNotMoved(preset.name),
-                              error: true);
+                              error: true, cause: error);
                         }
                         ui.presetsChanged.value++;
                       },
@@ -3035,7 +3036,7 @@ Future<void> showInsertLayerMenu(BuildContext context, LumitUiState ui,
 /// without a browser.
 Future<void> _openLink(LumitState app, String url) async {
   if (await openExternalLink(url)) return;
-  app.postNotice(l10n.couldNotOpenLink(url), error: true);
+  app.postNotice(l10n.couldNotOpen(url), error: true);
 }
 
 Future<void> openLumitHelp(LumitState app) => _openLink(app, lumitDocsUrl);
@@ -3140,8 +3141,9 @@ Future<void> importBlenderFrb(BuildContext context, LumitState app) async {
     }
     if (context.mounted) context.read<LumitUiState>().setSelectedComp(comp);
     app.notifyDocumentChanged();
-  } catch (_) {
-    app.postNotice(l10n.couldNotOpen(path), error: true);
+  } catch (error) {
+    app.postNotice(l10n.couldNotOpen(path),
+        error: true, cause: error, path: path);
   }
 }
 
@@ -3254,8 +3256,8 @@ bool duplicateGroupFrb(LumitState app, LumitUiState ui, UuidValue group) {
   final UuidValue id;
   try {
     id = comp.duplicateLayerGroup(group: group);
-  } catch (_) {
-    app.postNotice(l10n.groupDuplicateRefused);
+  } catch (error) {
+    app.postNotice(l10n.groupDuplicateRefused, cause: error);
     return false;
   }
   ui.model.refresh();
@@ -3604,8 +3606,9 @@ Future<void> unpackProjectFrb(LumitState app, LumitUiState ui) async {
       app.postNotice(l10n.unpackedProject(done.written, done.folder),
           done: true);
     }
-  } catch (_) {
-    app.postNotice(l10n.couldNotUnpackProject, error: true);
+  } catch (error) {
+    app.postNotice(l10n.couldNotUnpackProject,
+        error: true, cause: error, path: project.path());
   }
   // An unpack saves the project, which is a save to back up like any other.
   final path = project.path();
@@ -3723,14 +3726,16 @@ Future<void> saveProjectFrb(
       comp: ui.selectedComp ?? (comps.isEmpty ? null : comps.first.$1),
       frame: ui.playheadFrame.value,
     ));
-  } catch (_) {
+  } catch (error) {
     // The work is still in the document and the journal; say so calmly and let
     // the user pick somewhere writable.
     app.postNotice(
-        pack ? l10n.couldNotPackProject : l10n.saveFailed,
+        pack ? l10n.couldNotPackProject : l10n.keymapFileUnwritable,
         error: true,
         sticky: true,
-        slot: _saveFailed);
+        slot: _saveFailed,
+        cause: error,
+        path: target.isEmpty ? at : target);
   }
   app.notifyDocumentChanged();
 }

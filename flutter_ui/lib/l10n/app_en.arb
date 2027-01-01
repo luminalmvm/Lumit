@@ -676,39 +676,50 @@
   "@copySequenceShape": {
     "description": "Context-menu item: copy the speed curve of a Sequence layer."
   },
-  "couldNotAddShapeLayer": "Could not add a shape layer",
+  "couldNotAddShapeLayer": "Shape layer failed",
   "@couldNotAddShapeLayer": {
     "description": "Notice when making a shape layer failed."
   },
-  "couldNotAddTextLayer": "Could not add a text layer",
+  "couldNotAddTextLayer": "Text layer failed",
   "@couldNotAddTextLayer": {
     "description": "Notice when making a text layer failed."
   },
-  "couldNotMeasureRenderTimes": "Could not measure render times: {error}",
+  "couldNotMeasureRenderTimes": "Render timing failed",
   "@couldNotMeasureRenderTimes": {
-    "description": "Bottom-strip notice when the render-time measurement failed. {error} comes from the engine.",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
+    "description": "Bottom-strip notice when the render-time measurement failed."
   },
-  "couldNotOpen": "Could not open {path}",
+  "couldNotOpen": "Open failed: {path}",
   "@couldNotOpen": {
-    "description": "Bottom-strip notice when a file would not open. {path} is a file path.",
+    "description": "Notice when a file or a web page would not open. {path} is the file's full path, or the page's address. An export opened from the export queue shows its file name.",
     "placeholders": {
       "path": {
         "type": "String"
       }
     }
   },
-  "projectTooNew": "Saved by a newer Lumit. Update Lumit to open it",
+  "failedFile": "{what}: {path}",
+  "@failedFile": {
+    "description": "Notice when something failed on a file. {what} is the notice itself, such as Save failed or Not a Lumit project, and {path} is the file's full path. Change only the punctuation between them.",
+    "placeholders": {
+      "what": {
+        "type": "String"
+      },
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "editFailed": "Edit failed",
+  "@editFailed": {
+    "description": "Notice when a change could not be made: to a layer, a clip, captions, a graphics template's controls or its rows."
+  },
+  "projectTooNew": "Saved by a newer Lumit",
   "@projectTooNew": {
     "description": "Bottom-strip notice when a project file would not open because a newer version of Lumit saved it."
   },
-  "importAddonMissing": "An addon this file needs is not installed",
+  "importAddonMissing": "Addon not installed",
   "@importAddonMissing": {
-    "description": "Bottom-strip notice when File > Import .blend cameras and lights was given a .blend file and neither the addon that reads it nor a 3D app of the user's own is on this computer. The Addons page opens at the addon's row at the same time."
+    "description": "Notice when File > Import .blend cameras and lights was given a .blend file and neither the addon that reads it nor a 3D app of the user's own is on this computer: the Addons page opens at the addon's row at the same time. Also the footer of Export when the composition needs an addon, and the badge on an effect whose addon is missing."
   },
   "projectOpenElsewhere": "This project is already open in another Lumit window",
   "@projectOpenElsewhere": {
@@ -718,7 +729,7 @@
   "@deletePuppetPin": {
     "description": "Context-menu item on a puppet pin's Timeline row: remove that pin."
   },
-  "faultPanelTitle": "This part could not be drawn",
+  "faultPanelTitle": "Panel failed",
   "@faultPanelTitle": {
     "description": "Heading of the box drawn in place of any part of the window that failed to draw: a whole panel, one row of a list or a single control. The line under it is the fault's own words, which are not translated."
   },
@@ -1868,20 +1879,11 @@
   "@openingStartingPreview": {
     "description": "Last phase line on the card shown while a project is being opened: waiting for the first frame of the new project."
   },
-  "couldNotOpenLink": "Could not open {url}",
-  "@couldNotOpenLink": {
-    "description": "Bottom-strip notice when a Help menu link could not be handed to the machine's browser. {url} is a web address and is not translated.",
-    "placeholders": {
-      "url": {
-        "type": "String"
-      }
-    }
-  },
-  "couldNotPackProject": "Could not pack the project file",
+  "couldNotPackProject": "Packing failed",
   "@couldNotPackProject": {
     "description": "Bottom-strip notice when saving the project with its footage inside failed."
   },
-  "couldNotUnpackProject": "Could not unpack the project file",
+  "couldNotUnpackProject": "Unpacking failed",
   "@couldNotUnpackProject": {
     "description": "Bottom-strip notice when writing the packed footage back out as files failed."
   },
@@ -1901,7 +1903,7 @@
       }
     }
   },
-  "packedProjectLeftOut": "{count, plural, =1{1 footage item could not be found and was not packed} other{{count} footage items could not be found and were not packed}}",
+  "packedProjectLeftOut": "{count, plural, =1{1 footage item not packed} other{{count} footage items not packed}}",
   "@packedProjectLeftOut": {
     "description": "Bottom-strip notice after a save that packs footage into the project file, when some footage files were missing or unreadable. {count} is how many.",
     "placeholders": {
@@ -1918,7 +1920,7 @@
   "@unpackCancelled": {
     "description": "Bottom-strip notice after the user pressed Cancel while packed footage was being written back out as files."
   },
-  "unpackKept": "{count, plural, =1{1 footage item could not be written out and is still packed} other{{count} footage items could not be written out and are still packed}}",
+  "unpackKept": "{count, plural, =1{1 footage item still packed} other{{count} footage items still packed}}",
   "@unpackKept": {
     "description": "Bottom-strip notice after Unpack project file, when some footage could not be written to disk. {count} is how many footage items stay inside the project file.",
     "placeholders": {
@@ -1943,7 +1945,7 @@
   "@unpackingProject": {
     "description": "Card shown over the interface while packed footage is being written back out as files."
   },
-  "autosaveFailed": "Autosave could not write to {folder}",
+  "autosaveFailed": "Autosave failed: {folder}",
   "@autosaveFailed": {
     "description": "Bottom-strip notice, shown once, when the spare copies of the project cannot be written. {folder} is a folder's path.",
     "placeholders": {
@@ -1952,7 +1954,7 @@
       }
     }
   },
-  "couldNotSaveProject": "Could not save the project",
+  "couldNotSaveProject": "Project not saved",
   "@couldNotSaveProject": {
     "description": "Why bringing a timeline in from DaVinci Resolve failed. Shown in Resolve too, so it names the project."
   },
@@ -2008,7 +2010,7 @@
   "@deleteStroke": {
     "description": "Context-menu item: remove one brush stroke."
   },
-  "detachAudioNoSound": "That layer has no sound to separate.",
+  "detachAudioNoSound": "No sound to separate",
   "@detachAudioNoSound": {
     "description": "One line in the status bar at the bottom of the window, after Detach audio was asked of a layer whose media carries no sound - a solid colour, a title, or footage with no audio track. Calm, not an error."
   },
@@ -2266,9 +2268,18 @@
   },
   "exportFailed": "Export failed: {error}",
   "@exportFailed": {
-    "description": "Notice, and the title of the system notification, when an export failed. {error} is what failed: a file's name, a composition's, or how many files. For a transcript it is the reason.",
+    "description": "Notice, and the title of the system notification, when an export failed. {error} is what failed: a file's full path, its name alone in the export queue and for a theme, a composition's name, or how many files. For a transcript it is the reason.",
     "placeholders": {
       "error": {
+        "type": "String"
+      }
+    }
+  },
+  "importFailed": "Import failed: {name}",
+  "@importFailed": {
+    "description": "Notice when a file could not be imported, such as captions, a CDL, an OpenTimelineIO timeline or a graphics template. {name} is its full path.",
+    "placeholders": {
+      "name": {
         "type": "String"
       }
     }
@@ -2629,7 +2640,7 @@
   "@puppetNoMesh": {
     "description": "Status line when a puppet pin is placed on a layer that has no visible pixels at this frame."
   },
-  "puppetOutsideMesh": "That point is outside the puppet's mesh",
+  "puppetOutsideMesh": "Outside the puppet's mesh",
   "@puppetOutsideMesh": {
     "description": "Status line when a puppet pin is placed away from the layer's picture."
   },
@@ -2678,41 +2689,29 @@
       }
     }
   },
-  "rotoFailedBusy": "Another propagation is already running",
-  "@rotoFailedBusy": {
-    "description": "Roto brush status line when Propagate was refused: only one propagation runs at a time."
-  },
-  "rotoFailedFlowUnavailable": "This device has no optical flow to propagate with",
+  "rotoFailedFlowUnavailable": "Optical flow unavailable",
   "@rotoFailedFlowUnavailable": {
     "description": "Roto brush status line when Propagate was refused: the graphics card cannot measure motion, and the slow fallback would take hours."
   },
-  "rotoFailedModelFailed": "The segmentation model would not run here",
+  "rotoFailedModelFailed": "Segmentation model failed",
   "@rotoFailedModelFailed": {
     "description": "Roto brush status line when the propagation was refused: the segmentation addon is installed and the model would not open or would not read the frame."
   },
-  "rotoFailedModelMissing": "The segmentation model is not installed",
+  "rotoFailedModelMissing": "Segmentation model not installed",
   "@rotoFailedModelMissing": {
     "description": "Roto brush status line when the propagation was refused: the seed row asks for a segmentation model and this machine has no addon for it."
   },
-  "rotoFailedNoBaseFrame": "Stroke the subject on a frame first",
+  "rotoFailedNoBaseFrame": "No strokes yet",
   "@rotoFailedNoBaseFrame": {
     "description": "Roto brush status line when Propagate was refused: nothing has been drawn, so there is no frame to propagate from."
   },
-  "rotoFailedNoFrames": "There are no frames to propagate through",
-  "@rotoFailedNoFrames": {
-    "description": "Roto brush status line when the propagation was refused: the file opened but holds no pictures."
-  },
-  "rotoFailedNoSeeds": "The strokes do not describe a subject yet",
+  "rotoFailedNoSeeds": "No subject found",
   "@rotoFailedNoSeeds": {
     "description": "Roto brush status line when the propagation was refused: the strokes on the base frame do not separate a subject from its background."
   },
-  "rotoFailedOffline": "The media is offline",
+  "rotoFailedOffline": "Media offline",
   "@rotoFailedOffline": {
     "description": "Roto brush status line when Propagate was refused: the file has no fingerprint, so there is nothing to name a cached matte with."
-  },
-  "rotoFailedUnreadable": "The media could not be read",
-  "@rotoFailedUnreadable": {
-    "description": "Roto brush status line when the propagation was refused: the file would not open, or carries no video."
   },
   "rotoNoBaseFrame": "No base frame",
   "@rotoNoBaseFrame": {
@@ -2722,7 +2721,7 @@
   "@rotoNoMatte": {
     "description": "Roto brush status line when a propagation finished without producing any frames."
   },
-  "rotoNoSourceFrame": "This layer shows no footage frame to stroke on",
+  "rotoNoSourceFrame": "No footage frame here",
   "@rotoNoSourceFrame": {
     "description": "Status-area line when the Roto brush tool is used on a layer whose media cannot be read, so there is no frame of a file for the stroke to belong to."
   },
@@ -2897,7 +2896,7 @@
     "description": "Why a line of a style file was skipped: a variable in :root whose name doesn't start with two hyphens.",
     "placeholders": {"name": {"type": "String"}}
   },
-  "styleBadSelector": "can't read {selector}",
+  "styleBadSelector": "unknown selector {selector}",
   "@styleBadSelector": {
     "description": "Why a rule of a style file was skipped: its selector (the part before the brace) isn't one Lumit understands.",
     "placeholders": {"selector": {"type": "String"}}
@@ -2911,12 +2910,12 @@
   "@styleFontNeeds": {
     "description": "Why a style file's @font-face rule was skipped: it is missing the family name or the url of the font file. Keep @font-face, font-family and src as they are."
   },
-  "styleFontMissing": "can't find {file}",
+  "styleFontMissing": "{file} not found",
   "@styleFontMissing": {
     "description": "Why a font a style names wasn't loaded: there's no file of that name in the style's folder.",
     "placeholders": {"file": {"type": "String"}}
   },
-  "styleFontKind": "{file} isn't a TTF or OTF font",
+  "styleFontKind": "Not a TTF or OTF font: {file}",
   "@styleFontKind": {
     "description": "Why a font a style names wasn't loaded: the file is another kind, such as WOFF. Keep TTF and OTF as they are.",
     "placeholders": {"file": {"type": "String"}}
@@ -2951,22 +2950,22 @@
   "@styleReplaceYes": {
     "description": "The button that answers yes to \"Replace the style {name}?\"."
   },
-  "styleNotOne": "{file} isn't a style",
+  "styleNotOne": "Not a style: {file}",
   "@styleNotOne": {
     "description": "Status line: the file imported, double-clicked or dropped is neither a style file nor a style's folder packed into one.",
     "placeholders": {"file": {"type": "String"}}
   },
-  "styleTooLarge": "{file} is too large to be a style",
+  "styleTooLarge": "Too large for a style: {file}",
   "@styleTooLarge": {
     "description": "Status line: a style package holds more files or bytes than Lumit takes.",
     "placeholders": {"file": {"type": "String"}}
   },
-  "styleUnsafe": "{file} has a file that would land outside its folder",
+  "styleUnsafe": "File outside the style folder: {file}",
   "@styleUnsafe": {
     "description": "Status line: a style package was refused because a file in it, or a link, points outside the style's own folder.",
     "placeholders": {"file": {"type": "String"}}
   },
-  "styleFailed": "{file} couldn't be put in the styles folder",
+  "styleFailed": "Style failed: {file}",
   "@styleFailed": {
     "description": "Status line: a style's files couldn't be written, for instance because the folder is read-only.",
     "placeholders": {"file": {"type": "String"}}
@@ -2976,7 +2975,7 @@
     "description": "Status line, after Make a package: the style's package was written. {file} is its file name.",
     "placeholders": {"file": {"type": "String"}}
   },
-  "stylePackageOverItself": "A package can't be saved over its own style",
+  "stylePackageOverItself": "Package would replace the style",
   "@stylePackageOverItself": {
     "description": "Status line, after Make a package: the place chosen for the package is the style's own file, which it would replace."
   },
@@ -8973,7 +8972,7 @@
   "@settingsAfterEffectsPresets": {
     "description": "Settings window, Workspace group: the name of the row whose button picks a folder of Adobe After Effects animation presets (.ffx) and turns them into Lumit presets. After Effects is a product name."
   },
-  "settingsAfterEffectsPresetsFailed": "Those presets could not be imported.",
+  "settingsAfterEffectsPresetsFailed": "Import failed",
   "@settingsAfterEffectsPresetsFailed": {
     "description": "Shown under the After Effects presets row in Settings when the import stopped before any preset was read."
   },
@@ -9010,7 +9009,7 @@
       }
     }
   },
-  "templateNotOpened": "The project template would not open",
+  "templateNotOpened": "Project template unavailable",
   "@templateNotOpened": {
     "description": "Status line notice: the project file chosen as the template in Settings is missing or unreadable, and New made an empty project instead."
   },
@@ -9103,11 +9102,11 @@
   "@graphSpeed": {
     "description": "Graph editor: the view showing how fast a value changes. Lumit says 'speed', never 'velocity'."
   },
-  "graphicsDeviceReset": "The graphics device was reset",
+  "graphicsDeviceReset": "Graphics card reset",
   "@graphicsDeviceReset": {
     "description": "Status line notice, shown once when the graphics card has been reset under Lumit (a driver update, a watchdog reset, a laptop switching GPUs) and the engine has already rebuilt its renderer. Nothing is lost and there is nothing for the user to do."
   },
-  "graphicsUnavailable": "No graphics card with a working Vulkan driver was found",
+  "graphicsUnavailable": "No graphics card with a working Vulkan driver",
   "@graphicsUnavailable": {
     "description": "Status line notice, shown once when the engine could not start its renderer on any graphics card: no Vulkan driver is installed, the driver is too old, or the card would not open. The editor still opens and the Viewer shows no picture."
   },
@@ -10255,13 +10254,13 @@
   "@keymapExported": {
     "description": "Shown after a keymap file has been written."
   },
-  "keymapFileUnreadable": "That file could not be read.",
+  "keymapFileUnreadable": "File unreadable",
   "@keymapFileUnreadable": {
-    "description": "Shown when importing a keymap failed."
+    "description": "Notice, and a line in Settings, when a file picked to be read in (a keymap, a library, a shader, a data file and others) could not be read."
   },
-  "keymapFileUnwritable": "That file could not be written.",
+  "keymapFileUnwritable": "Save failed",
   "@keymapFileUnwritable": {
-    "description": "Shown when exporting a keymap failed."
+    "description": "Notice, and a line in a window, when saving failed: the project, or anything else saved to a file or to the account. For the project it stays until it is dismissed or the project is saved."
   },
   "keymapImported": "Keymap imported.",
   "@keymapImported": {
@@ -10400,7 +10399,7 @@
   "@loadPresetEllipsis": {
     "description": "Button that applies an effect stack from a file."
   },
-  "presetFileNotPreset": "That isn't a Lumit preset file.",
+  "presetFileNotPreset": "Not a Lumit preset",
   "@presetFileNotPreset": {
     "description": "Status-line notice when the file chosen for Load preset in Effect controls, or a saved material preset picked from a material's menu, is not a preset Lumit can read."
   },
@@ -11383,7 +11382,7 @@
   "@menuLayerTransition": {
     "description": "Layer menu and layer context-menu submenu, with two layers that overlap in time selected: puts a transition between them, keyed onto the layers."
   },
-  "menuLayerTransitionNoOverlap": "A transition needs two picture layers that overlap in time.",
+  "menuLayerTransitionNoOverlap": "No overlap between two picture layers",
   "@menuLayerTransitionNoOverlap": {
     "description": "Status line notice when Layer > Transition is picked for two layers that don't overlap by at least two frames, or where one has no picture."
   },
@@ -11537,7 +11536,7 @@
   "@newLayer": {
     "description": "Button that opens the list of layer kinds."
   },
-  "anchorKeyedRefused": "Can't move the anchor while Position or Anchor point is keyed",
+  "anchorKeyedRefused": "Position or Anchor point keyed",
   "@anchorKeyedRefused": {
     "description": "Notice when the anchor is dragged on a layer whose Position or Anchor point has keyframes or an expression, which moving it would overwrite."
   },
@@ -11545,7 +11544,7 @@
   "@noCameraToMove": {
     "description": "Notice when a camera tool is used in a composition with no camera."
   },
-  "cameraExpressionRefused": "Can't move a camera driven by an expression",
+  "cameraExpressionRefused": "Camera driven by an expression",
   "@cameraExpressionRefused": {
     "description": "Notice when a camera tool is dragged in the Viewer and the active camera's Position, Rotation or Point of interest is set by an expression, which the drag would overwrite."
   },
@@ -11828,13 +11827,10 @@
   "@multicamMake": {
     "description": "New multicam comp dialog: the button that makes the comp."
   },
-  "multicamUnsynced": "{count, plural, =1{{names} didn't sync} other{{count} files didn't sync: {names}}}",
+  "multicamUnsynced": "Sync failed: {names}",
   "@multicamUnsynced": {
     "description": "Status line after making or syncing a multicam comp: files that had nothing to line them up by, placed at the start of their angle. names is their file names, joined by commas.",
     "placeholders": {
-      "count": {
-        "type": "int"
-      },
       "names": {
         "type": "String"
       }
@@ -11852,7 +11848,7 @@
       }
     }
   },
-  "multicamFailed": "Couldn't make the multicam comp",
+  "multicamFailed": "Multicam comp failed",
   "@multicamFailed": {
     "description": "Status line when making a multicam comp failed."
   },
@@ -12048,37 +12044,33 @@
   "@sourceFitToFillTip": {
     "description": "Tooltip for the source side's Fit to fill button. The work area is the span between the NLE timeline's In and Out."
   },
-  "cutRefusedOverlap": "That would overlap another clip.",
+  "cutRefusedOverlap": "Another clip in the way",
   "@cutRefusedOverlap": {
     "description": "Status-line notice when an edit in the NLE timeline is refused because a clip it would carry along would land on a clip that does not move."
   },
-  "cutRefusedBeforeStart": "Clips can't start before the composition.",
+  "cutRefusedBeforeStart": "Composition start reached",
   "@cutRefusedBeforeStart": {
     "description": "Status-line notice when an edit in the NLE timeline is refused because it would move a clip before the start of the composition."
   },
-  "cutRefusedLocked": "A track this edit needs is locked.",
+  "cutRefusedLocked": "Locked",
   "@cutRefusedLocked": {
-    "description": "Status-line notice when an edit in the NLE timeline is refused because it needs to change a locked track."
+    "description": "Status-line notice when an edit is refused because it needs to change a track or layer that is locked."
   },
-  "cutRefusedLimit": "No more footage in that direction.",
+  "cutRefusedLimit": "No more footage",
   "@cutRefusedLimit": {
     "description": "Status-line notice when a trim, roll, slip or slide in the NLE timeline is refused because a clip or its neighbour would be left with no length, or would run off the start of its source."
   },
-  "cutRefusedUncuttable": "Clips with a Retime expression can't be cut.",
+  "cutRefusedUncuttable": "Retime driven by an expression",
   "@cutRefusedUncuttable": {
     "description": "Status-line notice when a cut in the NLE timeline is refused because the clip's Retime is an expression."
   },
-  "cutRefusedNothing": "Nothing there to edit.",
+  "cutRefusedNothing": "Nothing to edit",
   "@cutRefusedNothing": {
     "description": "Status-line notice when an edit in the NLE timeline finds nothing to act on: no clip under the razor, no gap, or no edit point."
   },
-  "cutRefusedWrongLayer": "Picture goes on picture tracks, sound on sound tracks.",
+  "cutRefusedWrongLayer": "Wrong kind of track",
   "@cutRefusedWrongLayer": {
-    "description": "Status-line notice when a clip in the NLE timeline is refused because it was put on the wrong kind of track."
-  },
-  "cutRefusedBusTrack": "Clips don't go on a bus track.",
-  "@cutRefusedBusTrack": {
-    "description": "Status-line notice when a clip dropped or pasted on a bus track in the NLE timeline or the Audio timeline is refused. A bus track carries other tracks' sound and holds no clips of its own."
+    "description": "Status-line notice when a clip in the NLE timeline is refused because it was put on the wrong kind of track, such as sound on a picture track or anything on a bus track."
   },
   "pasteSequenceShape": "Paste sequence shape",
   "@pasteSequenceShape": {
@@ -12104,17 +12096,13 @@
   "@precomposeAdjustDuration": {
     "description": "Pre-compose option: make the new composition exactly as long as what went into it."
   },
-  "precomposeFailed": "Those layers could not be precomposed.",
-  "precomposeGroupFailed": "The group could not be precomposed.",
-  "@precomposeGroupFailed": {
-    "description": "Reason summary when preserving a group through precompose is unsupported"
-  },
+  "precomposeFailed": "Precompose failed",
   "precomposeGroupLinksQuestion": "Duplicate the linked layers?",
   "@precomposeGroupLinksQuestion": {
     "description": "Confirmation before copying layers linked across a group precompose boundary"
   },
   "@precomposeFailed": {
-    "description": "Shown when pre-composing did not work."
+    "description": "Notice, and a line in Precompose, when precomposing layers, clips or a group did not work."
   },
   "precomposeLinksTitle": "Linked layers",
   "@precomposeLinksTitle": {
@@ -12314,7 +12302,7 @@
   "@projectItemNeedsAddon": {
     "description": "Warning badge beside a 3D model in the Project panel that only opens with an addon (a .blend file) when the addon isn't installed. Lower case, like the other row badges. Clicking it opens the Addons page in Settings at that addon's row."
   },
-  "exportModelsUnread": "Can't read {names}",
+  "exportModelsUnread": "Unreadable models: {names}",
   "@exportModelsUnread": {
     "description": "Export dialog, a warning line in the Composition group: these 3D models in the comp can't be read right now (no Blender, or the conversion failed or was stopped), so the export leaves them out or draws the last version read. {names} is their file names, comma separated.",
     "placeholders": {
@@ -12335,7 +12323,7 @@
   "@tipProjectConvertAgain": {
     "description": "Tooltip on the stopped badge of a Project panel 3D model. Clicking the badge starts converting the file through Blender again."
   },
-  "tipProjectNoImporter": "Can't open",
+  "tipProjectNoImporter": "No importer",
   "@tipProjectNoImporter": {
     "description": "Tooltip on the unreadable badge of a Project panel 3D model whose file type the Blender found has no importer for, as with Collada files on Blender 5. Blender is a product name; keep it as it is."
   },
@@ -12351,7 +12339,7 @@
   "@projectItemUndecodable": {
     "description": "Warning beside a footage item whose file is on disk but cannot be decoded. Lower case, one word, like the other row badges."
   },
-  "tipProjectUndecodable": "Can't decode",
+  "tipProjectUndecodable": "Decoding failed",
   "@tipProjectUndecodable": {
     "description": "Tooltip on the unreadable badge of a Project panel footage item: the file is on disk but Lumit can't decode it."
   },
@@ -12383,11 +12371,11 @@
   "@ramTier": {
     "description": "Bottom strip: the name of the memory cache tier, beside VRAM and Disk. An abbreviation most languages keep."
   },
-  "recoveryFailed": "The changes couldn't be restored.",
+  "recoveryFailed": "Restore failed",
   "@recoveryFailed": {
     "description": "Status-line notice when Restore Changes in the recovery dialogue could not read the project or its changes. The question is then asked again."
   },
-  "recoveryPartial": "Some of the last changes couldn't be restored.",
+  "recoveryPartial": "Some changes not restored",
   "@recoveryPartial": {
     "description": "Status-line notice after Restore Changes when the later edits no longer fit the saved project."
   },
@@ -12443,7 +12431,7 @@
   "@replaceSourceChoose": {
     "description": "Last row under Replace source: pick a file to import and use."
   },
-  "replaceSourceRefused": "A layer can't use that source",
+  "replaceSourceRefused": "Incompatible source",
   "@replaceSourceRefused": {
     "description": "Status line: a layer refused the new source, such as a picture layer given a sound file."
   },
@@ -13225,7 +13213,7 @@
   "@cutAttachAudio": {
     "description": "NLE timeline, right-click menu of a picture clip whose sound was detached: the way back from Detach audio. The linked sound clip goes back into the picture clip, if it still covers the same stretch."
   },
-  "cutNoSoundToDetach": "That clip has no sound to detach.",
+  "cutNoSoundToDetach": "No sound to detach",
   "@cutNoSoundToDetach": {
     "description": "One line in the status bar, after Detach audio in the NLE timeline found no picture clip with sound of its own among those picked. Calm, not an error."
   },
@@ -13859,15 +13847,15 @@
       }
     }
   },
-  "themeFileNoColours": "That theme file has no colours.",
+  "themeFileNoColours": "No colours in the theme",
   "@themeFileNoColours": {
     "description": "Refusal when a theme file has a name but nothing to draw with."
   },
-  "themeFileNoName": "That theme file has no name.",
+  "themeFileNoName": "No name in the theme",
   "@themeFileNoName": {
     "description": "Refusal when a theme file is valid but unnamed."
   },
-  "themeFileNotATheme": "That file is not a Lumit theme.",
+  "themeFileNotATheme": "Not a Lumit theme",
   "@themeFileNotATheme": {
     "description": "Refusal when opening a file that is not a .lumtheme."
   },
@@ -15771,17 +15759,13 @@
       }
     }
   },
-  "updateBadReleaseData": "The releases API answered something else",
+  "updateBadReleaseData": "Unexpected reply from GitHub",
   "@updateBadReleaseData": {
     "description": "Why an update check failed: the reply was not the expected data."
   },
-  "updateCheckDidNotFinish": "The last check did not finish.",
-  "@updateCheckDidNotFinish": {
-    "description": "Settings window: shown when checking for updates failed and the engine gave no reason."
-  },
-  "updateCheckFailed": "Could not check for updates",
+  "updateCheckFailed": "Update check failed",
   "@updateCheckFailed": {
-    "description": "Notice: looking for a new version failed."
+    "description": "Notice, and a line in Settings, when looking for a new version failed or did not finish."
   },
   "updateCheckFor": "Check for updates",
   "@updateCheckFor": {
@@ -15791,7 +15775,7 @@
   "@updateChecking": {
     "description": "Help menu row, while a check is running."
   },
-  "updateChecksumMismatch": "The downloaded update did not match its checksum",
+  "updateChecksumMismatch": "Update checksum mismatch",
   "@updateChecksumMismatch": {
     "description": "Why an update was rejected: the file is not the one that was published."
   },
@@ -15803,15 +15787,15 @@
   "@updateNightlyTitle": {
     "description": "Title of the dialogue asking before updates switch to nightly builds."
   },
-  "updateNotSigned": "This update is not signed",
+  "updateNotSigned": "Update not signed",
   "@updateNotSigned": {
     "description": "Why an update was rejected: the release carries no signed manifest, or Lumit could not fetch it. Shown only on builds that carry a release signing key."
   },
-  "updateSignatureMismatch": "This update was not signed by Lumit",
+  "updateSignatureMismatch": "Update not signed by Lumit",
   "@updateSignatureMismatch": {
     "description": "Why an update was rejected: the release manifest's signature is not the one this build's pinned key makes. Calm, not alarming - the ordinary cause is a mirror or a proxy, not an attack."
   },
-  "updateNotInManifest": "This update is not the file Lumit published",
+  "updateNotInManifest": "Update not published by Lumit",
   "@updateNotInManifest": {
     "description": "Why an update was rejected: the signature held up, but the signed list of files does not name this download, or names it at a different size or checksum."
   },
@@ -15841,7 +15825,7 @@
   "@updateDownload": {
     "description": "Button that fetches an update."
   },
-  "updateDownloadAnswered": "The download answered {code}",
+  "updateDownloadAnswered": "Update download failed: {code}",
   "@updateDownloadAnswered": {
     "description": "Why an update download failed. {code} is an HTTP status number.",
     "placeholders": {
@@ -15854,7 +15838,7 @@
   "@updateDownloadCancelled": {
     "description": "Why an update download stopped: the user asked it to."
   },
-  "updateDownloadFailed": "Could not download the update",
+  "updateDownloadFailed": "Update download failed",
   "@updateDownloadFailed": {
     "description": "Notice: fetching a new version failed."
   },
@@ -15885,15 +15869,15 @@
       }
     }
   },
-  "updateEmpty": "The downloaded update was empty",
+  "updateEmpty": "Update download empty",
   "@updateEmpty": {
     "description": "Why an update was rejected: the archive held nothing."
   },
-  "updateIncomplete": "The downloaded update was incomplete",
+  "updateIncomplete": "Update download incomplete",
   "@updateIncomplete": {
     "description": "Why an update was rejected: fewer bytes arrived than expected."
   },
-  "updateInstallerFailed": "Could not start the installer",
+  "updateInstallerFailed": "Installer failed to start",
   "@updateInstallerFailed": {
     "description": "Why an update could not finish."
   },
@@ -15969,7 +15953,7 @@
       }
     }
   },
-  "updateRestartFailed": "Updated. Lumit could not restart",
+  "updateRestartFailed": "Updated, restart failed",
   "@updateRestartFailed": {
     "description": "Shown when an update worked but the restart did not."
   },
@@ -16002,11 +15986,11 @@
   "@updateShowTheFile": {
     "description": "Button: open the folder holding the downloaded update."
   },
-  "updateSwapFailed": "Could not put the update in place",
+  "updateSwapFailed": "Update failed",
   "@updateSwapFailed": {
     "description": "Why an update could not finish: the new version could not replace the old."
   },
-  "updateUnknownVersion": "Could not tell which version of Lumit this is",
+  "updateUnknownVersion": "Lumit version unknown",
   "@updateUnknownVersion": {
     "description": "Why an update check failed."
   },
@@ -16323,7 +16307,7 @@
   "@automationTrim": {
     "description": "Automation submenu: moving a control raises or lowers the keys already there by the same amount, rather than replacing them."
   },
-  "audioRouteRefused": "That route would send the sound round in a circle.",
+  "audioRouteRefused": "Route loops back on itself",
   "@audioRouteRefused": {
     "description": "Status line, after picking a bus in a sound layer's Output or Send to menu: the bus already feeds this layer, so the route was not made."
   },
@@ -17777,11 +17761,7 @@
   "@aeBundleFromAep": {
     "description": "Status line notice when the Bridge bundle folder chooser was pointed at a folder holding an .aep instead of a bundle."
   },
-  "aeAepUnreadable": "This .aep project could not be read.",
-  "@aeAepUnreadable": {
-    "description": "Status line notice when the After Effects import could not read the .aep file it was given."
-  },
-  "aeCouldNotImport": "There is no Lumit bundle at {path}",
+  "aeCouldNotImport": "No Lumit bundle at {path}",
   "@aeCouldNotImport": {
     "description": "Status line notice after the File menu's After Effects import was pointed at a folder or file that is neither an After Effects project nor a Lumit bundle.",
     "placeholders": {
@@ -18330,7 +18310,7 @@
   "@bakeStopped": {
     "description": "Bake points status line after Cancel was pressed. Nothing was kept."
   },
-  "bakeFailed": "The bake could not be made",
+  "bakeFailed": "Bake failed",
   "@bakeFailed": {
     "description": "Bake points status line when the bake failed."
   },
@@ -18389,31 +18369,31 @@
     "description": "Camera track status line when the analysis stopped part-way through the clip: the first {frames} frames carry a solved camera and the rest of the clip does not. Both numbers are frame counts.",
     "placeholders": { "frames": { "type": "int" }, "total": { "type": "int" } }
   },
-  "trackFailedUnreadable": "The media could not be read",
+  "trackFailedUnreadable": "Media unreadable",
   "@trackFailedUnreadable": {
-    "description": "Camera track status line when the analysis was refused: the file would not open, or carries no video. Also the Stabilise status line."
+    "description": "Status line on an effect that analyses a shot (Camera track, Stabilise, Roto brush and others) when the analysis was refused: the file would not open, or carries no video."
   },
-  "trackFailedNoFrames": "There are no frames to analyse",
+  "trackFailedNoFrames": "No frames in the media",
   "@trackFailedNoFrames": {
-    "description": "Camera track status line when the analysis was refused: the media opened but has no pictures in it. Also the Stabilise status line."
+    "description": "Status line on an effect that analyses a shot (Camera track, Stabilise, Roto brush and others) when the analysis was refused: the media opened but has no pictures in it."
   },
-  "trackFailedFollowing": "The frames could not be followed",
+  "trackFailedFollowing": "Tracking failed",
   "@trackFailedFollowing": {
     "description": "Camera track status line when the analysis was refused: the pictures changed size part-way through. Also the Stabilise status line."
   },
-  "trackFailedNoFeatures": "Too little in the shot stayed still enough to follow",
+  "trackFailedNoFeatures": "Too little to follow",
   "@trackFailedNoFeatures": {
     "description": "Camera track status line when the analysis was refused: not enough fixed detail in the picture. Also the Stabilise status line."
   },
-  "trackFailedRotationOnly": "The camera only turned, so there is no depth to recover",
+  "trackFailedRotationOnly": "Camera turned without moving",
   "@trackFailedRotationOnly": {
     "description": "Camera track status line when the analysis was refused: the camera pivoted without moving, which carries no 3D information."
   },
-  "trackFailedNoSolve": "The shot does not carry a camera move that could be solved",
+  "trackFailedNoSolve": "No camera move found",
   "@trackFailedNoSolve": {
     "description": "Camera track status line when the analysis was refused for any other reason."
   },
-  "trackFailedNotPlanar": "What is inside the shape is not one flat surface",
+  "trackFailedNotPlanar": "Not one flat surface",
   "@trackFailedNotPlanar": {
     "description": "Planar track status line when the track was refused: the four points enclose something that is not flat, or whose parts move against each other."
   },
@@ -18569,7 +18549,7 @@
   "@trackLinkHolding": {
     "description": "Badge in the Transform heading of a linked Camera layer where the playhead has run past what was solved."
   },
-  "trackLinkLost": "The solve could not be found",
+  "trackLinkLost": "Solve not found",
   "@trackLinkLost": {
     "description": "Badge in the Transform heading of a linked Camera layer whose link no longer resolves — the layer was deleted, or the media is offline."
   },
@@ -18769,7 +18749,7 @@
   "@settingsAudioDeviceMissing": {
     "description": "Settings window, Audio: the line under the output device row when the chosen device is not plugged in. The choice is kept, not discarded."
   },
-  "settingsAudioNoDevice": "This machine has no audio output.",
+  "settingsAudioNoDevice": "No audio output",
   "@settingsAudioNoDevice": {
     "description": "Settings window, Audio: the line under the output device row when the machine offers no sound output at all, so nothing can be played."
   },
@@ -18781,7 +18761,7 @@
   "@audioOutputMoved": {
     "description": "Status line, when the sound output in use went away and the sound was moved to another output, usually the system default."
   },
-  "audioFellBehind": "Sound could not keep up",
+  "audioFellBehind": "Sound fell behind",
   "@audioFellBehind": {
     "description": "Status line, said at most once a playback, when some sound was played as silence because it was not ready in time."
   },
@@ -19101,7 +19081,7 @@
   "@viewerFrameSaved": {
     "description": "Status line, after the Viewer's Save frame as has written the file."
   },
-  "viewerFrameNotSaved": "The frame could not be saved",
+  "viewerFrameNotSaved": "Frame save failed",
   "@viewerFrameNotSaved": {
     "description": "Status line, when the Viewer's Save frame as failed."
   },
@@ -19109,7 +19089,7 @@
   "@viewerFrameCopied": {
     "description": "Status line, after the Viewer's Copy frame has put the picture on the clipboard."
   },
-  "viewerFrameNotCopied": "The frame could not be copied",
+  "viewerFrameNotCopied": "Frame copy failed",
   "@viewerFrameNotCopied": {
     "description": "Status line, when the Viewer's Copy frame failed."
   },
@@ -20107,7 +20087,7 @@
   "@graphUngroup": {
     "description": "Graph panel: a row of the menu on a group's bar. Takes the frame away and leaves its boxes where they are."
   },
-  "graphGroupNotSaved": "The group could not be saved",
+  "graphGroupNotSaved": "Group save failed",
   "@graphGroupNotSaved": {
     "description": "Notice: a node group's file could not be written to the library."
   },
@@ -20854,11 +20834,11 @@
       }
     }
   },
-  "mixerNormaliseSilent": "The mix is silent, so nothing was changed",
+  "mixerNormaliseSilent": "Mix silent, nothing changed",
   "@mixerNormaliseSilent": {
     "description": "Status line after Normalise mix when nothing in the composition makes a sound, so there was no loudness to measure and the master was left as it is."
   },
-  "mixerNormaliseBusy": "The mix is already being measured",
+  "mixerNormaliseBusy": "Mix already being measured",
   "@mixerNormaliseBusy": {
     "description": "Status line when Normalise mix is chosen while an earlier Normalise mix is still measuring, so the second one did not start."
   },
@@ -21381,7 +21361,7 @@
   "@fxNearestDistance": {
     "description": "Graph panel — an output socket on the Points sample driver: how far the nearest particle is from the chosen point, in pixels."
   },
-  "ocioConfigUnreadable": "the colour config {path} could not be read, so the built-in transform is in use",
+  "ocioConfigUnreadable": "{path} unreadable",
   "@ocioConfigUnreadable": {
     "description": "Project settings, Colour group. Why the project's colour config is not in force, lower case, shown as one calm line under the config path. The path is a file location and stays as it is.",
     "placeholders": {
@@ -21417,7 +21397,7 @@
       }
     }
   },
-  "ocioNonMonotoneCurve": "the curve in {path} does not rise or fall consistently, so it cannot be inverted",
+  "ocioNonMonotoneCurve": "the curve in {path} has no inverse",
   "@ocioNonMonotoneCurve": {
     "description": "Project settings, Colour group. Why the colour config is not in force, lower case. The path names a look-up table file and stays as it is.",
     "placeholders": {
@@ -21532,7 +21512,7 @@
       }
     }
   },
-  "ocioFileRead": "{path} could not be read: {reason}",
+  "ocioFileRead": "{path} unreadable: {reason}",
   "@ocioFileRead": {
     "description": "Project settings, Colour group. Why the colour config is not in force, lower case. The path is a file location and the reason is the operating system's own words; both stay as they are.",
     "placeholders": {
@@ -21544,7 +21524,7 @@
       }
     }
   },
-  "ocioParse": "{what} could not be read: {reason}",
+  "ocioParse": "{what} unreadable: {reason}",
   "@ocioParse": {
     "description": "Project settings, Colour group. Why the colour config is not in force, lower case. Something in the file is not written the way the format expects. Both blanks are file names or the reader's own words and stay as they are.",
     "placeholders": {
@@ -21663,7 +21643,7 @@
       }
     }
   },
-  "projectColourNotInForce": "Not in force: {reason}. Using the built-in colour handling.",
+  "projectColourNotInForce": "Not in force: {reason}",
   "@projectColourNotInForce": {
     "description": "Project settings, Colour group: the line under the configuration row when the file is named but cannot be used. The reason is one of the ocio* sentences above, which all begin in lower case.",
     "placeholders": {
@@ -21930,11 +21910,11 @@
       }
     }
   },
-  "expressionsFileNotExpressions": "That isn't a Lumit expressions file.",
+  "expressionsFileNotExpressions": "Not a Lumit expressions file",
   "@expressionsFileNotExpressions": {
     "description": "Status-line notice when the file chosen for Import in the Expressions panel is not a file of saved expressions."
   },
-  "expressionNameTaken": "That name is taken.",
+  "expressionNameTaken": "Name taken",
   "@expressionNameTaken": {
     "description": "Status-line notice when a saved expression is renamed to a name another one already has."
   },
@@ -22063,13 +22043,9 @@
       }
     }
   },
-  "workspaceFileNotAWorkspace": "That file is not a Lumit workspace.",
+  "workspaceFileNotAWorkspace": "Not a Lumit workspace",
   "@workspaceFileNotAWorkspace": {
     "description": "Status-line notice when the file chosen for Import workspace is not a workspace at all."
-  },
-  "saveFailed": "Couldn't save",
-  "@saveFailed": {
-    "description": "Error notice when saving the project failed. It stays until it is dismissed or the project is saved. Two words, with no reason."
   },
   "settingsReset": "Settings reset",
   "@settingsReset": {
@@ -22094,10 +22070,6 @@
   "libraryReset": "Library reset",
   "@libraryReset": {
     "description": "Error notice when the list of media in the Assets panel's Library is lost, because its file on this computer was damaged. The media files themselves are untouched. Keep it as short as the English, with no reason."
-  },
-  "workspaceFileUnwritable": "That file could not be written.",
-  "@workspaceFileUnwritable": {
-    "description": "Status-line notice when exporting a workspace failed to write the chosen file."
   },
   "dropProjectFile": "That is a project file",
   "@dropProjectFile": {
@@ -22253,23 +22225,23 @@
   "@badgeVoiceTooLong": {
     "description": "Calm badge at the top of Voice isolation's card in the Effect controls panel, when the sound it was given is longer than it will take (about an hour). The sound plays unchanged. Splitting the layer into shorter pieces lets the effect run on each."
   },
-  "badgePluginFailed": "This plugin did not render this frame",
+  "badgePluginFailed": "Plugin failed on this frame",
   "@badgePluginFailed": {
     "description": "Calm badge at the top of an effect's card in the Effect controls panel, when an OFX plugin crashed, hung or refused. The layer still composites, showing the picture unchanged. The plugin's own words about what went wrong appear beneath it."
   },
-  "badgeAudioPluginFailed": "This plugin did not process this sound",
+  "badgeAudioPluginFailed": "Plugin failed on this sound",
   "@badgeAudioPluginFailed": {
     "description": "Calm badge at the top of an effect's card in the Effect controls panel, when an audio plugin crashed, hung or refused. The sound goes through unchanged. The plugin's own words about what went wrong appear beneath it."
   },
-  "badgePluginDisabled": "This plugin is switched off",
+  "badgePluginDisabled": "Plugin switched off",
   "@badgePluginDisabled": {
     "description": "Calm badge at the top of an effect's card in the Effect controls panel, when the user has switched the OFX plugin off in the Effects & presets panel. The effect renders as if it were not there."
   },
-  "badgePluginSilent": "This plugin is missing or isn't answering",
+  "badgePluginSilent": "Plugin missing or not answering",
   "@badgePluginSilent": {
     "description": "Calm badge at the top of an effect's card in the Effect controls panel, for a plugin effect that Lumit has no plugin for, while some plugin files on this machine haven't answered. The effect is kept exactly as it was saved."
   },
-  "badgePluginMissing": "This plugin is not installed on this machine",
+  "badgePluginMissing": "Plugin not installed",
   "@badgePluginMissing": {
     "description": "Calm badge at the top of an effect's card in the Effect controls panel, for an OFX plugin effect in the project that this machine has no plugin for. The effect is kept exactly as it was saved and is not lost."
   },
@@ -22281,17 +22253,13 @@
   "@pluginQuestionNo": {
     "description": "The other answer in the small window an OFX plugin opens when it asks the user a yes-or-no question. Closing the window instead leaves the plugin to choose."
   },
-  "badgeUnknownEffect": "This build does not know this effect",
+  "badgeUnknownEffect": "Unknown effect",
   "@badgeUnknownEffect": {
     "description": "Calm badge at the top of an effect's card in the Effect controls panel, for an effect saved by another or newer version of Lumit. The effect is kept exactly as it was saved and is not lost."
   },
   "badgeClassicLost": "Check these settings after conversion",
   "@badgeClassicLost": {
     "description": "Calm badge at the top of a Particulate effect's card in the Effect controls panel. The effect was saved with the old Classic engine and was converted to the Physical engine when the project opened. The settings named beneath had nothing to match on Physical and were left out."
-  },
-  "badgeAddonMissing": "This effect needs an addon that is not installed",
-  "@badgeAddonMissing": {
-    "description": "Calm badge at the top of an effect's card in the Effect controls panel, when the effect asks a trained model for a reading and the machine has not got the model. The layer still composites, showing the picture unchanged, and the addon to install is named beneath it."
   },
   "badgeLfxMissing": "Install the {id} extension",
   "@badgeLfxMissing": {
@@ -22302,15 +22270,15 @@
       }
     }
   },
-  "badgeLfxStruckOff": "This effect is switched off until Lumit restarts",
+  "badgeLfxStruckOff": "Effect switched off until Lumit restarts",
   "@badgeLfxStruckOff": {
     "description": "Calm badge at the top of an effect's card in the Effect controls panel, for an extension's shader effect that was running when the graphics card stopped responding twice. Lumit switched it off for the rest of this run; the layer still composites, showing the picture unchanged."
   },
-  "badgeFileUnusable": "This file is missing or can’t be used",
+  "badgeFileUnusable": "File missing or unusable",
   "@badgeFileUnusable": {
     "description": "Calm badge at the top of a LUT or OCIO file transform effect's card in the Effect controls panel, when its file is missing, cannot be read or is not a kind the effect can use, such as a 1D LUT. The layer still composites, showing the picture unchanged. The file's path appears beneath it."
   },
-  "badgeShaderFailed": "This shader did not compile",
+  "badgeShaderFailed": "Shader failed to compile",
   "@badgeShaderFailed": {
     "description": "Calm badge at the top of a Custom shader's card in the Effect controls panel, when the WGSL the user wrote or loaded will not compile. The layer still composites, showing the picture unchanged, and the compiler's own message appears beneath it with its line numbers counted from the user's own text."
   },
@@ -22526,27 +22494,27 @@
   "@shaderParamPoint": {
     "description": "Node panel, a Custom shader's Parameter box: one of the kinds of control the box makes, a point on the picture."
   },
-  "shaderFaultUnreadable": "This graph can't be read",
+  "shaderFaultUnreadable": "Graph unreadable",
   "@shaderFaultUnreadable": {
     "description": "Foot of a Custom shader's inner graph, quiet: the stored graph is damaged (a box this version doesn't know, two boxes with one id, a wire to nothing), so the shader won't compile."
   },
-  "shaderFaultNoResult": "There's no Result box",
+  "shaderFaultNoResult": "No Result box",
   "@shaderFaultNoResult": {
     "description": "Foot of a Custom shader's inner graph, quiet: the shader won't compile because the graph has no Result box, the box its picture comes out of."
   },
-  "shaderFaultManyResults": "There's more than one Result box",
+  "shaderFaultManyResults": "More than one Result box",
   "@shaderFaultManyResults": {
     "description": "Foot of a Custom shader's inner graph, quiet: the shader won't compile because the graph has two or more Result boxes."
   },
-  "shaderFaultDoubleInput": "Two wires go into one socket",
+  "shaderFaultDoubleInput": "Two wires in one socket",
   "@shaderFaultDoubleInput": {
     "description": "Foot of a Custom shader's inner graph, quiet: the shader won't compile because two wires land on the same input."
   },
-  "shaderFaultCycle": "The wires make a loop",
+  "shaderFaultCycle": "Wires in a loop",
   "@shaderFaultCycle": {
     "description": "Foot of a Custom shader's inner graph, quiet: the shader won't compile because the wires lead round in a circle."
   },
-  "shaderFaultTypeMismatch": "The wire into {box}'s {socket} doesn't fit",
+  "shaderFaultTypeMismatch": "Wrong wire into {box}'s {socket}",
   "@shaderFaultTypeMismatch": {
     "description": "Foot of a Custom shader's inner graph, quiet: the shader won't compile because a wire carries a value its input can't take, for example a picture into a number. The wire is drawn in the error colour. {box} is the box's name, as on its header; {socket} is the input's name, as on the box.",
     "placeholders": {
@@ -22558,7 +22526,7 @@
       }
     }
   },
-  "shaderFaultBadParameter": "A Parameter box has a setting it can't use",
+  "shaderFaultBadParameter": "Unusable Parameter setting",
   "@shaderFaultBadParameter": {
     "description": "Foot of a Custom shader's inner graph, quiet: the shader won't compile because a Parameter box's settings (its name, kind, range or unit) can't make a control."
   },
@@ -23022,40 +22990,23 @@
       }
     }
   },
-  "captionsNoSound": "That layer makes no sound to caption.",
+  "captionsNoSound": "No sound to caption",
   "@captionsNoSound": {
     "description": "Status line, when Create captions is asked of a layer with no sound."
   },
-  "captionsHearingBusy": "Another file is being transcribed.",
+  "captionsHearingBusy": "Transcription already running",
   "@captionsHearingBusy": {
     "description": "Status line, when captions are asked for while a transcription is already running."
   },
-  "captionsHearingFailed": "The speech could not be heard.",
-  "@captionsHearingFailed": {
-    "description": "Status line, when a transcription ends without writing down every file that was asked for."
-  },
-  "captionsCreateFailed": "The captions could not be made.",
+  "captionsCreateFailed": "Captions failed",
   "@captionsCreateFailed": {
     "description": "Status line, when making a caption layer fails."
-  },
-  "captionsImportFailed": "{file} could not be read as captions.",
-  "@captionsImportFailed": {
-    "description": "Status line, when a subtitle file cannot be made into a caption layer. {file} is the file's name.",
-    "placeholders": {
-      "file": {
-        "type": "String"
-      }
-    }
-  },
-  "captionsEditFailed": "That change could not be made to the captions.",
-  "@captionsEditFailed": {
-    "description": "Status line, when an edit in the Captions panel is turned down."
   },
   "captionsNothingToSplit": "No caption to split at the playhead.",
   "@captionsNothingToSplit": {
     "description": "Status line, when Split is asked for where there is no caption, or only one word."
   },
-  "captionsNothingToJoin": "Those captions cannot be joined.",
+  "captionsNothingToJoin": "Caption join failed",
   "@captionsNothingToJoin": {
     "description": "Status line, when Join is asked of captions that cannot be one, such as captions from two different files."
   },
@@ -23216,10 +23167,6 @@
         "type": "String"
       }
     }
-  },
-  "captionsExportFailed": "The captions could not be written.",
-  "@captionsExportFailed": {
-    "description": "Status line when exporting captions to a file fails."
   },
   "captionsSaveStyleTitle": "Save style",
   "@captionsSaveStyleTitle": {
@@ -23781,7 +23728,7 @@
   "@moveOutOfGroup": {
     "description": "Moves an entry out of its group to the enclosing level."
   },
-  "groupDuplicateRefused": "The group could not be duplicated.",
+  "groupDuplicateRefused": "Duplicate failed",
   "@groupDuplicateRefused": {
     "description": "Notice after a group copy fails"
   },
@@ -23789,11 +23736,11 @@
   "@actionNeedsPinLayer": {
     "description": "Notice when Create corner pin or Create transform keys on Planar track is pressed and nothing can be made, because the Pin layer row is empty or the shot has not been analysed."
   },
-  "actionNotStarted": "Couldn’t start. Another analysis may be running, or the file can’t be read.",
+  "actionNotStarted": "Analysis failed",
   "@actionNotStarted": {
     "description": "Notice when Analyse, Propagate, Bake or Learn on an effect is pressed and the engine refuses, because one analysis is already running or the layer's media cannot be read."
   },
-  "rotationOrderNeedsNumbers": "An expression drives a rotation, so the order can’t change.",
+  "rotationOrderNeedsNumbers": "Rotation driven by an expression",
   "@rotationOrderNeedsNumbers": {
     "description": "Notice when 'Rotate X, then Y, then Z' is chosen while an expression works out one of the layer's rotations."
   },
@@ -23801,25 +23748,25 @@
   "@controlsFull": {
     "description": "Notice when Add to controls is chosen on a graphics template that already has as many controls as one can hold."
   },
-  "layerIsLocked": "The layer is locked. Unlock it first.",
+  "layerIsLocked": "Layer locked",
   "@layerIsLocked": {
     "description": "Status line: effects were pasted onto, or cut from, a layer that is locked."
   },
-  "layerIsHidden": "The layer is hidden. Show it first.",
+  "layerIsHidden": "Layer hidden",
   "@layerIsHidden": {
     "description": "Status line: a drawing tool was used with a hidden layer selected."
   },
-  "penLayerGone": "The path wasn't added, because its layer is gone or hidden.",
+  "penLayerGone": "Path layer gone or hidden",
   "@penLayerGone": {
     "description": "Status line: the layer a Pen path was being drawn on was deleted or hidden before the path was finished."
   },
-  "groupHoldsLockedLayer": "The group holds a locked layer. Unlock it first.",
+  "groupHoldsLockedLayer": "Locked layer in the group",
   "@groupHoldsLockedLayer": {
     "description": "Notice when a layer group is not deleted or precomposed because a layer in it is locked. A locked layer cannot be moved or deleted."
   },
-  "groupMoveRefused": "The selection cannot be moved there.",
+  "groupMoveRefused": "Move failed",
   "groupPassThrough": "Pass through",
-  "groupRetimeRefused": "The group Retime could not be updated.",
+  "groupRetimeRefused": "Group Retime failed",
   "@groupRetimeRefused": {
     "description": "Notice after a group Retime curve is rejected"
   },
@@ -23838,7 +23785,7 @@
   "@groupComposite": {
     "description": "Group compositing mode that applies effects to the combined picture"
   },
-  "groupEffectRefused": "This effect needs Composite mode.",
+  "groupEffectRefused": "Composite mode needed for this effect",
   "@groupEffectRefused": {
     "description": "Notice after attempting to add an unsupported effect to a Pass through group"
   },
@@ -23897,7 +23844,7 @@
   "@beatsNoSound": {
     "description": "One line in the status bar at the bottom of the window, after beat detection was asked for (the Audio panel's Generate button, the Timeline's more menu, or Composition > Detect beats) and the engine found no audible source to listen to. Calm, not an error: soloing a picture layer, or muting the only layer with sound, silences the whole mix. 'Mute' and 'solo' are the two layer switches of those names."
   },
-  "beatsLayerNoSound": "The source layer has no sound",
+  "beatsLayerNoSound": "No sound in the source layer",
   "@beatsLayerNoSound": {
     "description": "One line in the status bar at the bottom of the window, after beat detection was asked for with a layer picked in the Audio panel's Source dropdown, and that layer turned out to carry no sound at all. Distinct from beatsNoSound because a mute or a solo cannot silence a layer picked by name - saying so would send the reader to the wrong switch. Calm, not an error."
   },
@@ -23959,7 +23906,7 @@
       }
     }
   },
-  "startupFailedTitle": "Lumit could not start",
+  "startupFailedTitle": "Startup failed",
   "@startupFailedTitle": {
     "description": "Heading of the screen that takes the place of the whole editor when something went wrong before the window opened. Nothing else is on screen but this, the line below it, and the error itself."
   },
@@ -23967,11 +23914,11 @@
   "@startupFailedBody": {
     "description": "The line under the 'Lumit could not start' heading, above the error text and the path of the diagnostics file."
   },
-  "webNoGraphicsCard": "This browser has no WebGPU.",
+  "webNoGraphicsCard": "No WebGPU in this browser",
   "@webNoGraphicsCard": {
     "description": "Shown instead of the editor in the browser build when WebGPU gives no graphics card."
   },
-  "webCannotDecode": "This browser can't open that file.",
+  "webCannotDecode": "Not supported in this browser",
   "@webCannotDecode": {
     "description": "Status line notice in the browser build when an imported video or sound file can't be decoded by the browser."
   },
@@ -23988,7 +23935,7 @@
   "@webAllowAccess": {
     "description": "Button beside the status line notice in the browser build that asks the browser for permission to read the project's video and sound files again."
   },
-  "audioChainNotBuilt": "The audio chain could not be built on this layer.",
+  "audioChainNotBuilt": "Audio chain failed",
   "@audioChainNotBuilt": {
     "description": "One line in the status bar at the bottom of the window, after the Audio panel's 'Drive with audio…' or 'Lower behind…' button was pressed and the chain of driver boxes it stages could not be made or wired. Calm, not an error."
   },
@@ -24046,7 +23993,7 @@
   "@graphCruiseSpeed": {
     "description": "Timeline, Graph mode, acceleration graph, under Speed profile: the label beside the field holding the steady speed the value holds between speeding up and slowing down, in the property's unit per second."
   },
-  "graphBoxRefused": "That doesn't fit, so nothing was written.",
+  "graphBoxRefused": "Not compatible here",
   "@graphBoxRefused": {
     "description": "Timeline, Graph mode, acceleration graph: a short line in a keyframe's box when what was just typed cannot be done, such as a motion that would run past the end of the composition. Nothing has changed in the project."
   },
@@ -24969,7 +24916,7 @@
       }
     }
   },
-  "settingsAddonsListFrom": "Couldn't refresh. List from {when}.",
+  "settingsAddonsListFrom": "Refresh failed. List from {when}",
   "@settingsAddonsListFrom": {
     "description": "Settings window, Addons: the line under the list when the newest one could not be fetched, so an older one is shown. A Try again button follows.",
     "placeholders": {
@@ -24979,7 +24926,7 @@
       }
     }
   },
-  "settingsAddonsNoList": "Lumit could not reach the list.",
+  "settingsAddonsNoList": "Addon list unavailable",
   "@settingsAddonsNoList": {
     "description": "Settings window, Addons: shown when the list of addons could not be fetched and there is no older one to show. A Try again button follows."
   },
@@ -25003,7 +24950,7 @@
       }
     }
   },
-  "settingsAddonsStateFailed": "Installed. Would not load.",
+  "settingsAddonsStateFailed": "Installed, failed to load",
   "@settingsAddonsStateFailed": {
     "description": "Settings window, Addons: the line under the runtime row when loading failed. The library's own words follow it, untranslated."
   },
@@ -25060,43 +25007,35 @@
   "@settingsAddonsLicence": {
     "description": "Settings window, Addons: the button on a row that opens the addon's licence in the machine's own browser."
   },
-  "settingsAddonsFailedNetwork": "Lumit could not reach the download.",
-  "@settingsAddonsFailedNetwork": {
-    "description": "Settings window, Addons: the line under the catalogue row when the fetch did not finish. Calm: a machine with no network is not an error."
-  },
-  "settingsAddonsFailedCatalogue": "The list of addons could not be read.",
+  "settingsAddonsFailedCatalogue": "Addon list unreadable",
   "@settingsAddonsFailedCatalogue": {
     "description": "Settings window, Addons: the line under the catalogue row when what came back is not a list this build understands."
   },
-  "settingsAddonsFailedManifest": "That addon description could not be read.",
+  "settingsAddonsFailedManifest": "Addon unreadable",
   "@settingsAddonsFailedManifest": {
     "description": "Settings window, Addons: shown when the addon.json the user picked is unreadable, or the files it names are not beside it."
   },
-  "settingsAddonsFailedUnsupported": "This addon has nothing for this machine.",
+  "settingsAddonsFailedUnsupported": "Not available on this computer",
   "@settingsAddonsFailedUnsupported": {
     "description": "Settings window, Addons: shown when an addon is published for other platforms only."
   },
-  "settingsAddonsFailedIncomplete": "The download did not arrive whole.",
+  "settingsAddonsFailedIncomplete": "Download incomplete",
   "@settingsAddonsFailedIncomplete": {
     "description": "Settings window, Addons: shown when a fetched file is not the length the catalogue published. Nothing is installed."
   },
-  "settingsAddonsFailedChecksum": "The download is not the file that was published.",
+  "settingsAddonsFailedChecksum": "Checksum mismatch",
   "@settingsAddonsFailedChecksum": {
     "description": "Settings window, Addons: shown when a fetched file's digest is not the published one. Nothing is installed."
   },
-  "settingsAddonsFailedRoom": "There is not enough room on the disk.",
-  "@settingsAddonsFailedRoom": {
-    "description": "Settings window, Addons, and the speech models dialog: shown when the disk cannot hold the download. Nothing is fetched."
-  },
-  "settingsAddonsFailedBusy": "Another addon is installing.",
+  "settingsAddonsFailedBusy": "Addon install already running",
   "@settingsAddonsFailedBusy": {
     "description": "Settings window, Addons: shown when a second install is asked for while one is running. One at a time."
   },
-  "settingsAddonsFailedRefused": "That addon could not be installed.",
+  "settingsAddonsFailedRefused": "Install failed",
   "@settingsAddonsFailedRefused": {
     "description": "Settings window, Addons: shown when the engine turned the install down, or there is nowhere on this machine to keep it."
   },
-  "settingsAddonsFailedRemove": "That addon could not be removed.",
+  "settingsAddonsFailedRemove": "Remove failed",
   "@settingsAddonsFailedRemove": {
     "description": "Settings window, Addons: shown when an addon's folder could not be deleted, which is what happens while the model runtime it holds is in use."
   },
@@ -25116,25 +25055,21 @@
   "@flowEngineRife": {
     "description": "A choice of the Flow group's Engine option: the RIFE model pack, installed from the Addons page. A product name, so it is not translated."
   },
-  "flowEngineNotInstalled": "RIFE is not installed",
+  "flowEngineNotInstalled": "RIFE not installed",
   "@flowEngineNotInstalled": {
     "description": "Flow group, the line under the Engine row: the layer asks for the RIFE model and this machine has neither the pack nor the library that runs one. A statement, not a complaint."
   },
-  "flowEngineFailed": "RIFE would not run here",
+  "flowEngineFailed": "RIFE failed",
   "@flowEngineFailed": {
     "description": "Flow group, the line under the Engine row: the RIFE pack is installed and would not open or would not run."
   },
-  "flowEngineFloatSource": "RIFE cannot read values above white",
+  "flowEngineFloatSource": "Values above white not supported",
   "@flowEngineFloatSource": {
     "description": "Flow group, the line under the Engine row: the layer's picture holds values above white, such as scene-linear footage or a Precomp with a glow, which the model was not trained on."
   },
   "openAddons": "Open addons",
   "@openAddons": {
     "description": "The button beside a line about a missing addon, on the Flow group's Engine row, on the Roto brush's status row when the seed row asks for a segmentation model, and in the export dialogue. It opens the Addons page in Settings."
-  },
-  "exportAddonMissing": "An addon this project needs is not installed",
-  "@exportAddonMissing": {
-    "description": "Export dialogue footer, in place of the summary: a layer asks for a model engine this machine cannot run, so the export is refused rather than written with something else."
   },
   "exportChecks": "Before exporting",
   "@exportChecks": {
@@ -25404,15 +25339,15 @@
       }
     }
   },
-  "planeFailedRuntimeMissing": "The model runtime is not installed",
+  "planeFailedRuntimeMissing": "Model runtime not installed",
   "@planeFailedRuntimeMissing": {
     "description": "Status line on an effect that reads a shot with a trained model, when the analysis was refused: the library every model needs is missing. It is installed from the Addons page in Settings."
   },
-  "planeFailedRuntimeFailed": "The model runtime would not load",
+  "planeFailedRuntimeFailed": "Model runtime failed",
   "@planeFailedRuntimeFailed": {
     "description": "Status line on an effect that reads a shot with a trained model, when the analysis failed: the library every model needs is installed and would not open on this computer."
   },
-  "planeFailedRuntimeFailedWhy": "The model runtime would not load: {reason}",
+  "planeFailedRuntimeFailedWhy": "Model runtime failed: {reason}",
   "@planeFailedRuntimeFailedWhy": {
     "description": "As planeFailedRuntimeFailed, followed by the library's own reason, which is untranslated English from the library.",
     "placeholders": {
@@ -25421,25 +25356,17 @@
       }
     }
   },
-  "planeFailedPackMissing": "The model this effect asks for is not installed",
+  "planeFailedPackMissing": "Model not installed",
   "@planeFailedPackMissing": {
     "description": "Status line on an effect that reads a shot with a trained model, when the analysis was refused: the runtime is there and the model pack the effect's Model row names is not installed. Another pack may be installed for the same job; it is not a substitute."
   },
-  "planeFailedModelFailed": "The model would not run here",
+  "planeFailedModelFailed": "Model failed",
   "@planeFailedModelFailed": {
     "description": "Status line on an effect that reads a shot with a trained model, when the analysis was refused: the pack would not open, or the model turned the run down on this machine."
   },
-  "planeFailedBusy": "Another analysis is already running",
+  "planeFailedBusy": "Analysis already running",
   "@planeFailedBusy": {
-    "description": "Status line on an effect that reads a shot with a trained model, when the analysis was refused: only one model job runs at a time, because two on one graphics card halve each other."
-  },
-  "planeFailedUnreadable": "The media could not be read",
-  "@planeFailedUnreadable": {
-    "description": "Status line on an effect that reads a shot with a trained model, when the analysis was refused: the file would not open, or carries no video."
-  },
-  "planeFailedNoFrames": "There are no frames to read",
-  "@planeFailedNoFrames": {
-    "description": "Status line on an effect that reads a shot with a trained model, when the analysis was refused: the file opened but holds no pictures."
+    "description": "Status line on an effect that analyses a shot, Roto brush included, when the analysis was refused: only one runs at a time, because two on one graphics card halve each other."
   },
   "planeFailedCancelled": "Analysis stopped",
   "@planeFailedCancelled": {
@@ -26098,7 +26025,7 @@
   "@driveRemove": {
     "description": "Drive with submenu on a row a wire feeds: takes the wire off and deletes the driver boxes that fed only it."
   },
-  "driveNotBuilt": "The driver could not be wired.",
+  "driveNotBuilt": "Driver failed",
   "@driveNotBuilt": {
     "description": "Notice when Drive with fails: the engine refused the new driver boxes or their wires, and nothing was written."
   },
@@ -26406,24 +26333,11 @@
   "@firstRunWorkspaceNodes": {
     "description": "First-run screen: under the Nodes workspace's card, what it is for: effects drawn as boxes joined by wires. Short."
   },
-  "shareAway": "The host cannot be reached.",
-  "@shareAway": {
-    "description": "Bottom-strip notice in a shared project, shown to a guest when the connection to the host (the person sharing the project) drops. The guest can carry on editing."
-  },
   "shareBack": "The host is back",
   "@shareBack": {
     "description": "Bottom-strip notice in a shared project, shown to a guest when the connection to the host returns and the edits made meanwhile were merged."
   },
-  "shareBackRefused": "{count, plural, =1{The host is back. 1 of your changes no longer applied and was dropped} other{The host is back. {count} of your changes no longer applied and were dropped}}",
-  "@shareBackRefused": {
-    "description": "Bottom-strip notice in a shared project, shown to a guest when the connection to the host returns but some edits made meanwhile could not be merged, for instance edits to a layer someone else deleted. {count} is how many edits were lost.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "shareEndedClosed": "The host stopped sharing.",
+  "shareEndedClosed": "Sharing stopped by the host",
   "@shareEndedClosed": {
     "description": "Bottom-strip notice shown to a guest in a shared project when the person hosting it stops sharing. The guest keeps the project open as an ordinary unsaved project."
   },
@@ -26436,11 +26350,11 @@
       }
     }
   },
-  "shareFull": "That shared project already has as many people as it can take",
+  "shareFull": "Shared project full",
   "@shareFull": {
     "description": "Shown when joining a shared project is refused because the maximum number of people are already in it."
   },
-  "shareUnsafe": "The host's project holds something this computer will not open",
+  "shareUnsafe": "Shared project over Lumit's limits",
   "@shareUnsafe": {
     "description": "Shown when a shared project is refused because the document the host sent breaks a safety limit, such as a composition far larger than Lumit composes."
   },
@@ -26498,7 +26412,7 @@
       }
     }
   },
-  "shareCouldNotStart": "Sharing could not start",
+  "shareCouldNotStart": "Sharing failed",
   "@shareCouldNotStart": {
     "description": "Line in the Shared project window when sharing failed to start for a reason other than the port being taken."
   },
@@ -26530,7 +26444,7 @@
   "@shareJoining": {
     "description": "What the Join button reads while the shared project is being fetched from the host. The button is disabled meanwhile."
   },
-  "shareBadInvite": "That is not an invite",
+  "shareBadInvite": "Not an invite",
   "@shareBadInvite": {
     "description": "Line in the Shared project window when the pasted text is not an invite at all."
   },
@@ -26538,9 +26452,9 @@
   "@shareUnreachable": {
     "description": "Line in the Shared project window when the host's computer could not be reached or did not accept the invite."
   },
-  "shareCouldNotJoin": "The shared project could not be joined",
+  "shareCouldNotJoin": "Join failed",
   "@shareCouldNotJoin": {
-    "description": "Line in the Shared project window when joining failed for a reason Lumit has no better words for."
+    "description": "Line in the Shared project window when joining failed. Nothing says whether the computer was away or the password was wrong."
   },
   "shareConflictsTitle": "Conflicts",
   "@shareConflictsTitle": {
@@ -26571,18 +26485,9 @@
   "@shareKeepAllTheirs": {
     "description": "Menu row in the Conflicts window: settles every conflict with the other person's version."
   },
-  "shareResolveRefused": "{count, plural, =1{1 of those changes no longer applied and was dropped} other{{count} of those changes no longer applied and were dropped}}",
-  "@shareResolveRefused": {
-    "description": "Bottom-strip notice after Keep mine in the Conflicts window, when some of the held changes could not be put back, for instance on a layer someone else deleted. {count} is how many.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "shareHostUnreachable": "Host cannot be reached",
+  "shareHostUnreachable": "Host unreachable",
   "@shareHostUnreachable": {
-    "description": "On the bottom strip's Shared button while a guest has lost the host. Short: it shares one line with the notices."
+    "description": "On the bottom strip's Shared button while a guest has lost the host, as a notice when it happens and as a line in the Shared project window. Short: on the strip it shares one line with the notices."
   },
   "shareConflictsWaiting": "{count, plural, =1{1 conflict} other{{count} conflicts}}",
   "@shareConflictsWaiting": {
@@ -26634,7 +26539,7 @@
   "@shareReview": {
     "description": "Button in the Shared project window beside the count of conflicts. Opens the Conflicts window."
   },
-  "shareElsewhere": "That invite is for a different project",
+  "shareElsewhere": "Invite for a different project",
   "@shareElsewhere": {
     "description": "Bottom-strip notice shown to a guest who has lost the host and pasted a new invite that leads to some other shared project. Lumit goes on looking."
   },
@@ -26894,9 +26799,14 @@
     "description": "Status line notice when a friend has no computer signed in to Lumit, so a multi-edit invite can't be sent to them. {name} is the friend's name.",
     "placeholders": { "name": { "type": "String" } }
   },
-  "shareInviteFailed": "Couldn’t send the invite",
+  "shareInviteFailed": "Invite failed: {name}",
   "@shareInviteFailed": {
-    "description": "Status line notice when sending a multi-edit invite to a friend failed, for example offline."
+    "description": "Notice when sending a multi-edit invite to a friend failed, for example offline. {name} is the friend's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
   },
   "shareFriendInviteFrom": "From {name}",
   "@shareFriendInviteFrom": {
@@ -27004,10 +26914,6 @@
   "sharePasswordNeeded": "Enter the host's password",
   "@sharePasswordNeeded": {
     "description": "Line in the Shared project window when a guest tries to join by an invite link that needs a password and typed none."
-  },
-  "shareUnreachableOrPassword": "Couldn't join.",
-  "@shareUnreachableOrPassword": {
-    "description": "Line in the Shared project window when joining with a password failed. Lumit is not told which of the two it was."
   },
   "shareFootage": "Footage",
   "@shareFootage": {
@@ -27203,7 +27109,7 @@
       }
     }
   },
-  "exportFootageFailed": "Couldn't fetch some footage.",
+  "exportFootageFailed": "Footage fetch failed",
   "@exportFootageFailed": {
     "description": "Footer line of the export dialogue when footage this export needs could not be got."
   },
@@ -27267,7 +27173,7 @@
       }
     }
   },
-  "exportRemoteStopped": "The export on {name}'s computer stopped",
+  "exportRemoteStopped": "Export failed on {name}'s computer",
   "@exportRemoteStopped": {
     "description": "Footer line of the export dialogue when the export another person's computer was doing failed or was cancelled there.",
     "placeholders": {
@@ -27353,7 +27259,7 @@
   "@settingsExtensionHide": {
     "description": "Button on an installed extension's row in Settings, while its panel is in the window. Takes the panel out."
   },
-  "pluginsNotAnswering": "{count, plural, =1{1 plugin file isn't answering} other{{count} plugin files aren't answering}}",
+  "pluginsNotAnswering": "{count, plural, =1{1 plugin file not answering} other{{count} plugin files not answering}}",
   "@pluginsNotAnswering": {
     "description": "Notice after start-up, and the name of a row in Settings, when plugin files (OpenFX, CLAP or VST3) on this machine never finished loading. Lumit goes on without them and asks them again at the next start.",
     "placeholders": {
@@ -27475,15 +27381,15 @@
       }
     }
   },
-  "extensionTooLarge": "That extension is too large",
+  "extensionTooLarge": "Extension too large",
   "@extensionTooLarge": {
     "description": "Bottom-strip notice when an extension's folder has too many files or is too large to install."
   },
-  "extensionBusy": "Another extension is being installed",
+  "extensionBusy": "Extension install already running",
   "@extensionBusy": {
     "description": "Bottom-strip notice when an install is asked for while another is running."
   },
-  "extensionFailed": "Couldn't install the extension",
+  "extensionFailed": "Extension install failed",
   "@extensionFailed": {
     "description": "Bottom-strip notice when an extension's files could not be read or copied."
   },
@@ -27491,19 +27397,15 @@
   "@extensionMissingTitle": {
     "description": "Title shown in a dock panel whose extension has been removed."
   },
-  "extensionFailedTitle": "Couldn't show the extension",
+  "extensionFailedTitle": "Extension failed",
   "@extensionFailedTitle": {
     "description": "Title shown in an extension's dock panel when its page could not be put up."
   },
-  "extensionFailedHint": "Couldn't load.",
-  "@extensionFailedHint": {
-    "description": "Hint in an extension's dock panel when its page failed to load."
-  },
-  "extensionBrokenHint": "A file is missing.",
+  "extensionBrokenHint": "File missing",
   "@extensionBrokenHint": {
-    "description": "Hint in an extension's dock panel when the installed folder has lost its page. extension.json is a file name and is not translated."
+    "description": "Hint in an extension's dock panel when the installed folder has lost its page. Also why a file an export left on another computer could not be fetched: it is no longer there."
   },
-  "extensionNoRuntime": "Extensions need Microsoft WebView2, which isn't installed.",
+  "extensionNoRuntime": "Microsoft WebView2 not installed",
   "@extensionNoRuntime": {
     "description": "Hint in an extension's dock panel on a Windows machine without the WebView2 runtime. WebView2 is a product name."
   },
@@ -27528,7 +27430,7 @@
       }
     }
   },
-  "extensionNotOurs": "{name} is in a folder Lumit doesn't own",
+  "extensionNotOurs": "Not in Lumit's folder: {name}",
   "@extensionNotOurs": {
     "description": "Bottom-strip notice after Remove is pressed on an extension in Settings that sits in the machine-wide folder or a folder the person added. Lumit leaves those folders alone, so the extension stays. The name is the extension's.",
     "placeholders": {
@@ -27537,7 +27439,7 @@
       }
     }
   },
-  "extensionRemoveFailed": "Couldn't remove {name}",
+  "extensionRemoveFailed": "Remove failed: {name}",
   "@extensionRemoveFailed": {
     "description": "Bottom-strip notice after Remove is pressed on an extension in Settings and its folder would not delete, so it is still installed. The name is the extension's.",
     "placeholders": {
@@ -27676,10 +27578,6 @@
   "syncStatusSyncing": "Syncing…",
   "@syncStatusSyncing": {
     "description": "Line in the profile card while settings are being sent to or fetched from Lumit's server."
-  },
-  "syncStatusFailed": "Couldn't sync. Trying again soon.",
-  "@syncStatusFailed": {
-    "description": "Line in the profile card when the last attempt to sync settings failed."
   },
   "syncStatusOff": "Sync is off",
   "@syncStatusOff": {
@@ -27855,9 +27753,9 @@
       }
     }
   },
-  "libraryStatusFailed": "Couldn't sync",
+  "libraryStatusFailed": "Sync failed",
   "@libraryStatusFailed": {
-    "description": "Status in the Library window's title strip when the last pass failed."
+    "description": "Status in the Library window's title strip, and the line under the account's sync in the profile card and Settings, when the last pass failed."
   },
   "libraryStatusLocal": "On this computer",
   "@libraryStatusLocal": {
@@ -27965,7 +27863,7 @@
   "@libraryStateTooBig": {
     "description": "A Library item larger than the server takes."
   },
-  "libraryCannotWrite": "Its name can't be kept on this computer",
+  "libraryCannotWrite": "Name not allowed on this computer",
   "@libraryCannotWrite": {
     "description": "Why a Library item the account holds is not on this computer: the item's name, or a name inside it, is one this system cannot write."
   },
@@ -28012,7 +27910,7 @@
       }
     }
   },
-  "libraryNotMoved": "Couldn't move {name}",
+  "libraryNotMoved": "Move failed: {name}",
   "@libraryNotMoved": {
     "description": "Notice when a preset or template could not be moved to another group of the library.",
     "placeholders": {
@@ -28021,7 +27919,7 @@
       }
     }
   },
-  "libraryNotMade": "Couldn't make {name}",
+  "libraryNotMade": "New group failed: {name}",
   "@libraryNotMade": {
     "description": "Notice when a preset group could not be made.",
     "placeholders": {
@@ -28030,7 +27928,7 @@
       }
     }
   },
-  "libraryNotDeleted": "Couldn't delete {name}",
+  "libraryNotDeleted": "Delete failed: {name}",
   "@libraryNotDeleted": {
     "description": "Notice when a preset group could not be deleted.",
     "placeholders": {
@@ -28039,7 +27937,7 @@
       }
     }
   },
-  "libraryNotRenamed": "Couldn't rename {name}",
+  "libraryNotRenamed": "Rename failed: {name}",
   "@libraryNotRenamed": {
     "description": "Notice when a Library item's file could not be renamed.",
     "placeholders": {
@@ -28093,7 +27991,7 @@
       }
     }
   },
-  "libraryNotAdded": "{n, plural, =1{1 file couldn't be added} other{{n} files couldn't be added}}",
+  "libraryNotAdded": "{n, plural, =1{1 file not added} other{{n} files not added}}",
   "@libraryNotAdded": {
     "description": "Error notice after files are added to the library, when some could not be read or are not a kind the library holds: how many.",
     "placeholders": {
@@ -28289,7 +28187,7 @@
   "@signInWorking": {
     "description": "Shown on the filled button of the sign-in window while it is busy, which takes a couple of seconds."
   },
-  "signInUnavailable": "Sign-in isn't available yet.",
+  "signInUnavailable": "Sign-in unavailable",
   "@signInUnavailable": {
     "description": "Shown in the sign-in window when Lumit's server offers no way to sign in."
   },
@@ -28305,9 +28203,9 @@
   "@signInErrorSlow": {
     "description": "Error in the sign-in window when the server is limiting attempts."
   },
-  "signInErrorOffline": "Can't connect.",
+  "signInErrorOffline": "No connection",
   "@signInErrorOffline": {
-    "description": "Error in the sign-in window and the Lumit Pro window."
+    "description": "Error when Lumit's server can't be reached: in the sign-in, Lumit Pro and Shared project windows, and on the Portfolio window's strip."
   },
   "signInErrorEmail": "Enter a valid email.",
   "@signInErrorEmail": {
@@ -28358,13 +28256,13 @@
   "@signInErrorTimedOut": {
     "description": "Error when a Google or Discord sign-in was started and never finished."
   },
-  "signInErrorBrowser": "Couldn't open your browser.",
+  "signInErrorBrowser": "Browser failed to open",
   "@signInErrorBrowser": {
     "description": "Error when Lumit could not open the web browser for signing in or for the shop."
   },
-  "signInErrorGeneric": "Something went wrong.",
+  "signInErrorGeneric": "Unknown error",
   "@signInErrorGeneric": {
-    "description": "Error in the sign-in window and the Lumit Pro window for anything unexpected."
+    "description": "Error for anything unexpected: in the sign-in, Lumit Pro and Shared project windows, and as the reason an export on another computer failed."
   },
   "proTitle": "Lumit Pro",
   "@proTitle": {
@@ -28745,11 +28643,11 @@
       }
     }
   },
-  "backupErrorStorageFull": "Your Lumit Pro storage is full.",
+  "backupErrorStorageFull": "Lumit Pro storage full",
   "@backupErrorStorageFull": {
     "description": "Said when the server refuses a save because the account's storage is used up."
   },
-  "backupErrorTooLarge": "Projects over 95 MB are not backed up.",
+  "backupErrorTooLarge": "Over 95 MB, not backed up",
   "@backupErrorTooLarge": {
     "description": "Said when the server refuses a save because the project file is too large."
   },
@@ -28757,7 +28655,7 @@
   "@backupErrorTooMany": {
     "description": "Said when the server refuses a new project because the account holds as many as it may."
   },
-  "backupErrorGone": "That is no longer in backup.",
+  "backupErrorGone": "No longer in backup",
   "@backupErrorGone": {
     "description": "Said when a project or a version was asked for and the server no longer has it."
   },
@@ -28765,13 +28663,9 @@
   "@backupErrorLastVersion": {
     "description": "Said when the only version of a project is deleted from the Project history window."
   },
-  "backupErrorDownload": "Download failed.",
+  "backupErrorDownload": "Download failed",
   "@backupErrorDownload": {
-    "description": "Said when a fetched version does not match what the server said it was. Nothing was written."
-  },
-  "backupErrorWrite": "Could not save the file there.",
-  "@backupErrorWrite": {
-    "description": "Said when a fetched version could not be written to the folder chosen for it."
+    "description": "Said when a download did not arrive, or is not the file that was published. Nothing was written."
   },
   "backupErrorSignedOut": "Not signed in.",
   "@backupErrorSignedOut": {
@@ -29109,11 +29003,11 @@
       }
     }
   },
-  "bringUnreadable": "That project could not be read.",
+  "bringUnreadable": "Project unreadable",
   "@bringUnreadable": {
-    "description": "Bottom-strip warning when a composition was to be brought in from a version in the project's history, or from another Lumit project file, and the file is not a project this Lumit can read."
+    "description": "Notice when a project file could not be read: one a composition was to be brought in from, a version in the project's history, or an After Effects project."
   },
-  "bringNoComps": "That project has no compositions.",
+  "bringNoComps": "No compositions in the project",
   "@bringNoComps": {
     "description": "Bottom-strip notice when a composition was to be brought in from a version in the project's history, or from another Lumit project file, and it holds none."
   },
@@ -29173,7 +29067,7 @@
   "@accountUsernameBad": {
     "description": "Notice when a username is refused: it may only hold a to z, 0 to 9, underscore and full stop, 3 to 20 of them, and may not start or end with a full stop."
   },
-  "accountUsernameTaken": "That username is taken.",
+  "accountUsernameTaken": "Username taken",
   "@accountUsernameTaken": {
     "description": "Notice when somebody else already has the username asked for."
   },
@@ -29231,7 +29125,7 @@
   "@friendsNeedUsername": {
     "description": "Shown where friends are listed, and in the Previews window, while the account has no username. Friends find each other by username."
   },
-  "friendsNotFound": "No one has that username.",
+  "friendsNotFound": "Username not found",
   "@friendsNotFound": {
     "description": "Notice when a friend is asked for by a username nobody has."
   },
@@ -29590,7 +29484,7 @@
   "@reviewErrorTooLarge": {
     "description": "Error in the Previews window when the exported file is over the server's limit. Span is the export dialog's word for the part of a composition that is written."
   },
-  "reviewErrorVersions": "This link is full.",
+  "reviewErrorVersions": "Link full",
   "@reviewErrorVersions": {
     "description": "Error in the Previews window when a link already has the most versions allowed."
   },
@@ -29598,7 +29492,7 @@
   "@reviewErrorLinks": {
     "description": "Error in the Previews window when a new link is refused because the account already has the most previews allowed."
   },
-  "reviewErrorGone": "This link is gone or has expired.",
+  "reviewErrorGone": "Link gone or expired",
   "@reviewErrorGone": {
     "description": "Error in the Previews window when the server no longer has a link."
   },
@@ -29606,19 +29500,15 @@
   "@reviewErrorLastVersion": {
     "description": "Error in the Previews window when the only version of a link is deleted."
   },
-  "reviewErrorExportRefused": "The export could not start.",
-  "@reviewErrorExportRefused": {
-    "description": "Error in the Previews window when the engine would not begin exporting the composition."
-  },
   "reviewErrorExportFailed": "The export failed.",
   "@reviewErrorExportFailed": {
     "description": "Error in the Previews window when exporting the composition stopped part way."
   },
-  "reviewErrorOtherAccount": "The account changed, so nothing was sent.",
+  "reviewErrorOtherAccount": "Account changed, nothing sent",
   "@reviewErrorOtherAccount": {
     "description": "Error in the Previews window when the person switches account while a composition is being exported or sent."
   },
-  "reviewErrorComments": "This link is full of comments.",
+  "reviewErrorComments": "Link full of comments",
   "@reviewErrorComments": {
     "description": "Error in the Previews window when a reply is refused because the link has reached the most comments allowed."
   },
@@ -30090,15 +29980,15 @@
   "@shareOnlineWaitingFetch": {
     "description": "Shared project window, for a project that is kept online (held on Lumit's server so people can edit when nobody else is there): state of a footage file in the Footage list that is queued to be fetched from Lumit's server."
   },
-  "shareOnlineFailedSend": "Could not be sent",
+  "shareOnlineFailedSend": "Send failed",
   "@shareOnlineFailedSend": {
     "description": "Shared project window, for a project that is kept online (held on Lumit's server so people can edit when nobody else is there): state of a footage file in the Footage list that Lumit's server refused."
   },
-  "shareOnlineFailedFetch": "Could not be fetched",
+  "shareOnlineFailedFetch": "Fetch failed",
   "@shareOnlineFailedFetch": {
     "description": "Shared project window, for a project that is kept online (held on Lumit's server so people can edit when nobody else is there): state of a footage file in the Footage list that could not be fetched from Lumit's server."
   },
-  "shareOnlineFailedMake": "Could not be made ready",
+  "shareOnlineFailedMake": "Stand-in failed",
   "@shareOnlineFailedMake": {
     "description": "Shared project window, for a project that is kept online (held on Lumit's server so people can edit when nobody else is there): state of a footage file in the Footage list whose stand-in could not be made on this computer."
   },
@@ -30106,7 +29996,7 @@
   "@shareOnlineFailedOpen": {
     "description": "Shared project window, for a project that is kept online (held on Lumit's server so people can edit when nobody else is there): state of a footage file in the Footage list that was fetched from Lumit's server and would not open."
   },
-  "shareOnlineFull": "The host's storage is full.",
+  "shareOnlineFull": "Host's storage full",
   "@shareOnlineFull": {
     "description": "Bottom-strip notice, and a line in the Shared project window, when Lumit's server refuses footage for a project kept online because the host's Lumit Pro storage is full."
   },
@@ -30129,10 +30019,6 @@
   "shareOnlineErrorTooMany": "No room for another project online.",
   "@shareOnlineErrorTooMany": {
     "description": "Error in the Shared project window when the account already keeps the most projects online that it may."
-  },
-  "shareOnlineErrorRefused": "Something went wrong.",
-  "@shareOnlineErrorRefused": {
-    "description": "Error in the Shared project window when Lumit's server refuses a call about a project kept online for a reason that has no words of its own."
   },
   "shareOnlineErrorSignedOut": "Sign in again.",
   "@shareOnlineErrorSignedOut": {
@@ -30379,7 +30265,7 @@
   },
   "shareDropped": "{count, plural, =1{1 of your changes was dropped} other{{count} of your changes were dropped}}",
   "@shareDropped": {
-    "description": "Bottom-strip notice and a row at the head of the Activity list in the Shared project window, both in the warning colour and both in these words: how many of this person's edits could not be put into a project kept online when their computer came back to it, and are gone.",
+    "description": "Notice, and a row at the head of the Activity list in the Shared project window, both in the warning colour: how many of this person's edits could not be put into a shared project, and are gone.",
     "placeholders": {
       "count": {
         "type": "int"
@@ -30566,7 +30452,7 @@
       }
     }
   },
-  "shareForwardUnreadable": "An edit could not be read, so the project stays on Lumit {version}.",
+  "shareForwardUnreadable": "Project still on Lumit {version}",
   "@shareForwardUnreadable": {
     "description": "Notice when a project kept online could not be moved forward because the newer Lumit could not read something the older one stored. Nothing was changed. {version} is a version of Lumit, such as 0.7.0.",
     "placeholders": {
@@ -30771,11 +30657,11 @@
   "@shareReplacedSaid": {
     "description": "Bottom-strip notice, and the tooltip of the strip's button, on a computer that was away from a project kept online when the host made a new invite. A press opens the Shared project window, where the new invite is pasted."
   },
-  "shareJoinClosed": "That project is no longer kept online.",
+  "shareJoinClosed": "Project no longer online",
   "@shareJoinClosed": {
     "description": "Join a project page, under the invite link: the link was for a project its host has stopped keeping on Lumit's server."
   },
-  "shareJoinMoved": "That invite was replaced.",
+  "shareJoinMoved": "Invite replaced",
   "@shareJoinMoved": {
     "description": "Join a project page, under the invite link: the host has made a new invite since this one was handed out, so this one opens nothing."
   },
@@ -31015,13 +30901,9 @@
   "@lensUse": {
     "description": "Lens window, footer button: put this lens on the effect and close the window."
   },
-  "lensNotALens": "That file is not a lens.",
+  "lensNotALens": "Not a lens file",
   "@lensNotALens": {
     "description": "Lens window, footer line: the chosen file could not be read as a lens prescription."
-  },
-  "lensNotSaved": "The lens could not be saved.",
-  "@lensNotSaved": {
-    "description": "Lens window, footer line: saving to the user's lenses failed."
   },
   "settingsPhones": "Devices",
   "@settingsPhones": {
@@ -31355,19 +31237,11 @@
   },
   "remoteWhyNoSpace": "Out of disk space",
   "@remoteWhyNoSpace": {
-    "description": "Why an export on another computer failed: no room for the files or the export."
+    "description": "Why an export on another computer failed: no room for the files or the export. Also under an addon in Settings that there is no room to install."
   },
-  "remoteWhyLost": "Lost the connection",
+  "remoteWhyLost": "Connection lost",
   "@remoteWhyLost": {
     "description": "Why an export on another computer failed: the two computers lost each other for good."
-  },
-  "remoteWhyGone": "The file is no longer there",
-  "@remoteWhyGone": {
-    "description": "Why the file of an export kept on another computer couldn't be brought here: it has been moved or deleted there."
-  },
-  "remoteWhyFailed": "Stopped with an error",
-  "@remoteWhyFailed": {
-    "description": "Why an export between two of the account's computers stopped, when there is nothing more to say than that it failed."
   },
   "remotePause": "Pause",
   "@remotePause": {
@@ -31537,7 +31411,7 @@
   "@remoteNoComputer": {
     "description": "Shown when an export can't be sent to another of the account's computers: none named is one of them, or none online takes exports and can read the project."
   },
-  "remoteFetchFailed": "Couldn't bring {file} here",
+  "remoteFetchFailed": "Fetch failed: {file}",
   "@remoteFetchFailed": {
     "description": "Error notice when the file an export left on another computer can't be fetched to this one.",
     "placeholders": {
@@ -31571,7 +31445,7 @@
       }
     }
   },
-  "phoneCodeExpired": "This code has run out.",
+  "phoneCodeExpired": "Code expired",
   "@phoneCodeExpired": {
     "description": "Add a phone window, in place of the code once it can no longer be scanned."
   },
@@ -31654,7 +31528,7 @@
       }
     }
   },
-  "scriptCouldNotRun": "{name} could not run",
+  "scriptCouldNotRun": "Script failed: {name}",
   "@scriptCouldNotRun": {
     "description": "Bottom-strip notice when a script could not be started at all. {name} is the script's file name without its extension.",
     "placeholders": {
@@ -31725,7 +31599,7 @@
   "@liveDisconnect": {
     "description": "Button on the status line beside liveDrivenBy. Cuts the connected program off."
   },
-  "liveCouldNotStart": "Other programs could not be let in",
+  "liveCouldNotStart": "Program access failed",
   "@liveCouldNotStart": {
     "description": "Status line notice when turning on settingsLiveEndpoint failed."
   },
@@ -32056,10 +31930,6 @@
   "flareNotAFlare": "Not a flare file",
   "@flareNotAFlare": {
     "description": "Flare window, footer line: the file picked by Import is not a flare design."
-  },
-  "flareNotSaved": "Could not save",
-  "@flareNotSaved": {
-    "description": "Flare window, footer line: saving or exporting the design failed."
   },
   "flareFileType": "Flare",
   "@flareFileType": {
@@ -33733,11 +33603,11 @@
       }
     }
   },
-  "editTextureNotComp": "The Base colour layer isn't a composition.",
+  "editTextureNotComp": "Base colour layer not a composition",
   "@editTextureNotComp": {
     "description": "Status-line notice when Edit texture is pressed on a 3D model's material whose Base colour layer is a clip or another layer with no composition to open."
   },
-  "editTextureFailed": "Couldn't make a texture for this material.",
+  "editTextureFailed": "Edit texture failed",
   "@editTextureFailed": {
     "description": "Status-line notice when Edit texture can't write the picture or the model has nowhere to show one."
   },
@@ -34427,13 +34297,9 @@
   "@templateChanged": {
     "description": "Small mark beside the composition's name in the Graphics template panel: the design has changed since it was saved to the library."
   },
-  "templateOutroBeforeIntro": "The outro can't start before the intro ends.",
+  "templateOutroBeforeIntro": "Outro before intro",
   "@templateOutroBeforeIntro": {
     "description": "Status line, when an Intro or Outro frame set in the Graphics template panel would put the outro before the intro."
-  },
-  "templateEditFailed": "That change could not be made to the controls.",
-  "@templateEditFailed": {
-    "description": "Status line when the engine turns down an edit made in the Graphics template panel."
   },
   "templatesFolder": "Graphics templates",
   "@templatesFolder": {
@@ -34487,20 +34353,11 @@
       }
     }
   },
-  "templateNotAdded": "{name} could not be added to graphics templates",
-  "@templateNotAdded": {
-    "description": "Status line, when a .lumt file opened, dropped or imported could not be read or written into the library.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "templateGone": "That graphics template is no longer in the library",
+  "templateGone": "Graphics template missing",
   "@templateGone": {
     "description": "Status line, when a template is placed whose file has been moved or deleted."
   },
-  "templatePlaceFailed": "The graphics template could not be brought into the project",
+  "templatePlaceFailed": "Graphics template failed",
   "@templatePlaceFailed": {
     "description": "Status line, when placing or opening a graphics template from the library fails."
   },
@@ -34524,7 +34381,7 @@
   "@templateSaving": {
     "description": "The Save button of the Save graphics template dialogue while the template is being written."
   },
-  "templateSaveFailed": "The graphics template could not be saved: {error}",
+  "templateSaveFailed": "Save failed: {error}",
   "@templateSaveFailed": {
     "description": "Footer line of the Save graphics template dialogue when the save fails. The engine's reason follows.",
     "placeholders": {
@@ -34545,7 +34402,7 @@
   "@templateUpdateAll": {
     "description": "Menu row on the Graphics templates folder in the Project panel: brings in the library's newer version of every template in it that has one."
   },
-  "templateUpdateFailed": "The graphics template could not be updated",
+  "templateUpdateFailed": "Template update failed",
   "@templateUpdateFailed": {
     "description": "Status line, when bringing in a newer version of a graphics template from the library fails."
   },
@@ -34649,15 +34506,7 @@
       }
     }
   },
-  "templateDataOpenFailed": "That file could not be read.",
-  "@templateDataOpenFailed": {
-    "description": "Status line when the file picked in the Data window, or the linked one on Reload, can't be read as rows."
-  },
-  "templateDataSaveFailed": "The starting file could not be written.",
-  "@templateDataSaveFailed": {
-    "description": "Status line when Save a starting file in the Data window can't write the file."
-  },
-  "templateDataPlaceFailed": "The rows could not be placed.",
+  "templateDataPlaceFailed": "Place rows failed",
   "@templateDataPlaceFailed": {
     "description": "Status line when Place rows in the Data window is turned down."
   },
@@ -34768,7 +34617,7 @@
   "@templateRowsNone": {
     "description": "Footer of the Export rows dialogue when every row asked for was left out for a fault."
   },
-  "templateRowsFailed": "The rows could not be exported.",
+  "templateRowsFailed": "Row export failed",
   "@templateRowsFailed": {
     "description": "Footer of the Export rows dialogue when the engine turns the export down."
   },
@@ -35036,7 +34885,7 @@
   },
   "transcriptFailed": "Transcription failed",
   "@transcriptFailed": {
-    "description": "Transcript panel: the one line shown when the transcription job stopped with an error."
+    "description": "Transcript panel: the one line shown when the transcription job stopped with an error. Also the notice when Create captions could not transcribe the sound."
   },
   "transcriptTryAgain": "Try again",
   "@transcriptTryAgain": {
@@ -35348,7 +35197,7 @@
       }
     }
   },
-  "vectorPreviewFailed": "The file could not be made",
+  "vectorPreviewFailed": "Preview failed",
   "@vectorPreviewFailed": {
     "description": "Lottie and SVG window footer, in place of the file's facts, when the engine could not make the file from the composition as the settings stand. Export stays off until the next change."
   },
@@ -36481,13 +36330,9 @@
   "@gradeLutExported": {
     "description": "Notice when the shot's grade has been written as a LUT."
   },
-  "gradeNothingToRead": "There was no picture to read",
+  "gradeNothingToRead": "No picture to read",
   "@gradeNothingToRead": {
     "description": "Notice when Auto balance, Match to or Match chart could not work out a grade, because the shot has no picture at that frame. Nothing was changed."
-  },
-  "gradeLutFailed": "The LUT could not be written",
-  "@gradeLutFailed": {
-    "description": "Notice when writing the LUT failed, for instance a folder that will not take the file."
   },
   "gradeClipCount": "{count} clips",
   "@gradeClipCount": {
@@ -36638,7 +36483,7 @@
   "@gradeStillGrabbed": {
     "description": "Notice after Grab still: the frame at the playhead and the shot's grade were kept in the Gallery."
   },
-  "gradeStillFailed": "The still could not be grabbed",
+  "gradeStillFailed": "Grab still failed",
   "@gradeStillFailed": {
     "description": "Notice when Grab still could not write the still to the library."
   },
@@ -37028,10 +36873,6 @@
   "@galleryStillExported": {
     "description": "Notice when a still's picture has been written as a PNG."
   },
-  "galleryExportFailed": "The still could not be exported",
-  "@galleryExportFailed": {
-    "description": "Notice when a still's picture could not be written where the user chose."
-  },
   "gradeKeyInvert": "Invert key",
   "@gradeKeyInvert": {
     "description": "Grade nodes panel, right-click on a key wire: the node takes the opposite of the key it is fed, so it grades what the other node leaves alone."
@@ -37141,14 +36982,6 @@
   "@gradeCdlPick": {
     "description": "Title of the window that opens when an imported colour decision file holds several corrections: each answer is one correction's id as the file names it."
   },
-  "gradeCdlFailed": "The CDL couldn't be read",
-  "@gradeCdlFailed": {
-    "description": "Notice when Import CDL fails: the file isn't a colour decision list Lumit can read, or the shot refused the node."
-  },
-  "gradeCdlExportFailed": "The CDL couldn't be written",
-  "@gradeCdlExportFailed": {
-    "description": "Notice when Export CDL fails: the node isn't one a CDL can hold, or the file couldn't be written."
-  },
   "gradeCdlExported": "CDL exported",
   "@gradeCdlExported": {
     "description": "Notice after Export CDL wrote the node exactly."
@@ -37234,7 +37067,7 @@
       }
     }
   },
-  "pasteImageFailed": "Couldn't save the picture on the clipboard",
+  "pasteImageFailed": "Paste failed",
   "@pasteImageFailed": {
     "description": "Status-line error after Paste found a picture on the system clipboard and could not write it to disk, so nothing was imported."
   },
@@ -38392,11 +38225,11 @@
   "@fxExtendBeyondLayer": {
     "description": "Effect controls: a switch on Light rays; the layer is given room so its rays are not cut off at its bounding box."
   },
-  "resolveImportRunning": "Another Resolve import is running.",
+  "resolveImportRunning": "Resolve import already running",
   "@resolveImportRunning": {
     "description": "Error sent back to DaVinci Resolve when a second Resolve selection import is asked for while one is still running."
   },
-  "resolveBusy": "Lumit is busy.",
+  "resolveBusy": "Lumit busy",
   "@resolveBusy": {
     "description": "Error when a Resolve selection import arrives while Lumit is opening a project or doing other work."
   },
@@ -38429,11 +38262,11 @@
   "@resolveProjectDefaultName": {
     "description": "File name suggested for a new Lumit project linked to DaVinci Resolve, when the Resolve project has no name."
   },
-  "resolveImportClipsFailed": "Could not import the selected clips.",
+  "resolveImportClipsFailed": "Clips not imported",
   "@resolveImportClipsFailed": {
     "description": "Error when the clips sent from DaVinci Resolve could not be brought into the Lumit project."
   },
-  "resolveImportFailed": "Resolve import: {error}",
+  "resolveImportFailed": "Resolve import failed: {error}",
   "@resolveImportFailed": {
     "description": "Status-line error when importing clips sent from DaVinci Resolve failed. {error} is the reason.",
     "placeholders": {
@@ -38444,7 +38277,7 @@
   },
   "resolveNotAProject": "Not a Lumit project",
   "@resolveNotAProject": {
-    "description": "Error when a file named by a DaVinci Resolve link is not a Lumit project."
+    "description": "Error when a file named by a DaVinci Resolve link, or picked for one, is not a Lumit project."
   },
   "resolveNoIdentity": "Missing Lumit project identity",
   "@resolveNoIdentity": {
@@ -38470,19 +38303,15 @@
   "@resolveMissingLocate": {
     "description": "Button in the Linked project not found window: pick the project's file."
   },
-  "resolveDifferentProject": "That file is a different Lumit project.",
+  "resolveDifferentProject": "Different Lumit project",
   "@resolveDifferentProject": {
     "description": "Notice when the file picked to reconnect a DaVinci Resolve link is another Lumit project."
   },
-  "resolveInvalidProject": "That file is not a valid Lumit project.",
-  "@resolveInvalidProject": {
-    "description": "Notice when the file picked to reconnect a DaVinci Resolve link is not a Lumit project."
-  },
-  "resolveCompNotFound": "The linked composition was not found.",
+  "resolveCompNotFound": "Linked composition not found",
   "@resolveCompNotFound": {
     "description": "Notice when a DaVinci Resolve link opens its Lumit project but the composition it names is not in it."
   },
-  "resolveLinkFailed": "Resolve link: {error}",
+  "resolveLinkFailed": "Resolve link failed: {error}",
   "@resolveLinkFailed": {
     "description": "Status-line error when opening a DaVinci Resolve link in Lumit failed. {error} is the reason.",
     "placeholders": {
@@ -39104,9 +38933,9 @@
   "@portfolioNoAddress": {
     "description": "Portfolio window: the title strip before the page has a name of its own."
   },
-  "portfolioCopyFailed": "Couldn't copy. Try again.",
+  "portfolioCopyFailed": "Copy failed",
   "@portfolioCopyFailed": {
-    "description": "Portfolio window notice when the clipboard was busy and the address or link could not be copied."
+    "description": "Notice when something could not be copied to the clipboard: an address or link in the Portfolio window, or boxes of a node graph."
   },
   "portfolioHeading": "Heading",
   "@portfolioHeading": {
@@ -39480,7 +39309,7 @@
   "@portfolioDomainWaiting": {
     "description": "Portfolio window: an own domain waiting on its record."
   },
-  "portfolioDomainStuck": "It couldn't be removed yet. It's tried again every hour.",
+  "portfolioDomainStuck": "Not removed yet",
   "@portfolioDomainStuck": {
     "description": "Portfolio window: an own domain whose removal was refused, retried hourly."
   },
@@ -39516,19 +39345,15 @@
   "@portfolioPictureUse": {
     "description": "Crop dialogue: uses the picture as cropped."
   },
-  "portfolioCouldNotLoad": "Couldn't load your portfolio",
+  "portfolioCouldNotLoad": "Portfolio failed to load",
   "@portfolioCouldNotLoad": {
     "description": "Portfolio window: the page could not be read."
   },
-  "portfolioStripOffline": "No connection",
-  "@portfolioStripOffline": {
-    "description": "Portfolio window: strip when the server can't be reached."
-  },
-  "portfolioStripOfflineMore": "Changes can't be saved",
+  "portfolioStripOfflineMore": "Changes not saved",
   "@portfolioStripOfflineMore": {
     "description": "Portfolio window: muted words after No connection on the strip."
   },
-  "portfolioStripClosed": "This account can't publish a portfolio",
+  "portfolioStripClosed": "Portfolio unavailable on this account",
   "@portfolioStripClosed": {
     "description": "Portfolio window: strip when the account is closed to portfolios. Also the notice when a change is refused for that reason."
   },
@@ -39610,7 +39435,7 @@
   "@portfolioSentOnIt": {
     "description": "Notice once a preview sent with Show on portfolio is on the page."
   },
-  "portfolioErrorAddress": "The page needs an address first",
+  "portfolioErrorAddress": "No page address",
   "@portfolioErrorAddress": {
     "description": "Portfolio window: refused for want of an address."
   },
@@ -39622,7 +39447,7 @@
   "@portfolioErrorAddressHyphens": {
     "description": "Portfolio window: an address that can't be used."
   },
-  "portfolioErrorAddressReserved": "That name is kept for Lumit",
+  "portfolioErrorAddressReserved": "Name kept for Lumit",
   "@portfolioErrorAddressReserved": {
     "description": "Portfolio window: an address that can't be used."
   },
@@ -39630,19 +39455,19 @@
   "@portfolioErrorAddressTaken": {
     "description": "Portfolio window: before up to three free names."
   },
-  "portfolioErrorAppealOpen": "An appeal is already waiting",
+  "portfolioErrorAppealOpen": "Appeal already waiting",
   "@portfolioErrorAppealOpen": {
     "description": "Portfolio window: refused."
   },
-  "portfolioErrorBadDomain": "That isn't a domain",
+  "portfolioErrorBadDomain": "Not a domain",
   "@portfolioErrorBadDomain": {
     "description": "Portfolio window: refused own domain."
   },
-  "portfolioErrorDomainTaken": "Another page already uses this domain",
+  "portfolioErrorDomainTaken": "Domain used by another page",
   "@portfolioErrorDomainTaken": {
     "description": "Portfolio window: refused own domain."
   },
-  "portfolioErrorDomainsOff": "Own domains aren't available",
+  "portfolioErrorDomainsOff": "Own domains unavailable",
   "@portfolioErrorDomainsOff": {
     "description": "Portfolio window: refused own domain."
   },
@@ -39659,7 +39484,7 @@
       }
     }
   },
-  "portfolioErrorOnPage": "It's already on the page",
+  "portfolioErrorOnPage": "Already on the page",
   "@portfolioErrorOnPage": {
     "description": "Portfolio window: refused."
   },
@@ -39672,11 +39497,7 @@
       }
     }
   },
-  "portfolioErrorChange": "That change couldn't be saved",
-  "@portfolioErrorChange": {
-    "description": "Portfolio window: refused change."
-  },
-  "portfolioErrorPicture": "That picture can't be used",
+  "portfolioErrorPicture": "Picture not accepted",
   "@portfolioErrorPicture": {
     "description": "Portfolio window: refused picture."
   },
@@ -39810,9 +39631,9 @@
   "@particleImport": {
     "description": "Particle designer: button that reads a preset file and uses it for the effect."
   },
-  "particleSaveFailed": "The preset could not be saved.",
+  "particleSaveFailed": "Preset save failed",
   "@particleSaveFailed": {
-    "description": "Notice: Save or Export in the Particle designer could not write the preset file."
+    "description": "Notice when a preset could not be saved to the library or to a file."
   },
   "particleExport": "Export…",
   "@particleExport": {
@@ -39841,10 +39662,6 @@
   "shapeDesk": "Desk",
   "@shapeDesk": {
     "description": "Settings window: the Desk choice for the Shape setting, flush panels on a four-pixel module."
-  },
-  "typeVerticalNotBuilt": "Vertical type is not built yet",
-  "@typeVerticalNotBuilt": {
-    "description": "Notice when the vertical type tool is used."
   },
   "statusShiftSelect": "Add to selection · One axis · Proportional",
   "@statusShiftSelect": {
@@ -40600,14 +40417,6 @@
   "@otioExporting": {
     "description": "Progress title while an OpenTimelineIO timeline is exported."
   },
-  "otioImportFailed": "Couldn’t open this OpenTimelineIO timeline",
-  "@otioImportFailed": {
-    "description": "Notice when an OpenTimelineIO timeline could not be imported."
-  },
-  "otioExportFailed": "Couldn’t export the OpenTimelineIO timeline",
-  "@otioExportFailed": {
-    "description": "Notice when an OpenTimelineIO timeline could not be written."
-  },
   "otioExported": "OpenTimelineIO timeline exported",
   "@otioExported": {
     "description": "Notice after a successful OpenTimelineIO export."
@@ -40625,7 +40434,7 @@
       }
     }
   },
-  "otioUnsupportedFeature": "Some details could not transfer for {name}",
+  "otioUnsupportedFeature": "{name}: some details omitted",
   "@otioUnsupportedFeature": {
     "description": "Interchange report entry for unsupported timeline properties or generated media.",
     "placeholders": {
@@ -40844,9 +40653,9 @@
   "@presetBrowserTarget": {
     "description": "Presets panel. Select a compatible target."
   },
-  "presetBrowserFailed": "Couldn’t apply this preset",
+  "presetBrowserFailed": "Preset failed",
   "@presetBrowserFailed": {
-    "description": "Presets panel. Couldn’t apply this preset."
+    "description": "Notice when a preset could not be read or applied."
   },
   "presetBrowserPack": "Export preset pack…",
   "@presetBrowserPack": {
@@ -40888,17 +40697,13 @@
   "@presetBrowserTransition": {
     "description": "Presets panel. Save transition."
   },
-  "presetBrowserWriteFailed": "Couldn’t save this preset",
-  "@presetBrowserWriteFailed": {
-    "description": "Presets panel. Couldn’t save this preset."
-  },
   "presetBrowserImport": "Import preset pack…",
   "@presetBrowserImport": {
     "description": "Presets panel. Import preset pack."
   },
-  "presetBrowserNoPack": "No presets were imported",
+  "presetBrowserNoPack": "No presets imported",
   "@presetBrowserNoPack": {
-    "description": "Presets panel. No presets were imported."
+    "description": "Notice when a preset file picked for import held no presets."
   },
   "presetBrowserMotion": "Animate previews",
   "@presetBrowserMotion": {
@@ -40928,7 +40733,7 @@
   "@sourceFitToFillSelectionTip": {
     "description": "Source viewer tooltip, and the shortcut's name in Settings, for fitting the marked source to the time selection in the NLE timeline by changing its speed."
   },
-  "cutLockedTrack": "{name} is locked.",
+  "cutLockedTrack": "{name} locked",
   "@cutLockedTrack": {
     "description": "Shown when an edit includes a locked track, including linked sound.",
     "placeholders": {
@@ -40937,19 +40742,15 @@
       }
     }
   },
-  "cutRefusedStreams": "The new source is missing a picture or sound stream this edit needs.",
+  "cutRefusedStreams": "Picture or sound missing from the source",
   "@cutRefusedStreams": {
     "description": "Shown when replacement media cannot supply every selected component of a linked edit."
   },
-  "cutRefusedNestingLoop": "A composition can’t contain itself.",
+  "cutRefusedNestingLoop": "Composition would contain itself",
   "@cutRefusedNestingLoop": {
     "description": "A timeline edit would put a composition inside itself, directly or through another composition."
   },
-  "cutRefusedStale": "The selection has changed. Select it again.",
-  "layerEditRefused": "The selection could not be changed.",
-  "@layerEditRefused": {
-    "description": "Notice when an operation cannot be applied to all selected layers."
-  },
+  "cutRefusedStale": "Selection changed",
   "@cutRefusedStale": {
     "description": "A timeline edit was refused because the document or selection changed."
   },
@@ -40965,7 +40766,7 @@
   "@timelineCacheUnavailable": {
     "description": "The cached timeline media could not be measured."
   },
-  "timelineCacheClearFailed": "Some files could not be cleared",
+  "timelineCacheClearFailed": "Some files not cleared",
   "@timelineCacheClearFailed": {
     "description": "Shown when a timeline media cache file could not be removed."
   },
@@ -41033,7 +40834,7 @@
   "@cutSilenceNone": {
     "description": "No quiet passages match the current settings."
   },
-  "cutSilenceReadError": "Could not read the selected audio.",
+  "cutSilenceReadError": "Audio unreadable",
   "@cutSilenceReadError": {
     "description": "The source audio could not be analysed."
   },
@@ -41113,23 +40914,23 @@
   "@cutMicTakeName": {
     "description": "Name prefix before the number of a recorded audio item."
   },
-  "cutMicNoDevice": "No microphone is available",
+  "cutMicNoDevice": "No microphone",
   "@cutMicNoDevice": {
     "description": "Notice when the system has no default microphone."
   },
-  "cutMicBusy": "A microphone recording is already in progress",
+  "cutMicBusy": "Microphone already recording",
   "@cutMicBusy": {
     "description": "Notice when someone tries to start a second microphone recording."
   },
-  "cutMicDeviceError": "Couldn't open the microphone",
+  "cutMicDeviceError": "Microphone unavailable",
   "@cutMicDeviceError": {
     "description": "Notice when the system refuses to record."
   },
-  "cutMicFileError": "Couldn't write the recording",
+  "cutMicFileError": "Recording failed",
   "@cutMicFileError": {
     "description": "Notice if the recording file couldn't be written."
   },
-  "cutMicEmpty": "No audio was recorded",
+  "cutMicEmpty": "No audio recorded",
   "@cutMicEmpty": {
     "description": "Notice when recording ended before the microphone supplied samples."
   },
@@ -41166,7 +40967,7 @@
   "@cutInsertVideoTrack": {
     "description": "NLE timeline menu command for creating an empty video track."
   },
-  "couldNotInsertSolidClip": "Could not insert the solid clip",
+  "couldNotInsertSolidClip": "Solid clip failed",
   "@couldNotInsertSolidClip": {
     "description": "Status message when a solid clip cannot be inserted into the timeline."
   },
@@ -41247,7 +41048,7 @@
   "@cutTimelineFromSource": {
     "description": "Create a composition containing the selected composition as a linked source."
   },
-  "cutTimelineFailed": "Could not create the timeline",
+  "cutTimelineFailed": "Nest failed",
   "@cutTimelineFailed": {
     "description": "The selected composition could not be placed in a new timeline."
   },
@@ -41268,7 +41069,7 @@
   "@insertAdjustmentClip": {
     "description": "Menu command that inserts a timed adjustment clip into the timeline."
   },
-  "couldNotInsertAdjustmentClip": "Could not insert the adjustment clip",
+  "couldNotInsertAdjustmentClip": "Adjustment clip failed",
   "@couldNotInsertAdjustmentClip": {
     "description": "Status message when an adjustment clip cannot be inserted."
   },
@@ -41291,10 +41092,6 @@
   "cutEditClipContents": "Edit clip contents",
   "@cutEditClipContents": {
     "description": "Viewer action that opens the selected clip's contents for the active drawing or compositing tool."
-  },
-  "cutCouldNotEditClipContents": "Could not open the clip contents",
-  "@cutCouldNotEditClipContents": {
-    "description": "Status when the viewer could not open a selected clip for the active tool."
   },
   "settingsShuttleSpeeds": "Shuttle speeds",
   "@settingsShuttleSpeeds": {
@@ -41413,10 +41210,6 @@
   "graphCopyToProject": "Save as node graph",
   "@graphCopyToProject": {
     "description": "Copy selected effects and drivers into an independent graph composition in Project."
-  },
-  "graphCopyRefused": "These boxes cannot be copied to a node graph together.",
-  "@graphCopyRefused": {
-    "description": "The selected boxes have no picture effect or use unsupported sockets."
   },
   "exportRefreshEdit": "Update from current edit",
   "@exportRefreshEdit": {
@@ -41625,10 +41418,6 @@
   "@exportPreparing": {
     "description": "Export progress and queue. Preparing."
   },
-  "exportOpenFailed": "Couldn’t open the exported file.",
-  "@exportOpenFailed": {
-    "description": "Export progress and queue. Open Failed."
-  },
   "exportResumeOriginal": "Resume original export",
   "@exportResumeOriginal": {
     "description": "Continue from the paused snapshot without taking new edits."
@@ -41637,7 +41426,7 @@
   "@exportPauseOriginalOnly": {
     "description": "The running job cannot incorporate changes when resumed."
   },
-  "exportRefreshRefused": "The queued edit could not be updated.",
+  "exportRefreshRefused": "Export update failed",
   "@exportRefreshRefused": {
     "description": "The waiting export has changed or its source is unavailable."
   },
@@ -41689,11 +41478,11 @@
   "@speechCorrecting": {
     "description": "Finding word timings for edited text."
   },
-  "speechEstimatedTiming": "Couldn’t match the new words to the audio. Review the estimated timings.",
+  "speechEstimatedTiming": "Word timings estimated",
   "@speechEstimatedTiming": {
     "description": "The wording was saved but the edited words could not be timed reliably."
   },
-  "speechAlignmentUnavailable": "Word aligner unavailable. Review the estimated timings.",
+  "speechAlignmentUnavailable": "Word aligner unavailable",
   "@speechAlignmentUnavailable": {
     "description": "The correction was saved without a working word aligner."
   },
@@ -41757,7 +41546,7 @@
   "@captionMoveLastForward": {
     "description": "Tooltip on the down arrow beside a caption."
   },
-  "footageRevealFailed": "Couldn't show this file in its folder",
+  "footageRevealFailed": "Show in folder failed",
   "@footageRevealFailed": {
     "description": "Notice when the file manager cannot reveal the selected footage."
   },
@@ -41795,7 +41584,7 @@
       }
     }
   },
-  "presetBatchFailed": "{count, plural, =1{One preset could not be changed} other{{count} presets could not be changed}}",
+  "presetBatchFailed": "{count, plural, =1{1 preset not changed} other{{count} presets not changed}}",
   "@presetBatchFailed": {
     "description": "Number of presets that could not be moved or deleted",
     "placeholders": {
@@ -41969,21 +41758,17 @@
       }
     }
   },
-  "audioPluginsReadFailed": "Couldn't read audio plugin settings",
+  "audioPluginsReadFailed": "Plugin settings unreadable",
   "@audioPluginsReadFailed": {
     "description": "Notice when the audio plugin settings could not be loaded."
   },
-  "audioPluginsScanFailed": "Couldn't complete the audio plugin scan",
+  "audioPluginsScanFailed": "Plugin scan failed",
   "@audioPluginsScanFailed": {
     "description": "Notice when the audio plugin scan could not complete."
   },
-  "audioPluginsFolderFailed": "Couldn't update the audio plugin folders",
+  "audioPluginsFolderFailed": "Plugin change failed",
   "@audioPluginsFolderFailed": {
-    "description": "Notice when an audio plugin folder could not be added or removed."
-  },
-  "audioPluginsSwitchFailed": "Couldn't save the audio plugin setting",
-  "@audioPluginsSwitchFailed": {
-    "description": "Notice when a plugin's enabled setting could not be saved."
+    "description": "Notice when an audio plugin folder could not be added or removed, or a plugin could not be switched on or off."
   },
   "audioChannelFormat": "Format",
   "@audioChannelFormat": {
@@ -42037,7 +41822,7 @@
   "@statusReturnToMix": {
     "description": "Stop auditioning the sidechain and hear the full mix again."
   },
-  "audioSidechainRefused": "Couldn't connect this sidechain",
+  "audioSidechainRefused": "Sidechain failed",
   "@audioSidechainRefused": {
     "description": "Notice when the plugin sidechain route is unavailable or would feed back."
   },
@@ -42049,7 +41834,7 @@
   "@audioPluginEditor": {
     "description": "Button on a hosted audio effect that opens the plugin's own editor."
   },
-  "audioPluginWindowFailed": "Couldn't open or read the plugin editor",
+  "audioPluginWindowFailed": "Plugin editor failed",
   "@audioPluginWindowFailed": {
     "description": "Notice when the native audio plugin window cannot open or return changes."
   },
@@ -42502,9 +42287,9 @@
       }
     }
   },
-  "assetsProblem": "Could not access this Library item",
+  "assetsProblem": "Library item unavailable",
   "@assetsProblem": {
-    "description": "Project and Library browser. Could not access this Library item."
+    "description": "Project and Library browser. Notice when a Library item could not be read or added."
   },
   "assetsSaved": "Added to Library",
   "@assetsSaved": {
@@ -42546,7 +42331,7 @@
   "@decomposeInPlace": {
     "description": "Timeline menu command to replace this composition instance with editable layers."
   },
-  "cannotUnpackComposition": "Can’t unpack this composition without changing the result. Check effects, timing and layer links.",
+  "cannotUnpackComposition": "Decompose would change the result",
   "@cannotUnpackComposition": {
     "description": "Notice when a composition cannot be safely expanded on the timeline."
   },
@@ -43194,7 +42979,7 @@
   "@filmPathDrawing": {
     "description": "A small label in the corner of the Viewer while a path for Film strip is being drawn."
   },
-  "filmPathNoRoom": "This layer is too short for a path",
+  "filmPathNoRoom": "Layer too short for a path",
   "@filmPathNoRoom": {
     "description": "Notice shown when a path can't be laid because the layer is only one frame long."
   },
@@ -43475,11 +43260,11 @@
   "@paletteNoColours": {
     "description": "Notice when a frame or a composition has no colours to make a palette of."
   },
-  "paletteReadFailed": "Couldn’t read the colours",
+  "paletteReadFailed": "Colours unreadable",
   "@paletteReadFailed": {
     "description": "Notice when the colours of a frame or a composition could not be read."
   },
-  "paletteNotSaved": "Couldn’t save the palette",
+  "paletteNotSaved": "Palette save failed",
   "@paletteNotSaved": {
     "description": "Notice when a change to a palette could not be kept."
   },
@@ -43499,11 +43284,11 @@
   "@palettePointLinks": {
     "description": "Menu row on a palette: every colour in the project that is linked to a palette takes the colour in the same place of this one."
   },
-  "paletteNotLinked": "This colour can’t be linked",
+  "paletteNotLinked": "Colour not linked",
   "@paletteNotLinked": {
     "description": "Notice after double-clicking a palette colour to link the selected property to it, when the property has keyframes or is one that can't follow a palette."
   },
-  "paletteNoLinks": "No colours are linked to another palette",
+  "paletteNoLinks": "No colours linked to another palette",
   "@paletteNoLinks": {
     "description": "Notice after choosing Use for linked colours when the project has no linked colours that would change."
   },
@@ -43578,7 +43363,7 @@
   "@removeComputer": {
     "description": "Remove this computer from the list in Settings."
   },
-  "computerListFailed": "Could not save the list of computers",
+  "computerListFailed": "Computer list save failed",
   "@computerListFailed": {
     "description": "Shown when a change to the list of allowed computers could not be saved."
   }

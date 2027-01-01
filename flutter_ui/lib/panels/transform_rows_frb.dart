@@ -2189,8 +2189,8 @@ void showTransformMenu(BuildContext context, Offset at, LayerReference layer,
           layer.pasteEffects(text:text,atFrame:frame);
         }
         onChanged();
-      } catch (_) {
-        app.postNotice(l10n.presetFileNotPreset,error:true);
+      } catch (error) {
+        app.postNotice(l10n.presetFileNotPreset,error:true, cause: error);
       }
     }),
   ];

@@ -54,9 +54,9 @@ An install that is refused says why in a notice:
 
 - **No extension.json in that file**
 - **Needs Lumit**, then a version, **or newer**
-- **That extension is too large**
-- **Another extension is being installed**
-- **Couldn't install the extension**
+- **Extension too large**
+- **Extension install already running**
+- **Extension install failed**
 - The rule its `extension.json` broke.
 
 ## Using one
@@ -80,9 +80,9 @@ effect.
 | The panel reads | Means |
 | --- | --- |
 | **Extension not installed** | The extension was removed while its panel was in the arrangement. **Settings…** opens the Addons page. |
-| **Couldn't show the extension**, **A file is missing.** | The installed folder has lost a file its `extension.json` names. **Settings…** opens the Addons page. |
-| **Couldn't show the extension**, **Couldn't load.** | The page failed to load. |
-| **Extensions need Microsoft WebView2, which isn't installed.** | On Windows. **Get WebView2** opens its download page. |
+| **Extension failed**, **File missing** | The installed folder has lost a file its `extension.json` names. **Settings…** opens the Addons page. |
+| **Extension failed** | The page failed to load. |
+| **Extension failed**, **Microsoft WebView2 not installed** | On Windows. **Get WebView2** opens its download page. |
 | **This panel has left the extension's pages.** | The page went to another site. **Go back** loads the extension's own page again. |
 
 An effect in a project whose extension is not installed wears **Install the** extension's
@@ -105,8 +105,8 @@ extensions that come with Lumit have no row.
 
 **Remove** deletes the extension's folder. What its page stored is kept. An extension in
 [another folder](/make/lfx-effects/#where-extensions-are-found) is left where it is, and a
-notice says it is in a folder Lumit doesn't own. A folder that will not delete gives **Couldn't remove**, then
-the extension's name.
+notice reads **Not in Lumit's folder**, then the extension's name. A folder that will not delete
+gives **Remove failed**, then the name.
 
 An OpenFX plugin the extension carries stops when **Remove** is pressed, and its effects
 leave the picture unchanged.

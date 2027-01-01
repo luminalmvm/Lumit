@@ -74,8 +74,9 @@ Future<List<String>> importLottieFrb(
         if (made.report.rows.isNotEmpty) {
           await showAeImportReport(context: context, report: made.report);
         }
-      } catch (_) {
-        app.postNotice(l10n.couldNotOpen(path), error: true);
+      } catch (error) {
+        app.postNotice(l10n.couldNotOpen(path),
+        error: true, cause: error, path: path);
       }
     }
   } finally {

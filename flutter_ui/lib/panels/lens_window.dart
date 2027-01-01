@@ -20,6 +20,7 @@ import '../l10n/strings.dart';
 import '../shell/dialog_frame.dart';
 import '../shell/settings_account.dart' show askBefore;
 import '../shell/theme_name_dialog.dart' show askThemeName;
+import '../state/faults.dart' show recordFault;
 import '../state/file_dialogs.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -229,7 +230,8 @@ class _LensWindowState extends State<_LensWindow> {
     try {
       final lens = await readLens(path: path);
       if (mounted) _open('file:$path', lens);
-    } catch (_) {
+    } catch (error) {
+      recordFault('Not a lens file: $error', null);
       if (mounted) setState(() => _said = l10n.lensNotALens);
     }
   }
@@ -300,8 +302,9 @@ class _LensWindowState extends State<_LensWindow> {
       if (!mounted) return;
       setState(() => _yours = userLenses());
       _open('file:$saved', lens);
-    } catch (_) {
-      if (mounted) setState(() => _said = l10n.lensNotSaved);
+    } catch (error) {
+      recordFault('Save failed: $error', null);
+      if (mounted) setState(() => _said = l10n.keymapFileUnwritable);
     }
   }
 
@@ -324,8 +327,9 @@ class _LensWindowState extends State<_LensWindow> {
           _draft = _named(draft);
         });
       }
-    } catch (_) {
-      if (mounted) setState(() => _said = l10n.lensNotSaved);
+    } catch (error) {
+      recordFault('Save failed: $error', null);
+      if (mounted) setState(() => _said = l10n.keymapFileUnwritable);
     }
   }
 
@@ -338,7 +342,8 @@ class _LensWindowState extends State<_LensWindow> {
     }
     try {
       await File(path).delete();
-    } catch (_) {
+    } catch (error) {
+      recordFault('Delete failed: $error', null);
       if (mounted) setState(() => _said = l10n.libraryNotDeleted(name));
       return;
     }

@@ -103,7 +103,7 @@ void _mapLayers(BuildContext context, List<BridgeLayerEntry> targets,
   ];
   if (maps.isEmpty) {
     if (targets.isNotEmpty) {
-      Provider.of<LumitState>(context, listen: false).postNotice(l10n.layerEditRefused);
+      Provider.of<LumitState>(context, listen: false).postNotice(l10n.editFailed);
     }
     return;
   }

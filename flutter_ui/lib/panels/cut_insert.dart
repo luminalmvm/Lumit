@@ -80,7 +80,7 @@ Future<void> insertCutGraphic(LumitState app, LumitUiState ui,
       return;
     }
     app.postNotice(title ? l10n.couldNotAddTextLayer : l10n.couldNotAddShapeLayer,
-        error: true);
+        error: true, cause: error);
   }
 }
 
@@ -113,8 +113,8 @@ Future<void> insertSolid(BuildContext context, CompositionReference comp, int fr
     app.notifyDocumentChanged();
     ui.model.refresh();
     ui.selectTimelineClip(made.layer, made.clip);
-  } catch (_) {
-    app.postNotice(l10n.couldNotInsertSolidClip, error: true);
+  } catch (error) {
+    app.postNotice(l10n.couldNotInsertSolidClip, error: true, cause: error);
   }
 }
 
@@ -128,8 +128,8 @@ void insertAdjustmentClip(LumitState app, LumitUiState ui,
     app.notifyDocumentChanged();
     ui.model.refresh();
     ui.selectTimelineClip(made.layer, made.clip);
-  } catch (_) {
-    app.postNotice(l10n.couldNotInsertAdjustmentClip, error: true);
+  } catch (error) {
+    app.postNotice(l10n.couldNotInsertAdjustmentClip, error: true, cause: error);
   }
 }
 

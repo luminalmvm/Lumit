@@ -786,8 +786,8 @@ Future<void> showProjectMenuFrb({
           ui.setSelectedComp(timeline, atFrame: frame);
           ui.revealPanel(Panel.cutTimeline);
           onLocalEdit();
-        } catch (_) {
-          app.postNotice(l10n.cutTimelineFailed, error: true);
+        } catch (error) {
+          app.postNotice(l10n.cutTimelineFailed, error: true, cause: error);
         }
       }
     case _ProjectMenuAction.newCompFromSelection:

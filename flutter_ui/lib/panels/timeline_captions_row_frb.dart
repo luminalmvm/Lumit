@@ -449,9 +449,9 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
   bool _edit(void Function() call) {
     try {
       call();
-    } catch (_) {
+    } catch (error) {
       Provider.of<LumitState>(context, listen: false)
-          .postNotice(l10n.captionsEditFailed, error: true);
+          .postNotice(l10n.editFailed, error: true, cause: error);
       return false;
     }
     widget.onChanged();

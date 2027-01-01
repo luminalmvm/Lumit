@@ -105,7 +105,7 @@ class PropertyChanges {
         }
       }
     } on _Refused {
-      if (preview == null) app?.postNotice(l10n.layerEditRefused);
+      if (preview == null) app?.postNotice(l10n.editFailed);
       return false;
     } on BridgeError catch (error) {
       if (preview != null) return false;

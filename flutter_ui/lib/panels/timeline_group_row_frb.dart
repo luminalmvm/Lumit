@@ -41,8 +41,8 @@ void setGroupRetime(BuildContext context, CompositionReference comp,
   try {
     comp.setGroupRetime(group: group.id, enabled: enabled, value: value);
     context.read<LumitUiState>().model.refreshIfMoved();
-  } catch (_) {
-    context.read<LumitState>().postNotice(l10n.groupRetimeRefused);
+  } catch (error) {
+    context.read<LumitState>().postNotice(l10n.groupRetimeRefused, cause: error);
   }
 }
 
@@ -63,8 +63,8 @@ void moveTimelineEntries(BuildContext context, CompositionReference comp,
   try {
     comp.moveGroupEntries(entries: entries, target: target, drop: drop);
     ui.model.refreshIfMoved();
-  } catch (_) {
-    app.postNotice(l10n.groupMoveRefused);
+  } catch (error) {
+    app.postNotice(l10n.groupMoveRefused, cause: error);
   }
 }
 

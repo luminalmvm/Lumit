@@ -21,8 +21,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/extensions.dart';
 
-import '../l10n/strings.dart';
 import '../state/extension_host.dart';
+import '../state/faults.dart' show recordFault;
 import '../widgets/controls.dart';
 import 'package:lumit_flutter/state/platform.dart'
     if (dart.library.js_interop) 'package:lumit_flutter/state/platform_web.dart';
@@ -283,9 +283,10 @@ class _DesktopPageState extends State<_DesktopPage> {
         'policy': extensionPolicy(extension.hosts),
         'inspect': _inspectable,
       });
-    } catch (_) {
+    } catch (error) {
+      recordFault('Extension failed: $error', null);
       unawaited(_ask('dispose', {'view': _view}));
-      if (mounted) link.onFailed(l10n.extensionFailedHint);
+      if (mounted) link.onFailed('');
       return;
     }
     if (!mounted) {
