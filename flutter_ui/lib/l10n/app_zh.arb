@@ -6250,6 +6250,7 @@
   "menuFlowchart": "流程图",
   "menuFourViews": "四个视图",
   "menuFull": "完整",
+  "menuFullWhenPaused": "暂停时使用完整分辨率",
   "menuGrade": "调色",
   "menuGroupLayers": "编组图层",
   "menuHalf": "二分之一",
