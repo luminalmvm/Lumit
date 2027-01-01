@@ -1,7 +1,8 @@
 use flutter_rust_bridge::frb;
-use lumit_core::connections::{computer, key, pending};
+use lumit_core::connections::{computer, key};
 use lumit_core::model::{Document, MediaRef, ProjectItem};
 use lumit_project::connections;
+use lumit_render::colour::computers_waiting;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use uuid::Uuid;
@@ -87,7 +88,7 @@ impl ProjectReference {
             }
             None => None,
         };
-        Ok(pending(&doc)
+        Ok(computers_waiting(&doc)
             .into_iter()
             .filter(|r| selected.as_ref().is_none_or(|s| *s == r.name))
             .map(|r| BridgeConnection {
@@ -105,7 +106,7 @@ impl ProjectReference {
             .map_err(|_| BridgeError::ReadFailed)?
             .store
             .snapshot();
-        let Some(request) = pending(&doc).into_iter().find(|r| r.name == name) else {
+        let Some(request) = computers_waiting(&doc).into_iter().find(|r| r.name == name) else {
             return Ok(());
         };
         connections::picked(request.files.iter().map(String::as_str));

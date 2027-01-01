@@ -250,6 +250,26 @@ fn rendering_without_a_window_reports_the_computer_and_never_substitutes_a_local
     assert_eq!(media.relative_path, file);
 }
 
+#[cfg(windows)]
+#[test]
+fn rendering_without_a_window_names_the_tables_a_config_keeps_on_another_computer() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("scene.lum");
+    let config = "ocio_profile_version: 1
+colorspaces:
+  - !<ColorSpace>
+    name: film
+    to_reference: !<FileTransform> {src: '//absent.invalid/luts/film.cube'}
+";
+    std::fs::write(dir.path().join("config.ocio"), config).unwrap();
+    let mut doc = Document::new();
+    let media = serde_json::json!({ "relative_path": "config.ocio" });
+    doc.colour.config = Some(serde_json::from_value(media).unwrap());
+    lumit_project::save(&doc, &project).unwrap();
+    let (_, missing) = Headless::open(&project).unwrap();
+    assert_eq!(missing, ["//absent.invalid/luts/film.cube"]);
+}
+
 #[test]
 fn a_typed_path_is_known_and_one_from_the_project_or_a_script_is_not() {
     use crate::cli::{parse, remember_typed};

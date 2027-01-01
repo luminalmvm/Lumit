@@ -36,6 +36,7 @@ use lumit_colour::{
     config::CONFIG_FILE_BYTES, op::Chain, op::Direction, op::Op, resolve::LoadedConfig,
     resolve::RESOLVE,
 };
+use lumit_core::connections::{allowed, pending_with, permits, Request};
 use lumit_core::model::{Document, WorkingSpace};
 use lumit_ingress::{Budget, IngressError, Limits};
 
@@ -374,6 +375,7 @@ pub struct ColourState {
     /// of them has been edited — the file list is only knowable once the config
     /// has been parsed, and editing a LUT leaves the config's own bytes alone.
     files: Vec<std::path::PathBuf>,
+    waiting: Vec<String>,
 }
 
 impl ColourState {
@@ -385,6 +387,7 @@ impl ColourState {
             self.loaded = None;
             self.from = None;
             self.files.clear();
+            self.waiting.clear();
             return;
         };
         let path = media.on_disk().to_owned();
@@ -401,7 +404,8 @@ impl ColourState {
         let hash = bytes
             .as_ref()
             .map_or(0, |b| content_hash(b, self.files.as_slice(), working));
-        if self.from.as_ref() == Some(&(path.clone(), hash, working)) {
+        let arrived = self.waiting.iter().any(|file| allowed(file));
+        if !arrived && self.from.as_ref() == Some(&(path.clone(), hash, working)) {
             return;
         }
         let mut loaded = load(&path, hash, bytes.is_some(), working);
@@ -409,6 +413,11 @@ impl ColourState {
             .config
             .as_ref()
             .map(LoadedConfig::files_read)
+            .unwrap_or_default();
+        self.waiting = loaded
+            .config
+            .as_ref()
+            .map(LoadedConfig::files_waiting)
             .unwrap_or_default();
         // Re-fold with the list this config actually names, so the identity
         // stored is the one the next sync will compute rather than one parse
@@ -459,6 +468,16 @@ impl ColourState {
             _ => 0,
         }
     }
+}
+
+#[must_use]
+pub fn computers_waiting(doc: &Document) -> Vec<Request> {
+    let config = doc.colour.config.as_ref().and_then(|c| match c.on_disk() {
+        "" => None,
+        path => LoadedConfig::load(Path::new(path)).ok(),
+    });
+    let tables = config.map(|c| c.files_waiting()).unwrap_or_default();
+    pending_with(doc, &tables)
 }
 
 #[must_use]
@@ -571,7 +590,7 @@ fn content_hash(bytes: &[u8], files: &[std::path::PathBuf], working: WorkingSpac
     // choice renames every frame as surely as an edit to the file does.
     hasher.update(&[u8::from(working == WorkingSpace::ConfigSceneLinear)]);
     for file in files {
-        if !lumit_core::connections::permits(file) {
+        if !permits(file) {
             continue;
         }
         hasher.update(file.as_os_str().as_encoded_bytes());

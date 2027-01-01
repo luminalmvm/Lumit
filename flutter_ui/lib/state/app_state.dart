@@ -393,17 +393,21 @@ class LumitState extends ChangeNotifier {
     }
     _askingAbout = opened;
     try {
-      final requests = await opened.connections(item: footage?.internalid);
-      for (final request in requests) {
+      final asked = <String>{};
+      while (true) {
+        final requests = await opened.connections(item: footage?.internalid);
+        final request =
+            requests.where((r) => !asked.contains(r.name)).firstOrNull;
+        if (request == null) return asked.isNotEmpty;
+        asked.add(request.name);
         if (!identical(opened, project)) return true;
         if (!await ask(request)) {
           _deferred = opened;
-          break;
+          return true;
         }
         if (!identical(opened, project)) return true;
         await opened.connectComputer(name: request.name);
       }
-      return requests.isNotEmpty;
     } catch (_) {
       if (project == opened) postNotice(l10n.computerListFailed, error: true);
       return true;

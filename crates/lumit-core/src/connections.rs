@@ -140,6 +140,11 @@ impl Asked {
 
 #[must_use]
 pub fn pending(doc: &Document) -> Vec<Request> {
+    pending_with(doc, &[])
+}
+
+#[must_use]
+pub fn pending_with(doc: &Document, also: &[String]) -> Vec<Request> {
     let mut found = BTreeMap::<String, Asked>::new();
     let mut add = |path: &str| {
         let Some(decoded) = text(path) else { return };
@@ -183,6 +188,9 @@ pub fn pending(doc: &Document) -> Vec<Request> {
         }
     }
     for (_, file) in doc.effect_files() {
+        add(file);
+    }
+    for file in also {
         add(file);
     }
     if let Some(CacheLocation::Custom { folder }) = &doc.cache_location {
@@ -352,6 +360,17 @@ mod tests {
         assert!(crate::model::FileParam::single(r"\\nas\colour\look.cube")
             .path_at(0.0)
             .is_none());
+        let tables = [r"\\nas\luts\a.cube", r"\\look\luts\b.cube", r"Z:\c.cube"];
+        let requests = pending_with(&doc, &tables.map(String::from));
+        let counted = |r: &Request| (r.name.clone(), r.files.len());
+        assert_eq!(
+            requests.iter().map(counted).collect::<Vec<_>>(),
+            [
+                ("nas".into(), 3),
+                ("look".into(), 1),
+                ("nas.local".into(), 1)
+            ]
+        );
     }
 }
 

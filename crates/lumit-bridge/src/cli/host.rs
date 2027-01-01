@@ -939,7 +939,7 @@ fn resolve_files(doc: &mut Document, dir: &Path) -> Vec<String> {
         Some(CacheLocation::Custom { folder }) => folder.as_str(),
         _ => "",
     };
-    for request in lumit_core::connections::pending(doc) {
+    for request in lumit_render::colour::computers_waiting(doc) {
         missing.extend(request.files.into_iter().filter(|file| file != cache));
     }
     missing.extend(crate::api::blender::waiting(doc));
