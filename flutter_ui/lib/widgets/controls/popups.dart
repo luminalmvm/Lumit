@@ -219,7 +219,7 @@ BuildContext lastingContext(BuildContext context) {
 
 Offset lineAnchor(RenderBox box) {
   final at = box.localToGlobal(Offset.zero);
-  return at.dy < 200 ? at + Offset(0, box.size.height + 4) : at;
+  return at.dy < 200 ? box.localToGlobal(Offset(0, box.size.height + 4)) : at;
 }
 
 Future<T?> showLumitPopup<T>({
@@ -293,20 +293,21 @@ Future<T?> showLumitPopup<T>({
       opener.hasSize) {
     final at = opener.localToGlobal(Offset.zero);
     if ((position.dx - at.dx).abs() <= 1) {
-      anchor = overlayLocal(
-          context, Offset(at.dx + opener.size.width, position.dy));
+      final end = opener.localToGlobal(Offset(opener.size.width, 0));
+      anchor = overlayLocal(context, Offset(end.dx, position.dy));
     }
   }
   if (parentDepth < 0) {
     above = anchor.dy;
     if (opener is RenderBox && opener.attached && opener.hasSize) {
-      final at = opener.localToGlobal(Offset.zero);
-      final gap = position.dy - (at.dy + opener.size.height);
-      if (gap >= 0 &&
-          gap <= 6 &&
-          position.dx >= at.dx - 1 &&
-          position.dx <= at.dx + opener.size.width) {
-        above = overlayLocal(context, at).dy - gap;
+      final at = opener.globalToLocal(position);
+      final gap = at.dy - opener.size.height;
+      if (gap > -0.5 &&
+          gap < 6.5 &&
+          at.dx > -1.5 &&
+          at.dx < opener.size.width + 0.5) {
+        above =
+            overlayLocal(context, opener.localToGlobal(Offset(0, -gap))).dy;
       }
     }
   }

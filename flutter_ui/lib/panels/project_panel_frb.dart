@@ -1868,7 +1868,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         summary: _summary,
         picks: _rowPicks,
         counts: _counts,
-        useProxies: project != null && (_useProxies ??= project.useProxies()),
+        useProxies: _proxiesOn(project),
         missingOnly: _missingOnly,
         size: _sizeSlider(t, _browse, _resize),
         onToggleMissing: _toggleMissing,
@@ -1878,6 +1878,14 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         onToggleProxies: () => _toggleProxies(project),
       ),
       );
+
+  bool _proxiesOn(ProjectReference? project) {
+    try {
+      return _useProxies ??= project?.useProxies() ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 
   void _toggleProxies(ProjectReference? project) {
     if (project == null) return;
