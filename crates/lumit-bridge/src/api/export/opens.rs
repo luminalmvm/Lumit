@@ -1,5 +1,5 @@
 use flutter_rust_bridge::frb;
-use lumit_render::export_defaults::ExportDefaults;
+use lumit_render::export_defaults::{ExportDefaults, Start};
 use lumit_render::export_presets::PresetLibrary;
 
 use super::BridgeExportSpec;
@@ -45,6 +45,17 @@ impl CompositionReference {
             chosen.is_set() && now == Some(Ok(chosen))
         })
         .unwrap_or_default()
+    }
+
+    #[frb(sync)]
+    pub fn export_is_preset(&self, opening: BridgeExportOpening) -> bool {
+        let Ok(doc) = self.document() else {
+            return false;
+        };
+        doc.comp(self.id).is_some_and(|comp| {
+            used(&PresetLibrary::load_default(), &opening, comp)
+                .is_ok_and(|now| now == Start::preset(&opening.base))
+        })
     }
 
     pub fn export_remember(

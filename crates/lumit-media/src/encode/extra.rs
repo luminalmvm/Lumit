@@ -114,7 +114,12 @@ impl VideoSettings {
         }
         if mpeg2 {
             ctx.set_gop_size(15);
-            ctx.set_framerate(mpeg2_rate(self.fps_num, self.fps_den));
+            let rate = mpeg2_rate(self.fps_num, self.fps_den);
+            ctx.set_framerate(rate);
+            ctx.set_time_base(AVRational {
+                num: rate.den,
+                den: rate.num,
+            });
         }
         if codec == VideoCodec::MotionJpeg || mpeg2 && self.bit_rate.is_none() {
             ctx.set_flags(ctx.flags | ffi::AV_CODEC_FLAG_QSCALE as i32);

@@ -112,6 +112,30 @@ void main() {
       expect(face(tester, 'export-codec'), 'GIF');
     });
 
+    testWidgets('the preset reads Custom while the settings differ from it',
+        (tester) async {
+      exportDefaultsSet(defaults: nothingSaid);
+      await open(tester);
+      BareDropdown<String> box(String key) =>
+          tester.widget(find.byKey(ValueKey(key)));
+      Future<void> pick(String key, String value) async {
+        box(key).onChanged!(value);
+        await tester.pumpAndSettle();
+      }
+
+      await pick('export-preset', 'ProRes 422 HQ');
+      expect(face(tester, 'export-preset'), 'ProRes 422 HQ');
+      final codec = box('export-codec').value;
+      await pick('export-codec', 'prores_422');
+      expect(face(tester, 'export-preset'), l10n.custom);
+      await pick('export-codec', codec);
+      expect(face(tester, 'export-preset'), 'ProRes 422 HQ');
+      await pick('export-codec', 'prores_422');
+      await pick('export-preset', 'ProRes 422 HQ');
+      expect(face(tester, 'export-preset'), 'ProRes 422 HQ');
+      expect(box('export-codec').value, codec);
+    });
+
     testWidgets('it opens on what was last queued', (tester) async {
       exportDefaultsSet(defaults: nothingSaid);
       final folder = Directory.systemTemp.createTempSync('lumit-export-');

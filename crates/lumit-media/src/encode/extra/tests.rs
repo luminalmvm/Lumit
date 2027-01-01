@@ -92,7 +92,8 @@ fn comes_back(path: &Path, v: &VideoSettings, near: u16) {
     for n in [FRAMES - 1, 0, 7] {
         let frame = dec.frame_rgba(n, None).unwrap();
         assert_eq!((frame.width, frame.height), (v.width, v.height), "{what}");
-        let wide = if v.depth == BitDepth::Eight && v.codec != CineForm {
+        let always_deep = matches!(v.codec, DnxhrHqx | Dnxhr444 | CineForm);
+        let wide = if v.depth == BitDepth::Eight && !always_deep {
             assert_eq!(frame.format, PixelFormat::Srgb8, "{what}");
             frame.rgba.iter().map(|b| u16::from(*b) * 257).collect()
         } else {

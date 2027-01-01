@@ -405,6 +405,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
   late final bool Function(KeyEvent) _exportKeys = _exportKey;
 
   String _preset = '';
+  bool _asPreset = true;
   List<BridgeExportPresetEntry> _presets = const [];
   bool _naming = false;
   final TextEditingController _presetName = TextEditingController();
@@ -1467,6 +1468,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
     // Asked of the composition, not free-standing: whether a colour space can
     // be delivered is a question about this project's colour config.
     _check = widget.comp.exportSpecCheck(spec: spec);
+    _asPreset = widget.comp.exportIsPreset(opening: _opening);
     if (widget.list case final list?) {
       if (_ready) {
         list.take(widget.file!, _draft);
@@ -1766,7 +1768,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
                       height: dialogControlHeight,
                       child: BareDropdown<String>(
                         key: const ValueKey('export-preset'),
-                        value: _preset,
+                        value: _asPreset ? _preset : '',
                         options: ['', ..._presets.map((p) => p.name)],
                         label: (p) => p.isEmpty ? l10n.custom : p,
                         group: _presets.heading,
