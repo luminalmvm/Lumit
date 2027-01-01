@@ -237,6 +237,78 @@ fn webm_and_animation_keep_their_alpha() {
 }
 
 #[test]
+fn av1_is_written_at_both_depths_by_the_card_and_in_software() {
+    let dir = tempfile::tempdir().unwrap();
+    let (w, h) = (1282u32, 722u32);
+    let red = 0x60e0u16;
+    let one = [red, red, red, 0xffff];
+    let deep = one.map(u16::to_le_bytes).concat();
+    let shallow = one.map(|v| (v >> 8) as u8);
+    let mut tried = 0;
+    for name in encoder_candidates(VideoCodec::Av1) {
+        for depth in [BitDepth::Eight, BitDepth::Sixteen] {
+            for (rate, cbr) in [
+                (None, false),
+                (Some(3_000_000), false),
+                (Some(3_000_000), true),
+            ] {
+                let mut v = video_settings(VideoCodec::Av1, w, h);
+                (v.depth, v.bit_rate, v.cbr) = (depth, rate, cbr);
+                v.max_rate = rate.map(|r| r * 3 / 2);
+                v.colour = ColourTags::Bt709;
+                let what = format!("{name} {depth:?} {rate:?} {cbr}");
+                if let Err(e) = test_encode(name, &v) {
+                    assert!(*name != "libsvtav1", "{what}: {e}");
+                    eprintln!("skipped: {what}: {e}");
+                    continue;
+                }
+                let path = dir.path().join(format!("{tried}.mp4"));
+                let ready = build_video_ctx(name, &v, true).unwrap();
+                let ahead = Ahead {
+                    video: v.clone(),
+                    global_header: true,
+                    picking: Some(std::thread::spawn(move || Some((ready, *name, None)))),
+                };
+                let ahead = Some(ahead);
+                let mut enc =
+                    Encoder::open_picked(&path, &v, ahead, None, &[], &Metadata::new()).unwrap();
+                assert_eq!(enc.encoder_label(), encoder_label(name));
+                let pixel: &[u8] = if depth == BitDepth::Eight {
+                    &shallow
+                } else {
+                    &deep
+                };
+                let rgba = pixel.repeat((w * h) as usize);
+                for _ in 0..40 {
+                    enc.write_rgba(&rgba).unwrap();
+                }
+                enc.finish().unwrap();
+                let index = crate::index::build_frame_index(&path).unwrap();
+                assert_eq!(index.frame_count(), 40, "{what}");
+                let mut dec = crate::decode::VideoDecoder::open_with(&path, index, false).unwrap();
+                let frame = dec.frame_rgba(39, None).unwrap();
+                assert_eq!((frame.width, frame.height), (w, h), "{what}");
+                let got = if depth == BitDepth::Eight {
+                    assert_eq!(frame.format, crate::decode::PixelFormat::Srgb8);
+                    u16::from(frame.rgba[0]) << 8
+                } else {
+                    assert_eq!(frame.format, crate::decode::PixelFormat::Srgb16);
+                    u16::from_le_bytes([frame.rgba[0], frame.rgba[1]])
+                };
+                let near = if depth == BitDepth::Eight {
+                    0x200
+                } else {
+                    0x100
+                };
+                assert!(got.abs_diff(red) <= near, "{what}: {got:#x}");
+                tried += 1;
+            }
+        }
+    }
+    assert!(tried >= 6);
+}
+
+#[test]
 fn a_constant_bitrate_h264_opens_and_writes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("cbr.mp4");

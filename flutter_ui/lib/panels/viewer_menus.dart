@@ -160,7 +160,28 @@ List<Widget> viewerResolutionRows(
             action: resolution.action,
             ticked: resolution ==
                 ui.previewResolutionOf(viewId ?? ui.activeViewId)),
+      ...viewerPausedRows(ui, close, viewId: viewId),
     ];
+
+List<Widget> viewerPausedRows(
+  LumitUiState ui,
+  VoidCallback done, {
+  int? viewId,
+}) =>
+    ui.isViewport(viewId ?? ui.activeViewId)
+        ? const []
+        : [
+            const MenuDivider(),
+            MenuRow.option(
+              key: const ValueKey('viewer-full-when-paused'),
+              onPressed: () {
+                ui.setFullWhenPaused(!ui.workspace.performance.fullWhenPaused);
+                done();
+              },
+              child: MenuLabel(l10n.menuFullWhenPaused,
+                  ticked: ui.workspace.performance.fullWhenPaused),
+            ),
+          ];
 
 String viewerChannelName(ViewerChannel c) => switch (c) {
       ViewerChannel.rgb => 'RGB',

@@ -237,3 +237,4 @@ section below, and when the release note is written the lines move into it.
 - An FBX model whose material lets no light through is solid, where it was drawn as clear glass. One that lets only some through is less clear.
 - A transition from an OpenFX plugin shows the incoming clip, where it was missing.
 - A numbered run of pictures of different sizes blends at one size, where the picture broke up. Echo and Accumulation motion blur leave out a picture of another size.
+- A **Kill** force now removes Particulate particles with **Converge** on, where they passed through it.

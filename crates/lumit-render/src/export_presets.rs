@@ -521,6 +521,7 @@ mod tests {
             ("Stems", ExportFormat::Stems(AudioFormat::Wav)),
             ("Captions", ExportFormat::Captions(SubtitleFormat::Srt)),
             ("Hap", ExportFormat::Video(VideoCodec::Hap)),
+            ("Av1", ExportFormat::Video(VideoCodec::Av1)),
             (
                 "Mkv",
                 ExportFormat::video(VideoCodec::H264, Container::Mkv, Sound::Aac).unwrap(),
@@ -565,6 +566,7 @@ mod tests {
         struct Spec {
             format: Format,
             bitrate: Rate,
+            depth: lumit_media::encode::BitDepth,
             audio_depth: Depth,
             also: Vec<Also>,
             target: Option<(u32, u32)>,
@@ -583,6 +585,7 @@ mod tests {
         #[derive(Debug, PartialEq, serde::Deserialize)]
         enum Codec {
             H264,
+            Hevc,
             ProRes422Hq,
         }
         #[derive(Debug, PartialEq, serde::Deserialize)]
@@ -613,10 +616,12 @@ mod tests {
                 &Format::Audio(AudioFormat::Wav),
                 &Format::Video(Codec::H264),
                 &Format::Video(Codec::ProRes422Hq),
+                &Format::Video(Codec::Hevc),
                 &Format::Video(Codec::H264),
             ]
         );
         assert_eq!(read[0].spec.audio_depth, Depth::Sixteen);
+        assert_eq!(read[5].spec.depth, lumit_media::encode::BitDepth::Eight);
         for Preset { spec, .. } in &read[1..] {
             assert_eq!(spec.target, a_spec().target);
             assert_eq!(spec.bitrate, Rate::Auto);

@@ -10,9 +10,9 @@ use super::{pick_encoder, VideoSettings};
 pub(super) type Picked = (AVCodecContext, &'static str, Option<Vec<u8>>);
 
 pub struct Ahead {
-    video: VideoSettings,
-    global_header: bool,
-    picking: Option<JoinHandle<Option<Picked>>>,
+    pub(super) video: VideoSettings,
+    pub(super) global_header: bool,
+    pub(super) picking: Option<JoinHandle<Option<Picked>>>,
 }
 
 impl Ahead {

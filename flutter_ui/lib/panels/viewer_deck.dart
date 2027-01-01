@@ -114,6 +114,7 @@ class ViewerDeck extends StatelessWidget {
                   options: PreviewResolution.values,
                   label: (r) => r.title,
                   onChanged: ui.setPreviewResolution,
+                  after: (close) => viewerPausedRows(ui, close),
                 ),
               ),
             );
@@ -305,7 +306,7 @@ class _CacheMeterState extends State<_CacheMeter> {
       final work = ui.isCutEditing ? null : workAreaFrames(widget.comp);
       final held = widget.comp.cachedFrames(
         frames: frames,
-        scale: ui.viewerScale,
+        scale: ui.playbackScale,
       );
       final start = (selection?.start ?? work?.start ?? 0).clamp(0, frames);
       final end = (selection?.end ?? work?.end ?? frames).clamp(start, frames);

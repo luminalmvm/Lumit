@@ -333,9 +333,10 @@ pub(crate) fn use_yuv_matrix(
 
 #[cfg(not(target_arch = "wasm32"))]
 fn codec_name(id: ffi::AVCodecID) -> String {
-    rsmpeg::avcodec::AVCodec::find_decoder(id)
-        .map(|c| c.name().to_string_lossy().into_owned())
-        .unwrap_or_else(|| format!("codec#{id}"))
+    // SAFETY: FFmpeg answers any id with a name of its own that is never freed.
+    #[allow(unsafe_code)]
+    let name = unsafe { CStr::from_ptr(ffi::avcodec_get_name(id)) };
+    name.to_string_lossy().into_owned()
 }
 
 #[cfg(not(target_arch = "wasm32"))]

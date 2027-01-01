@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(not(target_arch = "wasm32"))]
+use rsmpeg::avcodec::{AVCodecParserContext, AVPacket};
 
 impl VideoCodec {
     pub fn in_this_build(self) -> bool {
@@ -56,7 +58,7 @@ pub(super) fn video_context(
             }
         }
     } else {
-        ctx.set_pix_fmt(pix_fmt_for(v.codec, name));
+        ctx.set_pix_fmt(pix_fmt_for(v.codec, name, v.depth));
     }
     if name.ends_with("_vaapi") {
         crate::vaapi::attach(&mut ctx, width, height)?;
@@ -65,7 +67,14 @@ pub(super) fn video_context(
     if name == "libx265" {
         set_private_option(&mut ctx, c"x265-params", c"open-gop=0");
     }
-    if let Some(rate) = v.bit_rate {
+    let software_av1 = name == "libsvtav1";
+    if software_av1 {
+        set_private_option(&mut ctx, c"preset", c"7");
+        ctx.set_flags(ctx.flags | ffi::AV_CODEC_FLAG_CLOSED_GOP as i32);
+    }
+    let sized = !software_av1 || width.min(height) >= 64;
+    let bit_rate = v.bit_rate.filter(|_| sized);
+    if let Some(rate) = bit_rate {
         ctx.set_bit_rate(rate);
     }
     if global_header {
@@ -80,8 +89,9 @@ pub(super) fn video_context(
     // survive.
     let profile = (v.codec == VideoCodec::H264).then_some(ffi::AV_PROFILE_H264_HIGH as i32);
     // Constant bitrate: the floor and the ceiling are the target itself.
-    let cbr = v.bit_rate.filter(|_| v.cbr);
-    set_rate_and_profile(&mut ctx, profile, cbr.or(v.max_rate));
+    let cbr = bit_rate.filter(|_| v.cbr);
+    let peak = v.max_rate.filter(|_| !software_av1);
+    set_rate_and_profile(&mut ctx, profile, cbr.or(peak));
     if let Some(rate) = cbr {
         // SAFETY: as in `set_rate_and_profile`: the context is ours and not
         // yet open, and `rc_min_rate` is a plain field `avcodec_open2` reads.
@@ -94,6 +104,7 @@ pub(super) fn video_context(
         match name {
             "libx264" => set_private_option(&mut ctx, c"nal-hrd", c"cbr"),
             "h264_vulkan" | "hevc_vulkan" => set_private_option(&mut ctx, c"rc_mode", c"cbr"),
+            "libsvtav1" => set_private_option(&mut ctx, c"svtav1-params", c"pred-struct=1"),
             n if n.ends_with("_nvenc") || n.ends_with("_amf") => {
                 set_private_option(&mut ctx, c"rc", c"cbr");
             }
@@ -158,14 +169,18 @@ pub(super) fn video_context(
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn test_encode(name: &str, v: &VideoSettings) -> Result<Option<Vec<u8>>, MediaError> {
     let mut headers = None;
+    let mut first = Vec::new();
     let mut keep = |packet: &[u8]| {
         if name == "hevc_vaapi" && headers.is_none() {
             headers = crate::vaapi::hevc_headers(packet);
         }
+        if v.codec == VideoCodec::Av1 && first.is_empty() {
+            first = packet.to_vec();
+        }
     };
     let mut ctx = build_video_ctx(name, v, false)?;
     let (width, height) = v.coded_size();
-    let blank = blank_frame(pix_fmt_for(v.codec, name), width, height)?;
+    let blank = blank_frame(pix_fmt_for(v.codec, name, v.depth), width, height)?;
     for n in 0..16 {
         let mut frame = crate::vaapi::to_device(&mut ctx, blank.clone())?;
         frame.set_pts(n);
@@ -174,7 +189,33 @@ pub(super) fn test_encode(name: &str, v: &VideoSettings) -> Result<Option<Vec<u8
     }
     ctx.send_frame(None)?;
     read_packets(&mut ctx, true, &mut keep)?;
+    if v.codec == VideoCodec::Av1 {
+        let written = av1_size(first)?;
+        if written != (width, height) {
+            return Err(MediaError::Ffmpeg(format!(
+                "it writes {}x{} for {width}x{height}",
+                written.0, written.1
+            )));
+        }
+    }
     Ok(headers)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn av1_size(mut packet: Vec<u8>) -> Result<(u32, u32), MediaError> {
+    let failed = || MediaError::Ffmpeg("its AV1 could not be read".into());
+    let len = packet.len();
+    packet.resize(len + ffi::AV_INPUT_BUFFER_PADDING_SIZE as usize, 0);
+    let codec = AVCodec::find_decoder(ffi::AV_CODEC_ID_AV1).ok_or_else(failed)?;
+    let mut ctx = AVCodecContext::new(&codec);
+    let mut parser = AVCodecParserContext::init(ffi::AV_CODEC_ID_AV1).ok_or_else(failed)?;
+    parser.parse_packet(
+        &mut ctx,
+        &mut AVPacket::new(),
+        packet.get(..len).ok_or_else(failed)?,
+    )?;
+    let side = |n: i32| u32::try_from(n).map_err(|_| failed());
+    Ok((side(parser.width)?, side(parser.height)?))
 }
 
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
