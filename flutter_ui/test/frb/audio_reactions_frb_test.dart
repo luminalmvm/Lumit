@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -33,6 +34,7 @@ import 'package:lumit_flutter/state/copies.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/effect_target.dart';
 import 'package:lumit_flutter/state/timeline_columns.dart' show ValueColumn;
+import 'package:lumit_flutter/widgets/colour_picker.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 import 'package:uuid/uuid.dart';
 
@@ -74,6 +76,18 @@ String _tone() {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(initEngineForTests);
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    for (final (family, file) in [
+      ('Hanken Grotesk', 'HankenGrotesk-Medium'),
+      ('Paper Mono', 'PaperMono-Regular'),
+    ]) {
+      final font = File('assets/fonts/$file.otf').readAsBytesSync();
+      await (FontLoader(family)
+            ..addFont(Future.value(ByteData.sublistView(font))))
+          .load();
+    }
+  });
 
   ({LumitState state, LumitUiState uiState, LayerReference layer}) scene() {
     final p = freshProject();
@@ -703,6 +717,77 @@ void main() {
     await tester.tap(titled('Gaussian blur · Radius · Pulse'));
     await tester.pumpAndSettle();
     expect(find.byType(ReactionWindow), findsOneWidget);
+  });
+
+  testWidgets('a closed reaction keeps its amount, or its first colour, at hand',
+      (tester) async {
+    final p = scene();
+    for (final name in ['glow', 'glow']) {
+      p.layer.addEffect(name: name);
+    }
+    final effects = p.layer.getEffects();
+    effects.last.setCustomName(name: 'Soft light behind the title');
+    p.layer.setEffects(effects: effects);
+    final [glow, other] = p.layer.getEffects();
+    for (final (fx, param) in [
+      (glow, 'radius'),
+      (glow, 'tint'),
+      (other, 'radius'),
+    ]) {
+      p.layer.react(
+          effect: fx.id(),
+          params: [param],
+          reaction: param == 'tint' ? 'step' : 'pulse',
+          hearing: const BridgeHearing.comp(),
+          frame: 0);
+    }
+    p.uiState.model.refresh();
+    await mount(
+        tester,
+        p,
+        const Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(width: 293, child: EffectControlsPanelFrb()),
+        ));
+    expect(tester.takeException(), isNull);
+    Finder key(String id) => find.byKey(ValueKey<String>(id));
+    final line = 'fx-reaction-line-${glow.id()}';
+
+    final amount = key('$line-radius-amount');
+    final name = tester.renderObject<RenderParagraph>(find.descendant(
+        of: titled('Glow · Radius · Pulse'), matching: find.byType(RichText)));
+    expect(name.didExceedMaxLines, isFalse);
+    expect(tester.getTopLeft(amount).dx,
+        closeTo(tester.getTopLeft(key('$line-tint-colour-0')).dx, 1));
+    await tester.tap(amount);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.descendant(of: amount, matching: find.byType(EditableText)), '35');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.byType(ReactionWindow), findsNothing);
+    expect(
+        p.layer
+            .reactionOn(effect: glow.id(), param: 'radius', frame: 0)!
+            .amount,
+        35);
+
+    expect(key('fx-reaction-line-${other.id()}-radius-amount'), findsNothing);
+    expect(key('$line-tint-colour-1'), findsNothing);
+    final colours =
+        p.layer.reactionOn(effect: glow.id(), param: 'tint', frame: 0)!.colours;
+    tester
+        .widget<ColourSwatchButton>(key('$line-tint-colour-0'))
+        .onPicked(const PickedColour(0, 0, 1));
+    await tester.pumpAndSettle();
+    final now =
+        p.layer.reactionOn(effect: glow.id(), param: 'tint', frame: 0)!.colours;
+    expect((now.first.r, now.first.g, now.first.b), (0, 0, 1));
+    expect(now.skip(1), colours.skip(1));
+
+    await unfold(tester, '${glow.id()}-radius');
+    expect(amount, findsNothing);
+    expect(key('fx-reaction-${glow.id()}-radius-amount'), findsOneWidget);
   });
 
   testWidgets('a reaction opens and goes by keyboard', (tester) async {

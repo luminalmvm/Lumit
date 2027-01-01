@@ -228,11 +228,12 @@ class ReactionLine extends StatelessWidget {
   }
 
   static List<ReactionRow> rowsOf(
-      BuildContext context, LayerReference layer, BridgeReacting r) {
+      BuildContext context, LayerReference layer, BridgeReacting r,
+      {bool line = false}) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final retime = r.effect == retimeSubject();
     final param = r.params.first;
-    final key = 'fx-reaction-${reactionKey(r)}';
+    final key = 'fx-reaction-${line ? 'line-' : ''}${reactionKey(r)}';
     final band = r.band;
     final loose = levelledReactions.contains(r.reaction) || r.reaction == null;
     void change(BridgeRetimeChange baked, void Function() written) =>
@@ -300,10 +301,10 @@ class ReactionLine extends StatelessWidget {
           label: l10n.reactionColours,
           grows: true,
           control: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 3),
+            padding: EdgeInsets.symmetric(vertical: line ? 0 : 3),
             child: ReactionColours(
               colours: r.colours,
-              one: r.reaction == 'gate',
+              one: line || r.reaction == 'gate',
               keyPrefix: key,
               onChanged: (to) => _write(
                   context,
@@ -412,8 +413,21 @@ class ReactionLine extends StatelessWidget {
             ];
           },
         );
+    final headline = open
+        ? null
+        : rowsOf(context, layer, r, line: true)
+            .where((row) =>
+                row.label == l10n.reactionAmount ||
+                row.label == l10n.reactionColours)
+            .firstOrNull;
     return FxSection(
       title: titleOf(layer, effects, r),
+      headline: headline == null
+          ? const SizedBox.shrink()
+          : LumitTooltip(
+              message: headline.label,
+              child: Semantics(label: headline.label, child: headline.control),
+            ),
       enabled: r.on_,
       open: open,
       onToggle: onToggle,
