@@ -737,11 +737,12 @@ class LumitTheme {
       : _rgb(0xee, 0xf1, 0xf2);
 
   Color readable(Color ink) {
+    final far = mode == ThemeMode2.light ? _rgb(0, 0, 0) : _rgb(255, 255, 255);
     for (var step = 0; step < 20; step++) {
-      final c = Color.lerp(ink, textPrimary, step / 20)!;
+      final c = Color.lerp(ink, far, step / 20)!;
       if (contrastOf(c, surface1) >= 4.5) return c;
     }
-    return textPrimary;
+    return far;
   }
 
   /// The squares of a code a phone scans, and the ground they stand on. The
