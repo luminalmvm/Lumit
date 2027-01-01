@@ -814,3 +814,22 @@ fn a_cloud_and_a_particles_layer_read_back_the_shadows_they_were_given() {
     let null = comp.add_null_layer(None).expect("a null");
     assert_eq!(null.get_info().expect("read").material, None);
 }
+
+#[cfg(feature = "media")]
+#[test]
+fn a_closed_project_has_nothing_to_say_and_a_deleted_item_still_faults() {
+    let (project, folder, filed, loose) = project_with_folder();
+    let comp = project.new_composition("Scene".into(), None).expect("comp");
+    let (ItemReference::Footage(filed), ItemReference::Footage(loose)) = (filed, loose) else {
+        panic!("seeded as footage")
+    };
+    comp.add_footage_layer(&loose, None, None).expect("placed");
+    let layer = comp.get_layers().expect("layers").remove(0);
+
+    folder.delete().expect("deleted");
+    assert!(matches!(filed.media_info(), Err(BridgeError::InvalidItem)));
+
+    project.close().expect("closed");
+    assert!(matches!(loose.media_info(), Ok(None)));
+    assert!(matches!(layer.scene_parts(), Ok(None)));
+}

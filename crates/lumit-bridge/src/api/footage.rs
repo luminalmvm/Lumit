@@ -472,7 +472,9 @@ impl FootageReference {
 
     #[cfg(feature = "media")]
     pub fn media_info(&self) -> Result<Option<BridgeMediaInfo>, BridgeError> {
-        let proj = self.project()?;
+        let Some(proj) = crate::api::state::lookup::while_open(self.project())? else {
+            return Ok(None);
+        };
         let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
 
         let snapshot = proj.store.snapshot();
