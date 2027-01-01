@@ -72,6 +72,7 @@ pub mod vulkan;
 pub enum VideoCodec {
     H264,
     Hevc,
+    Av1,
     /// The ProRes family, in a `.mov`, every frame a keyframe. The four 422
     /// kinds are ten-bit 4:2:2 at rising data rates; 422 HQ is the usual
     /// master to hand an editor.
@@ -97,6 +98,7 @@ impl VideoCodec {
         match self {
             VideoCodec::H264 => "H.264",
             VideoCodec::Hevc => "HEVC",
+            VideoCodec::Av1 => "AV1",
             VideoCodec::ProRes422Proxy => "ProRes 422 Proxy",
             VideoCodec::ProRes422Lt => "ProRes 422 LT",
             VideoCodec::ProRes422 => "ProRes 422",
@@ -149,7 +151,7 @@ impl VideoCodec {
     /// refuses it.
     pub fn extension(self) -> &'static str {
         match self {
-            VideoCodec::Vp9 => "webm",
+            VideoCodec::Vp9 | VideoCodec::Av1 => "webm",
             c if c.intra() => "mov",
             _ => "mp4",
         }
@@ -743,7 +745,7 @@ fn video_track(
         stream.set_avg_frame_rate(ctx.framerate);
     }
 
-    let encode_pix_fmt = pix_fmt_for(video.codec, encoder);
+    let encode_pix_fmt = pix_fmt_for(video.codec, encoder, video.depth);
     let (src_pix_fmt, src_bytes_per_px) = match video.depth {
         BitDepth::Eight => (ffi::AV_PIX_FMT_RGBA, 4),
         BitDepth::Sixteen => (ffi::AV_PIX_FMT_RGBA64LE, 8),

@@ -20,7 +20,7 @@ const _proRes = [
 ];
 
 const _holds = {
-  'mp4': ['H.264', 'HEVC'],
+  'mp4': ['H.264', 'HEVC', 'AV1'],
   'mov': [
     'H.264',
     'HEVC',
@@ -30,8 +30,8 @@ const _holds = {
     'HAP Q',
     'Animation',
   ],
-  'mkv': ['H.264', 'HEVC', ..._proRes, 'VP9'],
-  'webm': ['VP9'],
+  'mkv': ['H.264', 'HEVC', 'AV1', ..._proRes, 'VP9'],
+  'webm': ['AV1', 'VP9'],
   'animated': ['GIF', 'WebP', 'WebP lossless'],
   'sequence': ['PNG', 'TIFF', 'OpenEXR'],
   'sound': ['WAV', 'M4A'],
@@ -125,7 +125,7 @@ void main() {
       await show(tester, [exportInContainer('h264', container)]);
       await openBox(tester, 'codec');
       expect(offered(tester), held, reason: container);
-      expect(rows(tester).length, 21, reason: 'the rest are there, greyed');
+      expect(rows(tester).length, 22, reason: 'the rest are there, greyed');
       expect(find.byType(MenuDivider), findsOneWidget);
       await close(tester);
     }
@@ -175,6 +175,10 @@ void main() {
     expect(exportInContainer('h264.mov.pcm', 'mkv'), 'h264.mkv.pcm');
     expect(exportInContainer('h264.mov.pcm', 'mp4'), 'h264');
     expect(exportInContainer('h264', 'webm'), 'vp9');
+    expect(exportInContainer('av1', 'mp4'), 'av1.mp4.aac');
+    expect(exportInContainer('av1.mp4.aac', 'webm'), 'av1');
+    expect(exportInContainer('av1.mp4.aac', 'mkv'), 'av1.mkv.opus');
+    expect(exportInContainer('av1.mp4.aac', 'mov'), 'prores_hq');
     expect(exportInContainer('h264', 'animated'), 'gif');
     expect(exportInContainer('h264', 'sequence'), 'png');
     expect(exportInContainer('h264', 'sound'), 'wav');
@@ -210,6 +214,9 @@ void main() {
       ('prores', 'h264', 'prores_hq'),
       ('hap', 'h264', 'hap'),
       ('hevc mov', 'h264', 'hevc.mov.aac'),
+      ('av1', 'h264', 'av1.mp4.aac'),
+      ('av1', 'prores_hq', 'av1.mp4.aac'),
+      ('av1 webm', 'h264', 'av1'),
       ('mkv', 'h264.mov.pcm', 'h264.mkv.pcm'),
       ('vp9', 'h264.mkv.aac', 'vp9.mkv.opus'),
       ('exr', 'h264', 'exr'),

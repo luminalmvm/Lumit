@@ -17,7 +17,7 @@ class _Format {
 List<_Format> get _formats {
   if (!kIsWeb) return _desktopFormats;
   final offered = [
-    for (final f in [..._desktopFormats, ..._webFormats])
+    for (final f in _webFormats)
       if (_offered.contains(f.key)) f,
   ];
   return offered.isEmpty ? _desktopFormats.take(1).toList() : offered;
@@ -25,15 +25,18 @@ List<_Format> get _formats {
 
 /// The keys the page can write, asked once rather than on each rebuild.
 final Set<String> _offered = {
-  for (final f in [..._desktopFormats, ..._webFormats])
+  for (final f in _webFormats)
     if (exportFormatCaps(codec: f.key).video) f.key,
 };
 
-/// The browser build writes AV1 as well as VP9. It has no Save dialogue of
-/// its own to name the type in, so the label stands in.
+_Format get _av1 => _Format('av1', l10n.formatAv1, 'webm',
+    l10n.formatWebmPicker, ExportOutputType.video);
+
+/// The browser build lists AV1 after VP9.
 List<_Format> get _webFormats => [
-      _Format('av1', l10n.formatAv1, 'webm', l10n.formatAv1,
-          ExportOutputType.video),
+      for (final f in _desktopFormats)
+        if (f.key != 'av1') f,
+      _av1,
     ];
 
 /// H.264 first because it is the delivery default; the sequences and the
@@ -43,6 +46,7 @@ List<_Format> get _desktopFormats => [
           ExportOutputType.video),
       _Format('hevc', l10n.formatHevc, 'mp4', l10n.formatMp4Picker,
           ExportOutputType.video),
+      _av1,
       _Format('prores_proxy', l10n.formatProRes422Proxy, 'mov',
           l10n.formatMovPicker, ExportOutputType.video),
       _Format('prores_lt', l10n.formatProRes422Lt, 'mov',

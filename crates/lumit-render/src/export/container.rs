@@ -22,7 +22,7 @@ impl Container {
 
     pub fn usual(codec: VideoCodec) -> Self {
         match codec {
-            VideoCodec::Vp9 => Self::WebM,
+            VideoCodec::Vp9 | VideoCodec::Av1 => Self::WebM,
             c if c.intra() => Self::Mov,
             _ => Self::Mp4,
         }
@@ -39,10 +39,10 @@ impl Container {
 
     pub fn holds(self, codec: VideoCodec) -> bool {
         match self {
-            Self::Mp4 => matches!(codec, VideoCodec::H264 | VideoCodec::Hevc),
-            Self::Mov => codec != VideoCodec::Vp9,
+            Self::Mp4 => matches!(codec, VideoCodec::H264 | VideoCodec::Hevc | VideoCodec::Av1),
+            Self::Mov => !matches!(codec, VideoCodec::Vp9 | VideoCodec::Av1),
             Self::Mkv => !codec.intra() || codec.is_prores(),
-            Self::WebM => codec == VideoCodec::Vp9,
+            Self::WebM => matches!(codec, VideoCodec::Vp9 | VideoCodec::Av1),
         }
     }
 
@@ -54,6 +54,14 @@ impl Container {
             Self::WebM => &[Sound::Opus],
         }
     }
+
+    fn usual_sound(self, codec: VideoCodec) -> Sound {
+        let (usual, held) = (Sound::usual(codec), self.sounds());
+        match held.first() {
+            Some(first) if !held.contains(&usual) => *first,
+            _ => usual,
+        }
+    }
 }
 
 impl Sound {
@@ -61,7 +69,7 @@ impl Sound {
 
     pub fn usual(codec: VideoCodec) -> Self {
         match codec {
-            VideoCodec::Vp9 => Self::Opus,
+            VideoCodec::Vp9 | VideoCodec::Av1 => Self::Opus,
             c if c.intra() => Self::Pcm,
             _ => Self::Aac,
         }
@@ -96,7 +104,7 @@ impl TryFrom<Asked> for Pair {
 
     fn try_from(asked: Asked) -> Result<Self, String> {
         let (codec, container) = (asked.codec, asked.container);
-        let sound = asked.sound.unwrap_or(Sound::usual(codec));
+        let sound = asked.sound.unwrap_or(container.usual_sound(codec));
         if !container.holds(codec) || !container.sounds().contains(&sound) {
             return Err(format!(
                 "{} with {sound:?} sound does not fit in {container:?}",
@@ -184,7 +192,7 @@ impl ExportFormat {
             .into_iter()
             .find(|c| ending.eq_ignore_ascii_case(c.extension()))
             .and_then(|c| {
-                Self::video(codec, c, sound).or_else(|| Self::video(codec, c, Sound::usual(codec)))
+                Self::video(codec, c, sound).or_else(|| Self::video(codec, c, c.usual_sound(codec)))
             })
             .unwrap_or(self)
     }
@@ -207,6 +215,7 @@ mod tests {
         for codec in [
             H264,
             Hevc,
+            Av1,
             ProRes422Proxy,
             ProRes422Lt,
             ProRes422,
@@ -271,6 +280,7 @@ mod tests {
                 let picture = match codec {
                     H264 => "h264",
                     Hevc => "hevc",
+                    Av1 => "av1",
                     Vp9 => "vp9",
                     QtAnimation => "qtrle",
                     c if c.any_size() => "hap",
@@ -296,7 +306,7 @@ mod tests {
                 written += 1;
             }
         }
-        assert!(written >= 48, "{written}");
+        assert!(written >= 53, "{written}");
     }
 
     #[test]
@@ -308,6 +318,10 @@ mod tests {
         assert_eq!(
             read(r#"{"VideoIn":{"codec":"H264","container":"Mov"}}"#).unwrap(),
             mov
+        );
+        assert_eq!(
+            read(r#"{"VideoIn":{"codec":"Av1","container":"Mp4"}}"#).unwrap(),
+            ExportFormat::video(Av1, Container::Mp4, Sound::Aac).unwrap()
         );
         for bad in [
             r#"{"VideoIn":{"codec":"ProRes422","container":"Mp4"}}"#,
@@ -325,6 +339,11 @@ mod tests {
         assert_eq!(to(video(H264), "film.MOV"), mov(Sound::Aac));
         assert_eq!(to(mov(Sound::Pcm), "film.mp4"), video(H264));
         assert_eq!(to(video(ProRes422), "film.mp4"), video(ProRes422));
+        let av1 = |c, sound| ExportFormat::video(Av1, c, sound).unwrap();
+        let mp4 = av1(Container::Mp4, Sound::Aac);
+        assert_eq!(to(video(Av1), "film.mp4"), mp4);
+        assert_eq!(to(mp4, "film.webm"), video(Av1));
+        assert_eq!(to(video(Av1), "film.mov"), video(Av1));
         for name in ["film", "film.png"] {
             assert_eq!(to(mov(Sound::Pcm), name), mov(Sound::Pcm));
         }
