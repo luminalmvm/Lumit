@@ -24,4 +24,11 @@ void main() {
     expect(languageNames.keys.toSet(),
         Strings.supportedLocales.map(localeTag).toSet());
   });
+
+  test('a saved language this build does not know is named as English', () {
+    for (final tag in ['', 'not-a-language', 'zz_ZZ', '!!']) {
+      expect(languageName(tag), 'English');
+    }
+    expect(languageName('zh_Hant'), languageNames['zh-Hant']);
+  });
 }

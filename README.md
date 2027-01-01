@@ -111,6 +111,7 @@ Choose a language on the [translation page](https://lumitlab.com/translate) and 
   <a href="https://lumitlab.com/translate"><img alt="Chinese, Traditional" src="https://img.shields.io/endpoint?url=https%3A%2F%2Flumitlab.com%2Fbadges%2Fzh_Hant.json&style=flat-square"></a>
   <a href="https://lumitlab.com/translate"><img alt="Spanish" src="https://img.shields.io/endpoint?url=https%3A%2F%2Flumitlab.com%2Fbadges%2Fes.json&style=flat-square"></a>
   <a href="https://lumitlab.com/translate"><img alt="German" src="https://img.shields.io/endpoint?url=https%3A%2F%2Flumitlab.com%2Fbadges%2Fde.json&style=flat-square"></a>
+  <a href="https://lumitlab.com/translate"><img alt="French" src="https://img.shields.io/endpoint?url=https%3A%2F%2Flumitlab.com%2Fbadges%2Ffr.json&style=flat-square"></a>
   <a href="https://lumitlab.com/translate"><img alt="Portuguese, Brazilian" src="https://img.shields.io/endpoint?url=https%3A%2F%2Flumitlab.com%2Fbadges%2Fpt.json&style=flat-square"></a>
   <a href="https://lumitlab.com/translate"><img alt="Italian" src="https://img.shields.io/endpoint?url=https%3A%2F%2Flumitlab.com%2Fbadges%2Fit.json&style=flat-square"></a>
   <a href="https://lumitlab.com/translate"><img alt="Polish" src="https://img.shields.io/endpoint?url=https%3A%2F%2Flumitlab.com%2Fbadges%2Fpl.json&style=flat-square"></a>

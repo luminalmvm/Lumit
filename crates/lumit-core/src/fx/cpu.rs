@@ -89,7 +89,8 @@ pub fn blend_seam(
         return None;
     }
     let mode = p.choice(super::schema::BLEND_ID, 0);
-    if mode == 0 {
+    let shaded_already = mode == 2 && schema.match_name == "style_satin";
+    if mode == 0 || shaded_already {
         return None;
     }
     let mix = (p.float(super::schema::MIX_ID, 100.0) / 100.0).clamp(0.0, 1.0)
@@ -6630,6 +6631,7 @@ pub struct DropShadowParams {
     /// alpha, so an interior style cannot put a pixel anywhere the layer was
     /// not, which is the clip the note asks for and not a second pass.
     pub inner: bool,
+    pub twin: bool,
 }
 
 impl DropShadowParams {
@@ -6695,14 +6697,12 @@ pub fn drop_shadow_matted(rgba: &mut [f32], w: u32, h: u32, p: &DropShadowParams
         for x in 0..w {
             let d = ((y * w + x) * 4) as usize;
             let src_a = original[d + 3];
-            let mut cover = bilinear_edge(
-                &soft,
-                w,
-                h,
-                x as f32 + 0.5 - p.offset[0],
-                y as f32 + 0.5 - p.offset[1],
-                0,
-            )[3];
+            let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
+            let [ox, oy] = p.offset;
+            let mut cover = bilinear_edge(&soft, w, h, cx - ox, cy - oy, 0)[3];
+            if p.twin {
+                cover = (cover - bilinear_edge(&soft, w, h, cx + ox, cy + oy, 0)[3]).abs();
+            }
             // Inverted alpha: the softened picture of what the shape is
             // NOT. Outside the frame the sample is 0, so this reads 1 there —
             // which is exactly right, because outside the frame is outside the

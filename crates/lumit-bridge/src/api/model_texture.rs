@@ -58,7 +58,11 @@ impl LayerReference {
             .ok_or(BridgeError::InvalidEffect)?;
         let rows = self.material_rows(&doc, id)?;
         let shown = !matches!(rows.param("textures"), Some(EffectValue::Bool(false)));
-        let picture = picture_of(&scene, index).filter(|_| shown);
+        let pixelated = match rows.param("pixelated") {
+            Some(EffectValue::Bool(on)) => Some(*on),
+            _ => None,
+        };
+        let picture = picture_of(&scene, index, pixelated).filter(|_| shown);
         let (width, height) = comp_size(picture.as_deref());
         let lines = lumit_scene::uv_lines::uv_lines(&scene, index, width, height)
             .ok_or(BridgeError::NoTextureCoordinates)?;
@@ -260,7 +264,11 @@ fn filed(
     }
 }
 
-fn picture_of(scene: &ModelScene, material: usize) -> Option<Cow<'_, Image>> {
+fn picture_of(
+    scene: &ModelScene,
+    material: usize,
+    pixelated: Option<bool>,
+) -> Option<Cow<'_, Image>> {
     let material = scene.materials.get(material)?;
     let texture = scene.textures.get(material.base_colour_texture?.texture)?;
     let image = texture.image.as_ref()?;
@@ -269,7 +277,7 @@ fn picture_of(scene: &ModelScene, material: usize) -> Option<Cow<'_, Image>> {
     }
     let mut image = Cow::Borrowed(image);
     let times = enlarged(image.width, image.height);
-    if texture.nearest && times > 1 {
+    if pixelated.unwrap_or(texture.nearest) && times > 1 {
         let row = |row: &[u8]| -> Vec<u8> {
             let each = row
                 .chunks_exact(4)

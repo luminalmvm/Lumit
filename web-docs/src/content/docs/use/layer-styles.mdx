@@ -34,15 +34,17 @@ In the order they draw, back to front:
 | **Outer glow** | The layer's shape, softened and tinted, behind the layer and in front of its shadow. |
 | **Gradient overlay** | A two-colour gradient over the layer, inside its alpha. |
 | **Colour overlay** | One colour over the layer, inside its alpha. |
+| **Satin** | Soft folds inside the layer, where two shifted copies of its shape don't overlap. |
 | **Inner glow** | A glow inside the layer, from its edge or from its centre. |
 | **Inner shadow** | A shadow inside the layer's edge. |
 | **Stroke** | A line along the edge of the layer's alpha. |
+| **Bevel and emboss** | Light and shade along the edge, as if the layer were raised. |
 
 The order cannot be changed. The Drop shadow and the Outer glow are both drawn from the
 layer's shape, and neither from the other.
 
-The Drop shadow, the Outer glow and a Stroke set **Outside** or **Centre** reach past the
-layer's edges, and the layer grows to hold them. See
+The Drop shadow, the Outer glow, a Stroke set **Outside** or **Centre** and every bevel but
+**Inner bevel** reach past the layer's edges, and the layer grows to hold them. See
 [Past the layer's edges](/use/effects/#past-the-layers-edges).
 
 ## Edit a style
@@ -94,7 +96,7 @@ pixels.
 | **Colour A**, **Colour B** | The colours at the start and the end of the gradient. | White, black |
 | **Gradient type** | **Linear** runs the gradient along the angle. **Radial** runs it out from the middle of the layer. | Linear |
 | **Angle** | Which way a linear gradient runs. | 180° |
-| **Scale** | How far the gradient is stretched across the layer. 100% spans the layer. | 100% |
+| **Scale** | How far the gradient is stretched across the layer. 100% spans what the layer shows, from edge to edge. | 100% |
 | **Reverse** | Swaps the two colours. | Off |
 | **Colour mixing** | How the gradient mixes between the two colours: Project, OKLab, OKLCh or RGB, as on the [Gradient](/effects/generate/gradient/) effect. | Project |
 | **Opacity** | How much of the overlay is taken. | 100% |
@@ -105,6 +107,17 @@ pixels.
 | --- | --- | --- |
 | **Colour** | The colour laid over the layer. | White |
 | **Opacity** | How much of the overlay is taken. | 100% |
+
+## Satin
+
+| Control | Does | Starts at |
+| --- | --- | --- |
+| **Satin colour** | The folds' colour. | Black |
+| **Opacity** | How strong the folds are. | 50% |
+| **Direction** | The angle the two copies are moved along, one each way. | 135° |
+| **Distance** | How far each copy is moved. At 0 there are no folds. | 11 |
+| **Softness** | How far the copies are blurred. | 14 |
+| **Invert** | Colours where the copies match instead of where they differ. | Off |
 
 ## Inner glow
 
@@ -140,10 +153,20 @@ The Stroke style follows the layer's alpha. **Inside** and **Centre** also run a
 of a layer that fills its picture, such as a solid, a photo or a full-frame Precomp. The
 [Stroke](/effects/generate/stroke/) effect draws along a mask's path.
 
-:::note[Not built yet]
-**Satin** and **Bevel and emboss**. Neither can be added. A project that carries one keeps
-its values, and the style draws nothing.
-:::
+## Bevel and emboss
+
+| Control | Does | Starts at |
+| --- | --- | --- |
+| **Bevel style** | **Outer bevel** slopes away outside the layer's edge, **Inner bevel** inside it. **Emboss** slopes across the edge. **Pillow emboss** sinks the edge into the picture. **Stroke emboss** draws as Emboss does, along the edge of the layer's Stroke. | Inner bevel |
+| **Technique** | **Smooth** rounds the slope. **Chisel hard** cuts it straight, with sharp corners. **Chisel soft** cuts it straight and softens the corners. | Smooth |
+| **Depth** | How steep the slope is. | 100% |
+| **Direction** | **Up** raises the layer, **Down** sinks it. | Up |
+| **Size** | How wide the slope is. At 0 nothing is drawn. | 5 |
+| **Softness** | How far the light and the shade are blurred. | 0 |
+| **Angle** | The angle the light travels along, as the Direction of a shadow. | 135° |
+| **Altitude** | How high the light is. At 90° it is straight above. | 30 |
+| **Highlight colour**, **Highlight opacity** | The slopes that face the light. | White, 75% |
+| **Shadow colour**, **Shadow opacity** | The slopes that face away from it. | Black, 75% |
 
 ## Related
 

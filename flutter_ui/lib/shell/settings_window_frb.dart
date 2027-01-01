@@ -49,6 +49,7 @@ import 'package:provider/provider.dart';
 
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
+import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../panels/effect_param_row_frb.dart' show effectSchema;
 import '../state/addons.dart';
@@ -1359,7 +1360,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 // one they cannot read can still find their way back.
                 label: (tag) => tag == null
                     ? l10n.languageFollowSystem
-                    : languageNames[tag]!,
+                    : languageName(tag),
                 onChanged: (tag) => setState(() => ui.setLanguage(tag)),
               ),
             ),
@@ -3867,7 +3868,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(
-                      '${chordLabel(clash.chord)} — ${clash.actions.join(', ')}',
+                      '${chordLabel(clash.chord)} — ${clash.actions.map(engineLabel).join(', ')}',
                       style: t.small.copyWith(color: t.textMuted),
                     ),
                   ),
@@ -3882,7 +3883,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               style: t.small.copyWith(color: t.textMuted)),
         ),
       for (final group in groups)
-        settingsSection(t, group.label, [
+        settingsSection(t, engineLabel(group.label), [
           for (final rows in settingsBlocks(group.bindings))
             SettingsRowsNear(
               count: rows.length,
@@ -3911,7 +3912,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       binding.action,
       settingsRow(
         t,
-        binding.description,
+        engineLabel(binding.description),
         '',
         SettingControl(
           setting: _noted(SettingState(

@@ -533,9 +533,11 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &StyleOuterGlow,
     &StyleGradientOverlay,
     &StyleColourOverlay,
+    &StyleSatin,
     &StyleInnerGlow,
     &StyleInnerShadow,
     &StyleStroke,
+    &StyleBevelEmboss,
 ];
 
 /// The passes registered while the program runs — an OFX plugin's,
@@ -2638,6 +2640,7 @@ impl GpuEffect for DropShadow {
                 knockout: d.knockout,
                 invert: d.invert,
                 inner: d.inner,
+                twin: d.twin,
             },
         )
     }
@@ -2683,6 +2686,7 @@ impl GpuEffect for StyleDropShadow {
                 knockout: d.knockout,
                 invert: d.invert,
                 inner: d.inner,
+                twin: d.twin,
             },
         )
     }
@@ -2731,6 +2735,7 @@ macro_rules! drop_shadow_core_style {
                         knockout: d.knockout,
                         invert: d.invert,
                         inner: d.inner,
+                        twin: d.twin,
                     },
                 )
             }
@@ -2746,6 +2751,7 @@ drop_shadow_core_style!(StyleOuterGlow, "style_outer_glow", OuterGlow);
 // compositing inside the shape; Inner glow is Inner shadow at zero offset,
 // with the Centre source declining the inversion.
 drop_shadow_core_style!(StyleInnerShadow, "style_inner_shadow", InnerShadow);
+drop_shadow_core_style!(StyleSatin, "style_satin", Satin);
 drop_shadow_core_style!(StyleInnerGlow, "style_inner_glow", InnerGlow);
 
 /// Gradient overlay (**style**) — the Gradient kernel with its ramp
@@ -2769,9 +2775,51 @@ impl GpuEffect for StyleGradientOverlay {
         p: Params<'_>,
         _aux: AuxSlot<'_>,
     ) -> Tex {
-        let d = lumit_core::fx::styles::defs::GradientOverlay::read(p).packed_in(p, w, h);
+        let style = lumit_core::fx::styles::defs::GradientOverlay::read(p);
+        let d = style.packed(w, h);
         let d = d.in_display(effects::gradient::in_display(p));
-        fx.gradient(ctx, tex, w, h, &gradient_op(&d))
+        fx.gradient_on_picture(ctx, tex, w, h, &gradient_op(&d), style.aim())
+    }
+}
+
+struct StyleBevelEmboss;
+impl GpuEffect for StyleBevelEmboss {
+    fn match_name(&self) -> &'static str {
+        "style_bevel_emboss"
+    }
+    fn run(
+        &self,
+        fx: &FxEngine,
+        ctx: &GpuContext,
+        tex: &Tex,
+        w: u32,
+        h: u32,
+        p: Params<'_>,
+        _aux: AuxSlot<'_>,
+    ) -> Tex {
+        let d = lumit_core::fx::styles::defs::BevelEmboss::read(p).packed();
+        fx.bevel_emboss(
+            ctx,
+            tex,
+            w,
+            h,
+            &lumit_gpu::fx::bevel::BevelOp {
+                light: d.light,
+                gain: d.gain,
+                highlight: d.highlight,
+                shadow: d.shadow,
+                reach: d.reach,
+                ramp: d.ramp,
+                bias: d.bias,
+                height_blur_px: d.height_blur_px,
+                chisel: d.chisel,
+                pillow: d.pillow,
+                inside: d.inside,
+                outside: d.outside,
+                softness_px: d.softness_px,
+                mix: d.mix,
+            },
+        )
     }
 }
 

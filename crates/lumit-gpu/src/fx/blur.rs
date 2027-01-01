@@ -700,6 +700,7 @@ pub struct DropShadowOp {
     /// Composite **inside** the shape and over it, rather than underneath.
     /// That is the other half of what makes an inner style inner.
     pub inner: bool,
+    pub twin: bool,
 }
 
 #[repr(C)]
@@ -721,8 +722,7 @@ struct DropShadowParams {
     /// 1 = composite inside the shape and over it, not underneath.
     inner: u32,
     shaped: u32,
-    /// The uniform's size has to be a multiple of 16 bytes.
-    _pad: u32,
+    twin: u32,
 }
 
 impl FxEngine {

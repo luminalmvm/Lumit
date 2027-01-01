@@ -6,6 +6,10 @@ and presentation. The shell uses the normal Flutter platform runner for input,
 plugins and window management. It presents to a Win32 surface or a GTK child
 surface on X11 or Wayland.
 
+On Linux a frame starts one screen refresh after the last. The rate is read
+from the screens Lumit's windows are on four times a second, and the slowest
+one is used, since every frame draws every window.
+
 Each Flutter surface creates its drawing and resource contexts with one
 thread-safe Vulkan memory allocator. A snapshot made on the raster thread
 can be freed by the IO thread through the resource context. Both contexts

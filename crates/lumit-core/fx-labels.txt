@@ -2012,6 +2012,7 @@ Pixel motion
 Pixel sort
 Pixel storm
 Pixelate
+Pixelated
 Pixels
 Place
 Place x

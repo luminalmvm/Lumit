@@ -445,6 +445,21 @@ jobs:
           flutter build linux --debug -t integration_test/floating_windows.dart
           xvfb-run -a -s "-screen 0 1920x1080x24" \
             timeout 90 build/linux/x64/debug/bundle/lumit_flutter
+      - name: Frames follow the screen's refresh rate
+        if: ${{ !cancelled() }}
+        working-directory: flutter_ui
+        env:
+          GDK_BACKEND: wayland
+          WLR_BACKENDS: headless
+          WLR_LIBINPUT_NO_DEVICES: "1"
+          WLR_RENDERER: pixman
+        run: |
+          flutter build linux --debug -t integration_test/refresh_rate.dart
+          export XDG_RUNTIME_DIR=$(mktemp -d)
+          echo 'exec "build/linux/x64/debug/bundle/lumit_flutter; echo $? > $XDG_RUNTIME_DIR/result; swaymsg exit"' \
+            > "$XDG_RUNTIME_DIR/sway"
+          timeout 90 sway -c "$XDG_RUNTIME_DIR/sway"
+          exit "$(cat "$XDG_RUNTIME_DIR/result")"
       # Only a release build compiles the Dart ahead of time and strips the icon
       # fonts. The engine inside it is the debug one built above.
       - name: The release app builds
@@ -458,6 +473,21 @@ jobs:
           out="$RUNNER_TEMP/gpu_device_match_test"
           c++ -std=c++17 -Wall -Wextra -Werror gpu_device_match_test.cc -o "$out"
           "$out"
+      - name: Dragging works while the window gets no frames on Wayland
+        if: ${{ !cancelled() }}
+        working-directory: flutter_ui
+        env:
+          GDK_BACKEND: wayland
+          WLR_BACKENDS: headless
+          WLR_LIBINPUT_NO_DEVICES: "1"
+          WLR_RENDERER: pixman
+        run: |
+          flutter build linux --debug -t integration_test/held_mouse.dart
+          export XDG_RUNTIME_DIR=$(mktemp -d)
+          echo 'exec "build/linux/x64/debug/bundle/lumit_flutter; echo $? > $XDG_RUNTIME_DIR/result; swaymsg exit"' \
+            > "$XDG_RUNTIME_DIR/sway"
+          timeout 90 sway -c "$XDG_RUNTIME_DIR/sway"
+          exit "$(cat "$XDG_RUNTIME_DIR/result")"
       - uses: ./.github/actions/proven
         with:
           job: app-linux

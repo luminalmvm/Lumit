@@ -2,6 +2,7 @@
 
 #include <dlfcn.h>
 
+#include <algorithm>
 #include <cstdio>
 
 #include "viewer_image.h"
@@ -132,6 +133,23 @@ void GtkCompositor::Position(FlutterViewId id, GtkWidget* area) {
 void GtkCompositor::Detach(FlutterViewId id) {
   std::lock_guard<std::mutex> guard(lock_);
   if (auto gone = views_.extract(id)) gone.mapped()->native->Leave();
+}
+std::pair<uint64_t, uint64_t> GtkCompositor::NextFrame(uint64_t now) {
+  if (now - measured_ >= 250'000'000) {
+    interval_ = SlowestInterval();
+    measured_ = now;
+  }
+  start_ = std::max(now, start_ + interval_);
+  return {start_, start_ + interval_};
+}
+uint64_t GtkCompositor::SlowestInterval() {
+  int slowest = 0;
+  std::lock_guard<std::mutex> guard(lock_);
+  for (const auto& [id, view] : views_) {
+    const int rate = view->native->VisibleMillihertz();
+    if (rate && (!slowest || rate < slowest)) slowest = rate;
+  }
+  return 1'000'000'000'000 / (slowest ? slowest : 60'000);
 }
 void GtkCompositor::Tell(Notice notice) {
   g_idle_add(

@@ -368,17 +368,15 @@ impl GradientOverlay {
     }
 
     #[must_use]
-    pub fn packed_in(self, p: Params<'_>, w: u32, h: u32) -> cpu::gradient::GradientParams {
-        self.packed_on(crate::fx::effects::vignette::frame_in(p, w, h))
+    pub fn aim(self) -> [f32; 3] {
+        let (sin, cos) = self.angle.to_radians().sin_cos();
+        [sin, -cos, (self.scale / 100.0).max(0.01)]
     }
 
-    fn packed_on(self, [left, top, wf, hf]: [f32; 4]) -> cpu::gradient::GradientParams {
-        let theta = self.angle.to_radians();
-        let (sin, cos) = theta.sin_cos();
-        // "From straight up, clockwise" on a raster whose y grows downward —
-        // the convention every angle in this file follows.
-        let dir = [sin, -cos];
-        let s = (self.scale / 100.0).max(0.01);
+    #[must_use]
+    pub fn packed_on(self, [left, top, wf, hf]: [f32; 4]) -> cpu::gradient::GradientParams {
+        let [across, down, s] = self.aim();
+        let dir = [across, down];
         let centre = [left + wf * 0.5, top + hf * 0.5];
         let (start, axis) = if self.gradient_type == 1 {
             // Radial reads only the axis's LENGTH, so the direction is spent on
@@ -423,7 +421,14 @@ impl EffectDef for GradientOverlayDef {
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
         let display = crate::fx::effects::gradient::in_display(p);
-        let g = GradientOverlay::read(p).packed(w, h).in_display(display);
+        let shown = |i: usize| rgba[i * 4 + 3];
+        let on = crate::fx::effects::clone_deformer::alpha_bounds(shown, w, h);
+        let style = GradientOverlay::read(p);
+        let whole = [0.0, 0.0, w as f32, h as f32];
+        let [left, top, right, bottom] = on.unwrap_or(whole);
+        let g = style
+            .packed_on([left, top, right - left, bottom - top])
+            .in_display(display);
         cpu::gradient::gradient(rgba, w, h, &g);
     }
 }
@@ -476,11 +481,36 @@ pub struct Satin {
     pub mix: f32,
 }
 
+impl Satin {
+    #[must_use]
+    pub fn packed(self) -> cpu::DropShadowParams {
+        let (sin, cos) = self.direction.to_radians().sin_cos();
+        let [r, g, b, _] = self.satin_colour;
+        cpu::DropShadowParams {
+            colour: [r, g, b],
+            opacity: (self.opacity / 100.0).clamp(0.0, 1.0),
+            offset: [self.distance * sin, self.distance * -cos],
+            softness_px: self.softness.max(0.0),
+            shadow_only: false,
+            mix: (self.mix / 100.0).clamp(0.0, 1.0),
+            spread_scale: 1.0,
+            knockout: false,
+            invert: self.invert,
+            inner: true,
+            twin: true,
+        }
+    }
+}
+
 pub struct SatinDef;
 
 impl EffectDef for SatinDef {
     fn schema(&self) -> &'static EffectSchema {
         &<Satin as EffectMetadata>::SCHEMA
+    }
+
+    fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
+        cpu::drop_shadow(rgba, w, h, &Satin::read(p).packed());
     }
 }
 
@@ -858,10 +888,74 @@ pub struct BevelEmboss {
     pub mix: f32,
 }
 
+impl BevelEmboss {
+    #[must_use]
+    pub fn packed(self) -> super::bevel::BevelParams {
+        let (sin, cos) = self.angle.to_radians().sin_cos();
+        let (up, along) = self.altitude.clamp(0.0, 90.0).to_radians().sin_cos();
+        let chisel = self.technique != 0;
+        let share = if self.bevel_style < 2 { 1.0 } else { 0.5 };
+        let most = if chisel {
+            super::bevel::BEVEL_MAX_PX / share
+        } else {
+            f32::INFINITY
+        };
+        let size = self.size.clamp(0.0, most);
+        let reach_px = size * share;
+        let depth = (self.depth / 100.0).max(0.0) * if chisel { size } else { reach_px };
+        let lit = |colour: [f32; 4], opacity: f32| {
+            let [r, g, b, _] = colour;
+            [r, g, b, (opacity / 100.0).clamp(0.0, 1.0)]
+        };
+        super::bevel::BevelParams {
+            light: [-sin * along, cos * along, up],
+            gain: if self.direction == 1 { -depth } else { depth },
+            highlight: lit(self.highlight_colour, self.highlight_opacity),
+            shadow: lit(self.shadow_colour, self.shadow_opacity),
+            reach: reach_px.min(super::bevel::BEVEL_MAX_PX).ceil() as i32 + 1,
+            ramp: 1.0 / size.max(1e-3),
+            bias: match self.bevel_style {
+                0 => 1.0,
+                1 => 0.0,
+                _ => 0.5,
+            },
+            height_blur_px: match self.technique {
+                0 => reach_px,
+                1 => 1.0,
+                _ => (size * 0.25).max(1.0),
+            },
+            chisel,
+            pillow: self.bevel_style == 3,
+            inside: self.bevel_style != 0,
+            outside: self.bevel_style != 1,
+            softness_px: self.softness.max(0.0),
+            mix: if size > 0.0 {
+                (self.mix / 100.0).clamp(0.0, 1.0)
+            } else {
+                0.0
+            },
+        }
+    }
+}
+
 pub struct BevelEmbossDef;
 
 impl EffectDef for BevelEmbossDef {
     fn schema(&self) -> &'static EffectSchema {
         &<BevelEmboss as EffectMetadata>::SCHEMA
+    }
+
+    fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
+        super::bevel::bevel_emboss(rgba, w, h, &BevelEmboss::read(p).packed());
+    }
+
+    fn spread_px(&self, p: Params<'_>) -> [f32; 2] {
+        let bevel = BevelEmboss::read(p).packed();
+        if !bevel.outside || bevel.mix <= 0.0 {
+            return [0.0, 0.0];
+        }
+        let ramp = if bevel.chisel { bevel.reach } else { 1 };
+        let blurs = cpu::blur_reach(bevel.height_blur_px) + cpu::blur_reach(bevel.softness_px);
+        [(i64::from(ramp) + blurs) as f32; 2]
     }
 }

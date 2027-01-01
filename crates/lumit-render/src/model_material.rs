@@ -72,6 +72,7 @@ pub(crate) fn offered(layer: Uuid, index: usize, m: &Material) -> Option<EffectI
         ("opacity", EffectValue::Float(fixed(a * 100.0))),
         ("normal_strength", EffectValue::Float(fixed(m.normal_scale))),
         ("textures", EffectValue::Bool(true)),
+        ("pixelated", EffectValue::Bool(m.pixelated)),
         (
             "transmission",
             EffectValue::Float(fixed(m.transmission * 100.0)),
@@ -158,7 +159,12 @@ pub(crate) fn rows_from(
                     custom_name: (!m.name.is_empty()).then(|| m.name.clone()),
                     ..rows.clone()
                 };
+                let known = rows.param("pixelated").is_some();
                 lumit_core::fx::builtins::backfill_builtin_params(std::slice::from_mut(&mut rows));
+                let mut added = rows.params.iter_mut();
+                if let (false, Some(p)) = (known, added.find(|p| p.id == "pixelated")) {
+                    p.value = EffectValue::Bool(m.pixelated);
+                }
                 Some(rows)
             }
             None => offered(layer, i + first, m),
@@ -322,6 +328,9 @@ pub(crate) fn looks_of(
         m.ior = float("ior").map_or(m.ior, |v| v.max(1.0));
         m.clearcoat = share("clearcoat").unwrap_or(m.clearcoat);
         m.clearcoat_roughness = share("clearcoat_roughness").unwrap_or(m.clearcoat_roughness);
+        if let Some(EffectValue::Bool(on)) = rows.param("pixelated") {
+            m.pixelated = *on;
+        }
         let pictures: Vec<LayerInputDraw> = PICTURES
             .iter()
             .map(|row| picture(rows, row).map_or(LayerInputDraw::Absent, LayerInputDraw::Layer))

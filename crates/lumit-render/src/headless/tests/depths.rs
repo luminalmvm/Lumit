@@ -45,6 +45,12 @@ fn an_effect_that_works_past_white_or_in_small_shares_holds_at_eight_bits() {
                 ("shutter_angle", number(360.0)),
             ],
         ),
+        ("style_gradient_overlay", [0.5, 0.3, 0.1, 1.0], vec![]),
+        (
+            "style_bevel_emboss",
+            [0.3, 0.2, 0.1, 1.0],
+            vec![("technique", EffectValue::Choice(1))],
+        ),
     ] {
         cases.push((vec![effect(name, &set)], colour));
         if name == "echo" {
@@ -72,9 +78,18 @@ fn an_effect_that_works_past_white_or_in_small_shares_holds_at_eight_bits() {
             mover.transform.scale_x = Property::fixed(12.5);
             mover.transform.scale_y = Property::fixed(25.0);
         }
+        let style = name.starts_with("style_");
+        if style {
+            mover.transform.scale_x = Property::fixed(50.0);
+            mover.transform.scale_y = Property::fixed(50.0);
+        }
         doc.comp_mut(inner).unwrap().layers = vec![mover];
         let mut layer = matrix_layer("Art", LayerKind::Precomp { comp: inner }, w, h);
-        layer.effects = effects;
+        if style {
+            layer.styles = effects;
+        } else {
+            layer.effects = effects;
+        }
         let white = Uuid::now_v7();
         let mut def = doc.items.iter().find_map(|i| match i {
             ProjectItem::Solid(s) => Some(s.clone()),

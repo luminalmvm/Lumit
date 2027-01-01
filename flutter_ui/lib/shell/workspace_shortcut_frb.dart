@@ -19,6 +19,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart' show BridgeKeyBinding, BridgeKeyContext;
 
+import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../state/keymap.dart';
 import '../widgets/controls.dart';
@@ -73,7 +74,7 @@ VoidCallback? assignWorkspaceShortcutAction(
           (lost == null
               ? l10n.workspaceShortcutSet(chordLabel(chord), called)
               : l10n.workspaceShortcutTaken(
-                  chordLabel(chord), called, lost.description)),
+                  chordLabel(chord), called, engineLabel(lost.description))),
       error: refusal != null,
     );
   };

@@ -256,17 +256,49 @@ impl FxEngine {
         h: u32,
         op: &GradientOp,
     ) -> wgpu::Texture {
+        self.gradient_aimed(ctx, src, w, h, op, None)
+    }
+
+    pub fn gradient_on_picture(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        w: u32,
+        h: u32,
+        op: &GradientOp,
+        aim: [f32; 3],
+    ) -> wgpu::Texture {
+        let on = self.alpha_box(ctx, src, w, h);
+        let out = self.gradient_aimed(ctx, src, w, h, op, Some((&on, aim)));
+        ctx.recycle(on);
+        out
+    }
+
+    fn gradient_aimed(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        w: u32,
+        h: u32,
+        op: &GradientOp,
+        fit: Option<(&wgpu::Texture, [f32; 3])>,
+    ) -> wgpu::Texture {
+        let start_axis = match fit {
+            Some((_, [across, down, scale])) => [across, down, scale, 0.0],
+            None => [op.start[0], op.start[1], op.axis[0], op.axis[1]],
+        };
         let out = work_texture(ctx, w, h, "fx-gradient-out");
-        self.dispatch(
+        self.dispatch_matted(
             ctx,
             &self.gradient,
             src,
             src,
+            fit.map(|(on, _)| on),
             &out,
             w,
             h,
             bytemuck::bytes_of(&GradientParams {
-                start_axis: [op.start[0], op.start[1], op.axis[0], op.axis[1]],
+                start_axis,
                 c0: op.c0,
                 c1: op.c1,
                 inv_len2: op.inv_len2,
@@ -289,7 +321,7 @@ impl FxEngine {
                         _ => f32::from(u8::from(op.display)),
                     },
                 ],
-                origin: [op.origin[0], op.origin[1], 0, 0],
+                origin: [op.origin[0], op.origin[1], i32::from(fit.is_some()), 0],
             }),
         );
         out

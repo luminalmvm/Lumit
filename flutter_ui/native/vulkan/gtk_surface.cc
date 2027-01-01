@@ -34,6 +34,7 @@ std::shared_ptr<GtkSurface> GtkSurface::Create(GtkWidget* widget,
   if (!window) return nullptr;
   auto display = gdk_window_get_display(window);
   auto host = std::shared_ptr<GtkSurface>(new GtkSurface);
+  host->window_ = window;
   host->instance_ = instance;
   host->destroy_ = vk.vkDestroySurfaceKHR;
   host->native_ = std::make_unique<Native>();
@@ -124,6 +125,14 @@ void GtkSurface::Position(GtkWidget* widget) {
         WL_SURFACE_SET_BUFFER_SCALE_SINCE_VERSION)
       wl_surface_set_buffer_scale(native_->child, scale);
   }
+}
+
+int GtkSurface::VisibleMillihertz() const {
+  if (!gdk_window_is_visible(window_)) return 0;
+  auto* monitor = gdk_display_get_monitor_at_window(
+      gdk_window_get_display(window_), window_);
+  const int rate = monitor ? gdk_monitor_get_refresh_rate(monitor) : 0;
+  return rate >= 20'000 && rate <= 1'000'000 ? rate : 60'000;
 }
 
 // X destroys what a window holds along with it, and a frame still being drawn

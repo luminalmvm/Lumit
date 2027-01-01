@@ -215,3 +215,19 @@ fn a_material_with_its_textures_off_starts_from_its_colour() {
     let folder = new[0].parent().expect("a folder");
     std::fs::remove_dir_all(folder).expect("cleaned up");
 }
+
+#[test]
+fn editing_a_pixelated_picture_keeps_its_hard_edges() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let wall = wall(dir.path());
+    let pixels = [[0, 0, 0, 255], [255, 255, 255, 255]].concat().repeat(128);
+    let small = crate::render::png_of(&pixels, 16, 16).expect("a png");
+    std::fs::write(dir.path().join("paint.png"), small).expect("the picture");
+    let m = Modelled::of(Some(&dir.path().join("poster.lum")), &wall);
+    m.set(0, "pixelated", EffectValue::Bool(true));
+    m.edit(0);
+    let made = dir.path().join("poster.textures/0 picture.png");
+    let made = std::io::BufReader::new(std::fs::File::open(made).expect("written"));
+    let made = png::Decoder::new(made).read_info().expect("a png");
+    assert_eq!((made.info().width, made.info().height), (512, 512));
+}

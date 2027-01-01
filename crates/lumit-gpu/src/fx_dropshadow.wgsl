@@ -23,7 +23,7 @@ struct Params {
     invert: u32,           // 1 = read the coverage from the inverted alpha
     inner: u32,            // 1 = composite inside the shape and over it
     shaped: u32,
-    _pad: u32,
+    twin: u32,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -95,6 +95,11 @@ fn drop_shadow(@builtin(global_invocation_id) gid: vec3<u32>) {
     var cover = bilinear_transparent(f32(xy.x) + 0.5 - p.offset.x,
                                      f32(xy.y) + 0.5 - p.offset.y,
                                      size).a;
+    if (p.twin != 0u) {
+        cover = abs(cover - bilinear_transparent(f32(xy.x) + 0.5 + p.offset.x,
+                                                 f32(xy.y) + 0.5 + p.offset.y,
+                                                 size).a);
+    }
     // Inverted alpha (== cpu::drop_shadow_matted): the softened picture
     // of what the shape is NOT. Outside the frame the sample is 0, so this reads
     // 1 there — which is right, because outside the frame is outside the shape.
