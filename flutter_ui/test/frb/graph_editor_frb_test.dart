@@ -1297,14 +1297,17 @@ void main() {
 
       final handle = find.byKey(ValueKey<String>('graph-handle-$id'));
       expect(handle, findsOneWidget, reason: 'the point dragged is picked');
-      await _drag(tester, handle, const Offset(80, 30));
+      await _drag(tester, handle, const Offset(80, -30));
       final after = retimeKeys();
       expect(envelopeCurves(after).first.isShaped, isTrue);
       expect(envelopeSpeeds(after),
           [closeTo(speeds.first, 1e-6), closeTo(speeds.last, 1e-6)],
           reason: 'a handle leaves the points\' speeds alone');
+      expect(envelopeHandleSpeed(after, 0, isOut: true),
+          greaterThan(speeds.first + 1),
+          reason: 'the handle goes where it is pulled, up as well as along');
       expect(envelopeSpeedAt(after, half), greaterThan(middle + 1),
-          reason: 'a longer handle holds its point\'s speed for longer');
+          reason: 'and the curve leaves the point that way');
 
       await tester.tap(handle, buttons: kSecondaryButton);
       await tester.pumpAndSettle();
