@@ -681,7 +681,7 @@ pub fn find_pictures(path: &FilePath) -> Vec<String> {
         _ => Vec::new(),
     };
     let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(seek));
-    let mut found = found.unwrap_or_default();
+    let mut found: Vec<(PathBuf, String)> = found.unwrap_or_default();
     found.retain(|(file, _)| files::is_picture(file));
     found.into_iter().map(|(_, name)| name).collect()
 }
