@@ -49,13 +49,15 @@ Lumit started it reads **Apply last effect**, greyed. **Remove all effects**
 [Denoise](/effects/blur-sharpen/denoise/#commands) and the sound repair effects.
 
 A [driver](/use/nodes/#drivers) chosen from any of these lands on the layer's node graph,
-not in its stack. **Effect ▸ Drivers** lists the drivers alone. The
+not in its stack, and is listed under
+[**Drivers**](/panels/effect-controls/#drivers) in Effect controls. **Effect ▸ Drivers**
+lists the drivers alone. The
 [Compositing](/effects/#compositing) boxes and a bare **Node graph** are refused on a stack.
 
 A clip on a Sequence layer carries an effect stack of its own. See
 [Cutting](/use/cutting/#effects-and-blend-mode-on-a-clip). A layer group's header carries
-one too, shown in Effect controls while the header is selected. A driver is refused on a
-clip and on a group header.
+one too, shown in Effect controls while the header is selected. With a clip picked, a driver
+lands on that clip's own node graph. A group header refuses one.
 
 Effects on a **null layer** change no picture. Their parameters still animate and can be
 read by [expressions](/use/expressions/).
