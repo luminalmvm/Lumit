@@ -715,6 +715,11 @@ impl LayerGraph {
                 if matches!(node, NodeRef::Out) && port == OUT_VOLUME_PORT.id {
                     return Ok(PortType::Number);
                 }
+                if let (NodeRef::Source, Some(ty)) =
+                    (node, crate::reactions::shapes::port_type(port))
+                {
+                    return Ok(ty);
+                }
                 // A Text layer's animator numbers, on its Source box. Which
                 // ones the layer has is the document's to say; a port that
                 // names none is ignored when the letters are worked out.

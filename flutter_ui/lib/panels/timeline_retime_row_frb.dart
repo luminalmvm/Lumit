@@ -1,11 +1,14 @@
 import 'animation_lanes.dart';
 
+import 'reaction_marks.dart';
+import '../state/effect_target.dart';
 import '../state/preview_throttle.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/layer/reactions/retimed.dart';
 import 'package:provider/provider.dart';
 import '../l10n/strings.dart';
 import '../state/comp_time.dart';
@@ -195,6 +198,16 @@ class _RetimeRowState extends State<RetimeRow> {
                             style: t.body.copyWith(
                                 color: Color.lerp(
                                     t.textMuted, t.textPrimary, lit))),
+                      ),
+                      ReactionMark(
+                        key: const ValueKey('tl-retime-reacts'),
+                        layer: switch (widget.placement) {
+                          final placed? =>
+                            widget.layer.forGraph(placed.clip.id),
+                          null => widget.layer,
+                        },
+                        effect: retimeSubject(),
+                        params: const [retimeSpeed],
                       ),
                       if (_speedAt(frame) case final speed?) ...[
                         const SizedBox(width: 8),

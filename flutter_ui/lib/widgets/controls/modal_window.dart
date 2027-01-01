@@ -111,6 +111,7 @@ Future<T?> showLumitModal<T>({
   bool modeless = false,
   bool still = false,
   bool ofProject = true,
+  List<Rect> beside = const [],
 }) {
   if (!modeless && !inLumitPopup(context)) closeLumitPopups();
   final overlay = _overlayFor(context);
@@ -205,6 +206,7 @@ Future<T?> showLumitModal<T>({
             initialSize: initialSize,
             minSize: minSize,
             modeless: modeless,
+            beside: beside,
             onDismiss: modeless ? null : () => close(null),
             // The window arrives once and leaves at once (docs/15 §8): what
             // was dismissed is gone, and the caller's next window never opens
@@ -289,6 +291,7 @@ class _MovableWindow extends StatefulWidget {
   final VoidCallback? onDismiss;
 
   final bool modeless;
+  final List<Rect> beside;
 
   const _MovableWindow({
     required this.id,
@@ -297,16 +300,53 @@ class _MovableWindow extends StatefulWidget {
     required this.child,
     this.onDismiss,
     this.modeless = false,
+    this.beside = const [],
   });
 
   @override
   State<_MovableWindow> createState() => _MovableWindowState();
 }
 
+@visibleForTesting
+(Offset, Size) placeBeside(List<Rect> taken, Size room, Size size, Size least) {
+  const margin = 12.0;
+  final held = (Offset.zero & room).deflate(margin);
+  var best = (Offset.zero, size);
+  var fewest = double.infinity;
+  for (final (width, height) in [
+    (size.width, size.height),
+    (size.width, least.height),
+    (least.width, size.height),
+    (least.width, least.height),
+  ]) {
+    final at = Size(
+        math.min(width, held.width), math.min(height, held.height));
+    for (final corner in [
+      Alignment.bottomRight,
+      Alignment.topRight,
+      Alignment.bottomLeft,
+      Alignment.topLeft,
+    ]) {
+      final box = corner.inscribe(at, held);
+      var area = 0.0;
+      for (final each in taken) {
+        final over = box.intersect(each);
+        area += math.max(over.width, 0) * math.max(over.height, 0);
+      }
+      if (area >= fewest) continue;
+      fewest = area;
+      best = (box.center - room.center(Offset.zero), at);
+    }
+  }
+  return best;
+}
+
 class _MovableWindowState extends State<_MovableWindow> {
   final FocusScopeNode _focus = FocusScopeNode();
   Offset _offset = Offset.zero;
   Size? _size;
+  late bool _placed;
+  Size? _room;
 
   @override
   void initState() {
@@ -327,6 +367,7 @@ class _MovableWindowState extends State<_MovableWindow> {
     _size = widget.initialSize;
     final id = widget.id;
     final saved = id == null ? null : modalPlacementStore?.windowPlacements[id];
+    _placed = saved != null;
     if (saved != null) {
       _offset = saved.offset;
       // A fixed-size window keeps its natural size however big it was when the
@@ -360,8 +401,11 @@ class _MovableWindowState extends State<_MovableWindow> {
     setState(() {
       _offset = Offset.zero;
       _size = widget.initialSize;
+      _placed = false;
     });
-    _remember();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _remember();
+    });
   }
 
   Offset _clampOffset(Offset o, BoxConstraints box) => Offset(
@@ -433,8 +477,23 @@ class _MovableWindowState extends State<_MovableWindow> {
         // several pointer moves can arrive between two frames, and every one of
         // them would read the same stale value from this build and the window
         // would move a fraction of the distance dragged.
-        final offset = _clampOffset(_offset, box);
+        if (!_placed) {
+          _placed = true;
+          if (_size case final size? when widget.beside.isNotEmpty) {
+            final (at, held) =
+                placeBeside(widget.beside, box.biggest, size, widget.minSize);
+            _offset = at;
+            _size = held;
+          }
+        }
         final size = _clampSize(_size, box);
+        if (size != null && _room != null && _room != box.biggest) {
+          final x = (box.maxWidth - size.width) / 2;
+          final y = (box.maxHeight - size.height) / 2;
+          _offset = Offset(_offset.dx.clamp(-x, x), _offset.dy.clamp(-y, y));
+        }
+        _room = box.biggest;
+        final offset = _clampOffset(_offset, box);
 
         return Center(
           child: Transform.translate(

@@ -38,6 +38,7 @@ pub(crate) fn info<'a>(
     BridgeLayerInfo {
         precomp_camera: crate::api::precomp_camera::selection(doc, layer),
         caption_row,
+        reactions: super::reactions::reacting(layer),
         linked_colours: lumit_core::palette::links::live(doc, layer)
             .into_iter()
             .map(|link| crate::api::palettes::BridgeColourSpot {

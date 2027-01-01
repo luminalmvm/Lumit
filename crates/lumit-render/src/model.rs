@@ -157,6 +157,7 @@ pub fn reading() -> bool {
 
 pub(crate) fn account_against(ledger: &Arc<lumit_budget::Ledger>) {
     crate::extrude::account_against(ledger);
+    crate::audio_tap::ranges::account_against(ledger);
     if let Ok(mut slot) = KEPT.lock() {
         slot.get_or_insert_with(|| lumit_cache::ByteLru::new(KEPT_BYTES))
             .account_against(Arc::clone(ledger), lumit_budget::Tier::Ram);

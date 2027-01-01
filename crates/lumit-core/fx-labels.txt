@@ -514,12 +514,20 @@ Collision
 Colour
 Colour (nm)
 Colour 1
+Colour 10
+Colour 11
+Colour 12
 Colour 2
 Colour 2 position
 Colour 3
 Colour 3 position
 Colour 4
 Colour 4 position
+Colour 5
+Colour 6
+Colour 7
+Colour 8
+Colour 9
 Colour A
 Colour B
 Colour and alpha
@@ -542,6 +550,7 @@ Colour noise
 Colour over life
 Colour overlay
 Colour ramp
+Colour steps
 Colour trails
 Colour variation
 Colour warper
@@ -971,6 +980,7 @@ Fade patch size
 Fade power
 Failing light
 Fair weather
+Fall
 Falloff
 Fan
 Fan depth
@@ -1154,6 +1164,7 @@ Free
 Freeze
 Freeze frame
 Frequency
+Frequency band
 Frequency x
 Frequency y
 Friction
@@ -1343,6 +1354,7 @@ Highlight tonal width
 Highlight width
 Highlights
 Hit
+Hit shape
 Hold
 Hold frame
 Hold off
@@ -1950,6 +1962,8 @@ Pattern phase
 Pattern seed
 Pattern size (mm)
 Peak
+Peak hold
+Peaks
 Per
 Per clone
 Per-axis wobble
@@ -2857,6 +2871,7 @@ Top right tangent y
 Top to bottom
 Torch
 Torn tape
+Total
 Towards the middle
 Towering
 Towering cumulus

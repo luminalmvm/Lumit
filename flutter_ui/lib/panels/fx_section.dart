@@ -16,6 +16,8 @@
 // in the floating-card chrome, so the two shapes differ in chrome and not in
 // layout.
 
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:uuid/uuid.dart';
@@ -29,6 +31,7 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../theme/theme.dart';
 import '../widgets/share_marks.dart';
+import '../widgets/time_readout.dart' show monoSlotWidth;
 import '../widgets/controls.dart';
 import '../widgets/dashed_outline.dart';
 import '../widgets/row_marquee.dart';
@@ -618,6 +621,7 @@ class FxSection extends StatelessWidget {
 
   final bool inList;
   final bool sliver;
+  final Widget? headline;
 
   const FxSection({
     super.key,
@@ -644,6 +648,7 @@ class FxSection extends StatelessWidget {
     this.summaryKeys = const [],
     this.inList = false,
     this.sliver = false,
+    this.headline,
   }) : assert(!sliver || dragKey == null);
 
   @override
@@ -790,9 +795,19 @@ class FxSection extends StatelessWidget {
         ),
       ],
     );
+    final end = status != null || hoverActions.isNotEmpty
+        ? _FxHeadingEnd(status: status, actions: hoverActions)
+        : null;
     final content = Row(
       children: [
-        if (actions.isEmpty)
+        if (headline case final headline?)
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, box) => _withHeadline(context, t, box.maxWidth,
+                  names, locked ? readOnlyRow(headline) : headline, end),
+            ),
+          )
+        else if (actions.isEmpty)
           Expanded(child: names)
         else
           // The actions start where the rows' controls do, at every width.
@@ -813,8 +828,7 @@ class FxSection extends StatelessWidget {
           ),
         // The status and the actions share one place, and swap at once: the
         // name keeps its room, and nothing beside them moves.
-        if (status != null || hoverActions.isNotEmpty)
-          _FxHeadingEnd(status: status, actions: hoverActions),
+        if (headline == null && end != null) end,
         // The keyframe strip's column, kept on the heading too so the close
         // mark stands clear of it. Shut, it carries the section's keys.
         Builder(
@@ -855,6 +869,41 @@ class FxSection extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Widget _withHeadline(BuildContext context, LumitTheme t, double width,
+      Widget names, Widget headline, Widget? end) {
+    final column = fxKeyColumnWidth + 4 + fxLabelWidthFor(width);
+    final well =
+        monoSlotWidth(t.mono.copyWith(fontSize: wellTextSize), 6) + 14;
+    final spare = math.min(width - column - 6 - well - 6, 96.0);
+    final words = TextPainter(
+      text: TextSpan(text: t.kickerCase(title), style: t.kickerOn),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final name = (leading == null ? 0 : fxStopwatchColumn + 4) +
+        iconSize +
+        6 +
+        words.width;
+    words.dispose();
+    final held = spare >= 2 * 18;
+    return Row(children: [
+      if (held && name <= column) ...[
+        SizedBox(width: column, child: names),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Opacity(opacity: enabled ? 1 : 0.5, child: headline),
+          ),
+        ),
+        const SizedBox(width: 6),
+      ] else
+        Expanded(child: names),
+      if (end != null) held ? SizedBox(width: spare, child: end) : end,
+    ]);
   }
 
   Widget _headingBox(LumitTheme t, bool lit, Widget content, double hover) =>

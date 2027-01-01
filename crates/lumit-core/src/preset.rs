@@ -451,11 +451,8 @@ pub fn group_instantiated(preset: &GroupPreset, at: [f64; 2]) -> InsertedGroup {
     let placed =
         |made: &[EffectInstance], saved: &[[f64; 2]], as_ref: fn(uuid::Uuid) -> NodeRef| {
             made.iter()
-                .enumerate()
-                .map(|(i, n)| {
-                    let rel = saved.get(i).copied().unwrap_or([0.0, 0.0]);
-                    (as_ref(n.id), [at[0] + rel[0], at[1] + rel[1]])
-                })
+                .zip(saved)
+                .map(|(n, rel)| (as_ref(n.id), [at[0] + rel[0], at[1] + rel[1]]))
                 .collect::<Vec<(NodeRef, [f64; 2])>>()
         };
     let mut layout = placed(&nodes, &preset.layout, NodeRef::Driver);
@@ -464,7 +461,9 @@ pub fn group_instantiated(preset: &GroupPreset, at: [f64; 2]) -> InsertedGroup {
     let group = crate::graph::NodeGroup {
         name: preset.name.clone(),
         colour: preset.colour,
-        members: layout.iter().map(|(node, _)| *node).collect(),
+        members: (nodes.iter().map(|n| NodeRef::Driver(n.id)))
+            .chain(effects.iter().map(|n| NodeRef::Effect(n.id)))
+            .collect(),
     };
     let inner = preset
         .inner

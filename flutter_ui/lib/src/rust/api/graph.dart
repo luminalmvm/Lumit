@@ -4,12 +4,15 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+import 'effect.dart';
+import 'effect/dynamic_side.dart';
+import 'layer/reactions.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
 part 'graph.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `catalogue_ports`, `core`, `core`, `core`, `of`, `of`, `of`, `of`, `of`, `param_ports`, `read_layer_graph`, `read`, `wiring_into`
+// These functions are ignored because they are not marked as `pub`: `catalogue_ports`, `core`, `core`, `core`, `of`, `of`, `of`, `of`, `of`, `param_ports`, `read_layer_graph`, `read`, `shape_ports`, `wiring_into`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// One wire.
@@ -217,14 +220,16 @@ class BridgeLayerGraph {
   /// path, because the stack *is* the path (§1.1).
   final List<BridgeGraphNode> nodes;
   final BridgeGraphWiring wiring;
+  final List<BridgeReacting> reactions;
 
   const BridgeLayerGraph({
     required this.nodes,
     required this.wiring,
+    this.reactions = const [],
   });
 
   @override
-  int get hashCode => nodes.hashCode ^ wiring.hashCode;
+  int get hashCode => nodes.hashCode ^ wiring.hashCode ^ reactions.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -232,7 +237,8 @@ class BridgeLayerGraph {
       other is BridgeLayerGraph &&
           runtimeType == other.runtimeType &&
           nodes == other.nodes &&
-          wiring == other.wiring;
+          wiring == other.wiring &&
+          reactions == other.reactions;
 }
 
 /// A named region of the canvas: a tinted wash behind a set of boxes.

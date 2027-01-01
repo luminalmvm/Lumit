@@ -9,6 +9,7 @@ import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/layer/reactions.dart' show shapesSubject;
 import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -31,6 +32,7 @@ import 'gradient_stops_popover.dart';
 import 'effect_param_row_frb.dart' show contentExpressionField;
 import 'keyframe_controls_frb.dart';
 import 'param_row_menu.dart';
+import 'reaction_marks.dart' show ReactionMark, shapePort;
 import 'layer_fold_frb.dart';
 import 'shape_entries.dart';
 import 'shape_ramp.dart';
@@ -1480,6 +1482,9 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
           widget.layer.internallayerId, item.id, widget.value),
       _ => null,
     };
+    final reacts = _isPath || artwork != null || isGradientStopValue(widget.value)
+        ? null
+        : shapePort(widget.modifier?.id ?? widget.item!.id, widget.value);
     final row = Row(
       children: [
         pathKeys ?? keys,
@@ -1491,6 +1496,13 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
                       shapeValueLabel(widget.value, stop: widget.stop)),
                   style: t.body.copyWith(color: t.textMuted), overflow: TextOverflow.ellipsis)),
             ControlMark(control),
+            if (reacts != null)
+              ReactionMark(
+                key: ValueKey<String>('$_rowKey-reacts'),
+                layer: widget.layer,
+                effect: shapesSubject(),
+                params: [reacts],
+              ),
           ]),
         ),
         if (lead.trailingNavigator case final nav?) nav,
@@ -1544,6 +1556,13 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
     }
     return ParamRowMenu(
         menu: scalarRowMenu(context, keys,
+            drive: reacts == null
+                ? null
+                : DriveRow(
+                    layer: widget.layer,
+                    subject: shapesSubject(),
+                    colour: _isColour,
+                    moves: [('', [reacts])]),
             control: control == null ? null : ControlRow(widget.comp, control)),
         child: row);
   }

@@ -1,0 +1,79 @@
+---
+title: Frequency band
+description: "Turns one range of frequencies in the sound into a level, a running total and a count of hits."
+---
+
+Frequency band is a **Drivers** effect.
+
+{/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+
+
+{/* END GENERATED */}
+
+## What it does
+
+Listens to the frequencies between **From** and **To**, so a kick can be told from a bass
+line or a voice from a hi-hat. It has five sockets: **Level**, 0 at **Floor** and 1 at
+**Ceiling**, **Total**, the level added up over time, **Gate**, 1 while the level is over
+**Threshold** and 0 otherwise, **Count**, how many times the gate has opened, and
+**Time since last**, in seconds since it last opened. Before the first hit, Time since last
+reads the layer's time.
+
+Every value is worked out from the start of the sound, so scrubbing and exporting give the
+same numbers. A sound is read the first time a wire asks for it, and only the layer or clip
+**Source** names. [Audio effects](/use/audio/#audio-effects) are heard, except when it drives
+an audio effect or a Volume, which hears the sound before them.
+
+**Drive with ▸ Audio reaction** adds one with the rest of the boxes a reaction needs. See
+[Audio reactions](/use/effects/#audio-reactions), whose window sets the range over a live
+spectrum.
+
+## Parameters
+
+{/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+| Parameter | Control | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| **Source** | Dropdown | This comp · Layer · Clip | This comp | - |
+| **Audio** | Layer | Any layer in the composition | None | - |
+| **Clip** | Clip | Any clip of the Audio layer | None | - |
+| **From** | Slider | 20 to 20000 | 40 | - |
+| **To** | Slider | 20 to 20000 | 120 | - |
+| **Floor** | Slider | -60 to 0 | -40 | - |
+| **Ceiling** | Slider | -60 to 0 | -10 | - |
+| **Threshold** | Slider | 0 to 100 | 50 | Per cent |
+| **Decay** | Slider | 0 to 2; higher | 0 | Seconds |
+| **Offset** | Slider | -1 to 1; any value by typing | 0 | Seconds |
+
+In the Effect Controls panel:
+
+- **Audio** is editable while **Source** is anything but This comp.
+- **Clip** is editable while **Source** is set to Clip.
+
+{/* END GENERATED */}
+
+## What each control does
+
+- **Source**: **This comp** hears the mix through the master fader. **Layer** and **Clip**
+  hear one layer or one clip before the master fader. This comp reads every sound in the
+  composition, so naming a layer is quicker.
+- **Audio**: the layer **Layer** and **Clip** listen to. It is heard even when it is muted.
+- **Clip**: the clip **Clip** listens to.
+- **From** and **To**: the range, in hertz. A kick sits around 40 to 120, a voice around 300
+  to 3000 and a hi-hat above 6000.
+- **Floor** and **Ceiling**: the loudness that reads 0 and the loudness that reads 1, in
+  decibels under full scale. The loudest frequency in the range is the one read.
+- **Threshold**: how far up between the two a hit has to reach. The gate closes again once
+  the level falls a fifth below it, so a level that trembles there is one hit.
+- **Decay**: how slowly **Level** falls after a sound. It is down to about a third after this
+  long. Gate and Count don't wait for it.
+- **Offset**: moves the reading later in time, or earlier below 0.
+
+Right-click the box in the node graph for **Copy range** and **Paste range**. Paste range
+sets every selected Frequency band.
+
+## Related
+
+- [Audio level](/effects/drivers/audio-level/)
+- [Beat trigger](/effects/drivers/beat-trigger/)

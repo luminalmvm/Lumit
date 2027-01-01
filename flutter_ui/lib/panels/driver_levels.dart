@@ -16,9 +16,15 @@ import 'graph_panel.dart' show portInk;
 typedef _Levels = Map<UuidValue, BridgeDriverLevel>;
 
 class DriverLevels extends StatefulWidget {
-  const DriverLevels({super.key, required this.layer, required this.child});
+  const DriverLevels({
+    super.key,
+    required this.layer,
+    required this.active,
+    required this.child,
+  });
 
   final LayerReference layer;
+  final bool active;
   final Widget child;
 
   @override
@@ -53,7 +59,7 @@ class _DriverLevelsState extends State<DriverLevels> {
   @override
   void didUpdateWidget(DriverLevels old) {
     super.didUpdateWidget(old);
-    if (old.layer != widget.layer) {
+    if (old.layer != widget.layer || widget.active && !old.active) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _read());
     }
   }
@@ -69,7 +75,7 @@ class _DriverLevelsState extends State<DriverLevels> {
 
   Future<void> _read() async {
     final ui = _ui;
-    if (!mounted || ui == null) return;
+    if (!mounted || ui == null || !widget.active) return;
     if (!_shown || _still && ui.playing.value) return;
     if (_reading) {
       _moved = true;
