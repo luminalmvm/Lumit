@@ -1999,8 +1999,7 @@ class Workspace extends ChangeNotifier {
       recompose();
     };
     WindowBackdrop.want(kind, dark: _theme.mode == ThemeMode2.dark);
-    WindowBackdrop.ground(
-        _solidTheme.tokens.roomed ? _solidTheme.room : _solidTheme.surface0);
+    WindowBackdrop.ground(_solidTheme.m.ground);
   }
 
   /// The room Lantern's cards stand in, from the setting: the theme's own
