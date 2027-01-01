@@ -34,6 +34,7 @@ In the order they draw, back to front:
 | **Outer glow** | The layer's shape, softened and tinted, behind the layer and in front of its shadow. |
 | **Gradient overlay** | A two-colour gradient over the layer, inside its alpha. |
 | **Colour overlay** | One colour over the layer, inside its alpha. |
+| **Satin** | Soft folds inside the layer, where two shifted copies of its shape don't overlap. |
 | **Inner glow** | A glow inside the layer, from its edge or from its centre. |
 | **Inner shadow** | A shadow inside the layer's edge. |
 | **Stroke** | A line along the edge of the layer's alpha. |
@@ -106,6 +107,17 @@ pixels.
 | **Colour** | The colour laid over the layer. | White |
 | **Opacity** | How much of the overlay is taken. | 100% |
 
+## Satin
+
+| Control | Does | Starts at |
+| --- | --- | --- |
+| **Satin colour** | The folds' colour. | Black |
+| **Opacity** | How strong the folds are. | 50% |
+| **Direction** | The angle the two copies are moved along, one each way. | 135° |
+| **Distance** | How far each copy is moved. At 0 there are no folds. | 11 |
+| **Softness** | How far the copies are blurred. | 14 |
+| **Invert** | Colours where the copies match instead of where they differ. | Off |
+
 ## Inner glow
 
 | Control | Does | Starts at |
@@ -141,8 +153,8 @@ of a layer that fills its picture, such as a solid, a photo or a full-frame Prec
 [Stroke](/effects/generate/stroke/) effect draws along a mask's path.
 
 :::note[Not built yet]
-**Satin** and **Bevel and emboss**. Neither can be added. A project that carries one keeps
-its values, and the style draws nothing.
+**Bevel and emboss**. It can't be added. A project that carries one keeps its values, and the
+style draws nothing.
 :::
 
 ## Related

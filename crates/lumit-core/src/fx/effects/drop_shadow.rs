@@ -108,6 +108,7 @@ pub(crate) fn shadow_base(
         knockout: false,
         invert: false,
         inner: false,
+        twin: false,
     }
 }
 

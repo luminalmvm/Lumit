@@ -5,7 +5,7 @@ use super::registry::EffectMetadata;
 
 const SPARE: f32 = 1.5;
 
-pub const LOCAL: [&str; 46] = [
+pub const LOCAL: [&str; 47] = [
     "black_and_white",
     "blur",
     "brightness",
@@ -46,6 +46,7 @@ pub const LOCAL: [&str; 46] = [
     "style_inner_glow",
     "style_inner_shadow",
     "style_outer_glow",
+    "style_satin",
     "style_stroke",
     "temperature",
     "threshold",

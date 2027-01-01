@@ -533,6 +533,7 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &StyleOuterGlow,
     &StyleGradientOverlay,
     &StyleColourOverlay,
+    &StyleSatin,
     &StyleInnerGlow,
     &StyleInnerShadow,
     &StyleStroke,
@@ -2638,6 +2639,7 @@ impl GpuEffect for DropShadow {
                 knockout: d.knockout,
                 invert: d.invert,
                 inner: d.inner,
+                twin: d.twin,
             },
         )
     }
@@ -2683,6 +2685,7 @@ impl GpuEffect for StyleDropShadow {
                 knockout: d.knockout,
                 invert: d.invert,
                 inner: d.inner,
+                twin: d.twin,
             },
         )
     }
@@ -2731,6 +2734,7 @@ macro_rules! drop_shadow_core_style {
                         knockout: d.knockout,
                         invert: d.invert,
                         inner: d.inner,
+                        twin: d.twin,
                     },
                 )
             }
@@ -2746,6 +2750,7 @@ drop_shadow_core_style!(StyleOuterGlow, "style_outer_glow", OuterGlow);
 // compositing inside the shape; Inner glow is Inner shadow at zero offset,
 // with the Centre source declining the inversion.
 drop_shadow_core_style!(StyleInnerShadow, "style_inner_shadow", InnerShadow);
+drop_shadow_core_style!(StyleSatin, "style_satin", Satin);
 drop_shadow_core_style!(StyleInnerGlow, "style_inner_glow", InnerGlow);
 
 /// Gradient overlay (**style**) — the Gradient kernel with its ramp
