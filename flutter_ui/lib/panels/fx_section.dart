@@ -31,6 +31,7 @@ import '../theme/theme.dart';
 import '../widgets/share_marks.dart';
 import '../widgets/controls.dart';
 import '../widgets/dashed_outline.dart';
+import '../widgets/name_with_action.dart';
 import '../widgets/row_marquee.dart';
 import '../widgets/twirl_sweep.dart';
 import 'fx_key_strip.dart';
@@ -109,13 +110,45 @@ class FxLabelAction extends InheritedWidget {
     if (slot?.action == null) return name;
     return Row(mainAxisSize: MainAxisSize.min, children: [
       if (slot?.leading case final leading?) leading,
-      Flexible(child: FxLabelAction(child: name)),
-      slot!.action!,
+      Flexible(
+          child: _NameBesideAction(
+              name: FxLabelAction(child: name), action: slot!.action!)),
     ]);
   }
 
   @override
   bool updateShouldNotify(FxLabelAction old) => action != old.action || leading != old.leading;
+}
+
+class _NameBesideAction extends StatefulWidget {
+  final Widget name;
+  final Widget action;
+  const _NameBesideAction({required this.name, required this.action});
+
+  @override
+  State<_NameBesideAction> createState() => _NameBesideActionState();
+}
+
+class _NameBesideActionState extends State<_NameBesideAction> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final over = context.dependOnInheritedWidgetOfExactType<FxRowHover>()?.over;
+    final action = Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onFocusChange: (on) => setState(() => _focused = on),
+      child: widget.action,
+    );
+    Widget beside(bool shown) =>
+        NameWithAction(name: widget.name, action: action, shown: shown);
+    if (over == null) return beside(true);
+    return ValueListenableBuilder<bool>(
+      valueListenable: over,
+      builder: (context, lit, _) => beside(lit || _focused),
+    );
+  }
 }
 
 class FxRowHoverRegion extends StatefulWidget {
