@@ -110,7 +110,7 @@ Future<T?> showLumitModal<T>({
   bool modeless = false,
   bool still = false,
   bool ofProject = true,
-  Rect? beside,
+  List<Rect> beside = const [],
 }) {
   if (!modeless && !inLumitPopup(context)) closeLumitPopups();
   final overlay = _overlayFor(context);
@@ -290,7 +290,7 @@ class _MovableWindow extends StatefulWidget {
   final VoidCallback? onDismiss;
 
   final bool modeless;
-  final Rect? beside;
+  final List<Rect> beside;
 
   const _MovableWindow({
     required this.id,
@@ -299,7 +299,7 @@ class _MovableWindow extends StatefulWidget {
     required this.child,
     this.onDismiss,
     this.modeless = false,
-    this.beside,
+    this.beside = const [],
   });
 
   @override
@@ -307,10 +307,9 @@ class _MovableWindow extends StatefulWidget {
 }
 
 @visibleForTesting
-(Offset, Size) placeBeside(Rect taken, Size room, Size size, Size least) {
+(Offset, Size) placeBeside(List<Rect> taken, Size room, Size size, Size least) {
   const margin = 12.0;
   final held = (Offset.zero & room).deflate(margin);
-  final covered = taken.intersect(Offset.zero & room);
   var best = (Offset.zero, size);
   var fewest = double.infinity;
   for (final (width, height) in [
@@ -328,10 +327,13 @@ class _MovableWindow extends StatefulWidget {
       Alignment.topLeft,
     ]) {
       final box = corner.inscribe(at, held);
-      final over = box.intersect(covered);
-      final area = math.max(over.width, 0) * math.max(over.height, 0);
+      var area = 0.0;
+      for (final each in taken) {
+        final over = box.intersect(each);
+        area += math.max(over.width, 0) * math.max(over.height, 0);
+      }
       if (area >= fewest) continue;
-      fewest = area.toDouble();
+      fewest = area;
       best = (box.center - room.center(Offset.zero), at);
     }
   }
@@ -431,9 +433,9 @@ class _MovableWindowState extends State<_MovableWindow> {
         // would move a fraction of the distance dragged.
         if (!_placed) {
           _placed = true;
-          if ((widget.beside, _size) case (final beside?, final size?)) {
+          if (_size case final size? when widget.beside.isNotEmpty) {
             final (at, held) =
-                placeBeside(beside, box.biggest, size, widget.minSize);
+                placeBeside(widget.beside, box.biggest, size, widget.minSize);
             _offset = at;
             _size = held;
           }

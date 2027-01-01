@@ -157,6 +157,8 @@ class EffectControlsPanelFrb extends StatefulWidget {
   State<EffectControlsPanelFrb> createState() => _EffectControlsPanelFrbState();
 }
 
+BuildContext? effectControlsShown;
+
 class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
     with Outlived {
   /// The drag in progress, and the writes that end it. Shared with the
@@ -592,6 +594,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
   @override
   void initState() {
     super.initState();
+    effectControlsShown = context;
     _passThroughEffects = CompositionReference.groupPassThroughEffects().toSet();
     _filter.addListener(_onFilter);
     // `Enter` renames the selected effect — registered on the
@@ -1038,6 +1041,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
 
   @override
   void dispose() {
+    if (identical(effectControlsShown, context)) effectControlsShown = null;
     _effects.clear();
     _share?.roster.removeListener(_onRoster);
     _filter.dispose();

@@ -27,7 +27,8 @@ import '../widgets/controls.dart';
 import 'drive_chain.dart';
 import 'reaction_dials.dart';
 import 'reaction_marks.dart' show carriesSound;
-import 'viewer_panel_frb.dart' show viewerPictureRect;
+import 'effect_controls_panel_frb.dart' show effectControlsShown;
+import 'viewer_panel_frb.dart' show viewerPictureKey;
 import 'viewer_strips.dart' show ViewerSpeedPicker;
 
 const Size _opens = Size(560, 580);
@@ -51,6 +52,17 @@ const levelledReactions = {
 
 VoidCallback? _closeOpen;
 
+List<Rect> _keptClear(BuildContext context) => [
+      for (final shown in [
+        viewerPictureKey?.currentContext,
+        effectControlsShown,
+      ])
+        if (shown?.findRenderObject() case final RenderBox box
+            when box.hasSize && View.maybeOf(shown!) == View.maybeOf(context))
+          MatrixUtils.transformRect(
+              box.getTransformTo(null), Offset.zero & box.size),
+    ];
+
 void showReactionWindow(BuildContext context,
     {required LayerReference layer,
     required UuidValue effect,
@@ -65,7 +77,7 @@ void showReactionWindow(BuildContext context,
     modeless: true,
     initialSize: _opens,
     minSize: _smallest,
-    beside: viewerPictureRect(context),
+    beside: _keptClear(context),
     builder: (close) {
       _closeOpen = own = () => close(null);
       return ReactionWindow(

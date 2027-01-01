@@ -106,19 +106,6 @@ part 'source_media.dart';
 /// closed. Set by the panel while it is mounted; see `_lendPicture`.
 GlobalKey? viewerPictureKey;
 
-Rect? viewerPictureRect(BuildContext context) {
-  final picture = viewerPictureKey?.currentContext;
-  final box = picture?.findRenderObject();
-  if (picture == null ||
-      box is! RenderBox ||
-      !box.hasSize ||
-      View.maybeOf(picture) != View.maybeOf(context)) {
-    return null;
-  }
-  return MatrixUtils.transformRect(
-      box.getTransformTo(null), Offset.zero & box.size);
-}
-
 /// The views holding a snapshot, by engine id, so a menu with no panel in
 /// hand knows whether Compare ▸ Snapshot can do anything.
 final Set<int> _snapshotViews = {};

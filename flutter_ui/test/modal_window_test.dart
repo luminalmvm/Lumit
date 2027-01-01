@@ -73,25 +73,28 @@ void main() {
   final body = find.byKey(const ValueKey('body'));
   final grip = find.byKey(const ValueKey('window-resize-grip'));
 
-  test('a window placed beside a picture covers as little of it as it can', () {
+  test('a window placed beside what is in use covers as little of it as it can', () {
     const room = Size(1480, 900);
-    Rect put(Rect picture, {Size room = room}) {
+    Rect put(List<Rect> used, {Size room = room}) {
       final (at, size) = placeBeside(
-          picture, room, const Size(560, 580), const Size(480, 470));
+          used, room, const Size(560, 580), const Size(480, 470));
       return Rect.fromCenter(
           center: room.center(at), width: size.width, height: size.height);
     }
 
     const middle = Rect.fromLTRB(500, 80, 880, 300);
-    final free = put(middle);
+    final free = put([middle]);
     expect(free.size, const Size(560, 580));
     expect(free.overlaps(middle), isFalse);
 
     const wide = Rect.fromLTRB(414, 86, 1066, 452);
-    final over = put(wide).intersect(wide);
+    final over = put([wide]).intersect(wide);
     expect(over.width * over.height, lessThan(wide.width * wide.height * 0.02));
 
-    final small = put(const Rect.fromLTRB(0, 0, 300, 200),
+    const rows = Rect.fromLTRB(0, 86, 410, 560);
+    expect(put([wide, rows]).overlaps(rows), isFalse);
+
+    final small = put([const Rect.fromLTRB(0, 0, 300, 200)],
         room: const Size(400, 300));
     expect(small.size, const Size(376, 276));
   });
