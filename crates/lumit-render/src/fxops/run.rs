@@ -348,11 +348,10 @@ pub(super) fn run_ops(
                 laid,
             );
             let slid = places_moved(resolved.def, resolved.params, moved);
-            let [gw, gh] = resolved.def.grows(
-                lumit_core::fx::params::Params::new(&slid),
-                spread_w,
-                spread_h,
-            );
+            let [gw, gh] =
+                resolved
+                    .def
+                    .grows(resolved.params.with_entries(&slid), spread_w, spread_h);
             moved = [moved[0] + across + gw / 2, moved[1] + down + gh / 2];
             tiled = [tiled[0] + gw / 2, tiled[1] + gh / 2];
             spread_w += across * 2 + gw;
@@ -459,7 +458,7 @@ pub(super) fn run_ops(
             entries
         });
         let op_params = moved_places.as_ref().map_or(resolved.params, |entries| {
-            lumit_core::fx::params::Params::new(entries)
+            resolved.params.with_entries(entries)
         });
         let schedule = moved_schedule.as_ref().or(schedule);
         // The picture this op is handed, kept for the recycling below: an op
@@ -543,7 +542,7 @@ pub(super) fn run_ops(
             // runs no pass.
             let blend = lumit_core::fx::cpu::blend_seam(schema, op_params);
             let params = match &blend {
-                Some((_, _, entries)) => lumit_core::fx::params::Params::new(entries),
+                Some((_, _, entries)) => op_params.with_entries(entries),
                 None => op_params,
             };
             let mut blend_input = blend.as_ref().map(|_| tex.clone());

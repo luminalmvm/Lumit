@@ -341,22 +341,45 @@ impl Value {
     }
 }
 
+#[derive(Debug, Hash, PartialEq, Eq)]
+pub struct FramePayload {
+    pub state: Vec<u8>,
+    pub motion: Option<std::sync::Arc<[u8]>>,
+}
+
 /// A borrowed run of resolved parameters: one effect's worth.
 #[derive(Debug, Clone, Copy)]
 pub struct Params<'a> {
     entries: &'a [(ParamId, Value)],
     ids: &'a [ParamId],
+    payload: Option<&'a FramePayload>,
 }
 
 impl PartialEq for Params<'_> {
     fn eq(&self, other: &Self) -> bool {
-        self.entries == other.entries
+        self.entries == other.entries && self.payload == other.payload
     }
 }
 
 impl<'a> Params<'a> {
     pub const fn new(entries: &'a [(ParamId, Value)]) -> Self {
-        Self { entries, ids: &[] }
+        Self {
+            entries,
+            ids: &[],
+            payload: None,
+        }
+    }
+
+    pub fn payload(self) -> Option<&'a FramePayload> {
+        self.payload
+    }
+
+    pub fn with_entries<'b>(&'b self, entries: &'b [(ParamId, Value)]) -> Params<'b> {
+        Params {
+            entries,
+            ids: &[],
+            payload: self.payload,
+        }
     }
 
     pub const EMPTY: Params<'static> = Params::new(&[]);
@@ -519,6 +542,7 @@ struct Op {
     instance: Uuid,
     lt: f64,
     span: Range<u32>,
+    payload: Option<std::sync::Arc<FramePayload>>,
     /// The rows this **instance** declared beyond its schema's — a Custom
     /// shader's own uniforms (docs/impl/custom-shader.md §1.5), empty for every
     /// other effect. Held so [`ResolvedStack::rescale_spatial`] can find a
@@ -589,8 +613,24 @@ impl ResolvedStack {
             instance,
             lt,
             span: start..start,
+            payload: None,
             derived: &[],
         });
+    }
+
+    pub(super) fn set_payload(&mut self, payload: std::sync::Arc<FramePayload>) {
+        use std::hash::{Hash, Hasher};
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        payload.hash(&mut hash);
+        let id = hash.finish();
+        self.push(ParamId::new("derived.payload.lo"), Value::Int(id as i32));
+        self.push(
+            ParamId::new("derived.payload.hi"),
+            Value::Int((id >> 32) as i32),
+        );
+        if let Some(op) = self.ops.last_mut() {
+            op.payload = Some(payload);
+        }
     }
 
     pub(super) fn reserve(&mut self, params: usize) {
@@ -670,7 +710,11 @@ impl ResolvedStack {
             def: op.def,
             instance: op.instance,
             lt: op.lt,
-            params: Params { entries, ids },
+            params: Params {
+                entries,
+                ids,
+                payload: op.payload.as_deref(),
+            },
         })
     }
 

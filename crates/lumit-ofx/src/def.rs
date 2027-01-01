@@ -143,6 +143,7 @@ thread_local! {
 
 mod files;
 mod fit;
+pub(crate) mod motion;
 pub mod settling;
 
 #[derive(Clone)]
@@ -227,6 +228,12 @@ impl OfxEffectDef {
         for (route, id) in self.routes.iter().zip(&self.quiet_ids) {
             if p.get(*id) == Some(Value::Bool(true)) {
                 snapshot.quiet.insert(route.name.clone());
+            }
+        }
+        if let Some(payload) = p.payload() {
+            snapshot.motion.clone_from(&payload.motion);
+            if let Some(memory) = ParamSnapshot::restore(&mut payload.state.as_slice()) {
+                recall(&self.routes, &mut snapshot, &memory);
             }
         }
         snapshot
@@ -353,7 +360,7 @@ impl OfxEffectDef {
         if memory.is_empty() && self.rows_of(&after.controls) == self.described {
             return None;
         }
-        let mut bytes = bincode::serialize(&memory).ok()?;
+        let mut bytes = memory.saved().ok()?;
         bytes.extend(bincode::serialize(&after.controls).ok()?);
         Some(bytes)
     }
@@ -473,10 +480,6 @@ fn read_component(slot: &PropValue, route: &ValueRoute) -> Option<Value> {
     }
 }
 
-/// The bag id the memory's hash rides under, so a look the user changed
-/// renames the frames it changes.
-const DERIVED_MEMORY: ParamId = ParamId::new("derived.memory");
-
 /// The bag id the layer's frame rides under: what the plugin is told the time
 /// is, in the frames OFX counts in rather than the seconds the resolve walk
 /// speaks. A plugin asks for the frames either side as `time ± 1`, and a
@@ -520,34 +523,9 @@ fn unpack(bytes: &[u8]) -> Option<Kept> {
             .with_limit(bytes.len() as u64)
     };
     let mut rest = bytes;
-    let memory = reader().deserialize_from(&mut rest).ok()?;
+    let memory = ParamSnapshot::restore(&mut rest)?;
     let controls = reader().deserialize_from(&mut rest).ok();
     Some(Kept { memory, controls })
-}
-
-/// What each instance's plugin keeps beyond its rows, decoded once per change
-/// from `EffectInstance::plugin_state` and laid over the snapshot on every
-/// render. Keyed by the effect instance, with the hash it was decoded from.
-static MEMORY: Mutex<BTreeMap<Uuid, (u64, Arc<ParamSnapshot>)>> = Mutex::new(BTreeMap::new());
-
-/// Keep `inst`'s memory where the render can find it, and answer its hash.
-/// Nought for an instance whose plugin keeps nothing.
-fn remember(inst: &EffectInstance) -> i32 {
-    let mut table = MEMORY.lock();
-    let Some(bytes) = inst.plugin_state_bytes() else {
-        table.remove(&inst.id);
-        return 0;
-    };
-    let hash = hash_of(&bytes);
-    let known = matches!(table.get(&inst.id), Some((seen, _)) if *seen == hash);
-    if !known {
-        if let Some(kept) = unpack(&bytes) {
-            table.insert(inst.id, (hash, Arc::new(kept.memory)));
-        }
-    }
-    // Truncated on purpose: the bag carries an int, and any change in the
-    // bytes is still a change in the number.
-    hash as i32
 }
 
 /// Each instance's rows as its plugin state says they are, worked out once

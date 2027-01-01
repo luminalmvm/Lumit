@@ -20,12 +20,6 @@
 //! reason each time. How the write reaches the document is in
 //! [`write_param`].
 //!
-//! A control reads the same at every time, so a plugin is told it has no
-//! keys. Keying from the plugin, and the derivative and integral of an
-//! animated control, are still `kOfxStatErrUnsupported`: they need the
-//! animation to be the plugin's to see, and answering them with a guess would
-//! be worse than answering them with the truth.
-//!
 //! **A parameter's type is fixed at definition and never afterwards.** The bag
 //! it hands back is seeded with the type, the standard defaults for that type,
 //! and nothing else; the plugin overwrites what it cares about through the
@@ -54,6 +48,7 @@ extern "C" {
         shape: unsafe extern "C" fn(OfxParamHandle, *mut c_int, *mut c_int),
         get: unsafe extern "C" fn(
             OfxParamHandle,
+            OfxTime,
             *mut c_void,
             *mut c_void,
             *mut c_void,
@@ -345,7 +340,11 @@ unsafe extern "C" fn param_get_property_set(
 /// Each of `slots[0..dimension]` must be null or point at writable storage of
 /// the type the parameter declares, which is the contract of every OFX
 /// `paramGetValue` call.
-unsafe fn write_value(param: OfxParamHandle, slots: [*mut c_void; 4]) -> Result<(), Status> {
+unsafe fn write_value(
+    param: OfxParamHandle,
+    time: f64,
+    slots: [*mut c_void; 4],
+) -> Result<(), Status> {
     let handle = Handle::from_ptr(param);
 
     let state = state();
@@ -369,6 +368,7 @@ unsafe fn write_value(param: OfxParamHandle, slots: [*mut c_void; 4]) -> Result<
         .get(&record.name)
         .ok_or(Status::ErrUnknown)?;
 
+    let sample = |index| instance.motion.as_ref()?.sample(&record.name, index, time);
     for (index, slot) in slots.into_iter().enumerate() {
         if slot.is_null() {
             continue;
@@ -380,7 +380,9 @@ unsafe fn write_value(param: OfxParamHandle, slots: [*mut c_void; 4]) -> Result<
                 };
                 // SAFETY: the caller's contract — an integer parameter's slots
                 // are `int*`.
-                unsafe { *slot.cast::<c_int>() = found };
+                unsafe {
+                    *slot.cast::<c_int>() = sample(index).map_or(found, |n| n.round() as i32)
+                };
             }
             PropValue::Double(values) => {
                 let Some(&found) = values.get(index) else {
@@ -388,7 +390,7 @@ unsafe fn write_value(param: OfxParamHandle, slots: [*mut c_void; 4]) -> Result<
                 };
                 // SAFETY: the caller's contract — a double parameter's slots
                 // are `double*`.
-                unsafe { *slot.cast::<f64>() = found };
+                unsafe { *slot.cast::<f64>() = sample(index).unwrap_or(found) };
             }
             PropValue::String(values) => {
                 let Some(found) = values.get(index) else {
@@ -413,24 +415,20 @@ unsafe fn write_value(param: OfxParamHandle, slots: [*mut c_void; 4]) -> Result<
 /// The Rust half of `paramGetValue` and `paramGetValueAtTime`: the C shim has
 /// pulled the out-pointers off the variadic list and hands them over fixed.
 ///
-/// The snapshot *is* the answer at a time: it was taken at the time this
-/// evaluation was scheduled, with every curve and expression already resolved
-/// (docs/12 §2.2), which is why the shim does not pass the time on. A plugin
-/// asking for another time gets the same value.
-///
 /// # Safety
 ///
 /// As [`write_value`]: each non-null slot points at storage of the parameter's
 /// declared type.
 unsafe extern "C" fn param_get(
     param: OfxParamHandle,
+    time: OfxTime,
     v0: *mut c_void,
     v1: *mut c_void,
     v2: *mut c_void,
     v3: *mut c_void,
 ) -> c_int {
     // SAFETY: the plugin's out-parameters, as OFX declares them.
-    guard(|| unsafe { write_value(param, [v0, v1, v2, v3]) })
+    guard(|| unsafe { write_value(param, time, [v0, v1, v2, v3]) })
 }
 
 /// A parameter handle that names a live parameter, or the error a plugin is

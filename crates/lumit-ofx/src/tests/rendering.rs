@@ -279,6 +279,45 @@ fn a_plugin_writes_its_own_control_while_it_is_being_built() {
         );
         assert_eq!((x, y), (3.0, 4.0));
 
+        let mut moving = ParamSnapshot::new();
+        moving.set("centre", PropValue::Double(vec![3.0, 4.0]));
+        moving.motion = Some(
+            serde_json::to_vec(&serde_json::json!({
+                "frame":30.0,"local":0.5,"fps":60.0,"rows":{"centre":[{
+                "index":0,"scale":1.0,"source":{"Curve":{"animation":{"Keyframed":[
+                    {"time":[0,1],"value":0.0,"interp_in":"Linear","interp_out":"Linear"},
+                    {"time":[1,1],"value":6.0,"interp_in":"Linear","interp_out":"Linear"}
+                ]}}}
+            }]}}))
+            .unwrap()
+            .into(),
+        );
+        instance.set_params(moving).unwrap();
+        for (frame, expected) in [(29.5, 2.95), (30.0, 3.0), (30.25, 3.025)] {
+            assert_eq!(
+                (params.param_get_value_at_time)(
+                    centre,
+                    frame,
+                    std::ptr::from_mut(&mut x).cast::<c_void>(),
+                    std::ptr::from_mut(&mut y).cast::<c_void>()
+                ),
+                Status::Ok.code()
+            );
+            assert!((x - expected).abs() < 1e-10);
+            assert_eq!(y, 4.0);
+        }
+        instance.set_params(ParamSnapshot::new()).unwrap();
+        assert_eq!(
+            (params.param_get_value_at_time)(
+                centre,
+                29.5,
+                std::ptr::from_mut(&mut x).cast::<c_void>(),
+                std::ptr::from_mut(&mut y).cast::<c_void>()
+            ),
+            Status::Ok.code()
+        );
+        assert_eq!((x, y), (3.0, 4.0));
+
         let label = handle_of(param_set, c"caption");
         let text = c"written";
         assert_eq!(

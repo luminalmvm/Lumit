@@ -722,26 +722,27 @@ pub(super) fn resolve_into_arena(
         &held
     };
     let _on = crate::expression::OnLayer::at(context.clone(), lt);
-    def.resolve_derived(
-        &ResolveCx {
-            inst: e,
-            lt,
-            diag_px,
-            px_scale,
-            markers,
-            context,
-        },
-        &mut |id, value| {
-            let value = match value {
-                Value::Float(v) if matches!(node, NodeRef::Effect(_)) => {
-                    Value::Float(finite(f64::from(v), MOST) as f32)
-                }
-                Value::Vec4(v) if matches!(node, NodeRef::Effect(_)) => {
-                    Value::Vec4(v.map(|v| finite(f64::from(v), MOST) as f32))
-                }
-                other => other,
-            };
-            bags.push(id, value);
-        },
-    );
+    let cx = ResolveCx {
+        inst: e,
+        lt,
+        diag_px,
+        px_scale,
+        markers,
+        context,
+    };
+    if let Some(payload) = def.frame_payload(&cx) {
+        bags.set_payload(payload);
+    }
+    def.resolve_derived(&cx, &mut |id, value| {
+        let value = match value {
+            Value::Float(v) if matches!(node, NodeRef::Effect(_)) => {
+                Value::Float(finite(f64::from(v), MOST) as f32)
+            }
+            Value::Vec4(v) if matches!(node, NodeRef::Effect(_)) => {
+                Value::Vec4(v.map(|v| finite(f64::from(v), MOST) as f32))
+            }
+            other => other,
+        };
+        bags.push(id, value);
+    });
 }

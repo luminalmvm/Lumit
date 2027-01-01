@@ -33,18 +33,6 @@ impl edge::Plugin for OfxEffectDef {
 }
 
 impl OfxEffectDef {
-    fn filter_snapshot(&self, inst: Uuid, p: Params<'_>) -> ParamSnapshot {
-        let mut snapshot = self.snapshot(p);
-        let memory = MEMORY
-            .lock()
-            .get(&inst)
-            .map(|(_, memory)| Arc::clone(memory));
-        if let Some(memory) = memory {
-            recall(&self.routes, &mut snapshot, &memory);
-        }
-        snapshot
-    }
-
     fn transition_snapshot(
         &self,
         effect: &EffectInstance,
@@ -67,7 +55,7 @@ impl OfxEffectDef {
         source: Frame16,
         frames: &[(i32, Frame16)],
     ) -> Rendering {
-        let snapshot = self.filter_snapshot(inst, p);
+        let snapshot = self.snapshot(p);
         self.host
             .render(inst, frame_in_bag(p, lt), &snapshot, source, frames)
     }
@@ -181,15 +169,15 @@ impl EffectDef for OfxEffectDef {
     /// Asked with the instance's own values, since a plugin's window can
     /// follow its settings and the declared defaults would answer for a
     /// different effect.
-    // ponytail: this question carries the frame and no rate, so a moving row
-    // is read at the frame number as if it were seconds. The render sets it
-    // right before it draws. Hand the rate down if a plugin's window ever
-    // follows a keyframed row.
     fn frames_needed(&self, inst: &EffectInstance, frame: f64) -> Option<Vec<i32>> {
+        self.frames_needed_at(inst, frame, 1.0)
+    }
+
+    fn frames_needed_at(&self, inst: &EffectInstance, frame: f64, fps: f64) -> Option<Vec<i32>> {
         if !self.schema.traits.temporal.iter().any(|&v| v != 0) {
             return None;
         }
-        let params = self.snapshot_of(inst, frame);
+        let params = self.snapshot_of(inst, if fps > 0.0 { frame / fps } else { frame });
         self.host.frames_needed(inst.id, frame, &params)
     }
 
@@ -234,17 +222,26 @@ impl EffectDef for OfxEffectDef {
         settling::settle(self, made_with, handed, before, after)
     }
 
-    /// The plugin's memory reaches the render from here: this is the one hook
-    /// that sees the document's instance every frame, so it files the memory
-    /// for `apply_cpu_temporal` and puts its hash in the bag for the frame key.
-    /// The layer's frame rides in beside it, because this is also the one hook
-    /// that can see the comp's rate.
+    fn frame_payload(
+        &self,
+        cx: &ResolveCx<'_>,
+    ) -> Option<Arc<lumit_core::fx::params::FramePayload>> {
+        let state = cx.inst.plugin_state_bytes().unwrap_or_default();
+        let motion = self.motion(cx);
+        if state.is_empty() && motion.is_none() {
+            return None;
+        }
+        Some(Arc::new(lumit_core::fx::params::FramePayload {
+            state,
+            motion,
+        }))
+    }
+
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         if self.switched_off() {
             push(DERIVED_OFF, Value::Bool(true));
         }
         files::into_bag(&self.routes, cx.inst, cx.lt, push);
-        push(DERIVED_MEMORY, Value::Int(remember(cx.inst)));
         let (identifier, version) = &self.plugin;
         let path = crate::gpu::path_of(identifier, *version);
         push(DERIVED_PATH, Value::Int(crate::gpu::GpuApi::key(path)));
@@ -299,11 +296,7 @@ impl working::DevicePass for OfxEffectDef {
                 instance,
                 local,
                 params,
-            } => (
-                instance,
-                frame_in_bag(params, local),
-                self.filter_snapshot(instance, params),
-            ),
+            } => (instance, frame_in_bag(params, local), self.snapshot(params)),
             working::Operation::Transition {
                 effect,
                 local,

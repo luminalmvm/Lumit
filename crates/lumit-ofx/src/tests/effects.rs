@@ -280,52 +280,33 @@ fn a_plugins_memory_reaches_its_render() {
     };
     let mut kept = ParamSnapshot::new();
     kept.set("vendorBlob", PropValue::string("kept").expect("a string"));
-    inst.set_plugin_state(&bincode::serialize(&kept).expect("bytes"));
-
-    let mut rgba = vec![0.5f32; 2 * 2 * 4];
+    inst.set_plugin_state(&kept.saved().expect("bytes"));
+    assert!(lumit_core::fx::catalogue::BUILTIN_DEFS.register(def.leak()));
     let resolve = |inst: &lumit_core::model::EffectInstance| {
-        let cx = lumit_core::fx::registry::ResolveCx {
+        lumit_core::fx::resolved::resolve_instance(
             inst,
-            lt: 0.0,
-            diag_px: 100.0,
-            px_scale: 1.0,
-            markers: &lumit_core::fx::markers::MarkerContext::NONE,
-            context: std::sync::Arc::new(lumit_core::expression::ExpressionContext::detached()),
-        };
-        let mut pushed = Vec::new();
-        def.resolve_derived(&cx, &mut |id, value| pushed.push((id, value)));
-        pushed
+            &Default::default(),
+            0.0,
+            100.0,
+            1.0,
+            &lumit_core::fx::markers::MarkerContext::NONE,
+            std::sync::Arc::new(lumit_core::expression::ExpressionContext::detached()),
+        )
     };
-
-    def.apply_cpu_at(inst.id, 0.0, &mut rgba, 2, 2, Params::EMPTY);
-    assert_eq!(recorded().get("vendorBlob"), None);
-
-    let pushed = resolve(&inst);
-    assert_eq!(
-        pushed.len(),
-        2,
-        "the memory's hash and the render path ride in the bag: {pushed:?}"
-    );
-    assert_ne!(pushed[0].1, Value::Int(0));
-    def.apply_cpu_at(inst.id, 0.0, &mut rgba, 2, 2, Params::EMPTY);
-    assert_eq!(
-        recorded().get("vendorBlob"),
-        Some(&PropValue::string("kept").expect("a string")),
-        "the render was handed the memory"
-    );
-
+    let draw = |stack: &lumit_core::fx::params::ResolvedStack| {
+        let op = stack.get(0).expect("a resolved effect");
+        op.def
+            .apply_cpu_at(op.instance, op.lt, &mut [0.5; 16], 2, 2, op.params);
+        recorded().get("vendorBlob").cloned()
+    };
+    let saved = resolve(&inst);
     inst.plugin_state = None;
-    assert_eq!(resolve(&inst)[0].1, Value::Int(0));
-    def.apply_cpu_at(inst.id, 0.0, &mut rgba, 2, 2, Params::EMPTY);
-    assert_eq!(recorded().get("vendorBlob"), None);
-
-    // A state out of a file that claims far more than it holds, here one
-    // name a million million bytes long, is read as no memory at all. It is
-    // not given the room first.
+    let cleared = resolve(&inst);
+    assert_eq!(draw(&cleared), None);
+    assert_eq!(draw(&saved), Some(PropValue::string("kept").unwrap()));
+    assert_eq!(draw(&cleared), None);
     inst.set_plugin_state(&[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0]);
-    resolve(&inst);
-    def.apply_cpu_at(inst.id, 0.0, &mut rgba, 2, 2, Params::EMPTY);
-    assert_eq!(recorded().get("vendorBlob"), None);
+    assert_eq!(draw(&resolve(&inst)), None);
 }
 
 /// **The plugin is told its frame, and handed the frames either side.** The
@@ -571,7 +552,7 @@ fn a_changed_value_is_told_to_the_plugin_before_the_next_render() {
     let descriptor = &described(&report, "com.lumitlab.testplug").descriptor;
     let mut values = ParamSnapshot::new();
     values.set("gain", PropValue::double(0.25));
-    probe_call(&probe, b"LumitTestPlugResetProbes ");
+    probe_call(&probe, b"LumitTestPlugResetProbes\0");
     let instance =
         Instance::create(plugin, descriptor, Context::Filter, &values).expect("an instance");
     let token = Epoch::new().token();
@@ -588,7 +569,7 @@ fn a_changed_value_is_told_to_the_plugin_before_the_next_render() {
     instance
         .set_params(values.clone())
         .expect("the values went in");
-    probe_call(&probe, b"LumitTestPlugResetProbes ");
+    probe_call(&probe, b"LumitTestPlugResetProbes\0");
     crate::render::render(plugin, &instance, &request, &token).expect("it rendered");
     let seen = action_log(&probe);
     assert!(
@@ -602,7 +583,7 @@ fn a_changed_value_is_told_to_the_plugin_before_the_next_render() {
     instance
         .set_params(values.clone())
         .expect("the values went in");
-    probe_call(&probe, b"LumitTestPlugResetProbes ");
+    probe_call(&probe, b"LumitTestPlugResetProbes\0");
     crate::render::render(plugin, &instance, &request, &token).expect("it rendered");
     let seen = action_log(&probe);
     let changed = seen
@@ -628,7 +609,7 @@ fn a_changed_value_is_told_to_the_plugin_before_the_next_render() {
     values.set("gain", PropValue::double(0.9));
     values.quiet.insert("gain".to_owned());
     instance.set_params(values).expect("the values went in");
-    probe_call(&probe, b"LumitTestPlugResetProbes ");
+    probe_call(&probe, b"LumitTestPlugResetProbes\0");
     crate::render::render(plugin, &instance, &request, &token).expect("it rendered");
     let seen = action_log(&probe);
     assert!(

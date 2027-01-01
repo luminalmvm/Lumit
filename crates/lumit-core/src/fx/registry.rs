@@ -440,6 +440,10 @@ pub trait EffectDef: Sync + Send + 'static {
     /// nothing else. The default pushes nothing, which is every effect but a few.
     fn resolve_derived(&self, _cx: &ResolveCx<'_>, _push: &mut dyn FnMut(ParamId, Value)) {}
 
+    fn frame_payload(&self, _cx: &ResolveCx<'_>) -> Option<Arc<super::params::FramePayload>> {
+        None
+    }
+
     /// Derived ids whose values are raster-pixel lengths and must move with
     /// the raster exactly as a `Px`-unit declared row does.
     ///

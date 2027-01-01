@@ -146,9 +146,29 @@ pub struct ParamSnapshot {
     /// every other host does with an animated control.
     #[serde(default)]
     pub quiet: BTreeSet<String>,
+    pub(crate) motion: Option<Arc<[u8]>>,
 }
 
 impl ParamSnapshot {
+    pub(crate) fn saved(&self) -> bincode::Result<Vec<u8>> {
+        bincode::serialize(&(&self.values, &self.quiet))
+    }
+
+    pub(crate) fn restore(bytes: &mut &[u8]) -> Option<Self> {
+        use bincode::Options;
+        let (values, quiet) = bincode::DefaultOptions::new()
+            .with_fixint_encoding()
+            .allow_trailing_bytes()
+            .with_limit(bytes.len() as u64)
+            .deserialize_from(bytes)
+            .ok()?;
+        Some(Self {
+            values,
+            quiet,
+            motion: None,
+        })
+    }
+
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -165,6 +185,7 @@ impl ParamSnapshot {
         Self {
             values,
             quiet: BTreeSet::new(),
+            motion: None,
         }
     }
 
@@ -228,6 +249,7 @@ pub struct InstanceState {
     /// time is one the host changed, and the plugin is told so; a value that
     /// matches leaves whatever the plugin itself wrote in [`Self::params`].
     pub sent: ParamSnapshot,
+    pub(crate) motion: Option<crate::def::motion::Motion>,
     /// Each choice's list as it was described, to tell which ones the plugin
     /// has relisted since.
     pub described_options: BTreeMap<String, PropValue>,
@@ -254,6 +276,13 @@ impl InstanceState {
     /// change: a plugin told its own preset's values were edited by hand
     /// drops the preset.
     fn absorb(&mut self, params: &ParamSnapshot) {
+        if self.sent.motion != params.motion {
+            self.motion = params
+                .motion
+                .as_deref()
+                .and_then(|bytes| serde_json::from_slice(bytes).ok());
+            self.sent.motion.clone_from(&params.motion);
+        }
         for (name, value) in params.iter() {
             if self.sent.get(name) != Some(value) {
                 let news = !self.params.get(name).is_some_and(|held| same(held, value));
@@ -655,6 +684,10 @@ fn build(
         .collect();
     state.effects.get_mut(handle)?.instance = Some(InstanceState {
         described_options,
+        motion: params
+            .motion
+            .as_deref()
+            .and_then(|bytes| serde_json::from_slice(bytes).ok()),
         sent: params.clone(),
         pending: Vec::new(),
         params,
