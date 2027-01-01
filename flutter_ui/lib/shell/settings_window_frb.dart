@@ -1336,7 +1336,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 // one they cannot read can still find their way back.
                 label: (tag) => tag == null
                     ? l10n.languageFollowSystem
-                    : languageNames[tag]!,
+                    : languageName(tag),
                 onChanged: (tag) => setState(() => ui.setLanguage(tag)),
               ),
             ),

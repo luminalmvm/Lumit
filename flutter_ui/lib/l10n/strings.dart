@@ -101,3 +101,6 @@ const Map<String, String> languageNames = {
   'zh': '简体中文',
   'zh-Hant': '繁體中文',
 };
+
+String languageName(String tag) =>
+    languageNames[localeTag(localeFromTag(tag))]!;
