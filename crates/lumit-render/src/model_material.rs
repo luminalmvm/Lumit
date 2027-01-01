@@ -124,6 +124,61 @@ fn rows_of(layer: Uuid, settings: &ModelSettings, scene: &ModelScene) -> Vec<Eff
     rows_from(layer, &settings.materials, &materials_of(scene), 0)
 }
 
+pub(crate) fn follow_file(
+    doc: &Document,
+    item: Uuid,
+    was: &ModelScene,
+    now: &ModelScene,
+) -> Vec<lumit_core::ops::Op> {
+    let (was, now) = (materials_of(was), materials_of(now));
+    let follow = |layer: &Layer| {
+        let LayerKind::Model { item: of, settings } = &layer.kind else {
+            return None;
+        };
+        if *of != item {
+            return None;
+        }
+        let mut next = settings.clone();
+        for (rows, kept) in next.materials.iter_mut().zip(&settings.materials) {
+            let (Some(rows), Some(kept)) = (rows, kept) else {
+                continue;
+            };
+            let its = |i: &usize| {
+                let of = kept_for(&settings.materials, &was, *i);
+                of.is_some_and(|of| std::ptr::eq(of, kept))
+            };
+            let i = (0..was.len()).find(its);
+            let Some((was, now)) = i.and_then(|i| Some((was.get(i)?, now.get(i)?))) else {
+                continue;
+            };
+            let (was, now) = (offered(layer.id, 0, was)?, offered(layer.id, 0, now)?);
+            for row in &mut rows.params {
+                if was.param(&row.id) == Some(&row.value) {
+                    row.value = now.param(&row.id)?.clone();
+                }
+            }
+        }
+        (next != *settings).then(|| LayerKind::Model {
+            item,
+            settings: next,
+        })
+    };
+    let comps = doc.items.iter().filter_map(|item| match item {
+        lumit_core::model::ProjectItem::Composition(comp) => Some(comp),
+        _ => None,
+    });
+    let layers = comps.flat_map(|comp| comp.layers.iter().map(move |layer| (comp.id, layer)));
+    layers
+        .filter_map(|(comp, layer)| {
+            Some(lumit_core::ops::Op::SetLayerKind {
+                comp,
+                layer: layer.id,
+                kind: Box::new(follow(layer)?),
+            })
+        })
+        .collect()
+}
+
 pub(crate) fn copied_addresses(
     doc: &Document,
     item: Uuid,

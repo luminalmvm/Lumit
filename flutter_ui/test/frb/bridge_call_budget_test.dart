@@ -2054,6 +2054,69 @@ void main() {
       expect(few, lessThan(260));
     });
 
+    testWidgets('a drag shared by many layers writes once and stays in step',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      Future<int> cost(int count) async {
+        final p = freshProject();
+        final comp = p.state.project!.newComposition(name: 'Scene');
+        p.uiState.setSelectedComp(comp);
+        final layers = [for (var i = 0; i < count; i++) comp.addSolidLayer()];
+        for (final layer in layers) {
+          layer.setTransform(
+              prop: BridgeTransformProp.opacity,
+              value: const BridgeScalar.static_(20));
+        }
+        final shown = layers.last;
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(hostPanel(
+          state: p.state,
+          uiState: p.uiState,
+          size: const Size(1280, 600),
+          child: const TimelinePanelFrb(),
+        ));
+        await tester.pump();
+        await tester.tap(
+            find.byKey(ValueKey<String>('tl-twirl-${shown.internallayerId}')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Transform'));
+        await tester.pumpAndSettle();
+        p.uiState.setSelection(layers.reversed.toList());
+        await tester.pumpAndSettle();
+
+        final gesture = await tester.startGesture(
+            tester.getCenter(find.byKey(const ValueKey('tl-tf-opacity'))));
+        await gesture.moveBy(const Offset(4, 0));
+        await tester.pump(const Duration(milliseconds: 60));
+        counter
+          ..reset()
+          ..counting = true;
+        for (var i = 0; i < 10; i++) {
+          await gesture.moveBy(const Offset(3, 0));
+          await tester.pump(const Duration(milliseconds: 60));
+        }
+        counter.counting = false;
+        final calls = counter.total;
+        final before = comp.documentRevision();
+        await gesture.up();
+        await tester.pumpAndSettle();
+        final now = [
+          for (final layer in layers)
+            (layer.getTransform().opacity as BridgeScalar_Static).field0
+        ];
+        expect(now.toSet(), hasLength(1));
+        expect(now.first, greaterThan(20));
+        expect(comp.documentRevision(), isNot(before));
+        return calls;
+      }
+
+      final one = await cost(1), many = await cost(50);
+      expect((many - one) / 49, lessThan(24), reason: counter.ranking());
+    });
+
     /// **An edit's follow-on is one wave** (WP-5, ui-performance §4.5).
     ///
     /// A committed op moves the document revision, and every mounted panel

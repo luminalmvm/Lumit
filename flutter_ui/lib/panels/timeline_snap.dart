@@ -25,12 +25,14 @@
 import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show HardwareKeyboard;
 
 import '../src/rust/api/beats.dart';
 import '../src/rust/api/composition.dart';
 import 'dart:math' as math;
 import '../state/caption_tracks.dart';
 import '../state/group_clock.dart';
+import '../state/os_keys.dart';
 import 'timeline_clip_window.dart';
 import 'graph_maths.dart' show rationalSeconds;
 import 'timeline_beat_grid.dart';
@@ -175,6 +177,10 @@ const double snapSlopPixels = 12;
 /// it. Held rather than toggled, because it is wanted for a moment inside a
 /// gesture rather than for a session.
 bool snapSuspended({required bool controlPressed}) => controlPressed;
+
+bool keysSnap(bool magnet) =>
+    (magnet || HardwareKeyboard.instance.isShiftPressed) &&
+    !snapSuspended(controlPressed: ctrlHeld());
 
 /// A scrub catches a frame only after crossing it. Continuing past the
 /// catch distance, or reversing direction, gives control back to the pointer.

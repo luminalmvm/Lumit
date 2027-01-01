@@ -240,3 +240,25 @@ fn an_edit_lands_over_a_file_relinked_since_it_began_and_not_over_another_edit()
         Animation::Static(-3.0)
     );
 }
+
+#[test]
+fn a_tick_reads_back_its_own_edits_before_it_is_shown() {
+    let (store, comp, layer) = doc_with_layer();
+    let before = volume_of(&store.snapshot(), comp, layer);
+    store.stage_arm();
+    store
+        .commit(volume(comp, layer, -6.0))
+        .expect("a staged edit is taken");
+    assert_eq!(
+        volume_of(&store.stage_view(), comp, layer),
+        Animation::Static(-6.0)
+    );
+    assert_eq!(volume_of(&store.snapshot(), comp, layer), before);
+    store.stage_disarm();
+    assert_eq!(
+        volume_of(&store.stage_view(), comp, layer),
+        Animation::Static(-6.0)
+    );
+    store.stage_end();
+    assert_eq!(volume_of(&store.stage_view(), comp, layer), before);
+}
