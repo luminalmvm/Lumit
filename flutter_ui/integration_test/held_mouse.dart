@@ -101,13 +101,14 @@ Future<void> main() async {
       moves++;
       last = event.localPosition;
     },
-    child: const SizedBox.expand(),
+    child: const ColoredBox(color: Color(0xff808080), child: SizedBox.expand()),
   ));
   await WidgetsBinding.instance.waitUntilFirstFrameRasterized;
   final mouse = await _Mouse.plugIn();
   await _sway('floating enable');
   await _wait(1000);
   await _sway('output HEADLESS-1 power off');
+  await _wait(500);
   await _sway('resize set 900 600');
   await _wait(1000);
   await mouse.move(500, 500);
