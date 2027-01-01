@@ -14,7 +14,8 @@
 ///
 /// The cost of that shortcut is that changing the language does not, by itself,
 /// repaint anything. `LanguageChange` in shell/app_shell.dart does that: it
-/// draws every part of the window again when the settings name another language.
+/// draws every part of the window again when the settings name another
+/// language, a painter that sees nothing else new included.
 library;
 
 import 'dart:ui' show Locale, PlatformDispatcher;

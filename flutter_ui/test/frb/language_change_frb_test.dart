@@ -1,6 +1,3 @@
-// Picking a language changes every word in the window at once, in the parts that
-// only draw again when they are given something new as well.
-
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/l10n/strings.dart';

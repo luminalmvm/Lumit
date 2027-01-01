@@ -196,11 +196,6 @@ class LumitAppNew extends StatelessWidget {
   }
 }
 
-/// Draws the whole window again when the language changes.
-///
-/// The text comes from a global (l10n/strings.dart), which no widget listens
-/// to, so a panel or painter that compares what it was given sees nothing new
-/// and would keep the old words until something else disturbed it.
 class LanguageChange extends StatefulWidget {
   final Listenable settings;
   final Locale Function() locale;
