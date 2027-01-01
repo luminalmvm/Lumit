@@ -1934,6 +1934,7 @@ mod tests {
             markers: Vec::new(),
             paint: Default::default(),
             puppet: None,
+            tracking: Default::default(),
             extra: serde_json::Map::new(),
         };
         let layer_id = layer.id;
@@ -2360,6 +2361,7 @@ mod tests {
                 markers: Vec::new(),
                 paint: Default::default(),
                 puppet: None,
+                tracking: Default::default(),
                 extra: serde_json::Map::new(),
             };
         let source = layer("source", source_effects, source_graph);

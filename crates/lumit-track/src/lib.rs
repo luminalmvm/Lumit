@@ -69,6 +69,7 @@ pub mod geom;
 mod klt;
 pub mod moving;
 pub mod pairs;
+pub mod patch;
 pub mod planar;
 mod pyramid;
 pub mod segment;

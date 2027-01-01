@@ -75,6 +75,7 @@ fn footage_comp() -> (std::sync::Arc<Document>, Composition, Uuid) {
             masks: Vec::new(),
             paint: Vec::new(),
             puppet: None,
+            tracking: Default::default(),
             effects: Vec::new(),
             styles: Vec::new(),
             switches: Switches::default(),

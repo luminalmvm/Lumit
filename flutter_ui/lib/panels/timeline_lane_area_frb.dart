@@ -31,6 +31,7 @@ import 'sequence_view_frb.dart';
 import '../state/caption_tracks.dart';
 import 'timeline_captions_row_frb.dart';
 import 'timeline_razor.dart';
+import 'timeline_tracking_rows_frb.dart' show TrackPointLane;
 import 'layer_fold_frb.dart';
 import 'spectral_lane_frb.dart';
 import 'timeline_snap.dart';
@@ -1473,6 +1474,9 @@ class LayerArea extends StatelessWidget {
         locked: entry.info.switches.locked,
         onChanged: onChanged,
       );
+    }
+    if (row is FoldTrackPointRow) {
+      return TrackPointLane(layer: entry.layer, point: row.point, axis: axis);
     }
     // A shut heading draws the keys of what it holds,
     // as a shut layer's bar does.

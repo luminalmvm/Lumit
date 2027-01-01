@@ -376,6 +376,9 @@ pub fn drivers_left_out(layer: &Layer, place: &Place, report: &mut Report) {
             named_left_out(crate::lottie::effects::label(driver), place, report);
         }
     }
+    if layer.parent.is_some() && layer.tracking.follows.is_some() {
+        named_left_out("Track point".to_owned(), place, report);
+    }
 }
 
 fn named_left_out(label: String, place: &Place, report: &mut Report) {

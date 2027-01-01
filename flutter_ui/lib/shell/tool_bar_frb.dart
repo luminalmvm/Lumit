@@ -50,6 +50,7 @@ import '../widgets/controls.dart';
 import 'menu_bar_frb.dart'
     show MenuEntry, showMenuEntries, workspaceEntryRows, workspaceRows;
 import 'settings_window_frb.dart' show SettingsPage, showSettingsWindowFrb;
+import 'track_motion_option.dart';
 import 'package:lumit_flutter/state/group_clock.dart';
 
 /// How tall the strip is, and how wide and tall one tool button is.
@@ -95,6 +96,7 @@ const List<ToolGroup> toolBarOrder = [
   ToolGroup.paint,
   ToolGroup.roto,
   ToolGroup.puppet,
+  ToolGroup.track,
   ToolGroup.camera,
 ];
 
@@ -609,6 +611,8 @@ enum ToolOptions {
   /// a pin lays no colour down, it takes hold of pixels that are already there.
   puppet,
 
+  track,
+
   /// The roto scribble: **Size**, and nothing else. No fill and no
   /// hardness — a roto stroke lays no colour down and has no edge to soften; it
   /// says "this is the subject" over the pixels it covers, and how wide it
@@ -628,6 +632,7 @@ ToolOptions toolOptionsFor(ToolMode tool, {bool inDepth = false}) =>
       ToolGroup.paint => ToolOptions.paint,
       ToolGroup.shape || ToolGroup.pen => ToolOptions.shape,
       ToolGroup.puppet => ToolOptions.puppet,
+      ToolGroup.track => ToolOptions.track,
       ToolGroup.roto => ToolOptions.roto,
       ToolGroup.select || ToolGroup.rotate when inDepth => ToolOptions.axes,
       ToolGroup.camera => ToolOptions.camera,
@@ -716,6 +721,7 @@ class _ToolOptions extends StatelessWidget {
         ],
       );
     }
+    if (shows == ToolOptions.track) return const TrackMotionOption();
     if (shows == ToolOptions.camera) {
       return Row(
         children: [
@@ -2223,6 +2229,7 @@ MouseCursor viewerCursorFor(ToolMode tool) => switch (tool) {
               tool.group == ToolGroup.paint ||
               tool.group == ToolGroup.roto ||
               tool.group == ToolGroup.puppet ||
+              tool.group == ToolGroup.track ||
               tool.group == ToolGroup.camera
           ? SystemMouseCursors.precise
           : SystemMouseCursors.basic,

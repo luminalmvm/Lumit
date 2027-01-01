@@ -16,19 +16,21 @@ enum BridgeOrient {
   ;
 }
 
-/// What Orient adds at one frame: degrees on a flat layer, or nine numbers row
-/// by row, the turn outside a 3D layer's Orientation.
+/// What Orient, and points followed without Position, add at one frame: degrees
+/// on a flat layer, or nine numbers row by row, the turn outside a 3D layer's.
 class BridgeOrientTurn {
   final double degrees;
   final Float64List? rows;
+  final double size;
 
   const BridgeOrientTurn({
     required this.degrees,
     this.rows,
+    required this.size,
   });
 
   @override
-  int get hashCode => degrees.hashCode ^ rows.hashCode;
+  int get hashCode => degrees.hashCode ^ rows.hashCode ^ size.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -36,5 +38,6 @@ class BridgeOrientTurn {
       other is BridgeOrientTurn &&
           runtimeType == other.runtimeType &&
           degrees == other.degrees &&
-          rows == other.rows;
+          rows == other.rows &&
+          size == other.size;
 }

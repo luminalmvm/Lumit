@@ -239,6 +239,7 @@ pub(crate) fn layer(name: &str, kind: LayerKind, span: Rational) -> Layer {
         masks: Vec::new(),
         paint: Vec::new(),
         puppet: None,
+        tracking: Default::default(),
         effects: Vec::new(),
         styles: Vec::new(),
         graph: Default::default(),

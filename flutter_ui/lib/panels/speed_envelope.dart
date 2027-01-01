@@ -22,7 +22,6 @@ import '../state/os_keys.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart' show kPrimaryButton, kSecondaryMouseButton;
 import 'package:flutter/services.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -31,6 +30,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import '../l10n/strings.dart';
 import '../widgets/controls.dart';
 import '../widgets/marquee.dart' show MarqueeDrag, MarqueeOverlay;
+import '../widgets/hit_where.dart';
 import 'graph_key_fields.dart';
 import '../src/rust/api/cut/selection.dart';
 import 'clip_curve_clock.dart';
@@ -355,7 +355,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
               // had travelled far enough for them to claim it and had to be
               // started again. A `Listener` is not in the arena at all, so
               // the first drag is the one that works.
-              child: _HitWhere(
+              child: HitWhere(
                 test: (local) =>
                     !widget.onClip ||
                     _drag != null ||
@@ -1212,28 +1212,4 @@ class _SpeedEnvelopePainter extends CustomPainter {
       old.hover != hover ||
       old.caught != caught ||
       old.bare != bare;
-}
-
-class _HitWhere extends SingleChildRenderObjectWidget {
-  final bool Function(Offset local) test;
-
-  const _HitWhere({required this.test, super.child});
-
-  @override
-  RenderObject createRenderObject(BuildContext context) =>
-      _RenderHitWhere(test);
-
-  @override
-  void updateRenderObject(BuildContext context, _RenderHitWhere renderObject) =>
-      renderObject.test = test;
-}
-
-class _RenderHitWhere extends RenderProxyBox {
-  bool Function(Offset local) test;
-
-  _RenderHitWhere(this.test);
-
-  @override
-  bool hitTest(BoxHitTestResult result, {required Offset position}) =>
-      test(position) && super.hitTest(result, position: position);
 }

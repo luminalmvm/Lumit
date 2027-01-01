@@ -25,6 +25,7 @@ use super::*;
 use lumit_core::mask::Mask;
 
 mod held;
+mod patch;
 
 /// A deterministic integer hash in 0..1. Splitmix-style finaliser over the two
 /// lattice coordinates: no state, no seed, identical everywhere.

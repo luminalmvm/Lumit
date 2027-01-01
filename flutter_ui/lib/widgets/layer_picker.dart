@@ -18,6 +18,13 @@ int? layerNumber(List<BridgeLayerEntry> layers, UuidValue? layer) {
   return at < 0 ? null : at + 1;
 }
 
+typedef LayerChoice = ({
+  String label,
+  bool picked,
+  bool apart,
+  VoidCallback onPicked,
+});
+
 /// A dropdown that picks one of a composition's layers, or none.
 ///
 /// The closed face and every row of the list lead with the layer's number, so
@@ -60,6 +67,8 @@ class LayerPicker extends StatelessWidget {
     return null;
   }
   final bool dim;
+  final String? shown;
+  final List<LayerChoice> Function()? more;
 
   const LayerPicker({
     super.key,
@@ -73,6 +82,8 @@ class LayerPicker extends StatelessWidget {
     this.dense = false,
     this.clips,
     this.dim = false,
+    this.shown,
+    this.more,
   });
 
   String _name(BridgeLayerEntry entry) => name?.call(entry) ?? entry.info.name;
@@ -80,12 +91,12 @@ class LayerPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final number = layerNumber(layers, value);
-    final label = value == null
+    final number = shown == null ? layerNumber(layers, value) : null;
+    final label = shown ?? (value == null
         ? empty
         : number == null
             ? _clipLabel() ?? missing
-            : _name(layers[number - 1]);
+            : _name(layers[number - 1]));
     if (clips case final include?) {
       return BareLazyDropdown<UuidValue?>(
         value: value,
@@ -141,6 +152,7 @@ class LayerPicker extends StatelessWidget {
       for (var i = 0; i < layers.length; i++)
         if (offered(layers[i])) i,
     ];
+    final more = this.more?.call() ?? const <LayerChoice>[];
     final digits = rows.isEmpty ? 0 : '${rows.last + 1}'.length;
     final current = GlobalKey();
     // Boxed in a record, so picking the empty choice isn't read as the list
@@ -157,7 +169,7 @@ class LayerPicker extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 MenuRow(
-                  selected: value == null,
+                  selected: value == null && shown == null,
                   onPressed: () => close((null,)),
                   child: Text(empty),
                 ),
@@ -179,6 +191,17 @@ class LayerPicker extends StatelessWidget {
                       ],
                     ),
                   ),
+                for (final choice in more) ...[
+                  if (choice.apart) const MenuDivider(),
+                  MenuRow(
+                    selected: choice.picked,
+                    onPressed: () {
+                      close(null);
+                      choice.onPicked();
+                    },
+                    child: Text(choice.label),
+                  ),
+                ],
               ],
             ),
           );

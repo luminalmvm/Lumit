@@ -29,6 +29,7 @@ import 'layer/property_edit.dart';
 import 'layer/puppet.dart';
 import 'layer/reactions.dart';
 import 'layer/reactions/retimed.dart';
+import 'layer/tracking.dart';
 import 'lens.dart';
 import 'mixer.dart';
 import 'model.dart';
@@ -972,6 +973,8 @@ class BridgeLayerInfo {
   /// strokes are: the Timeline draws a group row and a row per pin, and the
   /// Viewer needs to know a layer is puppeted without asking per frame.
   final BridgePuppet? puppet;
+  final List<BridgeTrackedPoint> trackedPoints;
+  final BridgeFollow? follows;
 
   /// A shape layer's contents, bottom first and flat
   /// (`crate::api::shape`); empty on every other kind. Carried for the
@@ -1100,6 +1103,8 @@ class BridgeLayerInfo {
     required this.masks,
     required this.paint,
     this.puppet,
+    this.trackedPoints = const [],
+    this.follows,
     required this.shapeContents,
     required this.markers,
     this.interpolation,
@@ -1161,6 +1166,8 @@ class BridgeLayerInfo {
       masks.hashCode ^
       paint.hashCode ^
       puppet.hashCode ^
+      trackedPoints.hashCode ^
+      follows.hashCode ^
       shapeContents.hashCode ^
       markers.hashCode ^
       interpolation.hashCode ^
@@ -1224,6 +1231,8 @@ class BridgeLayerInfo {
           masks == other.masks &&
           paint == other.paint &&
           puppet == other.puppet &&
+          trackedPoints == other.trackedPoints &&
+          follows == other.follows &&
           shapeContents == other.shapeContents &&
           markers == other.markers &&
           interpolation == other.interpolation &&
@@ -3209,6 +3218,20 @@ class LayerReference {
       .instance.api
       .crateApiLayerLayerReferenceAddNodeGraphEffect(that: this, graph: graph);
 
+  LayerReference addNullOnPoints(
+          {required int frame,
+          required List<UuidValue> points,
+          required bool position,
+          required bool rotation,
+          required bool scale}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceAddNullOnPoints(
+          that: this,
+          frame: frame,
+          points: points,
+          position: position,
+          rotation: rotation,
+          scale: scale);
+
   /// An outside node: a new Correction right after the Correction `after`,
   /// its Matte wired from `after`'s key and inverted, so it grades what
   /// `after` leaves alone. Answers its id. Only a layer carries wires, so a
@@ -3301,6 +3324,22 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceAddSystems(
           that: this, head: head, text: text, atFrame: atFrame);
 
+  UuidValue addTrackPoint(
+          {required int frame,
+          required String name,
+          required int colour,
+          required (double, double) at,
+          required double half,
+          required double reach}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceAddTrackPoint(
+          that: this,
+          frame: frame,
+          name: name,
+          colour: colour,
+          at: at,
+          half: half,
+          reach: reach);
+
   void adoptTransformCrop(
           {UuidValue? clip, required BridgeEffectInstance crop}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceAdoptTransformCrop(
@@ -3362,6 +3401,22 @@ class LayerReference {
   void armPuppetPreview({required double density, required double expansion}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceArmPuppetPreview(
           that: this, density: density, expansion: expansion);
+
+  void attachToPoints(
+          {required UuidValue tracked,
+          required List<UuidValue> points,
+          required bool position,
+          required bool rotation,
+          required bool scale,
+          required int frame}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceAttachToPoints(
+          that: this,
+          tracked: tracked,
+          points: points,
+          position: position,
+          rotation: rotation,
+          scale: scale,
+          frame: frame);
 
   BridgeAudioChannelLayout audioChannelLayout() =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceAudioChannelLayout(
@@ -3512,6 +3567,9 @@ class LayerReference {
         that: this,
       );
 
+  F64Array6? carriedByPoints({required int frame}) => BridgeLib.instance.api
+      .crateApiLayerLayerReferenceCarriedByPoints(that: this, frame: frame);
+
   void changeCues({required List<BridgeCueChange> changes}) =>
       BridgeLib.instance.api
           .crateApiLayerLayerReferenceChangeCues(that: this, changes: changes);
@@ -3544,6 +3602,10 @@ class LayerReference {
           {required UuidValue id, required BridgeRational time}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceClearShapePathKeys(
           that: this, id: id, time: time);
+
+  void clearTracksAfter({required int frame, required List<UuidValue> ids}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceClearTracksAfter(
+          that: this, frame: frame, ids: ids);
 
   /// One Sequence clip's audio, summarised in `buckets` across the clip's own
   /// placed span — the waveform a clip draws inside itself.
@@ -3855,6 +3917,10 @@ class LayerReference {
   /// Remove a stroke by id.
   void deleteStroke({required UuidValue id}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceDeleteStroke(that: this, id: id);
+
+  void deleteTrackPoints({required int frame, required List<UuidValue> ids}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceDeleteTrackPoints(
+          that: this, frame: frame, ids: ids);
 
   Future<LayerReference> detachAudio() =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceDetachAudio(
@@ -4694,6 +4760,11 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceMoveSystem(
           that: this, effect: effect, to: to);
 
+  void moveTrackPoints(
+          {required int frame, required List<BridgePointMove> moves}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceMoveTrackPoints(
+          that: this, frame: frame, moves: moves);
+
   /// The frame to open this layer's nested composition on, entering it from
   /// `outer_frame` on this comp's ruler.
   ///
@@ -4755,7 +4826,7 @@ class LayerReference {
           owner: owner,
           chrome: chrome);
 
-  /// The turn at comp frame `frame`, `None` with Orient off.
+  /// The turn at comp frame `frame`, `None` where nothing adds one.
   BridgeOrientTurn? orientTurnAt({required int frame}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceOrientTurnAt(that: this, frame: frame);
 
@@ -4955,6 +5026,10 @@ class LayerReference {
   void removeSystem({required UuidValue effect}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceRemoveSystem(that: this, effect: effect);
 
+  void removeTrackKeys({required int frame, required List<UuidValue> ids}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceRemoveTrackKeys(
+          that: this, frame: frame, ids: ids);
+
   void rename({required String name}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceRename(that: this, name: name);
 
@@ -4964,6 +5039,10 @@ class LayerReference {
           required String name}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceRenameGradeVersion(
           that: this, clip: clip, version: version, name: name);
+
+  void renameTrackPoint({required UuidValue id, required String name}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceRenameTrackPoint(
+          that: this, id: id, name: name);
 
   /// **Detach audio**: put this layer's sound on a row of its own.
   ///
@@ -5768,6 +5847,17 @@ class LayerReference {
           positionX: positionX,
           positionY: positionY);
 
+  void setTrackBox(
+          {required UuidValue id,
+          required double half,
+          required double reach}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceSetTrackBox(
+          that: this, id: id, half: half, reach: reach);
+
+  void setTrackReach({required List<UuidValue> ids, required double reach}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceSetTrackReach(
+          that: this, ids: ids, reach: reach);
+
   /// Replace one transform property's whole animation, as one
   /// [`lumit_core::ops::Op::SetTransformProperty`].
   ///
@@ -5909,6 +5999,11 @@ class LayerReference {
         that: this,
       );
 
+  void stopTracking() =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceStopTracking(
+        that: this,
+      );
+
   void stretch({required double speedPercent}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceStretch(
           that: this, speedPercent: speedPercent);
@@ -6006,6 +6101,33 @@ class LayerReference {
           slot: slot,
           frame: frame,
           run: run);
+
+  List<BridgeTrackLane> trackLanes() =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceTrackLanes(
+        that: this,
+      );
+
+  List<BridgeTrackMark> trackMarks(
+          {required int frame, required List<UuidValue> trails}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceTrackMarks(
+          that: this, frame: frame, trails: trails);
+
+  BridgeTrackPicture? trackPicture({required int frame}) =>
+      BridgeLib.instance.api
+          .crateApiLayerLayerReferenceTrackPicture(that: this, frame: frame);
+
+  Future<BridgeTrackStart> trackPoints(
+          {required int frame,
+          required List<UuidValue> ids,
+          required BridgeTrackWay way,
+          BridgeAttach? attach}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceTrackPoints(
+          that: this, frame: frame, ids: ids, way: way, attach: attach);
+
+  BridgePointRun trackRun() =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceTrackRun(
+        that: this,
+      );
 
   /// Trim one edge of a clip inward (docs/04 §8.2, non-ripple).
   ///

@@ -1,22 +1,24 @@
 ---
 title: Tracking
-description: Recover the camera from a shot, or follow one flat surface through it.
+description: Follow a spot in a shot, recover its camera, or follow one flat surface through it.
 sidebar:
   order: 14.5
 ---
 
 import Shot from "../../../components/Shot.astro";
 
-Lumit tracks in two ways. [Camera track](/effects/utility/camera-track/) works out **where
+Lumit tracks in three ways. A [point](#points) follows **one spot** in the picture, and other
+layers follow the point. [Camera track](/effects/utility/camera-track/) works out **where
 the camera was**, and returns a Camera layer that moves the way the real one did.
 [Planar track](/effects/utility/planar-track/) calculates **the movement of a surface, or of
 one or two points**, and hands you a [Corner pin](/effects/distortion/corner-pin/) keyed to
 it or keyframes on another layer's transform.
 
-Both are effects, applied to the layer or the clip holding the shot, and both keep working
-while you carry on editing.
+A point is placed with a tool and belongs to its layer. The other two are effects, applied to
+the layer or the clip holding the shot. All three keep working while you carry on editing.
 
-One analysis runs at a time. **Analyse** pressed while another is running is refused.
+One analysis runs at a time. **Analyse** or **Track** pressed while another is running is
+refused.
 
 [Track points](/effects/points/track-points/) follows features or blobs in the same way
 and hands them out as points.
@@ -26,6 +28,83 @@ frame of its layer, and counts as the one analysis running. Its status reads *No
 yet*, *Waiting to start*, *Baking frame 12 of 300*, *Bake stopped*, *Bake
 failed*, *Not enough video memory*, *Baked 300 frames*, or *200 of 300 frames baked* for a bake
 that reached its size limit first.
+
+## Points
+
+Points go on footage and Precomp layers. On a layer with several clips a point belongs to the
+footage it was placed on. It carries on across a cut in that footage, and shows only while the
+footage does.
+
+1. Arm **Track point** in the [toolbar](/panels/toolbar/), or press `Alt+T`.
+2. Press on the picture. A magnifier shows the pixels under the pointer. Drag to the spot and
+   let go, and the point lands exactly there.
+3. Press **Track** under the point. It is followed both ways from the current frame.
+4. Press **Attach** and pick the layer that should follow it.
+
+The word beside the magnifier says how well the spot will be followed: *Holds*, *May slip* or
+*Too plain*. Corners and small marks with contrast hold best.
+
+### The two boxes
+
+The inner box is what is followed. The outer box is how far it may move between one frame and
+the next. Drag the corners of either to resize it.
+
+**Motion** in the toolbar sets the outer box: **Slow**, **Normal** or **Fast**. With points
+picked it changes theirs, and reads **Custom** for a box resized by hand.
+
+### The buttons
+
+| Button | What it does |
+| --- | --- |
+| **Track backwards** | Follows the picked points to the start of the layer. |
+| **Back one frame** | Follows them to the frame before. |
+| **Track** | Follows them both ways, or only the part that changed. |
+| **Forward one frame** | Follows them to the next frame. |
+| **Track forwards** | Follows them to the end of the layer. |
+| **Attach** | Lists the layers that can follow the picked points. |
+
+With no point picked, the buttons are for every point not tracked yet. While points are
+followed the bar counts the frames, and **Stop** or `Esc` keeps what has been found.
+
+- **Click** a point to pick it. **Shift-click** adds one, or takes a picked one out.
+- **Drag** a point, or anywhere in its inner box, to move it. The arrow keys move it one pixel,
+  ten with `Shift`.
+- **Double-click** a point to rename it, or press `Enter` with one picked.
+- `Delete` deletes the picked points.
+- While the tool is armed, `Enter` places a point in the middle of the picture.
+- **Right-click** a point for the track commands, **Remove this key** and **Clear from here**.
+
+### Putting a point right
+
+Where a point slips, go to that frame and drag it back. That frame becomes a **key**, and the
+frames either side of it up to the next key turn grey until **Track** is pressed. The rest of
+the track is kept.
+
+A point that is covered is carried along with the picture round it and picked up again when it
+shows. Those frames are its **gaps**.
+
+### Attaching a layer
+
+**Attach** ticks the layers that follow the picked points. Pick a ticked one to let it go. **New
+null** makes a [Null layer](/use/layers/) that follows them.
+
+A layer that follows a point keeps its place on the current frame and moves with the point from
+there. **Position**, **Rotation** and **Scale** at the foot of the list are what it takes from
+the points. Rotation and Scale start ticked with two or more points, and unticked with one. With
+Position unticked the layer stays where it is, and turns and sizes around its own anchor point.
+
+The points are on the layer's **Parent** menu too. **Track point on** a layer arms the tool
+there, and the button then reads **Track and attach**. The parent pick whip can be dragged onto a
+point's row, or onto the point in the Viewer.
+
+### Points in the Timeline
+
+A layer with points has a **Tracking** heading, with a row for each. A row gives the point's
+position on the current frame and how well it matched, as a percentage. A track with gaps gives
+their number instead, and a press goes to the next one.
+
+Its lane shows every followed frame, taller where it matched better. Keys are marked on it.
+Right-click the heading for **Track all** and **Delete all points**.
 
 ## Camera track
 

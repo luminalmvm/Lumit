@@ -176,6 +176,10 @@
      "body": "<circle cx=\"8\" cy=\"4.5\" r=\"2.5\" fill=\"currentColor\"/><path d=\"M8 7v7\"/>"
     },
     {
+     "name": "Track point",
+     "body": "<path d=\"M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3\"/><circle cx=\"8\" cy=\"8\" r=\"1.9\" fill=\"currentColor\" stroke=\"none\"/>"
+    },
+    {
      "name": "Puppet starch",
      "body": "<rect x=\"2.5\" y=\"2.5\" width=\"11\" height=\"11\" stroke-dasharray=\"2 1.5\"/><path d=\"M4.5 11.5L11.5 4.5M4.5 8L8 4.5M8 11.5L11.5 8\"/>",
      "comment": "A region marked out, hatched the way a drawing hatches a part that is held: the area told not to deform. Deliberately square and hatched, not a circle with a bar or a cross through it - both of those are the mark for forbidden, on every surface anyone has ever used."
@@ -447,6 +451,14 @@
     {
      "name": "Pause",
      "body": "<path d=\"M5 3v10M11 3L11 8 11 13\"/>"
+    },
+    {
+     "name": "Track backwards",
+     "body": "<path d=\"M14 3.5L8.5 8l5.5 4.5zM7.5 3.5L2 8l5.5 4.5z\"/>"
+    },
+    {
+     "name": "Track forwards",
+     "body": "<path d=\"M2 3.5L7.5 8 2 12.5zM8.5 3.5L14 8l-5.5 4.5z\"/>"
     },
     {
      "name": "Next frame",

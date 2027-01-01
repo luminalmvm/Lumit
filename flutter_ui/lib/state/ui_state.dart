@@ -54,6 +54,7 @@ import 'camera_rows.dart';
 import 'media_library.dart' show MediaLibrary;
 import 'drag_payloads.dart' show EffectDragData;
 import 'playhead_drag.dart' show PlayheadScrub, playheadHeld;
+import 'point_tracking.dart';
 import 'ripple_playhead.dart';
 import 'audio_plugin_editors.dart';
 import 'package:lumit_flutter/shell/live_endpoint_frb.dart';
@@ -240,6 +241,7 @@ typedef OnlineKept = ({
 
 class LumitUiState extends ChangeNotifier {
   late final exportSession = ExportSession(this, _app);
+  late final pointTracking = PointTracking(this, _app);
   final exportSource = ValueNotifier<ExportSource?>(null);
   final Workspace workspace;
   final microphone = MicrophoneRecording();
@@ -3615,10 +3617,9 @@ class LumitUiState extends ChangeNotifier {
   ///
   /// Called only when the window in hand cannot answer — the caller checks
   /// first — so this is a handful of calls per pick, not one per mouse move.
-  void requestDropperSample(double u, double v,
+  void requestDropperSample(DropperArm arm, double u, double v,
       {required CompositionReference comp, required int view}) {
-    final arm = dropper.value;
-    if (arm == null || comp != selectedComp) return;
+    if (comp != selectedComp) return;
     dropperRevision = model.heldRevision;
     try {
       comp.samplePixels(
@@ -4393,6 +4394,7 @@ class LumitUiState extends ChangeNotifier {
     // started one, and an uncancelled timer outlives the thing that set it.
     previewProgress.dispose();
     _stabiliseProgress?.dispose();
+    pointTracking.dispose();
     model.dispose();
     cacheChanged.dispose();
     solveLanded.dispose();

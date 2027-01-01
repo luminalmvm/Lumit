@@ -108,6 +108,7 @@ pub fn definition(
         placed |= crate::fx::effects::particulate::stays::expressed(comp, one);
         h.update(&[u8::from(one.switches.three_d)]);
         crate::group::retime::feed_beyond(comp, layer.id, one.id, &mut h);
+        crate::tracking::feed(comp, one, &mut h);
         crate::feed_json::feed_json(&mut h, &one.transform);
         crate::feed_json::feed_json(&mut h, &one.start_offset);
         for id in crate::model::layer_parent_chain(comp, one.id) {

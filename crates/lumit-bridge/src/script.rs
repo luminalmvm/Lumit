@@ -891,7 +891,7 @@ impl Host for AppHost<'_> {
         at: CompTime,
     ) -> Vec<lumit_core::ops::Op> {
         let doc = self.store().snapshot();
-        lumit_render::build::parent_ops(&doc, comp, layer, parent, at.0.to_f64())
+        lumit_render::build::attach::parent_ops(&doc, comp, layer, parent, at.0.to_f64())
     }
 }
 

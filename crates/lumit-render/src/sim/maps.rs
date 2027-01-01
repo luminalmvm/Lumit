@@ -496,6 +496,7 @@ mod tests {
             masks: Vec::new(),
             paint: Vec::new(),
             puppet: None,
+            tracking: Default::default(),
             effects: Vec::new(),
             styles: Vec::new(),
             switches: Switches::default(),

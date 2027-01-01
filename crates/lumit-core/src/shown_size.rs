@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 use crate::anim::{Animation, Property};
 use crate::fx::builtins::stamps_unplaced;
-use crate::model::{Document, Layer, LayerKind, ProjectItem};
+use crate::model::{Document, Layer, LayerKind, ProjectItem, TransformGroup};
 use crate::sequence::{Clip, ClipSource};
 
 /// The smallest fraction a layer is decoded at, however small it is shown.
@@ -72,8 +72,8 @@ impl<'a> ShownSize<'a> {
     }
 
     fn parents_scale(&self, layer: &Layer) -> f64 {
-        let (mut next, mut scale) = (layer.parent, 1.0);
-        if next.is_none() {
+        let (mut child, mut scale) = (layer, 1.0);
+        if child.parent.is_none() {
             return scale;
         }
         let layers = self.layers.get_or_init(|| {
@@ -86,11 +86,11 @@ impl<'a> ShownSize<'a> {
                 .collect()
         });
         for _ in 0..layers.len() {
-            let Some(parent) = next.and_then(|id| layers.get(&id)) else {
+            let Some(parent) = child.parent.and_then(|id| layers.get(&id)) else {
                 break;
             };
-            scale *= own_scale(parent);
-            next = parent.parent;
+            scale *= own_scale(parent) * crate::tracking::largest(parent, child);
+            child = parent;
         }
         scale
     }
@@ -121,7 +121,10 @@ impl<'a> ShownSize<'a> {
 }
 
 fn own_scale(layer: &Layer) -> f64 {
-    let t = &layer.transform;
+    most_of(&layer.transform)
+}
+
+pub(crate) fn most_of(t: &TransformGroup) -> f64 {
     most(&t.scale_x)
         .zip(most(&t.scale_y))
         .map_or(1.0, |(x, y)| x.max(y) / 100.0)

@@ -31,6 +31,7 @@ pub mod reactions;
 pub(crate) mod read;
 mod stack_graph;
 pub mod timing;
+pub mod tracking;
 use crate::editorial_placement::sources::{Source, Sources};
 use editorial_clips::bridge_clip;
 
@@ -1273,6 +1274,9 @@ pub struct BridgeLayerInfo {
     /// strokes are: the Timeline draws a group row and a row per pin, and the
     /// Viewer needs to know a layer is puppeted without asking per frame.
     pub puppet: Option<BridgePuppet>,
+    #[frb(default = "const []")]
+    pub tracked_points: Vec<tracking::BridgeTrackedPoint>,
+    pub follows: Option<tracking::BridgeFollow>,
     /// A shape layer's contents, bottom first and flat
     /// (`crate::api::shape`); empty on every other kind. Carried for the
     /// same reason again, and for one more: the art *is* the layer's size,
@@ -4025,7 +4029,7 @@ impl LayerReference {
             .map_err(|_| BridgeError::InvalidTime)?
             .0
             .to_f64();
-        let ops = lumit_render::build::parent_ops(&doc, comp, layer, parent, t);
+        let ops = lumit_render::build::attach::parent_ops(&doc, comp, layer, parent, t);
         self.commit(lumit_core::ops::Op::Batch { ops })
     }
 

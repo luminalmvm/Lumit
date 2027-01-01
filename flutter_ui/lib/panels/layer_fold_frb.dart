@@ -58,6 +58,7 @@ import 'text_animator_rows_frb.dart';
 import 'timeline_metrics_frb.dart' show keyShapeOfSide;
 import 'transform_rows_frb.dart';
 import 'keyframe_controls_frb.dart' show asKeyed, keysOfScalar, withKeys;
+import 'package:lumit_flutter/src/rust/api/layer/tracking.dart';
 
 final class FoldAnimationRow extends LayerFoldRow {
   final LayerFoldRow parent;
@@ -1201,6 +1202,11 @@ bool hasFlow(BridgeLayerInfo info) => switch (info.kind) {
 bool picksFrames(BridgeLayerInfo info) =>
     info.kind != BridgeLayerKind.precomp && hasFlow(info);
 
+final class FoldTrackPointRow extends LayerFoldRow {
+  final BridgeTrackedPoint point;
+  const FoldTrackPointRow(this.point, {required int depth}) : super(depth);
+}
+
 final class FoldWaveformRow extends LayerFoldRow {
   const FoldWaveformRow({required int depth}) : super(depth);
 }
@@ -1626,6 +1632,7 @@ bool _foldRowChanged(LayerFoldRow row, double compWidth, double compHeight) =>
       FoldMaskRow() ||
       FoldStrokeRow() ||
       FoldPuppetPinRow() ||
+      FoldTrackPointRow() ||
       FoldShapeRow() ||
       FoldShapeModifierRow() ||
       FoldShapeGroupRow() ||
@@ -3108,6 +3115,7 @@ String _foldPath(String layerId, LayerFoldRow row) => switch (row) {
       FoldClipSourceRow(:final clip, :final field) =>
         '${clipFoldPrefix(clip.id)}/source/${field.name}',
       FoldWaveformRow() => waveformPath(layerId),
+      FoldTrackPointRow(:final point) => trackPointPath(layerId, point.id),
       FoldTextRow() => '${textSourcePath(layerId)}/words',
       FoldExpressionRow(:final parent) =>
         '${foldRowPath(layerId, parent)}/expression',
@@ -3155,6 +3163,20 @@ String? layerIdOfPath(String path) {
 }
 
 String retimePath(String layerId) => '$layerId/retime';
+
+String trackingPath(String layerId) => '$layerId/tracking';
+
+String trackPointPath(String layerId, UuidValue point) =>
+    '${trackingPath(layerId)}/$point';
+
+List<UuidValue> trackPointsIn(Iterable<String> paths, String layerId) {
+  final under = '${trackingPath(layerId)}/';
+  return [
+    for (final path in paths)
+      if (path.startsWith(under))
+        UuidValue.fromString(path.substring(under.length)),
+  ];
+}
 
 String flowPath(String layerId) => '$layerId/flow';
 
@@ -4242,6 +4264,21 @@ List<LayerFoldRow> layerFoldRows({
   }
 
   rows.addAll(pictureToolRows(id, open, info.masks, info.paint, info.puppet));
+  if (info.trackedPoints.isNotEmpty) {
+    final path = trackingPath(id);
+    rows.add(FoldGroupRow(
+      path: path,
+      label: l10n.trackingSection,
+      open: open.contains(path),
+      depth: 1,
+    ));
+    if (open.contains(path)) {
+      rows.addAll([
+        for (final point in info.trackedPoints)
+          FoldTrackPointRow(point, depth: 2),
+      ]);
+    }
+  }
 
   // A Model layer's materials, a group of rows for each in its file, before
   // the effects that run on the picture they make. A Text or Shape layer's

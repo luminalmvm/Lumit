@@ -48,8 +48,8 @@ class _Held {
   const _Held(this.key, this.rows);
 }
 
-/// What each layer's Orient adds, asked again only when the frame, the document
-/// or a solve has moved. A layer with Orient off costs nothing.
+/// What each layer's Orient and its points add, asked again only when the frame, the document
+/// or a solve has moved. A layer with neither costs nothing.
 class OrientTurns {
   final Map<Object, (Object, BridgeOrientTurn?)> _byLayer = {};
 
@@ -59,7 +59,10 @@ class OrientTurns {
     required int? revision,
     required int generation,
   }) {
-    if (entry.info.transform.orient == BridgeOrient.off) return null;
+    if (entry.info.transform.orient == BridgeOrient.off &&
+        (entry.info.follows?.position ?? true)) {
+      return null;
+    }
     final id = entry.layer.internallayerId;
     final key = (frame, revision, generation);
     final held = _byLayer[id];

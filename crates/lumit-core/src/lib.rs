@@ -81,6 +81,7 @@ pub mod text;
 pub mod text_file;
 pub mod time;
 pub mod track;
+pub mod tracking;
 pub mod transcript;
 pub mod view_camera;
 pub mod wire_tie;

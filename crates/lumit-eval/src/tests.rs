@@ -95,6 +95,7 @@ fn text_layer(text: &str, in_s: f64, out_s: f64, offset_s: f64) -> Layer {
         masks: Vec::new(),
         paint: Vec::new(),
         puppet: None,
+        tracking: Default::default(),
         effects: Vec::new(),
         styles: Vec::new(),
         switches: Switches::default(),

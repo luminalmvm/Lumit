@@ -89,6 +89,8 @@ import 'package:lumit_flutter/src/rust/api/assets.dart' show BridgeTextAnimator;
 import 'timeline_retime_row_frb.dart';
 import 'timeline_disclosure.dart' show timelineLayerTwirl;
 import 'timeline_text_row_frb.dart';
+import 'timeline_tracking_rows_frb.dart';
+import 'track_point_menu.dart' show trackingEntries;
 import 'timeline_layer_menu_frb.dart' show audioRows, showMenuEntriesAt;
 import 'viewer_shapes.dart' show shapePath;
 
@@ -590,6 +592,10 @@ class FoldRow extends StatelessWidget {
       return (context, at) => _animatorMenu(context, at, index);
     }
     if (path == audioPath(id)) return _audioMenu;
+    if (path == trackingPath(id)) {
+      return (context, at) => showMenuEntriesAt(
+          context, at, trackingEntries(_aboutThisLayer(context), layer));
+    }
     return null;
   }
 
@@ -1544,6 +1550,13 @@ class FoldRow extends StatelessWidget {
           playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: onChanged,
+          onLabelTap: () => onSelectProperty(path),
+        ),
+      FoldTrackPointRow(:final point) => TrackPointRow(
+          key: ValueKey<String>('tl-track-point-${point.id}'),
+          layer: layer,
+          point: point,
+          valueColumn: valueColumn,
           onLabelTap: () => onSelectProperty(path),
         ),
       FoldMaskRow(:final mask) => MaskRow(

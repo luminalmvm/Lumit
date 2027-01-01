@@ -10,7 +10,7 @@ pub(crate) fn in_place(store: &DocumentStore, doc: &Arc<Document>, op: Op) -> Op
     stay_put(doc, op, &|doc, comp, layer| {
         let at = doc.comp(comp).map(|c| store.playhead_time(c));
         let at = at.map_or(0.0, |t| t.0.to_f64());
-        lumit_render::build::parent_ops(doc, comp, layer, None, at)
+        lumit_render::build::attach::parent_ops(doc, comp, layer, None, at)
     })
 }
 
