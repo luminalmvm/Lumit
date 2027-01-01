@@ -32,6 +32,8 @@ import 'package:lumit_flutter/state/bridge_trace.dart';
 import 'package:lumit_flutter/state/faults.dart';
 import 'package:lumit_flutter/state/files.dart'
     if (dart.library.js_interop) 'package:lumit_flutter/state/files_web.dart';
+import 'package:lumit_flutter/state/platform.dart'
+    if (dart.library.js_interop) 'package:lumit_flutter/state/platform_web.dart';
 import 'package:lumit_flutter/state/preset_export.dart'
     show readExportSettings;
 import 'package:lumit_flutter/state/ui_state.dart';
@@ -213,7 +215,13 @@ Future<void> _start(List<String> args) async {
     return project?.path();
   });
   unawaited(applyBackground(ui.workspace));
-  WidgetsBinding.instance.addPostFrameCallback((_) => BootSplash.handOver());
+  WidgetsBinding.instance.addPostFrameCallback((_) async {
+    if (!kIsWeb && Platform.isWindows && BootSplash.isUp) {
+      await WidgetsBinding.instance.waitUntilFirstFrameRasterized
+          .timeout(const Duration(seconds: 10), onTimeout: () {});
+    }
+    await BootSplash.handOver();
+  });
   if (await scan) unawaited(ui.extensions.finishPlugins());
   // Somebody who double-clicked a `.lum` has already answered the welcome
   // screen's question, so it is not put to them.
