@@ -246,7 +246,7 @@ mod tests {
         assert!(error.starts_with("Could not replace shot_b.mp4"), "{error}");
         let still = sequence_frame_path(&dir.path().join("shot.png"), 1);
         assert_eq!(landed.files, [still, path]);
-        assert_eq!(landed.failed, [blocked.clone()]);
+        assert_eq!(landed.failed, std::slice::from_ref(&blocked));
         assert!(dir.path().join("shot_b_1.mp4").is_file());
         assert!(blocked.is_dir(), "the folder in the way is left alone");
     }
