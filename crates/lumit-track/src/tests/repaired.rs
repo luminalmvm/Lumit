@@ -32,3 +32,36 @@ fn taking_out_the_loose_points_lowers_the_error() {
         before.mean_reprojection_px
     );
 }
+
+#[test]
+fn a_solve_with_another_lens_lies_over_the_first() {
+    let cams = orbit_cameras(25, 2.0, 6.0, 300.0);
+    let mut set = solve_shot(&cams, &orbit_cloud(150), usize::MAX, [0.0; 3], 0.2);
+    let whole = run_solve(&mut set).2.expect("the shot solves");
+    let mut other = whole.clone();
+    let (s, c) = 0.3f64.sin_cos();
+    let turn = [[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]];
+    let put = |p: [f64; 3]| {
+        let q = geom::mat_vec(&turn, p).map(|v| v * 1.7);
+        [q[0] + 4.0, q[1] - 2.0, q[2] + 9.0]
+    };
+    for point in &mut other.points {
+        point.position = put(point.position);
+    }
+    for pose in &mut other.poses {
+        pose.position = put(pose.position);
+        pose.rotation = geom::mul3(&pose.rotation, &geom::transpose3(&turn));
+    }
+    for point in other.points.iter_mut().step_by(9) {
+        point.position[1] += 3.0;
+    }
+    assert!(crate::align::align(&mut other, &whole));
+    let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-3);
+    for (a, b) in other.poses.iter().zip(&whole.poses) {
+        assert!(near(a.position, b.position), "{:?}", a.position);
+    }
+    let all = other.points.iter().zip(&whole.points).enumerate();
+    for (_, (a, b)) in all.filter(|(i, _)| i % 9 != 0) {
+        assert!(near(a.position, b.position), "{:?}", a.position);
+    }
+}
