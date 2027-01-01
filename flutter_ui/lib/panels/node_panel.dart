@@ -1375,6 +1375,15 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
           ),
         ),
     ];
+    final shown = {
+      for (final MapEntry(:key, :value) in values.entries)
+        key: _staged(id, key) ?? value,
+    };
+    final off = {
+      ...disabledParams(picked.info.name, shown),
+      ...picked.info.disabledRows,
+    };
+    final why = disabledReasons(picked.info.name, shown);
     List<Widget> rowsFor(List<BridgeParamInfo> run) {
       final out = <Widget>[];
       for (var i = 0; i < run.length; i++) {
@@ -1409,6 +1418,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
             onLive: _live,
             onWritePair: _writeAll,
             twoColumn: true,
+            enabled: !off.contains(param.id) || !off.contains(next.id),
             linked: stem != null && picked.info.linkedPairs.contains(stem),
             onToggleLink: stem == null || picked.driver
                 ? null
@@ -1435,6 +1445,8 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
           onWritePair: _writeAll,
           pairSource: picked.info,
           twoColumn: true,
+          enabled: !off.contains(param.id),
+          disabledReason: why[param.id],
           siblings: values,
           driven: _driven[param.id],
           onAction: (e, p) => _press(picked, e, p),

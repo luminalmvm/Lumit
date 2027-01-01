@@ -1822,7 +1822,12 @@ class LumitState extends ChangeNotifier {
       }
     }
 
-    walk(project?.getItems() ?? const []);
+    try {
+      walk(project?.getItems() ?? const []);
+    } catch (_) {
+      _hasFootage = false;
+      return const [];
+    }
     return _compsCache = out;
   }
 }

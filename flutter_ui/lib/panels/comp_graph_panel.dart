@@ -73,6 +73,7 @@ import 'effect_param_row_frb.dart'
         instanceParameters,
         defaultEffectValue,
         disabledParams,
+        disabledReasons,
         EffectParamRowFrb,
         isDefaultEffectValue,
         paramGroupVisible,
@@ -858,6 +859,9 @@ class _CompGraphPanelState extends State<CompGraphPanel>
       valueColumn: const ValueColumn(graphControlColumn, graphRowInset),
       siblings: values,
       enabled: !held.disabled.contains(param),
+      disabledReason: held.disabled.contains(param)
+          ? disabledReasons(info.name, values)[param]
+          : null,
       // No riders beside it: the box lists each on a row of its own after its
       // host ([compBoxRows]), and drawing it here as well showed it twice.
       // A Custom shader's two buttons press the way they do in Effect controls.

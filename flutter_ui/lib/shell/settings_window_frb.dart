@@ -4224,6 +4224,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             setFullResDragPreviews(fullRes: on);
             ui.workspace.settingsChanged();
           }),
+          _flag(t, 'settings-full-when-paused', l10n.menuFullWhenPaused,
+              value: ui.workspace.performance.fullWhenPaused,
+              set: ui.setFullWhenPaused),
           // How far a slow drag may give up resolution, and the outline-only
           // drag: After Effects CS6's Fast Previews, for a machine that cannot
           // keep up even at the drag budget.

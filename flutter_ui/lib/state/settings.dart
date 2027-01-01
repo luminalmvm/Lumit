@@ -110,6 +110,8 @@ class PerformanceSettings {
   /// On by default, as there.
   bool capsLockSuspends;
 
+  bool fullWhenPaused;
+
   /// **Decode footage at shown size**: a plain 2D footage layer shown
   /// smaller than its own size is decoded for the preview no larger than it is
   /// shown. Export always decodes at full size. On by default.
@@ -151,6 +153,7 @@ class PerformanceSettings {
     this.dragResolutionLimit = 0,
     this.wireframeDrags = false,
     this.capsLockSuspends = true,
+    this.fullWhenPaused = false,
     this.decodeAtShownSize = true,
     this.videoDecoder = BridgeVideoDecoder.automatic,
     this.largestPicture,
@@ -169,6 +172,7 @@ class PerformanceSettings {
         'drag_resolution_limit': dragResolutionLimit,
         'wireframe_drags': wireframeDrags,
         'caps_lock_suspends_viewer': capsLockSuspends,
+        'full_when_paused': fullWhenPaused,
         'decode_at_shown_size': decodeAtShownSize,
         'video_decoder': videoDecoder.name,
         if (largestPicture != null) 'largest_picture': largestPicture,
@@ -206,6 +210,7 @@ class PerformanceSettings {
         // A new key: builds that had this off by default wrote false under
         // the old one, which is not a choice anybody made.
         capsLockSuspends: j['caps_lock_suspends_viewer'] != false,
+        fullWhenPaused: j['full_when_paused'] == true,
         decodeAtShownSize: j['decode_at_shown_size'] != false,
         videoDecoder: BridgeVideoDecoder.values.firstWhere(
           (mode) => mode.name == j['video_decoder'],

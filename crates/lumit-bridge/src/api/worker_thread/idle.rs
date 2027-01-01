@@ -31,8 +31,16 @@ pub(super) fn measure_pending(state: &mut WorkerState) {
 }
 
 #[frb(ignore)]
+impl WorkerState {
+    pub(super) fn plays_from(&self) -> Option<(CompositionReference, u64, f32)> {
+        let shown = || self.last_shown.clone().map(|(_, c, f, s)| (c, f, s));
+        self.fill_at.clone().or_else(shown)
+    }
+}
+
+#[frb(ignore)]
 pub(super) fn decode_next(state: &mut WorkerState) {
-    let Some((_, comp, frame, scale)) = state.last_shown.clone() else {
+    let Some((comp, frame, scale)) = state.plays_from() else {
         return;
     };
     let next = Some((comp.id, frame + 1, scale.to_bits()));
@@ -290,8 +298,7 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
         state.fill_exhausted = true;
         return;
     }
-    let shown = || state.last_shown.clone().map(|(_, c, f, s)| (c, f, s));
-    let Some((comp_ref, anchor, scale)) = state.fill_at.clone().or_else(shown) else {
+    let Some((comp_ref, anchor, scale)) = state.plays_from() else {
         state.fill_exhausted = true;
         return;
     };
@@ -371,7 +378,11 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
     // and a hash comparison — and the reason a config edited on disk
     // retires the frames it made.
     state.renderer.sync_colour(&document);
-    for frame in crate::playback::fill_order(anchor, first, last) {
+    let own = (state.fill_at.is_some() && (first..=last).contains(&anchor)).then_some(anchor);
+    for frame in own
+        .into_iter()
+        .chain(crate::playback::fill_order(anchor, first, last))
+    {
         if room == 0 {
             break;
         }

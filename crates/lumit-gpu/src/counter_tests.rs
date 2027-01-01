@@ -15,6 +15,33 @@ fn a_read_the_device_is_lost_under_fails() {
 }
 
 #[test]
+fn a_read_another_thread_answers_late_still_arrives() {
+    let Some(ctx) = crate::test_support::lease() else {
+        no_adapter();
+        return;
+    };
+    let engine = ColourEngine::new(&ctx);
+    let read = engine
+        .upload_display8(&ctx, &[10, 20, 30, 255], 1, 1, false)
+        .map(|tex| engine.start_readback8(&ctx, &tex));
+    let bytes = read.map(|mut read| {
+        let (pass_on, late) = std::sync::mpsc::channel();
+        let done = std::mem::replace(&mut read.done, late);
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                let answer = done.recv();
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                if let Ok(answer) = answer {
+                    let _ = pass_on.send(answer);
+                }
+            });
+            read.wait(&ctx)
+        })
+    });
+    assert!(matches!(bytes, Some(Ok(bytes)) if bytes == [10, 20, 30, 255]));
+}
+
+#[test]
 fn a_card_at_rest_keeps_no_upload_buffers() {
     let Some(ctx) = crate::test_support::lease() else {
         no_adapter();

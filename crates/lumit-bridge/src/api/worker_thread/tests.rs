@@ -4,6 +4,7 @@ use std::sync::mpsc::channel;
 use uuid::Uuid;
 
 mod fill_tests;
+mod paused_tests;
 #[cfg(any(
     feature = "desktop-vulkan",
     feature = "shared-texture-linux",
@@ -34,6 +35,7 @@ fn a_dequeued_seek_survives_its_own_send() {
             active: true,
             prefix: None,
             scale: 1.0,
+            play_scale: 1.0,
             mode: BridgePlaybackMode::EveryFrame,
         })
     };
@@ -172,6 +174,7 @@ fn two_views_of_one_comp_never_trade_frames() {
             prefix: None,
             mode: BridgePlaybackMode::EveryFrame,
             scale: 1.0,
+            play_scale: 1.0,
         },
         &mut state,
         &mut stream,
@@ -474,6 +477,7 @@ pub(super) fn worker_state(
         layer_sample: None,
         pending_measure: None,
         sharpen: None,
+        sharpen_beside: Vec::new(),
         stand_ins: Vec::new(),
         presented: None,
         epochs: std::sync::Arc::default(),

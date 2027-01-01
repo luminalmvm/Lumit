@@ -167,11 +167,13 @@ impl CompositionReference {
         prefix: Option<crate::api::state::prefix::BridgePrefixPoint>,
         view: u32,
         active: bool,
+        play_scale: Option<f32>,
     ) -> Result<(), BridgeError> {
         self.dispatch(RenderComp(RenderCompRequest {
             comp: self.clone(),
             frame,
             scale,
+            play_scale: play_scale.unwrap_or(scale),
             mode,
             prefix,
             view,
