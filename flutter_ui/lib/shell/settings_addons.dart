@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/transcript.dart';
@@ -13,6 +12,7 @@ import '../l10n/strings.dart';
 import '../state/addons.dart';
 import '../state/external_links.dart';
 import '../theme/theme.dart';
+import '../widgets/box_scroll.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
 import '../widgets/tab_wheel.dart';
@@ -44,8 +44,6 @@ const double _sizeWidth = 50;
 const double _licenceWidth = 310;
 const double _columnGap = 12;
 const double _narrow = 560;
-
-const Duration _oneTurn = Duration(milliseconds: 250);
 
 const _order = [
   'matte',
@@ -206,8 +204,6 @@ class _AddonCatalogueState extends State<AddonCatalogue> {
   double? _sent;
   int _goes = 0;
   late String? _wanted = widget.wanted;
-  Duration _turned = Duration.zero;
-  (bool, bool) _atEnd = (false, false);
 
   int? _free;
   List<Addon>? _weighed;
@@ -331,37 +327,6 @@ class _AddonCatalogueState extends State<AddonCatalogue> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (row.mounted) _uncover(row, title, again: false);
     });
-  }
-
-  bool _drag(ScrollNotification said) {
-    final page = Scrollable.maybeOf(context)?.position;
-    bool leaves(double by) => by < 0 ? _atEnd.$1 : by > 0 && _atEnd.$2;
-    switch (said) {
-      case ScrollStartNotification(dragDetails: _?, :final metrics):
-        _atEnd = (metrics.extentBefore <= 0, metrics.extentAfter <= 0);
-      case OverscrollNotification(dragDetails: _?, :final overscroll)
-          when leaves(overscroll):
-        page?.pointerScroll(overscroll);
-      case ScrollEndNotification(dragDetails: final end?)
-          when page is ScrollPositionWithSingleContext:
-        final speed = -(end.primaryVelocity ?? 0);
-        if (leaves(speed)) page.goBallistic(speed);
-      default:
-    }
-    return true;
-  }
-
-  void _wheel(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent || !_scroll.hasClients) return;
-    final position = _scroll.position;
-    final moves = event.scrollDelta.dy < 0
-        ? position.extentBefore > 0
-        : position.extentAfter > 0;
-    final same = event.timeStamp - _turned < _oneTurn;
-    if (moves || same) _turned = event.timeStamp;
-    if (!moves && same) {
-      GestureBinding.instance.pointerSignalResolver.register(event, (_) {});
-    }
   }
 
   @override
@@ -537,49 +502,35 @@ class _AddonCatalogueState extends State<AddonCatalogue> {
               crossAxisAlignment: CrossAxisAlignment.stretch, children: rows),
         );
 
-    return NotificationListener<ScrollMetricsNotification>(
-      onNotification: (_) => true,
-      child: NotificationListener<ScrollNotification>(
-        onNotification: _drag,
-        child: EdgeFade(
-          axis: Axis.vertical,
-          before: false,
-          child: Listener(
-            onPointerSignal: _wheel,
-            child: ScrollConfiguration(
-              behavior: const HouseScrollBehavior(),
-              child: CustomScrollView(
-                key: const ValueKey('settings-addons-list'),
-                controller: _scroll,
-                physics: const ClampingScrollPhysics(),
-                slivers: [
-                  for (final (i, group) in _groups.indexed) ...[
-                    SliverMainAxisGroup(
-                      key: (_sections[group.task] ??=
-                              (GlobalKey(), GlobalKey()))
-                          .$1,
-                      slivers: [
-                        PinnedHeaderSliver(child: _heading(t, group.title)),
-                        _BelowHeading(
-                          child: inset([
-                            for (final addon
-                                in group.addons.take(group.addons.length - 1))
-                              row(group, addon),
-                          ]),
-                        ),
-                      ],
-                    ),
-                    SliverToBoxAdapter(
-                      key: _sections[group.task]!.$2,
-                      child: inset([row(group, group.addons.last)],
-                          below: i == _groups.length - 1 ? 14 : 8),
-                    ),
-                  ],
-                ],
-              ),
+    return BoxScroll(
+      controller: _scroll,
+      fadesTop: false,
+      child: CustomScrollView(
+        key: const ValueKey('settings-addons-list'),
+        controller: _scroll,
+        physics: const ClampingScrollPhysics(),
+        slivers: [
+          for (final (i, group) in _groups.indexed) ...[
+            SliverMainAxisGroup(
+              key: (_sections[group.task] ??= (GlobalKey(), GlobalKey())).$1,
+              slivers: [
+                PinnedHeaderSliver(child: _heading(t, group.title)),
+                _BelowHeading(
+                  child: inset([
+                    for (final addon
+                        in group.addons.take(group.addons.length - 1))
+                      row(group, addon),
+                  ]),
+                ),
+              ],
             ),
-          ),
-        ),
+            SliverToBoxAdapter(
+              key: _sections[group.task]!.$2,
+              child: inset([row(group, group.addons.last)],
+                  below: i == _groups.length - 1 ? 14 : 8),
+            ),
+          ],
+        ],
       ),
     );
   }

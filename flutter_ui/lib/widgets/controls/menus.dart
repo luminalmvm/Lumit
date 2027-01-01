@@ -193,6 +193,8 @@ class MenuRow extends StatefulWidget {
   /// would do before it's picked, like the colour scheme list does.
   final VoidCallback? onEnter;
 
+  final bool foot;
+
   const MenuRow({
     super.key,
     required this.child,
@@ -200,6 +202,7 @@ class MenuRow extends StatefulWidget {
     this.selected = false,
     this.enabled = true,
     this.stops = false,
+    this.foot = false,
     this.hoverId,
     this.onEnter,
   }) : option = false;
@@ -213,6 +216,7 @@ class MenuRow extends StatefulWidget {
     this.hoverId,
     this.onEnter,
   })  : option = true,
+        foot = false,
         stops = false;
 
   @override
@@ -253,7 +257,9 @@ class _MenuRowState extends State<MenuRow> {
   double? get _top {
     final box = context.findRenderObject();
     return box is RenderBox && box.attached && box.hasSize
-        ? box.localToGlobal(Offset.zero).dy
+        ? widget.foot
+            ? double.infinity
+            : box.localToGlobal(Offset.zero).dy
         : null;
   }
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::export::container::{Container, Sound};
 use lumit_core::interpretation::AlphaMode as Reading;
 use lumit_core::model::{FootageItem, LayerKind, LinearColour, MediaRef, ProjectItem};
 use lumit_media::encode::{sequence_frame_path, ImageFormat};
@@ -63,12 +64,20 @@ fn a_part_clear_picture_looks_the_same_once_brought_back() {
         assert!(off <= Some(4), "{name}: {got:?} {want:?}");
     };
     let faint = Arc::new(faint);
+    let mkv = |codec| ExportFormat::video(codec, Container::Mkv, Sound::usual(codec)).unwrap();
     for (format, name) in [
         (ExportFormat::Video(VideoCodec::ProRes4444), "4444.mov"),
         (ExportFormat::Video(VideoCodec::ProRes4444Xq), "xq.mov"),
         (ExportFormat::Video(VideoCodec::QtAnimation), "rle.mov"),
         (ExportFormat::Video(VideoCodec::HapAlpha), "hap.mov"),
         (ExportFormat::Video(VideoCodec::Vp9), "vp9.webm"),
+        (mkv(VideoCodec::Vp9), "vp9.mkv"),
+        (mkv(VideoCodec::ProRes4444), "4444.mkv"),
+        (ExportFormat::Video(VideoCodec::CineForm), "cfhd.mov"),
+        (ExportFormat::Video(VideoCodec::Ffv1), "ffv1.mkv"),
+        (ExportFormat::Video(VideoCodec::UtVideo), "ut.mov"),
+        (ExportFormat::Video(VideoCodec::MagicYuv), "magic.mov"),
+        (mkv(VideoCodec::Jpeg2000), "jp2.mkv"),
         (ExportFormat::Images(ImageFormat::Png), "image.png"),
         (ExportFormat::Images(ImageFormat::Tiff), "image.tiff"),
         (ExportFormat::Images(ImageFormat::Exr), "image.exr"),

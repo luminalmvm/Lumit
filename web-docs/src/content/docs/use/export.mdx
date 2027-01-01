@@ -299,6 +299,26 @@ stored as.
 | **Image sequence** | PNG, TIFF, OpenEXR | None |
 | **Sound only** | WAV, M4A | Its own |
 
+**Add codecs…**, at the foot of the codec list, opens [**Settings ▸ Export ▸
+Codecs**](/use/settings/#codecs), which has ten more:
+
+| Codec | Containers |
+| --- | --- |
+| **CineForm** | MOV, MKV |
+| **DNxHR** | MOV, MKV |
+| **FFV1** | MOV, MKV |
+| **FLAC** | Sound only |
+| **JPEG 2000** | MOV, MKV |
+| **MagicYUV** | MOV, MKV |
+| **Motion JPEG** | MOV, MKV |
+| **MP3** | Sound only |
+| **MPEG-2** | MP4, MOV, MKV |
+| **Ut Video** | MOV, MKV |
+
+One that has been added comes after the others its container holds. A project, a preset or a
+queued export that uses one works whether it has been added or not, and the list has it while it
+is in use.
+
 The codec list starts with the codecs the container holds. The rest are greyed under a line,
 beside the containers that hold them, and cannot be picked. A mark is on each codec that keeps
 transparency, and the size at the end of a row is an estimate for the export as it is set.
@@ -329,6 +349,12 @@ limit*, *Needs alpha*, *Audio off*, *No picture*, *No sound* or *No metadata*.
 | **HAP, HAP Q** | Yes | Yes | No | 8 bit | No | Stated in the file | Yes |
 | **HAP Alpha** | Yes | Yes | Yes | 8 bit | No | Stated in the file | Yes |
 | **VP9** | Yes | Yes | Yes | 8 bit | Yes | Stated in the file | Yes |
+| **CineForm, FFV1, JPEG 2000** | Yes | Yes | Yes | 8 or 16 bit | No | Stated in the file | Yes |
+| **DNxHR LB, SQ, HQ** | Yes | Yes | No | 8 bit | No | Stated in the file | Yes |
+| **DNxHR HQX, 444** | Yes | Yes | No | 8 or 16 bit | No | Stated in the file | Yes |
+| **MagicYUV, Ut Video** | Yes | Yes | Yes | 8 bit | No | Stated in the file | Yes |
+| **Motion JPEG** | Yes | Yes | No | 8 bit | No | Stated in the file | Yes |
+| **MPEG-2** | Yes | Yes | No | 8 bit | Yes | Stated in the file | Yes |
 | **GIF** | Yes | No | Yes | 8 bit | No | None stated | No |
 | **WebP, WebP lossless** | Yes | No | Yes | 8 bit | No | None stated | No |
 | **PNG** | Yes | No | Yes | 8 or 16 bit | No | None stated | No |
@@ -336,16 +362,23 @@ limit*, *Needs alpha*, *Audio off*, *No picture*, *No sound* or *No metadata*.
 | **OpenEXR** | Yes | No | Yes | 16 or 32 bit float | No | None stated | No |
 | **M4A** | No | Yes | No | 16 bit | Yes | None | Yes |
 | **WAV** | No | Yes | No | 16 bit, 24 bit or 32 bit float | No | None | Yes |
+| **FLAC** | No | Yes | No | 16 or 24 bit | No | None | Yes |
+| **MP3** | No | Yes | No | 16 bit | Yes | None | Yes |
 
 HEVC is tagged `hvc1`, so Apple's players open it.
 
 ProRes files carry a ten-bit picture even when 4444 reads as twelve-bit. At **16 bit**
 they are filled from the sixteen-bit picture.
 
-Animation is lossless.
+Animation, FFV1, JPEG 2000, MagicYUV and Ut Video are lossless.
 
-The sound starts as AAC with H.264 and HEVC, as uncompressed PCM at 16 or 24 bit with ProRes,
-HAP and Animation, and as Opus at 48 kHz with VP9 and AV1. AV1 in an MP4 has AAC. **Codec** under
+DNxHR has a **Quality** in **Picture**: **LB**, **SQ**, **HQ**, **HQX** or **444**, from the
+smallest file to the largest. HQX and 444 are 10 bit. It is written at 256×120 or larger.
+
+CineForm is 12 bit. MPEG-2 is written at the nearest of its own frame rates, from 23.976 to 60.
+
+The sound starts as AAC with H.264, HEVC and MPEG-2, as uncompressed PCM at 16 or 24 bit with
+every other codec a MOV holds and FFV1, and as Opus at 48 kHz with VP9 and AV1. AV1 in an MP4 has AAC. **Codec** under
 **Audio** changes it in a MOV or an MKV.
 
 HAP is made for media servers and video walls. **HAP** has the smallest files, **HAP Q** has
@@ -473,7 +506,7 @@ rate. If it still does not fit after three more tries, the export stops. The web
 <Shot file="export-picture-section.webp" caption="Picture open, on an HEVC export with the bit rate on Auto."/>
 
 With *RGB + alpha*, the file says whether its alpha is *Straight* or *Premultiplied*, and importing
-it reads that back. ProRes 4444, ProRes 4444 XQ, Animation, HAP Alpha and VP9 files do, and so does
+it reads that back. Every video codec that keeps transparency does, and so does
 each frame of a PNG, TIFF or OpenEXR sequence, so frames can be renamed or moved. Footage already in
 a project keeps its [**Interpret footage**](/use/importing/#interpretation) settings. PNG is meant to
 hold straight alpha, so other programs may read a *Premultiplied* one wrongly.
@@ -481,9 +514,9 @@ hold straight alpha, so other programs may read a *Premultiplied* one wrongly.
 ### Audio
 
 **Sound** is *Auto*, which writes the composition's sound, or *Off*. Beside it on the row
-are the sample rate (44.1, 48 or 96 kHz, or those of them the format takes), the sample width (16 bit, 24 bit for PCM or
+are the sample rate (44.1, 48 or 96 kHz, or those of them the format takes), the sample width (16 bit, 24 bit for PCM and FLAC or
 **32 bit float** for WAV alone), **Stereo** or **Mono** (folded down), and the bit rate
-of AAC or Opus sound (128, 192, 256 or 320 kb/s). They start at 48 kHz, 16 bit, stereo and
+of AAC, Opus or MP3 sound (128, 192, 256 or 320 kb/s). They start at 48 kHz, 16 bit, stereo and
 320 kb/s. **Codec**, on a MOV or an MKV, is how the sound is stored: **AAC**, **PCM** or, in an
 MKV, **Opus**.
 
@@ -506,9 +539,9 @@ off. A field with no name or no value is not written.
 ## Sound only
 
 **Sound only** on the **Format** row writes sound and no picture: the composition's finished
-mix as an M4A or a WAV. The Audio section sets the sample rate (44.1, 48 or 96 kHz), the
-width (16 bit, 24 bit or **32 bit float** for WAV) and the layout (stereo, or folded down
-to mono). An AAC bit rate is 128, 192, 256 or 320 kb/s. A composition with no sound in it
+mix as an M4A or a WAV, or as a FLAC or an MP3 once [added](/use/settings/#codecs). The Audio section sets the sample rate (44.1, 48 or 96 kHz), the
+width (16 bit, 24 bit for WAV and FLAC or **32 bit float** for WAV) and the layout (stereo, or folded down
+to mono). An AAC or MP3 bit rate is 128, 192, 256 or 320 kb/s. A composition with no sound in it
 is written as silence, for the length of the span.
 
 ## Loudness and stems
@@ -741,7 +774,7 @@ and each codec has one container, a WebM for **AV1**. AV1 is 8 bit there. There 
 carries no metadata and no captions inside it, and is offered sRGB / Rec. 709 only.
 
 :::note[Not built yet]
-DNxHR, and an export priority control. The **Managed by** row reads back the configuration
+An export priority control. The **Managed by** row reads back the configuration
 the project names, or *No OCIO configuration*, and cannot be set from here.
 :::
 

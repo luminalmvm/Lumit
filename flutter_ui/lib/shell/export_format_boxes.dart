@@ -64,6 +64,17 @@ const Map<String, double> _pixelBytes = {
   'png': 1.7,
   'tiff': 3,
   'exr': 4.4,
+  'dnxhr_lb': 0.09,
+  'dnxhr_sq': 0.29,
+  'dnxhr_hq': 0.44,
+  'dnxhr_hqx': 0.44,
+  'dnxhr_444': 0.88,
+  'cineform': 0.55,
+  'ffv1': 1.3,
+  'utvideo': 1.5,
+  'magicyuv': 1.5,
+  'jpeg2000': 1.3,
+  'mjpeg': 0.3,
 };
 
 double? exportPixelBytes(String codec, int depth) {
@@ -186,19 +197,26 @@ class ExportFormatBoxes extends StatelessWidget {
   final double? Function(String codec) bytes;
   final bool clear;
 
+  final List<String> added;
+
+  final void Function(List<String> terms)? onAdd;
+
   const ExportFormatBoxes({
     super.key,
     required this.keys,
     required this.onChanged,
     required this.bytes,
     this.clear = false,
+    this.added = const [],
+    this.onAdd,
   });
 
   String _named(Iterable<String> containers) =>
       containers.map(exportContainerName).join(', ');
 
   String _finds(String codec, Iterable<String> containers) =>
-      '${exportFormatName(codec)} ${_alsoCalled[codec] ?? ''} '
+      '${exportFormatName(codec)} '
+      '${_alsoCalled[codec] ?? _extraCodecs[exportExtraOf(codec)]?.$3 ?? ''} '
       '${_named(containers)}';
 
   Widget? _mark(String codec) => exportCapsOf(codec).alpha
@@ -231,7 +249,7 @@ class ExportFormatBoxes extends StatelessWidget {
     String? size(String codec) =>
         sizes[codec] ??= _sizeWords(bytes(codec));
 
-    final all = [for (final f in _formats) f.key];
+    final all = exportOffered(added, keys);
     final offered = exportContainers;
     final here = containers.length == 1 ? containers.single : '';
     final inOrder = [...all.where(fits), ...all.where((c) => !fits(c))];
@@ -336,6 +354,7 @@ class ExportFormatBoxes extends StatelessWidget {
                       .map(exportContainerName)
                       .reduce(l10n.exportCodecEither)),
               size(c)),
+          foot: onAdd == null ? null : (l10n.exportCodecsAdd, onAdd!),
           onChanged: (codec) => onChanged([
             for (final key in keys)
               exportFormatKey(codec, exportContainerOf(key), _ownSound(key))!,

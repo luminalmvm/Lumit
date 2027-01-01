@@ -20183,6 +20183,10 @@
       }
     }
   },
+  "exportCodecsAdd": "Add codecs…",
+  "@exportCodecsAdd": {
+    "description": "Last row of the codec list in the Export panel. It opens Settings at the list of codecs that can be added."
+  },
   "exportCodecKeepsTransparency": "keeps transparency",
   "@exportCodecKeepsTransparency": {
     "description": "Export panel, read out by a screen reader after the name of a codec whose file can be see-through."
@@ -20253,7 +20257,7 @@
   },
   "exportQuality": "Quality",
   "@exportQuality": {
-    "description": "Export dialog, Composition group: the resolution the export renders at, as opposed to the size of the file it writes."
+    "description": "Export dialog, Composition group: the resolution the export renders at, as opposed to the size of the file it writes. Also the Picture group: how good a picture DNxHR keeps."
   },
   "exportQualityFull": "Full",
   "@exportQualityFull": {
@@ -22112,6 +22116,14 @@
   "settingsGroupExportDefaults": "Defaults",
   "@settingsGroupExportDefaults": {
     "description": "Section heading on the Settings window's Export page, over the rows that say what the Export dialog opens on."
+  },
+  "settingsCodecs": "Codecs",
+  "@settingsCodecs": {
+    "description": "Section heading on the Settings window's Export page, over the list of codecs that can be added to the Export panel. Codecs are the kinds of compression a video or sound file is written with."
+  },
+  "settingsCodecAdd": "Add",
+  "@settingsCodecAdd": {
+    "description": "Button beside a codec on Settings > Export. It puts that codec in the Export panel's codec list."
   },
   "settingsExportPreset": "Default preset",
   "@settingsExportPreset": {

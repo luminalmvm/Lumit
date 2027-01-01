@@ -776,6 +776,7 @@ Widget dialogDropdown<T>(
   Object? Function(T)? section,
   bool Function(T)? takes,
   String Function(T)? spoken,
+  MenuFoot? foot,
 
   /// Why an option cannot be chosen: disabled, never hidden.
   String? Function(T)? disabledReason,
@@ -798,6 +799,7 @@ Widget dialogDropdown<T>(
         section: section,
         takes: takes,
         spoken: spoken,
+        foot: foot,
         disabledReason: disabledReason,
       ),
     );

@@ -19,6 +19,18 @@ pub(super) fn encoder_candidates(codec: VideoCodec) -> &'static [&'static str] {
         VideoCodec::Av1 => &["av1_nvenc", "av1_amf", "av1_qsv", "av1_vaapi", "libsvtav1"],
         VideoCodec::Vp9 => &["libvpx-vp9"],
         VideoCodec::QtAnimation => &["qtrle"],
+        VideoCodec::DnxhrLb
+        | VideoCodec::DnxhrSq
+        | VideoCodec::DnxhrHq
+        | VideoCodec::DnxhrHqx
+        | VideoCodec::Dnxhr444 => &["dnxhd"],
+        VideoCodec::CineForm => &["cfhd"],
+        VideoCodec::Ffv1 => &["ffv1"],
+        VideoCodec::UtVideo => &["utvideo"],
+        VideoCodec::MagicYuv => &["magicyuv"],
+        VideoCodec::Jpeg2000 => &["jpeg2000"],
+        VideoCodec::Mpeg2 => &["mpeg2video"],
+        VideoCodec::MotionJpeg => &["mjpeg"],
         c if c.any_size() => &["hap"],
         _ => &["prores_ks"],
     }
@@ -36,6 +48,15 @@ pub(super) fn pix_fmt_for(codec: VideoCodec, encoder: &str, depth: BitDepth) -> 
         VideoCodec::Vp9 => ffi::AV_PIX_FMT_YUVA420P,
         VideoCodec::QtAnimation => ffi::AV_PIX_FMT_ARGB,
         c if c.any_size() => ffi::AV_PIX_FMT_RGBA,
+        VideoCodec::DnxhrLb | VideoCodec::DnxhrSq | VideoCodec::DnxhrHq => ffi::AV_PIX_FMT_YUV422P,
+        VideoCodec::DnxhrHqx => ffi::AV_PIX_FMT_YUV422P10LE,
+        VideoCodec::Dnxhr444 => ffi::AV_PIX_FMT_YUV444P10LE,
+        VideoCodec::CineForm => ffi::AV_PIX_FMT_GBRAP12LE,
+        VideoCodec::UtVideo | VideoCodec::MagicYuv => ffi::AV_PIX_FMT_GBRAP,
+        VideoCodec::Ffv1 if depth == BitDepth::Eight => ffi::AV_PIX_FMT_BGRA,
+        VideoCodec::Jpeg2000 if depth == BitDepth::Eight => ffi::AV_PIX_FMT_RGBA,
+        VideoCodec::Ffv1 | VideoCodec::Jpeg2000 => ffi::AV_PIX_FMT_RGBA64LE,
+        VideoCodec::MotionJpeg => ffi::AV_PIX_FMT_YUVJ422P,
         c if c.has_alpha() => ffi::AV_PIX_FMT_YUVA444P10LE,
         c if c.is_prores() => ffi::AV_PIX_FMT_YUV422P10LE,
         VideoCodec::Av1 if depth != BitDepth::Eight => match encoder {
@@ -61,6 +82,14 @@ pub(super) fn encoder_label(encoder: &str) -> &'static str {
         "libvpx-vp9" => "software VP9",
         "qtrle" => "software Animation",
         "hap" => "software HAP",
+        "dnxhd" => "software DNxHR",
+        "cfhd" => "software CineForm",
+        "ffv1" => "software FFV1",
+        "utvideo" => "software Ut Video",
+        "magicyuv" => "software MagicYUV",
+        "jpeg2000" => "software JPEG 2000",
+        "mpeg2video" => "software MPEG-2",
+        "mjpeg" => "software Motion JPEG",
         _ => "software",
     }
 }

@@ -128,7 +128,8 @@ pub(super) fn video_context(
             ctx.set_bit_rate(0);
         }
     }
-    set_colour_tags(&mut ctx, v.colour);
+    set_colour_tags(&mut ctx, v.colour, Some(v.codec));
+    v.set_extra(&mut ctx);
     if let Some(p) = v.codec.prores_profile() {
         // SAFETY: the context is ours and not yet open, `priv_data` is the
         // prores_ks options block `AVCodecContext::new` allocated, and the

@@ -17,6 +17,7 @@ impl Encoder {
     pub fn prefix_settings(&self) -> Option<Settings> {
         let v = self.video.as_ref()?;
         let ctx = &v.ctx;
+        let written = self.output.streams().first()?.codecpar();
         let size = usize::try_from(ctx.extradata_size).ok()?;
         let header = if size == 0 {
             Vec::new()
@@ -31,8 +32,8 @@ impl Encoder {
         };
         Some(Settings {
             encoder: v.encoder.to_owned(),
-            width: v.width,
-            height: v.height,
+            width: written.width,
+            height: written.height,
             rate: (ctx.time_base.num, ctx.time_base.den),
             delay: ctx.has_b_frames,
             header,
