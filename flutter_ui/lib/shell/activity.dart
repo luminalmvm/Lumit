@@ -24,7 +24,6 @@ import '../state/settings.dart' show ScriptEvent;
 import '../widgets/controls.dart';
 import '../widgets/notice_stack.dart';
 import 'export_queue_frb.dart' show exportTimeLeft;
-import 'export_queue_rows.dart' show exportErrorWords, exportHaltedWhy;
 import 'portfolio_window.dart' show showPortfolio;
 import 'question_window.dart';
 import 'share_dialog_frb.dart';
@@ -224,10 +223,12 @@ class _ActivityHostState extends State<ActivityHost> {
       item = ended.lastOrNull;
     } catch (_) {}
     final part = item?.partly;
-    final why = item?.stopped == null
-        ? exportErrorWords(error)
-        : exportHaltedWhy(item!);
-    _app.postNotice(part == null ? l10n.exportFailed(why) : why,
+    final words = switch (part?.failed) {
+      null => l10n.reviewErrorExportFailed,
+      [final file] => l10n.notifyFailed(file.split(RegExp(r'[/\\]')).last),
+      final several => l10n.exportQueueRunFailed(several.length),
+    };
+    _app.postNotice(words,
         slot: slot,
         error: true,
         action: part == null || kIsWeb ? null : l10n.projectShowInFolder,

@@ -18,6 +18,8 @@ import 'package:lumit_flutter/panels/timeline_extras_frb.dart'
     show workAreaFrames;
 import 'package:lumit_flutter/shell/export_dialog_frb.dart'
     show exportDefaultPath;
+import 'package:lumit_flutter/shell/export_queue_rows.dart'
+    show exportErrorWords;
 import 'package:lumit_flutter/shell/pro_window.dart' show writtenDay;
 import 'package:lumit_flutter/shell/project_history_window.dart'
     show backupTime;
@@ -59,7 +61,7 @@ String remoteWhy(String error) => switch (error) {
       // Any other code says only that it failed: `failed`, or the room's
       // own, such as `bad_request`.
       _ when _code.hasMatch(error) => l10n.remoteWhyFailed,
-      _ => error,
+      _ => exportErrorWords(error),
     };
 
 final RegExp _code = RegExp(r'^[a-z_]+$');

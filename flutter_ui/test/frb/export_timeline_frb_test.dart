@@ -468,7 +468,8 @@ void main() {
       expect(find.text(l10n.exportQueueFailed), findsOneWidget);
       expect(folder(), findsNothing);
 
-      await fail(const BridgeExportPart(finished: ['a.mov', 'b.webm'], failed: 1));
+      await fail(const BridgeExportPart(
+          finished: ['a.mov', 'b.webm'], failed: ['c.mp4']));
       expect(
           find.text('${l10n.exportQueueRunDone(2, 3)} · '
               '${l10n.exportQueueRunFailed(1)}'),

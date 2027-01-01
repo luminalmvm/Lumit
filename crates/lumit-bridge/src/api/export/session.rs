@@ -47,7 +47,7 @@ pub struct BridgeExportFault {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BridgeExportPart {
     pub finished: Vec<String>,
-    pub failed: u32,
+    pub failed: Vec<String>,
 }
 
 #[frb(sync)]

@@ -23,7 +23,7 @@ fn also(format: ExportFormat, suffix: &str, own: Option<ExportSpec>) -> AlsoWrit
 struct Ended {
     why: String,
     landed: Vec<PathBuf>,
-    failed: usize,
+    failed: Vec<PathBuf>,
     left: Option<usize>,
 }
 
@@ -88,7 +88,7 @@ fn a_file_that_cannot_start_leaves_the_rest_as_they_would_be_alone() {
         return;
     };
     assert_eq!(end.why, "Could not write shot.webm: Could not fit in 0 MB");
-    assert_eq!((end.landed.len(), end.failed), (2, 1));
+    assert_eq!((end.landed.len(), end.failed), (2, vec![out]));
     assert_eq!(names(dir.path()).len(), TOTAL + 1);
     assert_eq!(frames(&dir.path().join("shot.mp4")), TOTAL);
 
@@ -122,7 +122,7 @@ fn a_file_that_fails_partway_leaves_the_rest_to_finish() {
         assert!(end.left.is_none(), "there is nothing to carry on");
         assert_eq!(names(dir.path()), ["shot.mp4"], "{}", end.why);
         assert_eq!(end.landed, [dir.path().join("shot.mp4")]);
-        assert_eq!(end.failed, 1);
+        assert_eq!(end.failed, [dir.path().join("shot.png")]);
         assert_eq!(frames(&end.landed[0]), TOTAL);
     }
 }

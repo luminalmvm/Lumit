@@ -87,7 +87,7 @@ class BridgeExportFault {
 
 class BridgeExportPart {
   final List<String> finished;
-  final int failed;
+  final List<String> failed;
 
   const BridgeExportPart({
     required this.finished,

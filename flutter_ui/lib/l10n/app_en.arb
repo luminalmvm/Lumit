@@ -29290,7 +29290,7 @@
   },
   "reviewErrorExportFailed": "The export failed.",
   "@reviewErrorExportFailed": {
-    "description": "Error in the Previews window when exporting the composition stopped part way."
+    "description": "Shown when an export stopped: a notice, and the error in the Previews window."
   },
   "reviewErrorOtherAccount": "The account changed, so nothing was sent.",
   "@reviewErrorOtherAccount": {
@@ -31235,7 +31235,7 @@
   },
   "notifyFailed": "Couldn't export {composition}",
   "@notifyFailed": {
-    "description": "Title of the system notification when an export on this computer stopped short. The body is the reason.",
+    "description": "Title of the system notification when an export on this computer stopped short. The body is the reason. Also a notice when one file of several failed: {composition} is then its file name.",
     "placeholders": {
       "composition": {"type": "String", "example": "Solstice"}
     }

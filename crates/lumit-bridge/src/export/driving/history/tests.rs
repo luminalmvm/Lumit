@@ -111,8 +111,8 @@ fn a_saved_queue_comes_back_without_its_broken_items() {
         item(6, &doc, comp, ItemState::Waiting),
     ]);
     run.queue[1].tries.folders = vec!["there/.lumit-export-1".into()];
-    let clip = vec!["out_4.mov".to_owned()];
-    (run.queue[3].facts.finished, run.queue[3].facts.failed) = (clip.clone(), 1);
+    let (clip, stills) = (vec!["out_4.mov".to_owned()], vec!["out_4.png".to_owned()]);
+    (run.queue[3].facts.finished, run.queue[3].facts.failed) = (clip.clone(), stills.clone());
     let mut first = store(dir.path());
     first.save(Queue::capture(&run)).unwrap();
     first.save(Queue::capture(&run)).unwrap();
@@ -144,7 +144,7 @@ fn a_saved_queue_comes_back_without_its_broken_items() {
     let partly = &back.queue[3];
     assert!(matches!(partly.state, ItemState::Failed(_)));
     let part = partly.facts.partly(&partly.state).unwrap();
-    assert_eq!((part.finished, part.failed), (clip, 1));
+    assert_eq!((part.finished, part.failed), (clip, stills));
     assert_eq!(partly.facts.partly(&ItemState::Waiting), None);
 }
 

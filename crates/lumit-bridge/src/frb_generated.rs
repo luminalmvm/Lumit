@@ -54184,7 +54184,7 @@ impl SseDecode for crate::api::export::session::BridgeExportPart {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_finished = <Vec<String>>::sse_decode(deserializer);
-        let mut var_failed = <u32>::sse_decode(deserializer);
+        let mut var_failed = <Vec<String>>::sse_decode(deserializer);
         return crate::api::export::session::BridgeExportPart {
             finished: var_finished,
             failed: var_failed,
@@ -91854,7 +91854,7 @@ impl SseEncode for crate::api::export::session::BridgeExportPart {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Vec<String>>::sse_encode(self.finished, serializer);
-        <u32>::sse_encode(self.failed, serializer);
+        <Vec<String>>::sse_encode(self.failed, serializer);
     }
 }
 

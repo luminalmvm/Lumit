@@ -110,8 +110,8 @@ impl Folder {
                     .extend(file.into_iter().map(|(_, to)| to).min());
                 continue;
             };
-            landed.failed += 1;
             let why = could_not_replace(target, &why);
+            landed.failed.push(target.clone());
             if let [(from, to)] = &file[..] {
                 let free = free_name(to);
                 if rename(from, &free).is_ok() {
@@ -147,7 +147,7 @@ impl Folder {
 #[derive(Default)]
 pub struct Landed {
     pub files: Vec<PathBuf>,
-    pub failed: usize,
+    pub failed: Vec<PathBuf>,
 }
 
 type Move = (PathBuf, PathBuf);
@@ -420,7 +420,8 @@ mod tests {
         assert!(why.ends_with("are in shot_1"), "{why}");
         let at = ["shot.srt", "shot.mp4"];
         assert_eq!(landed.files, at.map(|name| dir.path().join(name)));
-        assert_eq!(landed.failed, 2);
+        let refused = ["shot.00002.png", "shot_sound.wav"];
+        assert_eq!(landed.failed, refused.map(|name| dir.path().join(name)));
         assert_eq!(std::fs::read(&out).unwrap(), b"finished");
         assert_eq!(left(&dir.path().join("shot_1")), &set[..2]);
         let there = [

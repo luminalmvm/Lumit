@@ -22,7 +22,7 @@ pub(crate) struct Facts {
     pub ended: u64,
     pub project: Uuid,
     pub finished: Vec<String>,
-    pub failed: u32,
+    pub failed: Vec<String>,
     #[serde(skip)]
     pub known: bool,
     #[serde(skip)]
@@ -38,7 +38,7 @@ impl Facts {
         let failed = matches!(state, ItemState::Failed(_));
         (failed && !self.finished.is_empty()).then(|| BridgeExportPart {
             finished: self.finished.clone(),
-            failed: self.failed,
+            failed: self.failed.clone(),
         })
     }
 
@@ -271,7 +271,7 @@ fn write_back(rows: Vec<Row>) {
             ended: item.facts.ended,
             earlier: item.facts.earlier,
             finished: std::mem::take(&mut item.facts.finished),
-            failed: item.facts.failed,
+            failed: std::mem::take(&mut item.facts.failed),
             ..row.facts
         };
     }

@@ -66,7 +66,10 @@ impl Control {
     fn land(&self, folder: Folder, chosen: &Path, files: &[out::File]) -> Result<(), String> {
         let wrote = out::verdict(files);
         let (mut landed, moved) = folder.deliver(chosen);
-        landed.failed += files.iter().filter(|(_, wrote)| wrote.is_err()).count();
+        let missing = files.iter().filter(|(_, wrote)| wrote.is_err());
+        let missing =
+            missing.filter_map(|(path, _)| Some(chosen.with_file_name(path.file_name()?)));
+        landed.failed.extend(missing);
         if let Ok(mut state) = self.state.lock() {
             state.landed = landed;
         }

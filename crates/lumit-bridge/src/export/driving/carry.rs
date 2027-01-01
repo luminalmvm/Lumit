@@ -104,14 +104,16 @@ pub(super) fn fault(run: &Run) -> Option<BridgeExportFault> {
     })
 }
 
-pub(super) fn landed(run: &Run) -> (Vec<String>, u32) {
+pub(super) fn landed(run: &Run) -> (Vec<String>, Vec<String>) {
     let Some(handle) = run.handle.as_ref() else {
         return Default::default();
     };
     let landed = handle.landed();
-    let files = landed.files.iter();
-    let files = files.map(|file| file.to_string_lossy().into_owned());
-    (files.collect(), landed.failed as u32)
+    let named = |files: Vec<std::path::PathBuf>| {
+        let files = files.iter().map(|file| file.to_string_lossy());
+        files.map(|file| file.into_owned()).collect()
+    };
+    (named(landed.files), named(landed.failed))
 }
 
 pub(crate) fn carry_on(id: u32, out_path: Option<String>) -> bool {

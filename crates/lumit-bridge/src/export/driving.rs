@@ -902,6 +902,9 @@ fn hear(run: &mut Run) {
                 });
             }
             ExportEvent::Failed(error) => {
+                if error != "cancelled" {
+                    crate::faults::record(&format!("export failed: {error}"));
+                }
                 terminal = Some(State::Failed { error });
             }
         }

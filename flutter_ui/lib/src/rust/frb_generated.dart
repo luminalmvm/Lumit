@@ -51114,7 +51114,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
     return BridgeExportPart(
       finished: dco_decode_list_String(arr[0]),
-      failed: dco_decode_u_32(arr[1]),
+      failed: dco_decode_list_String(arr[1]),
     );
   }
 
@@ -66211,7 +66211,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeExportPart sse_decode_bridge_export_part(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_finished = sse_decode_list_String(deserializer);
-    var var_failed = sse_decode_u_32(deserializer);
+    var var_failed = sse_decode_list_String(deserializer);
     return BridgeExportPart(finished: var_finished, failed: var_failed);
   }
 
@@ -83546,7 +83546,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       BridgeExportPart self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_list_String(self.finished, serializer);
-    sse_encode_u_32(self.failed, serializer);
+    sse_encode_list_String(self.failed, serializer);
   }
 
   @protected

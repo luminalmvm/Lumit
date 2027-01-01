@@ -241,16 +241,25 @@ String exportFailedWord(BridgeExportQueueItem item) {
   if (part == null) return l10n.exportQueueFailed;
   final done = part.finished.length;
   return [
-    l10n.exportQueueRunDone(done, done + part.failed),
-    l10n.exportQueueRunFailed(part.failed),
+    l10n.exportQueueRunDone(done, done + part.failed.length),
+    l10n.exportQueueRunFailed(part.failed.length),
   ].join(' · ');
 }
 
 String exportErrorWords(String error) => switch (error) {
       'cancelled' => l10n.exportCancelled,
       'the folder is missing' => l10n.exportFolderMissing,
-      _ => error,
+      _ => error
+          .replaceAll(_engineStep, '')
+          .replaceAllMapped(_ffmpegCode, (said) => said[1]!)
+          .replaceAll(_plainCode, ''),
     };
+
+final _engineStep = RegExp(
+    r'\b(?:ffmpeg|io|export(?: writer| renderer)?): '
+    r'(?:[^:;`]+: (?=AVERROR\(|[^:;]+ \(os error ))?');
+final _ffmpegCode = RegExp(r'AVERROR\(-?\d+\): `([^`]*)`');
+final _plainCode = RegExp(r'\.? \((?:os error \d+\)|-\d+\)(?=$|;))');
 
 String? _drive(String path) {
   if (Platform.isWindows) {
