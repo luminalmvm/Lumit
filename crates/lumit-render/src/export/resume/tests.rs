@@ -23,10 +23,19 @@ fn revised_export_keeps_the_prefix_and_replaces_the_changed_frames() {
         (ProRes422Hq, "mov"),
         (ProRes4444, "mov"),
         (ProRes4444Xq, "mov"),
+        (DnxhrSq, "mov"),
+        (DnxhrHqx, "mov"),
+        (CineForm, "mov"),
+        (UtVideo, "mov"),
+        (MagicYuv, "mov"),
+        (Jpeg2000, "mov"),
+        (MotionJpeg, "mov"),
+        (Mpeg2, "mp4"),
+        (Ffv1, "mkv"),
     ] {
         check(ExportFormat::Video(codec), extension);
     }
-    for codec in [H264, Hevc, Vp9, Av1, ProRes422] {
+    for codec in [H264, Hevc, Vp9, Av1, ProRes422, Dnxhr444, CineForm, Mpeg2] {
         let mkv = ExportFormat::video(codec, Container::Mkv, Sound::usual(codec)).unwrap();
         check(mkv, "mkv");
     }

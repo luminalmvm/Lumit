@@ -10,6 +10,7 @@ import 'package:pasteboard/pasteboard.dart';
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../state/export_delivery.dart' show exportIsSound;
 import '../state/export_plan.dart' show exportHalted;
 import '../state/export_session.dart';
 import '../state/platform.dart'
@@ -21,8 +22,6 @@ import 'export_queue_frb.dart' show fileSize;
 import 'pro_window.dart' show writtenDay;
 
 const Size exportRowPicture = Size(46, 28);
-
-bool exportIsSound(String codec) => codec == 'wav' || codec == 'm4a';
 
 class ExportRowPicture extends StatefulWidget {
   const ExportRowPicture(

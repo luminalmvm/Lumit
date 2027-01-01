@@ -206,6 +206,8 @@ class BareDropdown<T> extends StatelessWidget {
 
   final List<Widget> Function(VoidCallback close)? after;
 
+  final MenuFoot? foot;
+
   const BareDropdown({
     super.key,
     required this.value,
@@ -229,6 +231,7 @@ class BareDropdown<T> extends StatelessWidget {
     this.onPreview,
     this.onPreviewEnd,
     this.after,
+    this.foot,
   });
 
   @override
@@ -253,6 +256,7 @@ class BareDropdown<T> extends StatelessWidget {
       context: context,
       position: box.localToGlobal(Offset(0, box.size.height + 2)),
       keepsTop: _searched,
+      scrolls: foot == null,
       builder: (close) => MouseRegion(
         onExit: (_) => onPreviewEnd?.call(),
         child: FloatSurface(
@@ -268,6 +272,8 @@ class BareDropdown<T> extends StatelessWidget {
               takes: _takes,
               rows: (shown) => _rows(t, shown, close, columns),
               onPick: (o) => close([o]),
+              foot: foot,
+              close: () => close(null),
             );
           }),
         ),
@@ -500,6 +506,10 @@ typedef _Columns = ({double name, double aside, double figure, bool marks});
 
 const double _markColumn = 12;
 
+typedef MenuFoot = (String, void Function(List<String> terms));
+
+const String _footId = 'foot';
+
 Iterable<String> _wordsOf(String text) =>
     text.toLowerCase().split(RegExp('[ ,]+')).where((w) => w.isNotEmpty);
 
@@ -511,12 +521,16 @@ class _Found<T> extends StatefulWidget {
   final bool Function(T) takes;
   final Widget Function(List<T>) rows;
   final ValueChanged<T> onPick;
+  final MenuFoot? foot;
+  final VoidCallback close;
 
   const _Found({
     required this.find,
     required this.takes,
     required this.rows,
     required this.onPick,
+    required this.foot,
+    required this.close,
   });
 
   @override
@@ -540,17 +554,29 @@ class _FoundState<T> extends State<_Found<T>> {
     super.dispose();
   }
 
+  List<String> get _terms => _wordsOf(_query.text).toList();
+
+  void _pressFoot() {
+    final terms = _terms;
+    widget.close();
+    widget.foot?.$2(terms);
+  }
+
   void _find() {
-    final (shown, lit) = widget.find(_wordsOf(_query.text).toList());
+    final (shown, lit) = widget.find(_terms);
     setState(() {
       _width ??= context.size?.width;
       _shown = shown;
     });
-    FloatSurface.litRow(context)?.value = lit;
+    FloatSurface.litRow(context)?.value =
+        lit ?? (shown.isEmpty && widget.foot != null ? _footId : null);
   }
 
   @override
   Widget build(BuildContext context) {
+    final foot = widget.foot;
+    final rows =
+        _shown.isEmpty ? MenuHeading(l10n.noMatches) : widget.rows(_shown);
     final list = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -558,11 +584,25 @@ class _FoundState<T> extends State<_Found<T>> {
         _SearchBox(_query, l10n.search, () {
           final lit = FloatSurface.litRow(context)?.value;
           if (lit is (T,) && widget.takes(lit.$1)) widget.onPick(lit.$1);
+          if (lit == _footId) _pressFoot();
         }),
-        if (_shown.isEmpty)
-          MenuHeading(l10n.noMatches)
-        else
-          widget.rows(_shown),
+        if (foot == null)
+          rows
+        else ...[
+          Flexible(
+            child: EdgeFade(
+              axis: Axis.vertical,
+              child: SingleChildScrollView(child: rows),
+            ),
+          ),
+          const MenuDivider(),
+          MenuRow(
+            foot: true,
+            hoverId: _footId,
+            onPressed: _pressFoot,
+            child: Text(foot.$1),
+          ),
+        ],
       ],
     );
     return SizedBox(width: _width, child: IntrinsicWidth(child: list));

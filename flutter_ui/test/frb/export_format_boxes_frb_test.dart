@@ -37,14 +37,47 @@ const _holds = {
   'sound': ['WAV', 'M4A'],
 };
 
+const _extras = {
+  'mp4': ['MPEG-2'],
+  'mov': [
+    'CineForm',
+    'DNxHR',
+    'FFV1',
+    'JPEG 2000',
+    'MagicYUV',
+    'Motion JPEG',
+    'MPEG-2',
+    'Ut Video',
+  ],
+  'mkv': [
+    'CineForm',
+    'DNxHR',
+    'FFV1',
+    'JPEG 2000',
+    'MagicYUV',
+    'Motion JPEG',
+    'MPEG-2',
+    'Ut Video',
+  ],
+  'sound': ['FLAC', 'MP3'],
+};
+
+const _dnxhr = ['dnxhr_lb', 'dnxhr_sq', 'dnxhr_hq', 'dnxhr_hqx', 'dnxhr_444'];
+
 void main() {
   setUpAll(initEngineForTests);
 
   late List<String> keys;
 
-  Future<void> show(WidgetTester tester, List<String> from) async {
+  Future<void> show(
+    WidgetTester tester,
+    List<String> from, {
+    List<String> added = const [],
+    void Function(List<String> terms)? onAdd,
+    double height = 900,
+  }) async {
     keys = from;
-    tester.view.physicalSize = const Size(900, 900);
+    tester.view.physicalSize = Size(900, height);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final t = LumitTheme.dark();
@@ -67,6 +100,8 @@ void main() {
                     builder: (context, setState) => ExportFormatBoxes(
                       keys: keys,
                       bytes: (codec) => codec == 'h264' ? 1.04e7 : 6.24e8,
+                      added: added,
+                      onAdd: onAdd,
                       onChanged: (now) => setState(() => keys = now),
                     ),
                   ),
@@ -182,6 +217,105 @@ void main() {
     expect(exportInContainer('h264', 'animated'), 'gif');
     expect(exportInContainer('h264', 'sequence'), 'png');
     expect(exportInContainer('h264', 'sound'), 'wav');
+  });
+
+  testWidgets('an added codec joins its group, after the usual ones',
+      (tester) async {
+    final every = [for (final c in exportExtras) c.codec];
+    for (final MapEntry(key: container, value: held) in _holds.entries) {
+      await show(tester, [exportInContainer('h264', container)], added: every);
+      await openBox(tester, 'codec');
+      expect(offered(tester), [...held, ...?_extras[container]],
+          reason: container);
+      expect(rows(tester).length, 32);
+      await close(tester);
+    }
+    expect([for (final c in exportExtras) c.name], [
+      'CineForm',
+      'DNxHR',
+      'FFV1',
+      'FLAC',
+      'JPEG 2000',
+      'MagicYUV',
+      'Motion JPEG',
+      'MP3',
+      'MPEG-2',
+      'Ut Video',
+    ]);
+    expect({for (final c in exportExtras) c.containers},
+        {'MOV, MKV', 'Sound only', 'MP4, MOV, MKV'});
+    expect([for (final c in exportExtras) if (c.alpha) c.name],
+        ['CineForm', 'FFV1', 'JPEG 2000', 'MagicYUV', 'Ut Video']);
+    await show(tester, ['h264'], added: ['utvideo', 'dnxhr']);
+    await openBox(tester, 'container');
+    await type(tester, 'avid');
+    await enter(tester);
+    expect(keys, ['dnxhr_hqx']);
+  });
+
+  testWidgets('a codec nobody added is listed while it is in use',
+      (tester) async {
+    for (final key in [
+      ..._dnxhr,
+      'dnxhr_sq.mkv.pcm',
+      'ffv1',
+      'mpeg2.mov.aac',
+      'mp3',
+    ]) {
+      await show(tester, [key]);
+      final name = exportFormatName(key);
+      expect(find.text(name), findsOneWidget, reason: key);
+      await openBox(tester, 'codec');
+      expect(offered(tester),
+          [..._holds[exportContainerOf(key)]!, name], reason: key);
+      expect(rows(tester).length, 23);
+      await tester.tap(find.text(name).last);
+      await tester.pumpAndSettle();
+      expect(keys, [key], reason: 'picking it again changes nothing');
+      await close(tester);
+    }
+    await show(tester, ['ffv1']);
+    await openBox(tester, 'codec');
+    await tester.tap(find.text('H.264'));
+    await tester.pumpAndSettle();
+    expect(keys, ['h264.mkv.aac']);
+    await openBox(tester, 'codec');
+    expect(offered(tester), _holds['mkv']);
+  });
+
+  testWidgets('adding codecs stays in view and is the last row reached',
+      (tester) async {
+    List<String>? asked;
+    await show(tester, ['h264'], onAdd: (terms) => asked = terms, height: 400);
+    await openBox(tester, 'codec');
+    final foot = find.text('Add codecs…');
+    expect(tester.getBottomLeft(foot).dy, lessThan(400));
+    expect(tester.getBottomLeft(find.text('M4A')).dy, greaterThan(400));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(find.text('M4A')).dy,
+        lessThan(tester.getTopLeft(foot).dy));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(asked, isEmpty);
+    expect(find.byType(FloatSurface), findsNothing);
+    expect(keys, ['h264']);
+
+    await openBox(tester, 'codec');
+    await type(tester, 'CineForm');
+    expect(find.text('No matches'), findsOneWidget);
+    await enter(tester);
+    expect(asked, ['cineform']);
+
+    await openBox(tester, 'codec');
+    await type(tester, 'hevc');
+    await tester.tap(foot);
+    await tester.pumpAndSettle();
+    expect(asked, ['hevc']);
+    expect(keys, ['h264']);
   });
 
   testWidgets('a codec search stays in the container', (tester) async {
