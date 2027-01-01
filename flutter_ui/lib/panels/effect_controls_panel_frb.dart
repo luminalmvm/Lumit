@@ -1837,7 +1837,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
     int index,
   ) {
     final fx = group.effects[index];
-    return _EffectSection(
+    Widget card(CameraValues camera) => _EffectSection(
       key: ValueKey<String>('fx-card-group-$index'),
       info: fx,
       graphName: _graphNameOf(context, fx),
@@ -1847,6 +1847,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
       onToggle: () => _toggleEffect(fx.id, ui.selectedEffects.value),
       onFoldAll: (open) => _foldAll(group.effects, open),
       driven: const {},
+      cameraRows: camera,
       stagedValue: _effects.stagedValue,
       onStackChanged: ui.model.refresh,
       onWrite: (id, param, value) {
@@ -1877,6 +1878,10 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
           context, ui, layer, fx, effect, param,
           read: () => comp.getGroupEffects(group: group.id)),
     );
+    if (!takesCamera(fx)) return card(const {});
+    final camera = ui.cameraRows(layer);
+    return ListenableBuilder(
+        listenable: camera, builder: (_, __) => card(camera.value));
   }
 
   Widget _body(

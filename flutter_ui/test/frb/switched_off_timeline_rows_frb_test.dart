@@ -302,73 +302,98 @@ void main() {
     }
   });
 
-  testWidgets('a row a camera takes over reads the same in both panels',
-      (tester) async {
-    final p = _scene();
-    p.layer.addEffect(name: 'dof_pro');
-    final id = p.layer.getEffects().single.id();
-    final camera = p.comp.addCameraLayer();
-    void drive(bool drives) => camera.setCameraSettingsAndLens(
-        settings: camera.getCameraSettings()!,
-        lens: BridgeCameraLensChoice(
-            drives: drives, lensModel: 17, character: 1));
-    drive(true);
-    p.uiState.setSelection([p.layer]);
-    final layer = '${p.layer.internallayerId}';
-    await _mount(
-        tester, p, [layer, effectsPath(layer), effectPath(layer, '$id')],
-        panel: const Row(children: [
-          SizedBox(width: 760, child: TimelinePanelFrb()),
-          Expanded(child: EffectControlsPanelFrb()),
-        ]));
+  for (final onGroup in [false, true]) {
+    testWidgets(
+        "a row a camera takes over on a ${onGroup ? 'group' : 'layer'} reads "
+        'the same in both panels', (tester) async {
+      final p = _scene();
+      final UuidValue? group;
+      if (onGroup) {
+        group = p.comp
+            .groupLayers(layerIds: [p.layer.internallayerId], name: 'Band');
+        p.comp.setGroupPassThrough(group: group, enabled: false);
+        p.comp.addGroupEffect(group: group, name: 'dof_pro');
+      } else {
+        group = null;
+        p.layer.addEffect(name: 'dof_pro');
+      }
+      List<BridgeEffectInstance> stack() => group == null
+          ? p.layer.getEffects()
+          : p.comp.getGroupEffects(group: group);
+      final id = stack().single.id();
+      final camera = p.comp.addCameraLayer();
+      void drive(bool drives) => camera.setCameraSettingsAndLens(
+          settings: camera.getCameraSettings()!,
+          lens: BridgeCameraLensChoice(
+              drives: drives, lensModel: 17, character: 1));
+      drive(true);
+      p.uiState.setSelection([p.layer]);
+      p.uiState.selectedGroupHeader.value = group;
+      final root = group == null
+          ? '${p.layer.internallayerId}'
+          : groupFoldPrefix(group);
+      await _mount(
+          tester,
+          p,
+          [
+            root,
+            if (group != null) groupParamsPath(group),
+            effectsPath(root),
+            effectPath(root, '$id'),
+          ],
+          panel: const Row(children: [
+            SizedBox(width: 760, child: TimelinePanelFrb()),
+            Expanded(child: EffectControlsPanelFrb()),
+          ]));
 
-    Map<String, (bool, BridgeEffectValue?)> rows(String prefix) => {
-          for (final row in tester.widgetList<EffectParamRowFrb>(
-              find.byWidgetPredicate((w) =>
-                  w is EffectParamRowFrb && '${w.key}'.contains('$prefix-$id-'))))
-            row.param.id: (row.enabled, row.value),
-        };
-    void same() {
-      final cards = rows('fx-row');
-      final timeline = rows('tl-fx')
-        ..removeWhere((id, _) => !cards.containsKey(id));
-      expect(timeline, isNotEmpty);
-      expect(timeline, {for (final id in timeline.keys) id: cards[id]});
-    }
+      Map<String, (bool, BridgeEffectValue?)> rows(String prefix) => {
+            for (final row in tester.widgetList<EffectParamRowFrb>(
+                find.byWidgetPredicate((w) =>
+                    w is EffectParamRowFrb && '${w.key}'.contains('$prefix-$id-'))))
+              row.param.id: (row.enabled, row.value),
+          };
+      void same() {
+        final cards = rows('fx-row');
+        final timeline = rows('tl-fx')
+          ..removeWhere((id, _) => !cards.containsKey(id));
+        expect(timeline, isNotEmpty);
+        expect(timeline, {for (final id in timeline.keys) id: cards[id]});
+      }
 
-    final stop = find.byKey(ValueKey<String>('tl-fx-$id-fstop'));
-    final own = p.layer.getEffects().single.getValue(id: 'fstop');
-    same();
-    for (final param in ['lens_model', 'fstop', 'focus_m', 'focal_mm']) {
-      expect(rows('tl-fx')[param]!.$1, isFalse, reason: param);
-    }
-    expect(rows('tl-fx')['fstop']!.$2, isNot(own));
-    expect(await drawnBright(tester, stop), isFalse);
-    final revision = p.comp.documentRevision();
-    await tester.drag(
-        find.byKey(ValueKey<String>('fx-float-$id-fstop')).first,
-        const Offset(40, 0),
-        warnIfMissed: false);
-    await tester.pumpAndSettle();
-    expect(p.comp.documentRevision(), revision);
-
-    for (final change in [
-      () => drive(false),
-      () => drive(true),
-      () => p.layer.setEffects(
-          effects: p.layer.getEffects()
-            ..first.setValue(
-                id: 'ignore_camera',
-                value: const BridgeEffectValue.bool(true))),
-    ]) {
-      change();
-      p.uiState.model.refresh();
-      await settleFrb(tester);
+      final stop = find.byKey(ValueKey<String>('tl-fx-$id-fstop'));
+      final own = stack().single.getValue(id: 'fstop');
       same();
-    }
-    expect(rows('tl-fx')['fstop'], (true, own));
-    expect(await drawnBright(tester, stop), isTrue);
-  });
+      for (final param in ['lens_model', 'fstop', 'focus_m', 'focal_mm']) {
+        expect(rows('tl-fx')[param]!.$1, isFalse, reason: param);
+      }
+      expect(rows('tl-fx')['fstop']!.$2, isNot(own));
+      expect(await drawnBright(tester, stop), isFalse);
+      final revision = p.comp.documentRevision();
+      await tester.drag(
+          find.byKey(ValueKey<String>('fx-float-$id-fstop')).first,
+          const Offset(40, 0),
+          warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(p.comp.documentRevision(), revision);
+
+      for (final change in [
+        () => drive(false),
+        () => drive(true),
+        () => p.layer.setEffects(
+            effects: stack()
+              ..first.setValue(
+                  id: 'ignore_camera',
+                  value: const BridgeEffectValue.bool(true))),
+      ]) {
+        change();
+        p.uiState.model.refresh();
+        await settleFrb(tester);
+        same();
+      }
+      expect(rows('tl-fx')['fstop'], (true, own));
+      expect(await drawnBright(tester, stop), isTrue);
+    });
+  }
 
   testWidgets('searching Effect controls keeps a ruled-out row switched off',
       (tester) async {
