@@ -539,6 +539,9 @@ Future<void> showColourPicker({
   endStep();
 }
 
+void _asOneEdit(BuildContext context, VoidCallback edit) =>
+    context.mounted ? ValueEditScope.through(context, true, edit) : edit();
+
 class ColourPickerTap extends StatefulWidget {
   final PickedColour initial;
   final ValueChanged<PickedColour> onPicked;
@@ -609,8 +612,9 @@ class ColourPickerTapState extends State<ColourPickerTap> {
       passes: widget.subject != null,
       onPreview: widget.onPreview == null
           ? null
-          : (p) => _at.onPreview!(_sent = p),
-      onCommit: (p) => _at.onPicked(_sent = p),
+          : (p) =>
+              _asOneEdit(context, () => _at.onPreview!(_sent = p)),
+      onCommit: (p) => _asOneEdit(context, () => _at.onPicked(_sent = p)),
     );
     _turned = null;
     turned.dispose();
@@ -715,7 +719,7 @@ class ColourSwatchButton extends StatelessWidget {
           ? null
           : (d) => showColourWellMenu(context, d.globalPosition,
               current: initial ?? PickedColour.of(colour),
-              onPicked: onPicked,
+              onPicked: (p) => _asOneEdit(context, () => onPicked(p)),
               resetTo: resetTo,
               linear: linear),
       child: ColourPickerTap(

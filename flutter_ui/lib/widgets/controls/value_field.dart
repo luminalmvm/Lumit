@@ -11,6 +11,8 @@ import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../icons/lumit_icon.dart';
+import '../../icons/lumit_icons.dart';
 import '../../l10n/strings.dart';
 import '../../src/rust/api/project.dart' show ProjectReference;
 import '../../state/app_state.dart' show LumitState;
@@ -38,21 +40,22 @@ const List<double> scrubLadder = [10, 1, 0.1, 0.01];
 
 /// How much a scrub tick is worth right now, sampled inside the drag handler on
 /// every update, so pressing or releasing a modifier mid-drag takes effect at
-/// once. Where two are held: `Shift` first, then `Alt`, then `Ctrl`.
+/// once. `Shift` wins, and `Ctrl+Alt` is the plain step.
 double scrubFactor() => HardwareKeyboard.instance.isShiftPressed
     ? 10
-    : HardwareKeyboard.instance.isAltPressed
-        ? 0.01
-        : ctrlHeld()
-            ? 0.1
-            : 1;
+    : switch ((HardwareKeyboard.instance.isAltPressed, ctrlHeld())) {
+        (true, true) || (false, false) => 1,
+        (true, false) => 0.01,
+        (false, true) => 0.1,
+      };
 
 /// The floating **sensitivity ladder** shown while a value scrub runs: all four
 /// rungs at once, the one in force boxed.
 class ScrubLadder extends StatelessWidget {
   final double factor;
+  final bool sharing;
 
-  const ScrubLadder({super.key, required this.factor});
+  const ScrubLadder({super.key, required this.factor, this.sharing = false});
 
   static List<String> get labels => [
         l10n.scrubLadderShift,
@@ -93,12 +96,23 @@ class ScrubLadder extends StatelessWidget {
                   ),
                 ),
               ),
+            if (sharing)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: LumitIcon(LumitIcons.shareOut,
+                  size: _shareMark, colour: t.textPrimary),
+              ),
           ],
         ),
       ),
     );
   }
 }
+
+const double _shareMark = 13;
+const Offset _shareMarkOffset = Offset(8, 8);
+
+bool shareKeysHeld() => ctrlHeld() && HardwareKeyboard.instance.isAltPressed;
 
 class ValueEditorFocusNode extends FocusNode {
   final VoidCallback leave;
@@ -157,13 +171,24 @@ bool tookSetExpression() {
       DateTime.now().difference(at) < const Duration(seconds: 1);
 }
 
+abstract final class ValueScrub {
+  static Object? current;
+}
+
 /// Sees every edit the value wells under it make, and whether each was typed
 /// (or reset, or pasted) or dragged. The Timeline puts one round each property
 /// row, so an edit on a row with several picked keys can move them all.
 class ValueEditScope extends InheritedWidget {
-  final void Function(bool typed, VoidCallback edit) run;
+  static void through(BuildContext context, bool typed, VoidCallback edit) {
+    final scope = context.getInheritedWidgetOfExactType<ValueEditScope>();
+    scope == null ? edit() : scope.run(typed, edit);
+  }
 
-  const ValueEditScope({super.key, required this.run, required super.child});
+  final void Function(bool typed, VoidCallback edit) run;
+  final bool Function()? shares;
+
+  const ValueEditScope(
+      {super.key, required this.run, this.shares, required super.child});
 
   @override
   bool updateShouldNotify(ValueEditScope old) => false;
@@ -395,6 +420,7 @@ class _DragValueFieldState extends State<DragValueField>
   /// The project while a drag holds an undo group open. A row that writes on
   /// every tick would otherwise leave one undo step per tick.
   ProjectReference? _group;
+  Object? _scrub;
   final StagedEdit _staged = StagedEdit();
 
   num get _shown => widget.onChangeLive == null
@@ -429,6 +455,8 @@ class _DragValueFieldState extends State<DragValueField>
   }
 
   void _closeGroup() {
+    if (identical(ValueScrub.current, _scrub)) ValueScrub.current = null;
+    _scrub = null;
     final group = _group;
     _group = null;
     try {
@@ -459,7 +487,75 @@ class _DragValueFieldState extends State<DragValueField>
   /// find out. Never handles the key: it only looks.
   bool _ladderKey(KeyEvent event) {
     _factor.value = scrubFactor();
+    _sharing.value = _shares;
     return false;
+  }
+
+  final ValueNotifier<bool> _sharing = ValueNotifier<bool>(false);
+  final ValueNotifier<Offset> _pointer = ValueNotifier<Offset>(Offset.zero);
+  OverlayEntry? _mark;
+
+  bool get _shares =>
+      shareKeysHeld() &&
+      (context
+              .getInheritedWidgetOfExactType<ValueEditScope>()
+              ?.shares
+              ?.call() ??
+          false);
+
+  bool _hoverKey(KeyEvent event) {
+    _markPointer();
+    return false;
+  }
+
+  void _hovered(bool over) {
+    setState(() => _hover = over);
+    HardwareKeyboard.instance.removeHandler(_hoverKey);
+    if (over) HardwareKeyboard.instance.addHandler(_hoverKey);
+    _markPointer();
+  }
+
+  void _dropMark() {
+    HardwareKeyboard.instance.removeHandler(_hoverKey);
+    _mark?.remove();
+    _mark = null;
+  }
+
+  void _markPointer() {
+    final wanted = _hover && !_dragging && !_editing && _shares;
+    if (wanted == (_mark != null)) return;
+    if (!wanted) {
+      _mark?.remove();
+      _mark = null;
+      return;
+    }
+    final overlay = rootOverlayOf(context);
+    final box = overlay?.context.findRenderObject();
+    if (overlay == null || box is! RenderBox) return;
+    final t = ThemeScope.of(context).theme;
+    overlay.insert(_mark = OverlayEntry(
+      builder: (_) => ValueListenableBuilder<Offset>(
+        valueListenable: _pointer,
+        builder: (_, at, child) {
+          final p = box.globalToLocal(at) + _shareMarkOffset;
+          return Positioned(left: p.dx, top: p.dy, child: child!);
+        },
+        child: IgnorePointer(
+          child: Stack(
+            key: const ValueKey('share-pointer'),
+            children: [
+              Transform.translate(
+                offset: const Offset(1, 1),
+                child: LumitIcon(LumitIcons.shareOut,
+                  size: _shareMark, colour: t.surface0),
+              ),
+              LumitIcon(LumitIcons.shareOut,
+                  size: _shareMark, colour: t.textPrimary),
+            ],
+          ),
+        ),
+      ),
+    ));
   }
 
   void _showLadder() {
@@ -478,6 +574,7 @@ class _DragValueFieldState extends State<DragValueField>
         box.localToGlobal(Offset(box.size.width / 2, 0), ancestor: overlayBox);
     final scope = ThemeScope.of(context);
     _factor.value = scrubFactor();
+    _sharing.value = _shares;
     _ladder = OverlayEntry(
       builder: (_) => Positioned(
         left: top.dx,
@@ -493,9 +590,10 @@ class _DragValueFieldState extends State<DragValueField>
             theme: scope.theme,
             animationLevel: scope.animationLevel,
             showTooltips: scope.showTooltips,
-            child: ValueListenableBuilder<double>(
-              valueListenable: _factor,
-              builder: (_, factor, __) => ScrubLadder(factor: factor),
+            child: ListenableBuilder(
+              listenable: Listenable.merge([_factor, _sharing]),
+              builder: (_, __) => ScrubLadder(
+                  factor: _factor.value, sharing: _sharing.value),
             ),
           ),
         ),
@@ -528,6 +626,15 @@ class _DragValueFieldState extends State<DragValueField>
       _openList();
       return KeyEventResult.handled;
     }
+    if (widget.choices == null &&
+        _editing &&
+        event is! KeyUpEvent &&
+        (event.logicalKey == LogicalKeyboardKey.arrowDown ||
+            event.logicalKey == LogicalKeyboardKey.arrowUp)) {
+      _stepBy(event.logicalKey == LogicalKeyboardKey.arrowUp ? 1 : -1);
+      return KeyEventResult.handled;
+    }
+    if (event is KeyUpEvent && !_dragging) _closeGroup();
     if (event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.escape &&
         _editing) {
@@ -553,6 +660,25 @@ class _DragValueFieldState extends State<DragValueField>
       }
     }
     return KeyEventResult.ignored;
+  }
+
+  void _stepBy(int way) {
+    final from = _typed ? _read(_controller.text) : widget.value;
+    if (from == null) return _refuse();
+    final step = HardwareKeyboard.instance.isShiftPressed
+        ? 10.0
+        : ctrlHeld()
+            ? 0.1
+            : 1.0;
+    final next = (from + way * step).clamp(widget.min, widget.max);
+    _typed = false;
+    _group ??= Provider.of<LumitState?>(context, listen: false)?.project
+      ?..beginUndoGroup();
+    _edit(false, () => widget.onChanged(next));
+    final text = _plain(next);
+    _controller.value = TextEditingValue(
+        text: text,
+        selection: TextSelection(baseOffset: 0, extentOffset: text.length));
   }
 
   FocusNode? _neighbour(bool back) {
@@ -619,12 +745,15 @@ class _DragValueFieldState extends State<DragValueField>
     _held?.remove(_flushOpen);
     _keepWindow?.call();
     _hideLadder();
+    _dropMark();
     _hold.end();
     _escape.dispose();
     _staged.cancel();
     _closeGroup();
     _refusal?.cancel();
     _factor.dispose();
+    _sharing.dispose();
+    _pointer.dispose();
     _controller.dispose();
     _focus.dispose();
     _idleFocus.dispose();
@@ -655,6 +784,7 @@ class _DragValueFieldState extends State<DragValueField>
   }
 
   void _endEdit() {
+    _closeGroup();
     _held?.remove(_flushOpen);
     setState(() => _editing = false);
   }
@@ -733,10 +863,8 @@ class _DragValueFieldState extends State<DragValueField>
     return widget.suffix == null ? s : '$s${widget.suffix}';
   }
 
-  void _edit(bool typed, VoidCallback edit) {
-    final scope = context.getInheritedWidgetOfExactType<ValueEditScope>();
-    scope == null ? edit() : scope.run(typed, edit);
-  }
+  void _edit(bool typed, VoidCallback edit) =>
+      ValueEditScope.through(context, typed, edit);
 
   num? _read(String text) {
     final raw = text.replaceAll((widget.suffix ?? '').trim(), '').trim();
@@ -1019,8 +1147,9 @@ class _DragValueFieldState extends State<DragValueField>
         ? parseNumberField(raw)?.clamp(widget.min, widget.max)
         : widget.value;
     if (parsed != null) {
+      final typed = _typed;
       _endEdit();
-      _edit(true, () => widget.onChanged(parsed));
+      _edit(typed, () => widget.onChanged(parsed));
       if (submitted) widget.onSubmitted?.call();
       return;
     }
@@ -1375,7 +1504,7 @@ class _DragValueFieldState extends State<DragValueField>
         if (has && !_editing && !_resting) _beginEdit(byKeys: true);
       },
       mouseCursor: SystemMouseCursors.resizeLeftRight,
-      onShowHoverHighlight: (over) => setState(() => _hover = over),
+      onShowHoverHighlight: _hovered,
       child: GestureDetector(
         supportedDevices: dragDevices,
         behavior: HitTestBehavior.opaque,
@@ -1387,11 +1516,13 @@ class _DragValueFieldState extends State<DragValueField>
           _dragAccum = 0;
           _lastDragValue = null;
           setState(() => _dragging = true);
+          _markPointer();
           _showLadder();
           _closeGroup();
           // Null in a bare widget test, where there is no history to group.
           _group = Provider.of<LumitState?>(context, listen: false)?.project
             ?..beginUndoGroup();
+          ValueScrub.current = _scrub = Object();
           _dragWord = _now?.onPicked;
           _dragFrom = widget.value;
           _escape.begin(_cancelDrag);
@@ -1449,6 +1580,10 @@ class _DragValueFieldState extends State<DragValueField>
         child: Listener(
           behavior: HitTestBehavior.opaque,
           onPointerDown: (event) => _pressKind = event.kind,
+          onPointerHover: (event) {
+            _pointer.value = event.position;
+            _markPointer();
+          },
           child: AnimatedContainer(
           duration: _dragging
               ? Duration.zero

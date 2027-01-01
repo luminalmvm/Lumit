@@ -53,6 +53,7 @@ import 'key_warp.dart';
 import 'layer_fold_frb.dart';
 import 'transform_rows_frb.dart' show placementDefault;
 import 'timeline_extras_frb.dart';
+import 'stagger.dart' show KeyHoldScope, staggerKeysHeld;
 import 'timeline_key_lane_frb.dart'
     show channelKeyMenuRows, dynamicEaseMenuRows, keyMenuWidth;
 import 'timeline_snap.dart';
@@ -3673,6 +3674,15 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
               // Viewer, and a click on a key there must not delete it.
               onTapUp: (d) {
                 _near = place.frame;
+                if (staggerKeysHeld()) {
+                  _keyTapId = null;
+                  if (!widget.selectedKeys.contains(id)) {
+                    widget.selectedKeys.clear();
+                    _selectKey(id);
+                  }
+                  KeyHoldScope.toggleIn(context);
+                  return;
+                }
                 if (altActuallyHeld()) {
                   _keyTapId = null;
                   final off =

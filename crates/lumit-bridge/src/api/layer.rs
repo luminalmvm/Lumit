@@ -2594,6 +2594,17 @@ impl LayerReference {
             Some(edit) => edit.snapshot(self.project_id)?,
             None => state.store.snapshot(),
         };
+        let path = state.path.clone();
+        drop(state);
+        self.info_in(&doc, path)
+    }
+
+    #[frb(ignore)]
+    pub(crate) fn info_in(
+        &self,
+        doc: &lumit_core::model::Document,
+        path: Option<std::path::PathBuf>,
+    ) -> Result<BridgeLayerInfo, BridgeError> {
         let Some(lumit_core::model::ProjectItem::Composition(comp)) = doc.item(self.comp_id) else {
             return Err(BridgeError::InvalidItem);
         };
@@ -2602,12 +2613,11 @@ impl LayerReference {
             .iter()
             .find(|l| l.id == self.layer_id)
             .ok_or(BridgeError::InvalidLayer)?;
-        let mut sources = Sources::drawn(state.path.clone());
-        drop(state);
+        let mut sources = Sources::drawn(path);
         Ok(read::info(
             self.project_id,
             &mut sources,
-            &doc,
+            doc,
             comp,
             layer,
             None,

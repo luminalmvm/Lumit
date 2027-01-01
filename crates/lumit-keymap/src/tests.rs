@@ -527,3 +527,33 @@ fn export_again_takes_the_key_export_had_and_no_one_elses() {
         "a file that knew Export again and gave the key back"
     );
 }
+
+#[test]
+fn a_new_default_leaves_a_key_the_file_already_uses() {
+    use KeyContext::{Global, Timeline};
+    let add: ActionId = "reveal.add.position".into();
+    let later: ActionId = "keyframe.shift.later".into();
+    let mut old = default_keymap();
+    old.bindings
+        .retain(|b| b.action != add && b.action != later);
+    old.bind(Timeline, chord("Shift+P"), "layer.duplicate".into());
+    old.bind(Global, chord("Alt+ArrowRight"), "playback.comp.end".into());
+
+    let km = with_new_defaults(old);
+    assert_eq!(
+        km.lookup(Timeline, &chord("Shift+P")),
+        Some(&"layer.duplicate".into())
+    );
+    assert_eq!(
+        km.lookup(Timeline, &chord("Alt+ArrowRight")),
+        Some(&"playback.comp.end".into())
+    );
+    assert!(km.binding_for(Timeline, &add).is_none());
+    assert!(km.binding_for(Timeline, &later).is_none());
+    assert_eq!(
+        km.lookup(Timeline, &chord("Shift+S")),
+        Some(&"reveal.add.scale".into())
+    );
+    assert!(km.conflicts().is_empty());
+    assert_eq!(with_new_defaults(km.clone()), km);
+}

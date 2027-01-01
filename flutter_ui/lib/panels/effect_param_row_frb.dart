@@ -1304,7 +1304,10 @@ class EffectParamRowFrb extends StatelessWidget {
   /// that is not the schema's default, else the default [fallback].
   void _resetTo(BuildContext context, BridgeEffectValue fallback) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    _set(seededStart(ui, ownerLayerId, effectId, param.id) ?? fallback);
+    final own = seededStart(ui, ownerLayerId, effectId, param.id);
+    own == null
+        ? ValueEditScope.through(context, true, () => _set(fallback))
+        : _set(own);
   }
 
   /// A dropdown's pick. Picking Hold holds where the playhead is, as one write,
@@ -1717,7 +1720,8 @@ class EffectParamRowFrb extends StatelessWidget {
               child: HouseCheckbox(
                 key: ValueKey<String>('fx-bool-$id-${param.id}'),
                 value: field0,
-                onChanged: (on) => _set(BridgeEffectValue.bool(on)),
+                onChanged: (on) => ValueEditScope.through(
+                    context, true, () => _set(BridgeEffectValue.bool(on))),
               ),
             ),
           );
@@ -1742,7 +1746,8 @@ class EffectParamRowFrb extends StatelessWidget {
                     return i > 0 ? label.substring(0, i) : null;
                   },
                   hint: l10n.searchFor(engineLabel(param.label).toLowerCase()),
-                  onChanged: (i) => _setChoice(i, index, frame),
+                  onChanged: (i) => ValueEditScope.through(
+                      context, true, () => _setChoice(i, index, frame)),
                 )
               : BareDropdown<int>(
                   key: ValueKey<String>('fx-choice-$id-${param.id}'),
@@ -1754,7 +1759,8 @@ class EffectParamRowFrb extends StatelessWidget {
                       i < options.length ? engineLabel(options[i]) : '',
                   disabledReason: optionReason,
                   note: optionNote,
-                  onChanged: (i) => _setChoice(i, index, frame),
+                  onChanged: (i) => ValueEditScope.through(
+                      context, true, () => _setChoice(i, index, frame)),
                 );
           if (!options.any((o) => engineLabel(o).length > _longChoice)) {
             return SizedBox(width: choiceCellWidth, child: picker);
@@ -2291,10 +2297,12 @@ class EffectParamRowFrb extends StatelessWidget {
           commitOnRelease: true,
           onChangeLive: animated && onCancelLive == null
               ? null
-              : (v) => _setLive(live(v)),
+              : (v) => ValueEditScope.through(
+                  context, false, () => _setLive(live(v))),
           onChangeCancel: onCancelLive,
           onCancel: onCancelLive ?? EffectStackEditor.abandon,
-          onChanged: (v) => write(log ? logSliderValue(v, min, max) : v),
+          onChanged: (v) => ValueEditScope.through(context, false,
+              () => write(log ? logSliderValue(v, min, max) : v)),
         ),
       ],
     );
@@ -2387,9 +2395,13 @@ class EffectParamRowFrb extends StatelessWidget {
                     // stored.
                     onChanged: (v) => animated
                         ? null
-                        : _setLive(
-                            BridgeEffectValue.float(BridgeScalar.static_(v))),
-                    onChangeEnd: write,
+                        : ValueEditScope.through(
+                            context,
+                            false,
+                            () => _setLive(BridgeEffectValue.float(
+                                BridgeScalar.static_(v)))),
+                    onChangeEnd: (v) => ValueEditScope.through(
+                        context, false, () => write(v)),
                     onCancel: EffectStackEditor.abandon,
                   ),
                 ],
@@ -2483,23 +2495,31 @@ class EffectParamRowFrb extends StatelessWidget {
           // whole way, and the release is the one edit.
           Inert(
             inert: held,
-            child: DropperButton(
+            child: Builder(
+              builder: (context) => DropperButton(
               id: 'fx-$id-${param.id}',
               tip: l10n.tipSampleFromViewer,
               arm: (ui) => ui.armDropper(DropperArm(
                 id: 'fx-$id-${param.id}',
                 reads: DropperReads.colour,
                 label: engineLabel(param.label),
-                onPreview: (sample) =>
-                    _setLive(valueOf(PickedColour(sample.r, sample.g, sample.b))),
+                onPreview: (sample) => ValueEditScope.through(
+                    context,
+                    true,
+                    () => _setLive(valueOf(
+                        PickedColour(sample.r, sample.g, sample.b)))),
                 onPick: (sample) =>
-                    _set(valueOf(PickedColour(sample.r, sample.g, sample.b))),
+                    ValueEditScope.through(
+                        context,
+                        true,
+                        () => _set(valueOf(
+                            PickedColour(sample.r, sample.g, sample.b)))),
                 onRevert: () {
                   _setLive(BridgeEffectValue.colour(colour));
                   EffectStackEditor.abandon();
                 },
               )),
-            ),
+            )),
           ),
         ],
       ),
@@ -2570,7 +2590,8 @@ class EffectParamRowFrb extends StatelessWidget {
               l.layer.internallayerId == ownerLayerId ||
               media.hasPicture(l),
         },
-        onChanged: (picked) => _set(BridgeEffectValue.layer(picked)),
+        onChanged: (picked) => ValueEditScope.through(
+            context, true, () => _set(BridgeEffectValue.layer(picked))),
       ),
     );
   }
@@ -3381,10 +3402,13 @@ class EffectPointRowFrb extends StatelessWidget {
               // A new Transform centres its anchor and position, so Reset
               // goes back there and not to 0, 0.
               final ui = Provider.of<LumitUiState>(context, listen: false);
-              writeBoth(
-                seededStart(ui, ownerLayerId, id, xParam.id) ?? fallbacks.$1!,
-                seededStart(ui, ownerLayerId, id, yParam.id) ?? fallbacks.$2!,
-              );
+              final x = seededStart(ui, ownerLayerId, id, xParam.id);
+              final y = seededStart(ui, ownerLayerId, id, yParam.id);
+              void write() =>
+                  writeBoth(x ?? fallbacks.$1!, y ?? fallbacks.$2!);
+              x == null && y == null
+                  ? ValueEditScope.through(context, true, write)
+                  : write();
             },
       canReset: fallbacks.$1 == null ||
           fallbacks.$2 == null ||
@@ -4334,6 +4358,8 @@ const transformCropParams = {
 /// value), and every call that consumes a stack gets a freshly read one with
 /// that edit written into it.
 class EffectStackEditor {
+  static Set<(UuidValue, String)> written = const {};
+
   bool creatingCrop = false;
 
   BridgeEffectInstance _newCrop(LayerReference layer, UuidValue? clip) {
@@ -4587,6 +4613,7 @@ return;}
     UuidValue? clip,
     bool onCompClock = true,
   }) {
+    written = {for (final param in values.keys) (effect, param)};
     // A release ends the drag: a held preview tick would render provisional
     // values *after* the commit, putting the pre-commit picture back on screen.
     _throttle.cancel();
