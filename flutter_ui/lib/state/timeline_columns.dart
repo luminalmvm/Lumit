@@ -85,8 +85,7 @@ const double switchesGroupWidth = 6 * switchCellWidth;
 /// every row, including the kinds a given cell is not drawn on: a column that
 /// changed width by layer kind would take the pickers with it.
 ///
-/// This is the column with every cell showing. It opens on its first three
-/// ([defaultGroupWidths]).
+/// This is the column with every cell showing, as it opens.
 const double renderGroupWidth = 6 * switchCellWidth;
 
 enum SwitchCell { visible, audible, solo, locked, shy, guide }
@@ -196,13 +195,12 @@ const double scrollGutterWidth = 12;
 /// them and leaves the rest alone, so the outline grows or shrinks by exactly
 /// what the drag moved (docs/07 §4.2).
 ///
-/// The two switch columns open short of their full set: Switches shows
-/// visibility, audio, solo and lock, and Modes shows fx, 3D and motion blur.
-/// The rest are one drag of the seam away.
+/// Modes opens on its full set. Switches opens short of its own, on
+/// visibility, audio, solo and lock, with the rest one drag of the seam away.
 const Map<TimelineGroup, double> defaultGroupWidths = {
   TimelineGroup.switches: 4 * switchCellWidth,
   TimelineGroup.identity: 250,
-  TimelineGroup.render: 3 * switchCellWidth,
+  TimelineGroup.render: renderGroupWidth,
   TimelineGroup.compose: composeGroupWidth,
   TimelineGroup.parent: parentGroupWidth,
   TimelineGroup.timings: timingsGroupWidth,
@@ -260,16 +258,17 @@ double snapGroupWidth(TimelineGroup group, double width) {
   return (settled - home).abs() <= snapGrab ? home : settled;
 }
 
-/// The widths a group started at before [columnsVersion]. A store from then
-/// holding one of these never had that seam dragged, so the group opens at
-/// the width it starts at now.
-const Map<TimelineGroup, double> formerGroupWidths = {
-  TimelineGroup.parent: 64,
+/// The width a group started at, and the [columnsVersion] that changed it. A
+/// store from before then holding that width never had the seam dragged, so the
+/// group opens at the width it starts at now.
+const Map<TimelineGroup, (double, int)> formerGroupWidths = {
+  TimelineGroup.parent: (64, 2),
+  TimelineGroup.render: (3 * switchCellWidth, 3),
 };
 
 /// Written with the stored columns, so widths kept by an older Lumit can be
 /// told apart from ones kept by this one.
-const int columnsVersion = 2;
+const int columnsVersion = 3;
 
 /// The columns as the workspace store keeps them. By name, so a group added
 /// or dropped later does not shuffle the rest.
@@ -297,10 +296,12 @@ Map<String, dynamic> columnsToJson(List<TimelineGroup> order,
             if (byName[name] case final group?) group,
       ];
   final widths = j?['widths'];
-  final version = j?['version'];
-  final current = version is num && version >= columnsVersion;
+  final version = switch (j?['version']) { final num v => v, _ => 0 };
   bool former(TimelineGroup group, num width) =>
-      !current && formerGroupWidths[group] == width.toDouble();
+      switch (formerGroupWidths[group]) {
+        (final was, final until) => version < until && was == width,
+        null => false,
+      };
   return (
     order: {...named(j?['order']), ...defaultGroupOrder}.toList(),
     widths: {

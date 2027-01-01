@@ -50,14 +50,14 @@ void main() {
         {AnimationLevel motion = AnimationLevel.none}) async {
       // The outline alone is 800 px of columns; the default 800×600 test
       // surface would push its right edge (and the lanes) off screen.
-      tester.view.physicalSize = const Size(1280, 600);
+      tester.view.physicalSize = const Size(1346, 600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(hostPanel(
         child: const TimelinePanelFrb(),
         state: p.state as LumitState,
         uiState: p.uiState as LumitUiState,
-        size: const Size(1280, 600),
+        size: const Size(1346, 600),
         animationLevel: motion,
       ));
       await tester.pump();
@@ -2543,7 +2543,7 @@ void main() {
       expect(find.byKey(const ValueKey('tl-export')), findsOneWidget);
 
       final box = tester.getRect(find.byKey(const ValueKey('tl-ruler')));
-      expect(box.width, 1280);
+      expect(box.width, 1346);
       await tester.tapAt(Offset(box.left + box.width * 0.5, box.center.dy));
       await tester.pump();
       final frames = graph.durationFrames();
