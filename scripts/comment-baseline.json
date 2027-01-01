@@ -1635,7 +1635,7 @@
   "crates/lumit-render/src/passes.rs": 9,
   "crates/lumit-render/src/placed.rs": 24,
   "crates/lumit-render/src/placement.rs": 16,
-  "crates/lumit-render/src/plan.rs": 153,
+  "crates/lumit-render/src/plan.rs": 152,
   "crates/lumit-render/src/plan/collect.rs": 149,
   "crates/lumit-render/src/plan/comp_clips.rs": 4,
   "crates/lumit-render/src/plan/media_source.rs": 9,
