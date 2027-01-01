@@ -29,6 +29,7 @@ import '../shell/theme_name_dialog.dart';
 import '../state/dock.dart' show Panel;
 import '../state/expression_language.dart';
 import '../state/file_dialogs.dart';
+import '../state/media_library.dart' show assetName;
 import '../state/workspace.dart' show writeWhole;
 import '../theme/theme.dart';
 import '../widgets/autofill.dart';
@@ -428,8 +429,8 @@ class _ExpressionsPanelFrbState extends State<ExpressionsPanelFrb> {
     try {
       writeWhole(File(path), ui.workspace.encodeExpressions());
       app.postNotice(l10n.expressionsExported, done: true);
-    } catch (_) {
-      app.postNotice(l10n.workspaceFileUnwritable, error: true);
+    } catch (error) {
+      app.postNotice(l10n.exportFailed(assetName(path)), error: true, cause: error);
     }
   }
 

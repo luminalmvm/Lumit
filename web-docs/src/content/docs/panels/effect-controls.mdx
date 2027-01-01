@@ -34,7 +34,8 @@ With no layer selected the panel reads **No layer selected**.
 Above the effects sit a text layer's **Animators**, a placed node graph's
 [**Inputs**](/use/node-graphs/#place-a-graph-as-a-layer) and a Model layer's **Materials**.
 [Audio effects](/effects/#audio) sit under an **Audio** heading at the foot of the stack,
-and the layer's styles under **Styles** below that. With **Transform in Effect controls**
+the layer's [drivers](#drivers) under **Drivers** below that, and its styles under
+**Styles** last. With **Transform in Effect controls**
 on in [Settings](/use/settings/), the layer's Source, Flow and Transform sections sit at
 the top. [Properties](/panels/properties/) shows them in a panel of their own. See
 [Layers](/use/layers/), [Text](/use/text/) and [Retiming and speed](/use/retime/).
@@ -70,7 +71,7 @@ Right-click the header or empty panel:
 | **Filter rows** | Opens the filter. |
 | **Show all rows** | On a layer with an effect that [leaves rows out](#parameter-rows). Shows them greyed. It holds for every layer until Lumit closes. |
 | **Keyframe strip** | Shows or hides the [keyframe strip](#the-keyframe-strip). |
-| **Save preset…**, **Load preset…** | Saves the whole stack as a [preset](/use/presets/), or applies a `.lumfx` or an [`.ffx`](/panels/effects-presets/#after-effects-presets) from disk. For a file that is not a preset, a notice reads **That isn't a Lumit preset file.** |
+| **Save preset…**, **Load preset…** | Saves the whole stack as a [preset](/use/presets/), or applies a `.lumfx` or an [`.ffx`](/panels/effects-presets/#after-effects-presets) from disk. For a file that is not a preset, a notice reads **Not a Lumit preset**. |
 | **Remove all effects** | Clears the stack. |
 
 A clip's and a group header's stack have **Add effect ▸**, the two folds and
@@ -135,6 +136,9 @@ shows while its value differs from its default, and never on a keyed one.
 
 In every panel, `Tab` in an open value box takes what was typed and opens the next value
 box, and `Shift+Tab` the one before. From the panel's last box it goes round to the first.
+In a box reached with `Tab`, `Esc` puts back what it held and stays on it. `Tab` then goes to
+the next control of any kind, `Enter` opens the box again, and a second `Esc` gives the
+keyboard back to shortcuts.
 
 | Control | What it does |
 | --- | --- |
@@ -309,6 +313,33 @@ Audio workspace and in panels under 560 pixels wide, the ruler runs across the t
 animated parameter has its lane beneath it. **Edit ▸ Settings ▸ Timeline ▸ Panels ▸ Keyframes in Effect controls**
 is the same switch as the diamond, on by default.
 
+## Drivers
+
+The [drivers](/use/nodes/#drivers) on a layer's or a clip's node graph are listed under
+**Drivers**, once there is one. Each starts as one line: a tick, a name, and a bar showing how
+high its value is at the playhead. For a driver that makes a colour, the bar is that colour.
+Its twirl opens **Drives** and its own rows.
+
+<Shot file="effect-controls-drivers.webp" caption="An Audio level driving Glow's Intensity, with its bar on the heading." />
+
+**Drives** names the row the driver feeds, or **None**. Its list has every row on the
+effects and the other drivers that can take the value, and a row that another driver
+feeds is marked **driven**. Choosing one wires it, and **None** takes the wire away. Each is
+one undo step. A driver feeding several rows has a **Drives** for each. To feed another
+row, draw a wire in the [node graph](/use/nodes/).
+
+Choosing a number row for an [Audio level](/effects/drivers/audio-level/) or a
+[Beat trigger](/effects/drivers/beat-trigger/) adds a [Remap](/effects/drivers/remap/) set to
+that row's range, and for an Audio level a [Smooth](/effects/drivers/smooth/) after it. A
+Remap or a Smooth fed by another driver sits inside that driver's card, and **Drives** looks
+past it to the row at the end. Choosing another row sets the Remap to that row's range, unless
+its range was changed by hand. A row that shared its Remap with another gets one of its own.
+
+A heading's menu has **Bypass**, **Rename**, **Reset**, **Manual page**,
+**Reveal in node graph**, the two folds and **Delete**. A click picks one driver, `Enter`
+renames it and `Delete` removes it with its wires. A driver picked here is picked in the
+Node graph too.
+
 ## Styles
 
 A layer's styles are listed under **Styles** once it has one. The first is added from
@@ -322,18 +353,18 @@ alone. See [Layer styles](/use/layer-styles/).
 An effect that is not drawing wears a line at the top of its card, and passes its picture
 through unchanged.
 
-<Shot file="effect-controls-shader-badge.webp" caption="A Custom shader that did not compile, with the compiler's message under the badge." />
+<Shot file="effect-controls-shader-badge.webp" caption="A Custom shader that failed to compile, with the compiler's message under the badge." />
 
 | Badge | Means |
 | --- | --- |
-| **This plugin did not render this frame** | An [OpenFX plugin](/use/plugins/) crashed, hung or refused. |
-| **This plugin is switched off** | The plugin was switched off in Effects. |
-| **This plugin is not installed on this machine** | The project uses a plugin this machine has not got. |
-| **This build does not know this effect** | The effect was saved by another version of Lumit. |
-| **This effect needs an addon that is not installed** | The effect asks for a [model pack](/use/addons/), named beneath. |
+| **Plugin failed on this frame** | An [OpenFX plugin](/use/plugins/) crashed, hung or refused. |
+| **Plugin switched off** | The plugin was switched off in Effects. |
+| **Plugin not installed** | The project uses a plugin this machine has not got. |
+| **Unknown effect** | The effect was saved by another version of Lumit. |
+| **Addon not installed** | The effect asks for a [model pack](/use/addons/), named beneath. |
 | **Install the** id **extension** | The effect comes from an [extension](/use/extensions/) that is not installed. |
-| **This effect is switched off until Lumit restarts** | An extension's effect was running when the graphics card stopped responding twice. |
-| **This shader did not compile** | A [Custom shader](/use/shaders/)'s text, or an extension effect's shader, has an error, given beneath. |
+| **Effect switched off until Lumit restarts** | An extension's effect was running when the graphics card stopped responding twice. |
+| **Shader failed to compile** | A [Custom shader](/use/shaders/)'s text, or an extension effect's shader, has an error, given beneath. |
 | **Too long for Voice isolation. Split the layer.** | [Voice isolation](/effects/audio/voice-isolation/) was given more sound than it takes. |
 
 The effect's values are kept as they were saved.

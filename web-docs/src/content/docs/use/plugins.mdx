@@ -35,7 +35,7 @@ new and changed bundles at start-up. It uses the saved scan for unchanged bundle
 opens them on first use.
 
 A bundle that does nothing for about 5 seconds is left for later, so the window can open. A
-notice says how many plugin files aren't answering, the first time it happens. Lumit asks
+notice says how many plugin files are not answering, the first time it happens. Lumit asks
 them again in the background, and at each start until they answer. **Scan again**, on the
 notice and under **Settings ▸ Addons ▸ Extensions**, asks them at once and finds plugins
 installed since Lumit started.
@@ -220,7 +220,7 @@ offered and stops rendering, and the choice is remembered between launches.
 
 <Shot file="plugins-switch-off.webp" caption="A plugin's right-click menu in the Effects panel." />
 
-An audio plugin is switched off the same way, and wears **This plugin is switched off**.
+An audio plugin is switched off the same way, and wears **Plugin switched off**.
 
 Switching one off takes effect immediately. Lumit has no command that switches one back
 on. The list is kept in `plugins.json` in Lumit's [data folder](#the-scan-report), and a
@@ -264,12 +264,12 @@ happened:
 
 | Badge | Means |
 | --- | --- |
-| **This plugin did not render this frame** | It crashed, hung, or refused. The reason is under the badge. |
-| **This plugin is switched off** | You switched it off since Lumit started. |
-| **This plugin is not installed on this machine** | The project uses it and this machine has no plugin for it, or it was switched off before Lumit started. |
-| **This build does not know this effect** | The project names something the used version of Lumit has never heard of. |
+| **Plugin failed on this frame** | It crashed, hung, or refused. The reason is under the badge. |
+| **Plugin switched off** | You switched it off since Lumit started. |
+| **Plugin not installed** | The project uses it and this machine has no plugin for it, or it was switched off before Lumit started. |
+| **Unknown effect** | The project names something the used version of Lumit has never heard of. |
 
-<Shot file="plugins-failed-badge.webp" caption="A plugin's card in Effect controls, with the reason under This plugin did not render this frame." />
+<Shot file="plugins-failed-badge.webp" caption="A plugin's card in Effect controls, with the reason under Plugin failed on this frame." />
 
 :::note[Not built yet]
 A Settings page listing what is installed, and a command to switch a plugin back on.

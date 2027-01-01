@@ -32,6 +32,7 @@ import 'package:lumit_flutter/src/rust/api/audio.dart';
 import 'package:lumit_flutter/src/rust/api/audio_plugins.dart';
 import 'package:lumit_flutter/src/rust/api/blender.dart';
 import 'package:lumit_flutter/src/rust/api/cache.dart';
+import 'package:lumit_flutter/src/rust/api/connections.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart' show BridgeShuttleAudio;
 import 'package:lumit_flutter/panels/cut_kinds.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart'
@@ -68,6 +69,8 @@ import '../state/updates.dart';
 import '../state/workspace.dart';
 import '../theme/custom_theme.dart';
 import '../icons/icon_style.dart';
+import '../state/faults.dart' show recordFault;
+import '../state/media_library.dart' show assetName;
 import '../theme/motion.dart';
 import '../theme/style_sheet.dart' show styleFileExtension;
 import '../theme/theme.dart';
@@ -78,6 +81,7 @@ import '../widgets/edge_fade.dart';
 import '../widgets/escape_ladder.dart';
 import 'about_window_frb.dart';
 import 'cache_confirm_frb.dart';
+import 'connection_question.dart';
 import 'dialog_frame.dart' show dialogSurface;
 import 'export_presets.dart';
 import 'usage_notice.dart' show showUsageSent;
@@ -350,6 +354,21 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     });
   }
 
+  List<String> _computers = const [];
+
+  Future<void> _readComputers([String? remove]) async {
+    try {
+      final list = remove == null
+          ? await knownComputers()
+          : await forgetComputer(name: remove);
+      if (mounted) setState(() => _computers = list);
+    } catch (error) {
+      if (mounted) {
+        context.read<LumitState>().postNotice(l10n.computerListFailed, error: true, cause: error);
+      }
+    }
+  }
+
   final GlobalKey _wantedRow = GlobalKey();
 
   late final ScriptFiles _scripts;
@@ -476,6 +495,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         if (page == SettingsPage.export) _readExportDefaults();
       });
     }
+    if (page == SettingsPage.general && !kIsWeb) unawaited(_readComputers());
     if (page == SettingsPage.audio) _readAudio();
     if (page == SettingsPage.shortcuts) {
       _keymapState()?.query = _shortcutSearch.text;
@@ -500,6 +520,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// a search draws rows from every page, and Preview and cache keeps its slow
   /// tick while it does.
   void _readEveryPage() {
+    if (!kIsWeb) unawaited(_readComputers());
     _pollPerf();
     _perfTimer ??=
         Timer.periodic(const Duration(seconds: 1), (_) => setState(_pollPerf));
@@ -1428,6 +1449,23 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               ),
             ],
           ),
+        if (_computers.isNotEmpty)
+          (
+            l10n.allowedComputers,
+            [
+              for (final name in _computers)
+                _row(
+                  t,
+                  computerLabel(name),
+                  HouseButton(
+                    key: ValueKey('forget-$name'),
+                    small: true,
+                    onPressed: () => _readComputers(name),
+                    child: Text(l10n.removeComputer, style: t.small),
+                  ),
+                ),
+            ],
+          ),
         // The same updater the Help menu drives, seen from the other side: one
         // service, two views, so they can never disagree about whether a check
         // is running or an update is waiting.
@@ -1644,7 +1682,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         UpdateStage.ready =>
           l10n.updateReady(_installed, '${ui.updates.release?.version}'),
         UpdateStage.failed =>
-          '$_installed. ${ui.updates.failure ?? l10n.updateCheckDidNotFinish}',
+          '$_installed. ${ui.updates.failure ?? l10n.updateCheckFailed}',
         _ => _installed,
       };
 
@@ -2345,8 +2383,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           encodeThemeFile(CustomTheme.from(name, workspace.solidTheme, base: base)));
       if (mounted) setState(() => _themeMessage = l10n.themeExported(name));
     } catch (e) {
+      recordFault('Export failed: $e', null);
       if (mounted) {
-        setState(() => _themeMessage = l10n.keymapFileUnwritable);
+        setState(() => _themeMessage = l10n.exportFailed(assetName(path)));
       }
     }
   }
@@ -4051,6 +4090,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     try {
       text = await File(path).readAsString();
     } catch (e) {
+      recordFault('File unreadable: $e', null);
       if (mounted) {
         setState(() => _keymapMessage = l10n.keymapFileUnreadable);
       }
@@ -4083,7 +4123,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     final BridgeFfxImport done;
     try {
       done = await importFfxPresets(folder: folder);
-    } catch (_) {
+    } catch (error) {
+      recordFault('Import failed: $error', null);
       if (mounted) {
         setState(() => _ffxMessage = l10n.settingsAfterEffectsPresetsFailed);
       }
@@ -4104,6 +4145,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     try {
       text = await File(path).readAsString();
     } catch (e) {
+      recordFault('File unreadable: $e', null);
       if (mounted) {
         setState(() => _afterEffectsMessage = l10n.keymapFileUnreadable);
       }
@@ -4123,8 +4165,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       writeWhole(File(path), km.toJson());
       if (mounted) setState(() => _keymapMessage = l10n.keymapExported);
     } catch (e) {
+      recordFault('Export failed: $e', null);
       if (mounted) {
-        setState(() => _keymapMessage = l10n.keymapFileUnwritable);
+        setState(() => _keymapMessage = l10n.exportFailed(assetName(path)));
       }
     }
   }

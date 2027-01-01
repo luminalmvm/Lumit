@@ -9,6 +9,7 @@ import '../lib.dart';
 import 'cache.dart';
 import 'colour.dart';
 import 'composition.dart';
+import 'connections.dart';
 import 'cut.dart';
 import 'cut/place.dart';
 import 'cut/transcript.dart';
@@ -589,6 +590,17 @@ class ProjectReference {
   List<BridgeCompositionKind> compositionKinds({List<UuidValue>? items}) =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceCompositionKinds(
           that: this, items: items);
+
+  Future<void> connectComputer({required String name}) => BridgeLib.instance.api
+      .crateApiProjectProjectReferenceConnectComputer(that: this, name: name);
+
+  Future<List<BridgeConnection>> connections({UuidValue? item}) =>
+      BridgeLib.instance.api
+          .crateApiProjectProjectReferenceConnections(that: this, item: item);
+
+  Future<void> convertFiles({required List<String> files}) => BridgeLib
+      .instance.api
+      .crateApiProjectProjectReferenceConvertFiles(that: this, files: files);
 
   Future<BridgeCorrection> correctWords(
           {required List<BridgeWordsEdit> edits}) =>
@@ -1819,6 +1831,11 @@ class ProjectReference {
   /// item's own time.
   Future<List<BridgeUsedRange>> usedRanges() =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceUsedRanges(
+        that: this,
+      );
+
+  Future<List<String>> waitingConversions() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceWaitingConversions(
         that: this,
       );
 

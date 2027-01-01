@@ -633,7 +633,7 @@ class _SyncLine extends StatelessWidget {
             ? (libraryWords, libraryToneColour(t, tone))
             : switch (status) {
                 SyncStatus.syncing => (l10n.syncStatusSyncing, t.textSecondary),
-                SyncStatus.failed => (l10n.syncStatusFailed, t.warning),
+                SyncStatus.failed => (l10n.libraryStatusFailed, t.warning),
                 SyncStatus.off => (l10n.syncStatusOff, t.textMuted),
                 SyncStatus.idle => (l10n.syncStatusSynced, t.textSecondary),
               };

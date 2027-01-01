@@ -48,7 +48,7 @@ String? shareForwardText(BridgeOnlineForward outcome, String version) =>
         l10n.shareVersionsUpdate(version),
       BridgeOnlineForward_Refused(code: 'pro_required') =>
         l10n.shareOnlineErrorPro,
-      BridgeOnlineForward_Refused() => l10n.shareOnlineErrorRefused,
+      BridgeOnlineForward_Refused() => l10n.signInErrorGeneric,
       BridgeOnlineForward_Unreachable() => l10n.signInErrorOffline,
       BridgeOnlineForward_Failed() => l10n.shareForwardBusy(version),
     };

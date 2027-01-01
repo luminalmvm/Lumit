@@ -38,7 +38,9 @@ import '../main.dart';
 import '../panels/effect_param_row_frb.dart' show effectLabelOf;
 import '../panels/viewer_panel_frb.dart' show viewerBackgroundColour;
 import '../panels/viewer_strips.dart';
+import '../state/faults.dart' show recordFault;
 import '../state/file_dialogs.dart';
+import '../state/media_library.dart' show assetName;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/lottie_player.dart';
@@ -366,7 +368,8 @@ class _VectorWindowState extends State<_VectorWindow>
         _busy = false;
       });
       _show(preview);
-    } catch (_) {
+    } catch (error) {
+      recordFault('Preview failed: $error', null);
       if (!mounted || epoch != _epoch) return;
       setState(() {
         _error = l10n.vectorPreviewFailed;
@@ -492,9 +495,10 @@ class _VectorWindowState extends State<_VectorWindow>
       if (keep == null || !mounted) return;
       keepBoth = keep;
     }
+    var at = jobs.first.$2;
     try {
       for (final (comp, want) in jobs) {
-        final to =
+        final to = at =
             keepBoth && there.contains(want) ? _freePath(want, taken) : want;
         written.addAll(await comp.vectorExport(settings: _settings, path: to));
         _mine.add(to);
@@ -503,8 +507,9 @@ class _VectorWindowState extends State<_VectorWindow>
           _pathField.text = to;
         }
       }
-    } catch (_) {
-      if (mounted) setState(() => _writeError = l10n.workspaceFileUnwritable);
+    } catch (error) {
+      recordFault('Export failed: $error', null);
+      if (mounted) setState(() => _writeError = l10n.exportFailed(assetName(at)));
       return;
     }
     // A page has no folders: each file is handed over as a download.

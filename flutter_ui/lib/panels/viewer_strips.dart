@@ -283,7 +283,8 @@ class ViewerHeader extends StatelessWidget {
                         ? viewerControlRows([
                             title,
                             ...viewerPickerControls(pickers),
-                          ], height, detached)
+                          ], height, detached,
+                            mark: 'viewer-header-overflow', keep: [title])
                         : SizedBox(
                             height: innerHeight,
                             child: NavigationToolbar(
@@ -305,19 +306,84 @@ const double _headerMinimum = 480;
 Iterable<Widget> viewerPickerControls(List<Widget> pickers) =>
     pickers.where((item) => item is! SizedBox);
 
-Widget viewerControlRows(List<Widget> controls, double height, bool detached) =>
-    Wrap(
-      spacing: viewerHeaderGap,
-      alignment: WrapAlignment.center,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        for (final item in controls)
-          SizedBox(
-            height: height - (detached ? 2 : 0),
-            child: Center(widthFactor: 1, child: item),
-          ),
-      ],
-    );
+Widget viewerControlRows(
+  List<Widget> controls,
+  double height,
+  bool detached, {
+  required String mark,
+  List<Widget> keep = const [],
+  Widget? extra,
+}) {
+  final boxed = {
+    for (final item in controls)
+      item: SizedBox(
+        height: height - (detached ? 2 : 0),
+        child: Center(widthFactor: 1, child: item),
+      ),
+  };
+  return FoldingRows(
+    gap: viewerHeaderGap,
+    markKey: ValueKey(mark),
+    markWidth: viewerBarIconSize,
+    markHeight: viewerStripHeight - 2 * viewerMarkEdge,
+    keep: [for (final item in keep) boxed[item]!],
+    extra: extra,
+    children: [...boxed.values],
+  );
+}
+
+const double viewerPictureLeast = 90;
+
+class ViewerStack extends MultiChildLayoutDelegate {
+  final int above;
+  final int below;
+  final double gap;
+  final double strip;
+
+  ViewerStack({
+    required this.above,
+    required this.below,
+    required this.gap,
+    required this.strip,
+  });
+
+  @override
+  void performLayout(Size size) {
+    final strips = above + below;
+    final tall = List.filled(strips + 1, 0.0);
+    var room = size.height - gap * strips - viewerPictureLeast;
+    var waiting = strips;
+    for (final i in [
+      for (var i = strips; i >= 0; i--)
+        if (i != above) i,
+    ]) {
+      waiting--;
+      tall[i] = layoutChild(
+        i,
+        BoxConstraints(
+          minWidth: size.width,
+          maxWidth: size.width,
+          maxHeight: math.max(strip, room - strip * waiting),
+        ),
+      ).height;
+      room -= tall[i];
+    }
+    tall[above] = math.max(0, room + viewerPictureLeast);
+    layoutChild(above, BoxConstraints.tight(Size(size.width, tall[above])));
+    var y = 0.0;
+    for (var i = 0; i <= strips; i++) {
+      positionChild(i, Offset(0, y));
+      y += tall[i] + gap;
+    }
+  }
+
+  @override
+  bool shouldRelayout(ViewerStack old) =>
+      above != old.above ||
+      below != old.below ||
+      gap != old.gap ||
+      strip != old.strip;
+}
 
 /// The three pickers the drawing puts at the header's right-hand end, 6 apart.
 ///

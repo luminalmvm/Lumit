@@ -241,13 +241,13 @@ Widget withSetting(LumitTheme t, Widget control, Widget row) {
 }
 
 String addonFailureText(AddonFailure why) => switch (why) {
-      AddonFailure.network => l10n.settingsAddonsFailedNetwork,
+      AddonFailure.network => l10n.backupErrorDownload,
       AddonFailure.catalogue => l10n.settingsAddonsFailedCatalogue,
       AddonFailure.manifest => l10n.settingsAddonsFailedManifest,
       AddonFailure.unsupported => l10n.settingsAddonsFailedUnsupported,
       AddonFailure.incomplete => l10n.settingsAddonsFailedIncomplete,
       AddonFailure.checksum => l10n.settingsAddonsFailedChecksum,
-      AddonFailure.room => l10n.settingsAddonsFailedRoom,
+      AddonFailure.room => l10n.remoteWhyNoSpace,
       AddonFailure.busy => l10n.settingsAddonsFailedBusy,
       AddonFailure.refused => l10n.settingsAddonsFailedRefused,
       AddonFailure.removeRefused => l10n.settingsAddonsFailedRemove,

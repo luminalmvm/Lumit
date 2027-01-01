@@ -830,11 +830,7 @@ pub(crate) fn footage_path(f: &FootageItem) -> PathBuf {
 /// project has nothing to be relative to). The same rule for an item's original
 /// and for its proxy.
 pub(crate) fn media_path(m: &lumit_core::model::MediaRef) -> PathBuf {
-    if m.absolute_path.is_empty() {
-        PathBuf::from(&m.relative_path)
-    } else {
-        PathBuf::from(&m.absolute_path)
-    }
+    PathBuf::from(m.on_disk())
 }
 
 pub(crate) fn footage_source(f: &FootageItem) -> lumit_media::sequence::MediaSource {

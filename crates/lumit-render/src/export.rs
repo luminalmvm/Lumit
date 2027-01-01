@@ -23,6 +23,7 @@ pub mod format;
 mod frame;
 mod held;
 mod options;
+mod out;
 pub mod outputs;
 pub mod own_footage;
 pub mod preview;
@@ -810,7 +811,8 @@ pub fn start_from(
         crate::model::stop_reads_with(Arc::clone(&flag));
         let stopped = Arc::clone(&flag);
         let _stop = crate::cancel::Scope::when(Box::new(move || stopped.load(Ordering::Relaxed)));
-        if let Some(dir) = out_path.parent() {
+        let allowed = lumit_core::connections::permits(&out_path);
+        if let Some(dir) = out_path.parent().filter(|_| allowed) {
             let _ = lumit_ingress::files::create_dir_all(dir);
         }
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -823,7 +825,14 @@ pub fn start_from(
                 resume::once(&doc, comp_id, &audio, &out_path, &spec, &tx, &flag, &edits)
             };
             #[cfg(target_arch = "wasm32")]
-            deliver::run(&doc, comp_id, &audio, &out_path, &spec, &tx, &flag).map(|_| ())
+            deliver::run(&doc, comp_id, &audio, &out_path, &spec, &tx, &flag).and_then(|wrote| {
+                let wrote = wrote.into_iter().map(|file| file.map(|_| ()));
+                out::verdict(
+                    &outputs::paths(&out_path, &spec)
+                        .zip(wrote)
+                        .collect::<Vec<_>>(),
+                )
+            })
         }))
         .unwrap_or_else(|_| Err("the export stopped unexpectedly".into()));
         let _ = tx.send(match result {

@@ -1758,6 +1758,17 @@ class Workspace extends ChangeNotifier {
     save();
   }
 
+  List<String> get chosenPaths => [
+        projectTemplate,
+        titleTemplate,
+        scriptsFolder,
+        blenderPath,
+        performance.diskCacheFolder ?? '',
+        ...remoteFolders,
+        ...eventScripts.values,
+        for (final folders in extensionFolders.values) ...folders,
+      ];
+
   static const int maxShareHosted = 16;
 
   /// For each project this machine has shared and not stopped sharing, by the
@@ -2096,7 +2107,8 @@ class Workspace extends ChangeNotifier {
     final String text;
     try {
       text = await File(path).readAsString();
-    } catch (_) {
+    } catch (error) {
+      recordFault('File unreadable: $error', null);
       return l10n.keymapFileUnreadable;
     }
     final file = path.split(RegExp(r'[\\/]')).last;

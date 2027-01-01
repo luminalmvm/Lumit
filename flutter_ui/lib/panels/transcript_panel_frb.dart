@@ -41,6 +41,7 @@ import '../icons/icons.dart' show LumitIcon;
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../shell/export_queue_rows.dart' show exportErrorWords;
 import '../shell/profile_chip.dart' show askProfileName;
 import '../shell/splash.dart' show ProgressCard, showBusyWhile;
 import '../shell/speech_install_dialog_frb.dart'
@@ -48,6 +49,7 @@ import '../shell/speech_install_dialog_frb.dart'
 import '../state/app_state.dart';
 import '../state/dock.dart';
 import '../state/file_dialogs.dart';
+import '../state/media_library.dart' show assetName;
 import '../state/settings.dart';
 import '../state/timecode.dart';
 import '../state/viewer_views.dart';
@@ -1324,8 +1326,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
           start: w.start,
           end: words[run.to].end,
         );
-      } catch (_) {
-        if (mounted) _app.postNotice(l10n.transcriptFailed, error: true);
+      } catch (error) {
+        if (mounted) _app.postNotice(l10n.transcriptFailed, error: true, cause: error);
       }
       return;
     }
@@ -1372,8 +1374,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     try {
       final result = await comp.previewTranscriptCut(spans: spans);
       if (mounted) _ui.reportCut(result);
-    } catch (_) {
-      if (mounted) _app.postNotice(l10n.transcriptFailed, error: true);
+    } catch (error) {
+      if (mounted) _app.postNotice(l10n.transcriptFailed, error: true, cause: error);
     }
   }
 
@@ -2102,7 +2104,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       }
     } catch (e) {
       if (mounted) {
-        _app.postNotice(l10n.exportFailed(e.toString()), error: true);
+        _app.postNotice(l10n.exportFailed(exportErrorWords(e.toString())), error: true);
       }
     }
   }
@@ -2124,8 +2126,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
             dot > 0 ? stem.substring(0, dot) : stem,
             await readScriptFile(path: path)
           );
-        } catch (_) {
-          _app.postNotice(l10n.couldNotOpen(path), error: true);
+        } catch (error) {
+          _app.postNotice(l10n.couldNotOpen(assetName(path)), error: true, cause: error);
           return null;
         }
       },

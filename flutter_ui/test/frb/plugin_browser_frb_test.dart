@@ -14,6 +14,7 @@
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/effects_presets_panel_frb.dart';
@@ -165,7 +166,7 @@ void main() {
       expect(find.byKey(picture), findsOneWidget,
           reason: 'the picture effect stays in the stack above');
 
-      expect(find.text('This plugin is not installed on this machine'),
+      expect(find.text(l10n.badgePluginMissing),
           findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('fx-audio-group')));
@@ -191,7 +192,7 @@ void main() {
       addTearDown(() => setPluginEnabled(effect: name, enabled: true));
       p.uiState.model.reread();
       await tester.pump();
-      expect(find.text('This plugin is switched off'), findsOneWidget);
+      expect(find.text(l10n.badgePluginDisabled), findsOneWidget);
     });
   }, skip: !engineAvailable);
 }

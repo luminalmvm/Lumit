@@ -10,6 +10,7 @@ import 'dart:io' show Directory, File;
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/shell/speech_install_dialog_frb.dart';
 import 'package:lumit_flutter/src/rust/api/addons.dart';
 import 'package:lumit_flutter/src/rust/api/transcript.dart';
@@ -291,7 +292,7 @@ void main() {
     expect(go(tester).onPressed, isNotNull);
     await tester.tap(tick('cohere-transcribe-2'));
     await tester.pumpAndSettle();
-    expect(find.text('There is not enough room on the disk.'), findsOneWidget);
+    expect(find.text(l10n.remoteWhyNoSpace), findsOneWidget);
     expect(go(tester).onPressed, isNull);
   });
 

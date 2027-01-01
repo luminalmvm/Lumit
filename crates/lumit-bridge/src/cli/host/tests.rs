@@ -227,6 +227,87 @@ fn a_part_matte_follows_the_copy_a_precompose_makes() {
 }
 
 #[test]
+fn rendering_without_a_window_reports_the_computer_and_never_substitutes_a_local_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("scene.lum");
+    std::fs::write(dir.path().join("shot.mov"), b"another shot").unwrap();
+    let mut doc = Document::new();
+    let id = Uuid::now_v7();
+    let file = r"\\absent.invalid\media\shot.mov";
+    doc.items.push(ProjectItem::Footage(
+        serde_json::from_value(serde_json::json!({
+            "id": id, "name": "shot.mov", "media": { "relative_path": file }
+        }))
+        .unwrap(),
+    ));
+    lumit_project::save(&doc, &project).unwrap();
+    let (host, missing) = Headless::open(&project).unwrap();
+    assert!(missing.iter().any(|name| name == file), "{missing:?}");
+    let opened = host.store.snapshot();
+    let media = opened.packed_ref(id).unwrap();
+    assert!(media.on_disk().is_empty());
+    assert!(media.absolute_path.is_empty());
+    assert_eq!(media.relative_path, file);
+}
+
+#[cfg(windows)]
+#[test]
+fn rendering_without_a_window_names_the_tables_a_config_keeps_on_another_computer() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("scene.lum");
+    let config = "ocio_profile_version: 1
+colorspaces:
+  - !<ColorSpace>
+    name: film
+    to_reference: !<FileTransform> {src: '//absent.invalid/luts/film.cube'}
+";
+    std::fs::write(dir.path().join("config.ocio"), config).unwrap();
+    let mut doc = Document::new();
+    let media = serde_json::json!({ "relative_path": "config.ocio" });
+    doc.colour.config = Some(serde_json::from_value(media).unwrap());
+    lumit_project::save(&doc, &project).unwrap();
+    let (_, missing) = Headless::open(&project).unwrap();
+    assert_eq!(missing, ["//absent.invalid/luts/film.cube"]);
+}
+
+#[test]
+fn a_typed_path_is_known_and_one_from_the_project_or_a_script_is_not() {
+    use crate::cli::{parse, remember_typed};
+    use lumit_core::connections::allowed;
+    let typed = |line: &str| {
+        let args = line.split(' ').map(std::ffi::OsString::from);
+        remember_typed(&parse(args.collect()).unwrap());
+    };
+    for line in [
+        r"export a.lum --out \\typed.invalid\s\a.mp4",
+        r"export a.lum --data \\typed.invalid\s\a.csv",
+        r"export a.lum --spec \\typed.invalid\s\a.json",
+        r"export \\typed.invalid\s\a.lum",
+        r"pack a.lum --out \\typed.invalid\s\a.lum",
+        r"run \\typed.invalid\s\a.js",
+        r"run a.js --project \\typed.invalid\s\a.lum",
+        r"run a.js --save-as \\typed.invalid\s\a.lum",
+        r"run a.js --arg file=\\typed.invalid\s\a.mov",
+        r"mcp --project \\typed.invalid\s\a.lum",
+    ] {
+        typed(line);
+        assert!(allowed(r"\\typed.invalid\s"), "{line}");
+        lumit_project::connections::forget("typed.invalid").unwrap();
+    }
+
+    let host = Headless::new_project();
+    for args in [
+        serde_json::json!({ "paths": [r"\\asked.invalid\s\a.mov"] }),
+        serde_json::json!({ "path": r"\\asked.invalid\s\a.lum" }),
+    ] {
+        for command in ["footage.import", "project.pack", "project.save"] {
+            assert!(lumit_script::dispatch(&host, command, args.clone()).is_err());
+        }
+    }
+    assert!(!allowed(r"\\asked.invalid\s"));
+}
+
+#[test]
 fn a_frame_already_made_is_used_until_it_changes() {
     use crate::render::{held_still, quality_for, with_ready};
 

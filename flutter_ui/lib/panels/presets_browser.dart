@@ -154,8 +154,8 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
   Future<void> _saveSelected(LumitUiState ui) async {
     try {
       await savePropertyPreset(context, ui);
-    } catch (_) {
-      if (mounted) _app.postNotice(l10n.presetBrowserWriteFailed);
+    } catch (error) {
+      if (mounted) _app.postNotice(l10n.particleSaveFailed, cause: error);
     }
   }
 
@@ -176,8 +176,8 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
     try {
       final file = await pickLibrarySaveLocation();
       if (file != null) await exportPresetPack(ui.workspace, items, file);
-    } catch (_) {
-      if (mounted) _app.postNotice(l10n.presetBrowserWriteFailed);
+    } catch (error) {
+      if (mounted) _app.postNotice(l10n.particleSaveFailed, cause: error);
     }
   }
 

@@ -12,6 +12,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/shader_editor.dart';
@@ -146,7 +147,7 @@ void main() {
           find.byKey(const ValueKey<String>('shader-editor-apply')));
       await tester.pumpAndSettle();
       expect(p.layer.getEffects().single.shaderSource(), _broken);
-      expect(find.text('This shader did not compile'), findsOneWidget);
+      expect(find.text(l10n.badgeShaderFailed), findsOneWidget);
       expect(find.textContaining('wgsl:3:'), findsOneWidget,
           reason: 'the badge carries the compiler\'s words too');
     });

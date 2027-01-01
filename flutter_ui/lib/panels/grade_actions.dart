@@ -30,6 +30,7 @@ import '../state/effect_target.dart';
 import '../state/file_dialogs.dart';
 import '../state/grade_engine.dart';
 import '../state/grade_target.dart';
+import '../state/media_library.dart' show assetName;
 import '../state/timecode.dart';
 import '../state/workspace.dart' show writeWhole;
 import 'effect_param_row_frb.dart'
@@ -398,8 +399,8 @@ Future<BridgeStill?> grabStill(LumitState app, LumitUiState ui,
         name: stillName(ui, shot, frame),
         colourView: ui.colourView);
     ui.grade.album.value = album;
-  } catch (_) {
-    app.postNotice(l10n.gradeStillFailed, error: true);
+  } catch (error) {
+    app.postNotice(l10n.gradeStillFailed, error: true, cause: error);
     return null;
   }
   galleryStillsChanged.value++;
@@ -435,9 +436,9 @@ Future<String?> saveShotLook(BuildContext context, LumitState app,
         effects: ids,
         transformKeys: false,
         textAnimators: false));
-  } catch (_) {
+  } catch (error) {
     // A folder that will not take the file. The document is untouched.
-    app.postNotice(l10n.particleSaveFailed, error: true);
+    app.postNotice(l10n.particleSaveFailed, error: true, cause: error);
     return null;
   }
   ui.presetsChanged.value++;
@@ -463,8 +464,8 @@ Future<void> exportShotLut(LumitState app, LumitUiState ui,
       size: size,
       space: space,
     );
-  } catch (_) {
-    app.postNotice(l10n.gradeLutFailed, error: true);
+  } catch (error) {
+    app.postNotice(l10n.exportFailed(assetName(path)), error: true, cause: error);
     return;
   }
   app.postNotice(l10n.gradeLutExported, done: true);
@@ -483,8 +484,8 @@ Future<void> importCdlFile(
   List<String> ids;
   try {
     ids = cdlIds(path: path);
-  } catch (_) {
-    app.postNotice(l10n.gradeCdlFailed, error: true);
+  } catch (error) {
+    app.postNotice(l10n.importFailed(assetName(path)), error: true, cause: error);
     return;
   }
   String? id;
@@ -506,8 +507,8 @@ Future<void> importCdlFile(
     final made = await shot.layer
         .importCdl(clip: shot.clip, after: behind, path: path, id: id);
     ui.grade.setNode(made);
-  } catch (_) {
-    app.postNotice(l10n.gradeCdlFailed, error: true);
+  } catch (error) {
+    app.postNotice(l10n.importFailed(assetName(path)), error: true, cause: error);
     return;
   }
   _tell(app, ui);
@@ -535,8 +536,8 @@ Future<void> exportCdlFile(LumitState app, LumitUiState ui, UuidValue node,
         frame: ui.playheadFrame.value,
         node: node,
         path: path);
-  } catch (_) {
-    app.postNotice(l10n.gradeCdlExportFailed, error: true);
+  } catch (error) {
+    app.postNotice(l10n.exportFailed(assetName(path)), error: true, cause: error);
     return;
   }
   app.postNotice(exact ? l10n.gradeCdlExported : l10n.gradeCdlFitted,

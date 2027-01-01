@@ -24,7 +24,7 @@ import '../state/settings.dart' show ScriptEvent;
 import '../widgets/controls.dart';
 import '../widgets/notice_stack.dart';
 import 'export_queue_frb.dart' show exportTimeLeft;
-import 'export_queue_rows.dart' show exportErrorWords, exportHaltedWhy;
+import 'export_queue_rows.dart' show exportFailedNotice;
 import 'portfolio_window.dart' show showPortfolio;
 import 'question_window.dart';
 import 'share_dialog_frb.dart';
@@ -208,25 +208,29 @@ class _ActivityHostState extends State<ActivityHost> {
       case BridgeExportState_Failed(:final error):
         error == 'cancelled'
             ? _app.postNotice(l10n.exportCancelled, slot: slot)
-            : _app.postNotice(l10n.exportFailed(_whyHalted(error)),
-                slot: slot, error: true);
+            : _saidFailed(slot, error);
       case BridgeExportState_Idle():
     }
   }
 
-  String _whyHalted(String error) {
+  void _saidFailed(String slot, String error) {
     final state = BridgeExportQueueState.failed(error: error);
+    BridgeExportQueueItem? item;
     try {
-      final halted = [
+      final ended = [
         for (final item in exportQueueList())
-          if (item.stopped != null && item.state == state) item,
+          if (item.state == state) item,
       ]..sort((a, b) => a.facts.ended.compareTo(b.facts.ended));
-      return halted.isEmpty
-          ? exportErrorWords(error)
-          : exportHaltedWhy(halted.last);
-    } catch (_) {
-      return exportErrorWords(error);
-    }
+      item = ended.lastOrNull;
+    } catch (_) {}
+    final part = item?.partly;
+    _app.postNotice(exportFailedNotice(item, error),
+        slot: slot,
+        error: true,
+        action: part == null || kIsWeb ? null : l10n.projectShowInFolder,
+        onTap: part == null || kIsWeb
+            ? null
+            : () => revealInFolder(path: part.finished.last));
   }
 
   void _proxySaid(BridgeProxyState was) {

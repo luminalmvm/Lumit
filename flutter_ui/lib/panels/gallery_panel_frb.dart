@@ -25,6 +25,7 @@ import '../shell/settings_account.dart' show askBefore;
 import '../shell/theme_name_dialog.dart';
 import '../state/file_dialogs.dart';
 import '../state/grade_target.dart';
+import '../state/media_library.dart' show assetName;
 import '../state/staged_edit.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -180,8 +181,8 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
     if (path == null) return;
     try {
       await File(still.pngPath).copy(path);
-    } catch (_) {
-      app.postNotice(l10n.galleryExportFailed, error: true);
+    } catch (error) {
+      app.postNotice(l10n.exportFailed(assetName(path)), error: true, cause: error);
       return;
     }
     app.postNotice(l10n.galleryStillExported, done: true);
@@ -199,8 +200,8 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
           path: path,
           size: 33,
           space: BridgeLutSpace.video);
-    } catch (_) {
-      app.postNotice(l10n.gradeLutFailed, error: true);
+    } catch (error) {
+      app.postNotice(l10n.exportFailed(assetName(path)), error: true, cause: error);
       return;
     }
     app.postNotice(l10n.gradeLutExported, done: true);

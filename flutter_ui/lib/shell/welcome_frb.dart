@@ -221,7 +221,7 @@ class _WelcomeScreenFrbState extends State<WelcomeScreenFrb> {
 
   Future<void> _link(LumitState app, String url) async {
     if (await openExternalLink(url)) return;
-    app.postNotice(l10n.couldNotOpenLink(url), error: true);
+    app.postNotice(l10n.couldNotOpen(url), error: true);
   }
 
   @override

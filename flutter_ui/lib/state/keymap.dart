@@ -27,6 +27,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge.dart';
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../src/rust/api/keymap.dart';
+import 'faults.dart' show recordFault;
 import 'key_layout.dart';
 import 'os_keys.dart';
 import 'workspace.dart';
@@ -718,7 +719,8 @@ class KeymapState extends ChangeNotifier {
     final String text;
     try {
       text = await _setFile(name).readAsString();
-    } on FileSystemException {
+    } on FileSystemException catch (error) {
+      recordFault('File unreadable: $error', null);
       return l10n.keymapFileUnreadable;
     }
     return fromJson(text, set: '$name.$_setExtension');

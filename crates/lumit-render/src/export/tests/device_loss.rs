@@ -31,7 +31,7 @@ fn a_device_lost_while_a_frame_is_drawn_draws_it_again() {
         None,
     )
     .unwrap();
-    let mut outs = [write::Out::new(
+    let mut outs = [out::Out::new(
         sp.clone(),
         path.clone(),
         subtitles,

@@ -374,6 +374,7 @@ fn key_of(doc: &Document, item: Uuid) -> Option<Key> {
 }
 
 fn key_of_file(f: &FootageItem) -> Option<Key> {
+    set_file_access();
     let path = PathBuf::from(f.media.on_disk());
     let (len, at) = MediaSource::file(&path).stamp_now()?;
     let ours = f.interpretation.read_by_lumit;
@@ -668,6 +669,11 @@ pub fn scene_hit(
         }
     }
     nearest
+}
+
+pub fn set_file_access() {
+    use lumit_core::connections::permits;
+    lumit_scene::set_file_access(permits, lumit_project::conversions::allowed);
 }
 
 fn read_and_keep(key: Key) -> Option<Arc<ModelScene>> {

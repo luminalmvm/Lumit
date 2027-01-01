@@ -1517,6 +1517,9 @@ Map<String, String> get _built => {
       "True peak": l10n.fxTruePeak,
       "Up": l10n.fxUp,
       "Units": l10n.fxUnits,
+      "Pitch shift": l10n.fxPitchShift,
+      "Semitones": l10n.fxSemitones,
+      "Cents": l10n.fxCents,
       "Vibrato": l10n.fxVibrato,
       "Voice": l10n.fxVoice,
       "Voice isolation": l10n.fxVoiceIsolation,
@@ -4499,7 +4502,7 @@ String? effectBadge(String key, [String? detail]) {
     // the addon (docs/impl/addons.md §6.1). The detail slot beneath names
     // which one to install, untranslated, because it is an addon id.
     case 'addon_missing':
-      return l10n.badgeAddonMissing;
+      return l10n.importAddonMissing;
     // An LFX effect no installed extension carries. The detail is the
     // extension's id, said in the sentence.
     case 'lfx_missing':
