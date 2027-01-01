@@ -21,6 +21,7 @@ const Map<String, String> _landsOn = {
 const Map<String, String> _usualSound = {
   'mp4': 'aac',
   'mov': 'pcm',
+  'mkv': 'pcm',
   'webm': 'opus',
 };
 
@@ -69,12 +70,12 @@ const Map<String, double> _pixelBytes = {
   'dnxhr_hq': 0.44,
   'dnxhr_hqx': 0.44,
   'dnxhr_444': 0.88,
-  'cineform': 0.55,
-  'ffv1': 1.3,
-  'utvideo': 1.5,
-  'magicyuv': 1.5,
-  'jpeg2000': 1.3,
-  'mjpeg': 0.3,
+  'cineform': 1.2,
+  'ffv1': 1,
+  'utvideo': 1.3,
+  'magicyuv': 1.3,
+  'jpeg2000': 1.2,
+  'mjpeg': 0.15,
 };
 
 double? exportPixelBytes(String codec, int depth) {
@@ -83,6 +84,7 @@ double? exportPixelBytes(String codec, int depth) {
   return switch (codec) {
     'png' || 'tiff' when depth >= 16 => bytes * 2,
     'exr' when depth >= 32 => bytes * 2,
+    'ffv1' || 'jpeg2000' when depth > 8 => bytes * 3,
     _ => bytes,
   };
 }

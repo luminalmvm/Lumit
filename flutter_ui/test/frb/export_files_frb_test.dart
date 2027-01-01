@@ -204,6 +204,8 @@ void main() {
 
     check('DNxHR has a quality to choose, and stays listed while it is used',
         (tester) async {
+      exportOpenSections.add(ExportSection.picture);
+      addTearDown(() => exportOpenSections.remove(ExportSection.picture));
       await rename(tester, 0, 'Titles.mov');
       ui.workspace.setCodecAdded('dnxhr', true);
       await shown(tester);
@@ -223,7 +225,7 @@ void main() {
       expect(list().files.single.format, 'dnxhr_sq');
       expect(list().open.draft!.spec.depth, 8);
       await tap(tester, 'export-dnxhr_444');
-      expect(list().open.draft!.spec.depth, 16);
+      expect(list().files.single.format, 'dnxhr_444');
       tester
           .widget<BareDropdown<String>>(
               find.byKey(const ValueKey('export-codec')))

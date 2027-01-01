@@ -291,7 +291,8 @@ fn mp3_and_flac_keep_every_sample_and_the_tags() {
                     );
                 }
                 let input = crate::probe::open_input(&(&path).into()).unwrap();
-                let title = input.metadata().unwrap().get(c"title", None, 0).unwrap();
+                let tags = input.metadata().unwrap();
+                let title = tags.get(c"title", None, 0).unwrap();
                 assert_eq!(title.value().to_str().unwrap(), "luminal", "{what}");
             }
         }

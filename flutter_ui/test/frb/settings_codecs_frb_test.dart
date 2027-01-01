@@ -22,18 +22,24 @@ void main() {
     addTearDown(tester.view.reset);
     final p = freshProject();
     ui = p.uiState;
-    await tester.pumpWidget(hostPanel(
-      child: Builder(
-        builder: (context) => HouseButton(
-          key: const ValueKey('open-settings'),
-          onPressed: () => showSettingsWindowFrb(context,
-              initialPage: SettingsPage.export, row: row),
-          child: const Text('Open'),
+    await tester.pumpWidget(Shortcuts(
+      shortcuts: WidgetsApp.defaultShortcuts,
+      child: Actions(
+        actions: WidgetsApp.defaultActions,
+        child: hostPanel(
+          child: Builder(
+            builder: (context) => HouseButton(
+              key: const ValueKey('open-settings'),
+              onPressed: () => showSettingsWindowFrb(context,
+                  initialPage: SettingsPage.export, row: row),
+              child: const Text('Open'),
+            ),
+          ),
+          state: p.state,
+          uiState: p.uiState,
+          size: size,
         ),
       ),
-      state: p.state,
-      uiState: p.uiState,
-      size: size,
     ));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('open-settings')));
@@ -55,7 +61,7 @@ void main() {
 
   testWidgets('the wheel turns the box, then the page at either end',
       (tester) async {
-    await open(tester, row: 'Codecs');
+    await open(tester, row: 'Codecs', size: const Size(740, 480));
     final list = position(tester, box);
     final page =
         position(tester, find.byKey(const ValueKey('settings-body-export')));
@@ -89,11 +95,21 @@ void main() {
     final codecs = [for (final c in exportExtras) c.codec];
     expect(codecs, hasLength(10));
     expect(whole(tester, codecs.first) && !whole(tester, codecs[4]), isTrue);
-    for (var i = 0; i < 80 && !Focus.of(tester.element(
-        find.descendant(of: button(codecs.first), matching: find.byType(Text)))).hasFocus; i++) {
+    bool focused() {
+      var found = false;
+      FocusManager.instance.primaryFocus!.context!
+          .visitAncestorElements((above) {
+        found = above.widget.key == ValueKey('settings-codec-${codecs.first}');
+        return !found;
+      });
+      return found;
+    }
+
+    for (var i = 0; i < 80 && !focused(); i++) {
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pumpAndSettle();
     }
+    expect(focused(), isTrue);
     for (final codec in codecs) {
       expect(whole(tester, codec), isTrue, reason: codec);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);

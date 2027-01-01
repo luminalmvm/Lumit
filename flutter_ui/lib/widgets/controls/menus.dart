@@ -509,15 +509,15 @@ class _FloatSurfaceState extends State<FloatSurface> {
     return box.controller.text.isNotEmpty || !_up.contains(menu);
   }
 
-  bool _light(_MenuRowState row, bool down) {
+  bool _light(_MenuRowState row) {
     _lit.value = row._id;
     widget.onLit?.call(row._id);
-    Scrollable.ensureVisible(
-      row.context,
-      alignmentPolicy: down
-          ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
-          : ScrollPositionAlignmentPolicy.keepVisibleAtStart,
-    );
+    for (final policy in [
+      ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+    ]) {
+      Scrollable.ensureVisible(row.context, alignmentPolicy: policy);
+    }
     return true;
   }
 
@@ -531,15 +531,13 @@ class _FloatSurfaceState extends State<FloatSurface> {
     if (key == LogicalKeyboardKey.arrowDown ||
         key == LogicalKeyboardKey.arrowUp) {
       final down = key == LogicalKeyboardKey.arrowDown;
-      return _light(
-          rows[at < 0
-              ? (down ? 0 : rows.length - 1)
-              : (at + (down ? 1 : -1)) % rows.length],
-          down);
+      return _light(rows[at < 0
+          ? (down ? 0 : rows.length - 1)
+          : (at + (down ? 1 : -1)) % rows.length]);
     }
     if (!widget.fromField && _typing()) return false;
-    if (key == LogicalKeyboardKey.home) return _light(rows.first, false);
-    if (key == LogicalKeyboardKey.end) return _light(rows.last, true);
+    if (key == LogicalKeyboardKey.home) return _light(rows.first);
+    if (key == LogicalKeyboardKey.end) return _light(rows.last);
     if (key == LogicalKeyboardKey.arrowLeft) return closeLumitFlyout(context);
     if (at < 0) return false;
     final row = rows[at];
