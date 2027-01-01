@@ -91,6 +91,8 @@ import 'export_dialog_frb.dart'
         exportDestinationAsk,
         exportDestinationFolder,
         exportDestinationProject,
+        ExportExtra,
+        exportExtras,
         exportTokenComp,
         exportTokenDate;
 import 'keymap_keyboard.dart';
@@ -98,6 +100,7 @@ import 'menu_bar_frb.dart';
 import 'resolve_install.dart';
 import 'settings_addons.dart';
 import 'settings_account.dart';
+import 'settings_codecs.dart';
 import 'settings_rows.dart';
 import 'settings_timeline_cache.dart';
 import 'settings_rows_near.dart';
@@ -3099,7 +3102,11 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             ? defaults.preset
             : '';
     final folder = defaults.destination == exportDestinationFolder;
-    return _sections(t, [
+    _noted(SettingState(
+      changed: ui.workspace.addedCodecs.isNotEmpty,
+      reset: ui.workspace.clearAddedCodecs,
+    ));
+    final sections = _sections(t, [
       (
         l10n.settingsGroupExportDefaults,
         [
@@ -3207,8 +3214,48 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 set: ui.workspace.setNotifyExports),
           ],
         ),
+      if (_names != null || _keepEveryRow)
+        (l10n.settingsCodecs, _codecRows(ui.workspace)),
     ]);
+    if (_names != null || _keepEveryRow || exportExtras.isEmpty) return sections;
+    return [
+      ...sections,
+      settingsSection(t, l10n.settingsCodecs, [_codecBox(ui.workspace)],
+          flush: true,
+          onResetPage: () => _resetPage(SettingsPage.export),
+          pageChanged: _changedOn(SettingsPage.export)),
+    ];
   }
+
+  Widget _codecRow(Workspace workspace, ExportExtra codec) => CodecRow(
+        codec: codec,
+        added: workspace.addedCodecs.contains(codec.codec),
+        onChanged: (on) =>
+            setState(() => workspace.setCodecAdded(codec.codec, on)),
+      );
+
+  Widget _codecBox(Workspace workspace) {
+    final wanted = widget.row ?? '';
+    final row = exportExtras.any((codec) => codec.name == wanted);
+    return _keyed(
+        row ? wanted : l10n.settingsCodecs,
+        CodecBox(
+            wanted: row ? wanted : null,
+            row: (codec) => _codecRow(workspace, codec)));
+  }
+
+  List<Widget?> _codecRows(Workspace workspace) => [
+        for (final codec in exportExtras)
+          if (_matches(codec.name))
+            _listed(
+                '${codec.name} ${codec.words} ${codec.containers}',
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: settingsCardPadding),
+                  child: _codecRow(workspace, codec),
+                )),
+        if (_names != null && _matches(l10n.settingsCodecs)) null,
+      ];
 
   static const _ownDefault = '\n';
 

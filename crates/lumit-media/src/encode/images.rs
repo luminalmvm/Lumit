@@ -78,7 +78,7 @@ impl ImageSequenceEncoder {
             4 * depth.bytes_per_channel()
         };
         ctx.set_pix_fmt(pix_fmt);
-        set_colour_tags(&mut ctx, colour);
+        set_colour_tags(&mut ctx, colour, None);
         // OpenEXR's own options: whether each sample is stored half or full,
         // and how the scanlines are packed down. ZIP over sixteen scanline
         // blocks is what a render farm writes and what every reader opens

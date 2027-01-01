@@ -45,6 +45,7 @@ mod audio;
 #[cfg(not(target_arch = "wasm32"))]
 use audio::{open_audio, pump_audio};
 pub mod audio_codec;
+mod extra;
 pub mod gif;
 mod hap;
 #[cfg(not(target_arch = "wasm32"))]
@@ -91,6 +92,18 @@ pub enum VideoCodec {
     Hap,
     HapAlpha,
     HapQ,
+    DnxhrLb,
+    DnxhrSq,
+    DnxhrHq,
+    DnxhrHqx,
+    Dnxhr444,
+    CineForm,
+    Ffv1,
+    UtVideo,
+    MagicYuv,
+    Jpeg2000,
+    Mpeg2,
+    MotionJpeg,
 }
 
 impl VideoCodec {
@@ -110,6 +123,18 @@ impl VideoCodec {
             VideoCodec::Hap => "HAP",
             VideoCodec::HapAlpha => "HAP Alpha",
             VideoCodec::HapQ => "HAP Q",
+            VideoCodec::DnxhrLb => "DNxHR LB",
+            VideoCodec::DnxhrSq => "DNxHR SQ",
+            VideoCodec::DnxhrHq => "DNxHR HQ",
+            VideoCodec::DnxhrHqx => "DNxHR HQX",
+            VideoCodec::Dnxhr444 => "DNxHR 444",
+            VideoCodec::CineForm => "CineForm",
+            VideoCodec::Ffv1 => "FFV1",
+            VideoCodec::UtVideo => "Ut Video",
+            VideoCodec::MagicYuv => "MagicYUV",
+            VideoCodec::Jpeg2000 => "JPEG 2000",
+            VideoCodec::Mpeg2 => "MPEG-2",
+            VideoCodec::MotionJpeg => "Motion JPEG",
         }
     }
 
@@ -131,20 +156,27 @@ impl VideoCodec {
     }
 
     pub fn has_alpha(self) -> bool {
-        matches!(
-            self,
-            VideoCodec::ProRes4444
-                | VideoCodec::ProRes4444Xq
-                | VideoCodec::Vp9
-                | VideoCodec::QtAnimation
-                | VideoCodec::HapAlpha
-        )
+        self.rgb()
+            || matches!(
+                self,
+                VideoCodec::ProRes4444
+                    | VideoCodec::ProRes4444Xq
+                    | VideoCodec::Vp9
+                    | VideoCodec::QtAnimation
+                    | VideoCodec::HapAlpha
+            )
     }
 
-    /// The kinds written lossless or near it, with no bitrate to choose:
-    /// ProRes, HAP and Animation.
+    /// The kinds written lossless or near it, with no bitrate to choose.
     pub fn intra(self) -> bool {
-        self.is_prores() || self.any_size() || self == VideoCodec::QtAnimation
+        !matches!(
+            self,
+            VideoCodec::H264
+                | VideoCodec::Hevc
+                | VideoCodec::Av1
+                | VideoCodec::Vp9
+                | VideoCodec::Mpeg2
+        )
     }
 
     /// The container's extension. ProRes lives in a `.mov`; the mp4 muxer
@@ -152,6 +184,7 @@ impl VideoCodec {
     pub fn extension(self) -> &'static str {
         match self {
             VideoCodec::Vp9 | VideoCodec::Av1 => "webm",
+            VideoCodec::Ffv1 => "mkv",
             c if c.intra() => "mov",
             _ => "mp4",
         }
@@ -240,11 +273,13 @@ impl ColourTags {
 /// the still-sequence paths so a `.mp4` and a `.png` of the same export cannot
 /// disagree about what they contain.
 ///
-/// The range is always **limited** (`AVCOL_RANGE_MPEG`): that is what a
-/// YCbCr delivery codec writes, and saying so beats leaving it unset.
+/// The range is **limited** (`AVCOL_RANGE_MPEG`) unless the codec keeps RGB:
+/// that is what a YCbCr delivery codec writes, and saying so beats leaving it
+/// unset.
 #[cfg(not(target_arch = "wasm32"))]
-fn set_colour_tags(ctx: &mut AVCodecContext, tags: ColourTags) {
-    let (pri, trc, spc) = tags.av();
+fn set_colour_tags(ctx: &mut AVCodecContext, tags: ColourTags, codec: Option<VideoCodec>) {
+    let (pri, trc, _) = tags.av();
+    let (spc, range) = tags.matrix_and_range(codec);
     // SAFETY: `as_mut_ptr` yields the context this wrapper exclusively owns (no
     // FFmpeg call is running concurrently), and all four are plain enum fields
     // that `avcodec_open2` reads later — the same route
@@ -255,15 +290,16 @@ fn set_colour_tags(ctx: &mut AVCodecContext, tags: ColourTags) {
         (*raw).color_primaries = pri;
         (*raw).color_trc = trc;
         (*raw).colorspace = spc;
-        (*raw).color_range = ffi::AVCOL_RANGE_MPEG;
+        (*raw).color_range = range;
     }
 }
 
 /// The same statement on one frame. ProRes writes each frame's header from the
 /// frame, not the context, and leaves it unknown otherwise.
 #[cfg(not(target_arch = "wasm32"))]
-fn stamp_colour(frame: &mut AVFrame, tags: ColourTags) {
-    let (pri, trc, spc) = tags.av();
+fn stamp_colour(frame: &mut AVFrame, tags: ColourTags, codec: VideoCodec) {
+    let (pri, trc, _) = tags.av();
+    let (spc, range) = tags.matrix_and_range(Some(codec));
     // SAFETY: the frame is ours alone and these are plain enum fields.
     #[allow(unsafe_code)]
     unsafe {
@@ -271,7 +307,7 @@ fn stamp_colour(frame: &mut AVFrame, tags: ColourTags) {
         (*raw).color_primaries = pri;
         (*raw).color_trc = trc;
         (*raw).colorspace = spc;
-        (*raw).color_range = ffi::AVCOL_RANGE_MPEG;
+        (*raw).color_range = range;
     }
 }
 
@@ -609,6 +645,7 @@ struct VideoTrack {
     height: i32,
     next_pts: i64,
     colour: ColourTags,
+    codec: VideoCodec,
 }
 
 /// The browser build has no FFmpeg, so nothing is ever written this way there.
@@ -641,7 +678,7 @@ fn write_video_frame(
     mut dst: AVFrame,
 ) -> Result<(), MediaError> {
     dst.set_pts(track.next_pts);
-    stamp_colour(&mut dst, track.colour);
+    stamp_colour(&mut dst, track.colour, track.codec);
     track.ctx.send_frame(Some(&dst))?;
     track.next_pts += 1;
     drain_packets(&mut track.ctx, output, 0, false)
@@ -682,6 +719,7 @@ fn open_video(
     global_header: bool,
     ahead: Option<Ahead>,
 ) -> Result<VideoTrack, MediaError> {
+    video.large_enough()?;
     let ready = ahead.and_then(|ahead| ahead.take(video, global_header));
     let (ctx, encoder, headers) = ready
         .or_else(|| pick_encoder(video, global_header))
@@ -733,16 +771,23 @@ fn video_track(
                 (*par.as_mut_ptr()).codec_tag = u32::from_le_bytes(*b"hvc1");
             }
         }
-        // SAFETY: as above, two plain fields of a copy this function owns.
-        #[allow(unsafe_code)]
-        unsafe {
-            (*par.as_mut_ptr()).width = width;
-            (*par.as_mut_ptr()).height = height;
+        if video.codec.any_size() {
+            // SAFETY: as above, two plain fields of a copy this function owns.
+            #[allow(unsafe_code)]
+            unsafe {
+                (*par.as_mut_ptr()).width = width;
+                (*par.as_mut_ptr()).height = height;
+            }
+        } else if coded.0 > width {
+            extra::crop_right(&mut par, coded.0 - width)?;
         }
         let mut stream = output.new_stream();
         stream.set_codecpar(par);
         stream.set_time_base(ctx.time_base);
-        stream.set_avg_frame_rate(ctx.framerate);
+        stream.set_avg_frame_rate(AVRational {
+            num: video.fps_num,
+            den: video.fps_den,
+        });
     }
 
     let encode_pix_fmt = pix_fmt_for(video.codec, encoder, video.depth);
@@ -759,7 +804,10 @@ fn video_track(
         Some(ready) => ready,
         None => {
             let mut sws = sliced_scaler(coded.0, coded.1, src_pix_fmt, encode_pix_fmt)?;
-            crate::probe::use_yuv_matrix(&mut sws, video.colour.av().2, height, false);
+            if !video.codec.rgb() {
+                let (matrix, _) = video.colour.matrix_and_range(Some(video.codec));
+                crate::probe::use_yuv_matrix(&mut sws, matrix, height, false);
+            }
 
             let mut source = AVFrame::new();
             source.set_width(coded.0);
@@ -782,6 +830,7 @@ fn video_track(
         height,
         next_pts: 0,
         colour: video.colour,
+        codec: video.codec,
     })
 }
 

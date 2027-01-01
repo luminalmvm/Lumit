@@ -37,10 +37,11 @@ pub(super) fn video_context(
         i32::try_from(height).map_err(|_| MediaError::Ffmpeg("frame height overflows".into()))?;
     ctx.set_width(width);
     ctx.set_height(height);
-    ctx.set_time_base(AVRational {
+    let clock = AVRational {
         num: v.fps_den,
         den: v.fps_num,
-    });
+    };
+    ctx.set_time_base(clock);
     ctx.set_framerate(AVRational {
         num: v.fps_num,
         den: v.fps_den,
@@ -128,7 +129,8 @@ pub(super) fn video_context(
             ctx.set_bit_rate(0);
         }
     }
-    set_colour_tags(&mut ctx, v.colour);
+    set_colour_tags(&mut ctx, v.colour, Some(v.codec));
+    v.set_extra(&mut ctx);
     if let Some(p) = v.codec.prores_profile() {
         // SAFETY: the context is ours and not yet open, `priv_data` is the
         // prores_ks options block `AVCodecContext::new` allocated, and the
@@ -151,6 +153,7 @@ pub(super) fn video_context(
         }
     }
     ctx.open(None)?;
+    ctx.set_time_base(clock);
     // Some VAAPI drivers can't write the stream header an mp4 needs up
     // front, and many players won't open the file without it.
     if global_header && name.ends_with("_vaapi") && ctx.extradata_size == 0 {

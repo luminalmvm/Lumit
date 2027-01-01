@@ -1691,6 +1691,24 @@ class Workspace extends ChangeNotifier {
     save();
   }
 
+  List<String> addedCodecs = const [];
+
+  void setCodecAdded(String codec, bool on) {
+    addedCodecs = [
+      for (final kept in addedCodecs)
+        if (kept != codec) kept,
+      if (on) codec,
+    ];
+    save();
+    notifyListeners();
+  }
+
+  void clearAddedCodecs() {
+    addedCodecs = const [];
+    save();
+    notifyListeners();
+  }
+
   /// The relay a shared project keeps a room at, as `host` or `host:port`,
   /// or null for none. Somebody's own server, which Lumit only uses once it
   /// has been typed here.
@@ -3312,6 +3330,7 @@ class Workspace extends ChangeNotifier {
         'keep_running': keepRunning,
         'open_at_sign_in': openAtSignIn,
         'notify_exports': notifyExports,
+        'added_codecs': addedCodecs,
         'share_up_limit': shareUpLimit,
         'share_down_limit': shareDownLimit,
         'share_give': shareGive,
@@ -3563,6 +3582,8 @@ class Workspace extends ChangeNotifier {
     keepRunning = j['keep_running'] == true;
     openAtSignIn = keepRunning && j['open_at_sign_in'] == true;
     notifyExports = j['notify_exports'] is! bool || j['notify_exports'] as bool;
+    final codecs = j['added_codecs'];
+    addedCodecs = [if (codecs is List) ...codecs.whereType<String>()];
     final (up, down) = (j['share_up_limit'], j['share_down_limit']);
     shareUpLimit = up is int ? up.clamp(0, 10000000) : 0;
     shareDownLimit = down is int ? down.clamp(0, 10000000) : 0;

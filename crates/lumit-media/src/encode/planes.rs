@@ -13,68 +13,24 @@ pub(super) fn blank_frame(pix_fmt: i32, width: u32, height: u32) -> Result<AVFra
     frame
         .alloc_buffer()
         .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
-    let rows = usize::try_from(h).unwrap_or(0);
-    let chroma_rows = rows.div_ceil(2);
-    // The ten-bit ProRes layouts: every plane is full height, and zero is a
-    // valid sample, which is all a test encode needs.
-    if matches!(
-        pix_fmt,
-        ffi::AV_PIX_FMT_YUV422P10LE | ffi::AV_PIX_FMT_YUVA444P10LE
-    ) {
-        let planes = if pix_fmt == ffi::AV_PIX_FMT_YUVA444P10LE {
-            4
-        } else {
-            3
-        };
-        for p in 0..planes {
-            fill_plane(frame.data[p], frame.linesize[p], rows, 0)?;
-        }
-        return Ok(frame);
-    }
-    if matches!(pix_fmt, ffi::AV_PIX_FMT_ARGB | ffi::AV_PIX_FMT_RGBA) {
-        fill_plane(frame.data[0], frame.linesize[0], rows, 0)?;
-        return Ok(frame);
-    }
-    let deep_planes = match pix_fmt {
-        ffi::AV_PIX_FMT_YUV420P10LE => 3,
-        ffi::AV_PIX_FMT_P010LE => 2,
-        _ => 0,
+    let strides = std::array::from_fn::<_, 4, _>(|p| frame.linesize[p] as isize);
+    // SAFETY: the planes and their strides are the ones `alloc_buffer` just gave
+    // a frame of this size and format, and nothing else holds them.
+    #[allow(unsafe_code)]
+    let filled = unsafe {
+        ffi::av_image_fill_black(
+            frame.data.as_ptr(),
+            strides.as_ptr(),
+            pix_fmt,
+            ffi::AVCOL_RANGE_MPEG,
+            w,
+            h,
+        )
     };
-    if deep_planes > 0 {
-        for p in 0..deep_planes {
-            let rows = if p == 0 { rows } else { chroma_rows };
-            fill_plane(frame.data[p], frame.linesize[p], rows, 0)?;
-        }
-        return Ok(frame);
-    }
-    // Y = 16, chroma = 128 is video-range black for both layouts we feed.
-    fill_plane(frame.data[0], frame.linesize[0], rows, 16)?;
-    if pix_fmt == ffi::AV_PIX_FMT_YUVA420P {
-        fill_plane(frame.data[3], frame.linesize[3], rows, 255)?;
-    }
-    fill_plane(frame.data[1], frame.linesize[1], chroma_rows, 128)?;
-    if pix_fmt != ffi::AV_PIX_FMT_NV12 {
-        fill_plane(frame.data[2], frame.linesize[2], chroma_rows, 128)?;
+    if filled < 0 {
+        return Err(MediaError::Ffmpeg("no blank frame in this format".into()));
     }
     Ok(frame)
-}
-
-fn fill_plane(ptr: *mut u8, linesize: i32, rows: usize, value: u8) -> Result<(), MediaError> {
-    if ptr.is_null() {
-        return Err(MediaError::Ffmpeg("encode frame has no data plane".into()));
-    }
-    let stride = usize::try_from(linesize).unwrap_or(0);
-    let len = stride
-        .checked_mul(rows)
-        .ok_or_else(|| MediaError::Ffmpeg("frame plane size overflows".into()))?;
-    // SAFETY: the frame was just filled by `alloc_buffer`, which allocates at
-    // least `linesize * rows` bytes per plane; `stride` and `rows` are read
-    // from that same frame, and the null check above rules out the one case
-    // rsmpeg cannot statically guarantee.
-    #[allow(unsafe_code)]
-    let dst = unsafe { std::slice::from_raw_parts_mut(ptr, len) };
-    dst.fill(value);
-    Ok(())
 }
 
 pub(super) fn plane_f32_mut<'a>(ptr: *mut u8, len: usize) -> Result<&'a mut [f32], MediaError> {

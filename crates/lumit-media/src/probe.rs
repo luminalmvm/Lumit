@@ -260,6 +260,32 @@ fn file_facts(src: &MediaSource) -> Result<FileFacts, MediaError> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn shown_width(par: &rsmpeg::avcodec::AVCodecParameters) -> u32 {
+    let width = u32::try_from(par.width).unwrap_or(0);
+    if par.codec_id != ffi::AV_CODEC_ID_CFHD || par.coded_side_data.is_null() {
+        return width;
+    }
+    // SAFETY: the side data belongs to `par`, which outlives the read, and its
+    // size is checked before its bytes are looked at.
+    #[allow(unsafe_code)]
+    let right = unsafe {
+        let crop = ffi::av_packet_side_data_get(
+            par.coded_side_data,
+            par.nb_coded_side_data,
+            ffi::AV_PKT_DATA_FRAME_CROPPING,
+        );
+        if crop.is_null() || (*crop).size < 16 {
+            return width;
+        }
+        (*crop).data.add(12).cast::<[u8; 4]>().read_unaligned()
+    };
+    match width.checked_sub(u32::from_le_bytes(right)) {
+        Some(shown) if shown > 0 => shown,
+        _ => width,
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn pix_fmt_flag(format: i32, flag: u32) -> bool {
     // SAFETY: `av_pix_fmt_desc_get` takes a format value and returns either a
     // pointer to a static descriptor libav owns for the lifetime of the
@@ -604,10 +630,7 @@ pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaErro
                     continue;
                 }
                 let rate = crate::undated::rate(&input, stream);
-                let coded = (
-                    u32::try_from(par.width).unwrap_or(0),
-                    u32::try_from(par.height).unwrap_or(0),
-                );
+                let coded = (shown_width(&par), u32::try_from(par.height).unwrap_or(0));
                 // A phone held upright is a picture on its side with a turn
                 // beside it, and the decoder hands it back turned.
                 let coded = if crate::exif::quarter_turns(src, &par) % 2 == 1 {

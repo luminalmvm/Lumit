@@ -23,6 +23,7 @@ impl Container {
     pub fn usual(codec: VideoCodec) -> Self {
         match codec {
             VideoCodec::Vp9 | VideoCodec::Av1 => Self::WebM,
+            VideoCodec::Ffv1 => Self::Mkv,
             c if c.intra() => Self::Mov,
             _ => Self::Mp4,
         }
@@ -39,9 +40,12 @@ impl Container {
 
     pub fn holds(self, codec: VideoCodec) -> bool {
         match self {
-            Self::Mp4 => matches!(codec, VideoCodec::H264 | VideoCodec::Hevc | VideoCodec::Av1),
+            Self::Mp4 => matches!(
+                codec,
+                VideoCodec::H264 | VideoCodec::Hevc | VideoCodec::Av1 | VideoCodec::Mpeg2
+            ),
             Self::Mov => !matches!(codec, VideoCodec::Vp9 | VideoCodec::Av1),
-            Self::Mkv => !codec.intra() || codec.is_prores(),
+            Self::Mkv => !codec.any_size() && codec != VideoCodec::QtAnimation,
             Self::WebM => matches!(codec, VideoCodec::Vp9 | VideoCodec::Av1),
         }
     }
@@ -227,6 +231,18 @@ mod tests {
             Hap,
             HapAlpha,
             HapQ,
+            DnxhrLb,
+            DnxhrSq,
+            DnxhrHq,
+            DnxhrHqx,
+            Dnxhr444,
+            CineForm,
+            Ffv1,
+            UtVideo,
+            MagicYuv,
+            Jpeg2000,
+            Mpeg2,
+            MotionJpeg,
         ] {
             for (container, sound) in Container::ALL
                 .into_iter()
@@ -283,6 +299,14 @@ mod tests {
                     Av1 => "av1",
                     Vp9 => "vp9",
                     QtAnimation => "qtrle",
+                    DnxhrLb | DnxhrSq | DnxhrHq | DnxhrHqx | Dnxhr444 => "dnxhd",
+                    CineForm => "cfhd",
+                    Ffv1 => "ffv1",
+                    UtVideo => "utvideo",
+                    MagicYuv => "magicyuv",
+                    Jpeg2000 => "jpeg2000",
+                    Mpeg2 => "mpeg2video",
+                    MotionJpeg => "mjpeg",
                     c if c.any_size() => "hap",
                     _ => "prores",
                 };
@@ -306,7 +330,7 @@ mod tests {
                 written += 1;
             }
         }
-        assert!(written >= 53, "{written}");
+        assert!(written >= 114, "{written}");
     }
 
     #[test]
