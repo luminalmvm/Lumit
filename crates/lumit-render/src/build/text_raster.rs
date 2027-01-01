@@ -238,7 +238,7 @@ pub(super) fn text(
     document: &TextDocument,
     (lt, t_comp): (f64, f64),
     context: &Arc<ExpressionContext>,
-    seen: &Seen,
+    (seen, readers): (&Seen, &region::Readers),
 ) -> Lifted {
     let (line, spoken, moved) = lumit_core::captions::show::spoken(document, context.clone());
     let spine = document
@@ -287,7 +287,7 @@ pub(super) fn text(
     let [aside, down] = moved.map(|by| by as f32);
     let shift = (left as f32 + miss - aside, top as f32 - down);
     let sight = region::seen_part((comp, layer), t_comp, context, seen, (natural, shift));
-    let framed = region::reach((comp, layer), lt, context, seen)
+    let framed = region::reach((comp, layer), lt, context, (seen, readers))
         .and_then(|reach| region::frame(&sight, natural, &reach));
     let region = framed.unwrap_or_else(|| whole_region(&mut words, spine.as_ref(), whole, &sight));
     let [x0, y0, x1, y1] = region.part;
