@@ -1,6 +1,6 @@
 use crate::geom::eigen_ascending;
 
-const NEIGHBOURS: usize = 16;
+const NEIGHBOURS: usize = 32;
 const EDGE_ON: f64 = 0.06;
 const COLLINEAR: f64 = 0.015;
 const TRIED: usize = 14;
@@ -115,7 +115,7 @@ fn around(
         let along = dot(d, towards);
         (dot(d, d) - along * along).max(0.0).sqrt()
     }));
-    let limit = (0.12 * across).max(0.004 * depth);
+    let limit = (0.05 * across).max(0.004 * depth);
     if limit <= 0.0 || !limit.is_finite() {
         return None;
     }

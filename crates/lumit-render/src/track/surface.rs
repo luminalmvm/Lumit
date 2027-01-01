@@ -88,9 +88,7 @@ pub fn lying(media: Uuid, frame: i64, tracks: &[u32], short_edge: f64) -> Option
         if tracks.contains(&point.track) {
             picked.push(found);
         }
-        if (point.frames[0]..=point.frames[1]).contains(&pose.frame) {
-            seen.push(found);
-        }
+        seen.push(found);
     }
     let [right, down, forward] = pose.rotation;
     let found = surface_at(&picked, &seen, pose.position, forward)?;
