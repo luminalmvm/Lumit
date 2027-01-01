@@ -6,6 +6,9 @@
 #include <cstdlib>
 #include <glib/gstdio.h>
 #include <flutter_linux/flutter_linux.h>
+#ifdef GDK_WINDOWING_WAYLAND
+#include <gdk/gdkwayland.h>
+#endif
 #ifdef GDK_WINDOWING_X11
 #include <gdk/gdkx.h>
 #endif
@@ -1177,12 +1180,71 @@ static void graphics_cb(GSimpleAction*, GVariant* notice, gpointer user_data) {
                                   nullptr, reopen_cb, nullptr);
 }
 
+#ifdef GDK_WINDOWING_WAYLAND
+struct HeldMoves {
+  GSource source;
+  gdouble x;
+  gdouble y;
+  gint64 moved;
+};
+
+static gboolean held_moves_prepare(GSource* source, gint* timeout) {
+  HeldMoves* held = reinterpret_cast<HeldMoves*>(source);
+  *timeout = -1;
+  GdkSeat* seat = gdk_display_get_default_seat(gdk_display_get_default());
+  if (seat == nullptr) {
+    return FALSE;
+  }
+  gdouble x = 0, y = 0;
+  gdk_device_get_position_double(gdk_seat_get_pointer(seat), nullptr, &x, &y);
+  g_autoptr(GList) pens =
+      gdk_seat_get_slaves(seat, GDK_SEAT_CAPABILITY_TABLET_STYLUS);
+  for (GList* pen = pens; pen != nullptr; pen = pen->next) {
+    gdouble pen_x = 0, pen_y = 0;
+    gdk_device_get_position_double(
+        gdk_device_get_associated_device(GDK_DEVICE(pen->data)), nullptr,
+        &pen_x, &pen_y);
+    x += pen_x;
+    y += pen_y;
+  }
+  if (x == held->x && y == held->y) {
+    return FALSE;
+  }
+  held->x = x;
+  held->y = y;
+  held->moved = g_get_monotonic_time();
+  return TRUE;
+}
+
+static gboolean held_moves_dispatch(GSource* source, GSourceFunc, gpointer) {
+  g_autoptr(GdkEvent) behind = gdk_event_new(GDK_NOTHING);
+  gdk_display_put_event(gdk_display_get_default(), behind);
+  const gint64 now = g_get_monotonic_time();
+  const gint64 rested = now - reinterpret_cast<HeldMoves*>(source)->moved;
+  g_source_set_ready_time(source, rested < 100000 ? now + 10000 : -1);
+  return G_SOURCE_CONTINUE;
+}
+
+static void let_held_moves_through() {
+  static GSourceFuncs functions = {held_moves_prepare, nullptr,
+                                   held_moves_dispatch, nullptr};
+  g_autoptr(GSource) source = g_source_new(&functions, sizeof(HeldMoves));
+  g_source_set_priority(source, GDK_PRIORITY_EVENTS);
+  g_source_attach(source, nullptr);
+}
+#endif
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
   self->window = window;
+#ifdef GDK_WINDOWING_WAYLAND
+  if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(window)))) {
+    let_held_moves_through();
+  }
+#endif
   // Before the view connects its own, so this one is asked first.
   g_signal_connect(window, "delete-event", G_CALLBACK(window_delete_cb), self);
   g_signal_connect(window, "key-press-event", G_CALLBACK(key_group_cb), self);
