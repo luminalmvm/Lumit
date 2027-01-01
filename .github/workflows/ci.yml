@@ -458,6 +458,21 @@ jobs:
           out="$RUNNER_TEMP/gpu_device_match_test"
           c++ -std=c++17 -Wall -Wextra -Werror gpu_device_match_test.cc -o "$out"
           "$out"
+      - name: Dragging works while the window gets no frames on Wayland
+        if: ${{ !cancelled() }}
+        working-directory: flutter_ui
+        env:
+          GDK_BACKEND: wayland
+          WLR_BACKENDS: headless
+          WLR_LIBINPUT_NO_DEVICES: "1"
+          WLR_RENDERER: pixman
+        run: |
+          flutter build linux --debug -t integration_test/held_mouse.dart
+          export XDG_RUNTIME_DIR=$(mktemp -d)
+          echo 'exec "build/linux/x64/debug/bundle/lumit_flutter; echo $? > $XDG_RUNTIME_DIR/result; swaymsg exit"' \
+            > "$XDG_RUNTIME_DIR/sway"
+          timeout 90 sway -c "$XDG_RUNTIME_DIR/sway"
+          exit "$(cat "$XDG_RUNTIME_DIR/result")"
       - uses: ./.github/actions/proven
         with:
           job: app-linux
