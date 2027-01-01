@@ -8,7 +8,7 @@ mod items;
 mod keys;
 mod layers;
 mod models;
-mod project;
+pub(crate) mod project;
 mod react;
 pub(crate) mod read;
 mod sample;

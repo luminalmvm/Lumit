@@ -15,6 +15,7 @@ import 'package:lumit_flutter/panels/viewer_view_cube.dart';
 import 'package:lumit_flutter/shell/app_shell.dart';
 import 'package:lumit_flutter/src/rust/api/addons.dart';
 import 'package:lumit_flutter/src/rust/api/blender.dart';
+import 'package:lumit_flutter/src/rust/api/connections.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/addons.dart';
@@ -141,6 +142,7 @@ void main() {
         expect(done(), isTrue, reason: what);
       }
 
+      await tester.runAsync(() => pickedFiles(paths: [blend.path]));
       comp.addFootageLayer(
           footage: p.state.project!.importFootage(path: blend.path));
       p.state.notifyDocumentChanged();

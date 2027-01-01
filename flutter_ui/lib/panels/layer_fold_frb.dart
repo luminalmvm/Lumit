@@ -1,3 +1,4 @@
+import '../state/camera_rows.dart' show CameraValues;
 import '../state/group_clock.dart';
 import 'animation_lanes.dart';
 // What a layer shows when it is twirled open in the Timeline: the section
@@ -121,6 +122,28 @@ Iterable<FoldAnimationRow> animationChildren(
     yield child;
     if (expanded) yield child.weightRow;
   }
+}
+
+FoldEffectParamRow? effectRowOf(LayerFoldRow row) => switch (row) {
+      FoldAnimationRow(:final parent) ||
+      FoldExpressionRow(:final parent) =>
+        effectRowOf(parent),
+      FoldEffectParamRow() => row,
+      _ => null,
+    };
+
+FoldEffectParamRow? switchedOffRow(LayerFoldRow row, CameraValues camera) =>
+    switch (effectRowOf(row)) {
+      final own? when switchedOffRows(own.info, camera).off.contains(own.param.id) =>
+        own,
+      _ => null,
+    };
+
+String? switchedOffWhy(FoldEffectParamRow row, CameraValues camera) {
+  final (:values, off: _, :why) = switchedOffRows(row.info, camera);
+  return waitsForSimulate(row.info.name, row.param.id, values)
+      ? l10n.fxNeedsSimulate
+      : why[row.param.id];
 }
 
 List<LayerFoldRow> withAnimationRows(

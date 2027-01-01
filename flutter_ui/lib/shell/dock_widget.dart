@@ -134,7 +134,7 @@ double panelMinHeight(Panel panel, [double width = double.infinity]) =>
       Panel.timeline || Panel.audioTimeline || Panel.cutTimeline => 250,
       Panel.audio => 350,
       Panel.exportTimeline => 160,
-      Panel.viewer when width < 300 => 260,
+      Panel.viewer => width < 300 ? 260 : 120,
       _ => 0,
     };
 

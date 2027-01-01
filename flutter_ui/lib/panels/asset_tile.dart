@@ -105,6 +105,7 @@ class _Source {
 
   Future<ui.Image?> still() async {
     final path = this.path;
+    if (path != null && footage == null && !mayOpen(path: path)) return null;
     if (package) return decodeAssetTile(await templatePoster(path: path!));
     if (path == null || footage != null) return frame(poster);
     final stat = await File(path).stat();
@@ -283,7 +284,7 @@ class _AssetTileState extends State<_AssetTile>
       final path = source.path;
       if (source.footage == null &&
           path != null &&
-          !await File(path).exists()) {
+          (!mayOpen(path: path) || !await File(path).exists())) {
         if (mounted) setState(() => offline = true);
         return;
       }

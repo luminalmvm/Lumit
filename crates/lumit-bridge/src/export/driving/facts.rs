@@ -182,7 +182,7 @@ fn pass(stamps: &mut Stamps, files: bool) {
             row.facts.read(doc, row.comp, spec, row.alone);
         }
         if let Some(file) = &row.file {
-            row.facts.missing = !file.exists();
+            row.facts.missing = !lumit_media::exists(file);
         }
         let current =
             (open.iter()).find(|doc| row.facts.is_of(doc) && doc.comp(row.comp).is_some());

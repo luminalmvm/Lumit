@@ -11,6 +11,7 @@ use crate::mix::jobs::AudioJob;
 fn sources(doc: &Document, comp: Uuid, jobs: &[AudioJob]) -> HashSet<PathBuf> {
     let mut found: HashSet<PathBuf> = jobs
         .iter()
+        .filter(|job| lumit_core::connections::permits(&job.sound.path))
         .filter_map(|job| job.sound.path.canonicalize().ok())
         .collect();
     let items = doc
@@ -21,7 +22,7 @@ fn sources(doc: &Document, comp: Uuid, jobs: &[AudioJob]) -> HashSet<PathBuf> {
         let Some(ProjectItem::Footage(f)) = doc.item(item) else {
             continue;
         };
-        let Ok(path) = Path::new(&f.media.absolute_path).canonicalize() else {
+        let Ok(path) = Path::new(f.media.on_disk()).canonicalize() else {
             continue;
         };
         let source = MediaSource {
@@ -36,6 +37,22 @@ fn sources(doc: &Document, comp: Uuid, jobs: &[AudioJob]) -> HashSet<PathBuf> {
     found
 }
 
+pub(super) fn permitted(out: &Path) -> Result<(), String> {
+    if lumit_core::connections::permits(out) {
+        return Ok(());
+    }
+    Err(
+        match out.to_str().and_then(lumit_core::connections::computer) {
+            Some(host) => format!(r"\\{} isn't in Allowed computers", host.name),
+            None => format!(
+                "{}: {}",
+                out.display(),
+                std::io::ErrorKind::PermissionDenied
+            ),
+        },
+    )
+}
+
 pub fn refuse<'a>(
     doc: &Document,
     comp: Uuid,
@@ -44,6 +61,7 @@ pub fn refuse<'a>(
 ) -> Result<(), String> {
     let mut sources = None;
     for out in outs {
+        permitted(out)?;
         let Ok(there) = out.canonicalize() else {
             continue;
         };
@@ -67,6 +85,7 @@ pub(super) fn check(
     out: &Path,
     spec: &ExportSpec,
 ) -> Result<(), String> {
+    permitted(out)?;
     let outs = files(doc, comp, out, spec)?;
     refuse(doc, comp, jobs, outs.iter().map(PathBuf::as_path))
 }
@@ -145,6 +164,19 @@ mod tests {
                 _ => {}
             }
         }
+    }
+
+    #[test]
+    fn an_export_to_another_computer_that_is_not_allowed_names_it() {
+        let (doc, comp) = solid_doc(32, 16);
+        let out = Path::new(r"\\gone.invalid\exports\shot.mp4");
+        let why = refused(
+            &doc,
+            comp,
+            out,
+            spec(ExportFormat::Video(VideoCodec::H264), 32, 16),
+        );
+        assert!(why.starts_with(r"\\gone.invalid "), "{why}");
     }
 
     #[test]

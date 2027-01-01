@@ -221,6 +221,33 @@ impl LoadedConfig {
     /// one's.
     #[must_use]
     pub fn files_read(&self) -> Vec<std::path::PathBuf> {
+        let spent = &mut Budget::new(FILES_READ);
+        let mut out: Vec<_> = self
+            .files_named()
+            .iter()
+            .take(RESOLVE.items as usize)
+            .filter_map(|src| self.table_path(src, spent).ok())
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    #[must_use]
+    pub fn files_waiting(&self) -> Vec<String> {
+        let spent = &mut Budget::new(FILES_READ);
+        let mut out = BTreeSet::new();
+        for src in self.files_named().iter().take(RESOLVE.items as usize) {
+            if self.table_path(src, spent).is_err()
+                && spent.take_work(self.config.search_work()).is_ok()
+            {
+                out.extend(self.config.waiting(src));
+            }
+        }
+        out.into_iter().collect()
+    }
+
+    fn files_named(&self) -> BTreeSet<String> {
         let mut srcs = BTreeSet::new();
         let mut walk = |spec: &Option<TransformSpec>| {
             if let Some(s) = spec {
@@ -241,15 +268,7 @@ impl LoadedConfig {
             walk(&vt.from_display_reference);
             walk(&vt.to_display_reference);
         }
-        let spent = &mut Budget::new(FILES_READ);
-        let mut out: Vec<_> = srcs
-            .iter()
-            .take(RESOLVE.items as usize)
-            .filter_map(|src| self.table_path(src, spent).ok())
-            .collect();
-        out.sort();
-        out.dedup();
-        out
+        srcs
     }
 
     fn reference_to_working(&self, spent: &mut Budget) -> Result<Chain> {

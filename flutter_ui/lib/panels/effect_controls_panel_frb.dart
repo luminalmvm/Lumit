@@ -94,6 +94,7 @@ import 'stabilise_display_frb.dart';
 import 'levels_display_frb.dart';
 import 'roto_display_frb.dart';
 import 'flare_window.dart';
+import '../state/camera_rows.dart';
 import '../state/preview_throttle.dart';
 import 'lens_window.dart';
 import 'lfx_interface_panel.dart';
@@ -941,16 +942,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
 
   /// The one read behind the *driven* rows. A wire's colour is its **source**
   /// port's type, which is what the parameter is now following.
-  Map<String, BridgeEffectValue> _readCameraRows() {
-    final layer = _lensLayer;
-    if (layer == null) return const {};
-    try {
-      final at = _boundUi?.playheadFrame.value ?? 0;
-      return {for (final v in layer.cameraLensRows(atFrame: at)) v.id: v.value};
-    } catch (_) {
-      return const {};
-    }
-  }
+  CameraValues _readCameraRows() =>
+      readCamera(_lensLayer, _boundUi?.playheadFrame.value ?? 0);
 
   void _onLensFrame() {
     if (_lensLayer == null) return;
@@ -1007,7 +1000,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
     final effects = info == null ? null
         : [...info.effects, for (final clip in info.clips) ...clip.effects];
     _lensLayer = effects == null ||
-            effects.any((fx) => fx.values.any((p) => p.id == 'ignore_camera'))
+            effects.any(takesCamera)
         ? layer
         : null;
     final camera = _readCameraRows();
@@ -3971,8 +3964,7 @@ class _EffectSection extends StatelessWidget {
     final id = info.id;
     final values = {
       for (final v in info.values) v.id: v.value,
-      for (final v in info.values)
-        if (cameraRows['$id/${v.id}'] case final camera?) v.id: camera,
+      ...cameraTaken(info, cameraRows),
     };
     // What this effect and its rows are called in a shared project: the path
     // the Timeline gives them, so a row taken in hand in either panel is
@@ -4369,14 +4361,13 @@ class _EffectSection extends StatelessWidget {
     // checkbox greys its dependent row on the spot rather than after the commit
     // round-trips.
     final shown = {
-      for (final p in params)
+      for (final p in _rows)
         if ((stagedValue(id, p.id) ?? values[p.id]) case final v?) p.id: v,
     };
     final disabled = {
       ...disabledParams(info.name, shown),
       ...info.disabledRows,
-      for (final p in params)
-        if (cameraRows.containsKey('$id/${p.id}')) p.id,
+      ...cameraTaken(info, cameraRows).keys,
     };
     final whyDisabled = disabledReasons(info.name, shown);
 

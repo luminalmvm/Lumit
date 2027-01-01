@@ -231,6 +231,9 @@ fn numbered(file: &Path, fewer_digits: bool) -> Option<Run> {
 }
 
 fn numbered_among(file: &Path, fewer_digits: bool, folder: &mut Folder) -> Option<Run> {
+    if !lumit_core::connections::permits(file) {
+        return None;
+    }
     let dir = file.parent()?;
     let name = file.file_name()?.to_str()?;
 
@@ -426,7 +429,11 @@ impl MediaSource {
     /// The path to stat and fingerprint: always a real file, never a pattern.
     #[must_use]
     pub fn on_disk(&self) -> &Path {
-        &self.path
+        if lumit_core::connections::permits(&self.path) {
+            &self.path
+        } else {
+            Path::new("")
+        }
     }
 }
 
@@ -513,6 +520,9 @@ fn refresh_file_stamp(path: &Path) -> Option<(u64, SystemTime)> {
 }
 
 fn inspect_stamp(path: &Path) -> Option<(u64, SystemTime)> {
+    if !lumit_core::connections::permits(path) {
+        return None;
+    }
     // A file the page holds has no length here, and never changes, but one
     // handed in after its project opened must not keep the answer from
     // before.
@@ -614,6 +624,23 @@ impl From<&MediaSource> for MediaSource {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn input_pattern(run: &Run) -> Option<&str> {
+    let pattern = run.pattern.to_str()?;
+    let first = run.file_at(0);
+    let last = run.file_at(usize::MAX);
+    let dir = run.pattern.parent()?;
+    if dir.to_str()?.contains('%')
+        || !lumit_core::connections::permits(&run.pattern)
+        || [&first, &last]
+            .into_iter()
+            .any(|p| p.parent() != Some(dir) || !lumit_core::connections::permits(p))
+    {
+        return None;
+    }
+    Some(pattern)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn open_run(
     run: &Run,
     fps: (u32, u32),
@@ -623,7 +650,7 @@ pub(crate) fn open_run(
     use rsmpeg::avutil::AVDictionary;
     use std::ffi::CString;
 
-    let url = CString::new(run.pattern.to_str().ok_or(MediaError::BadPath)?)
+    let url = CString::new(input_pattern(run).ok_or(MediaError::BadPath)?)
         .map_err(|_| MediaError::BadPath)?;
     let (num, den) = (fps.0.max(1), fps.1.max(1));
 
@@ -905,4 +932,22 @@ mod tests {
         assert_eq!((run.start, run.count), (1, 3));
         assert_eq!(run.pattern, crate::encode::sequence_pattern(&chosen));
     }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn connections_recheck_the_numbered_files_before_opening_a_sequence() {
+    let run = Run {
+        pattern: "frames/%04d.png".into(),
+        first: "//offline.invalid/media/0001.png".into(),
+        start: 1,
+        count: 2,
+        digits_at: 0,
+    };
+    assert!(input_pattern(&run).is_none());
+    let run = Run {
+        first: "frames/0001.png".into(),
+        ..run
+    };
+    assert_eq!(input_pattern(&run), Some("frames/%04d.png"));
 }
