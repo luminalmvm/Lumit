@@ -9820,31 +9820,31 @@
   "@keyNextKeyframeOfTheSelectedProperties": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
-  "keyShowOrHidePositionBesideWhatIsRevealed": "Show or hide Position beside what is revealed",
+  "keyShowOrHidePositionBesideWhatIsRevealed": "Also reveal Position",
   "@keyShowOrHidePositionBesideWhatIsRevealed": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
-  "keyShowOrHideScaleBesideWhatIsRevealed": "Show or hide Scale beside what is revealed",
+  "keyShowOrHideScaleBesideWhatIsRevealed": "Also reveal Scale",
   "@keyShowOrHideScaleBesideWhatIsRevealed": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
-  "keyShowOrHideRotationBesideWhatIsRevealed": "Show or hide Rotation beside what is revealed",
+  "keyShowOrHideRotationBesideWhatIsRevealed": "Also reveal Rotation",
   "@keyShowOrHideRotationBesideWhatIsRevealed": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
-  "keyShowOrHideOpacityBesideWhatIsRevealed": "Show or hide Opacity beside what is revealed",
+  "keyShowOrHideOpacityBesideWhatIsRevealed": "Also reveal Opacity",
   "@keyShowOrHideOpacityBesideWhatIsRevealed": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
-  "keyShowOrHideAnchorPointBesideWhatIsRevealed": "Show or hide Anchor point beside what is revealed",
+  "keyShowOrHideAnchorPointBesideWhatIsRevealed": "Also reveal Anchor point",
   "@keyShowOrHideAnchorPointBesideWhatIsRevealed": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
-  "keyShowOrHideEffectsBesideWhatIsRevealed": "Show or hide Effects beside what is revealed",
+  "keyShowOrHideEffectsBesideWhatIsRevealed": "Also reveal Effects",
   "@keyShowOrHideEffectsBesideWhatIsRevealed": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
-  "keyShowOrHideMasksBesideWhatIsRevealed": "Show or hide Masks beside what is revealed",
+  "keyShowOrHideMasksBesideWhatIsRevealed": "Also reveal Masks",
   "@keyShowOrHideMasksBesideWhatIsRevealed": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },

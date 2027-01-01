@@ -8,7 +8,9 @@ import 'package:lumit_flutter/panels/fan_edit.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/layer/reactions.dart';
 
 import 'frb_test_support.dart';
 
@@ -125,8 +127,9 @@ void main() {
     Future<void> type(String text) async {
       await tester.tap(field);
       await tester.pumpAndSettle();
-      await tester.enterText(
-          find.descendant(of: field, matching: find.byType(EditableText)), text);
+      final box = find.descendant(of: field, matching: find.byType(EditableText));
+      await tester.enterText(box, '');
+      await tester.enterText(box, text);
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
     }
@@ -499,5 +502,247 @@ void main() {
     await gesture.up();
     await tester.pumpAndSettle();
     expect(radius(b), closeTo(radius(a), 1e-6));
+  });
+
+  Future<void> type(WidgetTester tester, Finder well, String text) async {
+    await tester.tap(well);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.descendant(of: well, matching: find.byType(EditableText)), text);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> controls(WidgetTester tester, List<LayerReference> picked) async {
+    tester.view.physicalSize = const Size(700, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    ui.setSelection(picked);
+    ui.model.refresh();
+    await tester.pumpWidget(hostPanel(
+      child: const EffectControlsPanelFrb(),
+      state: state,
+      uiState: ui,
+      size: const Size(700, 1000),
+    ));
+    await tester.pumpAndSettle();
+  }
+
+  BridgeEffectValue held(LayerReference layer, String param) =>
+      layer.getEffects().last.getValue(id: param);
+  double number(LayerReference layer, String param) =>
+      ((held(layer, param) as BridgeEffectValue_Float).field0
+              as BridgeScalar_Static)
+          .field0;
+  void put(LayerReference layer, String param, BridgeEffectValue value) {
+    final stack = layer.getEffects();
+    stack.last.setValue(id: param, value: value);
+    layer.setEffects(effects: stack);
+  }
+
+  group('Scale', () {
+    LayerReference scaled(double x, double y, {bool linked = true}) {
+      final layer = comp.addSolidLayer();
+      layer.setTransforms(props: const [
+        BridgeTransformProp.scaleX,
+        BridgeTransformProp.scaleY,
+      ], values: [
+        BridgeScalar.static_(x),
+        BridgeScalar.static_(y),
+      ]);
+      if (!linked) {
+        layer.setAxisMode(
+            pair: BridgeTransformPair.scale, mode: BridgeAxisMode.combined);
+      }
+      return layer;
+    }
+
+    (double, double) size(LayerReference layer) {
+      final t = layer.getTransform();
+      return (
+        (t.scaleX as BridgeScalar_Static).field0,
+        (t.scaleY as BridgeScalar_Static).field0
+      );
+    }
+
+    final x = find.byKey(const ValueKey('tl-tf-scaleX'));
+
+    testWidgets('linked keeps the shape of every layer', (tester) async {
+      final a = scaled(100, 100), b = scaled(50, 100);
+      await open(tester, [a, b], a);
+      await type(tester, x, '200');
+      expect(size(a), (200, 200));
+      expect(size(b), (200, 400));
+      state.project!.undo();
+      expect((size(a), size(b)), ((100, 100), (50, 100)));
+    });
+
+    testWidgets('linked reaches both halves of a layer that is not',
+        (tester) async {
+      final a = scaled(100, 100), b = scaled(50, 80, linked: false);
+      await open(tester, [a, b], a);
+      final gesture = await pull(tester, x, 40);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      final by = size(a).$1 - 100;
+      expect(by, greaterThan(5));
+      expect(size(b).$1, closeTo(50 + by, 1e-6));
+      expect(size(b).$2, closeTo(80 + by, 1e-6));
+    });
+  });
+
+  testWidgets('Enter after the arrows keeps the steps on the other layers',
+      (tester) async {
+    final a = solid(const BridgeScalar.static_(20));
+    final b = solid(const BridgeScalar.static_(50));
+    await open(tester, [a, b], a);
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect((still(a), still(b)), (21, 51));
+  });
+
+  testWidgets('Enter with nothing typed changes no layer', (tester) async {
+    final a = solid(const BridgeScalar.static_(20));
+    final b = solid(const BridgeScalar.static_(50));
+    await open(tester, [a, b], a);
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect((still(a), still(b)), (20, 50));
+  });
+
+  testWidgets('a held arrow is one undo', (tester) async {
+    final a = solid(const BridgeScalar.static_(20));
+    final b = solid(const BridgeScalar.static_(50));
+    await open(tester, [a, b], a);
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowUp);
+    for (var i = 0; i < 5; i++) {
+      await tester.pump();
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowUp);
+    }
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect((still(a), still(b)), (26, 56));
+    state.project!.undo();
+    expect((still(a), still(b)), (20, 50));
+  });
+
+  testWidgets('an effect drag leaves the boxes in the Viewer alone',
+      (tester) async {
+    final a = solid(const BridgeScalar.static_(100));
+    final b = solid(const BridgeScalar.static_(100));
+    for (final layer in [a, b]) {
+      layer.addEffect(name: 'blur');
+    }
+    await controls(tester, [a, b]);
+    final id = a.getEffects().single.id();
+    final gesture = await pull(
+        tester, find.byKey(ValueKey<String>('fx-float-$id-radius')), 60);
+    expect(ui.liveTransforms.value, isEmpty);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(number(b, 'radius'), number(a, 'radius'));
+  });
+
+  testWidgets('typing the number shown still reaches the others',
+      (tester) async {
+    final a = solid(const BridgeScalar.static_(100));
+    final b = solid(const BridgeScalar.static_(100));
+    for (final (layer, radius) in [(a, 7.0), (b, 30.0)]) {
+      layer.addEffect(name: 'blur');
+      put(layer, 'radius',
+          BridgeEffectValue.float(BridgeScalar.static_(radius)));
+    }
+    await controls(tester, [a, b]);
+    final id = a.getEffects().single.id();
+    await type(
+        tester, find.byKey(ValueKey<String>('fx-float-$id-radius')), '7');
+    expect((number(a, 'radius'), number(b, 'radius')), (7, 7));
+  });
+
+  testWidgets('a slider, a list, a switch and Reset reach every layer',
+      (tester) async {
+    final a = solid(const BridgeScalar.static_(100));
+    final b = solid(const BridgeScalar.static_(100));
+    for (final layer in [a, b]) {
+      layer.addEffect(name: 'linear_wipe');
+    }
+    await controls(tester, [a, b]);
+    final id = a.getEffects().single.id();
+    final was = (number(a, 'completion'), number(b, 'completion'));
+
+    final box =
+        tester.getRect(find.byKey(ValueKey<String>('fx-slider-$id-completion')));
+    await tester.dragFrom(
+        Offset(box.left + 4, box.center.dy), Offset(box.width * 0.5, 0));
+    await tester.pumpAndSettle();
+    expect(number(a, 'completion'), isNot(was.$1));
+    expect(number(b, 'completion'), closeTo(number(a, 'completion'), 1e-6));
+
+    await tester.tap(find.byKey(ValueKey<String>('fx-reset-$id-completion')));
+    await tester.pumpAndSettle();
+    expect((number(a, 'completion'), number(b, 'completion')), was);
+  });
+
+  testWidgets('a setting a wire decides is left alone', (tester) async {
+    final a = solid(const BridgeScalar.static_(100));
+    final b = solid(const BridgeScalar.static_(100));
+    for (final layer in [a, b]) {
+      layer.addEffect(name: 'blur');
+    }
+    final made = b.newDriver(name: 'wiggle');
+    b.setGraph(
+      drivers: [made],
+      wiring: BridgeGraphWiring(
+        edges: [
+          BridgeGraphEdge(
+            from: BridgeOutputRef.driver(node: made.id(), port: 'value'),
+            to: BridgeInputRef.param(
+                node: BridgeNodeRef.effect(b.getEffects().single.id()),
+                port: 'radius'),
+          ),
+        ],
+        layout: const [],
+        exposed: const [],
+        groups: const [],
+        outUnwired: false,
+      ),
+    );
+    final was = number(b, 'radius');
+    await controls(tester, [a, b]);
+    final id = a.getEffects().single.id();
+    await type(
+        tester, find.byKey(ValueKey<String>('fx-float-$id-radius')), '77');
+    expect(number(a, 'radius'), 77);
+    expect(number(b, 'radius'), was);
+  });
+
+  testWidgets('the hidden Transform of a reaction is never the other half',
+      (tester) async {
+    final a = solid(const BridgeScalar.static_(100));
+    final b = solid(const BridgeScalar.static_(100));
+    b.react(
+        effect: null,
+        params: const ['scale_x', 'scale_y'],
+        reaction: 'pulse',
+        hearing: const BridgeHearing.comp(),
+        frame: 0);
+    final hidden = b.getEffects().single;
+    a.addEffect(name: hidden.name());
+    ui.model.refresh();
+    BridgeLayerEntry entry(LayerReference l) =>
+        ui.model.byId(l.internallayerId)!;
+    final own = a.getEffects().single.id();
+    expect(
+        samePropertyOn(entry(a), '${a.internallayerId}/effects/$own/scale_x',
+            entry(b)),
+        isEmpty);
   });
 }

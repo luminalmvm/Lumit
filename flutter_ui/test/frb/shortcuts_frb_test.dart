@@ -16,10 +16,12 @@ import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
 import 'package:lumit_flutter/state/comp_time.dart' show markersOf;
 import 'package:lumit_flutter/panels/viewer_puppet.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/clipboard.dart';
 import 'package:lumit_flutter/state/dock.dart';
+import 'package:lumit_flutter/state/group_clock.dart' show clearGroupClocks;
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/state/viewer_view.dart';
 import 'package:lumit_flutter/widgets/controls.dart' show Caret, MenuRow;
@@ -94,6 +96,43 @@ void main() {
       }
       expect(stops, [10, 30, 60, 100]);
       await tester.sendKeyEvent(LogicalKeyboardKey.comma);
+      await tester.pumpAndSettle();
+      expect(p.uiState.playheadFrame.value, 60);
+    });
+
+    testWidgets('a marker in a slowed group stops them where it is shown',
+        (tester) async {
+      final p = await mount(tester);
+      final comp = p.uiState.selectedComp!;
+      final layer = comp.addSolidLayer();
+      layer.setMarkers(markers: [
+        BridgeMarker(
+            id: const Uuid().v4obj(),
+            time: comp.timeOfFrame(frame: 30),
+            label: '',
+            isBeat: false),
+      ]);
+      final group = comp.createLayerGroup(name: 'Group');
+      comp.moveGroupEntries(
+          entries: [layer.internallayerId],
+          target: group,
+          drop: BridgeGroupDrop.inside);
+      comp.setGroupRetime(
+          group: group,
+          enabled: true,
+          value: BridgeScalar.keyframed([
+            for (final (at, value) in [(0, 0.0), (4, 2.0)])
+              BridgeKeyframe(
+                  time: BridgeRational(num: at, den: 1),
+                  value: value,
+                  interpIn: const BridgeSideInterp.linear(),
+                  interpOut: const BridgeSideInterp.linear()),
+          ]));
+      clearGroupClocks();
+      p.uiState.setSelection([layer]);
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.period);
       await tester.pumpAndSettle();
       expect(p.uiState.playheadFrame.value, 60);
     });

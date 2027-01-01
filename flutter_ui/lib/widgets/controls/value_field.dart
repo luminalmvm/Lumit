@@ -634,6 +634,7 @@ class _DragValueFieldState extends State<DragValueField>
       _stepBy(event.logicalKey == LogicalKeyboardKey.arrowUp ? 1 : -1);
       return KeyEventResult.handled;
     }
+    if (event is KeyUpEvent && !_dragging) _closeGroup();
     if (event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.escape &&
         _editing) {
@@ -671,6 +672,8 @@ class _DragValueFieldState extends State<DragValueField>
             : 1.0;
     final next = (from + way * step).clamp(widget.min, widget.max);
     _typed = false;
+    _group ??= Provider.of<LumitState?>(context, listen: false)?.project
+      ?..beginUndoGroup();
     _edit(false, () => widget.onChanged(next));
     final text = _plain(next);
     _controller.value = TextEditingValue(
@@ -781,6 +784,7 @@ class _DragValueFieldState extends State<DragValueField>
   }
 
   void _endEdit() {
+    _closeGroup();
     _held?.remove(_flushOpen);
     setState(() => _editing = false);
   }
@@ -1143,8 +1147,9 @@ class _DragValueFieldState extends State<DragValueField>
         ? parseNumberField(raw)?.clamp(widget.min, widget.max)
         : widget.value;
     if (parsed != null) {
+      final typed = _typed;
       _endEdit();
-      _edit(true, () => widget.onChanged(parsed));
+      _edit(typed, () => widget.onChanged(parsed));
       if (submitted) widget.onSubmitted?.call();
       return;
     }

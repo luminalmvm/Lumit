@@ -1802,12 +1802,12 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
           : null,
       keys: expression.isEmpty ? keys : null,
       reset: canDefault
-          ? () {
-              _setTransforms(props: props, values: [
-                for (final d in defaults) BridgeScalar.static_(d!),
-              ]);
-              widget.onChanged();
-            }
+          ? () => ValueEditScope.through(context, true, () {
+                _setTransforms(props: props, values: [
+                  for (final d in defaults) BridgeScalar.static_(d!),
+                ]);
+                widget.onChanged();
+              })
           : placed == null
               ? null
               : () {

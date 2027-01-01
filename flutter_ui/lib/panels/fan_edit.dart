@@ -5,16 +5,20 @@ import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeTransformProp;
 import 'package:lumit_flutter/src/rust/api/project.dart';
 
 import '../state/comp_time.dart';
+import '../state/effect_target.dart' show ReactionParts;
 import '../state/staged_edit.dart';
 import '../state/ui_state.dart' show LumitUiState;
 import '../widgets/controls/value_field.dart' show ValueScrub, shareKeysHeld;
 import 'animation_lanes.dart';
+import 'effect_param_row_frb.dart' show EffectStackEditor;
 import 'graph_channels.dart';
 import 'graph_edits.dart';
 import 'graph_maths.dart' show keysWithKeyOnCurve;
+import 'graph_panel.dart' show drivenParamsOf;
 import 'keyframe_controls_frb.dart';
 import 'layer_fold_frb.dart';
 import 'transform_rows_frb.dart';
+
 class FanScope extends InheritedWidget {
   final Set<String> Function(String path) layersWithKeysOn;
 
@@ -58,12 +62,21 @@ List<String> samePropertyOn(
       ];
     case [final list && ('effects' || 'styles'), final id, final param]:
       final styles = list == 'styles';
-      final mine = styles ? from.info.styles : from.info.effects;
+      List<BridgeEffectInstanceInfo> shown(BridgeLayerEntry entry) {
+        if (styles) return entry.info.styles;
+        final parts = entry.info.reactions.parts;
+        return [
+          for (final fx in entry.info.effects)
+            if (!parts.contains(fx.id)) fx,
+        ];
+      }
+
+      final mine = shown(from);
       final at = mine.indexWhere((fx) => '${fx.id}' == id);
       if (at < 0) return const [];
       final name = mine[at].name;
       final nth = mine.take(at).where((fx) => fx.name == name).length;
-      final match = (styles ? to.info.styles : to.info.effects)
+      final match = shown(to)
           .where((fx) => fx.name == name)
           .elementAtOrNull(nth);
       if (match == null) return const [];
@@ -156,6 +169,7 @@ BridgeScalar? followedScalar({
       _held(other, typed ? value : from + by * share);
 
   if (keysBefore.isNotEmpty && keysAfter.isEmpty) {
+    if (typed) return BridgeScalar.static_(_held(other, value));
     return keysThere.isEmpty ? null : BridgeScalar.static_(held);
   }
   if (keysBefore.isEmpty && keysAfter.isNotEmpty && keysThere.isEmpty) {
@@ -212,8 +226,60 @@ class _Gesture {
   final Object? scrub;
   final Map<String, BridgeLayerEntry> start;
   final Map<String, Set<int>> picks = {};
+  final Map<String, Set<String>> _wires = {};
   bool reached = false;
   _Gesture(this.scrub, this.start);
+
+  bool wired(String id, String row) =>
+      start[id]!.info.wired &&
+      (_wires[id] ??= {
+        for (final MapEntry(:key, :value)
+            in drivenParamsOf(start[id]!.layer).entries)
+          if (!value.adds) '${effectsPath(id)}/$key',
+      })
+          .contains(row);
+}
+
+List<GraphChannel> _withPartners(List<GraphChannel> channels) => [
+      for (final channel in channels) ...[
+        channel,
+        if (linkedPartnerOf(channel) case final partner?) partner,
+      ],
+    ];
+
+void _copyValue(BridgeLayerEntry from, BridgeLayerEntry to, String row,
+    BridgeEffectValue value) {
+  if (value is BridgeEffectValue_Clip || value is BridgeEffectValue_MaskPath) {
+    return;
+  }
+  if (value case BridgeEffectValue_Layer(:final field0)) {
+    final own = to.layer.internallayerId;
+    if (field0 == own) return;
+    if (field0 == from.layer.internallayerId) {
+      value = BridgeEffectValue.layer(own);
+    }
+  }
+  final [_, list, id, param] = row.split('/');
+  final stack =
+      list == 'styles' ? to.layer.getStyles() : to.layer.getEffects();
+  for (final fx in stack) {
+    if ('${fx.id()}' != id || fx.getValue(id: param) == value) continue;
+    fx.setValue(id: param, value: value);
+    to.layer.setEffects(effects: stack);
+    return;
+  }
+}
+
+BridgeEffectValue? _valueAt(BridgeLayerEntry entry, String row) {
+  final parts = row.split('/');
+  if (parts.length != 4) return null;
+  return [...entry.info.effects, ...entry.info.styles]
+      .where((fx) => '${fx.id}' == parts[2])
+      .firstOrNull
+      ?.values
+      .where((v) => v.id == parts[3])
+      .firstOrNull
+      ?.value;
 }
 
 _Gesture? _gesture;
@@ -279,7 +345,15 @@ void fanEdit(
 
   final staging = StagedEdit.armed;
   void whole() {
+    EffectStackEditor.written = const {};
     StageFan.within(again, edit);
+    final written = {
+      if (!staging)
+        for (final (effect, param) in EffectStackEditor.written) ...[
+          '${effectPath(layerId, '$effect')}/$param',
+          '${stylePath(layerId, '$effect')}/$param',
+        ],
+    };
     final now = staging
         ? BridgeLayerEntry(layer: source.layer, info: source.layer.stagedInfo())
         : entryOf(layerId);
@@ -288,6 +362,7 @@ void fanEdit(
     final rows = {
       ..._changedRows(startOfSource, now),
       if (path != null) path,
+      if (typed) ...written,
     };
     final scope = ui.propertyScope;
     List<GraphChannel> channels(Iterable<BridgeLayerEntry> entries, List<String> paths) =>
@@ -307,14 +382,31 @@ void fanEdit(
     }
 
     final edits = <GraphChannel, BridgeScalar>{};
+    var copied = false;
     for (final row in rows) {
-      final before = channels([startOfSource], [row]);
-      final after = channels([now], [row]);
-      if (before.length != after.length || after.isEmpty) continue;
+      final was = channels([startOfSource], [row]);
+      final own = channels([now], [row]);
+      if (was.length != own.length) continue;
+      if (own.isEmpty) {
+        final value = typed ? _valueAt(now, row) : null;
+        if (value == null) continue;
+        for (final id in start.keys) {
+          final live = id == layerId ? null : entryOf(id);
+          if (live == null) continue;
+          for (final target in samePropertyOn(startOfSource, row, start[id]!)) {
+            if (gesture!.wired(id, target)) continue;
+            _copyValue(source, live, target, value);
+            copied = true;
+          }
+        }
+        continue;
+      }
+      final before = _withPartners(was), after = _withPartners(own);
+      if (before.length != after.length) continue;
       final alone = typed &&
-          path == row &&
-          after.length == 1 &&
-          _curveOf(before.single) == _curveOf(after.single);
+          (path == row || written.contains(row)) &&
+          own.length == 1 &&
+          _curveOf(was.single) == _curveOf(own.single);
       double shown(GraphChannel c) => sampledScalar(
           _curveOf(c), timeOfFrame(c.on, ui.playheadFrame.value));
       final recoloured = typed &&
@@ -324,9 +416,9 @@ void fanEdit(
           ].contains(true);
       final pickedHere = picked(row);
       if (shareOf(layerId) != 1) {
-        for (final (i, channel) in after.indexed) {
+        for (final (i, channel) in own.indexed) {
           final next = followedScalar(
-              was: before[i], now: channel, other: before[i], frame: ui.playheadFrame.value,
+              was: was[i], now: channel, other: was[i], frame: ui.playheadFrame.value,
               typed: false, share: shareOf(layerId),
               pickedHere: pickedHere, pickedThere: pickedHere);
           if (next != null && next != _curveOf(channel)) edits[channel] = next;
@@ -337,10 +429,11 @@ void fanEdit(
         final live = entryOf(id);
         if (live == null) continue;
         for (final target in samePropertyOn(startOfSource, row, start[id]!)) {
-          final was = channels([start[id]!], [target]);
+          if (gesture!.wired(id, target)) continue;
+          final theirs = channels([start[id]!], [target]);
           final current = channels([live], [target]);
-          if (was.length != current.length) continue;
-          for (final (i, other) in was.indexed) {
+          if (theirs.length != current.length) continue;
+          for (final (i, other) in theirs.indexed) {
             for (final (j, channel) in after.indexed) {
               if (!_sameRole(channel, other) &&
                   (channel.prop == null ||
@@ -352,7 +445,7 @@ void fanEdit(
                   typed: typed, typedSame: alone || recoloured && _ofColour(channel), share: shareOf(id),
                   pickedHere: pickedHere, pickedThere: picked(target));
               final settled = next ??
-                  (scrub != null && gesture!.reached ? _curveOf(other) : null);
+                  (scrub != null && gesture.reached ? _curveOf(other) : null);
               if (settled == null) continue;
               if (settled != _curveOf(current[i])) edits[current[i]] = settled;
               if (next != null) break;
@@ -363,11 +456,15 @@ void fanEdit(
     }
     if (edits.isNotEmpty) {
       gesture!.reached = true;
-      commitChannelEdits(edits, replace: true);
+      commitChannelEdits(withLinkedPartners(edits), replace: true);
     }
     if (staging) {
-      if (scrub != null && !typed) _publish(ui, now, edits);
-    } else if (edits.isNotEmpty) {
+      if (scrub != null &&
+          !typed &&
+          rows.any((row) => row.startsWith('${transformPath(layerId)}/'))) {
+        _publish(ui, now, edits);
+      }
+    } else if (copied || edits.isNotEmpty) {
       ui.model.refresh();
     }
   }

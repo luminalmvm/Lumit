@@ -629,35 +629,27 @@ pub fn with_new_defaults(stored: Keymap) -> Keymap {
     }
     // Read against the file as it was, so an action with several chords
     // gains every one of them, not just the first.
-    let stored: Vec<_> = out
-        .bindings
-        .iter()
-        .map(|b| (b.context, b.action.clone()))
-        .collect();
-    for binding in default_keymap().bindings {
-        let known = stored.contains(&(binding.context, binding.action.clone()))
-            || out
-                .unbound
-                .iter()
-                .any(|(c, a)| *c == binding.context && *a == binding.action);
-        if !known {
-            if matches!(
-                binding.action.0.as_str(),
-                "cut.playhead.cursor"
-                    | "cut.paste.attributes"
-                    | "cut.paste.ripple"
-                    | "playback.shuttle.fine.reverse"
-                    | "playback.shuttle.fine.forward"
-                    | "export.again"
-            ) && out
-                .bindings
-                .iter()
-                .any(|b| b.context == binding.context && b.chord == binding.chord)
-            {
-                out.unbound.push((binding.context, binding.action));
-            } else {
-                out.bindings.push(binding);
-            }
+    let stored = out.clone();
+    let shipped = default_keymap().bindings;
+    for binding in &shipped {
+        let named = |context: KeyContext, action: &ActionId| {
+            context == binding.context && *action == binding.action
+        };
+        if stored.bindings.iter().any(|b| named(b.context, &b.action))
+            || stored.unbound.iter().any(|(c, a)| named(*c, a))
+        {
+            continue;
+        }
+        let taken = stored.bindings.iter().any(|b| {
+            b.chord == binding.chord
+                && (b.context == binding.context
+                    || b.context == KeyContext::Global && !shipped.contains(b))
+        });
+        if !taken {
+            out.unbound.retain(|(c, a)| !named(*c, a));
+            out.bindings.push(binding.clone());
+        } else if out.binding_for(binding.context, &binding.action).is_none() {
+            out.unbind_action(binding.context, &binding.action);
         }
     }
     out

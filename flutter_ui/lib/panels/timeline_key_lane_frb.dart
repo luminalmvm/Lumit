@@ -1180,6 +1180,7 @@ List<Widget> channelKeyMenuRows(
   required int fpsNum,
   required int fpsDen,
   required Offset at,
+  required String clicked,
   VoidCallback? onEase,
   VoidCallback? onSpeed,
   VoidCallback? onCopy,
@@ -1206,7 +1207,8 @@ List<Widget> channelKeyMenuRows(
 
   final now = channels();
   final keys = picked(now);
-  final values = pickedValues(channels: now, selectedKeys: keys);
+  final values =
+      pickedValues(channels: now, selectedKeys: keys, path: clicked);
   return keyMenuRows(
     close: close,
     keyPrefix: keyPrefix,
@@ -1225,7 +1227,7 @@ List<Widget> channelKeyMenuRows(
               rows: [
                 for (final (:channel, :value) in values)
                   (
-                    label: channel.label,
+                    label: channel.label.split(' · ').last,
                     value: value,
                     unit: graphChannelUnit(channel),
                   ),

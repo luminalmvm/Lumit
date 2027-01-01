@@ -715,12 +715,14 @@ Object channelRole(GraphChannel c) => (
     );
 
 List<({GraphChannel channel, double value})> pickedValues(
-    {required List<GraphChannel> channels, required Set<String> selectedKeys}) {
+    {required List<GraphChannel> channels,
+    required Set<String> selectedKeys,
+    required String path}) {
   selectedKeys = withoutFilledKeys(channels, selectedKeys);
   final out = <({GraphChannel channel, double value})>[];
   for (final channel in channels) {
     if (channel.isPath || channel.isWords || channel.retime) continue;
-    if (out.isNotEmpty && channel.path != out.first.channel.path) continue;
+    if (channel.path != path) continue;
     for (final (i, key) in channel.keys.indexed) {
       if (!selectedKeys.contains('${channel.id}#$i')) continue;
       out.add((channel: channel, value: key.value));
@@ -1305,13 +1307,33 @@ bool moveSelectedKeys({
   required double Function(GraphChannel channel, double frame) frameOf,
   bool swapSides = false,
   bool preserveOrder = false,
+  bool overwrite = false,
 }) {
   final mates = rowMatesOf(channels, selectedKeys);
   final edits = <GraphChannel, BridgeScalar>{};
   final refused = <String>{};
   for (final channel in channels) {
-    final (:keys, picked: _, :moving) =
+    var (:keys, picked: _, :moving) =
         keysToMove(channel, selectedKeys, mates);
+    BridgeRational landing(double frame) =>
+        timeOfSubframe(frame, fpsNum, fpsDen, channel.on);
+    if (overwrite) {
+      final taken = {
+        for (final i in moving)
+          rationalSeconds(landing(
+              frameOf(channel, laneKeyFrame(keys[i], fps, channel.on)))),
+      };
+      final kept = [
+        for (final (i, key) in keys.indexed)
+          if (moving.contains(i) || !taken.contains(rationalSeconds(key.time)))
+            i,
+      ];
+      moving = {
+        for (final (at, i) in kept.indexed)
+          if (moving.contains(i)) at,
+      };
+      keys = [for (final i in kept) keys[i]];
+    }
     var touched = false;
     final moved = <double>{};
     final next = <BridgeKeyframe>[];
@@ -1334,7 +1356,7 @@ bool moveSelectedKeys({
               retime: channel.retime || channel.groupRetime != null)
           : (keys[i].interpIn, keys[i].interpOut);
       next.add(BridgeKeyframe(
-        time: timeOfSubframe(now, fpsNum, fpsDen, channel.on),
+        time: landing(now),
         value: keys[i].value,
         interpIn: into,
         interpOut: out,
@@ -1408,6 +1430,7 @@ void reverseSelection({
   required int fpsNum,
   required int fpsDen,
   double? about,
+  bool overwrite = false,
 }) {
   final frames = selectedKeyFrames(
       channels: channels, selectedKeys: selectedKeys, fps: fps);
@@ -1426,6 +1449,7 @@ void reverseSelection({
     fpsNum: fpsNum,
     fpsDen: fpsDen,
     swapSides: true,
+    overwrite: overwrite,
     frameOf: (_, frame) => sum - frame,
   );
 }

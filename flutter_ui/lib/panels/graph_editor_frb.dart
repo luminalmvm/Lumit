@@ -3674,6 +3674,15 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
               // Viewer, and a click on a key there must not delete it.
               onTapUp: (d) {
                 _near = place.frame;
+                if (staggerKeysHeld()) {
+                  _keyTapId = null;
+                  if (!widget.selectedKeys.contains(id)) {
+                    widget.selectedKeys.clear();
+                    _selectKey(id);
+                  }
+                  KeyHoldScope.toggleIn(context);
+                  return;
+                }
                 if (altActuallyHeld()) {
                   _keyTapId = null;
                   final off =
@@ -3701,14 +3710,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                     return;
                   }
                   _openKeyFields(channel, i, d.globalPosition);
-                  return;
-                }
-                if (staggerKeysHeld()) {
-                  if (!widget.selectedKeys.contains(id)) {
-                    widget.selectedKeys.clear();
-                    _selectKey(id);
-                  }
-                  KeyHoldScope.toggleIn(context);
                   return;
                 }
                 _selectKey(id,

@@ -1058,7 +1058,7 @@ class _LumitAppViewState extends State<LumitAppView> {
           frames.forEach(stopAt);
           if (keyed) {
             for (final marker in entry.info.markers) {
-              stopAt(marker.frame);
+              stopAt(compFrameOf(entry.layer, marker.frame, near: at));
             }
           }
         }

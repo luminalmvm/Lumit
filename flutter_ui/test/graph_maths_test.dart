@@ -47,6 +47,20 @@ void main() {
     }
   });
 
+  test('a Hold turned round is still a step, and comes back as it was', () {
+    final keys = [
+      key(0, 1, 0, interpOut: const BridgeSideInterp.hold()),
+      key(2, 1, 10),
+      key(3, 1, 20),
+    ];
+    BridgeRational at(double s) => rat((s * 1000).round(), 1000);
+    final back = reversedKeys(keys, at);
+    expect(evaluateKeys(back, 2.9), 10);
+    expect(evaluateKeys(back, 0.5), 15);
+    expect([for (final k in reversedKeys(back, at)) (k.interpIn, k.interpOut)],
+        [for (final k in keys) (k.interpIn, k.interpOut)]);
+  });
+
   test('Reset after Reverse plays the same source forwards', () {
     final out = resetEnvelope([key(0, 1, 9), key(4, 1, 5)]);
     expect(out.map((k) => k.value), [closeTo(5, 1e-9), closeTo(9, 1e-9)]);

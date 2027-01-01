@@ -9,6 +9,8 @@ import '../widgets/controls.dart';
 /// measures, so the two small boxes the graph opens read as one family.
 const double _keyFieldsWidth = 168;
 const double _keyFieldsLabel = 46;
+const double _keyValuesWidth = 232;
+const double _keyValuesLabel = 110;
 
 /// Open the **numeric entry** box on one keyframe: its exact frame, its exact
 /// value, and how far each of its two eases reaches.
@@ -52,12 +54,18 @@ Future<void> showKeyValuesPopover({
   required void Function(int row, double value) onApply,
 }) {
   final values = [for (final row in rows) row.value];
+  var typed = false;
   return showLumitPopup<void>(
     context: context,
     position: position,
     builder: (close) => StatefulBuilder(
-      builder: (context, setState) => FloatSurface(
-        width: _keyFieldsWidth,
+      builder: (context, setState) => ValueEditScope(
+        run: (by, edit) {
+          typed = by;
+          edit();
+        },
+        child: FloatSurface(
+        width: _keyValuesWidth,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -70,14 +78,15 @@ Future<void> showKeyValuesPopover({
                   decimals: 2,
                   suffix: row.unit,
                   autofocus: i == 0,
+                  labelWidth: _keyValuesLabel,
                   submitted: () => close(null),
                   set: (v) {
-                    if (v == values[i]) return;
+                    if (v == values[i] && !typed) return;
                     setState(() => values[i] = v);
                     onApply(i, v);
                   }),
           ],
-        ),
+        )),
       ),
     ),
   );

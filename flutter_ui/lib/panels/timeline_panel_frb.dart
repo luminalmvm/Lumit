@@ -3329,6 +3329,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         close: () => close(null),
         keyPrefix: 'tl-key-menu',
         at: position,
+        clicked: id.substring(0, id.lastIndexOf('#')),
         channels: () => _selectionChannels(ui),
         picked: _actionKeySelection,
         count: _selectedKeyCount,
@@ -3454,9 +3455,11 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
             key.interpOut is BridgeSideInterp_Hold,
     ];
     if (held.isEmpty) return;
-    _applyInterp(held.every((h) => h)
-        ? const BridgeSideInterp.linear()
-        : const BridgeSideInterp.hold());
+    _applyInterp(
+        held.every((h) => h)
+            ? const BridgeSideInterp.linear()
+            : const BridgeSideInterp.hold(),
+        inSide: false);
   }
 
   void _applyInterp(BridgeSideInterp side,
@@ -3717,7 +3720,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     ui.model.refresh();
   }
 
-  void _reversePicked(LumitUiState ui, {double? about}) {
+  void _reversePicked(LumitUiState ui, {double? about, bool overwrite = false}) {
     final (fpsNum, fpsDen) = ui.model.fpsExact;
     asOneUndoStep(_project, () {
       final channels = _selectionChannels(ui);
@@ -3728,6 +3731,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         fpsNum: fpsNum,
         fpsDen: fpsDen,
         about: about,
+        overwrite: overwrite,
       );
     });
     ui.model.refresh();
@@ -3741,7 +3745,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       _graphKeySelection.clear();
       pasted = _pasteKeysIntoSelection();
       ui.model.refresh();
-      if (_selectedKeyCount > 1) _reversePicked(ui);
+      if (_selectedKeyCount > 1) _reversePicked(ui, overwrite: true);
     });
     return pasted;
   }
@@ -3762,19 +3766,29 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
 
   bool _selectEveryKey() {
     final rows = [
-      for (final path in _visiblePropertyPaths)
+      for (final path in _graph && _selectedProperties.isNotEmpty
+          ? [..._selectedProperties]
+          : _visiblePropertyPaths)
         if (_keysOfProperty(path) case final keys when keys.isNotEmpty)
           (path, keys),
     ];
     if (rows.isEmpty) return false;
+    final curves = _graph
+        ? _channelsFor(_ui!, [for (final (path, _) in rows) path])
+        : const <GraphChannel>[];
     setState(() {
       _selectedProperties
         ..clear()
         ..addAll([for (final (path, _) in rows) path]);
       _laneKeySelection
         ..clear()
-        ..addAll([for (final (_, keys) in rows) ...keys]);
-      _graphKeySelection.clear();
+        ..addAll([if (!_graph) for (final (_, keys) in rows) ...keys]);
+      _graphKeySelection
+        ..clear()
+        ..addAll([
+          for (final curve in curves)
+            for (var i = 0; i < curve.keys.length; i++) '${curve.id}#$i',
+        ]);
     });
     _publishLaneKeys();
     _publishPropertySelection();
@@ -3822,6 +3836,19 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   bool _handleAction(LumitUiState ui, String action, KeyEvent event) {
     if (action.startsWith('cut.nudge.')) return _nudgeSelection(ui, action);
     if (_editorial && !_graph && handleTrackAction(ui, action, event)) return true;
+    if (action.startsWith('keyframe.shift.')) {
+      if (_selectedKeyCount == 0) return false;
+      _shiftKeys(ui, switch (action) {
+        'keyframe.shift.earlier' => -1,
+        'keyframe.shift.later' => 1,
+        'keyframe.shift.earlier10' => -10,
+        _ => 10,
+      });
+      return true;
+    }
+    if (action == 'keyframe.prev.picked' || action == 'keyframe.next.picked') {
+      return _stepPickedKeys(ui, before: action == 'keyframe.prev.picked');
+    }
     if (event is! KeyDownEvent) return false;
     if (action == 'graph.toggle') {
       _setMode(_graph ? TimelineMode.layers : TimelineMode.graph);
@@ -3950,19 +3977,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     if (action == 'keyframe.paste.reversed') return _pasteReversed(ui);
     if (action == 'keyframe.deselect') return _letGoOfProperties();
     if (action == 'keyframe.select.all') return _selectEveryKey();
-    if (action.startsWith('keyframe.shift.')) {
-      if (_selectedKeyCount == 0) return false;
-      _shiftKeys(ui, switch (action) {
-        'keyframe.shift.earlier' => -1,
-        'keyframe.shift.later' => 1,
-        'keyframe.shift.earlier10' => -10,
-        _ => 10,
-      });
-      return true;
-    }
-    if (action == 'keyframe.prev.picked' || action == 'keyframe.next.picked') {
-      return _stepPickedKeys(ui, before: action == 'keyframe.prev.picked');
-    }
 
     if (!_graph) return false;
 

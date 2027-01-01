@@ -45,9 +45,11 @@ you drag.
 - Hold `Ctrl+Alt` (`Cmd+Option` on macOS) while dragging to share the change out in the order
   the layers were selected. The first stays as it is, the last takes all of it. Three
   rising bars beside the pointer show the keys are held.
-- A colour chosen in the picker or with the eyedropper goes to every layer.
+- A colour, a switch, a choice from a list and **Reset** go to every layer as they are. Files,
+  text, gradients and curves change only the layer you are on.
+- With Scale linked, each layer keeps its own proportions.
 - An effect's settings pair up by kind and order, and a layer without the effect is skipped.
-  Locked layers are left alone.
+  Locked layers, and settings a wire decides, are left alone.
 - Keyframes of one property selected on several layers move together too: put the playhead on
   one of them and drag or type its value.
 
@@ -148,8 +150,8 @@ the playhead, and a colour picked there sets a keyframe.
   the row's value moves each by the same amount, and typing a number sets each to it.
 
 `,` and `.` move the playhead to the previous and the next keyframe on the selected layers,
-or on every layer when none is selected. They stop at markers and at the ends of the work area too, though not at beat markers.
-With `Shift` they keep to the keyframes of the selected properties.
+or on every layer when none is selected. They also stop at markers, other than beat markers,
+and at the ends of the work area. With `Shift` they keep to the keyframes of the selected properties.
 
 Every gesture on a lane is listed under [Compositing timeline](/panels/timeline/#keyframes-on-a-lane),
 and on a curve under [Graph editor](/panels/graph-editor/#keyframes).
