@@ -96,6 +96,8 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="4.5" r="2.5" fill="currentColor"/><path d="M8 7v7"/></svg>';
   static const String trackPoint =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3"/><circle cx="8" cy="8" r="1.9" fill="currentColor" stroke="none"/></svg>';
+  static const String trackSurface =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 4.5l9-1.5v10l-9-1.5z"/><g fill="currentColor" stroke="none"><circle cx="3.5" cy="4.5" r="1.7"/><circle cx="12.5" cy="3" r="1.7"/><circle cx="12.5" cy="13" r="1.7"/><circle cx="3.5" cy="11.5" r="1.7"/></g></svg>';
   static const String puppetStarch =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11" stroke-dasharray="2 1.5"/><path d="M4.5 11.5L11.5 4.5M4.5 8L8 4.5M8 11.5L11.5 8"/></svg>';
   static const String puppetOverlap =
@@ -653,6 +655,7 @@ abstract final class LumitIcons {
     'Puppet pin': puppetPin,
     'Puppet pin on': puppetPinOn,
     'Track point': trackPoint,
+    'Track surface': trackSurface,
     'Puppet starch': puppetStarch,
     'Puppet overlap': puppetOverlap,
     'Puppet bend': puppetBend,

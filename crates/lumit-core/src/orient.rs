@@ -151,6 +151,22 @@ pub fn placed_at(layer: &Layer, lt: f64, flat: bool, read: &dyn Fn(&Property) ->
     p
 }
 
+pub(crate) fn seeing(
+    comp: &Composition,
+    frame: f64,
+    t: f64,
+    solves: Solves<'_>,
+) -> crate::model::CameraPose {
+    match solves {
+        Some((doc, store)) => comp
+            .active_camera(frame)
+            .and_then(|eye| crate::track::camera_pose_of(doc, comp, eye, t, store))
+            .map(|linked| linked.pose),
+        None => comp.camera_pose(t),
+    }
+    .unwrap_or_else(|| camera::default_pose(f64::from(comp.width), f64::from(comp.height)))
+}
+
 /// The point `layer` at `here` looks at to face the camera at comp time `t`,
 /// in its parent's space, with the layer's z axis pointing away from the
 /// camera as an unturned layer's does. `None` on any other Orient, on a 2D
@@ -172,13 +188,7 @@ fn facing(
             return None;
         }
     }
-    let pose = match solves {
-        Some((doc, store)) => {
-            crate::track::camera_pose_at(doc, comp, t, store).map(|linked| linked.pose)
-        }
-        None => comp.camera_pose(t),
-    }
-    .unwrap_or_else(|| camera::default_pose(f64::from(comp.width), f64::from(comp.height)));
+    let pose = seeing(comp, t, t, solves);
     let eye = match crate::model::parent_space(comp, layer, t, read, solves) {
         Some(space) => space.invert()?.point(pose.position),
         None => pose.position,

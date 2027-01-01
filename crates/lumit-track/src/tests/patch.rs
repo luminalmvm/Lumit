@@ -1,6 +1,6 @@
 use super::*;
 use crate::geom::{project, Mat3};
-use crate::patch::{joined, upright, Follower, Frame, Step};
+use crate::patch::{joined, upright, Follower, Frame, Shape, Step, CORNERS};
 
 const W: usize = 360;
 const H: usize = 220;
@@ -45,8 +45,8 @@ fn off(a: [f64; 2], b: [f64; 2]) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
-fn follow(frames: &[Frame], from: Step) -> Vec<Step> {
-    let mut follower = Follower::new(&frames[0], &from.warp, 16.0, from);
+fn follow(frames: &[Frame], from: Step, shape: Shape) -> Vec<Step> {
+    let mut follower = Follower::new(&frames[0], &from.warp, shape, 16.0, from);
     for pair in frames.windows(2) {
         follower.step(&pair[0], &pair[1]);
     }
@@ -59,7 +59,7 @@ fn a_point_is_held_through_a_turn_and_something_passing_in_front() {
     let frames: Vec<Frame> = (0..36)
         .map(|n| shown(&sat(n), 1.5 * n as f64, cover(n)))
         .collect();
-    let found = follow(&frames, placed(&sat(0), 15.0));
+    let found = follow(&frames, placed(&sat(0), 15.0), Shape::Point);
     for (n, step) in found.iter().enumerate() {
         let error = off(middle(&step.warp), middle(&sat(n)));
         assert_eq!(step.hidden, (12..20).contains(&n), "frame {n}");
@@ -72,10 +72,105 @@ fn a_point_is_held_through_a_turn_and_something_passing_in_front() {
         .rev()
         .map(|n| shown(&sat(n), 1.5 * n as f64, cover(n)))
         .collect();
-    let mut back = follow(&backwards, placed(&sat(35), 15.0));
+    let mut back = follow(&backwards, placed(&sat(35), 15.0), Shape::Point);
     back.reverse();
     for (n, step) in joined(&found, &back).iter().enumerate() {
         let error = off(middle(&step.warp), middle(&sat(n)));
         assert!(error < if step.hidden { 6.0 } else { 0.25 }, "{n}: {error}");
+    }
+}
+
+fn lean(n: usize) -> Mat3 {
+    let n = n as f64;
+    let (x, y) = (120.0 + 2.2 * n, 105.0 - 0.8 * n);
+    let (s, c) = (0.5 * n).to_radians().sin_cos();
+    let back = [
+        [1.0 - 0.004 * n, 0.002 * n, 0.0],
+        [-0.003 * n, 1.0 + 0.002 * n, 0.0],
+        [0.00012 * n, -0.00008 * n, 1.0],
+    ];
+    crate::geom::mul3(&[[c, -s, x], [s, c, y], [0.0, 0.0, 1.0]], &back)
+}
+
+fn phone(n: usize, finger: bool) -> Frame {
+    let back = crate::geom::invert3(&lean(n)).unwrap();
+    let seen = |x: f64, y: f64| {
+        let tip = 95.0 + 6.0 * (n as f64 - 14.0).abs();
+        if finger && (x - lean(n)[0][2] - 6.0).abs() < 11.0 && y > tip {
+            return 0.75 + 0.2 * f64::from(texture(x + 600.0, y - tip));
+        }
+        match project(&back, [x, y]).map(|p| [p[0].abs(), p[1].abs()]) {
+            Some([a, b]) if a < 40.0 && b < 26.0 => 0.08 + 0.02 * f64::from(texture(x, y)),
+            Some([a, b]) if a < 43.0 && b < 29.0 => 0.7,
+            _ => 0.25 + 0.5 * f64::from(texture(x - 1.5 * n as f64 + 50.0, y + 40.0)),
+        }
+    };
+    let mut luma = vec![0.0f32; W * H];
+    for (i, out) in luma.iter_mut().enumerate() {
+        let (x, y) = ((i % W) as f64, (i / W) as f64);
+        let parts = [0.25, 0.75].map(|a| [0.25, 0.75].map(|b| seen(x + a, y + b)));
+        *out = (parts.iter().flatten().sum::<f64>() / 4.0) as f32;
+    }
+    Frame::new(FramePlane::new(&luma, W, H).unwrap())
+}
+
+fn corners_off(found: &[Step], half: [f64; 2]) -> Vec<f64> {
+    let far = |(n, step): (usize, &Step)| {
+        let each = CORNERS.map(|c| {
+            let truth = project(&lean(n), [c[0] * half[0], c[1] * half[1]]).unwrap();
+            off(project(&step.warp, c).unwrap(), truth)
+        });
+        each.into_iter().fold(0.0, f64::max)
+    };
+    found.iter().enumerate().map(far).collect()
+}
+
+fn screen(n: usize) -> Step {
+    let size = [[40.0, 0.0, 0.0], [0.0, 26.0, 0.0], [0.0, 0.0, 1.0]];
+    Step {
+        warp: crate::geom::mul3(&lean(n), &size),
+        ..placed(&lean(n), 1.0)
+    }
+}
+
+#[test]
+fn a_surface_is_held_at_all_four_corners_as_it_leans_away() {
+    let frames: Vec<Frame> = (0..30).map(|n| shown(&lean(n), 0.0, None)).collect();
+    let found = follow(&frames, placed(&lean(0), 24.0), Shape::Surface);
+    for (n, error) in corners_off(&found, [24.0; 2]).iter().enumerate() {
+        assert!(!found[n].hidden && *error < 0.3, "{n}: {error}");
+    }
+}
+
+#[test]
+fn a_surface_is_held_while_part_of_it_is_out_of_the_picture() {
+    let left = |n: usize| {
+        let by = 90.0 + 2.5 * n as f64;
+        let [x, y, w] = lean(n);
+        [[0, 1, 2].map(|i| x[i] - by * w[i]), y, w]
+    };
+    let frames: Vec<Frame> = (0..30).map(|n| shown(&left(n), 0.0, None)).collect();
+    let found = follow(&frames, placed(&left(0), 24.0), Shape::Surface);
+    for (n, step) in found.iter().enumerate() {
+        for c in CORNERS {
+            let truth = project(&left(n), [c[0] * 24.0, c[1] * 24.0]).unwrap();
+            let error = off(project(&step.warp, c).unwrap(), truth);
+            assert!(!step.hidden && error < 0.1, "{n}: {error}");
+        }
+    }
+}
+
+#[test]
+fn a_blank_screen_is_held_by_its_edges_with_a_finger_over_it() {
+    for finger in [false, true] {
+        let frames: Vec<Frame> = (0..30).map(|n| phone(n, finger)).collect();
+        let found = follow(&frames, screen(0), Shape::Surface);
+        for (n, error) in corners_off(&found, [40.0, 26.0]).iter().enumerate() {
+            assert!(
+                !found[n].hidden && *error < 0.45,
+                "{finger} {n}: {error} {}",
+                found[n].score
+            );
+        }
     }
 }

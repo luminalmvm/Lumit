@@ -18,6 +18,7 @@ import '../state/dropper.dart';
 import '../state/point_tracking.dart';
 import '../state/tools.dart';
 import '../state/track_grip.dart';
+import '../state/track_surface.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/escape_ladder.dart';
@@ -38,6 +39,8 @@ const double _leastHalf = 5 / 560;
 const double _mostHalf = 52 / 560;
 const double _leastReach = 6 / 560;
 const double _mostReach = 90 / 560;
+const Size _fresh = Size(60 / 560, 48 / 560);
+const double _leastSide = 3 / 560;
 
 typedef _Hit = ({UuidValue id, int? corner, bool reach});
 
@@ -89,6 +92,8 @@ class _ViewerPointsLayerState extends State<ViewerPointsLayer>
   bool _had = false;
   double? _stagedHalf;
   double? _stagedReach;
+  List<Offset>? _quad;
+  List<Offset>? _stagedQuad;
   Offset? _aim;
   Rect? _barBeside;
   bool _overBar = false;
@@ -97,7 +102,8 @@ class _ViewerPointsLayerState extends State<ViewerPointsLayer>
 
   LumitUiState get _ui => widget.uiState;
   PointTracking get _tracking => _ui.pointTracking;
-  bool get _armed => _ui.tools.tool == ToolMode.trackPoint;
+  bool get _armed => _ui.tools.tool.group == ToolGroup.track;
+  bool get _surfacing => _ui.tools.tool == ToolMode.trackSurface;
   bool get _placing => _box != null && _held == null;
 
   @override
@@ -118,6 +124,7 @@ class _ViewerPointsLayerState extends State<ViewerPointsLayer>
 
   @override
   (Color, String)? magnifierWord(BridgeSampledPixels window, int x, int y) {
+    if (_surfacing || _quad != null) return null;
     final grip = _gripAt(window, x, y);
     if (grip == null) return null;
     return (
@@ -239,6 +246,7 @@ class _ViewerPointsLayerState extends State<ViewerPointsLayer>
     _to = null;
     _went = false;
     _stagedHalf = _stagedReach = null;
+    _quad = _stagedQuad = null;
     _aim = null;
     _overBar = false;
     dropMagnifier();
@@ -266,33 +274,29 @@ class _ViewerPointsLayerState extends State<ViewerPointsLayer>
     );
   }
 
-  ViewerLayerMap _placed(ViewerLayerMap row, List<double> place) {
-    Offset on(double x, double y) =>
-        (row.toScreen(place[0] * x + place[2] * y + place[4],
-                place[1] * x + place[3] * y + place[5]) -
-            row.origin) /
-        row.viewScale;
-    final (o, x, y) = (on(0, 0), on(1, 0), on(0, 1));
-    return ViewerLayerMap.of(
-      positionX: 0,
-      positionY: 0,
-      anchorX: 0,
-      anchorY: 0,
-      scaleXPercent: 100,
-      scaleYPercent: 100,
-      rotationDegrees: 0,
-      origin: row.origin,
-      viewScale: row.viewScale,
-      parent: (
-        a: x.dx - o.dx,
-        b: x.dy - o.dy,
-        c: y.dx - o.dx,
-        d: y.dy - o.dy,
-        e: o.dx,
-        f: o.dy,
-      ),
-    );
-  }
+  ViewerLayerMap _placed(ViewerLayerMap row, List<double> place) =>
+      ViewerLayerMap.of(
+        positionX: 0,
+        positionY: 0,
+        anchorX: 0,
+        anchorY: 0,
+        scaleXPercent: 100,
+        scaleYPercent: 100,
+        rotationDegrees: 0,
+        origin: row.origin,
+        viewScale: row.viewScale,
+        parent: row.carry((
+          a: place[0],
+          b: place[1],
+          c: place[2],
+          d: place[3],
+          e: place[4],
+          f: place[5],
+          g: 0,
+          h: 0,
+          i: 1,
+        )),
+      );
 
   LayerBox? get _target {
     final on = _tracking.runningOn ??
@@ -319,7 +323,13 @@ class _ViewerPointsLayerState extends State<ViewerPointsLayer>
             mark,
             box.map,
             picked: picked.contains(mark.id),
+            quad: !point.surface
+                ? null
+                : held?.id == mark.id && _stagedQuad != null
+                    ? _stagedQuad
+                    : [for (final (x, y) in mark.corners) Offset(x, y)],
             at: held != null &&
+                    !point.surface &&
                     held.id == mark.id &&
                     held.corner == null &&
                     _went &&
@@ -342,11 +352,16 @@ class _ViewerPointsLayerState extends State<ViewerPointsLayer>
   _Hit? _hitAt(Offset p, {bool menu = false}) {
     final box = _target;
     if (box == null || !widget.showControls && !_armed) return null;
-    final shown = _shown(box);
     final placing = _armed && !menu;
+    if (placing && _surfacing) return null;
+    final shown = [
+      for (final s in _shown(box))
+        if (!placing || !s.surface) s,
+    ];
     _Shown? near;
     var nearest = placing ? 10.0 : 13.0;
     for (final s in shown) {
+      if (s.surface) continue;
       final d = (s.centre - p).distance;
       if (d < nearest) (near, nearest) = (s, d);
     }
@@ -355,19 +370,30 @@ class _ViewerPointsLayerState extends State<ViewerPointsLayer>
       for (final s in shown)
         if (s.picked) s
     ];
+    _Hit? surface() {
+      for (final s in shown.reversed) {
+        if (s.surface && !s.picked && (menu ? s.holds(box.map.layerOf(p)) : s.edged(p))) {
+          return point(s);
+        }
+      }
+      return null;
+    }
+
     if (picked.length != 1) {
       if (near != null) return point(near);
       for (final s in picked) {
         if (s.holds(box.map.layerOf(p))) return point(s);
       }
-      return null;
+      return surface();
     }
     final one = picked.single;
     double far(Offset q) => (q - p).distance;
     double edge(Offset q) => math.min(5, 0.35 * (q - one.centre).distance);
-    final inside = one.holds(box.map.layerOf(p));
+    final inside = one.holds(box.map.layerOf(p)) &&
+        (menu || !one.surface || !_pinnedAt(box, one, p));
     final other = near == null || near.point.id == one.point.id ? null : near;
     if (other == null &&
+        !one.surface &&
         far(one.centre) < 5 &&
         one.inner.every((q) => far(q) > edge(q))) {
       return point(one);
@@ -375,10 +401,15 @@ class _ViewerPointsLayerState extends State<ViewerPointsLayer>
     final grab = placing ? 5.0 : 10.0;
     var best = grab;
     _Hit? corner;
-    for (final (reach, corners) in [(false, one.inner), (true, one.outer)]) {
+    for (final (reach, corners) in [
+      (false, one.inner),
+      if (!one.surface) (true, one.outer),
+    ]) {
       for (final (i, q) in corners.indexed) {
         final d = far(q);
-        if (d >= best || !reach && inside && d >= edge(q)) continue;
+        if (d >= best || !reach && inside && !one.surface && d >= edge(q)) {
+          continue;
+        }
         best = d;
         corner = (id: one.point.id, corner: i, reach: reach);
       }
@@ -390,7 +421,32 @@ class _ViewerPointsLayerState extends State<ViewerPointsLayer>
         ? point(near)
         : inside
             ? point(one)
-            : null;
+            : surface();
+  }
+
+  bool _pinnedAt(LayerBox box, _Shown surface, Offset p) {
+    final on = {
+      for (final entry
+          in _tracking.followersOf(box.layer, [surface.point.id]))
+        entry.layer.internallayerId,
+    };
+    return widget.boxes.any((b) => on.contains(b.id) && b.shown && b.contains(p));
+  }
+
+  List<Offset> _drawn(LayerBox box, Offset from, Offset to) {
+    final (a, b) = (_clamped(box, from), _clamped(box, to));
+    final far = (b - a) * box.map.scaleAt(from);
+    if (far.dx.abs() >= 6 && far.dy.abs() >= 6) {
+      return cornersOf(Rect.fromPoints(a, b));
+    }
+    final all = box.frameRect;
+    final size = Size(all.width * _fresh.width, all.width * _fresh.height);
+    final at = Offset(
+      (a.dx - size.width / 2).clamp(all.left, all.right - size.width),
+      (a.dy - size.height / 2)
+          .clamp(all.top, math.max(all.top, all.bottom - size.height)),
+    );
+    return cornersOf(at & size);
   }
 
   bool _claims(Offset at) {
@@ -470,12 +526,26 @@ class _ViewerPointsLayerState extends State<ViewerPointsLayer>
       if ((p - _down).distance < (_had ? 3 : 4)) return;
       _went = true;
       if (held.corner == null) _tracking.pick(box.layer, [held.id]);
+      _quad = _shown(box).where((s) => s.point.id == held.id).firstOrNull?.quad;
     }
+    final quad = _quad;
     setState(() {
       _to = p;
-      if (held.corner != null) _stretch(box, held, p);
+      if (quad != null) {
+        _bend(box, quad, held.corner, p);
+      } else if (held.corner != null) {
+        _stretch(box, held, p);
+      }
     });
-    if (held.corner == null) magnify(p, e.position);
+    if ((held.corner == null) == (quad == null)) magnify(p, e.position);
+  }
+
+  void _bend(LayerBox box, List<Offset> quad, int? corner, Offset p) {
+    final to = box.map.layerOf(p);
+    final by = to - box.map.layerOf(_down);
+    _stagedQuad = corner == null
+        ? [for (final c in quad) c + by]
+        : withCorner(quad, corner, to, box.frameRect.width * _leastSide);
   }
 
   void _stretch(LayerBox box, _Hit held, Offset p) {
@@ -498,10 +568,13 @@ class _ViewerPointsLayerState extends State<ViewerPointsLayer>
     final (box, held, went) = (_box, _held, _went);
     if (box == null) return;
     final at = _clamped(box, e.localPosition);
-    final (half, reach) = (_stagedHalf, _stagedReach);
+    final (half, reach, quad) = (_stagedHalf, _stagedReach, _stagedQuad);
+    final drawn = held == null && _surfacing
+        ? _drawn(box, _down, e.localPosition)
+        : null;
     setState(_let);
     if (held == null) {
-      _place(box, at);
+      drawn == null ? _place(box, at) : _lay(box, drawn);
       return;
     }
     final frame = _ui.playheadFrame.value;
@@ -516,6 +589,14 @@ class _ViewerPointsLayerState extends State<ViewerPointsLayer>
         _clicked = null;
         _rename(box.layer, held.id);
       }
+      return;
+    }
+    if (quad != null) {
+      _tracking.edit(box.layer, () => box.layer.moveTrackSurface(
+            frame: frame,
+            id: held.id,
+            corners: [for (final c in quad) (c.dx, c.dy)],
+          ));
       return;
     }
     if (held.corner == null) {
@@ -535,14 +616,40 @@ class _ViewerPointsLayerState extends State<ViewerPointsLayer>
         ));
   }
 
-  void _place(LayerBox box, Offset at) {
+  int _nextNumber(LayerBox box, bool surface, String Function(int) named) {
     final points = _tracking.pointsOf(box.layer);
-    final picked = _tracking.picked(box.layer);
     final names = {for (final p in points) p.name};
-    var number = points.length + 1;
-    while (names.contains(l10n.trackPointNumbered(number))) {
+    var number = points.where((p) => p.surface == surface).length + 1;
+    while (names.contains(named(number))) {
       number++;
     }
+    return number;
+  }
+
+  void _lay(LayerBox box, List<Offset> quad) {
+    final number = _nextNumber(box, true, l10n.trackSurfaceNumbered);
+    final before = _tracking.pointsOf(box.layer).length;
+    final colours = ThemeScope.of(context).theme.labels.length - 1;
+    UuidValue? made;
+    _tracking.edit(box.layer, () => made = box.layer.addTrackSurface(
+          frame: _ui.playheadFrame.value,
+          name: l10n.trackSurfaceNumbered(number),
+          colour: 1 + before % colours,
+          corners: [for (final c in quad) (c.dx, c.dy)],
+          reach: box.frameRect.width * _ui.tools.trackMotion.reach,
+        ));
+    final id = made;
+    if (id == null) return;
+    _tracking.pick(box.layer, [id]);
+    _tracking.putAway(box.layer);
+  }
+
+  void _place(LayerBox box, Offset at) {
+    final picked = [
+      for (final p in _tracking.picked(box.layer))
+        if (!p.surface) p,
+    ];
+    final number = _nextNumber(box, false, l10n.trackPointNumbered);
     final width = box.frameRect.width;
     final colours = ThemeScope.of(context).theme.labels.length - 1;
     UuidValue? made;
@@ -606,8 +713,13 @@ class _ViewerPointsLayerState extends State<ViewerPointsLayer>
         (key == LogicalKeyboardKey.enter ||
             key == LogicalKeyboardKey.numpadEnter)) {
       if (event is! KeyDownEvent) return true;
-      final on = _under(widget.fitted.center);
-      if (on != null) _place(on, _clamped(on, widget.fitted.center));
+      final middle = widget.fitted.center;
+      final on = _under(middle);
+      if (on != null) {
+        _surfacing
+            ? _lay(on, _drawn(on, middle, middle))
+            : _place(on, _clamped(on, middle));
+      }
       return true;
     }
     if (box == null) return false;
@@ -658,8 +770,12 @@ class _ViewerPointsLayerState extends State<ViewerPointsLayer>
 
   MouseCursor _cursorAt(Offset? at) {
     final hit = _held ?? (at == null ? null : _hitAt(at));
+    final surface = hit != null &&
+        _target != null &&
+        _tracking.pointsOf(_target!.layer).any((p) => p.surface && p.id == hit.id);
     return switch (hit?.corner) {
       null when hit != null => SystemMouseCursors.move,
+      _ when surface => SystemMouseCursors.precise,
       null => SystemMouseCursors.precise,
       0 || 2 => SystemMouseCursors.resizeUpLeftDownRight,
       _ => SystemMouseCursors.resizeUpRightDownLeft,
@@ -740,15 +856,17 @@ class _ViewerPointsLayerState extends State<ViewerPointsLayer>
                 shown: shown,
                 editing: !running,
                 named: _box == null,
+                grid: _tracking.grid && !running,
                 placing: _placing && _to != null
                     ? _Shown.fresh(
                         box!.map,
                         _clamped(box, _to!),
                         box.frameRect.width * _half,
                         box.frameRect.width * _ui.tools.trackMotion.reach,
+                        _surfacing ? _drawn(box, _down, _to!) : null,
                       )
                     : null,
-                aim: aim,
+                aim: _surfacing ? null : aim,
                 aimColour: grip == null ? null : _gripColour(t, grip),
               ),
             ),
@@ -840,21 +958,25 @@ class _Shown {
   final Offset at;
   final double half;
   final double reach;
+  final List<Offset>? quad;
   final Offset centre;
 
   _Shown(this.point, this.mark, this.map,
       {required this.picked,
       required this.at,
       required this.half,
-      required this.reach})
+      required this.reach,
+      this.quad})
       : centre = map.toScreen(at.dx, at.dy);
 
-  _Shown.fresh(ViewerLayerMap map, Offset at, double half, double reach)
+  _Shown.fresh(ViewerLayerMap map, Offset at, double half, double reach,
+      List<Offset>? quad)
       : this(
             BridgeTrackedPoint(
               id: UuidValue.fromString(Namespace.nil.value),
               name: '',
               colour: 0,
+              surface: quad != null,
               half: half,
               reach: reach,
               tracked: false,
@@ -873,13 +995,17 @@ class _Shown {
               key: true,
               before: false,
               after: false,
+              corners: const [],
               trail: const [],
             ),
             map,
             picked: true,
             at: at,
             half: half,
-            reach: reach);
+            reach: reach,
+            quad: quad);
+
+  bool get surface => quad != null;
 
   static const _corners = [
     Offset(-1, -1),
@@ -899,18 +1025,39 @@ class _Shown {
   Offset _onScreen(Offset away) => map.toScreen(at.dx + away.dx, at.dy + away.dy);
 
   late final List<Offset> inner = [
-    for (final c in _corners) _onScreen(_turned(c * half * mark.size, mark.turn)),
+    for (final c in quad ?? const <Offset>[]) map.toScreen(c.dx, c.dy),
+    if (!surface)
+      for (final c in _corners)
+        _onScreen(_turned(c * half * mark.size, mark.turn)),
   ];
 
-  late final List<Offset> outer = [
-    for (final c in _corners) _onScreen(c * (half * mark.size + reach)),
-  ];
+  late final List<Offset> outer = surface
+      ? inner
+      : [
+          for (final c in _corners) _onScreen(c * (half * mark.size + reach)),
+        ];
 
   late final Rect area = outer.fold(
       Rect.fromPoints(outer.first, outer.first),
       (r, p) => r.expandToInclude(Rect.fromPoints(p, p)));
 
+  bool edged(Offset p) {
+    for (var i = 0; i < 4; i++) {
+      final (a, b) = (inner[i], inner[(i + 1) % 4]);
+      final (along, to) = (b - a, p - a);
+      final t = along.distanceSquared == 0
+          ? 0.0
+          : ((to.dx * along.dx + to.dy * along.dy) / along.distanceSquared)
+              .clamp(0.0, 1.0);
+      if ((a + along * t - p).distance < 7) return true;
+    }
+    return false;
+  }
+
   bool holds(Offset layer) {
+    if (quad case final quad?) {
+      return (Path()..addPolygon(quad, true)).contains(layer);
+    }
     final away = upright(layer - at);
     final far = half * mark.size;
     return away.dx.abs() < far && away.dy.abs() < far;
@@ -922,6 +1069,7 @@ class _PointsPainter extends CustomPainter {
   final List<_Shown> shown;
   final bool editing;
   final bool named;
+  final bool grid;
   final _Shown? placing;
   final Offset? aim;
   final Color? aimColour;
@@ -931,6 +1079,7 @@ class _PointsPainter extends CustomPainter {
     required this.shown,
     required this.editing,
     required this.named,
+    required this.grid,
     required this.placing,
     required this.aim,
     required this.aimColour,
@@ -1026,12 +1175,24 @@ class _PointsPainter extends CustomPainter {
 
   void _boxes(Canvas canvas, _Shown s, {required bool handles}) {
     final lost = s.mark.hidden || !s.mark.followed;
-    _closed(canvas, s.outer, theme.textPrimary.withValues(alpha: 0.8), 1);
+    if (!s.surface) {
+      _closed(canvas, s.outer, theme.textPrimary.withValues(alpha: 0.8), 1);
+    }
     _closed(canvas, s.inner, lost ? theme.warning : theme.textPrimary, 1.5,
         dashed: lost);
     if (!handles) return;
     _handles(canvas, s.inner, 3.5);
-    _handles(canvas, s.outer, 2.8, solid: true);
+    if (!s.surface) _handles(canvas, s.outer, 2.8, solid: true);
+  }
+
+  void _grid(Canvas canvas, _Shown s) {
+    final at = across(s.inner);
+    paintTwoPassStroke(_outline, theme.accent, (paint) {
+      for (var i = 1; i < 6; i++) {
+        canvas.drawLine(at(i / 6, 0), at(i / 6, 1), paint);
+        canvas.drawLine(at(0, i / 6), at(1, i / 6), paint);
+      }
+    }, outlineWidth: 2.2, markWidth: 1);
   }
 
   @override
@@ -1040,14 +1201,21 @@ class _PointsPainter extends CustomPainter {
     for (final s in shown) {
       final colour = theme.labelColour(s.point.colour);
       if (s.picked) {
-        _trail(canvas, s, colour);
-        if (editing) _boxes(canvas, s, handles: single);
+        if (!s.surface) _trail(canvas, s, colour);
+        if (s.surface && grid) _grid(canvas, s);
+        if (editing || s.surface) {
+          _boxes(canvas, s, handles: single && editing);
+        }
       }
       final lost = s.mark.hidden || !s.mark.followed;
-      _cross(canvas, s.centre,
-          lost ? theme.textPrimary.withValues(alpha: 0.7) : colour);
+      final mark = lost ? theme.textPrimary.withValues(alpha: 0.7) : colour;
+      if (!s.surface) {
+        _cross(canvas, s.centre, mark);
+      } else if (!s.picked) {
+        _closed(canvas, s.inner, mark, 1.5);
+      }
       if (!editing || !named) continue;
-      final corner = s.picked ? s.area.topLeft : null;
+      final corner = s.picked || s.surface ? s.area.topLeft : null;
       _name(
           canvas,
           size,
@@ -1058,7 +1226,7 @@ class _PointsPainter extends CustomPainter {
     }
     if (placing case final s?) {
       _boxes(canvas, s, handles: false);
-      _cross(canvas, s.centre, theme.textPrimary);
+      if (!s.surface) _cross(canvas, s.centre, theme.textPrimary);
     }
     if (aim case final at?) {
       paintTwoPassStroke(_outline, aimColour ?? theme.textPrimary,

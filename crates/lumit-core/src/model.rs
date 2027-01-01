@@ -1137,6 +1137,7 @@ impl TransformGroup {
             self.orientation_at(lt, read)
         };
         Placement {
+            warp: None,
             position: crate::motion_path::position(self, lt, flat, read),
             anchor: (
                 read(&self.anchor_x),
@@ -2134,6 +2135,9 @@ pub fn collapse_state(doc: &Document, comp: &Composition, layer: &Layer, lt: f64
         // (docs/impl/node-graph-comp.md §5.9).
         nested.graph.is_some()
             || crate::precomp_camera::chosen(nested, layer).is_some()
+            || nested.layers.iter().any(|l| {
+                l.pin_fit().is_some() && nested.parent_of(l).is_some_and(Layer::is_3d)
+            })
             || nested.layers.iter().any(|l| {
                 l.switches.visible
                     && (l.matte.is_some() || crate::fx::effects::smoke::keeps_own_comp(l)
@@ -3307,11 +3311,15 @@ pub struct Placement {
     /// Degrees about x, y and z, the compositor's `Ry · Rx · Rz`, with any
     /// Orientation already turned into them.
     pub rotation_deg: (f64, f64, f64),
+    pub warp: Option<crate::camera::Mat3>,
 }
 
 impl Placement {
     #[must_use]
     pub fn place(&self) -> crate::camera::Place {
+        if let Some(warp) = &self.warp {
+            return crate::camera::Place::warped(warp);
+        }
         crate::camera::place(self.position, self.anchor, self.scale, self.rotation_deg)
     }
 
@@ -3484,12 +3492,19 @@ pub fn parent_placements(
         return Vec::new();
     }
     let links = crate::tracking::links(comp, layer);
-    let placed = links.iter().rev().flat_map(|(parent, child)| {
+    let mut placed = Vec::with_capacity(links.len());
+    for (parent, child) in links {
+        if let Some(pin) = crate::tracking::surface::pin(comp, parent, child, t, read, solves) {
+            placed.push((parent.id, pin));
+            break;
+        }
+        let carried: Vec<_> = crate::tracking::carriers(comp, parent, child, t, read).collect();
+        placed.extend(carried.into_iter().rev().map(|p| (parent.id, p)));
         let own = parent_placement::parent_placement(comp, parent, t, read, solves);
-        let carried = crate::tracking::carriers(comp, parent, child, t, read);
-        std::iter::once(own).chain(carried).map(|p| (parent.id, p))
-    });
-    placed.collect()
+        placed.push((parent.id, own));
+    }
+    placed.reverse();
+    placed
 }
 
 /// The space `layer`'s parents put it in at comp time `t`. `None` with no

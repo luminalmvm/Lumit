@@ -54,6 +54,89 @@ void main() {
     });
   });
 
+  group('A flat layer pinned to a leaning surface', () {
+    const wall = (
+      a: 0.9,
+      b: 0.1,
+      c: -0.2,
+      d: 1.1,
+      e: 140.0,
+      f: 60.0,
+      g: 0.0008,
+      h: -0.0005,
+      i: 1.0,
+    );
+    ViewerLayerMap map({
+      double x = 200,
+      double y = 150,
+      double scaleX = 120,
+      double scaleY = 90,
+      ParentPlacement parent = wall,
+    }) =>
+        ViewerLayerMap.of(
+          positionX: x,
+          positionY: y,
+          anchorX: 50,
+          anchorY: 30,
+          scaleXPercent: scaleX,
+          scaleYPercent: scaleY,
+          rotationDegrees: 20,
+          origin: const Offset(12, 7),
+          viewScale: 0.5,
+          parent: parent,
+        );
+
+    test('goes through the surface and back, without being a 3D layer', () {
+      final m = map();
+      expect((m.leans, m.projected), (true, false));
+      const w = 0.0008 * 200 - 0.0005 * 150 + 1;
+      expectOffset(
+          m.toScreen(50, 30),
+          const Offset(12, 7) +
+              const Offset((0.9 * 200 - 0.2 * 150 + 140) / w,
+                      (0.1 * 200 + 1.1 * 150 + 60) / w) *
+                  0.5);
+      for (final p in const [Offset.zero, Offset(100, 60), Offset(-40, 90)]) {
+        expectOffset(m.layerOf(m.toScreen(p.dx, p.dy)), p, eps: 1e-6);
+      }
+    });
+
+    test('a dragged handle and a dragged layer stay under the pointer', () {
+      const to = Offset(210, 190);
+      final m = map();
+      final (sx, sy) =
+          m.scaleForHandle(dxFromAnchor: 50, dyFromAnchor: 30, pointer: to);
+      expectOffset(map(scaleX: sx, scaleY: sy).toScreen(100, 60), to,
+          eps: 1e-6);
+      final from = m.toScreen(50, 30);
+      final step = m.positionStep((to - from) / 0.5);
+      expectOffset(map(x: 200 + step.dx, y: 150 + step.dy).toScreen(50, 30), to,
+          eps: 1e-6);
+    });
+
+    test('carries what is inside it, seen from nearer or not', () {
+      for (final parent in [
+        wall,
+        (a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 9.0, f: 4.0, g: 0.0, h: 0.0, i: 2.0)
+      ]) {
+        final outer = map(parent: parent);
+        final inner = ViewerLayerMap.of(
+          positionX: 0,
+          positionY: 0,
+          anchorX: 0,
+          anchorY: 0,
+          scaleXPercent: 100,
+          scaleYPercent: 100,
+          rotationDegrees: 0,
+          origin: outer.origin,
+          viewScale: outer.viewScale,
+          parent: outer.carry(unmoved),
+        );
+        expectOffset(inner.toScreen(70, 20), outer.toScreen(70, 20), eps: 1e-6);
+      }
+    });
+  });
+
   group('A 3D layer seen through a camera', () {
     const rows = <double>[1, 0, 0.96, 0, 0, 1, 0.54, 0, 0, 0, 0.001, 1];
     ViewerLayerMap map({double z = 0, double tilt = 0}) => ViewerLayerMap.of(

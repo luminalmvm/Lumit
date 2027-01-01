@@ -21,6 +21,10 @@ fn shape_raster_scale(m: [[f32; 4]; 4]) -> f32 {
         .max(len(m[1][0], m[1][1]))
 }
 
+fn leans(world: &Place) -> bool {
+    (world[0][3], world[1][3], world[3][3]) != (0.0, 0.0, 1.0)
+}
+
 /// Where a comp's layers are finally seen: through the camera of the comp
 /// they are drawn into, in its frame, inside the placement of any collapsed
 /// precomps on the way.
@@ -110,11 +114,13 @@ impl Seen {
     /// layer rasterised afresh on every frame.
     pub(super) fn scale(&self, world: Place, three_d: bool, size: (f64, f64)) -> f32 {
         let flat = self.placed(world);
-        if !self.camera_sees(three_d) {
+        let world = self.outer.map_or(world, |o| concat_place(o, world));
+        let seen = self.camera_sees(three_d);
+        if !seen && !leans(&world) {
             return flat * self.gain;
         }
-        let world = self.outer.map_or(world, |o| concat_place(o, world));
-        let shown = match self.through_camera(world, size) {
+        let flat = if leans(&world) { 1e-3 } else { flat };
+        let shown = match self.seen_through(&self.lens(seen), world, size) {
             Some((k, _)) if k > f64::from(flat) => stepped(k) as f32,
             _ => flat,
         };
@@ -129,6 +135,11 @@ impl Seen {
     ) -> (f32, Option<Part>) {
         let flat = self.placed(world);
         let placed = self.outer.map_or(world, |o| concat_place(o, world));
+        if !self.camera_sees(three_d) && leans(&placed) {
+            let seen = self.seen_through(&self.lens(false), placed, size);
+            let shown = seen.as_ref().map_or(1e-3, |(k, _)| stepped(*k) as f32);
+            return (shown * self.gain, seen.and_then(|s| bounds_of(&s.1)));
+        }
         if !self.camera_sees(three_d) {
             let row = |r: usize| {
                 [
@@ -142,7 +153,7 @@ impl Seen {
             let sides = [x, [fw - x[0], -x[1], -x[2]], y, [fh - y[0], -y[1], -y[2]]];
             return (flat * self.gain, part_of(size, &sides));
         }
-        match self.through_camera(placed, size) {
+        match self.seen_through(&self.lens(true), placed, size) {
             Some((k, part)) => {
                 let shown = if k > f64::from(flat) {
                     stepped(k) as f32
@@ -155,18 +166,27 @@ impl Seen {
         }
     }
 
-    fn rows(&self, world: Place) -> [[f64; 3]; 3] {
-        let (fw, fh) = self.frame;
+    fn lens(&self, seen: bool) -> [[f64; 4]; 3] {
+        if seen {
+            return lumit_core::camera::projection(&self.camera, self.frame.0, self.frame.1);
+        }
+        [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ]
+    }
+
+    fn rows(lens: &[[f64; 4]; 3], world: Place) -> [[f64; 3]; 3] {
         // Each projected coordinate is affine in the layer's own (u, v): its
         // value at the origin, then its change along u and along v.
-        lumit_core::camera::projection(&self.camera, fw, fh).map(|r| {
+        lens.map(|r| {
             let at = |c: [f32; 4]| (0..4).map(|i| r[i] * f64::from(c[i])).sum::<f64>();
             [at(world[3]), at(world[0]), at(world[1])]
         })
     }
 
-    fn magnified_at(&self, world: Place, (u, v): (f64, f64)) -> (f64, [f64; 2]) {
-        let [x, y, z] = self.rows(world);
+    fn magnified_at([x, y, z]: [[f64; 3]; 3], (u, v): (f64, f64)) -> (f64, [f64; 2]) {
         let at = |a: [f64; 3]| a[0] + a[1] * u + a[2] * v;
         let (px, py, pw) = (at(x), at(y), at(z));
         let along = |k: usize| {
@@ -185,9 +205,10 @@ impl Seen {
         let zoom = self.camera.zoom.max(1.0);
         let k =
             lumit_core::camera::coc_per_zoom(&dof, zoom) / 2.0 * crate::realise::dof::DOF_SOFTNESS;
+        let rows = Self::rows(&self.lens(true), world);
         let blurred = |axis: usize| {
             let wide = part.iter().map(|&(u, v)| {
-                let (z, across) = self.magnified_at(world, (u, v));
+                let (z, across) = Self::magnified_at(rows, (u, v));
                 let depth = z * zoom;
                 k * zoom * (depth - dof.focus_distance).abs() / depth / across[axis]
             });
@@ -204,16 +225,7 @@ impl Seen {
         (w, h): (f64, f64),
     ) -> Option<(f64, [f64; 2])> {
         let placed = self.outer.map_or(world, |o| concat_place(o, world));
-        let (fw, fh) = self.frame;
-        let rows = if self.camera_sees(three_d) {
-            lumit_core::camera::projection(&self.camera, fw, fh)
-        } else {
-            [
-                [1.0, 0.0, 0.0, 0.0],
-                [0.0, 1.0, 0.0, 0.0],
-                [0.0, 0.0, 0.0, 1.0],
-            ]
-        };
+        let rows = self.lens(self.camera_sees(three_d));
         let at = |u: f64, v: f64| {
             let p: [f64; 4] = std::array::from_fn(|i| {
                 f64::from(placed[3][i]) + f64::from(placed[0][i]) * u + f64::from(placed[1][i]) * v
@@ -261,9 +273,15 @@ impl Seen {
     /// The most frame pixels one of the layer's pixels covers through the
     /// camera, over the part of its `size` box in front of the eye and in
     /// frame. `None` when no part of it is.
-    fn through_camera(&self, world: Place, (w, h): (f64, f64)) -> Option<(f64, Vec<(f64, f64)>)> {
+    fn seen_through(
+        &self,
+        lens: &[[f64; 4]; 3],
+        world: Place,
+        (w, h): (f64, f64),
+    ) -> Option<(f64, Vec<(f64, f64)>)> {
         let (fw, fh) = self.frame;
-        let [x, y, z] = self.rows(world);
+        let rows = Self::rows(lens, world);
+        let [x, y, z] = rows;
         let less = |a: [f64; 3], k: f64, b: [f64; 3]| -> [f64; 3] {
             std::array::from_fn(|i| k * a[i] - b[i])
         };
@@ -282,7 +300,7 @@ impl Seen {
             part = clip(&part, side);
         }
         let magnified = |&at: &(f64, f64)| {
-            let (_, [across, down]) = self.magnified_at(world, at);
+            let (_, [across, down]) = Self::magnified_at(rows, at);
             across.max(down)
         };
         let k = part.iter().map(magnified).reduce(f64::max)?;

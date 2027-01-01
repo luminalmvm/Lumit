@@ -4,11 +4,12 @@ use lumit_core::camera::Place;
 use lumit_core::group::retime::{stilled, GroupClocks};
 use lumit_core::model::{Composition, Document, Layer};
 use lumit_core::ops::{apply, Op};
+use lumit_core::tracking::surface::{half, over, Picture};
 use lumit_core::tracking::{
     centre, set_through_lock, showing, shows, source_at, source_of, span, Follow, Mark, Seen,
     Showing, Stretch, TrackPoint, Tracking,
 };
-use lumit_render::build::attach::{attach_ops, follow_from, ride, without_points};
+use lumit_render::build::attach::{attach_ops, follow_from, pin_ops, pinned, ride, without_points};
 use lumit_render::track::points::{follow_points, is_running, length, live, Ask, Found, Live};
 use lumit_render::track::{Progress, Requested};
 use std::collections::HashMap;
@@ -24,6 +25,7 @@ pub struct BridgeTrackedPoint {
     pub id: Uuid,
     pub name: String,
     pub colour: u8,
+    pub surface: bool,
     pub half: f64,
     pub reach: f64,
     pub tracked: bool,
@@ -36,6 +38,7 @@ pub struct BridgeTrackedPoint {
 pub struct BridgeFollow {
     pub points: Vec<Uuid>,
     pub names: Vec<String>,
+    pub pinned: bool,
     pub position: bool,
     pub rotation: bool,
     pub scale: bool,
@@ -54,6 +57,7 @@ pub struct BridgeTrackMark {
     pub key: bool,
     pub before: bool,
     pub after: bool,
+    pub corners: Vec<(f64, f64)>,
     pub trail: Vec<BridgeTrailDot>,
 }
 
@@ -89,8 +93,24 @@ pub struct BridgeTrackLane {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct BridgeCarried {
+    pub rows: Vec<f64>,
+    pub whole: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgePinned {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub fill: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct BridgeAttach {
     pub layer: Uuid,
+    pub picture: Option<BridgePinned>,
     pub position: bool,
     pub rotation: bool,
     pub scale: bool,
@@ -132,6 +152,7 @@ pub(super) fn points(comp: &Composition, layer: &Layer) -> Vec<BridgeTrackedPoin
         id: p.id,
         name: p.name.clone(),
         colour: p.colour,
+        surface: p.is_surface(),
         half: p.half,
         reach: p.reach,
         tracked: p.path.len() > 1,
@@ -150,6 +171,7 @@ pub(super) fn follow(comp: &Composition, layer: &Layer) -> Option<BridgeFollow> 
     (!names.is_empty()).then(|| BridgeFollow {
         points: follow.points.clone(),
         names,
+        pinned: layer.pin_fit().is_some(),
         position: follow.position,
         rotation: follow.rotation,
         scale: follow.scale,
@@ -166,6 +188,48 @@ impl LayerReference {
         at: (f64, f64),
         half: f64,
         reach: f64,
+    ) -> Result<Uuid, BridgeError> {
+        self.add_tracked(frame, (name, colour), Mark::at([at.0, at.1]), (half, reach))
+    }
+
+    #[frb(sync)]
+    pub fn add_track_surface(
+        &self,
+        frame: i64,
+        name: String,
+        colour: u8,
+        corners: Vec<(f64, f64)>,
+        reach: f64,
+    ) -> Result<Uuid, BridgeError> {
+        let quad = quad_of(&corners).ok_or(BridgeError::InvalidItem)?;
+        let half = half(&quad);
+        let mark = Mark::on(quad, half, 0.0);
+        self.add_tracked(frame, (name, colour), mark, (half, reach))
+    }
+
+    #[frb(sync)]
+    pub fn move_track_surface(
+        &self,
+        frame: i64,
+        id: Uuid,
+        corners: Vec<(f64, f64)>,
+    ) -> Result<(), BridgeError> {
+        let quad = quad_of(&corners).ok_or(BridgeError::InvalidItem)?;
+        self.edit_at(frame, |point, now| {
+            if point.id == id {
+                let last = point.path.at(now as f64).map_or(0.0, |m| m.turn);
+                point.path.place(now, Mark::on(quad, point.half, last));
+            }
+        })
+    }
+
+    #[frb(ignore)]
+    fn add_tracked(
+        &self,
+        frame: i64,
+        (name, colour): (String, u8),
+        mark: Mark,
+        (half, reach): (f64, f64),
     ) -> Result<Uuid, BridgeError> {
         let (comp, item) = (self.composition()?, self.item()?);
         let t = self.shown_at(&comp, &item, frame)?;
@@ -184,7 +248,7 @@ impl LayerReference {
             path: Default::default(),
             extra: Default::default(),
         };
-        point.path.place(now, Mark::at([at.0, at.1]));
+        point.path.place(now, mark);
         let id = point.id;
         self.edit_points(|points| points.push(point))?;
         Ok(id)
@@ -201,8 +265,8 @@ impl LayerReference {
                 return;
             };
             let was = point.path.at(now as f64).unwrap_or(Mark::at([0.0; 2]));
-            let at = [to.x, to.y];
-            point.path.place(now, Mark { at, ..was });
+            let by = [to.x - was.at[0], to.y - was.at[1]];
+            point.path.place(now, was.shifted(by));
         })
     }
 
@@ -301,6 +365,7 @@ impl LayerReference {
                 key: is(|s| s.key),
                 before: !point.ahead(now, !on, ends).is_empty(),
                 after: !point.ahead(now, on, ends).is_empty(),
+                corners: mark.quad.iter().flatten().map(|c| (c[0], c[1])).collect(),
                 trail: trail.into_iter().flatten().map(dot).collect(),
             });
         }
@@ -330,10 +395,35 @@ impl LayerReference {
     }
 
     #[frb(sync)]
-    pub fn carried_by_points(&self, frame: i64) -> Result<Option<[f64; 6]>, BridgeError> {
+    pub fn carried_by_points(&self, frame: i64) -> Result<Option<BridgeCarried>, BridgeError> {
         let (doc, t) = (self.document()?, self.seconds_at(frame)?);
-        let ride = ride(&doc, (self.comp_id, self.layer_id), t);
-        Ok(ride.and_then(|r| r.place).map(|place| flat(&place)))
+        let on = (self.comp_id, self.layer_id);
+        if let Some(rows) = pinned(&doc, on, t) {
+            let rows = rows.to_vec();
+            return Ok(Some(BridgeCarried { rows, whole: true }));
+        }
+        let place = ride(&doc, on, t).and_then(|r| r.place);
+        Ok(place.map(|place| {
+            let [a, b, c, d, x, y] = flat(&place);
+            BridgeCarried {
+                rows: vec![a, c, x, b, d, y, 0.0, 0.0, 1.0],
+                whole: false,
+            }
+        }))
+    }
+
+    #[frb(sync)]
+    pub fn pin_to_surface(
+        &self,
+        tracked: Uuid,
+        surface: Uuid,
+        picture: BridgePinned,
+        frame: i64,
+    ) -> Result<(), BridgeError> {
+        let (doc, t) = (self.document()?, self.seconds_at(frame)?);
+        let (to, on) = ((self.comp_id, self.layer_id), (tracked, surface));
+        let ops = pin_ops(&doc, to, on, picture.into(), t).ok_or(BridgeError::InvalidLayer)?;
+        self.commit(Op::Batch { ops })
     }
 
     #[frb(sync)]
@@ -584,7 +674,13 @@ impl LayerReference {
             [attach.position, attach.rotation, attach.scale],
         );
         let to = (self.comp_id, attach.layer);
-        let riding = riding(&Arc::new(with), to, self.layer_id, follow, t);
+        let with = Arc::new(with);
+        let riding = match (attach.picture, ids) {
+            (Some(picture), [surface]) => {
+                pin_ops(&with, to, (self.layer_id, *surface), picture.into(), t)
+            }
+            _ => riding(&with, to, self.layer_id, follow, t),
+        };
         let both = [vec![kept.clone()], riding.unwrap_or_default()].concat();
         let tried = self.commit(Op::Batch { ops: both });
         tried.or_else(|_| self.commit(kept))
@@ -661,6 +757,23 @@ impl LayerReference {
         let near = frames.min_by(|a, b| off(a).total_cmp(&off(b)));
         Ok(near.unwrap_or(0))
     }
+}
+
+impl From<BridgePinned> for Picture {
+    fn from(p: BridgePinned) -> Self {
+        Picture {
+            rect: [p.x, p.y, p.width, p.height],
+            fill: p.fill,
+        }
+    }
+}
+
+fn quad_of(corners: &[(f64, f64)]) -> Option<[[f64; 2]; 4]> {
+    let &[a, b, c, d] = corners else {
+        return None;
+    };
+    let quad = [a, b, c, d].map(|(x, y)| [x, y]);
+    over(&quad).map(|_| quad)
 }
 
 fn flat(place: &Place) -> [f64; 6] {

@@ -177,6 +177,7 @@ enum LumitIcon {
   puppetOverlap,
   puppetBend,
   trackPoint,
+  trackSurface,
 
   /// The camera navigation tools: a body with a ring round it, the four ways
   /// in the plane, and a view cone with an arrow down its axis. The set's
@@ -354,6 +355,7 @@ String? _ownGlyph(LumitIcon icon) => switch (icon) {
       LumitIcon.puppetOverlap => LumitIcons.puppetOverlap,
       LumitIcon.puppetBend => LumitIcons.puppetBend,
       LumitIcon.trackPoint => LumitIcons.trackPoint,
+      LumitIcon.trackSurface => LumitIcons.trackSurface,
       LumitIcon.cameraOrbit => LumitIcons.cameraOrbit,
       LumitIcon.cameraPan => LumitIcons.cameraPan,
       LumitIcon.cameraDolly => LumitIcons.cameraDolly,

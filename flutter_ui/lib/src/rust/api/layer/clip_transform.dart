@@ -12,7 +12,7 @@ import '../orient.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-// These functions are ignored because they are not marked as `pub`: `clip_picture_size`, `default_clip_transform`, `edit_placement_transform`, `for_edit`, `is_intrinsic`, `new_intrinsic`, `placed_picture`, `placement_preview`, `placement`, `write_placement_axes`, `write_placement_values`
+// These functions are ignored because they are not marked as `pub`: `default_clip_transform`, `edit_placement_transform`, `for_edit`, `is_intrinsic`, `new_intrinsic`, `placed_picture`, `placement_preview`, `placement`, `write_placement_axes`, `write_placement_values`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `from`
 
 enum BridgePictureSizing {

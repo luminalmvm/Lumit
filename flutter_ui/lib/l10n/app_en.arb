@@ -43504,6 +43504,10 @@
   "@toolTrackPoint": {
     "description": "The name of a tool, shown in its toolbar tooltip, in the flyout and in the bottom strip."
   },
+  "toolTrackSurface": "Track surface",
+  "@toolTrackSurface": {
+    "description": "The name of a tool that follows a flat surface by its four corners, in its toolbar tooltip, in the flyout and in the bottom strip."
+  },
   "trackMotion": "Motion",
   "@trackMotion": {
     "description": "How far a tracked point may move between two frames, beside its three choices."
@@ -43527,6 +43531,15 @@
   "trackPointNumbered": "Point {number}",
   "@trackPointNumbered": {
     "description": "Name given to a new tracked point.",
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "trackSurfaceNumbered": "Surface {number}",
+  "@trackSurfaceNumbered": {
+    "description": "Name given to a new tracked surface.",
     "placeholders": {
       "number": {
         "type": "int"
@@ -43582,6 +43595,23 @@
   "@trackAttach": {
     "description": "Button with a menu of the layers that can follow the picked points."
   },
+  "trackAndPin": "Track and pin {layer}",
+  "@trackAndPin": {
+    "description": "Button that follows the picked surface and then pins a waiting layer to it.",
+    "placeholders": {
+      "layer": {
+        "type": "String"
+      }
+    }
+  },
+  "trackPinLayer": "Pin layer",
+  "@trackPinLayer": {
+    "description": "Button with a menu of the layers that can be pinned to the picked surface."
+  },
+  "trackSurfaceGrid": "Grid",
+  "@trackSurfaceGrid": {
+    "description": "Switch that draws a grid over the picked surface."
+  },
   "trackNewNull": "New null",
   "@trackNewNull": {
     "description": "Menu row that makes a null layer which follows the picked points."
@@ -43606,6 +43636,10 @@
   "@trackDeleteAll": {
     "description": "Deletes every tracked point on the layer."
   },
+  "trackingDeleteAll": "Delete all",
+  "@trackingDeleteAll": {
+    "description": "Deletes every tracked point and surface on the layer."
+  },
   "trackGaps": "{count, plural, =1{1 gap} other{{count} gaps}}",
   "@trackGaps": {
     "description": "Beside a tracked point: how many times it was hidden. Pressing it goes to the next one.",
@@ -43618,6 +43652,15 @@
   "trackOnLayer": "Track point on {layer}",
   "@trackOnLayer": {
     "description": "Parent menu row that starts placing a point on that layer for this one to follow.",
+    "placeholders": {
+      "layer": {
+        "type": "String"
+      }
+    }
+  },
+  "trackSurfaceOnLayer": "Track surface on {layer}",
+  "@trackSurfaceOnLayer": {
+    "description": "Parent menu row that starts placing a surface on that layer to pin this one to.",
     "placeholders": {
       "layer": {
         "type": "String"

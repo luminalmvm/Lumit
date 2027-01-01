@@ -159,8 +159,8 @@ fn for_edit(
 }
 
 impl LayerReference {
-    #[frb(ignore)]
-    pub(crate) fn clip_picture_size(&self, clip: Uuid) -> Result<(f64, f64), BridgeError> {
+    #[frb(sync)]
+    pub fn clip_picture_size(&self, clip: Uuid) -> Result<(f64, f64), BridgeError> {
         let doc = self.document()?;
         let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
         let own = (f64::from(comp.width), f64::from(comp.height));

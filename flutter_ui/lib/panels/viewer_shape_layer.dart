@@ -1045,7 +1045,7 @@ class ShapeSpace {
           final p = box.map.layerOf(at);
           return (p.dx, p.dy);
         },
-        screenScale: box.map.viewScale * box.map.sx,
+        screenScale: box.map.scaleAt(null),
       );
 
   /// The composition's own placement — the space a new shape layer's art is

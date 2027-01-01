@@ -9,17 +9,19 @@ import '../track.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-// These functions are ignored because they are not marked as `pub`: `comp_frame`, `edit_at`, `edit_points`, `flat`, `follow`, `keep_tracked`, `points`, `rate_of`, `riding`, `runs_on`, `shown_at`, `tracking_op`, `with_live`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `add_tracked`, `comp_frame`, `edit_at`, `edit_points`, `flat`, `follow`, `keep_tracked`, `points`, `quad_of`, `rate_of`, `riding`, `runs_on`, `shown_at`, `tracking_op`, `with_live`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
 
 class BridgeAttach {
   final UuidValue layer;
+  final BridgePinned? picture;
   final bool position;
   final bool rotation;
   final bool scale;
 
   const BridgeAttach({
     required this.layer,
+    this.picture,
     required this.position,
     required this.rotation,
     required this.scale,
@@ -27,7 +29,11 @@ class BridgeAttach {
 
   @override
   int get hashCode =>
-      layer.hashCode ^ position.hashCode ^ rotation.hashCode ^ scale.hashCode;
+      layer.hashCode ^
+      picture.hashCode ^
+      position.hashCode ^
+      rotation.hashCode ^
+      scale.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -35,14 +41,37 @@ class BridgeAttach {
       other is BridgeAttach &&
           runtimeType == other.runtimeType &&
           layer == other.layer &&
+          picture == other.picture &&
           position == other.position &&
           rotation == other.rotation &&
           scale == other.scale;
 }
 
+class BridgeCarried {
+  final Float64List rows;
+  final bool whole;
+
+  const BridgeCarried({
+    required this.rows,
+    required this.whole,
+  });
+
+  @override
+  int get hashCode => rows.hashCode ^ whole.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeCarried &&
+          runtimeType == other.runtimeType &&
+          rows == other.rows &&
+          whole == other.whole;
+}
+
 class BridgeFollow {
   final List<UuidValue> points;
   final List<String> names;
+  final bool pinned;
   final bool position;
   final bool rotation;
   final bool scale;
@@ -50,6 +79,7 @@ class BridgeFollow {
   const BridgeFollow({
     required this.points,
     required this.names,
+    required this.pinned,
     required this.position,
     required this.rotation,
     required this.scale,
@@ -59,6 +89,7 @@ class BridgeFollow {
   int get hashCode =>
       points.hashCode ^
       names.hashCode ^
+      pinned.hashCode ^
       position.hashCode ^
       rotation.hashCode ^
       scale.hashCode;
@@ -70,9 +101,45 @@ class BridgeFollow {
           runtimeType == other.runtimeType &&
           points == other.points &&
           names == other.names &&
+          pinned == other.pinned &&
           position == other.position &&
           rotation == other.rotation &&
           scale == other.scale;
+}
+
+class BridgePinned {
+  final double x;
+  final double y;
+  final double width;
+  final double height;
+  final bool fill;
+
+  const BridgePinned({
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+    required this.fill,
+  });
+
+  @override
+  int get hashCode =>
+      x.hashCode ^
+      y.hashCode ^
+      width.hashCode ^
+      height.hashCode ^
+      fill.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgePinned &&
+          runtimeType == other.runtimeType &&
+          x == other.x &&
+          y == other.y &&
+          width == other.width &&
+          height == other.height &&
+          fill == other.fill;
 }
 
 class BridgePointMove {
@@ -170,6 +237,7 @@ class BridgeTrackMark {
   final bool key;
   final bool before;
   final bool after;
+  final List<(double, double)> corners;
   final List<BridgeTrailDot> trail;
 
   const BridgeTrackMark({
@@ -184,6 +252,7 @@ class BridgeTrackMark {
     required this.key,
     required this.before,
     required this.after,
+    required this.corners,
     required this.trail,
   });
 
@@ -200,6 +269,7 @@ class BridgeTrackMark {
       key.hashCode ^
       before.hashCode ^
       after.hashCode ^
+      corners.hashCode ^
       trail.hashCode;
 
   @override
@@ -218,6 +288,7 @@ class BridgeTrackMark {
           key == other.key &&
           before == other.before &&
           after == other.after &&
+          corners == other.corners &&
           trail == other.trail;
 }
 
@@ -265,6 +336,7 @@ class BridgeTrackedPoint {
   final UuidValue id;
   final String name;
   final int colour;
+  final bool surface;
   final double half;
   final double reach;
   final bool tracked;
@@ -276,6 +348,7 @@ class BridgeTrackedPoint {
     required this.id,
     required this.name,
     required this.colour,
+    required this.surface,
     required this.half,
     required this.reach,
     required this.tracked,
@@ -289,6 +362,7 @@ class BridgeTrackedPoint {
       id.hashCode ^
       name.hashCode ^
       colour.hashCode ^
+      surface.hashCode ^
       half.hashCode ^
       reach.hashCode ^
       tracked.hashCode ^
@@ -304,6 +378,7 @@ class BridgeTrackedPoint {
           id == other.id &&
           name == other.name &&
           colour == other.colour &&
+          surface == other.surface &&
           half == other.half &&
           reach == other.reach &&
           tracked == other.tracked &&

@@ -3946,6 +3946,7 @@ Map<String, String> get _built => {
       "Edit puppet": l10n.histEditPuppet,
       "Edit tracking": l10n.histEditTracking,
       "Track point": l10n.toolTrackPoint,
+      "Track surface": l10n.toolTrackSurface,
       "Edit shape": l10n.histEditShape,
       "Edit effects": l10n.histEditEffects,
       "Edit layer styles": l10n.histEditLayerStyles,

@@ -13,6 +13,10 @@ use crate::retime::Interpolation;
 use crate::sequence::{active_clip, Clip, ClipSource};
 use crate::time::{layer_time, CompTime};
 
+pub mod surface;
+
+use surface::Quad;
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Tracking {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -33,6 +37,7 @@ pub struct TrackPoint {
     pub source: Uuid,
     pub fps: f64,
     pub frames: i64,
+    #[serde(flatten)]
     pub path: Path,
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
@@ -46,6 +51,8 @@ pub struct Follow {
     pub position: bool,
     pub rotation: bool,
     pub scale: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fit: Option<[f64; 6]>,
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -55,6 +62,8 @@ pub struct Mark {
     pub at: [f64; 2],
     pub turn: f64,
     pub size: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quad: Option<Quad>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -68,43 +77,60 @@ pub struct Seen {
 
 type Row = (i64, f64, f64, f64, f64, f64, u8);
 
+#[derive(Serialize, Deserialize)]
+struct Rows {
+    path: Vec<Row>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    corners: Vec<(i64, Quad)>,
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(from = "Vec<Row>", into = "Vec<Row>")]
+#[serde(from = "Rows", into = "Rows")]
 pub struct Path(Arc<BTreeMap<i64, Seen>>);
 
 const HIDDEN: u8 = 1;
 const STALE: u8 = 2;
 const KEY: u8 = 4;
 
-impl From<Vec<Row>> for Path {
-    fn from(rows: Vec<Row>) -> Self {
-        let seen = rows.into_iter().map(|(n, x, y, turn, size, score, is)| {
-            let seen = Seen {
-                mark: Mark {
-                    at: [x, y],
-                    turn,
-                    size,
-                },
-                score,
-                hidden: is & HIDDEN != 0,
-                stale: is & STALE != 0,
-                key: is & KEY != 0,
-            };
-            (n, seen)
-        });
+impl From<Rows> for Path {
+    fn from(rows: Rows) -> Self {
+        let quads: BTreeMap<i64, Quad> = rows.corners.into_iter().collect();
+        let seen = rows
+            .path
+            .into_iter()
+            .map(|(n, x, y, turn, size, score, is)| {
+                let seen = Seen {
+                    mark: Mark {
+                        at: [x, y],
+                        turn,
+                        size,
+                        quad: quads.get(&n).copied(),
+                    },
+                    score,
+                    hidden: is & HIDDEN != 0,
+                    stale: is & STALE != 0,
+                    key: is & KEY != 0,
+                };
+                (n, seen)
+            });
         Path(Arc::new(seen.collect()))
     }
 }
 
-impl From<Path> for Vec<Row> {
+impl From<Path> for Rows {
     fn from(path: Path) -> Self {
         let row = |(&n, s): (&i64, &Seen)| {
             let is = [(s.hidden, HIDDEN), (s.stale, STALE), (s.key, KEY)];
             let is = is.iter().filter(|f| f.0).map(|f| f.1).sum();
-            let Mark { at, turn, size } = s.mark;
+            let Mark { at, turn, size, .. } = s.mark;
             (n, at[0], at[1], turn, size, s.score, is)
         };
-        path.0.iter().map(row).collect()
+        let quads = path.0.iter();
+        let quads = quads.filter_map(|(&n, s)| s.mark.quad.map(|quad| (n, quad)));
+        Rows {
+            path: path.0.iter().map(row).collect(),
+            corners: quads.collect(),
+        }
     }
 }
 
@@ -115,19 +141,28 @@ impl Mark {
             at,
             turn: 0.0,
             size: 1.0,
+            quad: None,
         }
     }
 
     #[must_use]
     pub fn shifted(self, by: [f64; 2]) -> Self {
-        let at = [self.at[0] + by[0], self.at[1] + by[1]];
-        Mark { at, ..self }
+        let moved = |p: [f64; 2]| [p[0] + by[0], p[1] + by[1]];
+        Mark {
+            at: moved(self.at),
+            quad: self.quad.map(|quad| quad.map(moved)),
+            ..self
+        }
     }
 
     fn between(&self, next: &Mark, part: f64) -> Mark {
         let mix = |a: f64, b: f64| a + (b - a) * part;
         Mark {
-            at: [mix(self.at[0], next.at[0]), mix(self.at[1], next.at[1])],
+            at: [0, 1].map(|i| mix(self.at[i], next.at[i])),
+            quad: self.quad.zip(next.quad).map(|(a, b)| {
+                let corner = |c: usize| [0, 1].map(|i| mix(a[c][i], b[c][i]));
+                [0, 1, 2, 3].map(corner)
+            }),
             turn: mix(self.turn, next.turn),
             size: mix(self.size, next.size),
         }
@@ -149,6 +184,7 @@ impl Seen {
     fn rounded(mut self) -> Self {
         let to = |v: f64, n: f64| (v * n).round() / n;
         self.mark.at = self.mark.at.map(|v| to(v, 1e3));
+        self.mark.quad = (self.mark.quad).map(|quad| quad.map(|p| p.map(|v| to(v, 1e3))));
         self.mark.turn = to(self.mark.turn, 1e4);
         self.mark.size = to(self.mark.size, 1e6);
         self.score = to(self.score, 1e3);
@@ -578,6 +614,7 @@ impl Follow {
             position,
             rotation,
             scale,
+            fit: None,
             extra: Default::default(),
         }
     }
@@ -634,6 +671,7 @@ impl Follow {
             anchor,
             scale: (size, size, size),
             rotation_deg: (0.0, 0.0, turn),
+            warp: None,
         })
     }
 }
@@ -687,6 +725,8 @@ pub(crate) fn largest(parent: &Layer, child: &Layer) -> f64 {
     };
     let held = follow.held(parent);
     let was: Vec<Mark> = held.iter().map(|h| h.1).collect();
+    let fit = child.pin_fit();
+    let pinned = held.first().and_then(|h| surface::largest(fit?, h.0));
     let paths = held.first().filter(|_| follow.scale);
     let scale = |(n, _)| {
         let now = held.iter().map(|(p, _)| p.path.at(n as f64));
@@ -695,7 +735,7 @@ pub(crate) fn largest(parent: &Layer, child: &Layer) -> f64 {
         on.map_or(1.0, |p| p.scale.0 / 100.0)
     };
     let most = paths.into_iter().flat_map(|h| h.0.path.iter());
-    let most = most.map(scale).fold(1.0, f64::max);
+    let most = pinned.unwrap_or_else(|| most.map(scale).fold(1.0, f64::max));
     let placed = clips(parent).iter().filter_map(|c| {
         let (x, y) = c.sizing_factors();
         let own = crate::shown_size::most_of(&c.placement.as_deref()?.transform);
@@ -780,6 +820,20 @@ pub(crate) fn feed(comp: &Composition, layer: &Layer, h: &mut blake3::Hasher) {
             crate::feed_json::feed_json(h, &parent.retime);
             crate::feed_json::feed_json(h, &parent.interpolation);
             crate::feed_json::feed_json(h, &clips(parent));
+            if child.pin_fit().is_some() && parent.is_3d() {
+                feed_cameras(comp, h);
+            }
+        }
+    }
+}
+
+fn feed_cameras(comp: &Composition, h: &mut blake3::Hasher) {
+    crate::feed_json::feed_json(h, &(comp.width, comp.height));
+    let eyes = comp.layers.iter();
+    for eye in eyes.filter(|l| matches!(l.kind, LayerKind::Camera { .. })) {
+        crate::feed_json::feed_json(h, eye);
+        for id in crate::model::layer_parent_chain(comp, eye.id) {
+            crate::feed_json::feed_json(h, &comp.layers.iter().find(|l| l.id == id));
         }
     }
 }

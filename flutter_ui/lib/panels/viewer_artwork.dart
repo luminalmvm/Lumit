@@ -59,35 +59,27 @@ class ViewerArtwork {
     final clipMap = shownPlacement();
     if (clip.placementTransform != null && clipMap == null) return null;
     final map = content.map;
-    Offset toComp(double x, double y) {
-      final parent = map.parent;
-      final local = parent == null
-          ? Offset(x, y)
-          : Offset(parent.a * x + parent.c * y + parent.e,
-              parent.b * x + parent.d * y + parent.f);
-      if (clip.sourceIsAdjustment) {
-        final trackParent = row.map.parent;
-        if (trackParent == null) return local;
-        return Offset(
-          trackParent.a * local.dx + trackParent.c * local.dy + trackParent.e,
-          trackParent.b * local.dx + trackParent.d * local.dy + trackParent.f,
-        );
-      }
-      final p = clipMap?.toScreen(local.dx, local.dy) ?? local;
-      return (row.map.toScreen(p.dx, p.dy) - row.map.origin) /
-          row.map.viewScale;
+    final inner = map.parent ?? unmoved;
+    final ParentPlacement place;
+    if (clip.sourceIsAdjustment) {
+      final track = row.map.parent;
+      place = track == null
+          ? inner
+          : ViewerLayerMap.of(
+                  positionX: 0, positionY: 0, anchorX: 0, anchorY: 0,
+                  scaleXPercent: 100, scaleYPercent: 100, rotationDegrees: 0,
+                  origin: Offset.zero, viewScale: 1, parent: track)
+              .carry(inner);
+    } else {
+      place = row.map.carry(clipMap?.carry(inner) ?? inner);
     }
-
-    final o = toComp(0, 0);
-    final x = toComp(1, 0) - o;
-    final y = toComp(0, 1) - o;
     return content.copyWith(
       placement: this,
       map: ViewerLayerMap(
         px: map.px, py: map.py, ax: map.ax, ay: map.ay, sx: map.sx, sy: map.sy,
         sin: map.sin, cos: map.cos,
         origin: row.map.origin, viewScale: row.map.viewScale,
-        parent: (a: x.dx, b: x.dy, c: y.dx, d: y.dy, e: o.dx, f: o.dy),
+        parent: place,
       ),
     );
   }
@@ -102,21 +94,14 @@ ViewerLayerMap placedTransformMap(BridgeTransform transform, BridgeRational time
     {ViewerLayerMap? row, (double, double) sizing = (1, 1)}) {
   double at(BridgeScalar value) => value is BridgeScalar_Static
       ? value.field0 : sampledScalar(value, time);
-  ParentPlacement? parent;
-  if (row != null) {
-    Offset project(double x, double y) => (row.toScreen(x,y) - row.origin) / row.viewScale;
-    final o = project(0,0);
-    final x = project(1,0) - o;
-    final y = project(0,1) - o;
-    parent = (a: x.dx, b: x.dy, c: y.dx, d: y.dy, e: o.dx, f: o.dy);
-  }
   return ViewerLayerMap.of(
       positionX: at(transform.positionX), positionY: at(transform.positionY),
       anchorX: at(transform.anchorX), anchorY: at(transform.anchorY),
       scaleXPercent: at(transform.scaleX) * sizing.$1,
       scaleYPercent: at(transform.scaleY) * sizing.$2,
       rotationDegrees: at(transform.rotation),
-      origin: row?.origin ?? Offset.zero, viewScale: row?.viewScale ?? 1, parent: parent);
+      origin: row?.origin ?? Offset.zero, viewScale: row?.viewScale ?? 1,
+      parent: row?.carry(unmoved));
 }
 
 class ViewerArtworkReader extends StatefulWidget {

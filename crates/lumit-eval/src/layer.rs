@@ -35,6 +35,9 @@ pub(super) fn feed_parents(
         ) {
             feed_f64(h, v);
         }
+        for v in p.warp.iter().flatten().flatten() {
+            feed_f64(h, *v);
+        }
     }
 }
 

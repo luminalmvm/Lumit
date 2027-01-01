@@ -146,6 +146,7 @@ fn lay(transform: &mut TransformGroup, found: &Lying, space: Option<Place>) {
     let own = Place {
         m: found.turn,
         t: found.middle.into(),
+        lean: lumit_core::camera::UPRIGHT,
     };
     let laid = space.map_or(own, |space| own.within(&space));
     let long = |k: usize| {

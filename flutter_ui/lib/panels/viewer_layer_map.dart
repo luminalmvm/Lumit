@@ -27,7 +27,28 @@ typedef ParentPlacement = ({
   double d,
   double e,
   double f,
+  double g,
+  double h,
+  double i,
 });
+
+const ParentPlacement unmoved =
+    (a: 1, b: 0, c: 0, d: 1, e: 0, f: 0, g: 0, h: 0, i: 1);
+
+ParentPlacement flattened(Matrix4 place) {
+  final m = place.storage;
+  return (
+    a: m[0],
+    b: m[1],
+    c: m[4],
+    d: m[5],
+    e: m[12],
+    f: m[13],
+    g: m[3],
+    h: m[7],
+    i: m[15],
+  );
+}
 
 /// The evaluated 2D transform of a layer at the playhead, composed with the
 /// Viewer's fitted-image placement. Construct it once per paint with
@@ -180,9 +201,35 @@ class ViewerLayerMap {
 
   bool get projected => depth != null;
 
+  late final bool leans =
+      projected ||
+      parent != null && (parent!.g != 0 || parent!.h != 0 || parent!.i != 1);
+
+  late final List<double>? _flatParent = switch (parent) {
+    null => null,
+    final p => [p.a, p.c, p.e, p.b, p.d, p.f, p.g, p.h, p.i],
+  };
+
   bool get mirrored {
-    final p = parent;
-    return !projected && p != null && p.a * p.d - p.b * p.c < 0;
+    final p = _flatParent;
+    return !projected && p != null && _det3(p) < 0;
+  }
+
+  ParentPlacement carry(ParentPlacement place) {
+    final m = _plane;
+    double at(int row, double x, double y, double w) =>
+        m[row * 3] * x + m[row * 3 + 1] * y + m[row * 3 + 2] * w;
+    return (
+      a: at(0, place.a, place.b, place.g),
+      b: at(1, place.a, place.b, place.g),
+      c: at(0, place.c, place.d, place.h),
+      d: at(1, place.c, place.d, place.h),
+      e: at(0, place.e, place.f, place.i),
+      f: at(1, place.e, place.f, place.i),
+      g: at(2, place.a, place.b, place.g),
+      h: at(2, place.c, place.d, place.h),
+      i: at(2, place.e, place.f, place.i),
+    );
   }
 
   /// Parent space `(x, y, z, 1)` to `(X, Y, W)` in comp pixels, row by row:
@@ -199,7 +246,17 @@ class ViewerLayerMap {
     final o = inParent(0, 0);
     final ex = inParent(1, 0);
     final ey = inParent(0, 1);
-    final r = _parentRows;
+    final p = _flatParent ?? const [1, 0, 0, 0, 1, 0, 0, 0, 1];
+    final r = projected
+        ? _parentRows
+        : [
+            for (var row = 0; row < 3; row++) ...[
+              p[row * 3],
+              p[row * 3 + 1],
+              0.0,
+              p[row * 3 + 2],
+            ],
+          ];
     return [
       for (var row = 0; row < 3; row++) ...[
         _dot(r, row, ex.$1 - o.$1, ex.$2 - o.$2, ex.$3 - o.$3, 0),
@@ -262,7 +319,9 @@ class ViewerLayerMap {
   /// given.
   double parentDepthOf(double x, double y, [double? z]) => projected
       ? _dot(_parentRows, 2, x, y, z ?? depth!.z, 1)
-      : 1;
+      : leans
+          ? parent!.g * x + parent!.h * y + parent!.i
+          : 1;
 
   bool parentInFront(double x, double y, [double? z]) =>
       parentDepthOf(x, y, z) > viewerNear;
@@ -277,7 +336,7 @@ class ViewerLayerMap {
   /// over the camera's zoom: at or below 0 behind it. A 2D layer is 1
   /// everywhere.
   double depthOf(double x, double y) {
-    if (!projected) return 1;
+    if (!leans) return 1;
     final h = _plane;
     return h[6] * x + h[7] * y + h[8];
   }
@@ -288,7 +347,7 @@ class ViewerLayerMap {
   /// over the camera's zoom, or null where the layer there is behind the eye
   /// or seen edge on. Nearer is smaller. A 2D layer is 1 everywhere.
   double? depthAt(Offset pos) {
-    if (!projected) return 1;
+    if (!leans) return 1;
     final inv = _planeInverse;
     if (inv == null) return null;
     final c = (pos - origin) / viewScale;
@@ -298,7 +357,7 @@ class ViewerLayerMap {
 
   /// Layer space → screen (local) coordinate.
   Offset toScreen(double x, double y) {
-    if (projected) {
+    if (leans) {
       final h = _plane;
       return _shown(h[0] * x + h[1] * y + h[2], h[3] * x + h[4] * y + h[5],
           h[6] * x + h[7] * y + h[8]);
@@ -321,6 +380,10 @@ class ViewerLayerMap {
           _dot(r, 2, x, y, at, 1));
     }
     final p = parent;
+    if (p != null && leans) {
+      return _shown(p.a * x + p.c * y + p.e, p.b * x + p.d * y + p.f,
+          p.g * x + p.h * y + p.i);
+    }
     final c = p == null
         ? Offset(x, y)
         : Offset(p.a * x + p.c * y + p.e, p.b * x + p.d * y + p.f);
@@ -345,6 +408,10 @@ class ViewerLayerMap {
       ]);
       return inv == null ? Offset(px, py) : _dehom(inv, c);
     }
+    if (leans) {
+      final inv = _invert3(_flatParent!);
+      return inv == null ? Offset(px, py) : _dehom(inv, c);
+    }
     final p = parent;
     final det = p == null ? 0.0 : p.a * p.d - p.b * p.c;
     if (p == null || det == 0) return c;
@@ -358,7 +425,7 @@ class ViewerLayerMap {
   /// is taken, so a 3D layer's is measured from [from] on screen at depth
   /// [z], its own Position unless given.
   Offset positionStep(Offset compDelta, {Offset? from, double? z}) {
-    if (!projected) {
+    if (!leans) {
       return parentOf(origin + compDelta * viewScale) - parentOf(origin);
     }
     final base = from ?? parentToScreen(px, py, z);
@@ -369,7 +436,7 @@ class ViewerLayerMap {
   /// Seen through a camera this is where the pointer's ray meets the layer,
   /// in front of the eye or not, which [depthAt] says.
   Offset layerOf(Offset pos) {
-    if (projected) {
+    if (leans) {
       final inv = _planeInverse;
       return inv == null
           ? Offset(ax, ay)
@@ -381,6 +448,11 @@ class ViewerLayerMap {
     final rx = dx * cos + dy * sin;
     final ry = -dx * sin + dy * cos;
     return Offset(rx / sx + ax, ry / sy + ay);
+  }
+
+  Offset onPlane(Offset at) {
+    final p = layerOf(at);
+    return Offset((p.dx - ax) * sx, (p.dy - ay) * sy);
   }
 
   double scaleAt(Offset? pos) {
@@ -409,7 +481,7 @@ class ViewerLayerMap {
     required Offset pointer,
   }) {
     final double ux, uy;
-    if (projected) {
+    if (leans) {
       // On the layer's own plane, which is where the handle is dragged.
       final at = layerOf(pointer);
       ux = (at.dx - ax) * sx;
@@ -504,6 +576,11 @@ double _dot(
     rows[row * 4 + 1] * y +
     rows[row * 4 + 2] * z +
     rows[row * 4 + 3] * w;
+
+double _det3(List<double> m) =>
+    m[0] * (m[4] * m[8] - m[5] * m[7]) +
+    m[1] * (m[5] * m[6] - m[3] * m[8]) +
+    m[2] * (m[3] * m[7] - m[4] * m[6]);
 
 /// The inverse of a three by three matrix, row by row, or null when there is
 /// none: a layer seen exactly edge on.
