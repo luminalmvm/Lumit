@@ -39754,9 +39754,9 @@
       "matte_role": "strength"
     },
     {
-      "slug": "camera-track",
+      "slug": "3d-camera-track",
       "match_name": "camera_track",
-      "label": "Camera track",
+      "label": "3D camera track",
       "version": 1,
       "category": "Utility",
       "category_slug": "utility",

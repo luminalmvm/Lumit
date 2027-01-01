@@ -57,7 +57,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 use lumit_core::fx::effects::bake_points;
 use lumit_core::fx::effects::track_points::{self, Analysis, Baked, Followed};
@@ -89,13 +89,18 @@ mod solve;
 use solve::analyse;
 use solve::{bake, is_bake_points, pack_bake};
 pub(crate) use solve::{read, refiled};
+mod queue;
 mod regions;
+pub mod repair;
+use queue::jobs;
+pub(crate) use queue::{finish, report, start};
 
 mod analysis_settings;
 mod frames;
 mod rescale;
 mod shot;
 pub(crate) mod solves;
+pub mod surface;
 use frames::track_frames;
 use rescale::{rescale, rescale_planar};
 
@@ -196,6 +201,7 @@ pub struct Job {
     /// The source times to track, first and last, in seconds, or `None` for
     /// the whole clip: the effect's Frames row. Set by [`Job::within`].
     pub range: Option<(f64, f64)>,
+    pub repair: Option<repair::Repair>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -239,6 +245,7 @@ pub struct Solved {
     /// One per frame from `first_frame`, in Lumit's camera terms.
     poses: Vec<CameraPose>,
     pub solve: CameraSolve,
+    pub(crate) misfits: Vec<(u32, f32)>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -247,6 +254,8 @@ pub enum Answer {
     Planar(Box<PlanarTrack>),
     Points(Vec<Followed>),
     Bake(Vec<u8>),
+    Tracks(Vec<u8>),
+    Misfits(Vec<(u32, f32)>),
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -299,7 +308,7 @@ fn test_cache_dir() -> Option<PathBuf> {
 }
 
 #[cfg(test)]
-static TEST_CACHE_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
+static TEST_CACHE_DIR: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
 
 #[cfg(test)]
 fn test_cache_dir() -> Option<PathBuf> {
@@ -316,23 +325,6 @@ pub struct PlanarSolved {
 fn planars() -> &'static RwLock<HashMap<Uuid, Arc<PlanarSolved>>> {
     static PLANARS: OnceLock<RwLock<HashMap<Uuid, Arc<PlanarSolved>>>> = OnceLock::new();
     PLANARS.get_or_init(|| RwLock::new(HashMap::new()))
-}
-
-struct Jobs {
-    warming: crate::retained::Warming,
-    running: Option<(Uuid, Arc<AtomicBool>)>,
-    progress: HashMap<Uuid, Progress>,
-}
-
-fn jobs() -> &'static Mutex<Jobs> {
-    static JOBS: OnceLock<Mutex<Jobs>> = OnceLock::new();
-    JOBS.get_or_init(|| {
-        Mutex::new(Jobs {
-            warming: Default::default(),
-            running: None,
-            progress: HashMap::new(),
-        })
-    })
 }
 
 pub struct Store;
@@ -380,6 +372,7 @@ pub struct ProjectedPoint {
     pub y: f64,
     /// Nearness, 0..1 over the points visible on this frame: 1 is the nearest.
     pub depth: f64,
+    pub poor: bool,
 }
 
 /// `media`'s point cloud as it lands on solved frame `frame`.
@@ -443,10 +436,12 @@ fn discard(closing: impl Fn(&Uuid) -> bool) {
                 flag.store(true, Ordering::Relaxed);
             }
         }
+        held.waiting.retain(|job| !closing(&job.media));
         held.progress.retain(|id, _| !closing(id));
     }
     let keep = |id: &Uuid| !closing(id);
     solves::retain(keep);
+    repair::forget(keep);
     if let Ok(mut held) = planars().write() {
         held.retain(|id, _| keep(id));
     }
@@ -459,7 +454,7 @@ fn discard(closing: impl Fn(&Uuid) -> bool) {
 /// enabled or not, which key the planar ones.
 #[must_use]
 pub fn owned_ids(doc: &Document) -> Vec<Uuid> {
-    let mut ids = Vec::new();
+    let mut ids = repair::repaired_ids(doc);
     for item in &doc.items {
         match item {
             lumit_core::model::ProjectItem::Footage(f) => ids.push(f.id),
@@ -491,31 +486,6 @@ pub fn request(job: Job) -> Requested {
     start(job.media, move |cancel| run(job, cancel))
 }
 
-/// Claim the one analysis slot for `media` and run `work` on a thread of its
-/// own, handed the flag Cancel raises.
-pub(crate) fn start(media: Uuid, work: impl FnOnce(&AtomicBool) + Send + 'static) -> Requested {
-    let cancel = Arc::new(AtomicBool::new(false));
-    {
-        let Ok(mut held) = jobs().lock() else {
-            return Requested::Refused;
-        };
-        if held.running.is_some() {
-            return Requested::Busy;
-        }
-        held.running = Some((media, Arc::clone(&cancel)));
-        held.progress.insert(media, Progress::Queued);
-    }
-    let spawned = crate::drawing_thread::start("lumit-track", move || work(&cancel));
-    if spawned.is_err() {
-        // The slot was claimed above and nothing will ever release it, so it is
-        // released here — otherwise one failed spawn would answer `Busy` for the
-        // rest of the session.
-        finish(media, None);
-        return Requested::Refused;
-    }
-    Requested::Started
-}
-
 /// One job for each stretch of a **media**, not per layer: of two layers showing
 /// the same frames the store can hold one answer, and the first in document
 /// order wins. Two shots of one file are two answers.
@@ -543,6 +513,7 @@ pub fn warm_jobs(doc: &Document) -> Vec<Job> {
                 open: Box::new(|| None),
                 analyse: false,
                 range: None,
+                repair: None,
             }));
             shot::warm(doc, comp, layer, &mut seen, &mut out);
         }
@@ -592,35 +563,8 @@ pub fn cancel(media: Uuid) {
             flag.store(true, Ordering::Relaxed);
         }
     }
+    held.waiting.retain(|job| job.media != media);
     held.progress.insert(media, Progress::Cancelled);
-}
-
-pub(crate) fn report(media: Uuid, step: Progress) {
-    if let Ok(mut held) = jobs().lock() {
-        if !held
-            .running
-            .as_ref()
-            .is_some_and(|(id, flag)| *id == media && flag.load(Ordering::Relaxed))
-        {
-            held.progress.insert(media, step);
-        }
-    }
-}
-
-pub(crate) fn finish(media: Uuid, outcome: Option<Progress>) {
-    if let Ok(mut held) = jobs().lock() {
-        if held.running.as_ref().is_some_and(|(m, _)| *m == media) {
-            if let Some((_, flag)) = held.running.take() {
-                if flag.load(Ordering::Relaxed) && !held.progress.contains_key(&media) {
-                    return;
-                }
-            }
-        }
-        match outcome {
-            Some(step) => held.progress.insert(media, step),
-            None => held.progress.remove(&media),
-        };
-    }
 }
 
 pub(crate) fn run(job: Job, cancel: &AtomicBool) {
@@ -723,6 +667,7 @@ pub fn job_for(
         open: Box::new(move || MediaLuma::open(&path).map(|s| Box::new(s) as Box<dyn LumaFrames>)),
         analyse,
         range: None,
+        repair: None,
     })
 }
 
@@ -859,6 +804,7 @@ fn planar_job(layer: &Layer, open: OpenFrames, analyse: bool) -> Option<Job> {
         open,
         analyse,
         range: None,
+        repair: None,
     })
 }
 
@@ -895,6 +841,7 @@ pub fn points_job_for(
         open: Box::new(move || MediaLuma::open(&path).map(|s| Box::new(s) as Box<dyn LumaFrames>)),
         analyse,
         range: None,
+        repair: None,
     })
 }
 
@@ -921,6 +868,7 @@ pub fn points_job_for_precomp(
         open: comp_frames(doc, nested),
         analyse,
         range: None,
+        repair: None,
     })
 }
 
@@ -954,6 +902,7 @@ pub fn job_for_precomp(doc: &Arc<Document>, layer: &Layer, analyse: bool) -> Opt
         }),
         analyse,
         range: None,
+        repair: None,
     })
 }
 

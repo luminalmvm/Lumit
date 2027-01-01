@@ -22,6 +22,7 @@
 35 mm stills
 384
 3D
+3D camera track
 3D point
 4 kHz
 4:3
@@ -399,7 +400,6 @@ Calm centre
 Camera
 Camera kick
 Camera sensor
-Camera track
 Campfire
 Cancel
 Candle

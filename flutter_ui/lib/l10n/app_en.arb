@@ -826,7 +826,7 @@
   "@fxBulge": {
     "description": "Effect controls — a control on Spherize."
   },
-  "fxCameraTrack": "Camera track",
+  "fxCameraTrack": "3D camera track",
   "@fxCameraTrack": {
     "description": "Effect name in the Add effect menu — solves the camera motion of a tracked shot."
   },
@@ -18555,15 +18555,23 @@
   },
   "trackCreateNull": "Create null",
   "@trackCreateNull": {
-    "description": "Button over the Viewer's picture when solved points are selected: puts a Null layer at their average position."
+    "description": "Button over the Viewer's picture when solved points are selected: puts a Null layer on the surface they lie on."
   },
   "trackCreateCard": "Create card",
   "@trackCreateCard": {
     "description": "Button over the Viewer's picture when solved points are selected: puts a flat Model layer at their average position with the shot projected on it from the solved camera."
   },
+  "trackCreateText": "Create text",
+  "@trackCreateText": {
+    "description": "Menu row over the Viewer's picture when solved points are selected: puts a Text layer on the surface they lie on."
+  },
+  "trackCreateShadow": "Create shadow",
+  "@trackCreateShadow": {
+    "description": "Menu row over the Viewer's picture when solved points are selected: puts a layer that shows only the shadows falling on it on the surface they lie on."
+  },
   "trackCreateSolid": "Create solid",
   "@trackCreateSolid": {
-    "description": "Button over the Viewer's picture when solved points are selected: puts a Solid layer at their average position."
+    "description": "Button over the Viewer's picture when solved points are selected: puts a Solid layer on the surface they lie on."
   },
   "keyBlockBadge": "{keys, plural, =1{1 key} other{{keys} keys}} · {frames, plural, =1{1 f} other{{frames} f}}",
   "@keyBlockBadge": {

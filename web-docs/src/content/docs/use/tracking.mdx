@@ -7,7 +7,7 @@ sidebar:
 
 import Shot from "../../../components/Shot.astro";
 
-Lumit tracks in two ways. [Camera track](/effects/utility/camera-track/) works out **where
+Lumit tracks in two ways. [3D camera track](/effects/utility/3d-camera-track/) works out **where
 the camera was**, and returns a Camera layer that moves the way the real one did.
 [Planar track](/effects/utility/planar-track/) calculates **the movement of a surface, or of
 one or two points**, and hands you a [Corner pin](/effects/distortion/corner-pin/) keyed to
@@ -27,14 +27,14 @@ yet*, *Waiting to start*, *Baking frame 12 of 300*, *Bake stopped*, *Bake
 failed*, *Not enough video memory*, *Baked 300 frames*, or *200 of 300 frames baked* for a bake
 that reached its size limit first.
 
-## Camera track
+## 3D camera track
 
 1. Select the footage layer, or the clip in a Sequence layer, and apply **Effect ▸ Utility ▸
-   Camera track**.
+   3D camera track**.
 2. Press **Analyse**. The status row counts the frames as they go, and **Cancel** stops it.
 
 **Animation ▸ Track camera** applies the effect to the selected Footage and Precomp layers,
-and to Sequence layers whose clips all play the same footage, and presses **Analyse**. On a layer that already has a Camera track it presses that one's
+and to Sequence layers whose clips all play the same footage, and presses **Analyse**. On a layer that already has a 3D camera track it presses that one's
 **Analyse**. With several layers selected each gets the effect, and only the topmost starts
 analysing.
 
@@ -56,7 +56,7 @@ who have not got it.
 | **Frames** | Which frames are analysed: **All frames**, **Layer in to out**, or **Work area**. |
 | **Show points** | Draws the solved points over the picture. |
 
-<Shot file="tracking-camera-status.webp" caption="The Camera track card after a whole solve, with Create camera beside the status." eager/>
+<Shot file="tracking-camera-status.webp" caption="The 3D camera track card after a whole solve, with Create camera beside the status." eager/>
 
 ### A track that stops part-way
 
@@ -108,7 +108,7 @@ and the camera holds where it was.
 A linked camera's own transform and zoom rows still take edits, and what you type there is
 an **offset**.
 
-A camera that has been nudged wears a dot beside its badge, and so does the Camera track's
+A camera that has been nudged wears a dot beside its badge, and so does the 3D camera track's
 status. **Clear corrections** beside the badge takes the nudges back and keeps the link.
 
 **Convert to keyframes** bakes solve and correction together into one key per frame and 
@@ -117,22 +117,40 @@ ends the link.
 ### The point cloud
 
 With **Show points** on, the solved points draw over the picture on the tracked layer.
-Nearer points are drawn larger and brighter.
-Select some and three buttons appear over the picture: **Create null**, **Create solid** and
-**Create card**, each placed at the average position of what you picked and facing the camera.
-A card fills the solved camera's frame there and has the shot projected on it from that camera,
-making the camera if the comp has none. See [3D models](/use/importing/#3d-models).
+Nearer points are drawn larger and brighter, and points that fit the solve badly are orange.
 
-<Shot file="tracking-point-cloud.webp" caption="The solved points over the shot, some of them picked, with Create null, Create solid and Create card over the picture." />
+Hold the pointer over a point and a green disc lies on the surface there. Select some points
+and the disc lies on the plane through them, with a bar of buttons beside it:
+
+| Button | What it makes |
+| --- | --- |
+| **Null** | A Null layer. |
+| **Text** | A Text layer, open for typing. |
+| **Solid** | A Solid layer that covers the disc. |
+| **Shadow** | A Solid layer that shows only the shadows falling on it. It needs a light and a layer that casts shadows. |
+| **Delete** | Takes the points out and solves again. |
+
+Each layer is 3D, sits at the middle of the points and lies flat on their plane. If no camera
+follows the solve yet, one is added in the same step.
+
+<Shot file="tracking-point-cloud.webp" caption="Points picked on the floor, the disc lying on it, and the bar beside them." />
 
 The points take clicks while the tracked layer is selected.
 
 - **Click** a point to select it.
 - **Shift-click** adds a point, or takes a selected one out.
 - **Drag a box** round several. Points highlight as you drag. Press `Esc` to cancel.
-- **Right-click** a point, or anywhere with points selected, for the three buttons' rows,
-  **Select all** and **Clear selection**.
+- **Right-click** a point, or anywhere with points selected, for the same choices,
+  **Create card**, **Select all** and **Clear selection**.
+- `Delete` takes the selected points out and solves again.
 - `Esc` clears the selection.
+
+**Create card** makes a card that fills the solved camera's frame at the points and has the shot
+projected on it from that camera. See [3D models](/use/importing/#3d-models).
+
+Deleting keeps the rest of the analysis, so only the solve runs again and layers already placed
+stay where they are. A shot analysed in an older version is followed again the first time.
+The deleted points are saved in the project, and undo brings them and the earlier solve back.
 
 ## Planar track
 
@@ -146,7 +164,7 @@ The points take clicks while the tracked layer is selected.
 5. Set **Pin layer** to the layer you want moved, and press **Create corner pin** or
    **Create transform keys**.
 
-**Feature density**, **Use masks** and **Frames** work as they do on the Camera track.
+**Feature density**, **Use masks** and **Frames** work as they do on the 3D camera track.
 
 <Shot file="tracking-planar-track.webp" caption="The Planar track card after a whole track, beside the Viewer marking the four corners on the surface." />
 
@@ -179,7 +197,7 @@ Both buttons need a track and a layer in **Pin layer**.
 
 ### Reading the status
 
-The status counts the frames as the Camera track's does, then reads *Working out the
+The status counts the frames as the 3D camera track's does, then reads *Working out the
 movement*.
 
 *Tracked over 400 frames* is a whole track. *Tracked 180 of 400 frames* means what was
@@ -211,7 +229,7 @@ them are not followed.
 ## Related
 
 - [Cameras and 3D](/use/camera/)
-- [Camera track](/effects/utility/camera-track/) and [Planar
+- [3D camera track](/effects/utility/3d-camera-track/) and [Planar
   track](/effects/utility/planar-track/)
 - [Stabilising](/use/stabilising/)
 - [Putting a picture on a tracked surface](/tutorials/planar-track/)

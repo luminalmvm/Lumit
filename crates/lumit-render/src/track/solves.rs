@@ -41,6 +41,10 @@ pub(super) fn nearest(media: Uuid, frame: i64) -> Option<Arc<Solved>> {
     })
 }
 
+pub(super) fn all(media: Uuid) -> Vec<Arc<Solved>> {
+    read(media, |shots| Some(shots.to_vec())).unwrap_or_default()
+}
+
 pub(super) fn put(media: Uuid, solved: Solved) {
     if let Ok(mut held) = held().write() {
         place(media, solved, &mut held);

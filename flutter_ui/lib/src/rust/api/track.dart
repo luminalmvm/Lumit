@@ -108,25 +108,6 @@ void setCameraSolveLink({required LayerReference camera, UuidValue? tracked}) =>
     BridgeLib.instance.api
         .crateApiTrackSetCameraSolveLink(camera: camera, tracked: tracked);
 
-/// Put a Null (or a Solid) at the mean solved position of `tracks` — the
-/// Camera track's creation gesture, After Effects' own.
-///
-/// The layer is 3D and sits where the points are, **oriented to face the
-/// camera**: a layer carrying the camera's own rotation is parallel to its image
-/// plane, which is what facing it means. `frame` is the composition frame the
-/// selection was made on, which is the moment whose camera the layer is turned
-/// to.
-///
-/// Refused when none of the ids names a solved point — there is no position to
-/// put anything at, and a layer at the origin would be a silent lie.
-LayerReference addLayerAtPoints(
-        {required LayerReference tracked,
-        required List<int> tracks,
-        required int frame,
-        required bool solid}) =>
-    BridgeLib.instance.api.crateApiTrackAddLayerAtPoints(
-        tracked: tracked, tracks: tracks, frame: frame, solid: solid);
-
 /// How the Planar track instance `effect` on `layer` is getting on.
 ///
 /// Polled while it is moving and never otherwise, exactly as
@@ -289,7 +270,7 @@ enum BridgeTrackFailure {
 /// asked for, and how near the camera it was.
 class BridgeTrackPoint {
   /// The track this point came from — what a selection names, and what
-  /// [`add_layer_at_points`] takes back.
+  /// [`pick::add_item_at_points`] takes back.
   final int track;
 
   /// **Composition pixels**, origin top-left, the coordinates every other
@@ -301,16 +282,19 @@ class BridgeTrackPoint {
   /// already normalised, because a depth cue is arithmetic over the whole
   /// cloud and the interface draws what it is given.
   final double depth;
+  final bool poor;
 
   const BridgeTrackPoint({
     required this.track,
     required this.x,
     required this.y,
     required this.depth,
+    required this.poor,
   });
 
   @override
-  int get hashCode => track.hashCode ^ x.hashCode ^ y.hashCode ^ depth.hashCode;
+  int get hashCode =>
+      track.hashCode ^ x.hashCode ^ y.hashCode ^ depth.hashCode ^ poor.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -320,7 +304,8 @@ class BridgeTrackPoint {
           track == other.track &&
           x == other.x &&
           y == other.y &&
-          depth == other.depth;
+          depth == other.depth &&
+          poor == other.poor;
 }
 
 /// How far the analysis of a tracked layer has got — the bridge form of

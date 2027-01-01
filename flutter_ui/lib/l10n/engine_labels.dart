@@ -293,7 +293,7 @@ Map<String, String> get _built => {
       "Brush hardness": l10n.fxBrushHardness,
       "Brush size": l10n.fxBrushSize,
       "Camera": l10n.fxCamera,
-      "Camera track": l10n.fxCameraTrack,
+      "3D camera track": l10n.fxCameraTrack,
       "Cancel": l10n.fxCancel,
       "Card wipe": l10n.fxCardWipe,
       "Ceiling": l10n.fxCeiling,

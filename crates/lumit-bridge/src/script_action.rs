@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use lumit_core::fx::effects::camera_track;
 use lumit_render::{planes, roto, stabilise, track};
 use lumit_script::{Action, ScriptError};
 use uuid::Uuid;
@@ -67,8 +68,10 @@ pub(crate) fn press(project: Uuid, a: Action, stop: &AtomicBool) -> Result<(), S
         ));
     }
     let id = if name == lumit_core::track::CAMERA_TRACK {
-        lumit_core::track::tracked_source_id(&lumit_core::planes::sources::played(&item, a.effect))
-            .ok_or_else(|| ScriptError::BadArgs("The camera needs a source.".into()))?
+        let source = lumit_core::planes::sources::played(&item, a.effect);
+        let source = lumit_core::track::tracked_source_id(&source)
+            .ok_or_else(|| ScriptError::BadArgs("The camera needs a source.".into()))?;
+        camera_track::repaired(source, &camera_track::removed(fx))
     } else {
         a.effect
     };

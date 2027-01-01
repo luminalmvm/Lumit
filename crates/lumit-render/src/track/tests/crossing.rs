@@ -40,6 +40,7 @@ fn card_job(kind: JobKind, outlines: Vec<Vec<[f64; 2]>>, follow: u32) -> Job {
         open: Box::new(|| Some(Box::new(Card) as Box<dyn LumaFrames>)),
         analyse: true,
         range: None,
+        repair: None,
     }
 }
 

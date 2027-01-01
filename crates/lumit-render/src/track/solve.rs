@@ -25,14 +25,19 @@ pub(crate) fn run(job: Job, cancel: &AtomicBool) {
     let kind = job.kind;
     let dir = cache_dir();
 
-    if let Some((fps, clip_frames, answer)) = key
-        .zip(dir.as_deref())
-        .and_then(|(key, d)| read_sidecar(d, key))
+    if let Some(Found {
+        fps,
+        clip_frames,
+        answer,
+        misfits,
+    }) = dir.as_deref().and_then(|d| repair::filed(d, &job))
     {
         // A shape that was lost part way is looked for again when asked. A file
         // that held nothing readable is treated as no file.
         let lost = matches!(&answer, Answer::Planar(t) if t.frames.len() < clip_frames);
-        if !(lost && job.analyse) && file(media, kind, fps, clip_frames, answer, cancel) {
+        if !(lost && job.analyse)
+            && file_with(media, kind, fps, clip_frames, answer, misfits, cancel)
+        {
             finish(media, Some(Progress::Done));
             return;
         }
@@ -50,8 +55,17 @@ pub(crate) fn run(job: Job, cancel: &AtomicBool) {
         return;
     }
 
-    match analyse(job, cancel, &|step| report(media, step)) {
-        Ok((fps, clip_frames, answer)) => {
+    let found = match job.repair.clone() {
+        Some(asked) => repair::run(job, asked, cancel),
+        None => found(job, cancel, &|step| report(media, step)),
+    };
+    match found {
+        Ok(Found {
+            fps,
+            clip_frames,
+            answer,
+            misfits,
+        }) => {
             // Written before the store is filled, so a solve the interface can
             // see is a solve the next session will find (and never the other
             // way round). Cancellation writes nothing at all, which is what
@@ -61,9 +75,13 @@ pub(crate) fn run(job: Job, cancel: &AtomicBool) {
             // minutes to stop in the same place. A source with no key — a
             // nested comp — is filed nowhere and lives for the session.
             if let (Some(key), Some(dir)) = (key, dir.as_deref()) {
+                if !misfits.is_empty() {
+                    let list = Answer::Misfits(misfits.clone());
+                    write_sidecar(dir, key.misfits(), fps, clip_frames, &list);
+                }
                 write_sidecar(dir, key, fps, clip_frames, &answer);
             }
-            let done = file(media, kind, fps, clip_frames, answer, cancel);
+            let done = file_with(media, kind, fps, clip_frames, answer, misfits, cancel);
             finish(
                 media,
                 Some(if done {
@@ -89,6 +107,14 @@ pub(super) fn if_open(cancel: &AtomicBool, publish: impl FnOnce()) -> bool {
     true
 }
 
+pub(super) struct Found {
+    pub fps: f64,
+    pub clip_frames: usize,
+    pub answer: Answer,
+    pub misfits: Vec<(u32, f32)>,
+}
+
+#[cfg(test)]
 pub(super) fn file(
     id: Uuid,
     kind: JobKind,
@@ -97,9 +123,23 @@ pub(super) fn file(
     answer: Answer,
     cancel: &AtomicBool,
 ) -> bool {
+    file_with(id, kind, fps, clip_frames, answer, Vec::new(), cancel)
+}
+
+fn file_with(
+    id: Uuid,
+    kind: JobKind,
+    fps: f64,
+    clip_frames: usize,
+    answer: Answer,
+    misfits: Vec<(u32, f32)>,
+    cancel: &AtomicBool,
+) -> bool {
     match answer {
+        Answer::Tracks(_) | Answer::Misfits(_) => false,
         Answer::Camera(solve) => {
             let solved = Solved::new(fps, clip_frames, *solve);
+            let solved = solved.map(|s| s.with_misfits(misfits));
             if_open(cancel, || {
                 if let Some(solved) = solved {
                     solves::put(id, solved);
@@ -133,9 +173,15 @@ fn followed(kind: JobKind, fps: f64, clip_frames: usize, tracks: Vec<Followed>) 
 }
 
 pub(crate) fn read(job: &Job, into: &mut ExportAnalyses, points: &mut Points) -> Option<()> {
-    let (fps, clip_frames, answer) = read_sidecar(&cache_dir()?, job.key?)?;
+    let Found {
+        fps,
+        clip_frames,
+        answer,
+        ..
+    } = repair::filed(&cache_dir()?, job)?;
     let id = job.media;
     match answer {
+        Answer::Tracks(_) | Answer::Misfits(_) => return None,
         Answer::Camera(solve) => {
             let solved = Solved::new(fps, clip_frames, *solve)?;
             solves::place(id, solved, &mut into.cameras);
@@ -164,16 +210,28 @@ pub(crate) fn read(job: &Job, into: &mut ExportAnalyses, points: &mut Points) ->
 ///
 /// Separated from [`run`] so the engine tests can drive it directly with a
 /// deterministic progress log, rather than racing a thread to observe one.
+#[cfg(test)]
 pub(super) fn analyse(
     job: Job,
     cancel: &AtomicBool,
     report: &dyn Fn(Progress),
 ) -> Result<(f64, usize, Answer), AnalysisError> {
+    found(job, cancel, report).map(|f| (f.fps, f.clip_frames, f.answer))
+}
+
+fn found(job: Job, cancel: &AtomicBool, report: &dyn Fn(Progress)) -> Result<Found, AnalysisError> {
     let kind = job.kind;
     let focal = job.settings.focal();
+    let plain = |(fps, clip_frames, answer)| Found {
+        fps,
+        clip_frames,
+        answer,
+        misfits: Vec::new(),
+    };
     if let JobKind::TrackPoints(analysis) = kind {
-        return follow_points(job, analysis, cancel, report);
+        return follow_points(job, analysis, cancel, report).map(plain);
     }
+    let (media, key) = (job.media, job.key);
     let (fps, clip_frames, mut set, scale) = track_frames(job, cancel, report)?;
 
     report(Progress::Solving);
@@ -197,7 +255,7 @@ pub(super) fn analyse(
             other => AnalysisError::Planar(other),
         })?;
         rescale_planar(&mut track, scale);
-        return Ok((fps, clip_frames, Answer::Planar(Box::new(track))));
+        return Ok(plain((fps, clip_frames, Answer::Planar(Box::new(track)))));
     }
     if let JobKind::Planar { quad } = kind {
         let first = set.frame_range().map_or(0, |(f, _)| f);
@@ -214,12 +272,29 @@ pub(super) fn analyse(
             other => AnalysisError::Planar(other),
         })?;
         rescale_planar(&mut track, scale);
-        return Ok((fps, clip_frames, Answer::Planar(Box::new(track))));
+        return Ok(plain((fps, clip_frames, Answer::Planar(Box::new(track)))));
     }
 
-    let pairs = select_keyframes(&set, &GeometrySettings::default());
-    segment_dynamic_tracks(&mut set, &pairs, &SegmentSettings::default());
-    let zooms = detect_zoom(&set, &ZoomSettings::default());
+    repair::Kept::of(fps, clip_frames, scale, &set).keep(media, key);
+    let (solve, misfits) = solve_set(&mut set, focal, scale, cancel)?;
+    Ok(Found {
+        fps,
+        clip_frames,
+        answer: Answer::Camera(Box::new(solve)),
+        misfits,
+    })
+}
+
+pub(super) fn solve_set(
+    set: &mut lumit_track::TrackSet,
+    focal: Option<f64>,
+    scale: f64,
+    cancel: &AtomicBool,
+) -> Result<(CameraSolve, Vec<(u32, f32)>), AnalysisError> {
+    let stop = || cancel.load(Ordering::Relaxed);
+    let pairs = select_keyframes(set, &GeometrySettings::default());
+    segment_dynamic_tracks(set, &pairs, &SegmentSettings::default());
+    let zooms = detect_zoom(set, &ZoomSettings::default());
     let settings = SolveSettings {
         focal_px: focal.map(|mm| {
             let width = set.source_size().0 as f64;
@@ -228,12 +303,13 @@ pub(super) fn analyse(
         ..SolveSettings::default()
     };
     let mut solve =
-        solve_camera_cancellable(&set, &pairs, &zooms, &settings, &stop).map_err(|e| match e {
+        solve_camera_cancellable(set, &pairs, &zooms, &settings, &stop).map_err(|e| match e {
             SolveError::Cancelled => AnalysisError::Cancelled,
             other => AnalysisError::Solve(other),
         })?;
+    let misfits = lumit_track::kept::misfits(set, &solve);
     rescale(&mut solve, scale);
-    Ok((fps, clip_frames, Answer::Camera(Box::new(solve))))
+    Ok((solve, misfits))
 }
 
 /// The most a bake's file may say it unpacks to: twice what a bake is
