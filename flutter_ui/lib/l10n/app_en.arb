@@ -26034,7 +26034,7 @@
   "@reactionLevel": {
     "description": "The audio reaction window: the bar beside the spectrum that shows how loud the range is, read out by a screen reader."
   },
-  "reactionSilent": "No sound here to listen to.",
+  "reactionSilent": "No sound to listen to",
   "@reactionSilent": {
     "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a line under the spectrum when the chosen layer has no sound."
   },
