@@ -260,6 +260,7 @@ pub(super) fn render_comp_with_preview(
     }
     if let Some(transform) = &req.transform {
         transform.write_layer(&mut comp.layers[index])?;
+        crate::api::layer_solid::stage_own_colour(&mut document, &layer_ref, transform);
     }
 
     if let Some(preview) = isolated {

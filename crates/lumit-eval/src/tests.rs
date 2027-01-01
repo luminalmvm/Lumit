@@ -927,7 +927,58 @@ fn a_retimed_precomps_key_follows_its_map() {
 }
 
 mod kept_lists;
+mod nested_comps;
 mod paint_keys;
 mod past_views;
 mod picture_free_edits;
 mod seed_keys;
+
+#[test]
+fn a_layer_keys_by_the_shade_on_its_own_colour() {
+    use lumit_core::anim::lanes::{Blend, Lane, Stack};
+    use lumit_core::anim::{Animation, Property};
+
+    let solid = lumit_core::model::SolidDef {
+        id: Uuid::from_u128(3),
+        name: "Card".into(),
+        colour: lumit_core::model::LinearColour([0.5; 4]),
+        width: 8,
+        height: 8,
+        extra: serde_json::Map::new(),
+    };
+    let mut doc = Document::new();
+    let def = solid.id;
+    doc.items.push(lumit_core::model::ProjectItem::Solid(solid));
+    let shaded = |kind: usize, weight: Option<f64>| {
+        let mut l = text_layer("Lumit", 0.0, 10.0, 0.0);
+        if kind > 0 {
+            l.kind = LayerKind::Solid { def };
+        }
+        if kind > 1 {
+            l = lumit_core::sequence::placement::as_sequence(&l)
+                .unwrap()
+                .unwrap();
+        }
+        if let Some(weight) = weight {
+            for p in l.transform.own_colour.iter_mut() {
+                p.animation = Animation::Layered(Box::new(Stack {
+                    base: Animation::Static(0.0),
+                    lanes: vec![Lane {
+                        id: def,
+                        name: String::new(),
+                        enabled: true,
+                        linked: false,
+                        blend: Blend::Multiply,
+                        value: Property::fixed(0.0),
+                        weight: Property::fixed(weight),
+                    }],
+                }));
+            }
+        }
+        key(&doc, &comp_with(vec![l]), 1.0)
+    };
+    for kind in 0..3 {
+        assert_ne!(shaded(kind, None), shaded(kind, Some(50.0)));
+        assert_ne!(shaded(kind, Some(50.0)), shaded(kind, Some(60.0)));
+    }
+}

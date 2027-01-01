@@ -26,6 +26,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/assets.dart' show BridgeColourRgba;
 import 'package:lumit_flutter/src/rust/api/colour.dart'
     show BridgeColourItem, BridgeColourSummary;
@@ -68,6 +69,7 @@ import '../widgets/layer_picker.dart';
 import '../state/template_controls.dart' show ControlRow;
 import 'control_rows.dart' show ControlMark;
 import 'expression_editor.dart';
+import 'film_path_menu.dart';
 import 'fx_key_strip.dart';
 import 'gradient_ramp.dart';
 import 'gradient_stops_popover.dart';
@@ -82,6 +84,7 @@ import 'timeline_extras_frb.dart' show showMenuAt;
 import 'property_link.dart';
 import 'package:syntax_highlight/syntax_highlight.dart';
 import 'package:lumit_flutter/state/group_clock.dart';
+import '../state/colour_links.dart';
 
 /// Where a **logarithmic** slider's thumb sits, and what it is worth there.
 ///
@@ -262,6 +265,7 @@ class EffectParamRowFrb extends StatelessWidget {
   /// What the reset arrow does in place of writing the declared default: a
   /// 3D model's material row goes back to its file's value.
   final VoidCallback? onReset;
+  final VoidCallback? onEditTexture;
 
   /// The group this row came out of, drawn before its name on a **flat
   /// sheet**: the dope sheet lists `Glow · Intensity`, where the
@@ -357,6 +361,7 @@ class EffectParamRowFrb extends StatelessWidget {
     this.onLabelTap,
     this.graphColour,
     this.onReset,
+    this.onEditTexture,
     this.asTick = false,
     this.twoColumn = false,
     this.siblings = const {},
@@ -391,7 +396,8 @@ class EffectParamRowFrb extends StatelessWidget {
     if(axes==null || axes.isEmpty)return child;
     final path=rowPath ?? ParamRowPath.of(context) ?? '${effectPath('$ownerLayerId','$effectId')}/${param.id}';
     return effectAnimationRows(context,child,path,comp,axes,onSeek,
-      ()=>context.read<LumitUiState>().model.refreshIfMoved());
+      ()=>context.read<LumitUiState>().model.refreshIfMoved(),
+      colour:value is BridgeEffectValue_Colour);
   }
 
   bool get _still {
@@ -515,7 +521,8 @@ class EffectParamRowFrb extends StatelessWidget {
     // in the value column with the name column left empty, rather than as a
     // label beside a button repeating it: the row is one statement, and the
     // house style is that a control carrying words does not need them twice.
-    final action = param.kind is BridgeParamKind_Action;
+    final action =
+        param.kind is BridgeParamKind_Action && param.id != newPathParam;
     if (action && twoColumn && valueColumn == null) {
       return fxTwoColumnRow(
         context: context,
@@ -598,19 +605,19 @@ class EffectParamRowFrb extends StatelessWidget {
   /// room to key.
   /// Draw `child` as a quiet row when another parameter has taken it over.
   ///
-  /// Deaf but **not** faded (docs/15 §5): [IgnorePointer] is what makes it
-  /// honest, since a control that still answers a drag while looking disabled
-  /// is worse than one that never changed. The dimming is gone — the label
-  /// already carries `text_disabled`, and the value stays fully legible, so you
-  /// can read what Focus distance *would* be. Being off is not being gone.
+  /// Deaf and [Dimmed]: a control that still answers a drag while looking
+  /// disabled is worse than one that never changed. The value stays legible,
+  /// so you can read what Focus distance *would* be.
   /// **A driven row is off for the same reason**: the wire decides the
   /// value, so the field draws what the row holds and answers nothing.
   bool get _off => !enabled || driven != null;
 
   Widget _greyed(Widget child) {
     if (!_off) return child;
-    final why = enabled ? null : offBecause;
-    final deaf = IgnorePointer(child: child);
+    final why = enabled ? null : offBecause ?? disabledReason;
+    final deaf = Inert(
+        inert: true,
+        child: enabled || driven != null ? child : Dimmed(child: child));
     return why == null ? deaf : LumitTooltip(message: why, child: deaf);
   }
 
@@ -1060,7 +1067,8 @@ class EffectParamRowFrb extends StatelessWidget {
         scalars.any((s) => s is BridgeScalar_Expression)) {
       return null;
     }
-    return (time) => sampledColour(_colourFrom(scalars), time, owner);
+    return (time) => sampledColour(
+        _colourFrom([for (final s in scalars) s.baseCurve]), time, owner);
   }
 
   BridgeEffectValue _valueOfScalars(List<BridgeScalar> next) => next.length == 4
@@ -1107,6 +1115,13 @@ class EffectParamRowFrb extends StatelessWidget {
   BridgeEffectValue? get _baseValue => switch (value) {
     BridgeEffectValue_Float(field0: final BridgeScalar_Layered s) =>
         BridgeEffectValue.float(s.baseCurve),
+    BridgeEffectValue_Colour(field0: final c)
+        when [c.r, c.g, c.b, c.a].any((s) => s.lanes.isNotEmpty) =>
+      BridgeEffectValue.colour(BridgeColour(
+          r: c.r.baseCurve,
+          g: c.g.baseCurve,
+          b: c.b.baseCurve,
+          a: c.a.baseCurve)),
     _ => value,
   };
 
@@ -1300,6 +1315,17 @@ class EffectParamRowFrb extends StatelessWidget {
         valueListenable: actionsResting,
         builder: (context, resting, _) {
           final rests = resting[id]?.contains(param.id) ?? false;
+          if (param.id == newPathParam) {
+            return SizedBox(
+              width: choiceCellWidth,
+              child: NewPathDropdown(
+                key: ValueKey<String>('fx-action-$id-${param.id}'),
+                onPressed: onAction == null || !enabled
+                    ? null
+                    : (chosen) => onAction!(id, chosen),
+              ),
+            );
+          }
           return HouseButton(
             key: ValueKey<String>('fx-action-$id-${param.id}'),
             small: true,
@@ -1745,7 +1771,24 @@ class EffectParamRowFrb extends StatelessWidget {
       case BridgeParamKind_Layer():
         if (value case BridgeEffectValue_Layer(:final field0)
             when ownerLayers.isNotEmpty) {
-          return _layerPicker(context, id, field0);
+          final picker = _layerPicker(context, id, field0);
+          if (onEditTexture == null) return picker;
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(child: picker),
+              const SizedBox(width: 6),
+              LumitTooltip(
+                message: l10n.editTexture,
+                child: HouseButton(
+                  key: ValueKey<String>('fx-edit-texture-$id'),
+                  small: true,
+                  onPressed: onEditTexture,
+                  child: Text(l10n.editTextureShort, softWrap: false),
+                ),
+              ),
+            ],
+          );
         }
         return Text('—', style: t.small);
 
@@ -2339,6 +2382,8 @@ class EffectParamRowFrb extends StatelessWidget {
     final held = [colour.r, colour.g, colour.b, colour.a].any(_bareExpression);
 
     final shown = now.onScreen.clipped;
+    final linked =
+        owner != null && colourLinked(context, owner, id, param.id);
 
     // The value written for a picked colour: the three channels clamped to the
     // parameter's declared range, with alpha left alone.
@@ -2378,16 +2423,17 @@ class EffectParamRowFrb extends StatelessWidget {
               onPicked: (picked) => _set(valueOf(picked)),
               child: HoverMark(
                 swells: true,
-                builder: (_, lit) => Container(
+                builder: (context, lit) => Container(
                   width: colourSwatchWidth,
                   height: 18,
                   decoration: BoxDecoration(
                     color: shown,
                     borderRadius: BorderRadius.circular(t.tokens.rSm),
                     border: Border.all(
-                        color: Color.lerp(
-                            t.hairlineStrong, t.textPrimary, 0.7 * lit)!),
+                        color: swatchEdge(
+                            ThemeScope.of(context).theme, 0.7 * lit)),
                   ),
+                  child: linked ? PaletteMark(on: shown, theme: t) : null,
                 ),
               ),
             ),
@@ -3060,11 +3106,8 @@ class EffectPointRowFrb extends StatelessWidget {
         ? words
         : Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: words), ControlMark(controlRow)]);
 
-    // Deaf, not faded (docs/15 §5): a control that still answers a drag while
-    // looking disabled is worse than one that never changed, and the label's
-    // `text_disabled` says which it is without hiding the number.
     Widget greyed(Widget child) =>
-        enabled ? child : IgnorePointer(child: child);
+        enabled ? child : Inert(inert: true, child: Dimmed(child: child));
 
     // **The chain, while it is on.** Scaling the sibling is UI-time
     // arithmetic for the life of the gesture — the document's business is only
@@ -3560,6 +3603,7 @@ Map<String, BridgeEffectValue> restingMesh(BridgeEffectInstanceInfo warp) => {
 
 void pressEffectAction(BuildContext context, LayerReference layer,
     UuidValue effect, String param, int frame) {
+  if (pressNewPath(context, layer, effect, param)) return;
   try {
     fireEffectAction(
         layer: layer, effect: effect, param: param, frame: frame);
@@ -3625,7 +3669,15 @@ List<BridgeParamInfo> cachedListParameters(String effect) =>
 /// An extension's compositing rows come after its own rows: it declares them
 /// before the rows its shader derives.
 List<BridgeParamInfo> instanceParameters(BridgeEffectInstanceInfo info) {
-  var rows = [...cachedListParameters(info.name), ...info.derivedParams];
+  var rows = [...cachedListParameters(info.name)];
+  for (final row in info.derivedParams) {
+    final index = row.derived ? -1 : rows.indexWhere((p) => p.id == row.id);
+    if (index < 0) {
+      rows.add(row);
+    } else {
+      rows[index] = row;
+    }
+  }
   if (info.name.startsWith('lfx:')) rows = blendAfterOwnRows(rows);
   if (info.rowLabels.isEmpty) return rows;
   final names = {for (final l in info.rowLabels) l.id: l.label};
@@ -4967,9 +5019,12 @@ class ExpressionTextEditingController extends TextEditingController {
 
   static TextSpan spanOf(BuildContext context, String text, String language,
       {TextStyle? style}) {
-    final theme = ThemeScope.of(context).theme.mode == ThemeMode2.dark
-        ? darkTheme
-        : lightTheme;
+    final scope = ThemeScope.of(context);
+    final theme = scope.dimmed
+        ? null
+        : scope.theme.mode == ThemeMode2.dark
+            ? darkTheme
+            : lightTheme;
 
     // Highlighting is loaded asynchronously at startup by
     // `initSyntaxHighlighting`, so there is a window in which it is not there
@@ -5053,7 +5108,15 @@ class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
     super.dispose();
   }
 
-  void _redraw() => setState(() => _fault = _faultNow());
+  void _redraw() {
+    final String? fault;
+    try {
+      fault = _faultNow();
+    } on BridgeError {
+      return;
+    }
+    setState(() => _fault = fault);
+  }
 
   // Held per time and document, so a rebuild at the same frame asks nothing.
   double get _value => sampledExpression(

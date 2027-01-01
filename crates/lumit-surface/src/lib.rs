@@ -25,6 +25,7 @@ pub mod midi;
 #[cfg(not(target_arch = "wasm32"))]
 mod ports;
 pub mod table;
+#[allow(clippy::disallowed_methods)]
 mod tangent;
 mod tipc;
 mod xml;

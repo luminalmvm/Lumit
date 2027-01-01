@@ -69,17 +69,10 @@ impl<'a> Stamper<'a> {
 }
 
 impl Stamper<'_> {
-    /// The file's stamp when it has been saved over since it was brought in,
-    /// so the frames made from the old one, on disk too, are never shown for
-    /// it. Nothing for a file still as it was, so every name from before this
-    /// still stands. In a run of stills it is the frame's own file, and only a
-    /// file written after the run was brought in counts.
-    fn saved_over(&self, item: Uuid, media: &lumit_core::model::MediaRef, frame: usize) -> String {
-        let secs = |t: std::time::SystemTime| {
-            t.duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
-        };
-        let fingerprint = media.fingerprint.as_ref();
+    /// The file as it was brought in and as it is now, so the frames made
+    /// from an old one, on disk too, are never shown for another at the same
+    /// path. In a run of stills it is the frame's own file.
+    fn version(&self, item: Uuid, media: &lumit_core::model::MediaRef, frame: usize) -> String {
         let run = match self.doc.item(item) {
             Some(lumit_core::model::ProjectItem::Footage(f)) if std::ptr::eq(&f.media, media) => {
                 f.sequence_fps()
@@ -92,16 +85,11 @@ impl Stamper<'_> {
                 sequence_fps: Some(fps),
                 ..Default::default()
             }
-            .frame_stamp(frame)
-            .filter(|(_, at)| fingerprint.is_none_or(|fp| secs(*at) > fp.mtime_secs)),
-            None => lumit_media::sequence::MediaSource::file(&media.absolute_path)
-                .stamped()
-                .stamp
-                .filter(|(size, at)| {
-                    fingerprint.is_none_or(|fp| *size != fp.size || secs(*at) != fp.mtime_secs)
-                }),
+            .frame_stamp(frame),
+            None => lumit_media::sequence::MediaSource::file(&media.absolute_path).stamp_now(),
         };
-        stamp.map(|s| format!("#s{s:?}")).unwrap_or_default()
+        let digest = media.fingerprint.as_ref().map(|f| &f.head_tail_hash);
+        format!("#s{digest:?}{stamp:?}")
     }
 }
 
@@ -278,8 +266,7 @@ impl Stamper<'_> {
                 f.colour_space.as_deref().unwrap_or(""),
                 f.source_layer.filter(|_| std::ptr::eq(&f.media, media)),
                 // How the file is read changes its frames and its pixels, so
-                // it names them too. Nothing is added while the file is read
-                // as it is, and every name from before this existed stands.
+                // it names them too.
                 if f.interpretation.is_default() {
                     String::new()
                 } else {
@@ -295,7 +282,11 @@ impl Stamper<'_> {
         // here would instead make every frame of the comp unkeyable, so a
         // project with one lost file would cache nothing at all.
         if probe.slates() {
-            return Some((format!("missing#{}", media.relative_path), 0));
+            let state = match probe {
+                SourceProbe::Damaged { width, height } => format!("damaged{width}x{height}"),
+                _ => "missing".into(),
+            };
+            return Some((format!("{state}#{}", media.relative_path), 0));
         }
         // Audio-only contributes no picture but is fully known, so it is a
         // stable stamp rather than an unkeyable unknown.
@@ -319,10 +310,10 @@ impl Stamper<'_> {
         } else {
             settled.target_width_shown(width, shown)
         };
-        let on_disk = self.saved_over(item, media, source_frame);
+        let version = self.version(item, media, source_frame);
         Some((
             format!(
-                "{}#w{}#c{space}{source_layer}{read_as}{on_disk}",
+                "{}#w{}#c{space}{source_layer}{read_as}{version}",
                 media.absolute_path,
                 target.unwrap_or(0)
             ),
@@ -370,6 +361,10 @@ pub fn frame_key_at(
     .map(|k| match doc.colour_depth {
         lumit_core::model::ColourDepth::Sixteen => k.0,
         depth => folded(b"depth/", k.0, &depth.bits().to_le_bytes()),
+    })
+    .map(|key| match crate::same_read::known(doc) {
+        Some(known) => known.name(doc, comp, key),
+        None => key,
     })
 }
 

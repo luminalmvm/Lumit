@@ -33,48 +33,46 @@ pub(super) struct GraphicsAhead {
 impl GraphicsAhead {
     pub(super) fn start() -> Option<Self> {
         let (jobs, queue) = mpsc::sync_channel::<Job>(1);
-        std::thread::Builder::new()
-            .name("lumit-graphics-ahead".into())
-            .spawn(move || {
-                while let Ok(job) = queue.recv() {
-                    if job.epoch.cancelled() {
-                        continue;
-                    }
-                    let Some(comp) = job.document.comp(job.comp) else {
-                        continue;
-                    };
-                    let _stop = crate::cancel::Scope::new(job.epoch);
-                    let time = job.time.0.to_f64();
-                    let draws = crate::build::build_comp_draws_at(
-                        &job.document,
-                        comp,
-                        time,
-                        time,
-                        &HashMap::new(),
-                        &mut vec![job.comp],
-                        None,
-                        false,
-                    );
-                    if let Some(models) = &job.models {
-                        prepare_models(&draws, &models.gpu, &models.preparation);
-                        if !crate::cancel::requested()
-                            && draws
-                                .iter()
-                                .any(|draw| matches!(draw.source, DrawSource::Model(_)))
-                        {
-                            let size = lumit_gpu::composite::scaled_size(
-                                comp.width,
-                                comp.height,
-                                models.scale,
-                            );
-                            models
-                                .preparation
-                                .warm_targets(&models.gpu, size, models.samples);
-                        }
+        crate::drawing_thread::start("lumit-graphics-ahead", move || {
+            while let Ok(job) = queue.recv() {
+                if job.epoch.cancelled() {
+                    continue;
+                }
+                let Some(comp) = job.document.comp(job.comp) else {
+                    continue;
+                };
+                let _stop = crate::cancel::Scope::new(job.epoch);
+                let time = job.time.0.to_f64();
+                let draws = crate::build::build_comp_draws_at(
+                    &job.document,
+                    comp,
+                    time,
+                    time,
+                    &HashMap::new(),
+                    &mut vec![job.comp],
+                    None,
+                    false,
+                );
+                if let Some(models) = &job.models {
+                    prepare_models(&draws, &models.gpu, &models.preparation);
+                    if !crate::cancel::requested()
+                        && draws
+                            .iter()
+                            .any(|draw| matches!(draw.source, DrawSource::Model(_)))
+                    {
+                        let size = lumit_gpu::composite::scaled_size(
+                            comp.width,
+                            comp.height,
+                            models.scale,
+                        );
+                        models
+                            .preparation
+                            .warm_targets(&models.gpu, size, models.samples);
                     }
                 }
-            })
-            .ok()?;
+            }
+        })
+        .ok()?;
         Some(Self {
             jobs,
             document: Weak::new(),

@@ -2330,12 +2330,9 @@ class _ShareDialogState extends State<_ShareDialog> {
             when !share.writable &&
                 hosting &&
                 !(share.online?.tooLarge ?? false) =>
-          HouseButton(
-            key: const ValueKey('share-online-pro'),
-            small: true,
-            onPressed: () => unawaited(
-                showProWindow(context, focus: ProFeature.online)),
-            child: Text(l10n.shareCloudSee, style: t.small),
+          const ProSee(
+            key: ValueKey('share-online-pro'),
+            focus: ProFeature.online,
           ),
         // Only the host makes a new invite, so only the others can need one,
         // and seldom: nothing is wrong with an invite because a line is down.
@@ -2937,7 +2934,7 @@ class _ShareDialogState extends State<_ShareDialog> {
               height: 2,
               child: moving
                   ? HouseProgressBar(
-                      fraction: move.done / move.total, height: 2, fill: proSweep)
+                      fraction: move.done / move.total, height: 2, pro: true)
                   : null,
             ),
           ],

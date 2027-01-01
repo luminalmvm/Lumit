@@ -151,7 +151,7 @@ fn a_warp_speed_that_starts_at_zero_still_travels() {
             _ => {}
         }
     }
-    assert!(moves_with_time(&e));
+    assert!(TvSignalDef.moves_with_time(&e));
 }
 
 #[test]

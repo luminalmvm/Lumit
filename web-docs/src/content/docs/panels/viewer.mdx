@@ -12,7 +12,7 @@ strip below it. **Composition background…** and **Composition settings…** in
 edit the composition, **Project settings…** edits the project, and nothing else on either
 strip changes what an export writes.
 
-<Shot file="viewer.png" caption="The Viewer, with a text layer selected and its transform gizmo showing." eager/>
+<Shot file="viewer.png" caption="The Viewer, with a text layer's Position selected and its transform gizmo showing." eager/>
 
 ## The strip above
 
@@ -21,10 +21,10 @@ The panel's name and the composition's sit at the left. Four pickers sit at the 
 | Picker | Sets |
 | --- | --- |
 | **Magnification** | How big the picture is drawn: a [box with a list](/panels/effect-controls/#a-box-with-a-list), from 2% to 3200%. The wheel zooms too, anchored on the pointer. |
-| **Preview quality** | The **preview resolution**, full, half, third, quarter or auto, and the **playback** behaviour, every frame or adaptive. |
+| **Preview quality** | The **preview resolution**, full, half, third, quarter or auto, **Full when paused**, and the **playback** behaviour, every frame or adaptive. |
 | **Playback speed** | How fast playback runs: **1×**, **0.5×** or **0.25×**. See [Preview and playback](/use/preview/#playback-speed). |
 | **Playback FPS** | The upper-right badge shows the rate at which the Viewer draws new frames during desktop composition playback. On Windows and Linux this follows the latest frame interval and shows the recent peak gap. |
-| **Colour pipeline** | The display transform the picture is shown through. Where the project loads a colour configuration it grows a section per display, each of its views a row. **Tone mapping** sits under them while **Edit ▸ Settings ▸ Viewer ▸ Show the tone map button** is on, and **Project settings…** at the foot. |
+| **Colour pipeline** | The display transform the picture is shown through. Where the project loads a colour configuration it grows a section per display, each of its views a row. **Tone mapping** sits under them while **Edit ▸ Settings ▸ Viewer ▸ Show Tone mapping** is on, and **Project settings…** at the foot. |
 
 The magnification's list holds **Fit**, 25%, 50%, 100%, 200% and 400%. Fit follows the panel
 as it is resized, with its percentage beside it.
@@ -113,7 +113,7 @@ bottom strip to arrange the strips.
 | The 3D view | The rows its click opens. |
 | The snapshot marks | **Take snapshot**, **Show snapshot**, **Clear snapshot**. |
 | The exposure mark | **Reset exposure**. |
-| The transport | **Play** or **Pause**, **To start**, **To work area start**, **Previous frame**, **Next frame**, **To work area end**, **To end**, **Loop ▸**, **Playback speed ▸**, **Mute**. |
+| The transport | **Play** or **Pause**, **To start**, **To work area start**, **Previous frame**, **Next frame**, **To work area end**, **To end**, **Loop ▸**, **Playback speed ▸**, **Mute**. With a time selection the two work area rows read **To time selection start** and **To time selection end**. In NLE and Audio they are absent without one. |
 | The clock | **Copy time**, **Copy frame number**, then the transport's rows. |
 | The loop mark | **Loop**, **Play once**, **Ping-pong**. |
 | The reading | **Composition background…**, **Composition settings…**. |
@@ -152,7 +152,7 @@ about playing sits in a strip under it:
 | **Transport** and **Clock** | As on the bar. |
 | **Frame count** | The playhead's frame out of the composition's length, as `F12/300`. |
 | **Playback** | Every frame, or adaptive resolution. |
-| **Preview resolution** | Auto, full, half, third or quarter. |
+| **Preview resolution** | Auto, full, half, third or quarter, with **Full when paused** under them. |
 | **Playback speed** | 1×, 0.5× or 0.25×. |
 | **Loop** | As on the bar. |
 | **Shown size** | Switches **Decode footage at shown size**. Lit while it is on. See [Preview and playback](/use/preview/#footage-at-shown-size). |
@@ -160,7 +160,7 @@ about playing sits in a strip under it:
 | **Adaptive resolution limit** | Choose **Disable** to keep the selected resolution during scrubbing, edits and adaptive playback. **Auto** and the fractions allow smaller previews. |
 | **Suspend updates** | An eye. A press keeps the Viewer on the picture it has, and the eye turns red and shut. Another press, **Resume updates**, draws the frame. See [Preview and playback](/use/preview/#suspend-updates). |
 | **Mute** | Silences the sound output. It is not remembered between launches. |
-| **Cache ready** | How much of the work area is cached at the size the Viewer shows, as a meter and a percentage. The percentage updates as frames are cached. |
+| **Cache ready** | How much of the work area is cached at the chosen preview resolution, as a meter and a percentage. The percentage updates as frames are cached. |
 
 <Shot file="viewer-deck.webp" caption="The Viewer with its bars set to Deck." />
 
@@ -250,11 +250,16 @@ the words. Its two flags are **Range start** and **Range end**, and the diamond 
 them is **Range offset**. They drag. See [Text](/use/text/#animators).
 
 Footage, a composition or a solid dragged from the Project panel onto the picture lands on
-top of the stack, starts at the playhead and is centred where it is dropped. Several items
-all start together. An effect or a saved preset dragged from
-[Effects & presets](/panels/effects-presets/) lands on the layer under the pointer, which is
-outlined during the drag and selected after it. A locked or hidden layer is passed over. In
-the **NLE** workspace the Viewer takes no drop.
+top of the stack, starts at the playhead and is centred where it is dropped. Files dragged
+from the Library or from the desktop do the same, and are imported as they land. During the
+drag an outline shows the size and place each one will have. A 3D model has one too, unless
+the composition has a camera, the file is very large or it only opens through Blender. A 3D
+viewport shows no outline, and what is dropped lands in the centre. Several items all start
+together. An effect or a saved preset dragged from [Effects &
+presets](/panels/effects-presets/) lands on the layer under the pointer, which is outlined
+during the drag and selected after it. A locked or hidden layer is passed over. In the
+**NLE** workspace the Viewer takes only footage, compositions and solids from the Project
+panel, with no outline.
 
 ### Moving a layer
 
@@ -303,8 +308,9 @@ speed, gets none. **Guides ▸ Layer controls** hides the marks.
 - A keyed half takes a key at the playhead.
 - The drag is one undo step.
 - The [Gradient](/effects/generate/gradient/) effect's Start and End are joined by a line.
-  So are the two points of a shape's gradient, while one of its rows is selected. Both snap
-  as a path's points do. See [Gradient fills](/use/shapes/#gradient-fills).
+  So are the two points of a shape's gradient, while one of its rows is selected. On a
+  Linear or Radial gradient that line carries its colours as rings. Both snap as a path's
+  points do. See [Gradient fills](/use/shapes/#gradient-fills).
 
 A selected [Mesh warp](/effects/distortion/mesh-warp/#in-the-viewer) draws its grid over
 the layer the same way, and its points and handles drag.
@@ -392,7 +398,7 @@ Other things on the picture have their own menus:
 | A path point | **Delete point**, **Corner point**, **Smooth point**, **Set as first point**, then the path's rows. A row acts on all the selected points. |
 | A path's line | **Add point here**, **Select all points**, **Close path**, **Reverse path**, **Rename…**, **Delete mask** or **Delete shape**. |
 | The Pen's path in progress | **Close path**, **Finish path**, **Remove last point**, **Discard path**. |
-| A key on a motion path | **Go to keyframe**, **Delete keyframe**. |
+| A key on a motion path | **Go to keyframe**, **Reset rotation**, **Curved motion path**, **Join the ends**, **Delete keyframe**. |
 | A 3D handle | **Local axes**, **World axes**, **View axes**, **Transform**. |
 | A puppet pin | **Rename…**, **Delete all pins**, **Delete pin**. |
 | An effect's point | **Move to centre**, **Reset point**, **Reveal in Effect controls**. |

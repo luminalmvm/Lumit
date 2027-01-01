@@ -1,3 +1,4 @@
+use lumit_core::model::Composition;
 use lumit_render::export::ExportSpec;
 use lumit_render::export_presets::PresetLibrary;
 use lumit_script::{ExportOptions, ScriptError};
@@ -38,16 +39,22 @@ pub(crate) fn read(path: &std::path::Path) -> Result<BridgeExportSpec, String> {
         .ok_or_else(|| "This build of Lumit cannot export.".into())
 }
 
-pub(crate) fn settings(options: ExportOptions) -> Result<ExportSpec, ScriptError> {
+pub(crate) fn settings(
+    options: ExportOptions,
+    comp: Option<&Composition>,
+    out: Option<&std::path::Path>,
+) -> Result<ExportSpec, ScriptError> {
     let mut spec = match (options.preset, options.spec) {
         (Some(_), Some(_)) => {
             return Err(ScriptError::BadArgs(
                 "Give a preset or export settings, one at a time.".into(),
             ))
         }
-        (Some(name), None) => PresetLibrary::load_default().get(&name).ok_or_else(|| {
-            ScriptError::NotFound(format!("There is no export preset called {name}."))
-        })?,
+        (Some(name), None) => PresetLibrary::load_default()
+            .get(&name, comp)
+            .ok_or_else(|| {
+                ScriptError::NotFound(format!("There is no export preset called {name}."))
+            })?,
         (None, Some(value)) => decode(value).map_err(ScriptError::BadArgs)?,
         (None, None) => ExportSpec::default(),
     };
@@ -58,6 +65,10 @@ pub(crate) fn settings(options: ExportOptions) -> Result<ExportSpec, ScriptError
             ));
         }
         spec.range = Some((first, last + 1));
+    }
+    if let Some(out) = out {
+        spec.format = spec.format.in_file(out);
+        spec.audio_depth = spec.format.sound_depth(spec.audio_depth);
     }
     Ok(spec)
 }
@@ -151,16 +162,21 @@ pub(crate) fn frame(
 }
 
 pub(crate) fn save(name: &str, value: Value) -> Result<(), ScriptError> {
-    let mut library = PresetLibrary::load_default();
-    if library.get(name.trim()).is_some() {
-        return Err(ScriptError::BadArgs(
-            "That preset name is already taken.".into(),
-        ));
-    }
     let spec = decode(value).map_err(ScriptError::BadArgs)?;
     spec.check().map_err(ScriptError::BadArgs)?;
-    library.put(name, spec).map_err(ScriptError::BadArgs)?;
-    library.save_default().map_err(ScriptError::Failed)
+    let mut added = false;
+    let saved = PresetLibrary::change_default(|library| {
+        if library.get(name.trim(), None).is_some() {
+            return Err("That preset name is already taken.".into());
+        }
+        library.put(name, spec)?;
+        added = true;
+        Ok(())
+    });
+    saved.map_err(match added {
+        true => ScriptError::Failed,
+        false => ScriptError::BadArgs,
+    })
 }
 
 #[cfg(test)]

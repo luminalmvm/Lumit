@@ -11,6 +11,7 @@ use std::f64::consts::{FRAC_PI_4, PI, TAU};
 use super::MeshShape;
 use crate::anim::Property;
 use crate::extrude::mesh::Face;
+use crate::fx::phys::arcs::mix::{cross as cross3, sub as sub3};
 use crate::model::{EffectInstance, EffectValue};
 
 /// Where neighbouring steps turn by more than this (30 degrees) the surface
@@ -502,10 +503,6 @@ fn unit(a: [f64; 2]) -> [f64; 2] {
     }
 }
 
-fn sub3(a: V3, b: V3) -> V3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
 fn dot3(a: V3, b: V3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
@@ -517,14 +514,6 @@ fn len3(a: V3) -> f64 {
 fn norm3(a: V3) -> Option<V3> {
     let l = len3(a);
     (l > TINY).then(|| a.map(|c| c / l))
-}
-
-fn cross3(a: V3, b: V3) -> V3 {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
 }
 
 #[cfg(test)]

@@ -357,9 +357,11 @@ impl LayerReference {
         let layer = self.item()?;
 
         let mut ops = Vec::with_capacity(props.len());
-        for (prop, value) in props.into_iter().zip(values) {
-            ops.extend(self.transform_ops(&layer, prop, &value)?);
+        let written: Vec<_> = props.into_iter().zip(values).collect();
+        for (prop, value) in &written {
+            ops.extend(self.transform_ops(&layer, *prop, value)?);
         }
+        ops.extend(self.own_colour_ops(&layer, &written)?);
 
         let op = if ops.len() == 1 {
             ops.into_iter().next().ok_or(BridgeError::InvalidLayer)?

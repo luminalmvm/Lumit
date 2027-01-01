@@ -1,3 +1,4 @@
+use crate::fx::effects::when as one;
 use crate::fx::schema::{EnabledCond, EnabledWhen};
 
 const NOT_NONE: EnabledCond = EnabledCond::ChoiceIsNot(0);
@@ -20,10 +21,6 @@ const fn each<const N: usize>(
         i += 1;
     }
     out
-}
-
-const fn one(param: &'static str, on: &'static str, cond: EnabledCond) -> EnabledWhen {
-    EnabledWhen { param, on, cond }
 }
 
 const FORCE: [EnabledWhen; 11] = each(

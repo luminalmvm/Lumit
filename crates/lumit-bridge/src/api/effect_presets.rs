@@ -224,7 +224,9 @@ impl LayerReference {
                 _ => None,
             }
         };
-        Ok((seeded.params.iter())
+        let mut defaults: Vec<_> = seeded
+            .params
+            .iter()
             .filter_map(|p| {
                 let v =
                     fixed(&seeded, &p.id).filter(|v| fixed(&plain, &p.id).as_ref() != Some(v))?;
@@ -242,7 +244,16 @@ impl LayerReference {
                     value,
                 })
             })
-            .collect())
+            .collect();
+        if lumit_core::planes::sources::wearing(&layer, effect).is_some()
+            && lumit_core::planes::has_clip_frames(&seeded)
+        {
+            defaults.push(BridgeParamValue {
+                id: "frames".into(),
+                value: BridgeEffectValue::Choice(lumit_core::planes::CLIP_FRAMES_DEFAULT),
+            });
+        }
+        Ok(defaults)
     }
 
     /// A `.lumfx` document of the chosen parts of this layer: the effects named
@@ -339,21 +350,9 @@ impl LayerReference {
         // Comp frame -> the layer's own clock, the space keyframes live in.
         let comp = self.composition()?;
         let mut layer = self.graph_subject()?;
-        if let Some([source, canvas]) = parts.transform_space.filter(|_| !layer.audio_only) {
+        if parts.transform_space.is_some() && !layer.audio_only {
             let item = self.preset_picture()?;
-            for row in &mut parts.transform {
-                use lumit_core::model::TransformProp::*;
-                let (from, to) = match row.prop {
-                    AnchorX => (source.0, item.source.0),
-                    AnchorY => (source.1, item.source.1),
-                    PositionX => (canvas.0, item.canvas.0),
-                    PositionY => (canvas.1, item.canvas.1),
-                    _ => continue,
-                };
-                if from > 0. && to > 0. && from != to {
-                    row.animation.scale_values(to / from);
-                }
-            }
+            parts.fit_transform(item.source, item.canvas);
         }
         if layer.audio_only || at_frame.is_none() {
             parts.transform.clear();
@@ -506,7 +505,7 @@ impl LayerReference {
             if self.graph_clip.is_some() {
                 return self.commit_graph(graph, Some(effects));
             }
-            ops.push(lumit_core::fx::effects::particulate::rows::set_effects(
+            ops.push(lumit_core::fx::effects::film_strip::ways::set_effects(
                 self.comp_id,
                 &layer,
                 effects,

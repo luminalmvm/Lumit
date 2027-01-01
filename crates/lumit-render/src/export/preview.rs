@@ -1,4 +1,4 @@
-use super::{captions, frame, sink, write, ExportFormat, ExportSpec};
+use super::{captions, frame, sink, write, ExportSpec};
 use crate::headless::HeadlessRenderer;
 #[cfg(not(target_arch = "wasm32"))]
 use glam::{Mat3, Vec3};
@@ -16,7 +16,8 @@ pub struct Picture {
 }
 
 use std::sync::Condvar;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 struct Monitor {
     comp: Option<Uuid>,
@@ -200,7 +201,7 @@ pub fn sample(
     path: &std::path::Path,
     cancel: &AtomicBool,
 ) -> Result<Vec<u64>, String> {
-    if !matches!(spec.format, ExportFormat::Video(_)) || !spec.also.is_empty() {
+    if spec.format.video_codec().is_none() || !spec.also.is_empty() {
         return Err("unsupported sample format".into());
     }
     let (tx, _) = std::sync::mpsc::channel();
@@ -250,7 +251,6 @@ pub(super) fn draw(
             &subtitles,
             None,
             tx,
-            &AtomicBool::new(false),
             0,
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
             (files.len() == 1).then_some(&*renderer),
@@ -280,7 +280,7 @@ pub(super) fn draw(
     );
     renderer.set_colour_output(None);
     renderer.keep_time(None);
-    result.map(|()| span)
+    result.map(|_| span)
 }
 
 #[cfg(test)]

@@ -9,6 +9,18 @@ fn seen_keys(property: &lumit_core::anim::Property) -> Vec<lumit_core::anim::Key
     }
 }
 
+fn differs(a: f64, b: f64) -> bool {
+    ((a - b) * 1e3).round() != 0.0
+}
+
+fn lent(side: lumit_core::anim::SideInterp) -> lumit_core::anim::SideInterp {
+    use lumit_core::anim::SideInterp;
+    match side {
+        SideInterp::Bezier { speed, .. } if speed != 0.0 => SideInterp::Linear,
+        other => other,
+    }
+}
+
 /// The edits that take `tr`'s Orientation from `from` to `to` at the moment
 /// of a reparent. A still one is written as it is; a keyed one has every key
 /// turned by the same turn, so its whole move comes along, with all three
@@ -26,7 +38,6 @@ pub(super) fn orientation_edits(
     const AXES: [P; 3] = [P::OrientationX, P::OrientationY, P::OrientationZ];
 
     // The f64 maths is exact well past a thousandth; past that it is noise.
-    let differs = |a: f64, b: f64| ((a - b) * 1e3).round() != 0.0;
     if !(differs(from.0, to.0) || differs(from.1, to.1) || differs(from.2, to.2)) {
         return Vec::new();
     }
@@ -55,10 +66,6 @@ pub(super) fn orientation_edits(
         .collect();
     // A key an angle didn't have borrows another's ease, but not its speed,
     // which belonged to that one angle.
-    let borrowed = |side: SideInterp| match side {
-        SideInterp::Bezier { speed, .. } if speed != 0.0 => SideInterp::Linear,
-        other => other,
-    };
     (0..3)
         .map(|i| {
             let keys = times
@@ -72,7 +79,7 @@ pub(super) fn orientation_edits(
                             .iter()
                             .find_map(|lane| lane.iter().find(|k| k.time == time))
                             .map_or((SideInterp::Linear, SideInterp::Linear), |k| {
-                                (borrowed(k.interp_in), borrowed(k.interp_out))
+                                (lent(k.interp_in), lent(k.interp_out))
                             }),
                     };
                     Keyframe {
@@ -154,15 +161,18 @@ pub(super) fn reparented_eye(
         props.extend([P::PoiX, P::PoiY, P::PoiZ]);
     }
     let ae_order = layer.transform.after_effects_order;
+    let read_o = |lt: f64| {
+        layer
+            .transform
+            .orientation_at(lt, &|p| p.value_at_with_context(lt, context.clone()))
+    };
     let carried = |lt: f64| {
         let at = |prop: P| {
             layer
                 .prop(prop)
                 .map_or(0.0, |p| p.value_at_with_context(lt, context.clone()))
         };
-        let o = layer
-            .transform
-            .orientation_at(lt, &|p| p.value_at_with_context(lt, context.clone()));
+        let o = read_o(lt);
         let rows = (at(P::RotationX), at(P::RotationY), at(P::Rotation));
         let eye = carry.carry(Eye {
             position: (at(P::PositionX), at(P::PositionY), at(P::PositionZ)),
@@ -180,8 +190,6 @@ pub(super) fn reparented_eye(
         [p.0, p.1, p.2, r.0, r.1, r.2, poi.0, poi.1, poi.2]
     };
     let slot = |prop: P| props.iter().position(|p| *p == prop).unwrap_or(0);
-    // The f64 maths is exact well past a thousandth; past that it is noise.
-    let differs = |a: f64, b: f64| ((a - b) * 1e3).round() != 0.0;
 
     let still = |property: &lumit_core::anim::Property| {
         let keyed = property.animation.has_expression() || !seen_keys(property).is_empty();
@@ -203,11 +211,6 @@ pub(super) fn reparented_eye(
     // stretched parent bends it, the Orientation keeps its own keys and a
     // still one stays still.
     let lt = lumit_core::time::layer_time(t_comp, layer.start_offset.0);
-    let read_o = |lt: f64| {
-        layer
-            .transform
-            .orientation_at(lt, &|p| p.value_at_with_context(lt, context.clone()))
-    };
     let (from, to) = {
         let v = carried(lt);
         (read_o(lt), (v[3], v[4], v[5]))
@@ -265,12 +268,6 @@ pub(super) fn reparented_eye(
         }
         return edits;
     }
-    // A key already here lends its ease, unless that ease carries a speed of
-    // its own that belonged to the one axis.
-    let side = |side: SideInterp| match side {
-        SideInterp::Bezier { speed, .. } if speed != 0.0 => SideInterp::Linear,
-        other => other,
-    };
     let holds = |lane: &[Keyframe], time| {
         lane.iter()
             .rev()
@@ -316,13 +313,13 @@ pub(super) fn reparented_eye(
                 } else if let Some(ease) = pointed(i, time, |k| k.interp_out) {
                     ease
                 } else {
-                    match here.map(|k| side(k.interp_out)) {
+                    match here.map(|k| lent(k.interp_out)) {
                         Some(SideInterp::Hold) | None => SideInterp::Linear,
                         Some(other) => other,
                     }
                 };
                 let interp_in = pointed(i, time, |k| k.interp_in)
-                    .unwrap_or_else(|| here.map_or(SideInterp::Linear, |k| side(k.interp_in)));
+                    .unwrap_or_else(|| here.map_or(SideInterp::Linear, |k| lent(k.interp_in)));
                 Keyframe {
                     time,
                     value: v[i],

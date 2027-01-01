@@ -1,4 +1,4 @@
-use super::{bend::Bend, FilmStrip};
+use super::{bed::Bed, bend::Bend, FilmStrip};
 use crate::fx::params::{ParamId, Params, Value};
 use crate::fx::registry::EffectMetadata;
 use crate::model::{Composition, EffectInstance, EffectValue, Layer, LayerKind};
@@ -10,6 +10,8 @@ const LONGEST_BLUR: f64 = 4.0;
 const EDGE: f32 = 0.05;
 const FADE: f32 = 0.2;
 const ENDLESS: f64 = 1.0e6;
+const ALWAYS: [f64; 2] = [-0.25, 0.25];
+const NEAR: f64 = 1e-4;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Reel {
@@ -24,6 +26,7 @@ pub struct Reel {
     pub last: i32,
     pub step: i32,
     pub plays: bool,
+    pub laps: i32,
 }
 
 #[must_use]
@@ -84,7 +87,11 @@ fn span(inst: &EffectInstance, layer: &Layer) -> [f64; 2] {
     [layer.in_point, layer.out_point].map(|at| at.0.to_f64() - start)
 }
 
-fn shutter(comp: &Composition, layer: &Layer) -> Option<[f64; 2]> {
+pub(super) fn ends(shutter: Option<[f64; 2]>) -> [f64; 2] {
+    shutter.unwrap_or(ALWAYS)
+}
+
+pub(super) fn shutter(comp: &Composition, layer: &Layer) -> Option<[f64; 2]> {
     let blur = comp.motion_blur;
     let opens = blur.shutter_phase / 360.0;
     (blur.enabled && layer.switches.motion_blur)
@@ -93,10 +100,13 @@ fn shutter(comp: &Composition, layer: &Layer) -> Option<[f64; 2]> {
 
 #[must_use]
 pub fn run_by(inst: &EffectInstance, row: &str, lt: f64) -> Vec<f64> {
-    if row != "speed" {
+    if !matches!(row, "speed" | "width") {
         return Vec::new();
     }
     let inst = &*crate::comp_graph::time::settled_on_layer(inst, lt);
+    if row == "width" {
+        return Bed::of(inst, lt).map_or_else(Vec::new, |bed| bed.told());
+    }
     let reel = Reel::of(inst, lt, host(inst, lt).map_or(0.0, |h| h.fps));
     let base = f64::from(reel.base);
     [reel.at, reel.open, reel.close]
@@ -113,7 +123,7 @@ pub fn times(inst: &EffectInstance, lt: f64, fps: f64) -> Vec<f64> {
     let then = |offset: i32| layer_time((now + f64::from(offset)) / fps, start);
     let reel = Reel::of(inst, lt, fps);
     let between = (at - now).abs() > 1e-3;
-    let built = match between {
+    let built = match between || reel.laps != 0 {
         true => reel.offsets(),
         false => reel.other_offsets(),
     };
@@ -138,29 +148,76 @@ impl Reel {
         let travel = |t: f64| travelled(inst, from, t, steps);
         let at = travel(lt);
         let drawn = host.as_ref().map_or(1.0 / fps, |h| h.drawn);
-        let ends = shutter.unwrap_or([-0.25, 0.25]);
-        let [open, close] = ends.map(|off| {
+        let [open, close] = ends(shutter).map(|off| {
             let moved = travel(lt + off * drawn) - at;
             at + moved.clamp(-LONGEST_BLUR, LONGEST_BLUR)
         });
-        let base = at.floor();
-        let [at, open, close] = [at, open, close].map(|v| (v - base) as f32);
-        let [top, bottom] = Bend::of(strip.curl).ends().map(|s| s * strip.view + 0.5);
-        let edge = EDGE + (close - open).abs() * FADE;
-        let low = (top + at.min(open).min(close) - edge).floor();
-        let high = (bottom + at.max(open).max(close) + edge).floor();
-        Self {
-            base: base as i32,
-            at,
-            open,
-            close,
-            low: low as i32,
-            count: ((high - low) as u32 + 1).min(MOST_FRAMES),
+        let held = Self {
+            base: 0,
+            at: 0.0,
+            open: 0.0,
+            close: 0.0,
+            low: 0,
+            count: 1,
             now: now as i32,
             first: first as i32,
             last: last as i32,
             step: strip.step,
             plays: strip.shows == 1,
+            laps: 0,
+        };
+        if let Some(bed) = Bed::of(inst, lt) {
+            return held.on(&bed, [at, open, close]);
+        }
+        let base = at.floor();
+        let [at, open, close] = [at, open, close].map(|v| (v - base) as f32);
+        let base = base as i32;
+        let laid = Self {
+            base,
+            at,
+            open,
+            close,
+            ..held
+        };
+        laid.flat(&strip)
+    }
+
+    #[must_use]
+    pub fn flat(self, strip: &FilmStrip) -> Self {
+        let Self {
+            at, open, close, ..
+        } = self;
+        let [top, bottom] = Bend::of(strip.curl).ends().map(|s| s * strip.view + 0.5);
+        let edge = EDGE + (close - open).abs() * FADE;
+        let low = (top + at.min(open).min(close) - edge).floor();
+        let high = (bottom + at.max(open).max(close) + edge).floor();
+        Self {
+            low: low as i32,
+            count: ((high - low) as u32 + 1).min(MOST_FRAMES),
+            ..self
+        }
+    }
+
+    fn on(self, bed: &Bed, [at, open, close]: [f64; 3]) -> Self {
+        let start = bed.start(at).clamp(-ENDLESS, ENDLESS);
+        let front = bed.ribbon.front;
+        let base = start.floor();
+        let ran = [open, close].map(|then| -front * (then - at));
+        let seen = bed.window.map(|at| bed.film(at, start - base));
+        let soft = (ran[1] - ran[0]).abs() * f64::from(FADE);
+        let low = seen[0].min(seen[1]) + ran[0].min(ran[1]).min(0.0) - soft;
+        let high = seen[0].max(seen[1]) + ran[0].max(ran[1]).max(0.0) + soft;
+        let low = (low + NEAR).floor();
+        let count = ((high - NEAR).ceil() - low).clamp(1.0, f64::from(2 * MOST_FRAMES));
+        Self {
+            base: base as i32,
+            at: (start - base) as f32,
+            open: (start - base + ran[0]) as f32,
+            close: (start - base + ran[1]) as f32,
+            low: low as i32,
+            count: count as u32,
+            laps: bed.laps,
+            ..self
         }
     }
 
@@ -174,12 +231,13 @@ impl Reel {
             open: f(FilmStrip::DERIVED_OPEN, 0.0),
             close: f(FilmStrip::DERIVED_CLOSE, 0.0),
             low: f(FilmStrip::DERIVED_LOW, 0.0) as i32,
-            count: (f(FilmStrip::DERIVED_COUNT, 1.0) as u32).clamp(1, MOST_FRAMES),
+            count: (f(FilmStrip::DERIVED_COUNT, 1.0) as u32).clamp(1, 2 * MOST_FRAMES),
             now: f(FilmStrip::DERIVED_NOW, 0.0) as i32,
             first: f(FilmStrip::DERIVED_FIRST, 0.0) as i32,
             last: f(FilmStrip::DERIVED_LAST, 0.0) as i32,
             step: strip.step.clamp(0, 24),
             plays: strip.shows == 1,
+            laps: f(FilmStrip::DERIVED_LAPS, 0.0) as i32,
         }
     }
 
@@ -194,6 +252,7 @@ impl Reel {
             (FilmStrip::DERIVED_NOW, self.now as f32),
             (FilmStrip::DERIVED_FIRST, self.first as f32),
             (FilmStrip::DERIVED_LAST, self.last as f32),
+            (FilmStrip::DERIVED_LAPS, self.laps as f32),
         ];
         for (id, v) in rows {
             push(id, Value::Float(v));
@@ -202,7 +261,16 @@ impl Reel {
 
     #[must_use]
     pub fn offset(&self, n: u32) -> i32 {
-        let film = i64::from(self.base) + i64::from(self.low) + i64::from(n);
+        self.shown(i64::from(self.base) + i64::from(self.low) + i64::from(n))
+    }
+
+    #[must_use]
+    pub fn shown(&self, film: i64) -> i32 {
+        let film = match self.laps {
+            0 => film,
+            laps if laps < 0 => film.rem_euclid(i64::from(MOST_FRAMES)),
+            laps => film.rem_euclid(i64::from(laps)) % i64::from(MOST_FRAMES),
+        };
         let from = if self.plays { self.now } else { self.first };
         let shown = i64::from(from) + film * i64::from(self.step);
         let [first, last] = [self.first, self.last.max(self.first)].map(i64::from);

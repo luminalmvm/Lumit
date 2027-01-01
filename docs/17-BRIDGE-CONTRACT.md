@@ -83,6 +83,10 @@ property changes together.
   window. The engine caps their size.
 - Scope traces, dropper reads, progress and frame timings ride the frame response stream.
   Timings only while the frontend asks for them.
+- The Export comparison streams full-size decoded samples in frame order,
+  with frame offsets relative to the start of the requested sample.
+  Each preview is bounded to a short run. The Viewer drops stale frames and
+  cancels the run when the source or settings change.
 
 ## Timeline media
 
@@ -109,6 +113,9 @@ visible range so adjacent columns stay distinct near the end of a long edit.
   padded to a full page. Group and plane totals follow as min, max and
   squared energy triples (`f64`).
   Values are little-endian. Verify the page digest before using cached totals.
+  `open_waveform_source` returns the inclusive range of contiguous, verified
+  pages held by the handle. Other clips using the same recording, streams and
+  frequency setting can use that handle within those bounds.
 - `audio_mix_peaks` reads the prepared mix for the current edit. Zero peaks
   mean silence. An empty result means the mix is pending or the bus has gone.
 
@@ -129,3 +136,6 @@ keeps the Dart API the same on every platform.
 
 Export runs on its own thread inside `lumit-bridge::export`. Long work runs on engine
 threads, and the frontend polls or listens for progress.
+
+The script folder and its contents are read asynchronously. Settings, File and the command
+palette share the resulting list. Building a menu must never walk the file system.

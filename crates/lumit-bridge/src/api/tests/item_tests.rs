@@ -697,3 +697,120 @@ fn a_packed_link_takes_only_its_own_kind_of_file() {
     ];
     assert_eq!(packed, wanted);
 }
+
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+#[test]
+fn packed_alpha_survives_transfer_and_fresh_import() {
+    use lumit_media::encode::{
+        image_alpha::{self, ImageAlpha},
+        sequence_frame_path, BitDepth, ColourTags, ImageFormat, ImageSequenceEncoder,
+    };
+    use lumit_project::pack;
+    use std::{fs, path::Path};
+    for (name, format, depth, mode, frames) in [
+        (
+            "gem.png",
+            ImageFormat::Png,
+            BitDepth::Eight,
+            ImageAlpha::Premultiplied,
+            2,
+        ),
+        (
+            "gem.tiff",
+            ImageFormat::Tiff,
+            BitDepth::Eight,
+            ImageAlpha::Straight,
+            2,
+        ),
+        (
+            "gem.exr",
+            ImageFormat::Exr,
+            BitDepth::Half,
+            ImageAlpha::Premultiplied,
+            1,
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let path = root.join(name);
+        let first = sequence_frame_path(&path, 1);
+        let mut encoder =
+            ImageSequenceEncoder::open(&path, format, 32, 16, 30, 1, depth, ColourTags::Srgb)
+                .unwrap()
+                .with_alpha(format, mode);
+        let pixels = vec![0; 32 * 16 * if depth == BitDepth::Half { 16 } else { 4 }];
+        for _ in 0..frames {
+            encoder.write_rgba(&pixels).unwrap();
+        }
+        encoder.finish().unwrap();
+        drop(encoder);
+        let read =
+            |path: &Path| ProjectReference::footage_from_disk(&path.to_string_lossy()).unwrap();
+        let item = read(&first);
+        let id = item.id;
+        let mut doc = lumit_core::model::Document::new();
+        doc.items.push(ProjectItem::Footage(item));
+        let sources = crate::packing::sources(&doc, root, true);
+        let archive = root.join("transfer.lum");
+        let mut progress = |_, _| true;
+        let packed = pack::save_packed(&doc, &archive, None, &sources, &mut progress).unwrap();
+        assert_eq!(packed.files, frames);
+        doc.packed = packed.packed;
+        let cache = root.join("cache");
+        let archives = std::slice::from_ref(&archive);
+        for n in 1..=frames {
+            fs::remove_file(sequence_frame_path(&path, n as usize)).unwrap();
+        }
+        let unpack = |doc: &lumit_core::model::Document,
+                      paths: &[std::path::PathBuf],
+                      dest: &str| {
+            let out = pack::unpack(doc, paths, &root.join(dest), &cache, &mut |_, _| true).unwrap();
+            assert_eq!(out.written, frames);
+            let restored = Path::new(&out.moved[0].1.absolute_path);
+            for n in 1..=frames {
+                let frame = restored
+                    .with_file_name(sequence_frame_path(&path, n as usize).file_name().unwrap());
+                assert_eq!(image_alpha::read(&frame), Some(mode));
+            }
+            assert_eq!(
+                matches!(
+                    read(restored).interpretation.alpha,
+                    lumit_core::interpretation::AlphaMode::Premultiplied { .. }
+                ),
+                mode == ImageAlpha::Premultiplied
+            );
+        };
+        unpack(&doc, archives, "extracted");
+
+        doc.packed_path_mut(id).unwrap().clear();
+        pack::restore_packed(
+            &mut doc,
+            archives,
+            &root.join("other"),
+            &cache,
+            &mut progress,
+        )
+        .unwrap();
+        unpack(&doc, &[], "from-cache");
+    }
+}
+
+#[test]
+fn a_cloud_and_a_particles_layer_read_back_the_shadows_they_were_given() {
+    use crate::api::layer::{BridgeLayerKind, BridgeMaterialSettings, BridgeShadowMode};
+    let (_project, layer) = project_with_layer();
+    let comp = CompositionReference::new(layer.project_id, layer.comp_id);
+    let given = BridgeMaterialSettings {
+        casts_shadows: BridgeShadowMode::On,
+        accepts_shadows: BridgeShadowMode::Only,
+        holdout: false,
+    };
+    for kind in [BridgeLayerKind::Cloud, BridgeLayerKind::Particles] {
+        let made = comp.add_scene_layer(kind, None).expect("a scene layer");
+        made.set_material_settings(given).expect("set");
+        assert_eq!(made.get_info().expect("read").material, Some(given));
+        assert!(made.get_transform().expect("read").material.is_some());
+    }
+    let null = comp.add_null_layer(None).expect("a null");
+    assert_eq!(null.get_info().expect("read").material, None);
+}

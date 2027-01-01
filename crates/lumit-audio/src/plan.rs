@@ -602,7 +602,7 @@ impl MixPlan {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
-    use crate::mix::{mix_stereo, PlacedAudio};
+    use crate::mix::{mix_stereo_at, PlacedAudio};
 
     fn tone(frames: usize, value: f32) -> Vec<f32> {
         vec![value; frames * 2]
@@ -637,7 +637,7 @@ mod tests {
             exact: Vec::new(),
         };
         let src = tone(4, 0.8);
-        let baked = mix_stereo(
+        let baked = mix_stereo_at(
             &[PlacedAudio {
                 start_frame: 0,
                 samples: &src,
@@ -645,6 +645,7 @@ mod tests {
                 envelope: Some(env),
             }],
             4,
+            1.0,
         );
         for (i, want) in [0.0f32, 0.2, 0.4, 0.6].iter().enumerate() {
             assert!(

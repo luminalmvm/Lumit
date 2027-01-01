@@ -1,5 +1,11 @@
 use super::*;
 
+pub(super) fn drawn(doc: &Arc<Document>, comp: Uuid, spec: &ExportSpec) -> Arc<Document> {
+    let doc = apply_render_overrides(doc, &spec.render_options()).unwrap_or_else(|| doc.clone());
+    let doc = captions::leave_out(&doc, comp, spec).unwrap_or(doc);
+    super::rate::drawn(&doc, comp, spec).unwrap_or(doc)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run(
     doc: &Arc<Document>,
@@ -9,16 +15,10 @@ pub(super) fn run(
     spec: &ExportSpec,
     tx: &Sender<ExportEvent>,
     cancel: &AtomicBool,
-    // Raised just before the output file is opened, which is the first moment
-    // there is anything of this export's at `out_path`.
-    opened: &AtomicBool,
-    // Given every file finished beside the chosen one, for the caller to
-    // remove if what comes after fails.
-    beside: &mut Vec<PathBuf>,
     #[cfg(not(target_arch = "wasm32"))] mut pass: Option<&mut resume::Pass<'_>>,
-) -> Result<(), String> {
+) -> Result<Vec<f64>, String> {
     if let ExportFormat::Stems(_) | ExportFormat::Captions(_) = spec.format {
-        return Ok(());
+        return Ok(Vec::new());
     }
     // The render settings that change the document do it on this export's own
     // throwaway snapshot, never on the project (docs/06 §7.2).
@@ -34,10 +34,7 @@ pub(super) fn run(
         .iter()
         .map(|s| captions::Embedded::of(doc, comp_id, s, &stop))
         .collect();
-    let hidden = captions::leave_out(doc, comp_id, spec);
-    let doc = hidden.as_ref().unwrap_or(doc);
-    let paced = super::rate::drawn(doc, comp_id, spec);
-    let doc = paced.as_ref().unwrap_or(doc);
+    let doc = &drawn(doc, comp_id, spec);
     // A Stabilise drawn before its analysis lands would go out unsteadied.
     // No progress is sent until it has, so the queue reads Preparing and the
     // strip stays at nought meanwhile.
@@ -46,6 +43,21 @@ pub(super) fn run(
     let comp = doc.comp(comp_id).ok_or("composition missing")?;
     let span = frame::Span::of(comp, spec);
     let (out_fps, total) = (span.out_fps, span.total);
+    let limits: Vec<_> = specs
+        .iter()
+        .map(|file| match file.bitrate {
+            Bitrate::MaxSize { bytes, .. } => Some(bytes),
+            _ => None,
+        })
+        .collect();
+    let specs = specs
+        .iter()
+        .map(|file| {
+            let mut file = file.clone();
+            file.include_audio &= !audio_jobs.is_empty();
+            file.fitted(frame::delivered(&file, comp), out_fps, total)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     #[cfg(not(target_arch = "wasm32"))]
     let skip = match pass.as_deref_mut() {
         Some(p) => p.prepare(doc, comp, &span, spec, cancel)?,
@@ -89,11 +101,10 @@ pub(super) fn run(
         }
     })?;
     if cancel.load(Ordering::Relaxed) {
-        return Ok(());
+        return Ok(Vec::new());
     }
 
     if let ExportFormat::Audio(format) = spec.format {
-        opened.store(true, Ordering::Relaxed);
         return sound_only::run_audio_only(
             out_path,
             format,
@@ -102,7 +113,8 @@ pub(super) fn run(
             (mixed, total),
             tx,
             cancel,
-        );
+        )
+        .map(|()| Vec::new());
     }
 
     // Made again if its device is lost partway.
@@ -112,17 +124,14 @@ pub(super) fn run(
     // stops the export before anything is written. Only the chosen file
     // reports its encoder and its progress.
     let (quiet, _) = channel();
-    let begun: Vec<AtomicBool> = spec.also.iter().map(|_| AtomicBool::new(false)).collect();
     let mut outs = Vec::with_capacity(specs.len());
-    let mut result = Ok(());
-    for (n, (out_spec, subtitles)) in specs.into_iter().zip(subtitles).enumerate() {
-        let (path, events, flag) = match n.checked_sub(1) {
-            None => (out_path.to_path_buf(), tx, opened),
-            Some(i) => (
-                outputs::path_for(out_path, &spec.also[i]),
-                &quiet,
-                &begun[i],
-            ),
+    let mut result = Ok(Vec::new());
+    for (n, ((out_spec, subtitles), limit)) in
+        specs.into_iter().zip(subtitles).zip(limits).enumerate()
+    {
+        let (path, events) = match n.checked_sub(1) {
+            None => (out_path.to_path_buf(), tx),
+            Some(i) => (outputs::path_for(out_path, &spec.also[i]), &quiet),
         };
         let sound = audio_mix.is_some() && frame::carries_sound(&out_spec);
         let picked = picking.get_mut(n).and_then(Option::take);
@@ -135,18 +144,25 @@ pub(super) fn run(
             &subtitles,
             picked,
             events,
-            flag,
             skip,
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
             (spec.also.is_empty()).then_some(&renderer),
         ) {
-            Ok(sink) => outs.push(write::Out::new(out_spec, path, subtitles, sink, comp)),
+            Ok(sink) => {
+                let mut out = write::Out::new(out_spec, path, subtitles, sink, comp);
+                out.limit = limit;
+                outs.push(out);
+            }
             Err(e) => {
                 result = Err(e);
                 break;
             }
         }
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    let kept = pass.is_some();
+    #[cfg(target_arch = "wasm32")]
+    let kept = false;
     if result.is_ok() {
         result = write::frames(
             &mut renderer,
@@ -164,22 +180,15 @@ pub(super) fn run(
         );
     }
     renderer.ledger().end_export();
-    // The one way out of a run that did not finish: the stills removed, every
-    // file closed, then the files beside the chosen one removed. The chosen
-    // file and its caption files are the caller's to remove.
-    if result.is_err() || cancel.load(Ordering::Relaxed) {
+    // The one way out of a run that did not finish. Its files are in a folder
+    // of their own, which is the caller's to remove.
+    if kept && result.is_err() {
+        for out in &mut outs {
+            out.sink.leave();
+        }
+    } else if result.is_err() || cancel.load(Ordering::Relaxed) {
         for out in &outs {
             out.sink.remove_written();
-        }
-        drop(outs);
-        for (also, begun) in spec.also.iter().zip(&begun) {
-            if begun.load(Ordering::Relaxed) {
-                let _ = std::fs::remove_file(outputs::path_for(out_path, also));
-            }
-        }
-    } else {
-        for out in outs.iter().skip(1) {
-            beside.extend(out.sink.files(&out.path));
         }
     }
     result

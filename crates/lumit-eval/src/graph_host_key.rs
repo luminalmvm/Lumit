@@ -76,8 +76,8 @@ fn find<'a>(
         if e.effect.match_name != lumit_core::comp_graph::NODE_GRAPH {
             continue;
         }
-        let Some(id) =
-            lumit_core::fx::effects::node_graph::comp_of(e).filter(|id| !inside.contains(id))
+        let Some(id) = lumit_core::fx::effects::node_graph::comp_of(e)
+            .filter(|id| !lumit_core::nesting::stops(inside, id))
         else {
             continue;
         };

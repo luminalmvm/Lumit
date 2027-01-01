@@ -17,6 +17,10 @@ pub struct BridgeExportList {
     pub folder: String,
     pub span: String,
     pub over: bool,
+    #[serde(default)]
+    pub trimmed: i64,
+    #[serde(default)]
+    pub frames: i64,
 }
 
 #[frb(non_opaque)]
@@ -31,6 +35,11 @@ pub struct BridgeExportName {
     pub stems: Vec<String>,
     pub over: bool,
     pub landed: String,
+}
+
+#[frb(sync)]
+pub fn export_failure_cause(error: String) -> String {
+    lumit_render::export::cause::cause(&error)
 }
 
 #[frb(sync)]
@@ -66,6 +75,15 @@ pub fn export_spec_elsewhere(
         loudness,
         ..spec
     }
+}
+
+#[frb(sync)]
+pub fn export_spec_fitted(
+    spec: BridgeExportSpec,
+    was: BridgeExportSpec,
+    now: BridgeExportSpec,
+) -> BridgeExportSpec {
+    list::fitted(spec, &was, &now)
 }
 
 #[frb(sync)]

@@ -23,7 +23,7 @@ and the same dot beside a page's name says the page holds one.
 Right-click a row for **Reset** and, where there is a number, path or colour, **Copy value**.
 **Reset page**, the arrow at the top right of the window or on a right-click of a page's or section's name,
 puts every setting on that page back, after asking. On **Preview and cache** it leaves the
-cache budgets as they are, and on **General** your MIDI devices and controls. **Addons** and **Account** have no **Reset page**.
+cache budgets as they are, and on **General** your MIDI devices and controls. **Audio plugins**, **Addons** and **Account** have no **Reset page**.
 
 <Shot file="settings-row-menu.webp" caption="The Autosave page with one setting changed, and that row's right-click menu."/>
 
@@ -47,19 +47,19 @@ The window resizes from its corner and opens where it was left.
   **Choose…** picks it and **Clear** goes back to an empty project. **Panel layout ▸ Reset
   workspace** puts the preset in use back to how it shipped, or switches to
   [Compositing](/use/workspaces/#the-shipped-workspaces) under a workspace of your own.
-- **Privacy**: **Share anonymous telemetry**, on as shipped, shares the Lumit version and
-  whether it is a nightly build, the operating system and its version, the processor type,
-  the system's language, some settings, such as the style and the shortcut preset, and the
-  rough size of the computer's processor, memory and screen, with the make and memory of
-  its graphics card. It counts how often each effect, panel and command is used, which
-  file types are imported, how each export ends, with its format, size and frame rate in
-  bands, how long start-up and opening a project take, how often and how long Lumit is
-  open, whether work was recovered after a crash, and whether updates install or fail. A
-  random ID made on this computer goes with them. Never projects, files, names or paths.
-  The server also notes which
-  country a report came from. Turning it off forgets the ID and the counts. **Telemetry ▸
-  What is sent** shows the
-  report word for word. The first-run screen has it as a tick, on to begin with. After an
+- **Privacy**: **Share anonymous telemetry**, on as shipped, shares the Lumit version
+  and whether it is a nightly build, the operating system and its version, the processor
+  type, the system's language, some settings, such as the style and the shortcut preset,
+  and the rough size of the computer's processor, memory and screen, how many screens it
+  has, and the make and memory of its graphics card and whether it is built in. It
+  counts how often each effect, plugin, panel and command is used, which file types are
+  imported, how each export ends, with its format, size and frame rate in bands, and the
+  kind of fault if it fails, how long start-up and opening a project take, how often and
+  how long Lumit is open, whether work was recovered after a crash, and whether updates
+  install or fail. A random ID made on this computer goes with them. Never projects,
+  files, names or paths. The server also notes which country a report came from. Turning
+  it off forgets the ID and the counts. **Telemetry ▸ What is sent** shows the report
+  word for word. The first-run screen has it as a tick, on to begin with. After an
   update from a version without it, a **Telemetry** popup says so once, and nothing is
   counted or sent until it is closed.
 - **Updates**: **Automatic updates** checks for a new version at launch, at most once a
@@ -289,13 +289,13 @@ which takes `Alt` where the wheel needs no key.
 
 **Dragging** sets the modifier that breaks or joins handles in the
 [graph editor](/use/graph-editor/): `Alt` or `Ctrl`. **Clip drags in NLE** picks
-**Lumit default** or **Vegas** drags for the [NLE timeline](/use/cutting/#vegas-drags).
+**Lumit default** or **Vegas** drags for the [NLE timeline](/use/cutting/#mouse-gestures).
 
 ## Timeline
 
 <Shot file="settings-timeline.webp" caption="The Timeline page, with Editing above Panels."/>
 
-- **Editing**: whether [Retime](/use/retime/) opens to the Speed lens rather than Value
+- **Editing**: whether [Retime](/use/retime/) opens to the Speed graph rather than Value
   (**Retime opens to Speed**) and whether it reads in seconds rather than as a timecode
   (**Retime values in seconds**), whether a **Colour mixing** row left on **Project** is
   shown, in Effect controls and under a shape's gradient fill or stroke
@@ -367,6 +367,20 @@ which takes `Alt` where the wheel needs no key.
 - **Touch return**, 0 to 2000 ms, 250 by default. How long a control let go in
   [Touch or Trim](/use/mixing/#automation) takes to glide back to its keys.
 
+## Audio plugins
+
+The [CLAP and VST3 plugins](/use/audio-plugins/) on this computer. An
+[OpenFX plugin](/use/plugins/) is switched off from its row in the Effects panel instead.
+
+<Shot file="settings-audio-plugins.webp" caption="The Audio plugins page, with Scan folders above Installed plugins."/>
+
+- **Scan folders**: **Standard folders** lists the folders Lumit always looks in. **Rescan**
+  looks through every folder again. While it does, the row counts the plugins and names the one
+  it is on, and **Cancel** stops it. **Add a folder ▸ Choose…** adds another, and **Remove**
+  takes an added one away.
+- **Installed plugins**: every plugin found, each with a switch, its format and its maker. One
+  that would not load says why and has **Retry**. With none it reads **No audio plugins found**.
+
 ## Autosave
 
 - **Save a copy every**: the minutes between spare copies, 0 to 240. Zero turns autosave
@@ -382,8 +396,9 @@ What the Export page opens on.
 
 <Shot file="settings-export.webp" caption="The Export page."/>
 
-- **Default preset**: an export preset, or **None**. **Set as default** in the export
-  dialogue sets it too, with the format. See [Presets](/use/export/#presets).
+- **Default preset**: an export preset, or **Last used** for what you last exported with.
+  **Set as default** in the Export workspace sets it too, and shows here as **Custom** when the
+  settings are your own. See [Presets](/use/export/#presets).
 - **Filename template**: the name suggested for a file, where **Destination** gives a
   folder. It takes the words listed under [Files](/use/export/#files), such as `{comp}` and
   `{date}`. A character Windows does not allow in a file name becomes `_`.
@@ -399,7 +414,8 @@ What the Export page opens on.
 - **Playback**: **When the machine cannot keep up** is **Every frame**, or **Adaptive**,
   which lowers the resolution to keep time. See [Preview and playback](/use/preview/).
   **Full resolution while dragging** draws a value drag at the Viewer's own resolution
-  rather than a reduced one.
+  rather than a reduced one. **Full when paused** draws a picture at rest at Full and keeps
+  the chosen resolution for playback. Off by default.
 - **Adaptive resolution limit** sets the lowest resolution for scrubbing, live edits
   and adaptive playback. **Disable** keeps the Viewer's selected resolution. Choose
   **Auto** or a fraction to allow smaller previews.
@@ -410,14 +426,19 @@ What the Export page opens on.
   size. See [Preview and playback](/use/preview/#footage-at-shown-size).
 - **Caps Lock suspends Viewer updates**: on by default. While `Caps Lock` is on, the Viewer
   keeps its picture, and draws the frame once it is off.
-- **Hardware video decoding**: on by default. The graphics card
-  decodes video. Linux uses NVDEC where NVIDIA's driver has it, and otherwise VA-API. The
-  card takes 4:2:0 footage, and 4:2:2 as well through NVDEC. Video the card cannot take or
-  fails on decodes on the processor. While the card is short of memory, the Viewer decodes
-  footage on the processor, and goes back to the card when there is room. macOS uses
-  VideoToolbox for 10-bit 4:2:0 footage, such as iPhone HDR video, and decodes the rest on
-  the processor. If importing video freezes the computer, turn it off and open the project
-  again.
+- **Video decoder** chooses how Lumit reads footage on this computer.
+  **Automatic** tries Vulkan Video first on Windows and Linux when the card and driver
+  support the footage. It can then use NVDEC, Direct3D 11 on Windows or VA-API on
+  Linux. On macOS, Lumit uses VideoToolbox for 10-bit 4:2:0 footage.
+  On affected NVIDIA drivers, Lumit corrects how Vulkan reads tiled AV1 footage to
+  prevent repeated pictures. If the driver lacks the required support, **Automatic**
+  tries NVDEC next.
+  Choose a specific decoder to try only that hardware path, or **Software** to use the
+  processor. Lumit uses the processor if the chosen decoder cannot read the footage
+  or the graphics card is short of memory.
+  Click the cache meters in the status bar to see which decoders recently supplied video
+  frames. Different clips can use different decoders. **Idle** also appears when the Viewer
+  is playing entirely from cache.
 - **Render plugins on the graphics card**: on by default. OFX plugins that support CUDA,
   OpenCL or Metal render on the graphics card.
 - **Largest picture**: the widest and tallest picture Lumit makes, 8192 px by default. The
@@ -472,34 +493,29 @@ What the Export page opens on.
 The model runtime and the model packs, and installed [extensions](/use/extensions/). See
 [Addons and models](/use/addons/).
 
-- **Runtime**: the **Model runtime**, with **Install**, or once installed **Remove**. Once an
-  effect has asked for it, the line under it says what it is running on, or that it would
-  not load. With files missing it says **Files are missing**.
-- Under **Transcription**, choose a [speech model](/use/addons/#transcription) for new
-  transcripts. **Automatic** chooses the recommended model for each language.
-  **Compact** prefers Cohere Nano or Qwen3 ASR 0.6B where available. You can
-  change the choice in **Transcribe** or **Create Captions**. Existing transcripts
-  and captions keep their text and timing.
-- **Installed**: each addon with its licence, size and what it does, and **Remove**. One
-  with files missing says **Files are missing**.
-- **Available**: **Catalogue ▸ Check for addons** lists what can be downloaded, each with
-  its licence and size, then any terms the catalogue adds, and **Install**, or **Update** for
-  a newer version of one already here. A download shows a bar and **Cancel**. Nothing
-  installs before the runtime. No pack is listed where the catalogue has no runtime for the
-  computer, as on an Intel Mac.
-  **Install from file** installs from a manifest on disk. On Windows and macOS, **DaVinci
-  Resolve link** turns the [DaVinci Resolve link](/use/resolve-link/#turn-it-on) on or off.
-  **Where they are kept ▸ Show** opens the folder.
+- The list holds every addon for this computer in groups, each with its size, its licence
+  and **Install**, **Update** or **Remove**. The tabs along the top move to a group, and
+  **Installed** shows only what you have. A download shows a bar and **Cancel**. One with
+  files missing says **Files are missing**. No pack is listed where there is no runtime for
+  the computer, as on an Intel Mac.
+- **Install from file…**, under the list, installs an addon from a manifest on disk, or an
+  extension from a `.lfx` package.
+- **Models** has the **Model runtime**, with **Install**, or once installed **Remove**. Once
+  an effect has asked for it, the line under it says what it is running on, or that it would
+  not load. **Speech model** sets the [model](/use/addons/#transcription) for new
+  transcripts. **Automatic** chooses the recommended model for each language. **Compact**
+  prefers Cohere Nano or Qwen3 ASR 0.6B where available. You can change the choice in
+  **Transcribe** or **Create Captions**. Existing transcripts and captions keep their text
+  and timing. **Where they are kept ▸ Show** opens the folder.
 - **Extensions**: each installed [extension](/use/extensions/), with **Show panel** or
-  **Hide panel**, and **Remove**. **Install a package** takes a `.lfx` file and **Install
-  from a folder** the folder containing `extension.json`. **Make a package** packs a folder
-  into a `.lfx` file. See [Package and share](/make/share/).
-- **Extension folders**: **Extensions folder ▸ Show** opens Lumit's own. A **Machine-wide
-  folder** is listed where there is one. **Add a folder** names another to read extensions
-  from, and each one added has **Remove**. See
-  [Extension folders](/use/extensions/#extension-folders).
+  **Hide panel**, and **Remove**. **Extensions folder ▸ Show** opens
+  [the folder](/use/extensions/#the-extensions-folder) they are installed in. A folder
+  added in an earlier Lumit has a row with **Remove**.
+  **Plugins ▸ Scan again** looks again for [OpenFX plugins](/use/plugins/). On Windows and
+  macOS, **DaVinci Resolve link** turns the
+  [DaVinci Resolve link](/use/resolve-link/#turn-it-on) on or off.
 
-**Licence**, on a row, opens that licence in the browser.
+Clicking a licence opens it in the browser.
 
 ## Account
 
@@ -510,16 +526,10 @@ computer's part in [exports on another computer](/use/remote-export/#computers).
 Some settings stay on this computer and are not synced. They are listed under
 [Sync](/use/profiles/#sync).
 
-:::note[Not built yet]
-**Audio plugins** manages the folders and installed effects for [CLAP and VST3](/use/audio-plugins/).
-For [OpenFX plugins](/use/plugins/), switching one off is a command
-on its row in the Effects panel.
-:::
-
 ## In the browser
 
-The [browser build](/start/install/#in-the-browser) has no **Addons** or **Account** page.
-It also leaves out:
+The [browser build](/start/install/#in-the-browser) has no **Audio plugins**, **Addons** or
+**Account** page. It also leaves out:
 
 - On **General**: **Keep running in the background**, **Privacy**, **Updates**, **Shared
   projects**, **Discord status**, **Let other programs drive Lumit**, **Control surfaces**

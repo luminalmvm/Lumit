@@ -54,8 +54,9 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
 }
 ```
 
-**1. Add the folder that holds `blinds`** under **Settings ▸ Addons ▸ Extension
-folders**.
+**1. Put the `blinds` folder in the Extensions folder**, which **Settings ▸ Addons ▸
+Extensions ▸ Extensions folder ▸ Show** opens. It is found when **Settings ▸ Addons** next
+opens, or at the next start.
 
 **2. Pick a layer and choose Effect ▸ Stylise ▸ Blinds.** Effect controls shows
 **Spacing** and **Strength**.
@@ -66,7 +67,7 @@ folders**.
 opens, or at the next start. A shader that does not compile leaves the picture alone, and
 Effect controls gives the reason and the line.
 
-**4. Make a package** when it is done, as in [Making a package](#making-a-package).
+**4. Make a package** when it is done, as in [Package and share](/make/share/#making-one).
 
 The larger example is **Tape**, in the repository at
 [`examples/extensions/tape`](https://github.com/luminalmvm/Lumit/tree/main/examples/extensions/tape):
@@ -281,12 +282,6 @@ lumit.call("effect.end");
 lumit.on("effect.changed", ({ values }) => redraw(values));
 ```
 
-## Making a package
-
-**Settings ▸ Addons ▸ Extensions ▸ Make a package** takes the extension's folder and saves
-it as one `.lfx` file. Making one reads every installed extension's shaders again, as
-opening **Settings ▸ Addons** does. See [Package and share](/make/share/).
-
 ## Where extensions are found
 
 In this order. Of two with the same id, the first is used. An extension is found only in a
@@ -294,9 +289,9 @@ folder named after its `id`.
 
 | Folder | Where |
 | --- | --- |
-| Lumit's own | Where installs go unless another folder is chosen. Windows `%LOCALAPPDATA%\Lumit\Lumit\data\extensions`, macOS `~/Library/Application Support/dev.Lumit.Lumit/extensions`, Linux `~/.local/share/lumit/extensions`, Flatpak `~/.var/app/io.github.luminalmvm.Lumit/data/lumit/extensions`. |
-| Machine-wide | Windows `%CommonProgramFiles%\Lumit\Extensions`, macOS `/Library/Application Support/Lumit/Extensions`, Linux `/usr/share/lumit/extensions`. For an author's own installer. The Flatpak cannot see it; add the folder instead. |
-| Added | Folders added under **Settings ▸ Addons ▸ Extension folders**, or chosen when installing. |
+| Lumit's own | The Extensions folder, where installs go. Windows `%LOCALAPPDATA%\Lumit\Lumit\data\extensions`, macOS `~/Library/Application Support/dev.Lumit.Lumit/extensions`, Linux `~/.local/share/lumit/extensions`, Flatpak `~/.var/app/io.github.luminalmvm.Lumit/data/lumit/extensions`. |
+| Machine-wide | Windows `%CommonProgramFiles%\Lumit\Extensions`, macOS `/Library/Application Support/Lumit/Extensions`, Linux `/usr/share/lumit/extensions`. For an author's own installer. The Flatpak cannot see it. |
+| Added | Folders added in an earlier Lumit, each with a row under **Settings ▸ Addons ▸ Extensions**. |
 
 A script sets an effect's rows by name with `effect.set`, as in [Scripts](/make/scripts/).
 

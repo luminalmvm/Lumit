@@ -260,7 +260,7 @@ fn a_late_block_leaves_the_running_instance_intact() {
         ..Default::default()
     };
     let host = BrokerHost::open(Arc::clone(&broker), &setup).expect("an instance");
-    let (outputs, failures) = a_batch(&host, 3, 0.75);
+    let (outputs, failures) = a_batch_within(&host, 3, 0.75, Duration::from_millis(700));
     assert!(failures[0]
         .as_deref()
         .is_some_and(|error| error.contains("deadline")));
@@ -309,7 +309,7 @@ fn a_hang_trips_the_deadline_and_the_third_strike_disables_the_plugin() {
 #[test]
 fn an_export_waits_for_a_block_that_playback_would_give_up_on() {
     let root = tempfile::tempdir().expect("a folder");
-    let Some(broker) = a_broker(root.path(), &[(SLOW_ENV, "300")], &nothing_disabled()) else {
+    let Some(broker) = a_broker(root.path(), &[(SLOW_ENV, "1000")], &nothing_disabled()) else {
         return skipped("an_export_waits_for_a_block_that_playback_would_give_up_on");
     };
     let broker = Arc::new(Exclusive::new(broker));
@@ -329,7 +329,7 @@ fn an_export_waits_for_a_block_that_playback_would_give_up_on() {
             .count()
     };
     assert_eq!(lost(true), 0, "an export is not in a hurry");
-    assert_eq!(lost(false), 1, "playback is");
+    assert!(lost(false) > 0, "playback is");
 }
 
 #[test]

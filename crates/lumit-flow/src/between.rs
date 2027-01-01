@@ -416,7 +416,7 @@ impl FlowEngine {
             self.gpu
                 .as_mut()?
                 .between_pictures(ctx, &mut self.between, ([a, b], names), phi, set);
-        self.or_missed(made).ok()
+        self.or_starved(ctx, made)
     }
 
     pub fn settled_between(
@@ -457,13 +457,24 @@ impl FlowEngine {
             self.gpu
                 .as_mut()?
                 .between_video(ctx, &mut self.between, (frames, names), phi, set);
+        self.or_starved(ctx, made)
+    }
+
+    pub(crate) fn or_starved<T>(
+        &mut self,
+        ctx: &GpuContext,
+        made: Result<T, FlowError>,
+    ) -> Option<T> {
+        if matches!(made, Err(FlowError::Refused)) {
+            ctx.starve();
+        }
         self.or_missed(made).ok()
     }
 
-    fn or_missed<T>(&mut self, made: Result<T, FlowError>) -> Result<T, Missed> {
+    pub(crate) fn or_missed<T>(&mut self, made: Result<T, FlowError>) -> Result<T, Missed> {
         made.map_err(|e| match e {
             FlowError::NoRoom => Missed::NoRoom,
-            FlowError::DimensionMismatch => Missed::NoCard,
+            FlowError::DimensionMismatch | FlowError::Refused => Missed::NoCard,
             _ => {
                 self.gpu = None;
                 Missed::NoCard
@@ -512,9 +523,7 @@ impl crate::gpu::GpuFlow {
         });
         let made = self.settle_frames(between, &frames, ((w, h), at), depth, set);
         let faults = [(); 2].map(|()| pollster::block_on(ctx.device.pop_error_scope()));
-        if let Some(e) = faults.into_iter().flatten().next() {
-            return Err(FlowError::Pipeline(e.to_string()));
-        }
+        crate::gpu::refused(faults)?;
         Ok(Pair {
             size: (w as u32, h as u32),
             depth,
@@ -582,7 +591,7 @@ impl crate::gpu::GpuFlow {
         if between.canvas.as_ref().is_none_or(|c| c.bytes != bytes) {
             between.canvas = None;
             let held = self.reserve(bytes * 2)?;
-            between.canvas = Some(Canvas {
+            between.canvas = Some(crate::gpu::watched(ctx, || Canvas {
                 bytes,
                 out: storage(ctx, "flow-between-out", bytes, wgpu::BufferUsages::COPY_SRC),
                 staging: ctx.device.create_buffer(&wgpu::BufferDescriptor {
@@ -592,7 +601,7 @@ impl crate::gpu::GpuFlow {
                     mapped_at_creation: false,
                 }),
                 _held: held,
-            });
+            })?);
         }
         let (Some(kernels), Some(canvas)) = (between.frames.as_ref(), between.canvas.as_ref())
         else {
@@ -718,12 +727,12 @@ impl crate::gpu::GpuFlow {
                 wgpu::BufferUsages::COPY_DST,
             )
         };
-        between.room = Some(Room {
+        between.room = Some(crate::gpu::watched(ctx, || Room {
             size,
             frames: [frame(), frame()],
             out: storage(ctx, "flow-between-out", bytes, wgpu::BufferUsages::COPY_SRC),
             _held: held,
-        });
+        })?);
         Ok(())
     }
 
@@ -763,44 +772,47 @@ impl crate::gpu::GpuFlow {
         let seen = (names, size, a.format(), *set);
         let held = between.seen.find(Some(seen));
         let measure = held.is_none();
-        let motion = held.unwrap_or_else(|| {
-            let both = kept(ctx, at.0 as u32, at.1 as u32);
-            Motion {
-                masks: masks(ctx, &both),
-                both,
-            }
-        });
-        let words = Depth::Eight.words();
-        let params = params(size, &motion.both, words, phi, set);
-        let [fa, fb] = &room.frames;
-        let bind = kernels.bind(
-            ctx,
-            &params,
-            [
-                fa.as_entire_binding(),
-                fb.as_entire_binding(),
-                room.out.as_entire_binding(),
-            ],
-            &motion,
-            self.card()?.1.rough(),
-        );
-        let measuring = match measure {
-            true => Some((
-                self.frame_lumas(&room.frames, whole, at, words)?,
-                self.settling(ctx, &motion.both)?,
-            )),
-            false => None,
-        };
-        let out = ctx.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("flow-between-video"),
-            size: a.size(),
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: a.format(),
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
+        let (params, motion, bind, measuring, out) = crate::gpu::watched(ctx, || {
+            let motion = held.unwrap_or_else(|| {
+                let both = kept(ctx, at.0 as u32, at.1 as u32);
+                Motion {
+                    masks: masks(ctx, &both),
+                    both,
+                }
+            });
+            let words = Depth::Eight.words();
+            let params = params(size, &motion.both, words, phi, set);
+            let [fa, fb] = &room.frames;
+            let bind = kernels.bind(
+                ctx,
+                &params,
+                [
+                    fa.as_entire_binding(),
+                    fb.as_entire_binding(),
+                    room.out.as_entire_binding(),
+                ],
+                &motion,
+                self.card()?.1.rough(),
+            );
+            let measuring = match measure {
+                true => Some((
+                    self.frame_lumas(&room.frames, whole, at, words)?,
+                    self.settling(ctx, &motion.both)?,
+                )),
+                false => None,
+            };
+            let out = ctx.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("flow-between-video"),
+                size: a.size(),
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: a.format(),
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            Ok::<_, FlowError>((params, motion, bind, measuring, out))
+        })??;
         let laid = |buffer| wgpu::TexelCopyBufferInfo {
             buffer,
             layout: wgpu::TexelCopyBufferLayout {

@@ -128,6 +128,7 @@ pub fn footprint(before: &Document, after: &Document) -> BTreeSet<Key> {
         graph_room,
         colour,
         swatches,
+        palettes,
         notes,
         use_proxies,
         colour_mixing,

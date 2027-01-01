@@ -174,12 +174,18 @@ class _EntranceState extends State<Entrance>
                   child: widget.child,
                   builder: (context, child) {
                     final left = 1 - _travel.value;
-                    child = EdgeReveal(
-                      progress: widget.scale == 1 && widget.rise == 0
-                          ? _travel.value : (_travel.value * 2).clamp(0.0, 1.0),
-                      edge: widget.alignment.y > 0 ? Alignment.bottomCenter : Alignment.topCenter,
-                      child: child!,
-                    );
+                    final stationary = widget.scale == 1 && widget.rise == 0;
+                    if (stationary || !widget.leads) {
+                      child = EdgeReveal(
+                        progress: stationary
+                            ? _travel.value
+                            : (_travel.value * 2).clamp(0.0, 1.0),
+                        edge: widget.alignment.y > 0
+                            ? Alignment.bottomCenter
+                            : Alignment.topCenter,
+                        child: child!,
+                      );
+                    }
                     if (widget.follows) {
                       final sigma = widget.blur * left;
                       return ImageFiltered(
@@ -304,6 +310,7 @@ class HoverGlow {
   AnimationController? _swell;
   bool _over = false;
   bool _held = false;
+  bool _gone = false;
 
   HoverGlow(this._vsync, this._onChange);
 
@@ -314,8 +321,9 @@ class HoverGlow {
 
   /// Note where the pointer is. Only what is given changes. A null [motion]
   /// is a tree with no theme scope, where nothing is drawn lit anyway.
-  void mark(Motion? motion, {bool? over, bool? held, bool snaps = false}) {
-    if (motion == null) return;
+  void mark(Motion? motion,
+      {bool? over, bool? held, bool snaps = false, bool swells = true}) {
+    if (motion == null || _gone) return;
     final was = _over || _held;
     final wasHeld = _held;
     _over = over ?? _over;
@@ -330,7 +338,7 @@ class HoverGlow {
                   ? motion.hoverIn
                   : motion.hoverOut,
           now);
-      _run(_swell ??= _make(), motion.swell, now);
+      if (swells || _swell != null) _run(_swell ??= _make(), motion.swell, now);
     } else if (_held != wasHeld) {
       _onChange();
     }
@@ -340,7 +348,11 @@ class HoverGlow {
   /// again, so a thing that swelled under the pointer gives under the finger.
   void press(Motion? motion, {required bool down}) {
     final swell = _swell;
-    if (motion == null || swell == null || motion.swell.isStill || !_over) {
+    if (motion == null ||
+        swell == null ||
+        motion.swell.isStill ||
+        !_over ||
+        _gone) {
       return;
     }
     if (down) {
@@ -380,6 +392,7 @@ class HoverGlow {
   }
 
   void dispose() {
+    _gone = true;
     _light?.dispose();
     _swell?.dispose();
   }
@@ -421,13 +434,13 @@ class HoverMark extends StatefulWidget {
 
 class _HoverMarkState extends State<HoverMark> with TickerProviderStateMixin {
   late final HoverGlow _glow = HoverGlow(this, () => setState(() {}));
-  final _focus = ControlFocusNode(debugLabel: 'mark');
+  ControlFocusNode? _focus;
   bool _ringed = false;
 
   @override
   void dispose() {
     _glow.dispose();
-    _focus.dispose();
+    _focus?.dispose();
     super.dispose();
   }
 
@@ -437,7 +450,7 @@ class _HoverMarkState extends State<HoverMark> with TickerProviderStateMixin {
     if (press == null) return _mark(context);
     final m = ThemeScope.of(context).theme.m;
     return FocusableActionDetector(
-      focusNode: _focus,
+      focusNode: _focus ??= ControlFocusNode(debugLabel: 'mark'),
       shortcuts: const {
         SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
         SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
@@ -463,8 +476,10 @@ class _HoverMarkState extends State<HoverMark> with TickerProviderStateMixin {
     final child = widget.builder(context, _glow.light);
     return MouseRegion(
       cursor: widget.cursor,
-      onEnter: (_) => _glow.mark(motion, over: true, snaps: widget.snaps),
-      onExit: (_) => _glow.mark(motion, over: false, snaps: widget.snaps),
+      onEnter: (_) => _glow.mark(motion, over: true,
+          snaps: widget.snaps, swells: widget.swells),
+      onExit: (_) => _glow.mark(motion, over: false,
+          snaps: widget.snaps, swells: widget.swells),
       child: widget.swells
           ? Listener(
               onPointerDown: (_) => _glow.press(motion, down: true),
@@ -801,9 +816,11 @@ class _SlideTrayState extends State<SlideTray>
   RenderBox? _target;
   Rect? _from;
   Rect? _shown;
+  bool _live = true;
 
   void _aim(RenderBox? box) {
     if (!mounted || identical(box, _target)) return;
+    if (box != null && !_live) return;
     _target = box;
     final shown = _shown;
     if (box != null && shown != null && !_spec.isStill) {
@@ -833,6 +850,18 @@ class _SlideTrayState extends State<SlideTray>
     return _shown = from == null || t >= 1
         ? rest
         : Rect.lerp(from, rest, _spec.curve.transform(t));
+  }
+
+  @override
+  void deactivate() {
+    _live = false;
+    super.deactivate();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _live = true;
   }
 
   @override

@@ -296,7 +296,7 @@ impl Realiser<'_> {
     ///
     /// One op's whole list of pictures, each rendered as it would be alone and
     /// with its own size kept beside it.
-    pub(super) fn several(
+    pub(crate) fn several(
         &self,
         list: &[LayerInputDraw],
         w: u32,

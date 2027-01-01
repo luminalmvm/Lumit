@@ -24,10 +24,12 @@
 use crate::decode::{CompJob, Cut};
 use crate::overlap::under_incoming;
 use crate::source::SourceProbes;
-use lumit_core::model::{Composition, Document, LayerKind};
+use lumit_core::group::retime::Moment;
+use lumit_core::model::{Composition, Document, EffectInstance, LayerKind};
 use media_source::media_source;
 use moments::{moment_offset, rebuild_offsets};
 use uuid::Uuid;
+mod ahead;
 pub(crate) mod cells;
 mod collect;
 pub(crate) mod comp_clips;
@@ -270,6 +272,29 @@ impl PlannedShaders {
         self.sources.set(sources);
     }
 
+    pub(crate) fn add_effects(&self, effects: &[EffectInstance]) {
+        use lumit_core::fx::effects::custom_shader;
+        let mut sources = self.get();
+        for e in effects {
+            if sources[1].is_some() {
+                break;
+            }
+            if !e.enabled
+                || e.effect.match_name != "custom_shader"
+                || custom_shader::graph_of(e).is_some()
+            {
+                continue;
+            }
+            if let Some(program) = custom_shader::program_of(e) {
+                let source = program.assembled.as_str();
+                if sources[0] != Some(source) {
+                    sources[usize::from(sources[0].is_some())] = Some(source);
+                    self.set(sources);
+                }
+            }
+        }
+    }
+
     pub(crate) fn add_shape(
         &self,
         doc: &std::sync::Arc<Document>,
@@ -311,6 +336,7 @@ pub struct PlanContext<'a> {
     pub(crate) chain: &'a [f32],
     media: &'a media_requirements::MediaRequirements<'a>,
     pub(crate) between: &'a [f64],
+    pub(crate) ahead: &'a [Moment],
     pub(crate) filed: Option<f64>,
     pub inputs: Option<&'a dyn Fn(f64) -> Vec<(String, lumit_core::model::EffectValue)>>,
     pub(crate) strips: u8,
@@ -407,6 +433,7 @@ pub(crate) fn planned(
         chain: &[],
         media: &media,
         between: &[],
+        ahead: &[],
         filed: None,
         inputs: None,
         strips: 0,
@@ -441,6 +468,7 @@ pub fn same_decode(a: &[CompJob], b: &[CompJob]) -> bool {
                 && x.flow == y.flow
                 && x.temporal == y.temporal
                 && x.flow_neighbours == y.flow_neighbours
+                && x.share.to_bits() == y.share.to_bits()
                 && x.channels == y.channels
                 && x.shutter == y.shutter
                 && x.shutter_flow == y.shutter_flow
@@ -494,6 +522,7 @@ impl CompJob {
             flow: self.shutter_flow.clone().filter(|_| s.blend.is_some()),
             temporal: Vec::new(),
             flow_neighbours: Vec::new(),
+            share: 1.0,
             slate: false,
             channels: self.channels.clone(),
             shutter: Vec::new(),
@@ -556,6 +585,10 @@ impl CompJob {
             h.update(&offset.to_le_bytes());
             h.update(want.name_tag());
         }
+        if self.share != 1.0 {
+            h.update(b"share/");
+            h.update(&self.share.to_le_bytes());
+        }
         // The extracted channels name the pixels as surely as the frame number
         // does: the same file at the same frame is a different picture read as
         // `Z` than read as RGB, and without this the cache would hand back
@@ -595,6 +628,9 @@ impl CompJob {
     }
 }
 
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod ahead_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod held_tests;

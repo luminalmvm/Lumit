@@ -3,6 +3,7 @@ use wgpu::util::DeviceExt;
 use wgpu::BindingResource::TextureView;
 
 use super::lens_blur::{bind_layout, Slot};
+use super::phys_draw::bind as entry;
 use super::{work_texture_as, FxEngine};
 use crate::{own_shader::OwnShaders as _, pipeline_cache::DevicePipelines as _, GpuContext};
 
@@ -124,13 +125,7 @@ impl Words {
             };
             device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(fs),
-                layout: Some(
-                    &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                        label: Some(fs),
-                        bind_group_layouts: layouts,
-                        push_constant_ranges: &[],
-                    }),
-                ),
+                layout: Some(&ctx.effect_layout(fs, layouts)),
                 vertex: wgpu::VertexState {
                     module: &module,
                     entry_point: Some(vs),
@@ -237,11 +232,7 @@ impl Reach {
             ],
             wgpu::ShaderStages::COMPUTE,
         );
-        let laid = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("fx-words-reach"),
-            bind_group_layouts: &[&layout],
-            push_constant_ranges: &[],
-        });
+        let laid = ctx.effect_layout("fx-words-reach", &[&layout]);
         let pipeline = |entry| {
             device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
@@ -259,10 +250,6 @@ impl Reach {
             middle,
         }
     }
-}
-
-fn entry(binding: u32, resource: wgpu::BindingResource<'_>) -> wgpu::BindGroupEntry<'_> {
-    wgpu::BindGroupEntry { binding, resource }
 }
 
 impl FxEngine {

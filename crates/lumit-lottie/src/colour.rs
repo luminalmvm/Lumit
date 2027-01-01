@@ -105,3 +105,8 @@ pub fn hex(rgb: [f64; 3]) -> String {
     let [r, g, b] = rgb.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
     format!("#{r:02x}{g:02x}{b:02x}")
 }
+
+#[must_use]
+pub(crate) fn hex_of(v: &[f64]) -> String {
+    hex([0, 1, 2].map(|i| v.get(i).copied().unwrap_or(0.0)))
+}

@@ -174,7 +174,7 @@ extension _ListFooter on _ExportDialogState {
       final seconds = list.seconds ?? 0;
       final room = _remoteStays ? null : _found?.room;
       return line(
-          bytes <= 0
+          bytes <= 0 || count > 1 && todo.any((f) => f.under)
               ? files
               : count > 1
                   ? l10n.exportFilesAbout(files, size)
@@ -183,7 +183,7 @@ extension _ListFooter on _ExportDialogState {
                       : l10n.exportAbout(size),
           [
             if (seconds > 0) _takes(seconds),
-            if (room != null) l10n.exportFree(byteSize(room.toInt())),
+            if (room != null) l10n.exportFree(fileSize(room.toInt())),
           ].join(' \u00b7 '),
           actions);
     }
@@ -216,6 +216,15 @@ extension _ListFooter on _ExportDialogState {
           running != null ? l10n.exportingNotice : l10n.exportQueueWaiting;
       return line(left == null ? words : exportLeftAlone(left), files,
           [button('export-start', words, null)]);
+    }
+    if (mine.where(exportHalted).firstOrNull case final halted?) {
+      return line(l10n.exportStopped, exportHaltedWhy(halted), [
+        button('export-carry-on', l10n.exportCarryOn, () {
+          exportQueueCarryOn(id: halted.id);
+          statusLineExportStarted.value++;
+          session.refresh();
+        }, primary: true),
+      ]);
     }
     if (waits.isNotEmpty) {
       return line(l10n.exportQueueWaiting, files, [
@@ -295,6 +304,7 @@ extension _ListFooter on _ExportDialogState {
       return;
     }
     list.keepLast(which);
+    _going = which;
     for (final of in list.groups) {
       of.over ? session.over.add(of.comp) : session.over.remove(of.comp);
     }
@@ -340,6 +350,7 @@ extension _ListFooter on _ExportDialogState {
         });
       }
     }
+    if (_refused == null) list.remember(_going);
     list
       ..busy = false
       ..changed();

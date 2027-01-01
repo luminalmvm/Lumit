@@ -827,10 +827,7 @@ impl<'a, 'c> Fx<'a, 'c> {
     /// stands and the row says so, rather than the closest guess being written.
     fn choice(&mut self, n: u32, id: &str, table: &[i32], default_label: &str) {
         let Some(value) = self.still(n) else { return };
-        let ae_name = self
-            .find(n)
-            .map(|leaf| display_name(leaf, "").trim().to_string())
-            .unwrap_or_default();
+        let ae_name = self.ae_name(n);
         let index = value.round() as i64;
         let mapped = usize::try_from(index - 1)
             .ok()
@@ -899,10 +896,7 @@ impl<'a, 'c> Fx<'a, 'c> {
     /// means "do not displace on this axis", which is an Amount of 0.
     fn channel(&mut self, n: u32, id: &str, amount: Option<&str>) {
         let Some(value) = self.still(n) else { return };
-        let ae_name = self
-            .find(n)
-            .map(|leaf| display_name(leaf, "").trim().to_string())
-            .unwrap_or_default();
+        let ae_name = self.ae_name(n);
         // AE: Red, Green, Blue, Alpha, Luminance, Hue, Lightness, Saturation,
         // Full, Off. Lumit: Luminance, Alpha, Red, Green, Blue.
         let option = match value.round() as i64 {

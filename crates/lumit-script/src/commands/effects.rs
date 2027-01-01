@@ -90,7 +90,7 @@ pub(super) fn catalogue(a: CatalogueArgs) -> Value {
 
 /// Every control of `e`: its effect's own, then the ones its source declares,
 /// such as an LFX effect's shader rows.
-fn rows_of(e: &EffectInstance) -> Vec<&'static ParamSchema> {
+pub(super) fn rows_of(e: &EffectInstance) -> Vec<&'static ParamSchema> {
     fx::builtins::def(&e.effect.match_name).map_or_else(Vec::new, |def| {
         def.schema().params.iter().chain(def.derived(e)).collect()
     })
@@ -256,9 +256,7 @@ impl<'a> Target<'a> {
 
     fn set(self, effects: Vec<EffectInstance>) -> Op {
         match self.owner {
-            Owner::Layer(l) => {
-                fx::effects::particulate::rows::set_effects(self.comp.id, l, effects)
-            }
+            Owner::Layer(l) => fx::effects::film_strip::ways::set_effects(self.comp.id, l, effects),
             Owner::Group(g) => Op::SetGroupEffects {
                 comp: self.comp.id,
                 group: g.id,
@@ -703,7 +701,8 @@ fn set_own(
         }
         // An outline: `[[x, y], ...]` in -1..1 of its box, read as the
         // render reads it.
-        EffectValue::Shape(points) => {
+        // A curve: `[[x, y], ...]` points in 0..1, as its editor keeps them.
+        EffectValue::Shape(points) | EffectValue::Curve(points) => {
             *points = match change {
                 Change::Value(v) => serde_json::from_value::<Vec<[f32; 2]>>(v).ok(),
                 _ => None,
@@ -718,15 +717,6 @@ fn set_own(
                 Change::Value(Value::String(key)) => Some(find_layer(comp, &key)?.id),
                 _ => return Err(bad(format!("{what} takes a layer's id or name, or null."))),
             };
-            return Ok(());
-        }
-        // A curve: `[[x, y], ...]` points in 0..1, as its editor keeps them.
-        EffectValue::Curve(points) => {
-            *points = match change {
-                Change::Value(v) => serde_json::from_value::<Vec<[f32; 2]>>(v).ok(),
-                _ => None,
-            }
-            .ok_or_else(|| bad(format!("{what} takes a list of [x, y] points.")))?;
             return Ok(());
         }
         EffectValue::Text(text) => {

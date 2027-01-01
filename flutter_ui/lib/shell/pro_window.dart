@@ -8,7 +8,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' show DateFormat, NumberFormat;
 import 'package:provider/provider.dart';
 
 import '../icons/lumit_icon.dart' as glyph;
@@ -20,6 +20,7 @@ import '../state/external_links.dart';
 import '../theme/brand.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../widgets/pro_button.dart';
 import '../widgets/wave.dart';
 import 'backups_window.dart' show showBackups;
 import 'dialog_frame.dart';
@@ -121,9 +122,27 @@ class ProGate extends StatelessWidget {
         onPressed: () =>
             unawaited(showProWindow(context, focus: feature)),
         child: ProBadge(
+            open: true,
             preview:
                 context.read<LumitUiState>().account.config?.preview ?? false),
       );
+}
+
+class ProSee extends StatelessWidget {
+  final ProFeature? focus;
+  const ProSee({super.key, this.focus});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return ProButton(
+      radius: t.m.rAction,
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      onPressed: () => unawaited(showProWindow(context, focus: focus)),
+      child: Text(l10n.shareCloudSee,
+          style: t.small.copyWith(color: t.textPrimary)),
+    );
+  }
 }
 
 String writtenDate(DateTime date) {
@@ -205,8 +224,10 @@ class _ProWindowState extends State<_ProWindow>
   /// now does, that happened here, and the window says thank you for it.
   late final bool _hadPro;
 
+  Offset? _from;
+
   late final AnimationController _arrive = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 900));
+      vsync: this, duration: const Duration(milliseconds: 1700));
 
   late final AnimationController _time = AnimationController(
       vsync: this,
@@ -269,9 +290,12 @@ class _ProWindowState extends State<_ProWindow>
   void _changed() {
     if (!mounted) return;
     if (_account.pro && !_hadPro && _arrive.status == AnimationStatus.dismissed) {
-      final still =
-          ThemeScope.of(context).animationLevel == AnimationLevel.none;
-      still ? _arrive.value = 1 : _arrive.forward();
+      final whole = boxRect(context.findRenderObject());
+      final buy = boxRect(_buyBox.currentContext?.findRenderObject());
+      if (whole != null) {
+        _from = (buy?.center ?? whole.bottomCenter) - whole.topLeft;
+      }
+      loops(context) ? _arrive.forward() : _arrive.value = 1;
       _waiting = false;
     }
     setState(() {});
@@ -345,6 +369,9 @@ class _ProWindowState extends State<_ProWindow>
       for (final feature in features)
         if (!feature.pictured && (pro || feature != focus)) feature,
     ];
+    final arrive = pro && !_hadPro ? _arrive : kAlwaysCompleteAnimation;
+    double at(ProFeature feature) =>
+        0.5 - 0.4 * features.indexOf(feature) / features.length;
     Widget cell(ProFeature feature) => Expanded(
           child: _Rise(
             index: features.indexOf(feature),
@@ -352,12 +379,12 @@ class _ProWindowState extends State<_ProWindow>
               feature: feature,
               time: _time,
               appear: _appear,
-              on: pro,
+              tick: pro ? _Tick(arrive, at(feature)) : null,
               slim: lead != null,
             ),
           ),
         );
-    return DialogFrame(
+    final frame = DialogFrame(
       width: _width,
       wave: _wave,
       children: [
@@ -470,7 +497,7 @@ class _ProWindowState extends State<_ProWindow>
                             mark: feature.mark,
                             title: feature.title,
                             body: feature.body,
-                            on: pro,
+                            tick: pro ? _Tick(arrive, at(feature)) : null,
                             ruled: feature != plain.first,
                           ),
                         ),
@@ -519,6 +546,19 @@ class _ProWindowState extends State<_ProWindow>
         if (pro) _proFooter(t, account!),
       ],
     );
+    return Stack(
+      children: [
+        frame,
+        if (_from case final from?)
+          Positioned.fill(
+            child: ProRipple(
+              run: _arrive,
+              from: from,
+              radius: t.m.part(context, 'dialog').radius ?? t.m.rLg,
+            ),
+          ),
+      ],
+    );
   }
 
   Widget _proFooter(LumitTheme t, CloudAccount account) {
@@ -544,16 +584,14 @@ class _ProWindowState extends State<_ProWindow>
           style: t.small.copyWith(
               color: warning ? t.warning : t.textSecondary, height: 1.4),
         );
-    Widget action(String id, String label, VoidCallback? onPressed,
-            {bool primary = true}) =>
-        SizedBox(
-          key: id == 'buy' ? _buyBox : null,
-          height: 30,
-          child: HouseButton(
-            key: ValueKey<String>('pro-$id'),
-            primary: primary,
+    Widget buy(String label, VoidCallback? onPressed) => SizedBox(
+          key: _buyBox,
+          height: 34,
+          child: ProButton(
+            key: const ValueKey('pro-buy'),
+            filled: true,
             onPressed: onPressed,
-            child: Text(label),
+            child: Center(child: Text(t.kickerCase(label))),
           ),
         );
 
@@ -570,6 +608,7 @@ class _ProWindowState extends State<_ProWindow>
                 price: writtenPrice(config!.monthly!),
                 per: l10n.proPerMonth,
                 chosen: !_yearly,
+                side: 1,
                 onPick: () => setState(() => _yearly = false),
               ),
             ),
@@ -582,6 +621,7 @@ class _ProWindowState extends State<_ProWindow>
                 per: l10n.proPerYear,
                 saving: _saving(config.monthly!, config.yearly!),
                 chosen: _yearly,
+                side: -1,
                 onPick: () => setState(() => _yearly = true),
               ),
             ),
@@ -590,14 +630,9 @@ class _ProWindowState extends State<_ProWindow>
         const SizedBox(height: 14),
       ],
       if (preview)
-        action(
-            'buy',
-            l10n.proSignInPreview,
-            () => unawaited(showSignIn(context)))
+        buy(l10n.proSignInPreview, () => unawaited(showSignIn(context)))
       else if (onSale)
-        action(
-            'buy',
-            account == null ? l10n.proSignInFirst : l10n.proBuy,
+        buy(account == null ? l10n.proSignInFirst : l10n.proBuy,
             _busy ? null : () => unawaited(_buy()))
       else
         note(config == null ? l10n.signInErrorOffline : l10n.proNotOnSale,
@@ -693,7 +728,15 @@ class ProHero extends StatelessWidget {
                     children: [
                       LumitWordmark(height: 20, ground: t.m.overlay),
                       const SizedBox(width: 8),
-                      ProBadge(preview: preview),
+                      AnimatedBuilder(
+                        animation: arrive,
+                        builder: (context, _) => ProBadge(
+                          preview: preview,
+                          glint: true,
+                          open: !pro ||
+                              arrive.isAnimating && arrive.value < 0.4,
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 14),
@@ -794,13 +837,14 @@ class _Well extends StatelessWidget {
 class _Cell extends StatelessWidget {
   final ProFeature feature;
   final Animation<double> time, appear;
-  final bool on, slim;
+  final Widget? tick;
+  final bool slim;
 
   const _Cell({
     required this.feature,
     required this.time,
     required this.appear,
-    required this.on,
+    required this.tick,
     required this.slim,
   });
 
@@ -821,8 +865,7 @@ class _Cell extends StatelessWidget {
               child: Text(feature.title,
                   style: t.bodyStrong.copyWith(color: t.textPrimary)),
             ),
-            if (on)
-              glyph.LumitIcon(LumitIcons.tick, size: 14, colour: t.textPrimary),
+            if (tick case final tick?) tick,
           ],
         ),
         const SizedBox(height: 2),
@@ -852,13 +895,14 @@ class _Rise extends StatelessWidget {
 class _Feature extends StatelessWidget {
   final String mark, title, body;
 
-  final bool on, ruled;
+  final Widget? tick;
+  final bool ruled;
 
   const _Feature({
     required this.mark,
     required this.title,
     required this.body,
-    required this.on,
+    required this.tick,
     required this.ruled,
   });
 
@@ -900,110 +944,93 @@ class _Feature extends StatelessWidget {
               ],
             ),
           ),
-          if (on) ...[
-            const SizedBox(width: 10),
-            glyph.LumitIcon(LumitIcons.tick, size: 14, colour: t.textPrimary),
-          ],
+          if (tick case final tick?) ...[const SizedBox(width: 10), tick],
         ],
       ),
     );
   }
 }
 
-class _Plan extends StatefulWidget {
+class _Tick extends StatelessWidget {
+  final Animation<double> arrive;
+  final double at;
+  const _Tick(this.arrive, this.at);
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    final shown = CurvedAnimation(
+        parent: arrive, curve: Interval(at, at + 0.22, curve: Curves.easeOut));
+    final landed = CurvedAnimation(
+        parent: arrive,
+        curve: Interval(at, at + 0.35, curve: Curves.easeOutBack));
+    return FadeTransition(
+      opacity: shown,
+      child: ScaleTransition(
+        scale: landed,
+        child: glyph.LumitIcon(LumitIcons.tick, size: 14, colour: t.textPrimary),
+      ),
+    );
+  }
+}
+
+class _Plan extends StatelessWidget {
   final String id, name, price, per;
   final int? saving;
   final bool chosen;
+
+  final double side;
   final VoidCallback onPick;
 
-  const _Plan({
+  _Plan({
     required this.id,
     required this.name,
     required this.price,
     required this.per,
     this.saving,
     required this.chosen,
+    required this.side,
     required this.onPick,
-  });
-
-  @override
-  State<_Plan> createState() => _PlanState();
-}
-
-class _PlanState extends State<_Plan> {
-  bool _hover = false;
+  }) : super(key: ValueKey<String>('pro-plan-$id'));
 
   @override
   Widget build(BuildContext context) {
-    final scope = ThemeScope.of(context);
-    final t = scope.theme;
-    final radius = BorderRadius.circular(t.m.rMd);
-    final edge = widget.chosen
-        ? brandProSweep
-        : [
-            for (final _ in brandProSweep)
-              _hover ? t.hairlineStrong : t.hairline,
-          ];
-    final step = _hover ? scope.motion.hoverIn : scope.motion.hoverOut;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
-        key: ValueKey<String>('pro-plan-${widget.id}'),
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onPick,
-        child: AnimatedContainer(
-          duration: step.duration,
-          curve: step.curve,
-          padding: const EdgeInsets.all(1),
-          decoration: BoxDecoration(
-            borderRadius: radius,
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: edge,
-            ),
+    final t = ThemeScope.of(context).theme;
+    return ProButton(
+      lit: chosen,
+      side: Directionality.of(context) == TextDirection.rtl ? -side : side,
+      radius: t.m.rMd,
+      face: t.m.panel,
+      padding: const EdgeInsets.fromLTRB(13, 11, 13, 12),
+      onPressed: onPick,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(name, style: chosen ? t.kickerOn : t.kicker),
+              const Spacer(),
+              if (saving case final saving?)
+                Text(l10n.proSaving(saving),
+                    style: t.caption.copyWith(color: t.textSecondary)),
+            ],
           ),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 11),
-            decoration: BoxDecoration(
-              borderRadius: radius,
-              color: widget.chosen ? t.m.over(t.m.panel, 0.05) : t.m.panel,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(widget.name,
-                        style: widget.chosen ? t.kickerOn : t.kicker),
-                    const Spacer(),
-                    if (widget.saving case final saving?)
-                      Text(l10n.proSaving(saving),
-                          style: t.caption.copyWith(color: t.textSecondary)),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Text(widget.price,
-                        style: t.heading.copyWith(fontSize: 18, height: 1)),
-                    const SizedBox(width: 5),
-                    Flexible(
-                      child: Text(widget.per,
-                          style: t.small.copyWith(color: t.textMuted),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(price, style: t.heading.copyWith(fontSize: 18, height: 1)),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(per,
+                    style: t.small.copyWith(color: t.textMuted),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis),
+              ),
+            ],
           ),
-        ),
+        ],
       ),
     );
   }

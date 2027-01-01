@@ -72,38 +72,55 @@ pub fn reads_copy(match_name: &str) -> bool {
 /// Each composition is looked in once, so comps that show each other stop.
 #[must_use]
 pub fn reaches(doc: &Document, layer: &Layer) -> bool {
-    in_layer(doc, layer, &mut Vec::new())
-}
-
-fn in_layer(doc: &Document, layer: &Layer, seen: &mut Vec<Uuid>) -> bool {
-    if present(&layer.graph) {
+    let mut inside = Vec::new();
+    if in_layer(layer, &mut inside) {
         return true;
     }
-    let shown = match &layer.kind {
-        LayerKind::Precomp { comp } => in_comp(doc, *comp, seen),
-        LayerKind::Sequence { clips } => clips
-            .iter()
-            .any(|clip| matches!(clip.source, ClipSource::Comp(comp) if in_comp(doc, comp, seen))),
-        _ => false,
-    };
-    shown || applied(doc, &layer.effects, seen)
-}
-
-fn applied(doc: &Document, effects: &[EffectInstance], seen: &mut Vec<Uuid>) -> bool {
-    effects
-        .iter()
-        .any(|e| e.enabled && node_graph::comp_of(e).is_some_and(|comp| in_comp(doc, comp, seen)))
-}
-
-fn in_comp(doc: &Document, id: Uuid, seen: &mut Vec<Uuid>) -> bool {
-    if seen.contains(&id) {
-        return false;
+    let mut next = 0;
+    while let Some(&id) = inside.get(next) {
+        if in_comp(doc, id, &mut inside) {
+            return true;
+        }
+        next += 1;
     }
-    seen.push(id);
+    false
+}
+
+fn in_layer(layer: &Layer, inside: &mut Vec<Uuid>) -> bool {
+    match &layer.kind {
+        LayerKind::Precomp { comp } => look_in(*comp, inside),
+        LayerKind::Sequence { clips } => {
+            for clip in clips {
+                if let ClipSource::Comp(comp) = clip.source {
+                    look_in(comp, inside);
+                }
+            }
+        }
+        _ => {}
+    }
+    applied(&layer.effects, inside);
+    present(&layer.graph)
+}
+
+fn applied(effects: &[EffectInstance], inside: &mut Vec<Uuid>) {
+    for effect in effects.iter().filter(|e| e.enabled) {
+        if let Some(comp) = node_graph::comp_of(effect) {
+            look_in(comp, inside);
+        }
+    }
+}
+
+fn look_in(comp: Uuid, inside: &mut Vec<Uuid>) {
+    if !inside.contains(&comp) {
+        inside.push(comp);
+    }
+}
+
+fn in_comp(doc: &Document, id: Uuid, inside: &mut Vec<Uuid>) -> bool {
     let Some(comp) = doc.comp(id) else {
         return false;
     };
-    if comp.layers.iter().any(|l| in_layer(doc, l, seen)) {
+    if comp.layers.iter().any(|l| in_layer(l, inside)) {
         return true;
     }
     // A node graph comp's drivers are boxes of its own, and it may read or
@@ -111,11 +128,13 @@ fn in_comp(doc: &Document, id: Uuid, seen: &mut Vec<Uuid>) -> bool {
     comp.graph.as_ref().is_some_and(|graph| {
         graph.nodes.iter().any(|node| match node {
             GraphNode::Fx(inst) => {
-                inst.enabled
-                    && (reads_copy(&inst.effect.match_name)
-                        || applied(doc, std::slice::from_ref(inst), seen))
+                applied(std::slice::from_ref(inst), inside);
+                inst.enabled && reads_copy(&inst.effect.match_name)
             }
-            GraphNode::Read { item, .. } => in_comp(doc, *item, seen),
+            GraphNode::Read { item, .. } => {
+                look_in(*item, inside);
+                false
+            }
             _ => false,
         })
     })

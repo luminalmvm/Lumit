@@ -57,6 +57,7 @@ impl FlowEngine {
                 Err(gpu::FlowError::NoRoom) => {
                     return (FlowField::zeroed(a.w, a.h), FlowField::zeroed(b.w, b.h))
                 }
+                Err(gpu::FlowError::Refused) => {}
                 Err(_) => self.gpu = None,
             }
         }
@@ -83,6 +84,10 @@ impl FlowEngine {
         match g.flow_pair_textures(a, b, set) {
             Ok(pair) => Some(pair),
             Err(gpu::FlowError::NoRoom) => None,
+            Err(gpu::FlowError::Refused) => {
+                g.ctx.starve();
+                None
+            }
             Err(_) => {
                 self.gpu = None;
                 None

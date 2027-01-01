@@ -1094,6 +1094,63 @@ void main() {
           reason: 'the dropped footage landed in it as a layer');
     });
 
+    testWidgets('Layer settings asks about every layer only on a shared solid',
+        (tester) async {
+      final p = withComp();
+      final solid = p.comp.addSolidLayer();
+      solid.rename(name: 'Backdrop');
+      await mount(tester, p);
+      final all = find.byKey(const ValueKey('layer-settings-all'));
+      Future<void> open() async {
+        await tester.tap(find.text('Backdrop').first, buttons: kSecondaryButton);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Layer settings…'));
+        await tester.pumpAndSettle();
+      }
+
+      await open();
+      expect(find.byKey(const ValueKey('layer-settings-colour')), findsOneWidget);
+      expect(all, findsNothing);
+      await tester.tap(find.byKey(const ValueKey('layer-settings-cancel')));
+      await tester.pumpAndSettle();
+
+      solid.duplicate().rename(name: 'Copy');
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+      await open();
+      expect(tester.widget<HouseCheckbox>(all).value, isFalse);
+    });
+
+    testWidgets('a layer menu still works after its row has gone',
+        (tester) async {
+      final p = withComp();
+      p.comp.addSolidLayer().rename(name: 'Backdrop');
+      final shown = ValueNotifier(true);
+      addTearDown(shown.dispose);
+      tester.view.physicalSize = const Size(1280, 600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(hostPanel(
+        child: ValueListenableBuilder(
+          valueListenable: shown,
+          builder: (_, on, __) =>
+              on ? const TimelinePanelFrb() : const SizedBox(),
+        ),
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(1280, 600),
+      ));
+      await tester.pump();
+      await tester.tap(find.text('Backdrop').first, buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      shown.value = false;
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Layer settings…'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const ValueKey('layer-settings-cancel')), findsOneWidget);
+    });
+
     testWidgets('New layer adds every kind, newest on top', (tester) async {
       final p = withComp();
       await mount(tester, p);

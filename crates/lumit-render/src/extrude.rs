@@ -28,7 +28,7 @@ use crate::model_material::Look;
 /// The most bytes kept meshes and kept scenes hold, in memory. A scene is
 /// cheap to make again from its meshes, and its GPU model goes with it.
 const MESH_BYTES: usize = 256 << 20;
-const SCENE_BYTES: usize = 128 << 20;
+pub(crate) const SCENE_BYTES: usize = 128 << 20;
 
 pub(crate) struct Kept<T>(pub(crate) Arc<T>);
 
@@ -47,7 +47,7 @@ impl ByteSized for Kept<ModelScene> {
 pub(crate) type Shelf<T> = Mutex<Option<ByteLru<u128, Kept<T>>>>;
 
 static MESHES: Shelf<Mesh> = Mutex::new(None);
-static SCENES: Shelf<ModelScene> = Mutex::new(None);
+pub(crate) static SCENES: Shelf<ModelScene> = Mutex::new(None);
 /// Each layer's scene as last drawn, while it lives, which picking and its
 /// box read.
 static LAST: Mutex<Option<HashMap<Uuid, Weak<ModelScene>>>> = Mutex::new(None);
@@ -193,7 +193,7 @@ fn pieces(layer: &Layer, lt: f64, context: &Arc<ExpressionContext>) -> Vec<Piece
             };
             let (set, shown) = (letters(&set, false), letters(&xforms, true));
             let chars: Vec<char> = line.chars().collect();
-            let [fill, edge] = text_colours(document);
+            let [fill, edge] = text_colours(layer, document);
             let style = &document.style;
             let ends = if style.stroke_on {
                 StrokeEnds::new(ends::BUTT, ends::MITRE)
@@ -309,15 +309,24 @@ fn pieces(layer: &Layer, lt: f64, context: &Arc<ExpressionContext>) -> Vec<Piece
     }
 }
 
-fn text_colours(document: &lumit_core::model::TextDocument) -> [[f32; 4]; 2] {
+fn text_colours(layer: &Layer, document: &lumit_core::model::TextDocument) -> [[f32; 4]; 2] {
     let style = &document.style;
     let stroked = style.stroke_on && style.stroke_width > 0.0;
     let fill = if style.fill_on || !stroked {
-        document.fill.0
+        layer.shaded(document.fill, &|p| p.value_at(0.0)).0
     } else {
         style.stroke.0
     };
     [fill, if stroked { style.stroke.0 } else { fill }]
+}
+
+fn plastic() -> Material {
+    Material {
+        metallic: 0.0,
+        roughness: 0.5,
+        soft_turns: true,
+        ..Material::default()
+    }
 }
 
 /// `layer`'s faces, Front, Bevel, Side and Back, each its default material:
@@ -330,15 +339,12 @@ pub(crate) fn faces(layer: &Layer) -> Vec<Material> {
         return vec![Material {
             name: "Surface".to_owned(),
             base_colour: [0.8, 0.8, 0.8, 1.0],
-            metallic: 0.0,
-            roughness: 0.5,
             double_sided: shape == MeshShape::Plane,
-            soft_turns: true,
-            ..Material::default()
+            ..plastic()
         }];
     }
     let [fill, edge] = match &layer.kind {
-        LayerKind::Text { document } => text_colours(document),
+        LayerKind::Text { document } => text_colours(layer, document),
         LayerKind::Shape { contents } => shape_colours(contents),
         _ => [[1.0; 4]; 2],
     };
@@ -347,10 +353,7 @@ pub(crate) fn faces(layer: &Layer) -> Vec<Material> {
         .map(|k| Material {
             name: lumit_core::extrude::FACES[k].to_owned(),
             base_colour: [tinted[k][0], tinted[k][1], tinted[k][2], 1.0],
-            metallic: 0.0,
-            roughness: 0.5,
-            soft_turns: true,
-            ..Material::default()
+            ..plastic()
         })
         .collect()
 }
@@ -600,10 +603,7 @@ fn scene_of(pieces: &[Piece], profile: &Profile, tinted: [bool; 4]) -> Arc<Model
             // White, as a vertex or a look gives each face its colour.
             materials: std::array::from_fn::<_, 4, _>(|k| Material {
                 name: lumit_core::extrude::FACES[k].to_owned(),
-                metallic: 0.0,
-                roughness: 0.5,
-                soft_turns: true,
-                ..Material::default()
+                ..plastic()
             })
             .to_vec(),
             bounds,
@@ -714,16 +714,12 @@ pub(crate) fn made(
             if !looks.iter().any(|l| l.index == index) {
                 looks.push(Look {
                     index,
-                    material: Material {
-                        metallic: 0.0,
-                        roughness: 0.5,
-                        soft_turns: true,
-                        ..Material::default()
-                    },
+                    material: plastic(),
                     pictures: Vec::new(),
                     textures: true,
                     projector: None,
                     plate_from: None,
+                    film: None,
                 });
             }
         }

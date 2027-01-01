@@ -98,19 +98,15 @@ fn spans_of(doc: &Document, layer: &Layer, depth: u32, out: &mut Vec<(Uuid, f64,
     }
 }
 
-/// The usual place for captions: a box most of the comp wide and as tall as
-/// the lines, sitting near the bottom, the lines centred and growing upwards.
 fn placed_look(comp: &Composition, mut document: TextDocument, lines: u32) -> TextDocument {
     let paragraph = &mut document.paragraph;
     if paragraph.box_width <= 0.0 {
         paragraph.box_width = f64::from(comp.width) * 0.84;
     }
-    paragraph.align = lumit_core::text::TextAlign::Centre;
     let leading = document.style.leading.unwrap_or(document.size * 1.2);
     #[allow(clippy::cast_possible_truncation)]
     let height = (leading * f64::from(lines.max(1))) as f32;
     document.paragraph.box_height = height;
-    document.paragraph.vertical = lumit_core::text::orientation::VerticalAlign::Bottom;
     document
 }
 
@@ -118,12 +114,17 @@ fn caption_layer(
     comp_ref: &CompositionReference,
     comp: &Composition,
     name: String,
-    look: crate::api::assets::BridgeTextDocument,
+    look: (crate::api::assets::BridgeTextDocument, Option<String>),
     captions: Captions,
 ) -> Result<LayerReference, BridgeError> {
     use lumit_core::anim::Property;
     use lumit_core::model::ProjectItem;
     use lumit_core::model::TransformGroup;
+    let saved = look
+        .1
+        .as_deref()
+        .map(placement::Placement::read)
+        .transpose()?;
     let mut groups: Vec<(Option<Uuid>, Vec<Cue>)> = Vec::new();
     let mut captions = captions;
     let together = captions.limits.speaker_labels == SpeakerLabels::Dashes;
@@ -154,9 +155,13 @@ fn caption_layer(
         let lines = captions.limits.lines;
         let mut document = placed_look(
             comp,
-            crate::api::assets::document::text_document_of(look.clone(), Rational::ZERO)?,
+            crate::api::assets::document::text_document_of(look.0.clone(), Rational::ZERO)?,
             lines,
         );
+        let mut placement = saved.clone();
+        if let Some(style) = &mut placement {
+            style.fit(comp, &mut document);
+        }
         document.text = String::new();
         document.expression = None;
         let (anchor_x, anchor_y, lift) = match lumit_text::restyle::caption_centre(&document) {
@@ -191,12 +196,16 @@ fn caption_layer(
                 ..TransformGroup::default()
             },
         );
-        let (mut row, items) = titles::convert(&doc, comp, layer).map_err(BridgeError::OpError)?;
+        let (mut row, mut items) =
+            titles::convert(&doc, comp, layer).map_err(BridgeError::OpError)?;
         if let LayerKind::Sequence { clips } = &row.kind {
             if let Some((start, end)) = lumit_core::sequence::clips_span(clips) {
                 row.in_point = lumit_core::time::CompTime(start);
                 row.out_point = lumit_core::time::CompTime(end);
             }
+        }
+        if let Some(style) = placement {
+            style.create(&mut row, &mut items)?;
         }
         crate::edits::solo_on_arrival(&mut row, comp.layers.iter());
         let id = row.id;
@@ -225,7 +234,9 @@ fn caption_layer(
             if let Some(ProjectItem::Composition(artwork)) = items.get_mut(j) {
                 if let Some(layer) = Arc::make_mut(artwork).layers.first_mut() {
                     let y = &mut layer.transform.position_y;
-                    *y = Property::fixed(y.value_at(0.) - *step * slot as f64);
+                    y.animation =
+                        lumit_core::anim::remapped(&y.animation, 1., -*step * slot as f64)
+                            .ok_or(BridgeError::InvalidPreset)?;
                 }
             }
         }
@@ -270,7 +281,7 @@ pub(crate) fn create(
     comp_ref: &CompositionReference,
     source: Uuid,
     options: BridgeCaptionOptions,
-    look: crate::api::assets::BridgeTextDocument,
+    look: (crate::api::assets::BridgeTextDocument, Option<String>),
 ) -> Result<LayerReference, BridgeError> {
     let doc = comp_ref.document()?;
     let comp = doc.comp(comp_ref.id).ok_or(BridgeError::InvalidComp)?;
@@ -343,7 +354,7 @@ pub(crate) fn scoped(
     clips: Vec<Uuid>,
     region: Option<(Rational, Rational)>,
     options: BridgeCaptionOptions,
-    look: crate::api::assets::BridgeTextDocument,
+    look: (crate::api::assets::BridgeTextDocument, Option<String>),
 ) -> Result<LayerReference, BridgeError> {
     let doc = comp_ref.document()?;
     let comp = doc.comp(comp_ref.id).ok_or(BridgeError::InvalidComp)?;
@@ -402,7 +413,7 @@ pub(crate) fn import(
     comp_ref: &CompositionReference,
     path: String,
     name: String,
-    look: crate::api::assets::BridgeTextDocument,
+    look: (crate::api::assets::BridgeTextDocument, Option<String>),
 ) -> Result<LayerReference, BridgeError> {
     let bytes = lumit_ingress::files::read(std::path::Path::new(&path))
         .map_err(|_| BridgeError::CaptionsUnreadable(0))?;
@@ -414,7 +425,7 @@ pub(crate) fn from_bytes(
     path: &str,
     bytes: &[u8],
     name: String,
-    look: crate::api::assets::BridgeTextDocument,
+    look: (crate::api::assets::BridgeTextDocument, Option<String>),
 ) -> Result<LayerReference, BridgeError> {
     let cues_in = lumit_core::captions::read_bytes(path, bytes).map_err(|e| match e {
         lumit_core::captions::CaptionsError::Unreadable { line } => {
@@ -466,12 +477,7 @@ pub(crate) fn heard_items(
     layer: &LayerReference,
 ) -> Result<Vec<crate::api::footage::FootageReference>, BridgeError> {
     let doc = layer.document()?;
-    let comp = doc.comp(layer.comp_id).ok_or(BridgeError::InvalidComp)?;
-    let found = comp
-        .layers
-        .iter()
-        .find(|l| l.id == layer.layer_id)
-        .ok_or(BridgeError::InvalidLayer)?;
+    let (_, found) = comp_and_layer(&doc, layer)?;
     let mut spans = Vec::new();
     spans_of(&doc, found, 0, &mut spans);
     let mut items: Vec<Uuid> = Vec::new();

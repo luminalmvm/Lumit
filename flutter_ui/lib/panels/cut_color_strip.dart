@@ -51,7 +51,7 @@ class CutFrameColors {
   CutColorRead read;
   final _runs = SplayTreeMap<int, int>();
   int evictions = 0;
-  final _pages = SplayTreeMap<int, _ColorPage>();
+  final _pages = <int, _ColorPage>{};
   CutFrameColors(this.key, this.fps, this.length, this.read);
 
   int frame(double seconds) => (seconds * fps).floor().clamp(0, length - 1);
@@ -91,9 +91,11 @@ class CutFrameColors {
     if (hi - lo <= 1) {
       final at = ((lo + hi) * .5 - .5).clamp(0.0, length - 1.0);
       final first = at.floor();
-      final left = _at(first), right = _at(math.min(length - 1, first + 1));
-      if (!has(at.round() ~/ _frames)) return null;
-      if (left == null || right == null || left == right) return left ?? right;
+      final next = math.min(length - 1, first + 1);
+      final left = _at(first);
+      final right = _at(next);
+      if (left == null || right == null) return at.round() == first ? left : right;
+      if (left == right) return left;
       return Color.lerp(left, right, at - first);
     }
     final acc = [0.0, 0.0, 0.0, 0.0];
@@ -104,7 +106,7 @@ class CutFrameColors {
       final page = index ~/ _frames;
       final data = _pages[page];
       if (data == null) {
-        final next = _pages.firstKeyAfter(page);
+        final next = _runs.firstKeyAfter(page);
         if (next == null || next * _frames >= end) break;
         index = next * _frames;
         continue;
@@ -112,12 +114,13 @@ class CutFrameColors {
       final start = page * _frames;
       final stop = math.min(end, start + data.frames.length);
       if (stop > index) {
+        final sums = data.sums;
         final left = math.max(lo, index.toDouble()) - index;
         final right = stop - math.min(hi, stop.toDouble());
         for (var c = 0; c < 4; c++) {
           final shift = c * 8;
-          acc[c] += data.sums[(stop - start) * 4 + c] -
-              data.sums[(index - start) * 4 + c] -
+          acc[c] += sums[(stop - start) * 4 + c] -
+              sums[(index - start) * 4 + c] -
               left * ((data.frames[index - start] >> shift) & 255) -
               right * ((data.frames[stop - 1 - start] >> shift) & 255);
         }
@@ -402,8 +405,13 @@ class _StripDrawing {
   }
 
   (Picture, bool) _record(double left, double right) {
-    final recorder = PictureRecorder(), ink = Paint();
-    final canvas = Canvas(recorder);
+    final recorder = PictureRecorder();
+    final drawn = _paint(Canvas(recorder), left, right);
+    return (recorder.endRecording(), drawn);
+  }
+
+  bool _paint(Canvas canvas, double left, double right) {
+    final ink = Paint();
     var drawn = false;
     for (final (s, lo, hi, exposed) in _ink(left, right)) {
       double time(double px) => s.time(from + px / scale);
@@ -430,10 +438,10 @@ class _StripDrawing {
       canvas.drawRect(rect, ink);
       drawn = true;
     }
-    return (recorder.endRecording(), drawn);
+    return drawn;
   }
 
-  bool draw(Canvas canvas, Iterable<_Arrival> arrivals, double now) {
+  bool draw(Canvas canvas, Iterable<_Arrival> arrivals, double now, bool changing) {
     final active = <({double left, double right, double revealed})>[];
     for (final a in arrivals) {
       for (final (l, r) in _affected(a.source, a.first, a.last)) {
@@ -485,8 +493,12 @@ class _StripDrawing {
     }
     var drawn = false;
     for (var i = 0; i * _tileWidth < width; i++) {
-      final tile = tiles.putIfAbsent(i,
-          () => _record(i * _tileWidth, math.min((i + 1) * _tileWidth, width)));
+      final l = i * _tileWidth, r = math.min(l + _tileWidth, width);
+      if (changing && feathers.isEmpty) {
+        drawn = _paint(canvas, l, r) || drawn;
+        continue;
+      }
+      final tile = tiles.putIfAbsent(i, () => _record(l, r));
       if (!tile.$2) continue;
       drawn = true;
       if (feathers.isEmpty) {
@@ -531,11 +543,20 @@ class CutColorStrips {
   final CutColorStore store;
   final TimelineAssets assets;
   final VoidCallback refresh, repaint;
+
+  CutFrameColors? previewOf(String id) {
+    final span = _visible[id];
+    if (span == null || _arrivals.isNotEmpty) return null;
+    final source = span.source;
+    final start = source._runs.lastKeyBefore(span.first + 1);
+    return start != null && source._runs[start]! >= span.last ? source : null;
+  }
+
   final _media = <FootageReference, _Media>{};
   final _angles = <LayerReference, _AngleMedia>{};
   bool _angleChanged = false;
   int _clockVersion = 0;
-  final _visible = <String>{};
+  final _visible = <String, _Span?>{};
   final _spans = <_Span>[];
   final _warm = <_Span>{};
   final _cursor = <_Span, int>{};
@@ -681,7 +702,6 @@ class CutColorStrips {
     } else {
       return;
     }
-    _visible.add(id);
     void warm(CutFrameColors src, (double, double) used) {
       final (a, b) = used;
       _warm.add((
@@ -695,13 +715,17 @@ class CutColorStrips {
     final whole = (origin, origin + rationalSeconds(clip.placeDuration));
     if (direct != null && !clip.retimed) {
       warm(direct, whole);
-      _spans.add((
+      final a = direct.frame(origin + from);
+      final b = direct.frame(origin + to);
+      _spans.add((source: direct, first: a ~/ _frames, last: b ~/ _frames));
+      _visible[id] = (
         source: direct,
-        first: direct.frame(origin + from) ~/ _frames,
-        last: direct.frame(origin + to) ~/ _frames
-      ));
+        first: math.max(0, a - 1) ~/ _frames,
+        last: math.min(direct.length - 1, b + 1) ~/ _frames
+      );
       return;
     }
+    _visible[id] = null;
     final clock=assets.clocks.visible(clip,from,to,width);
     if(clock==null) return;
     final (low, high) = clip.retimed ? clock.sourceBounds : whole;
@@ -734,7 +758,7 @@ class CutColorStrips {
       repaint();
     }
     _pictures.removeWhere((id, cached) {
-      if (_visible.contains(id)) return false;
+      if (_visible.containsKey(id)) return false;
       cached.dispose();
       return true;
     });
@@ -893,12 +917,13 @@ class CutColorStrips {
       clip.retimed ? clock.identity : null,
       nested == null ? 0 : assets.clocks.version,
       from,
-      view.size,
+      view.width,
       pxPerSecond,
       on?.key
     );
     var drawing = _pictures[id];
-    if (drawing == null || drawing.geometry != geometry || !drawing.valid) {
+    final changing = drawing != null && drawing.geometry != geometry;
+    if (drawing == null || changing || !drawing.valid) {
       drawing?.dispose();
       final row =
           _View(clip, direct, nested?.angle, nested?.sources ?? const {},assets.clocks,clock);
@@ -926,7 +951,10 @@ class CutColorStrips {
     }
     canvas.save();
     canvas.translate(view.left, view.top);
-    final drawn = drawing.draw(canvas, _arrivals, _now);
+    if (view.height != drawing.height) {
+      canvas.scale(1, view.height / drawing.height);
+    }
+    final drawn = drawing.draw(canvas, _arrivals, _now, changing);
     canvas.restore();
     return drawn;
   }

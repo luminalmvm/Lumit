@@ -31,7 +31,7 @@ use lumit_media::audio::SoundSource;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 #[cfg(feature = "media")]
-use lumit_audio::peaks::PeakPyramid;
+use lumit_audio::{peaks::PeakPyramid, spectra::Spectrogram};
 
 /// The rate every source is summarised at. The peaks are a picture, not a
 /// signal path, so one rate for all of them keeps the buckets comparable
@@ -61,53 +61,56 @@ const MAX_ENTRIES: usize = 512;
 const MAX_BYTES: usize = 96 * 1024 * 1024;
 
 #[cfg(feature = "media")]
-struct PeakEntry {
+struct Entry<T> {
     sound: SoundSource,
-    pyramid: Arc<PeakPyramid>,
+    made: Arc<T>,
     used: u64,
 }
 
 #[cfg(feature = "media")]
-#[derive(Default)]
-struct PeakCache {
-    entries: Vec<PeakEntry>,
+struct Kept<T> {
+    entries: Vec<Entry<T>>,
     tick: u64,
 }
 
 #[cfg(feature = "media")]
-fn cache() -> &'static Mutex<PeakCache> {
-    static CACHE: OnceLock<Mutex<PeakCache>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(PeakCache::default()))
+fn cache() -> &'static Mutex<Kept<PeakPyramid>> {
+    static CACHE: Mutex<Kept<PeakPyramid>> = Mutex::new(Kept::new());
+    &CACHE
 }
 
 #[cfg(feature = "media")]
-fn peak_build_lock(sound: &SoundSource, stereo: bool) -> Option<Arc<Mutex<()>>> {
-    type Builds = Vec<(SoundSource, bool, Weak<Mutex<()>>)>;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Picture {
+    Mixed,
+    Sides,
+    Spectrum,
+}
+
+#[cfg(feature = "media")]
+fn peak_build_lock(sound: &SoundSource, picture: Picture) -> Option<Arc<Mutex<()>>> {
+    type Builds = Vec<(SoundSource, Picture, Weak<Mutex<()>>)>;
     static BUILDS: OnceLock<Mutex<Builds>> = OnceLock::new();
     let mut builds = BUILDS.get_or_init(Mutex::default).lock().ok()?;
     builds.retain(|(_, _, lock)| lock.strong_count() > 0);
     if let Some(lock) = builds
         .iter()
-        .find(|(source, sides, _)| source == sound && *sides == stereo)
+        .find(|(source, kind, _)| source == sound && *kind == picture)
         .and_then(|(_, _, lock)| lock.upgrade())
     {
         return Some(lock);
     }
     let lock = Arc::new(Mutex::new(()));
-    builds.push((sound.clone(), stereo, Arc::downgrade(&lock)));
+    builds.push((sound.clone(), picture, Arc::downgrade(&lock)));
     Some(lock)
 }
 
 #[cfg(feature = "media")]
 fn cached_pyramid(sound: &SoundSource) -> Option<Arc<PeakPyramid>> {
     let mut held = cache().lock().ok()?;
-    held.tick = held.tick.wrapping_add(1);
-    let tick = held.tick;
-    let entry = held.entries.iter_mut().find(|e| e.sound == *sound)?;
-    entry.used = tick;
-    let pyramid = Arc::clone(&entry.pyramid);
+    let pyramid = held.get(sound)?;
     // A close view can load samples and increase the pyramid's footprint.
-    held.trim(sound);
+    held.trim(sound, MAX_BYTES, PeakPyramid::bytes);
     Some(pyramid)
 }
 
@@ -121,7 +124,7 @@ pub(crate) fn pyramid_for(sound: &SoundSource) -> Option<Arc<PeakPyramid>> {
     if let Some(pyramid) = cached_pyramid(sound) {
         return Some(pyramid);
     }
-    let build = peak_build_lock(sound, false)?;
+    let build = peak_build_lock(sound, Picture::Mixed)?;
     let _build = build.lock().ok()?;
     if let Some(pyramid) = cached_pyramid(sound) {
         return Some(pyramid);
@@ -134,15 +137,8 @@ pub(crate) fn pyramid_for(sound: &SoundSource) -> Option<Arc<PeakPyramid>> {
     )?);
 
     if let Ok(mut held) = cache().lock() {
-        held.tick = held.tick.wrapping_add(1);
-        let tick = held.tick;
-        held.entries.retain(|e| e.sound != *sound);
-        held.entries.push(PeakEntry {
-            sound: sound.clone(),
-            pyramid: Arc::clone(&pyramid),
-            used: tick,
-        });
-        held.trim(sound);
+        held.put(sound, &pyramid);
+        held.trim(sound, MAX_BYTES, PeakPyramid::bytes);
     }
     Some(pyramid)
 }
@@ -164,7 +160,7 @@ pub(crate) fn channel_pyramids_for(sound: &SoundSource) -> Option<Arc<[PeakPyram
     if let Some(pyramids) = cached() {
         return pyramids;
     }
-    let build = peak_build_lock(sound, true)?;
+    let build = peak_build_lock(sound, Picture::Sides)?;
     let _build = build.lock().ok()?;
     if let Some(pyramids) = cached() {
         return pyramids;
@@ -202,19 +198,38 @@ fn channels_cache() -> &'static Mutex<Held> {
 }
 
 #[cfg(feature = "media")]
-impl PeakCache {
+impl<T> Kept<T> {
+    const fn new() -> Self {
+        Self {
+            entries: Vec::new(),
+            tick: 0,
+        }
+    }
+
+    fn get(&mut self, sound: &SoundSource) -> Option<Arc<T>> {
+        self.tick = self.tick.wrapping_add(1);
+        let entry = self.entries.iter_mut().find(|e| e.sound == *sound)?;
+        entry.used = self.tick;
+        Some(Arc::clone(&entry.made))
+    }
+
+    fn put(&mut self, sound: &SoundSource, made: &Arc<T>) {
+        self.tick = self.tick.wrapping_add(1);
+        self.entries.retain(|e| e.sound != *sound);
+        self.entries.push(Entry {
+            sound: sound.clone(),
+            made: Arc::clone(made),
+            used: self.tick,
+        });
+    }
+
     /// Drop the stalest entries until both budgets are met again, never the
     /// one for `keep`: it was just asked for, and on a machine where one file
     /// alone breaks the budget, dropping it would mean fetching it again on
     /// the very next paint.
-    fn trim(&mut self, keep: &SoundSource) {
+    fn trim(&mut self, keep: &SoundSource, budget: usize, bytes: fn(&T) -> usize) {
         while self.entries.len() > MAX_ENTRIES
-            || self
-                .entries
-                .iter()
-                .map(|e| e.pyramid.bytes())
-                .sum::<usize>()
-                > MAX_BYTES
+            || self.entries.iter().map(|e| bytes(&e.made)).sum::<usize>() > budget
         {
             let Some(stalest) = self
                 .entries
@@ -237,77 +252,52 @@ impl PeakCache {
 const MAX_SPECTRA_BYTES: usize = 32 * 1024 * 1024;
 
 #[cfg(feature = "media")]
-struct SpectraEntry {
-    sound: SoundSource,
-    grid: Arc<lumit_audio::spectra::Spectrogram>,
-    used: u64,
+const DECODE_FRAMES: usize = 1 << 16;
+
+#[cfg(feature = "media")]
+fn spectra_cache() -> &'static Mutex<Kept<Spectrogram>> {
+    static CACHE: Mutex<Kept<Spectrogram>> = Mutex::new(Kept::new());
+    &CACHE
 }
 
 #[cfg(feature = "media")]
-#[derive(Default)]
-struct SpectraCache {
-    entries: Vec<SpectraEntry>,
-    tick: u64,
-}
-
-#[cfg(feature = "media")]
-fn spectra_cache() -> &'static Mutex<SpectraCache> {
-    static CACHE: OnceLock<Mutex<SpectraCache>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(SpectraCache::default()))
+fn cached_spectrogram(sound: &SoundSource) -> Option<Arc<Spectrogram>> {
+    spectra_cache().lock().ok()?.get(sound)
 }
 
 /// This sound's spectrogram, decoding and building it on the first ask —
 /// the same look-up/decode/store discipline as [`pyramid_for`], with the
 /// same rule about the lock: never held across the decode (docs/14 §3).
 #[cfg(feature = "media")]
-pub(crate) fn spectrogram_for(
-    sound: &SoundSource,
-) -> Option<Arc<lumit_audio::spectra::Spectrogram>> {
-    if let Ok(mut held) = spectra_cache().lock() {
-        held.tick = held.tick.wrapping_add(1);
-        let tick = held.tick;
-        if let Some(entry) = held.entries.iter_mut().find(|e| e.sound == *sound) {
-            entry.used = tick;
-            return Some(Arc::clone(&entry.grid));
-        }
+pub(crate) fn spectrogram_for(sound: &SoundSource) -> Option<Arc<Spectrogram>> {
+    if let Some(grid) = cached_spectrogram(sound) {
+        return Some(grid);
+    }
+    let build = peak_build_lock(sound, Picture::Spectrum)?;
+    let _build = build.lock().ok()?;
+    if let Some(grid) = cached_spectrogram(sound) {
+        return Some(grid);
     }
 
-    let buffer = lumit_media::audio::decode_sound(sound, PEAK_RATE).ok()?;
-    let grid = Arc::new(lumit_audio::spectra::Spectrogram::build(
-        &buffer.samples,
-        PEAK_RATE,
-    ));
-    drop(buffer);
+    let mut reader = lumit_media::audio::SoundReader::open(sound, PEAK_RATE).ok()?;
+    let mut builder = lumit_audio::spectra::SpectrogramBuilder::new(PEAK_RATE);
+    let mut at = 0u64;
+    loop {
+        let (chunk, _) = reader.read(at, DECODE_FRAMES, true).ok()?;
+        if chunk.is_empty() {
+            break;
+        }
+        at += (chunk.len() / 2) as u64;
+        builder.push(&chunk);
+    }
+    let grid = Arc::new(builder.finish());
     if grid.is_empty() {
         return None;
     }
 
     if let Ok(mut held) = spectra_cache().lock() {
-        held.tick = held.tick.wrapping_add(1);
-        let tick = held.tick;
-        held.entries.retain(|e| e.sound != *sound);
-        held.entries.push(SpectraEntry {
-            sound: sound.clone(),
-            grid: Arc::clone(&grid),
-            used: tick,
-        });
-        while held.entries.len() > MAX_ENTRIES
-            || held.entries.iter().map(|e| e.grid.bytes()).sum::<usize>() > MAX_SPECTRA_BYTES
-        {
-            let Some(stalest) = held
-                .entries
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, e)| e.used)
-                .map(|(i, _)| i)
-            else {
-                break;
-            };
-            if held.entries.len() <= 1 {
-                break;
-            }
-            held.entries.remove(stalest);
-        }
+        held.put(sound, &grid);
+        held.trim(sound, MAX_SPECTRA_BYTES, Spectrogram::bytes);
     }
     Some(grid)
 }
@@ -347,5 +337,48 @@ mod tests {
         assert!(pyramid_for(&gone).is_none());
         let held = cache().lock().unwrap();
         assert!(held.entries.is_empty());
+    }
+
+    fn write_noise(path: &std::path::Path, seconds: u32) {
+        let frames = seconds * PEAK_RATE;
+        let bytes = frames * 2;
+        let mut wav: Vec<u8> = Vec::new();
+        wav.extend(b"RIFF");
+        wav.extend((36 + bytes).to_le_bytes());
+        wav.extend(b"WAVEfmt ");
+        wav.extend(16u32.to_le_bytes());
+        wav.extend([1u16, 1].into_iter().flat_map(u16::to_le_bytes));
+        wav.extend(
+            [PEAK_RATE, PEAK_RATE * 2]
+                .into_iter()
+                .flat_map(u32::to_le_bytes),
+        );
+        wav.extend([2u16, 16].into_iter().flat_map(u16::to_le_bytes));
+        wav.extend(b"data");
+        wav.extend(bytes.to_le_bytes());
+        wav.extend((0..frames).flat_map(|i| (i.wrapping_mul(7_919) as i16 / 4).to_le_bytes()));
+        std::fs::write(path, wav).unwrap();
+    }
+
+    #[test]
+    fn lanes_asking_for_one_spectrogram_at_once_share_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let shared = (0..4).any(|n| {
+            let path = dir.path().join(format!("{n}.wav"));
+            write_noise(&path, 5);
+            let sound = SoundSource::file(&path);
+            let start = std::sync::Barrier::new(4);
+            let grids: Vec<_> = std::thread::scope(|scope| {
+                let ask = || {
+                    start.wait();
+                    spectrogram_for(&sound).unwrap()
+                };
+                let lanes: Vec<_> = (0..4).map(|_| scope.spawn(ask)).collect();
+                lanes.into_iter().map(|lane| lane.join().unwrap()).collect()
+            });
+            assert!((grids[0].duration_seconds() - 5.0).abs() < 1e-3);
+            grids.iter().all(|grid| Arc::ptr_eq(grid, &grids[0]))
+        });
+        assert!(shared, "each lane read the file for itself");
     }
 }

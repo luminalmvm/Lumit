@@ -35,6 +35,35 @@ pub(super) fn note_frame(item: Uuid, probe: &Probe) {
     }
 }
 
+impl HeadlessRenderer {
+    pub(super) fn slate_unread(&mut self) -> bool {
+        let Some((item, path)) = self.pool.take_unread() else {
+            return false;
+        };
+        let probes = self.probes.get_mut();
+        let held = [&mut probes.originals, &mut probes.proxies]
+            .into_iter()
+            .filter_map(|held| held.get_mut(&item))
+            .find(|(src, _)| src.path == path);
+        let Some((_, probe)) = held else {
+            return false;
+        };
+        let &mut Probe::Ok {
+            frames: ..=1,
+            width,
+            height,
+            ..
+        } = probe
+        else {
+            return false;
+        };
+        *probe = Probe::Damaged { width, height };
+        lumit_media::sequence::note_still(&path);
+        crate::decode::SLATED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        true
+    }
+}
+
 impl ProbeAhead {
     /// How many files may wait either side of the thread. A second of even
     /// the fastest cutting is a handful. Past it a file is left for the
@@ -150,6 +179,7 @@ pub(crate) fn seen(probe: Option<&Probe>) -> SourceProbe {
         None => SourceProbe::Unprobed,
         Some(Probe::NoVideo) => SourceProbe::AudioOnly,
         Some(Probe::Slate) => SourceProbe::Missing,
+        Some(&Probe::Damaged { width, height }) => SourceProbe::Damaged { width, height },
         Some(Probe::Ok {
             fps,
             frames,
@@ -182,7 +212,7 @@ fn shown_footage<'a>(
             LayerKind::Footage { item } if !out.iter().any(|(i, _)| i == item) => {
                 out.push((*item, l))
             }
-            LayerKind::Precomp { comp: id } if !path.contains(id) => {
+            LayerKind::Precomp { comp: id } if !lumit_core::nesting::stops(path, id) => {
                 if let Some(nested) = doc.comp(*id) {
                     let lt = lumit_core::time::layer_time(t, l.start_offset.0);
                     let st = lumit_core::model::nested_source_time(l, nested, lt);

@@ -29,6 +29,7 @@ use crate::error::{ColourError, Result};
 use crate::matrix::{self, Matrix34};
 use crate::op::{Chain, Op};
 use crate::sample::{Cube, Curve};
+use lumit_ingress::IngressError;
 
 /// Sample count for a factorised curve stage. **Odd on purpose**: the signed
 /// shaper puts linear zero at exactly 0.5, so an odd count puts a grid sample
@@ -251,7 +252,18 @@ impl Artefact {
     }
 }
 
+const MOST_STEPS: u64 = 256;
+
+pub fn check_steps(chain: &Chain) -> Result<()> {
+    let (needed, limit) = (chain.ops.len() as u64, MOST_STEPS);
+    if needed > limit {
+        return Err(ColourError::TooLarge(IngressError::Items { needed, limit }));
+    }
+    Ok(())
+}
+
 pub fn bake(chain: &Chain, shaper: Shaper) -> Result<Artefact> {
+    check_steps(chain)?;
     if chain.is_factorable() {
         let factorised = factorise(chain)?;
         // A chain that factorises into more than curve-matrix-curve takes the
@@ -490,6 +502,17 @@ mod tests {
         a.iter()
             .zip(b)
             .all(|(x, y)| (x - y).abs() <= tol * y.abs().max(1.0))
+    }
+
+    #[test]
+    fn a_chain_of_too_many_steps_is_refused() {
+        let step = Op::Exponent {
+            exp: [1.0; 3],
+            dir: Direction::Forward,
+        };
+        let long = Chain::new(vec![step; MOST_STEPS as usize + 1]);
+        let refused = bake(&long, Shaper::DEFAULT);
+        assert!(matches!(refused, Err(ColourError::TooLarge(_))));
     }
 
     fn srgb_chain() -> Chain {

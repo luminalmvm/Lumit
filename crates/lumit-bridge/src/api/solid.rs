@@ -5,7 +5,6 @@ use flutter_rust_bridge::frb;
 use crate::api::{
     assets::{linear_of, BridgeColourRgba},
     composition::CompositionReference,
-    state::PROJECTS,
     BridgeError,
 };
 
@@ -56,13 +55,7 @@ impl SolidReference {
     /// The solid asset this reference names, cloned out of the current snapshot.
     #[frb(ignore)]
     pub(crate) fn definition(&self) -> Result<lumit_core::model::SolidDef, BridgeError> {
-        let projects = PROJECTS.read().map_err(|_| BridgeError::ReadFailed)?;
-        let project = projects
-            .get(&self.project)
-            .ok_or(BridgeError::InvalidProject)?
-            .clone();
-        drop(projects);
-
+        let project = crate::api::state::lookup::project(self.project)?;
         let state = project.read().map_err(|_| BridgeError::ReadFailed)?;
         match state.store.snapshot().item(self.id) {
             Some(lumit_core::model::ProjectItem::Solid(solid)) => Ok(solid.clone()),
@@ -74,13 +67,7 @@ impl SolidReference {
 
     #[frb(ignore)]
     pub(crate) fn commit(&self, op: lumit_core::ops::Op) -> Result<(), BridgeError> {
-        let projects = PROJECTS.read().map_err(|_| BridgeError::ReadFailed)?;
-        let project = projects
-            .get(&self.project)
-            .ok_or(BridgeError::InvalidProject)?
-            .clone();
-        drop(projects);
-
+        let project = crate::api::state::lookup::project(self.project)?;
         let state = project.write().map_err(|_| BridgeError::WriteFailed)?;
         state.store.commit(op).map_err(BridgeError::OpError)?;
         Ok(())

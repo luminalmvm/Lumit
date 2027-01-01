@@ -86,12 +86,15 @@ import '../state/timecode.dart';
 import '../state/workspace.dart' show Workspace;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../widgets/viewport_items.dart';
 import '../widgets/zoom_anchored_scroll.dart';
 import '../widgets/name_direction.dart';
 import '../widgets/middle_ellipsis.dart';
 import '../widgets/drag_escape.dart';
 import '../widgets/drag_out.dart';
 import '../widgets/edge_fade.dart';
+import '../widgets/file_drop.dart';
+import '../widgets/layout_selector.dart';
 import '../widgets/row_marquee.dart';
 import 'project_chrome_frb.dart';
 import 'project_columns_frb.dart';
@@ -345,6 +348,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     _browse=_Browse(_nav,library:false);
     _shelf=_Browse(_nav,library:true);
     _shown=_browse;
+    _loadColumns();
+    _nav.workspace.addListener(_followLook);
     _boundUi!.libraryPickRequest.addListener(_toLibrary);
     _layout=_BrowserLayout(_browse,180,0);
     if (!kIsWeb) unawaited(MediaLibrary.current.ready);
@@ -615,6 +620,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     _rowPicks.dispose();
     _hScroll.dispose();
     _heardLibrary?.removeListener(_redraw);
+    _nav.workspace.removeListener(_followLook);
     _nav.scroll.dispose();
     _browse.zoom.dispose();
     _shelf.zoom.dispose();
@@ -981,6 +987,51 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         _columnWidths = {..._columnWidths, column: next};
       });
 
+  void _loadColumns() {
+    final saved = _nav.look['columns'];
+    final from = saved is Map ? saved : const {};
+    final named = ProjectColumn.values.asNameMap();
+    _columnWidths = {
+      ...defaultProjectColumnWidths,
+      if (from['widths'] case final Map widths)
+        for (final MapEntry(:key, :value) in widths.entries)
+          if (named[key] case final column? when value is num)
+            column: value.toDouble().clamp(minProjectColumnWidth(column), 900),
+    };
+    _hiddenColumns = {
+      if (from['hidden'] case final List hidden)
+        for (final name in hidden)
+          if (named[name] case final column?) column,
+    };
+  }
+
+  void _saveColumns() {
+    _nav.look['columns'] = {
+      'widths': {
+        for (final MapEntry(:key, :value) in _columnWidths.entries)
+          if (value != defaultProjectColumnWidths[key]) key.name: value,
+      },
+      'hidden': [for (final column in _hiddenColumns) column.name],
+    };
+    _nav.save();
+  }
+
+  void _followLook() {
+    if (identical(_nav.look, _nav.workspace.assetLook)) return;
+    if (_libraryState case final live?) {
+      live._hold();
+    } else {
+      _layout.hold(_browse, _vScroll, _visibleIds.indexOf(_cursorId ?? ''),
+          (i) => _visibleIds[i]);
+    }
+    _nav.load();
+    _browse.load();
+    _shelf.load();
+    _loadColumns();
+    _publishPicks();
+    _redraw();
+  }
+
   /// The column the list is sorted by, and which way. Null is the project's
   /// own order, which is how the panel opens.
   ProjectColumn? get _sortColumn => _browse.sort.column;
@@ -998,12 +1049,14 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
           _hiddenColumns = _hiddenColumns.contains(column)
               ? _hiddenColumns.difference({column})
               : _hiddenColumns.union({column});
+          _saveColumns();
         }),
         sort: _sortColumn,
         onSort: _sortTo,
         onReset: () => setState(() {
           _hiddenColumns = const {};
           _columnWidths = {...defaultProjectColumnWidths};
+          _saveColumns();
           _browse
             ..sort = _Sort.manual
             ..down = false
@@ -1028,6 +1081,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   Widget _columnHeader(LumitTheme t, ProjectColumns cols) =>
       projectColumnHeader(t, cols,
           onResize: _resizeColumn,
+          onResized: _saveColumns,
           sort: _sortColumn,
           ascending: _sortAscending,
           onSort: _sortBy,
@@ -1272,6 +1326,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       onDragExited: (_) => setState(() => _dropHover = false),
       onDragDone: (details) async {
         setState(() => _dropHover = false);
+        if (!dropLandsOn(context, details.globalPosition)) return;
         _dropped(await droppedPaths(details.files));
       },
       // Painted over the panel rather than behind it, for the reason the row
@@ -1290,7 +1345,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
           border: lit ? Border.all(color: t.m.drop, width: 1.5) : null,
           color: lit ? t.m.drop.withValues(alpha: 0.1) : null,
         ),
-        child: LayoutBuilder(builder:(context, box)=>_build(context,box.maxWidth,box.maxHeight)),
+        child: _browserWidth(_browse, _build),
       );
       },
       ),
@@ -1315,7 +1370,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     if (mounted) await runDroppedScripts(context, paths);
   }
 
-  Widget _build(BuildContext context, double width, double height) {
+  Widget _build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final state = context.read<LumitState>();
     final roots = _rootsOf(state.project);
@@ -1324,37 +1379,40 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     if (roots.isEmpty) {
       _browse.folder = '';
       _visibleIds.clear();
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if(height>120||width>=478&&height>90)_tools(t,width),
-          Expanded(
-            child: _besideTree(context,_browse,width,_redraw,_tree, Stack(fit: StackFit.expand, children: [
-              _importOnDoubleTap(child: const SizedBox.expand()),
-              Center(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.center,
-                  children: [
-                    HouseButton(
-                      key: const ValueKey('project-empty-import'),
-                      onPressed: _import,
-                      child: Text(l10n.menuImport),
-                    ),
-                    HouseButton(
-                      key: const ValueKey('project-empty-new-comp'),
-                      onPressed: () => _newComposition(const []),
-                      child: Text(l10n.newComposition),
-                    ),
-                  ],
+      return LayoutBuilder(builder: (context, box) {
+        final width = box.maxWidth, height = box.maxHeight;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if(height>120||width>=478&&height>90)_tools(t,width),
+            Expanded(
+              child: _besideTree(context,_browse,width,_redraw,_tree, Stack(fit: StackFit.expand, children: [
+                _importOnDoubleTap(child: const SizedBox.expand()),
+                Center(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      HouseButton(
+                        key: const ValueKey('project-empty-import'),
+                        onPressed: _import,
+                        child: Text(l10n.menuImport),
+                      ),
+                      HouseButton(
+                        key: const ValueKey('project-empty-new-comp'),
+                        onPressed: () => _newComposition(const []),
+                        child: Text(l10n.newComposition),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ])),
-          ),
-          _footer(t, items: 0, missing: 0, project: state.project),
-        ],
-      );
+              ])),
+            ),
+            _footer(t, items: 0, missing: 0, project: state.project),
+          ],
+        );
+      });
     }
 
     _refreshMissing(roots);
@@ -1370,14 +1428,12 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     final strips = _browse.view == _View.strips;
     // Only the list folds folders shut, and only while nothing is looked for.
     final folds = list && !_filtering && !_browse.smart && !_browse.flat;
-    final deep = !folds || _browse.tree;
 
     final rows = <_TreeRow>[];
     _parents.clear();
     _depths.clear();
     _rowById.clear();
     _visibleIds.clear();
-    var itemCount = 0;
     final kinds = [0, 0, 0, 0];
 
     // A row shows when its own name matches, or an ancestor folder's did —
@@ -1396,7 +1452,6 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       _itemById[id] = item;
       _parents[id]=parent;
       _depths[id] = depth;
-      itemCount++;
       kinds[switch (item) {
         ItemReference_Composition() => 0,
         ItemReference_Footage() => 1,
@@ -1457,11 +1512,9 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       // colour are the ones inside it, so a shut folder would hide exactly
       // what was asked for.
       final shut = folds && _browse.folder != id && _closedFolders.contains(id);
-      if (deep || !shut) {
-        for (final child in children) {
-          walk(child, depth + 1, selfMatched, label != 0 ? label : inherited,
-              id, shownDepth + (show ? 1 : 0), hidden || shut);
-        }
+      for (final child in children) {
+        walk(child, depth + 1, selfMatched, label != 0 ? label : inherited,
+            id, shownDepth + (show ? 1 : 0), hidden || shut);
       }
     }
 
@@ -1471,7 +1524,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       walk(item, 0, false, 0);
     }
     _summary = l10n.projectSummary(kinds[0], kinds[1], kinds[2], kinds[3]);
-    _filterRows(rows);
+    final itemCount = _filterRows(rows);
     // Sorted after the walk, off what the walk cached, so the project's own
     // order costs nothing extra and a sorted one asks the engine no more.
     if (_browse.sort != _Sort.manual) {
@@ -1504,173 +1557,180 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       }
     }
     _measure();
-    return ValueListenableBuilder<double>(valueListenable:_browse.zoom,builder:(context,_,__){
-    final inner = _besideWidth(_browse, width);
-    final cols = list
-        ? ProjectColumns.forWidth(inner,
-            widths: _columnWidths, hidden: _hiddenColumns)
-        : ProjectColumns(
-            items: false,
-            size: false,
-            fps: false,
-            duration: false,
-            date: false,
-            path: false,
-            panelWidth: inner);
-    _layout = _BrowserLayout(_browse, inner, rows.length,
-        folders: folders, rtl: Directionality.of(context) == TextDirection.rtl)
-      ..anchor(_browse, _vScroll, (i) => _visibleIds[i]);
-    final body = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (height > 155 && _navigates(_browse))
-          _navigation(context, _browse, _trail, _enterFolder, _folderDrop),
-        if (list && height > 128) _columnHeader(t, cols),
-        Expanded(
-          // The import sits **behind** the list, and the list takes the pointer
-          // only where a row actually is. That is what makes the gesture the
-          // blank space's own: wrapped round the list, any two quick clicks on
-          // rows would raise the file dialogue.
-          //
-          // Nothing is lost by a list that no longer takes the whole panel:
-          // dragging blank space to scroll only means something when there is
-          // no blank space to drag.
-          //
-          // The scrollbar stands outside all of this. Left to the list, as the
-          // app's scroll behaviour would, it covers the list's whole height and
-          // takes the pointer before anything behind it hears about it.
-          child: SmoothWheel(
-            controller: _vScroll,
-            child: HouseScrollbar(
+    final artwork = ProjectColumns.forWidth(0);
+    Widget tile(BuildContext context, int index) =>
+        NoRowMarquee(child: _treeRow(rows[index], artwork));
+    late final places = _tree();
+    final footer = _footer(t,
+        items: itemCount,
+        missing: missingCount,
+        project: state.project);
+
+    Widget content(BuildContext context, BoxConstraints box) {
+      final width = box.maxWidth, height = box.maxHeight;
+      final inner = _besideWidth(_browse, width);
+      final cols = list
+          ? ProjectColumns.forWidth(inner,
+              widths: _columnWidths, hidden: _hiddenColumns)
+          : artwork;
+      _layout = _BrowserLayout(_browse, inner, rows.length,
+          folders: folders, rtl: Directionality.of(context) == TextDirection.rtl)
+        ..anchor(_browse, _vScroll, (i) => _visibleIds[i]);
+      final body = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (height > 155 && _navigates(_browse))
+            _navigation(context, _browse, _trail, _enterFolder, _folderDrop),
+          if (list && height > 128) _columnHeader(t, cols),
+          Expanded(
+            // The import sits **behind** the list, and the list takes the pointer
+            // only where a row actually is. That is what makes the gesture the
+            // blank space's own: wrapped round the list, any two quick clicks on
+            // rows would raise the file dialogue.
+            //
+            // Nothing is lost by a list that no longer takes the whole panel:
+            // dragging blank space to scroll only means something when there is
+            // no blank space to drag.
+            //
+            // The scrollbar stands outside all of this. Left to the list, as the
+            // app's scroll behaviour would, it covers the list's whole height and
+            // takes the pointer before anything behind it hears about it.
+            child: SmoothWheel(
               controller: _vScroll,
-              notificationPredicate: (n) => n.metrics.axis == Axis.vertical,
-              child: ScrollConfiguration(
-                behavior:
-                    ScrollConfiguration.of(context).copyWith(scrollbars: false),
-                child: RowMarquee(
-                scroll: _vScroll,
-                onStart: (additive) {
-                            _beforeBox = ({..._selectedIds},_anchorId,_cursorId);
-                            _boxedOnto = additive ? {..._selectedIds} : const {};
-                          },
-                          onCancel: _dropBox,
-                          onSelect: (box, _) => _boxSelect(box),
-                child: Stack(
-            children: [
-              Positioned.fill(
-                child: DragTarget<Object>(
-                  onWillAcceptWithDetails: (d) {
-                    if (_browse.flat) return false;
-                    final out = droppedProjectItems(d.data)
-                            ?.any((i) => _parents[projectItemId(i)] != _browse.folder) ??
-                        false;
-                    if (out) setState(() => _rootHover = true);
-                    return out;
-                  },
-                  onLeave: (_) => setState(() => _rootHover = false),
-                  onAcceptWithDetails: (d) {
-                    setState(() => _rootHover = false);
-                    if (dragOut.value) return;
-                    final items = droppedProjectItems(d.data)!;
-                    if (_itemById[_browse.folder] case final folder?) {
-                      _fileInto(folder,items);
-                      return;
-                    }
-                    moveProjectItems(context.read<LumitState>(), outermostItems(items));
-                    _documentChanged(const []);
-                  },
-                  builder: (context, _, __) =>
-                      _importOnDoubleTap(child: const SizedBox.expand()),
-                ),
-              ),
-              if (rows.isEmpty)
-                Center(
-                  child: IgnorePointer(
-                    child: Text(l10n.noMatches,
-                        style: t.body.copyWith(color: t.textSecondary)),
+              child: HouseScrollbar(
+                controller: _vScroll,
+                notificationPredicate: (n) => n.metrics.axis == Axis.vertical,
+                child: ScrollConfiguration(
+                  behavior:
+                      ScrollConfiguration.of(context).copyWith(scrollbars: false),
+                  child: RowMarquee(
+                  scroll: _vScroll,
+                  onStart: (additive) {
+                              _beforeBox = ({..._selectedIds},_anchorId,_cursorId);
+                              _boxedOnto = additive ? {..._selectedIds} : const {};
+                            },
+                            onCancel: _dropBox,
+                            onSelect: (box, _) => _boxSelect(box),
+                  child: Stack(
+              children: [
+                Positioned.fill(
+                  child: DragTarget<Object>(
+                    onWillAcceptWithDetails: (d) {
+                      if (_browse.flat) return false;
+                      final out = droppedProjectItems(d.data)
+                              ?.any((i) => _parents[projectItemId(i)] != _browse.folder) ??
+                          false;
+                      if (out) setState(() => _rootHover = true);
+                      return out;
+                    },
+                    onLeave: (_) => setState(() => _rootHover = false),
+                    onAcceptWithDetails: (d) {
+                      setState(() => _rootHover = false);
+                      if (dragOut.value) return;
+                      final items = droppedProjectItems(d.data)!;
+                      if (_itemById[_browse.folder] case final folder?) {
+                        _fileInto(folder,items);
+                        return;
+                      }
+                      moveProjectItems(context.read<LumitState>(), outermostItems(items));
+                      _documentChanged(const []);
+                    },
+                    builder: (context, _, __) =>
+                        _importOnDoubleTap(child: const SizedBox.expand()),
                   ),
                 ),
-              if(!list)
-                _layout.content(_vScroll,rows.length,(context,i)=>NoRowMarquee(child: _treeRow(rows[i],cols)))
-              else SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                controller: _hScroll,
-                hitTestBehavior: HitTestBehavior.deferToChild,
-                child: SizedBox(
-                  width: inner < projectMinWidth ? projectMinWidth : inner,
-                  // Only the rows in the viewport are built (docs/13 §5). The
-                  // walk above still visits the whole open tree, because a
-                  // Shift-click's range and Ctrl+A both mean "every row the
-                  // filters leave". What it collects is a list of facts, and a
-                  // row becomes a widget when the list reaches it. Every row is
-                  // the same height, so the list never has to measure one it
-                  // has not built.
-                  child: EdgeFade(
-                    axis: Axis.vertical,
-                    reach: 16,
-                    child: ListView.builder(
-                    controller: _vScroll,
-                    hitTestBehavior: HitTestBehavior.deferToChild,
-                    // A little ground under the last row, so a full list still
-                    // has somewhere to right-click.
-                    padding: EdgeInsets.only(bottom: _layout.listHeight * 2),
-                    itemExtent: _layout.listHeight,
-                    itemCount: rows.length,
-                    itemBuilder: (context, i) =>
-                        NoRowMarquee(child: _treeRow(rows[i], cols)),
+                if (rows.isEmpty)
+                  Center(
+                    child: IgnorePointer(
+                      child: Text(l10n.noMatches,
+                          style: t.body.copyWith(color: t.textSecondary)),
+                    ),
                   ),
+                if(!list)
+                  _layout.content(_vScroll, rows.length, tile)
+                else SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  controller: _hScroll,
+                  hitTestBehavior: HitTestBehavior.deferToChild,
+                  child: SizedBox(
+                    width: inner < projectMinWidth ? projectMinWidth : inner,
+                    // Only the rows in the viewport are built (docs/13 §5). The
+                    // walk above still visits the whole open tree, because a
+                    // Shift-click's range and Ctrl+A both mean "every row the
+                    // filters leave". What it collects is a list of facts, and a
+                    // row becomes a widget when the list reaches it. Every row is
+                    // the same height, so the list never has to measure one it
+                    // has not built.
+                    child: EdgeFade(
+                      axis: Axis.vertical,
+                      reach: 16,
+                      child: ListView.builder(
+                      controller: _vScroll,
+                      hitTestBehavior: HitTestBehavior.deferToChild,
+                      // A little ground under the last row, so a full list still
+                      // has somewhere to right-click.
+                      padding: EdgeInsets.only(bottom: _layout.listHeight * 2),
+                      itemExtent: _layout.listHeight,
+                      itemCount: rows.length,
+                      itemBuilder: (context, i) =>
+                          NoRowMarquee(child: _treeRow(rows[i], cols)),
+                    ),
+                    ),
                   ),
                 ),
-              ),
-            ],
-          )),
+              ],
+            )),
+                ),
               ),
             ),
           ),
-        ),
-        if (list && inner < projectMinWidth) projectScrollStrip(t, _hScroll),
-        if (_browse.strip && !strips && height>=300)
-          ValueListenableBuilder<String?>(valueListenable:_cardItem,builder:(context,id,_){
-            final item=_itemById[id];
-            if(id==null||item==null||item is ItemReference_Folder||_missing[id]==true||_kindOf(item,id)==_Kind.stills||item is ItemReference_Solid)return const SizedBox.shrink();
-            final name=_names[id]??'';
-            final payload=switch(item){
-              ItemReference_Footage(:final field0)=>FootageDragData([field0],name,items:[item]),
-              ItemReference_Composition(:final field0)=>_kindOf(item,id)==_Kind.graphs?NodeGraphDragData(field0,name):CompDragData(field0,name,items:[item]),
-              _=>null,
-            };
-            return _selectionStrip(t,_tile(item,id,MiddleEllipsis(name,style:t.body),false,false,strip:true),payload,name);
-          }),
-      ],
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if(height>120||width>=478&&height>90)_tools(t,width),
-        Expanded(
-            child: _besideTree(context, _browse, width, _redraw, _tree, body)),
-        // The card describes the one thing picked, so it listens for the
-        // selection rather than waiting to be rebuilt with the panel.
-        if (height>360&&_browse.stillInfo&&width >= projectWidthForPreview &&
-            height >= projectHeightForPreview)
-          ValueListenableBuilder<String?>(
-            valueListenable: _cardItem,
-            builder: (context, id, _) => ValueListenableBuilder<int?>(
-              valueListenable: _cardUses,
-              builder: (context, uses, _) {
-                final item = _itemById[id];
-                if (id == null || item == null || !_showInfoFor(id)) return const SizedBox.shrink();
-                return projectInfo(t, item, _names[id]??'',_missing[id]??false,_mediaInfo[id],uses,(at)=>_revealUses(item,at),strips ? null : _thumbs[id]);
-              },
+          if (list && inner < projectMinWidth) projectScrollStrip(t, _hScroll),
+          if (_browse.strip && !strips && height>=300)
+            ValueListenableBuilder<String?>(valueListenable:_cardItem,builder:(context,id,_){
+              final item=_itemById[id];
+              if(id==null||item==null||item is ItemReference_Folder||_missing[id]==true||_kindOf(item,id)==_Kind.stills||item is ItemReference_Solid)return const SizedBox.shrink();
+              final name=_names[id]??'';
+              final payload=switch(item){
+                ItemReference_Footage(:final field0)=>FootageDragData([field0],name,items:[item]),
+                ItemReference_Composition(:final field0)=>_kindOf(item,id)==_Kind.graphs?NodeGraphDragData(field0,name):CompDragData(field0,name,items:[item]),
+                _=>null,
+              };
+              return _selectionStrip(t,_tile(item,id,MiddleEllipsis(name,style:t.body),false,false,strip:true),payload,name);
+            }),
+        ],
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if(height>120||width>=478&&height>90)_tools(t,width),
+          Expanded(
+              child: _besideTree(context, _browse, width, _redraw, () => places, body)),
+          // The card describes the one thing picked, so it listens for the
+          // selection rather than waiting to be rebuilt with the panel.
+          if (height>360&&_browse.stillInfo&&width >= projectWidthForPreview &&
+              height >= projectHeightForPreview)
+            ValueListenableBuilder<String?>(
+              valueListenable: _cardItem,
+              builder: (context, id, _) => ValueListenableBuilder<int?>(
+                valueListenable: _cardUses,
+                builder: (context, uses, _) {
+                  final item = _itemById[id];
+                  if (id == null || item == null || !_showInfoFor(id)) return const SizedBox.shrink();
+                  return projectInfo(t, item, _names[id]??'',_missing[id]??false,_mediaInfo[id],uses,(at)=>_revealUses(item,at),strips ? null : _thumbs[id]);
+                },
+              ),
             ),
-          ),
-        _footer(t,
-            items: list && _browse.folder.isEmpty && !_filtering && !_browse.flat
-                ? itemCount
-                : rows.length, missing: missingCount, project: state.project),
-      ],
+          footer,
+        ],
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, box) => ValueListenableBuilder<double>(
+        valueListenable: _browse.zoom,
+        builder: (context, _, __) => content(context, box),
+      ),
     );
-    });
   }
 
   /// One tree row, built when the list reaches it.
@@ -1796,7 +1856,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         missing: missing,
         summary: _summary,
         picks: _rowPicks,
-        useProxies: project != null && (_useProxies ??= project.useProxies()),
+        counts: _counts,
+        useProxies: _proxiesOn(project),
         missingOnly: _missingOnly,
         size: _sizeSlider(t, _browse, _resize),
         onToggleMissing: _toggleMissing,
@@ -1806,6 +1867,14 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         onToggleProxies: () => _toggleProxies(project),
       ),
       );
+
+  bool _proxiesOn(ProjectReference? project) {
+    try {
+      return _useProxies ??= project?.useProxies() ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 
   void _toggleProxies(ProjectReference? project) {
     if (project == null) return;
@@ -2220,9 +2289,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     _readingRanges = false;
     if (!mounted) return;
     if (project == _usageState.project &&
-        !mapEquals(
-            _ranges.map((id, parts) => MapEntry(id, parts.join())),
-            found.map((id, parts) => MapEntry(id, parts.join())))) {
+        (_ranges.length != found.length ||
+            found.entries.any((e) => !listEquals(_ranges[e.key], e.value)))) {
       setState(() => _ranges = found);
     }
     if (_rangesStale) {

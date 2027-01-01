@@ -2141,6 +2141,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
           twoNode: entry.info.camera?.twoNode ?? false,
           light: entry.info.light,
           material: entry.info.material,
+          ownColour: entry.info.transform.ownColour != null,
         ))
           if (group.axes.first.prop.name.startsWith(axis))
             transformGroupPath(id, group),
@@ -2815,7 +2816,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// by walking the rows in the order they are drawn — so the order survives,
   /// and Stagger's "top down" means what the outline shows.
   List<String> _selectionPaths() => _graph
-      ? _selectedProperties
+      ? (_graphLayerFallback ? _pickedGraphRows() : _selectedProperties)
       : {
           for (final id in _laneKeySelection)
             if (id.lastIndexOf('#') > 0) id.substring(0, id.lastIndexOf('#'))
@@ -4886,7 +4887,8 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     // the model refreshes — which happens once per committed change.
     return ListenableBuilder(
       listenable: Listenable.merge([
-        ui.model, ui.cutClip,
+        ui.model,
+        if (!_editorial || _graph) ui.cutClip,
         if (_editorial) ui.focusedTimelineLayers,
       ]),
       builder: (context, _) => _body(context, ui, comp),

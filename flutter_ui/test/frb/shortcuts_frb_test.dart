@@ -276,6 +276,24 @@ void main() {
       expect(layer.getInfo().switches.visible, isFalse);
     });
 
+    testWidgets('the eye key passes over locked layers', (tester) async {
+      final p = await mount(tester);
+      final comp = p.uiState.selectedComp!;
+      final open = comp.addSolidLayer();
+      final locked = comp.addSolidLayer();
+      locked.setSwitch(switch_: BridgeLayerSwitch.locked, on_: true);
+      p.uiState.model.refresh();
+      p.uiState.activePane.value = Panel.timeline.pane();
+      for (final picked in [[locked], [locked, open]]) {
+        p.uiState.setSelection(picked);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyX);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      }
+      expect(locked.getInfo().switches.visible, isTrue);
+      expect(open.getInfo().switches.visible, isFalse);
+    });
+
     testWidgets('Backspace takes a stroke or a pin and leaves the layer',
         (tester) async {
       final p = await mount(tester);
@@ -1076,6 +1094,26 @@ void main() {
         expect(a.getSwitches().visible, isFalse);
         expect(b.getSwitches().visible, isFalse,
             reason: 'the whole selection, not the primary alone');
+      });
+
+      testWidgets('the timeline keeps the keyboard through a workspace change',
+          (tester) async {
+        final p = await mount(tester);
+        final ui = p.uiState;
+        final layer = ui.selectedComp!.addSolidLayer();
+        ui.model.refresh();
+        ui.setSelection([layer]);
+        ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+        await tester.pumpAndSettle();
+        ui.activePane.value = Panel.cutTimeline.pane();
+        ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+        await tester.pumpAndSettle();
+        expect(ui.activePanel, Panel.timeline);
+        await chord(tester, LogicalKeyboardKey.keyX);
+        expect(layer.getSwitches().visible, isFalse);
+        ui.activePane.value = Panel.shots.pane();
+        ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+        expect(ui.activePanel, isNull);
       });
 
       testWidgets('F10 to F12 switch 3D views and Escape waits its turn',

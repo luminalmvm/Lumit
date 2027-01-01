@@ -11,6 +11,7 @@ pub struct BridgeExportForecast {
     pub bytes: Option<u64>,
     pub under: bool,
     pub seconds: Option<f64>,
+    pub rough: bool,
 }
 
 #[frb(ignore)]
@@ -112,6 +113,7 @@ impl CompositionReference {
             let Some((doc, asked)) = self.asked(&spec)? else {
                 return Ok(None);
             };
+            let longer = self.export_forecast_known(spec)?.is_some_and(|f| f.rough);
             let dir = std::env::temp_dir().join(format!("lumit-{}", uuid::Uuid::now_v7()));
             std::fs::create_dir(&dir).map_err(|e| BridgeError::ExportFailed(e.to_string()))?;
             let sampling = Arc::new(Sampling {
@@ -120,7 +122,11 @@ impl CompositionReference {
             });
             stop(false);
             *NOW.lock().unwrap_or_else(PoisonError::into_inner) = Some(sampling.clone());
-            let found = crate::render::with_ready(|renderer| {
+            let stop = sampling.clone();
+            let asking = crate::render::asked::Asked::until(self.project_id(), move || {
+                stop.stop.load(Ordering::Acquire)
+            });
+            let draw = |renderer: &mut lumit_render::headless::HeadlessRenderer| {
                 sampling.drawing.store(true, Ordering::Release);
                 if sampling.stop.load(Ordering::Acquire) {
                     return Ok(None);
@@ -131,11 +137,16 @@ impl CompositionReference {
                     asked.1,
                     &asked.2,
                     &dir,
+                    longer,
                     &sampling.stop,
                 )
-            });
+            };
+            let found = asking.during(|| crate::render::with_ready(draw));
             sampling.drawing.store(false, Ordering::Release);
             let _ = std::fs::remove_dir_all(dir);
+            if asking.unwanted() {
+                return Ok(None);
+            }
             let found = found
                 .transpose()
                 .map_err(BridgeError::ExportFailed)?
@@ -144,6 +155,7 @@ impl CompositionReference {
                     bytes: f.bytes,
                     under: f.under,
                     seconds: f.seconds,
+                    rough: f.rough,
                 });
             if let Some(found) = found {
                 let mut kept = FOUND.lock().unwrap_or_else(PoisonError::into_inner);

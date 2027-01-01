@@ -1,5 +1,5 @@
 use lumit_audio::stream::{self, checks};
-use lumit_media::audio::SoundSource;
+use lumit_media::audio::{SoundReader, SoundSource};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -45,7 +45,8 @@ fn source_key(sound: &SoundSource) -> Option<String> {
         .map(u32::to_string)
         .collect::<Vec<_>>()
         .join("-");
-    let key = format!("{}-{modified}-{RATE}-{streams}", fp.cache_key());
+    let timing = SoundReader::TIMING_VERSION;
+    let key = format!("{timing}-{}-{modified}-{RATE}-{streams}", fp.cache_key());
     let mut keys = keys.lock().ok()?;
     keys.push_back((sound.clone(), key.clone()));
     if keys.len() > 32 {

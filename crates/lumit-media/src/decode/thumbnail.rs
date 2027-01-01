@@ -1,4 +1,4 @@
-use super::{DecodedFrame, FrameIndex, MediaError, MediaSource, VideoDecoder};
+use super::{backend, DecodedFrame, FrameIndex, MediaError, MediaSource, VideoDecoder};
 use rsmpeg::avcodec::{AVCodec, AVCodecContext, AVCodecParameters};
 use rsmpeg::avutil::AVDictionary;
 use rsmpeg::ffi;
@@ -15,16 +15,19 @@ pub struct ThumbnailDecoder {
 
 impl ThumbnailDecoder {
     pub fn open(src: &MediaSource, index: FrameIndex, width: u32) -> Result<Self, MediaError> {
+        let mode = backend::preference();
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-        if super::hardware_decode_enabled() && src.interpret.is_plain() {
+        if mode.allows(backend::Decoder::Vulkan) && src.interpret.is_plain() {
             if let Some(device) = super::vulkan::renderer_device::MediaDevice::for_cpu_reader() {
-                if let Ok(mut reader) = VideoDecoder::open_on(
+                if let Ok((reader, _)) = VideoDecoder::open_reader(
                     src,
                     index.clone(),
-                    Some(super::hw::HwKind::Vulkan(&device.reference())),
+                    mode,
+                    Some(device.decoder()),
+                    None,
+                    false,
                 ) {
                     if reader.own.is_none() && reader.run.is_none() && reader.turns == 0 {
-                        reader._media_device = Some(device);
                         return Ok(Self {
                             reader,
                             width,
@@ -35,12 +38,8 @@ impl ThumbnailDecoder {
                 }
             }
         }
-        let (reader, reduced) = VideoDecoder::open_platform_reader(
-            src,
-            index,
-            super::hardware_decode_enabled(),
-            Some(width),
-        )?;
+        let (reader, reduced) =
+            VideoDecoder::open_reader(src, index, mode, None, Some(width), false)?;
         Ok(Self {
             reader,
             width,
@@ -117,7 +116,9 @@ impl ThumbnailDecoder {
 
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
     fn reopen_reader(&mut self) -> Result<(), MediaError> {
-        self.reader = VideoDecoder::open(&self.reader.src, self.reader.index.clone())?;
+        self.reader
+            .reopen(self.reader.mode, backend::Decoder::Vulkan, false)?;
+        self.reader.keep_surface = false;
         self.colour = None;
         self.reduced = false;
         Ok(())

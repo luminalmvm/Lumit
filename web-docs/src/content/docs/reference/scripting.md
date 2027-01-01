@@ -472,7 +472,7 @@ Script: `lumit.clip.list({ ... })`. MCP tool: `clip_list`.
 
 ## clip.add
 
-Place footage, a solid or a comp on a Sequence layer. Two clips can overlap.
+Place footage, a solid or a comp on a Sequence layer, centred, with footage fitted to the comp. Two clips can overlap.
 
 Script: `lumit.clip.add({ ... })`. MCP tool: `clip_add`.
 
@@ -866,7 +866,7 @@ Script: `lumit.svg.import({ ... })`. MCP tool: `svg_import`.
 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `path` | string | yes | The .svg or .eps file |
+| `path` | string | yes | The .svg, .svgz or .eps file |
 | `layers` | `"parts"`, `"paths"` |  | A layer for each top-level part (the default) or for each path |
 
 ## export.start

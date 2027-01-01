@@ -8,6 +8,7 @@
 
 import 'dart:ui' show Rect;
 
+import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:lumit_flutter/l10n/strings.dart';
 
 enum Panel {
@@ -26,6 +27,8 @@ enum Panel {
 
   /// Stills kept with their grades, in albums, to compare and grade from.
   gallery,
+
+  palettes,
 
   gradeNodes,
 
@@ -120,6 +123,7 @@ enum Panel {
         Panel.scopes => l10n.panelScopes,
         Panel.grade => l10n.panelGrade,
         Panel.gallery => l10n.panelGallery,
+        Panel.palettes => l10n.panelPalettes,
         Panel.gradeNodes => l10n.panelGradeNodes,
         Panel.shots => l10n.panelShots,
         Panel.hierarchy => l10n.panelHierarchy,
@@ -336,7 +340,7 @@ class DockPane extends DockNode {
 /// above another, each under a header that twirls it open or shut, the way
 /// After Effects stacks its side panels. It is the same group either way, so
 /// a panel is dragged into a stack exactly as it is dragged into a tab group.
-class DockTabs extends DockNode {
+class DockTabs extends DockNode with ChangeNotifier {
   final List<DockPane> children;
   int active;
 
@@ -376,7 +380,10 @@ class DockTabs extends DockNode {
     if (stacked && !isOpen(children[active].id)) {
       setOpen(children[active].id, true);
     }
+    notifyListeners();
   }
+
+  void changed() => notifyListeners();
 
   PaneId? toShow;
 

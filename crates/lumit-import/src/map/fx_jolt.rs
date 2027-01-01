@@ -7,6 +7,7 @@ use lumit_core::model::EffectInstance;
 use crate::capture::Property as AeProperty;
 use crate::report::ItemPath;
 
+use super::effects::flatten;
 use super::fx_colour::Fx;
 use super::props::match_name_of;
 use super::Conv;
@@ -27,15 +28,6 @@ pub(super) fn claim(
         conv.report.imported();
     }
     fx.done()
-}
-
-fn leaves<'a>(props: &'a [AeProperty], out: &mut Vec<&'a AeProperty>) {
-    for p in props {
-        match &p.group {
-            Some(kids) => leaves(kids, out),
-            None => out.push(p),
-        }
-    }
 }
 
 /// Twitch's numbers onto Jolt's rows, by the name Twitch shows: the name, the
@@ -65,7 +57,7 @@ const SWITCHES: [(&str, &str); 6] = [
 
 fn twitch(conv: &mut Conv<'_>, node: &AeProperty, fx: &mut Fx<'_>) {
     let mut all = Vec::new();
-    leaves(node.children(), &mut all);
+    flatten(node.children(), &mut all);
     for leaf in all {
         let Some(id) = leaf.match_name.as_deref() else {
             continue;

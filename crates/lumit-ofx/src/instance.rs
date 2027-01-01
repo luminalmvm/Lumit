@@ -379,12 +379,7 @@ impl Instance {
     // in instanceChanged.
     pub fn set_params(&self, params: ParamSnapshot) -> Result<(), Status> {
         let mut state = state();
-        let instance = state
-            .effects
-            .get_mut(self.handle)?
-            .instance
-            .as_mut()
-            .ok_or(Status::ErrBadHandle)?;
+        let instance = state.instance_mut(self.handle)?;
         instance.absorb(&params);
         Ok(())
     }
@@ -438,12 +433,7 @@ impl Instance {
     pub fn tell_changes(&self, plugin: &PluginRef, time: f64) -> Result<(), Status> {
         let mut pending = {
             let mut state = state();
-            let instance = state
-                .effects
-                .get_mut(self.handle)?
-                .instance
-                .as_mut()
-                .ok_or(Status::ErrBadHandle)?;
+            let instance = state.instance_mut(self.handle)?;
             std::mem::take(&mut instance.pending)
         };
         pending.sort_unstable();
@@ -498,12 +488,7 @@ impl Instance {
     ) -> Result<(), Status> {
         {
             let mut state = state();
-            let instance = state
-                .effects
-                .get_mut(self.handle)?
-                .instance
-                .as_mut()
-                .ok_or(Status::ErrBadHandle)?;
+            let instance = state.instance_mut(self.handle)?;
             instance.params.set(name, value.clone());
             instance.sent.set(name, value);
         }
@@ -512,9 +497,7 @@ impl Instance {
 
     fn notify(&self, plugin: &PluginRef, names: &[String], time: f64) -> Result<(), Status> {
         let mut wrapper = PropertySet::new();
-        if let Ok(reason) = PropValue::string(values::CHANGE_USER_EDITED) {
-            wrapper.seed(keys::CHANGE_REASON, reason);
-        }
+        wrapper.seed_string(keys::CHANGE_REASON, values::CHANGE_USER_EDITED);
         let wrapper = state().props.insert(wrapper)?;
 
         let mut statuses = vec![plugin.action(
@@ -525,15 +508,9 @@ impl Instance {
         )];
         for name in names {
             let mut in_args = PropertySet::new();
-            if let Ok(kind) = PropValue::string(values::TYPE_PARAMETER) {
-                in_args.seed(keys::TYPE, kind);
-            }
-            if let Ok(name) = PropValue::string(name) {
-                in_args.seed(keys::NAME, name);
-            }
-            if let Ok(reason) = PropValue::string(values::CHANGE_USER_EDITED) {
-                in_args.seed(keys::CHANGE_REASON, reason);
-            }
+            in_args.seed_string(keys::TYPE, values::TYPE_PARAMETER);
+            in_args.seed_string(keys::NAME, name);
+            in_args.seed_string(keys::CHANGE_REASON, values::CHANGE_USER_EDITED);
             in_args.seed(keys::TIME, PropValue::double(time));
             in_args.seed(keys::RENDER_SCALE, PropValue::Double(vec![1.0, 1.0]));
             let in_args = state().props.insert(in_args)?;
@@ -699,16 +676,11 @@ fn seed_instance_properties(
     context: Context,
     thread_safety: ThreadSafety,
 ) {
-    let mut seed_string = |key: &str, value: &str| {
-        if let Ok(value) = PropValue::string(value) {
-            props.seed(key, value);
-        }
-    };
-    seed_string(keys::TYPE, values::TYPE_IMAGE_EFFECT_INSTANCE);
-    seed_string(keys::CONTEXT, context.ofx_name());
-    seed_string(keys::LABEL, &descriptor.label);
-    seed_string(keys::GROUPING, &descriptor.grouping);
-    seed_string(keys::PLUGIN_RENDER_THREAD_SAFETY, thread_safety.ofx_name());
+    props.seed_string(keys::TYPE, values::TYPE_IMAGE_EFFECT_INSTANCE);
+    props.seed_string(keys::CONTEXT, context.ofx_name());
+    props.seed_string(keys::LABEL, &descriptor.label);
+    props.seed_string(keys::GROUPING, &descriptor.grouping);
+    props.seed_string(keys::PLUGIN_RENDER_THREAD_SAFETY, thread_safety.ofx_name());
 
     props.seed(keys::IS_INTERACTIVE, PropValue::int(0));
     // **The project's size, and this instance's own tiles answer.** The OFX
@@ -751,17 +723,12 @@ fn seed_instance_properties(
 /// on it, which [`set_clip_state`] says again from the request before every
 /// render.
 fn seed_clip_instance_properties(props: &mut PropertySet, name: &str) {
-    let mut seed_string = |key: &str, value: &str| {
-        if let Ok(value) = PropValue::string(value) {
-            props.seed(key, value);
-        }
-    };
-    seed_string(keys::PIXEL_DEPTH, values::BIT_DEPTH_FLOAT);
-    seed_string(keys::COMPONENTS, values::COMPONENT_RGBA);
-    seed_string(keys::CLIP_UNMAPPED_COMPONENTS, values::COMPONENT_RGBA);
-    seed_string(keys::CLIP_UNMAPPED_PIXEL_DEPTH, values::BIT_DEPTH_FLOAT);
-    seed_string(keys::PRE_MULTIPLICATION, values::IMAGE_PRE_MULTIPLIED);
-    seed_string(keys::CLIP_FIELD_ORDER, values::IMAGE_FIELD_NONE);
+    props.seed_string(keys::PIXEL_DEPTH, values::BIT_DEPTH_FLOAT);
+    props.seed_string(keys::COMPONENTS, values::COMPONENT_RGBA);
+    props.seed_string(keys::CLIP_UNMAPPED_COMPONENTS, values::COMPONENT_RGBA);
+    props.seed_string(keys::CLIP_UNMAPPED_PIXEL_DEPTH, values::BIT_DEPTH_FLOAT);
+    props.seed_string(keys::PRE_MULTIPLICATION, values::IMAGE_PRE_MULTIPLIED);
+    props.seed_string(keys::CLIP_FIELD_ORDER, values::IMAGE_FIELD_NONE);
 
     let connected = name == SOURCE_CLIP || name == OUTPUT_CLIP;
     props.seed(keys::CLIP_CONNECTED, PropValue::int(i32::from(connected)));
@@ -863,12 +830,7 @@ pub(crate) fn set_images(
     images_at: BTreeMap<(String, i64), Image>,
 ) -> Result<BTreeMap<String, Image>, Status> {
     let mut state = state();
-    let instance = state
-        .effects
-        .get_mut(handle)?
-        .instance
-        .as_mut()
-        .ok_or(Status::ErrBadHandle)?;
+    let instance = state.instance_mut(handle)?;
     instance.images_at = images_at;
     Ok(std::mem::replace(&mut instance.images, images))
 }
@@ -888,12 +850,7 @@ pub(crate) fn add_images_at(
         return Ok(());
     }
     let mut state = state();
-    let instance = state
-        .effects
-        .get_mut(handle)?
-        .instance
-        .as_mut()
-        .ok_or(Status::ErrBadHandle)?;
+    let instance = state.instance_mut(handle)?;
     instance.images_at.extend(images_at);
     Ok(())
 }
@@ -902,12 +859,7 @@ pub(crate) fn add_images_at(
 /// from the card that must not hold the host lock.
 pub(crate) fn take_all_images(handle: Handle) -> Result<ImagesAndTimes, Status> {
     let mut state = state();
-    let instance = state
-        .effects
-        .get_mut(handle)?
-        .instance
-        .as_mut()
-        .ok_or(Status::ErrBadHandle)?;
+    let instance = state.instance_mut(handle)?;
     Ok((
         std::mem::take(&mut instance.images),
         std::mem::take(&mut instance.images_at),

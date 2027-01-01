@@ -219,10 +219,7 @@ impl Remote {
             j.stage = Stage::Checking;
             (j.bytes, j.size) = (0, size);
         });
-        let stop = || {
-            self.stop.load(std::sync::atomic::Ordering::Relaxed)
-                || self.job(id).is_none_or(|j| j.stage.ended())
-        };
+        let stop = || self.over(id);
         let mut done = 0u64;
         let mut entries = Vec::new();
         for file in found {

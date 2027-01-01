@@ -158,6 +158,60 @@ fn placed() -> Option<Placed> {
 }
 
 #[test]
+fn an_edit_never_waits_for_a_file_being_read() {
+    let Some(p) = placed() else { return };
+    let p = p.on_the_cut_page();
+    let clip = p.clips()[0].id;
+    let source = {
+        let (doc, path) = p.footage.snapshot().expect("a document");
+        let Some(lumit_core::model::ProjectItem::Footage(f)) = doc.item(p.footage.id()) else {
+            panic!("the footage");
+        };
+        FootageReference::source_at(path.as_deref(), f).expect("its file")
+    };
+    let project = p.footage.project().expect("open");
+    type Read<'a> = Box<dyn Fn() + Send + Sync + 'a>;
+    let reads: [(&str, Read<'_>); 5] = [
+        (
+            "a clip's picture",
+            Box::new(|| drop(p.layer.clip_thumbnail(clip, 64, None))),
+        ),
+        (
+            "a file's rate",
+            Box::new(|| drop(crate::api::roto::media_rate((p.project.id, p.footage.id())))),
+        ),
+        (
+            "a file's sounds",
+            Box::new(|| drop(p.footage.audio_streams())),
+        ),
+        (
+            "a layer's sounds",
+            Box::new(|| drop(p.layer.audio_streams())),
+        ),
+        (
+            "a clip's sounds",
+            Box::new(|| drop(p.layer.clip_audio_streams(clip))),
+        ),
+    ];
+    for (what, read) in &reads {
+        std::thread::scope(|s| {
+            crate::probe::while_being_read(source.clone(), || {
+                let reading = s.spawn(read);
+                for _ in 0..30 {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                    let free = project.try_write().is_ok();
+                    if !free {
+                        crate::probe::while_being_read(source.clone(), || ());
+                    }
+                    assert!(free, "{what} holds the project while the file is read");
+                }
+                assert!(!reading.is_finished(), "{what} waits for the file");
+            });
+        });
+    }
+}
+
+#[test]
 fn a_placed_video_names_its_file_and_takes_another_in_its_place() {
     let Some(p) = placed() else { return };
     let file = ItemReference::Footage(p.footage.clone());
@@ -615,7 +669,7 @@ fn layer_settings_change_a_row_of_one_solid() {
         other => panic!("{other:?}"),
     };
     p.layer
-        .set_solid_settings(orange("Row", 1.0, 64), false)
+        .set_solid_settings(orange("Row", 1.0, 64), false, None)
         .expect("its own solid");
     let made = own(&p);
     assert_ne!(made, solid);
@@ -625,10 +679,49 @@ fn layer_settings_change_a_row_of_one_solid() {
     assert_eq!(other.solid_layer_count().expect("counted"), 1);
 
     p.layer
-        .set_solid_settings(orange("Row", 0.2, 80), false)
+        .set_solid_settings(orange("Row", 0.2, 80), false, None)
         .expect("edited where it is");
     assert_eq!(own(&p), made);
     assert_eq!(made.definition().expect("made").width, 80);
+}
+
+#[test]
+fn a_shared_solid_stays_put_when_one_layer_or_one_clip_changes() {
+    let Some(p) = placed() else { return };
+    let (other, solid) = p.solid();
+    let shared = solid.definition().expect("a solid");
+    p.cut_in_two();
+    p.replace(ItemReference::Solid(solid.clone()));
+    let (clips, kind) = (p.clips(), other.item().expect("a layer").kind);
+    let settled = p.doc();
+
+    let was = BridgeSolidDef::read(&shared);
+    let recoloured = BridgeSolidDef {
+        colour: orange("", 1.0, 1).colour,
+        ..was.clone()
+    };
+    let resized = BridgeSolidDef { width: 64, ..was };
+    for next in [recoloured, resized] {
+        p.layer
+            .set_solid_settings(next.clone(), false, Some(clips[0].id))
+            .expect("the clip's own solid");
+        let now = p.clips();
+        assert_ne!(now[0].source, clips[0].source);
+        assert_eq!(now[1], clips[1]);
+        assert_eq!(other.item().expect("a layer").kind, kind);
+        assert_eq!(solid.definition().expect("shared"), shared);
+        p.project.undo().expect("undone");
+        assert_eq!(*p.doc(), *settled);
+
+        other
+            .set_solid_settings(next, false, None)
+            .expect("the layer's own solid");
+        assert_ne!(other.item().expect("a layer").kind, kind);
+        assert_eq!(p.clips(), clips);
+        assert_eq!(solid.definition().expect("shared"), shared);
+        p.project.undo().expect("undone");
+        assert_eq!(*p.doc(), *settled);
+    }
 }
 
 #[test]
@@ -902,7 +995,9 @@ fn a_solid_as_big_as_the_composition_stays_centred_when_one_row_resizes_it() {
         height: settings.height,
         ..orange("Half", 1.0, settings.width / 2)
     };
-    p.layer.set_solid_settings(halved, false).expect("its own");
+    p.layer
+        .set_solid_settings(halved, false, None)
+        .expect("its own");
     let held = p.clips()[0].placement.clone().expect("a placement");
     let half = (canvas.0 / 2.0, canvas.1);
     let centred = PicturePlacement::new(half, canvas, Sizing::Original);

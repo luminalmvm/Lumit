@@ -2,7 +2,7 @@ use crate::own_shader::OwnShaders as _;
 use lumit_budget::{Reservation, Tier};
 use wgpu::util::DeviceExt;
 
-use super::phys_draw::StatePick;
+use super::phys_draw::{bind, entry, StatePick, PICTURE, UNIFORM};
 use super::phys_pipes::PhysCollider;
 use crate::GpuContext;
 
@@ -92,40 +92,12 @@ fn level_bytes() -> u64 {
     cells_above_zero() * 32 + COARSE * 16
 }
 
-pub(super) fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::COMPUTE,
-        ty,
-        count: None,
-    }
-}
-
 pub(super) fn buffer(read_only: bool) -> wgpu::BindingType {
     wgpu::BindingType::Buffer {
         ty: wgpu::BufferBindingType::Storage { read_only },
         has_dynamic_offset: false,
         min_binding_size: None,
     }
-}
-
-pub(super) const UNIFORM: wgpu::BindingType = wgpu::BindingType::Buffer {
-    ty: wgpu::BufferBindingType::Uniform,
-    has_dynamic_offset: false,
-    min_binding_size: None,
-};
-
-pub(super) const PICTURE: wgpu::BindingType = wgpu::BindingType::Texture {
-    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-    view_dimension: wgpu::TextureViewDimension::D2,
-    multisampled: false,
-};
-
-pub(super) fn bind<'a>(
-    binding: u32,
-    resource: wgpu::BindingResource<'a>,
-) -> wgpu::BindGroupEntry<'a> {
-    wgpu::BindGroupEntry { binding, resource }
 }
 
 pub(super) fn spread(threads: u32) -> (u32, u32) {

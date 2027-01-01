@@ -10,6 +10,7 @@ section below, and when the release note is written the lines move into it.
 - With Collapse and motion blur on, layers inside a Precomp layer now blur as the Precomp layer or camera moves. If you added Accumulation motion blur for this, turn one of the two off to avoid blurring the movement twice.
 - A moving 3D layer with its motion blur switch on keeps its own depth for Depth of field pro and other effects that read the scene's depth, where it read as far away and was blurred out of focus.
 - EXR footage is read with its values exactly as stored, where anything brighter than white was cut back to white, so highlights in EXR footage can look brighter.
+- On Macs, and on AMD and Intel cards, Hatch, Contours, Pixel sort, Vegas, Vector blur, Motion blur, Datamosh, Posterize, Threshold, Luma fade, Dithering and Colorama now draw almost exactly as they do on NVIDIA cards, so they can look slightly different there.
 - Audio spectrum now lines up with the path on a Shape layer. It also draws at the right height when an effect above it extends the picture past the layer's edges.
 - Delay's **Sync** and **Note** now work, where they did nothing. A project that already has Sync on will sound different. Turn it off to go back to **Time**.
 - Gradients in 16-bit PNG and TIFF files and 10-bit and 12-bit video can show less banding. Lumit used to read them at 8 bits.
@@ -22,6 +23,7 @@ section below, and when the release note is written the lines move into it.
 - Steep fades and crossfades can sound slightly different as Lumit now follows the curve at every sample.
 - The export window no longer has **Disk cache**, which never changed an export. Presets saved with it still open.
 - Audio level and Beat trigger now hear a single layer or clip before the master fader. If you've adjusted the master, the animation can change. This comp still follows the master.
+- A camera in a project last saved before Lumit 0.4 is back where it was, where it opened too close.
 - The camera's depth of field blurs a small 3D layer as far as a large one at the same distance, where it stopped at about the layer's own size, so a small layer well out of focus is softer.
 - Depth of field pro keeps an out-of-focus point where it is. Away from the middle of the frame its blur landed farther out, by up to about half the blur.
 - A text layer with no Style named is drawn in its family's Regular, as the Text panel already showed it, where some families drew in another face such as Medium.
@@ -75,6 +77,7 @@ section below, and when the release note is written the lines move into it.
 - Blurred shapes, glows, Clone deformer and the camera's depth of field draw faster, most of all on a Mac.
 - Halftone averages the picture under each cell and its marks join as they grow, so it flickers less. Dark areas and very small cells can look darker.
 - Voronoi, Stripes, Woodgrain, Wave pattern, Bend, Sphere, Cylinder and the gradient textures have smooth edges, where they were jagged.
+- Scanlines and Stripes put their lines in the same place on every graphics card. On AMD graphics some lines move by one pixel.
 - Lighting's long shadows are smooth. Inner shadow at a large Size reaches in from every edge of a layer that fills the frame, where it missed the top and bottom.
 - Hatch, Contours and DisplaceX draw properly in an 8-bit project, where their lines and edges broke up.
 - Glass, and DisplaceX with Map softness, draw smoothly at strong settings in a 16-bit project, where fine detail broke up.
@@ -106,6 +109,7 @@ section below, and when the release note is written the lines move into it.
 - Duplicating a folder that holds a composition from your template library makes an ordinary copy, where saving the copy could replace your template.
 - Scribble's lines waver evenly to both sides, where they leaned to one.
 - Water drop starts with its first drop, where rings from an earlier one could show.
+- Water drop with **Repeat** on draws every ring still on its way out, where rings vanished once two newer drops had fallen.
 - Glass and other effects that use what's behind their layer follow lines drawn along its masks, such as Stroke's, where they left them out.
 - Particulate's electric arcs show in full with **In scene** on, where the part beyond their own layer was cut off.
 - Scene pass set to **Normals** gives a mirrored Model layer's surface detail the right way round, where it was flipped along one axis.
@@ -175,6 +179,7 @@ section below, and when the release note is written the lines move into it.
 - A Node graph effect below one that spreads past the layer, such as Light rays or Drop shadow, keeps its effects where they are placed. They were drawn up and to the left.
 - Words stay still while an expression takes a text animator's Box opacity to 0. They moved by the box's padding.
 - A clip in the NLE timeline whose file is missing shows colour bars, as a layer does, where it showed nothing.
+- Text on a path is drawn whole where its letters pass the layer's left or top edge, where it was cut off in a straight line there.
 - Mesh warp keeps its shape when Rows or Columns has an expression, where it went flat, so a layer set up that way is bent again.
 - A baked Particulate or Smoke and fire with an expression on it, or hitting a layer placed by one, needs baking again.
 - The patterns in Noise, Add grain, Block glitch, Pixel sort, Film, TV signal, Camera sensor's grain, Gradient's Scatter, Scribble's waver and Turbiniu's noise in **Image coordinates** stay where they are below an effect that spreads the picture, such as a Drop shadow with keyframes on **Distance**. They moved with it, so they can look different. Shake's crop and Lens distort's **Fill frame** keep to the layer's own frame there.
@@ -219,3 +224,16 @@ section below, and when the release note is written the lines move into it.
 - Rhai's `to_comp`, `from_comp`, `to_world` and `from_world` now follow a Shape layer whose art is moved or resized by an expression, where they read it as it was at the start. Particulate and Smoke and fire hit that layer where it is drawn, and Force follows it. If you made up for this by hand, take that out, and bake any baked simulation again.
 - Particulate, Smoke and fire, Cloud and Force now work on a clip, where they drew nothing. Extract channels on a clip is read through a dissolve too. If a project has one of these on a clip, it can look different.
 - Jolt's time hits keep a Precomp layer's mask, where the mask was lost, and on a clip in a dissolve they no longer bring in the other clip. Timewarp and Jolt on an adjustment layer show the right frame under Posterize time and Accumulation motion blur, and effects after them change the composition's background too.
+- A brush stroke on a Precomp layer leaves the rest of the picture alone. It used to cut back anything brighter than white across the whole layer, so highlights can look brighter.
+- Smooth with **Time** above 0.27 seconds reads its input more often, so a quick beat no longer drops in and out.
+- Clone to points in a project last saved before Lumit 0.11 ignores the copied layer's Position, Scale and Rotation again, as it did then, so copies that went missing are back.
+- Clips added by a script are now centred, with footage fitted to the composition. If your script scales them to fit, take that out.
+- A Precomp layer used as a picture in a 3D model's material no longer shows its guide layers there.
+- A see-through 3D material keeps the colours of its **Base colour layer** along soft edges, where they came out too dark.
+- A 3D model's material with no colour of its own, as in an OBJ without its `.mtl` file, is light grey, where it was black.
+- Pictures a 3D model names on a different network share are no longer loaded. Copy them beside the model to keep them.
+- Motion blur and Datamosh hold steady on slowed video, and on video with fewer frames a second than the composition, where they came and went from frame to frame. Such clips can look more blurred than before.
+- Motion blur covers the last frame before a cut, which came out sharp or smeared towards the next shot.
+- An FBX model whose material lets no light through is solid, where it was drawn as clear glass. One that lets only some through is less clear.
+- A transition from an OpenFX plugin shows the incoming clip, where it was missing.
+- A numbered run of pictures of different sizes blends at one size, where the picture broke up. Echo and Accumulation motion blur leave out a picture of another size.

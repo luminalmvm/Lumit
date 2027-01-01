@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:math';
+import 'dart:ui' as pixels show Image;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -10,6 +12,7 @@ import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../panels/export_strip.dart';
+import '../panels/layer_fold_frb.dart' show isModifiedClick;
 import '../panels/timeline_extras_frb.dart' show showMenuAt;
 import '../state/comp_time.dart' show regionsOf;
 import '../state/export_plan.dart';
@@ -22,6 +25,7 @@ import '../widgets/middle_ellipsis.dart';
 import 'dialog_frame.dart';
 import 'export_dialog_frb.dart'
     show exportEnding, exportEndings, exportFormatName, exportRate;
+import 'export_presets.dart';
 import 'export_queue_frb.dart' show ExportKeyRow, fileSize;
 import 'export_queue_rows.dart';
 
@@ -30,16 +34,20 @@ const double _headHeight = 30;
 const double exportFilesLeast = _headHeight * 2 + _rowHeight + 8;
 const double exportFilesShort = 440;
 
-String exportSpanLabel(ExportSpan span, (int, int)? work) => switch (span) {
+String exportSpanLabel(ExportSpan span, (int, int)? work, int first) =>
+    switch (span) {
       ExportSpan.workArea => work == null
           ? l10n.exportSpanWholeComp
-          : l10n.exportSpanWorkArea('${work.$1}', '${work.$2 - 1}'),
+          : l10n.exportSpanWorkArea(
+              '${first + work.$1}', '${first + work.$2 - 1}'),
       ExportSpan.wholeComp => l10n.exportSpanWholeComp,
       ExportSpan.edit => l10n.exportSpanEdit,
       ExportSpan.region => l10n.exportSpanRegion,
       ExportSpan.regions => l10n.exportSpanRegions,
       ExportSpan.custom => l10n.custom,
     };
+
+typedef _Kind = ({String? preset, String? codec});
 
 class ExportFiles extends StatefulWidget {
   const ExportFiles(
@@ -64,7 +72,7 @@ class _ExportFilesState extends State<ExportFiles> {
   ExportFile? _naming;
   ExportFile? _stepped;
   bool _inserting = false;
-  String _typed = '';
+  TextEditingValue _typed = TextEditingValue.empty;
 
   bool _resting() =>
       widget.ui.playing.value || _session.delivery.active != null;
@@ -97,7 +105,7 @@ class _ExportFilesState extends State<ExportFiles> {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     return ListenableBuilder(
-      listenable: Listenable.merge([_list, _session.rows]),
+      listenable: Listenable.merge([_list, _session.rows, _session.beside]),
       builder: (context, _) {
         final rows = _session.rows.value;
         final front = _list.group;
@@ -166,7 +174,7 @@ class _ExportFilesState extends State<ExportFiles> {
             const ValueKey('export-span'),
             [
               Flexible(
-                child: _text(exportSpanLabel(of.span, of.timing.work),
+                child: _text(exportSpanLabel(of.span, of.timing.work, of.timing.start),
                     t.body.copyWith(color: t.textSecondary)),
               ),
             ],
@@ -252,7 +260,7 @@ class _ExportFilesState extends State<ExportFiles> {
     return [
       for (final span in page.spans)
         if (span != ExportSpan.regions && span != ExportSpan.region)
-          row(exportSpanLabel(span, of.timing.work), of.span == span,
+          row(exportSpanLabel(span, of.timing.work, of.timing.start), of.span == span,
               () => page.turnTo(span),
               key: ValueKey('export-span-${span.name}')),
       if (clips != null)
@@ -327,6 +335,8 @@ class _ExportFilesState extends State<ExportFiles> {
     if (at.every((s) => s != null)) {
       if (at.contains(ExportStanding.paused)) {
         words = l10n.remotePaused;
+      } else if (at.contains(ExportStanding.stopped)) {
+        words = l10n.exportStopped;
       } else if (at.contains(ExportStanding.running) ||
           at.contains(ExportStanding.waiting) &&
               at.contains(ExportStanding.done)) {
@@ -338,11 +348,14 @@ class _ExportFilesState extends State<ExportFiles> {
     }
     final done = words == null && at.every((s) => s == ExportStanding.done);
     final written = done ? _written(files, rows) : null;
+    final under = written == null && files.any((f) => f.under);
     return Row(mainAxisSize: MainAxisSize.min, children: [
       if (words != null)
         Text(words, style: dialogMono(t).copyWith(color: t.textSecondary))
-      else if ((written ?? size) case final bytes? when bytes > 0)
-        Text(fileSize(bytes), style: dialogMono(t)),
+      else if ((written ?? size) case final bytes?
+          when bytes > 0 && (!under || files.length == 1))
+        Text(under ? l10n.exportUnder(fileSize(bytes)) : fileSize(bytes),
+            style: dialogMono(t)),
       if (done) ...[
         const SizedBox(width: 6),
         glyph.LumitIcon(LumitIcons.tick,
@@ -408,20 +421,45 @@ class _ExportFilesState extends State<ExportFiles> {
                 listenable: _strip,
                 builder: (context, _) {
                   final image = _strip.near(at, double.infinity);
-                  final ratio = of.width / (of.height == 0 ? 1 : of.height);
+                  final spec = file.draft?.spec;
+                  final (width, height) =
+                      spec == null ? (of.width, of.height) : of.sizeOf(spec);
                   return ClipRRect(
                     borderRadius: BorderRadius.circular(t.m.rSm / 2),
                     child: AspectRatio(
-                      aspectRatio: ratio,
+                      aspectRatio: max(1, width) / max(1, height),
                       child: image == null
                           ? ColoredBox(color: t.surface2)
-                          : RawImage(image: image, fit: BoxFit.cover),
+                          : _shaped(of, spec, image),
                     ),
                   );
                 },
               ),
       ),
     );
+  }
+
+  Widget _shaped(ExportGroup of, BridgeExportSpec? spec, pixels.Image image) {
+    if (spec == null) return RawImage(image: image, fit: BoxFit.cover);
+    final kept = of.keptBy(spec);
+    double along(int before, int after) =>
+        before + after == 0 ? 0 : before * 2 / (before + after) - 1;
+    final picture = FittedBox(
+      fit: spec.fill ? BoxFit.cover : BoxFit.contain,
+      clipBehavior: Clip.hardEdge,
+      child: ClipRect(
+        child: Align(
+          alignment: Alignment(
+              along(kept.left, kept.right), along(kept.top, kept.bottom)),
+          widthFactor: kept.width / max(1, of.width),
+          heightFactor: kept.height / max(1, of.height),
+          child: RawImage(image: image),
+        ),
+      ),
+    );
+    return spec.alphaChannel
+        ? picture
+        : ColoredBox(color: LumitTheme.opaqueBlack, child: picture);
   }
 
   String _second(ExportGroup of, ExportFile file, bool edited) {
@@ -456,7 +494,8 @@ class _ExportFilesState extends State<ExportFiles> {
 
   Widget _row(LumitTheme t, ExportGroup of, ExportFile file, int middle,
       List<BridgeExportQueueItem> rows) {
-    final on = file == _list.open && _list.files.length > 1;
+    final on = file == _list.open && _list.files.length > 1 ||
+        file == _session.pair?.$2;
     final leaf = (file.lands.firstOrNull ?? _list.wanted(file))
         .split(RegExp(r'[/\\]'))
         .last;
@@ -472,11 +511,13 @@ class _ExportFilesState extends State<ExportFiles> {
       open: (at) => _fileMenu(file, at),
       press: () => _rename(file),
       step: (by) => _step(file, by),
+      stretch: _stretch,
+      back: _single,
       other: (key) => _key(file, key),
       wanted: _stepped == file,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: naming ? null : () => _pick(file),
+        onTap: naming ? null : () => _press(file),
         onDoubleTap: naming ? null : () => _rename(file),
         onSecondaryTapDown: (press) => _fileMenu(file, press.globalPosition),
         child: Semantics(
@@ -548,6 +589,30 @@ class _ExportFilesState extends State<ExportFiles> {
 
   void _pick(ExportFile file) => _session.pickFile(_list, file);
 
+  void _press(ExportFile file) {
+    if (isModifiedClick && file == _list.open) return;
+    if (isModifiedClick && _session.canPair(_list, file)) {
+      _session.pairFile(_list, file);
+    } else {
+      _pick(file);
+    }
+  }
+
+  void _stretch(int by) {
+    final own = _list.group.files;
+    var at = own.indexOf(_session.beside.value ?? _list.open) + by;
+    while (at >= 0 && at < own.length && !_session.canPair(_list, own[at])) {
+      at += by;
+    }
+    if (at >= 0 && at < own.length) _session.pairFile(_list, own[at]);
+  }
+
+  bool _single() {
+    if (_session.pair == null) return false;
+    _session.beside.value = null;
+    return true;
+  }
+
   void _step(ExportFile from, int by) {
     final own = _list.group.files;
     final at = own.indexOf(from) + by;
@@ -572,6 +637,7 @@ class _ExportFilesState extends State<ExportFiles> {
   }
 
   void _remove(ExportFile file) {
+    _session.beside.value = null;
     _list.remove(file);
     setState(() => _stepped = _list.open);
     WidgetsBinding.instance.addPostFrameCallback((_) => _stepped = null);
@@ -614,11 +680,10 @@ class _ExportFilesState extends State<ExportFiles> {
     _pick(file);
     final usual = _list.usual;
     final now = file.name.isEmpty ? usual : file.name;
-    _typed = now == exportNameComp ? _list.groupOf(file).name : now;
-    _name.value = TextEditingValue(
-        text: _typed,
-        selection:
-            TextSelection(baseOffset: 0, extentOffset: _typed.length));
+    final text = now == exportNameComp ? _list.groupOf(file).name : now;
+    _name.value = _typed = TextEditingValue(
+        text: text,
+        selection: TextSelection(baseOffset: 0, extentOffset: text.length));
     setState(() => _naming = file);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _naming == file) _nameFocus.requestFocus();
@@ -627,14 +692,15 @@ class _ExportFilesState extends State<ExportFiles> {
 
   void _typing() {
     final value = _name.value;
-    final at = value.selection.baseOffset;
-    final grew = value.text.length == _typed.length + 1;
-    _typed = value.text;
-    if (_naming == null || _inserting || !grew || at < 1) return;
-    if (value.text[at - 1] != '{') return;
-    _typed = value.text.replaceRange(at - 1, at, '');
-    _name.value = TextEditingValue(
-        text: _typed, selection: TextSelection.collapsed(offset: at - 1));
+    final was = _typed;
+    _typed = value;
+    if (_naming == null || _inserting || !was.selection.isValid) return;
+    final before = was.selection.textBefore(was.text);
+    final after = was.selection.textAfter(was.text);
+    if (value.text != '$before{$after') return;
+    _name.value = _typed = TextEditingValue(
+        text: '$before$after',
+        selection: TextSelection.collapsed(offset: before.length));
     final box = _nameFocus.context?.findRenderObject();
     if (box is RenderBox) {
       unawaited(_insert(box.localToGlobal(Offset(0, box.size.height + 4))));
@@ -676,7 +742,7 @@ class _ExportFilesState extends State<ExportFiles> {
           text: value.text.replaceRange(from, to, word),
           selection: TextSelection.collapsed(offset: from + word.length));
     }
-    _nameFocus.requestFocus();
+    focusAtCaret(_nameFocus, _name);
   }
 
   Widget _nameField(LumitTheme t, ExportFile file) => TextFieldTapRegion(
@@ -739,7 +805,7 @@ class _ExportFilesState extends State<ExportFiles> {
 
   Widget _adds(LumitTheme t, ExportGroup front) {
     Widget add(String key, String label,
-            List<Widget> Function(VoidCallback close) rows) =>
+            void Function(BuildContext context) open) =>
         Flexible(
           child: Builder(
             builder: (context) => HouseButton(
@@ -747,7 +813,7 @@ class _ExportFilesState extends State<ExportFiles> {
               small: true,
               frameless: true,
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-              onPressed: _list.busy ? null : () => _menu(context, rows),
+              onPressed: _list.busy ? null : () => open(context),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Text('+', style: t.body.copyWith(color: t.textMuted)),
                 const SizedBox(width: 6),
@@ -768,54 +834,76 @@ class _ExportFilesState extends State<ExportFiles> {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6),
         child: Row(children: [
-          add('export-add-file', l10n.exportAlsoAdd, (close) => _kinds(close, front)),
+          add('export-add-file', l10n.exportAlsoAdd,
+              (context) => _addFile(context, front)),
           if (others.isNotEmpty)
             add(
                 'export-add-comp',
                 l10n.exportPickAdd,
-                (close) => _comps(close, others,
-                    (comp) => _session.addComp(_list, comp))),
+                (context) => _menu(
+                    context,
+                    (close) => _comps(close, others,
+                        (comp) => _session.addComp(_list, comp)))),
         ]),
       ),
     );
   }
 
-  List<Widget> _kinds(VoidCallback close, ExportGroup front) {
-    MenuRow row(String key, String label, ExportFile Function() file,
-            {bool on = true}) =>
-        MenuRow(
-          key: ValueKey('export-add-$key'),
-          enabled: on,
-          onPressed: () {
-            close();
-            final next = file();
-            if (next.name.isEmpty && next.preset != null) {
-              final made = exportPresetGet(name: next.preset!);
-              if (made != null) {
-                next.name = _list.nameFor(exportEnding(made.codec));
-              }
-            }
-            _list.add(next);
-          },
-          child: MenuLabel(label, enabled: on),
-        );
+  void _addFile(BuildContext context, ExportGroup front) {
     final comp = front.comp;
-    final buses = ExportGroup.busesOf(comp);
-    return [
-      for (final preset in exportPresetList())
-        row('preset-${preset.name}', preset.name,
-            () => ExportFile(preset: preset.name)),
-      const MenuDivider(),
-      row(
-          'still',
-          l10n.exportStillAtPlayhead,
-          () => ExportFile(
-              codec: 'png_still', at: widget.ui.playheadFrame.value)),
-      row('wav', l10n.exportSoundOnly, () => ExportFile(codec: 'wav')),
-      row('stems', l10n.exportStemsFile, () => ExportFile(codec: 'wav_stems'),
-          on: buses.isNotEmpty),
-      row('captions', l10n.exportCaptions, () => ExportFile(codec: 'srt'),
-          on: comp.hasCaptions()),
-    ];
+    final buses = ExportGroup.busesOf(comp).length;
+    final captions = comp.hasCaptions();
+    final presets = exportPresetList(comp: comp);
+    String? lacks(_Kind kind) => switch (kind.codec) {
+          'wav_stems' when buses == 0 => l10n.exportNoBuses,
+          'srt' when !captions => l10n.exportNoCaptions,
+          _ => presets.reason(kind.preset),
+        };
+    BareDropdown<_Kind>(
+      value: (preset: null, codec: null),
+      options: [
+        for (final preset in presets) (preset: preset.name, codec: null),
+        for (final codec in const ['png_still', 'wav_stems', 'srt'])
+          (preset: null, codec: codec),
+      ],
+      label: (kind) => switch (kind.codec) {
+        'png_still' => l10n.exportStillAtPlayhead,
+        'wav_stems' => l10n.exportStemsFile,
+        'srt' => l10n.exportCaptions,
+        _ => kind.preset!,
+      },
+      group: (kind) => presets.heading(kind.preset),
+      section: (kind) => kind.preset != null,
+      aside: (kind) =>
+          lacks(kind) ??
+          switch (kind.codec) {
+            'png_still' => 'PNG',
+            'wav_stems' => l10n.templateRowsFiles(buses),
+            'srt' => 'SRT',
+            _ => presets.beside(kind.preset),
+          },
+      words: (kind) => switch (kind.codec) {
+        'png_still' => 'png image frame',
+        'wav_stems' => 'wav audio',
+        'srt' => 'srt subtitles',
+        _ => presets.words(kind.preset),
+      },
+      disabledReason: lacks,
+      onChanged: (kind) {
+        final next = ExportFile(
+          preset: kind.preset,
+          codec: kind.codec,
+          at: kind.codec == 'png_still' ? widget.ui.playheadFrame.value : null,
+        );
+        if (kind.preset case final name?) {
+          final made = exportPresetGet(name: name, comp: comp);
+          if (made != null) {
+            next.name = _list.nameFor(exportEnding(made.codec));
+          }
+        }
+        _session.beside.value = null;
+        _list.add(next);
+      },
+    ).open(context);
   }
 }

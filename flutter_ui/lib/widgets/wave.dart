@@ -12,7 +12,7 @@ import '../theme/theme.dart' show LumitTheme;
 import 'controls/base.dart' show ThemeScope;
 
 class Wave {
-  static ui.FragmentProgram? _program, _band;
+  static ui.FragmentProgram? _program, _band, _button;
   static Future<void>? _loading;
 
   static bool get ready => _program != null;
@@ -23,8 +23,10 @@ class Wave {
     try {
       _program = await ui.FragmentProgram.fromAsset('shaders/wave.frag');
       _band = await ui.FragmentProgram.fromAsset('shaders/band.frag');
+      _button =
+          await ui.FragmentProgram.fromAsset('shaders/pro_button.frag');
     } on Object {
-      _program = _band = null;
+      _program = _band = _button = null;
       return;
     }
     try {
@@ -46,12 +48,15 @@ class Wave {
 
   static Future<void> _warm() async {
     final dot = blank;
-    final wave = shader()!, band = Wave.band()!;
+    final wave = shader()!, band = Wave.band()!, button = Wave.button()!;
     for (var i = 0; i < 57; i++) {
       wave.setFloat(i, 1);
     }
     for (var i = 0; i < 18; i++) {
       band.setFloat(i, 1);
+    }
+    for (var i = 0; i < 32; i++) {
+      button.setFloat(i, 1);
     }
     for (var i = 0; i < 2; i++) {
       wave.setImageSampler(i, dot);
@@ -59,12 +64,14 @@ class Wave {
     final recorder = ui.PictureRecorder();
     Canvas(recorder)
       ..drawRect(const Rect.fromLTWH(0, 0, 512, 512), Paint()..shader = wave)
-      ..drawRect(const Rect.fromLTWH(0, 0, 8, 8), Paint()..shader = band);
+      ..drawRect(const Rect.fromLTWH(0, 0, 8, 8), Paint()..shader = band)
+      ..drawRect(const Rect.fromLTWH(0, 0, 8, 8), Paint()..shader = button);
     final picture = recorder.endRecording();
     final drawn = await picture.toImage(512, 512);
     picture.dispose();
     wave.dispose();
     band.dispose();
+    button.dispose();
     final ratio = ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio ?? 1;
     final soft = [soften(drawn, ratio), soften(drawn, ratio * 0.5)];
     final again = ui.PictureRecorder();
@@ -83,6 +90,8 @@ class Wave {
   static ui.FragmentShader? shader() => _program?.fragmentShader();
 
   static ui.FragmentShader? band() => _band?.fragmentShader();
+
+  static ui.FragmentShader? button() => _button?.fragmentShader();
 
   static ui.Image soften(ui.Image was, double ratio) {
     final w = (was.width / 4).ceil(), h = (was.height / 4).ceil();
@@ -129,7 +138,7 @@ class WaveSpec {
   static const double covered = gather + (landed - gather) * 0.4;
 }
 
-List<double> _lab(Color c, [double lighter = 0]) {
+List<double> oklab(Color c, [double lighter = 0]) {
   double lin(double v) =>
       v <= 0.04045 ? v / 12.92 : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
   final r = lin(c.r), g = lin(c.g), b = lin(c.b);
@@ -185,10 +194,10 @@ void _paintWave(
     ground?.g ?? 0.0,
     ground?.b ?? 0.0,
     ground == null ? 0.0 : 1.0,
-    for (final ink in inks.inks) ..._lab(ink),
-    ..._lab(inks.ahead, solid ? 0 : 0.3),
-    ..._lab(inks.behind, solid ? 0 : -0.55),
-    ..._lab(inks.core),
+    for (final ink in inks.inks) ...oklab(ink),
+    ...oklab(inks.ahead, solid ? 0 : 0.3),
+    ...oklab(inks.behind, solid ? 0 : -0.55),
+    ...oklab(inks.core),
   ]) {
     shader.setFloat(i++, value);
   }
@@ -344,7 +353,7 @@ class BandPainter extends CustomPainter {
       ground.r,
       ground.g,
       ground.b,
-      for (final ink in inks) ..._lab(ink),
+      for (final ink in inks) ...oklab(ink),
     ]) {
       shader.setFloat(i++, value);
     }
@@ -566,7 +575,8 @@ class WaveHostState extends State<WaveHost>
       if (warm == null) return;
       setState(() => _warm = warm);
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() => _warm = null);
+        if (!mounted) return;
+        setState(() => _warm = null);
         WidgetsBinding.instance.addPostFrameCallback((_) => warm.dispose());
       });
     });

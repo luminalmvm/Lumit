@@ -1,8 +1,10 @@
+import 'animation_lanes.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/l10n/engine_labels.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -16,6 +18,7 @@ import '../state/comp_time.dart';
 import '../state/template_controls.dart' show ControlRow;
 import '../state/timeline_columns.dart';
 import '../state/layer_bounds.dart' show shapeContentsRect;
+import '../state/layer_edits.dart' show reportEditFailure;
 import '../widgets/alt_click.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
@@ -33,6 +36,7 @@ import 'shape_entries.dart';
 import 'shape_ramp.dart';
 import 'shape_target.dart' show shapeAimed, shapeNextGradient;
 import 'timeline_mask_rows_frb.dart';
+import '../state/colour_links.dart';
 
 /// One piece of a shape layer's art in the Timeline, on the shared
 /// [ItemOpacityRow] with no opacity of its own: a shape's opacity keys, so it
@@ -512,6 +516,7 @@ class ShapeModifierRow extends StatelessWidget {
           shapeExpandSubmenu(
               close, 'tl-shape-expand-${modifier.id}', l10n.shapeExpandCopies,
               (intoLayers) => expandShapeCopies(
+                  Provider.of<LumitState>(context, listen: false),
                   ui, layer, onChanged, modifier.id, intoLayers, artwork: artwork)),
         ...shapeMoveRows(close, layer, modifier.id, _write),
       ],
@@ -521,7 +526,7 @@ class ShapeModifierRow extends StatelessWidget {
 
 /// Make a repeater's copies real: [repeater]'s, or every repeater's when
 /// null. Keyed numbers are read at the playhead. One op, one undo step.
-void expandShapeCopies(LumitUiState ui, LayerReference layer,
+void expandShapeCopies(LumitState app, LumitUiState ui, LayerReference layer,
     VoidCallback onChanged, UuidValue? repeater, bool intoLayers,
     {ClipArtworkBinding? artwork}) {
   final comp = artwork?.source ?? ui.selectedComp;
@@ -540,6 +545,8 @@ void expandShapeCopies(LumitUiState ui, LayerReference layer,
       artwork.editShapeEntry(repeater, expand);
     }
     onChanged();
+  } on BridgeError catch (error) {
+    reportEditFailure(app, error);
   } catch (_) {
   }
 }
@@ -1217,13 +1224,27 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
 
   List<double> _colourAt(BridgeRational time) => sampledColour(
           BridgeColour(
-              r: _scalars[0],
-              g: _scalars[1],
-              b: _scalars[2],
+              r: _scalars[0].baseCurve,
+              g: _scalars[1].baseCurve,
+              b: _scalars[2].baseCurve,
               a: const BridgeScalar.static_(1)),
           time,
           widget.layer)
       .sublist(0, 3);
+
+  bool _linked(BuildContext context) {
+    final slot = switch (widget.value) {
+      ShapeValue.fillColour => 'fill',
+      ShapeValue.strokeColour => 'stroke',
+      ShapeValue.gradientColour => 'gradient',
+      _ => null,
+    };
+    final item = widget.item;
+    return slot != null &&
+        item != null &&
+        widget.artwork == null &&
+        colourLinked(context, widget.layer, item.id, slot);
+  }
 
   /// The colour as it reads under the playhead. Picking one writes each keyed
   /// channel a key there and sets a still one, as an effect's colour does.
@@ -1253,6 +1274,7 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
       final exact = PickedColour(now[0], now[1], now[2]);
       return ColourSwatchButton(
         key: ValueKey<String>(_rowKey),
+        linked: _linked(context),
         colour: exact.clipped,
         initial: exact,
         max: now.fold(1.0, math.max),

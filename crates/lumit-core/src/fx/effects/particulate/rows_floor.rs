@@ -97,15 +97,4 @@ pub struct PhysicalFloor {
     pub cool_on_contact: f32,
 }
 
-pub const FLOOR_ROWS: &[&str] = &[
-    "floor_on",
-    "floor_height",
-    "physical_on_contact",
-    "floor_bounce",
-    "floor_bounce_jitter",
-    "floor_friction",
-    "floor_roughness",
-    "shatter",
-    "fragments",
-    "cool_on_contact",
-];
+pub const FLOOR_ROWS: &[&str] = &PhysicalFloor::IDS;

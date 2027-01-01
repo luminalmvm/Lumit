@@ -377,28 +377,17 @@ fn yuv_target(format: i32) -> Option<ffi::AVPixelFormat> {
         | ffi::AV_PIX_FMT_FLAG_BAYER
         | ffi::AV_PIX_FMT_FLAG_FLOAT
         | ffi::AV_PIX_FMT_FLAG_XYZ;
-    // SAFETY: `av_pix_fmt_desc_get` takes a format value and returns a pointer
-    // to a static descriptor libav owns for the life of the process, or null
-    // for a value it does not know, which is checked before it is read.
-    #[allow(unsafe_code)]
-    let (across, down, flags, depth) = unsafe {
-        let desc = ffi::av_pix_fmt_desc_get(format);
-        if desc.is_null() || (*desc).nb_components < 3 {
-            return None;
-        }
-        let d = &*desc;
-        (d.log2_chroma_w, d.log2_chroma_h, d.flags, d.comp[0].depth)
-    };
-    if flags & u64::from(not_yuv) != 0 {
+    let d = AVPixFmtDescriptorRef::get(format).filter(|d| d.nb_components >= 3)?;
+    if d.flags & u64::from(not_yuv) != 0 {
         return None;
     }
-    let alpha = flags & u64::from(ffi::AV_PIX_FMT_FLAG_ALPHA) != 0;
-    let bytes = if depth > 8 { 2 } else { 1 };
+    let alpha = d.flags & u64::from(ffi::AV_PIX_FMT_FLAG_ALPHA) != 0;
+    let bytes = if d.comp[0].depth > 8 { 2 } else { 1 };
     let fits = |p: &&(_, u8, u8, bool, bool, usize)| (p.3, p.4, p.5) == (alpha, false, bytes);
     let same = PLANAR
         .iter()
         .filter(fits)
-        .find(|p| (p.1, p.2) == (across, down));
+        .find(|p| (p.1, p.2) == (d.log2_chroma_w, d.log2_chroma_h));
     let full = PLANAR.iter().filter(fits).find(|p| (p.1, p.2) == (0, 0));
     same.or(full).map(|p| p.0)
 }

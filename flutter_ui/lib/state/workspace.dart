@@ -23,6 +23,7 @@ import '../theme/theme.dart';
 import '../theme/theme_tokens.dart' show applyTokens;
 import 'dock.dart';
 import 'expression_language.dart';
+import 'faults.dart' show recordFault;
 import 'landed.dart';
 import 'settings.dart';
 import 'package:lumit_flutter/state/platform.dart'
@@ -614,25 +615,145 @@ class UserWorkspace {
 /// Write [text] to [file] whole or not at all: into a file beside it, which
 /// then takes its place. Writing straight into it empties it first, so a full
 /// disk or a crash part of the way through left no settings at all.
-void writeWhole(File file, String text) {
-  final next = File('${file.path}.next');
+void writeWhole(File file, String text, {int tries = _freeTries}) {
+  _dropAside(file);
+  final next = _beside(file, 'next');
   next.writeAsStringSync(text, flush: true);
   try {
-    next.renameSync(file.path);
+    whenFree(() => next.renameSync(file.path), tries: tries);
   } on FileSystemException {
-    // Something has the file open and will not let it be replaced: written
-    // straight into it, as it was before, rather than not at all.
-    file.writeAsStringSync(text, flush: true);
-    next.deleteSync();
+    try {
+      // Windows only refuses while something else has the file open.
+      if (Platform.isWindows) rethrow;
+      file.writeAsStringSync(text, flush: true);
+    } finally {
+      next.deleteSync();
+    }
   }
 }
 
-void setAside(File file) {
+const int _freeTries = 40;
+const Duration _freeWait = Duration(milliseconds: 5);
+const Duration _lockLasts = Duration(seconds: 10);
+
+bool _mayPass(Object error) =>
+    Platform.isWindows &&
+    (error is FileSystemException || error is FormatException);
+
+bool _damaged(Object error) =>
+    error is! FileSystemException || error.osError == null;
+
+T whenFree<T>(T Function() use, {int tries = _freeTries}) {
+  for (; tries > 0; tries--) {
+    try {
+      return use();
+    } catch (error) {
+      if (!_mayPass(error)) rethrow;
+      sleep(_freeWait);
+    }
+  }
+  return use();
+}
+
+@visibleForTesting
+int besideOwner = kIsWeb ? 0 : pid;
+
+File _beside(File file, String end) => File('${file.path}.$besideOwner.$end');
+
+final _besideName = RegExp(r'\.json\.\d+\.(aside|next)$');
+
+void _sweepBeside(Directory folder) {
+  final old = DateTime.now().subtract(const Duration(days: 1));
   try {
-    if (file.existsSync()) file.copySync('${file.path}.bad');
+    for (final file in folder.listSync().whereType<File>()) {
+      if (!_besideName.hasMatch(file.path)) continue;
+      if (file.lastModifiedSync().isBefore(old)) file.deleteSync();
+    }
   } on FileSystemException {
     return;
   }
+}
+
+final Map<String, _Aside> _aside = {};
+final Map<String, int> _newer = {};
+
+void _dropAside(File file) {
+  _newer.update(file.path, (n) => n + 1, ifAbsent: () => 1);
+  try {
+    _aside[file.path]?.part.deleteSync();
+  } on FileSystemException {
+    return;
+  }
+}
+
+void deleteWhole(File file) {
+  _dropAside(file);
+  file.deleteSync();
+}
+
+class _Aside {
+  final File part;
+  final Completer<void> over = Completer();
+
+  _Aside(this.part);
+}
+
+/// [writeWhole] without the wait. False if [file] is newer.
+Future<bool> writeAside(File file, String text) async {
+  final path = file.path;
+  final newer = _newer[path];
+  bool late() => _newer[path] != newer;
+  for (var before = _aside[path]; before != null; before = _aside[path]) {
+    await before.over.future;
+  }
+  if (late()) return false;
+  final own = _aside[path] = _Aside(_beside(file, 'aside'));
+  try {
+    await own.part.writeAsString(text, flush: true);
+    for (var tries = _freeTries; !late(); tries--) {
+      try {
+        await own.part.rename(path);
+        break;
+      } on FileSystemException catch (error) {
+        if (tries <= 0 || !_mayPass(error)) rethrow;
+        await Future<void>.delayed(_freeWait);
+      }
+    }
+  } on FileSystemException {
+    if (!late()) rethrow;
+  } finally {
+    await own.part.delete().then((_) {}, onError: (_) {});
+    _aside.remove(path);
+    own.over.complete();
+  }
+  return !late();
+}
+
+void setAside(File file, String Function() said) {
+  if (!file.existsSync()) return;
+  try {
+    file.copySync('${file.path}.bad');
+  } on FileSystemException catch (error) {
+    recordFault('no copy kept: $error', null);
+  }
+  sayUnread(file, said);
+}
+
+void sayUnread(File file, String Function() said) {
+  recordFault('could not be read: ${file.path}', null);
+  final tell = _onUnread;
+  tell == null ? _unread.add(said) : tell(said());
+}
+
+final List<String Function()> _unread = [];
+void Function(String said)? _onUnread;
+
+set onUnread(void Function(String said) tell) {
+  _onUnread = tell;
+  for (final said in _unread) {
+    tell(said());
+  }
+  _unread.clear();
 }
 
 /// How many sets of displays an arrangement is remembered for. A machine meets
@@ -1050,6 +1171,19 @@ class Workspace extends ChangeNotifier {
   /// without this file learning about effect schemas.
   final Map<String, dynamic> assetBrowser = {};
   final Map<String, dynamic> presetBrowser = {};
+  late final presetPreviewText =
+      ValueNotifier<String>(presetBrowser['sampleText'] as String? ?? '');
+
+  void setPresetPreviewText(String text) {
+    if (text == presetPreviewText.value) return;
+    if (text.isEmpty) {
+      presetBrowser.remove('sampleText');
+    } else {
+      presetBrowser['sampleText'] = text;
+    }
+    presetPreviewText.value = text;
+    _saveSoon();
+  }
 
   final Set<String> favouriteEffects = <String>{};
 
@@ -1219,7 +1353,7 @@ class Workspace extends ChangeNotifier {
 
   Map<String, dynamic> captionSettings = {};
 
-  List<Map<String, dynamic>> captionStyles = [];
+  List<Map<String, dynamic>> pendingCaptionStyles = [];
 
   int staggerStep = 1;
   LayerStaggerOrder staggerOrder = LayerStaggerOrder.topDown;
@@ -1709,6 +1843,10 @@ class Workspace extends ChangeNotifier {
     recompose();
   }
 
+  factory Workspace.open() => Workspace()
+    ..load()
+    .._backgroundSaves = !kIsWeb;
+
   /// A workspace as a new install has it, never loaded and never drawn, so
   /// its fields are the shipped defaults. Building the theme would reset the
   /// look the app is showing, so this one doesn't.
@@ -2172,11 +2310,6 @@ class Workspace extends ChangeNotifier {
     settingsChanged();
   }
 
-  void setCaptionStyles(List<Map<String, dynamic>> styles) {
-    captionStyles = styles;
-    settingsChanged();
-  }
-
   void setStagger(
       {int? step, LayerStaggerOrder? order, int? overlap, bool? crossfade}) {
     staggerStep = step ?? staggerStep;
@@ -2220,9 +2353,90 @@ class Workspace extends ChangeNotifier {
     save();
   }
 
-  void resetWorkspaceLayout([WorkspacePreset? target]) =>
-      applyWorkspacePreset(target ?? activePreset ?? WorkspacePreset.edit,
-          shipped: target != null || activePreset != null);
+  void resetWorkspaceLayout([WorkspacePreset? target]) {
+    final preset = target ?? activePreset;
+    if (preset != null) {
+      _assetLooks[preset.name] =
+          _newAssetLook(pictures: preset == WorkspacePreset.cut);
+    }
+    applyWorkspacePreset(preset ?? WorkspacePreset.edit,
+        shipped: preset != null);
+  }
+
+  Map<String, dynamic> get _assetLooks => switch (assetBrowser['workspaces']) {
+        final Map<String, dynamic> looks => looks,
+        _ => assetBrowser['workspaces'] = <String, dynamic>{},
+      };
+
+  String _lookOn = '';
+
+  Map<String, dynamic> get assetLook {
+    final user = activeUserWorkspace;
+    final id =
+        user == null ? activePreset?.name ?? '' : WorkspaceTab.user(user).id;
+    if (_assetLooks[_lookOn] case final Map<String, dynamic> last
+        when id.isEmpty && _lookOn.isNotEmpty) {
+      _assetLooks[''] = _asRead(last);
+    }
+    return _lookOf(_lookOn = id, dock);
+  }
+
+  Map<String, dynamic> _lookOf(String id, DockSplit dock) =>
+      switch (_assetLooks[id]) {
+        final Map<String, dynamic> look => look,
+        _ => _assetLooks[id] = _newAssetLook(
+            pictures: (WorkspacePreset.values.asNameMap()[id] ??
+                    _nearestPreset(dock)) ==
+                WorkspacePreset.cut,
+            from: assetBrowser),
+      };
+
+  void _readyLooks() {
+    for (final preset in WorkspacePreset.values) {
+      _lookOf(preset.name, dock);
+    }
+    for (final own in userWorkspaces) {
+      if (DockNode.fromJson(own.dock) case final DockSplit dock) {
+        _lookOf(WorkspaceTab.user(own.name).id, dock);
+      }
+    }
+    assetLook;
+  }
+
+  static Map<String, dynamic> _newAssetLook(
+      {required bool pictures, Map<String, dynamic> from = const {}}) {
+    Map<String, dynamic> browse(String key) {
+      final was = switch (from[key]) { final Map saved => saved, _ => const {} };
+      final strips = was['strips'] == true || was['view'] == 'strips';
+      final info = was['info'] == true;
+      final strip = was['selection_strip'] != false;
+      return {
+        'size': switch (was['size']) {
+          final num size when strips || size != 54 && size != 50 =>
+            size.toDouble(),
+          _ => pictures ? 41.0 : 0.0,
+        },
+        'strips': strips,
+        'info': info,
+        'sort': was['sort'] ?? (key == 'library' ? 'name' : 'manual'),
+        'down': was['down'] == true,
+        'selection_strip': strip,
+        'selection_by_type':
+            strip && (was['selection_by_type'] ?? !info) == true,
+      };
+    }
+
+    return {
+      'navigator': pictures && from['navigator'] != false,
+      'navigator_width': switch (from['navigator_width']) {
+        final num width => width.toDouble(),
+        _ => 178.0,
+      },
+      'project': browse('project'),
+      'library': browse('library'),
+      'columns': {'widths': <String, dynamic>{}, 'hidden': <dynamic>[]},
+    };
+  }
 
   /// Rearrange to one of the four shipped presets (docs/07 §1.6). Only the
   /// arrangement changes: no panel closes, reloads or re-evaluates anything.
@@ -2337,6 +2551,10 @@ class Workspace extends ChangeNotifier {
         preset: preset, user: user, keep: _keepMerged);
     dock = saved;
     tickMatchingPreset(saved: preset, user: user);
+    if (user is String) {
+      final id = WorkspaceTab.user(user).id;
+      if (_assetLooks.containsKey(id)) _lookOn = id;
+    }
     _given = placedPanels(dock.toJson());
   }
 
@@ -2670,6 +2888,7 @@ class Workspace extends ChangeNotifier {
     userWorkspaces.add(saved);
     _sortUserWorkspaces();
     _writeUserWorkspace(saved);
+    _assetLooks[WorkspaceTab.user(saved.name).id] = _asRead(assetLook);
     if (!borrowed) {
       keepPresetDock();
       _chosen();
@@ -2718,6 +2937,11 @@ class Workspace extends ChangeNotifier {
   }
 
   void _userWorkspaceIsNow(String from, String? to) {
+    final was = WorkspaceTab.user(from).id;
+    final now = to == null ? '' : WorkspaceTab.user(to).id;
+    final look = _assetLooks.remove(was);
+    if (to != null || activeUserWorkspace == from) _assetLooks[now] = look;
+    if (_lookOn == was) _lookOn = now;
     if (activeUserWorkspace == from) activeUserWorkspace = to;
     if (_own case final own? when own.user == from) {
       _own = (dock: own.dock, preset: own.preset, user: to);
@@ -2725,9 +2949,8 @@ class Workspace extends ChangeNotifier {
     for (final dock in setupDocks.values) {
       if (dock[setupWorkspace] == from) dock[setupWorkspace] = to ?? '';
     }
-    compWorkspaces.updateAll((_, tab) => tab == WorkspaceTab.user(from).id
-        ? WorkspaceTab.user(to ?? '').id
-        : tab);
+    compWorkspaces.updateAll(
+        (_, tab) => tab == was ? WorkspaceTab.user(to ?? '').id : tab);
     settingsChanged();
   }
 
@@ -2762,9 +2985,13 @@ class Workspace extends ChangeNotifier {
     final landed =
         UserWorkspace(availableWorkspaceName(imported.name), imported.dock);
     userWorkspaces.add(landed);
+    if (DockNode.fromJson(landed.dock) case final DockSplit dock) {
+      _assetLooks[WorkspaceTab.user(landed.name).id] = _newAssetLook(
+          pictures: _nearestPreset(dock) == WorkspacePreset.cut);
+    }
     _sortUserWorkspaces();
     _writeUserWorkspace(landed);
-    notifyListeners();
+    settingsChanged();
     return landed.name;
   }
 
@@ -2827,7 +3054,12 @@ class Workspace extends ChangeNotifier {
     final active = activeUserWorkspace;
     if (borrowed || _asGiven) return;
     if (_unnamed case final merged? when active == null) {
+      final look = assetLook;
       activeUserWorkspace = _keepMerged(merged, dock, numbered: true);
+      if (activeUserWorkspace case final name?) {
+        _assetLooks.putIfAbsent(
+            WorkspaceTab.user(name).id, () => _asRead(look));
+      }
       return;
     }
     if (active == null) return;
@@ -2918,8 +3150,7 @@ class Workspace extends ChangeNotifier {
   /// that something tried once last month stops leading an empty palette.
   static const int maxPaletteRecents = 20;
 
-  /// Remember that the palette ran [label]. Persisted straight away, like a
-  /// project's path, and without notifying: nothing on screen is watching this.
+  /// Remember that the palette ran [label]. Nothing on screen watches this.
   void noteCommandRun(String label) {
     paletteRecents
       ..remove(label)
@@ -2927,7 +3158,7 @@ class Workspace extends ChangeNotifier {
     if (paletteRecents.length > maxPaletteRecents) {
       paletteRecents.removeRange(maxPaletteRecents, paletteRecents.length);
     }
-    save();
+    _saveSoon();
   }
 
   /// Remember [session] for the project at [path], so the next open restores
@@ -2936,14 +3167,20 @@ class Workspace extends ChangeNotifier {
   void rememberSession(String path, SavedSession session) {
     if (sessions[path] == session) return;
     sessions[path] = session;
-    _sessionSoon?.cancel();
-    _sessionSoon = Timer(const Duration(seconds: 1), save);
+    _saveSoon();
   }
 
   Timer? _sessionSoon;
 
-  void flushSession() {
-    if (_sessionSoon != null) save();
+  void _saveSoon() {
+    _sessionSoon?.cancel();
+    _sessionSoon = Timer(const Duration(seconds: 1), save);
+  }
+
+  Future<void> flushSession() async {
+    if (_sessionSoon != null || _owed || _saving != null) {
+      await save(tries: 200);
+    }
   }
 
   SavedSession? sessionFor(String path) => sessions[path];
@@ -3100,7 +3337,7 @@ class Workspace extends ChangeNotifier {
         'last_comp_settings': lastCompSettings,
         'start_in_cut': startInCut,
         'caption_settings': captionSettings,
-        'caption_styles': captionStyles,
+        'caption_styles': pendingCaptionStyles,
         'stagger_step': staggerStep,
         'stagger_order': staggerOrder.name,
         'stagger_overlap': staggerOverlap,
@@ -3379,7 +3616,10 @@ class Workspace extends ChangeNotifier {
     themedSplash = j['themed_splash'] != false;
     assetBrowser
       ..clear()
-      ..addAll({if (j['asset_browser'] case final Map saved) ...saved.cast<String, dynamic>()});
+      ..addAll({
+        'workspaces': <String, dynamic>{},
+        if (j['asset_browser'] case final Map saved) ...saved.cast<String, dynamic>(),
+      });
     presetBrowser
       ..clear()
       ..addAll({if (j['preset_browser'] case final Map saved) ...saved.cast<String, dynamic>()});
@@ -3439,7 +3679,7 @@ class Workspace extends ChangeNotifier {
     captionSettings = j['caption_settings'] is Map<String, dynamic>
         ? j['caption_settings'] as Map<String, dynamic>
         : {};
-    captionStyles = [
+    pendingCaptionStyles = [
       if (j['caption_styles'] case final List<dynamic> styles)
         ...styles.whereType<Map<String, dynamic>>(),
     ];
@@ -3528,6 +3768,7 @@ class Workspace extends ChangeNotifier {
     loadUserWorkspaces();
     _readThemes();
     tickMatchingPreset();
+    _sweepBeside(storeFile().parent);
     try {
       final f = storeFile();
       if (!f.existsSync()) {
@@ -3540,7 +3781,7 @@ class Workspace extends ChangeNotifier {
         usageNoticeSeen = false;
         return;
       }
-      final j = jsonDecode(f.readAsStringSync());
+      final j = whenFree(() => jsonDecode(f.readAsStringSync()));
       if (j is Map<String, dynamic>) {
         _keysRead = {
           ...j.keys,
@@ -3552,9 +3793,10 @@ class Workspace extends ChangeNotifier {
         // The settings stop holding them, so this happens once.
         if (moved || _merged) save();
       }
-    } catch (_) {
-      setAside(storeFile());
+    } catch (error) {
+      if (_damaged(error)) setAside(storeFile(), () => l10n.settingsReset);
     } finally {
+      _readyLooks();
       _onFile = _asRead(toJson());
     }
   }
@@ -3567,9 +3809,9 @@ class Workspace extends ChangeNotifier {
   static Map<String, dynamic> _asRead(Map<String, dynamic> json) =>
       jsonDecode(jsonEncode(json)) as Map<String, dynamic>;
 
-  Map<String, dynamic> _withOtherWindows(Map<String, dynamic> mine,
-      Map<String, dynamic> was, Map<String, dynamic> file) {
-    const inside = {'interface', 'performance'};
+  static Map<String, dynamic> _withOtherWindows(Map<String, dynamic> mine,
+      Map<String, dynamic> was, Map<String, dynamic> file, Set<String> keysRead) {
+    const inside = {'interface', 'performance', 'asset_browser', 'workspaces'};
     return {
       for (final MapEntry(:key, :value) in mine.entries)
         key: switch ((value, was[key], file[key])) {
@@ -3580,7 +3822,7 @@ class Workspace extends ChangeNotifier {
             final Map<String, dynamic> there
           )
               when inside.contains(key) =>
-            _withOtherWindows(now, then, there),
+            _withOtherWindows(now, then, there, keysRead),
           _ when jsonEncode(value) == jsonEncode(was[key]) => file[key],
           (
             final Map<String, dynamic> now,
@@ -3608,7 +3850,7 @@ class Workspace extends ChangeNotifier {
       for (final MapEntry(:key, :value) in file.entries)
         if (!mine.containsKey(key) &&
             !was.containsKey(key) &&
-            !_keysRead.contains(key))
+            !keysRead.contains(key))
           key: value,
     };
   }
@@ -3727,28 +3969,107 @@ class Workspace extends ChangeNotifier {
   bool get _keepingThemes =>
       _themesKept != null && _themesKeptFor == themesFolder();
 
-  void save() {
+  bool _backgroundSaves = false;
+  bool _owed = false;
+  int _pendingTries = 0;
+  Future<void>? _saving;
+
+  Future<void> save({int tries = _freeTries}) {
     _sessionSoon?.cancel();
     _sessionSoon = null;
-    try {
-      final f = storeFile();
-      f.parent.createSync(recursive: true);
-      final mine = _asRead(toJson());
-      var whole = mine;
-      if (_onFile case final was? when f.existsSync()) {
-        try {
-          if (jsonDecode(f.readAsStringSync())
-              case final Map<String, dynamic> file) {
-            whole = _withOtherWindows(mine, was, file);
-          }
-        } on FormatException {
-          // Nothing there to keep.
-        }
+    if (!_backgroundSaves) {
+      try {
+        _onFile = _write(_snapshot(tries));
+        _owed = false;
+      } catch (_) {
+        _owed = true;
       }
-      writeWhole(f, const JsonEncoder.withIndent('  ').convert(whole));
-      _onFile = mine;
-    } catch (_) {
-      // Persistence is best-effort; the session keeps working without it.
+      return Future.value();
+    }
+    _pendingTries = max(_pendingTries, tries);
+    return _saving ??= Future.microtask(_writePending);
+  }
+
+  _WorkspaceWrite _snapshot(int tries) => (
+    path: storeFile().path,
+    current: toJson(),
+    previous: _onFile,
+    keysRead: _keysRead,
+    tries: tries,
+    waits: _backgroundSaves,
+  );
+
+  Future<void> _writePending() async {
+    while (_pendingTries > 0) {
+      final tries = _pendingTries;
+      _pendingTries = 0;
+      try {
+        _onFile = await compute(_write, _snapshot(tries));
+        _owed = false;
+      } catch (_) {
+        _owed = true;
+      }
+    }
+    _saving = null;
+  }
+
+  static Map<String, dynamic> _write(_WorkspaceWrite update) {
+    final f = File(update.path);
+    f.parent.createSync(recursive: true);
+    final mine = _asRead(update.current);
+    final lock = File('${f.path}.lock');
+    final held = _claim(lock, update.tries, waits: update.waits);
+    try {
+      final was = update.previous;
+      final there =
+          was != null && f.existsSync() ? _onDisk(f, update.tries) : null;
+      final whole = was != null && there is Map<String, dynamic>
+          ? _withOtherWindows(mine, was, there, update.keysRead)
+          : mine;
+      writeWhole(f, const JsonEncoder.withIndent('  ').convert(whole),
+          tries: update.tries);
+      return mine;
+    } finally {
+      if (held) _release(lock);
+    }
+  }
+
+  static bool _claim(File lock, int tries, {required bool waits}) {
+    final waited = Stopwatch()..start();
+    while (tries > 0 && !kIsWeb) {
+      try {
+        lock.createSync(exclusive: true);
+        return true;
+      } on FileSystemException {
+        final old = DateTime.now().subtract(_lockLasts);
+        var held = false;
+        try {
+          held = !lock.lastModifiedSync().isBefore(old);
+          if (!held) lock.deleteSync();
+        } on FileSystemException {
+          // Whoever held it has just let go, or still has it.
+        }
+        if (!held || !waits || waited.elapsed > _lockLasts) tries--;
+        sleep(_freeWait);
+      }
+    }
+    return false;
+  }
+
+  static void _release(File lock) {
+    try {
+      whenFree(lock.deleteSync);
+    } on FileSystemException {
+      // A later save clears it.
+    }
+  }
+
+  static Object? _onDisk(File f, int tries) {
+    try {
+      return whenFree(() => jsonDecode(f.readAsStringSync()), tries: tries);
+    } catch (error) {
+      if (_damaged(error)) return null;
+      rethrow;
     }
   }
 
@@ -3890,3 +4211,12 @@ class ThemeChoice {
   @override
   int get hashCode => Object.hash(scheme, customName);
 }
+
+typedef _WorkspaceWrite = ({
+  String path,
+  Map<String, dynamic> current,
+  Map<String, dynamic>? previous,
+  Set<String> keysRead,
+  int tries,
+  bool waits,
+});

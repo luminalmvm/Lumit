@@ -29,6 +29,7 @@ import 'notes_panel_frb.dart';
 import 'captions_panel_frb.dart';
 import 'project_panel_frb.dart';
 import 'properties_panel_frb.dart';
+import 'palettes_panel_frb.dart';
 import 'paragraph_panel_frb.dart';
 import 'scopes_panel_frb.dart';
 import 'shots_panel_frb.dart';
@@ -50,6 +51,7 @@ const Set<Panel> _changing = {
   Panel.presets,
   Panel.grade,
   Panel.gallery,
+  Panel.palettes,
   Panel.gradeNodes,
   Panel.easing,
   Panel.node,
@@ -123,21 +125,27 @@ class LookHeld extends StatelessWidget {
 
 const double _viewerControls = 226;
 
+Widget _viewer(PaneId pane) {
+  final viewer = ViewerPanelFrb(pane: pane);
+  if (pane.instance != 0) return viewer;
+  return LayoutBuilder(
+    builder: (context, size) => Column(children: [
+      Expanded(child: viewer),
+      ConstrainedBox(
+        constraints: BoxConstraints(
+            maxHeight: min(size.maxHeight * 0.55,
+                max(0, size.maxHeight - _viewerControls))),
+        child: const ExportControls(),
+      ),
+    ]),
+  );
+}
+
 Widget _panelBody(PaneId pane) => switch (pane.panel) {
       Panel.project => const ProjectPanelFrb(),
       // The one panel that can be in the arrangement more than once, so the
       // pane is what tells it which views it holds.
-      Panel.viewer => pane.instance == 0 ? LayoutBuilder(
-        builder: (context, size) => Column(children: [
-          Expanded(child: ViewerPanelFrb(pane: pane)),
-          ConstrainedBox(
-            constraints: BoxConstraints(
-                maxHeight: min(size.maxHeight * 0.55,
-                    max(0, size.maxHeight - _viewerControls))),
-            child: const ExportControls(),
-          ),
-        ]),
-      ) : ViewerPanelFrb(pane: pane),
+      Panel.viewer => _viewer(pane),
       Panel.timeline => const TimelinePanelFrb(),
       Panel.effectControls => const EffectControlsPanelFrb(),
       Panel.properties => const PropertiesPanelFrb(),
@@ -146,6 +154,7 @@ Widget _panelBody(PaneId pane) => switch (pane.panel) {
       Panel.scopes => ScopesPanelFrb(instance: pane.instance),
       Panel.grade => const GradePanelFrb(),
       Panel.gallery => const GalleryPanelFrb(),
+      Panel.palettes => const PalettesPanelFrb(),
       Panel.gradeNodes => const GradeNodesPanelFrb(),
       Panel.shots => const ShotsPanelFrb(),
       Panel.hierarchy => const HierarchyPanelFrb(),

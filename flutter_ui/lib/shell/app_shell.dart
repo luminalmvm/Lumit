@@ -33,6 +33,7 @@ import 'package:lumit_flutter/shell/extension_install_frb.dart';
 import 'package:lumit_flutter/shell/look_fade.dart';
 import 'package:lumit_flutter/shell/style_import.dart';
 import '../state/export_session.dart';
+import '../state/preset_export.dart' show readExportSettings;
 import 'package:lumit_flutter/shell/fx_console_frb.dart'
     show lastKnownPointerPosition;
 import 'package:lumit_flutter/shell/library_window.dart' show showLibrary;
@@ -289,6 +290,7 @@ class _BootGateState extends State<BootGate> {
     // Something asked for while the welcome screen is up, a double-clicked
     // package above all, stands it down. The shell takes it as it starts.
     if (_welcoming) noticeOpenRequests(_standDown);
+    context.read<LumitState>().leaveWelcome = _standDown;
   }
 
   void _standDown() {
@@ -431,6 +433,7 @@ class _LumitAppViewState extends State<LumitAppView> {
         final ui = context.read<LumitUiState>();
         ui.workspace.refreshFromDisk();
         ui.adoptSystemClipboard();
+        unawaited(readExportSettings());
       },
     );
     // The first-run questions, after the first frame so there is an
@@ -1264,11 +1267,13 @@ class _LumitAppViewState extends State<LumitAppView> {
         final ids = ui.selectedLayerIds;
         final entries = [
           for (final entry in ui.model.layers)
-            if (ids.contains(entry.layer.internallayerId)) entry,
+            if (ids.contains(entry.layer.internallayerId) &&
+                !entry.info.switches.locked)
+              entry,
         ];
-        if (comp == null || entries.isEmpty) {
+        if (comp == null || ids.isEmpty) {
           handled = false;
-        } else {
+        } else if (entries.isNotEmpty) {
           comp.setSwitchOnLayers(
             clicked: entries.first.layer.internallayerId,
             layers: [for (final e in entries) e.layer.internallayerId],

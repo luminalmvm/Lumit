@@ -52,7 +52,7 @@ void main() {
     final (_, index) = await handle.openWaveformSource(
         first: 0, last: 0, streams: const [], multiwave: true);
     for (final cells in [1, 32, frequency.buckets]) {
-      final columns = index!.columns(
+      final columns = index!.source.columns(
           samples: Float64List.fromList([0, cells * 64.0]));
       expect(columns.length, 3 * planes);
       for (var c = 0; c < planes; c++) {
@@ -182,6 +182,7 @@ void main() {
       await tester.tapAt(Offset(114, at.dy + 10),
           kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
       await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ctl-head-record')), findsOneWidget);
       final item = find.byKey(ValueKey(key));
       await tester.ensureVisible(item);
       await tester.tap(item);

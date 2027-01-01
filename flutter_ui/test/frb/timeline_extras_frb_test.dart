@@ -18,6 +18,7 @@ import 'package:lumit_flutter/src/rust/api/project_item.dart';
 
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/state/comp_time.dart' show writeMarkers;
+import 'package:lumit_flutter/widgets/ui_scale.dart';
 import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
@@ -234,6 +235,43 @@ void main() {
       await tester.tap(find.text('None').last);
       await tester.pumpAndSettle();
       expect(child.getParent(), isNull);
+    });
+
+    testWidgets('a parent link lands on the lowest row at a large UI scale',
+        (tester) async {
+      final p = withComp();
+      final layers = [for (var i = 0; i < 20; i++) p.comp.addCameraLayer()];
+      p.uiState.model.refresh();
+      tester.view.physicalSize = const Size(2000, 600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(hostPanel(
+        child: const UiScaleView(scale: 1.5, child: TimelinePanelFrb()),
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(2000, 600),
+      ));
+      await tester.pump();
+
+      Finder mark(LayerReference layer) => find
+          .byKey(ValueKey<String>('tl-parent-link-${layer.internallayerId}'))
+          .hitTestable();
+      final shown = [
+        for (final layer in layers)
+          if (mark(layer).evaluate().isNotEmpty)
+            (layer, tester.getCenter(mark(layer))),
+      ]..sort((a, b) => a.$2.dy.compareTo(b.$2.dy));
+      final (top, from) = shown.first;
+      final (low, to) = shown.last;
+      final drag =
+          await tester.startGesture(from, kind: PointerDeviceKind.mouse);
+      await drag.moveBy(const Offset(0, 8));
+      await tester.pump();
+      await drag.moveTo(to);
+      await tester.pump();
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(top.getParent(), low.internallayerId);
     });
 
     testWidgets('Set in and Set out move the work area, Clear removes it',

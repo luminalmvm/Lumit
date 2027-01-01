@@ -1,5 +1,7 @@
+use super::carry::{Before, Tries};
 use super::{slot, BridgeExportSpec, Item, ItemState, Run, Source, Uuid};
 use lumit_core::{model::Document, ops::Op};
+use lumit_ingress::files::{once_let_go, rename};
 use lumit_render::export::resume::folder::clear_left;
 use lumit_render::retained::ExportAnalyses;
 use serde::{Deserialize, Serialize};
@@ -41,6 +43,8 @@ struct Job {
     group: Option<u32>,
     #[serde(default)]
     facts: super::facts::Facts,
+    #[serde(default)]
+    tries: Tries,
 }
 
 impl Job {
@@ -85,6 +89,7 @@ impl Queue {
                 version: item.version.clone(),
                 group: item.group,
                 facts: item.facts.clone(),
+                tries: item.tries.clone(),
             };
             jobs.push((doc, job));
         }
@@ -97,8 +102,9 @@ impl Queue {
         Self { groups, jobs }
     }
 
-    fn install(self, run: &mut Run) -> BTreeSet<PathBuf> {
+    fn install(self, run: &mut Run) -> (Vec<Before>, BTreeSet<PathBuf>) {
         let mut stopped = BTreeSet::new();
+        let mut before = Vec::new();
         let mut groups = BTreeMap::new();
         for (old, name, enabled) in self.groups {
             groups.insert(old, run.next_id);
@@ -110,6 +116,8 @@ impl Queue {
             if interrupted {
                 stopped.extend(Path::new(&job.path).parent().map(Path::to_path_buf));
             }
+            let folders = &job.tries.folders;
+            stopped.extend(folders.iter().filter_map(|f| Some(f.parent()?.to_owned())));
             let ended = matches!(job.state, ItemState::Done { .. } | ItemState::Failed(_));
             run.queue.push(Item {
                 id: run.next_id,
@@ -137,32 +145,46 @@ impl Queue {
                 started: None,
                 version: job.version,
                 group: job.group.and_then(|id| groups.get(&id).copied()),
+                left: None,
+                tries: job.tries,
+                fault: None,
             });
+            let row = run.queue.last();
+            let row = row.filter(|row| !row.tries.folders.is_empty());
+            before.extend(row.and_then(|row| Before::of(row, interrupted)));
             run.next_id += 1;
         }
-        stopped
+        (before, stopped)
     }
 }
 
+#[derive(Default)]
 struct Store {
     dir: PathBuf,
     held: Vec<(Arc<Document>, String)>,
+    aside: String,
+    damaged: bool,
 }
 
 impl Store {
-    fn load(&mut self) -> Queue {
+    fn load(&mut self) -> io::Result<Queue> {
+        use io::ErrorKind::{InvalidData, NotFound, UnexpectedEof};
         let path = self.dir.join(QUEUE);
-        let read = File::open(&path)
+        let aside = self.dir.join(UNREADABLE);
+        let read = once_let_go(|| File::open(&path))
             .and_then(|file| Ok(serde_json::from_reader::<_, Saved>(BufReader::new(file))?));
         let saved = match read {
             Ok(saved) => saved,
-            Err(e) => {
-                if e.kind() != io::ErrorKind::NotFound {
-                    let _ = std::fs::rename(&path, self.dir.join(UNREADABLE));
-                }
-                return Queue::default();
+            Err(e) if e.kind() == NotFound => Saved::default(),
+            Err(e) if matches!(e.kind(), InvalidData | UnexpectedEof) => {
+                rename(&path, &aside)?;
+                self.damaged = true;
+                Saved::default()
             }
+            Err(e) => return Err(e),
         };
+        let aside = std::fs::read(aside).unwrap_or_default();
+        self.aside = String::from_utf8_lossy(&aside).into_owned();
         let mut jobs = Vec::new();
         for job in saved.jobs {
             let Ok(job) = serde_json::from_value::<Job>(job) else {
@@ -176,10 +198,10 @@ impl Store {
                 }
             }
         }
-        Queue {
+        Ok(Queue {
             groups: saved.groups,
             jobs,
-        }
+        })
     }
 
     fn document(&mut self, name: &str) -> Option<Arc<Document>> {
@@ -243,7 +265,8 @@ impl Store {
             let ours = snapshot
                 .strip_suffix(SNAPSHOT)
                 .is_some_and(|id| Uuid::try_parse(id).is_ok());
-            if ours && !self.held.iter().any(|(_, held)| *held == name) {
+            let held = self.held.iter().any(|(_, held)| *held == name);
+            if ours && !held && !self.aside.contains(&*name) {
                 let _ = std::fs::remove_file(file.path());
             }
         }
@@ -257,7 +280,7 @@ fn write(path: &Path, saved: &Saved) -> io::Result<()> {
     writer.flush()?;
     writer.get_ref().sync_all()?;
     drop(writer);
-    lumit_ingress::files::rename(&pending, path)
+    rename(&pending, path)
 }
 
 type Request = Option<mpsc::SyncSender<bool>>;
@@ -297,10 +320,13 @@ pub(crate) fn restore() -> bool {
     }
     let mut store = Store {
         dir,
-        held: Vec::new(),
+        ..Store::default()
     };
-    let queue = store.load();
-    let stopped = queue.install(&mut slot().lock().unwrap_or_else(|e| e.into_inner()));
+    let Ok(queue) = store.load() else {
+        return false;
+    };
+    let damaged = store.damaged;
+    let (before, stopped) = queue.install(&mut slot().lock().unwrap_or_else(|e| e.into_inner()));
     let (tx, rx) = mpsc::sync_channel::<Request>(1);
     let worker = std::thread::Builder::new()
         .name("export-history".into())
@@ -314,11 +340,21 @@ pub(crate) fn restore() -> bool {
                 }
             }
         });
-    let saving = worker.is_ok() && WRITER.set(tx).is_ok();
-    for folder in stopped {
-        clear_left(&folder);
+    if worker.is_ok() {
+        let _ = WRITER.set(tx);
     }
-    saving
+    let look = move || {
+        for item in before {
+            item.find();
+        }
+        for folder in stopped {
+            clear_left(&folder, true);
+        }
+    };
+    let _ = std::thread::Builder::new()
+        .name("export-left".into())
+        .spawn(look);
+    damaged
 }
 
 #[cfg(test)]

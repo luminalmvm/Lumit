@@ -16,6 +16,15 @@ pub(super) fn driven_inputs(src: &Layer) -> bool {
     })
 }
 
+pub(super) fn without_guides(comp: &Composition) -> Option<Composition> {
+    (comp.layers.iter()).find(|l| l.switches.guide)?;
+    let mut comp = comp.clone();
+    for layer in comp.layers.iter_mut().filter(|l| l.switches.guide) {
+        (layer.switches.visible, layer.switches.solo) = (false, false);
+    }
+    Some(comp)
+}
+
 pub(super) fn input(
     doc: &Arc<Document>,
     (src, nested): (&Layer, &Composition),

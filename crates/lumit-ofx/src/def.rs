@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lumit_core::anim::{Animation, Property};
+use lumit_core::fx::points::stepped;
 use lumit_core::fx::{
     params::ParamId, params::Params, params::Value, registry::EffectDef, registry::PressFrame,
     registry::Pressed, registry::ResolveCx, registry::RowState, schema::EffectSchema,
@@ -74,8 +75,14 @@ pub trait PluginHost: Send + Sync {
         params: &ParamSnapshot,
         source: Frame16,
         neighbours: &[(i32, Frame16)],
-        _target: Option<Frame16>,
+        target: Option<Frame16>,
     ) -> Rendering {
+        if target.is_some() {
+            return Rendering {
+                frame: source,
+                error: Some("this host does not take a second picture".to_owned()),
+            };
+        }
         self.render(instance, time, params, source, neighbours)
     }
 
@@ -795,7 +802,7 @@ impl PluginHost for LocalHost {
 
 pub struct SharedBroker {
     pub(crate) broker: Mutex<Broker>,
-    /// Set for as long as a plugin is inside a press. A render that finds it
+    /// Set for as long as a plugin is inside a press. A Viewer render that finds it
     /// set answers identity with a badge instead of queueing behind a window
     /// that may stay open for minutes.
     pressing: AtomicBool,
@@ -810,7 +817,7 @@ impl SharedBroker {
         }
     }
 
-    /// The broker, or `None` while a plugin in this bundle is in a press.
+    /// The broker, or `None` for the Viewer while a plugin in this bundle is in a press.
     ///
     /// A render waits its turn however long the queue is. Every render ahead
     /// of it ends within the broker's own deadline, and one that gave up here
@@ -818,7 +825,8 @@ impl SharedBroker {
     /// with dozens of Sapphire effects queues past any fixed wait.
     fn lock(&self) -> Option<parking_lot::MutexGuard<'_, Broker>> {
         loop {
-            if self.pressing.load(Ordering::Acquire) {
+            let waits = stepped::waits_for_plugins() && !stepped::stopping();
+            if !waits && self.pressing.load(Ordering::Acquire) {
                 return None;
             }
             if let Some(guard) = self.broker.try_lock_for(PRESS_CHECK) {
@@ -831,6 +839,15 @@ impl SharedBroker {
 const PRESS_CHECK: Duration = Duration::from_millis(250);
 
 const BUSY: &str = "the plugin is busy in its own window";
+
+fn turned_away() -> String {
+    let why = if stepped::waits_for_plugins() {
+        lumit_core::fx::registry::STOPPED
+    } else {
+        BUSY
+    };
+    why.to_owned()
+}
 
 /// A plugin hosted **in a broker process** — the shipping arrangement
 /// (docs/12 §2.3).
@@ -890,3 +907,7 @@ fn file(notes: Vec<(String, String)>) {
 }
 
 mod broker_host;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod waiting;

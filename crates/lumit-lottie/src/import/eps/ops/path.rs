@@ -260,8 +260,9 @@ fn further<const N: usize>(vm: &mut Vm<'_>) -> Result<[[f64; 2]; N], Halt> {
     Ok(out)
 }
 
+const EACH: usize = std::mem::size_of::<Seg>();
+
 fn add(vm: &mut Vm<'_>, seg: Seg) -> Step {
-    const EACH: usize = std::mem::size_of::<Seg>();
     let sound = |p: &[f64; 2]| p.iter().all(|n| n.abs() < 1e9);
     let sound = match &seg {
         Seg::Move(p) | Seg::Line(p) => sound(p),
@@ -271,14 +272,17 @@ fn add(vm: &mut Vm<'_>, seg: Seg) -> Step {
     if !sound {
         return Err(Halt::Err("limitcheck"));
     }
+    own(vm)?.push(seg);
+    vm.take(EACH)
+}
+
+fn own<'a>(vm: &'a mut Vm<'_>) -> Result<&'a mut Vec<Seg>, Halt> {
     if Rc::strong_count(&vm.gs.path) > 1 {
         let len = vm.gs.path.len();
         vm.step(len as u64 / 8)?;
         vm.take(len * EACH)?;
     }
-    vm.take(EACH)?;
-    Rc::make_mut(&mut vm.gs.path).push(seg);
-    Ok(())
+    Ok(Rc::make_mut(&mut vm.gs.path))
 }
 
 fn extend(vm: &mut Vm<'_>, seg: Seg, to: [f64; 2]) -> Step {
@@ -295,8 +299,8 @@ fn extend(vm: &mut Vm<'_>, seg: Seg, to: [f64; 2]) -> Step {
 
 fn move_at(vm: &mut Vm<'_>, p: [f64; 2]) -> Step {
     if matches!(vm.gs.path.last(), Some(Seg::Move(_))) {
-        vm.step(1 + vm.gs.path.len() as u64 / 8 * u64::from(Rc::strong_count(&vm.gs.path) > 1))?;
-        Rc::make_mut(&mut vm.gs.path).pop();
+        vm.step(1)?;
+        own(vm)?.pop();
     }
     add(vm, Seg::Move(p))?;
     vm.gs.at = Some(p);

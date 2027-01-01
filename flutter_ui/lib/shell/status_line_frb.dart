@@ -7,7 +7,9 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/cache.dart';
 import 'package:lumit_flutter/src/rust/api/transcript.dart'
     show BridgeSpeechActivity, speechActivity, unloadSpeechModel;
-import 'package:lumit_flutter/src/rust/api/shell.dart' show revealInFolder;
+import 'package:lumit_flutter/src/rust/api/shell.dart'
+    show activeVideoDecoders, revealInFolder;
+import 'package:lumit_flutter/state/settings.dart' show videoDecoderLabel;
 import 'package:provider/provider.dart';
 
 import '../icons/icons.dart';
@@ -64,7 +66,7 @@ Widget roomPacedBar(double fraction, {double height = 4}) => Builder(
             ? Duration.zero
             : const Duration(seconds: 1),
         builder: (context, shown, _) => HouseProgressBar(
-            fraction: shown, height: height, eased: false, fill: proSweep),
+            fraction: shown, height: height, eased: false, pro: true),
       ),
     );
 
@@ -691,14 +693,25 @@ class _CacheDetailState extends State<_CacheDetail> {
   /// each read takes the engine's lock.
   late List<_Tier> _tiers = widget.tiers();
   late BridgeSpeechActivity? _model = widget.model;
+  late String _decoders;
+
+  String _activeDecoders() =>
+      kIsWeb ? '' : activeVideoDecoders().map(videoDecoderLabel).join(', ');
   Timer? _timer;
 
   @override
   void initState() {
     super.initState();
+    _decoders = _activeDecoders();
     _timer = Timer.periodic(const Duration(milliseconds: 300), (_) {
       final current = speechActivity();
-      if (current != _model) setState(() => _model = current);
+      final decoders = _activeDecoders();
+      if (current != _model || decoders != _decoders) {
+        setState(() {
+          _model = current;
+          _decoders = decoders;
+        });
+      }
     });
   }
 
@@ -811,6 +824,21 @@ class _CacheDetailState extends State<_CacheDetail> {
               ),
             ),
           const MenuDivider(),
+          if (!kIsWeb)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: Row(children: [
+                Text(l10n.settingsVideoDecoder, style: t.small),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _decoders.isEmpty ? l10n.videoDecoderIdle : _decoders,
+                    textAlign: TextAlign.end,
+                    style: t.small.copyWith(color: t.textMuted),
+                  ),
+                ),
+              ]),
+            ),
           _speech(t),
         ],
       ),

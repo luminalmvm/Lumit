@@ -9,6 +9,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
 
+String exportFailureCause({required String error}) =>
+    BridgeLib.instance.api.crateApiExportFilesExportFailureCause(error: error);
+
 String exportNameFilled(
         {required String name, required List<(String, String)> words}) =>
     BridgeLib.instance.api
@@ -29,6 +32,13 @@ BridgeExportSpec exportSpecElsewhere(
         BridgeExportLoudness? loudness}) =>
     BridgeLib.instance.api.crateApiExportFilesExportSpecElsewhere(
         spec: spec, width: width, height: height, loudness: loudness);
+
+BridgeExportSpec exportSpecFitted(
+        {required BridgeExportSpec spec,
+        required BridgeExportSpec was,
+        required BridgeExportSpec now}) =>
+    BridgeLib.instance.api
+        .crateApiExportFilesExportSpecFitted(spec: spec, was: was, now: now);
 
 BridgeExportSpec exportSpecJob(
         {required BridgeExportSpec spec,
@@ -70,17 +80,26 @@ class BridgeExportList {
   final String folder;
   final String span;
   final bool over;
+  final int trimmed;
+  final int frames;
 
   const BridgeExportList({
     required this.files,
     required this.folder,
     required this.span,
     required this.over,
+    required this.trimmed,
+    required this.frames,
   });
 
   @override
   int get hashCode =>
-      files.hashCode ^ folder.hashCode ^ span.hashCode ^ over.hashCode;
+      files.hashCode ^
+      folder.hashCode ^
+      span.hashCode ^
+      over.hashCode ^
+      trimmed.hashCode ^
+      frames.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -90,7 +109,9 @@ class BridgeExportList {
           files == other.files &&
           folder == other.folder &&
           span == other.span &&
-          over == other.over;
+          over == other.over &&
+          trimmed == other.trimmed &&
+          frames == other.frames;
 }
 
 class BridgeExportName {

@@ -16,6 +16,7 @@ import 'package:lumit_flutter/shell/app_shell.dart';
 import 'package:lumit_flutter/src/rust/api/addons.dart';
 import 'package:lumit_flutter/src/rust/api/blender.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/addons.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/theme/theme.dart';
@@ -112,7 +113,7 @@ void main() {
       addTearDown(() => exportDefaultsSet(defaults: before));
       exportDefaultsSet(
           defaults: BridgeExportDefaults(
-              preset: '', codec: '', filenameTemplate: '{comp}',
+              preset: '', changed: false, filenameTemplate: '{comp}',
               destination: 'folder', folder: made.path));
 
       final p = freshProject();
@@ -172,7 +173,15 @@ void main() {
 
       u.addons.remove(blendAddonId);
       u.workspace.applyWorkspacePreset(WorkspacePreset.edit);
-      await until('still drawn', () => says(''));
+      await settleFrb(tester);
+      await until(
+          'still drawn',
+          () =>
+              says('') &&
+              !u.model.layers.any((l) =>
+                  l.info.kind == BridgeLayerKind.model &&
+                  l.info.modelRows == null));
+      await tester.pump(const Duration(milliseconds: 300));
       expect(key('needs-addon-'), findsNothing);
       expect(key('blender-failed-'), findsNothing);
       await tester.pumpWidget(const SizedBox());

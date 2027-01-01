@@ -402,7 +402,8 @@ impl FxEngine {
         let tile_mod = module(include_str!("../fx_tile.wgsl"), "fx-tile");
         let offset_mod = module(include_str!("../fx_offset.wgsl"), "fx-offset");
         let mirror_mod = module(include_str!("../fx_mirror.wgsl"), "fx-mirror");
-        let film_strip_mod = module(include_str!("../fx_film_strip.wgsl"), "fx-film-strip");
+        let film_strip_mod = module(super::film_strip::FLAT, "fx-film-strip");
+        let film_sheet_mod = module(super::film_strip::LAID, "fx-film-sheet");
         let film_strip_pack_mod = module(
             include_str!("../fx_film_strip_pack.wgsl"),
             "fx-film-strip-pack",
@@ -621,7 +622,8 @@ impl FxEngine {
         let fill = pipeline(&fill_mod, "fx-fill", "fill");
         let gradient = pipeline(&gradient_mod, "fx-gradient", "gradient");
         let noise = pipeline(&noise_mod, "fx-noise", "noise");
-        let fractal_noise = pipeline(&fractal_noise_mod, "fx-fractal-noise", "fractal_noise");
+        let fractal =
+            |name, entry| pipeline_zeroed(&pipeline_layout, &fractal_noise_mod, name, entry, false);
         let beam = pipeline(&beam_mod, "fx-beam", "beam");
         let lightning = pipeline(&lightning_mod, "fx-lightning", "lightning");
         let radio_waves = pipeline(&radio_waves_mod, "fx-radio-waves", "radio_waves");
@@ -646,6 +648,7 @@ impl FxEngine {
         let offset = pipeline(&offset_mod, "fx-offset", "offset");
         let mirror = pipeline(&mirror_mod, "fx-mirror", "mirror");
         let film_strip = pipeline(&film_strip_mod, "fx-film-strip", "film_strip");
+        let film_sheet = pipeline(&film_sheet_mod, "fx-film-sheet", "film_sheet");
         let film_strip_pack = pipeline(
             &film_strip_pack_mod,
             "fx-film-strip-pack",
@@ -800,14 +803,10 @@ impl FxEngine {
             fill,
             gradient,
             noise,
-            fractal_noise,
-            fractal_tiles: pipeline_zeroed(
-                &pipeline_layout,
-                &fractal_noise_mod,
-                "fx-fractal-tiles",
-                "fractal_tiles",
-                false,
-            ),
+            fractal_noise: fractal("fx-fractal-noise", "fractal_noise"),
+            fractal_shaped: fractal("fx-fractal-shaped", "fractal_shaped"),
+            fractal_alone: fractal("fx-fractal-alone", "fractal_alone"),
+            fractal_tiles: fractal("fx-fractal-tiles", "fractal_tiles"),
             beam,
             lightning,
             radio_waves,
@@ -820,6 +819,7 @@ impl FxEngine {
             offset,
             mirror,
             film_strip,
+            film_sheet,
             film_strip_pack,
             lens_distort,
             corner_pin,

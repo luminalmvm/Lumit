@@ -1,34 +1,58 @@
-import 'dart:io' show Directory, File;
+import 'dart:io' show Directory, File, FileSystemException, sleep;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/panels_frb.dart';
 import 'package:lumit_flutter/shell/export_controls.dart';
 import 'package:lumit_flutter/shell/export_dialog_frb.dart';
 import 'package:lumit_flutter/shell/export_files.dart';
 import 'package:lumit_flutter/shell/export_queue_frb.dart';
+import 'package:lumit_flutter/shell/menu_bar_frb.dart' show trimCompAction;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/src/rust/api/export/files.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart' show BridgeRational;
+import 'package:lumit_flutter/src/rust/api/footage.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeSpan;
 import 'package:lumit_flutter/src/rust/api/mixer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/export_plan.dart';
 import 'package:lumit_flutter/state/export_session.dart';
+import 'package:lumit_flutter/state/preset_export.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 import 'package:uuid/uuid.dart';
 
 import 'export_harness.dart';
 import 'frb_test_support.dart';
+import 'test_signal.dart';
+
+void _clear(Directory folder) {
+  for (var tries = 0;; tries++) {
+    try {
+      return folder.deleteSync(recursive: true);
+    } on FileSystemException {
+      if (tries == 40) rethrow;
+      sleep(const Duration(milliseconds: 50));
+    }
+  }
+}
 
 void main() {
-  setUpAll(initEngineForTests);
+  setUpAll(() async {
+    initTestSignals();
+    await initEngineForTests();
+  });
+  tearDownAll(removeTestSignals);
 
   late LumitState state;
   late LumitUiState ui;
   late CompositionReference comp;
+  late FootageReference tone;
   late Directory folder;
 
   late BridgeExportDefaults borrowed;
@@ -60,12 +84,22 @@ void main() {
     await shown(tester);
   }
 
+  void focusRow(WidgetTester tester, int row) => Focus.of(tester.element(find
+          .descendant(
+              of: find.byKey(ValueKey('export-file-$row')),
+              matching: find.byType(Text))
+          .first))
+      .requestFocus();
+
   Future<void> add(WidgetTester tester, String kind) async {
     await tap(tester, 'export-add-file');
-    final row = find.byKey(ValueKey('export-add-$kind'));
+    final row = find.descendant(
+        of: find.byType(MenuRow), matching: find.text(kind));
     await tester.ensureVisible(row);
     await tester.pumpAndSettle();
-    await tap(tester, 'export-add-$kind');
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await shown(tester);
   }
 
   Future<void> rename(WidgetTester tester, int at, String to) async {
@@ -79,11 +113,11 @@ void main() {
   Future<void> open(WidgetTester tester,
       {Size size = const Size(1000, 900)}) async {
     folder = Directory.systemTemp.createTempSync('lumit-files-');
-    addTearDown(() => folder.deleteSync(recursive: true));
+    addTearDown(() => _clear(folder));
     exportDefaultsSet(
       defaults: BridgeExportDefaults(
         preset: 'Master',
-        codec: '',
+        changed: false,
         filenameTemplate: '',
         destination: exportDestinationFolder,
         folder: folder.path,
@@ -94,6 +128,8 @@ void main() {
     ui = p.uiState;
     comp = state.project!.newComposition(name: 'Titles');
     comp.addSolidLayer();
+    tone = state.project!.importFootage(path: toneWavFile());
+    comp.addFootageLayer(footage: tone);
     ui.workspace.applyWorkspacePreset(WorkspacePreset.export);
     ui.setSelectedComp(comp);
     tester.view
@@ -113,8 +149,9 @@ void main() {
   }
 
   void check(String name, Future<void> Function(WidgetTester tester) body,
-          {Size size = const Size(1000, 900)}) =>
-      testWidgets(name, (tester) async {
+          {Size size = const Size(1000, 900),
+          TestVariant<Object?> variant = const DefaultTestVariant()}) =>
+      testWidgets(name, variant: variant, (tester) async {
         await open(tester, size: size);
         try {
           await body(tester);
@@ -131,11 +168,19 @@ void main() {
       });
 
   group('Files of an export', () {
+    check('a closed Export panel no longer hears the keyboard', (tester) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      final heard = await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      expect(heard, isFalse);
+    });
+
     check('files are added, named and taken away', (tester) async {
       expect(names(), ['Titles.mp4']);
 
       ui.scrubTo(30);
-      await add(tester, 'still');
+      await add(tester, l10n.exportStillAtPlayhead);
       expect(names(), hasLength(2));
       expect(names().last, matches(RegExp(r'^Titles - [\d.]+\.png$')));
       final still = list().open.draft!.spec;
@@ -149,7 +194,7 @@ void main() {
       expect(names().first, 'Titles.webm');
       expect(list().files.first.format, 'vp9');
 
-      await add(tester, 'wav');
+      await add(tester, 'Sound only');
       expect(names().last, 'Titles.wav');
       await tap(tester, 'export-file-more-2');
       await tap(tester, 'export-file-duplicate');
@@ -167,8 +212,39 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    check('a brace typed over the whole name offers the words', (tester) async {
+      await tap(tester, 'export-file-more-0');
+      await tap(tester, 'export-file-rename');
+      await tester.enterText(
+          find.byKey(const ValueKey('export-file-name')), '{');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('{size}'));
+      await tester.pumpAndSettle();
+      final field = find.descendant(
+          of: find.byKey(const ValueKey('export-file-name')),
+          matching: find.byType(EditableText));
+      expect(tester.widget<EditableText>(field).controller.selection,
+          const TextSelection.collapsed(offset: 6),
+          reason: 'the next letter goes after the word');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await shown(tester);
+      expect(names().first, '1920x1080.mp4');
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+    check('a file to add is found by typing', (tester) async {
+      await tap(tester, 'export-add-file');
+      expect(find.text(l10n.exportNoBuses), findsOneWidget);
+      tester.testTextInput.enterText('tiktok');
+      await tester.pumpAndSettle();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      await shown(tester);
+      expect(names(), ['Titles.mp4', 'Titles Vertical.mp4']);
+      expect(list().open.draft!.spec.height, 1920);
+    });
+
     check('each file has its own format and shares the rest', (tester) async {
-      await add(tester, 'wav');
+      await add(tester, 'Sound only');
       expect(list().open.format, 'wav');
       await tap(tester, 'export-make-a-noise');
       expect(list().files.map((f) => f.draft!.spec.makeANoise), [true, true]);
@@ -184,6 +260,51 @@ void main() {
               .value,
           isTrue);
       expect(find.byKey(const ValueKey('export-path')), findsNothing);
+    });
+
+    check('two videos are compared, and nothing else is', (tester) async {
+      await add(tester, 'Master');
+      ui.scrubTo(10);
+      await add(tester, l10n.exportStillAtPlayhead);
+      final [first, second, _] = list().files;
+      final session = ui.exportSession;
+      Future<void> join(int at) async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tap(tester, 'export-file-$at');
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      }
+
+      await tap(tester, 'export-file-0');
+      expect(session.shownBeside, isNull);
+      await join(1);
+      expect((list().open, session.pair?.$2), (first, second));
+      final sampled = session.shownBeside!.sample(10, false)!;
+      expect(sampled.codec, second.format);
+      expect(sampled.rangeEndFrame, 11);
+      await join(1);
+      expect(session.pair, isNull);
+      await join(2);
+      expect((list().open, session.pair), (list().files[2], null));
+
+      await tap(tester, 'export-file-0');
+      focusRow(tester, 0);
+      await shown(tester);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      expect((list().open, session.pair?.$2), (first, second));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      expect(session.pair, isNull);
+      await join(1);
+      await tap(tester, 'export-file-1');
+      expect((list().open, session.pair), (second, null));
+      await tap(tester, 'export-file-0');
+      await join(1);
+      focusRow(tester, 1);
+      await shown(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await shown(tester);
+      expect(session.beside.value, isNull);
     });
 
     check('each region is a file of its own', (tester) async {
@@ -226,7 +347,7 @@ void main() {
     });
 
     check('a sent file is only sent again once it has changed', (tester) async {
-      await add(tester, 'wav');
+      await add(tester, 'Sound only');
       await tap(tester, 'export-add-to-queue');
       expect(rows().fold(0, (sum, r) => sum + 1 + r.also.length), 2);
       ExportStanding? standing(ExportFile file) =>
@@ -252,10 +373,47 @@ void main() {
     check('adding a file leaves the one already sent alone', (tester) async {
       await tap(tester, 'export-add-to-queue');
       expect(rows(), hasLength(1));
-      await add(tester, 'still');
+      await add(tester, l10n.exportStillAtPlayhead);
       expect(names().first, 'Titles.mp4');
       await tap(tester, 'export-add-to-queue');
       expect(rows().map((r) => r.codec), ['hevc', 'png_still']);
+    });
+
+    check('the next composition opens on what the list last exported',
+        (tester) async {
+      exportDefaultsSet(
+        defaults: BridgeExportDefaults(
+          preset: '',
+          changed: false,
+          filenameTemplate: '',
+          destination: exportDestinationFolder,
+          folder: folder.path,
+        ),
+      );
+      final next = state.project!.newComposition(name: 'Next');
+      next.addFootageLayer(footage: tone);
+      Future<void> opensOn(String preset) async {
+        await settleFrb(tester,
+            until: () => next.exportOpening()?.spec.preset == preset);
+        expect(next.exportOpening()?.spec.preset, preset);
+      }
+
+      await add(tester, 'GIF');
+      await add(tester, 'Sound only');
+      await tester.tap(find.byKey(const ValueKey('export-file-1')));
+      await shown(tester);
+      await tap(tester, 'export-add-to-queue');
+      await opensOn('GIF');
+
+      await tester.runAsync(
+          () => rememberPreset(next, presetFor(next, 'YouTube')!));
+      await add(tester, l10n.exportStillAtPlayhead);
+      await tap(tester, 'export-add-to-queue');
+      await opensOn('YouTube');
+
+      final context = tester.element(find.byType(ExportFiles));
+      await tester.runAsync(() => exportAgain(context, comp));
+      await opensOn('Master');
     });
 
     check('a file taken out of the queue can be sent again', (tester) async {
@@ -275,7 +433,7 @@ void main() {
     check('Overwrite never puts one file of the list over another',
         (tester) async {
       list().overwrite(list().open, true);
-      await add(tester, 'preset-Master');
+      await add(tester, 'Master');
       await rename(tester, 1, 'Titles');
       expect(names(), ['Titles.mp4', 'Titles_2.mp4']);
       await tap(tester, 'export-add-to-queue');
@@ -295,6 +453,7 @@ void main() {
       ExportFile file(String codec) => ExportFile(draft: (
             spec: plainSpec(
                 codec: codec, end: 10, captions: BridgeCaptionsOut.srt),
+            base: null,
             path: null,
             over: null,
             span: ExportSpan.custom,
@@ -312,6 +471,141 @@ void main() {
           ['Titles.mp4', 'Titles_2.srt']);
       expect(jobs.first.spec.also.single.suffix, '_2');
       expect(jobs.last.files, [two.files.last]);
+    });
+
+    check('files of different sizes share a render', (tester) async {
+      ExportFile file(BridgeExportSpec spec) => ExportFile(draft: (
+            spec: spec,
+            base: null,
+            path: null,
+            over: null,
+            span: ExportSpan.custom,
+            range: (0, 10),
+            divisor: 1,
+            on: '',
+            stays: false,
+          ));
+      final full = plainSpec(codec: 'h264', end: 10);
+      final two = ExportList([
+        ExportGroup(comp, [
+          file(full),
+          file(exportSpecElsewhere(spec: full, width: 640, height: 360)),
+        ])
+      ], app: state, folder: folder.path);
+      addTearDown(two.dispose);
+      final jobs = (await tester.runAsync(() => two.jobsFor(two.files)))!;
+      expect(jobs.single.files, two.files);
+      final other = jobs.single.spec.also.single;
+      expect((other.suffix, other.spec?.width, other.spec?.height),
+          ('_2', 640, 360));
+    });
+
+    check('Fill takes the black bars out of one file', (tester) async {
+      await add(tester, 'Master');
+      final [wide, tall] = list().files;
+      Finder key(String id) => find.byKey(ValueKey(id));
+      await tap(tester, 'export-file-0');
+      expect(key('export-check-bars'), findsNothing);
+      final draft = tall.draft!;
+      list().take(tall, (
+        spec: exportSpecElsewhere(spec: draft.spec, width: 360, height: 640),
+        base: draft.base,
+        path: draft.path,
+        over: draft.over,
+        span: draft.span,
+        range: draft.range,
+        divisor: 1,
+        on: draft.on,
+        stays: draft.stays,
+      ));
+      await tap(tester, 'export-file-1');
+      expect(key('export-check-bars'), findsOneWidget);
+      double shape(int row) => tester
+          .widget<AspectRatio>(find.descendant(
+              of: key('export-file-$row'), matching: find.byType(AspectRatio)))
+          .aspectRatio;
+      expect(shape(0), closeTo(16 / 9, 0.01));
+      expect(shape(1), closeTo(9 / 16, 0.01));
+      await tap(tester, 'export-check-fix-bars');
+      expect(key('export-check-bars'), findsNothing);
+      expect((wide.draft!.spec.fill, tall.draft!.spec.fill), (false, true));
+
+      await tap(tester, 'export-group-picture');
+      await tester.ensureVisible(key('export-shape-fit'));
+      await tap(tester, 'export-shape-fit');
+      expect(key('export-check-bars'), findsOneWidget);
+      expect(tall.draft!.spec.fill, isFalse);
+      await tester.ensureVisible(key('export-resize'));
+      await tap(tester, 'export-resize');
+      expect(key('export-shape-fit'), findsNothing);
+      expect(key('export-check-bars'), findsNothing);
+    });
+
+    check('files that share a render are timed together', (tester) async {
+      await add(tester, 'Master');
+      final jobs = (await tester.runAsync(() => list().jobsFor(list().files)))!;
+      expect(jobs.single.files, list().files);
+      await settleFrb(tester,
+          maxRounds: 1500, until: () => list().seconds != null);
+      final known = comp.exportForecastKnown(spec: jobs.single.spec);
+      expect(list().seconds, known?.seconds);
+    });
+
+    check('a file is held to a size and a low bit rate offers a smaller one',
+        (tester) async {
+      await add(tester, 'Master');
+      final file = list().files.first;
+      Finder key(String id) => find.byKey(ValueKey(id));
+      await tap(tester, 'export-file-0');
+      await tap(tester, 'export-group-picture');
+      BridgeExportSpec spec() => file.draft!.spec;
+      Future<void> type(String id, num to) async {
+        tester.widget<DragValueField>(key(id)).onChanged(to);
+        await tester.pumpAndSettle();
+        await shown(tester);
+      }
+
+      await tester.ensureVisible(key('export-bitrate-max'));
+      await tap(tester, 'export-bitrate-max');
+      expect((spec().maxBytes, spec().bitrateAuto), (10000000, true));
+      expect(key('export-bitrate-encoding'), findsNothing);
+      await type('export-max-size', 500);
+      expect(key('export-check-low'), findsNothing);
+      await type('export-max-size', 0.5);
+      expect(spec().maxBytes, 500000);
+      expect(key('export-check-low'), findsOneWidget);
+      await tap(tester, 'export-check-fix-low');
+      expect((spec().width, spec().height, spec().maxBytes), (640, 360, 500000));
+
+      for (final (ending, codec) in [
+        ('gif', 'gif'),
+        ('mov', 'prores_hq'),
+        ('mp4', 'h264'),
+      ]) {
+        ui.exportSession.page!.ending(ending);
+        await shown(tester);
+        expect((spec().codec, spec().maxBytes), (codec, 500000));
+        expect(key('export-max-size'),
+            codec == 'h264' ? findsOneWidget : findsNothing);
+      }
+
+      await tester.ensureVisible(key('export-bitrate-custom'));
+      await tap(tester, 'export-bitrate-custom');
+      await type('export-bitrate', 0.4);
+      expect((spec().bitrateMbps, spec().maxBytes, spec().bitrateAuto),
+          (0.4, 0, false));
+      await type('export-bitrate', 8);
+      for (var i = 0; i < 100 && file.seconds == null; i++) {
+        await shown(tester);
+      }
+      expect(file.seconds, isNotNull);
+      if (file.bytes case final bytes?) {
+        final size = fileSize(bytes);
+        expect(find.text(file.under ? 'Under $size' : size), findsWidgets);
+      }
+      await tap(tester, 'export-bitrate-auto');
+      expect(key('export-check-low'), findsNothing);
+      expect(key('export-bitrate-encoding'), findsOneWidget);
     });
 
     check('a composition brings its own files and comes back with undo',
@@ -362,14 +656,8 @@ void main() {
     });
 
     check('the keys move, name and take away files', (tester) async {
-      await add(tester, 'wav');
-      void focus() => Focus.of(tester.element(find
-              .descendant(
-                  of: find.byKey(const ValueKey('export-file-1')),
-                  matching: find.byType(Text))
-              .first))
-          .requestFocus();
-      focus();
+      await add(tester, 'Sound only');
+      focusRow(tester, 1);
       await shown(tester);
       Future<void> press(LogicalKeyboardKey key) async {
         await tester.sendKeyEvent(key);
@@ -384,14 +672,14 @@ void main() {
       expect(find.byKey(const ValueKey('export-file-name')), findsOneWidget);
       await press(LogicalKeyboardKey.escape);
       expect(find.byKey(const ValueKey('export-file-name')), findsNothing);
-      focus();
+      focusRow(tester, 1);
       await shown(tester);
       await press(LogicalKeyboardKey.delete);
       expect(names(), ['Titles.mp4']);
     });
 
     check('a narrow panel holds four files', (tester) async {
-      for (final kind in ['still', 'wav', 'wav']) {
+      for (final kind in [l10n.exportStillAtPlayhead, 'Sound only', 'Sound only']) {
         await add(tester, kind);
       }
       expect(find.byType(ExportFiles), findsOneWidget);
@@ -405,7 +693,7 @@ void main() {
 
     check('Command and Return export, and Export again repeats it all',
         (tester) async {
-      await add(tester, 'wav');
+      await add(tester, 'Sound only');
       final context = tester.element(find.byType(ExportFiles));
       for (final down in [true, false]) {
         await (down ? tester.sendKeyDownEvent : tester.sendKeyUpEvent)(
@@ -423,6 +711,62 @@ void main() {
       expect(again, hasLength(first.length * 2));
       expect(again.map((r) => r.path).toSet(), hasLength(again.length));
       expect(state.notice.value?.error ?? false, isFalse);
+    });
+
+    check('a range keeps its pictures when its composition is trimmed',
+        (tester) async {
+      BridgeRational at(int frame) => comp.timeOfFrame(frame: frame);
+      comp.setStartTimecode(start: at(40));
+      state.notifyDocumentChanged();
+      final page = ui.exportSession.page!;
+      page.turnTo(ExportSpan.custom);
+      page.take(150, 250);
+      await shown(tester);
+      await tap(tester, 'export-group-time');
+      String field(String end) => '${tester.widget<DragValueField>(
+              find.byKey(ValueKey('export-range-$end'))).value.toInt()}';
+      (String, String) numbers() => (field('start'), field('end'));
+      (int, int) sent() {
+        final spec = list().open.draft!.spec;
+        return (spec.rangeStartFrame, spec.rangeEndFrame);
+      }
+
+      expect((numbers(), sent()), (('190', '289'), (150, 250)));
+      list().keepLast(list().files);
+
+      final queued = comp.queueExport(
+          spec: list().open.draft!.spec,
+          path: '${folder.path}/queued.mp4',
+          start: false);
+      addTearDown(() => exportQueueRemove(id: queued));
+      BridgeExportQueueItem row() =>
+          exportQueueList().singleWhere((r) => r.id == queued);
+
+      Future<void> trim(int start, int end) async {
+        comp.setWorkArea(
+            span: BridgeSpan(
+                inPoint: at(start), outPoint: at(end), startOffset: at(0)));
+        trimCompAction(state, ui, comp)!();
+        await shown(tester);
+      }
+
+      await trim(100, 400);
+      expect((numbers(), sent()), (('190', '289'), (50, 150)));
+      expect(ExportList.of(comp, state, folder: '').group.range, (50, 150));
+      expect((row().rangeStartFrame, row().rangeEndFrame), (150, 250));
+      expect(ui.exportSession.rangeOf(row()), (50, 150));
+
+      await trim(0, 100);
+      expect((numbers(), sent()), (('190', '239'), (50, 100)));
+      expect(comp.updateExportSnapshot(id: queued), isTrue);
+      expect((row().rangeStartFrame, row().rangeEndFrame), (50, 100));
+
+      for (var i = 0; i < 4; i++) {
+        state.project!.undo();
+      }
+      state.notifyDocumentChanged();
+      await shown(tester);
+      expect((numbers(), sent()), (('190', '289'), (150, 250)));
     });
 
     check('a finished export leaves the Viewer its controls', (tester) async {

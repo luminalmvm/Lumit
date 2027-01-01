@@ -1,6 +1,27 @@
 use super::*;
 
 #[frb(ignore)]
+pub(crate) fn clip_frames(effect: &EffectInstance) -> Option<BridgeParamInfo> {
+    if !lumit_core::planes::has_clip_frames(effect) {
+        return None;
+    }
+    let schema = lumit_core::fx::builtins::schema(&effect.effect.match_name)?;
+    let param = schema.params.iter().find(|p| p.id == "frames")?;
+    let mut info = super::parameters::bridge_param(param);
+    if let BridgeParamKind::Choice {
+        options, default, ..
+    } = &mut info.kind
+    {
+        *options = lumit_core::planes::CLIP_FRAMES_OPTIONS
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        *default = lumit_core::planes::CLIP_FRAMES_DEFAULT;
+    }
+    Some(info)
+}
+
+#[frb(ignore)]
 pub(crate) fn instance(
     effect: &EffectInstance,
     offset: Rational,

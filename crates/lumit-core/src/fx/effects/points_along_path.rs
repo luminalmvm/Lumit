@@ -14,30 +14,15 @@
 //! them in the layer's own order as one long run, so Count is shared between
 //! them by length. On any other layer it makes none.
 
-use crate::fx::points::{self, DrawStyle, PointsStream, Projection, RenderMode};
+use crate::fx::effects::vary_points::{group, POINTS_OUT};
+use crate::fx::points::{self, DrawStyle, PointsStream, Projection};
 use crate::fx::{
     params::ParamId, params::Params, params::Value, registry::EffectDef, registry::EffectMetadata,
     registry::ResolveCx, registry::Signature, schema::EffectSchema, schema::EnabledCond,
-    schema::EnabledWhen, schema::ParamGroup, schema::Port, schema::PortType,
+    schema::EnabledWhen, schema::ParamGroup,
 };
 use crate::mask::MaskPolyline;
 use lumit_fx_macros::Effect;
-
-const POINTS_OUT: &[Port] = &[Port::new("points", "Points", PortType::Points)];
-
-const fn group(
-    label: &'static str,
-    params: &'static [&'static str],
-    visible_when: Option<(&'static str, &'static [u32])>,
-) -> ParamGroup {
-    ParamGroup {
-        label,
-        params,
-        collapsed: false,
-        visible_when,
-        visible_when_lens_elements: None,
-    }
-}
 
 pub const ALONG_GROUPS: &[ParamGroup] = &[
     group(
@@ -437,12 +422,7 @@ impl PointsAlongPath {
 
     #[must_use]
     pub fn draw_style(self) -> DrawStyle {
-        DrawStyle {
-            mode: RenderMode::Disc,
-            feather: (self.feather / 100.0).clamp(0.0, 1.0),
-            streak_seconds: 0.0,
-            mix: (self.mix / 100.0).clamp(0.0, 1.0),
-        }
+        DrawStyle::disc(self.feather, self.mix)
     }
 }
 
