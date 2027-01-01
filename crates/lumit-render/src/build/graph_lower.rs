@@ -68,6 +68,17 @@ impl GraphLower<'_> {
         // rescales them to whatever raster it walks at - the same correction a
         // Precomp layer's stack takes.
         let diag = ((plan.width as f32).powi(2) + (plan.height as f32).powi(2)).sqrt();
+        let rows_of = |inst: &lumit_core::model::EffectInstance| {
+            lumit_core::fx::resolved::resolve_instance(
+                inst,
+                &drivers,
+                self.t,
+                diag,
+                1.0,
+                &markers,
+                context.clone(),
+            )
+        };
         // The socket each Switch shows at this frame, worked out before
         // anything is lowered, so what sits behind the other sockets is never
         // decoded or drawn. A bypassed Switch shows its first.
@@ -82,15 +93,7 @@ impl GraphLower<'_> {
                         .find(|p| p.id == inst.id)
                         .unwrap_or(inst);
                     let index = if inst.enabled {
-                        let rows = lumit_core::fx::resolved::resolve_instance(
-                            inst,
-                            &drivers,
-                            self.t,
-                            diag,
-                            1.0,
-                            &markers,
-                            context.clone(),
-                        );
+                        let rows = rows_of(inst);
                         let index = rows.iter().next().map_or(0, |op| {
                             op.params
                                 .int(lumit_core::fx::params::ParamId::new("index"), 0)
@@ -180,6 +183,12 @@ impl GraphLower<'_> {
         const FULL_ON: u32 = 10;
         const FULL_OFF: u32 = 11;
 
+        let read = |id: Uuid, port: &str| {
+            graph
+                .edges
+                .iter()
+                .any(|e| e.from == id && e.from_port == port && live.contains(&e.to))
+        };
         for id in order.iter().copied() {
             if hidden.contains(&id) || scope.has(&at, id) {
                 continue;
@@ -189,11 +198,7 @@ impl GraphLower<'_> {
                 GraphNode::Output { .. } => continue,
                 GraphNode::Read { item, .. } => {
                     let depth = lumit_core::comp_graph::READ_DEPTH_PORT.id;
-                    if graph
-                        .edges
-                        .iter()
-                        .any(|e| e.from == id && e.from_port == depth && live.contains(&e.to))
-                    {
+                    if read(id, depth) {
                         let step = self.depth_step(scope, id, *item, plan);
                         scope.put(&at, [(id, depth.into(), step)]);
                     }
@@ -265,15 +270,7 @@ impl GraphLower<'_> {
                     }
                     match inst.effect.match_name.as_str() {
                         lumit_core::comp_graph::MERGE => {
-                            let rows = lumit_core::fx::resolved::resolve_instance(
-                                inst,
-                                &drivers,
-                                self.t,
-                                diag,
-                                1.0,
-                                &markers,
-                                context.clone(),
-                            );
+                            let rows = rows_of(inst);
                             let p = rows.iter().next().map(|op| op.params);
                             plan.steps.push(GraphStep::Merge {
                                 a: input,
@@ -312,10 +309,7 @@ impl GraphLower<'_> {
                         SPLIT_CHANNELS => {
                             let mut red = None;
                             for (pick, port) in (RED..).zip(SPLIT_OUTPUTS) {
-                                let read = graph.edges.iter().any(|e| {
-                                    e.from == id && e.from_port == port && live.contains(&e.to)
-                                });
-                                if !read {
+                                if !read(id, port) {
                                     continue;
                                 }
                                 let picks = [pick, pick, pick, FULL_ON];
@@ -337,15 +331,7 @@ impl GraphLower<'_> {
                         // An empty Source reads nothing, so an unwired Alpha
                         // is full on instead.
                         COMBINE_CHANNELS => {
-                            let rows = lumit_core::fx::resolved::resolve_instance(
-                                inst,
-                                &drivers,
-                                self.t,
-                                diag,
-                                1.0,
-                                &markers,
-                                context.clone(),
-                            );
+                            let rows = rows_of(inst);
                             // A `CHANNEL_OPTIONS` pick as Set channels' own
                             // pick, Luminance first.
                             let own = |row: &str| {
@@ -390,15 +376,7 @@ impl GraphLower<'_> {
                         }
                         NODE_GRAPH => {
                             use lumit_core::fx::schema::{BLEND_ID, MIX_ID};
-                            let rows = lumit_core::fx::resolved::resolve_instance(
-                                inst,
-                                &drivers,
-                                self.t,
-                                diag,
-                                1.0,
-                                &markers,
-                                context.clone(),
-                            );
+                            let rows = rows_of(inst);
                             let laid = rows.iter().next().map_or((0, 1.0), |op| {
                                 let mix = op.params.float(MIX_ID, 100.0) / 100.0;
                                 (op.params.choice(BLEND_ID, 0), mix.clamp(0.0, 1.0))
@@ -529,19 +507,14 @@ impl GraphLower<'_> {
                             // menu held on its option, and `output` as the
                             // dropdown has it. Every other box draws once.
                             let views = lumit_core::comp_graph::view_ports(inst);
-                            let read = |port: &str| {
-                                graph.edges.iter().any(|e| {
-                                    e.from == id && e.from_port == port && live.contains(&e.to)
-                                })
-                            };
                             let mut landed = Vec::new();
-                            for port in views.iter().filter(|port| read(&port.id)) {
+                            for port in views.iter().filter(|port| read(id, &port.id)) {
                                 let held = lumit_core::comp_graph::held_on_view(inst, &port.id);
                                 if let Some(held) = held {
                                     landed.push((id, port.id.clone().into(), run(&held)));
                                 }
                             }
-                            let main = if views.is_empty() || read(OUTPUT_PORT.id) {
+                            let main = if views.is_empty() || read(id, OUTPUT_PORT.id) {
                                 run(inst)
                             } else {
                                 None

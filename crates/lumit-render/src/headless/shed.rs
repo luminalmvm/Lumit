@@ -6,6 +6,11 @@ impl HeadlessRenderer {
         self.gpu.ledger()
     }
 
+    #[must_use]
+    pub fn card(&self) -> std::sync::Weak<std::sync::atomic::AtomicU64> {
+        self.gpu.card()
+    }
+
     pub fn shed_vram(&mut self, bytes: u64) -> u64 {
         let before = self.ledger().used(lumit_budget::Tier::Vram);
         let freed = |renderer: &Self| {

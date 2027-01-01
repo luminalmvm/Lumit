@@ -4,13 +4,16 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/paragraph_panel_frb.dart';
+import 'package:lumit_flutter/panels/properties_panel_frb.dart';
 import 'package:lumit_flutter/panels/text_panel_frb.dart';
+import 'package:lumit_flutter/panels/transform_rows_frb.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/text_documents.dart';
 import 'package:lumit_flutter/widgets/colour_picker.dart';
+import 'package:lumit_flutter/widgets/controls.dart' show Caret, HouseCheckbox, MenuRow;
 
 import 'frb_test_support.dart';
 
@@ -154,6 +157,28 @@ void main() {
       expect(second.getText()!.style.tracking, 0);
     });
 
+    testWidgets('a size picked from the list goes to every title in one step',
+        (tester) async {
+      final p = withComp();
+      final first = p.comp.addTextLayer();
+      final second = p.comp.addTextLayer();
+      final was = [first, second].map((l) => l.getText()!.size).toList();
+      p.uiState.setSelection([first, second]);
+      await mount(tester, p, const TextPanelFrb());
+
+      await tester.tap(find.descendant(
+          of: find.byKey(const ValueKey('text-size')),
+          matching: find.byType(Caret)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(
+          of: find.byType(MenuRow), matching: find.text('150 px')));
+      await tester.pumpAndSettle();
+      expect([first, second].map((l) => l.getText()!.size), [150, 150]);
+
+      p.state.project!.undo();
+      expect([first, second].map((l) => l.getText()!.size), was);
+    });
+
     testWidgets('mixed text layers take one style and keep their own numbers',
         (tester) async {
       final p = withComp();
@@ -191,6 +216,51 @@ void main() {
       expect(second.getText()!.fill,
           const BridgeColourRgba(r: 1, g: 0, b: 0, a: 0.5));
       expect(first.getText()!.fill.a, 1);
+    });
+
+    testWidgets('Properties has one colour for a text layer and for a solid',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(400, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final p = withComp();
+      final text = p.comp.addTextLayer();
+      p.uiState.setSelection([text]);
+      await mount(tester, p, const PropertiesPanelFrb());
+      BridgeTransform transform() => text.getTransform();
+      final fill = find.byKey(const ValueKey('text-fill'));
+      final keys = find.byKey(const ValueKey('kf-stopwatch-tf-ownColourR'));
+      final tick =
+          find.descendant(of: find.byType(TransformRowFrb), matching: find.byType(HouseCheckbox));
+
+      expect(find.text('Fill'), findsOneWidget);
+      expect(find.text('Colour'), findsNothing);
+      expect(find.byKey(const ValueKey('tf-ownColourR')), findsNothing);
+      await tester.ensureVisible(keys);
+      await tester.tap(keys);
+      await tester.pump();
+      expect(transform().ownColour!.r, isA<BridgeScalar_Keyframed>());
+      tester.widget<ColourSwatchButton>(fill).onPicked(const PickedColour(1, 0, 0));
+      await tester.pump();
+      expect([
+        for (final k in (transform().ownColour!.g as BridgeScalar_Keyframed).field0) k.value
+      ], [0]);
+
+      await tester.tap(tick);
+      await tester.pump();
+      expect(text.getText()!.style.fillOn, isFalse);
+      expect(keys, findsNothing);
+      expect(fill, findsOneWidget);
+
+      p.comp.addSolidLayer();
+      p.uiState.model.refresh();
+      final solid = p.uiState.model.layers
+          .firstWhere((e) => e.info.solidSource != null)
+          .layer;
+      p.uiState.setSelection([solid]);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('tf-ownColourR')), findsOneWidget);
+      expect(find.byKey(const ValueKey('src-solid-width')), findsOneWidget);
+      expect(find.byKey(const ValueKey('src-solid-colour')), findsNothing);
     });
 
     testWidgets('with no text layer selected it sets what new text is made in',

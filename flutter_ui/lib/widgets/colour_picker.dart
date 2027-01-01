@@ -26,6 +26,7 @@ import '../icons/icons.dart' show iconSize;
 import '../icons/lumit_icon.dart';
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../state/palettes.dart';
 import '../state/workspace.dart';
 import '../theme/theme.dart';
 import 'controls.dart';
@@ -208,6 +209,7 @@ Future<void> showColourWellMenu(
   required ValueChanged<PickedColour> onPicked,
   PickedColour? resetTo,
   bool linear = false,
+  List<(String, String, VoidCallback)> more = const [],
 }) async {
   final paste =
       ColourClipboard.from(await ColourClipboard.read(), linear: linear);
@@ -241,6 +243,8 @@ Future<void> showColourWellMenu(
                   paste == null ? null : () => onPicked(paste)),
               row('hex', l10n.swatchCopyHex,
                   () => ColourClipboard.copyHex(current, linear: linear)),
+              if (more.isNotEmpty) const MenuDivider(),
+              for (final (id, label, run) in more) row(id, label, run),
             ],
           ),
         ),
@@ -407,6 +411,7 @@ Future<void> showColourPicker({
   double max = 1,
   List<Color> presets = const [],
   SwatchShelf? shelf,
+  PaletteChoice? palettes,
   bool linear = false,
   VoidCallback? onStart,
   ValueNotifier<(Object, PickedColour)>? turned,
@@ -486,6 +491,7 @@ Future<void> showColourPicker({
   try {
     workspace = Provider.of<LumitUiState>(context, listen: false).workspace;
   } catch (_) {}
+  palettes ??= PaletteChoice.open(workspace);
   void turn() {
     final (_, colour) = turned!.value;
     last = linear ? colour.onScreen : colour;
@@ -510,6 +516,7 @@ Future<void> showColourPicker({
           initial: initial,
           presets: presets,
           shelf: shelf,
+          palettes: palettes,
           recents: [
             for (final c in workspace?.recentColours ?? const <List<double>>[])
               PickedColour(c[0], c[1], c[2]),
@@ -672,6 +679,8 @@ class ColourSwatchButton extends StatelessWidget {
 
   final Size size;
 
+  final bool linked;
+
   final GlobalKey<ColourPickerTapState>? picker;
   final RenderObject? Function()? beside;
   final Object? subject;
@@ -691,11 +700,15 @@ class ColourSwatchButton extends StatelessWidget {
     this.rowMenu = false,
     this.linear = false,
     this.size = const Size(28, 18),
+    this.linked = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
+    final shown = linear
+        ? (initial ?? PickedColour.of(colour)).onScreen.clipped
+        : colour;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onSecondaryTapDown: rowMenu
@@ -721,17 +734,36 @@ class ColourSwatchButton extends StatelessWidget {
             width: size.width,
             height: size.height,
             decoration: BoxDecoration(
-              color: linear
-                  ? (initial ?? PickedColour.of(colour)).onScreen.clipped
-                  : colour,
+              color: shown,
               borderRadius: BorderRadius.circular(t.tokens.rSm),
               border: Border.all(color: swatchEdge(t, lit)),
             ),
+            child: linked ? PaletteMark(on: shown) : null,
           ),
         ),
       ),
     );
   }
+}
+
+Color inkOn(LumitTheme t, Color fill) {
+  final lit = t.textPrimary.computeLuminance() > t.surface0.computeLuminance();
+  final (light, dark) =
+      lit ? (t.textPrimary, t.surface0) : (t.surface0, t.textPrimary);
+  return fill.computeLuminance() > 0.3 ? dark : light;
+}
+
+class PaletteMark extends StatelessWidget {
+  final Color on;
+  final LumitTheme? theme;
+
+  const PaletteMark({super.key, required this.on, this.theme});
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: LumitIcon(LumitIcons.link,
+            size: 12, colour: inkOn(theme ?? ThemeScope.of(context).theme, on)),
+      );
 }
 
 /// A swatch's edge, lit by [lit] as the pointer comes over it. A swatch is a
@@ -744,6 +776,7 @@ class _ColourPickerBody extends StatefulWidget {
   final List<Color> presets;
 
   final SwatchShelf? shelf;
+  final PaletteChoice? palettes;
 
   /// The last colours applied through the picker, newest first, and where the
   /// one this picker closes on is sent to join them.
@@ -769,6 +802,7 @@ class _ColourPickerBody extends StatefulWidget {
     required this.initial,
     required this.presets,
     required this.shelf,
+    required this.palettes,
     required this.recents,
     required this.onApplied,
     required this.scale,
@@ -818,11 +852,18 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
   /// here as colours are kept and forgotten — so the strip redraws without
   /// asking the engine again.
   late List<BridgeSwatch> _shelf;
+  late List<KeptPalette> _palettes = widget.palettes?.project ?? const [];
+  late String? _palette = widget.palettes?.chosen;
 
   @override
   void initState() {
     super.initState();
     _shelf = widget.shelf?.swatches ?? const [];
+    widget.palettes?.library.then((kept) {
+      if (mounted && kept.isNotEmpty) {
+        setState(() => _palettes = [..._palettes, ...kept]);
+      }
+    });
     _colour = widget.initial;
     _ring = _colour.hsv;
     _gain = _colour.gain;
@@ -1051,6 +1092,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
           const SizedBox(height: 8),
           _shelfStrip(t),
         ],
+        if (_palettes.isNotEmpty) ..._paletteStrip(t),
         const SizedBox(height: 8),
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
@@ -1325,6 +1367,38 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
         ),
       ),
     );
+  }
+
+  List<Widget> _paletteStrip(LumitTheme t) {
+    final shown = _palettes.firstWhere((p) => p.key == _palette,
+        orElse: () => _palettes.first);
+    return [
+      const SizedBox(height: 8),
+      BareDropdown<KeptPalette>(
+        key: const Key('colour-picker-palette'),
+        value: shown,
+        options: _palettes,
+        label: (p) => p.name,
+        group: (p) => p.inLibrary ? l10n.assetsLibrary : l10n.panelProject,
+        onChanged: (p) {
+          setState(() => _palette = p.key);
+          widget.palettes?.choose(p.key);
+        },
+      ),
+      if (shown.colours.isNotEmpty) ...[
+        const SizedBox(height: 4),
+        Wrap(spacing: 4, runSpacing: 4, children: [
+          for (final (i, c) in shown.colours.indexed)
+            LumitTooltip(
+              message: c.name.isEmpty
+                  ? '#${formatHex(PickedColour(c.r, c.g, c.b).clipped)}'
+                  : c.name,
+              child: _chip(t, Key('colour-picker-palette-$i'),
+                  PickedColour(c.r, c.g, c.b)),
+            ),
+        ]),
+      ],
+    ];
   }
 
   Widget _presetRow(LumitTheme t) => Row(

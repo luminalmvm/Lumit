@@ -1,14 +1,14 @@
 use std::collections::{HashMap, HashSet};
 
 use lumit_core::anim::{Animation, Property};
-use lumit_core::mask::{BezierPath, Vertex};
+use lumit_core::mask::BezierPath;
 use lumit_core::shape::modifier::{ModifierKind, Morph, ShapeModifier};
 use lumit_core::shape::morph::{self, Found};
 use lumit_core::shape::{colour, ShapeItem};
 use serde_json::{json, Map, Value};
 
 use super::value::{bezier, padded, Class, Clock};
-use crate::check::{arg, Place, Report};
+use crate::check::{Place, Report};
 use crate::fit::{self, tolerance};
 use crate::keys::{Track, TrackKey};
 
@@ -28,7 +28,7 @@ pub(crate) fn of<'a>(found: &'a Found<'_>) -> Option<&'a Morph> {
 pub(crate) fn driven(m: &Morph) -> bool {
     [&m.mix, &m.offset]
         .iter()
-        .any(|p| matches!(p.animation, Animation::Expression(_)))
+        .any(|p| p.animation.has_expression())
 }
 
 fn still(found: &Found<'_>, m: &Morph) -> bool {
@@ -186,7 +186,7 @@ fn even_out(keys: &mut [Key]) {
     }
     for k in keys.iter_mut() {
         for list in k.before.iter_mut().chain([&mut k.paths]) {
-            let centre = list.first().map(point);
+            let centre = list.first().map(morph::point_of);
             while list.len() < contours {
                 list.push(centre.clone().unwrap_or(BezierPath {
                     vertices: Vec::new(),
@@ -204,23 +204,6 @@ fn even_out(keys: &mut [Key]) {
                 *p = padded(path, *n);
             }
         }
-    }
-}
-
-fn point(path: &BezierPath) -> BezierPath {
-    let n = path.vertices.len().max(1) as f64;
-    let (x, y) = path
-        .vertices
-        .iter()
-        .fold((0.0, 0.0), |(x, y), v| (x + v.pos.0 / n, y + v.pos.1 / n));
-    let still = Vertex {
-        pos: (x, y),
-        tan_in: (0.0, 0.0),
-        tan_out: (0.0, 0.0),
-    };
-    BezierPath {
-        vertices: vec![still; 2],
-        closed: path.closed,
     }
 }
 
@@ -264,14 +247,7 @@ pub(crate) fn rgba(found: &Found<'_>, item: &ShapeItem, stroke: bool, lt: f64) -
 
 pub(crate) fn left_out(found: &Found<'_>, report: &mut Report, at: &Place) {
     let items: Vec<&ShapeItem> = found.shapes.iter().flatten().copied().collect();
-    let mut say = |label: &'static str| {
-        report.left_out(
-            at,
-            "modifier_animated",
-            format!("{label} is left out"),
-            vec![arg("label", label)],
-        );
-    };
+    let mut say = |label: &'static str| crate::ramp::left_out(report, at, label);
     if items
         .iter()
         .any(|i| i.gradient != 0 || i.stroke_gradient.is_some())
@@ -391,13 +367,7 @@ pub(super) fn group(
             )
         });
     for b in bends {
-        let label = b.kind.label();
-        report.left_out(
-            &here,
-            "modifier_animated",
-            format!("{label} is left out"),
-            vec![arg("label", label)],
-        );
+        crate::ramp::left_out(report, &here, b.kind.label());
     }
     let cuts =
         |m: &&ShapeModifier| matches!(m.kind, ModifierKind::Trim(_) | ModifierKind::Offset(_));
@@ -460,14 +430,10 @@ pub(super) fn group(
         |lt| vec![paint(lt).map_or(100.0, |i| i.opacity.value_at(lt))],
         &[tolerance::PERCENT],
     );
-    shapes.push(json!({
-        "ty": "tr",
-        "a": {"a": 0, "k": [0, 0]},
-        "p": {"a": 0, "k": [0, 0]},
-        "s": {"a": 0, "k": [100, 100]},
-        "r": {"a": 0, "k": 0},
-        "o": c.write(&opacity, Class::Px, false, &[]),
-    }));
+    shapes.push(super::text::identity(
+        c.write(&opacity, Class::Px, false, &[]),
+        json!([0, 0]),
+    ));
     let mut g = Map::new();
     g.insert("ty".into(), Value::from("gr"));
     c.fmt.name(&mut g, &found.morph.name);
@@ -485,12 +451,7 @@ pub(crate) fn roles(
     for (n, f) in found.iter().enumerate() {
         if of(f).is_none() {
             if !f.first {
-                report.left_out(
-                    &at.part(&f.morph.name),
-                    "modifier_animated",
-                    "Morph is left out".into(),
-                    vec![arg("label", "Morph")],
-                );
+                crate::ramp::left_out(report, &at.part(&f.morph.name), "Morph");
             }
             continue;
         }

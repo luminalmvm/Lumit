@@ -107,7 +107,7 @@ impl<'a> Ramp<'a> {
         let faded = |p: &Property| read(p).clamp(0.0, 100.0) / 100.0;
         let colour = |c: &[Property; 4]| {
             let mut v = c.each_ref().map(read);
-            oklab::mix_keys(c, &mut v, lt, self.keys);
+            oklab::mix_keys(c, &mut v, lt, self.keys, read);
             v
         };
         let along = |p: &Property| read(p) / 100.0;
@@ -176,7 +176,7 @@ impl<'a> Ramp<'a> {
     }
 }
 
-fn left_out(report: &mut Report, at: &Place, label: &'static str) {
+pub(crate) fn left_out(report: &mut Report, at: &Place, label: &'static str) {
     report.left_out(
         at,
         "modifier_animated",

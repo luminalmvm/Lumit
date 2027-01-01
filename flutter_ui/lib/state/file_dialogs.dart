@@ -100,6 +100,7 @@ const List<String> _pickerExtensions = [
   'json',
   'lottie',
   'svg',
+  'svgz',
   'eps',
 ];
 
@@ -205,11 +206,13 @@ Future<String?> pickExportSaveLocation(
   String suggestedName, {
   String extension = 'mp4',
   String label = 'MP4 video',
+  List<String> also = const [],
   bool numbered = false,
   String? initialDirectory,
 }) async {
   return _pickSave(
-      XTypeGroup(label: label, extensions: [extension]), suggestedName,
+      XTypeGroup(label: label, extensions: {extension, ...also}.toList()),
+      suggestedName,
       initialDirectory: initialDirectory, numbered: numbered);
 }
 
@@ -453,13 +456,13 @@ Future<String?> pickTemplateDataSaveLocation(String suggestedName) async {
       '$suggestedName.csv');
 }
 
-XTypeGroup _addonGroup() =>
-    XTypeGroup(label: l10n.fileTypeAddon, extensions: const ['json']);
-
-/// Pick the `addon.json` of a pack to install from disk, with the files it
+/// Pick an extension's package, or the `addon.json` of a pack with the files it
 /// names sitting beside it. Null when cancelled.
-Future<String?> pickAddonManifest() async {
-  final file = await _openFile(acceptedTypeGroups: [_addonGroup()]);
+Future<String?> pickAddonOrExtension() async {
+  final file = await _openFile(acceptedTypeGroups: [
+    XTypeGroup(
+        label: l10n.fileTypeAddon, extensions: const ['lfx', 'json']),
+  ]);
   return file?.path;
 }
 
@@ -478,18 +481,6 @@ Future<String?> pickStylePackageSaveLocation(String suggestedName) async {
       XTypeGroup(
           label: l10n.fileTypeStyle, extensions: const [styleFileExtension]),
       suggestedName);
-}
-
-XTypeGroup _extensionPackageGroup() => XTypeGroup(
-    label: l10n.fileTypeExtensionPackage, extensions: const ['lfx']);
-
-Future<String?> pickExtensionPackage() async {
-  final file = await _openFile(acceptedTypeGroups: [_extensionPackageGroup()]);
-  return file?.path;
-}
-
-Future<String?> pickExtensionPackageSaveLocation(String suggestedName) async {
-  return _pickSave(_extensionPackageGroup(), suggestedName);
 }
 
 Future<String?> pickKeymapSaveLocation() async {

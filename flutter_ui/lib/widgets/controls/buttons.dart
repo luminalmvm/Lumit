@@ -12,7 +12,7 @@ import 'motion.dart';
 
 /// Enter, numpad Enter and Space, once per press (never on key repeat) —
 /// what "press the focused control" means for every house control.
-const Map<ShortcutActivator, Intent> _activateShortcuts = {
+const Map<ShortcutActivator, Intent> activateShortcuts = {
   SingleActivator(LogicalKeyboardKey.enter, includeRepeats: false):
       ActivateIntent(),
   SingleActivator(LogicalKeyboardKey.numpadEnter, includeRepeats: false):
@@ -55,7 +55,7 @@ class _ControlTapState extends State<ControlTap> {
     final m = ThemeScope.of(context).theme.m;
     return FocusableActionDetector(
       focusNode: _focus,
-      shortcuts: _activateShortcuts,
+      shortcuts: activateShortcuts,
       actions: {
         ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
           widget.onTap();
@@ -157,6 +157,10 @@ class _HouseButtonState extends State<HouseButton> {
     super.dispose();
   }
 
+  void _release() {
+    if (mounted) setState(() => _down = false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final scope = ThemeScope.of(context);
@@ -182,16 +186,7 @@ class _HouseButtonState extends State<HouseButton> {
             : ghost && !widget.active && !widget.current && !lit
                 ? t.textSecondary
                 : t.textPrimary);
-    final capitals = t.kicker.copyWith(
-        fontSize: t.body.fontSize,
-        color: label,
-        letterSpacing:
-            t.kicker.letterSpacing! * t.body.fontSize! / t.kicker.fontSize!);
-    final pad = (widget.padding ??
-            (widget.small
-                ? const EdgeInsets.symmetric(horizontal: 5, vertical: 2)
-                : const EdgeInsets.symmetric(horizontal: 8, vertical: 3))) +
-        const EdgeInsets.all(1);
+    final pad = _paddingOf(widget);
     final radius = BorderRadius.circular(m.rAction);
     final step = widget.snaps
         ? MotionSpec.still
@@ -222,10 +217,7 @@ class _HouseButtonState extends State<HouseButton> {
               primary: widget.primary,
               style: dressed),
           child: DefaultTextStyle(
-            style: widget.primary
-                ? capitals
-                : (widget.dropdown ? t.body : t.bodyStrong)
-                    .copyWith(color: label),
+            style: _labelOf(t, widget).copyWith(color: label),
             child: widget.dropdown
                 ? _face(widget.child)
                 : _centred(_capitalised(t, widget.child, widget.primary)),
@@ -236,7 +228,7 @@ class _HouseButtonState extends State<HouseButton> {
       enabled: enabled,
       autofocus: widget.autofocus,
       mouseCursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
-      shortcuts: _activateShortcuts,
+      shortcuts: activateShortcuts,
       actions: <Type, Action<Intent>>{
         ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
           widget.onPressed?.call();
@@ -259,9 +251,9 @@ class _HouseButtonState extends State<HouseButton> {
                 }
               }
             : null,
-        onPointerUp: enabled ? (_) => setState(() => _down = false) : null,
+        onPointerUp: enabled ? (_) => _release() : null,
         onPointerCancel:
-            enabled ? (_) => setState(() => _down = false) : null,
+            enabled ? (_) => _release() : null,
         child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onPressed,
@@ -318,6 +310,41 @@ Widget _face(Widget face) => LayoutBuilder(
 /// once, and [LumitTheme.kickerCase] sets it on the way to the screen. A child
 /// that is anything but a bare [Text] (an icon, a row) is handed back
 /// untouched.
+EdgeInsets _paddingOf(HouseButton button) =>
+    (button.padding ??
+        (button.small
+            ? const EdgeInsets.symmetric(horizontal: 5, vertical: 2)
+            : const EdgeInsets.symmetric(horizontal: 8, vertical: 3))) +
+    const EdgeInsets.all(1);
+
+TextStyle _labelOf(LumitTheme t, HouseButton button) => button.primary
+    ? t.kicker.copyWith(
+        fontSize: t.body.fontSize,
+        letterSpacing:
+            t.kicker.letterSpacing! * t.body.fontSize! / t.kicker.fontSize!)
+    : button.dropdown
+        ? t.body
+        : t.bodyStrong;
+
+Size lineSize(BuildContext context, String text, TextStyle style) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    maxLines: 1,
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+  )..layout();
+  final size = Size(painter.width.ceilToDouble(), painter.height);
+  painter.dispose();
+  return size;
+}
+
+double houseButtonWidth(BuildContext context, HouseButton button) {
+  final t = ThemeScope.of(context).theme;
+  final label = _capitalised(t, button.child, button.primary) as Text;
+  return lineSize(context, label.data!, _labelOf(t, button)).width +
+      _paddingOf(button).horizontal;
+}
+
 Widget _capitalised(LumitTheme t, Widget child, bool on) =>
     on && child is Text && child.data != null
         ? Text(t.kickerCase(child.data!), style: child.style)
@@ -440,7 +467,7 @@ class _HouseCheckboxState extends State<HouseCheckbox> {
     if (onChanged == null) return labelled(0);
     return FocusableActionDetector(
       focusNode: _focusNode,
-      shortcuts: _activateShortcuts,
+      shortcuts: activateShortcuts,
       actions: <Type, Action<Intent>>{
         ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
           onChanged(!widget.value);
@@ -487,7 +514,7 @@ class _HouseToggleState extends State<HouseToggle> {
     final m = scope.theme.m;
     return FocusableActionDetector(
       focusNode: _focusNode,
-      shortcuts: _activateShortcuts,
+      shortcuts: activateShortcuts,
       actions: <Type, Action<Intent>>{
         ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
           widget.onChanged(!widget.value);
@@ -601,7 +628,7 @@ class _HouseRadioState extends State<HouseRadio> {
     return FocusableActionDetector(
       focusNode: _focusNode,
       enabled: widget.enabled,
-      shortcuts: _activateShortcuts,
+      shortcuts: activateShortcuts,
       actions: <Type, Action<Intent>>{
         ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
           widget.onChanged?.call();

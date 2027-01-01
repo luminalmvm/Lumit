@@ -15,7 +15,7 @@ use std::sync::{Arc, OnceLock};
 
 use crate::GpuContext;
 
-use super::hologram::{Copies, Halver};
+use super::hologram::{pipeline_layout, Copies, Halver};
 use super::lens_blur::{bind_layout, Slot};
 use super::{work_texture, work_texture_as, FxEngine};
 
@@ -110,11 +110,7 @@ impl Sums {
             (SUMS_OUT_BINDING, Slot::Store(SUMS_FORMAT)),
         ];
         let layout = bind_layout(device, label, &slots, wgpu::ShaderStages::COMPUTE);
-        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some(label),
-            bind_group_layouts: &[&layout],
-            push_constant_ranges: &[],
-        });
+        let pl = pipeline_layout(device, label, &layout);
         let pipeline = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some(label),
             layout: Some(&pl),
@@ -141,20 +137,14 @@ impl Sums {
         let [w, h] = SUMS_SIZE;
         let out = work_texture_as(ctx, w, h, SUMS_FORMAT, label);
         let view = out.create_view(&Default::default());
-        let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some(label),
-            layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: params.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: SUMS_OUT_BINDING,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
+        let group = ctx.bind_group(
+            label,
+            &self.layout,
+            [
+                (1, params.as_entire_binding()),
+                (SUMS_OUT_BINDING, wgpu::BindingResource::TextureView(&view)),
             ],
-        });
+        );
         let mut enc = ctx.encoder(label);
         let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some(label),
@@ -206,11 +196,7 @@ impl HolographicFoilFx {
             &slots,
             wgpu::ShaderStages::COMPUTE,
         );
-        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("fx-holographic-foil"),
-            bind_group_layouts: &[&layout],
-            push_constant_ranges: &[],
-        });
+        let pl = pipeline_layout(device, "fx-holographic-foil", &layout);
         Self {
             device: device.clone(),
             layout,
@@ -324,13 +310,9 @@ impl FxEngine {
         let fx = self
             .holographic_foil
             .get_or_init(|| Arc::new(HolographicFoilFx::new(&ctx.device, ctx.working())));
-        for variant in 0..fx.pipelines.len() {
-            if !checkpoint() {
-                return false;
-            }
+        super::prepare::side_by_side(fx.pipelines.len(), checkpoint, |variant| {
             fx.pipeline(variant);
-        }
-        true
+        })
     }
 
     /// Holographic foil over a linear working texture (premultiplied),
@@ -382,16 +364,18 @@ impl FxEngine {
             return src.clone();
         };
         let pipeline = fx.pipeline(at);
-        let ubuf = ctx
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("fx-holographic-foil-params"),
-                contents: bytemuck::bytes_of(&Params {
-                    flags: [flags, 0, 0, 0],
-                    rows,
-                }),
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
+        let settings = |from: u32| {
+            ctx.device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("fx-holographic-foil-params"),
+                    contents: bytemuck::bytes_of(&Params {
+                        flags: [flags, from, 0, 0],
+                        rows,
+                    }),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                })
+        };
+        let ubuf = settings(0);
         let out = work_texture(ctx, w, h, "fx-holographic-foil-out");
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
         let v_src = view(src);
@@ -438,22 +422,31 @@ impl FxEngine {
             binding: SUMS_SMOOTH_BINDING,
             resource: wgpu::BindingResource::Sampler(&fx.sums.smooth),
         });
-        let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fx-holographic-foil"),
-            layout: &fx.layout,
-            entries: &entries,
-        });
-        let mut enc = ctx.encoder("fx-holographic-foil");
-        {
+        for [from, down] in crate::pace::bands((w, h), ctx.unified_memory) {
+            let here = settings(from);
+            let mut entries = entries.clone();
+            for entry in entries.iter_mut().filter(|e| e.binding == 1) {
+                entry.resource = here.as_entire_binding();
+            }
+            let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("fx-holographic-foil"),
+                layout: &fx.layout,
+                entries: &entries,
+            });
+            let mut enc = ctx.encoder("fx-holographic-foil");
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("fx-holographic-foil"),
                 timestamp_writes: None,
             });
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &group, &[]);
-            pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
+            pass.dispatch_workgroups(w.div_ceil(8), down, 1);
+            drop(pass);
+            drop(enc);
+            if from + down < h.div_ceil(8) {
+                ctx.flush();
+            }
         }
-        drop(enc);
         ctx.recycle(sums);
         out
     }

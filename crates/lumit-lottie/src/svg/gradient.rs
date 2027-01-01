@@ -33,18 +33,8 @@ impl Svg<'_> {
                 "<radialGradient id=\"{id}\" gradientUnits=\"userSpaceOnUse\""
             );
             let xy = pick(&geometry, 0..2);
-            let r = match &geometry {
-                Value::Still(v) => Value::Still(vec![radius(v)]),
-                moving => {
-                    let samples = self
-                        .span
-                        .grid
-                        .iter()
-                        .map(|t| vec![radius(&moving.at(*t))])
-                        .collect();
-                    Value::sampled(&self.span.grid, samples, &[tolerance::PIXELS])
-                }
-            };
+            let at = |t: f64| vec![radius(&geometry.at(t))];
+            let r = Value::derived(&[&geometry], &self.span.grid, &[tolerance::PIXELS], at);
             for (attr, value, d) in [("cx", &xy, 0usize), ("cy", &xy, 1), ("r", &r, 0)] {
                 let f = |v: &[f64]| self.px(v.get(d).copied().unwrap_or(0.0));
                 self.attr(&mut tag, attr, value, &f);
@@ -87,9 +77,7 @@ impl Svg<'_> {
 
         // The stops: every one of them, at every frame when any moves, so
         // stops that pass each other stay in order.
-        let driven = ramp
-            .colours()
-            .any(|p| matches!(p.animation, Animation::Expression(_)));
+        let driven = ramp.colours().any(|p| p.animation.has_expression());
         let still = ramp.colours().all(still);
         let clock = Svg::layer_clock(scope, layer);
         let display = |c: [f64; 3]| self.host.display(c);
@@ -125,18 +113,6 @@ impl Svg<'_> {
                     .iter()
                     .map(|f| f.get(k).map(|s| s.to_vec()).unwrap_or_default())
                     .collect();
-                let value = Value::sampled(
-                    &self.span.grid,
-                    samples,
-                    &[
-                        1e-4,
-                        tolerance::CHANNEL,
-                        tolerance::CHANNEL,
-                        tolerance::CHANNEL,
-                        1e-4,
-                    ],
-                );
-                let mut animations = String::new();
                 let tol = [
                     1e-4,
                     tolerance::CHANNEL,
@@ -144,14 +120,10 @@ impl Svg<'_> {
                     tolerance::CHANNEL,
                     1e-4,
                 ];
+                let value = Value::sampled(&self.span.grid, samples, &tol);
+                let mut animations = String::new();
                 let offset = |v: &[f64]| anim::num(v.first().copied().unwrap_or(0.0), 4);
-                let colour = |v: &[f64]| {
-                    crate::colour::hex([
-                        v.get(1).copied().unwrap_or(0.0),
-                        v.get(2).copied().unwrap_or(0.0),
-                        v.get(3).copied().unwrap_or(0.0),
-                    ])
-                };
+                let colour = |v: &[f64]| crate::colour::hex_of(v.get(1..).unwrap_or_default());
                 let alpha = |v: &[f64]| anim::num(v.get(4).copied().unwrap_or(1.0), 4);
                 self.animate(&mut animations, "offset", &value, &tol, &offset);
                 self.animate(&mut animations, "stop-color", &value, &tol, &colour);
@@ -193,15 +165,9 @@ impl Svg<'_> {
             let off = (get(&h, 0) / 100.0).clamp(-0.99, 0.99) * radius(&g);
             vec![get(&g, 0) + turn.cos() * off, get(&g, 1) + turn.sin() * off]
         };
-        if geometry.is_still() && lit.is_still() {
-            return Some(Value::Still(at(0.0)));
-        }
-        let samples = self.span.grid.iter().map(|t| at(*t)).collect();
-        Some(Value::sampled(
-            &self.span.grid,
-            samples,
-            &[tolerance::PIXELS; 2],
-        ))
+        let from = [geometry, &lit];
+        let tol = [tolerance::PIXELS; 2];
+        Some(Value::derived(&from, &self.span.grid, &tol, at))
     }
 }
 

@@ -35,6 +35,7 @@ mod engine;
 pub mod environment;
 mod fft;
 pub mod film;
+pub mod film_strip;
 mod flare_keep;
 pub mod flicker;
 mod gaussian;
@@ -256,6 +257,8 @@ pub struct FxEngine {
     /// the WGSL twin of the shared `lumit_core::fx::noise` core the
     /// displacement family will reuse.
     fractal_noise: EffectPipeline,
+    fractal_shaped: EffectPipeline,
+    fractal_alone: EffectPipeline,
     fractal_tiles: EffectPipeline,
     beam: EffectPipeline,
     /// Lightning (docs/08 §3.74): a forked bolt. The first kernel in the
@@ -287,6 +290,9 @@ pub struct FxEngine {
     tile: EffectPipeline,
     offset: EffectPipeline,
     mirror: EffectPipeline,
+    film_strip: EffectPipeline,
+    film_sheet: EffectPipeline,
+    film_strip_pack: EffectPipeline,
     lens_distort: EffectPipeline,
     /// Corner pin (docs/08 §3.48): the picture pulled onto four points, through
     /// the inverse of the homography they define.
@@ -521,6 +527,10 @@ impl FxEngine {
         self.cloud.set_deferred(deferred);
     }
 
+    pub fn set_cloud_light_in_turns(&self, in_turns: bool) {
+        self.cloud.set_in_turns(in_turns);
+    }
+
     pub fn drop_project_textures(&mut self) {
         self.haze.drop_textures();
         self.cloud.drop_grids();
@@ -533,6 +543,7 @@ impl FxEngine {
         self.lens_flare.reset();
         self.lens_blur_bakes.reset();
         self.cloud.set_deferred(false);
+        self.cloud.set_in_turns(false);
         self.custom_shader.reset();
         self.let_go_of_lens_scatter();
     }
@@ -961,6 +972,20 @@ impl GpuContext {
                 bind_group_layouts: groups,
                 push_constant_ranges: &[],
             })
+    }
+
+    pub(crate) fn bind_group<const N: usize>(
+        &self,
+        label: &str,
+        layout: &wgpu::BindGroupLayout,
+        bound: [(u32, wgpu::BindingResource<'_>); N],
+    ) -> wgpu::BindGroup {
+        let entries = bound.map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource });
+        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(label),
+            layout,
+            entries: &entries,
+        })
     }
 
     fn compute_pipeline(

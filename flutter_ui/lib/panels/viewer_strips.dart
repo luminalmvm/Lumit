@@ -9,6 +9,7 @@
 
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/colour.dart';
@@ -26,8 +27,10 @@ import '../state/workspace.dart' show ViewerLook;
 import '../theme/materials.dart' show CurrentMark;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../widgets/layout_selector.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'viewer_menus.dart';
+import 'viewer_zoom.dart' show maxViewerZoom, minViewerZoom;
 
 /// The magnifications the picker offers. `null` means fit-to-panel, which is
 /// the default and the only one that changes as the panel is resized.
@@ -179,7 +182,7 @@ class ViewerHeader extends StatelessWidget {
 
   /// The magnification actually on screen, which is what the face reads when a
   /// wheel notch has left the listed steps behind.
-  final double shownScale;
+  final ValueListenable<double> shownPercent;
 
   final ViewerLook look;
 
@@ -204,7 +207,7 @@ class ViewerHeader extends StatelessWidget {
     this.name,
     this.host,
     required this.zoom,
-    required this.shownScale,
+    required this.shownPercent,
     required this.look,
     required this.showToneMap,
     required this.onToneMap,
@@ -223,8 +226,9 @@ class ViewerHeader extends StatelessWidget {
               padding:
                   EdgeInsets.symmetric(horizontal: viewerStripPaddingFor(t)) +
                       room,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
+              child: LayoutSelector<bool>(
+                select: (box) => box.maxWidth < _headerMinimum,
+                builder: (context, compact) {
                   // The panel's name, a kicker like every other container label
                   // (§7.1), and lit because this is the container rather than one of
                   // several tabs in it.
@@ -265,7 +269,7 @@ class ViewerHeader extends StatelessWidget {
                   final pickers = viewerPickers(
                     viewId: viewId,
                     zoom: zoom,
-                    shownScale: shownScale,
+                    shownPercent: shownPercent,
                     look: look,
                     showToneMap: showToneMap,
                     onToneMap: onToneMap,
@@ -275,7 +279,7 @@ class ViewerHeader extends StatelessWidget {
                   final height = viewerStripHeightFor(t);
                   final innerHeight = height - (detached ? 2 : 0);
                   return DockPaneHandle(
-                    child: constraints.maxWidth < _headerMinimum
+                    child: compact
                         ? viewerControlRows([
                             title,
                             ...viewerPickerControls(pickers),
@@ -322,7 +326,7 @@ Widget viewerControlRows(List<Widget> controls, double height, bool detached) =>
 /// in this same order.
 List<Widget> viewerPickers({
   required double? zoom,
-  required double shownScale,
+  required ValueListenable<double> shownPercent,
   required ViewerLook look,
   required bool showToneMap,
   required VoidCallback onToneMap,
@@ -339,24 +343,31 @@ List<Widget> viewerPickers({
       _rightClick(
         host,
         (ui, host, close) => viewerZoomRows(ui, host, close),
-        BareDropdown<int>(
-          key: const ValueKey('viewer-zoom'),
-          dense: true,
-          // -1: a wheel zoom between the listed steps; the face then reads the
-          // true percentage and the menu still offers the steps.
-          value: viewerZoomSteps.indexOf(zoom),
-          options: [for (var i = 0; i < viewerZoomSteps.length; i++) i],
-          label: (i) => i == -1
-              ? '${(shownScale * 100).round()}%'
-              : viewerZoomSteps[i] == null
-                  ? l10n.menuFit
-                  : '${(viewerZoomSteps[i]! * 100).round()}%',
-          // Fit is a rule, so the face also says what it comes to. This is the
-          // one place the picture's magnification is read.
-          face: zoom == null
-              ? _ZoomFace(percent: '${(shownScale * 100).round()}%')
-              : null,
-          onChanged: (i) => onZoom(viewerZoomSteps[i]),
+        ValueListenableBuilder<double>(
+          valueListenable: shownPercent,
+          builder: (_, percent, child) => DragValueField(
+            key: const ValueKey('viewer-zoom'),
+            name: l10n.viewerMenuZoom,
+            dense: true,
+            value: zoom == null ? percent : zoom * 100,
+            min: minViewerZoom * 100,
+            max: maxViewerZoom * 100,
+            detent: 1,
+            suffix: '%',
+            stageLive: false,
+            choices: [
+              for (final step in viewerZoomSteps)
+                step == null
+                    ? ValueChoice.word(l10n.menuFit,
+                        value: percent,
+                        chosen: zoom == null,
+                        onPicked: () => onZoom(null))
+                    : ValueChoice(step * 100),
+            ],
+            onChanged: (v) => onZoom(v / 100),
+            onChangeLive: (v) => (host?.onZoomLive ?? onZoom)(v / 100),
+            onDragCancel: host == null ? null : () => host.onZoomBack(),
+          ),
         ),
       ),
       const SizedBox(width: viewerHeaderGap),
@@ -388,6 +399,7 @@ Widget _rightClick(
         ? picker
         : Builder(
             builder: (context) => ViewerRightClick(
+              overValues: true,
               rows: (close) => rows(
                   Provider.of<LumitUiState>(context, listen: false),
                   host,
@@ -395,28 +407,6 @@ Widget _rightClick(
               child: picker,
             ),
           );
-
-class _ZoomFace extends StatelessWidget {
-  final String percent;
-  const _ZoomFace({required this.percent});
-
-  @override
-  Widget build(BuildContext context) {
-    final t = ThemeScope.of(context).theme;
-    return Flexible(
-      child: Text.rich(
-        TextSpan(children: [
-          TextSpan(
-              text: '${l10n.menuFit} ', style: TextStyle(color: t.textMuted)),
-          TextSpan(text: percent),
-        ]),
-        key: const ValueKey('viewer-zoom-percent'),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-    );
-  }
-}
 
 /// The Viewer's playback speeds, as how many times slower than the comp.
 const playbackSlows = [1, 2, 4];
@@ -507,12 +497,11 @@ class _QualityDropdown extends StatelessWidget {
 List<Widget> viewerQualityRows(LumitUiState ui, {int? viewId}) => [
       StatefulBuilder(
         builder: (context, redraw) {
-          final t = ThemeScope.of(context).theme;
           return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _menuHeading(t, l10n.viewerQualityResolution),
+              MenuHeading(l10n.viewerQualityResolution),
               for (final resolution in PreviewResolution.values)
                 MenuRow.option(
                   key: ValueKey<String>('viewer-quality-${resolution.name}'),
@@ -527,7 +516,8 @@ List<Widget> viewerQualityRows(LumitUiState ui, {int? viewId}) => [
                         ui.previewResolutionOf(viewId ?? ui.activeViewId),
                   ),
                 ),
-              _menuHeading(t, l10n.viewerQualityPlayback),
+              ...viewerPausedRows(ui, () => redraw(() {}), viewId: viewId),
+              MenuHeading(l10n.viewerQualityPlayback),
               for (final mode in PlaybackMode.values)
                 MenuRow.option(
                   key: ValueKey<String>('viewer-playback-${mode.name}'),
@@ -550,11 +540,6 @@ List<Widget> viewerQualityRows(LumitUiState ui, {int? viewId}) => [
         },
       ),
     ];
-
-Widget _menuHeading(LumitTheme t, String text) => Padding(
-      padding: const EdgeInsets.fromLTRB(10, 6, 10, 2),
-      child: Text(text, style: t.small.copyWith(color: t.textMuted)),
-    );
 
 /// **What am I looking at?** — the colour pipeline, the header's third picker
 /// (docs/07 §2.2 item 8).
@@ -702,7 +687,8 @@ class _ColourDropdown extends StatelessWidget {
         if (problem != null && problem.isNotEmpty)
           Padding(
             key: const ValueKey('viewer-colour-problem'),
-            padding: const EdgeInsets.fromLTRB(10, 6, 10, 2),
+            padding: const EdgeInsets.fromLTRB(
+                menuRowInset, 6, menuRowInset, 2),
             child: SizedBox(
               width: 260,
               child: Text(problem, style: t.small.copyWith(color: t.textMuted)),
@@ -711,7 +697,7 @@ class _ColourDropdown extends StatelessWidget {
         // One section per display, its views the rows — the config's own
         // words, in the config's own order, never translated.
         for (final display in summary.displays) ...[
-          _menuHeading(t, display.name),
+          MenuHeading(display.name),
           for (final name in display.views)
             // A view the config cannot make stays in the list, drawn quiet,
             // with its reason on hover: the disabled-not-hidden rule.

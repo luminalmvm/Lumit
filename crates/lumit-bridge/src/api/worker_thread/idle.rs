@@ -31,8 +31,16 @@ pub(super) fn measure_pending(state: &mut WorkerState) {
 }
 
 #[frb(ignore)]
+impl WorkerState {
+    pub(super) fn plays_from(&self) -> Option<(CompositionReference, u64, f32)> {
+        let shown = || self.last_shown.clone().map(|(_, c, f, s)| (c, f, s));
+        self.fill_at.clone().or_else(shown)
+    }
+}
+
+#[frb(ignore)]
 pub(super) fn decode_next(state: &mut WorkerState) {
-    let Some((_, comp, frame, scale)) = state.last_shown.clone() else {
+    let Some((comp, frame, scale)) = state.plays_from() else {
         return;
     };
     let next = Some((comp.id, frame + 1, scale.to_bits()));
@@ -154,6 +162,12 @@ pub(super) fn idle_backup(state: &mut WorkerState) {
 /// with no flare in it does not so much as compare two numbers twice.
 #[frb(ignore)]
 pub(super) fn republish_after_bake(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
+    let landed = lumit_media::missed_frames_landed();
+    if landed != state.frames_seen {
+        state.frames_seen = landed;
+        state.fill_exhausted = false;
+        state.renderer.clear_decoded();
+    }
     let now = state.renderer.flare_bake_generation();
     if now == state.bakes_seen {
         return;
@@ -165,11 +179,8 @@ pub(super) fn republish_after_bake(state: &mut WorkerState, stream: &mut WorkerR
     }
     state.bakes_seen = now;
     // The fill was stopped while the frames were unnameable; there is
-    // something to bank again. In the browser build a frame the page decoded
-    // may have landed, and the stand-ins held for it go.
+    // something to bank again.
     state.fill_exhausted = false;
-    #[cfg(target_arch = "wasm32")]
-    state.renderer.clear_decoded();
     republish_last_frame(state, stream);
 }
 
@@ -287,8 +298,7 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
         state.fill_exhausted = true;
         return;
     }
-    let shown = || state.last_shown.clone().map(|(_, c, f, s)| (c, f, s));
-    let Some((comp_ref, anchor, scale)) = state.fill_at.clone().or_else(shown) else {
+    let Some((comp_ref, anchor, scale)) = state.plays_from() else {
         state.fill_exhausted = true;
         return;
     };
@@ -368,7 +378,11 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
     // and a hash comparison — and the reason a config edited on disk
     // retires the frames it made.
     state.renderer.sync_colour(&document);
-    for frame in crate::playback::fill_order(anchor, first, last) {
+    let own = (state.fill_at.is_some() && (first..=last).contains(&anchor)).then_some(anchor);
+    for frame in own
+        .into_iter()
+        .chain(crate::playback::fill_order(anchor, first, last))
+    {
         if room == 0 {
             break;
         }

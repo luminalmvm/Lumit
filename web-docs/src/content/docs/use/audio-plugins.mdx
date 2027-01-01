@@ -45,7 +45,7 @@ under the same heading in the Add effect menu of
 [Effect controls](/panels/effect-controls/).
 
 A plugin is added to a layer's effect stack like any effect. In the
-[Audio timeline](/panels/audio/#a-clips-header) it can also go on one clip. A clip's
+[Audio timeline](/panels/audio/#audio-timeline) it can also go on one clip. A clip's
 effects run first, then its layer's, then the layer's Volume and Pan.
 
 Use **Effect controls** to adjust a plugin or keyframe its parameters. Both work with
@@ -68,10 +68,11 @@ A plugin that follows tempo reads the tempo of the composition's
 [beat detection](/use/audio/#beat-markers) found, the **Beats per bar** set in the
 [Beats](/panels/audio/#beats) section, and its position in the composition. A composition
 with neither plays to plugins at 120 BPM in 4/4.
+
 ## Open the plugin editor
 
-Right-click an effect in **Effect controls** and choose **Open plugin editor**.
-Choose it again to bring that editor forward. Drag its title bar to move it
+Click **Editor** on the effect's heading in **Effect controls**, or right-click the heading
+and choose **Open plugin editor**. Choose it again to bring that editor forward. Drag its title bar to move it
 during playback. Use the close button to dismiss it. Reopening the editor
 in the same session restores its position where the window system permits.
 
@@ -105,8 +106,8 @@ the source and receiver together to route the copies to one another. If the
 effect is inside a nested composition, the parent hears that composition's mix,
 including its bus effects and sidechains.
 
-Choose **Sidechain ▸ Listen** to audition the plug-in's key input. A badge in the status
-line names the source while you listen, even when you pause or change workspaces.
+Choose **Sidechain ▸ Listen** to audition the plug-in's key input. A badge on the
+[top line](/use/workspaces/#the-top-line) names the source while you listen, even when you pause or change workspaces.
 Hover over it to see which effect receives the signal. Choose **Return to mix** there
 to hear the full mix again. Opening another composition, removing the route or
 bypassing the receiving effect also ends the audition. Listening changes the monitor
@@ -136,14 +137,14 @@ The effect's card in Effect controls says why a plugin is not working:
 
 | Badge | Means |
 | --- | --- |
-| **This plugin did not render this frame** | It crashed, hung or refused a stretch of sound, which passes through unprocessed. The reason stands under the badge. |
+| **This plugin did not process this sound** | It crashed, hung or refused a stretch of sound, which passes through unprocessed. The reason stands under the badge. |
 | **This plugin is switched off** | You switched it off. |
 | **This plugin is not installed on this machine** | The project uses it and this machine has no plugin for it. The sound passes through unchanged. |
 
-<Shot file="audio-plugins-badges.webp" caption="Effect controls with one plugin switched off, and one that did not render with the reason under its badge." eager/>
+<Shot file="audio-plugins-badges.webp" caption="Effect controls with one plugin switched off, and one that did not process its sound, with the reason under its badge." eager/>
 
 :::note[Not built yet]
-Plugin editor windows outside Windows. Surround, extra outputs and VST2 hosting.
+Surround, extra outputs and VST2 hosting.
 :::
 
 ## Related

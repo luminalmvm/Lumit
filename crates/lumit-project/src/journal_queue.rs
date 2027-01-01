@@ -1,4 +1,5 @@
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::OnceLock;
 
@@ -11,8 +12,10 @@ const DEPTH: usize = 64;
 
 enum Job {
     Append(JournalFile, Box<Op>),
-    Flush(SyncSender<()>),
+    Flush(Option<PathBuf>, SyncSender<()>),
 }
+
+type Unwritten = HashMap<PathBuf, (JournalFile, Vec<u8>)>;
 
 fn writer() -> Option<&'static SyncSender<Job>> {
     static WRITER: OnceLock<Option<SyncSender<Job>>> = OnceLock::new();
@@ -29,6 +32,7 @@ fn writer() -> Option<&'static SyncSender<Job>> {
 }
 
 fn run(rx: &Receiver<Job>) {
+    let mut unwritten = Unwritten::new();
     while let Ok(first) = rx.recv() {
         let mut pending: Option<JournalFile> = None;
         let mut lines = Vec::new();
@@ -38,7 +42,7 @@ fn run(rx: &Receiver<Job>) {
                     if pending.as_ref().is_some_and(|j| {
                         j.path != file.path || !std::sync::Arc::ptr_eq(&j.restore, &file.restore)
                     }) {
-                        write(pending.take(), &mut lines);
+                        write(pending.take(), &mut lines, &mut unwritten);
                     }
                     if let Ok(line) = line(*op) {
                         lines.extend_from_slice(line.as_bytes());
@@ -46,19 +50,33 @@ fn run(rx: &Receiver<Job>) {
                         pending = Some(file);
                     }
                 }
-                Job::Flush(done) => {
-                    write(pending.take(), &mut lines);
+                Job::Flush(settled, done) => {
+                    write(pending.take(), &mut lines, &mut unwritten);
+                    let waiting: Vec<_> =
+                        unwritten.values().map(|(file, _)| file.clone()).collect();
+                    for file in waiting {
+                        write(Some(file), &mut lines, &mut unwritten);
+                    }
+                    if let Some(path) = settled {
+                        unwritten.remove(&path);
+                    }
                     let _ = done.send(());
                 }
             }
         }
-        write(pending, &mut lines);
+        write(pending, &mut lines, &mut unwritten);
     }
 }
 
-fn write(pending: Option<JournalFile>, lines: &mut Vec<u8>) {
+fn write(pending: Option<JournalFile>, lines: &mut Vec<u8>, unwritten: &mut Unwritten) {
     if let Some(file) = pending {
-        let _ = file.write_lines(lines);
+        let mut all = unwritten
+            .remove(&file.path)
+            .map_or_else(Vec::new, |(_, lines)| lines);
+        all.append(lines);
+        if file.write_lines(&all).is_err() {
+            unwritten.insert(file.path.clone(), (file, all));
+        }
     }
     lines.clear();
 }
@@ -109,11 +127,19 @@ fn each_media(op: &mut Op, act: &mut impl FnMut(&mut MediaRef)) {
 }
 
 pub(crate) fn flush() {
+    wait_for(None);
+}
+
+pub(crate) fn settle(path: &Path) {
+    wait_for(Some(path.to_path_buf()));
+}
+
+fn wait_for(settled: Option<PathBuf>) {
     let Some(tx) = writer() else {
         return;
     };
     let (done, wait) = sync_channel(1);
-    if tx.send(Job::Flush(done)).is_ok() {
+    if tx.send(Job::Flush(settled, done)).is_ok() {
         let _ = wait.recv();
     }
 }

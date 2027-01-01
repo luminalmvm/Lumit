@@ -48,7 +48,7 @@ use clap_sys::version::CLAP_VERSION;
 use thiserror::Error;
 
 use crate::describe::{ParamDescription, PortInfo, Ports};
-use crate::module::{text, Module, ModuleError};
+use crate::module::{text_in, Module, ModuleError};
 use crate::process::ParamEvent;
 use crate::process::{input_events, output_events, to_clap, Block, BLOCK_FRAMES};
 use lumit_core::fx::audio_chain::Denormals;
@@ -345,9 +345,7 @@ impl Instance {
             }
             ports.push(PortInfo {
                 id: info.id,
-                // SAFETY: the plugin filled a fixed array this host zeroed, so
-                // the nul it must end in is there whatever the plugin wrote.
-                name: unsafe { text(info.name.as_ptr()) },
+                name: text_in(&info.name),
                 main: info.flags & CLAP_AUDIO_PORT_IS_MAIN != 0,
                 channels: info.channel_count,
             });
@@ -377,10 +375,8 @@ impl Instance {
             }
             params.push(ParamDescription {
                 id: info.id,
-                // SAFETY: as the port names above.
-                name: unsafe { text(info.name.as_ptr()) },
-                // SAFETY: as above.
-                module: unsafe { text(info.module.as_ptr()) },
+                name: text_in(&info.name),
+                module: text_in(&info.module),
                 min: info.min_value,
                 max: info.max_value,
                 default: info.default_value,

@@ -520,6 +520,14 @@ pub trait EffectDef: Sync + Send + 'static {
 
     fn fit_to_frame(&self, _fresh: &mut EffectInstance, _width: f64, _height: f64) {}
 
+    fn fit_after(
+        &self,
+        _before: Option<&EffectInstance>,
+        _after: &mut EffectInstance,
+        _frame: &dyn Fn() -> (f64, f64),
+    ) {
+    }
+
     /// Whether this instance's picture changes from frame to frame with every
     /// row held still, so the layer time has to join its frame key. `false`
     /// for an effect that has no clock in it.
@@ -653,6 +661,10 @@ pub trait EffectDef: Sync + Send + 'static {
     /// input when that row picks no other layer (an LFX manifest's
     /// `backdrop`).
     fn backdrop(&self) -> bool {
+        false
+    }
+
+    fn wants_same_read(&self) -> bool {
         false
     }
 

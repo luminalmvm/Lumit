@@ -28,8 +28,7 @@ use lumit_core::model::{Composition, Fingerprint, LayerKind, ProjectItem};
 use lumit_core::track::LinkState;
 use uuid::Uuid;
 
-use crate::api::layer::InstanceHome;
-use crate::api::{layer::LayerReference, state::PROJECTS, BridgeError};
+use crate::api::{layer::LayerReference, BridgeError};
 
 /// The Camera track effect's two Action parameters, by the ids its schema
 /// declares (`crates/lumit-core/src/fx/effects/camera_track.rs`). Spelled once,
@@ -409,12 +408,7 @@ pub(crate) fn media_source_in(
     project: Uuid,
     media: Uuid,
 ) -> Result<(lumit_media::sequence::MediaSource, Fingerprint), BridgeError> {
-    let projects = PROJECTS.read().map_err(|_| BridgeError::ReadFailed)?;
-    let project = projects
-        .get(&project)
-        .ok_or(BridgeError::InvalidProject)?
-        .clone();
-    drop(projects);
+    let project = crate::api::state::lookup::project(project)?;
     let state = project.read().map_err(|_| BridgeError::ReadFailed)?;
     let doc = state.store.snapshot();
     let footage = doc
@@ -474,31 +468,16 @@ pub(crate) fn press_plugin_now(
     frame: u64,
 ) -> Result<(), BridgeError> {
     let comp = layer.composition()?;
-    let item = comp
-        .layers
-        .iter()
-        .find(|l| l.id == layer.layer_id)
-        .ok_or(BridgeError::InvalidLayer)?;
-    let fx = item
-        .effects
-        .iter()
-        .find(|e| e.id == effect)
-        .ok_or(BridgeError::InvalidEffect)?;
+    let item = layer.item()?;
+    let fx =
+        lumit_core::planes::sources::instance(&item, effect).ok_or(BridgeError::InvalidEffect)?;
     let def = lumit_core::fx::catalogue::BUILTIN_DEFS
         .get(&fx.effect.match_name)
         .ok_or(BridgeError::InvalidEffect)?;
-    // The layer's own clock at the playhead, which is what its keys are on.
-    let at = comp
-        .frame_rate
-        .time_of_frame(lumit_core::group::retime::shown_frame(
-            &comp,
-            item.id,
-            i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?,
-        ))
-        .map_err(|_| BridgeError::InvalidTime)?
-        .0
-        .checked_sub(item.start_offset.0)
-        .map_err(|_| BridgeError::InvalidTime)?;
+    // The effect's own clock at the playhead, which is what its keys are on.
+    let home = layer.instance_home(fx)?;
+    let playhead = i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?;
+    let at = layer.own_time(&home, playhead)?;
     let (rgba, width, height) = press_frame(layer, &comp, effect, frame);
     let source = PressFrame {
         rgba: &rgba,
@@ -509,7 +488,7 @@ pub(crate) fn press_plugin_now(
         lumit_render::gpufx::ofx::note(effect, Some(why));
         BridgeError::InvalidParam
     })?;
-    layer.with_instances(InstanceHome::Effects, move |list| {
+    layer.with_instances(home, move |list| {
         let fx = list
             .iter_mut()
             .find(|e| e.id == effect)
@@ -549,16 +528,24 @@ fn press_frame(
         _ => None,
     });
     if let Some(item) = staged.and_then(|c| c.layers.iter_mut().find(|l| l.id == layer.layer_id)) {
-        let mut reached = false;
-        for fx in &mut item.effects {
-            reached |= fx.id == effect;
-            if reached {
-                fx.enabled = false;
-            }
-        }
+        switch_off_from(item, effect);
     }
     crate::render::thumbnail(&std::sync::Arc::new(doc), layer.comp_id, frame, 1.0)
         .unwrap_or_else(black)
+}
+
+pub(crate) fn switch_off_from(layer: &mut lumit_core::model::Layer, effect: Uuid) {
+    let worn = match &mut layer.kind {
+        LayerKind::Sequence { clips } => clips
+            .iter_mut()
+            .find(|c| c.effects.iter().any(|e| e.id == effect)),
+        _ => None,
+    };
+    let on_clip = worn.into_iter().flat_map(|clip| &mut clip.effects);
+    let stack = on_clip.chain(&mut layer.effects);
+    for fx in stack.skip_while(|fx| fx.id != effect) {
+        fx.enabled = false;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -905,11 +892,8 @@ pub fn planar_status(layer: LayerReference, effect: Uuid) -> BridgePlanarStatus 
 #[frb(sync)]
 pub fn create_corner_pin(tracked: LayerReference, effect: Uuid) -> Result<(), BridgeError> {
     let item = tracked.item()?;
-    let fx = item
-        .effects
-        .iter()
-        .find(|e| e.id == effect)
-        .ok_or(BridgeError::InvalidEffect)?;
+    let fx =
+        lumit_core::planes::sources::instance(&item, effect).ok_or(BridgeError::InvalidEffect)?;
     if fx.effect.match_name != lumit_core::track::PLANAR_TRACK {
         return Err(BridgeError::InvalidParam);
     }
@@ -950,11 +934,8 @@ pub(crate) fn create_transform_keys(
     effect: Uuid,
 ) -> Result<(), BridgeError> {
     let item = tracked.item()?;
-    let fx = item
-        .effects
-        .iter()
-        .find(|e| e.id == effect)
-        .ok_or(BridgeError::InvalidEffect)?;
+    let fx =
+        lumit_core::planes::sources::instance(&item, effect).ok_or(BridgeError::InvalidEffect)?;
     if fx.effect.match_name != lumit_core::track::PLANAR_TRACK {
         return Err(BridgeError::InvalidParam);
     }

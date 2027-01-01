@@ -130,3 +130,61 @@ fn layers_pasted_elsewhere_keep_only_the_links_that_came_too() {
     );
     assert_eq!(links(&paste(&[3], true)[0]), links(&layers[3]));
 }
+
+#[test]
+fn a_freed_layer_is_placed_after_the_rest_of_the_edit() {
+    use crate::anim::Animation::Static;
+    use crate::model::TransformProp;
+    let (doc, id, [host, music, _, title]) = set();
+    let doc = Arc::new(doc);
+    let comp = doc.comp(id).unwrap();
+    let place = |layer, value| Op::SetTransformProperty {
+        comp: id,
+        layer,
+        prop: TransformProp::PositionX,
+        animation: Static(value),
+    };
+    let x = |doc: &Document, layer| {
+        let rows = &doc.comp(id).unwrap().layers;
+        let row = rows.iter().find(|l| l.id == layer).unwrap();
+        row.transform.position_x.value_at(0.0)
+    };
+    let edit = |gone: &[Uuid]| {
+        let mut ops = Selection::resolve(comp, gone).unwrap().removal();
+        ops.push(place(title, 7.0));
+        stay_put(&doc, Op::Batch { ops }, &|doc, comp, layer| {
+            assert_eq!((comp, layer), (id, title));
+            let parent = Op::SetLayerParent {
+                comp,
+                layer,
+                parent: None,
+            };
+            vec![parent, place(layer, x(doc, layer) + 100.0)]
+        })
+    };
+    let after = |gone: &[Uuid]| {
+        let mut next = (*doc).clone();
+        let undo = crate::ops::apply(&mut next, &edit(gone)).unwrap();
+        let mut undone = next.clone();
+        crate::ops::apply(&mut undone, &undo).unwrap();
+        assert_eq!(undone, *doc);
+        x(&next, title)
+    };
+    assert_eq!(after(&[host]), 107.0);
+    assert_eq!(after(&[music]), 7.0);
+}
+
+#[test]
+fn a_layer_given_another_parent_is_left_to_it() {
+    let (doc, id, [host, music, _, title]) = set();
+    let doc = Arc::new(doc);
+    let comp = doc.comp(id).unwrap();
+    let mut ops = Selection::resolve(comp, &[host]).unwrap().removal();
+    ops.push(Op::SetLayerParent {
+        comp: id,
+        layer: title,
+        parent: Some(music),
+    });
+    let op = Op::Batch { ops };
+    assert_eq!(stay_put(&doc, op.clone(), &|_, _, _| panic!()), op);
+}

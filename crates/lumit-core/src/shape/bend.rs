@@ -307,12 +307,7 @@ const WIDEST_JOIN_STEP: f64 = std::f64::consts::FRAC_PI_8;
 pub(super) fn offset_polyline(points: &[(f64, f64)], amount: f64, closed: bool) -> Vec<(f64, f64)> {
     // A closed path flattens with its first point repeated at the end; the
     // offset works on the ring, and closes itself again at the end.
-    let ring: &[(f64, f64)] = if closed && points.len() > 2 && points[0] == points[points.len() - 1]
-    {
-        &points[..points.len() - 1]
-    } else {
-        points
-    };
+    let (ring, _) = ring_of(points, closed);
     if ring.len() < 2 {
         return points.to_vec();
     }
@@ -320,17 +315,8 @@ pub(super) fn offset_polyline(points: &[(f64, f64)], amount: f64, closed: bool) 
     // Which side is "out". The shoelace area is positive for the winding a
     // shape tool draws, and a path written the other way round gets the sign
     // flipped so that a positive amount still grows it.
-    let sign = if closed {
-        let mut area = 0.0;
-        for i in 0..ring.len() {
-            let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
-            area += a.0 * b.1 - b.0 * a.1;
-        }
-        if area < 0.0 {
-            -1.0
-        } else {
-            1.0
-        }
+    let sign = if closed && shoelace(ring) < 0.0 {
+        -1.0
     } else {
         1.0
     };

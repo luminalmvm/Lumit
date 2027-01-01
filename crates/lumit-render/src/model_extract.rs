@@ -113,13 +113,11 @@ pub fn layers_from_model(
     if nodes.is_empty() {
         return Vec::new();
     }
-    let tracks = follow(doc, comp, layer, settings, &scene, &nodes);
     let size = (comp.width as f32, comp.height as f32);
-    let to_layer = crate::model::model_to_comp(settings, &scene.bounds, size);
-    let scale = Mat4::from_cols_array_2d(&to_layer)
-        .x_axis
-        .truncate()
-        .length();
+    let to_layer =
+        Mat4::from_cols_array_2d(&crate::model::model_to_comp(settings, &scene.bounds, size));
+    let tracks = follow(doc, comp, layer, settings, &scene, &nodes, to_layer);
+    let scale = to_layer.x_axis.truncate().length();
     nodes
         .iter()
         .zip(&tracks)
@@ -156,10 +154,8 @@ fn follow(
     settings: &ModelSettings,
     scene: &ModelScene,
     nodes: &[usize],
+    to_layer: Mat4,
 ) -> Vec<Track> {
-    let size = (comp.width as f32, comp.height as f32);
-    let to_layer =
-        Mat4::from_cols_array_2d(&crate::model::model_to_comp(settings, &scene.bounds, size));
     let rate = comp.frame_rate;
     let clocks = lumit_core::group::retime::GroupClocks::new(comp);
     let first = rate.frame_at(

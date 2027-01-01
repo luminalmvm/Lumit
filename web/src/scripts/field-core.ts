@@ -36,6 +36,14 @@ function pale(d: number) {
   return look(PALE, Math.max(Math.min(d * 0.95, 1), 0));
 }
 
+// A little noise under each pixel, so that a dark gradient drawn small and
+// scaled up does not show its steps as stripes. Fixed, so the build and the
+// page draw the same picture.
+const noise = (i: number, j: number) => {
+  const v = 52.9829189 * ((0.06711056 * i + 0.00583715 * j) % 1);
+  return v - Math.floor(v) - 0.5;
+};
+
 export function draw(img: { width: number; height: number; data: Uint8ClampedArray }, phase: number, ramp: Ramp) {
   const { width, height, data } = img;
   const turn = phase * 2 * Math.PI;
@@ -99,9 +107,10 @@ export function draw(img: { width: number; height: number; data: Uint8ClampedArr
       const k = p >= top ? top - 1 : Math.floor(p);
       const s = smooth(p - k);
       const a = ramp[k]!, b = ramp[k + 1]!;
-      data[at++] = a[0] + (b[0] - a[0]) * s;
-      data[at++] = a[1] + (b[1] - a[1]) * s;
-      data[at++] = a[2] + (b[2] - a[2]) * s;
+      const n = noise(i, j);
+      data[at++] = a[0] + (b[0] - a[0]) * s + n;
+      data[at++] = a[1] + (b[1] - a[1]) * s + n;
+      data[at++] = a[2] + (b[2] - a[2]) * s + n;
       data[at++] = 255;
     }
   }

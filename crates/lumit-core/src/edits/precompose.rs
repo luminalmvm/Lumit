@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::{
     base_layer, centred_transform, ensure_auto_folder_ops, file_into_folder_op, link_copies,
     precompose_group::{GroupPack, Nested},
-    repoint_effects, solo_on_arrival, LinkCopies, Precompose,
+    repoint_effects, solo_on_arrival, Precompose,
 };
 
 fn local(layer: &Layer, t: CompTime) -> Result<Rational, OpError> {
@@ -151,10 +151,11 @@ pub(super) fn precompose_ops(
     // Time moves as a whole: a layer's in point, out point and start
     // offset all step back by the same amount, so a packed layer plays the
     // same footage at the same moment of the Precomp layer as before.
-    let shift_back = |t: CompTime| -> Result<CompTime, OpError> {
-        t.sub_dur(lumit_core::time::Duration(shift.0))
+    let back = |t: CompTime, by: CompTime| -> Result<CompTime, OpError> {
+        t.sub_dur(lumit_core::time::Duration(by.0))
             .map_err(|_| OpError::InvalidSpan)
     };
+    let shift_back = |t: CompTime| back(t, shift);
 
     let name = if name.trim().is_empty() {
         let existing = doc
@@ -278,10 +279,19 @@ pub(super) fn precompose_ops(
             layer.duck = None;
         }
     }
-    let copies = if leave_attributes {
-        LinkCopies::default()
-    } else {
-        link_copies(&comp.layers, &ids)
+    let (copies, copy_shift) = match kept {
+        Some(src) => {
+            let around = comp.layers.iter().filter(|l| l.id != src.id);
+            let around: Vec<_> = around.chain(&inner_layers).cloned().collect();
+            let moved: Vec<_> = inner_layers.iter().map(|l| l.id).collect();
+            let shift = src.start_offset.0.checked_sub(lead);
+            let shift = shift.map_err(|_| OpError::InvalidSpan)?;
+            let mut copies = link_copies(&around, &moved);
+            let inside = super::link_copies::clips(src).iter();
+            copies.outside_ids.extend(inside.map(|c| (c.id, src.id)));
+            (copies, CompTime(shift))
+        }
+        None => (link_copies(&comp.layers, &ids), shift),
     };
     if let Some(pack) = &group {
         pack.validate(comp, &copies)?;
@@ -294,10 +304,15 @@ pub(super) fn precompose_ops(
     }
     for copy in &copies.inside {
         let mut copy = copy.clone();
-        copy.in_point = shift_back(copy.in_point)?;
-        copy.out_point = shift_back(copy.out_point)?;
-        copy.start_offset = shift_back(copy.start_offset)?;
+        copy.in_point = back(copy.in_point, copy_shift)?;
+        copy.out_point = back(copy.out_point, copy_shift)?;
+        copy.start_offset = back(copy.start_offset, copy_shift)?;
         inner_layers.push(copy);
+    }
+
+    let inside = inner_layers.iter().map(|l| l.id).collect();
+    for layer in &mut inner_layers {
+        super::layers::link_only(layer, &inside);
     }
 
     let mut inner = Composition {
@@ -380,6 +395,8 @@ pub(super) fn precompose_ops(
     if let Some(nested) = &mut nested {
         nested.dissolve(comp.id, &mut ops)?;
     }
+    let gone = packed.iter().filter(|_| !leave_attributes);
+    ops.extend(super::layers::let_go(comp, &gone.map(|l| l.id).collect()));
     for layer in &packed {
         ops.push(Op::RemoveLayer {
             comp: comp.id,
@@ -528,7 +545,37 @@ pub(super) fn precompose_ops(
                 graph: Box::new(kept.graph),
             });
         }
+        if kept.styles != layer.styles {
+            own.push(Op::SetLayerStyles {
+                comp: comp.id,
+                layer: layer.id,
+                styles: kept.styles,
+            });
+        }
+        if kept.graph_inputs != layer.graph_inputs {
+            own.push(Op::SetLayerGraphInputs {
+                comp: comp.id,
+                layer: layer.id,
+                inputs: kept.graph_inputs.map(Box::new),
+            });
+        }
+        if kept.grade_versions != layer.grade_versions {
+            own.push(Op::SetLayerGradeVersions {
+                comp: comp.id,
+                layer: layer.id,
+                versions: kept.grade_versions.map(Box::new),
+            });
+        }
         match (&layer.kind, kept.kind) {
+            (LayerKind::Sequence { clips: was }, LayerKind::Sequence { clips })
+                if *was != clips =>
+            {
+                own.push(Op::SetSequenceClips {
+                    comp: comp.id,
+                    layer: layer.id,
+                    clips: clips.into_iter().collect(),
+                });
+            }
             (LayerKind::Light { light: was }, LayerKind::Light { light }) if *was != light => {
                 own.push(Op::SetLightSettings {
                     comp: comp.id,

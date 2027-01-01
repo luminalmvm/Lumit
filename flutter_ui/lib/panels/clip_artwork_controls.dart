@@ -2,7 +2,6 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
-import 'package:lumit_flutter/src/rust/api/solid.dart';
 import 'package:provider/provider.dart';
 
 import '../src/rust/api/layer/clip_transform.dart';
@@ -16,6 +15,33 @@ import 'clip_artwork_binding.dart';
 import 'effect_controls_panel_frb.dart' show TransformCard;
 import 'properties_panel_frb.dart' show LayerPropertySections;
 import 'source_rows_frb.dart';
+
+class ClipPropertyList extends StatelessWidget {
+  const ClipPropertyList({
+    super.key,
+    this.before = const [],
+    this.properties,
+    this.after = const [],
+  });
+
+  final List<Widget> before;
+  final ClipArtworkControls? properties;
+  final List<Widget> after;
+
+  @override
+  Widget build(BuildContext context) => CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            sliver: SliverMainAxisGroup(slivers: [
+              if (before.isNotEmpty) SliverList.list(children: before),
+              if (properties != null) properties!,
+              if (after.isNotEmpty) SliverList.list(children: after),
+            ]),
+          ),
+        ],
+      );
+}
 
 class ClipArtworkControls extends StatefulWidget {
   final CompositionReference comp;
@@ -38,90 +64,47 @@ class ClipArtworkControls extends StatefulWidget {
 }
 
 class _ClipArtworkControlsState extends State<ClipArtworkControls> {
-  ClipArtworkBinding? _held;
   bool _queued = false;
-  LumitUiState? _ui;
   bool _solidOpen = true;
   bool _transformOpen = true;
 
   @override
-  void initState() {
-    super.initState();
-    _schedule();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final ui = context.watch<LumitUiState>();
-    if (_ui == ui) return;
-    _ui?.model.removeListener(_schedule);
-    _ui = ui;
-    ui.model.addListener(_schedule);
-  }
-
-  @override
-  void dispose() {
-    _ui?.model.removeListener(_schedule);
-    super.dispose();
-  }
-
-  @override
   void didUpdateWidget(ClipArtworkControls oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.row != widget.row || oldWidget.clip != widget.clip) {
-      _schedule();
-    }
     if (oldWidget.comp != widget.comp || oldWidget.clip.id != widget.clip.id) {
-      _held = null;
       _solidOpen = true;
       _transformOpen = true;
-      _schedule();
     }
   }
 
-  void _schedule() {
-    if (_queued) return;
-    _queued = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _queued = false;
-      if (!mounted) return;
-      if (!clipHasAuthoredLayer(widget.clip)) return;
-      ClipArtworkBinding? next;
-      try {
-        next = _read();
-      } catch (_) {}
-      if (next == _held) return;
-      if (next != null || _held != null) {
-        setState(() => _held = next);
-      }
-    });
-  }
-
-  ClipArtworkBinding? _read() {
-    final ui = context.read<LumitUiState>();
+  ClipArtworkBinding? _binding(LumitUiState ui) {
     final comp = widget.comp;
-    final row = widget.row;
-    final clip = widget.clip;
-    final target = (layer: row.layer, clip: clip.id);
-    if (ui.selectedComp != comp) return null;
-    final placement = ui.artworkTargets.read(comp, ui.model, target);
-    if (placement == null) return null;
-    if (_held?.placement == placement) return _held;
-    return ClipArtworkBinding.read(ui, placement);
+    final target = (layer: widget.row.layer, clip: widget.clip.id);
+    final targets = ui.artworkTargets;
+    final held = targets.held(comp, ui.model, target);
+    if (held != null) return ClipArtworkBinding.read(ui, held);
+    if (!_queued && !targets.hasRead(comp, ui.model, target)) {
+      _queued = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _queued = false;
+        if (!mounted || ui.selectedComp != widget.comp ||
+            !clipHasAuthoredLayer(widget.clip)) {
+          return;
+        }
+        final pick = (layer: widget.row.layer, clip: widget.clip.id);
+        final ready = targets.read(widget.comp, ui.model, pick);
+        if (ready != null) setState(() {});
+      });
+    }
+    return null;
   }
 
   @override
   Widget build(BuildContext context) {
-    final artwork = _held;
-    void changed() {
-      widget.onChanged();
-      _schedule();
-    }
-
+    final ui = context.watch<LumitUiState>();
+    final changed = widget.onChanged;
     if (widget.clip.placementTransform case final content? when !clipHasAuthoredLayer(widget.clip)) {
-      final ui = context.read<LumitUiState>();
-      return IgnorePointer(
+      return SliverToBoxAdapter(child: IgnorePointer(
         ignoring: widget.row.info.switches.locked,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           TransformCard(
@@ -147,24 +130,26 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
           if (content.masks.isNotEmpty || content.paint.isNotEmpty || content.puppet != null)
             LayerPropertySections(entry: widget.row, comp: widget.comp, toolsFor: widget.clip,
                 onChanged: changed, effectFilter: widget.effectFilter),
-          if (widget.clip.solid case final definition?)
+          if (widget.clip.solid != null)
             SolidSourceSection(
-              solid: SolidReference(internalproject: widget.comp.internalproject,
-                  internalid: widget.clip.source),
-              definition: definition,
+              layer: widget.row.layer,
+              clip: widget.clip,
               scope: 'c:${widget.clip.id}/source', onChanged: changed,
               open: _solidOpen, onToggle: () => setState(() => _solidOpen = !_solidOpen)),
         ]),
+      ));
+    }
+    final artwork = clipHasAuthoredLayer(widget.clip) ? _binding(ui) : null;
+    if (artwork == null && clipNeedsCoverage(widget.clip)) {
+      return SliverToBoxAdapter(
+        child: clipSourceControl(context, widget.comp, widget.row.layer, widget.clip,
+            ClipSourceField.coverage, changed, locked: widget.row.info.switches.locked),
       );
     }
-    if (artwork == null && clipNeedsCoverage(widget.clip)) {
-      return clipSourceControl(context, widget.comp, widget.row.layer, widget.clip,
-        ClipSourceField.coverage, changed, locked: widget.row.info.switches.locked);
-    }
-    if (artwork == null) return const SizedBox.shrink();
-    return IgnorePointer(
+    if (artwork == null) return const SliverToBoxAdapter();
+    return SliverIgnorePointer(
       ignoring: widget.row.info.switches.locked || artwork.info.switches.locked,
-      child: RowPlayhead(
+      sliver: RowPlayhead(
           frame: artwork.playhead,
           child: LayerPropertySections(entry: artwork.placement.entry, comp: artwork.source,
               artwork: artwork, onChanged: changed, effectFilter: widget.effectFilter)),

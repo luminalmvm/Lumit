@@ -13,7 +13,7 @@ mod read;
 
 use read::Grid;
 
-use crate::{Bounds, ModelScene, SceneError};
+use crate::{fail, Bounds, ModelScene, SceneError};
 
 /// The most cells along any side, past which a volume is read every so many.
 const MOST_CELLS: i64 = 256;
@@ -39,13 +39,6 @@ impl DenseVolume {
     #[must_use]
     pub fn byte_size(&self) -> usize {
         self.values.len() * 2
-    }
-}
-
-fn fail(path: &FilePath, reason: impl Into<String>) -> SceneError {
-    SceneError::Read {
-        path: path.to_path_buf(),
-        reason: reason.into(),
     }
 }
 
@@ -288,6 +281,7 @@ pub(crate) fn scene(path: &FilePath) -> Result<ModelScene, SceneError> {
 /// itself on, or only itself.
 #[must_use]
 pub fn frames(path: &FilePath) -> Vec<PathBuf> {
+    let path = &lumit_ingress::names::listed(path);
     let Some(stem) = path.file_stem().map(|s| s.to_string_lossy().into_owned()) else {
         return vec![path.to_path_buf()];
     };

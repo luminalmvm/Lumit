@@ -91,11 +91,7 @@ pub(crate) fn point_bakes_at(project: &LumitBridgeState) {
 pub(crate) fn project_changed(id: Uuid, solves: Vec<lumit_render::track::Job>) {
     crate::export::keep_analyses(|_| true);
     lumit_render::sim::let_go();
-    let project = crate::api::state::PROJECTS
-        .read()
-        .ok()
-        .and_then(|p| p.get(&id).cloned());
-    if let Some(project) = project {
+    if let Ok(project) = crate::api::state::lookup::project(id) {
         if let Ok(project) = project.read() {
             point_bakes_at(&project);
             lumit_render::stabilise::opened(&project.store.snapshot());

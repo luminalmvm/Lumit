@@ -353,7 +353,6 @@ pub fn source_waveform(
     #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
     {
         use crate::wave_tiles::{Query, Readers};
-        static READERS: std::sync::OnceLock<Readers> = std::sync::OnceLock::new();
         if start_seconds.is_finite()
             && end_seconds.is_finite()
             && start_seconds >= 0.
@@ -361,8 +360,7 @@ pub fn source_waveform(
             && end_seconds - start_seconds <= 120.01
             && buckets > 0
         {
-            return READERS
-                .get_or_init(Readers::default)
+            return Readers::default()
                 .read(
                     &lumit_media::audio::SoundSource::file(path),
                     Query {

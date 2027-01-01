@@ -64,6 +64,7 @@ fn draw(rgba: &std::sync::Arc<Vec<u8>>) -> CompLayerDraw {
         flow_below: Vec::new(),
         before: None,
         in_scene: None,
+        reads: Default::default(),
     }
 }
 
@@ -395,7 +396,7 @@ fn a_frame_drawn_again_measures_its_motion_once() {
     );
     let mut l = draw(&now);
     l.neighbours = vec![(1, then, W, H)];
-    let motion = crate::decode::FlowFieldData::From(now);
+    let motion = crate::decode::FlowFieldData::From(now, 1.0);
     let comp = uuid::Uuid::now_v7();
     let drawn = |frame: u64| {
         flow.borrow_mut().next_frame((comp, frame));
@@ -438,6 +439,8 @@ fn slowed_frames_share_the_two_moments_they_are_made_from() {
             graph_fx: Vec::new(),
             points_schedules: Vec::new(),
             mask_paths: Vec::new(),
+            dof_inputs: Vec::new(),
+            mattes: Vec::new(),
             moment: true,
         })
     };
@@ -679,4 +682,38 @@ fn a_shape_asked_for_again_takes_the_place_of_one_asked_for_once() {
         uploaded(&often, 8),
         "equals don't push each other out"
     );
+}
+
+#[test]
+fn a_frame_kept_on_the_card_is_read_as_each_effect_asks() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let lut_cache = std::cell::RefCell::new(crate::fxops::LutCache::default());
+    let fx_cache = std::cell::RefCell::new(crate::fxops::FxCache::default());
+    let flow = std::cell::RefCell::new(CompositeFlow::default());
+    let mut realiser = realiser(&ctx, &lut_cache, &fx_cache);
+    realiser.flow = Some(&flow);
+    let [now, then] = [0, 3].map(|on| {
+        let level = |i: u32| [i * 5, i * 11, i * 3, 255].map(|v| v as u8);
+        let px: Vec<u8> = (on..W * H + on).flat_map(level).collect();
+        ctx.colour().upload_srgb8(&ctx, &px, W, H)
+    });
+    let l = draw(&plate());
+    let before = [(-1, then.clone())];
+    let read = |t: &wgpu::Texture| {
+        lumit_gpu::fx::common::readback_linear_f32(&ctx, t, t.width(), t.height()).expect("reads")
+    };
+    let (ordinary, _) = realiser.resident_neighbours(&l, &now, &before, &[], &None);
+    let _asked = lumit_gpu::same_read::ask(true);
+    let (pictures, fields) = realiser.resident_neighbours(&l, &now, &before, &[-1], &None);
+    let afresh = realiser.resident_picture(&then, &None, None, true);
+    assert_eq!(read(&pictures[0].1), read(&afresh));
+    if lumit_gpu::same_read::wanted() {
+        assert_ne!(read(&pictures[0].1), read(&ordinary[0].1));
+    }
+    let [a, b] = [&now, &then].map(|raw| ctx.colour().linearise(&ctx, raw));
+    let field = realiser.measure_flow(&a, &b, 1.0).expect("a field");
+    assert_eq!(read(&fields[0].1), read(&field));
 }

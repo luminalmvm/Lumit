@@ -39,6 +39,7 @@ import 'package:lumit_flutter/widgets/controls.dart'
         FloatSurface,
         HouseTextField,
         markModalMounted, markModalUnmounted;
+import 'package:lumit_flutter/state/playhead_drag.dart' show playheadDragged;
 import 'package:lumit_flutter/state/viewer_view.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:provider/provider.dart';
@@ -814,14 +815,14 @@ void main() {
       expect(p.uiState.selectedComp?.internalid, comp.internalid);
     });
 
-    testWidgets('the Window menu applies the four workspace presets',
+    testWidgets('the Window menu applies the workspace presets',
         (tester) async {
       final p = await mount(tester);
 
-      await choose(tester, 'Window', 'Effects', under: 'Workspace');
+      await choose(tester, 'Window', 'Nodes', under: 'Workspace');
       await tester.pump();
       expect(panelsIn(p.uiState.split),
-          panelsIn(presetLayout(WorkspacePreset.effects)));
+          panelsIn(presetLayout(WorkspacePreset.nodes)));
       expect(p.uiState.split.toJson(),
           isNot(presetLayout(WorkspacePreset.colour).toJson()),
           reason: 'the presets are genuinely different arrangements');
@@ -894,6 +895,24 @@ void main() {
       await pick('Auto');
       expect(p.uiState.viewerScale, closeTo(0.25, 1e-9),
           reason: 'and Auto is back to following the panel');
+
+      await pick('Quarter');
+      await pick('Full when paused');
+      expect(p.uiState.viewerScale, 1, reason: 'nothing is moving');
+      expect(p.uiState.playbackScale, closeTo(0.25, 1e-9),
+          reason: 'playback and its cache keep the resolution chosen');
+      expect(p.uiState.previewResolution, PreviewResolution.quarter);
+      playheadDragged(true);
+      expect(p.uiState.viewerScale, closeTo(0.25, 1e-9),
+          reason: 'a scrub is drawn at the resolution chosen');
+      playheadDragged(false);
+      expect(p.uiState.viewerScale, 1, reason: 'and sharpens on release');
+      p.uiState.playing.value = true;
+      expect(p.uiState.viewerScale, closeTo(0.25, 1e-9));
+      p.uiState.playing.value = false;
+
+      await pick('Full when paused');
+      expect(p.uiState.viewerScale, closeTo(0.25, 1e-9));
 
       await dismiss(tester);
       expect(find.text('Quarter'), findsNothing,

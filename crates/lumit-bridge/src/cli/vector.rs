@@ -30,23 +30,7 @@ pub(super) fn export(project: &Path, how: &Export, format: Format) -> Result<(),
     let comps = super::chosen_comps(&host, how)?;
     let doc = host.store().snapshot();
     let project_path = host.path();
-    let beside = project_path
-        .as_ref()
-        .and_then(|p| p.parent().map(Path::to_path_buf))
-        .or_else(|| project.parent().map(Path::to_path_buf))
-        .unwrap_or_default();
-    let folder = match &how.out {
-        Some(out) if comps.len() > 1 => {
-            if !out.is_dir() {
-                return Err(format!(
-                    "With several comps, --out is the folder they go in, and {} is not one.",
-                    out.display()
-                ));
-            }
-            std::path::absolute(out).unwrap_or_else(|_| out.clone())
-        }
-        _ => beside,
-    };
+    let folder = super::out_folder(project_path.as_deref(), project, how, comps.len() > 1)?;
     let mut failed = 0;
     for (comp, name) in &comps {
         let file = match &how.out {

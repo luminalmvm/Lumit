@@ -24,9 +24,8 @@ use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
 use uuid::Uuid;
 
-use super::{
-    bake, colliders::space, distances, state_name, with_store, Kept, Source, KEEP_EVERY, WALK_BYTES,
-};
+use super::colliders::{mat_rows, space};
+use super::{bake, distances, state_name, with_store, Kept, Source, KEEP_EVERY, WALK_BYTES};
 use crate::track::{AnalysisError, Progress};
 
 const MAX_SOLIDS: usize = 32;
@@ -68,14 +67,7 @@ pub(super) struct Live {
 }
 
 pub(crate) fn context(src: &Source<'_>, tc: f64) -> Arc<ExpressionContext> {
-    Arc::new(ExpressionContext {
-        document: Arc::clone(src.doc),
-        comp: Some(src.comp.id),
-        layer: Some(src.layer.id),
-        comp_time: tc,
-        current_depth: 0,
-        inputs: None,
-    })
+    src.context(tc)
 }
 
 fn rows_at(src: &Source<'_>, lt: f64) -> Option<Smoke> {
@@ -107,11 +99,6 @@ pub(crate) fn box_place(src: &Source<'_>, comp: &Composition, tc: f64) -> Mat4 {
     Mat4::from_cols_array_2d(&world)
         * Mat4::from_translation(Vec3::new(0.0, 0.0, -size[2] * 0.5))
         * Mat4::from_scale(Vec3::from(size))
-}
-
-fn rows_of(m: Mat4) -> [[f32; 4]; 3] {
-    let r = m.transpose().to_cols_array_2d();
-    [r[0], r[1], r[2]]
 }
 
 /// How far in from a walked box's sides its gas thins out, a share of the box.
@@ -421,7 +408,7 @@ fn prepare_emit(
                 let parts = SmokeParts {
                     state: &walked.work.state,
                     cap: walked.work.cap,
-                    to_cells: rows_of(to_cells * metres),
+                    to_cells: mat_rows(&(to_cells * metres)),
                 };
                 fx.smoke_splat(ctx, &live.work, &parts, k > 0);
             }
@@ -430,7 +417,7 @@ fn prepare_emit(
             let (_, d, at) = live.models.iter().find(|m| m.0 == layer.id)?;
             let cell_to_comp = model_place(src, layer, d, tc)?;
             step.emit[3] = EmitKind::Model as u32 as f32;
-            step.to_model = rows_of(cell_to_comp.inverse() * cells_to_comp);
+            step.to_model = mat_rows(&(cell_to_comp.inverse() * cells_to_comp));
             let [x, y, z] = d.cells.map(|c| c as f32);
             step.model_cells = [x, y, z, *at as f32];
         }
@@ -497,8 +484,8 @@ fn solids_at(
                 )
             };
             Some(SmokeSolid {
-                from_cell: rows_of(now.inverse() * now_cells),
-                was: rows_of(was_cells_inv * was * now.inverse() * now_cells),
+                from_cell: mat_rows(&(now.inverse() * now_cells)),
+                was: mat_rows(&(was_cells_inv * was * now.inverse() * now_cells)),
                 lo,
                 hi,
                 grid: cells,
@@ -802,6 +789,7 @@ pub(super) fn bake_walk(
     }
     let total = (end - first) as usize;
     report(Progress::Tracking { done: 0, total });
+    let _kept = super::DropAfterCard;
     let ctx = GpuContext::headless().map_err(|_| AnalysisError::Unreadable)?;
     let fx = FxEngine::new(&ctx);
     let mut live = fresh(&fx, &ctx, &src).ok_or(AnalysisError::TooBig)?;
@@ -860,7 +848,7 @@ pub fn timed(
     warm: i64,
     runs: i64,
 ) -> Option<(f64, f64)> {
-    use std::time::Instant;
+    use web_time::Instant;
     let src = Source::find(doc, comp, layer, effect, NO_CLONE)?;
     let ctx = GpuContext::headless().ok()?;
     let fx = FxEngine::new(&ctx);

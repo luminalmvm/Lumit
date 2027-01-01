@@ -16,6 +16,7 @@ mod light;
 mod light_file;
 mod material;
 mod media_ref;
+pub mod own_colour;
 mod parameters;
 pub mod parent_placement;
 mod places;
@@ -635,6 +636,11 @@ pub struct TransformGroup {
         skip_serializing_if = "Material::is_legacy"
     )]
     pub material: Box<Material>,
+    #[serde(
+        default = "own_colour::unset",
+        skip_serializing_if = "own_colour::is_unset"
+    )]
+    pub own_colour: Box<[Property; 3]>,
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -793,6 +799,7 @@ impl Default for TransformGroup {
             opacity: Property::fixed(100.0),
             axis_modes: AxisModes::default(),
             material: Box::default(),
+            own_colour: own_colour::unset(),
             extra: serde_json::Map::new(),
         }
     }
@@ -867,6 +874,9 @@ pub enum TransformProp {
     GrazingColourR,
     GrazingColourG,
     GrazingColourB,
+    OwnColourR,
+    OwnColourG,
+    OwnColourB,
 }
 
 fn zero3() -> [Property; 3] {
@@ -875,6 +885,11 @@ fn zero3() -> [Property; 3] {
 
 fn is_still_zero3(p: &[Property; 3]) -> bool {
     p.iter().all(crate::paint::is_static_zero)
+}
+
+fn is_laned(p: &Property) -> bool {
+    use crate::anim::Animation;
+    matches!(&p.animation, Animation::Layered(s) if !matches!(s.base, Animation::Expression(_)))
 }
 
 impl TransformGroup {
@@ -888,10 +903,23 @@ impl TransformGroup {
     /// keys at all, reads each angle as it is.
     #[must_use]
     pub fn orientation_at(&self, lt: f64, read: &dyn Fn(&Property) -> f64) -> (f64, f64, f64) {
+        let (x, y, z) = self.orientation_under_lanes(lt, read);
+        let over = |i: usize, v: f64| match &self.orientation[i] {
+            p if is_laned(p) => p.under_lanes(v, read),
+            _ => v,
+        };
+        (over(0, x), over(1, y), over(2, z))
+    }
+
+    fn orientation_under_lanes(&self, lt: f64, read: &dyn Fn(&Property) -> f64) -> (f64, f64, f64) {
         use crate::anim::{evaluate, Animation};
         let o = &self.orientation;
+        let read = |p: &Property| match is_laned(p) {
+            true => p.animation.base().sample(lt, &|_| 0.0),
+            false => read(p),
+        };
         let each = || (read(&o[0]), read(&o[1]), read(&o[2]));
-        let keys = o.each_ref().map(|p| match &p.animation {
+        let keys = o.each_ref().map(|p| match p.animation.base() {
             Animation::Keyframed(keys) if !keys.is_empty() => Some(keys.as_slice()),
             _ => None,
         });
@@ -959,12 +987,12 @@ impl TransformGroup {
             return Vec::new();
         };
         let mut planted = Vec::new();
-        if let Animation::Keyframed(keys) = &animation {
+        if let Animation::Keyframed(keys) = animation.base() {
             for (j, other) in self.orientation.iter().enumerate() {
-                if j == i || matches!(other.animation, Animation::Expression(_)) {
+                if j == i || matches!(other.animation.base(), Animation::Expression(_)) {
                     continue;
                 }
-                let held = match &other.animation {
+                let held = match other.animation.base() {
                     Animation::Keyframed(held) => held.clone(),
                     _ => Vec::new(),
                 };
@@ -974,7 +1002,7 @@ impl TransformGroup {
                         continue;
                     }
                     let lt = key.time.to_f64();
-                    let now = self.orientation_at(lt, &|p: &Property| p.value_at(lt));
+                    let now = self.orientation_under_lanes(lt, &|p: &Property| p.value_at(lt));
                     // The written key's ease, unless it carries a speed, which
                     // belonged to that one angle.
                     let side = |side: SideInterp| match side {
@@ -990,7 +1018,7 @@ impl TransformGroup {
                 }
                 if next.len() != held.len() {
                     next.sort_by_key(|k| k.time);
-                    planted.push((j, Animation::Keyframed(next)));
+                    planted.push((j, other.animation.with_base(Animation::Keyframed(next))));
                 }
             }
         }
@@ -1015,10 +1043,7 @@ impl TransformGroup {
     ) -> Option<Vec<(TransformProp, crate::anim::Animation)>> {
         use crate::anim::{Animation, Keyframe, SideInterp};
         let rows = [&self.rotation_x, &self.rotation_y, &self.rotation];
-        if rows
-            .iter()
-            .any(|p| matches!(p.animation, Animation::Expression(_)))
-        {
+        if rows.iter().any(|p| p.animation.has_expression()) {
             return None;
         }
         let from = self.after_effects_order;
@@ -1029,13 +1054,11 @@ impl TransformGroup {
                 rows[2].value_at(t),
             )
         };
-        let keys = rows.map(|p| match &p.animation {
+        let keys = rows.map(|p| match p.animation.base() {
             Animation::Keyframed(keys) => keys.clone(),
             _ => Vec::new(),
         });
-        let mut times: Vec<crate::time::Rational> = keys.iter().flatten().map(|k| k.time).collect();
-        times.sort();
-        times.dedup();
+        let (times, laned) = crate::anim::lanes::key_times(&rows);
         let props = [
             TransformProp::RotationX,
             TransformProp::RotationY,
@@ -1055,14 +1078,29 @@ impl TransformGroup {
             SideInterp::Bezier { speed, .. } if speed != 0.0 => SideInterp::Linear,
             other => other,
         };
+        let keys = match laned {
+            true => rows.map(|p| p.keys_at(&times)),
+            false => keys,
+        };
+        let here = |i: usize, to: Option<usize>| {
+            let turns = |row: &&Vec<Keyframe>| match (row.get(i), to.and_then(|to| row.get(to))) {
+                (Some(a), Some(b)) => a.value != b.value,
+                _ => false,
+            };
+            let turning = keys.iter().filter(|_| laned).find(turns);
+            turning
+                .and_then(|row| row.get(i))
+                .or_else(|| keys.iter().flatten().find(|k| k.time == times[i]))
+        };
         let mut lanes = [Vec::new(), Vec::new(), Vec::new()];
         let mut near = at(times[0].to_f64());
-        for time in times {
+        for (i, &time) in times.iter().enumerate() {
             let angles = at(time.to_f64());
             near = crate::camera::reordered(angles, from, after_effects, near);
-            let here = keys.iter().flatten().find(|k| k.time == time);
-            let interp_in = here.map_or(SideInterp::Linear, |k| side(k.interp_in));
-            let interp_out = here.map_or(SideInterp::Linear, |k| side(k.interp_out));
+            let interp_in =
+                here(i, i.checked_sub(1)).map_or(SideInterp::Linear, |k| side(k.interp_in));
+            let interp_out =
+                here(i, Some(i + 1)).map_or(SideInterp::Linear, |k| side(k.interp_out));
             for (lane, value) in lanes.iter_mut().zip([near.0, near.1, near.2]) {
                 lane.push(Keyframe {
                     time,
@@ -1182,6 +1220,9 @@ impl TransformGroup {
             TransformProp::OrientationZ => &self.orientation[2],
             TransformProp::AnchorZ => &self.anchor_z,
             TransformProp::ScaleZ => &self.scale_z,
+            TransformProp::OwnColourR => &self.own_colour[0],
+            TransformProp::OwnColourG => &self.own_colour[1],
+            TransformProp::OwnColourB => &self.own_colour[2],
             _ => return self.material.get(prop),
         })
     }
@@ -1204,6 +1245,9 @@ impl TransformGroup {
             TransformProp::OrientationZ => &mut self.orientation[2],
             TransformProp::AnchorZ => &mut self.anchor_z,
             TransformProp::ScaleZ => &mut self.scale_z,
+            TransformProp::OwnColourR => &mut self.own_colour[0],
+            TransformProp::OwnColourG => &mut self.own_colour[1],
+            TransformProp::OwnColourB => &mut self.own_colour[2],
             _ => return self.material.get_mut(prop),
         })
     }
@@ -1637,9 +1681,7 @@ impl EffectInstance {
         (now, context): (f64, &Arc<ExpressionContext>),
     ) -> Option<f64> {
         match self.param(id)? {
-            EffectValue::Float(p)
-                if matches!(p.animation, crate::anim::Animation::Expression(_)) =>
-            {
+            EffectValue::Float(p) if p.animation.has_expression() => {
                 Some(p.value_in(lt, &context.moved(lt - now)))
             }
             EffectValue::Float(p) => Some(p.value_at(lt)),
@@ -1691,8 +1733,9 @@ impl EffectInstance {
     ) -> Option<[f64; 4]> {
         match self.param(id)? {
             EffectValue::Colour(ch) => {
-                let mut v = ch.each_ref().map(|c| c.value_in(lt, context));
-                crate::oklab::mix_keys(ch, &mut v, lt, context.document.colour_mixing);
+                let read = |c: &Property| c.value_in(lt, context);
+                let mut v = ch.each_ref().map(read);
+                crate::oklab::mix_keys(ch, &mut v, lt, context.document.colour_mixing, &read);
                 Some(v)
             }
             _ => None,
@@ -2107,7 +2150,7 @@ pub fn collapse_state(doc: &Document, comp: &Composition, layer: &Layer, lt: f64
         // Flow makes its frame from two nested pictures.
         || matches!(layer.interpolation, crate::retime::Interpolation::Flow(_))
         || layer.blend != BlendMode::Normal
-        || matches!(layer.transform.opacity.animation, crate::anim::Animation::Expression(_))
+        || layer.transform.opacity.animation.has_expression()
         || layer.transform.opacity.value_at(lt) < 99.999
         || inner_forces
         || comp
@@ -2542,6 +2585,7 @@ pub fn stored_camera_pose_lt(layer: &Layer, lt: f64) -> Option<CameraPose> {
 
 impl Composition {
     pub const START_TIMECODE_KEY: &'static str = "start_timecode";
+    pub const TRIMMED_KEY: &'static str = "trimmed";
 
     /// **Start timecode**: the time the comp's first frame reads in the
     /// Timeline and the Viewer, zero unless set (AE: Start Timecode). Only what
@@ -2562,6 +2606,22 @@ impl Composition {
             self.extra.remove(Self::START_TIMECODE_KEY);
         } else if let Ok(v) = serde_json::to_value(start) {
             self.extra.insert(Self::START_TIMECODE_KEY.to_owned(), v);
+        }
+    }
+
+    #[must_use]
+    pub fn trimmed(&self) -> CompTime {
+        self.extra
+            .get(Self::TRIMMED_KEY)
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .unwrap_or(CompTime::ZERO)
+    }
+
+    pub fn set_trimmed(&mut self, trimmed: CompTime) {
+        if trimmed == CompTime::ZERO {
+            self.extra.remove(Self::TRIMMED_KEY);
+        } else if let Ok(v) = serde_json::to_value(trimmed) {
+            self.extra.insert(Self::TRIMMED_KEY.to_owned(), v);
         }
     }
 
@@ -3288,7 +3348,7 @@ pub fn context_reader(
     let held: std::cell::RefCell<Option<Arc<ExpressionContext>>> = std::cell::RefCell::new(None);
     move |layer, property| {
         let lt = crate::time::layer_time(t, layer.start_offset.0);
-        if !matches!(property.animation, crate::anim::Animation::Expression(_)) {
+        if !property.animation.has_expression() {
             return property.value_at(lt);
         }
         let own = {
@@ -3785,6 +3845,8 @@ pub struct Document {
     /// existed (docs/10 §1.1).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub swatches: Vec<Swatch>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub palettes: Vec<crate::palette::Palette>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -3829,6 +3891,8 @@ pub struct Swatch {
     pub colour: LinearColour,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Uuid>,
 }
 
 /// How many coverage samples per pixel the composite is drawn with
@@ -4126,6 +4190,7 @@ impl Document {
             cache_location: None,
             colour: ColourManagement::default(),
             swatches: Vec::new(),
+            palettes: Vec::new(),
             notes: String::new(),
             grade_groups: Vec::new(),
             grade_memories: Vec::new(),
@@ -4249,10 +4314,7 @@ impl Document {
     /// Every file an effect's parameter names, such as a LUT's `.cube`, with
     /// the id it is packed under ([`packed_file_id`]).
     pub fn effect_files(&self) -> impl Iterator<Item = (Uuid, &str)> {
-        let groups = self.grade_groups.iter();
-        let groups = groups.flat_map(|g| g.pre.iter().chain(&g.post));
-        let effects = self.comps().flat_map(Composition::effects).chain(groups);
-        effects.flat_map(|fx| {
+        self.all_effects().flat_map(|fx| {
             fx.params.iter().flat_map(move |param| {
                 let paths = match &param.value {
                     EffectValue::File(file) => file.paths.as_slice(),
@@ -4264,7 +4326,13 @@ impl Document {
         })
     }
 
-    fn all_effects_mut(&mut self) -> impl Iterator<Item = &mut EffectInstance> {
+    pub(crate) fn all_effects(&self) -> impl Iterator<Item = &EffectInstance> {
+        let groups = self.grade_groups.iter();
+        let groups = groups.flat_map(|g| g.pre.iter().chain(&g.post));
+        self.comps().flat_map(Composition::effects).chain(groups)
+    }
+
+    pub(crate) fn all_effects_mut(&mut self) -> impl Iterator<Item = &mut EffectInstance> {
         let comps = self.items.iter_mut().filter_map(|item| match item {
             ProjectItem::Composition(c) => Some(Arc::make_mut(c)),
             _ => None,

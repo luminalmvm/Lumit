@@ -4,11 +4,11 @@ use crate::fx::cloud::{shader_source, Gas};
 use crate::mesh::ModelPicture;
 use crate::own_shader::OwnShaders as _;
 use crate::pace::{sent, tiles, Pace};
-use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 use glam::Mat4;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
+use wgpu::BindingResource::{Buffer, Sampler, TextureView};
 
 const MOST_IN_ONE: u64 = 1 << 21;
 
@@ -111,6 +111,7 @@ impl Compositor {
                 } else {
                     shader_source(head, hard)
                 };
+                let _asked = crate::same_read::ask(true);
                 ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
                     label: Some(label),
                     source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -219,32 +220,15 @@ impl Compositor {
     fn gas_base_pipeline(&self, ctx: &GpuContext, gas: &Gas) -> wgpu::RenderPipeline {
         let build = || {
             let module = &self.gas_modules(ctx, gas).0;
-            ctx.device
-                .cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some("composite-gas-base"),
-                    layout: Some(&self.gas_layout(ctx, &self.layout, gas)),
-                    vertex: wgpu::VertexState {
-                        module,
-                        entry_point: Some("vs_layer"),
-                        buffers: &[],
-                        compilation_options: Default::default(),
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module,
-                        entry_point: Some("fs_gas_base"),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format: ctx.working(),
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                        compilation_options: Default::default(),
-                    }),
-                    primitive: Default::default(),
-                    depth_stencil: None,
-                    multisample: Default::default(),
-                    multiview: None,
-                    cache: None,
-                })
+            crate::colour::single_target_pipeline(
+                &ctx.device,
+                &self.gas_layout(ctx, &self.layout, gas),
+                module,
+                ctx.working().into(),
+                "composite-gas-base",
+                "vs_layer",
+                "fs_gas_base",
+            )
         };
         match self.gases.base.lock() {
             Ok(mut map) => map
@@ -291,40 +275,23 @@ impl Compositor {
             },
         );
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
-        let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("composite-gas-base"),
-            layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view(below)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &buffer,
-                        offset: 0,
-                        size: wgpu::BufferSize::new(std::mem::size_of::<LayerUniform>() as u64),
-                    }),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&view(&self.white)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::TextureView(&view(&self.black)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::TextureView(&view(&self.white)),
-                },
+        let uniforms = wgpu::BufferBinding {
+            buffer: &buffer,
+            offset: 0,
+            size: wgpu::BufferSize::new(std::mem::size_of::<LayerUniform>() as u64),
+        };
+        let group = ctx.bind_group(
+            "composite-gas-base",
+            &self.layout,
+            [
+                (0, TextureView(&view(below))),
+                (1, Sampler(&self.sampler)),
+                (2, Buffer(uniforms)),
+                (3, TextureView(&view(&self.white))),
+                (4, TextureView(&view(&self.black))),
+                (5, TextureView(&view(&self.white))),
             ],
-        });
+        );
         let pipeline = self.gas_base_pipeline(ctx, gas);
         let target_view = view(&target);
         let (w, h) = (below.width(), below.height());

@@ -12,8 +12,6 @@
 
 use lumit_core::model::{AudioStreams, FootageItem};
 
-use crate::api::state::LumitBridgeState;
-
 pub(crate) struct Stream {
     pub codec: String,
     pub channels: u32,
@@ -25,10 +23,6 @@ pub(crate) struct Stream {
 /// The audio streams of this item's file, in the file's own order. Empty for
 /// a file with no sound, a file that will not probe, and a build with no
 /// media feature.
-pub(crate) fn of_item(state: &LumitBridgeState, footage: &FootageItem) -> Vec<Stream> {
-    at(state.path.as_deref(), footage)
-}
-
 pub(crate) fn at(file: Option<&std::path::Path>, footage: &FootageItem) -> Vec<Stream> {
     #[cfg(feature = "media")]
     {

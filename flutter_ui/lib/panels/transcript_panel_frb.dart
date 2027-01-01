@@ -53,6 +53,7 @@ import '../state/timecode.dart';
 import '../state/viewer_views.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../widgets/layout_selector.dart';
 import '../widgets/measured_list.dart';
 import '../widgets/drag_escape.dart';
 import '../widgets/escape_ladder.dart';
@@ -1315,6 +1316,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     if (transcript == null || run.to >= transcript.words.length) return;
     final words = transcript.words;
     final w = words[run.from];
+    _ui.stopAudioPreview?.call();
     if (play) {
       try {
         await item.auditionWords(
@@ -2123,6 +2125,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
             await readScriptFile(path: path)
           );
         } catch (_) {
+          _app.postNotice(l10n.couldNotOpen(path), error: true);
           return null;
         }
       },
@@ -2270,6 +2273,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   void _onPointerMove(PointerMoveEvent e) {
+    if (!mounted) return;
     _lastMove = e;
     if (_dragging || _selecting) _edgeScrollFor(e.localPosition.dy);
     if (_pressAt case final pressed?) {
@@ -2354,6 +2358,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   void _onPointerUp(PointerUpEvent e) {
+    if (!mounted) return;
     _stopEdgeScroll();
     if (_pressAt != null) {
       final drop = _drop;
@@ -2711,8 +2716,9 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         ]),
       );
 
-  Widget _page(LumitTheme t) => LayoutBuilder(builder: (context, box) {
-        final width = math.min(_pageWidth, box.maxWidth - 2 * _pagePad);
+  Widget _page(LumitTheme t) => LayoutSelector<double>(
+      select: (box) => math.min(_pageWidth, box.maxWidth - 2 * _pagePad),
+      builder: (context, width) {
         if (width <= 0) return const SizedBox.shrink();
         final layout = _layoutFor(t, width);
         final colours = TranscriptPaint(
@@ -2728,6 +2734,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
           onPointerMove: _onPointerMove,
           onPointerUp: _onPointerUp,
           onPointerCancel: (_) {
+            if (!mounted) return;
             _tapToken = null;
             _stopEdgeScroll();
             _selecting = false;

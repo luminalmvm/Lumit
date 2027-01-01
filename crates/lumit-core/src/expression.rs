@@ -168,6 +168,16 @@ impl OnLayer {
         Self(ON_LAYER.take(), ON_FRAME.get())
     }
 
+    pub fn reading(context: ExpressionContext, layer: &crate::model::Layer, t: f64) -> Self {
+        let own = ExpressionContext {
+            layer: Some(layer.id),
+            comp_time: t,
+            ..context
+        };
+        let lt = crate::time::layer_time(t, layer.start_offset.0);
+        Self::at(Arc::new(own), lt)
+    }
+
     pub fn of(layer: &crate::model::Layer, lt: f64) -> Option<Self> {
         let (context, _) = ON_LAYER.with_borrow(Clone::clone)?;
         let own = ExpressionContext {
@@ -186,7 +196,7 @@ impl Drop for OnLayer {
     }
 }
 
-fn on_layer(t: f64) -> Option<Arc<ExpressionContext>> {
+pub(crate) fn on_layer(t: f64) -> Option<Arc<ExpressionContext>> {
     let (context, lt) = ON_LAYER.with_borrow(Clone::clone)?;
     if t == lt {
         return Some(context);
@@ -287,6 +297,12 @@ fn eval_rhai(
     vars: &[(&str, f64)],
     statements: bool,
 ) -> Result<Dynamic, Box<rhai::EvalAltResult>> {
+    let too_deep = || {
+        Box::new(rhai::EvalAltResult::ErrorSystem(
+            "expression".into(),
+            budget::TOO_DEEP.into(),
+        ))
+    };
     let _alone = OnLayer::none();
     let mut scope = Scope::new();
     for (name, value) in vars {
@@ -295,12 +311,7 @@ fn eval_rhai(
 
     if let Some(context) = context.as_ref() {
         if context.current_depth >= MAXIMUM_DEPTH {
-            return Err(Box::new(rhai::EvalAltResult::ErrorSystem(
-                "expression".into(),
-                "expressions nest more than a hundred deep — most likely two \
-                 properties refer to each other"
-                    .into(),
-            )));
+            return Err(too_deep());
         }
 
         apply_context_to_scope(&mut scope, context);
@@ -310,6 +321,15 @@ fn eval_rhai(
     // engine (`to_comp` and the like) is counted as well.
     let _running = budget::Running::begin();
     budget::external();
+    if budget::too_deep() {
+        return Err(too_deep());
+    }
+    if !budget::charge(context.as_ref().map_or(0, |c| c.current_depth)) {
+        return Err(Box::new(rhai::EvalAltResult::ErrorSystem(
+            "expression".into(),
+            "the expression ran for too long".into(),
+        )));
+    }
     with_engine(|engine| {
         if let Some(context) = context {
             engine.set_default_tag(Dynamic::from(context));
@@ -407,7 +427,7 @@ fn carrier<'c>(
     use crate::model::EffectValue;
 
     let carries = |property: &Property| {
-        matches!(&property.animation, Animation::Expression(e) if e == expression)
+        matches!(property.animation.base(), Animation::Expression(e) if e == expression)
             && property.extra.contains_key(SLOT_KEY)
     };
     let layer = context.comp.zip(context.layer).and_then(|(comp, layer)| {
@@ -478,7 +498,7 @@ pub enum Row<'a> {
 /// what it holds at nought.
 #[must_use]
 pub fn underlying_value(property: &crate::anim::Property) -> f64 {
-    match &property.animation {
+    match property.animation.base() {
         crate::anim::Animation::Expression(_) => Slot::read(&property.extra).own().unwrap_or(0.0),
         _ => property.value_at(0.0),
     }
@@ -489,8 +509,10 @@ pub fn underlying_value(property: &crate::anim::Property) -> f64 {
 /// a list the expression answers with gives this row its own number. A row
 /// shown on its own passes only its own number, and `value` is that.
 fn note_point(property: &mut crate::anim::Property, point: &[f64], axis: usize, place: &str) {
-    if !matches!(property.animation, crate::anim::Animation::Expression(_))
-        || axis == 0 && point.len() < 2
+    if !matches!(
+        property.animation.base(),
+        crate::anim::Animation::Expression(_)
+    ) || axis == 0 && point.len() < 2
     {
         return;
     }
@@ -633,6 +655,10 @@ pub const INTERFACE_STEPS: u32 = MAX_EXPRESSION_OPERATIONS as u32;
 /// would otherwise freeze it for as long as a render lets the same loop run.
 pub fn within_steps<T>(steps: u32, work: impl FnOnce() -> T) -> T {
     budget::sparingly(steps, work)
+}
+
+pub fn give_stack_room(bytes: usize) {
+    budget::give_room(bytes);
 }
 
 /// Run a Rhai expression for the one number a property wants. `-1` when it
@@ -1028,7 +1054,7 @@ fn apply_context_to_scope(scope: &mut Scope<'_>, context: &ExpressionContext) {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod tests;
+pub(crate) mod tests;
 
 fn with_javascript<T>(
     expression: &str,
@@ -1046,11 +1072,7 @@ fn with_javascript<T>(
         }
     };
     if context.current_depth >= MAXIMUM_DEPTH {
-        return Err(
-            "expressions nest more than a hundred deep — most likely two properties refer to \
-             each other"
-                .into(),
-        );
+        return Err(budget::TOO_DEEP.into());
     }
     run(&program.code, context)
 }

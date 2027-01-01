@@ -519,17 +519,10 @@ impl ShapeItem {
 
         // Every copy's box, unioned. One copy and the identity, every shape
         // nobody has repeated, hands back exactly the box above.
-        let mut whole: Option<(f64, f64, f64, f64)> = None;
-        for (m, _) in modifier::copies_at(mods, t) {
-            for corner in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)] {
-                let (x, y) = m.apply(corner);
-                whole = Some(match whole {
-                    None => (x, y, x, y),
-                    Some(b) => (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y)),
-                });
-            }
-        }
-        whole
+        let corners = modifier::copies_at(mods, t)
+            .into_iter()
+            .flat_map(|(m, _)| [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|p| m.apply(p)));
+        box_of(corners)
     }
 }
 
@@ -549,17 +542,12 @@ impl ShapeItem {
 /// intersect therefore leaves the layer bigger than its picture, which is the
 /// same generosity bounding a curve by its control points already allows.
 pub fn contents_bounds(contents: &[ShapeEntry], t: f64) -> Option<(f64, f64, f64, f64)> {
-    let mut out: Option<(f64, f64, f64, f64)> = None;
-    for art in modifier::lowered(contents) {
-        let Some(b) = art.item.bounds(&art.mods, t) else {
-            continue;
-        };
-        out = Some(match out {
-            None => b,
-            Some(a) => (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)),
-        });
-    }
-    out
+    let art = modifier::lowered(contents);
+    joined(art.iter().filter_map(|a| a.item.bounds(&a.mods, t)))
+}
+
+fn joined(boxes: impl Iterator<Item = (f64, f64, f64, f64)>) -> Option<(f64, f64, f64, f64)> {
+    boxes.reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
 }
 
 #[must_use]
@@ -583,9 +571,7 @@ pub fn drawn_bounds(contents: &[ShapeEntry], t: f64) -> Option<(f64, f64, f64, f
             [] => {}
         }
     }
-    boxes
-        .into_iter()
-        .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
+    joined(boxes.into_iter())
 }
 
 /// How far an edit from `before` to `after` moves the corner of the art's
@@ -766,10 +752,7 @@ pub fn settle_path_expressions(
         if let (None, Some(e)) = (&item.primitive, item.path_expression.take()) {
             if let Ok(mut path) = crate::expression::path::evaluate(&e, context) {
                 origin = Some(corner);
-                for vertex in &mut path.vertices {
-                    vertex.pos.0 += corner.0;
-                    vertex.pos.1 += corner.1;
-                }
+                path_on_art(&mut path, (-corner.0, -corner.1));
                 item.path = path;
                 item.path_keys.clear();
             }
@@ -803,8 +786,9 @@ pub fn contents_with_origin<'a>(
                 item.path_keys.clear();
             }
             for c in item.colours_mut() {
-                let mut v = c.each_ref().map(|p| p.value_at(t));
-                if crate::oklab::mix_keys(c, &mut v, t, mixing) {
+                let read = |p: &Property| p.value_at(t);
+                let mut v = c.each_ref().map(read);
+                if crate::oklab::mix_keys(c, &mut v, t, mixing, &read) {
                     for (channel, v) in c.iter_mut().zip(v).take(3) {
                         *channel = Property::fixed(v);
                     }
@@ -922,6 +906,7 @@ mod frozen;
 pub mod geometry;
 pub mod gradient;
 pub mod ink;
+pub(crate) mod join;
 pub mod letters;
 pub mod modifier;
 #[cfg(test)]

@@ -29,6 +29,19 @@ void main() {
       expect(parseRate('1000'), (1000, 1));
       expect(parseRate('0.2'), (1, 5));
     });
+
+    test('a unit, a comma, a fraction and two decimals read too', () {
+      expect(parseRate('50 fps'), (50, 1));
+      expect(parseRate('99999999'), isNull);
+      expect(readRate('99999999'), 99999999);
+      expect(parseRate('29,97'), (30000, 1001));
+      expect(parseRate('23.98'), (24000, 1001));
+      expect(parseRate('24000/1001'), (24000, 1001));
+      expect(parseRate('100/3'), (100, 3));
+      expect(parseRate('0'), isNull);
+      expect(parseRate('-24'), isNull);
+      expect(parseRate('film'), isNull);
+    });
   });
 
   group('the duration field is a length of time', () {
@@ -167,7 +180,12 @@ void main() {
       expect(find.text('00:00:11:48'), findsOneWidget,
           reason: 'the duration opens as timecode at the comp rate');
 
-      await tester.enterText(find.byKey(const ValueKey('comp-fps')), '30');
+      final rate = find.byKey(const ValueKey('comp-fps'));
+      await tester.tap(rate);
+      await tester.pump();
+      await tester.enterText(
+          find.descendant(of: rate, matching: find.byType(EditableText)),
+          '30');
       await tester.tap(find.byKey(const ValueKey('comp-apply')));
       await tester.pumpAndSettle();
 
@@ -180,10 +198,82 @@ void main() {
       expect(comp.getLayers().single.getSpan(), spanBefore,
           reason: 'the layer occupies the same time — the rate is not a speed');
     });
+
+    testWidgets('a rate that is not on the list is kept as it was saved',
+        (tester) async {
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'Old');
+      final rate = find.byKey(const ValueKey('comp-fps'));
+      await tester.pumpWidget(hostPanel(
+        child: Builder(
+          builder: (context) => GestureDetector(
+            key: const ValueKey('open'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => showCompSettingsFrb(context: context, comp: comp),
+            child: const SizedBox(width: 200, height: 40),
+          ),
+        ),
+        state: p.state,
+        uiState: p.uiState,
+      ));
+      for (final old in const [(2997, 125), (24000, 1001), (1000000, 33367)]) {
+        final was = comp.getSettings();
+        comp.setSettings(
+            settings: BridgeCompSettings(
+                name: was.name,
+                width: was.width,
+                height: was.height,
+                fpsNum: old.$1,
+                fpsDen: old.$2,
+                duration: was.duration,
+                background: was.background,
+                shutterAngle: was.shutterAngle,
+                motionBlurSamples: was.motionBlurSamples,
+                motionBlurLimit: was.motionBlurLimit));
+        await tester.tap(find.byKey(const ValueKey('open')));
+        await tester.pumpAndSettle();
+        await tester.tap(rate);
+        await tester.pumpAndSettle();
+        await tester.enterText(
+            find.byKey(const ValueKey('comp-name')), 'New ${old.$1}');
+        await tester.tap(find.byKey(const ValueKey('comp-apply')));
+        await tester.pumpAndSettle();
+        final now = comp.getSettings();
+        expect((now.name, now.fpsNum, now.fpsDen),
+            ('New ${old.$1}', old.$1, old.$2));
+      }
+    });
   });
 
   group('Starting a composition on tracks (frb)', () {
     setUpAll(initEngineForTests);
+
+    testWidgets('New composition shuts with the project it was for',
+        (tester) async {
+      final p = freshProject();
+      await tester.pumpWidget(hostPanel(
+        child: Builder(
+          builder: (context) => GestureDetector(
+            key: const ValueKey('open'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => p.state.newComposition(context),
+            child: const SizedBox(width: 200, height: 40),
+          ),
+        ),
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(1000, 800),
+      ));
+      await tester.tap(find.byKey(const ValueKey('open')));
+      await tester.pumpAndSettle();
+      final create = find.byKey(const ValueKey('comp-apply'));
+      expect(create, findsOneWidget);
+
+      await tester.runAsync(() => p.state.newProject(ask: false));
+      await tester.pumpAndSettle();
+      expect(create, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('the tick is remembered, and only it changes the workspace',
         (tester) async {

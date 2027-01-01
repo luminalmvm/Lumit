@@ -203,6 +203,7 @@ BridgeMotionPath motionPathWith(
       : null;
   final ownX = x is! BridgeScalar_Expression && fps > 0;
   final ownY = y is! BridgeScalar_Expression && fps > 0;
+  final ownZ = deep && tf.positionZ is! BridgeScalar_Expression && fps > 0;
   final samples = Float64List.fromList(path.samples);
   final depths = Float64List.fromList(path.depths);
   for (var i = 0; i + 1 < samples.length; i += 2) {
@@ -214,6 +215,7 @@ BridgeMotionPath motionPathWith(
     }
     if (ownX) samples[i] = evaluateScalar(x, t);
     if (ownY) samples[i + 1] = evaluateScalar(y, t);
+    if (ownZ) depths[i ~/ 2] = evaluateScalar(tf.positionZ, t);
   }
   final (kx, ky) = (keysOf(x), keysOf(y));
   BridgeMotionKey moved(BridgeMotionKey key) {
@@ -237,7 +239,7 @@ BridgeMotionPath motionPathWith(
       frame: key.frame,
       x: at.$1,
       y: at.$2,
-      z: key.z,
+      z: ownZ ? evaluateScalar(tf.positionZ, t) : key.z,
       xIndex: key.xIndex,
       yIndex: key.yIndex,
       handleIn: handle(key.handleIn, out: false),

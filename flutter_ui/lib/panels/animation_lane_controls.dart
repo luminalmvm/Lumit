@@ -14,6 +14,7 @@ import '../state/comp_time.dart';
 import '../state/ui_state.dart';
 import 'fx_key_strip.dart';
 import 'fx_section.dart';
+import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
 import 'animation_lanes.dart';
 import 'artwork_edit_target.dart' show artworkClipIdOf;
@@ -41,6 +42,34 @@ bool changeLanes(LumitUiState ui, String path,
   return commitChannelEdits(edits);
 }
 
+double _laneScale(bool colour, BridgeLaneBlend blend) =>
+    colour && blend == BridgeLaneBlend.multiply ? 100 : 1;
+
+bool deletePickedLanes(LumitUiState ui, Iterable<String> paths) {
+  final picked = <String, Set<String>>{};
+  for (final path in paths) {
+    final split = path.lastIndexOf('/lane/');
+    if (split < 0) continue;
+    (picked[path.substring(0, split)] ??= {})
+        .add(path.substring(split + 6).split('/').first);
+  }
+  var deleted = false;
+  for (final MapEntry(key: parent, value: ids) in picked.entries) {
+    bool gone(BridgeAnimationLane lane) => ids.contains(lane.id.toString());
+    if (!currentGraphChannels(ui, [parent], laneAxes: true)
+            .any((c) => c.stored.lanes.any(gone)) ||
+        !changeLanes(ui, parent, (lanes, _) => lanes.removeWhere(gone))) {
+      continue;
+    }
+    deleted = true;
+    ui.model.refresh();
+    if (ids.contains(ui.animationTargets[parent])) {
+      ui.requestSelectProperty(parent);
+    }
+  }
+  return deleted;
+}
+
 class LaneButton extends StatelessWidget {
   final String path;
   final CompositionReference comp;
@@ -61,6 +90,7 @@ class LaneButton extends StatelessWidget {
     final channels = currentGraphChannels(ui, [path]);
     if (channels.isEmpty) return;
     final list = channels.first.stored.lanes;
+    final colour = channels.any((c) => colourPartOf(c) != null);
     final i = list.indexWhere((l) => l.id == existing?.id);
     if (existing != null && i < 0) return;
     void change(void Function(List<BridgeAnimationLane>, GraphChannel) update) {
@@ -102,12 +132,21 @@ class LaneButton extends StatelessWidget {
                         ? blendName(mode)
                         : '${target.value} · ${blendName(mode)}', () {
                   if (existing != null) {
-                    update((l) => l.change(blend: mode));
+                    update((l) {
+                      final was = _laneScale(colour, l.blend);
+                      final now = _laneScale(colour, mode);
+                      return l.change(
+                          blend: mode,
+                          value: was == now
+                              ? null
+                              : scaledScalar(l.value, now / was));
+                    });
                     return;
                   }
                   final id = UuidValue.fromString(const Uuid().v4());
                   if (changeLanes(ui, target.key, (lanes, c) {
-                    final v = switch (mode) {
+                    if (colour && colourPartOf(c) == null) return;
+                    final v = colour ? 0.0 : switch (mode) {
                       BridgeLaneBlend.additive => 0.0,
                       BridgeLaneBlend.multiply => 100.0,
                       BridgeLaneBlend.override => sampleScalarWithContext(
@@ -124,7 +163,10 @@ class LaneButton extends StatelessWidget {
                         linked: channels.any((axis) => axis.linkedPartner != null || axis.linkedParam != null),
                         blend: mode,
                         value: BridgeScalar.static_(v),
-                        weight: const BridgeScalar.static_(100)));
+                        weight: BridgeScalar.static_(
+                            colour && mode != BridgeLaneBlend.additive
+                                ? 50
+                                : 100)));
                   })) {
                     onChanged();
                     ui.requestSelectProperty('${target.key}/lane/$id/value');
@@ -203,6 +245,7 @@ class AnimationLaneControl extends StatelessWidget {
   final VoidCallback? onToggle;
   final bool effectControls;
   final String? component;
+  final bool colour;
 
   const AnimationLaneControl(
       {super.key,
@@ -219,7 +262,35 @@ class AnimationLaneControl extends StatelessWidget {
       this.expanded,
       this.onToggle,
       this.component,
+      this.colour = false,
       this.effectControls = false});
+
+  Widget _swatch(BuildContext context, ValueChanged<List<BridgeScalar>> write) {
+    final scale = _laneScale(true, lane.blend);
+    return ValueListenableBuilder<int>(
+        valueListenable: rowPlayhead(context),
+        builder: (context, frame, _) {
+          final at = timeOfFrame(comp, frame);
+          final [r, g, b] = [
+            for (final s in scalars.take(3)) sampledScalar(s, at) / scale
+          ];
+          final now = PickedColour(r, g, b);
+          return ColourSwatchButton(
+              key: ValueKey(
+                  'animation-${lanePath(parent, lane, false)}-colour'),
+              colour: now.clipped,
+              initial: now,
+              linear: true,
+              scale: ColourScale.unit,
+              max: 64,
+              resetTo: const PickedColour(0, 0, 0),
+              onPicked: (p) => write([
+                    for (final (i, v) in [p.r, p.g, p.b].indexed)
+                      scalarWithValueAt(scalars[i], v * scale, comp, frame),
+                    ...scalars.skip(3)
+                  ]));
+        });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -285,8 +356,10 @@ class AnimationLaneControl extends StatelessWidget {
                               : TextDecoration.lineThrough))))),
       if (!weight) FxQuiet(child: menu)
     ]);
+    final picks = colour && !weight && scalars.length >= 3;
     final fields = <Widget>[
-      for (final (i, s) in scalars.indexed) ...[
+      if (picks) _swatch(context, write)
+      else for (final (i, s) in scalars.indexed) ...[
         if (i == 1 && scalars.length <= 3)
           AxisLinkButton(
               linked: lane.linked,
@@ -343,7 +416,7 @@ class AnimationLaneControl extends StatelessWidget {
       final area = width +
           col.rightInset.clamp(
               0.0, (box.maxWidth - width - 110).clamp(0.0, box.maxWidth));
-      final count = scalars.length;
+      final count = picks ? 1 : scalars.length;
       final linkable = count == 2 || count == 3;
       final boxes = math.min(area,
           count * valueCellWidth + (count - 1) * 4 + (linkable ? 14 : 0));
@@ -450,7 +523,7 @@ Widget effectAnimationRows(
     List<BridgeScalar> axes,
     ValueChanged<int> onSeek,
     VoidCallback onChanged,
-    {Map<String, String> components = const {}}) {
+    {Map<String, String> components = const {}, bool colour = false}) {
   final ui = context.read<LumitUiState>();
   final separate = components.isNotEmpty;
   final groups = separate
@@ -508,6 +581,7 @@ Widget effectAnimationRows(
                                   parent: owner,
                                   lane: l,
                                   component: components[owner],
+                                  colour: colour,
                                   weight: weight,
                                   expanded: weight ? null : open,
                                   onToggle: () =>

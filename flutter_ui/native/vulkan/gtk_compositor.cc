@@ -131,7 +131,7 @@ void GtkCompositor::Position(FlutterViewId id, GtkWidget* area) {
 }
 void GtkCompositor::Detach(FlutterViewId id) {
   std::lock_guard<std::mutex> guard(lock_);
-  views_.erase(id);
+  if (auto gone = views_.extract(id)) gone.mapped()->native->Leave();
 }
 void GtkCompositor::Tell(Notice notice) {
   g_idle_add(

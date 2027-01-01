@@ -46,3 +46,7 @@ pub(crate) fn announce_first(frame: u64, layers: usize, total_ms: f32) {
 pub(crate) fn wanted() -> bool {
     WANTED.load(Ordering::Relaxed)
 }
+
+pub(crate) fn owed() -> bool {
+    wanted() && !ANNOUNCED.load(Ordering::Relaxed)
+}

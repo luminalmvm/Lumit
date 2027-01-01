@@ -16,9 +16,10 @@
 //! than as the ramp running late, which is what makes Smooth safe to drop into
 //! a chain that was already timed.
 
+use super::siceliot::{VALUE_OUT, VALUE_PORT};
 use crate::fx::{
     params::Value, registry::DriverCx, registry::EffectDef, registry::EffectMetadata,
-    registry::Signature, schema::EffectSchema, schema::Port, schema::PortType,
+    registry::Signature, schema::EffectSchema,
 };
 use lumit_fx_macros::Effect;
 
@@ -52,9 +53,7 @@ pub struct Smooth {
     pub time: f32,
 }
 
-pub const VALUE_PORT: &str = "value";
-
-const TAPS: u32 = 9;
+const STEPS_PER_SECOND: f64 = 30.0;
 
 pub struct SmoothDef;
 
@@ -70,12 +69,7 @@ impl EffectDef for SmoothDef {
     fn signature(&self) -> Signature {
         Signature::Data {
             inputs: &[],
-            outputs: &[Port {
-                id: VALUE_PORT,
-                label: "Value",
-                ty: PortType::Number,
-                three_d: false,
-            }],
+            outputs: VALUE_OUT,
         }
     }
 
@@ -88,14 +82,16 @@ impl EffectDef for SmoothDef {
         let half = f64::from(p.time.max(0.0)) / 2.0;
         // Nothing wired, or no window: the value is already the answer. The
         // unwired case matters — the taps would all read the same typed number
-        // and cost eight evaluations to prove it.
+        // and cost that many evaluations to prove it.
         if half <= 0.0 {
             push(VALUE_PORT, Value::Float(p.value));
             return;
         }
+        let most = if cx.from_frame == 0.0 { 36.0 } else { 8.0 };
+        let steps = (half * 2.0 * STEPS_PER_SECOND).ceil().clamp(8.0, most) as u32;
         let mut sum = 0.0f64;
-        for i in 0..TAPS {
-            let f = f64::from(i) / f64::from(TAPS - 1);
+        for i in 0..=steps {
+            let f = f64::from(i) / f64::from(steps);
             let t = cx.lt - half + f * 2.0 * half;
             match (cx.sample_input)(VALUE_PORT, t) {
                 Some(v) => sum += f64::from(v.as_f32()),
@@ -107,6 +103,9 @@ impl EffectDef for SmoothDef {
                 }
             }
         }
-        push(VALUE_PORT, Value::Float((sum / f64::from(TAPS)) as f32));
+        push(
+            VALUE_PORT,
+            Value::Float((sum / f64::from(steps + 1)) as f32),
+        );
     }
 }

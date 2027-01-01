@@ -375,6 +375,59 @@ fn a_retimed_precomp_plans_and_holds_by_its_mapped_time() {
 }
 
 #[test]
+fn a_comp_another_layer_reads_is_planned_past_its_guides() {
+    use lumit_core::model::{MatteChannel, MatteRef, SolidDef};
+
+    let mut doc = Document::new();
+    let item = footage(&mut doc);
+    let def = Uuid::now_v7();
+    doc.items.push(ProjectItem::Solid(SolidDef {
+        id: def,
+        name: "lines".into(),
+        colour: LinearColour([1.0; 4]),
+        width: 64,
+        height: 64,
+        extra: serde_json::Map::new(),
+    }));
+    let mut lines = layer(LayerKind::Solid { def });
+    lines.transform = lumit_core::edits::centred_transform(64.0, 64.0, 64, 64);
+    lines.switches.solo = true;
+    let inner = comp(60, vec![lines, layer(LayerKind::Footage { item })]);
+    let mut placed = layer(LayerKind::Precomp { comp: inner.id });
+    placed.switches.visible = false;
+    let mut reader = layer(LayerKind::Solid { def });
+    reader.matte = Some(MatteRef {
+        layer: placed.id,
+        channel: MatteChannel::Alpha,
+        inverted: false,
+        source: lumit_core::model::LayerInputSource::default(),
+    });
+    let outer = comp(60, vec![placed, reader]);
+    let (inner_id, outer_id) = (inner.id, outer.id);
+    doc.items.push(ProjectItem::Composition(inner.into()));
+    doc.items.push(ProjectItem::Composition(outer.into()));
+    let probes: HashMap<Uuid, crate::source::SourceProbe> = [(item, CLIP)].into_iter().collect();
+    let held = |_: &std::sync::Arc<Document>,
+                _: &Composition,
+                _: f64,
+                _: Option<&lumit_core::model::EffectInstance>,
+                _: &[f32]| true;
+    for guide in [false, true] {
+        doc.comp_mut(inner_id).unwrap().layers[0].switches.guide = guide;
+        let doc = std::sync::Arc::new(doc.clone());
+        let jobs = plan_comp_frame_held(
+            &doc,
+            doc.comp(outer_id).unwrap(),
+            0.0,
+            Quality::default(),
+            &probes,
+            Some(&held),
+        );
+        assert_eq!(jobs.len(), usize::from(guide));
+    }
+}
+
+#[test]
 fn a_clip_under_accumulation_mb_is_planned_at_every_shutter_moment() {
     let mut doc = Document::new();
     let (above_item, below_item) = (footage(&mut doc), footage(&mut doc));
@@ -562,6 +615,48 @@ fn a_clip_under_accumulation_mb_is_planned_at_every_shutter_moment() {
         ),
         "a Time loop on a clip has the frame it shows fetched"
     );
+}
+
+#[test]
+fn each_clip_of_a_dissolve_reads_the_channels_its_own_effects_name() {
+    use lumit_core::fx::effects::extract_channels as ec;
+    use lumit_core::sequence::{Clip, ClipSource};
+    let mut doc = Document::new();
+    let items = [footage(&mut doc), footage(&mut doc)];
+    let named = |name: &str| {
+        let mut e = lumit_core::fx::builtins::instantiate("extract_channels").unwrap();
+        let names = ec::channels_extra(&[name.to_owned()]);
+        e.extra.insert(ec::EXTRA_KEY.to_owned(), names);
+        e.params.push(lumit_core::model::EffectParam::new(
+            ec::SLOT_IDS[0],
+            lumit_core::model::EffectValue::Choice(1),
+        ));
+        e
+    };
+    let at = |n: i64| Rational::new(n, 1).unwrap();
+    let mut clips: Vec<Clip> = (0..2)
+        .map(|i| {
+            let source = ClipSource::Footage(items[i as usize]);
+            Clip::new(source, at(0), at(2), at(i), at(2))
+        })
+        .collect();
+    clips[0].effects = vec![named("Z")];
+    clips[1].effects = vec![named("N.X")];
+    let row = layer(LayerKind::Sequence {
+        clips: clips.into(),
+    });
+    let comp = self::comp(30, vec![row]);
+    let probes: HashMap<Uuid, crate::source::SourceProbe> =
+        items.into_iter().map(|id| (id, CLIP)).collect();
+    let red = |job: &CompJob| job.channels.as_ref()?[0].clone();
+    let jobs = plan_comp_frame(&doc, &comp, 1.5, Quality::default(), &probes);
+    let under = jobs[0].cuts.iter().find_map(|cut| match cut {
+        crate::decode::Cut::Under(_, under) => under.as_ref(),
+        crate::decode::Cut::Moment(at, under) if at.is_infinite() => under.as_ref(),
+        _ => None,
+    });
+    assert_eq!(red(&jobs[0]).as_deref(), Some("N.X"));
+    assert_eq!(red(under.unwrap()).as_deref(), Some("Z"));
 }
 
 mod graph;

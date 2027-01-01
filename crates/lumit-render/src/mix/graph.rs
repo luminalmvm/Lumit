@@ -24,7 +24,7 @@ use lumit_audio::plan::{
 };
 use lumit_audio::rack::{RackOpener, RackRing};
 use lumit_audio::stream::Source;
-use lumit_core::anim::{Animation, Property};
+use lumit_core::anim::Property;
 use lumit_core::model::{Composition, Document, Layer};
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
@@ -634,7 +634,7 @@ fn fader_of(
     if !(moves(volume) || moves(pan) || driven.is_some()) {
         return Fader::constant(gains(levels(0.0)));
     }
-    let worked = |p: &Property| matches!(p.animation, Animation::Expression(_));
+    let worked = |p: &Property| p.animation.has_expression();
     let key = (driven.is_none() && !worked(volume) && !worked(pan)).then(|| FaderKey {
         volume: volume.clone(),
         pan: pan.clone(),

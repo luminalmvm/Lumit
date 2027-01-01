@@ -317,22 +317,14 @@ pub(super) fn buses(
         .take_while(|_| !cancel.load(std::sync::atomic::Ordering::Relaxed))
         .filter_map(|(index, (source, job))| {
             let (start_frame, dry) = dry_run(source, job, rate, offline, cancel)?;
-            Some(
-                match job_bake(job, &dry, start_frame, rate, offline, cancel) {
-                    Some((wet, latency)) => Member {
-                        index,
-                        job,
-                        start_frame: start_frame - i64::from(latency),
-                        samples: wet,
-                    },
-                    None => Member {
-                        index,
-                        job,
-                        start_frame,
-                        samples: dry,
-                    },
-                },
-            )
+            let baked = job_bake(job, &dry, start_frame, rate, offline, cancel);
+            let (samples, latency) = baked.unwrap_or((dry, 0));
+            Some(Member {
+                index,
+                job,
+                start_frame: start_frame - i64::from(latency),
+                samples,
+            })
         })
         .collect();
     if members.is_empty() {

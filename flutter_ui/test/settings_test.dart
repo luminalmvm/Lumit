@@ -307,6 +307,26 @@ void main() {
         ['First', 'Second', 'Third']);
   });
 
+  test('a caption style moved to Presets stays moved with two windows open',
+      () {
+    Workspace.storeOverride = _scratchStore('two-windows-captions');
+    addTearDown(() => Workspace.storeOverride = null);
+    File(Workspace.storeOverride!)
+      ..createSync(recursive: true)
+      ..writeAsStringSync(jsonEncode({
+        'caption_styles': [
+          {'name': 'Mine', 'look': <String, dynamic>{}}
+        ]
+      }));
+    final one = Workspace()..load();
+    final other = Workspace()..load();
+    one
+      ..pendingCaptionStyles.clear()
+      ..save();
+    other.save();
+    expect((Workspace()..load()).pendingCaptionStyles, isEmpty);
+  });
+
   test('an answered first run survives a restart', () {
     final path = _scratchStore('restart');
     File(path).parent.createSync(recursive: true);

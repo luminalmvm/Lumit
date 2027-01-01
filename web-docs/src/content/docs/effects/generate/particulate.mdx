@@ -4,6 +4,7 @@ description: "A particle system: many small things born, carried about, and fadi
 ---
 
 import Compare from "../../../../components/Compare.astro";
+import Shot from "../../../../components/Shot.astro";
 
 Particulate is a **Generate** effect.
 
@@ -55,9 +56,16 @@ its **Air** is Simulated, each at its size and place on that frame. A system pic
 Effect controls draws its emitter, forces and air in the Viewer with handles to drag. See
 [Particle wires](/panels/viewer/#particle-wires).
 
-The 89 Particulate presets are under **Particles** in
-[Effects & presets](/panels/effects-presets/), in nine groups: **Arcs**, **Glow**,
-**Hearth**, **Impacts**, **Outdoors**, **Party**, **Titles**, **Winter** and **Workshop**. A
+<Shot file="particulate-systems.webp" caption="A Particulate of two systems in Effect controls, with the second picked and its wires in the Viewer." />
+
+On a clip in a [Sequence layer](/use/sequence-layers/) the effect has the same **Systems**,
+**Design**, **Bake** and handles in the Viewer. The particles carry on where the clip is cut.
+
+The 89 Particulate presets are under **Effects** in the
+[Presets](/panels/effects-presets/#in-presets) panel. The **Library** in the
+[particle designer](/use/particle-designer/) lists them in nine groups: **Arcs**, **Glow**,
+**Hearth**, **Impacts**, **Outdoors**, **Party**, **Titles**, **Winter** and **Workshop**, and
+a search for a group's name in Presets finds its presets. A
 preset of several systems adds one Particulate that holds them all. Its sizes and places
 scale to the composition's height, about its middle. Applying one turns on the layer's and
 the composition's motion blur in the same undo step. See also [Presets](#presets).
@@ -1778,7 +1786,7 @@ shutter is open blurs the particles too.
 
 A Particulate saved on Classic is converted to Physical when its project opens, and when a
 preset or a template that holds one is applied. Its keyframes are carried across, each key
-worked out again. The status line tells you how many effects were converted and how many
+worked out again. A notice says how many effects were converted and how many
 need a check. The effect card lists the affected settings.
 
 | Classic | Physical |

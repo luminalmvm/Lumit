@@ -148,6 +148,19 @@ impl<'a> Clock<'a> {
             .collect()
     }
 
+    pub fn any_time(&self, f: impl Fn(f64) -> bool) -> bool {
+        self.times()
+            .into_iter()
+            .take_while(|_| !self.host.cancelled())
+            .any(f)
+    }
+
+    pub fn note_baked(&self, p: &Property) {
+        if matches!(p.animation, Animation::Expression(_)) {
+            self.baked.set(true);
+        }
+    }
+
     #[must_use]
     pub fn context(&self, lt: f64) -> Arc<ExpressionContext> {
         Arc::new(ExpressionContext {
@@ -308,8 +321,9 @@ impl<'a> Clock<'a> {
         }
         let track = self.sampled(
             |lt| {
-                let mut v = rgb.map(|p| self.value(p, lt));
-                lumit_core::oklab::mix_keys(ch, &mut v, lt, self.doc.colour_mixing);
+                let read = |p: &Property| self.value(p, lt);
+                let mut v = rgb.map(read);
+                lumit_core::oklab::mix_keys(ch, &mut v, lt, self.doc.colour_mixing, &read);
                 self.host.display(v).to_vec()
             },
             &[fit::tolerance::CHANNEL; 3],
@@ -570,7 +584,7 @@ fn round_easing(fmt: Fmt, m: &mut Map<String, Value>) {
 
 /// `path` with its last vertex repeated until it has `n`: the same curve,
 /// with as many vertices as a fuller key.
-pub(super) fn padded(mut path: BezierPath, n: usize) -> BezierPath {
+pub(crate) fn padded(mut path: BezierPath, n: usize) -> BezierPath {
     let Some(last) = path.vertices.last().cloned() else {
         return path;
     };

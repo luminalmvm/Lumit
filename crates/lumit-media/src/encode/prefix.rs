@@ -2,9 +2,9 @@ use super::*;
 use rsmpeg::avcodec::AVPacket;
 use rsmpeg::avformat::AVFormatContextInput;
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Settings {
-    encoder: &'static str,
+    encoder: String,
     width: i32,
     height: i32,
     rate: (i32, i32),
@@ -30,7 +30,7 @@ impl Encoder {
             }
         };
         Some(Settings {
-            encoder: v.encoder,
+            encoder: v.encoder.to_owned(),
             width: v.width,
             height: v.height,
             rate: (ctx.time_base.num, ctx.time_base.den),
@@ -38,12 +38,29 @@ impl Encoder {
             header,
         })
     }
+
+    pub fn leave(&mut self) {
+        if self.closed {
+            return;
+        }
+        if let Some(v) = self.video.as_mut() {
+            let _ = v.ctx.send_frame(None);
+            let _ = drain_packets(&mut v.ctx, &mut self.output, 0, true);
+        }
+        #[allow(unsafe_code)]
+        unsafe {
+            ffi::av_interleaved_write_frame(self.output.as_mut_ptr(), std::ptr::null_mut());
+            ffi::av_write_frame(self.output.as_mut_ptr(), std::ptr::null_mut());
+        }
+        self.finished = true;
+    }
 }
 
 pub struct Prefix {
     input: AVFormatContextInput,
     base: AVRational,
     origin: Option<i64>,
+    decoded: i64,
     annex_b: bool,
 }
 
@@ -72,6 +89,7 @@ impl Prefix {
             input,
             base,
             origin: None,
+            decoded: -i64::from(settings.delay),
             annex_b,
         })
     }
@@ -82,7 +100,6 @@ impl Prefix {
                 continue;
             }
             if packet.pts == ffi::AV_NOPTS_VALUE
-                || packet.dts == ffi::AV_NOPTS_VALUE
                 || packet.flags & ffi::AV_PKT_FLAG_CORRUPT as i32 != 0
             {
                 return Err(MediaError::Ffmpeg("invalid video checkpoint".into()));
@@ -90,9 +107,15 @@ impl Prefix {
             let start = *self.origin.get_or_insert(packet.pts);
             let pts = packet.pts.saturating_sub(start);
             packet.set_pts(pts);
-            let dts = packet.dts.saturating_sub(start);
-            packet.set_dts(dts);
+            if packet.dts != ffi::AV_NOPTS_VALUE {
+                let dts = packet.dts.saturating_sub(start);
+                packet.set_dts(dts);
+            }
             packet.rescale_ts(self.base, clock);
+            if packet.dts == ffi::AV_NOPTS_VALUE {
+                packet.set_dts(self.decoded);
+            }
+            self.decoded += 1;
             return Ok(Some(packet));
         }
         Ok(None)
@@ -103,7 +126,7 @@ impl Prefix {
         settings: &Settings,
         limit: usize,
         stop: &dyn Fn() -> bool,
-    ) -> Result<Vec<usize>, MediaError> {
+    ) -> Vec<usize> {
         let mut points = Vec::new();
         let clock = AVRational {
             num: settings.rate.0,
@@ -115,7 +138,7 @@ impl Prefix {
             if stop() {
                 break;
             }
-            let Some(p) = self.next(clock)? else {
+            let Ok(Some(p)) = self.next(clock) else {
                 break;
             };
             let Ok(n) = usize::try_from(p.pts) else {
@@ -138,7 +161,7 @@ impl Prefix {
                 break;
             }
         }
-        Ok(points)
+        points
     }
 
     pub fn copy_one(&mut self, encoder: &mut Encoder) -> Result<(), MediaError> {

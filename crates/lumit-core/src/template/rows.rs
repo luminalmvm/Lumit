@@ -15,14 +15,14 @@ use uuid::Uuid;
 use super::{MaskRow, ShapeRow, Target, TextRow, Value};
 use crate::anim::Property;
 use crate::model::{
-    Composition, Document, EffectInstance, EffectParam, EffectValue, Layer, LayerKind,
+    own_colour, Composition, Document, EffectInstance, EffectParam, EffectValue, Layer, LayerKind,
     LinearColour, TransformProp,
 };
 use crate::shape::modifier::ShapeEntry;
 use crate::shape::ShapeItem;
 
 /// Whether `props` are the three rows of a colour kept as transform rows: a
-/// light's, or the haze's.
+/// light's, the haze's or a material's grazing colour.
 fn is_colour(props: &[TransformProp]) -> bool {
     matches!(
         props,
@@ -34,6 +34,10 @@ fn is_colour(props: &[TransformProp]) -> bool {
             TransformProp::HazeColourR,
             TransformProp::HazeColourG,
             TransformProp::HazeColourB
+        ] | [
+            TransformProp::GrazingColourR,
+            TransformProp::GrazingColourG,
+            TransformProp::GrazingColourB
         ]
     )
 }
@@ -109,6 +113,10 @@ fn keyed_colour(c: &[Property; 4]) -> Value {
 /// moment. `None` when the row has gone, or holds something no control sets.
 #[must_use]
 pub fn read(doc: &Document, comp: &Composition, target: &Target) -> Option<Value> {
+    read_within(doc, comp, target, 1)
+}
+
+fn read_within(doc: &Document, comp: &Composition, target: &Target, depth: usize) -> Option<Value> {
     let layer = comp.layers.iter().find(|l| l.id == target.layer())?;
     Some(match target {
         Target::Transform { props, .. } => {
@@ -160,7 +168,7 @@ pub fn read(doc: &Document, comp: &Composition, target: &Target) -> Option<Value
             };
             match value {
                 TextRow::Size => Value::Number(document.size),
-                TextRow::Fill => colour_of(document.fill),
+                TextRow::Fill => colour_of(layer.shaded(document.fill, &|p| p.value_at(0.0))),
                 TextRow::Stroke => colour_of(document.style.stroke),
                 TextRow::StrokeWidth => Value::Number(document.style.stroke_width),
                 TextRow::Tracking => Value::Number(document.style.tracking),
@@ -217,7 +225,10 @@ pub fn read(doc: &Document, comp: &Composition, target: &Target) -> Option<Value
             {
                 return Some(own);
             }
-            return read(doc, nested, &inner.target);
+            if depth >= crate::nesting::MOST_NESTED {
+                return None;
+            }
+            return read_within(doc, nested, &inner.target, depth + 1);
         }
     })
 }
@@ -338,7 +349,10 @@ fn write_layer(layer: &mut Layer, target: &Target, value: &Value) -> Option<()> 
             };
             match (row, value) {
                 (TextRow::Size, Value::Number(v)) => document.size = *v,
-                (TextRow::Fill, Value::Colour(c)) => document.fill = linear(*c),
+                (TextRow::Fill, Value::Colour(c)) => {
+                    document.fill = linear(*c);
+                    layer.transform.own_colour = own_colour::unset();
+                }
                 (TextRow::Stroke, Value::Colour(c)) => document.style.stroke = linear(*c),
                 (TextRow::StrokeWidth, Value::Number(v)) => document.style.stroke_width = *v,
                 (TextRow::Tracking, Value::Number(v)) => document.style.tracking = *v,

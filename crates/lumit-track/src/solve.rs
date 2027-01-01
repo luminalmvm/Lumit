@@ -638,7 +638,7 @@ fn one_pass(
     }
     let obs_before = obs.len();
 
-    let mut report = bundle::bundle_adjust(
+    let mut mean_px = bundle::bundle_adjust(
         &mut cams,
         &mut focals,
         &mut points,
@@ -666,7 +666,7 @@ fn one_pass(
         return Err(SolveError::NoPoints);
     }
     if obs.len() < obs_before {
-        report = bundle::bundle_adjust(
+        mean_px = bundle::bundle_adjust(
             &mut cams,
             &mut focals,
             &mut points,
@@ -690,7 +690,7 @@ fn one_pass(
         focals,
         points,
         tracks,
-        mean_px: report.mean_px,
+        mean_px,
         notes,
     })
 }

@@ -379,6 +379,7 @@ class LayerArea extends StatelessWidget {
   final ({int start, int end, bool whole}) work;
 
   final ValueChanged<({int start, int end, bool whole})?> onWorkPreview;
+  final VoidCallback onFitWork;
 
   /// And the same span coming back down, as something to listen to: the
   /// grounds follow an edge being dragged without the panel rebuilding
@@ -475,6 +476,7 @@ class LayerArea extends StatelessWidget {
     required this.onDeselectAll,
     required this.work,
     required this.onWorkPreview,
+    required this.onFitWork,
     required this.workPreview,
     required this.markerPreview,
     required this.layerDrag,
@@ -748,6 +750,7 @@ class LayerArea extends StatelessWidget {
                     comp.setWorkArea(span: span);
                     onChanged();
                   },
+                  onFitWork: onFitWork,
                   onWorkPreview: onWorkPreview,
                   onMarkersChanged: onChanged,
                   onMarkerPreview: (staged) => markerPreview.value = staged,
@@ -985,6 +988,7 @@ class LayerArea extends StatelessWidget {
                                                 'tl-bar-${rows[i].id}'),
                                             comp: comp,
                                             entry: rows[i].entry,
+                                            hScroll: hScroll,
                                             axis: axis,
                                             razor: razor,
                                             selected: mine.selected,

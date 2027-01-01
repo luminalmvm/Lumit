@@ -143,6 +143,7 @@ impl Compositor {
                 // the 1/N weight is applied later, in f32, by the add pass.
                 params: [1.0, 0.0, 0.0, 0.0],
                 target: [tw as f32, th as f32, -1.0, f32::from(premultiplied)],
+                cut: [0.0, 0.0, 0.0, crate::same_read::kind(texture.format())],
                 origin: [x0 as f32, y0 as f32, 0.0, 0.0],
                 ..Default::default()
             };

@@ -107,27 +107,8 @@ pub(crate) fn neighbours(
         return Vec::new();
     };
     let lt = |o: i32| clocks.local_step(layer, t, o, dt);
-    let ids = |lt: f64| match lumit_core::sequence::shown_at(clips, lt) {
-        Shown::Nothing => [None, None],
-        Shown::One { clip, .. } => [Some(clip.id), None],
-        Shown::Two {
-            outgoing, incoming, ..
-        } => [Some(outgoing.id), Some(incoming.id)],
-    };
-    let crosses = |o| {
-        let (now, then) = (lt(0), lt(o));
-        ids(now) != ids(then)
-            || lumit_core::sequence::active_clip(clips, now)
-                .is_some_and(|clip| cut_inside(doc, clip, now, then))
-    };
+    let crosses = |o| lumit_core::multicam::shot_changes(doc, clips, lt(0), lt(o));
     crate::plan::moments::rebuild_offsets(layer, lt(0), dt, crosses)
-}
-
-fn cut_inside(doc: &Document, clip: &Clip, a: f64, b: f64) -> bool {
-    lumit_core::multicam::nested_for(doc, clip).is_some_and(|nested| {
-        let at = |lt| clip.nested_time(&nested, lt);
-        lumit_core::fx::temporal::cut_between(&nested.layers, at(a), at(b))
-    })
 }
 
 pub(crate) fn own_neighbours(
@@ -143,7 +124,8 @@ pub(crate) fn own_neighbours(
         return Vec::new();
     }
     let lt = |o: i32| clocks.local_step(layer, t, o, dt);
-    let crosses = |o| !clip.contains(lt(o)) || cut_inside(doc, clip, lt(0), lt(o));
+    let crosses =
+        |o| !clip.contains(lt(o)) || lumit_core::multicam::cut_inside(doc, clip, lt(0), lt(o));
     let mut offsets = crate::plan::moments::stack_offsets(&effects, true, lt(0), dt, crosses);
     offsets.retain(|(o, _)| clip.contains(lt(*o)));
     offsets
@@ -165,6 +147,29 @@ pub(crate) fn separate_picture(job: &CompJob) -> Option<(f64, &CompJob)> {
     }
 }
 
+pub(crate) fn resized(
+    rgba: &[u8],
+    format: PixelFormat,
+    (from, to): ((u32, u32), (u32, u32)),
+    at: (u32, u32, u32, u32),
+) -> Vec<u8> {
+    use lumit_core::pixels::{f32_px, resize_into, Channel, Resample};
+    match format {
+        PixelFormat::Srgb8 => resize_into(rgba, from, to, at, Resample::Fast),
+        PixelFormat::Srgb16 => {
+            let codes: Vec<u16> = rgba
+                .chunks_exact(2)
+                .map(|b| u16::from_le_bytes([b[0], b[1]]))
+                .collect();
+            u16::into_le_bytes(resize_into(&codes, from, to, at, Resample::Fast))
+        }
+        PixelFormat::LinearF32 => {
+            let floats: Vec<f32> = (0..rgba.len() / 16).flat_map(|n| f32_px(rgba, n)).collect();
+            f32::into_le_bytes(resize_into(&floats, from, to, at, Resample::Fast))
+        }
+    }
+}
+
 pub(crate) fn dissolve(
     rgba: &mut Arc<Vec<u8>>,
     (width, height, format): (u32, u32, PixelFormat),
@@ -177,25 +182,12 @@ pub(crate) fn dissolve(
     let below = below
         .and_then(|p| Some((p, p.source.host()?)))
         .map(|(p, rgba)| {
-            let (w, h, fast) = (p.width, p.height, pixels::Resample::Fast);
-            if (w, h) == (width, height) {
-                Arc::clone(rgba)
-            } else if p.format == PixelFormat::Srgb8 {
-                Arc::new(pixels::letterbox_resize(rgba, w, h, width, height, fast))
-            } else if p.format == PixelFormat::Srgb16 {
-                let codes: Vec<_> = rgba
-                    .chunks_exact(2)
-                    .map(|b| u16::from_le_bytes([b[0], b[1]]))
-                    .collect();
-                let fitted = pixels::letterbox_resize(&codes, w, h, width, height, fast);
-                Arc::new(fitted.iter().flat_map(|v| v.to_le_bytes()).collect())
-            } else {
-                let floats: Vec<f32> = (0..rgba.len() / 16)
-                    .flat_map(|n| pixels::f32_px(rgba, n))
-                    .collect();
-                let fitted = pixels::letterbox_resize(&floats, w, h, width, height, fast);
-                Arc::new(fitted.iter().flat_map(|v| v.to_le_bytes()).collect())
+            let (from, to) = ((p.width, p.height), (width, height));
+            if from == to {
+                return Arc::clone(rgba);
             }
+            let at = pixels::fit_contain(from.0, from.1, to.0, to.1);
+            Arc::new(resized(rgba, p.format, (from, to), at))
         });
     let below = below.as_ref().map(|p| p.as_slice());
     let rgba = Arc::make_mut(rgba);

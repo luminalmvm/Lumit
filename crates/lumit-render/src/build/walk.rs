@@ -3,6 +3,8 @@
 
 use lumit_core::group::retime::On;
 
+pub(super) type Copied = ((u32, u32), Option<On>, f32, u8);
+
 /// What a walk carries beyond the frame, handed on to every comp it walks
 /// into.
 #[derive(Clone, Copy)]
@@ -37,6 +39,13 @@ pub(super) struct Walk<'a> {
     pub(super) on: Option<On>,
     pub(super) shadow_sides: Option<[u32; 2]>,
     pub(super) host: Option<super::room::Host>,
+    pub(super) strips: u8,
+}
+
+impl Walk<'_> {
+    pub(super) fn copied(&self) -> Copied {
+        (self.clone, self.on, self.magnified, self.strips)
+    }
 }
 
 impl Walk<'static> {
@@ -57,6 +66,7 @@ impl Walk<'static> {
         on: None,
         shadow_sides: None,
         host: None,
+        strips: 0,
     };
 }
 
@@ -109,6 +119,9 @@ impl super::motion_blur::Through<'_> {
                 d.rotation_y_deg = 0.0;
             }
             crate::realise::scene::collapsed(d, doc, comp, layer, parent, t_comp);
+            if let crate::draw::DrawSource::Model(m) = &mut d.source {
+                super::film_path::carried(m, parent);
+            }
             d.pre = Some(match d.pre {
                 Some(p) => lumit_gpu::composite::concat_place(parent, p),
                 None => parent,

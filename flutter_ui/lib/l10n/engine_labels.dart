@@ -616,6 +616,7 @@ Map<String, String> get _built => {
       "Jitter z": l10n.fxJitterZ,
       "Kill": l10n.fxKill,
       "Knee": l10n.fxKnee,
+      "Clip in to out": l10n.fxClipInToOut,
       "Layer in to out": l10n.fxLayerInToOut,
       "Layer knocks out shadow": l10n.fxLayerKnocksOutShadow,
       "Left trim": l10n.fxLeftTrim,
@@ -1872,6 +1873,7 @@ Map<String, String> get _built => {
       "Drop shadow": l10n.fxDropShadow,
       "Duration": l10n.fxDuration,
       "Echo": l10n.fxEcho,
+      "Film strip": l10n.fxFilmStrip,
       "Echo operator": l10n.fxEchoOperator,
       "Echo time (seconds)": l10n.fxEchoTimeSeconds,
       "Echoes": l10n.fxEchoes,
@@ -2463,6 +2465,26 @@ Map<String, String> get _built => {
       "Angular wobble": l10n.fxAngularWobble,
       "Trunk centre": l10n.fxTrunkCentre,
       "Layers": l10n.fxLayers,
+      "Frames in view": l10n.fxFramesInView,
+      "New path": l10n.fxNewPath,
+      "Turn over": l10n.fxTurnOver,
+      "Whole path": l10n.fxWholePath,
+      "Flies along": l10n.fxFliesAlong,
+      "Run": l10n.fxRun,
+      "Frame by frame": l10n.fxFrameByFrame,
+      "Each frame": l10n.fxEachFrame,
+      "Its own moment": l10n.fxItsOwnMoment,
+      "Plays the clip": l10n.fxPlaysTheClip,
+      "Whole picture": l10n.fxWholePicture,
+      "Edge printing": l10n.fxEdgePrinting,
+      "Soundtrack": l10n.fxSoundtrack,
+      "Curl": l10n.fxCurl,
+      "Backlight": l10n.fxBacklight,
+      "70 mm": l10n.fx70Mm,
+      "Light table": l10n.fxLightTable,
+      "Projector": l10n.fxProjector,
+      "Home movie": l10n.fxHomeMovie,
+      "Step": l10n.fxStep,
       "Steps": l10n.fxSteps,
       "Scratch colour": l10n.fxScratchColour,
       "Flakes": l10n.fxFlakes,
@@ -3496,7 +3518,7 @@ Map<String, String> get _built => {
       "Insert at the playhead": l10n.keyInsertAtThePlayhead,
       "Overwrite at the playhead": l10n.keyOverwriteAtThePlayhead,
       "Replace the picked clip": l10n.keyReplaceThePickedClip,
-      "Fit to fill the work area": l10n.keyFitToFillTheWorkArea,
+      "Fit to fill the time selection": l10n.sourceFitToFillSelectionTip,
       "Ripple delete": l10n.keyRippleDelete,
       "Ripple participation": l10n.cutIncludeInRipple,
       "Select clips": l10n.keySelectClips,
@@ -3576,6 +3598,7 @@ Map<String, String> get _built => {
       "Save a version with a name": l10n.backupKeySaveVersion,
       "Import footage": l10n.keyImportFootage,
       "Export the composition": l10n.keyExportTheComposition,
+      "Export again": l10n.remoteExportAgain,
       "Export as Lottie or SVG": l10n.keyExportAsLottieOrSvg,
       "Export on another computer": l10n.keyExportOnAnotherComputer,
       "New composition": l10n.keyNewComposition,
@@ -3646,6 +3669,7 @@ Map<String, String> get _built => {
       "Give the layer a Retime": l10n.keyGiveTheLayerARetime,
       "Hold the frame at the playhead": l10n.keyHoldTheFrameAtThePlayhead,
       "Ramp the speed from the playhead": l10n.keyRampTheSpeedFromThePlayhead,
+      "Show the speed graph": l10n.keyShowTheSpeedGraph,
       "Apply the last effect again": l10n.keyApplyTheLastEffectAgain,
       "Remove every effect from the selected layers":
           l10n.keyRemoveEveryEffectFromTheSelectedLayers,
@@ -4015,6 +4039,7 @@ Map<String, String> get _built => {
       "Set colour mixing": l10n.histSetColourMixing,
       "Set node graph overscan": l10n.histSetGraphRoom,
       "Edit swatches": l10n.histEditSwatches,
+      "Edit palettes": l10n.histEditPalettes,
       "Edit notes": l10n.histEditNotes,
       "Set colour management": l10n.histSetColourManagement,
       "Set footage colour space": l10n.histSetFootageColourSpace,
@@ -4490,30 +4515,20 @@ String? effectBadge(String key, [String? detail]) {
 
 bool hasEffectBadge(String key) => effectBadge(key) != null;
 
-/// What a model pack does, for the line under its name on the Addons page.
+/// What an addon is for, as the heading it is listed under on the Addons page.
 ///
-/// The word arrives as one of the six tasks a pack may declare in its manifest
-/// (docs/impl/addons.md §4). A task this build has no word for comes back as it
+/// The word arrives as the task a pack declares in its manifest, or `files` for
+/// a program that opens them. A task this build has no word for comes back as it
 /// arrived, which is what a catalogue written for a newer Lumit would send.
-String addonTask(String task) {
-  switch (task) {
-    case 'synthesis':
-      return l10n.addonTaskSynthesis;
-    case 'depth':
-      return l10n.addonTaskDepth;
-    case 'matte':
-      return l10n.addonTaskMatte;
-    case 'segmentation':
-      return l10n.addonTaskSegmentation;
-    case 'speech':
-      return l10n.addonTaskSpeech;
-    case 'alignment':
-      return l10n.speechWordTiming;
-    case 'diarization':
-      return l10n.transcriptStageSpeakers;
-    case 'voice':
-      return l10n.addonTaskVoice;
-    default:
-      return task;
-  }
-}
+String addonTask(String task) => switch (task) {
+      'matte' => l10n.fxRemoveBackground,
+      'depth' => l10n.addonGroupDepth,
+      'segmentation' => l10n.fxRotoBrush,
+      'synthesis' => l10n.addonGroupInterpolation,
+      'speech' => l10n.speechPreferences,
+      'alignment' => l10n.speechWordTiming,
+      'diarization' => l10n.addonGroupSpeakers,
+      'voice' => l10n.fxVoiceIsolation,
+      'files' => l10n.addonGroupImport,
+      _ => task,
+    };

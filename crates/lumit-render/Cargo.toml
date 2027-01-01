@@ -91,6 +91,7 @@ ash = { version = "0.38", default-features = false, optional = true }
 
 [dev-dependencies]
 lumit-render = { path = ".", features = ["test-fixtures"] }
+lumit-extensions = { path = "../lumit-extensions" }
 lumit-media = { path = "../lumit-media", features = ["test-fixtures"] }
 lumit-scene = { path = "../lumit-scene", features = ["test-fixtures"] }
 

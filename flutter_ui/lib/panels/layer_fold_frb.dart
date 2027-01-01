@@ -88,11 +88,22 @@ List<BridgeScalar> animationAxes(LayerFoldRow row) => switch(row) {
   ],
   FoldEffectParamRow(value:BridgeEffectValue_Colour(:final field0))=>[field0.r,field0.g,field0.b,field0.a],
   FoldEffectParamRow(value:BridgeEffectValue_Point(:final field0))=>[field0.x,field0.y],
+  FoldShapeValueRow(:final item?,:final value,:final stop) when isColourValue(value)=>[
+    for(final channel in const [0,1,2])
+      shapeScalarOf(item,value,stop:shapeSlot(value,stop,channel))
+  ],
   FoldEffectParamRow(value:BridgeEffectValue_Seed(:final field0))=>[field0],
   FoldAnimationRow() => const [],
   FoldRetimeRow(:final scalar) when scalar.baseCurve is BridgeScalar_Expression => const [],
   FoldTextRow(:final source) when !source.counts => const [],
   _=>[if(foldRowScalar(row) case final s?)s],
+};
+
+bool foldRowIsColour(LayerFoldRow row) => switch (row) {
+  FoldTransformRow(:final group) => group.colour,
+  FoldEffectParamRow(value: BridgeEffectValue_Colour()) => true,
+  FoldShapeValueRow(:final value) => isColourValue(value),
+  _ => false,
 };
 
 Iterable<FoldAnimationRow> animationChildren(
@@ -1328,6 +1339,7 @@ List<LayerFoldRow> revealFoldRows(
   double compHeight = 0,
   String layerId = '',
   Set<String> picked = const {},
+  Set<String> linked = const {},
 }) {
   final keep = List<bool>.filled(rows.length, false);
   // The depth of the shallowest row kept since here, or null while nothing has
@@ -1343,6 +1355,7 @@ List<LayerFoldRow> revealFoldRows(
     final container = need != null && row.depth < need;
     final path = filter == RevealFilter.picked ? foldRowPath(layerId, row) : null;
     if (!container &&
+        !linked.contains(colourSpotOf(row, layerId)) &&
         !(filter == RevealFilter.picked
             ? picked.any((root) => root == path || isUnderPath(root, path!))
             : foldRowRevealed(row, filter,
@@ -1367,6 +1380,23 @@ List<LayerFoldRow> revealFoldRows(
   }
   return visible;
 }
+
+String? colourSpotOf(LayerFoldRow row, String layerId) => switch (row) {
+      FoldEffectParamRow(:final info, :final param) => '${info.id}/${param.id}',
+      FoldShapeValueRow(:final item?, :final value) => switch (value) {
+          ShapeValue.fillColour => '${item.id}/fill',
+          ShapeValue.strokeColour => '${item.id}/stroke',
+          ShapeValue.gradientColour => '${item.id}/gradient',
+          _ => null,
+        },
+      FoldTransformRow(:final group) => switch (group.axes.first.prop) {
+          BridgeTransformProp.lightColourR => '$layerId/light',
+          BridgeTransformProp.hazeColourR => '$layerId/haze',
+          BridgeTransformProp.ownColourR => '$layerId/fill',
+          _ => null,
+        },
+      _ => null,
+    };
 
 List<LayerFoldRow> withRevealFolds(
     List<LayerFoldRow> rows, Map<String, bool> folds, String layerId) {
@@ -1644,6 +1674,10 @@ double? shapeValueDefault(ShapeValue value) => switch (fillTwin(value) ?? value)
 double? transformDefault(BridgeTransformProp prop, double w, double h) =>
     switch (prop) {
       BridgeTransformProp.anchorX || BridgeTransformProp.anchorY => null,
+      BridgeTransformProp.ownColourR ||
+      BridgeTransformProp.ownColourG ||
+      BridgeTransformProp.ownColourB =>
+        null,
       BridgeTransformProp.positionX => w > 0 ? w / 2 : null,
       BridgeTransformProp.positionY => h > 0 ? h / 2 : null,
       BridgeTransformProp.positionZ ||
@@ -3378,6 +3412,7 @@ List<LayerFoldRow> clipFoldRows({
   required BridgeClip clip,
   required Set<String> open,
   BridgeLayerEntry? programmeLayer,
+  Map<String, DrivenParam> driven = const {},
 }) {
   final cid = clipFoldPrefix(clip.id);
   final nativeArtwork = clipHasAuthoredLayer(clip);
@@ -3432,7 +3467,8 @@ List<LayerFoldRow> clipFoldRows({
           open: open,
           row: (param, depth) => FoldEffectParamRow(
               fx, param, values[param.id],
-              depth: depth, clip: clip.id, onCompClock: placement != null)));
+              depth: depth, clip: clip.id, onCompClock: placement != null,
+              driven: driven['${fx.id}/${param.id}'])));
     }
   }
 
@@ -3486,9 +3522,10 @@ List<LayerFoldRow> revealedClipRows(
     BridgeLayerEntry entry, BridgeClip clip, RevealFilter filter,
     {required Map<String, bool> folds, required double width, required double height,
     Set<String> picked = const {},
+    Map<String, DrivenParam> driven = const {},
     bool keepHeader = false}) {
   final rows = clipFoldRows(
-      clip: clip, open: everyFoldPath, programmeLayer: entry);
+      clip: clip, open: everyFoldPath, programmeLayer: entry, driven: driven);
   final revealed = revealFoldRows(
       rows,
       filter,
@@ -3626,6 +3663,7 @@ List<LayerFoldRow> layerFoldRows({
     twoNode: info.camera?.twoNode ?? false,
     light: info.light,
     material: info.material,
+    ownColour: info.transform.ownColour != null,
   );
   // A pair split after it was revealed keeps the reveal: its other axis has no
   // path of its own in [open], but its sibling's is.

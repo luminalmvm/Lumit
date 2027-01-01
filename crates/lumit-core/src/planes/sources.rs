@@ -4,8 +4,9 @@ use std::collections::HashSet;
 use uuid::Uuid;
 
 use crate::anim::{Animation, Keyframe, Property, SideInterp};
-use crate::model::{Document, EffectInstance, Layer, LayerKind};
+use crate::model::{Document, EffectInstance, Layer, LayerKind, TransformProp};
 use crate::ops::Op;
+use crate::preset::{shift_keys, shift_property};
 use crate::sequence::geometry::shift_mask;
 use crate::sequence::placement::layer_map;
 use crate::sequence::{Clip, ClipSource};
@@ -13,12 +14,12 @@ use crate::time::{CompTime, Rational};
 
 #[must_use]
 pub fn instance(layer: &Layer, effect: Uuid) -> Option<&EffectInstance> {
+    worn(layer).find(|e| e.id == effect)
+}
+
+pub fn worn(layer: &Layer) -> impl Iterator<Item = &EffectInstance> {
     let on_clips = clips(layer).iter().flat_map(|c| &c.effects);
-    layer
-        .effects
-        .iter()
-        .chain(on_clips)
-        .find(|e| e.id == effect)
+    layer.effects.iter().chain(on_clips)
 }
 
 #[must_use]
@@ -156,6 +157,54 @@ pub(crate) fn drawn(layer: &Layer, effect: Uuid) -> Option<Layer> {
     })
 }
 
+const PLACED: [TransformProp; 16] = [
+    TransformProp::AnchorX,
+    TransformProp::AnchorY,
+    TransformProp::AnchorZ,
+    TransformProp::PositionX,
+    TransformProp::PositionY,
+    TransformProp::PositionZ,
+    TransformProp::ScaleX,
+    TransformProp::ScaleY,
+    TransformProp::ScaleZ,
+    TransformProp::Rotation,
+    TransformProp::RotationX,
+    TransformProp::RotationY,
+    TransformProp::OrientationX,
+    TransformProp::OrientationY,
+    TransformProp::OrientationZ,
+    TransformProp::Opacity,
+];
+
+#[must_use]
+pub fn on_own_clock(layer: &Layer, clip: &Clip) -> Option<Layer> {
+    if !clip.fx || !layer.switches.fx {
+        return None;
+    }
+    let by = clip.source_in.checked_sub(clip.place_start).ok()?;
+    let mut out = Layer {
+        kind: match clip.source {
+            ClipSource::Footage(item) => LayerKind::Footage { item },
+            ClipSource::Comp(comp) => LayerKind::Precomp { comp },
+            ClipSource::Solid(def) => LayerKind::Solid { def },
+            ClipSource::Adjustment => LayerKind::Adjustment,
+        },
+        retime: None,
+        graph: clip.graph.as_deref().cloned().unwrap_or_default(),
+        ..standing_for(layer, &[clip], true)?
+    };
+    out.start_offset = CompTime(out.start_offset.0.checked_sub(by).ok()?);
+    shift_keys(&mut out.effects, by);
+    shift_keys(&mut out.graph.nodes, clip.source_in);
+    let mut own = layer.effects.clone();
+    shift_keys(&mut own, by);
+    out.effects.append(&mut own);
+    for prop in PLACED {
+        shift_property(out.transform.get_mut(prop)?, by)?;
+    }
+    Some(out)
+}
+
 fn standing_for(layer: &Layer, run: &[&Clip], worn: bool) -> Option<Layer> {
     let (clip, last) = (*run.first()?, *run.last()?);
     let mut out = Layer {
@@ -169,7 +218,7 @@ fn standing_for(layer: &Layer, run: &[&Clip], worn: bool) -> Option<Layer> {
     out.out_point = CompTime(to.min(layer.out_point.0));
     if worn {
         out.effects = clip.sized_stack();
-        crate::preset::shift_keys(&mut out.effects, clip.place_start);
+        shift_keys(&mut out.effects, clip.place_start);
     }
     if let [clip] = run {
         if let Some(p) = &clip.placement {
@@ -242,6 +291,14 @@ pub fn stack_mut(layer: &mut Layer, effect: Uuid) -> &mut Vec<EffectInstance> {
     &mut layer.effects
 }
 
+pub fn each_stack_mut(layer: &mut Layer, f: &mut dyn FnMut(&mut Vec<EffectInstance>)) {
+    f(&mut layer.effects);
+    if let LayerKind::Sequence { clips } = &mut layer.kind {
+        let worn = clips.iter_mut().filter(|c| !c.effects.is_empty());
+        worn.for_each(|c| f(&mut c.effects));
+    }
+}
+
 pub fn rewrite(
     comp: Uuid,
     layer: &Layer,
@@ -275,9 +332,10 @@ fn wears(clip: &Clip, effect: Uuid) -> bool {
 
 pub(super) fn shown_between(
     layer: &Layer,
-    effect: Uuid,
+    fx: &EffectInstance,
     (from, to): (f64, f64),
 ) -> Option<(f64, f64)> {
+    let effect = fx.id;
     if !matches!(layer.kind, LayerKind::Sequence { .. }) {
         return Some((layer.source_time_at(from), layer.source_time_at(to)));
     }
@@ -290,9 +348,17 @@ pub(super) fn shown_between(
         if a >= end || b < a {
             continue;
         }
-        let (a, b) = (clip.held_source_time(a), clip.held_source_time(b));
-        let (low, high) = out.unwrap_or((f64::MAX, f64::MIN));
-        out = Some((low.min(a).min(b), high.max(a).max(b)));
+        let turns = super::has_clip_frames(fx)
+            .then(|| clip.source_turns())
+            .into_iter()
+            .flatten()
+            .map(|time| start + time.to_f64())
+            .filter(|&time| a < time && time < b);
+        for time in [a, b].into_iter().chain(turns) {
+            let source = clip.held_source_time(time);
+            let (low, high) = out.unwrap_or((f64::MAX, f64::MIN));
+            out = Some((low.min(source), high.max(source)));
+        }
     }
     out
 }

@@ -25,6 +25,7 @@ import '../state/timeline_columns.dart';
 import '../theme/theme.dart';
 import '../widgets/share_marks.dart';
 import '../widgets/controls.dart';
+import '../widgets/outlived.dart';
 import '../widgets/twirl_sweep.dart';
 import 'audio_routes_frb.dart' show muteSendRow, writeSend;
 import 'placeholder.dart';
@@ -156,7 +157,7 @@ void _effectsMenu(BuildContext context, Offset at, LayerReference layer) {
 
 Widget timelineAddEffect(LumitTheme t, LayerReference layer, {UuidValue? clip}) {
   final path = clip == null ? effectsPath('${layer.internallayerId}') : clipFoldPrefix(clip);
-  return _addEffectGlyph(t.textMuted, (button) {
+  return _rowGlyph(t.textMuted, (button) {
     final ui = button.read<LumitUiState>();
     final app = button.read<LumitState>();
     showAddEffectMenu(button, (name) {
@@ -178,9 +179,19 @@ Widget timelineAddEffect(LumitTheme t, LayerReference layer, {UuidValue? clip}) 
       : null);
 }
 
-Widget _addEffectGlyph(Color ink, void Function(BuildContext) add, String key,
-    {void Function(BuildContext, Offset)? onMenu}) => LumitTooltip(
-      message: l10n.addEffect,
+Widget timelineSpeedMark(LumitTheme t, String id, VoidCallback show) =>
+    _rowGlyph(t.textMuted, (_) => show(), 'tl-speed-$id',
+        icon: LumitIcons.speed,
+        tip: l10n.tipSpeedGraph,
+        action: 'layer.retime.speed');
+
+Widget _rowGlyph(Color ink, void Function(BuildContext) add, String key,
+    {void Function(BuildContext, Offset)? onMenu,
+    String icon = LumitIcons.addEffect,
+    String? tip,
+    String? action}) => LumitTooltip(
+      message: tip ?? l10n.addEffect,
+      action: action,
       child: HoverMark(
         snaps: true,
         builder: (buttonContext, lit) => GestureDetector(
@@ -191,7 +202,7 @@ Widget _addEffectGlyph(Color ink, void Function(BuildContext) add, String key,
               (tap) => onMenu(buttonContext, tap.globalPosition),
           child: SizedBox(
             width: iconSize + 6,
-            child: glyph.LumitIcon(LumitIcons.addEffect,
+            child: glyph.LumitIcon(icon,
                 size: iconSize,
                 colour: Color.lerp(ink,
                     ThemeScope.of(buttonContext).theme.textPrimary, lit)),
@@ -357,9 +368,7 @@ class FoldRow extends StatelessWidget {
     // and a locked layer that could not be looked inside would be worse than
     // one that can.
     final body_ = locked && row is! FoldGroupRow && row is! FoldWaveformRow
-        ? AbsorbPointer(
-            child: Opacity(opacity: 0.5, child: _control(context)),
-          )
+        ? readOnlyRow(_control(context))
         : picks
             ? HeldFor(
                 names: [path],
@@ -954,8 +963,9 @@ class FoldRow extends StatelessWidget {
   Widget _control(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     return switch (row) {
-      FoldAnimationRow(:final lane, :final weight, :final scalars, :final expanded) =>
+      FoldAnimationRow(:final parent, :final lane, :final weight, :final scalars, :final expanded) =>
         AnimationLaneControl(
+          colour: foldRowIsColour(parent),
           parent: (artwork?.placement.propertyPath(path) ?? path).split('/lane/').first,
           lane: lane,
           weight: weight,
@@ -1308,7 +1318,7 @@ class FoldRow extends StatelessWidget {
                 // panel offers one. It sits after the word, so the heading reads
                 // as what it is and the button as what it does.
                 if (onAddEffect case final add? when !locked)
-                  _addEffectGlyph(t.textMuted, add, 'atl-track-add-effect-${layer.internallayerId}')
+                  _rowGlyph(t.textMuted, add, 'atl-track-add-effect-${layer.internallayerId}')
                 else if (row case FoldGroupRow(effectTarget: final target?) when !locked)
                   timelineAddEffect(t, target.layer, clip: target.clip),
               ],
@@ -1741,7 +1751,7 @@ class _TimelineParamRow extends StatefulWidget {
   State<_TimelineParamRow> createState() => _TimelineParamRowState();
 }
 
-class _TimelineParamRowState extends State<_TimelineParamRow> {
+class _TimelineParamRowState extends State<_TimelineParamRow> with Outlived {
   final EffectStackEditor _editor = EffectStackEditor();
 
   @override
@@ -2079,7 +2089,6 @@ class _FlowRow extends StatelessWidget {
     };
     return FlowRateControl(
       shown: shown,
-      gap: 4,
       onRate: (fps) {
         layer.setFlowInputRate(
           value: scalarWithValueAt(rate, fps, comp, playheadFrame),

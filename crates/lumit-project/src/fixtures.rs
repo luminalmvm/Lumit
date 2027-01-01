@@ -231,6 +231,7 @@ pub fn stress_document(p: &StressParams) -> Document {
         // And it keeps no colours: an empty shelf writes no line, so
         // the fixture's bytes are the same as they were before swatches.
         swatches: Vec::new(),
+        palettes: Vec::new(),
         notes: String::new(),
         grade_groups: Vec::new(),
         grade_memories: Vec::new(),

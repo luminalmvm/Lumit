@@ -20,6 +20,11 @@ use crate::model::{
 use crate::time::{layer_time, Rational};
 
 const DEEPEST: u8 = 32;
+
+thread_local! {
+    static SETTLING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 const SOURCE_ROW: &str = "source";
 
 #[derive(Debug, Clone, Copy)]
@@ -29,6 +34,7 @@ pub struct At {
     pub sample: bool,
     pub forced: Option<MotionBlur>,
     pub bounded: bool,
+    pub measured: bool,
     depth: u8,
 }
 
@@ -51,6 +57,7 @@ impl At {
             sample: false,
             forced: None,
             bounded: false,
+            measured: false,
             depth: 0,
         }
     }
@@ -58,6 +65,11 @@ impl At {
     #[must_use]
     pub const fn sampled(self, sample: bool) -> Self {
         Self { sample, ..self }
+    }
+
+    #[must_use]
+    pub const fn measured(self, measured: bool) -> Self {
+        Self { measured, ..self }
     }
 
     #[must_use]
@@ -257,9 +269,10 @@ pub fn box_times(
             .map(|(o, t, measure)| {
                 let at = At {
                     bounded,
+                    measured: measure.iter().any(|(_, want)| *want == FlowWant::Full),
                     ..at.to(t)
                 };
-                (o, at, measure)
+                (o, at, measure.first().copied())
             })
             .collect();
     }
@@ -290,6 +303,26 @@ pub fn with_source<'a>(graph: &CompGraph, inst: &'a EffectInstance) -> Cow<'a, E
 }
 
 #[must_use]
+pub fn settled_on_layer(inst: &EffectInstance, lt: f64) -> Cow<'_, EffectInstance> {
+    let found = || {
+        let context = crate::expression::on_layer(lt)?;
+        let comp = context.document.comp(context.comp?)?;
+        let layer = comp.layers.iter().find(|l| Some(l.id) == context.layer)?;
+        let wired = |e: &crate::graph::Edge| matches!(&e.to, InputRef::Param { node: NodeRef::Effect(id), .. } if *id == inst.id);
+        layer.graph.edges.iter().any(wired).then(|| {
+            let context = || Arc::clone(&context);
+            settled(inst, &layer.graph, &layer.effects, &context, lt)
+        })
+    };
+    if SETTLING.replace(true) {
+        return Cow::Borrowed(inst);
+    }
+    let found = found();
+    SETTLING.set(false);
+    found.unwrap_or(Cow::Borrowed(inst))
+}
+
+#[must_use]
 pub fn settled<'a>(
     inst: &'a EffectInstance,
     drivers: &LayerGraph,
@@ -308,18 +341,20 @@ pub fn settled<'a>(
             _ => None,
         })
         .collect();
-    let written = inst.params.iter().any(|p| {
-        matches!(&p.value, EffectValue::Float(v)
-            if matches!(v.animation, crate::anim::Animation::Expression(_)))
-    });
+    let written = inst
+        .params
+        .iter()
+        .any(|p| matches!(&p.value, EffectValue::Float(v) if v.animation.has_expression()));
     if wired.is_empty() && !written {
         return Cow::Borrowed(inst);
     }
     let context = context();
-    let resolved =
-        crate::fx::drivers::resolve_drivers_in(drivers, t, context.clone(), None, Some(effects));
+    let resolved = crate::fx::drivers::sound::heard(&context, |audio| {
+        crate::fx::drivers::resolve_drivers_in(drivers, t, context.clone(), audio, Some(effects))
+    });
     let mut inst = inst.clone();
     let id = inst.id;
+    let schema = crate::fx::builtins::schema(&inst.effect.match_name);
     for p in &mut inst.params {
         let driven = wired
             .contains(&p.id.as_str())
@@ -327,13 +362,15 @@ pub fn settled<'a>(
             .flatten();
         match (&mut p.value, driven) {
             (EffectValue::Float(v), Some(to)) => {
-                *v = crate::anim::Property::fixed(f64::from(to.as_f32()));
+                let to = f64::from(to.as_f32());
+                let to = schema
+                    .and_then(|s| s.params.iter().find(|row| row.id == p.id))
+                    .map_or(to, |row| crate::fx::resolved::within_hard_range(row, to));
+                *v = crate::anim::Property::fixed(to);
             }
             (EffectValue::Choice(v), Some(Value::Choice(to))) => *v = to,
             (EffectValue::Bool(v), Some(Value::Bool(to))) => *v = to,
-            (EffectValue::Float(v), None)
-                if matches!(v.animation, crate::anim::Animation::Expression(_)) =>
-            {
+            (EffectValue::Float(v), None) if v.animation.has_expression() => {
                 *v = crate::anim::Property::fixed(v.value_in(t, &context));
             }
             _ => {}
@@ -355,7 +392,13 @@ pub fn quiet_values(
         .edges
         .iter()
         .any(|e| matches!(&e.to, InputRef::Param { node: NodeRef::Effect(id), .. } if *id == inst.id))
-        .then(|| crate::fx::drivers::resolve_drivers_in(drivers, t, context(), None, effects));
+        .then(|| {
+            let context = context();
+            crate::fx::drivers::sound::heard(&context, |audio| {
+                let context = Arc::clone(&context);
+                crate::fx::drivers::resolve_drivers_in(drivers, t, context, audio, effects)
+            })
+        });
     node_graph::overrides_of(inst, graph, resolved.as_ref())
 }
 
@@ -373,7 +416,7 @@ fn boxes_within<'a>(
             return of(graph, inst);
         }
         let Some(inner) = node_graph::comp_of(inst)
-            .filter(|id| inst.enabled && !seen.contains(id))
+            .filter(|id| inst.enabled && !crate::nesting::stops(seen, id))
             .and_then(|id| doc.comp(id))
         else {
             return false;

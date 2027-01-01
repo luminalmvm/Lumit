@@ -480,6 +480,11 @@ fn a_cancel_keeps_the_prefix_it_finished() {
     assert!(run.matte(2).is_some(), "the finished frame was kept");
     assert!(run.matte(3).is_none(), "nothing was invented past it");
     assert!(run.is_partial());
+    let instance = Uuid::now_v7();
+    finish(instance, Some(Progress::Done), true);
+    cancel(instance);
+    assert_eq!(progress(instance), Some(Progress::Done));
+    clear();
 }
 
 #[test]
@@ -736,6 +741,36 @@ fn a_copied_layer_and_an_imported_comp_bring_their_mattes() {
         assert_eq!((run.first_frame, run.last_frame), (0, 0));
     }
     assert!(crate::sent::introduced(&op).is_empty(), "read once");
+    set_test_cache_dir(None);
+}
+
+#[test]
+fn a_copied_precomp_layer_keeps_its_matte() {
+    use lumit_core::model::{Composition, LayerKind, ProjectItem};
+    let _guard = serially();
+    let dir = tempfile::tempdir().expect("a temp dir");
+    set_test_cache_dir(Some(dir.path().to_path_buf()));
+    let (doc, mut comp, _) = a_document(block_at(0), 0);
+    let mut doc = (*doc).clone();
+    comp.layers[0].kind = LayerKind::Precomp {
+        comp: uuid::Uuid::now_v7(),
+    };
+    comp.layers[0].effects[0].id = uuid::Uuid::now_v7();
+    let of = |doc: &mut Document, comp: &Composition| {
+        doc.items = vec![ProjectItem::Composition(comp.clone().into())];
+        warm_jobs(doc).remove(0)
+    };
+    let mut made = job(block_at(0), 1);
+    let first = of(&mut doc, &comp);
+    (made.instance, made.key) = (first.instance, first.key);
+    run(made, &never());
+
+    comp.layers[0].effects[0].id = uuid::Uuid::now_v7();
+    let copy = of(&mut doc, &comp);
+    let (id, key) = (copy.instance, copy.key.expect("a name"));
+    run(copy, &never());
+    assert!(propagated(id).is_some(), "its matte came with it");
+    assert!(read_sidecar(dir.path(), key).is_some(), "and is its own");
     set_test_cache_dir(None);
 }
 

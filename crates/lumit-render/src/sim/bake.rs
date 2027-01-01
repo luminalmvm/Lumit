@@ -11,6 +11,7 @@ use lumit_core::fx::phys::emit_plan::{Births, Walk};
 use lumit_core::fx::phys::timeline::Clock;
 use lumit_core::fx::points::stepped::sim::{physics, Ledger};
 use lumit_core::model::Document;
+use lumit_core::planes::dressed;
 use uuid::Uuid;
 
 use super::{colliders, frame_on, hand_over, start_from, walk_name, Live, Source, KEEP_EVERY};
@@ -217,6 +218,7 @@ pub(super) fn frames_shown(src: &Source<'_>) -> (i64, i64) {
 
 #[must_use]
 pub fn status(doc: &Arc<Document>, comp: Uuid, layer: Uuid, effect: Uuid) -> Option<(u32, u32)> {
+    let doc = &dressed::around(doc, comp, effect);
     let c = doc.comp(comp)?;
     let l = c.layers.iter().find(|l| l.id == layer)?;
     let e = l.effects.iter().find(|e| e.id == effect)?;
@@ -246,6 +248,7 @@ pub fn status(doc: &Arc<Document>, comp: Uuid, layer: Uuid, effect: Uuid) -> Opt
 }
 
 pub fn press(doc: Arc<Document>, comp: Uuid, layer: Uuid, effect: Uuid) -> Requested {
+    let doc = dressed::around(&doc, comp, effect);
     let named = |doc: &Document, wants: &dyn Fn(&lumit_core::model::EffectInstance) -> bool| {
         doc.comp(comp).is_some_and(|c| {
             c.layers
@@ -386,6 +389,7 @@ fn walk(
     }
     let total = (end - first) as usize;
     report(Progress::Tracking { done: 0, total });
+    let _kept = super::DropAfterCard;
     let ctx = lumit_gpu::GpuContext::headless().map_err(|_| AnalysisError::Unreadable)?;
     let fx = lumit_gpu::fx::FxEngine::new(&ctx);
     let carriage = crate::trails::carriage(

@@ -1,3 +1,4 @@
+use crate::api::composition::BridgeCompClock;
 use crate::api::state::BridgeRenderedFrame;
 use crate::export::driving::finished;
 use flutter_rust_bridge::frb;
@@ -12,6 +13,9 @@ pub struct BridgeExportFacts {
     pub missing: bool,
     pub earlier: bool,
     pub kept: bool,
+    #[frb(default = false)]
+    pub elsewhere: bool,
+    pub clock: Option<BridgeCompClock>,
 }
 
 pub(crate) fn facts(row: &crate::export::QueueRow) -> BridgeExportFacts {
@@ -23,6 +27,8 @@ pub(crate) fn facts(row: &crate::export::QueueRow) -> BridgeExportFacts {
         missing: row.facts.missing,
         earlier: row.facts.earlier,
         kept: row.kept,
+        clock: row.clock,
+        elsewhere: !row.facts.project.is_nil() && !crate::closing::is_open(row.facts.project),
     }
 }
 

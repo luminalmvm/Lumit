@@ -22,6 +22,7 @@ impl Realiser<'_> {
         environment: Option<&lumit_gpu::fx::environment::EnvironmentLight>,
     ) -> wgpu::Texture {
         let (haze, layers) = crate::haze::peel(layers);
+        let _same = lumit_gpu::same_read::ask(layers.iter().any(|l| l.reads.placed));
         let in_space =
             camera.is_some_and(|c| c.dof.is_some()) || capture.is_some() || environment.is_some();
         let whole = capture.is_some() || haze.is_some() || below.is_some();
@@ -335,18 +336,11 @@ impl Realiser<'_> {
                 }
             })
             .collect();
-        let eye = camera.map(|pose| {
-            [
-                pose.position.0 as f32,
-                pose.position.1 as f32,
-                pose.position.2 as f32,
-            ]
-        });
         let mut drawn = draw_order(
             layers,
             &linear_textures,
             &grown,
-            cam_mat.zip(eye),
+            cam_mat.map(|m| (m, eye)),
             &emitters,
         );
         if let Some(scene) = &mut below {
@@ -446,21 +440,7 @@ impl Realiser<'_> {
             // its plane in the camera's frame, and the 2D layers drawn flat
             // behind everything.
             if let (Some(out), Some(pose)) = (capture, camera) {
-                let frame = lumit_gpu::composite::camera_frame(
-                    width as f32,
-                    height as f32,
-                    pose.zoom as f32,
-                    (
-                        pose.position.0 as f32,
-                        pose.position.1 as f32,
-                        pose.position.2 as f32,
-                    ),
-                    (
-                        pose.rotation_deg.0 as f32,
-                        pose.rotation_deg.1 as f32,
-                        pose.rotation_deg.2 as f32,
-                    ),
-                );
+                let frame = dof::frame_of(pose, (width, height), pose.zoom as f32);
                 let mut planes = Vec::new();
                 let mut textures = Vec::new();
                 for ((texture, l), g) in linear_textures.iter().zip(layers).zip(&grown) {

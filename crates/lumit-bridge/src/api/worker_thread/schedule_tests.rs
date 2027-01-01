@@ -234,6 +234,7 @@ fn a_scrub_supersedes_whatever_the_transport_mode() {
             frame,
             mode,
             scale: 1.0,
+            play_scale: 1.0,
             prefix: None,
             view: 0,
             active: true,

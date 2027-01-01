@@ -293,7 +293,9 @@ class AccountSettings extends StatelessWidget {
             _button(t, 'manage', l10n.proManage,
                 () => unawaited(openSubscriptionPage(
                     context.read<LumitState>(), ui.account)))
-          else if (!(account.onIphone && account.pro))
+          else if (!account.pro)
+            const ProSee(key: ValueKey('settings-pro'))
+          else if (!account.onIphone)
             _button(t, 'pro', l10n.shareCloudSee,
                 () => unawaited(showProWindow(context))),
         ],
@@ -593,12 +595,9 @@ class _KeptOnlineState extends State<_KeptOnline> {
             '',
             const SizedBox.shrink(),
             actions: [
-              HouseButton(
-                key: const ValueKey('settings-online-pro'),
-                small: true,
-                onPressed: () => unawaited(
-                    showProWindow(context, focus: ProFeature.online)),
-                child: Text(l10n.shareCloudSee, style: t.small),
+              const ProSee(
+                key: ValueKey('settings-online-pro'),
+                focus: ProFeature.online,
               ),
             ],
           ),

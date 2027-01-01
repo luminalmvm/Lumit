@@ -263,9 +263,11 @@ impl LayerReference {
                 && l.parent.is_none()
                 && l.effects.is_empty()
         });
-        let removed = spent.map(|l| lumit_core::ops::Op::RemoveLayer {
+        let spent: std::collections::BTreeSet<_> = spent.map(|l| l.id).collect();
+        let links = lumit_core::edits::layers::let_go(comp, &spent);
+        let removed = spent.iter().map(|id| lumit_core::ops::Op::RemoveLayer {
             comp: self.comp_id,
-            layer: l.id,
+            layer: *id,
         });
         let added = made
             .into_iter()
@@ -275,7 +277,7 @@ impl LayerReference {
                 index: 0,
                 layer: Box::new(layer),
             });
-        let ops = removed.chain(added).collect();
+        let ops = links.into_iter().chain(removed).chain(added).collect();
         self.commit(lumit_core::ops::Op::Batch { ops })?;
         Ok(count)
     }

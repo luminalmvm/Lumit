@@ -7,6 +7,7 @@
 //! arrives through [`PlaneModel`], which is why every claim below is an
 //! assertion on a CI runner that has never seen an addon.
 
+use super::worker::report;
 use super::*;
 use lumit_core::model::{EffectParam, EffectValue, FileParam};
 
@@ -189,7 +190,7 @@ fn an_analysis_reads_the_clip_and_files_a_plane_a_frame() {
     let steps = seen.lock().expect("the log").clone();
     assert_eq!(
         steps,
-        (1..=5)
+        (0..=5)
             .map(|done| Progress::Solving { done, total: 5 })
             .collect::<Vec<_>>(),
         "the reading the card polls walks the clip"
@@ -453,6 +454,25 @@ fn a_model_that_gives_up_part_way_keeps_what_it_read() {
         analyse(matte_job(9, 0), None, &mut model, &never(), &|_| {}).expect("the frames it read");
     assert_eq!(ended, Some(PlaneFailure::ModelFailed));
     assert_eq!((run.first_frame, run.last_frame), (0, 3));
+
+    struct Interrupted(Clip);
+    impl RotoFrames for Interrupted {
+        fn info(&self) -> (usize, u32, u32, f64) {
+            self.0.info()
+        }
+
+        fn rgba(&mut self, n: usize) -> Option<Vec<u8>> {
+            (n < 4).then(|| self.0.rgba(n)).flatten()
+        }
+    }
+    let interrupted = PlaneJob {
+        open: Box::new(|| Some(Box::new(Interrupted(Clip { frames: 9 })))),
+        ..matte_job(9, 0)
+    };
+    let (run, ended) = analyse(interrupted, None, &mut Cut { reads: 0 }, &never(), &|_| {})
+        .expect("the frames it read");
+    assert_eq!(ended, Some(PlaneFailure::Unreadable));
+    assert_eq!((run.first_frame, run.last_frame), (0, 3));
 }
 
 #[test]
@@ -516,6 +536,72 @@ fn the_sidecar_round_trips_and_refuses_what_it_cannot_vouch_for() {
     assert!(decode(b"nothing of the sort", key).is_none());
     assert!(decode(&[], key).is_none());
     set_test_cache_dir(None);
+}
+
+#[test]
+fn a_file_whose_sizes_do_not_hold_together_is_refused() {
+    let _guard = serially();
+    let key = PlaneKey::new(&fingerprint(), settings());
+    let (run, _) =
+        analyse(job(2), None, &mut Written { reads: 0 }, &never(), &|_| {}).expect("a run");
+    let whole = encode(key, &run).expect("bytes");
+    assert!(decode_any(&whole).is_some());
+    let breaks: [fn(&mut Record); 8] = [
+        |r| r.frames[0].width = u32::MAX,
+        |r| r.frames[0].bbox = [1, 0, PW, PH],
+        |r| {
+            let side = 4096;
+            r.frames[0].width = side;
+            r.frames[0].height = side;
+            r.frames[0].bbox = [0, 0, side, side];
+            r.frames[0].lz4[..4].copy_from_slice(&(side * side * 2).to_le_bytes());
+        },
+        |r| {
+            let side = 32_768;
+            r.frames[0] = FrameRecord {
+                kind: PlaneKind::Matte,
+                width: side,
+                height: side,
+                bbox: [0; 4],
+                lz4: Vec::new(),
+                ..r.frames[0].clone()
+            };
+        },
+        |r| r.frames[0].lz4[..4].copy_from_slice(&u32::MAX.to_le_bytes()),
+        |r| r.frames[0].lz4.clear(),
+        |r| r.frames.swap(0, 1),
+        |r| r.fps = f64::NAN,
+    ];
+    for (at, spoil) in breaks.iter().enumerate() {
+        let mut record = decode_any(&whole).expect("a record");
+        spoil(&mut record);
+        let body = bincode::serialize(&record).expect("bytes");
+        let bytes = sidecar::frame(MAGIC, FORMAT_VERSION, &body);
+        assert!(decode_any(&bytes).is_none(), "change {at}");
+    }
+
+    let mut data = vec![0; (PW * PH) as usize];
+    let empty = PlaneOut {
+        kind: PlaneKind::Matte,
+        width: PW,
+        height: PH,
+        data: data.clone(),
+    };
+    data[PW as usize + 1] = 200;
+    let boxed = PlaneOut {
+        data,
+        ..empty.clone()
+    };
+    let mattes = run_from_planes(0.0, 2, "test", &[(0, empty), (1, boxed)]).expect("a run");
+    let bytes = encode(key, &mattes).expect("bytes");
+    assert_eq!(decode_any(&bytes).map(|r| r.frames.len()), Some(2));
+    for bbox in [[PW, 1, 1, 1], [1, PH, 1, 1], [u32::MAX, 1, 1, 1], [0; 4]] {
+        let mut record = decode_any(&bytes).expect("a record");
+        record.frames[1].bbox = bbox;
+        let body = bincode::serialize(&record).expect("bytes");
+        let spoiled = sidecar::frame(MAGIC, FORMAT_VERSION, &body);
+        assert!(decode_any(&spoiled).is_none(), "{bbox:?}");
+    }
 }
 
 #[test]
@@ -598,6 +684,26 @@ fn closing_stops_an_unfinished_depth_analysis() {
     finish(instance, Some(Progress::Done), true);
     assert!(analysed(instance).is_none());
     assert!(progress(instance).is_none());
+}
+
+#[test]
+fn a_retry_cannot_end_the_reading_it_is_waiting_for() {
+    let _guard = serially();
+    let job = job(4);
+    let instance = job.instance;
+    let flag = Arc::new(AtomicBool::new(false));
+    jobs().lock().unwrap().running = Some((instance, flag.clone()));
+    let step = Progress::Solving { done: 1, total: 4 };
+    report(instance, step.clone());
+    cancel(instance);
+    assert!(flag.load(Ordering::Relaxed));
+    assert_eq!(request(job), Requested::Refused(PlaneFailure::Busy));
+    note_refusal(instance, PlaneFailure::Busy);
+    assert_eq!(progress(instance), Some(step));
+    finish(instance, Some(Progress::Done), true);
+    cancel(instance);
+    assert_eq!(progress(instance), Some(Progress::Done));
+    clear();
 }
 
 #[test]

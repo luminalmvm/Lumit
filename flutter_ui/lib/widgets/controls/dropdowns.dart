@@ -1,5 +1,6 @@
 
 import 'dart:async' show FutureOr;
+import 'dart:math' show max;
 
 import 'package:flutter/material.dart';
 
@@ -179,6 +180,18 @@ class BareDropdown<T> extends StatelessWidget {
 
   final Widget? Function(T)? mark;
 
+  final String Function(T)? words;
+
+  final (List<T>, (T,)?) Function(List<String> terms)? find;
+
+  final String? Function(T)? figure;
+
+  final Object? Function(T)? section;
+
+  final bool Function(T)? takes;
+
+  final String Function(T)? spoken;
+
   /// Called with the option under the pointer while the list is open, so it
   /// can be shown before it's picked. The colour scheme list uses it to draw
   /// the interface in the hovered scheme. Only [onChanged] picks anything.
@@ -190,6 +203,8 @@ class BareDropdown<T> extends StatelessWidget {
   /// Called when the pointer leaves the list and when the list closes, to
   /// take down whatever [onPreview] put up. It runs before [onChanged].
   final VoidCallback? onPreviewEnd;
+
+  final List<Widget> Function(VoidCallback close)? after;
 
   const BareDropdown({
     super.key,
@@ -205,8 +220,15 @@ class BareDropdown<T> extends StatelessWidget {
     this.note,
     this.aside,
     this.mark,
+    this.words,
+    this.find,
+    this.figure,
+    this.section,
+    this.takes,
+    this.spoken,
     this.onPreview,
     this.onPreviewEnd,
+    this.after,
   });
 
   @override
@@ -215,14 +237,13 @@ class BareDropdown<T> extends StatelessWidget {
     return dropdownButton(
       t: t,
       dense: dense,
-      onPressed: onChanged == null ? null : () => _open(context),
+      onPressed: onChanged == null ? null : () => open(context),
       face: dropdownFace(t, label(value), face: face, dim: dim),
     );
   }
 
-  Future<void> _open(BuildContext context) async {
+  Future<void> open(BuildContext context) async {
     final box = context.findRenderObject()! as RenderBox;
-    final origin = box.localToGlobal(Offset.zero);
     // A one-item list rather than the value itself. The popup answers null when
     // it is dismissed, so for an option list that *contains* null — "System
     // default" on the Audio page, "Follow the machine" on General — choosing
@@ -230,60 +251,23 @@ class BareDropdown<T> extends StatelessWidget {
     // could never be picked at all. Boxing keeps the two apart.
     final picked = await showLumitPopup<List<T>>(
       context: context,
-      position: origin + Offset(0, box.size.height + 2),
+      position: box.localToGlobal(Offset(0, box.size.height + 2)),
+      keepsTop: _searched,
       builder: (close) => MouseRegion(
         onExit: (_) => onPreviewEnd?.call(),
         child: FloatSurface(
+          fromField: words != null,
           // The theme is read here and not passed in, so the headings change
           // with the rows when a list previews themes.
           child: Builder(builder: (context) {
             final t = ThemeScope.of(context).theme;
-            // IntrinsicWidth bounds the stretch: a float in the overlay has
-            // unbounded width, and a stretched Column inside one otherwise
-            // forces an infinite width (the settings-dropdown crash).
-            return IntrinsicWidth(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = 0; i < options.length; i++) ...[
-                    if (group != null &&
-                        group!(options[i]) != null &&
-                        (i == 0 ||
-                            group!(options[i - 1]) != group!(options[i])))
-                      Padding(
-                        padding:
-                            EdgeInsets.fromLTRB(10, i == 0 ? 6 : 10, 10, 2),
-                        child: Text(
-                          group!(options[i])!,
-                          style: t.small.copyWith(color: t.textMuted),
-                        ),
-                      ),
-                    if (disabledReason?.call(options[i]) case final why?)
-                      LumitTooltip(
-                        message: why,
-                        child: MenuRow(
-                          selected: options[i] == value,
-                          enabled: false,
-                          onPressed: () {},
-                          child: _row(t, options[i]),
-                        ),
-                      )
-                    else
-                      _noted(
-                        note?.call(options[i]),
-                        MenuRow(
-                          selected: options[i] == value,
-                          onPressed: () => close([options[i]]),
-                          onEnter: onPreview == null
-                              ? null
-                              : () => onPreview!(options[i]),
-                          child: _row(t, options[i]),
-                        ),
-                      ),
-                  ],
-                ],
-              ),
+            final columns = figure == null ? null : _columnsOf(context, t);
+            if (!_searched) return _rows(t, options, close, columns);
+            return _Found<T>(
+              find: find ?? _byWords,
+              takes: _takes,
+              rows: (shown) => _rows(t, shown, close, columns),
+              onPick: (o) => close([o]),
             );
           }),
         ),
@@ -293,9 +277,157 @@ class BareDropdown<T> extends StatelessWidget {
     if (picked != null) onChanged!(picked.single);
   }
 
-  Widget _row(LumitTheme t, T option) {
+  bool _parts(T above, T below) {
+    final (a, b) = (section?.call(above), section?.call(below));
+    return a != null && b != null && a != b;
+  }
+
+  bool get _searched => words != null || find != null;
+
+  bool _takes(T option) =>
+      (takes?.call(option) ?? true) && disabledReason?.call(option) == null;
+
+  (List<T>, (T,)?) _byWords(List<String> terms) {
+    if (terms.isEmpty) return (options, null);
+    final shown = [
+      for (final option in options)
+        if (menuFinds('${label(option)} ${words!(option)}', terms)) option,
+    ];
+    final hits = shown.where(_takes);
+    return (shown, hits.isEmpty ? null : (hits.first,));
+  }
+
+  _Columns _columnsOf(BuildContext context, LumitTheme t) {
+    double widest(String? Function(T)? words, TextStyle style) {
+      final painter = TextPainter(
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      );
+      var most = 0.0;
+      for (final option in options) {
+        painter
+          ..text = TextSpan(text: words?.call(option) ?? '', style: style)
+          ..layout();
+        most = max(most, painter.width.ceilToDouble());
+      }
+      painter.dispose();
+      return most;
+    }
+
+    return (
+      name: widest(label, t.body),
+      aside: widest(aside, t.small),
+      figure: widest(figure, t.mono.copyWith(fontSize: t.small.fontSize)),
+      marks: mark != null && options.any((o) => mark!(o) != null),
+    );
+  }
+
+  // IntrinsicWidth bounds the stretch: a float in the overlay has
+  // unbounded width, and a stretched Column inside one otherwise
+  // forces an infinite width (the settings-dropdown crash).
+  Widget _rows(
+          LumitTheme t, List<T> options, void Function(List<T>?) close,
+          [_Columns? columns]) =>
+      IntrinsicWidth(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < options.length; i++) ...[
+              if (group != null &&
+                  group!(options[i]) != null &&
+                  (i == 0 ||
+                      group!(options[i - 1]) != group!(options[i])))
+                MenuHeading(group!(options[i])!, top: i == 0 ? 6 : 10),
+              if (i > 0 && _parts(options[i - 1], options[i]))
+                const MenuDivider(),
+              if (disabledReason?.call(options[i]) case final why?)
+                LumitTooltip(
+                  message: why,
+                  child: MenuRow(
+                    selected: options[i] == value,
+                    enabled: false,
+                    onPressed: () {},
+                    child: _row(t, options[i], columns),
+                  ),
+                )
+              else
+                _noted(
+                  note?.call(options[i]),
+                  MenuRow(
+                    selected: options[i] == value,
+                    enabled: _takes(options[i]),
+                    stops: !_takes(options[i]),
+                    hoverId: _searched ? (options[i],) : null,
+                    onPressed: () => close([options[i]]),
+                    onEnter: onPreview == null
+                        ? null
+                        : () => onPreview!(options[i]),
+                    child: _row(t, options[i], columns),
+                  ),
+                ),
+            ],
+            ...?after?.call(() => close(null)),
+          ],
+        ),
+      );
+
+  Widget _row(LumitTheme t, T option, [_Columns? columns]) {
     final words = aside?.call(option);
     final picture = mark?.call(option);
+    if (columns != null) {
+      final row = Row(
+        children: [
+          Expanded(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minWidth: columns.name),
+              child: Text(label(option),
+                  maxLines: 1,
+                  style: _takes(option)
+                      ? TextStyle(color: t.textPrimary)
+                      : null),
+            ),
+          ),
+          Builder(builder: (context) {
+            final lit = DefaultTextStyle.of(context).style.color ==
+                (_takes(option) ? t.textPrimary : t.textSecondary);
+            final quiet = lit ? t.textSecondary : t.textMuted;
+            return DefaultTextStyle(
+              style: t.small.copyWith(color: quiet),
+              maxLines: 1,
+              child: Row(children: [
+                if (columns.aside > 0) ...[
+                  const SizedBox(width: 16),
+                  SizedBox(width: columns.aside, child: Text(words ?? '')),
+                ],
+                if (columns.marks) ...[
+                  const SizedBox(width: 10),
+                  SizedBox.square(dimension: _markColumn, child: picture),
+                ],
+                const SizedBox(width: 10),
+                SizedBox(
+                  width: columns.figure,
+                  child: Text(figure!(option) ?? '',
+                      textAlign: TextAlign.end,
+                      style: t.mono.copyWith(
+                          fontSize: t.small.fontSize, color: quiet)),
+                ),
+              ]),
+            );
+          }),
+        ],
+      );
+      return spoken == null
+          ? row
+          : Semantics(
+              label: spoken!(option),
+              button: true,
+              enabled: _takes(option),
+              selected: option == value,
+              excludeSemantics: true,
+              child: row,
+            );
+    }
     if (words == null && picture == null) return Text(label(option));
     return Row(
       children: [
@@ -311,6 +443,130 @@ class BareDropdown<T> extends StatelessWidget {
 
   static Widget _noted(String? note, Widget row) =>
       note == null ? row : LumitTooltip(message: note, child: row);
+}
+
+class _SearchBox extends StatefulWidget {
+  final TextEditingController query;
+  final String hint;
+  final VoidCallback onSubmitted;
+
+  const _SearchBox(this.query, this.hint, this.onSubmitted);
+
+  @override
+  State<_SearchBox> createState() => _SearchBoxState();
+}
+
+class _SearchBoxState extends State<_SearchBox> {
+  final FocusNode _focus = FocusNode();
+  final FocusNode? _before = FocusManager.instance.primaryFocus;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
+
+  @override
+  void deactivate() {
+    final held = FocusManager.instance.primaryFocus;
+    if (held == _focus || held == _focus.enclosingScope) {
+      if (_before?.parent != null) _before!.requestFocus();
+    }
+    super.deactivate();
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 2, 4, 6),
+        child: HouseTextField(
+          controller: widget.query,
+          focusNode: _focus,
+          hint: widget.hint,
+          onSubmitted: (_) => widget.onSubmitted(),
+          onCancelled: () {},
+        ),
+      );
+}
+
+typedef _Columns = ({double name, double aside, double figure, bool marks});
+
+const double _markColumn = 12;
+
+Iterable<String> _wordsOf(String text) =>
+    text.toLowerCase().split(RegExp('[ ,]+')).where((w) => w.isNotEmpty);
+
+bool menuFinds(String words, List<String> terms) => terms
+    .every((term) => _wordsOf(words).any((word) => word.startsWith(term)));
+
+class _Found<T> extends StatefulWidget {
+  final (List<T>, (T,)?) Function(List<String> terms) find;
+  final bool Function(T) takes;
+  final Widget Function(List<T>) rows;
+  final ValueChanged<T> onPick;
+
+  const _Found({
+    required this.find,
+    required this.takes,
+    required this.rows,
+    required this.onPick,
+  });
+
+  @override
+  State<_Found<T>> createState() => _FoundState<T>();
+}
+
+class _FoundState<T> extends State<_Found<T>> {
+  final TextEditingController _query = TextEditingController();
+  late List<T> _shown = widget.find(const []).$1;
+  double? _width;
+
+  @override
+  void initState() {
+    super.initState();
+    _query.addListener(_find);
+  }
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  void _find() {
+    final (shown, lit) = widget.find(_wordsOf(_query.text).toList());
+    setState(() {
+      _width ??= context.size?.width;
+      _shown = shown;
+    });
+    FloatSurface.litRow(context)?.value = lit;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final list = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _SearchBox(_query, l10n.search, () {
+          final lit = FloatSurface.litRow(context)?.value;
+          if (lit is (T,) && widget.takes(lit.$1)) widget.onPick(lit.$1);
+        }),
+        if (_shown.isEmpty)
+          MenuHeading(l10n.noMatches)
+        else
+          widget.rows(_shown),
+      ],
+    );
+    return SizedBox(width: _width, child: IntrinsicWidth(child: list));
+  }
 }
 
 /// Options at or above this count get [BareSearchDropdown] instead of the
@@ -362,10 +618,9 @@ class BareSearchDropdown extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
       onPressed: () async {
         final box = context.findRenderObject()! as RenderBox;
-        final origin = box.localToGlobal(Offset.zero);
         final picked = await showLumitPopup<int>(
           context: context,
-          position: origin + Offset(0, box.size.height + 2),
+          position: box.localToGlobal(Offset(0, box.size.height + 2)),
           builder: (close) => FloatSurface(
             child: _SearchPickerBody(
               value: value,
@@ -456,19 +711,10 @@ class _SearchPickerBodyState extends State<_SearchPickerBody> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 2, 4, 6),
-            child: HouseTextField(
-              controller: _query,
-              width: 288,
-              autofocus: true,
-              hint: widget.hint,
-              onSubmitted: (_) {
-                final lit = FloatSurface.litRow(context)?.value;
-                if (lit is int) widget.onPick(lit);
-              },
-            ),
-          ),
+          _SearchBox(_query, widget.hint, () {
+            final lit = FloatSurface.litRow(context)?.value;
+            if (lit is int) widget.onPick(lit);
+          }),
           Expanded(
             child: _entries.isEmpty
                 ? Center(
@@ -486,14 +732,7 @@ class _SearchPickerBodyState extends State<_SearchPickerBody> {
                         final e = _entries[i];
                         final heading = e.heading;
                         if (heading != null) {
-                          return Padding(
-                            padding: EdgeInsets.fromLTRB(
-                                10, i == 0 ? 2 : 8, 10, 2),
-                            child: Text(
-                              heading,
-                              style: t.small.copyWith(color: t.textMuted),
-                            ),
-                          );
+                          return MenuHeading(heading, top: i == 0 ? 2 : 8);
                         }
                         final idx = e.optionIndex!;
                         return MenuRow(
@@ -570,11 +809,10 @@ class BareLazyDropdown<T> extends StatelessWidget {
       dense: dense,
       onPressed: () async {
         final box = context.findRenderObject()! as RenderBox;
-        final origin = box.localToGlobal(Offset.zero);
         final built = options();
         final picked = await showLumitPopup<(T,)>(
           context: context,
-          position: origin + Offset(0, box.size.height + 2),
+          position: box.localToGlobal(Offset(0, box.size.height + 2)),
           builder: (close) => FloatSurface(
             child: IntrinsicWidth(
               child: Column(

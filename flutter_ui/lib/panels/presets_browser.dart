@@ -25,6 +25,37 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
     return null;
   }
 
+  static const String _modelsKey = 'models:';
+
+  String? _modelRoot(String key) => key.startsWith(_modelsKey)
+      ? _boundUi?.workspace.modelRoots[key.substring(_modelsKey.length)]
+      : null;
+
+  void _readModelsAgain() {
+    _modelsListed = false;
+    _refreshPresets();
+  }
+
+  void _removeModels(String folder) {
+    final ui = _boundUi!;
+    ui.workspace.setModelFolders(
+        [...ui.workspace.modelFolders]..remove(folder));
+    ui.presetsChanged.value++;
+  }
+
+  Future<void> _addModels() async {
+    final folder = await pickFolder();
+    if (folder == null || !mounted) return;
+    final ui = _boundUi!;
+    final held = ui.workspace.modelFolders;
+    _kind = PresetKind.models;
+    _scope = 0;
+    if (!held.contains(folder)) {
+      ui.workspace.setModelFolders([...held, folder]);
+    }
+    ui.presetsChanged.value++;
+  }
+
   void _options(Offset at, List<(String, VoidCallback?, bool?)> choices,
       {Widget Function(VoidCallback)? move}) {
     showMenuAt<void>(
@@ -73,6 +104,7 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
     final pick = targets.firstOrNull;
     final art = pick == null ? null : presetArtwork(ui, pick);
     final text = art?.layer ?? (pick?.clip == null ? pick?.layer : null);
+    final caption = pick != null && isCaptionLayer(ui.model.byId(pick.layer.internallayerId));
     final selected = ui.cutOverlap.value?.clip ?? pick?.clip;
     final clip =
         selected == null ? null : ui.model.placement(selected.toString())?.clip;
@@ -100,10 +132,12 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
         expression == null ? null : () => saveExpressionPreset(context, ui, expression),
         null
       ),
+      if (art?.info.kind == BridgeLayerKind.text && !caption)
+        (l10n.presetTitleGenerator, () => saveGraphicsTemplate(context, art!.source), null),
       if (text?.getText() != null)
         (
-          l10n.presetBrowserText,
-          () => saveTextStylePreset(context, ui, text!),
+          caption ? l10n.presetSaveCaption : l10n.presetBrowserText,
+          () => saveTextStylePreset(context, ui, text!, row: pick?.layer),
           null
         ),
       if (clip != null && (ui.cutOverlap.value?.edge != null || clip.transition != null))
@@ -283,6 +317,7 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
                             null
                           ),
                           (l10n.presetBrowserImport, () => _import(ui), null),
+                          (l10n.presetAddModels, _addModels, null),
                         ])),
                 _action(
                     t,
@@ -358,15 +393,26 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
                                 width: 1, child: ColoredBox(color: t.hairline)),
                           ],
                           Expanded(
-                              child: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: () => _pickTile(null),
-                                  onSecondaryTapUp: (d) {
-                                    _pickTile(null);
-                                    _groundMenu(d.globalPosition, ui);
-                                  },
-                                  child: _results(t, ui, needle, shown, mine,
-                                      box.maxWidth - (wide ? 159 : 0)))),
+                              child: Column(children: [
+                            if (box.maxHeight >= 176 &&
+                                (_kind == PresetKind.text ||
+                                    _kind == PresetKind.animation &&
+                                        shown.any((p) => p.usesText)))
+                              Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(10, 8, 8, 4),
+                                  child: _PreviewTextField(ui)),
+                            Expanded(
+                                child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () => _pickTile(null),
+                                    onSecondaryTapUp: (d) {
+                                      _pickTile(null);
+                                      _groundMenu(d.globalPosition, ui);
+                                    },
+                                    child: _results(t, ui, needle, shown, mine,
+                                        box.maxWidth - (wide ? 159 : 0)))),
+                          ])),
                         ])),
                     if (_tiles && box.maxWidth >= 126 && box.maxHeight >= 145)
                       Padding(
@@ -492,13 +538,56 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
       }
 
       if (mine.isNotEmpty || groups.isNotEmpty) folder('', 0);
+      final roots = ws.modelRoots;
+      if ((_kind == null || _kind == PresetKind.models) && roots.isNotEmpty) {
+        final models = <String, List<LibraryPreset>>{};
+        final inside = <String, Set<String>>{'': {...roots.keys}};
+        for (final p in shown.where((p) => p.kind == PresetKind.models)) {
+          (models[p.group] ??= []).add(p);
+          var group = p.group;
+          for (var cut = group.lastIndexOf('/'); cut > 0;) {
+            final parent = group.substring(0, cut);
+            if (!(inside[parent] ??= {}).add(group)) break;
+            group = parent;
+            cut = group.lastIndexOf('/');
+          }
+        }
+        final count = models.values.fold(0, (sum, m) => sum + m.length);
+        final top = 'stock:${PresetKind.models.name}';
+        rows.add(_heading(t,
+            group: top,
+            label: PresetKind.models.title,
+            count: count,
+            end: _action(t, 'preset-models-refresh', l10n.assetsRefresh,
+                LumitIcons.loop, (_) => _readModelsAgain()),
+            open: !_shut.contains(top)));
+        void branch(String parent, int depth) {
+          for (final g in (inside[parent] ?? const {}).toList()..sort()) {
+            final key = '$_modelsKey$g';
+            final open = !_shut.contains(key);
+            final here = models[g] ?? const <LibraryPreset>[];
+            rows.add(_heading(t,
+                group: key,
+                label: g.split('/').last,
+                count: here.length,
+                depth: depth,
+                open: open));
+            if (!open) continue;
+            faces(here, depth);
+            branch(g, depth + 1);
+          }
+        }
+
+        if (!_shut.contains(top)) branch('', 1);
+      }
       for (final kind in PresetKind.values) {
+        if (kind == PresetKind.models) continue;
         final stock = shown.where((p) => p.builtIn && p.kind == kind).toList();
         if (stock.isEmpty) continue;
         final key = 'stock:${kind.name}';
         rows.add(_heading(t,
             group: key,
-            label: kind.title,
+            label: _kind == PresetKind.text ? l10n.presetBuiltIn : kind.title,
             count: stock.length,
             open: !_shut.contains(key)));
         if (!_shut.contains(key)) faces(stock, 0);
@@ -506,6 +595,14 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
     }
     _pruneTiles();
     if (rows.isEmpty) {
+      if (_kind == PresetKind.models && _scope == 0 && needle.isEmpty) {
+        return Center(
+            child: HouseButton(
+                key: const ValueKey('preset-add-models'),
+                onPressed: _addModels,
+                child: Text(l10n.presetAddModels,
+                    overflow: TextOverflow.ellipsis)));
+      }
       if (_kind == PresetKind.generators &&
           _scope == 0 &&
           needle.isEmpty &&
@@ -543,9 +640,12 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
     final payload = template != null
         ? TemplateDragData(template.path, p.name,
             seconds: template.seconds, pictureInput: template.pictureInput)
-        : p.kind == PresetKind.expressions
-            ? PropertyPresetDrag(p)
-            : PresetDrag(p, _app, ui);
+        : switch (p.kind) {
+            PresetKind.models =>
+              LibraryDragData([p.path!], const [], p.name),
+            PresetKind.expressions => PropertyPresetDrag(p),
+            _ => PresetDrag(p, _app, ui),
+          };
     final picked = _selected.contains(p.selectionKey);
     final label = preview && template != null
         ? _TemplateLabel(template, picked)
@@ -680,6 +780,12 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
             () => this._star(ui, item.id),
             item.starred(ui.workspace)
           ),
+          if (item.kind == PresetKind.models)
+            (
+              l10n.projectShowInFolder,
+              () => revealInFolder(path: item.path!),
+              null
+            ),
           if (!item.builtIn) ...[
             (l10n.presetBrowserPack, () => _pack(ui, [item]), null),
             if (item.path != null)
@@ -740,8 +846,6 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
       ws.saveExpression(name, ws.savedExpressions[item.name]!,
           ws.savedExpressionLanguage(item.name));
       ws.deleteExpression(item.name);
-    } else if (item.kind == PresetKind.text) {
-      renameCaptionStyle(ws, item.name, name);
     }
     if (item.path == null || item.animatorFile) {
       ws.renamedPreset(item.id, '${item.id.split(':').first}:$name');

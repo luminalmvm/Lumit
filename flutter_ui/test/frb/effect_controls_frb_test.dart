@@ -5,8 +5,13 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart';
+import 'package:lumit_flutter/state/effect_target.dart';
 import 'package:lumit_flutter/state/clipboard.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
+import 'package:lumit_flutter/panels/layer_fold_frb.dart'
+    show clipFoldPrefix, effectPath;
+import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart'
+    show CutTimelinePanelFrb;
 import 'package:lumit_flutter/panels/fx_section.dart'
     show FxDropZone, FxQuiet, FxSection;
 import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
@@ -18,6 +23,7 @@ import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
         EffectParamRowFrb;
 import 'package:lumit_flutter/state/dropper.dart' show DropperSample;
 import 'package:lumit_flutter/theme/theme.dart';
+import 'package:lumit_flutter/widgets/controls.dart' show DragValueField;
 import 'package:lumit_flutter/widgets/dashed_outline.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -109,6 +115,66 @@ void main() {
           reason: 'the card is titled by label, not by match name');
       expect(find.text('Radius'), findsOneWidget,
           reason: 'a row per declared parameter, labelled from the schema');
+    });
+
+    for (final clear in [false, true]) {
+      testWidgets('a typed value stays on the clip that owned the field (clear: $clear)',
+          (tester) async {
+        final p = withLayer();
+        final layer = p.layer;
+        final ui = p.uiState;
+        layer.cutClipAt(frame: 40);
+        final clips = layer.getClips();
+        ui.model.refresh();
+        ui.selectTimelineClip(layer, clips.first.id);
+        ui.activePane.value = Panel.effectControls.pane();
+        await mount(tester, p);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('tf-opacity')));
+        await tester.pump();
+        await tester.enterText(find.byType(EditableText).first, '40');
+        if (clear) ui.clearTimelineClips();
+        ui.selectTimelineClip(layer, clips.last.id);
+        await tester.pumpAndSettle();
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+        expect(
+          layer.getClips().map((c) => c.placementTransform!.transform.opacity),
+          [const BridgeScalar.static_(40), const BridgeScalar.static_(100)],
+        );
+      });
+    }
+
+    testWidgets('a locked layer can be read and folded but not changed',
+        (tester) async {
+      tester.view.physicalSize = const Size(900, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final p = withLayer();
+      p.layer.addEffect(name: 'blur');
+      p.layer.setSwitch(switch_: BridgeLayerSwitch.locked, on_: true);
+      p.uiState.model.refresh();
+      final id = p.layer.getEffects().single.id();
+      await mount(tester, p);
+      final revision = p.uiState.model.heldRevision;
+
+      final fields = find.byType(DragValueField);
+      expect(fields, findsAtLeastNWidgets(3));
+      for (var i = 0; i < fields.evaluate().length; i++) {
+        await tester.drag(fields.at(i), const Offset(40, 0),
+            warnIfMissed: false);
+        await tester.pump();
+        expect(tester.takeException(), isNull, reason: 'field $i');
+      }
+      p.uiState.model.refresh();
+      expect(p.uiState.model.heldRevision, revision);
+
+      final radius = find.text('Radius').hitTestable();
+      expect(find.text('Radius'), findsOneWidget);
+      expect(radius, findsNothing);
+      await tester.tap(find.byKey(ValueKey<String>('fx-twirl-$id')));
+      await tester.pumpAndSettle();
+      expect(find.text('Radius'), findsNothing);
     });
 
     testWidgets('clip and layer effects keep their owner through selection, paste and undo',
@@ -1433,6 +1499,58 @@ void main() {
       await tester.pump();
       expect(find.byKey(ValueKey<String>('fx-driven-$effect-radius')),
           findsNothing);
+    });
+
+    testWidgets("a clip's card shows its wires and opens its shader's graph",
+        (tester) async {
+      final p = withLayer();
+      final id = p.layer.getClips().single.id;
+      p.layer.addClipEffect(clip: id, name: 'blur');
+      p.layer.addClipEffect(clip: id, name: 'custom_shader');
+      final worn = p.layer.forGraph(id);
+      final [blur, shader] = [
+        for (final e in p.layer.getClipEffects(clip: id, onCompClock: true))
+          e.id()
+      ];
+      final made = worn.newDriver(name: 'wiggle');
+      worn.setGraph(
+        drivers: [made],
+        wiring: BridgeGraphWiring(
+          edges: [
+            BridgeGraphEdge(
+              from: BridgeOutputRef.driver(node: made.id(), port: 'value'),
+              to: BridgeInputRef.param(
+                  node: BridgeNodeRef.effect(blur), port: 'radius'),
+            ),
+          ],
+          layout: const [],
+          exposed: const [],
+          groups: const [],
+          outUnwired: false,
+        ),
+      );
+      await mount(tester, p);
+      p.uiState.selectTimelineClip(p.layer, id);
+      await tester.pump();
+
+      expect(find.byKey(ValueKey<String>('fx-driven-$blur-radius')),
+          findsOneWidget);
+      final open = find.byKey(ValueKey<String>('fx-open-graph-$shader'));
+      await tester.ensureVisible(open);
+      await tester.tap(open);
+      final entry = p.uiState.shaderGraphEntry.value!;
+      expect((entry.effect, entry.layer), (shader, worn));
+
+      final clip = clipFoldPrefix(id);
+      p.uiState.folds.timelineOpen.addAll([clip, effectPath(clip, '$blur')]);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(hostPanel(
+          state: p.state,
+          uiState: p.uiState,
+          child: const CutTimelinePanelFrb()));
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey<String>('fx-driven-$blur-radius')),
+          findsOneWidget);
     });
 
     // -------------------------------------------------------------------

@@ -13,7 +13,8 @@ the top layer composites over everything below it.
 ## Add a layer
 
 - Drag an asset from the Project panel into the timeline, where it starts at the pointer,
-  or onto the Viewer, where it starts at the playhead. Several dropped together in the
+  or onto the Viewer, where it starts at the playhead and an outline shows where it will sit.
+  A file from the desktop can go straight to either. Several dropped together in the
   timeline lie end to end in the panel's order, and the composition lengthens to fit. Hold
   `Shift` to start them all together.
 - Or choose **Layer ▸ New** and pick the type of layer you need.
@@ -34,6 +35,7 @@ of the composition and arrives selected.
 | **Cloud** | | A box of [cloud](/effects/generate/cloud/) as big as the composition, in 3D. |
 | **Adjustment** | `Ctrl+Alt+Y` | An [adjustment layer](#adjustment). |
 | **Null** | `Ctrl+Alt+Shift+Y` | A null layer at the middle of the composition. |
+| **Group** | | An empty [layer group](/use/layer-groups/), or a group of the selected layers. |
 | **Card** | | A flat [Model layer](/use/importing/#3d-models) with no file, filling the camera's frame at the playhead. |
 | **Insert video track** | `Ctrl+Alt+Shift+S` | An empty [Sequence layer](/use/sequence-layers/). |
 | **Insert audio track** | `Ctrl+Alt+Shift+A` | An empty [Audio layer](/use/audio/). With nothing selected it goes to the bottom of the stack. |
@@ -46,7 +48,8 @@ These commands are available in every workspace. See [Cutting](/use/cutting/).
 
 **New layer** on the Timeline's [right-click menu](/panels/timeline/#right-click-menus)
 holds **Solid…**, **Text**, **Camera**, **Light…**, **Particles**, **Smoke and fire**,
-**Cloud**, **Adjustment**, **Null**, **Insert video track**, **Insert footage…** and **Bus**.
+**Cloud**, **Adjustment**, **Null**, **Group**, **Insert video track**, **Bus** and
+**Insert footage…**.
 
 While a layer is soloed, a new layer that draws arrives soloed. A new Audio layer arrives
 soloed while another Audio layer is.
@@ -85,6 +88,9 @@ other layers use the layer's solid, the window adds **Change every layer using t
 Off, the size and colour change this layer alone, and it gets a solid item of its own. On, they
 change the shared item, and every layer using it. The name stays the layer's own and never
 renames a shared solid.
+
+**Colour** under [Transform](/use/transform/) and **Solid size** under **Source** in the
+[Properties panel](/panels/properties/) always change this layer alone.
 
 <Shot file="layers-solid-settings.webp" caption="Layer settings on a solid that other layers use." eager/>
 
@@ -212,6 +218,15 @@ One Undo restores the whole selection.
 other compositions as well. A copied layer retains all information: transform, keyframes, 
 masks, paint, effects, switches, markers, and retime values.
 
+Copied layers paste into another project too. Copy them, open the other project and paste:
+the copy outlasts the project it came from. The footage, solids and nested compositions the
+layers use come with them, the solids filed in **Solids** and the compositions in
+**Compositions**. An item the project already has is used again, so a second paste adds no
+second item. Each paste is one undo step.
+
+**Paste attributes** (`Ctrl+Alt+V`) puts chosen properties of a copied layer or clip onto the
+selected layers. See [Paste attributes](/use/cutting/#paste-attributes).
+
 A picture copied outside Lumit pastes as a new layer at the playhead. See [Paste a
 picture](/use/importing/#paste-a-picture).
 
@@ -246,12 +261,14 @@ apply to the layer is left out.
 | Item | Does |
 | --- | --- |
 | **Open** | Fronts the composition a Precomp layer draws. |
+| **Decompose in place** | On one Precomp layer, or a Sequence layer that holds one composition clip. See [Clips as compositions](/use/cutting/#clips-as-compositions). |
 | **Rename**, **Layer settings…** | Renames the layer in place; opens its settings. |
 | **Expand** or **Collapse** | In the Hierarchy: opens or shuts a Precomp layer in the tree. |
 | **Effect ▸** | The Effect menu, onto the layer. |
 | **Layer styles ▸** | Adds a [layer style](/use/layer-styles/). |
 | **Audio ▸** | **Mute**. **Detach audio** moves the layer's sound onto an Audio layer directly below it and mutes the layer. **Keep pitch** holds the pitch of retimed sound. **Detect beats**. On a file with several [audio streams](/use/audio/#audio-streams): which streams the layer plays, **Split audio streams** and **Merge audio streams**. **Create captions…** makes a [caption layer](/use/captions/#make-captions) from what the layer says. |
-| **Retime ▸** | **Enable Retime** or **Disable Retime**, **Stretch…**, **Freeze frame** and **Reverse**. See [Retime](/use/retime/). On a Sequence layer, only while it holds one clip, which the rows work on. |
+| **Speed graph** | Opens the graph editor on the layer's speed. See [Retime](/use/retime/#the-graph-editor). |
+| **Retime ▸** | **Enable Retime** or **Disable Retime**, **Speed…**, **Stretch…**, **Freeze frame…** and **Reverse**. See [Retime](/use/retime/). On a Sequence layer, only while it holds one clip, which the rows work on. |
 | **Markers ▸** | **Add at playhead** and **Delete all markers**. |
 | **Animate text ▸** | On a text layer. See [Text](/use/text/#animators). |
 | **Replace source ▸** | See [Replace a layer's source](#replace-a-layers-source). |
@@ -259,6 +276,7 @@ apply to the layer is left out.
 | **Add to controls ▸** | **Words** on a text layer, **Footage** on a Footage or Precomp layer or on a Sequence layer whose clips all play the same item, and **Visibility**, each ticked while it is a control. See [Graphics templates](/use/graphics-templates/). |
 | **Copy sequence shape**, **Paste sequence shape** | On Sequence layers. See [Sequence layers](/use/sequence-layers/). |
 | **Cut**, **Copy**, **Paste**, **Duplicate**, **Split layer** | The Edit menu's commands. |
+| **Paste attributes**, **Paste last attributes** | See [Paste attributes](/use/cutting/#paste-attributes). The second is there once attributes have been pasted. |
 | **Trim to work area** | Pulls the layers' ends in to the work area. Greyed while no work area is set. |
 | **Transform ▸** | The [Layer ▸ Transform](/use/transform/#the-layer-menu) rows. |
 | **Arrange ▸** | **Bring to front**, **Bring forward**, **Send backward** and **Send to back**. |
@@ -266,8 +284,11 @@ apply to the layer is left out.
 | **Label colour…** | The label colour picker. |
 | **Switches ▸** | **Hidden**, **Lock**, **Solo**, **Shy**, **Guide**, **3D layer**, **Accepts lights** and **Flow**. |
 | **Select similar ▸** | **Same kind** or **Same label colour**: selects every such layer. |
+| **Move to group ▸**, **Move out of group** | Puts the layers in one of the composition's [groups](/use/layer-groups/), or takes them out of theirs. The second is there on a layer in a group. |
 | **Group layers** or **Ungroup** | Folds the selected layers under a group header, or takes them out of their group. |
 | **Precompose…** | See [Compositions](/use/compositions/#nest-one-composition-in-another). |
+| **Move selection to parent** | Lifts the layers into the composition this one was opened from. See [Clips as compositions](/use/cutting/#clips-as-compositions). |
+| **Move into composition ▸** | Puts the layers inside a composition clip that is under the playhead. |
 | **Stagger layers…** | See [Stagger](#stagger). With several layers selected. |
 | **Transition ▸** | See [Transition between two layers](#transition-between-two-layers). With several layers selected. |
 | **Reveal in Project panel** | Selects the layer's footage or composition in the Project panel. |
@@ -419,6 +440,9 @@ Guide beats solo. A locked layer refuses the guide switch.
 
 The Export page can be told to write guide layers anyway.
 
+A composition used as the picture on a 3D model leaves its own guide layers out there, in the
+Viewer and in an export.
+
 ## Groups and precomposing
 
 A **layer group** folds a run of layers under one header row in the Timeline. **Layer ▸
@@ -532,9 +556,9 @@ own lights still light them, but for an environment light, and its lights' beams
 
 Under an environment light, **Ambient** is how much of its light the layer takes.
 
-A Null, a Smoke and fire and a Cloud layer have no Material options. A Model layer and a 3D shape have the four choice
-rows, and their materials in place of the percentages. Extruded text and shapes take no
-Grazing.
+A Null and a Smoke and fire layer have no Material options. A Cloud layer has **Casts shadows**
+and **Accepts shadows** alone. A Model layer and a 3D shape have the four choice rows, and
+their materials in place of the percentages. Extruded text and shapes take no Grazing.
 
 A layer in a project saved before materials existed has no highlight until its **Specular
 intensity** is raised.
@@ -593,7 +617,7 @@ or a light but never stretches or mirrors it. See
 | **Transform ▸** | **Reset**, the flips, the centring, fitting and Orient rows, **Curved motion path**, and the [axis rows](/use/transform/#the-layer-menu). |
 | **Replace source ▸** | [Points the layers at another item](#replace-a-layers-source). |
 | **Audio ▸** | **Detach audio** puts the layer's sound on a layer of its own directly below and mutes this one. **Split audio streams** and **Merge audio streams** are on [Audio](/use/audio/#audio-streams). **Normalise** brings every selected layer to **Normalise to** in [Settings](/use/settings/#audio). **Create captions…** makes a [caption layer](/use/captions/#make-captions) from what the layer says. Detaching a layer that makes no sound is **refused**, and a notice says so. |
-| **Retime ▸** | **Enable Retime** or **Disable Retime** (`Ctrl+Alt+T`), **Reverse**, **Freeze frame** (`Ctrl+Shift+R`) and **Ramp…** (`Ctrl+Alt+R`). See [Retime](/use/retime/). On a Sequence layer holding one clip they work on that clip. |
+| **Retime ▸** | **Speed graph** (`Ctrl+Alt+Shift+R`), **Enable Retime** or **Disable Retime** (`Ctrl+Alt+T`), **Speed…**, **Reverse**, **Freeze frame** (`Ctrl+Shift+R`) and **Ramp…** (`Ctrl+Alt+R`). See [Retime](/use/retime/). On a Sequence layer holding one clip they work on that clip. |
 | **Flow** | The [Flow](/use/retime/#frames-in-between) switch of a Footage or Precomp layer, or of a Sequence layer with footage clips. |
 | **3D layer** | The [3D switch](/use/camera/#3d-layers). |
 | **Lock**, **Unlock all layers** | The [lock switch](#switches). |

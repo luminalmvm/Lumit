@@ -5,6 +5,7 @@ import 'dart:isolate';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
+import '../l10n/strings.dart';
 import '../src/rust/api/footage.dart' show BridgeFootageTrim;
 import 'workspace.dart';
 
@@ -200,7 +201,10 @@ class MediaLibrary extends ChangeNotifier {
         damaged = true;
       }
     }
-    if (damaged) await _setAside();
+    if (damaged) {
+      await _setAside();
+      sayUnread(_file, () => l10n.libraryReset);
+    }
     return (read: <LibraryAsset>[], unread: const <Object?>[]);
   }
 

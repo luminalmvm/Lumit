@@ -118,3 +118,113 @@ fn a_composition_is_not_pasted_or_swapped_into_itself() {
         .iter()
         .any(|(item, _)| matches!(item, ItemReference::Composition(c) if c.id==outer.id)));
 }
+
+#[test]
+fn a_look_saved_on_one_picture_size_fits_another() {
+    use lumit_core::model::EffectValue;
+    let (project, comp, row, _) = cut_row(1);
+    let big = comp.add_solid_layer(None).expect("a layer");
+    let mut settings = comp.get_settings().expect("settings");
+    let (w, h) = (f64::from(settings.width), f64::from(settings.height));
+    (settings.width, settings.height) = (settings.width / 4, settings.height / 4);
+    let comp = project
+        .new_composition("Small".into(), Some(settings))
+        .expect("comp");
+    let small = comp.add_adjustment_layer(None).expect("a layer");
+    let at = |layer: &LayerReference, name: &str, rows: [&str; 2]| {
+        let effects = layer.item().expect("read").effects;
+        let fx = effects.iter().rfind(|e| e.effect.match_name == name);
+        rows.map(|id| match fx.and_then(|e| e.param(id)) {
+            Some(EffectValue::Float(p)) => p.value_at(0.0),
+            _ => f64::NAN,
+        })
+    };
+
+    let emitter = ["emitter_position_x", "emitter_position_y"];
+    big.add_effect("particulate".into()).expect("added");
+    let ids = vec![big.item().expect("read").effects[0].id];
+    let text = big
+        .save_preset_parts("Look".into(), ids, false, false)
+        .expect("saved");
+    small.add_effect("particulate".into()).expect("added");
+    let head = small.item().expect("read").effects[0].id;
+    small.add_systems(head, Some(text), 0).expect("added");
+    assert_eq!(small.item().expect("read").effects.len(), 2);
+    assert_eq!(at(&small, "particulate", emitter), [w / 8.0, h / 8.0]);
+
+    let clip = row_clips(&row)[0].id;
+    row.add_clip_effect(clip, "correction".into())
+        .expect("added");
+    let doc = row.document().expect("read");
+    let text = crate::api::stills::grade_text(&doc, &row, Some(clip)).expect("kept");
+    small.paste_effects(text, 0).expect("pasted");
+    small.add_effect("correction".into()).expect("added");
+    let window = ["win1_x", "win1_y"];
+    let fresh = at(&small, "correction", window);
+    let last = small.item().expect("read").effects.len() - 1;
+    let fx = small.get_effects().expect("read").remove(last);
+    small.remove_effect(&fx).expect("removed");
+    assert_eq!(at(&small, "correction", window), fresh);
+}
+
+#[test]
+fn layers_pasted_in_another_project_bring_what_they_show() {
+    use crate::api::composition::layer_edit::BridgeLayerEdit;
+    use lumit_core::model::{LayerKind, ProjectItem};
+    let (from, inner, _, _) = cut_row(1);
+    inner.add_solid_layer(None).expect("a solid");
+    let outer = from.new_composition("Outer".into(), None).expect("comp");
+    outer.cut_place_comp(None, &inner, 0).expect("placed");
+    outer.add_solid_layer(None).expect("a solid");
+    let ids: Vec<Uuid> = (outer.get_layers().expect("layers").iter())
+        .map(|l| l.id())
+        .collect();
+    let text = outer.copy_layers(ids).expect("copied");
+    from.close().expect("closed");
+
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let comp = project.new_composition("Scene".into(), None).expect("comp");
+    let paste = || {
+        let documents = vec![text.clone()];
+        let at_frame = None;
+        comp.edit_layers(
+            vec![],
+            BridgeLayerEdit::Paste {
+                documents,
+                at_frame,
+            },
+            None,
+        )
+        .expect("pasted")
+    };
+    let items = || {
+        let doc = comp.document().expect("read");
+        let seen = |item: &&ProjectItem| !matches!(item, ProjectItem::Folder(_));
+        doc.items.iter().filter(seen).count()
+    };
+    assert_eq!(paste().len(), 2);
+    let brought = items();
+    paste();
+    assert_eq!(items(), brought, "nothing comes across twice");
+
+    let doc = comp.document().expect("read");
+    let mut footage = 0;
+    for composition in doc.project_compositions() {
+        for layer in &composition.layers {
+            match &layer.kind {
+                LayerKind::Solid { def } => assert!(doc.item(*def).is_some()),
+                LayerKind::Sequence { clips } => {
+                    for clip in clips.iter() {
+                        let item = doc.item(clip.source.id()).expect("it is here");
+                        footage += usize::from(matches!(item, ProjectItem::Footage(_)));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(footage, 1);
+    project.undo().expect("undone");
+    project.undo().expect("undone");
+    assert_eq!(items(), 1, "one step each");
+}

@@ -58,11 +58,12 @@ use crate::sidecar;
 mod models;
 use models::{depth_family, matte_arch, open_model};
 mod records;
+pub(crate) use records::decode_any;
 use records::{content_of, decode, encode, expand, plane_out, read_sidecar, record_of};
 mod keys;
 mod worker;
 use folder::Folder;
-use worker::{finish, report};
+use worker::finish;
 
 pub(crate) fn run(job: PlaneJob, cancel: &AtomicBool) {
     worker::run(job, cancel);
@@ -153,17 +154,17 @@ pub struct PlaneKey {
     /// The frames are a comp's, rendered, and not a file's. Nothing in the
     /// name says what that comp looked like when it was read, so pressing
     /// Analyse reads it again rather than believing the file from last time.
-    rendered: Option<[u8; 16]>,
+    rendered: Option<([u8; 16], Uuid)>,
 }
 
 /// Bump when a record's meaning changes. Old files then hash to a different
 /// name and are simply never asked for. Two, because a record now keeps the box
 /// its bytes cover rather than always the whole plane.
-pub(crate) const FORMAT_VERSION: u16 = 2;
+const FORMAT_VERSION: u16 = 2;
 
 /// `LUMPLN\0` - read before anything is deserialised, so a file that is not one
 /// of ours is refused rather than fed to a decoder.
-pub(crate) const MAGIC: &[u8; 7] = b"LUMPLN\0";
+const MAGIC: &[u8; 7] = b"LUMPLN\0";
 
 pub struct PlaneJob {
     /// The **effect instance** the answer is filed under, and what
@@ -621,9 +622,7 @@ pub fn request(mut job: PlaneJob) -> Requested {
     }
     // Claimed just above, so this job and no other may give it back.
     job.owns_slot = true;
-    let spawned = std::thread::Builder::new()
-        .name("lumit-planes".into())
-        .spawn(move || run(job, &cancel));
+    let spawned = crate::drawing_thread::start("lumit-planes", move || run(job, &cancel));
     if spawned.is_err() {
         // The slot was claimed above and nothing would ever release it.
         finish(instance, None, true);
@@ -644,14 +643,20 @@ pub fn cancel(instance: Uuid) {
             return;
         }
     }
-    held.progress.insert(instance, Progress::Cancelled);
+    if held.progress.get(&instance) != Some(&Progress::Done) {
+        held.progress.insert(instance, Progress::Cancelled);
+    }
 }
 
 /// Record a refusal answered without ever spawning a thread, so the status row
 /// can say *why* the button did nothing. A press is an event and has nothing to
 /// poll against, so the reason is left where the next status read will find it.
 pub fn note_refusal(instance: Uuid, failure: PlaneFailure) {
-    report(instance, Progress::Failed(failure));
+    if let Ok(mut held) = jobs().lock() {
+        if held.running.as_ref().is_none_or(|(id, _)| *id != instance) {
+            held.progress.insert(instance, Progress::Failed(failure));
+        }
+    }
 }
 
 /// Whether a run's frames can be carried on from where a cancelled one
@@ -716,6 +721,12 @@ pub fn analyse(
     let todo: Vec<i64> = (first..=last)
         .filter(|f| records.binary_search_by_key(f, |r| r.frame).is_err())
         .collect();
+    if !todo.is_empty() {
+        report(Progress::Solving {
+            done: 0,
+            total: todo.len(),
+        });
+    }
     // A model that carries its state between frames must see every frame in
     // order, so a frame from the folder would break the chain after it.
     let folder = job.folder.as_deref().map(|dir| Folder::new(dir, job.key));
@@ -731,8 +742,7 @@ pub fn analyse(
             Some(out) => out,
             None => {
                 let Some(rgba) = frames.rgba(usize::try_from(at).unwrap_or(usize::MAX)) else {
-                    // A clip that stops decoding part-way is analysed as far
-                    // as it went, exactly as a partial track is.
+                    ended = Some(PlaneFailure::Unreadable);
                     break;
                 };
                 let out = model.run(&rgba, width, height);

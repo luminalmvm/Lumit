@@ -581,8 +581,8 @@ impl CompositionReference {
             // A Footage layer's words are copied as the clip it would become.
             // Nothing is committed, so it stays a Footage layer.
             let held = edit.held_spans(&spans, |row| !row.locked)?;
-            let mut copied = COPIED.lock().map_err(|_| BridgeError::WriteFailed)?;
-            *copied = Some((edit.of.project_id(), held, None));
+            let copy = edit.clipboard(held, None)?;
+            *COPIED.lock().map_err(|_| BridgeError::WriteFailed)? = Some(copy);
             Ok(())
         })
     }
@@ -594,8 +594,8 @@ impl CompositionReference {
     #[frb(sync)]
     pub fn cut_transcript_paste(&self, at_frame: i64) -> Result<BridgeCutPaste, BridgeError> {
         let mut end_frame = at_frame;
-        let result = cut(self, |edit| {
-            let held = edit.copied()?;
+        let result = cut(self, |mut edit| {
+            let (held, _) = edit.copied()?;
             let at = edit.time(at_frame.max(0))?;
             edit.insert_held(held, at, &mut end_frame)
         })?;

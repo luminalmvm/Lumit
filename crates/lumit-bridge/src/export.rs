@@ -34,11 +34,15 @@
 //! dialogue disables rather than offering choices no file would honour.
 
 use crate::err_json;
-use serde_json::{json, Value};
 
 mod also;
 pub(crate) mod caps;
-mod names;
+pub(crate) mod check;
+mod keys;
+pub(crate) mod list;
+pub(crate) mod names;
+pub(crate) mod opens;
+pub(crate) mod pairs;
 #[cfg(target_os = "windows")]
 mod reveal;
 pub(crate) mod taken;
@@ -50,66 +54,17 @@ mod web;
 /// build to know the default.
 pub(crate) const PRESET_AUDIO_BPS: i64 = 320_000;
 
-/// The parameter row a delivery preset stamps — the bridge's pure mirror of
-/// `lumit_render::export::PresetParams` (kept here so the resolver and its tests
-/// build with or without the `render` feature). `codec` is the codec name
-/// (`h264`/`hevc`); the bitrates are bits/second.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct PresetParams {
-    size: (u32, u32),
-    codec: &'static str,
-    target_bps: i64,
-    peak_bps: i64,
-}
-
-/// The parameters a preset stamps (`None` for Custom / an unknown name — the
-/// dialogue's own fields apply). A faithful copy of `ExportPreset::params`
-/// (docs/06 §7.5), keyed by the names the list shows.
-fn preset_params(name: &str) -> Option<PresetParams> {
-    match name {
-        "YouTube 1080p60" => Some(PresetParams {
-            size: (1920, 1080),
-            codec: "h264",
-            target_bps: 16_000_000,
-            peak_bps: 24_000_000,
-        }),
-        "YouTube 1440p60" => Some(PresetParams {
-            size: (2560, 1440),
-            codec: "hevc",
-            target_bps: 25_000_000,
-            peak_bps: 35_000_000,
-        }),
-        "YouTube 4K60" => Some(PresetParams {
-            size: (3840, 2160),
-            codec: "hevc",
-            target_bps: 45_000_000,
-            peak_bps: 60_000_000,
-        }),
-        "Vertical 1080×1920p60" => Some(PresetParams {
-            size: (1080, 1920),
-            codec: "h264",
-            target_bps: 16_000_000,
-            peak_bps: 24_000_000,
-        }),
-        _ => None,
-    }
-}
-
-fn preset_default_file_name(name: &str) -> &'static str {
-    match name {
-        "YouTube 1080p60" => "youtube-1080p60.mp4",
-        "YouTube 1440p60" => "youtube-1440p60.mp4",
-        "YouTube 4K60" => "youtube-4k60.mp4",
-        "Vertical 1080×1920p60" => "vertical-1080x1920.mp4",
-        _ => "export.mp4",
-    }
-}
-
 use crate::api::export::{
     BridgeCaptionsOut, BridgeCrop, BridgeExportDefaults, BridgeExportPresetEntry, BridgeExportSpec,
+    BridgePresetGroup,
 };
+use keys::{export_format, format_key};
+use lumit_core::model::Composition;
 use lumit_render::colour::ColourState;
 use lumit_render::export::captions::{CaptionsOut, SubtitleFormat};
+use lumit_render::export::format::ExportFormat;
+use lumit_render::export_defaults::Start;
+use lumit_render::export_presets::{Group, Listed, PresetLibrary};
 // Only the conversion names a metadata field, and only a build with an encoder
 // converts anything.
 #[cfg(feature = "media")]
@@ -117,8 +72,16 @@ use crate::api::export::BridgeMetadataField;
 
 /// Megabits per second as bits per second, which is what the encoder is set in.
 #[cfg(feature = "media")]
-fn bps(mbps: u32) -> i64 {
-    i64::from(mbps) * 1_000_000
+fn bps(mbps: f64) -> i64 {
+    (mbps * 1e6).round() as i64
+}
+
+pub(crate) fn whole<S: serde::Serializer>(mbps: &f64, to: S) -> Result<S::Ok, S::Error> {
+    if mbps.fract() == 0.0 {
+        to.serialize_i64(*mbps as i64)
+    } else {
+        to.serialize_f64(*mbps)
+    }
 }
 
 /// The crop this spec applies to a `comp_w` × `comp_h` frame — the typed
@@ -173,24 +136,59 @@ pub(crate) fn spec_check(spec: &BridgeExportSpec, colour: &ColourState) -> Strin
 }
 
 /// The video bitrate this spec runs at, or zero when there is none to choose.
-pub(crate) fn resolved_bitrate(spec: &BridgeExportSpec, width: u32, height: u32, fps: f64) -> i64 {
+pub(crate) fn resolved_bitrate(
+    spec: &BridgeExportSpec,
+    size: (u32, u32),
+    fps: f64,
+    frames: u32,
+) -> i64 {
     to_export_spec(spec, 0, 0)
+        .and_then(|s| s.fitted(size, fps, frames as usize))
         .ok()
-        .and_then(|s| s.resolved_bitrate((width, height), fps))
+        .and_then(|s| s.resolved_bitrate(size, fps))
         .map_or(0, |(target, _)| target)
 }
 
-/// Every preset the list shows, built-ins first.
-pub(crate) fn preset_list() -> Vec<BridgeExportPresetEntry> {
-    lumit_render::export_presets::PresetLibrary::load_default()
-        .list()
-        .into_iter()
-        .map(|(name, read_only)| BridgeExportPresetEntry { name, read_only })
-        .collect()
+/// Every preset the list shows that this build can write. `used` is one in
+/// force already, which is listed whether or not Lumit still offers it.
+pub(crate) fn preset_list(
+    comp: Option<&Composition>,
+    used: &str,
+    silent: &dyn Fn() -> bool,
+) -> Vec<BridgeExportPresetEntry> {
+    let library = PresetLibrary::load_default();
+    let stored = opens::stored(&library);
+    let shown = |p: Listed| {
+        let format = library.get(&p.name, None)?.format;
+        let caps = caps::format_caps(&format_key(format));
+        if p.group != Group::Own && !caps.video && !caps.audio {
+            return None;
+        }
+        let (width, height) = p.size.unwrap_or((0, 0));
+        let sound_only = matches!(format, ExportFormat::Audio(_));
+        Some(BridgeExportPresetEntry {
+            name: p.name,
+            group: match p.group {
+                Group::Own => BridgePresetGroup::Own,
+                Group::Older => BridgePresetGroup::Older,
+                Group::Edit => BridgePresetGroup::Edit,
+                Group::Post => BridgePresetGroup::Post,
+                Group::Live => BridgePresetGroup::Live,
+            },
+            note: p.note.to_owned(),
+            width,
+            height,
+            sound_only,
+            silent: sound_only && silent(),
+        })
+    };
+    let listed = library.list(comp, &[used, stored.chosen.name(), stored.last.name()]);
+    listed.into_iter().filter_map(shown).collect()
 }
 
-pub(crate) fn preset_get(name: &str) -> Option<BridgeExportSpec> {
-    let spec = lumit_render::export_presets::PresetLibrary::load_default().get(name)?;
+/// The settings behind `name`, worked out for `comp` when there is one.
+pub(crate) fn preset_get(name: &str, comp: Option<&Composition>) -> Option<BridgeExportSpec> {
+    let spec = PresetLibrary::load_default().get(name, comp)?;
     let mut bridged = from_export_spec(&spec)?;
     // The row's own name comes back with it, so applying a preset also sets the
     // dropdown that applied it.
@@ -199,24 +197,18 @@ pub(crate) fn preset_get(name: &str) -> Option<BridgeExportSpec> {
 }
 
 /// Save these settings under `name` (replacing a preset of that name in its own
-/// row). The library is read and written whole each time: it is a handful of
-/// rows in one small file, and a store held in memory would be a second copy to
-/// keep in step with the one on disk for no gain.
+/// row).
 pub(crate) fn preset_save(name: &str, spec: &BridgeExportSpec) -> Result<(), String> {
     let resolved = to_export_spec(spec, 0, 0)?;
-    let mut library = lumit_render::export_presets::PresetLibrary::load_default();
-    library.put(name, resolved)?;
-    library.save_default()
+    PresetLibrary::change_default(|library| library.put(name, resolved))
 }
 
-/// What the export dialogue opens on. Read whole each time, for the
-/// reason [`preset_save`] gives: five short strings in one small file, and a
-/// copy held in memory would be a second thing to keep in step.
+/// What the export dialogue opens on.
 pub(crate) fn defaults_get() -> BridgeExportDefaults {
-    let stored = lumit_render::export_defaults::ExportDefaults::load_default();
+    let stored = opens::stored(&PresetLibrary::load_default());
     BridgeExportDefaults {
-        preset: stored.preset.clone(),
-        codec: stored.codec.clone(),
+        preset: stored.chosen.name().to_owned(),
+        changed: !stored.chosen.changed.is_empty(),
         // Normalised on the way over, so Dart never has to guess what an answer
         // it does not recognise means.
         destination: stored.policy().to_owned(),
@@ -226,50 +218,19 @@ pub(crate) fn defaults_get() -> BridgeExportDefaults {
 }
 
 pub(crate) fn defaults_set(defaults: &BridgeExportDefaults) -> Result<(), String> {
-    lumit_render::export_defaults::ExportDefaults {
-        preset: defaults.preset.clone(),
-        codec: defaults.codec.clone(),
-        filename_template: defaults.filename_template.clone(),
-        destination: defaults.destination.clone(),
-        folder: defaults.folder.clone(),
-    }
-    .save_default()
+    opens::change_stored(|_, stored| {
+        if !defaults.changed {
+            stored.chosen = Start::preset(&defaults.preset);
+        }
+        stored.filename_template = defaults.filename_template.clone();
+        stored.destination = defaults.destination.clone();
+        stored.folder = defaults.folder.clone();
+        Ok(())
+    })
 }
 
 pub(crate) fn preset_delete(name: &str) -> Result<(), String> {
-    let mut library = lumit_render::export_presets::PresetLibrary::load_default();
-    library.delete(name)?;
-    library.save_default()
-}
-
-fn export_format(codec: &str) -> Result<lumit_render::export::format::ExportFormat, String> {
-    use lumit_media::encode::{ImageFormat, VideoCodec};
-    use lumit_render::export::format::{AudioFormat, ExportFormat};
-    Ok(match codec {
-        "h264" => ExportFormat::Video(VideoCodec::H264),
-        #[cfg(target_arch = "wasm32")]
-        "vp9" | "av1" => ExportFormat::Video(VideoCodec::H264),
-        #[cfg(not(target_arch = "wasm32"))]
-        "vp9" => ExportFormat::Video(VideoCodec::Vp9),
-        #[cfg(not(target_arch = "wasm32"))]
-        "qtrle" => ExportFormat::Video(VideoCodec::QtAnimation),
-        "hevc" => ExportFormat::Video(VideoCodec::Hevc),
-        "prores_proxy" => ExportFormat::Video(VideoCodec::ProRes422Proxy),
-        "prores_lt" => ExportFormat::Video(VideoCodec::ProRes422Lt),
-        "prores_422" => ExportFormat::Video(VideoCodec::ProRes422),
-        "prores_hq" => ExportFormat::Video(VideoCodec::ProRes422Hq),
-        "prores_4444" => ExportFormat::Video(VideoCodec::ProRes4444),
-        "prores_4444xq" => ExportFormat::Video(VideoCodec::ProRes4444Xq),
-        "png" => ExportFormat::Images(ImageFormat::Png),
-        "tiff" => ExportFormat::Images(ImageFormat::Tiff),
-        "exr" => ExportFormat::Images(ImageFormat::Exr),
-        "m4a" => ExportFormat::Audio(AudioFormat::M4a),
-        "wav" => ExportFormat::Audio(AudioFormat::Wav),
-        "gif" => ExportFormat::Gif,
-        "webp" => ExportFormat::Webp { lossless: false },
-        "webp_lossless" => ExportFormat::Webp { lossless: true },
-        other => return Err(format!("export: unknown format '{other}'")),
-    })
+    PresetLibrary::change_default(|library| library.delete(name))
 }
 
 /// The chosen path, ending in its format's extension. FFmpeg picks the
@@ -298,32 +259,6 @@ pub(crate) fn with_format_extension(out_path: &str, codec: &str) -> String {
 #[cfg(not(feature = "media"))]
 pub(crate) fn with_format_extension(out_path: &str, _codec: &str) -> String {
     out_path.to_owned()
-}
-
-#[cfg(feature = "media")]
-fn format_key(format: lumit_render::export::format::ExportFormat) -> &'static str {
-    use lumit_media::encode::{ImageFormat, VideoCodec};
-    use lumit_render::export::format::{AudioFormat, ExportFormat};
-    match format {
-        ExportFormat::Video(VideoCodec::H264) => "h264",
-        ExportFormat::Video(VideoCodec::Hevc) => "hevc",
-        ExportFormat::Video(VideoCodec::ProRes422Proxy) => "prores_proxy",
-        ExportFormat::Video(VideoCodec::ProRes422Lt) => "prores_lt",
-        ExportFormat::Video(VideoCodec::ProRes422) => "prores_422",
-        ExportFormat::Video(VideoCodec::ProRes422Hq) => "prores_hq",
-        ExportFormat::Video(VideoCodec::ProRes4444) => "prores_4444",
-        ExportFormat::Video(VideoCodec::ProRes4444Xq) => "prores_4444xq",
-        ExportFormat::Video(VideoCodec::Vp9) => "vp9",
-        ExportFormat::Video(VideoCodec::QtAnimation) => "qtrle",
-        ExportFormat::Images(ImageFormat::Png) => "png",
-        ExportFormat::Images(ImageFormat::Tiff) => "tiff",
-        ExportFormat::Images(ImageFormat::Exr) => "exr",
-        ExportFormat::Audio(AudioFormat::M4a) => "m4a",
-        ExportFormat::Audio(AudioFormat::Wav) => "wav",
-        ExportFormat::Gif => "gif",
-        ExportFormat::Webp { lossless: false } => "webp",
-        ExportFormat::Webp { lossless: true } => "webp_lossless",
-    }
 }
 
 /// Every sample rate an export can write sound at — the engine's own list, so
@@ -358,28 +293,35 @@ pub(crate) fn to_export_spec(
     comp_w: u32,
     comp_h: u32,
 ) -> Result<lumit_render::export::ExportSpec, String> {
-    use lumit_media::encode::{BitDepth, Metadata};
+    use lumit_media::encode::{BitDepth, ImageFormat, Metadata};
     use lumit_render::export::format::AudioDepth;
     use lumit_render::export::{
         AlphaMode, AudioLayout, Bitrate, Channels, ColourSpace, ExportSpec, MotionBlurOverride,
         RenderOptions, RetimeBlendOverride, WhenDone,
     };
     let default_spec = ExportSpec::default();
+    let format = export_format(&spec.codec)?;
+    let still = matches!(format, ExportFormat::Still(_));
+    let sized = format.caps().bit_rate && format.video_codec().is_some();
     let mut metadata = Metadata::new();
     for field in &spec.metadata {
         metadata.set(&field.key, &field.value);
     }
     Ok(ExportSpec {
-        format: export_format(&spec.codec)?,
+        format,
         target: (spec.width > 0 && spec.height > 0).then_some((spec.width, spec.height)),
         bitrate: match (spec.bitrate_auto, spec.bitrate_mbps) {
+            _ if spec.max_bytes > 0 && sized => Bitrate::MaxSize {
+                bytes: spec.max_bytes.into(),
+                aim: spec.max_bytes.into(),
+            },
             (true, _) => Bitrate::Auto,
             // A blank field sets no bitrate at all and lets the encoder choose
             // its own quality, which is a different answer from Auto.
-            (false, 0) => Bitrate::EncoderDefault,
+            (false, mbps) if mbps <= 0.0 => Bitrate::EncoderDefault,
             (false, mbps) => Bitrate::Manual {
                 target_bps: bps(mbps),
-                peak_bps: (spec.peak_mbps > 0).then(|| bps(spec.peak_mbps)),
+                peak_bps: (spec.peak_mbps > 0.0).then(|| bps(spec.peak_mbps)),
             },
         },
         rate_control: if spec.constant_bitrate {
@@ -387,12 +329,15 @@ pub(crate) fn to_export_spec(
         } else {
             lumit_render::export::RateControl::Vbr
         },
-        fps: (spec.fps > 0.0).then_some(spec.fps),
-        range: (spec.range_start_frame >= 0 && spec.range_end_frame > spec.range_start_frame)
-            .then_some((
-                spec.range_start_frame as usize,
-                spec.range_end_frame as usize,
-            )),
+        fps: (spec.fps > 0.0 && !still).then_some(spec.fps),
+        range: match (spec.range_start_frame, spec.range_end_frame) {
+            (start, _) if still => {
+                let start = start.max(0) as usize;
+                Some((start, start + 1))
+            }
+            (start, end) if start >= 0 && end > start => Some((start as usize, end as usize)),
+            _ => None,
+        },
         include_audio: spec.include_audio,
         audio_bit_rate: if spec.audio_bit_rate > 0 {
             spec.audio_bit_rate
@@ -421,13 +366,8 @@ pub(crate) fn to_export_spec(
         // 16 means half in one and sixteen-bit codes in the other. A depth a
         // format cannot write is answered with the one it can rather than
         // refused, which is what the caps row already told the dialogue.
-        depth: match (export_format(&spec.codec)?, spec.depth) {
-            (
-                lumit_render::export::format::ExportFormat::Images(
-                    lumit_media::encode::ImageFormat::Exr,
-                ),
-                d,
-            ) => {
+        depth: match (format, spec.depth) {
+            (ExportFormat::Images(ImageFormat::Exr) | ExportFormat::Still(ImageFormat::Exr), d) => {
                 if d >= 32 {
                     BitDepth::Float
                 } else {
@@ -448,14 +388,13 @@ pub(crate) fn to_export_spec(
             AlphaMode::Premultiplied
         },
         colour_space: ColourSpace::from_stored_name(&spec.colour_space),
-        // Anything but "high" is the bilinear default, blank included — an
-        // unrecognised filter name must not silently change what is written.
         resample: if spec.resample == "high" {
             lumit_core::pixels::Resample::High
         } else {
             lumit_core::pixels::Resample::Fast
         },
         crop: spec_crop(spec, comp_w, comp_h),
+        fill: spec.fill,
         metadata,
         render: RenderOptions {
             quality: lumit_render::plan::Quality {
@@ -497,7 +436,10 @@ pub(crate) fn to_export_spec(
             palette_per_frame: spec.gif_palette_per_frame,
             plays: (spec.gif_plays > 0).then_some(spec.gif_plays),
         },
-        captions: captions_out(spec.captions),
+        captions: match format {
+            ExportFormat::Captions(file) => CaptionsOut::File(file),
+            _ => captions_out(spec.captions),
+        },
         loudness: spec
             .loudness
             .filter(|l| l.lufs.is_finite() && l.true_peak_db.is_finite())
@@ -505,8 +447,8 @@ pub(crate) fn to_export_spec(
                 lufs: l.lufs,
                 true_peak_db: l.true_peak_db,
             }),
-        stems: spec.stems,
-        also: also::to_engine(&spec.also)?,
+        stems: spec.stems || matches!(format, ExportFormat::Stems(_)),
+        also: also::to_engine(&spec.also, (comp_w, comp_h))?,
     })
 }
 
@@ -522,15 +464,15 @@ pub(crate) fn from_export_spec(
         AlphaMode, Bitrate, Channels, MotionBlurOverride, RetimeBlendOverride,
     };
     let (bitrate_auto, bitrate_mbps, peak_mbps) = match spec.bitrate {
-        Bitrate::Auto => (true, 0, 0),
-        Bitrate::EncoderDefault => (false, 0, 0),
+        Bitrate::Auto | Bitrate::MaxSize { .. } => (true, 0.0, 0.0),
+        Bitrate::EncoderDefault => (false, 0.0, 0.0),
         Bitrate::Manual {
             target_bps,
             peak_bps,
         } => (
             false,
-            (target_bps / 1_000_000).clamp(0, i64::from(u32::MAX)) as u32,
-            peak_bps.map_or(0, |p| (p / 1_000_000).clamp(0, i64::from(u32::MAX)) as u32),
+            target_bps.max(0) as f64 / 1e6,
+            peak_bps.map_or(0.0, |p| p.max(0) as f64 / 1e6),
         ),
     };
     let (width, height) = spec.target.unwrap_or((0, 0));
@@ -538,11 +480,15 @@ pub(crate) fn from_export_spec(
         spec.range.map_or((-1, -1), |(s, e)| (s as i64, e as i64));
     Some(BridgeExportSpec {
         preset: String::new(),
-        codec: format_key(spec.format).to_owned(),
+        codec: format_key(spec.format),
         width,
         height,
         bitrate_mbps,
         peak_mbps,
+        max_bytes: match spec.bitrate {
+            Bitrate::MaxSize { bytes, .. } => u32::try_from(bytes).unwrap_or(u32::MAX),
+            _ => 0,
+        },
         bitrate_auto,
         constant_bitrate: spec.rate_control == lumit_render::export::RateControl::Cbr,
         fps: spec.fps.unwrap_or(0.0),
@@ -569,6 +515,7 @@ pub(crate) fn from_export_spec(
         crop_left: spec.crop.left,
         crop_bottom: spec.crop.bottom,
         crop_right: spec.crop.right,
+        fill: spec.fill,
         // A stored crop is already resolved: the region it may have come from
         // was the Viewer's at the time, and that is not what a preset means.
         use_region_of_interest: false,
@@ -622,39 +569,6 @@ pub(crate) fn from_export_spec(
     })
 }
 
-/// The `export_preset` reply: the dialogue fields a preset stamps plus its
-/// suggested file name — everything Dart needs to fill the export dialogue for
-/// `preset_name`, reproducing `ExportDialogState::apply` exactly. `comp_name`
-/// and `template` feed the `{comp}`/`{preset}`/`{date}` filename substitution;
-/// a blank template yields the preset's own default file name.
-pub(crate) fn export_preset(preset_name: &str, comp_name: &str, template: &str) -> String {
-    let stamped = preset_params(preset_name);
-    let (codec, size, bitrate_mbps) = match stamped {
-        Some(p) => (
-            p.codec.to_string(),
-            Some(p.size),
-            (p.target_bps / 1_000_000).to_string(),
-        ),
-        None => ("h264".to_string(), None, String::new()),
-    };
-    let template = if template.trim().is_empty() {
-        None
-    } else {
-        Some(template)
-    };
-    let default_name = names::export_default_file_name(preset_name, comp_name, template);
-    json!({
-        "ok": true,
-        "preset": preset_name,
-        "codec": codec,
-        "size": size.map(|(w, h)| json!([w, h])).unwrap_or(Value::Null),
-        "bitrate_mbps": bitrate_mbps,
-        "include_audio": true,
-        "default_name": default_name,
-    })
-    .to_string()
-}
-
 /// Start an export of `comp` in `doc` — the frb entry, which brings its own
 /// document rather than reading the process-wide v0 bridge.
 pub(crate) fn start_export_with_document(
@@ -694,6 +608,8 @@ pub(crate) struct QueueRow {
     pub kept: bool,
     pub armed: bool,
     pub activity: Option<crate::api::export::session::BridgeExportActivity>,
+    pub stopped: Option<crate::api::export::session::BridgeExportStopped>,
+    pub fault: Option<crate::api::export::session::BridgeExportFault>,
     pub held: bool,
     pub id: u32,
     pub group: Option<u32>,
@@ -708,6 +624,7 @@ pub(crate) struct QueueRow {
     /// The range this item exports, end exclusive; `None` = the work area at
     /// queue time, else the whole comp.
     pub range: Option<(u64, u64)>,
+    pub clock: Option<crate::api::composition::BridgeCompClock>,
     pub height: u32,
     pub fps: f64,
     pub state: QueueRowState,
@@ -752,27 +669,6 @@ pub(crate) fn queue_group(name: String, by_script: bool) -> u32 {
     driving::queue_group(name, by_script)
 }
 
-pub(crate) fn to_target(
-    doc: &lumit_core::model::Document,
-    comp: uuid::Uuid,
-    spec: &BridgeExportSpec,
-) -> BridgeExportSpec {
-    let mut spec = spec.clone();
-    if spec.loudness.is_none()
-        && preset_list()
-            .iter()
-            .any(|p| p.read_only && p.name == spec.preset)
-    {
-        spec.loudness = doc.comp(comp).and_then(|c| c.loudness_target).map(|t| {
-            crate::api::export::BridgeExportLoudness {
-                lufs: t.lufs,
-                true_peak_db: t.true_peak_db,
-            }
-        });
-    }
-    spec
-}
-
 /// Queue one row's version of a template: `version` is applied to the
 /// snapshot when the item starts, so a run of rows shares one snapshot.
 pub(crate) fn queue_add_version(
@@ -801,7 +697,7 @@ pub(crate) fn queue_again(id: u32) -> Option<u32> {
 }
 
 pub(crate) fn relinked(relink: uuid::Uuid, ops: Option<&crate::relink::Edits<'_>>) {
-    driving::relinked(relink, ops);
+    driving::snapshots::relinked(relink, ops);
 }
 
 pub(crate) fn today() -> String {
@@ -948,8 +844,23 @@ pub(crate) fn first_file(path: &str, codec: &str) -> std::path::PathBuf {
 
 pub(crate) fn frame_file(path: &str, codec: &str, n: usize) -> std::path::PathBuf {
     #[cfg(feature = "media")]
-    if let Ok(lumit_render::export::format::ExportFormat::Images(_)) = export_format(codec) {
-        return lumit_media::encode::sequence_frame_path(std::path::Path::new(path), n);
+    match export_format(codec) {
+        Ok(ExportFormat::Images(_)) => {
+            return lumit_media::encode::sequence_frame_path(std::path::Path::new(path), n);
+        }
+        Ok(ExportFormat::Stems(_)) => {
+            let stems = taken::beside(std::path::Path::new(path), " - ");
+            if let Some(stem) = stems.into_iter().next() {
+                return stem;
+            }
+        }
+        Ok(ExportFormat::Captions(_)) if !std::path::Path::new(path).exists() => {
+            let files = taken::beside(std::path::Path::new(path), ".");
+            if let Some(file) = files.into_iter().next() {
+                return file;
+            }
+        }
+        _ => {}
     }
     let _ = (codec, n);
     std::path::PathBuf::from(path)

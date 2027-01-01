@@ -127,8 +127,7 @@ pub(super) fn image(
     };
     let u = read::text(asset, "u").unwrap_or_default();
     let p = read::text(asset, "p").unwrap_or_default();
-    let name = read::text(asset, "nm")
-        .filter(|n| !n.trim().is_empty())
+    let name = read::named(asset)
         .unwrap_or(if p.starts_with("data:") { id } else { p })
         .to_owned();
 
@@ -200,9 +199,15 @@ pub(super) fn image(
         cx.sizes
             .insert(item, (size.width as f64, size.height as f64));
     }
+    cx.made.push(footage(item, name, &path));
+    cx.images.insert(id.to_owned(), item);
+    Ok(Some(item))
+}
+
+pub(super) fn footage(id: Uuid, name: String, path: &std::path::Path) -> ProjectItem {
     let path = path.to_string_lossy().into_owned();
-    cx.made.push(ProjectItem::Footage(FootageItem {
-        id: item,
+    ProjectItem::Footage(FootageItem {
+        id,
         name,
         media: MediaRef {
             relative_path: path.clone(),
@@ -215,9 +220,7 @@ pub(super) fn image(
         source_layer: None,
         interpretation: lumit_core::interpretation::Interpretation::default(),
         extra: serde_json::Map::new(),
-    }));
-    cx.images.insert(id.to_owned(), item);
-    Ok(Some(item))
+    })
 }
 
 /// A `data:` address's bytes and the file name to write them under, or `None`

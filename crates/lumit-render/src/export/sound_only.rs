@@ -3,10 +3,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
-use lumit_core::model::Document;
+use lumit_core::model::{Composition, Document};
 use uuid::Uuid;
 
-use super::format::AudioFormat;
+use super::format::{AudioDepth, AudioFormat};
 use super::frame::{carries_sound, desk, range_sound, Sound, Span};
 use super::{ExportEvent, ExportFormat, ExportSpec};
 use crate::mix::jobs::AudioJob;
@@ -95,7 +95,6 @@ pub(super) fn write_stems(
     jobs: &[AudioJob],
     out_path: &Path,
     spec: &ExportSpec,
-    earlier: &mut super::earlier::Earlier,
     cancel: &AtomicBool,
 ) -> Result<Vec<PathBuf>, String> {
     if !spec.stems || !carries_sound(spec) {
@@ -124,19 +123,7 @@ pub(super) fn write_stems(
             .iter()
             .find(|l| l.id == node.layer)
             .map_or("Bus", |l| l.name.as_str());
-        let name = shortened(name, out_path);
-        let mut path = stem_path(out_path, name, format.extension());
-        let mut n = 1;
-        while written.iter().any(|w| same_name(w, &path)) {
-            n += 1;
-            let numbered = format!("{} {n}", name.trim());
-            path = stem_path(out_path, &numbered, format.extension());
-        }
-        if let Err(e) = super::own_footage::refuse(doc, comp_id, jobs, [path.as_path()]) {
-            tidy(&written);
-            return Err(e);
-        }
-        earlier.set_aside([path.clone()]);
+        let path = next_stem(out_path, name, format, &written);
         written.push(path.clone());
         let result = write_sound(&path, format, spec, audio, cancel, &mut |_| {}, &mut |_| {});
         if let Err(e) = result {
@@ -151,12 +138,43 @@ pub(super) fn write_stems(
     Ok(written)
 }
 
+pub fn stem_names(comp: &Composition, spec: &ExportSpec) -> Vec<String> {
+    let buses = comp.layers.iter().filter(|l| l.is_bus());
+    let writes = spec.stems && carries_sound(spec);
+    buses
+        .filter(|_| writes)
+        .map(|bus| bus.name.clone())
+        .collect()
+}
+
+pub fn stem_files(names: &[String], out_path: &Path, format: ExportFormat) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for name in names {
+        files.push(next_stem(out_path, name, stem_format(format), &files));
+    }
+    files
+}
+
+fn next_stem(out_path: &Path, bus: &str, format: AudioFormat, had: &[PathBuf]) -> PathBuf {
+    let name = shortened(bus, out_path);
+    let mut path = stem_path(out_path, name, format.extension());
+    let mut n = 1;
+    while had.iter().any(|w| same_name(w, &path)) {
+        n += 1;
+        let numbered = format!("{} {n}", name.trim());
+        path = stem_path(out_path, &numbered, format.extension());
+    }
+    path
+}
+
 /// What a stem is written as: the export's own sound format, PCM in a `.wav`
 /// beside a picture whose sound is PCM, AAC in an `.m4a` beside the rest.
 fn stem_format(format: ExportFormat) -> AudioFormat {
     match format {
-        ExportFormat::Audio(f) => f,
-        ExportFormat::Video(c) if c.intra() => AudioFormat::Wav,
+        ExportFormat::Audio(f) | ExportFormat::Stems(f) => f,
+        f if f.video_codec().is_some() && f.audio_codec(AudioDepth::default()).is_pcm() => {
+            AudioFormat::Wav
+        }
         _ => AudioFormat::M4a,
     }
 }

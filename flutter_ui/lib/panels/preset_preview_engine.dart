@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
+import '../src/rust/api/assets.dart' show BridgeTextAlign;
+import '../src/rust/api/assets/style.dart' show BridgeVerticalAlign;
 import '../src/rust/api/audio.dart' show audioStop;
 import '../src/rust/api/composition.dart';
 import '../src/rust/api/effect.dart';
@@ -12,6 +14,8 @@ import '../src/rust/api/layer.dart';
 import '../src/rust/api/presets/preview.dart';
 import '../main.dart' show LumitState, LumitUiState;
 import '../state/effect_target.dart';
+import '../state/layer_bounds.dart' show measuredText;
+import '../state/text_documents.dart';
 import 'caption_styles.dart' show CaptionStyle;
 import 'preset_actions.dart';
 import 'preset_library.dart';
@@ -29,7 +33,8 @@ extension PreviewType on LibraryPreset {
             PresetKind.text,
             PresetKind.animation,
             PresetKind.expressions,
-            PresetKind.transitions
+            PresetKind.transitions,
+            PresetKind.models
           }.contains(kind));
   int sampleFrame(double position) {
     final t = template;
@@ -43,18 +48,29 @@ extension PreviewType on LibraryPreset {
         : (position * 59).round();
   }
 
-  int get posterFrame {
+  int posterFrame(String text) {
     final t = template;
     if (t != null) {
       return t.posterFrame
           .clamp(0, math.max(0, (t.seconds * t.framesPerSecond).round() - 1));
     }
-    return sampleFrame(
-        data?['caption'] == CaptionStyle.highlight.name ? .75 : .5);
+    if (!usesText) return sampleFrame(.5);
+    if (captionWords == 1) {
+      final words = text.isEmpty ? 2 : text.split(' ').length;
+      return (60 / words).ceil() - 1;
+    }
+    final style = CaptionStyle.values.asNameMap()[data?['caption']];
+    return sampleFrame(switch (style) {
+      CaptionStyle.reveal => .28,
+      CaptionStyle.pop => .58,
+      CaptionStyle.karaoke => .5,
+      CaptionStyle.wordBox => .44,
+      _ => .75,
+    });
   }
 
   PresetScene get scene => switch (kind) {
-        PresetKind.text => PresetScene.text,
+        _ when usesText => PresetScene.text,
         PresetKind.transitions => PresetScene.transition,
         PresetKind.nodes when composition => PresetScene.graph,
         _ => PresetScene.picture,
@@ -64,7 +80,8 @@ extension PreviewType on LibraryPreset {
 class PresetSample {
   final LibraryPreset item;
   final int edge;
-  PresetSample(this.item, this.edge);
+  final String text;
+  PresetSample(this.item, this.edge, {this.text = ''});
   String? _key;
   PresetStage? _stage;
   CompositionReference? _scene;
@@ -76,7 +93,8 @@ class PresetSample {
     final path = item.path;
     final stat = path == null ? null : await File(path).stat();
     return jsonEncode([
-      8,
+      item.usesText ? 13 : 8,
+      if (item.usesText && text.isNotEmpty) {'text': text},
       item.id,
       item.data,
       path,
@@ -100,6 +118,15 @@ class PresetSample {
     final comp = await stage.scene(kind: item.scene);
     if (_closed) return;
     final layers = comp.getLayers();
+    if (item.usesText && text.isNotEmpty) {
+      layers.first.setCueText(cue: 0, text: text);
+    }
+    if (item.captionWords case final words?) {
+      final count = layers.first.captions()!.cues.first.words.length;
+      for (var at = (count - 1) ~/ words * words; at > 0; at -= words) {
+        layers.first.splitCue(cue: 0, atWord: at);
+      }
+    }
     if (item.kind == PresetKind.expressions) {
       final code = item.data!['code'] as String;
       final language = BridgeExpressionLanguage.values
@@ -116,7 +143,7 @@ class PresetSample {
       }
       return;
     }
-    if (item.kind == PresetKind.animation) {
+    if (item.kind == PresetKind.animation && !item.usesText) {
       layers.first.setTransforms(
           props: const [BridgeTransformProp.scaleX, BridgeTransformProp.scaleY],
           values: const [BridgeScalar.static_(54), BridgeScalar.static_(54)]);
@@ -125,23 +152,51 @@ class PresetSample {
     final applied = await _apply(stage, comp, item,
         [for (final layer in layers) (layer: layer, clip: transition ? layer.getClips().last.id : null)], transition ? 30 : 0, const []);
     if (_closed || !applied) return;
-    if (item.kind == PresetKind.text) {
-      if (item.data?['caption'] == CaptionStyle.oneWord.name ||
-          item.data?['style']?['single'] == true) {
-        final count = layers.first.captions()!.cues.single.words.length;
-        for (var i = 1; i < count; i++) {
-          layers.first.splitCue(cue: i - 1, atWord: 1);
+    if (item.usesText && item.textPlacement == null) {
+      var sample = layers.first.getText();
+      if (sample == null) return;
+      final paragraph = sample.paragraph;
+      if (paragraph.align != BridgeTextAlign.centre ||
+          paragraph.vertical != BridgeVerticalAlign.bottom) {
+        sample = sample.copyWith(
+            paragraph: paragraph.copyWith(
+                align: BridgeTextAlign.centre,
+                vertical: BridgeVerticalAlign.bottom));
+        layers.first.setText(document: sample);
+      }
+      final settings = comp.getSettings();
+      final height = settings.height;
+      final size = sample.size;
+      final grouped = item.captionWords != null;
+      final shown = grouped
+          ? layers.first.captions()!.cues.map((cue) => cue.text).join('\n')
+          : text;
+      final single = item.captionWords == 1;
+      var scale = single
+          ? height * .5 / size
+          : (height * .19 / size).clamp(.05, 3.1);
+      var anchor = height * .925 - size * (single ? .76 : .65);
+      if (shown.isNotEmpty) {
+        final block = measuredText(sample, text: shown);
+        final span = grouped
+            ? 0.0
+            : block.lines.last.baseline - block.lines.first.baseline;
+        anchor -= span / 2;
+        scale = math.min(scale, height * .76 / (span + size));
+        for (final line in block.lines) {
+          if (line.carets.isEmpty) continue;
+          final width =
+              line.carets.reduce(math.max) - line.carets.reduce(math.min);
+          if (width > 0) scale = math.min(scale, settings.width * .84 / width);
         }
       }
-      final height = comp.getSettings().height;
-      final size = layers.first.getText()?.size ?? 64;
-      final zoom = (height * .16 / size).clamp(1.0, 3.8) * 100;
+      final zoom = scale * 100;
       layers.first.setTransforms(props: const [
         BridgeTransformProp.anchorY,
         BridgeTransformProp.scaleX,
         BridgeTransformProp.scaleY
       ], values: [
-        BridgeScalar.static_(height * .925 - size * .65),
+        BridgeScalar.static_(anchor),
         BridgeScalar.static_(zoom),
         BridgeScalar.static_(zoom)
       ]);
@@ -305,6 +360,7 @@ class PresetPreviews extends ChangeNotifier {
     }
     _shown = false;
     if (_audio) {
+      host.stopAudioPreview = null;
       if (!host.playing.value) audioStop();
       _audio = false;
       if (!_closed) notifyListeners();
@@ -317,7 +373,9 @@ class PresetPreviews extends ChangeNotifier {
       return;
     }
     cancel();
-    if (host.playing.value) return;
+    if (host.playing.value || host.sourcePlaying.value) return;
+    host.stopAudioPreview?.call();
+    host.stopAudioPreview = cancel;
     _owner = owner;
     _audio = true;
     wet = processed;
@@ -330,6 +388,7 @@ class PresetPreviews extends ChangeNotifier {
         host.playing.value ||
         item.audio ||
         item.composition ||
+        item.kind == PresetKind.models ||
         item.template != null) {
       return;
     }

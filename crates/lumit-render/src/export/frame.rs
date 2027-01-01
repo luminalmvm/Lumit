@@ -6,7 +6,8 @@
 
 use lumit_audio::plan::MixPlan;
 use lumit_core::model::{Composition, Document};
-use lumit_core::pixels::{Channel, Resample};
+use lumit_core::pixels::{fit_contain, resize_into, Channel, Resample};
+use lumit_media::encode::BitDepth;
 use rayon::prelude::*;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -30,6 +31,7 @@ pub(super) struct Span {
     pub end: usize,
     pub total: usize,
     pub clock: Option<Clock>,
+    pub picked: Vec<usize>,
 }
 
 impl Span {
@@ -55,11 +57,22 @@ impl Span {
             end,
             total,
             clock,
+            picked: Vec::new(),
         }
+    }
+
+    pub(super) fn only(mut self, picked: Vec<usize>) -> Self {
+        self.total = picked.len();
+        self.picked = picked;
+        self
     }
 
     /// The comp frame under output frame `n`.
     pub(super) fn source(&self, n: usize) -> usize {
+        self.shown(self.drawn(n))
+    }
+
+    fn under(&self, n: usize) -> usize {
         let src = match self.clock {
             Some(clock) => usize::try_from(clock.under(n as u64)).unwrap_or(self.first),
             None => self.first + n,
@@ -68,11 +81,12 @@ impl Span {
     }
 
     pub(super) fn drawn(&self, n: usize) -> usize {
-        self.clock.map_or_else(|| self.source(n), |_| n)
+        let n = self.picked.get(n).copied().unwrap_or(n);
+        self.clock.map_or_else(|| self.under(n), |_| n)
     }
 
     pub(super) fn shown(&self, drawn: usize) -> usize {
-        self.clock.map_or(drawn, |_| self.source(drawn))
+        self.clock.map_or(drawn, |_| self.under(drawn))
     }
 
     pub(super) fn time(&self, n: usize, comp: &Composition) -> f64 {
@@ -240,6 +254,8 @@ pub(super) struct Pack {
     comp: (u32, u32),
     cropped: (u32, u32),
     size: (u32, u32),
+    fill: bool,
+    depth: BitDepth,
     resample: Resample,
     channels: Channels,
     alpha: AlphaMode,
@@ -249,11 +265,18 @@ pub(super) struct Pack {
 
 impl Pack {
     pub(super) fn new(spec: &ExportSpec, comp: &Composition, size: (u32, u32)) -> Self {
+        let crop = if spec.fill {
+            spec.crop.filling((comp.width, comp.height), size)
+        } else {
+            spec.crop
+        };
         Self {
-            crop: spec.crop,
+            crop,
             comp: (comp.width, comp.height),
-            cropped: spec.crop.output_size(comp.width, comp.height),
+            cropped: crop.output_size(comp.width, comp.height),
             size,
+            fill: spec.fill,
+            depth: spec.depth,
             resample: spec.resample,
             channels: spec.channels,
             // A GIF pixel is either clear or solid, so the edge pixels it keeps
@@ -287,23 +310,29 @@ impl Pack {
         self.channels == Channels::RgbAlpha
     }
 
+    pub(super) fn look(&self) -> (bool, BitDepth) {
+        (self.carries_alpha(), self.depth)
+    }
+
+    fn sized<C: Channel>(&self, px: Vec<C>) -> Vec<C> {
+        if self.size == self.cropped {
+            return px;
+        }
+        let ((w, h), (to_w, to_h)) = (self.cropped, self.size);
+        let at = if self.fill {
+            (to_w, to_h, 0, 0)
+        } else {
+            fit_contain(w, h, to_w, to_h)
+        };
+        resize_into(&px, self.cropped, self.size, at, self.resample)
+    }
+
     fn raster<C: Channel>(&self, px: Vec<C>) -> Vec<C> {
         let mut px = self.crop.apply(px, self.comp.0, self.comp.1, 4);
         if self.covered_in_light && self.carries_alpha() {
             cover_codes(&mut px);
         }
-        if self.size == self.cropped {
-            px
-        } else {
-            lumit_core::pixels::letterbox_resize(
-                &px,
-                self.cropped.0,
-                self.cropped.1,
-                self.size.0,
-                self.size.1,
-                self.resample,
-            )
-        }
+        self.sized(px)
     }
 
     pub(super) fn frame<C: Channel>(&self, px: Vec<C>) -> Vec<u8> {
@@ -318,19 +347,7 @@ impl Pack {
     /// The composite in floats, as the file's bytes. The resize runs on the
     /// floats, so a delivered EXR is filtered rather than point-sampled.
     pub(super) fn float(&self, px: Vec<f32>) -> Vec<u8> {
-        let px = self.crop.apply(px, self.comp.0, self.comp.1, 4);
-        let px = if self.size == self.cropped {
-            px
-        } else {
-            lumit_core::pixels::letterbox_resize(
-                &px,
-                self.cropped.0,
-                self.cropped.1,
-                self.size.0,
-                self.size.1,
-                self.resample,
-            )
-        };
+        let px = self.sized(self.crop.apply(px, self.comp.0, self.comp.1, 4));
         pack_frame_f32(&px, self.channels, self.alpha)
     }
 }

@@ -12,17 +12,25 @@ pub fn resolve_among(
     search_roots: &[PathBuf],
     moved: &mut MovedFiles,
 ) -> Resolved {
-    let rel = project_dir.join(&media.relative_path);
-    if !media.by_name_only() && lumit_ingress::files::is_file(&rel) {
+    let there = |path: PathBuf| {
+        let there = lumit_ingress::files::is_file(&path);
+        let path = if there {
+            path
+        } else {
+            lumit_ingress::names::listed(&path)
+        };
+        (there || lumit_ingress::files::is_file(&path)).then_some(path)
+    };
+    let relative = (!media.by_name_only()).then(|| project_dir.join(&media.relative_path));
+    if let Some(path) = relative.and_then(there) {
         return Resolved::Found {
-            path: rel,
+            path,
             how: ResolveStep::RelativePath,
         };
     }
-    let abs = Path::new(&media.absolute_path);
-    if lumit_ingress::files::is_file(abs) {
+    if let Some(path) = there(PathBuf::from(&media.absolute_path)) {
         return Resolved::Found {
-            path: abs.to_path_buf(),
+            path,
             how: ResolveStep::AbsolutePath,
         };
     }

@@ -1,6 +1,13 @@
 use lumit_audio::stream::Source;
+use lumit_core::fx::audio_chain::AudioProcessor;
+use lumit_core::fx::catalogue::BUILTIN_DEFS;
+use lumit_core::fx::params::ParamId;
+use lumit_core::fx::registry::installed::{AudioPlugin, Plugins};
+use lumit_core::fx::registry::AudioOpenContext;
+use lumit_core::fx::schema::{MatteRole, PluginSchema};
 use lumit_core::model::Document;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -389,6 +396,69 @@ fn rack_of(effects: Vec<lumit_core::model::EffectInstance>) -> Arc<AudioChain> {
         clock_s: 0.0,
         jobs: Default::default(),
     })
+}
+
+struct Refuses {
+    schema: PluginSchema,
+    off: AtomicBool,
+}
+
+impl AudioPlugin for Refuses {
+    fn schema(&self) -> &PluginSchema {
+        &self.schema
+    }
+    fn audio_sidechain(&self) -> Option<(&str, u32)> {
+        None
+    }
+    fn open_audio_routed(
+        &self,
+        _state: Option<Vec<u8>>,
+        _values: &[(ParamId, f64)],
+        _rate: u32,
+        _context: AudioOpenContext,
+    ) -> Option<Arc<dyn AudioProcessor>> {
+        None
+    }
+    fn switched_off(&self) -> bool {
+        self.off.load(Ordering::Relaxed)
+    }
+}
+
+#[test]
+fn a_plugin_that_is_switched_off_is_not_said_to_have_failed() {
+    let name = "clap:org.example.refuses";
+    let gain = lumit_core::fx::builtins::def("audio_gain")
+        .unwrap()
+        .schema();
+    let plugin = Arc::new(Refuses {
+        schema: PluginSchema {
+            match_name: name.to_owned(),
+            label: "Refuses".to_owned(),
+            version: 1,
+            category: gain.category,
+            traits: gain.traits,
+            params: Vec::new(),
+            groups: Vec::new(),
+            enabled_when: &[],
+            matte: MatteRole::None,
+        },
+        off: AtomicBool::new(false),
+    });
+    BUILTIN_DEFS.replace_plugins(Plugins::from([(
+        name.to_owned(),
+        plugin.clone() as Arc<dyn AudioPlugin>,
+    )]));
+    let effect = lumit_core::fx::builtins::instantiate(name).unwrap();
+    let id = effect.id;
+    let rack = rack_of(vec![effect]);
+    let said = |off| {
+        plugin.off.store(off, Ordering::Relaxed);
+        let _ = super::bake::chain_bake(&rack, &[0.0; 64], 0, 48_000, true);
+        crate::gpufx::ofx::error_of(id)
+    };
+    assert_eq!(said(false).as_deref(), Some("The plugin would not open."));
+    assert_eq!(said(true), None);
+    BUILTIN_DEFS.replace_plugins(Plugins::new());
 }
 
 /// A job carrying the two racks and nothing else. Both are `None` for a
@@ -907,21 +977,39 @@ fn a_cut_in_a_retimed_clip_is_not_heard() {
 
 #[test]
 fn an_expression_on_a_sound_effect_follows_the_time() {
+    use lumit_core::anim::lanes::{Blend, Lane, Stack};
+    use lumit_core::anim::{Animation, Property};
     let rate = 48_000u32;
-    let mut gain = audio_effect("audio_gain", &[]);
-    for row in gain.params.iter_mut().filter(|p| p.id == "gain") {
-        row.value = lumit_core::model::EffectValue::Float(lumit_core::anim::Property {
-            animation: lumit_core::anim::Animation::Expression("time * -20.0".into()),
-            extra: Default::default(),
-        });
+    let curve = Animation::Expression("time * -20.0".into());
+    let laned = Animation::Layered(Box::new(Stack {
+        base: curve.clone(),
+        lanes: vec![Lane {
+            id: Uuid::nil(),
+            name: String::new(),
+            enabled: true,
+            linked: false,
+            blend: Blend::Additive,
+            value: Property::zero(),
+            weight: Property::fixed(100.0),
+        }],
+    }));
+    for animation in [curve, laned] {
+        let mut gain = audio_effect("audio_gain", &[]);
+        for row in gain.params.iter_mut().filter(|p| p.id == "gain") {
+            row.value = lumit_core::model::EffectValue::Float(Property {
+                animation: animation.clone(),
+                extra: Default::default(),
+            });
+        }
+        assert!(super::jobs::expressed(std::slice::from_ref(&gain)));
+        let dry = tone(rate, rate as usize, 0.5);
+        let (wet, _) =
+            super::bake::chain_bake(&rack_of(vec![gain]), &dry.samples, 0, rate, true).unwrap();
+        let tenth = rate as usize / 10 * 2;
+        let (first, last) = (loudest(&wet[..tenth]), loudest(&wet[wet.len() - tenth..]));
+        assert!((first - 0.5).abs() < 0.06, "starts at {first}");
+        assert!((last - 0.05).abs() < 0.02, "ends at {last}");
     }
-    let dry = tone(rate, rate as usize, 0.5);
-    let (wet, _) =
-        super::bake::chain_bake(&rack_of(vec![gain]), &dry.samples, 0, rate, true).unwrap();
-    let tenth = rate as usize / 10 * 2;
-    let (first, last) = (loudest(&wet[..tenth]), loudest(&wet[wet.len() - tenth..]));
-    assert!((first - 0.5).abs() < 0.06, "starts at {first}");
-    assert!((last - 0.05).abs() < 0.02, "ends at {last}");
 }
 
 #[test]

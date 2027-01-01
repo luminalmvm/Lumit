@@ -11,7 +11,7 @@
 //! start.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use lumit_core::expression::ExpressionContext;
 use lumit_core::fx::effects::particulate::Particulate as P;
@@ -30,8 +30,28 @@ use lumit_gpu::GpuContext;
 use crate::draw::{CompLayerDraw, DofInputDraw, LayerInputDraw};
 use crate::fxops::CachedTex;
 use crate::gpufx::AuxSlot;
+use crate::sim::state_name;
 
 type Tex = wgpu::Texture;
+
+pub(crate) fn on_own_clock(
+    doc: &Arc<lumit_core::model::Document>,
+    comp: &lumit_core::model::Composition,
+    layer: &lumit_core::model::Layer,
+    e: &lumit_core::model::EffectInstance,
+    clone: (u32, u32),
+    inset: [f32; 2],
+) -> (Trails, f64) {
+    let worn = lumit_core::planes::dressed::around(doc, comp.id, e.id);
+    let found = || {
+        let c = worn.comp(comp.id).filter(|_| !Arc::ptr_eq(&worn, doc))?;
+        let l = c.layers.iter().find(|l| l.id == layer.id)?;
+        let own = l.effects.iter().find(|own| own.id == e.id)?;
+        let on = l.start_offset.0.to_f64() - layer.start_offset.0.to_f64();
+        Some((carriage(&worn, c, l, own, clone, inset), on))
+    };
+    found().unwrap_or_else(|| (carriage(doc, comp, layer, e, clone, inset), 0.0))
+}
 
 pub(crate) fn carriage(
     doc: &Arc<lumit_core::model::Document>,
@@ -125,6 +145,8 @@ fn sprite_name(d: &DofInputDraw) -> Option<u128> {
         || d.roto_mattes.iter().any(Option::is_some)
         || d.planes.iter().any(Option::is_some)
         || !d.points_schedules.is_empty()
+        || !d.dof_inputs.is_empty()
+        || !d.mattes.is_empty()
     {
         return None;
     }
@@ -184,6 +206,7 @@ const KEPT_BYTES: usize = 512 << 20;
 
 struct Store {
     ledger: Arc<lumit_budget::Ledger>,
+    card: Weak<std::sync::atomic::AtomicU64>,
     pictures: lumit_cache::ByteLru<u128, CachedTex>,
     latest: HashMap<[u8; 32], i64>,
 }
@@ -201,6 +224,7 @@ fn with_store<R>(ctx: &GpuContext, f: impl FnOnce(&mut Store) -> R) -> Option<R>
         pictures.account_against(Arc::clone(ctx.ledger()), lumit_budget::Tier::Vram);
         *slot = Some(Store {
             ledger: Arc::clone(ctx.ledger()),
+            card: ctx.card(),
             pictures,
             latest: HashMap::new(),
         });
@@ -208,13 +232,24 @@ fn with_store<R>(ctx: &GpuContext, f: impl FnOnce(&mut Store) -> R) -> Option<R>
     slot.as_mut().map(f)
 }
 
-fn name(walk: &[u8; 32], frame: i64) -> u128 {
-    let mut h = blake3::Hasher::new();
-    h.update(walk);
-    h.update(&frame.to_le_bytes());
-    let mut out = [0u8; 16];
-    out.copy_from_slice(&h.finalize().as_bytes()[..16]);
-    u128::from_le_bytes(out)
+fn drop_if(gone: impl Fn(&Store) -> bool) {
+    if let Ok(mut slot) = KEPT.lock() {
+        if slot.as_ref().is_some_and(gone) {
+            *slot = None;
+        }
+    }
+}
+
+pub(crate) fn let_go() {
+    drop_if(|_| true);
+}
+
+pub(crate) fn let_go_on(ctx: &GpuContext) {
+    drop_if(|s| Arc::ptr_eq(&s.ledger, ctx.ledger()));
+}
+
+pub(crate) fn let_go_of_closed() {
+    drop_if(|s| s.card.strong_count() == 0);
 }
 
 pub(crate) fn kept(ctx: &GpuContext, walk: &[u8; 32], frame: i64, from: i64) -> Option<(i64, Tex)> {
@@ -235,7 +270,7 @@ pub(crate) fn kept(ctx: &GpuContext, walk: &[u8; 32], frame: i64, from: i64) -> 
             if at < from {
                 return None;
             }
-            if let Some(t) = s.pictures.get(&name(walk, at)) {
+            if let Some(t) = s.pictures.get(&state_name(walk, at)) {
                 return Some((at, t.0.clone()));
             }
         }
@@ -253,11 +288,12 @@ pub(crate) fn keep(ctx: &GpuContext, walk: &[u8; 32], frame: i64, tex: &Tex, sti
         if !sticky {
             if let Some(old) = s.latest.insert(*walk, frame) {
                 if old != frame && old % KEEP_EVERY != 0 {
-                    s.pictures.remove(&name(walk, old));
+                    s.pictures.remove(&state_name(walk, old));
                 }
             }
         }
-        s.pictures.insert(name(walk, frame), CachedTex(tex.clone()))
+        s.pictures
+            .insert(state_name(walk, frame), CachedTex(tex.clone()))
     });
     // The store holds it past the frame now, so the frame stops paying for it.
     if taken == Some(true) {
@@ -693,6 +729,8 @@ mod tests {
                 graph_fx: Vec::new(),
                 points_schedules: Vec::new(),
                 mask_paths: Vec::new(),
+                dof_inputs: Vec::new(),
+                mattes: Vec::new(),
                 moment: false,
             })
             .unwrap()

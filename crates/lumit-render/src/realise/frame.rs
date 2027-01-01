@@ -1,7 +1,8 @@
 //! Opening a frame: reserving its video memory first.
 
 use super::Realiser;
-use crate::draw::{CompLayerDraw, DrawSource};
+use crate::draw::{CompLayerDraw, DrawSource, LayerInputDraw};
+use lumit_core::fx::effects::film_strip::MATCH_NAME;
 use lumit_gpu::fx::temporal::ECHOES_A_PASS;
 
 impl Realiser<'_> {
@@ -184,9 +185,52 @@ impl Realiser<'_> {
             .as_ref()
             .map_or(0, |tb| nested(&tb.draws).saturating_add(one));
         own.saturating_add(rebuilt)
+            .max(own.saturating_add(self.strip_peak(l, picture, (w, h, k))))
+            .max(self.film_peak(l, (w, h, k)))
             .max(decoded)
             .max(shutter)
             .max(posterised)
+    }
+
+    fn strip_peak(&self, l: &CompLayerDraw, picture: u64, (w, h, k): (u32, u32, f32)) -> u64 {
+        let mut names = l.fx.iter().map(|op| op.def.schema().match_name);
+        if !names.any(|name| name == MATCH_NAME) {
+            return 0;
+        }
+        let lists = l.dof_inputs.iter().filter_map(|input| match input {
+            LayerInputDraw::Several(list) => Some(list),
+            _ => None,
+        });
+        let shown = lists.flatten().filter_map(|input| match input {
+            LayerInputDraw::Layer(d) => Some(d),
+            _ => None,
+        });
+        let (held, most) = shown.fold((0_u64, 0_u64), |(held, most), d| {
+            let nested = d.nested.as_ref();
+            let drawn = nested.map_or(0, |n| self.frame_estimate(w, h, k, &n.draws));
+            (held.saturating_add(picture), most.max(drawn))
+        });
+        held.saturating_add(most)
+    }
+
+    fn film_peak(&self, l: &CompLayerDraw, (w, h, k): (u32, u32, f32)) -> u64 {
+        let DrawSource::Model(m) = &l.source else {
+            return 0;
+        };
+        let most = self.ctx.device.limits().max_texture_dimension_2d;
+        let films = m.looks.iter().filter_map(|look| look.film.as_ref());
+        let held = films.map(|film| {
+            let sides = film.holds(k, most);
+            let sides = sides.map(|[w, h]| lumit_gpu::texture_bytes(self.ctx.working(), w, h));
+            let nested = film.pictures().iter().filter_map(|input| match input {
+                LayerInputDraw::Layer(d) => d.nested.as_ref(),
+                _ => None,
+            });
+            let drawn = nested.map(|n| self.frame_estimate(w, h, k, &n.draws));
+            let drawn = drawn.max().unwrap_or(0);
+            sides.into_iter().fold(drawn, u64::saturating_add)
+        });
+        held.fold(0, u64::saturating_add)
     }
 
     pub(super) fn handle_after_flush(&self) -> lumit_gpu::GpuContext {

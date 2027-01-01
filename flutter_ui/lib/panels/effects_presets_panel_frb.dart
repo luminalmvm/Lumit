@@ -1,23 +1,26 @@
 import 'asset_preview_frame.dart';
 import 'cut_kinds.dart';
+import 'caption_layers.dart' show isCaptionLayer;
 import 'dart:io';
 import 'preset_library.dart';
-import 'caption_styles.dart';
 import 'preset_actions.dart';
 import 'dart:async';
 import '../shell/dialog_frame.dart';
 import 'preset_preview_engine.dart';
 import 'viewer_stage.dart' show TransparencyGridPainter;
-import 'package:flutter/gestures.dart' show kPrimaryButton;
+import 'package:flutter/gestures.dart'
+    show DragStartBehavior, PointerDeviceKind, PointerScrollEvent, kPrimaryButton;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/presets.dart';
+import 'package:lumit_flutter/src/rust/api/presets/models.dart';
 import 'package:lumit_flutter/src/rust/api/shell.dart' show revealInFolder;
 import 'package:lumit_flutter/src/rust/api/template/library.dart';
 import 'package:provider/provider.dart';
@@ -32,15 +35,18 @@ import '../shell/theme_name_dialog.dart';
 import '../shell/template_save_dialog.dart';
 import '../src/rust/api/composition.dart';
 import '../src/rust/api/project_item.dart';
-import '../state/dock.dart' show Panel;
+import '../state/dock.dart' show Panel, PanelPane;
 import '../theme/theme.dart';
 import '../state/drag_payloads.dart';
 import '../state/effect_target.dart';
 import '../state/external_links.dart' show effectManualUrl, openExternalLink;
 import '../state/file_dialogs.dart';
 import '../state/template_library.dart';
+import '../widgets/colour_picker.dart' show PickedColour;
 import '../widgets/controls.dart';
+import '../widgets/name_direction.dart';
 import '../widgets/edge_fade.dart';
+import '../widgets/twirl_sweep.dart';
 import 'effect_param_row_frb.dart'
     show byEffectLabel, effectHeading, effectMatches, effectSchema;
 import 'expressions_panel_frb.dart' show panelBar;
@@ -52,7 +58,9 @@ import 'timeline_extras_frb.dart' show DoubleTap, Segment, SegmentOption, showMe
 part 'effects_presets_templates.dart';
 part 'presets_browser.dart';
 part 'preset_selection.dart';
+part 'model_stand_view.dart';
 part 'preset_previews.dart';
+part 'text_style_picker.dart';
 
 class EffectsPresetsPanelFrb extends StatefulWidget {
   /// The preset file seams, injected by tests so no plugin channel opens.
@@ -97,6 +105,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
 
   LumitUiState? _keysUi;
   bool Function()? _priorDelete;
+  late final KeyEventCallback _tileKeys = _onTileKey;
+  late final bool Function() _tileDelete = _deleteClaim;
 
   final List<List<LibraryPreset>> _tileGrids = [];
   final Map<int, int> _gridColumns = {};
@@ -121,6 +131,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
   PresetKind? _kind;
   int _scope=0;
   int _readId=0;
+  bool _modelsListed=false;
   bool _tiles=true;
   late final PresetPreviews _previews;
   bool _compare=false;
@@ -187,6 +198,10 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
     _boundUi!.extensions.addListener(_extensionsChanged);
     if(_inLibrary){
       _boundUi!.presetsChanged.addListener(_refreshPresets);
+      _boundUi!.presetCategoryRequest.addListener(_openCategory);
+      if (_boundUi!.presetCategoryRequest.value != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _openCategory());
+      }
       savedGroupsChanged.addListener(_refreshPresets);
       _boundUi!.workspace.addListener(_redraw);
       _bindTileKeys(_boundUi!);
@@ -202,6 +217,22 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
 
       _catalogue=widget.effectsLister?.call()??effectSchema.effects;
     }
+  }
+
+  void _openCategory() {
+    if (!mounted) return;
+    final request = _boundUi!.presetCategoryRequest;
+    final kind = PresetKind.values.asNameMap()[request.value];
+    if (kind == null) return;
+    request.value = null;
+    _search.clear();
+    _clearTiles();
+    setState(() {
+      _kind = kind;
+      _scope = 0;
+      _shut.remove(_presetsKey);
+      _shut.remove('stock:${kind.name}');
+    });
   }
 
   void _redraw(){if(mounted)setState((){});}
@@ -230,14 +261,21 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
       }else{
         library=await PresetLibrary.read(_boundUi!,refresh:true);
         if(!mounted||id!=_readId)return;
-        await loadCaptionStyles(_boundUi!.workspace);
       }
       if(!mounted||id!=_readId)return;
       setState((){
         _library=library;
-        _groups=library.index.groups.where((g)=>g!='Film'||library.disk.any((p)=>!p.builtIn&&p.group==g)).toList();
+        _groups=library.index.groups.where((g){
+          final held=library.disk.where((p)=>p.group==g||p.group.startsWith('$g/'));
+          return held.isEmpty||held.any((p)=>!p.builtIn);
+        }).toList();
         _readTemplates(library.index.templates);
       });
+      if(lister!=null)return;
+      final listed=_modelsListed;
+      _modelsListed=true;
+      await PresetLibrary.listModels(_boundUi!.workspace,again:!listed);
+      if(mounted)setState((){});
     }catch(_){
       if(mounted)Provider.of<LumitState>(context,listen:false).postNotice(l10n.presetBrowserFailed);
     }
@@ -247,6 +285,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
   void dispose() {
     _boundUi?.panelSearchRequest.removeListener(_onSearchRequested);
     _boundUi?.presetsChanged.removeListener(_refreshPresets);
+    _boundUi?.presetCategoryRequest.removeListener(_openCategory);
     savedGroupsChanged.removeListener(_refreshPresets);
     _boundUi?.extensions.removeListener(_extensionsChanged);
     _search.dispose();
@@ -545,6 +584,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
     int depth = 0,
     String? library,
     int? count,
+    Widget? end,
   }) {
     final strip = HoverMark(
         builder: (context, lit) => GestureDetector(
@@ -558,12 +598,16 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
                 4 + depth * _indent, depth == 0 ? 6 : 2, 10, 2),
             child: Row(
               children: [
-                TwirlTurn(
+                TwirlSweep(
                   open: open,
-                  child: lumitIcon(
-                    open ? LumitIcon.twirlOpen : LumitIcon.twirlClosed,
-                    size: iconSize,
-                    color: Color.lerp(t.textMuted, t.textPrimary, lit)!,
+                  onToggle: () => _toggle(group),
+                  child: TwirlTurn(
+                    open: open,
+                    child: lumitIcon(
+                      open ? LumitIcon.twirlOpen : LumitIcon.twirlClosed,
+                      size: iconSize,
+                      color: Color.lerp(t.textMuted, t.textPrimary, lit)!,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 2),
@@ -576,6 +620,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
                           color: Color.lerp(_inLibrary ? t.textSecondary : t.textMuted, t.textPrimary, lit)),
                       overflow: TextOverflow.ellipsis),
                 ),
+                if (end != null)
+                  Padding(padding: const EdgeInsetsDirectional.only(end: 5), child: end),
                 if (count != null) Text('$count',style: t.small.copyWith(color:t.textMuted)),
               ],
             ),
@@ -627,6 +673,25 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
         }
 
         return [
+          if (key.startsWith(_PresetBrowser._modelsKey))
+            MenuRow(
+              key: const ValueKey('preset-models-refresh-folder'),
+              onPressed: () => run(_readModelsAgain),
+              child: Text(l10n.assetsRefresh),
+            ),
+          if (_modelRoot(key) case final folder?) ...[
+            MenuRow(
+              key: const ValueKey('preset-models-reveal'),
+              onPressed: () => run(() => revealInFolder(path: folder)),
+              child: Text(l10n.projectShowInFolder),
+            ),
+            MenuRow(
+              key: const ValueKey('preset-models-remove'),
+              onPressed: () => run(() => _removeModels(folder)),
+              child: Text(l10n.presetRemoveModels),
+            ),
+            const MenuDivider(),
+          ],
           if (library != null) ...[
             if (library.isEmpty || own)
               MenuRow(
@@ -1120,12 +1185,11 @@ class _EffectRow extends StatelessWidget {
                     // asks for a re-prepare — the switched-off list is part
                     // of the mix signature, and the rebake is what actually
                     // silences it (AP5).
-                    if (audio) {
-                      Provider.of<LumitUiState>(context, listen: false)
-                          .selectedComp
-                          ?.audioPrepare();
-                    }
+                    final ui =
+                        Provider.of<LumitUiState>(context, listen: false);
+                    if (audio) ui.selectedComp?.audioPrepare();
                     effectSchema.forget();
+                    ui.model.reread();
                     onCatalogueChanged();
                   },
                   child: MenuLabel(l10n.switchPluginOff),

@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../frb_generated.dart';
+import '../composition.dart';
 import '../state.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
@@ -26,6 +27,8 @@ class BridgeExportFacts {
   final bool missing;
   final bool earlier;
   final bool kept;
+  final bool elsewhere;
+  final BridgeCompClock? clock;
 
   const BridgeExportFacts({
     required this.width,
@@ -35,6 +38,8 @@ class BridgeExportFacts {
     required this.missing,
     required this.earlier,
     required this.kept,
+    this.elsewhere = false,
+    this.clock,
   });
 
   static Future<BridgeExportFacts> default_() =>
@@ -48,7 +53,9 @@ class BridgeExportFacts {
       edited.hashCode ^
       missing.hashCode ^
       earlier.hashCode ^
-      kept.hashCode;
+      kept.hashCode ^
+      elsewhere.hashCode ^
+      clock.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -61,5 +68,7 @@ class BridgeExportFacts {
           edited == other.edited &&
           missing == other.missing &&
           earlier == other.earlier &&
-          kept == other.kept;
+          kept == other.kept &&
+          elsewhere == other.elsewhere &&
+          clock == other.clock;
 }

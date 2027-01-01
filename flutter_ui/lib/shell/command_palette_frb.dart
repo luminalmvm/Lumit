@@ -81,14 +81,14 @@ Future<void> showCommandPaletteFrb({
   required List<PaletteCommand> commands,
   required List<String> recent,
   required void Function(String label) onRun,
-  Future<List<PaletteCommand>>? presets,
+  List<Future<List<PaletteCommand>>> additional = const [],
 }) =>
     showLumitModal<void>(
       context: context,
       still: true,
       builder: (close) => _Palette(
         commands: commands,
-        presets: presets,
+        additional: additional,
         recent: recent,
         onRun: onRun,
         onClose: () => close(null),
@@ -164,13 +164,13 @@ int? _wholeAtWord(String want, String text) {
 
 class _Palette extends StatefulWidget {
   final List<PaletteCommand> commands;
-  final Future<List<PaletteCommand>>? presets;
+  final List<Future<List<PaletteCommand>>> additional;
   final List<String> recent;
   final void Function(String label) onRun;
   final VoidCallback onClose;
   const _Palette({
     required this.commands,
-    this.presets,
+    required this.additional,
     required this.recent,
     required this.onRun,
     required this.onClose,
@@ -190,14 +190,16 @@ class _PaletteState extends State<_Palette> {
   @override
   void initState() {
     super.initState();
-    widget.presets?.then((items) {
-      if (!mounted || items.isEmpty) return;
-      final on = _rows.elementAtOrNull(_highlighted);
-      setState(() {
-        _commands = [..._commands, ...items];
-        if (on != null) _highlighted = _rows.indexOf(on);
-      });
-    }, onError: (_) {});
+    for (final entries in widget.additional) {
+      entries.then((items) {
+        if (!mounted || items.isEmpty) return;
+        final on = _rows.elementAtOrNull(_highlighted);
+        setState(() {
+          _commands = [..._commands, ...items];
+          if (on != null) _highlighted = _rows.indexOf(on);
+        });
+      }, onError: (_) {});
+    }
     _query.addListener(() {
       if (_scroll.hasClients) _scroll.jumpTo(0);
       setState(() => _highlighted = 0);
@@ -376,7 +378,7 @@ class _PaletteState extends State<_Palette> {
           if (command.pro != null)
             const Padding(
               padding: EdgeInsetsDirectional.only(start: 16, end: 8),
-              child: Opacity(opacity: 0.6, child: ProBadge()),
+              child: ProBadge(open: true),
             ),
           if (command.ticked) ...[
             MenuTick(true, colour: t.textMuted),

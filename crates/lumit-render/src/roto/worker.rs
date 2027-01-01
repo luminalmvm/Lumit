@@ -41,7 +41,11 @@ pub(crate) fn run(job: RotoJob, cancel: &AtomicBool) {
     let dir = cache_dir();
 
     let found = dir.as_deref().filter(|_| !job.rereads());
-    if let Some(hit) = found.and_then(|d| read_sidecar(d, filed::filed(d, &job)?)) {
+    if let Some((from, hit)) = found.and_then(|d| {
+        let from = filed::filed(d, &job).or_else(|| filed::lent(d, &job))?;
+        Some((from, read_sidecar(d, from)?))
+    }) {
+        filed::note(key, from);
         // A whole run answers anybody, and a partial one answers a warm pass
         // and a stop-after ask it already reaches. A **Propagate** over a
         // partial run falls through instead: the resume §6 promises, with the
@@ -79,6 +83,7 @@ pub(crate) fn run(job: RotoJob, cancel: &AtomicBool) {
             // the same place.
             if let (Some(key), Some(dir)) = (key, dir.as_deref()) {
                 write_sidecar(dir, key, &run);
+                filed::note(Some(key), key);
             }
             store(instance, run, owns_slot, cancel);
             finish(
@@ -246,7 +251,7 @@ pub(super) fn propagate(
                 let mask = model.mask(&taps.0, &taps.1)?;
                 made_with = model.made_with();
                 let mut field = Seeds::new(width, height).map_err(|_| RotoFailure::NoFrames)?;
-                lumit_roto::warp::mask_seeds(&mask, width, height, &mut field)
+                lumit_roto::warp::mask_seeds(&mask, &mut field)
                     .map_err(|_| RotoFailure::NoSeeds)?;
                 field.stamp_all(&strokes);
                 field

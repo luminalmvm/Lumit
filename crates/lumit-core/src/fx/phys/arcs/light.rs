@@ -6,6 +6,7 @@ use super::{
 use std::f32::consts::PI;
 
 use crate::fx::phys::blackbody;
+use crate::fx::phys::palette::luma;
 use crate::fx::phys::twin::Vec3;
 
 pub const STAMPS: u32 = 4096;
@@ -48,10 +49,6 @@ pub struct Shot<'a> {
 pub struct SparkTrace {
     pub nodes: Vec<[f32; 4]>,
     pub length: f32,
-}
-
-fn luma(c: [f32; 3]) -> f32 {
-    (c[1] * 0.7152 + c[0] * 0.2126) + c[2] * 0.0722
 }
 
 #[must_use]

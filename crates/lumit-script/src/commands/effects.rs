@@ -90,7 +90,7 @@ pub(super) fn catalogue(a: CatalogueArgs) -> Value {
 
 /// Every control of `e`: its effect's own, then the ones its source declares,
 /// such as an LFX effect's shader rows.
-fn rows_of(e: &EffectInstance) -> Vec<&'static ParamSchema> {
+pub(super) fn rows_of(e: &EffectInstance) -> Vec<&'static ParamSchema> {
     fx::builtins::def(&e.effect.match_name).map_or_else(Vec::new, |def| {
         def.schema().params.iter().chain(def.derived(e)).collect()
     })
@@ -256,9 +256,7 @@ impl<'a> Target<'a> {
 
     fn set(self, effects: Vec<EffectInstance>) -> Op {
         match self.owner {
-            Owner::Layer(l) => {
-                fx::effects::particulate::rows::set_effects(self.comp.id, l, effects)
-            }
+            Owner::Layer(l) => fx::effects::film_strip::ways::set_effects(self.comp.id, l, effects),
             Owner::Group(g) => Op::SetGroupEffects {
                 comp: self.comp.id,
                 group: g.id,
@@ -521,6 +519,13 @@ pub(super) fn set(
     if let Some(name) = a.name {
         e.custom_name = name;
     }
+    let frame = || {
+        let (w, h) = match target.owner {
+            Owner::Layer(l) => lumit_text::seed::seed_size(&doc, target.comp, l),
+            Owner::Group(_) => (target.comp.width, target.comp.height),
+        };
+        (f64::from(w), f64::from(h))
+    };
     if let Some(name) = a.preset {
         let preset = fx::presets::presets(e)
             .iter()
@@ -532,11 +537,7 @@ pub(super) fn set(
             .at(target.comp.frame_rate)?
             .checked_sub(target.offset())
             .map_err(|_| bad("That time is out of range."))?;
-        let size = match target.owner {
-            Owner::Layer(l) => lumit_text::seed::seed_size(&doc, target.comp, l),
-            Owner::Group(_) => (target.comp.width, target.comp.height),
-        };
-        fx::presets::apply(e, preset, at, (f64::from(size.0), f64::from(size.1)));
+        fx::presets::apply(e, preset, at, frame());
     } else if a.time.is_some() {
         return Err(bad("Give a preset with time."));
     }
@@ -592,6 +593,7 @@ pub(super) fn set(
         effects.insert(to, moved);
     }
     fx::settle::settle(target.effects(), &mut effects);
+    fx::settle::fit(target.effects(), &mut effects, &frame);
     commit(store, vec![target.set(effects)])?;
     now(store, target, id)
 }
@@ -699,7 +701,8 @@ fn set_own(
         }
         // An outline: `[[x, y], ...]` in -1..1 of its box, read as the
         // render reads it.
-        EffectValue::Shape(points) => {
+        // A curve: `[[x, y], ...]` points in 0..1, as its editor keeps them.
+        EffectValue::Shape(points) | EffectValue::Curve(points) => {
             *points = match change {
                 Change::Value(v) => serde_json::from_value::<Vec<[f32; 2]>>(v).ok(),
                 _ => None,
@@ -714,15 +717,6 @@ fn set_own(
                 Change::Value(Value::String(key)) => Some(find_layer(comp, &key)?.id),
                 _ => return Err(bad(format!("{what} takes a layer's id or name, or null."))),
             };
-            return Ok(());
-        }
-        // A curve: `[[x, y], ...]` points in 0..1, as its editor keeps them.
-        EffectValue::Curve(points) => {
-            *points = match change {
-                Change::Value(v) => serde_json::from_value::<Vec<[f32; 2]>>(v).ok(),
-                _ => None,
-            }
-            .ok_or_else(|| bad(format!("{what} takes a list of [x, y] points.")))?;
             return Ok(());
         }
         EffectValue::Text(text) => {

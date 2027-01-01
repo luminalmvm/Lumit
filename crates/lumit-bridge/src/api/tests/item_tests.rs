@@ -587,3 +587,230 @@ fn a_template_copied_with_its_folder_leaves_the_library() {
     let template = copied.and_then(|c| c.template()).expect("a template");
     assert_eq!((template.library, template.version), (None, 0));
 }
+
+#[test]
+fn a_packed_model_takes_only_the_files_it_uses() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let [sent, near, far] = ["sent", "near", "far"].map(|name| dir.path().join(name));
+    for folder in [&sent, &near, &far] {
+        std::fs::create_dir(folder).expect("folder");
+    }
+    let whole = |name: &str| far.join(name).to_string_lossy().replace('\\', "/");
+    let named = ["wood.gif", "notes", &whole("far.gif"), &whole("far.txt")];
+    let images = named.map(|name| serde_json::json!({ "uri": name }));
+    let model = sent.join("scene.gltf");
+    let text = serde_json::json!({ "asset": { "version": "2.0" }, "images": images });
+    std::fs::write(&model, text.to_string()).expect("model");
+    let picture = |words: &str| format!("GIF89a{words}");
+    std::fs::write(sent.join("wood.gif"), picture("grain")).expect("picture");
+    std::fs::write(near.join("notes"), "near words").expect("words");
+    let lum = dir.path().join("scene.lum");
+    let holds = |words: &str| {
+        let file = std::fs::read(&lum).expect("project");
+        file.windows(words.len()).any(|w| w == words.as_bytes())
+    };
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    project
+        .import_footage(model.to_string_lossy().into_owned())
+        .expect("imported");
+    let name = lum.to_string_lossy().into_owned();
+    project
+        .save_packed(name.clone(), true, None)
+        .expect("packed");
+    project.close().expect("closed");
+    let packed = ["grain", "near words"].map(holds);
+    std::fs::remove_dir_all(&sent).expect("the original goes");
+
+    std::fs::write(far.join("far.gif"), picture("far picture")).expect("picture");
+    std::fs::write(far.join("far.txt"), "far words").expect("words");
+    let opened = LumitBridgeState::new_project(None).expect("a new project");
+    opened.restore_journal(name, None).expect("opens");
+    opened.save(String::new()).expect("saved");
+    opened.close().expect("closed");
+    let again = ["grain", "far picture", "far words"].map(holds);
+    assert_eq!((packed, again), ([true, false], [true, false, false]));
+}
+
+#[cfg(feature = "media")]
+#[test]
+fn a_packed_link_takes_only_its_own_kind_of_file() {
+    #[cfg(unix)]
+    use std::os::unix::fs::{symlink as symlink_dir, symlink as symlink_file};
+    #[cfg(windows)]
+    use std::os::windows::fs::{symlink_dir, symlink_file};
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let [sent, own] = ["sent", "own"].map(|name| dir.path().join(name));
+    for folder in [&sent, &own] {
+        std::fs::create_dir(folder).expect("folder");
+    }
+    for name in ["notes", "notes.bin", "wood.mtl", "shot.png"] {
+        std::fs::write(own.join(name), "words").expect("words");
+    }
+    let made = symlink_dir(&own, sent.join("folder"));
+    if cfg!(windows) && made.is_err() && std::env::var_os("CI").is_none() {
+        return;
+    }
+    made.expect("a link");
+    let link = |name: &str, to: &str| {
+        symlink_file(own.join(to), sent.join(name)).expect("a link");
+    };
+    link("own.mtl", "notes");
+    link("wood.mtl", "wood.mtl");
+    link("own.bin", "notes.bin");
+    link("shot_0002.png", "notes");
+    link("shot_0003.png", "shot.png");
+    let written = |name: &str, text: &str| {
+        let path = sent.join(name);
+        std::fs::write(&path, text).expect("a file");
+        path.to_string_lossy().into_owned()
+    };
+    written("in.bin", "data");
+    let files = [
+        written("a.obj", "mtllib own.mtl\nmtllib wood.mtl\nv 0 0 0\n"),
+        written(
+            "b.gltf",
+            r#"{"asset":{"version":"2.0"},"buffers":[{"byteLength":4,"uri":"in.bin"},
+                {"byteLength":4,"uri":"own.bin"},{"byteLength":4,"uri":"folder/notes.bin"}]}"#,
+        ),
+        written("shot_0001.png", "one"),
+    ];
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    for file in files {
+        project.import_footage(file).expect("imported");
+    }
+    let state = project.state().expect("state");
+    let doc = state.read().expect("state").store.snapshot();
+    let packed: Vec<Vec<_>> = crate::packing::sources(&doc, dir.path(), true)
+        .into_iter()
+        .map(|source| {
+            let files = source.files.iter();
+            files
+                .map(|file| file.file_name().unwrap().to_owned())
+                .collect()
+        })
+        .collect();
+    let wanted: [&[&str]; 3] = [
+        &["a.obj", "wood.mtl"],
+        &["b.gltf", "in.bin"],
+        &["shot_0001.png", "shot_0003.png"],
+    ];
+    assert_eq!(packed, wanted);
+}
+
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+#[test]
+fn packed_alpha_survives_transfer_and_fresh_import() {
+    use lumit_media::encode::{
+        image_alpha::{self, ImageAlpha},
+        sequence_frame_path, BitDepth, ColourTags, ImageFormat, ImageSequenceEncoder,
+    };
+    use lumit_project::pack;
+    use std::{fs, path::Path};
+    for (name, format, depth, mode, frames) in [
+        (
+            "gem.png",
+            ImageFormat::Png,
+            BitDepth::Eight,
+            ImageAlpha::Premultiplied,
+            2,
+        ),
+        (
+            "gem.tiff",
+            ImageFormat::Tiff,
+            BitDepth::Eight,
+            ImageAlpha::Straight,
+            2,
+        ),
+        (
+            "gem.exr",
+            ImageFormat::Exr,
+            BitDepth::Half,
+            ImageAlpha::Premultiplied,
+            1,
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let path = root.join(name);
+        let first = sequence_frame_path(&path, 1);
+        let mut encoder =
+            ImageSequenceEncoder::open(&path, format, 32, 16, 30, 1, depth, ColourTags::Srgb)
+                .unwrap()
+                .with_alpha(format, mode);
+        let pixels = vec![0; 32 * 16 * if depth == BitDepth::Half { 16 } else { 4 }];
+        for _ in 0..frames {
+            encoder.write_rgba(&pixels).unwrap();
+        }
+        encoder.finish().unwrap();
+        drop(encoder);
+        let read =
+            |path: &Path| ProjectReference::footage_from_disk(&path.to_string_lossy()).unwrap();
+        let item = read(&first);
+        let id = item.id;
+        let mut doc = lumit_core::model::Document::new();
+        doc.items.push(ProjectItem::Footage(item));
+        let sources = crate::packing::sources(&doc, root, true);
+        let archive = root.join("transfer.lum");
+        let mut progress = |_, _| true;
+        let packed = pack::save_packed(&doc, &archive, None, &sources, &mut progress).unwrap();
+        assert_eq!(packed.files, frames);
+        doc.packed = packed.packed;
+        let cache = root.join("cache");
+        let archives = std::slice::from_ref(&archive);
+        for n in 1..=frames {
+            fs::remove_file(sequence_frame_path(&path, n as usize)).unwrap();
+        }
+        let unpack = |doc: &lumit_core::model::Document,
+                      paths: &[std::path::PathBuf],
+                      dest: &str| {
+            let out = pack::unpack(doc, paths, &root.join(dest), &cache, &mut |_, _| true).unwrap();
+            assert_eq!(out.written, frames);
+            let restored = Path::new(&out.moved[0].1.absolute_path);
+            for n in 1..=frames {
+                let frame = restored
+                    .with_file_name(sequence_frame_path(&path, n as usize).file_name().unwrap());
+                assert_eq!(image_alpha::read(&frame), Some(mode));
+            }
+            assert_eq!(
+                matches!(
+                    read(restored).interpretation.alpha,
+                    lumit_core::interpretation::AlphaMode::Premultiplied { .. }
+                ),
+                mode == ImageAlpha::Premultiplied
+            );
+        };
+        unpack(&doc, archives, "extracted");
+
+        doc.packed_path_mut(id).unwrap().clear();
+        pack::restore_packed(
+            &mut doc,
+            archives,
+            &root.join("other"),
+            &cache,
+            &mut progress,
+        )
+        .unwrap();
+        unpack(&doc, &[], "from-cache");
+    }
+}
+
+#[test]
+fn a_cloud_and_a_particles_layer_read_back_the_shadows_they_were_given() {
+    use crate::api::layer::{BridgeLayerKind, BridgeMaterialSettings, BridgeShadowMode};
+    let (_project, layer) = project_with_layer();
+    let comp = CompositionReference::new(layer.project_id, layer.comp_id);
+    let given = BridgeMaterialSettings {
+        casts_shadows: BridgeShadowMode::On,
+        accepts_shadows: BridgeShadowMode::Only,
+        holdout: false,
+    };
+    for kind in [BridgeLayerKind::Cloud, BridgeLayerKind::Particles] {
+        let made = comp.add_scene_layer(kind, None).expect("a scene layer");
+        made.set_material_settings(given).expect("set");
+        assert_eq!(made.get_info().expect("read").material, Some(given));
+        assert!(made.get_transform().expect("read").material.is_some());
+    }
+    let null = comp.add_null_layer(None).expect("a null");
+    assert_eq!(null.get_info().expect("read").material, None);
+}

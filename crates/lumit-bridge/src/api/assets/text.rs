@@ -43,6 +43,25 @@ impl LayerReference {
     }
 
     #[frb(sync)]
+    pub fn save_text_placement(&self) -> Result<String, BridgeError> {
+        crate::captioning::placement::save(self)
+    }
+
+    #[frb(sync)]
+    pub fn apply_text_placement(
+        &self,
+        document: BridgeTextDocument,
+        placement: String,
+    ) -> Result<(), BridgeError> {
+        let offset = self.item()?.start_offset.0;
+        let text = text_document_of(document, offset)?;
+        self.write_text(
+            text,
+            Some(crate::captioning::placement::Placement::read(&placement)?),
+        )
+    }
+
+    #[frb(sync)]
     pub fn set_text(&self, document: BridgeTextDocument) -> Result<(), BridgeError> {
         let offset = self.item()?.start_offset.0;
         self.put_text_held(text_document_of(document, offset)?)
@@ -51,39 +70,62 @@ impl LayerReference {
     #[frb(ignore)]
     pub(crate) fn put_text_held(
         &self,
+        after: lumit_core::model::TextDocument,
+    ) -> Result<(), BridgeError> {
+        self.write_text(after, None)
+    }
+
+    #[frb(ignore)]
+    fn write_text(
+        &self,
         mut after: lumit_core::model::TextDocument,
+        placement: Option<crate::captioning::placement::Placement>,
     ) -> Result<(), BridgeError> {
         let layer = self.item()?;
+        let placement_ops = placement
+            .map(|p| p.edits(self, &layer, &mut after))
+            .transpose()?;
         if lumit_core::captions::titles::is_row(&layer) {
-            use crate::captioning::titles_edit::{style, Scope};
-            return style(self, Some(after), Scope::Defaults);
+            use crate::captioning::titles_edit::{style_with, Scope};
+            return style_with(
+                self,
+                Some(after),
+                Scope::Defaults,
+                placement_ops.unwrap_or_default(),
+            );
         }
         let lumit_core::model::LayerKind::Text { document: before } = &layer.kind else {
             return Err(BridgeError::NotText);
         };
         after.extra.clone_from(&before.extra);
         let after = crate::expr_notes::keep(before, after);
-        let shift = lumit_text::restyle::shift(before, &after);
-        let comp = self.composition()?;
-        let moves = lumit_text::restyle::moves(&comp, self.layer_id, shift);
+        let mut ops = if let Some(ops) = placement_ops {
+            ops
+        } else {
+            let shift = lumit_text::restyle::shift(before, &after);
+            let comp = self.composition()?;
+            lumit_text::restyle::moves(&comp, self.layer_id, shift)
+                .into_iter()
+                .map(
+                    |(layer, prop, p)| lumit_core::ops::Op::SetTransformProperty {
+                        comp: self.comp_id,
+                        layer,
+                        prop,
+                        animation: p.animation,
+                    },
+                )
+                .collect()
+        };
         let set = lumit_core::ops::Op::SetTextDocument {
             comp: self.comp_id,
             layer: self.layer_id,
             document: after,
             graph: None,
         };
-        if moves.is_empty() {
+        if ops.is_empty() {
             return self.commit(set);
         }
-        let mut ops = vec![set];
-        ops.extend(moves.into_iter().map(|(layer, prop, p)| {
-            lumit_core::ops::Op::SetTransformProperty {
-                comp: self.comp_id,
-                layer,
-                prop,
-                animation: p.animation,
-            }
-        }));
+        ops.insert(0, set);
         self.commit(lumit_core::ops::Op::Batch { ops })
     }
 

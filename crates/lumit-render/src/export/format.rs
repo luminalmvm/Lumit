@@ -1,5 +1,8 @@
-use super::{ColourSpace, BUILT_IN_COLOUR_SPACES, EXPORT_AUDIO_RATES, UNTAGGED_COLOUR_SPACE};
-use lumit_media::encode::BitDepth;
+use super::{
+    captions::SubtitleFormat, AlphaMode, ColourSpace, BUILT_IN_COLOUR_SPACES, EXPORT_AUDIO_RATES,
+    UNTAGGED_COLOUR_SPACE,
+};
+use lumit_media::encode::{BitDepth, ImageFormat};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub enum AudioDepth {
@@ -80,9 +83,13 @@ pub struct ExportLoudness {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum ExportFormat {
     Video(lumit_media::encode::VideoCodec),
+    VideoIn(super::container::Pair),
     /// A numbered image per frame — `shot.00001.png` beside the chosen path.
     Images(lumit_media::encode::ImageFormat),
+    Still(lumit_media::encode::ImageFormat),
     Audio(AudioFormat),
+    Stems(AudioFormat),
+    Captions(SubtitleFormat),
     Gif,
     /// An animated `.webp`, lossy unless asked otherwise.
     Webp {
@@ -125,6 +132,7 @@ pub struct FormatCaps {
     /// GIF counts in hundredths, so it goes no faster than 50, two a frame.
     pub max_fps: Option<u32>,
     pub subtitles: bool,
+    pub any_size: bool,
 }
 
 /// Eight bits only: H.264 and HEVC are written 4:2:0 at eight bits.
@@ -151,26 +159,12 @@ const STILL_COLOUR_SPACES: &[ColourSpace] = UNTAGGED_COLOUR_SPACE;
 impl ExportFormat {
     #[must_use]
     pub fn resumable(self) -> bool {
-        matches!(self, Self::Video(_) | Self::Images(_))
+        matches!(self, Self::Video(_) | Self::VideoIn(_) | Self::Images(_))
     }
 
     pub fn caps(self) -> FormatCaps {
         match self {
-            ExportFormat::Video(lumit_media::encode::VideoCodec::QtAnimation) => FormatCaps {
-                video: true,
-                audio: true,
-                alpha: true,
-                alpha_mode: true,
-                gif: false,
-                depths: EIGHT_ONLY,
-                audio_rates: EXPORT_AUDIO_RATES,
-                audio_depths: PCM_DEPTHS,
-                bit_rate: false,
-                metadata: true,
-                colour_spaces: BUILT_IN_COLOUR_SPACES,
-                max_fps: None,
-                subtitles: true,
-            },
+            ExportFormat::VideoIn(pair) => pair.caps(),
             ExportFormat::Video(lumit_media::encode::VideoCodec::Vp9) => FormatCaps {
                 video: true,
                 audio: true,
@@ -185,14 +179,19 @@ impl ExportFormat {
                 colour_spaces: BUILT_IN_COLOUR_SPACES,
                 max_fps: None,
                 subtitles: false,
+                any_size: false,
             },
-            ExportFormat::Video(c) if c.is_prores() => FormatCaps {
+            ExportFormat::Video(c) if c.intra() => FormatCaps {
                 video: true,
                 audio: true,
                 alpha: c.has_alpha(),
                 alpha_mode: c.has_alpha(),
                 gif: false,
-                depths: EIGHT_OR_SIXTEEN,
+                depths: if c.is_prores() {
+                    EIGHT_OR_SIXTEEN
+                } else {
+                    EIGHT_ONLY
+                },
                 audio_rates: EXPORT_AUDIO_RATES,
                 audio_depths: PCM_DEPTHS,
                 bit_rate: false,
@@ -200,6 +199,7 @@ impl ExportFormat {
                 colour_spaces: BUILT_IN_COLOUR_SPACES,
                 max_fps: None,
                 subtitles: true,
+                any_size: c.any_size(),
             },
             ExportFormat::Video(_) => FormatCaps {
                 video: true,
@@ -215,11 +215,12 @@ impl ExportFormat {
                 colour_spaces: BUILT_IN_COLOUR_SPACES,
                 max_fps: None,
                 subtitles: true,
+                any_size: false,
             },
             // Stills: lossless RGBA, either depth, no sound and no bitrate.
             // The image2 muxer writes one file per frame and has nowhere to
             // put container metadata.
-            ExportFormat::Images(f) => FormatCaps {
+            ExportFormat::Images(f) | ExportFormat::Still(f) => FormatCaps {
                 video: true,
                 audio: false,
                 alpha: true,
@@ -237,6 +238,7 @@ impl ExportFormat {
                 colour_spaces: STILL_COLOUR_SPACES,
                 max_fps: None,
                 subtitles: false,
+                any_size: true,
             },
             // A GIF is eight-bit sRGB with no sound, no bitrate and no tags.
             // Its alpha is one bit, but it is still alpha.
@@ -254,13 +256,22 @@ impl ExportFormat {
                 colour_spaces: UNTAGGED_COLOUR_SPACE,
                 max_fps: Some(50),
                 subtitles: false,
+                any_size: true,
             },
             ExportFormat::Webp { .. } => FormatCaps {
                 gif: false,
                 max_fps: Some(60),
                 ..ExportFormat::Gif.caps()
             },
-            ExportFormat::Audio(f) => FormatCaps {
+            ExportFormat::Captions(_) => FormatCaps {
+                audio: false,
+                audio_rates: &[],
+                audio_depths: &[],
+                bit_rate: false,
+                metadata: false,
+                ..ExportFormat::Audio(AudioFormat::Wav).caps()
+            },
+            ExportFormat::Audio(f) | ExportFormat::Stems(f) => FormatCaps {
                 video: false,
                 audio: true,
                 alpha: false,
@@ -277,15 +288,39 @@ impl ExportFormat {
                 colour_spaces: &[],
                 max_fps: None,
                 subtitles: false,
+                any_size: false,
             },
+        }
+    }
+
+    pub fn in_this_build(self) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        return true;
+        #[cfg(not(target_arch = "wasm32"))]
+        match self {
+            ExportFormat::Video(codec) => codec.in_this_build(),
+            ExportFormat::VideoIn(pair) => pair.parts().0.in_this_build(),
+            ExportFormat::Webp { .. } => lumit_media::encode::webp::in_this_build(),
+            _ => true,
+        }
+    }
+
+    pub fn usual_alpha(self) -> AlphaMode {
+        match self {
+            ExportFormat::Images(ImageFormat::Exr) | ExportFormat::Still(ImageFormat::Exr) => {
+                AlphaMode::Premultiplied
+            }
+            _ => AlphaMode::Straight,
         }
     }
 
     pub fn extension(self) -> &'static str {
         match self {
             ExportFormat::Video(c) => c.extension(),
-            ExportFormat::Images(f) => f.extension(),
-            ExportFormat::Audio(f) => f.extension(),
+            ExportFormat::VideoIn(pair) => pair.extension(),
+            ExportFormat::Images(f) | ExportFormat::Still(f) => f.extension(),
+            ExportFormat::Audio(f) | ExportFormat::Stems(f) => f.extension(),
+            ExportFormat::Captions(f) => f.extension(),
             ExportFormat::Gif => "gif",
             ExportFormat::Webp { .. } => "webp",
         }
@@ -295,12 +330,26 @@ impl ExportFormat {
     /// an editor expects of a master, and AAC beside H.264 and HEVC.
     pub fn audio_codec(self, depth: AudioDepth) -> lumit_media::encode::audio_codec::AudioCodec {
         match self {
+            ExportFormat::VideoIn(pair) => pair.audio_codec(depth),
             ExportFormat::Video(lumit_media::encode::VideoCodec::Vp9) => {
                 lumit_media::encode::audio_codec::AudioCodec::Opus
             }
             ExportFormat::Video(c) if c.intra() => AudioFormat::Wav.codec(depth),
-            ExportFormat::Audio(f) => f.codec(depth),
+            ExportFormat::Audio(f) | ExportFormat::Stems(f) => f.codec(depth),
             _ => lumit_media::encode::audio_codec::AudioCodec::Aac,
+        }
+    }
+}
+
+pub(super) fn sound_rate(spec: &super::ExportSpec) -> f64 {
+    let depths = spec.format.caps().audio_depths;
+    match depths.len() {
+        _ if !spec.include_audio => 0.0,
+        0 => 0.0,
+        1 => spec.audio_bit_rate as f64,
+        _ => {
+            let sample = spec.audio_depth.bits() * u32::from(spec.audio_layout.channels());
+            f64::from(spec.audio_rate) * f64::from(sample)
         }
     }
 }

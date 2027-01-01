@@ -75,6 +75,24 @@ bool? sharesTickColumn(Widget menu) {
 
 const double menuChordWidth = 150;
 
+const double menuRowInset = 8;
+
+class MenuHeading extends StatelessWidget {
+  const MenuHeading(this.text, {this.top = 6, super.key});
+
+  final String text;
+  final double top;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(menuRowInset, top, menuRowInset, 2),
+      child: Text(text, style: t.small.copyWith(color: t.textMuted)),
+    );
+  }
+}
+
 class MenuDivider extends StatelessWidget {
   const MenuDivider({super.key});
 
@@ -151,6 +169,8 @@ class MenuRow extends StatefulWidget {
   /// pass over it.
   final bool enabled;
 
+  final bool stops;
+
   /// **An option row leaves the menu open**, the way a checkbox row does — for
   /// the menus whose rows change the picture in front of you: the preview
   /// resolution, the playback mode. Flipping between them is comparing them,
@@ -179,6 +199,7 @@ class MenuRow extends StatefulWidget {
     required this.onPressed,
     this.selected = false,
     this.enabled = true,
+    this.stops = false,
     this.hoverId,
     this.onEnter,
   }) : option = false;
@@ -191,7 +212,8 @@ class MenuRow extends StatefulWidget {
     this.enabled = true,
     this.hoverId,
     this.onEnter,
-  }) : option = true;
+  })  : option = true,
+        stops = false;
 
   @override
   State<MenuRow> createState() => _MenuRowState();
@@ -207,6 +229,8 @@ class _MenuRowState extends State<MenuRow> {
       _surface?._lit ?? (_alone ??= ValueNotifier<Object?>(null));
 
   Object get _id => widget.hoverId ?? this;
+
+  bool get _keepsLit => _surface?.widget.fromField ?? false;
 
   @override
   void didChangeDependencies() {
@@ -246,9 +270,10 @@ class _MenuRowState extends State<MenuRow> {
     final t = scope.theme;
     final surface = _surface;
     final enabled = widget.enabled;
+    final lights = enabled || widget.stops;
     return MouseRegion(
       onEnter: (e) {
-        _lights.value = enabled ? _id : null;
+        if (lights || !_keepsLit) _lights.value = lights ? _id : null;
         // Tell the surface which row the pointer is on, so a submenu that is
         // out can take itself back when the pointer moves to another row. The
         // surface may *hold* the report briefly while the pointer is inside an
@@ -259,7 +284,7 @@ class _MenuRowState extends State<MenuRow> {
       },
       onHover: (e) => surface?._hoverMoved(_id, e.position),
       onExit: (_) {
-        if (_lights.value == _id) _lights.value = null;
+        if (_lights.value == _id && !_keepsLit) _lights.value = null;
       },
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -267,9 +292,10 @@ class _MenuRowState extends State<MenuRow> {
         child: ValueListenableBuilder<Object?>(
           valueListenable: _lights,
           builder: (context, lit, _) {
-            final on = enabled && lit == _id;
+            final on = lights && lit == _id;
             return Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              padding: const EdgeInsets.symmetric(
+                  horizontal: menuRowInset, vertical: 4),
               decoration: t.m.rowBox(
                 context,
                 {
@@ -282,7 +308,12 @@ class _MenuRowState extends State<MenuRow> {
               ),
               child: DefaultTextStyle(
                 style: !enabled
-                    ? t.body.copyWith(color: t.textDisabled)
+                    ? t.body.copyWith(
+                        color: !lights
+                            ? t.textDisabled
+                            : on
+                                ? t.textSecondary
+                                : t.textMuted)
                     : on || widget.selected
                         ? t.bodyPrimary
                         : t.body,
@@ -329,6 +360,8 @@ final Set<LogicalKeyboardKey> _menuKeys = {
   LogicalKeyboardKey.arrowRight,
   LogicalKeyboardKey.enter,
   LogicalKeyboardKey.numpadEnter,
+  LogicalKeyboardKey.home,
+  LogicalKeyboardKey.end,
 };
 
 /// The floating popup surface every menu and dropdown shares: the overlay
@@ -356,11 +389,18 @@ class FloatSurface extends StatefulWidget {
   /// Overrides what [sharesTickColumn] reads from [child].
   final bool? tickColumn;
 
+  final Object? lit;
+  final bool fromField;
+  final ValueChanged<Object>? onLit;
+
   const FloatSurface({
     super.key,
     required this.child,
     this.width,
     this.tickColumn,
+    this.lit,
+    this.fromField = false,
+    this.onLit,
     this.onLeaveAfterOption,
     this.shadow = true,
   });
@@ -391,7 +431,17 @@ class _FloatSurfaceState extends State<FloatSurface> {
 
   /// The row that is lit. Unlike [_hovered] it is never held back, and the
   /// pointer leaving a row puts it out.
-  final _lit = ValueNotifier<Object?>(null);
+  late final _lit = ValueNotifier<Object?>(widget.lit);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.lit == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final row = _rows.where((r) => r._id == widget.lit).firstOrNull;
+      if (row != null) Scrollable.ensureVisible(row.context, alignment: 0.5);
+    });
+  }
 
   // --- The keys ------------------------------------------------------------
   //
@@ -453,29 +503,37 @@ class _FloatSurfaceState extends State<FloatSurface> {
     return box.controller.text.isNotEmpty || !_up.contains(menu);
   }
 
+  bool _light(_MenuRowState row, bool down) {
+    _lit.value = row._id;
+    widget.onLit?.call(row._id);
+    Scrollable.ensureVisible(
+      row.context,
+      alignmentPolicy: down
+          ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
+          : ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+    );
+    return true;
+  }
+
   bool _key(LogicalKeyboardKey key) {
     final rows = [
       for (final r in _rows)
-        if (r.widget.enabled && r._top != null) r
+        if ((r.widget.enabled || r.widget.stops) && r._top != null) r
     ]..sort((a, b) => a._top!.compareTo(b._top!));
     if (rows.isEmpty) return false;
     final at = rows.indexWhere((r) => r._id == _lit.value);
     if (key == LogicalKeyboardKey.arrowDown ||
         key == LogicalKeyboardKey.arrowUp) {
       final down = key == LogicalKeyboardKey.arrowDown;
-      final next = rows[at < 0
-          ? (down ? 0 : rows.length - 1)
-          : (at + (down ? 1 : -1)) % rows.length];
-      _lit.value = next._id;
-      Scrollable.ensureVisible(
-        next.context,
-        alignmentPolicy: down
-            ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
-            : ScrollPositionAlignmentPolicy.keepVisibleAtStart,
-      );
-      return true;
+      return _light(
+          rows[at < 0
+              ? (down ? 0 : rows.length - 1)
+              : (at + (down ? 1 : -1)) % rows.length],
+          down);
     }
-    if (_typing()) return false;
+    if (!widget.fromField && _typing()) return false;
+    if (key == LogicalKeyboardKey.home) return _light(rows.first, false);
+    if (key == LogicalKeyboardKey.end) return _light(rows.last, true);
     if (key == LogicalKeyboardKey.arrowLeft) return closeLumitFlyout(context);
     if (at < 0) return false;
     final row = rows[at];
@@ -495,7 +553,7 @@ class _FloatSurfaceState extends State<FloatSurface> {
     }
     if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {
-      row._press();
+      if (row.widget.enabled) row._press();
       return true;
     }
     return false;
@@ -871,7 +929,9 @@ class _SubmenuRowState extends State<SubmenuRow> {
       final box = _flyoutKey.currentContext?.findRenderObject();
       if (box is! RenderBox || !box.attached) return;
       _surface?._armFlyoutGuard(
-          this, box.localToGlobal(Offset.zero) & box.size);
+          this,
+          MatrixUtils.transformRect(
+              box.getTransformTo(null), Offset.zero & box.size));
     });
   }
 
@@ -887,7 +947,8 @@ class _SubmenuRowState extends State<SubmenuRow> {
       context: context,
       position: at,
       // A click on this row, while its flyout is out, keeps both open.
-      keepOpenOn: box.localToGlobal(Offset.zero) & box.size,
+      keepOpenOn: MatrixUtils.transformRect(
+          box.getTransformTo(null), Offset.zero & box.size),
       // So the menu underneath still feels the pointer: moving to another row
       // is what takes this flyout back.
       hoverThrough: true,

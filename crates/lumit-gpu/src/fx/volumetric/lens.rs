@@ -1,4 +1,5 @@
 use super::{march_step, view_entry, HazeOp, MAX_VOLUMES};
+use crate::fx::lens_blur::{bind_layout, Slot};
 use crate::own_shader::OwnShaders as _;
 use crate::GpuContext;
 
@@ -59,48 +60,18 @@ pub(crate) fn wide_texture(ctx: &GpuContext, label: &str, w: u32, h: u32) -> wgp
 
 impl LensFx {
     pub(crate) fn new(ctx: &GpuContext) -> Self {
-        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::COMPUTE,
-            ty,
-            count: None,
-        };
-        let picture = |binding| {
-            entry(
-                binding,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-            )
-        };
-        let layout = ctx
-            .device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("fx-haze-lens"),
-                entries: &[
-                    entry(
-                        0,
-                        wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                    ),
-                    picture(1),
-                    picture(2),
-                    picture(3),
-                    entry(
-                        4,
-                        wgpu::BindingType::StorageTexture {
-                            access: wgpu::StorageTextureAccess::WriteOnly,
-                            format: wgpu::TextureFormat::Rgba16Float,
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                        },
-                    ),
-                ],
-            });
+        let layout = bind_layout(
+            &ctx.device,
+            "fx-haze-lens",
+            &[
+                (0, Slot::Uniform),
+                (1, Slot::Tex),
+                (2, Slot::Tex),
+                (3, Slot::Tex),
+                (4, Slot::Store(wgpu::TextureFormat::Rgba16Float)),
+            ],
+            wgpu::ShaderStages::COMPUTE,
+        );
         let module = ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-haze-lens"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../../fx_smoke_lens.wgsl").into()),

@@ -33,6 +33,45 @@ Workspace _workspace(String name) {
 Workspace _reopened() => Workspace()..loadUserWorkspaces();
 
 void main() {
+  test('closing during a save keeps the final layout and another window’s edits',
+      () async {
+    final home = Directory.systemTemp.createTempSync('workspace-writing-');
+    Workspace.storeOverride = '${home.path}${Platform.pathSeparator}workspace.json';
+    addTearDown(() {
+      Workspace.storeOverride = null;
+      home.deleteSync(recursive: true);
+    });
+
+    final editor = Workspace.open();
+    final other = Workspace.open();
+    editor.applyWorkspacePreset(WorkspacePreset.edit);
+    await Future<void>.delayed(Duration.zero);
+    editor.applyWorkspacePreset(WorkspacePreset.audio);
+    editor.applyWorkspacePreset(WorkspacePreset.cut);
+    await editor.save();
+    other.paletteRecents.add('Undo');
+    await other.save();
+
+    final restored = Workspace()..load();
+    expect(restored.activePreset, WorkspacePreset.cut);
+    expect(restored.paletteRecents, contains('Undo'));
+  });
+
+  test('a layout is kept where its lock cannot be taken', () async {
+    final home = Directory.systemTemp.createTempSync('workspace-unlocked-');
+    Workspace.storeOverride = '${home.path}${Platform.pathSeparator}workspace.json';
+    addTearDown(() {
+      Workspace.storeOverride = null;
+      home.deleteSync(recursive: true);
+    });
+    Directory('${Workspace.storeOverride}.lock').createSync();
+
+    final editor = Workspace.open()..applyWorkspacePreset(WorkspacePreset.cut);
+    await editor.save();
+
+    expect((Workspace()..load()).activePreset, WorkspacePreset.cut);
+  });
+
   test('Cut retains reordered panels across page switches and reopening', () {
     final w = _workspace('cut-reopen')..applyWorkspacePreset(WorkspacePreset.cut);
     setPanelVisible(w.dock, Panel.captions, true);
@@ -100,7 +139,7 @@ void main() {
     test('a failed change of capitals keeps the saved workspace', () {
       final w = _workspace('user-workspace-rename');
       w.saveWorkspaceAs('Mine');
-      Directory('${Workspace.userWorkspaceFile('MINE').path}.next').createSync();
+      Directory('${Workspace.userWorkspaceFile('MINE').path}.$pid.next').createSync();
       expect(w.renameUserWorkspace('Mine', 'MINE'), 'Mine');
       expect(w.activeUserWorkspace, 'Mine');
       expect(_reopened().userWorkspaces.single.name, 'Mine');
@@ -111,15 +150,15 @@ void main() {
       () {
     final w = _workspace('preset-restart')
       ..applyWorkspacePreset(WorkspacePreset.edit);
-    DockTabs side(Workspace w) => groupOf(w.dock, Panel.text.pane())!;
+    DockTabs side(Workspace w) => groupOf(w.dock, Panel.align.pane())!;
     side(w)
-      ..solo = true
-      ..setOpen(Panel.align.pane(), true);
+      ..setOpen(Panel.align.pane(), true)
+      ..setOpen(Panel.easing.pane(), true, keepOthers: true);
     w.save();
 
     final stacked = Workspace()..load();
     expect(side(stacked).solo, isTrue);
-    expect(side(stacked).open, {Panel.align.pane()});
+    expect(side(stacked).open, {Panel.align.pane(), Panel.easing.pane()});
     expect(stacked.activePreset, WorkspacePreset.edit);
 
     side(stacked).stacked = false;
@@ -131,25 +170,25 @@ void main() {
     groupOf(tabs.dock, Panel.project.pane())!
       ..stacked = true
       ..solo = true
-      ..setOpen(Panel.notes.pane(), true);
+      ..setOpen(Panel.properties.pane(), true);
     tabs.save();
     final folded = Workspace()..load();
     expect(groupOf(folded.dock, Panel.project.pane())!.open,
-        {Panel.notes.pane()});
+        {Panel.properties.pane()});
   });
 
   test('choosing a preset brings back the user\'s version until it is reset',
       () {
     final w = _workspace('preset-kept')
       ..applyWorkspacePreset(WorkspacePreset.edit);
-    bool stacked(Workspace w) => groupOf(w.dock, Panel.text.pane())!.stacked;
-    groupOf(w.dock, Panel.text.pane())!.stacked = false;
+    bool stacked(Workspace w) => groupOf(w.dock, Panel.align.pane())!.stacked;
+    groupOf(w.dock, Panel.align.pane())!.stacked = false;
     w.applyWorkspacePreset(WorkspacePreset.edit);
     expect(stacked(w), isFalse);
-    w.applyWorkspacePreset(WorkspacePreset.effects);
+    w.applyWorkspacePreset(WorkspacePreset.nodes);
 
     final next = Workspace()..load();
-    expect(next.activePreset, WorkspacePreset.effects);
+    expect(next.activePreset, WorkspacePreset.nodes);
     next.applyWorkspacePreset(WorkspacePreset.edit);
     expect(stacked(next), isFalse);
 
@@ -172,7 +211,7 @@ void main() {
     updated.applyWorkspacePreset(WorkspacePreset.edit);
     expect(stacked(updated), isTrue);
 
-    for (final panel in panelsIn(groupOf(updated.dock, Panel.text.pane())!)) {
+    for (final panel in panelsIn(groupOf(updated.dock, Panel.align.pane())!)) {
       if (panel != Panel.effectsAndPresets) {
         setPanelVisible(updated.dock, panel, false);
       }
@@ -184,7 +223,7 @@ void main() {
   });
 
   group('a project\'s arrangement never replaces the user\'s own', () {
-    bool stacked(Workspace w) => groupOf(w.dock, Panel.text.pane())!.stacked;
+    bool stacked(Workspace w) => groupOf(w.dock, Panel.align.pane())!.stacked;
     DockSplit without(Panel panel) {
       final dock = presetLayout(WorkspacePreset.edit);
       setPanelVisible(dock, panel, false);
@@ -197,7 +236,7 @@ void main() {
       ..save();
     Workspace mine(String name) {
       final w = _workspace(name)..applyWorkspacePreset(WorkspacePreset.edit);
-      groupOf(w.dock, Panel.text.pane())!.stacked = false;
+      groupOf(w.dock, Panel.align.pane())!.stacked = false;
       moved(w);
       return w;
     }
@@ -227,7 +266,7 @@ void main() {
       expect(jsonEncode(w.dock.toJson()), own,
           reason: 'choosing the workspace leaves theirs');
       w.borrowDock(without(Panel.notes));
-      w.applyWorkspacePreset(WorkspacePreset.effects);
+      w.applyWorkspacePreset(WorkspacePreset.nodes);
       w.applyWorkspacePreset(WorkspacePreset.edit);
       expect(jsonEncode(w.dock.toJson()), own);
     });
@@ -244,7 +283,7 @@ void main() {
         final next = Workspace()..load();
         for (final now in [next, w]) {
           now.applyWorkspacePreset(WorkspacePreset.edit);
-          now.applyWorkspacePreset(WorkspacePreset.effects);
+          now.applyWorkspacePreset(WorkspacePreset.nodes);
           now.applyWorkspacePreset(WorkspacePreset.edit);
           expect(stacked(now), isFalse);
           expect(panelVisible(now.dock, Panel.notes), isTrue);

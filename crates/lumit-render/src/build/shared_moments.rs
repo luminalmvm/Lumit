@@ -2,7 +2,6 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-use lumit_core::group::retime::On;
 use lumit_core::model::{CameraPose, Composition, Document, MotionBlur};
 use uuid::Uuid;
 
@@ -28,7 +27,7 @@ struct Name {
     of: [Uuid; 2],
     times: [i64; 2],
     force: Option<MotionBlur>,
-    clone: ((u32, u32), Option<On>, f32),
+    clone: super::walk::Copied,
     pixels: u128,
 }
 
@@ -56,7 +55,7 @@ pub(super) struct Moment<'a> {
     pub layer: Uuid,
     pub times: (f64, f64),
     pub force: Option<MotionBlur>,
-    pub clone: ((u32, u32), Option<On>, f32),
+    pub clone: super::walk::Copied,
     pub pixels: &'a HashMap<Uuid, &'a CompLayerPixels>,
 }
 

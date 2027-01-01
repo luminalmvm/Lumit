@@ -22,6 +22,7 @@ import 'package:lumit_flutter/state/clipboard.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/state/viewer_view.dart';
+import 'package:lumit_flutter/widgets/controls.dart' show Caret, MenuRow;
 import 'package:lumit_flutter/widgets/escape_ladder.dart';
 import 'package:uuid/uuid.dart';
 
@@ -273,6 +274,24 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.keyX);
       await tester.pump();
       expect(layer.getInfo().switches.visible, isFalse);
+    });
+
+    testWidgets('the eye key passes over locked layers', (tester) async {
+      final p = await mount(tester);
+      final comp = p.uiState.selectedComp!;
+      final open = comp.addSolidLayer();
+      final locked = comp.addSolidLayer();
+      locked.setSwitch(switch_: BridgeLayerSwitch.locked, on_: true);
+      p.uiState.model.refresh();
+      p.uiState.activePane.value = Panel.timeline.pane();
+      for (final picked in [[locked], [locked, open]]) {
+        p.uiState.setSelection(picked);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyX);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      }
+      expect(locked.getInfo().switches.visible, isTrue);
+      expect(open.getInfo().switches.visible, isFalse);
     });
 
     testWidgets('Backspace takes a stroke or a pin and leaves the layer',
@@ -537,6 +556,54 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pump();
       expect(asked, 1);
+    });
+
+    testWidgets('a box with words keeps I and O, and gives the keys back',
+        (tester) async {
+      final p = await mount(tester);
+      p.uiState.selectedLayer.value = p.uiState.selectedComp!.addSolidLayer();
+      p.uiState.playheadFrame.value = 9;
+      await tester.pumpAndSettle();
+      final zoom = find.byKey(const ValueKey('viewer-zoom'));
+      final editor =
+          find.descendant(of: zoom, matching: find.byType(EditableText));
+      Finder reads(String text) =>
+          find.descendant(of: zoom, matching: find.text(text));
+      Future<void> press(Finder at) async {
+        await tester.tap(at, kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> plays(String after) async {
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pump();
+        expect(p.uiState.playing.value, isTrue, reason: after);
+        p.uiState.stopPlayback();
+        p.uiState.playheadFrame.value = 9;
+        await tester.pumpAndSettle();
+      }
+
+      final arrow = find.descendant(of: zoom, matching: find.byType(Caret));
+      await press(arrow);
+      await press(find.descendant(
+          of: find.byType(MenuRow), matching: find.text('100%')));
+      expect(reads('100%'), findsOneWidget);
+      await plays('a pick');
+      await press(find.byKey(const ValueKey('viewer-stage')));
+      expect(reads('100%'), findsOneWidget);
+
+      await press(zoom);
+      for (final key in [LogicalKeyboardKey.keyI, LogicalKeyboardKey.keyO]) {
+        await tester.sendKeyEvent(key);
+        await tester.pump();
+        expect(editor, findsOneWidget);
+        expect(p.uiState.playheadFrame.value, 9);
+      }
+      await tester.enterText(editor, 'fit');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(reads('Fit'), findsOneWidget);
+      await plays('Enter');
     });
 
     /// **Ctrl+S did nothing.** `file.save` was in the keymap from the day the
@@ -1027,6 +1094,26 @@ void main() {
         expect(a.getSwitches().visible, isFalse);
         expect(b.getSwitches().visible, isFalse,
             reason: 'the whole selection, not the primary alone');
+      });
+
+      testWidgets('the timeline keeps the keyboard through a workspace change',
+          (tester) async {
+        final p = await mount(tester);
+        final ui = p.uiState;
+        final layer = ui.selectedComp!.addSolidLayer();
+        ui.model.refresh();
+        ui.setSelection([layer]);
+        ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+        await tester.pumpAndSettle();
+        ui.activePane.value = Panel.cutTimeline.pane();
+        ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+        await tester.pumpAndSettle();
+        expect(ui.activePanel, Panel.timeline);
+        await chord(tester, LogicalKeyboardKey.keyX);
+        expect(layer.getSwitches().visible, isFalse);
+        ui.activePane.value = Panel.shots.pane();
+        ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+        expect(ui.activePanel, isNull);
       });
 
       testWidgets('F10 to F12 switch 3D views and Escape waits its turn',

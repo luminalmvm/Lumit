@@ -48,6 +48,8 @@ class ViewerMenuHost {
   late int viewId;
   double? zoom;
   late ValueChanged<double?> onZoom;
+  late ValueChanged<double?> onZoomLive;
+  late VoidCallback onZoomBack;
   ViewerChannel channel = ViewerChannel.rgb;
   late ValueChanged<ViewerChannel> onChannel;
   F32Array4? background;
@@ -98,17 +100,25 @@ class ViewerRightClick extends StatelessWidget {
   final Widget child;
   final List<Widget> Function(VoidCallback close) rows;
 
-  const ViewerRightClick({super.key, required this.rows, required this.child});
+  final bool overValues;
+
+  const ViewerRightClick(
+      {super.key,
+      required this.rows,
+      this.overValues = false,
+      required this.child});
 
   @override
   Widget build(BuildContext context) => GestureDetector(
         behavior: HitTestBehavior.translucent,
-        onSecondaryTapUp: (d) => showMenuAt<void>(
-          context: context,
-          position: d.globalPosition,
-          rows: (close) => rows(() => close(null)),
-        ),
-        child: child,
+        onSecondaryTapUp: (d) => _open(context, d.globalPosition),
+        child: overValues ? ValueMenuScope(open: _open, child: child) : child,
+      );
+
+  void _open(BuildContext context, Offset at) => showMenuAt<void>(
+        context: context,
+        position: at,
+        rows: (close) => rows(() => close(null)),
       );
 }
 
@@ -150,7 +160,28 @@ List<Widget> viewerResolutionRows(
             action: resolution.action,
             ticked: resolution ==
                 ui.previewResolutionOf(viewId ?? ui.activeViewId)),
+      ...viewerPausedRows(ui, close, viewId: viewId),
     ];
+
+List<Widget> viewerPausedRows(
+  LumitUiState ui,
+  VoidCallback done, {
+  int? viewId,
+}) =>
+    ui.isViewport(viewId ?? ui.activeViewId)
+        ? const []
+        : [
+            const MenuDivider(),
+            MenuRow.option(
+              key: const ValueKey('viewer-full-when-paused'),
+              onPressed: () {
+                ui.setFullWhenPaused(!ui.workspace.performance.fullWhenPaused);
+                done();
+              },
+              child: MenuLabel(l10n.menuFullWhenPaused,
+                  ticked: ui.workspace.performance.fullWhenPaused),
+            ),
+          ];
 
 String viewerChannelName(ViewerChannel c) => switch (c) {
       ViewerChannel.rgb => 'RGB',

@@ -59,6 +59,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart'
         LayerReference,
         BridgeVertex;
 import 'package:lumit_flutter/src/rust/api/project.dart' show compsInFile;
+import 'package:lumit_flutter/src/rust/api/project_item.dart' show ItemReference_Solid;
 import 'package:lumit_flutter/src/rust/api/shape.dart' show BridgeShapeEntryKind_Item;
 import 'package:lumit_flutter/src/rust/api/solid.dart' show SolidReference;
 import 'package:lumit_flutter/src/rust/api/state.dart';
@@ -74,6 +75,7 @@ import 'package:lumit_flutter/theme/theme.dart' show ThemeShape;
 import 'package:lumit_flutter/state/text_documents.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/state/workspace.dart' show noViewerOverlays;
+import 'package:lumit_flutter/widgets/colour_picker.dart' show ColourSwatchButton, PickedColour;
 import 'package:lumit_flutter/widgets/controls.dart' show BareLazyDropdown, DragValueField;
 import 'package:uuid/uuid.dart';
 
@@ -256,6 +258,72 @@ void main() {
         state:session.state,uiState:ui));
     ui.selectedLayer.value = layer;
     ui.model.refresh();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('Delete takes every picked lane in one step and stops at a locked layer',
+      (tester) async {
+    final session = freshProject();
+    final ui = session.uiState;
+    final project = session.state.project!;
+    final comp = project.newComposition(name: 'Lanes');
+    ui.setSelectedComp(comp);
+    final other = comp.addSolidLayer();
+    final layer = comp.addSolidLayer();
+    ui.model.refresh();
+    BridgeAnimationLane lane() => BridgeAnimationLane(
+        linked: false, id: UuidValue.fromString(const Uuid().v4()), name: '', enabled: true,
+        blend: BridgeLaneBlend.additive, value: const BridgeScalar.static_(5),
+        weight: const BridgeScalar.static_(100));
+    final [turn, turnMore, kept, fade] = [for (var i = 0; i < 4; i++) lane()];
+    final rotation = '${layer.internallayerId}/transform/rotation';
+    final opacity = '${layer.internallayerId}/transform/opacity';
+    expect(changeLanes(ui, rotation, (l, _) => l.addAll([turn, turnMore, kept])), isTrue);
+    ui.model.refresh();
+    expect(changeLanes(ui, opacity, (l, _) => l.add(fade)), isTrue);
+    ui.model.refresh();
+    ui.setSelection([layer, other]);
+    (List<BridgeAnimationLane>, List<BridgeAnimationLane>) lanes() =>
+        (layer.getTransform().rotation.lanes, layer.getTransform().opacity.lanes);
+    final picked = [
+      lanePath(rotation, turn, false),
+      lanePath(rotation, turnMore, true),
+      lanePath(opacity, fade, false),
+    ];
+
+    for (final (panel, child) in [
+      (Panel.timeline, const TimelinePanelFrb()),
+      (Panel.effectControls, const EffectControlsPanelFrb()),
+    ]) {
+      ui.activePane.value = panel.pane();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(hostPanel(child: child, state: session.state, uiState: ui));
+      await tester.pumpAndSettle();
+      ui.selectedProperties.value = picked;
+      await tester.pump();
+      expect(ui.deleteClaim!(), isTrue);
+      await tester.pumpAndSettle();
+      expect(lanes().$1, [kept], reason: '$panel');
+      expect(lanes().$2, isEmpty, reason: '$panel');
+      expect(ui.selectedProperties.value.where((p) => p.contains('/lane/')), isEmpty);
+      project.undo();
+      ui.model.refresh();
+      expect(lanes().$1, hasLength(3), reason: '$panel');
+      expect(lanes().$2, hasLength(1), reason: '$panel');
+      await tester.pumpAndSettle();
+    }
+
+    ui.activePane.value = Panel.timeline.pane();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(hostPanel(
+        child: const TimelinePanelFrb(), state: session.state, uiState: ui));
+    layer.setSwitch(switch_: BridgeLayerSwitch.locked, on_: true);
+    ui.model.refresh();
+    await tester.pumpAndSettle();
+    ui.selectedProperties.value = picked;
+    await tester.pump();
+    expect(ui.deleteClaim!(), isTrue, reason: 'the shell would delete the other layer');
+    expect(lanes().$1, hasLength(3));
     await tester.pumpAndSettle();
   });
 
@@ -918,6 +986,72 @@ void main() {
     }
   });
 
+  testWidgets('a shared solid stays put when one clip or one layer changes', (tester) async {
+    final session = freshProject();
+    final project = session.state.project!;
+    final comp = project.newComposition(name: 'Programme');
+    final layer = comp.addSolidLayer();
+    final copy = layer.duplicate();
+    final asset = (layer.getSourceItem()! as ItemReference_Solid).field0;
+    final track = comp.addSequenceLayer();
+    for (final frame in [0, 200]) {
+      expect(comp.cutPlaceSolid(target: track, solid: asset, atFrame: frame),
+          BridgeCutResult.done);
+    }
+    final was = asset.getDefinition();
+    final clip = track.getClips().first;
+    final ui = session.uiState;
+    ui.setSelectedComp(comp);
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+    ui.model.refresh();
+    ui.selectTimelineClip(track, clip.id);
+    await tester.pumpWidget(hostPanel(
+        state: session.state, uiState: ui, child: const PropertiesPanelFrb()));
+    await tester.pumpAndSettle();
+
+    List<UuidValue> clips() => [for (final c in track.getClips()) c.source];
+    UuidValue source(LayerReference l) =>
+        (l.getSourceItem()! as ItemReference_Solid).field0.internalid;
+    void untouched() {
+      expect(clips(), [asset.internalid, asset.internalid]);
+      expect([source(layer), source(copy)], [asset.internalid, asset.internalid]);
+      expect(asset.getDefinition(), was);
+    }
+
+    final colour = find.byKey(const ValueKey('src-solid-colour'));
+    final width = find.byKey(const ValueKey('src-solid-width'));
+    expect(find.text('Colour'), findsOneWidget);
+    for (final change in [
+      () => tester
+          .widget<ColourSwatchButton>(colour)
+          .onPicked(const PickedColour(1, 0, 0)),
+      () => tester.widget<DragValueField>(width).onChanged(640),
+    ]) {
+      change();
+      await tester.pumpAndSettle();
+      expect(clips().first, isNot(asset.internalid));
+      expect(clips().last, asset.internalid);
+      expect([source(layer), source(copy)], [asset.internalid, asset.internalid]);
+      expect(asset.getDefinition(), was);
+      project.undo();
+      ui.model.refresh();
+      await tester.pumpAndSettle();
+      untouched();
+    }
+
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+    ui.setSelection([layer]);
+    await tester.pumpAndSettle();
+    expect(colour, findsNothing);
+    tester.widget<DragValueField>(width).onChanged(640);
+    await tester.pumpAndSettle();
+    expect(source(layer), isNot(asset.internalid));
+    expect(source(copy), asset.internalid);
+    expect(asset.getDefinition(), was);
+    project.undo();
+    untouched();
+  });
+
   testWidgets('a generated solid occupies a gap on the selected Video track', (tester) async {
     final session = freshProject();
     final project = session.state.project!;
@@ -986,7 +1120,7 @@ void main() {
         final clip = pick.layer.getClips().firstWhere((c) => c.id == pick.clip);
         expect((clip.startFrame, clip.endFrame), (5, 29));
         sources.add(clip.source.toString());
-        ui.workspace.applyWorkspacePreset(WorkspacePreset.effects);
+        ui.workspace.applyWorkspacePreset(WorkspacePreset.colour);
         expect(ui.selectedCutPlacements, [pick.clip]);
         ui.setSelection([pick.layer]);
         expect(ui.selectedCutPlacements, isEmpty);
@@ -1308,10 +1442,13 @@ void main() {
             of: find.byKey(ValueKey('tl-keys-prop-$property')),
             matching: find.text('Scale')),
         buttons: kSecondaryButton);
-    await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 50)));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('param-menu-key')));
+    final menuKey = find.byKey(const ValueKey('param-menu-key'));
+    for (var i = 0; i < 100 && menuKey.evaluate().isEmpty; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(menuKey);
     await tester.pumpAndSettle();
     expect((leftLayer.getTransform().scaleX as BridgeScalar_Keyframed)
         .field0.map((key) => key.time),

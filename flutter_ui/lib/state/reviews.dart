@@ -1424,7 +1424,7 @@ class ReviewsState extends ChangeNotifier {
         codec: 'h264',
         width: width,
         height: height,
-        bitrateMbps: bitrate,
+        bitrateMbps: bitrate.toDouble(),
         peakMbps: 0,
         bitrateAuto: false,
         constantBitrate: false,

@@ -701,7 +701,7 @@ fn gas_march(q: vec2<f32>, w_end: f32) -> GasSeen {
       var s = gas_at(n, g);
       if (s >= b || s >= z || out.left < GAS_OPAQUE || iters >= cap) { break; }
       let start = max(ray.near, ray.skip);
-      let open = select(vec4<f32>(1e30), start, start <= ray.far & ray.far >= vec4<f32>(s));
+      let open = select(vec4<f32>(1e30), start, (start <= ray.far) & (ray.far >= vec4<f32>(s)));
       let next = min(min(min(open.x, open.y), min(open.z, open.w)), min(b, z));
       var dt = min(min(b - s, gas_at(n + 1.0, g) - s), z - s);
       if (s + 0.5 * dt < next) {

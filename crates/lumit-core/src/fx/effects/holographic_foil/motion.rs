@@ -6,13 +6,11 @@ use std::sync::Arc;
 
 use super::HolographicFoil;
 use crate::anim::Animation;
+use crate::camera::{rot_x as rx, rot_y as ry, rot_z as rz, Mat3 as Mat};
 use crate::expression::ExpressionContext;
 use crate::fx::params::{ParamId, Params, Value};
 use crate::fx::registry::ResolveCx;
 use crate::model::{EffectInstance, EffectValue};
-
-/// A rotation by rows.
-pub(super) type Mat = [[f64; 3]; 3];
 
 /// The layer's and the camera's turn as the sheet sees it: degrees about x,
 /// y and z (`Rx Ry Rz`), and 1 when it is in play.
@@ -108,21 +106,6 @@ fn mul(a: &Mat, b: &Mat) -> Mat {
         }
     }
     out
-}
-
-fn rx(deg: f64) -> Mat {
-    let (s, c) = deg.to_radians().sin_cos();
-    [[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]]
-}
-
-fn ry(deg: f64) -> Mat {
-    let (s, c) = deg.to_radians().sin_cos();
-    [[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]]
-}
-
-fn rz(deg: f64) -> Mat {
-    let (s, c) = deg.to_radians().sin_cos();
-    [[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]]
 }
 
 /// A fixed share of a turn from the seed and a salt, through splitmix64's
@@ -278,7 +261,7 @@ pub(crate) fn resolve(cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) 
         .map_or(24.0, |c| c.drawn_rate().fps());
     let dt = share.clamp(0.0, 1.0) / fps.max(1.0);
     if let Some(EffectValue::Float(p)) = cx.inst.param("auto_tilt_speed") {
-        if matches!(p.animation, Animation::Keyframed(_)) {
+        if p.adds_up() {
             let rate = |to: f64| p.mean_rate(0.0, to, p.value_at(to)) as f32;
             push(
                 DERIVED_SWING,

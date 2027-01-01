@@ -26,12 +26,13 @@ import 'control_rows.dart' show ControlMark;
 import 'layer_fold_frb.dart' show asOneUndoStep, hasFlow;
 import 'light_rows_frb.dart' show feedsEnvironment;
 import 'property_link.dart' show LinkDrop;
+import 'retime_commands.dart' show retimedRow;
 import 'timeline_extras_frb.dart';
 import 'timeline_disclosure.dart';
 import 'timeline_group_row_frb.dart' show TimelineEntryDrag, groupIndent;
 import 'timeline_layer_menu_frb.dart';
 import 'timeline_timings.dart';
-import 'timeline_layer_rows_frb.dart' show timelineAddEffect;
+import 'timeline_layer_rows_frb.dart' show timelineAddEffect, timelineSpeedMark;
 import 'timeline_metrics_frb.dart';
 import 'timeline_outline_frb.dart';
 import 'media_placement.dart';
@@ -1025,6 +1026,8 @@ class _OutlineRowState extends State<OutlineRow> {
                   label: l10n.sequenceClips,
                 )),
               ],
+              if (retimedRow(context, widget.entry) case final show?)
+                _ownClick(timelineSpeedMark(t, id, show)),
               // Its eye does nothing, as a light reads it whether it's on or off.
               if (feedsEnvironment(widget.stack, layer.internallayerId)) ...[
                 const SizedBox(width: identityGap),

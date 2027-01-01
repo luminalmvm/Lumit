@@ -34,7 +34,7 @@ pub fn layer_to_comp(
         inputs: None,
     };
     let read = crate::expression::space::reader(&context, comp.id, |_| t);
-    let space = crate::expression::space::space(doc, comp, layer, &|_| t, &read);
+    let space = crate::expression::space::space(&context, comp, layer, &|_| t, &read);
     // Any four points in general position settle the map; a square a hundred
     // pixels across keeps the numbers well scaled.
     let probe = [[0.0, 0.0], [100.0, 0.0], [0.0, 100.0], [100.0, 100.0]];

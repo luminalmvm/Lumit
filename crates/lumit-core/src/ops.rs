@@ -542,6 +542,11 @@ pub enum Op {
         layer: Uuid,
         camera: Option<Uuid>,
     },
+    SetLayerColourLinks {
+        comp: Uuid,
+        layer: Uuid,
+        links: Vec<crate::palette::links::ColourLink>,
+    },
     SetTextDocument {
         comp: Uuid,
         layer: Uuid,
@@ -908,6 +913,9 @@ pub enum Op {
     SetProjectSwatches {
         swatches: Vec<crate::model::Swatch>,
     },
+    SetProjectPalettes {
+        palettes: Vec<crate::palette::Palette>,
+    },
     SetGradeGroups {
         groups: Vec<crate::grade::groups::GradeGroup>,
     },
@@ -982,6 +990,8 @@ pub enum Op {
     SetCompStart {
         comp: Uuid,
         start: CompTime,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trimmed: Option<CompTime>,
     },
     SetCompMulticam {
         comp: Uuid,
@@ -1111,6 +1121,7 @@ impl Op {
             Op::SetCompMotionBlur { .. } => "Composition motion blur",
             Op::SetCompBackground { .. } => "Composition background",
             Op::SetTextDocument { .. } => "Edit text",
+            Op::SetLayerColourLinks { .. } => "Edit palettes",
             Op::EditCaptions { edit, .. } => edit.name(),
             Op::SetWorkArea { .. } => "Set work area",
             Op::SetCompMarkers { .. } => "Edit composition markers",
@@ -1154,6 +1165,7 @@ impl Op {
             Op::SetColourMixing { .. } => "Set colour mixing",
             Op::SetGraphRoom { .. } => "Set node graph overscan",
             Op::SetProjectSwatches { .. } => "Edit swatches",
+            Op::SetProjectPalettes { .. } => "Edit palettes",
             // Its own commands name their steps, so this is what an effect
             // edit in a group's grade reads as.
             Op::SetGradeGroups { .. } => "Edit effects",
@@ -1203,7 +1215,8 @@ fn work_area_within(
     work_area: Option<(CompTime, CompTime)>,
     duration: Duration,
 ) -> Option<(CompTime, CompTime)> {
-    let within = |t: CompTime| t.clamp(CompTime::ZERO, CompTime(duration.0));
+    let end = CompTime(duration.0).max(CompTime::ZERO);
+    let within = |t: CompTime| t.clamp(CompTime::ZERO, end);
     work_area
         .map(|(a, b)| (within(a), within(b)))
         .filter(|(a, b)| b > a)
@@ -1909,6 +1922,19 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 background: previous,
             })
         }
+        Op::SetLayerColourLinks { comp, layer, links } => {
+            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
+            let l = (c.layers.iter_mut())
+                .find(|l| l.id == *layer)
+                .ok_or(OpError::UnknownLayer)?;
+            let previous = crate::palette::links::of(l);
+            crate::palette::links::put(l, links);
+            Ok(Op::SetLayerColourLinks {
+                comp: *comp,
+                layer: *layer,
+                links: previous,
+            })
+        }
         Op::SetTextDocument {
             comp,
             layer,
@@ -2538,6 +2564,9 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             let previous = std::mem::replace(&mut doc.swatches, swatches.clone());
             Ok(Op::SetProjectSwatches { swatches: previous })
         }
+        Op::SetProjectPalettes { palettes } => Ok(Op::SetProjectPalettes {
+            palettes: std::mem::replace(&mut doc.palettes, palettes.clone()),
+        }),
         Op::SetGradeGroups { groups } => Ok(Op::SetGradeGroups {
             groups: std::mem::replace(&mut doc.grade_groups, groups.clone()),
         }),
@@ -2604,7 +2633,11 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
         // document: the batch's inverse is exact and its all-or-nothing
         // rollback is the one already written, so a command that reshapes a
         // whole comp adds no new way for the document to go wrong.
-        Op::SetCompStart { comp, start } => comp_presentation::set_start(doc, *comp, *start),
+        Op::SetCompStart {
+            comp,
+            start,
+            trimmed,
+        } => comp_presentation::set_start(doc, *comp, *start, *trimmed),
         Op::SetCompMulticam { comp, multicam } => crate::multicam::set_mark(doc, *comp, multicam),
         Op::SetCompTemplate { comp, template } => {
             crate::template::set_template(doc, *comp, template)
@@ -2644,13 +2677,13 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 width: std::mem::replace(&mut s.width, *width),
                 height: std::mem::replace(&mut s.height, *height),
             };
-            crate::sequence::geometry::resize_source(
+            let restore = crate::sequence::geometry::resize_source(
                 doc,
                 crate::sequence::ClipSource::Solid(*def),
                 old_size,
                 (f64::from(*width), f64::from(*height)),
             );
-            Ok(inverse)
+            Ok(followed_by(inverse, restore))
         }
         Op::RenameLayer { comp, layer, name } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
@@ -2667,6 +2700,14 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             })
         }
     }
+}
+
+fn followed_by(op: Op, more: Vec<Op>) -> Op {
+    if more.is_empty() {
+        return op;
+    }
+    let ops = std::iter::once(op).chain(more).collect();
+    Op::Batch { ops }
 }
 
 /// The ops that make a folder — the Project panel's bottom-bar **Folder**
@@ -2852,3 +2893,7 @@ pub fn unretimed_span(
 
 #[cfg(test)]
 mod span_tests;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod work_area_tests;

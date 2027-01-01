@@ -316,6 +316,7 @@ impl CompositionReference {
         let snapshot = project.store.snapshot();
         let comp = snapshot.comp(self.id).ok_or(BridgeError::InvalidComp)?;
         let op = GroupOrder::delete_group(comp, group).map_err(BridgeError::OpError)?;
+        let op = crate::freed::in_place(&project.store, &snapshot, op);
         match project.store.commit(op) {
             Ok(_) => Ok(BridgeGroupDelete::Deleted),
             Err(OpError::LayerLocked) => Ok(BridgeGroupDelete::Locked),

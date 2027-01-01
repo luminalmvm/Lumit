@@ -48,6 +48,21 @@ fn a_chosen_device_resolves_and_a_vanished_one_falls_back() {
     assert_eq!(OutputDevices::default().resolve(None), None);
 }
 
+#[test]
+fn an_output_closes_with_its_engine() {
+    let Ok(engine) = AudioEngine::new() else {
+        eprintln!("no output here, so nothing was tested");
+        return;
+    };
+    let shared = Arc::downgrade(&engine.shared);
+    drop(engine);
+    let since = std::time::Instant::now();
+    while shared.strong_count() > 0 {
+        assert!(since.elapsed() < std::time::Duration::from_secs(10));
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 fn tone(frames: usize) -> Arc<AudioBuffer> {
     let mut samples = Vec::with_capacity(frames * 2);
     for n in 0..frames {

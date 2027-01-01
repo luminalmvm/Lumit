@@ -183,4 +183,8 @@ impl EffectDef for VectorBlurDef {
     fn schema(&self) -> &'static EffectSchema {
         &<VectorBlur as EffectMetadata>::SCHEMA
     }
+
+    fn wants_same_read(&self) -> bool {
+        true
+    }
 }

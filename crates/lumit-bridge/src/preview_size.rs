@@ -273,6 +273,10 @@ pub(crate) fn edit_divisor(comp: Uuid, view: u32, scale: f32, limit: u32) -> u32
     })
 }
 
+pub(crate) fn slow(comp: Uuid, view: u32, scale: f32) -> bool {
+    full_cost(comp, view, scale).is_none_or(|cost| cost > SLOW * BUDGET)
+}
+
 pub(crate) fn still_done(comp: Uuid, view: u32, scale: f32, now: Instant) {
     with(key(comp, view, scale), |b| {
         if let Some((_, _, at)) = b.still.as_mut() {

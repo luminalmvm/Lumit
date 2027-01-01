@@ -28,6 +28,7 @@ import 'package:lumit_flutter/panels/shape_entries.dart';
 import 'package:lumit_flutter/src/rust/api/assets/style.dart';
 import 'package:uuid/uuid.dart';
 
+import 'film_draw.dart' show filmFollows;
 import 'scene_layers.dart';
 import 'text_documents.dart';
 
@@ -535,14 +536,17 @@ class LayerBoundsCache extends ChangeNotifier {
       BridgeLayerKind.shape ||
       BridgeLayerKind.mesh =>
         true,
-      _ => entry.info.effects.isNotEmpty,
+      _ => entry.info.effects.isNotEmpty ||
+          entry.info.clips.any((c) => c.effects.isNotEmpty),
     };
     if (!model && !(entry.info.switches.threeD && drawn)) return null;
     _atRevision(revision);
     final id = entry.layer.internallayerId;
-    final moves = outlined &&
-        ((entry.info.modelRows?.moves ?? false) ||
-            entry.info.effects.any((fx) => fx.name == 'particulate'));
+    final moves = entry.info.effects.any(filmFollows) ||
+        outlined &&
+            ((entry.info.modelRows?.moves ?? false) ||
+                entry.info.clips.any((c) => c.effects.isNotEmpty) ||
+                entry.info.effects.any((fx) => fx.name == 'particulate'));
     final held = _boxes[id];
     if (held != null && (!moves || _boxFrames[id] == frame)) {
       return held.isEmpty ? null : held;

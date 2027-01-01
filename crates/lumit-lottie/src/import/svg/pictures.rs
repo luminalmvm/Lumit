@@ -5,13 +5,13 @@ use std::sync::Arc;
 use lumit_core::anim::Property;
 use lumit_core::edits::base_layer;
 use lumit_core::mask::Mask;
-use lumit_core::model::{FootageItem, Layer, LayerKind, MediaRef, ProjectItem, TransformGroup};
+use lumit_core::model::{Layer, LayerKind, TransformGroup};
 use lumit_core::shape::geometry::{transform_path, Affine};
 use uuid::Uuid;
 
 use super::paths::affine;
 use super::{Sx, LIMITS};
-use crate::import::assets::unique;
+use crate::import::assets::{footage, unique};
 use crate::LottieError;
 
 pub(super) fn pictures(beside: PathBuf, lost: Arc<AtomicBool>) -> usvg::ImageHrefResolver<'static> {
@@ -99,23 +99,8 @@ pub(super) fn picture_layer(
 
     let file = unique(&cx.folder, &cx.files, &safe_name(&name, ext), data);
     cx.files.push((file.clone(), data.to_vec()));
-    let path = file.to_string_lossy().into_owned();
     let item = Uuid::now_v7();
-    cx.made.push(ProjectItem::Footage(FootageItem {
-        id: item,
-        name: name.clone(),
-        media: MediaRef {
-            relative_path: path.clone(),
-            absolute_path: path,
-            fingerprint: None,
-            extra: serde_json::Map::new(),
-        },
-        colour_space: None,
-        sequence: None,
-        source_layer: None,
-        interpretation: lumit_core::interpretation::Interpretation::default(),
-        extra: serde_json::Map::new(),
-    }));
+    cx.made.push(footage(item, name.clone(), &file));
 
     let fit = Affine([
         f64::from(size.width()) / pw,

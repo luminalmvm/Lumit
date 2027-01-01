@@ -65,7 +65,7 @@ impl LayerReference {
             _ => None,
         };
         self.fit_preset(&mut systems, clip)?;
-        let own = lumit_text::seed::seed_size(&*self.document()?, &comp, &layer);
+        let own = self.preset_size(clip)?;
         lumit_core::fx::particle_presets::fit(&text, &mut systems, (comp.width, comp.height), own);
         let home = self.instance_home(&effect.effect)?;
         let at = self.own_time(&home, at_frame)?;
@@ -172,7 +172,7 @@ impl LayerReference {
     }
 
     #[frb(ignore)]
-    fn stack_raster(&self, effect: Uuid) -> Result<(f64, f64), BridgeError> {
+    pub(crate) fn stack_raster(&self, effect: Uuid) -> Result<(f64, f64), BridgeError> {
         let holds = |effects: &[EffectInstance]| effects.iter().any(|e| e.id == effect);
         let comp = self.composition()?;
         let layer = self.item()?;
@@ -224,7 +224,9 @@ impl LayerReference {
                 _ => None,
             }
         };
-        Ok((seeded.params.iter())
+        let mut defaults: Vec<_> = seeded
+            .params
+            .iter()
             .filter_map(|p| {
                 let v =
                     fixed(&seeded, &p.id).filter(|v| fixed(&plain, &p.id).as_ref() != Some(v))?;
@@ -242,7 +244,16 @@ impl LayerReference {
                     value,
                 })
             })
-            .collect())
+            .collect();
+        if lumit_core::planes::sources::wearing(&layer, effect).is_some()
+            && lumit_core::planes::has_clip_frames(&seeded)
+        {
+            defaults.push(BridgeParamValue {
+                id: "frames".into(),
+                value: BridgeEffectValue::Choice(lumit_core::planes::CLIP_FRAMES_DEFAULT),
+            });
+        }
+        Ok(defaults)
     }
 
     /// A `.lumfx` document of the chosen parts of this layer: the effects named
@@ -339,21 +350,9 @@ impl LayerReference {
         // Comp frame -> the layer's own clock, the space keyframes live in.
         let comp = self.composition()?;
         let mut layer = self.graph_subject()?;
-        if let Some([source, canvas]) = parts.transform_space.filter(|_| !layer.audio_only) {
+        if parts.transform_space.is_some() && !layer.audio_only {
             let item = self.preset_picture()?;
-            for row in &mut parts.transform {
-                use lumit_core::model::TransformProp::*;
-                let (from, to) = match row.prop {
-                    AnchorX => (source.0, item.source.0),
-                    AnchorY => (source.1, item.source.1),
-                    PositionX => (canvas.0, item.canvas.0),
-                    PositionY => (canvas.1, item.canvas.1),
-                    _ => continue,
-                };
-                if from > 0. && to > 0. && from != to {
-                    row.animation.scale_values(to / from);
-                }
-            }
+            parts.fit_transform(item.source, item.canvas);
         }
         if layer.audio_only || at_frame.is_none() {
             parts.transform.clear();
@@ -401,7 +400,7 @@ impl LayerReference {
             lumit_core::preset::instantiated(&preset)
         };
         let size = (comp.width, comp.height);
-        let own = lumit_text::seed::seed_size(&*self.document()?, &comp, &layer);
+        let own = self.preset_size(self.graph_clip)?;
         lumit_core::fx::particle_presets::fit(&text, &mut fresh, size, own);
         if let Some(wired) = &mut wired {
             lumit_core::fx::particle_presets::fit(&text, &mut wired.effects, size, own);
@@ -506,7 +505,7 @@ impl LayerReference {
             if self.graph_clip.is_some() {
                 return self.commit_graph(graph, Some(effects));
             }
-            ops.push(lumit_core::fx::effects::particulate::rows::set_effects(
+            ops.push(lumit_core::fx::effects::film_strip::ways::set_effects(
                 self.comp_id,
                 &layer,
                 effects,
@@ -659,7 +658,7 @@ const RASTER_SIZE: &str = "preset_raster_size";
 const LEGACY_SIZE: &str = "preset_transform_size";
 impl LayerReference {
     #[frb(ignore)]
-    fn preset_size(&self, clip: Option<uuid::Uuid>) -> Result<[f64; 2], BridgeError> {
+    pub(crate) fn preset_size(&self, clip: Option<uuid::Uuid>) -> Result<[f64; 2], BridgeError> {
         if let Some(id) = clip {
             let (w, h) = self.clip_picture_size(id)?;
             return Ok([w, h]);
@@ -669,7 +668,7 @@ impl LayerReference {
         Ok([w.into(), h.into()])
     }
     #[frb(ignore)]
-    fn record_preset_size(
+    pub(crate) fn record_preset_size(
         &self,
         list: &mut [lumit_core::model::EffectInstance],
         clip: Option<uuid::Uuid>,

@@ -10,6 +10,12 @@ import Shot from "../../../components/Shot.astro";
 The shortcuts Lumit ships with, in the groups **Settings ▸ Shortcuts** lists them under.
 Every one can be changed there. See [Settings](/use/settings/#shortcuts).
 
+If you used an earlier version and never changed a shortcut, these keep the keys they had:
+`C` for the razor, `L` and `Shift+L` for **Reveal Audio**, `U` for **Slide a clip**,
+`Shift+L` for **Turn linked selection on or off** and `R` to add a marker in the NLE
+timeline. `C` does not scrub there. **Settings ▸ Shortcuts ▸ Preset ▸ Lumit default** loads
+the keys listed here.
+
 <Shot file="customise-keyboard.png" caption="The keyboard on the Shortcuts page. Filled keys work anywhere, outlined ones in one panel." eager/>
 
 A command with more than one shortcut shows its first in the table in Settings.
@@ -29,8 +35,8 @@ tooltips and **Settings ▸ Shortcuts** show each key as the layout prints it.
 
 - **Anywhere** works in every panel.
 - A panel's own group works while that panel is the active one, and takes a key from
-  **Anywhere** there. As shipped, `L` in the Timeline and `I`, `O`, `,`, `.`, `B`, `N`,
-  `Ctrl+K` and `Ctrl+Shift+K` in the NLE timeline are taken this way. So are `1` to `9` in
+  **Anywhere** there. As shipped, `I`, `O`, `,`, `.`, `B`, `N`, `Ctrl+K` and
+  `Ctrl+Shift+K` in the NLE timeline are taken this way. So are `1` to `9` in
   the NLE timeline and the Viewer, `Home`, `End` and `Alt+L` in the Colour panels, `Home`
   in the Mixer, and `Delete`, `Backspace`, `,`, `.`, `Shift+F3` and `Ctrl+Shift+F` in the
   Transcript panel.
@@ -103,7 +109,7 @@ No shortcut runs while a text field has the keyboard or a dialogue is open.
 | Save the project somewhere else | `Ctrl+Shift+S` |
 | Save a version with a name | `Ctrl+Alt+S` |
 | Import footage | `Ctrl+I` |
-| Export the composition | `Ctrl+Alt+M` |
+| Export again | `Ctrl+Alt+M` |
 | Save the frame at the playhead | `Ctrl+Alt+Shift+M` |
 | Export as Lottie or SVG | `Ctrl+Shift+M` |
 | Export on another computer | `Alt+M` |
@@ -117,6 +123,7 @@ No shortcut runs while a text field has the keyboard or a dialogue is open.
 | Give the layer a Retime | `Ctrl+Alt+T` |
 | Hold the frame at the playhead | `Ctrl+Shift+R` |
 | Ramp the speed from the playhead | `Ctrl+Alt+R` |
+| Show the speed graph | `Ctrl+Alt+Shift+R` |
 | New Solid layer | `Ctrl+Y` |
 | New Text layer | `Ctrl+Alt+Shift+T` |
 | Transform the picked path points | `Ctrl+Shift+T` |
@@ -168,7 +175,9 @@ No shortcut runs while a text field has the keyboard or a dialogue is open.
 | Switch to workspace 1 to 9 | `Alt+Shift+1` to `Alt+Shift+9` |
 | Add marker 0 to 9 at the playhead | `Shift+0` to `Shift+9` |
 | Go to marker 0 to 9 | `0` to `9` |
+| Export the composition | Not set |
 | Stabilise the selected layers | Not set |
+| Open the Portfolio window | Not set |
 | Stop and keep the playhead there | Not set |
 | Turn looping on or off | Not set |
 | Open the library | Not set |
@@ -186,7 +195,7 @@ No shortcut runs while a text field has the keyboard or a dialogue is open.
 | Hand tool | `H` |
 | Zoom tool | `Z` |
 | Anchor point tool | `Y` |
-| Razor tool | `C` |
+| Razor tool | Not set |
 | Shape tool | `Q` |
 | Pen tool | `G` |
 | Rotation tool | `W` |
@@ -252,6 +261,8 @@ The last three work in the Viewer, ahead of what the keys mean elsewhere. `F` an
 | Rename the layer | `Enter` |
 | Add to controls | `Ctrl+Alt+A` |
 | Show or hide the layer | `X` |
+| Paste a clip's attributes onto the picked clips | `Ctrl+Alt+V` |
+| Paste last attributes | Not set |
 | Reveal Volume | Not set |
 
 ## Viewer
@@ -352,6 +363,8 @@ their markers when no multicam clip is under the playhead.
 | Rename the selected effect | `Enter` |
 | Duplicate the selected effects | `Ctrl+D` |
 | Add to controls | `Ctrl+Alt+A` |
+| Paste a clip's attributes onto the picked clips | `Ctrl+Alt+V` |
+| Paste last attributes | Not set |
 
 ## NLE timeline
 
@@ -364,14 +377,15 @@ their markers when no multicam clip is under the playhead.
 | Insert at the playhead | `,` |
 | Overwrite at the playhead | `.` |
 | Replace the picked clip | `Shift+R` |
-| Fit to fill the work area | `Shift+F` |
-| Ripple delete | `Shift+Delete` |
+| Fit to fill the time selection | `Shift+F` |
+| Ripple delete | `Shift+Delete`, `'` |
 | Select clips | `V` |
-| Cut clips with the razor | `C` |
+| Hold to scrub the playhead with the cursor | `C` |
+| Ripple paste | `Ctrl+Shift+V` |
 | Ripple trim | `B` |
 | Roll an edit point | `N` |
 | Slip a clip | `Y` |
-| Slide a clip | `Shift`+`Y` |
+| Slide a clip | `Shift+Y` |
 | Ripple trim the start to the playhead | `Q` |
 | Ripple trim the end to the playhead | `W` |
 | Trim the start to the playhead | `Alt+Q` |
@@ -397,12 +411,10 @@ their markers when no multicam clip is under the playhead.
 | Show or hide the pan envelope | `Shift+P` |
 | Switch the picked clips to their next take | `T` |
 | Switch the picked clips to their previous take | `Shift+T` |
-| Add a region over the work area | `R` |
 | Paste a clip's attributes onto the picked clips | `Ctrl+Alt+V` |
 | Group the picked clips | `Ctrl+G` |
 | Take the picked clips out of their group | `Ctrl+Shift+G` |
-| Lift the work area | `;` |
-| Extract the work area | `'` |
+| Lift selection | `;` |
 | Match frame | `F` |
 | Duplicate the picked clips | `Ctrl+D` |
 | Add the default transition | `Ctrl+Shift+D` |
@@ -410,6 +422,8 @@ their markers when no multicam clip is under the playhead.
 | Zoom in | `=` |
 | Zoom out | `-` |
 | Zoom to fit | `\` |
+| Previous frame | `←` |
+| Next frame | `→` |
 | Previous edit point | `↑` |
 | Next edit point | `↓` |
 | Switch to the next angle | `Ctrl+Shift+→` |
@@ -421,6 +435,8 @@ their markers when no multicam clip is under the playhead.
 | Show the previous page of angles | `Ctrl+Shift+↑` |
 | Cut to angle 1 to 9 | `1` to `9` |
 | Switch to angle 1 to 9 | `Alt+1` to `Alt+9` |
+| Paste last attributes | Not set |
+| Cut clips with the razor | Not set |
 | Minimise every track, or restore them | Not set |
 
 `1` to `9` go to their markers when no multicam clip is under the playhead.
@@ -562,18 +578,15 @@ can be `Ctrl`, `Alt`, `Shift` or **No key**.
 | NLE timeline | Next edit point | `Ctrl+Alt+→` |
 | NLE timeline | Zoom in | `↑` |
 | NLE timeline | Zoom out | `↓` |
-| NLE timeline | Turn linked selection on or off | `Ctrl+Shift+U` |
 | NLE timeline | Turn auto ripple on or off | `Ctrl+L` |
 | NLE timeline | Turn automatic crossfades on or off | `Ctrl+Shift+X` |
 | NLE timeline | Show or hide speed lines | `Ctrl+Shift+E` |
 | NLE timeline | Show or hide the volume envelope | `V` |
 | NLE timeline | Show or hide the pan envelope | `P` |
-| NLE timeline | Paste a clip's attributes onto the picked clips | `Ctrl+Shift+V` |
 | NLE timeline | Turn looping on or off | `Q` |
 | NLE timeline | Group the picked clips | `G` |
 | NLE timeline | Take the picked clips out of their group | `U` |
 | NLE timeline | Select clips | `Shift+V` |
-| NLE timeline | Slide a clip | Not set |
 | Scroll wheel | Zoom the Timeline | **No key** |
 | Dragging | Clip drags in NLE | **Vegas** |
 

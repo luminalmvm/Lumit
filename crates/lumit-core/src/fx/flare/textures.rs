@@ -9,6 +9,7 @@
 use std::f32::consts::TAU;
 use std::sync::OnceLock;
 
+use super::raster::ramp;
 use crate::fx::noise::hash01;
 
 pub const SIZE: usize = 256;
@@ -133,26 +134,14 @@ fn each(mut f: impl FnMut(f32, f32) -> f32) -> Vec<f32> {
 }
 
 fn splat(t: &mut [f32], cx: f32, cy: f32, radius: f32, f: impl Fn(f32) -> f32) {
-    let r = radius.ceil() as i32 + 1;
-    for dy in -r..=r {
-        for dx in -r..=r {
-            let (px, py) = (cx.floor() as i32 + dx, cy.floor() as i32 + dy);
-            let d = (px as f32 + 0.5 - cx).hypot(py as f32 + 0.5 - cy);
-            if d > radius {
-                continue;
-            }
-            let (x, y) = (
-                px.rem_euclid(SIZE as i32) as usize,
-                py.rem_euclid(SIZE as i32) as usize,
-            );
-            t[y * SIZE + x] += f(d);
+    stamp(t, cx, cy, radius, |qx, qy| {
+        let d = qx.hypot(qy);
+        if d > radius {
+            0.0
+        } else {
+            f(d)
         }
-    }
-}
-
-fn ramp(a: f32, b: f32, x: f32) -> f32 {
-    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
+    });
 }
 
 fn dust() -> Vec<f32> {
