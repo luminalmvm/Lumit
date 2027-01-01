@@ -138,7 +138,10 @@ pub(super) fn run_now(
             lumit_gpu::no_adapter();
             None
         }
-        other => Some(other.map(|_| ())),
+        other => {
+            let every = |wrote: Vec<Result<f64, String>>| wrote.into_iter().collect();
+            Some(other.and_then(every).map(|_: Vec<f64>| ()))
+        }
     }
 }
 
@@ -622,7 +625,7 @@ fn the_colour_space_reaches_the_containers_colr_box() {
 
 mod default_tags;
 mod device_loss;
-mod lone_files;
+pub(super) mod lone_files;
 mod max_size;
 mod overrides;
 mod own_settings;

@@ -406,5 +406,5 @@ const LEAST_SOUND: f64 = 32_000.0;
 
 pub(super) fn too_small(bytes: u64) -> String {
     let size = format!("{:.1}", bytes as f64 / 1e6);
-    format!("Could not fit in {} MB", size.trim_end_matches(".0"))
+    format!("Too big for {} MB", size.trim_end_matches(".0"))
 }

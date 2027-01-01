@@ -41,6 +41,7 @@ import '../icons/icons.dart' show LumitIcon;
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../shell/export_queue_rows.dart' show exportErrorWords;
 import '../shell/profile_chip.dart' show askProfileName;
 import '../shell/splash.dart' show ProgressCard, showBusyWhile;
 import '../shell/speech_install_dialog_frb.dart'
@@ -2102,7 +2103,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       }
     } catch (e) {
       if (mounted) {
-        _app.postNotice(l10n.exportFailed(e.toString()), error: true);
+        _app.postNotice(l10n.exportFailed(exportErrorWords(e.toString())), error: true);
       }
     }
   }
