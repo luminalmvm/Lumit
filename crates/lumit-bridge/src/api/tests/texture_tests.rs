@@ -328,7 +328,7 @@ fn found_pictures_leave_the_users_rows_alone_and_undo_in_one_step() {
     let m = Modelled::of(None, &models.join("oak.obj"));
     assert!(m.model.can_find_pictures().expect("read"));
     let none = m.doc();
-    assert_eq!(m.model.find_pictures(), Ok(0));
+    assert_eq!(m.model.find_pictures().expect("looked"), 0);
     assert!(
         Arc::ptr_eq(&none, &m.doc()),
         "nothing found, nothing changed"
@@ -349,11 +349,11 @@ fn found_pictures_leave_the_users_rows_alone_and_undo_in_one_step() {
     let fixed = |v: f64| EffectValue::Float(lumit_core::anim::Property::fixed(v));
     let own = row("base_colour");
     assert_ne!(row("metallic"), fixed(100.0));
-    assert_eq!(m.model.find_pictures(), Ok(2));
+    assert_eq!(m.model.find_pictures().expect("looked"), 2);
     assert_eq!(row("base_colour"), own, "the user's own colour");
     assert_eq!(row("metallic"), fixed(100.0), "as the picture says");
     let found = m.doc();
-    assert_eq!(m.model.find_pictures(), Ok(2));
+    assert_eq!(m.model.find_pictures().expect("looked"), 2);
     assert!(Arc::ptr_eq(&found, &m.doc()), "found already");
 
     let packed = crate::packing::sources(&found, dir.path(), true);
