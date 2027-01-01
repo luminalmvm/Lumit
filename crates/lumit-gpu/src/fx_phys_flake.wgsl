@@ -26,6 +26,7 @@ var<workgroup> phys_lane_costs: array<f32, 64>;
 
 const PHYS_SHAPE_TEXELS: u32 = 5456u;
 const PHYS_TAPS: u32 = 16u;
+const PHYS_LAY_COST: f32 = 16.0;
 
 struct PhysTaps {
     n: u32,
@@ -566,7 +567,7 @@ fn phys_flake_cost(job: PhysFlakeTask) -> f32 {
             }
         }
         let size = clamp(at + box, vec2<f32>(0.0), dims) - clamp(at - box, vec2<f32>(0.0), dims);
-        sum = sum + size.x * size.y * each + most;
+        sum = sum + size.x * size.y * (each + PHYS_LAY_COST) + most;
     }
     let cost = sum * (f32(job.n) / f32(looks));
     return select(1.0, cost + 1.0, phys_finite(cost));

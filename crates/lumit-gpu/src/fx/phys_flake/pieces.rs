@@ -2,8 +2,8 @@ use super::super::phys_draw::StatePick;
 use crate::GpuContext;
 
 pub(super) const CHUNK: u32 = 64;
-const PIECE: f32 = 262_144.0;
-const SETUP: f32 = 256.0;
+const PIECE: f32 = 4_194_304.0;
+const SETUP: f32 = 4_096.0;
 const MOST_PIECES: u32 = 1 << 15;
 const SHARED: f32 = 200_000_000.0;
 const DISCRETE: f32 = 800_000_000.0;
