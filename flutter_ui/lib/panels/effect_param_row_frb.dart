@@ -18,6 +18,7 @@ import 'animation_lanes.dart';
 // Getting this wrong is what stopped effect parameters being draggable at all:
 // the first preview tick killed the handles and the rest of the gesture threw.
 
+import '../state/camera_rows.dart';
 import '../state/preview_throttle.dart';
 import '../shell/model_settings_dialog.dart' show modelLightNames;
 import 'dart:math' as math;
@@ -4035,6 +4036,35 @@ Map<String, String> disabledReasons(
     out[rule.param] = why(rule.cond);
   }
   return out;
+}
+
+typedef SwitchedOffRows = ({
+  Map<String, BridgeEffectValue> values,
+  Set<String> off,
+  Map<String, String> why,
+});
+
+final _switchedOff = Expando<(Object, CameraValues, SwitchedOffRows)>();
+
+SwitchedOffRows switchedOffRows(
+    BridgeEffectInstanceInfo info, CameraValues camera) {
+  if (_switchedOff[info] case (final words, final held, final rows)
+      when identical(words, l10n) && identical(held, camera)) {
+    return rows;
+  }
+  final taken = cameraTaken(info, camera);
+  final values = {for (final v in info.values) v.id: v.value, ...taken};
+  final rows = (
+    values: values,
+    off: {
+      ...disabledParams(info.name, values),
+      ...info.disabledRows,
+      ...taken.keys,
+    },
+    why: disabledReasons(info.name, values),
+  );
+  _switchedOff[info] = (l10n, camera, rows);
+  return rows;
 }
 
 String? optionNoteOf(String effect, String param, int option) =>

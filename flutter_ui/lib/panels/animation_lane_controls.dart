@@ -246,6 +246,8 @@ class AnimationLaneControl extends StatelessWidget {
   final bool effectControls;
   final String? component;
   final bool colour;
+  final bool switchedOff;
+  final String? offReason;
 
   const AnimationLaneControl(
       {super.key,
@@ -263,7 +265,16 @@ class AnimationLaneControl extends StatelessWidget {
       this.onToggle,
       this.component,
       this.colour = false,
+      this.switchedOff = false,
+      this.offReason,
       this.effectControls = false});
+
+  Widget _quiet(Widget child) {
+    if (!switchedOff) return child;
+    final deaf = Inert(inert: true, child: Dimmed(child: child));
+    final why = offReason;
+    return why == null ? deaf : LumitTooltip(message: why, child: deaf);
+  }
 
   Widget _swatch(BuildContext context, ValueChanged<List<BridgeScalar>> write) {
     final scale = _laneScale(true, lane.blend);
@@ -344,7 +355,7 @@ class AnimationLaneControl extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: t.body.copyWith(
-                          color: !lane.enabled
+                          color: !lane.enabled || switchedOff
                               ? t.textDisabled
                               : selected
                                   ? t.textPrimary
@@ -422,10 +433,10 @@ class AnimationLaneControl extends StatelessWidget {
           count * valueCellWidth + (count - 1) * 4 + (linkable ? 14 : 0));
       final nav = keys.trailingNavigator;
       return Row(children: [
-        keys,
+        _quiet(keys),
         Expanded(child: name),
-        if (nav != null && space - width > 128) nav,
-        SizedBox(width: boxes, child: Row(children: fields)),
+        if (nav != null && space - width > 128) _quiet(nav),
+        SizedBox(width: boxes, child: _quiet(Row(children: fields))),
         SizedBox(width: area - boxes),
       ]);
     }));
@@ -467,6 +478,7 @@ Widget withLaneButton(Widget child, String path, CompositionReference comp,
     required bool? expanded,
     required List<BridgeScalar> axes,
     required ValueChanged<bool> setExpanded,
+    bool adds = true,
     bool effectControls = false}) {
   final add = FxQuiet(
       child: LaneButton(
@@ -498,7 +510,7 @@ Widget withLaneButton(Widget child, String path, CompositionReference comp,
                     if (axes[i].lanes.isNotEmpty) _LaneMark(p, axes[i].lanes),
             ]);
           }),
-    action: add,
+    action: adds ? add : const SizedBox.shrink(),
     child: child,
   );
   if (effectControls || expanded == null) return row;
