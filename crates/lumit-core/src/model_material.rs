@@ -96,6 +96,8 @@ pub struct ModelMaterial {
     /// under the numbers above.
     #[toggle(default = true)]
     pub textures: bool,
+    #[toggle(default = false)]
+    pub pixelated: bool,
     /// How much of what is behind shows through, bent by IOR.
     #[slider(min = 0.0, max = 100.0, default = 0.0, hard_min = 0.0, hard_max = 100.0, unit = Percent)]
     pub transmission: f32,

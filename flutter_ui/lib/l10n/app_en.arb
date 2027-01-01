@@ -33655,6 +33655,10 @@
   "@fxTransmission": {
     "description": "Effect controls and the Timeline: a row on a Model layer's material. How much light passes through, as through glass."
   },
+  "fxPixelated": "Pixelated",
+  "@fxPixelated": {
+    "description": "Effect controls and the Timeline: a row on a Model layer's material. On, its pictures show with hard-edged pixels, as pixel art, in place of smoothed."
+  },
   "fxIor": "IOR",
   "@fxIor": {
     "description": "Effect controls and the Timeline: a row on a Model layer's material. Index of refraction, how much glass bends what is behind it. Usually left as IOR."
