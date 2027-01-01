@@ -158,6 +158,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   void initState() {
     super.initState();
     widget.uiState.penKeys.add(_onKey);
+    widget.uiState.tools.fullShape.addListener(_fillComposition);
     widget.menus.carryPath = _carryAsked;
     _escapeRelease = EscapeLadder.register(EscapeRung.gesture, _escape);
   }
@@ -300,6 +301,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   @override
   void dispose() {
     widget.uiState.penKeys.remove(_onKey);
+    widget.uiState.tools.fullShape.removeListener(_fillComposition);
     if (widget.menus.carryPath == _carryAsked) widget.menus.carryPath = null;
     _escapeRelease?.call();
     _escapeRelease = null;
@@ -607,8 +609,25 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     // not — the same path either way, and only what it will belong to differs:
     // a mask on the layer, or a new shape layer at the top of the
     // composition.
+    _make(from, to,
+        even: even, square: HardwareKeyboard.instance.isShiftPressed);
+  }
+
+  void _fillComposition() {
+    final tools = widget.uiState.tools;
+    if (widget.comp != widget.uiState.selectedComp ||
+        tools.fullShape.value != widget.tool ||
+        widget.clipSelected && _target == null) {
+      return;
+    }
+    tools.fullShape.value = null;
+    _make(widget.fitted.topLeft, widget.fitted.bottomRight,
+        even: false, square: false);
+  }
+
+  void _make(Offset from, Offset to,
+      {required bool even, required bool square}) {
     final space = _space;
-    final square = HardwareKeyboard.instance.isShiftPressed;
     final (start, end) =
         shapeCorners(space.ofScreen(from), space.ofScreen(to),
             even: even, square: square);
