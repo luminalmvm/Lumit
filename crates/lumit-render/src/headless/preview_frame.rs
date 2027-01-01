@@ -519,9 +519,9 @@ impl HeadlessRenderer {
             if self.gpu.frames_yielded() != yields {
                 break 'frame Err(budget::YIELDED.into());
             }
-            // A trail that stopped short is never shown. Any other picture is
-            // whole, even when a newer one is waiting. Dropping it left its
-            // work queued on the card under the next frame's.
+            // A trail or cloud that stopped short is never shown. Any other
+            // picture is whole, even when a newer one is waiting. Dropping it
+            // left its work queued on the card under the next frame's.
             if crate::cancel::drawn_short() {
                 break 'frame Err(crate::cancel::CANCELLED.to_string());
             }

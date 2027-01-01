@@ -144,5 +144,12 @@ fn a_small_blurred_layer_has_the_same_cloud_before_it_as_one_across_the_frame() 
         }
         assert!(high - low > 0.02, "the cloud is flat: {low} to {high}");
         assert!(most < 0.002, "{most} apart with the lens {lens:?}");
+        if gas.ahead() {
+            crate::stop::cut_short(false);
+            let before = crate::stop::stop_when(Some(|| true));
+            smear(4000.0);
+            crate::stop::stop_when(before);
+            assert!(crate::stop::cut_short(false), "a stopped cloud isn't short");
+        }
     }
 }
