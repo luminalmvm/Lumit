@@ -23,6 +23,7 @@ import '../state/reviews.dart' show isReviewExport;
 import '../state/settings.dart' show ScriptEvent;
 import '../widgets/controls.dart';
 import '../widgets/notice_stack.dart';
+import '../widgets/path_words.dart';
 import 'export_queue_frb.dart' show exportTimeLeft;
 import 'export_queue_rows.dart' show exportFailedNotice;
 import 'portfolio_window.dart' show showPortfolio;
@@ -653,7 +654,8 @@ class _ActivityList extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                        child: Text(notice.message, style: t.bodyPrimary)),
+                        child: PathWords(notice.message,
+                            path: notice.path, style: t.bodyPrimary)),
                   ],
                 ),
               ),

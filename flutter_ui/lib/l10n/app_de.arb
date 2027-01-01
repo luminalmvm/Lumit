@@ -612,6 +612,7 @@
   "fadeShapeEase": "Ease",
   "fadeShapeExponential": "Exp",
   "fadeShapeLinear": "Lin",
+  "failedFile": "{what}: {path}",
   "faultPanelTitle": "Dieses Bedienfeld konnte nicht gezeichnet werden",
   "faultPanelWhere": "Aufgezeichnet in {file}",
   "favourites": "Favoriten",

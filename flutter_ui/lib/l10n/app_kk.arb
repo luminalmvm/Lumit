@@ -295,6 +295,7 @@
   "extensionTooLarge": "Бұл кеңейту тым үлкен",
   "extensionVersion": "Нұсқа {version}",
   "extensionVersionBy": "Нұсқа {version}, авторы {author}",
+  "failedFile": "{what}: {path}",
   "favourites": "Таңдаулылар",
   "fileTypeAeProject": "After Effects проектісі",
   "fileTypeAllFiles": "Барлық файлдар",

@@ -654,6 +654,7 @@
   "fadeShapeEase": "缓动",
   "fadeShapeExponential": "指数",
   "fadeShapeLinear": "线性",
+  "failedFile": "{what}：{path}",
   "faultPanelTitle": "面板无法被绘制",
   "faultPanelWhere": "已记录在 {file}",
   "favourites": "收藏",

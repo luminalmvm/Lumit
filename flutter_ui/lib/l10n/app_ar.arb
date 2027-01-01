@@ -547,6 +547,7 @@
   "extensionVersion": "الإصدار {version}",
   "extensionVersionBy": "الإصدار {version}، من {author}",
   "fadeShapeEase": "تخفيف",
+  "failedFile": "{what}: {path}",
   "faultPanelTitle": "تعذّر رسم هذه اللوحة",
   "faultPanelWhere": "سُجّل في {file}",
   "favourites": "المفضلة",

@@ -592,6 +592,7 @@
   "fadeShapeEase": "Suave",
   "fadeShapeExponential": "Exp",
   "fadeShapeLinear": "Lin",
+  "failedFile": "{what}: {path}",
   "faultPanelTitle": "Não foi possível desenhar este painel",
   "faultPanelWhere": "Gravado em {file}",
   "favourites": "Favoritos",

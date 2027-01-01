@@ -592,6 +592,7 @@
   "extensionVersionBy": "Versione {version}, di {author}",
   "fadeShapeExponential": "Exp",
   "fadeShapeLinear": "Lin",
+  "failedFile": "{what}: {path}",
   "faultPanelTitle": "Impossibile visualizzare questo pannello",
   "faultPanelWhere": "Registrato in {file}",
   "favourites": "Preferiti",

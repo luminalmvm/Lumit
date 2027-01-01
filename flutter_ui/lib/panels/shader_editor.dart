@@ -329,7 +329,8 @@ Future<void> _loadShader(BuildContext context, InstanceHome home,
   try {
     text = File(path).readAsStringSync();
   } catch (error) {
-    context.read<LumitState>().postNotice(l10n.keymapFileUnreadable, error: true, cause: error);
+    context.read<LumitState>().postNotice(l10n.keymapFileUnreadable,
+        error: true, cause: error, path: path);
     return;
   }
   final built =

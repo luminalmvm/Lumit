@@ -34,7 +34,6 @@ import '../l10n/strings.dart';
 import '../state/account.dart';
 import '../state/file_dialogs.dart';
 import '../state/friend_invites.dart';
-import '../state/media_library.dart' show assetName;
 import '../state/online_footage.dart';
 import '../state/share.dart';
 import '../state/timecode.dart';
@@ -312,7 +311,8 @@ Future<void> openReturnCopy(BuildContext context, LumitState app,
     // they chose the place themselves, the system asked about that.
     if (path == null || !await File(target).exists()) await kept.copy(target);
   } on FileSystemException catch (error) {
-    app.postNotice(l10n.couldNotOpen(assetName(from)), error: true, cause: error);
+    app.postNotice(l10n.couldNotOpen(from),
+        error: true, cause: error, path: from);
     return;
   }
   close();

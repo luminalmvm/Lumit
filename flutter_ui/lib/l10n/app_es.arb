@@ -605,6 +605,7 @@
   "fadeShapeEase": "Suave",
   "fadeShapeExponential": "Exp",
   "fadeShapeLinear": "Lin",
+  "failedFile": "{what}: {path}",
   "faultPanelTitle": "No se pudo dibujar este panel",
   "faultPanelWhere": "Registrado en {file}",
   "favourites": "Favoritos",

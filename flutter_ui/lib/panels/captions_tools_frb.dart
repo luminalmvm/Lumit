@@ -12,7 +12,6 @@ import '../shell/create_captions_dialog_frb.dart'
 import '../shell/dialog_frame.dart';
 import '../shell/menu_bar_frb.dart' show MenuEntry;
 import '../state/file_dialogs.dart';
-import '../state/media_library.dart' show assetName;
 import '../state/text_documents.dart';
 import '../widgets/controls.dart';
 import 'caption_styles.dart';
@@ -276,7 +275,8 @@ List<MenuEntry> captionExportRows(
       await handOver(path);
       app.postNotice(l10n.captionsExported(path.split(RegExp(r'[\\/]')).last), done: true);
     } catch (error) {
-      app.postNotice(l10n.exportFailed(assetName(path)), error: true, cause: error);
+      app.postNotice(l10n.exportFailed(path),
+          error: true, cause: error, path: path);
     }
   }
 

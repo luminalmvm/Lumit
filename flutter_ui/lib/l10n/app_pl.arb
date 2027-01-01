@@ -586,6 +586,7 @@
   "fadeShapeEase": "Łagodne",
   "fadeShapeExponential": "Wykł",
   "fadeShapeLinear": "Lin",
+  "failedFile": "{what}: {path}",
   "faultPanelTitle": "Nie udało się narysować tego panelu",
   "faultPanelWhere": "Zapisano w {file}",
   "favourites": "Ulubione",

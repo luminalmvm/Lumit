@@ -600,6 +600,7 @@
   "extensionVersionBy": "Версія {version}, автор: {author}",
   "fadeShapeExponential": "Експ",
   "fadeShapeLinear": "Лін",
+  "failedFile": "{what}: {path}",
   "faultPanelTitle": "Не вдалося відобразити цю панель",
   "faultPanelWhere": "Записано в {file}",
   "favourites": "Вибране",

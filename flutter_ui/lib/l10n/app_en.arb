@@ -690,8 +690,20 @@
   },
   "couldNotOpen": "Open failed: {path}",
   "@couldNotOpen": {
-    "description": "Notice when a file or a web page would not open. {path} is the file's name, or the page's address.",
+    "description": "Notice when a file or a web page would not open. {path} is the file's full path, or the page's address. An export opened from the export queue shows its file name.",
     "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "failedFile": "{what}: {path}",
+  "@failedFile": {
+    "description": "Notice when something failed on a file. {what} is the notice itself, such as Save failed or Not a Lumit project, and {path} is the file's full path. Change only the punctuation between them.",
+    "placeholders": {
+      "what": {
+        "type": "String"
+      },
       "path": {
         "type": "String"
       }
@@ -701,7 +713,7 @@
   "@editFailed": {
     "description": "Notice when a change could not be made: to a layer, a clip, captions, a graphics template's controls or its rows."
   },
-  "projectTooNew": "Saved by a newer Lumit. Update Lumit to open it",
+  "projectTooNew": "Saved by a newer Lumit",
   "@projectTooNew": {
     "description": "Bottom-strip notice when a project file would not open because a newer version of Lumit saved it."
   },
@@ -2256,7 +2268,7 @@
   },
   "exportFailed": "Export failed: {error}",
   "@exportFailed": {
-    "description": "Notice, and the title of the system notification, when an export failed. {error} is what failed: a file's name, a composition's, or how many files. For a transcript it is the reason.",
+    "description": "Notice, and the title of the system notification, when an export failed. {error} is what failed: a file's full path, its name alone in the export queue and for a theme, a composition's name, or how many files. For a transcript it is the reason.",
     "placeholders": {
       "error": {
         "type": "String"
@@ -2265,7 +2277,7 @@
   },
   "importFailed": "Import failed: {name}",
   "@importFailed": {
-    "description": "Notice when a file could not be imported, such as captions, a CDL, an OpenTimelineIO timeline or a graphics template. {name} is its file name.",
+    "description": "Notice when a file could not be imported, such as captions, a CDL, an OpenTimelineIO timeline or a graphics template. {name} is its full path.",
     "placeholders": {
       "name": {
         "type": "String"
