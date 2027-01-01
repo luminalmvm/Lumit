@@ -56,6 +56,20 @@ String get _libraryPath {
 
 bool _initialised = false;
 
+void _forgetRunsStoppedAtStart() {
+  final cache = Directory('${Platform.environment['LUMIT_USER_DIRS']}/cache');
+  if (!Platform.isWindows || !cache.existsSync()) return;
+  for (final file in cache.listSync().whereType<File>()) {
+    final name = file.uri.pathSegments.last;
+    if (!name.startsWith('vulkan-opening') && name != 'vulkan-plain') continue;
+    try {
+      file.deleteSync();
+    } on FileSystemException {
+      continue;
+    }
+  }
+}
+
 /// Load the engine once per test process.
 ///
 /// Skips the whole group with a clear instruction when the library is absent,
@@ -79,6 +93,7 @@ Future<void> initEngineForTests({BaseHandler? handler}) async {
     _setEnv('LUMIT_USER_DIRS',
         Directory.systemTemp.createTempSync('lumit-dirs').path);
   }
+  _forgetRunsStoppedAtStart();
   await BridgeLib.init(
       externalLibrary: ExternalLibrary.open(_libraryPath), handler: handler);
   // A test must never reach the developer's own settings file. Any setter on
@@ -158,6 +173,7 @@ Widget hostPanel({
   /// that is what every behaviour test wants to assert against; a test about
   /// Round's own geometry asks for it.
   ThemeShape shape = ThemeShape.studio,
+  LumitColorScheme scheme = LumitColorScheme.dark,
 
   /// How much room a row gets. Regular by default, because that is
   /// what the editor ships as and what every mockup renders; a test about the
@@ -174,7 +190,7 @@ Widget hostPanel({
           child: ChangeNotifierProvider<LumitUiState>.value(
             value: uiState,
             child: ThemeScope(
-              theme: LumitTheme.forScheme(LumitColorScheme.dark, shape)
+              theme: LumitTheme.forScheme(scheme, shape)
                   .copyWith(density: density),
               animationLevel: animationLevel,
               showTooltips: false,

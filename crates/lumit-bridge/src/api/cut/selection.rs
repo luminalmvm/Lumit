@@ -230,6 +230,34 @@ pub(super) fn outcome(applied: Cut) -> Result<BridgeSelectionOutcome, BridgeErro
 }
 
 impl CompositionReference {
+    #[frb(ignore)]
+    pub(crate) fn retime_clip(
+        &self,
+        held: &Clip,
+        linked: bool,
+        change: impl FnOnce(&mut Clip) -> Result<(), BridgeError>,
+    ) -> Result<(), BridgeError> {
+        let run = || {
+            let mut edit = Edit::open(self)?;
+            let selected = edit.resolve(&[held.id], linked)?;
+            let peers = selected.targets.iter().find(|(id, _)| *id == held.id);
+            let peers = peers.ok_or(BridgeCutResult::Stale)?;
+            let own = selected.locate(&held.id)?;
+            edit.retime_selected(own, &peers.1, &selected, |clip| {
+                if clip != held {
+                    return Err(BridgeCutResult::Stale.into());
+                }
+                Ok(change(clip)?)
+            })?;
+            edit.commit()
+        };
+        match run() {
+            Ok(()) => Ok(()),
+            Err(Stop::Failed(error)) => Err(error),
+            Err(_) => Err(BridgeError::NotRetimeable),
+        }
+    }
+
     #[frb(sync)]
     pub fn edit_selection(
         &self,

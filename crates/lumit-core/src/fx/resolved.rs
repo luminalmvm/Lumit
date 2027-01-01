@@ -515,6 +515,7 @@ pub(super) fn resolve_into_arena(
         }
     };
     let lens = super::optics::state::driven_rows(def, e, &context);
+    let turn = crate::reactions::turn(e, &context, lt);
     let mut wired: Vec<(&str, f64)> = Vec::new();
     for p in def.schema().params.iter().chain(derived) {
         let from_lens = lens.iter().find(|(id, _)| *id == p.id).map(|(_, v)| *v);
@@ -594,7 +595,12 @@ pub(super) fn resolve_into_arena(
             ParamKind::Float { default, .. }
             | ParamKind::Slider { default, .. }
             | ParamKind::Angle { default, .. } => {
-                Value::Float(spatial(driven_num.or_else(own).unwrap_or(default)))
+                let moved = match p.id {
+                    "anchor_x" | "position_x" => turn[0],
+                    "anchor_y" | "position_y" => turn[1],
+                    _ => 0.0,
+                };
+                Value::Float(spatial(driven_num.or_else(own).unwrap_or(default) + moved))
             }
             ParamKind::Int { default, .. } => Value::Int(
                 driven_num

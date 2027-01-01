@@ -7,6 +7,7 @@ import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uuid/uuid.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/panels/animation_lane_controls.dart';
 import 'package:lumit_flutter/panels/animation_lanes.dart';
 import 'package:lumit_flutter/panels/graph_channels.dart';
@@ -368,7 +369,7 @@ void main() {
     await settleFrb(tester);
     await doubleClick();
     expect(linked(), isFalse);
-    expect(p.state.notice.value?.message, 'This colour can’t be linked');
+    expect(p.state.notice.value?.message, l10n.paletteNotLinked);
     expect([
       for (final k in (green() as BridgeScalar_Keyframed).field0) k.value
     ], [0, 0.5]);

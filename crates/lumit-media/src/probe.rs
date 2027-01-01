@@ -260,6 +260,32 @@ fn file_facts(src: &MediaSource) -> Result<FileFacts, MediaError> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn shown_width(par: &rsmpeg::avcodec::AVCodecParameters) -> u32 {
+    let width = u32::try_from(par.width).unwrap_or(0);
+    if par.codec_id != ffi::AV_CODEC_ID_CFHD || par.coded_side_data.is_null() {
+        return width;
+    }
+    // SAFETY: the side data belongs to `par`, which outlives the read, and its
+    // size is checked before its bytes are looked at.
+    #[allow(unsafe_code)]
+    let right = unsafe {
+        let crop = ffi::av_packet_side_data_get(
+            par.coded_side_data,
+            par.nb_coded_side_data,
+            ffi::AV_PKT_DATA_FRAME_CROPPING,
+        );
+        if crop.is_null() || (*crop).size < 16 {
+            return width;
+        }
+        (*crop).data.add(12).cast::<[u8; 4]>().read_unaligned()
+    };
+    match width.checked_sub(u32::from_le_bytes(right)) {
+        Some(shown) if shown > 0 => shown,
+        _ => width,
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn pix_fmt_flag(format: i32, flag: u32) -> bool {
     // SAFETY: `av_pix_fmt_desc_get` takes a format value and returns either a
     // pointer to a static descriptor libav owns for the lifetime of the
@@ -333,9 +359,10 @@ pub(crate) fn use_yuv_matrix(
 
 #[cfg(not(target_arch = "wasm32"))]
 fn codec_name(id: ffi::AVCodecID) -> String {
-    rsmpeg::avcodec::AVCodec::find_decoder(id)
-        .map(|c| c.name().to_string_lossy().into_owned())
-        .unwrap_or_else(|| format!("codec#{id}"))
+    // SAFETY: FFmpeg answers any id with a name of its own that is never freed.
+    #[allow(unsafe_code)]
+    let name = unsafe { CStr::from_ptr(ffi::avcodec_get_name(id)) };
+    name.to_string_lossy().into_owned()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -366,6 +393,7 @@ pub(crate) fn open_input(src: &MediaSource) -> Result<AVFormatContextInput, Medi
 
 #[cfg(not(target_arch = "wasm32"))]
 fn open(src: &MediaSource, sized: bool) -> Result<AVFormatContextInput, MediaError> {
+    let src = checked_source(src)?;
     if let Some((run, fps)) = src.run() {
         return crate::sequence::open_run(&run, fps, sized);
     }
@@ -454,6 +482,17 @@ pub(crate) fn open_sized(
     }
 }
 
+fn checked_source(src: &MediaSource) -> Result<std::borrow::Cow<'_, MediaSource>, MediaError> {
+    use std::borrow::Cow;
+    match lumit_core::connections::target(&src.path).ok_or(MediaError::BadPath)? {
+        Cow::Borrowed(_) => Ok(Cow::Borrowed(src)),
+        Cow::Owned(path) => Ok(Cow::Owned(MediaSource {
+            path,
+            ..src.clone()
+        })),
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub fn movie_alpha(path: &std::path::Path) -> Option<crate::encode::image_alpha::ImageAlpha> {
     use crate::encode::image_alpha::ImageAlpha;
@@ -493,6 +532,7 @@ impl MediaProbe {
 }
 
 pub fn probe_file(src: &MediaSource) -> Result<MediaProbe, MediaError> {
+    let src = &*checked_source(src)?;
     // ffmpeg opens neither half of an Illustrator document.
     if crate::ai::is_ai(src.on_disk()) {
         let layer = src.source_layer;
@@ -590,10 +630,7 @@ pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaErro
                     continue;
                 }
                 let rate = crate::undated::rate(&input, stream);
-                let coded = (
-                    u32::try_from(par.width).unwrap_or(0),
-                    u32::try_from(par.height).unwrap_or(0),
-                );
+                let coded = (shown_width(&par), u32::try_from(par.height).unwrap_or(0));
                 // A phone held upright is a picture on its side with a turn
                 // beside it, and the decoder hands it back turned.
                 let coded = if crate::exif::quarter_turns(src, &par) % 2 == 1 {

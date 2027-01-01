@@ -5,73 +5,17 @@ use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
 use lumit_core::fx::points::stepped;
-use lumit_core::model::{Composition, Document};
+use lumit_core::model::Document;
 use lumit_gpu::device::Fault;
 use lumit_gpu::yuv_pack::YuvWeights;
 use lumit_media::encode::BitDepth;
 use uuid::Uuid;
 
-use super::{captions, frame, held, Channels, ExportEvent, ExportSpec};
+use super::out::{self, Out};
+use super::{frame, held, Channels, ExportEvent, ExportSpec};
 use crate::headless::Present;
 use crate::mix::mixdown::audio_samples_through;
 use crate::profile::viewer::Transfer;
-
-pub(super) struct Out {
-    pub(super) spec: ExportSpec,
-    pub(super) path: PathBuf,
-    pub(super) subtitles: captions::Embedded,
-    pub(super) sink: Sink,
-    pub(super) limit: Option<u64>,
-    cut: Option<usize>,
-    pack: frame::Pack,
-}
-
-impl Out {
-    pub(super) fn new(
-        spec: ExportSpec,
-        path: PathBuf,
-        subtitles: captions::Embedded,
-        sink: Sink,
-        comp: &Composition,
-    ) -> Self {
-        let pack = frame::Pack::new(&spec, comp, sink.size());
-        Self {
-            spec,
-            path,
-            subtitles,
-            sink,
-            limit: None,
-            cut: None,
-            pack,
-        }
-    }
-
-    fn share(&self, total: usize) -> f64 {
-        let Some(limit) = self.limit else {
-            return 0.0;
-        };
-        let size = std::fs::metadata(&self.path).map_or(0, |m| m.len());
-        let share = size as f64 / limit.max(1) as f64;
-        self.cut
-            .map_or(share, |n| share * total as f64 / n.max(1) as f64)
-    }
-}
-
-struct Room<'a> {
-    path: &'a std::path::Path,
-    limit: Option<u64>,
-    cut: &'a mut Option<usize>,
-}
-
-impl Room<'_> {
-    fn full(&mut self, written: usize) -> bool {
-        if self.cut.is_none() && written.is_multiple_of(16) {
-            let over = |limit| std::fs::metadata(self.path).is_ok_and(|m| m.len() > limit);
-            *self.cut = self.limit.is_some_and(over).then_some(written);
-        }
-        self.cut.is_some()
-    }
-}
 
 /// The renderer an export draws with, set up to write files.
 pub(super) fn renderer(
@@ -144,7 +88,7 @@ pub(super) fn frames(
     cancel: &AtomicBool,
     monitor: bool,
     #[cfg(not(target_arch = "wasm32"))] mut pass: Option<&mut super::resume::Pass<'_>>,
-) -> Result<Vec<f64>, String> {
+) -> Result<Vec<Result<f64, String>>, String> {
     let _session = monitor.then(|| super::preview::Session::start(comp_id));
     let _waits = monitor.then(WaitsForPlugins::start);
     for out in outs.iter_mut() {
@@ -201,18 +145,7 @@ pub(super) fn frames(
     };
     #[cfg(target_arch = "wasm32")]
     let weights: Option<YuvWeights> = None;
-    let (packs, writers): (Vec<_>, Vec<_>) = outs
-        .iter_mut()
-        .map(|out| {
-            let sound = frame::carries_sound(&out.spec);
-            let room = Room {
-                path: &out.path,
-                limit: out.limit,
-                cut: &mut out.cut,
-            };
-            (&out.pack, (&mut out.sink, &mut out.subtitles, sound, room))
-        })
-        .unzip();
+    let (packs, writers): (Vec<_>, Vec<_>) = outs.iter_mut().map(Out::split).unzip();
 
     #[cfg(not(target_arch = "wasm32"))]
     let reused = std::sync::Mutex::new(None);
@@ -254,50 +187,25 @@ pub(super) fn frames(
                         }
                         _ => {}
                     }
-                    #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
-                    for (n, ((sink, subtitles, _, room), rgba)) in
-                        writers.iter_mut().zip(packed).enumerate()
-                    {
-                        if room.full(frame_n) {
+                    for (n, picture) in packed.into_iter().enumerate() {
+                        let Some(file) = writers.get_mut(n) else {
+                            break;
+                        };
+                        if file.full(frame_n) {
                             continue;
                         }
-                        match rgba {
+                        let wrote = file.sink.put(
+                            picture,
                             #[cfg(not(target_arch = "wasm32"))]
-                            Picture::Reuse => {
-                                if let Sink::Video { encoder, .. } = &mut **sink {
-                                    prefixes
-                                        .get_mut(n)
-                                        .and_then(Option::as_mut)
-                                        .ok_or("missing video checkpoint")?
-                                        .copy_one(encoder)
-                                        .map_err(|e| e.to_string())?;
-                                }
-                            }
-                            #[cfg(not(target_arch = "wasm32"))]
-                            Picture::Planes(bytes) => match &mut **sink {
-                                Sink::Video { encoder, size } => encoder
-                                    .write_planes(&bytes, lumit_gpu::yuv_pack::plane_rows(size.0))
-                                    .map_err(|e| e.to_string())?,
-                                _ => return Err("export: unexpected plane data".into()),
-                            },
-                            Picture::Bytes(bytes) => sink.write_rgba(&bytes)?,
-                            #[cfg(all(
-                                feature = "desktop-vulkan",
-                                any(windows, target_os = "linux")
-                            ))]
-                            Picture::Vulkan(image, preview) => match &mut **sink {
-                                Sink::Video { encoder, .. } => {
-                                    encoder.write_vulkan(image).map_err(|e| e.to_string())?;
-                                    if let Some(picture) = preview {
-                                        super::preview::publish(picture);
-                                    }
-                                }
-                                _ => return Err("Vulkan picture on a non-video output".into()),
-                            },
+                            prefixes.get_mut(n).and_then(Option::as_mut),
+                        );
+                        let upto = (frame_n + 1) as f64 / out_fps;
+                        if let Err(why) = wrote.and_then(|()| file.subtitles.feed(file.sink, upto))
+                        {
+                            out::fail(&mut writers, n, why, (frame_n, total))?;
                         }
-                        subtitles.feed(sink, (frame_n + 1) as f64 / out_fps)?;
                     }
-                    if writers.iter().all(|(_, _, _, room)| room.cut.is_some()) {
+                    if writers.iter().all(|file| file.over()) {
                         break;
                     }
                     if let Some(mix) = &mut audio_mix {
@@ -307,10 +215,10 @@ pub(super) fn frames(
                             audio_samples_through(frame_n + 1, out_fps, rate)
                         };
                         mix.through(through, cancel, |block, _| {
-                            for (sink, _, sound, room) in &mut writers {
-                                let sounds = *sound && room.cut.is_none();
-                                if let (true, Sink::Video { encoder, .. }) = (sounds, &mut **sink) {
-                                    encoder.write_audio(block).map_err(|e| e.to_string())?;
+                            for n in 0..writers.len() {
+                                let wrote = writers.get_mut(n).map(|file| file.hear(block));
+                                if let Some(Err(why)) = wrote {
+                                    out::fail(&mut writers, n, why, (frame_n, total))?;
                                 }
                             }
                             Ok(())
@@ -447,7 +355,8 @@ pub(super) fn frames(
         let render = |renderer: &mut crate::headless::HeadlessRenderer,
                       src: usize|
          -> Result<Vec<Rendered>, String> {
-            if looks.len() < 2 {
+            if let [(clear, depth)] = looks[..] {
+                renderer.set_transparent_background(clear);
                 return draw(renderer, src, depth).map(|drawn| vec![drawn]);
             }
             let mut drawn = Vec::with_capacity(looks.len());
@@ -806,19 +715,16 @@ pub(super) fn frames(
     }
     let count = written?;
     #[cfg(not(target_arch = "wasm32"))]
+    if let Some(p) = pass.as_ref().filter(|_| count == total) {
+        p.phase(super::resume::Phase::Finalising, false);
+    }
+    out::finish(outs, count == total)?;
+    #[cfg(not(target_arch = "wasm32"))]
     if let Some(p) = pass {
-        p.written = count;
-        if count == total {
-            p.phase(super::resume::Phase::Finalising, false);
-        }
+        let whole = outs.iter().all(|out| out.failed.is_none());
+        p.written = if whole { count } else { 0 };
     }
-    for out in outs.iter_mut() {
-        if count == total {
-            out.subtitles.feed(&mut out.sink, f64::INFINITY)?;
-        }
-        out.sink.finish()?;
-    }
-    Ok(outs.iter().map(|out| out.share(total)).collect())
+    Ok(outs.iter_mut().map(|out| out.done(total)).collect())
 }
 
 /// How many more times a frame the card could not draw is tried before the
@@ -890,20 +796,58 @@ pub(super) enum Sink {
         encoder: lumit_media::encode::webp::WebpEncoder,
         size: (u32, u32),
     },
+    Gone((u32, u32)),
 }
 
 impl Sink {
-    fn size(&self) -> (u32, u32) {
+    pub(super) fn size(&self) -> (u32, u32) {
         match self {
-            Sink::Video { size, .. }
+            Sink::Gone(size)
+            | Sink::Video { size, .. }
             | Sink::Images { size, .. }
             | Sink::Gif { size, .. }
             | Sink::Webp { size, .. } => *size,
         }
     }
 
-    fn write_rgba(&mut self, rgba: &[u8]) -> Result<(), String> {
+    fn put(
+        &mut self,
+        picture: Picture,
+        #[cfg(not(target_arch = "wasm32"))] prefix: Option<
+            &mut lumit_media::encode::prefix::Prefix,
+        >,
+    ) -> Result<(), String> {
+        match (picture, self) {
+            #[cfg(not(target_arch = "wasm32"))]
+            (Picture::Reuse, Sink::Video { encoder, .. }) => prefix
+                .ok_or("missing video checkpoint")?
+                .copy_one(encoder)
+                .map_err(|e| e.to_string()),
+            #[cfg(not(target_arch = "wasm32"))]
+            (Picture::Reuse, _) => Ok(()),
+            #[cfg(not(target_arch = "wasm32"))]
+            (Picture::Planes(bytes), Sink::Video { encoder, size }) => encoder
+                .write_planes(&bytes, lumit_gpu::yuv_pack::plane_rows(size.0))
+                .map_err(|e| e.to_string()),
+            #[cfg(not(target_arch = "wasm32"))]
+            (Picture::Planes(_), _) => Err("export: unexpected plane data".into()),
+            (Picture::Bytes(bytes), sink) => sink.write_rgba(&bytes),
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            (Picture::Vulkan(image, preview), Sink::Video { encoder, .. }) => {
+                encoder.write_vulkan(image).map_err(|e| e.to_string())?;
+                if let Some(picture) = preview {
+                    super::preview::publish(picture);
+                }
+                Ok(())
+            }
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            (Picture::Vulkan(..), _) => Err("Vulkan picture on a non-video output".into()),
+        }
+    }
+
+    pub(super) fn write_rgba(&mut self, rgba: &[u8]) -> Result<(), String> {
         match self {
+            Sink::Gone(_) => Err("the export's writer stopped".into()),
             Sink::Video { encoder, .. } => encoder.write_rgba(rgba).map_err(|e| e.to_string()),
             Sink::Gif { encoder, .. } => encoder.write_rgba(rgba).map_err(|e| e.to_string()),
             Sink::Webp { encoder, .. } => encoder.write_rgba(rgba).map_err(|e| e.to_string()),
@@ -927,8 +871,9 @@ impl Sink {
         }
     }
 
-    fn finish(&mut self) -> Result<(), String> {
+    pub(super) fn finish(&mut self) -> Result<(), String> {
         match self {
+            Sink::Gone(_) => Ok(()),
             Sink::Video { encoder, .. } => encoder.finish().map_err(|e| e.to_string()),
             Sink::Images {
                 encoder,
@@ -953,6 +898,31 @@ impl Sink {
         #[cfg(not(target_arch = "wasm32"))]
         if let Sink::Video { encoder, .. } = self {
             encoder.leave();
+        }
+    }
+
+    fn files(&self, file: &std::path::Path) -> Vec<PathBuf> {
+        match self {
+            Sink::Images { path, written, .. } => (1..=*written)
+                .map(|n| lumit_media::encode::sequence_frame_path(path, n))
+                .collect(),
+            _ => vec![file.to_path_buf()],
+        }
+    }
+
+    pub(super) fn bytes(&self, file: &std::path::Path) -> u64 {
+        let files = self.files(file);
+        files
+            .iter()
+            .filter_map(|file| Some(std::fs::metadata(file).ok()?.len()))
+            .sum()
+    }
+
+    pub(super) fn discard(&mut self, file: &std::path::Path) {
+        let files = self.files(file);
+        *self = Sink::Gone(self.size());
+        for file in files {
+            let _ = std::fs::remove_file(file);
         }
     }
 

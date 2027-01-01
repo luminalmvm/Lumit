@@ -500,8 +500,8 @@ Future<List<LibraryPreset>> textPresets(LumitState app, LumitUiState ui) async {
       ...items.where((p) => !p.builtIn && !p.starred(ws)),
       ...items.where((p) => p.builtIn && !p.starred(ws)),
     ];
-  } catch (_) {
-    app.postNotice(l10n.presetBrowserFailed);
+  } catch (error) {
+    app.postNotice(l10n.presetBrowserFailed, cause: error);
     return PresetLibrary.builtInStyles.toList();
   }
 }

@@ -164,6 +164,15 @@ pub trait SourceStamper {
         None
     }
 
+    fn heard_fingerprint(
+        &self,
+        _: &Arc<Document>,
+        _: &Composition,
+        _: Option<Uuid>,
+    ) -> Option<u64> {
+        None
+    }
+
     /// What the installed frame-synthesis model is, for a layer whose Flow
     /// engine names one (docs/impl/addons.md §6.3, §7).
     ///

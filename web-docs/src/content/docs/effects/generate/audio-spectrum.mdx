@@ -16,8 +16,8 @@ Audio spectrum is a **Generate** effect.
 ## What it does
 
 Measures the sound around the frame into a row of bands, spaced evenly in pitch, and draws one
-bar for each along a line, a circle, a mask or a shape. A band's level is read from 60 dB
-below full scale to full scale, and a quieter band has no height. **Line** joins the bars'
+bar for each along a line, a circle, a mask or a shape. A band's level is read from **Floor**
+to **Ceiling**, and a quieter band has no height. **Line** joins the bars'
 tips and **Waveform** draws the wave itself. A sound that has been deleted reads as
 silence. A layer's and a clip's [audio effects](/use/audio/#audio-effects) are not heard.
 
@@ -44,6 +44,8 @@ sets **Span** on **Waveform**.
 | **Bands** | Slider, whole numbers | 2 to 256; up to 16384 | 64 | - |
 | **Start frequency** | Slider | 20 to 20000; down to 1 and higher | 40 | - |
 | **End frequency** | Slider | 20 to 20000; down to 1 and higher | 16000 | - |
+| **Floor** | Slider | -90 to 0; down to -120 | -60 | - |
+| **Ceiling** | Slider | -90 to 0; down to -120 | 0 | - |
 | **Span** | Dropdown | Around the frame · Whole sound · From and to | Around the frame | - |
 | **From** | Slider | 0 to 600; higher | 0 | Seconds |
 | **To** | Slider | 0 to 600; higher | 10 | Seconds |
@@ -62,6 +64,9 @@ sets **Span** on **Waveform**.
 | **Hue spread** | Slider | 0 to 360; up to 720 | 0 | Degrees |
 | **Mirror** | Checkbox | On or off | Off | - |
 | **Smoothing** | Slider, whole numbers | 0 to 30; up to 120 | 2 | Frames |
+| **Fall** | Slider | 0 to 2; up to 5 | 0 | Seconds |
+| **Peaks** | Checkbox | On or off | Off | - |
+| **Peak hold** | Slider | 0 to 2; up to 5 | 0.4 | Seconds |
 | **Composite on original** | Checkbox | On or off | Off | - |
 | **Mix** | Slider | 0 to 100 | 100 | Per cent |
 | **Blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity | Normal | - |
@@ -73,6 +78,7 @@ In the Effect Controls panel:
 
 - **From** is editable while **Span** is set to From and to.
 - **To** is editable while **Span** is set to From and to.
+- **Peak hold** is editable while **Peaks** is on.
 - **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
 
 {/* END GENERATED */}
@@ -90,6 +96,9 @@ In the Effect Controls panel:
 - **Bands**: how many bars, or points along **Line** or **Waveform**, up to 16384.
 - **Start frequency** and **End frequency**: the lowest and highest pitch drawn, in hertz.
   **Waveform** hides them.
+- **Floor** and **Ceiling**: the loudness that has no height and the loudness that reaches
+  **Height**, in dB below full scale. Lower **Ceiling** when the bars stay short, and raise
+  **Floor** to clear quiet ones away. **Waveform** hides them.
 - **Span** (Waveform only): how much sound one sweep shows. Only **Around the frame**
   follows the playhead. **Whole sound** draws **This comp** from start to end, or a
   **Layer** or **Clip** from its first sound to its last within the comp.
@@ -114,6 +123,10 @@ In the Effect Controls panel:
 - **Mirror**: each band reaches both ways from the line.
 - **Smoothing**: how many frames before this one are averaged in. On **Waveform** with
   **Around the frame**, how much sound one sweep shows.
+- **Fall**: the seconds a bar takes to drop from full height to nothing. It still rises at
+  once. At 0 it drops with the sound. **Waveform** hides it.
+- **Peaks** (Bars and Ring only): a mark above each bar at the height it last reached.
+- **Peak hold**: the seconds a mark waits before it falls.
 - **Composite on original**: on, the layer this effect is applied to is drawn underneath.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.

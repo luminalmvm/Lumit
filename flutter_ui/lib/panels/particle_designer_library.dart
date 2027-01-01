@@ -116,9 +116,9 @@ extension _Library on _ParticleDesignerState {
         textAnimators: false,
       ));
       return true;
-    } catch (_) {
+    } catch (error) {
       Provider.of<LumitState>(context, listen: false)
-          .postNotice(l10n.particleSaveFailed, error: true);
+          .postNotice(l10n.particleSaveFailed, error: true, cause: error);
       return false;
     }
   }

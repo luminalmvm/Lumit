@@ -1461,7 +1461,10 @@ impl FileParam {
         }
         let last = (self.paths.len() - 1) as f64;
         let i = self.index.value_at(lt).round().clamp(0.0, last) as usize;
-        self.paths.get(i).map(String::as_str)
+        self.paths
+            .get(i)
+            .map(String::as_str)
+            .filter(|path| crate::connections::allowed(path))
     }
 }
 
@@ -3427,9 +3430,10 @@ pub fn art_shift(layer: &Layer, lt: f64) -> (f64, f64) {
     let _on = crate::expression::OnLayer::of(layer, lt);
     match (
         crate::shape::contents_bounds(contents, lt),
-        crate::shape::contents_bounds(contents, 0.0),
+        crate::reactions::shapes::corner(layer)
+            .or_else(|| crate::shape::contents_bounds(contents, 0.0).map(|(x, y, ..)| (x, y))),
     ) {
-        (Some((x, y, _, _)), Some((x0, y0, _, _))) => (x - x0, y - y0),
+        (Some((x, y, _, _)), Some((x0, y0))) => (x - x0, y - y0),
         _ => (0.0, 0.0),
     }
 }

@@ -10,6 +10,8 @@ import 'package:pasteboard/pasteboard.dart';
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../state/export_delivery.dart' show exportIsSound;
+import '../state/export_plan.dart' show exportHalted;
 import '../state/export_session.dart';
 import '../state/platform.dart'
     if (dart.library.js_interop) '../state/platform_web.dart';
@@ -20,8 +22,6 @@ import 'export_queue_frb.dart' show fileSize;
 import 'pro_window.dart' show writtenDay;
 
 const Size exportRowPicture = Size(46, 28);
-
-bool exportIsSound(String codec) => codec == 'wav' || codec == 'm4a';
 
 class ExportRowPicture extends StatefulWidget {
   const ExportRowPicture(
@@ -234,11 +234,40 @@ String exportHaltedWhy(BridgeExportQueueItem item) {
   };
 }
 
+String exportFailedWord(BridgeExportQueueItem item) {
+  if (exportHalted(item)) return l10n.exportStopped;
+  final part = item.partly;
+  if (part == null) return l10n.exportQueueFailed;
+  final done = part.finished.length;
+  return [
+    l10n.exportQueueRunDone(done, done + part.failed.length),
+    l10n.exportQueueRunFailed(part.failed.length),
+  ].join(' · ');
+}
+
+String exportFailedNotice(BridgeExportQueueItem? item, String error) {
+  final failed = item?.partly?.failed ?? [if (item != null) item.path];
+  return l10n.exportFailed(switch (failed) {
+    [] => exportErrorWords(error),
+    [final file] => file.split(RegExp(r'[/\\]')).last,
+    final several => l10n.templateRowsFiles(several.length),
+  });
+}
+
 String exportErrorWords(String error) => switch (error) {
       'cancelled' => l10n.exportCancelled,
       'the folder is missing' => l10n.exportFolderMissing,
-      _ => error,
+      _ => error
+          .replaceAll(_engineStep, '')
+          .replaceAllMapped(_ffmpegCode, (said) => said[1]!)
+          .replaceAll(_plainCode, ''),
     };
+
+final _engineStep = RegExp(
+    r'\b(?:ffmpeg|io|export(?: writer| renderer)?): '
+    r'(?:[^:;`]+: (?=AVERROR\(|[^:;]+ \(os error ))?');
+final _ffmpegCode = RegExp(r'AVERROR\(-?\d+\): `([^`]*)`');
+final _plainCode = RegExp(r'\.? \((?:os error \d+\)|-\d+\)(?=$|;))');
 
 String? _drive(String path) {
   if (Platform.isWindows) {

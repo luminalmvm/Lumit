@@ -8,6 +8,7 @@
 
 import 'dart:io' hide Platform;
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:lumit_flutter/src/rust/api/connections.dart' show mayOpen;
 import 'package:lumit_flutter/state/platform.dart'
     if (dart.library.js_interop) 'package:lumit_flutter/state/platform_web.dart';
 import 'package:lumit_flutter/state/win32.dart'
@@ -95,7 +96,7 @@ bool canOpenExport(String path) => !kIsWeb && File(path).isAbsolute &&
 Future<bool> openExportFile(String path) async {
   if (!canOpenExport(path)) return false;
   final file = File(path);
-  if (!await file.exists()) return false;
+  if (!mayOpen(path: path) || !await file.exists()) return false;
   return _openWithSystem(file.path);
 }
 

@@ -1545,10 +1545,23 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 return Err(OpError::UnknownLayer);
             };
             let previous = std::mem::replace(existing, contents.clone());
-            Ok(Op::SetShapeContents {
+            let inverse = Op::SetShapeContents {
                 comp: *comp,
                 layer: *layer,
                 contents: previous,
+            };
+            Ok(match crate::reactions::shapes::prune(l) {
+                Some(graph) => Op::Batch {
+                    ops: vec![
+                        inverse,
+                        Op::SetLayerGraph {
+                            comp: *comp,
+                            layer: *layer,
+                            graph: Box::new(graph),
+                        },
+                    ],
+                },
+                None => inverse,
             })
         }
         Op::SetLayerEffects {

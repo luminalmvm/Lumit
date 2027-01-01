@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
+import '../src/rust/api/connections.dart' show mayOpen;
 import '../src/rust/api/footage.dart' show BridgeFootageTrim;
 import 'workspace.dart';
 
@@ -413,6 +414,7 @@ class MediaLibrary extends ChangeNotifier {
   }
 
   Future<String?> copy(String source) async {
+    if (!mayOpen(path: source)) throw FileSystemException('', source);
     final file = File(source);
     final folder = Directory(assetJoin(root, 'media'));
     await folder.create(recursive: true);

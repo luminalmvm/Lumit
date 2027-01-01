@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lumit_core::grade::groups;
-use lumit_core::model::{Composition, Document, FootageItem, Layer, ProjectItem};
+use lumit_core::model::{CacheLocation, Composition, Document, FootageItem, Layer, ProjectItem};
 use lumit_core::time::CompTime;
 use lumit_core::{ops::Op, store::DocumentStore};
 use lumit_project::OpenClaim;
@@ -87,7 +87,8 @@ impl Headless {
     /// footage items whose files could not be found.
     pub fn open(path: &Path) -> Result<(Self, Vec<String>), String> {
         let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-        let path = lumit_project::behind_link(path);
+        let path = lumit_project::connections::opening(&path)
+            .ok_or_else(|| format!("{} could not be opened.", path.display()))?;
         library::register_fonts();
         let template = lumit_project::template_file::EXTENSION;
         if path
@@ -103,7 +104,7 @@ impl Headless {
                 )
             })?;
             let dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
-            let (_, missing) = lumit_project::resolve_all_media(&mut doc, &dir, &[]);
+            let missing = resolve_files(&mut doc, &dir);
             let mut host = Self::with(doc, None, None);
             host.main = Some(info.comp);
             return Ok((host, missing));
@@ -120,7 +121,7 @@ impl Headless {
         // Packed footage first, so the resolver finds those items placed.
         let read_out = read_out_packed(&mut doc, &path, dir);
         crate::script_collect::resolve(&mut doc, dir);
-        let (_, missing) = lumit_project::resolve_all_media(&mut doc, dir, &[]);
+        let missing = resolve_files(&mut doc, dir);
         let host = Self::with(doc, Some(path), read_out);
         // What an open in Lumit reads back besides the document: the solves,
         // mattes and planes its analyses made, and where its simulations are
@@ -506,7 +507,7 @@ impl Host for Headless {
     }
 
     fn blender_scene(&self, path: &Path) -> Result<String, ScriptError> {
-        lumit_scene::blender::to_jsx(path, &super::interrupt::stop_flag())
+        crate::api::blender::to_jsx(path, &super::interrupt::stop_flag())
             .map_err(|e| ScriptError::Failed(e.to_string()))
     }
 
@@ -930,6 +931,19 @@ fn job_of(exports: &mut [Export], job: u64) -> Result<&mut Export, ScriptError> 
         .and_then(|n| n.checked_sub(1))
         .and_then(|n| exports.get_mut(n))
         .ok_or_else(|| ScriptError::NotFound(format!("There is no export {job}.")))
+}
+
+fn resolve_files(doc: &mut Document, dir: &Path) -> Vec<String> {
+    let (_, mut missing) = lumit_project::resolve_all_media(doc, dir, &[]);
+    let cache = match &doc.cache_location {
+        Some(CacheLocation::Custom { folder }) => folder.as_str(),
+        _ => "",
+    };
+    for request in lumit_render::colour::computers_waiting(doc) {
+        missing.extend(request.files.into_iter().filter(|file| file != cache));
+    }
+    missing.extend(crate::api::blender::waiting(doc));
+    missing
 }
 
 #[cfg(test)]

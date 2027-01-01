@@ -342,10 +342,7 @@ impl HeadlessRenderer {
             else {
                 continue;
             };
-            let shown = quality
-                .shown_size
-                .then(|| shown_size.largest_scale(layer))
-                .flatten();
+            let shown = shown_size.scale(layer, id, quality.shown_size);
             let (natural, high) = (*width, *height);
             let width = quality.target_width_shown(natural, shown);
             if src.sequence_fps.is_none()

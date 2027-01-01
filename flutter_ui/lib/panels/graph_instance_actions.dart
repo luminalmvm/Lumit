@@ -15,8 +15,8 @@ bool detachGraph(BuildContext context, CompositionReference comp,
   if ((layer == null ? ui.nodeSubject : ui.selectedComp) != comp) return false;
   try {
     comp.makeGraphIndependent(layer: layer, effect: effect);
-  } catch (_) {
-    app.postNotice(l10n.graphCopyRefused, error: true);
+  } catch (error) {
+    app.postNotice(l10n.portfolioCopyFailed, error: true, cause: error);
     return false;
   }
   app.notifyDocumentChanged();

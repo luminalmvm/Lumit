@@ -24,6 +24,10 @@ impl VideoCodec {
 #[cfg(not(target_arch = "wasm32"))]
 impl VideoSettings {
     pub(super) fn coded_size(&self) -> (u32, u32) {
+        if self.codec == VideoCodec::CineForm {
+            let coded = self.width.checked_next_multiple_of(16);
+            return (coded.unwrap_or(self.width), self.height);
+        }
         if !self.codec.any_size() {
             return (self.width, self.height);
         }

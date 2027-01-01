@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
@@ -7,6 +8,7 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart' show LumitNotice, NoticeKind;
 import 'controls.dart';
+import 'path_words.dart';
 
 class NoticeStack extends StatefulWidget {
   final List<LumitNotice> notices;
@@ -24,6 +26,9 @@ class NoticeStack extends StatefulWidget {
   static const double cardHeight = 40;
   static const double peek = 8;
   static const double gap = 8;
+  static const double words = 230;
+  static const double inset = 10;
+  static const double clear = 56;
   static const int depth = 3;
   static const Duration quiet = Duration(seconds: 4);
 
@@ -127,16 +132,43 @@ class _NoticeStackState extends State<NoticeStack> {
     notice.onTap?.call();
   }
 
+  ({String words, double height}) _card(LumitNotice notice, double tallest) {
+    const one = NoticeStack.cardHeight;
+    if (notice.path == null) return (words: notice.message, height: one);
+    final style = ThemeScope.of(context).theme.bodyPrimary;
+    final words = breakPath(
+        context, notice.message, notice.path, style, NoticeStack.words);
+    final height = wordsHeight(context, words, style, NoticeStack.words);
+    return (
+      words: words,
+      height: (height + 2 * NoticeStack.inset).clamp(one, tallest),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final motion = ThemeScope.of(context).motion;
     final open = _open;
     final live = _live.length;
+    final tallest = live == 0
+        ? NoticeStack.cardHeight
+        : math.max(
+            NoticeStack.cardHeight,
+            (MediaQuery.sizeOf(context).height -
+                    NoticeStack.clear -
+                    (live - 1) * NoticeStack.gap) /
+                live);
+    final cards = {for (final s in _shown) s: _card(s.notice, tallest)};
+    double upTo(int depth) => _live
+        .where((s) => s.depth < depth)
+        .fold(0, (sum, s) => sum + cards[s]!.height + NoticeStack.gap);
+    final front = cards[_live.where((s) => s.depth == 0).firstOrNull]?.height ??
+        NoticeStack.cardHeight;
     final height = live == 0
         ? 0.0
         : open
-            ? live * NoticeStack.cardHeight + (live - 1) * NoticeStack.gap
-            : NoticeStack.cardHeight + (live - 1) * NoticeStack.peek;
+            ? upTo(live) - NoticeStack.gap
+            : front + (live - 1) * NoticeStack.peek;
     final drawn = [..._shown]..sort((a, b) => a.leaving == b.leaving
         ? b.depth.compareTo(a.depth)
         : (a.leaving ? 1 : -1));
@@ -161,13 +193,11 @@ class _NoticeStackState extends State<NoticeStack> {
                   curve: motion.toast.curve,
                   left: 0,
                   right: 0,
-                  height: NoticeStack.cardHeight,
-                  bottom: s.depth *
-                      (open
-                          ? NoticeStack.cardHeight + NoticeStack.gap
-                          : NoticeStack.peek),
+                  height: open || s.leaving ? cards[s]!.height : front,
+                  bottom: open ? upTo(s.depth) : s.depth * NoticeStack.peek,
                   child: _Toast(
                     notice: s.notice,
+                    words: cards[s]!.words,
                     scale: open ? 1 : 1 - 0.05 * s.depth,
                     read: open || s.depth == 0,
                     leaving: s.leaving,
@@ -190,6 +220,7 @@ class _NoticeStackState extends State<NoticeStack> {
 
 class _Toast extends StatelessWidget {
   final LumitNotice notice;
+  final String words;
   final double scale;
   final bool read;
   final bool leaving;
@@ -201,6 +232,7 @@ class _Toast extends StatelessWidget {
 
   const _Toast({
     required this.notice,
+    required this.words,
     required this.scale,
     required this.read,
     required this.leaving,
@@ -218,6 +250,15 @@ class _Toast extends StatelessWidget {
     final m = t.m;
     final motion = scope.motion;
     final working = notice.kind == NoticeKind.working;
+    final said = Text(
+      words,
+      key: const ValueKey('notice-message'),
+      style: t.bodyPrimary,
+      maxLines: notice.path == null ? 2 : null,
+      overflow: notice.path == null ? TextOverflow.ellipsis : null,
+    );
+    final message =
+        notice.path == null ? said : SingleChildScrollView(child: said);
     final card = Container(
       decoration: m.overlayBox(context),
       foregroundDecoration:
@@ -235,13 +276,7 @@ class _Toast extends StatelessWidget {
                 NoticeMark(notice.kind),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(
-                    notice.message,
-                    key: const ValueKey('notice-message'),
-                    style: t.bodyPrimary,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  child: ExcludeSemantics(child: message),
                 ),
                 if (notice.action case final action?) ...[
                   const SizedBox(width: 8),

@@ -571,6 +571,7 @@ fn save(plan: &Plan, heard: &Heard) {
 
 #[cfg(feature = "media")]
 fn stamp(path: &std::path::Path) -> Option<(u64, std::time::SystemTime)> {
+    let path = lumit_core::connections::target(path)?;
     let m = std::fs::metadata(path).ok()?;
     Some((m.len(), m.modified().ok()?))
 }

@@ -15,6 +15,7 @@ import '../panels/export_strip.dart';
 import '../panels/layer_fold_frb.dart' show isModifiedClick;
 import '../panels/timeline_extras_frb.dart' show showMenuAt;
 import '../state/comp_time.dart' show regionsOf;
+import '../state/export_delivery.dart' show exportIsSound;
 import '../state/export_plan.dart';
 import '../state/export_session.dart';
 import '../state/ui_state.dart';
@@ -793,7 +794,8 @@ class _ExportFilesState extends State<ExportFiles> {
     final typedEnding =
         RegExp(r'\.([A-Za-z0-9]{2,4})$').firstMatch(name)?.group(1);
     final ending = typedEnding?.toLowerCase();
-    if (ending != null && exportEndings.contains(ending)) {
+    if (ending != null &&
+        exportEndings(widget.ui.workspace.addedCodecs).contains(ending)) {
       name = name.substring(0, name.length - typedEnding!.length - 1).trim();
       _session.page?.ending(ending);
     }

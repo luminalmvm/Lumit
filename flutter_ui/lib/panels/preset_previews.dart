@@ -462,7 +462,7 @@ class _PresetPreviewState extends State<_PresetPreview> {
       final path = p.file?.path;
       if (text.isEmpty &&
           frame < 0 &&
-          !widget.large &&
+          (!widget.large || p.group == 'Visualisers') &&
           p.builtIn &&
           path != null &&
           path.endsWith('.lumfx')) {

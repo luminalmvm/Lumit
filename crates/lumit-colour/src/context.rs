@@ -1,8 +1,9 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::config::Config;
 use crate::error::{ColourError, Result};
+use lumit_core::connections::{allowed, computer, permits};
 use lumit_ingress::files::network_server;
 
 const PASSES: usize = 16;
@@ -143,16 +144,39 @@ impl Config {
     }
 
     fn places(&self, name: &str, own: bool) -> Vec<PathBuf> {
+        self.every_place(name, own)
+            .filter(|(place, known)| *known && permits(place))
+            .map(|(place, _)| place)
+            .collect()
+    }
+
+    pub(crate) fn waiting(&self, src: &str) -> Vec<String> {
+        let Ok((name, own)) = self.context.expand(src) else {
+            return Vec::new();
+        };
+        let mut asked = BTreeSet::new();
+        self.every_place(&name, own)
+            .filter(|(place, _)| !permits(place))
+            .filter_map(|(place, _)| place.into_os_string().into_string().ok())
+            .filter(|place| computer(place).is_some_and(|c| asked.insert(c.name)))
+            .collect()
+    }
+
+    fn every_place<'a>(
+        &'a self,
+        name: &'a str,
+        own: bool,
+    ) -> impl Iterator<Item = (PathBuf, bool)> + 'a {
         let whole = Path::new(name).is_absolute();
-        let place = |from: &String| {
+        let folders = self.search_paths.iter().take(MOST_FOLDERS);
+        folders.filter_map(move |from| {
             let (folder, folders_own) = self.context.expand(from).ok()?;
+            let known = (whole || allowed(&folder)) && allowed(name);
             let place = self.dir.join(folder).join(name);
             let own = own || (folders_own && !whole);
-            let allowed = !(cfg!(windows) && own) || self.context.may_reach(&place);
-            allowed.then_some(place)
-        };
-        let folders = self.search_paths.iter().take(MOST_FOLDERS);
-        folders.filter_map(place).collect()
+            let reached = !(cfg!(windows) && own) || self.context.may_reach(&place);
+            reached.then_some((place, known))
+        })
     }
 }
 
@@ -183,6 +207,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_path_a_variable_fills_is_looked_for_on_the_servers_this_machine_uses() {
+        use lumit_core::connections::set_known;
+
         let places = |folder: &str, src: &str| {
             let text = format!(
                 "ocio_profile_version: 2\nsearch_path: ['{folder}']\nenvironment: \
@@ -213,6 +239,30 @@ mod tests {
             config.places(&name, own).len()
         };
         for src in [
+            r"$ROOT\a.cube",
+            "//nas/shows/$SHOT.cube",
+            "$FARM/a.cube",
+            "//elsewhere/luts/a.cube",
+        ] {
+            assert_eq!(places("luts", src), 0, "{src} before it is allowed");
+        }
+        let known = [
+            "elsewhere",
+            "sh020.elsewhere",
+            "nas4.elsewhere",
+            "10",
+            "10.0.0.5",
+            "nas",
+            "nas2",
+            "nas3",
+            "nas4",
+            "nas4.studio.local",
+            "nas6",
+            "nas7",
+            "nas8",
+        ];
+        set_known(known.map(String::from).into());
+        for src in [
             r"\\elsewhere\$SHOT\a.cube",
             "//elsewhere/luts/%SHOT%.cube",
             "//elsewhere/luts/${GRADE_$SHOT}.cube",
@@ -236,7 +286,7 @@ mod tests {
             "//nas4.studio.local/shows/$SHOT.cube",
             "//nas4/shows/$SHOT.cube",
             "//10.0.0.5/shows/$SHOT.cube",
-            r"\\?\Volume{6d2c}\luts\$SHOT.cube",
+            r"\\?\Volume{09a54e07-37f8-4c63-a704-45fb1333b3b5}\luts\$SHOT.cube",
             r"C:\luts\$SHOT.cube",
             "$FARM/a.cube",
             "//nas7/luts/$SHOT.cube",
@@ -245,5 +295,30 @@ mod tests {
         ] {
             assert_eq!(places("luts", src), 1, "{src}");
         }
+        set_known(Default::default());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_table_waits_for_its_computer_unless_a_variable_led_there() {
+        let text = "ocio_profile_version: 2\nsearch_path: ['luts', '//shared.invalid/show']\n\
+                    environment: {SHOT: a}\n";
+        let mut config = Config::parse(Path::new(r"C:\show"), text).unwrap();
+        let set = |name: &str| (name == "SHOT").then(|| "sh020".to_string());
+        config.context.overlay(set, BTreeMap::new);
+        let waiting = |src: &str| -> Vec<_> {
+            let files = config.waiting(src);
+            files.iter().map(|f| computer(f).unwrap().name).collect()
+        };
+        assert_eq!(waiting("film.cube"), ["shared.invalid"]);
+        assert_eq!(
+            waiting(r"\\tables.invalid\luts\film.cube"),
+            ["tables.invalid"]
+        );
+        assert!(waiting(r"C:\luts\film.cube").is_empty());
+        assert!(waiting("//tables.invalid/luts/$SHOT.cube").is_empty());
+        assert!(waiting(r"\\.\C:\..\UNC\tables.invalid\luts\film.cube").is_empty());
+        assert_eq!(config.places(r"C:\luts\film.cube", false).len(), 2);
+        assert_eq!(config.places("film.cube", false).len(), 1);
     }
 }

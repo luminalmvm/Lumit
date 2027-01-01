@@ -1,0 +1,64 @@
+---
+title: Colour steps
+description: "Goes through a list of colours, one at a time or blended."
+---
+
+Colour steps is a **Drivers** effect.
+
+{/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+
+
+{/* END GENERATED */}
+
+## What it does
+
+Hands out one colour from a list, picked by a number. Wire a driver into **Position** and its
+**Colour** socket into any colour.
+
+**Drive with ▸ Audio reaction** on a colour adds one with a
+[Frequency band](/effects/drivers/frequency-band/) feeding it. See
+[Colours](/use/effects/#colours), which edits the list for you.
+
+## Parameters
+
+{/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+| Parameter | Control | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| **Position** | Slider | 0 to 12; any value by typing | 0 | - |
+| **Blend** | Checkbox | On or off | Off | - |
+| **Start** | Colour | Each channel 0 to 1, scene-linear | 1, 1, 1, 1 | - |
+| **Colours** | Slider, whole numbers | 1 to 12 | 3 | - |
+| **Colour 1** | Colour | Each channel 0 to 1, scene-linear | 1, 0.03, 0.05, 1 | - |
+| **Colour 2** | Colour | Each channel 0 to 1, scene-linear | 0.02, 0.25, 1, 1 | - |
+| **Colour 3** | Colour | Each channel 0 to 1, scene-linear | 1, 0.7, 0.02, 1 | - |
+| **Colour 4** | Colour | Each channel 0 to 1, scene-linear | 0.05, 0.9, 0.15, 1 | - |
+| **Colour 5** | Colour | Each channel 0 to 1, scene-linear | 0.6, 0.05, 1, 1 | - |
+| **Colour 6** | Colour | Each channel 0 to 1, scene-linear | 0.02, 0.85, 0.9, 1 | - |
+| **Colour 7** | Colour | Each channel 0 to 1, scene-linear | 1, 0.3, 0.02, 1 | - |
+| **Colour 8** | Colour | Each channel 0 to 1, scene-linear | 1, 0.08, 0.45, 1 | - |
+| **Colour 9** | Colour | Each channel 0 to 1, scene-linear | 0.5, 1, 0.05, 1 | - |
+| **Colour 10** | Colour | Each channel 0 to 1, scene-linear | 0.15, 0.08, 1, 1 | - |
+| **Colour 11** | Colour | Each channel 0 to 1, scene-linear | 1, 1, 1, 1 | - |
+| **Colour 12** | Colour | Each channel 0 to 1, scene-linear | 0.02, 0.02, 0.02, 1 | - |
+
+{/* END GENERATED */}
+
+## What each control does
+
+- **Position**: which colour. With **Blend** off, 0 is **Start**, each whole number is the next
+  colour, and the list starts over after the last. With it on, 0 is **Start**, 1 is the last
+  colour, and everything between is a mix.
+- **Blend**: mixes between the colours instead of jumping. The mix follows the project's
+  [Colour mixing](/use/projects/#project-settings).
+- **Start**: the colour the list begins and starts over with. In an audio reaction this is the
+  row's own colour, keyframes included.
+- **Colours**: how many of the twelve below are used.
+- **Colour 1** to **Colour 12**: the list, in order.
+
+## Related
+
+- [Colour cycle](/effects/drivers/colour-cycle/)
+- [Drivers](/effects/#drivers)
+- [Effects](/use/effects/)

@@ -91,6 +91,8 @@ class FlutterWindow : public Win32Window {
   std::string backdrop_;
   bool backdrop_dark_ = true;
 
+  COLORREF ground_ = RGB(8, 9, 11);
+
   // The graphics card has no way to show what is behind a window.
   bool solid_only_ = false;
 };

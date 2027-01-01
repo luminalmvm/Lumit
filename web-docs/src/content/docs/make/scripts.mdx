@@ -150,6 +150,7 @@ are exact seconds, on the comp's clock.
 | `model.info` | `{materials, parts, takes, cameras, lights}`. A material is `{index, name}`, and a part `{index, name, path, depth}`. |
 | `model.set` | The effect that holds the material or part. |
 | `layer.drive` | `{drivers, effect, param}`: the ids of the drivers it made, the effect's id and the row's id. |
+| `layer.react` | `{drivers}`: the ids of the drivers it made, the Frequency band first unless it was shared. |
 | `footage.import` | `{items}`, each `{id, name}`. |
 | `export.cancel` | `{}`. |
 | `export.start` | `{job}`, a number for `export.status` and `export.cancel`. |
@@ -360,6 +361,15 @@ arguments are in the [Scripting reference](/reference/scripting/).
 
 ```js
 lumit.layer.drive({ ...at, effect: "Blinds", param: "Spacing", driver: "audio_level", low: 4, high: 40 });
+```
+
+`layer.react` makes a row react to the sound, as
+[**Audio reaction**](/use/effects/#audio-reactions) does. Without an `effect` it moves the
+layer, and `band` shares a Frequency band it already has.
+
+```js
+const kick = lumit.layer.react({ ...at, param: ["scale_x", "scale_y"], reaction: "pulse", listen: "Music", settings: { from: 40, to: 120 } });
+lumit.layer.react({ ...at, param: "rotation", reaction: "bounce", band: kick.drivers[0] });
 ```
 
 ## Sharing a script
