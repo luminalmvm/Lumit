@@ -320,6 +320,13 @@ Color portColour(LumitTheme t, BridgePortType type) => switch (type) {
       BridgePortType.audio => t.port.audio,
     };
 
+Color portInk(LumitTheme t, BridgePortType type) {
+  final colour = portColour(t, type);
+  return t.mode == ThemeMode2.light
+      ? Color.lerp(colour, t.textPrimary, 0.6)!
+      : colour;
+}
+
 /// Every item in the project, folders walked, in the order they are filed.
 ///
 /// The engine answers one level at a time so the project panel draws only the
@@ -425,7 +432,14 @@ Map<String, DrivenParam> drivenParamsIn(BridgeLayerGraph graph) {
   final byRef = {for (final n in graph.nodes) graphNodeKey(n.node): n};
   for (final edge in graph.wiring.edges) {
     if (edge.to case BridgeInputRef_Param(:final node, :final port)) {
-      if (node is! BridgeNodeRef_Effect) continue;
+      final UuidValue row;
+      switch (node) {
+        case BridgeNodeRef_Effect(:final field0):
+        case BridgeNodeRef_Driver(:final field0):
+          row = field0;
+        default:
+          continue;
+      }
       final (fromKey, fromPort) = switch (edge.from) {
         BridgeOutputRef_Driver(node: final d, port: final p) => (
             graphNodeKey(BridgeNodeRef.driver(d)),
@@ -451,7 +465,7 @@ Map<String, DrivenParam> drivenParamsIn(BridgeLayerGraph graph) {
       if (source == null) continue;
       final socket = source.outputs.where((o) => o.id == fromPort);
       if (socket.isEmpty) continue;
-      out['${node.field0}/$port'] = (
+      out['$row/$port'] = (
         driver: source.customName ?? engineLabel(source.label),
         type: socket.first.portType,
         noStream: graphNoStream(source),

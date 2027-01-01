@@ -60,6 +60,7 @@ pub mod colour_cycle;
 pub mod combine;
 pub mod expression;
 pub mod layer_points;
+pub mod level;
 pub mod math;
 pub mod measure;
 pub mod memo;
