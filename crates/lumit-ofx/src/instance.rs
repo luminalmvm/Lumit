@@ -147,6 +147,7 @@ pub struct ParamSnapshot {
     #[serde(default)]
     pub quiet: BTreeSet<String>,
     pub(crate) motion: Option<Arc<[u8]>>,
+    pub(crate) motion_scale: f64,
 }
 
 impl ParamSnapshot {
@@ -166,6 +167,7 @@ impl ParamSnapshot {
             values,
             quiet,
             motion: None,
+            motion_scale: 1.0,
         })
     }
 
@@ -186,6 +188,7 @@ impl ParamSnapshot {
             values,
             quiet: BTreeSet::new(),
             motion: None,
+            motion_scale: 1.0,
         }
     }
 
@@ -283,6 +286,7 @@ impl InstanceState {
                 .and_then(|bytes| serde_json::from_slice(bytes).ok());
             self.sent.motion.clone_from(&params.motion);
         }
+        self.sent.motion_scale = params.motion_scale;
         for (name, value) in params.iter() {
             if self.sent.get(name) != Some(value) {
                 let news = !self.params.get(name).is_some_and(|held| same(held, value));

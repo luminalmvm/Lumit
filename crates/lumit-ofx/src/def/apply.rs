@@ -78,7 +78,7 @@ impl Retries {
         if shared {
             self.0.remove(&key);
         } else if let Some(after) = self.0.get_mut(&key) {
-            *after = Instant::now() + Duration::from_secs(1);
+            *after = Instant::now() + Duration::from_secs(60);
         } else {
             if self.0.len() >= crate::kept::MOST {
                 if let Some((&oldest, _)) = self.0.iter().min_by_key(|(_, after)| *after) {
@@ -92,7 +92,8 @@ impl Retries {
 
 impl EffectDef for OfxEffectDef {
     fn device_pass(&self, instance: Uuid, size: (u32, u32)) -> Option<&dyn working::DevicePass> {
-        if self.switched_off() || crate::gpu::path_of(&self.plugin.0, self.plugin.1).is_none() {
+        let path = crate::gpu::path_of(&self.plugin.0, self.plugin.1);
+        if !cfg!(windows) || self.switched_off() || path != Some(crate::gpu::GpuApi::Cuda) {
             return None;
         }
         self.shared_retry
@@ -282,6 +283,9 @@ impl EffectDef for OfxEffectDef {
             .map(|comp| comp.drawn_rate().fps());
         if let Some(fps) = fps {
             push(DERIVED_FRAME, Value::Int((cx.lt * fps).round() as i32));
+        }
+        if cx.inst.params.iter().any(|param| moves(&param.value)) {
+            push(DERIVED_PX_SCALE, Value::Float(cx.px_scale));
         }
         for (route, id) in self.routes.iter().zip(&self.quiet_ids) {
             let moving = cx

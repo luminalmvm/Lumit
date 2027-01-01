@@ -237,8 +237,8 @@ pub fn exchange(
     let acquire: Option<wgpu::CommandBuffer> = None;
     let mut unpack = ctx.device.create_command_encoder(&Default::default());
     let out = result.and_then(|index| match index {
-        Some(i) if i < textures.len() => Ok(Some(textures[i].clone())),
-        Some(i) if i == textures.len() => {
+        Some(0) => Ok(Some(textures[0].clone())),
+        Some(i) if i <= textures.len() => {
             let t = super::super::new_work_texture(ctx, w, h, "OFX shared result");
             pool.convert(&mut unpack, &t, stride, i, false);
             Ok(Some(t))

@@ -306,7 +306,36 @@ fn a_plugin_writes_its_own_control_while_it_is_being_built() {
             assert!((x - expected).abs() < 1e-10);
             assert_eq!(y, 4.0);
         }
-        instance.set_params(ParamSnapshot::new()).unwrap();
+
+        let mut slid = ParamSnapshot::new();
+        slid.set("centre", PropValue::Double(vec![11.0, 4.0]));
+        slid.motion_scale = 0.5;
+        slid.motion = Some(
+            serde_json::to_vec(&serde_json::json!({
+                "frame":30.0,"local":0.5,"fps":60.0,"rows":{"centre":[{
+                "index":0,"spatial":true,"source":{"Curve":{"animation":{"Keyframed":[
+                    {"time":[0,1],"value":0.0,"interp_in":"Linear","interp_out":"Linear"},
+                    {"time":[1,1],"value":6.0,"interp_in":"Linear","interp_out":"Linear"}
+                ]}}}
+            }]}}))
+            .unwrap()
+            .into(),
+        );
+        instance.set_params(slid).unwrap();
+        assert_eq!(
+            (params.param_get_value_at_time)(
+                centre,
+                29.5,
+                std::ptr::from_mut(&mut x).cast::<c_void>(),
+                std::ptr::from_mut(&mut y).cast::<c_void>()
+            ),
+            Status::Ok.code()
+        );
+        assert!((x - 10.975).abs() < 1e-10, "{x}");
+
+        let mut back = ParamSnapshot::new();
+        back.set("centre", PropValue::Double(vec![3.0, 4.0]));
+        instance.set_params(back).unwrap();
         assert_eq!(
             (params.param_get_value_at_time)(
                 centre,

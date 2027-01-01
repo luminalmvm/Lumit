@@ -368,7 +368,11 @@ unsafe fn write_value(
         .get(&record.name)
         .ok_or(Status::ErrUnknown)?;
 
-    let sample = |index| instance.motion.as_ref()?.sample(&record.name, index, time);
+    let change = |index, whole| {
+        let scale = instance.sent.motion_scale;
+        let motion = instance.motion.as_ref()?;
+        motion.change((&record.name, index), time, scale, whole)
+    };
     for (index, slot) in slots.into_iter().enumerate() {
         if slot.is_null() {
             continue;
@@ -381,7 +385,8 @@ unsafe fn write_value(
                 // SAFETY: the caller's contract — an integer parameter's slots
                 // are `int*`.
                 unsafe {
-                    *slot.cast::<c_int>() = sample(index).map_or(found, |n| n.round() as i32)
+                    *slot.cast::<c_int>() =
+                        change(index, true).map_or(found, |by| (f64::from(found) + by) as i32)
                 };
             }
             PropValue::Double(values) => {
@@ -390,7 +395,7 @@ unsafe fn write_value(
                 };
                 // SAFETY: the caller's contract — a double parameter's slots
                 // are `double*`.
-                unsafe { *slot.cast::<f64>() = sample(index).unwrap_or(found) };
+                unsafe { *slot.cast::<f64>() = found + change(index, false).unwrap_or(0.0) };
             }
             PropValue::String(values) => {
                 let Some(found) = values.get(index) else {

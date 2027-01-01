@@ -232,6 +232,7 @@ impl OfxEffectDef {
         }
         if let Some(payload) = p.payload() {
             snapshot.motion.clone_from(&payload.motion);
+            snapshot.motion_scale = f64::from(p.float(DERIVED_PX_SCALE, 1.0));
             if let Some(memory) = ParamSnapshot::restore(&mut payload.state.as_slice()) {
                 recall(&self.routes, &mut snapshot, &memory);
             }
@@ -491,6 +492,8 @@ const DERIVED_FRAME: ParamId = ParamId::new("derived.frame");
 const DERIVED_PATH: ParamId = ParamId::new("derived.path");
 
 const DERIVED_OFF: ParamId = ParamId::new("derived.off");
+
+const DERIVED_PX_SCALE: ParamId = ParamId::new("derived.px_scale");
 
 /// The frame the plugin is told, out of the bag, or `lt` as it stands when no
 /// comp put one there, which is a stack built by hand.

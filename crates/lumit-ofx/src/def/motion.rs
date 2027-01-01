@@ -13,7 +13,8 @@ pub(crate) struct Motion {
 #[derive(Debug, Serialize, Deserialize)]
 struct Channel {
     index: usize,
-    scale: f64,
+    #[serde(default)]
+    spatial: bool,
     source: Source,
 }
 
@@ -27,26 +28,37 @@ const REACH: i32 = 16;
 const STEP: f64 = 0.125;
 
 impl Motion {
-    pub(crate) fn sample(&self, name: &str, index: usize, time: f64) -> Option<f64> {
+    pub(crate) fn change(
+        &self,
+        (name, index): (&str, usize),
+        time: f64,
+        px_scale: f64,
+        whole: bool,
+    ) -> Option<f64> {
         if !time.is_finite() || time == self.frame {
             return None;
         }
         let channel = self.rows.get(name)?.iter().find(|row| row.index == index)?;
-        let offset = time - self.frame;
-        let value = match &channel.source {
-            Source::Curve(p) => p.value_at(self.local + offset / self.fps),
-            Source::Values(samples) => {
-                let x = offset / STEP + f64::from(REACH);
-                if !(0.0..=f64::from(REACH * 2)).contains(&x) {
-                    return None;
-                }
-                let at = x.floor() as usize;
-                let start = *samples.get(at)?;
-                let end = samples.get(at + 1).copied().unwrap_or(start);
-                start + (end - start) * x.fract()
-            }
-        } * channel.scale;
-        value.is_finite().then_some(value)
+        let scale = if channel.spatial { px_scale } else { 1.0 };
+        let at = |offset: f64| {
+            let value = scale
+                * match &channel.source {
+                    Source::Curve(p) => p.value_at(self.local + offset / self.fps),
+                    Source::Values(samples) => {
+                        let x = offset / STEP + f64::from(REACH);
+                        if !(0.0..=f64::from(REACH * 2)).contains(&x) {
+                            return None;
+                        }
+                        let at = x.floor() as usize;
+                        let start = *samples.get(at)?;
+                        let end = samples.get(at + 1).copied().unwrap_or(start);
+                        start + (end - start) * x.fract()
+                    }
+                };
+            Some(if whole { value.round() } else { value })
+        };
+        let change = at(time - self.frame)? - at(0.0)?;
+        change.is_finite().then_some(change)
     }
 }
 
@@ -83,7 +95,7 @@ impl OfxEffectDef {
                 rows.entry(route.name.clone()).or_default().push(Channel {
                     index,
                     source,
-                    scale: if spatial { f64::from(cx.px_scale) } else { 1.0 },
+                    spatial,
                 });
             };
             match &row.value {
