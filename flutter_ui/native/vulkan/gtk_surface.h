@@ -15,12 +15,14 @@ class GtkSurface {
   ~GtkSurface();
   void Position(GtkWidget*);
   void Leave();
+  int VisibleMillihertz() const;
   VkSurfaceKHR surface() const { return surface_; }
 
  private:
   GtkSurface() = default;
   struct Native;
   std::unique_ptr<Native> native_;
+  GdkWindow* window_{};
   VkInstance instance_{};
   PFN_vkDestroySurfaceKHR destroy_{};
   VkSurfaceKHR surface_{};
