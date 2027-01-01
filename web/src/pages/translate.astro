@@ -190,7 +190,18 @@ const AUTH = {
 
       const esc = (s: string) =>
         s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-      const tokens = (s: string) => (s.match(/\{\w+\}/g) ?? []).filter((t, i, a) => a.indexOf(t) === i);
+      // A plural's one-word branch, the {file} in "=1{file}", is a word to translate. It opens
+      // with an odd number of braces open before it. translations.ps1 reads them the same way.
+      const tokens = (s: string) => {
+        let depth = 0;
+        const marks = (s.match(/\{\w+\}|[{}]/g) ?? []).filter((t) => {
+          if (t === "{") depth++;
+          else if (t === "}") depth--;
+          else return depth % 2 === 0;
+          return false;
+        });
+        return [...new Set(marks)];
+      };
 
       let locale = "";
       let need: number[] = [];

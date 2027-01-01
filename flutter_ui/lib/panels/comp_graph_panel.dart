@@ -256,7 +256,7 @@ CompBoxRows compBoxRows(
   for (final g in groups) {
     if (g.label.isEmpty) continue;
     final first = g.params.where(listed.contains).firstOrNull;
-    if (first != null) kickers[first] = g.label;
+    if (first != null) kickers[first] = engineLabel(g.label);
   }
   return (
     rows: rows,

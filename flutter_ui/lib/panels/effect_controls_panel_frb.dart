@@ -4645,7 +4645,7 @@ class _EffectSection extends StatelessWidget {
           final path = 'fx-group-$id-${group.label}';
           (group.collapsed ? tucked : rows).add(_ParamGroupSection(
             key: ValueKey<String>(path),
-            label: group.label,
+            label: engineLabel(group.label),
             open: filter.isNotEmpty || isGroupOpen(path, group.collapsed),
             onToggle: () => onToggleGroup(path, group.collapsed),
             onReset: _resetRows(id, run),

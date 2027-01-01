@@ -1754,7 +1754,7 @@ class EffectParamRowFrb extends StatelessWidget {
                   note: optionNote,
                   onChanged: (i) => _setChoice(i, index, frame),
                 );
-          if (!options.any((o) => o.length > _longChoice)) {
+          if (!options.any((o) => engineLabel(o).length > _longChoice)) {
             return SizedBox(width: choiceCellWidth, child: picker);
           }
           return LayoutBuilder(
