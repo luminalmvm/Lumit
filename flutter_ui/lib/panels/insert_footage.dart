@@ -164,7 +164,8 @@ Future<void> insertFootage(
           continue;
         }
         footage.remove(f);
-        app.postNotice(l10n.couldNotOpen(f.filePath()), error: true);
+        final path = f.filePath();
+        app.postNotice(l10n.couldNotOpen(path), error: true, path: path);
       }
     } finally {
       app.busy.value = null;

@@ -16,6 +16,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:cryptography/cryptography.dart' hide Hash;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/state/install_site.dart';
 import 'package:lumit_flutter/state/release_signature.dart';
 import 'package:lumit_flutter/state/updates.dart';
@@ -244,7 +245,7 @@ void main() {
         await service.downloadUpdate().timeout(const Duration(seconds: 10));
         expect(asked.last, name);
         expect(service.stage, UpdateStage.failed);
-        expect(service.failure, 'This update is not signed');
+        expect(service.failure, l10n.updateNotSigned);
         expect(service.downloadedInstaller, isNull);
         expect(scratch.listSync(), isEmpty);
         await service.install();

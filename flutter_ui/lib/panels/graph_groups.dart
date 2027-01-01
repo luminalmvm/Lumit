@@ -432,10 +432,10 @@ mixin GraphGroups<W extends StatefulWidget> on State<W> {
       writeWhole(
           file, groupText(details.name, details.colour, members));
       editSavedGroup(path: file.path, to: file.path, details: details);
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
         Provider.of<LumitState>(context, listen: false)
-            .postNotice(l10n.graphGroupNotSaved, error: true);
+            .postNotice(l10n.graphGroupNotSaved, error: true, cause: error);
       }
     }
     savedGroupsChanged.value++;
@@ -1402,9 +1402,9 @@ class _SavedGroupsState extends State<_SavedGroups> {
             File(saved.path).parent.path, details.name, widget.extension),
         details: details,
       );
-    } catch (_) {
+    } catch (error) {
       Provider.of<LumitState>(context, listen: false)
-          .postNotice(l10n.libraryNotRenamed(saved.details.name), error: true);
+          .postNotice(l10n.libraryNotRenamed(saved.details.name), error: true, cause: error);
     }
     if (mounted) setState(() => _rows = _read());
   }

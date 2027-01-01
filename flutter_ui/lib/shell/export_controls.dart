@@ -15,6 +15,7 @@ import '../state/export_delivery.dart';
 import '../state/export_plan.dart' show exportHalted;
 import '../state/export_session.dart';
 import '../state/external_links.dart';
+import '../state/media_library.dart' show assetName;
 import '../state/timecode.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -329,7 +330,7 @@ class ExportControls extends StatelessWidget {
                   if (!await openExportFile(last.path) && context.mounted) {
                     context
                         .read<LumitState>()
-                        .postNotice(l10n.exportOpenFailed, error: true);
+                        .postNotice(l10n.couldNotOpen(assetName(last.path)), error: true);
                   }
                 },
                 child: Text(l10n.exportOpenFile)),

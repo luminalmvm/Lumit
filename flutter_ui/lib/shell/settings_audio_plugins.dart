@@ -7,11 +7,11 @@ extension _AudioPluginSettings on _SettingsWindowState {
       if (mounted && !_updatingPlugins && _pluginScan == null) {
         _updatePluginSettings(() => _audioPlugins = plugins);
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
         context
             .read<LumitState>()
-            .postNotice(l10n.audioPluginsReadFailed, error: true);
+            .postNotice(l10n.audioPluginsReadFailed, error: true, cause: error);
       }
     }
   }
@@ -36,8 +36,8 @@ extension _AudioPluginSettings on _SettingsWindowState {
       final plugins = await pending;
       if (mounted) _updatePluginSettings(() => _audioPlugins = plugins);
       _refreshAudioPlugins(app, ui);
-    } catch (_) {
-      if (mounted) app.postNotice(l10n.audioPluginsScanFailed, error: true);
+    } catch (error) {
+      if (mounted) app.postNotice(l10n.audioPluginsScanFailed, error: true, cause: error);
     } finally {
       await subscription?.cancel();
       if (mounted) {
@@ -72,10 +72,10 @@ extension _AudioPluginSettings on _SettingsWindowState {
         _updatingPlugins = false;
       });
       await _scanAudioPlugins();
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
         _updatePluginSettings(() => _updatingPlugins = false);
-        app.postNotice(l10n.audioPluginsFolderFailed, error: true);
+        app.postNotice(l10n.audioPluginsFolderFailed, error: true, cause: error);
       }
     }
   }
@@ -100,10 +100,10 @@ extension _AudioPluginSettings on _SettingsWindowState {
       } else {
         _refreshAudioPlugins(app, ui);
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
         _updatePluginSettings(() => _updatingPlugins = false);
-        app.postNotice(l10n.audioPluginsSwitchFailed, error: true);
+        app.postNotice(l10n.audioPluginsFolderFailed, error: true, cause: error);
       }
     }
   }

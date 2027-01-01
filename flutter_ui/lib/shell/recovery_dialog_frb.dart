@@ -106,8 +106,9 @@ Future<RecoveryChoice?> showRecoveryDialogFrb({
           cancel: cancelImport,
           after: const Duration(milliseconds: 300),
         );
-      } catch (_) {
-        state.postNotice(l10n.recoveryFailed, error: true);
+      } catch (error) {
+        state.postNotice(l10n.recoveryFailed,
+            error: true, cause: error, path: neverSaved ? null : projectPath);
       }
       // Stopped, so the edits are still in the journal. The question is put
       // again now: left there under an open project, the next edit would

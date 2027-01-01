@@ -131,8 +131,8 @@ class TimelineFiles extends FootageDragData {
         }
         app.notifyDocumentChanged();
       }
-    } on BridgeError {
-      app.postNotice(l10n.assetsProblem, error: true);
+    } on BridgeError catch (error) {
+      app.postNotice(l10n.assetsProblem, error: true, cause: error);
     } finally {
       release();
     }

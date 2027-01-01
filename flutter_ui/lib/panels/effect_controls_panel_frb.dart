@@ -381,8 +381,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
                     if (path == null) return;
                     try {
                       target.paste(await readEffectPreset(path:path),ui.playheadFrame.value);
-                    } catch (_) {
-                      app.postNotice(l10n.presetFileNotPreset, error: true);
+                    } catch (error) {
+                      app.postNotice(l10n.presetFileNotPreset, error: true, cause: error);
                       return;
                     }
                     changed();

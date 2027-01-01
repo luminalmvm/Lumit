@@ -21,6 +21,7 @@ import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../main.dart';
 import '../panels/layer_fold_frb.dart' show asOneUndoStep;
+import '../state/faults.dart' show recordFault;
 import '../state/workspace.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -46,8 +47,8 @@ Future<void> showPrecomposeDialogFrb({
   if (group != null) {
     try {
       choice = comp.precomposeGroupChoice(group: group);
-    } catch (_) {
-      app.postNotice(l10n.precomposeGroupFailed);
+    } catch (error) {
+      app.postNotice(l10n.precomposeFailed, cause: error);
       return;
     }
     if (choice == BridgeGroupPrecompose.locked) {
@@ -152,14 +153,13 @@ Future<void> showPrecomposeDialogFrb({
                   ),
               name: 'Precompose');
         } catch (error) {
+          recordFault('Precompose failed: $error', null);
           if (error is BridgeError && error.changesSoundRouting()) {
             return l10n.cutFoldKeepRouting;
           }
           // The dialogue stays open saying so, rather than closing on a move
           // that never happened.
-          return group == null
-              ? l10n.precomposeFailed
-              : l10n.precomposeGroupFailed;
+          return l10n.precomposeFailed;
         }
         ui.setSelection([precomp]);
         ui.model.refresh();

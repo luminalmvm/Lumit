@@ -20,6 +20,7 @@ import 'dart:convert';
 import 'dart:io' hide Platform;
 import 'dart:ui' show Color;
 
+import '../state/faults.dart' show recordFault;
 import 'custom_theme.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/state/platform.dart'
@@ -88,7 +89,8 @@ ThemeFileRead readThemeFile(String text, {String name = ''}) {
   Object? parsed;
   try {
     parsed = jsonDecode(text);
-  } catch (_) {
+  } catch (error) {
+    recordFault('Not a Lumit theme: $error', null);
     return ThemeFileRead.refused(l10n.themeFileNotATheme);
   }
   if (parsed is! Map) {
