@@ -354,3 +354,31 @@ fn only_a_model_the_export_draws_is_asked_about() {
     outer.layers[1].switches.solo = true;
     assert!(!asked(&outer, &inner, (0, 120)));
 }
+
+#[test]
+fn a_model_in_a_clip_is_found_while_the_clip_is_exported() {
+    let model = Uuid::now_v7();
+    let inner = scene(vec![layer(LayerKind::Model {
+        item: model,
+        settings: Default::default(),
+    })]);
+    let clip = Clip::new(
+        ClipSource::Comp(inner.id),
+        seconds(0),
+        seconds(1),
+        seconds(2),
+        seconds(1),
+    );
+    let outer = scene(vec![layer(LayerKind::Sequence {
+        clips: vec![clip].into(),
+    })]);
+    let comp = outer.id;
+    let mut doc = Document::new();
+    for scene in [outer, inner] {
+        doc.items.push(ProjectItem::Composition(Arc::new(scene)));
+    }
+    let mut spec = ExportSpec::default();
+    assert_eq!(models(&doc, comp, &spec), [model]);
+    spec.range = Some((0, 30));
+    assert!(models(&doc, comp, &spec).is_empty());
+}
