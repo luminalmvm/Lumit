@@ -973,7 +973,7 @@ void main() {
         frame: 0);
     p.uiState.model.refresh();
     expect(likelySound(p.uiState, p.layer, 0), const BridgeHearing.comp());
-    p.uiState.previewProgress.stop();
+    await mount(tester, p, const SizedBox());
   });
 
   testWidgets('a clip in a Sequence layer takes a Retime reaction and gives it up',
