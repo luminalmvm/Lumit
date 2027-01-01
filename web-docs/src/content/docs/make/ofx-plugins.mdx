@@ -188,9 +188,12 @@ the CPU until Lumit restarts. A process that crashes with a plugin on the card s
 on the CPU. **Settings ▸ Preview and cache ▸ Render plugins on the graphics card** turns it
 off for every plugin, from the next frame.
 
-:::note[Not built yet]
-Frames go through ordinary memory on the way to and from the plugin.
-:::
+Lumit shares frame storage with the plugin process when both use the same device.
+On Windows and Linux it exports Vulkan memory for CUDA or OpenCL. OpenCL needs
+external memory support for the platform handle. On Macs with unified memory, both
+processes use Metal buffers backed by the same pages. The plugin receives the usual
+OFX image data for its graphics API. When sharing is unavailable, Lumit copies the
+frames through system memory.
 
 ## Installing again
 

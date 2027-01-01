@@ -235,7 +235,10 @@ A plugin that can draw on the graphics card does. **Settings ▸ Preview and cac
 plugins on the graphics card** is on by default. Off, every plugin draws on the CPU, from
 the next frame.
 
-On Windows, compatible CUDA effects and transitions share frame memory directly with Lumit on the same NVIDIA card. Other plugins can still use the graphics card with frames transferred through system memory.
+Compatible effects and transitions share frames with Lumit on the same graphics card.
+This works with CUDA and OpenCL on Windows and Linux, and with Metal on Macs with
+unified memory. If the driver or plugin cannot share a frame, Lumit transfers it through
+system memory and can still run the effect on the graphics card.
 
 A frame the card fails on is drawn again on the CPU. After two failures the plugin stays on
 the CPU until Lumit is next started.
