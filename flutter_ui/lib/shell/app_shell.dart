@@ -120,7 +120,10 @@ class LumitAppNew extends StatelessWidget {
     //
     // Told the language again whenever the settings change, so the interface
     // turns to read right to left, or back, as the language is picked.
-    return ListenableBuilder(
+    return LanguageChange(
+      settings: uiState.workspace,
+      locale: () => uiState.locale,
+      child: ListenableBuilder(
       listenable: uiState.workspace,
       builder: (context, _) => MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -189,8 +192,68 @@ class LumitAppNew extends StatelessWidget {
           ),
         ),
       ),
-    ));
+    )));
   }
+}
+
+/// Draws the whole window again when the language changes.
+///
+/// The text comes from a global (l10n/strings.dart), which no widget listens
+/// to, so a panel or painter that compares what it was given sees nothing new
+/// and would keep the old words until something else disturbed it.
+class LanguageChange extends StatefulWidget {
+  final Listenable settings;
+  final Locale Function() locale;
+  final Widget child;
+  const LanguageChange(
+      {super.key,
+      required this.settings,
+      required this.locale,
+      required this.child});
+
+  @override
+  State<LanguageChange> createState() => _LanguageChangeState();
+}
+
+class _LanguageChangeState extends State<LanguageChange> {
+  late Locale _locale;
+
+  @override
+  void initState() {
+    super.initState();
+    _locale = widget.locale();
+    widget.settings.addListener(_changed);
+  }
+
+  @override
+  void didUpdateWidget(LanguageChange old) {
+    super.didUpdateWidget(old);
+    if (old.settings == widget.settings) return;
+    old.settings.removeListener(_changed);
+    widget.settings.addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    widget.settings.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    final locale = widget.locale();
+    if (locale == _locale) return;
+    _locale = locale;
+    context.visitChildElements(_again);
+  }
+
+  void _again(Element element) {
+    element.markNeedsBuild();
+    if (element is RenderObjectElement) element.renderObject.markNeedsPaint();
+    element.visitChildren(_again);
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// A style's room picture, under the whole window. The room colour is

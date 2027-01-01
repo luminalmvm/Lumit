@@ -13,9 +13,8 @@
 /// no case where two halves of the screen want different languages.
 ///
 /// The cost of that shortcut is that changing the language does not, by itself,
-/// repaint anything. It does not need to: [useLocale] is only ever called from
-/// the settings model, whose `notifyListeners` already rebuilds the whole shell
-/// (see `LumitAppNew` in main.dart), so the new text lands on the same frame.
+/// repaint anything. `LanguageChange` in shell/app_shell.dart does that: it
+/// draws every part of the window again when the settings name another language.
 library;
 
 import 'dart:ui' show Locale, PlatformDispatcher;
