@@ -192,14 +192,14 @@ impl FootageReference {
         project: Option<&std::path::Path>,
         f: &FootageItem,
     ) -> Option<PathBuf> {
+        let path = Self::stored_path(project, f)?;
         if f.media.absolute_path.is_empty() {
             if f.media.by_name_only() {
                 return None;
             }
-            let dir = project?.parent()?;
-            dir.join(&f.media.relative_path).canonicalize().ok()
+            path.canonicalize().ok()
         } else {
-            Some(PathBuf::from(&f.media.absolute_path))
+            Some(path)
         }
     }
 
@@ -210,13 +210,17 @@ impl FootageReference {
     /// project's folder without touching the disk (a missing file cannot be
     /// canonicalised).
     pub(crate) fn stored_path(p: Option<&std::path::Path>, f: &FootageItem) -> Option<PathBuf> {
+        if f.media.waiting() {
+            return None;
+        }
         if !f.media.absolute_path.is_empty() {
-            return Some(PathBuf::from(&f.media.absolute_path));
+            return lumit_core::connections::target(std::path::Path::new(&f.media.absolute_path))
+                .map(|p| p.into_owned());
         }
         if f.media.relative_path.is_empty() {
             return None;
         }
-        Some(p?.parent()?.join(&f.media.relative_path))
+        lumit_core::connections::joined(p?.parent()?, &f.media.relative_path)
     }
 
     /// [`Self::resolve_path`] together with what kind of media the item says it
@@ -468,7 +472,9 @@ impl FootageReference {
 
     #[cfg(feature = "media")]
     pub fn media_info(&self) -> Result<Option<BridgeMediaInfo>, BridgeError> {
-        let proj = self.project()?;
+        let Some(proj) = crate::api::state::lookup::while_open(self.project())? else {
+            return Ok(None);
+        };
         let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
 
         let snapshot = proj.store.snapshot();
@@ -579,6 +585,7 @@ impl FootageReference {
         let probed = crate::probe::reads(source)
             && !lumit_media::sequence::unreadable_frames()
                 .iter()
+                .filter(|(source, _)| lumit_core::connections::permits(source))
                 .any(|(source, _)| source.canonicalize().ok() == path.canonicalize().ok());
         if probed {
             Ok(LumitMediaStatus::Ready)

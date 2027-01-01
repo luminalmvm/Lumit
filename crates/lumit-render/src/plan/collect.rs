@@ -314,7 +314,11 @@ pub(super) fn walk(
         match lumit_core::sequence::placement::drawn_kind(layer, lt).as_ref() {
             // No footage source to decode (an adjustment layer processes
             // the composite below; solids/text/cameras rasterise elsewhere).
-            LayerKind::Shape { contents } if sample_times[idx] == t && in_span(layer) => {
+            LayerKind::Shape { contents }
+                if sample_times[idx] == t
+                    && in_span(layer)
+                    && !lumit_core::reactions::shapes::drives(layer) =>
+            {
                 if let Some(((batch, seen), shared)) = ctx.shaders.zip(seen).zip(shared) {
                     batch.add_shape(shared, (comp, layer, contents), t, &seen);
                 }
@@ -390,10 +394,7 @@ pub(super) fn walk(
                     } else {
                         // Decode footage at shown size: the cache key asks the same in
                         // `Stamper::stamp_layer`.
-                        let shown = quality
-                            .shown_size
-                            .then(|| shown_size.largest_scale(layer))
-                            .flatten();
+                        let shown = shown_size.scale(layer, item, quality.shown_size);
                         quality.target_width_shown(nat_w, shown)
                     };
                     let target_width = fit_texture(target_width, nat_w, nat_h);
@@ -874,10 +875,7 @@ pub(super) fn walk(
                 } else {
                     // Decode footage at shown size; the frame's name asks the
                     // same in `Stamper::stamp_layer`.
-                    let shown = quality
-                        .shown_size
-                        .then(|| shown_size.largest_scale(layer))
-                        .flatten();
+                    let shown = shown_size.scale(layer, *item, quality.shown_size);
                     quality.target_width_shown(nat_w, shown)
                 };
                 let target_width = fit_texture(target_width, nat_w, nat_h);

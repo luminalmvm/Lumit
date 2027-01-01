@@ -29,7 +29,7 @@ String portfolioErrorText(String code) => switch (code) {
       'stale' => l10n.portfolioErrorStale,
       'full' => l10n.portfolioErrorFull(const PortfolioLimits().items),
       'on_page' => l10n.portfolioErrorOnPage,
-      'bad_request' => l10n.portfolioErrorChange,
+      'bad_request' => l10n.keymapFileUnwritable,
       'bad_type' || 'too_large' => l10n.portfolioErrorPicture,
       _ => reviewErrorText(code),
     };

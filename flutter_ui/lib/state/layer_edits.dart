@@ -22,7 +22,7 @@ void reportEditFailure(LumitState app, BridgeError error) {
     BridgeEditFailure.locked => l10n.cutRefusedLocked,
     BridgeEditFailure.stale => l10n.cutRefusedStale,
     BridgeEditFailure.route => l10n.audioRouteRefused,
-    BridgeEditFailure.invalid => l10n.layerEditRefused,
+    BridgeEditFailure.invalid => l10n.editFailed,
     BridgeEditFailure.nestingLoop => l10n.cutRefusedNestingLoop,
     BridgeEditFailure.source => l10n.replaceSourceRefused,
   });

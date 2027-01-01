@@ -21,6 +21,7 @@ const Map<String, String> _landsOn = {
 const Map<String, String> _usualSound = {
   'mp4': 'aac',
   'mov': 'pcm',
+  'mkv': 'pcm',
   'webm': 'opus',
 };
 
@@ -29,6 +30,7 @@ const List<String> _soundNames = ['aac', 'pcm', 'opus'];
 const Map<String, String> _alsoCalled = {
   'h264': 'h264 avc x264 264',
   'hevc': 'h.265 h265 x265 265',
+  'av1': 'av01 svt aom',
   'hap': 'vj media server led',
   'hap_alpha': 'vj media server led',
   'hap_q': 'vj media server led',
@@ -63,6 +65,17 @@ const Map<String, double> _pixelBytes = {
   'png': 1.7,
   'tiff': 3,
   'exr': 4.4,
+  'dnxhr_lb': 0.09,
+  'dnxhr_sq': 0.29,
+  'dnxhr_hq': 0.44,
+  'dnxhr_hqx': 0.44,
+  'dnxhr_444': 0.88,
+  'cineform': 1.2,
+  'ffv1': 1,
+  'utvideo': 1.3,
+  'magicyuv': 1.3,
+  'jpeg2000': 1.2,
+  'mjpeg': 0.15,
 };
 
 double? exportPixelBytes(String codec, int depth) {
@@ -71,6 +84,7 @@ double? exportPixelBytes(String codec, int depth) {
   return switch (codec) {
     'png' || 'tiff' when depth >= 16 => bytes * 2,
     'exr' when depth >= 32 => bytes * 2,
+    'ffv1' || 'jpeg2000' when depth > 8 => bytes * 3,
     _ => bytes,
   };
 }
@@ -102,7 +116,12 @@ String? exportFormatKey(String codec, String container, [String? sound]) {
   final home = exportContainerOf(codec);
   final usual = _usualSound[home];
   if (usual == null) return container == home ? codec : null;
-  for (final s in [if (sound != null) sound, usual]) {
+  final here = _usualSound[container];
+  for (final s in [
+    if (sound != null) sound,
+    usual,
+    if (here != null) here,
+  ]) {
     if (container == home && s == usual) return codec;
     final key = '$codec.$container.$s';
     if (exportCapsOf(key).video) return key;
@@ -111,14 +130,17 @@ String? exportFormatKey(String codec, String container, [String? sound]) {
 }
 
 final Map<String, List<String>> _homes = {
-  for (final f in _formats)
-    f.key: [
-      exportContainerOf(f.key),
-      for (final c in _videoContainers)
-        if (c != exportContainerOf(f.key) && exportFormatKey(f.key, c) != null)
-          c,
-    ],
+  for (final f in _formats) f.key: _homesOf(f.key),
 };
+
+List<String> _homesOf(String codec) {
+  final home = exportContainerOf(codec);
+  final video = [
+    for (final c in _videoContainers)
+      if (exportFormatKey(codec, c) != null) c,
+  ];
+  return video.contains('mp4') ? video : [home, ...video.where((c) => c != home)];
+}
 
 List<String> exportContainersOf(String codec) => _homes[codec] ?? const [];
 
@@ -134,10 +156,10 @@ List<String> exportSoundsOf(String key) => [
           s,
     ];
 
-String? _ownSound(String key) {
-  final sound = exportSoundOf(key);
-  return sound == exportSoundOf(exportCodecOf(key)) ? null : sound;
-}
+String? _ownSound(String key) =>
+    key == exportFormatKey(exportCodecOf(key), exportContainerOf(key))
+        ? null
+        : exportSoundOf(key);
 
 String exportInContainer(String key, String container, {bool clear = false}) {
   final sound = _ownSound(key);
@@ -177,19 +199,26 @@ class ExportFormatBoxes extends StatelessWidget {
   final double? Function(String codec) bytes;
   final bool clear;
 
+  final List<String> added;
+
+  final void Function(List<String> terms)? onAdd;
+
   const ExportFormatBoxes({
     super.key,
     required this.keys,
     required this.onChanged,
     required this.bytes,
     this.clear = false,
+    this.added = const [],
+    this.onAdd,
   });
 
   String _named(Iterable<String> containers) =>
       containers.map(exportContainerName).join(', ');
 
   String _finds(String codec, Iterable<String> containers) =>
-      '${exportFormatName(codec)} ${_alsoCalled[codec] ?? ''} '
+      '${exportFormatName(codec)} '
+      '${_alsoCalled[codec] ?? _extraCodecs[exportExtraOf(codec)]?.$3 ?? ''} '
       '${_named(containers)}';
 
   Widget? _mark(String codec) => exportCapsOf(codec).alpha
@@ -222,7 +251,7 @@ class ExportFormatBoxes extends StatelessWidget {
     String? size(String codec) =>
         sizes[codec] ??= _sizeWords(bytes(codec));
 
-    final all = [for (final f in _formats) f.key];
+    final all = exportOffered(added, keys);
     final offered = exportContainers;
     final here = containers.length == 1 ? containers.single : '';
     final inOrder = [...all.where(fits), ...all.where((c) => !fits(c))];
@@ -327,6 +356,7 @@ class ExportFormatBoxes extends StatelessWidget {
                       .map(exportContainerName)
                       .reduce(l10n.exportCodecEither)),
               size(c)),
+          foot: onAdd == null ? null : (l10n.exportCodecsAdd, onAdd!),
           onChanged: (codec) => onChanged([
             for (final key in keys)
               exportFormatKey(codec, exportContainerOf(key), _ownSound(key))!,

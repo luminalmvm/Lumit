@@ -3,6 +3,9 @@ import 'package:flutter/foundation.dart';
 import '../src/rust/api/export.dart';
 import '../src/rust/api/export/session.dart';
 
+bool exportIsSound(String codec) => const {'wav', 'm4a', 'mp3', 'flac'}
+    .contains(codec.replaceFirst('_stems', ''));
+
 class ExportDelivery extends ChangeNotifier {
   final _batch = <int>{};
   final _elapsed = Stopwatch();
@@ -32,7 +35,7 @@ class ExportDelivery extends ChangeNotifier {
   }
 
   static double _area(BridgeExportQueueItem row) =>
-      row.codec == 'wav' || row.codec == 'm4a'
+      exportIsSound(row.codec)
           ? 0
           : row.facts.width * row.height.toDouble();
 
@@ -46,7 +49,7 @@ class ExportDelivery extends ChangeNotifier {
     if (item?.activity case final info?) return info.phase;
     if (total == 0) return BridgeExportPhase.preparing;
     if (written >= total) return BridgeExportPhase.finalising;
-    if (item?.codec == 'wav' || item?.codec == 'm4a') {
+    if (item != null && exportIsSound(item.codec)) {
       return BridgeExportPhase.mixing;
     }
     return BridgeExportPhase.exporting;

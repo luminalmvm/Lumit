@@ -697,6 +697,7 @@ impl ResolvedStack {
         if factor == 1.0 {
             return;
         }
+        self.room = self.room.map(|n| (n as f32 * factor).ceil() as u32);
         for op in &self.ops {
             let rows = op.def.schema().params.iter().chain(op.derived);
             let spatial: std::collections::HashSet<ParamId> = rows

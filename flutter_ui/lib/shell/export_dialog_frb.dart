@@ -90,6 +90,7 @@ import '../state/dock.dart' show Panel, WorkspacePreset;
 import '../state/export_plan.dart';
 import '../state/export_session.dart';
 import '../state/preset_export.dart' show presetFor;
+import '../state/workspace.dart' show Workspace;
 import 'export_ending.dart';
 import 'export_files.dart';
 import 'export_queue_frb.dart' show exportLeftAlone, fileSize;
@@ -404,6 +405,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
   late final bool Function(KeyEvent) _exportKeys = _exportKey;
 
   String _preset = '';
+  bool _asPreset = true;
   List<BridgeExportPresetEntry> _presets = const [];
   bool _naming = false;
   final TextEditingController _presetName = TextEditingController();
@@ -610,6 +612,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
   void initState() {
     super.initState();
     if (widget.list != null) HardwareKeyboard.instance.addHandler(_exportKeys);
+    _workspace?.addListener(_codecsAdded);
     try {
       final settings = widget.comp.getSettings();
       _compName = settings.name;
@@ -1068,6 +1071,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_exportKeys);
+    _workspace?.removeListener(_codecsAdded);
     if (_waiting != null) widget.list?.busy = false;
     _refreshTimer?.cancel();
     _lookTimer?.cancel();
@@ -1464,6 +1468,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
     // Asked of the composition, not free-standing: whether a colour space can
     // be delivered is a question about this project's colour config.
     _check = widget.comp.exportSpecCheck(spec: spec);
+    _asPreset = widget.comp.exportIsPreset(opening: _opening);
     if (widget.list case final list?) {
       if (_ready) {
         list.take(widget.file!, _draft);
@@ -1650,6 +1655,33 @@ class _ExportDialogState extends State<ExportSettingsBody>
 
   String get _refusal => _waiting != null ? '' : _refused ?? _check;
 
+  late final Workspace? _workspace = widget.host?.workspace ??
+      Provider.of<LumitUiState?>(context, listen: false)?.workspace;
+  late List<String> _added = _workspace?.addedCodecs ?? const [];
+
+  void _codecsAdded() {
+    final now = _workspace!.addedCodecs;
+    if (!identical(now, _added)) _change(() => _added = now);
+  }
+
+  bool _offers(_Format f) =>
+      f.key == _format.key ||
+      switch (exportExtraOf(f.key)) {
+        null => true,
+        final codec => _added.contains(codec),
+      };
+
+  void _addCodecs(List<String> terms) {
+    final named = terms.isEmpty
+        ? null
+        : exportExtras
+            .where((c) => menuFinds('${c.name} ${c.words}', terms))
+            .firstOrNull;
+    showSettingsWindowFrb(context,
+        initialPage: SettingsPage.export,
+        row: named?.name ?? l10n.settingsCodecs);
+  }
+
   Future<void> _openAddons() async {
     await showSettingsWindowFrb(context,
         initialPage: SettingsPage.addons, row: _addon);
@@ -1688,6 +1720,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
       ExportSection.picture => [
           _alphaChannel ? l10n.exportChannelsRgbAlpha : l10n.exportChannelsRgb,
           _depthLabel(_depth),
+          if (_dnxhrKind case final kind?) kind,
           if (_caps.video && _bitrateBps > 0)
             l10n.exportReadingVideoRate(_megabits(_bitrateBps / 1e6)),
         ],
@@ -1735,7 +1768,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
                       height: dialogControlHeight,
                       child: BareDropdown<String>(
                         key: const ValueKey('export-preset'),
-                        value: _preset,
+                        value: _asPreset ? _preset : '',
                         options: ['', ..._presets.map((p) => p.name)],
                         label: (p) => p.isEmpty ? l10n.custom : p,
                         group: _presets.heading,
@@ -1796,9 +1829,10 @@ class _ExportDialogState extends State<ExportSettingsBody>
                       t,
                       id: 'export-format',
                       value: _format,
-                      options: _loneFormats
-                          .where((f) => f.type == _format.type)
-                          .toList(),
+                      options: [
+                        for (final f in _loneFormats)
+                          if (f.type == _format.type && _offers(f)) f,
+                      ],
                       label: (f) => f.label,
                       onChanged: _setFormat,
                     )
@@ -1806,6 +1840,8 @@ class _ExportDialogState extends State<ExportSettingsBody>
                       keys: [_format.key],
                       clear: _seeThrough || _alphaChannel,
                       bytes: _bytesAs,
+                      added: _added,
+                      onAdd: kIsWeb ? null : _addCodecs,
                       onChanged: (keys) => _setFormat(_formatOf(keys.single)!),
                     ),
             ),
@@ -2393,9 +2429,11 @@ class _ExportDialogState extends State<ExportSettingsBody>
               dimmed: dim),
           _row(
             t,
-            l10n.exportBitRate,
-            _why(_caps.bitRate ? null : l10n.tipExportFormatLimit,
-                _bitRate(t)),
+            _dnxhrKind == null ? l10n.exportBitRate : l10n.exportQuality,
+            _dnxhrKind == null
+                ? _why(_caps.bitRate ? null : l10n.tipExportFormatLimit,
+                    _bitRate(t))
+                : _dnxhrChoices(t),
             labelColumn: exportLabelColumnPaired,
             dimmed: dim,
           ),
@@ -3134,6 +3172,30 @@ class _ExportDialogState extends State<ExportSettingsBody>
   static String _typedRate(num rate) =>
       rate == 0 ? '0' : l10n.exportReadingVideoRate(_typed(rate));
 
+  String? get _dnxhrKind => _dnxhrKinds[exportCodecOf(_format.key)];
+
+  Widget _dnxhrChoices(LumitTheme t) => Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Segment(tall: dialogControlHeight, children: [
+            for (final MapEntry(key: codec, value: name) in _dnxhrKinds.entries)
+              SegmentOption(
+                key: ValueKey('export-$codec'),
+                active: name == _dnxhrKind,
+                focusable: true,
+                onTap: () => _setFormat(_formatOf(exportFormatKey(
+                    codec,
+                    exportContainerOf(_format.key),
+                    _ownSound(_format.key))!)!),
+                child: Text(name,
+                    style: t.small.copyWith(
+                        color: name == _dnxhrKind ? t.textPrimary : null)),
+              ),
+          ]),
+        ),
+      );
+
   Widget _bitRate(LumitTheme t) {
     Widget option(String id, String name, bool on, VoidCallback pick) =>
         SegmentOption(
@@ -3274,9 +3336,11 @@ class _ExportDialogState extends State<ExportSettingsBody>
   // not. Naming those by their depth alone keeps the row honest
   // without a second word for what is already an established
   // abbreviation.
-  String _depthLabel(int d) => _format.key == 'exr'
-      ? l10n.bitsPerChannel('$d')
-      : (d >= 16 ? l10n.exportDepth16 : l10n.exportDepth8);
+  String _depthLabel(int d) => switch (exportCodecOf(_format.key)) {
+        'exr' || 'exr_still' => l10n.bitsPerChannel('$d'),
+        'av1' when d >= 16 => l10n.exportDepth10,
+        _ => d >= 16 ? l10n.exportDepth16 : l10n.exportDepth8,
+      };
 
   /// One crop inset: its mark and its well, in pixels at composition size.
   Widget _cropWell(LumitTheme t, String id, String mark, int value,
@@ -3663,10 +3727,11 @@ class _ExportDialogState extends State<ExportSettingsBody>
           clear: _seeThrough || _alphaChannel))!);
       return;
     }
-    final offered = _lone ? _loneFormats : _formats;
-    final to = offered
+    final to = (_lone ? _loneFormats : _formats)
         .where((f) =>
-            f.extension == extension && (!_lone || f.type == _format.type))
+            f.extension == extension &&
+            (!_lone || f.type == _format.type) &&
+            _offers(f))
         .firstOrNull;
     if (to != null) _setFormat(to);
   }
@@ -3900,7 +3965,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
       final addon = widget.comp.addonNeeded(spec: _spec);
       setState(() {
         _addon = addon;
-        _refused = addon != null ? l10n.exportAddonMissing : '$error';
+        _refused = addon != null ? l10n.importAddonMissing : '$error';
       });
       return;
     }

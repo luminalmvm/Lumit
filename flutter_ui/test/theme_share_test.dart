@@ -2,6 +2,7 @@
 import 'dart:io' hide Platform;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/state/workspace.dart';
 import 'package:lumit_flutter/theme/custom_theme.dart';
 import 'package:lumit_flutter/theme/style_sheet.dart';
@@ -68,7 +69,7 @@ void main() {
       }
       expect(
           readThemeFile('{"format": "lumit-keymap", "bindings": []}').refusal,
-          'That file is not a Lumit theme.');
+          l10n.themeFileNotATheme);
       // A theme with no name could not be selected once it was in.
       expect(readThemeFile('{"colours": {"accent": "#ffffff"}}').theme, isNull);
       // And a named theme with nothing in it is a file that would change

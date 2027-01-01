@@ -90,6 +90,9 @@ pub(crate) fn room(root: &Path, used: u64) -> u64 {
 }
 
 pub(crate) fn free_bytes(path: &Path) -> Option<u64> {
+    if !lumit_core::connections::permits(path) {
+        return None;
+    }
     let path = path.ancestors().find(|p| p.is_dir())?;
     #[cfg(windows)]
     {

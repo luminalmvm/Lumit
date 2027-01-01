@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
+import '../shell/export_queue_rows.dart' show exportFailedWord;
 import '../src/rust/api/composition.dart';
 import '../src/rust/api/export.dart';
 import '../state/comp_time.dart' show regionsOf;
@@ -223,7 +224,7 @@ class _ExportTimelinePanelState extends State<ExportTimelinePanel>
         row.held ? l10n.remotePaused : l10n.exportingNotice,
       BridgeExportQueueState_Done() => l10n.exportQueueDone,
       BridgeExportQueueState_Failed(:final error) =>
-        error == 'cancelled' ? l10n.exportCancelled : l10n.exportQueueFailed,
+        error == 'cancelled' ? l10n.exportCancelled : exportFailedWord(row),
     };
     final back = _ui.workspace
         .compWorkspace(comp.internalid.toString(), nle: _nle);

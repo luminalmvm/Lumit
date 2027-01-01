@@ -6,6 +6,7 @@ use lumit_core::model_layer::{ModelSettings, UpAxis};
 
 use crate::api::effect::BridgeEffectInstance;
 use crate::api::layer::InstanceHome;
+use crate::api::state::lookup::while_open;
 use crate::api::{
     composition::CompositionReference, footage::FootageReference, layer::LayerReference,
     BridgeError,
@@ -20,7 +21,7 @@ pub(crate) fn dropped_layer(
     file: &lumit_core::model::FootageItem,
 ) -> lumit_core::model::Layer {
     let mut layer = lumit_core::model_layer::model_layer(comp, file);
-    if lumit_scene::is_volume(file.media.on_disk()) {
+    if lumit_scene::is_volume(file.media.stored()) {
         layer.effects = lumit_core::fx::effects::smoke::for_volume()
             .into_iter()
             .collect();
@@ -45,8 +46,12 @@ impl LayerReference {
     /// The parts of this Model layer or 3D precomp, `None` for any other layer.
     /// Not sync, as a model not read yet is read now.
     pub fn scene_parts(&self) -> Result<Option<Vec<BridgeScenePart>>, BridgeError> {
-        let doc = self.document()?;
-        let layer = self.item()?;
+        let Some(doc) = while_open(self.document())? else {
+            return Ok(None);
+        };
+        let Some(layer) = while_open(self.item())? else {
+            return Ok(None);
+        };
         Ok(
             lumit_render::passes::scene_parts(&doc, &layer).map(|parts| {
                 parts
@@ -205,7 +210,7 @@ impl FootageReference {
         let proj = self.project()?;
         let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
         Ok(match proj.store.snapshot().item(self.id()) {
-            Some(ProjectItem::Footage(f)) => lumit_scene::is_model(f.media.on_disk()),
+            Some(ProjectItem::Footage(f)) => lumit_scene::is_model(f.media.stored()),
             _ => false,
         })
     }

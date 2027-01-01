@@ -168,6 +168,24 @@ changes its speed.
 **Edit ▸ Split layer** on a retimed layer puts a keyframe at the cut on both halves, so the
 curve keeps its shape.
 
+### Retime to the sound
+
+**Audio reaction…** on the Retime row's right-click menu speeds the layer up and down with the
+sound. It takes the [reactions](/use/effects/#audio-reactions) an effect's row takes and opens
+the same window, on clips and on Footage and Precomp layers.
+
+**Starts at** is the speed in silence and **Amount** what the sound adds, both in per cent. At 0
+and 100 the layer stands still and plays on each hit. A speed ramp the layer already had keeps
+its place, and the reaction multiplies it.
+
+The result is ordinary Retime keyframes, so in-between frames, sound and export treat them as
+any others. They do not follow later changes on their own: **Update** listens again after you
+change the sound or move the layer. Update and every change in the window write the keyframes
+anew, over any you moved by hand. **Remove reaction** brings back the Retime the layer had.
+
+A layer that reacts to its own sound hears it as it was before the reaction. Put the music on
+a layer of its own to see hits land where you hear them.
+
 ## The graph editor
 
 **Speed graph** opens the graph editor on the speed of the selected layer or clip. It is on

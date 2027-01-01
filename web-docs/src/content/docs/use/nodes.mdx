@@ -253,6 +253,8 @@ parameter's socket makes that parameter follow the value.
 | [**Wiggle**](/effects/drivers/wiggle/) | A random continuous number changing by an Amount at a Frequency. |
 | [**Audio level**](/effects/drivers/audio-level/) | The loudness of the composition, a layer or a clip at this moment. |
 | [**Beat trigger**](/effects/drivers/beat-trigger/) | Events from beats and loud moments. |
+| [**Frequency band**](/effects/drivers/frequency-band/) | The level, total and hits of one range of frequencies. |
+| [**Hit shape**](/effects/drivers/hit-shape/) | A number that goes up and back along two curves after each hit. |
 | [**Colour cycle**](/effects/drivers/colour-cycle/) | A colour whose hue turns at a Rate. |
 | [**Math**](/effects/drivers/math/) | Two numbers and an operation. |
 | [**Remap**](/effects/drivers/remap/) | Maps a number from one range onto another, with a clamp. |
@@ -271,13 +273,14 @@ The [Siceliot](/effects/#siceliot) drivers give each copy
 Add one from the effect console, `ctrl+space`, where they are grouped under **Controls**
 and **Siceliot**, and wire its output to a parameter's socket. A driver chosen from the
 **Drivers** menu, the **Effect** menu or [Effects](/panels/effects-presets/)
-lands on the graph too, unwired. With a wire in hand the console lists only the drivers
-that wire can join.
+lands on the graph too, unwired, and is picked. With a wire in hand the console lists only
+the drivers that wire can join.
 
 A **Seed** takes a number too, rounded to a whole seed, so a driver can change an effect's
 random picture over time.
 
-A driver's own rows are set on its open box and in the [Node panel](#the-node-panel).
+A driver's own rows are set on its open box, in the [Node panel](#the-node-panel) and in
+[Effect controls](/panels/effect-controls/#drivers), which also names what it feeds.
 
 Wires don't cross between layers. The drivers that read another layer name it instead, with
 an ordinary layer picker: Audio level's and Beat trigger's **Audio** row, Layer points'

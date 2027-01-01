@@ -15,11 +15,13 @@ import '../state/export_delivery.dart';
 import '../state/export_plan.dart' show exportHalted;
 import '../state/export_session.dart';
 import '../state/external_links.dart';
+import '../state/media_library.dart' show assetName;
 import '../state/timecode.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'export_queue_frb.dart' show clockTime, fileSize;
-import 'export_queue_rows.dart' show exportErrorWords, exportHaltedWhy;
+import 'export_queue_rows.dart'
+    show exportErrorWords, exportFailedWord, exportHaltedWhy;
 
 class PausedExportButton extends StatelessWidget {
   const PausedExportButton({super.key, required this.folded});
@@ -288,7 +290,8 @@ class ExportControls extends StatelessWidget {
     final time = states.fold(0, (sum, item) => sum + item.seconds);
     final summary = [
       if (items.length > 1) l10n.exportQueueRunDone(done.length, items.length),
-      if (failed > (halted ? 1 : 0)) l10n.exportQueueRunFailed(failed),
+      if (failed > (halted || items.length == 1 ? 1 : 0))
+        l10n.exportQueueRunFailed(failed),
       if (time > 0) clockTime(time),
       if (bytes > 0) fileSize(bytes),
     ].join(' \u00b7 ');
@@ -306,7 +309,9 @@ class ExportControls extends StatelessWidget {
                   [
                     failed == 0
                         ? l10n.exportComplete
-                        : halted ? l10n.exportStopped : l10n.exportQueueFailed,
+                        : halted || items.length == 1
+                        ? exportFailedWord(last)
+                        : l10n.exportQueueFailed,
                     if (summary.isNotEmpty) summary
                   ].join('   '),
                   style: t.body.copyWith(
@@ -325,13 +330,14 @@ class ExportControls extends StatelessWidget {
                   if (!await openExportFile(last.path) && context.mounted) {
                     context
                         .read<LumitState>()
-                        .postNotice(l10n.exportOpenFailed, error: true);
+                        .postNotice(l10n.couldNotOpen(assetName(last.path)), error: true);
                   }
                 },
                 child: Text(l10n.exportOpenFile)),
-          if (failed == 0)
+          if (failed == 0 || last.partly != null)
             HouseButton(
-                onPressed: () => revealInFolder(path: last.path),
+                onPressed: () =>
+                    revealInFolder(path: last.partly?.finished.last ?? last.path),
                 child: Text(l10n.projectShowInFolder)),
           HouseButton(
               frameless: true,

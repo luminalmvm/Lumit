@@ -126,6 +126,15 @@ impl lumit_eval::SourceStamper for Stamper<'_> {
         Some(crate::audio_tap::mix_fingerprint(doc, comp))
     }
 
+    fn heard_fingerprint(
+        &self,
+        doc: &std::sync::Arc<Document>,
+        comp: &Composition,
+        layer: Option<Uuid>,
+    ) -> Option<u64> {
+        Some(crate::audio_tap::heard_fingerprint(doc, comp, layer))
+    }
+
     /// Which synthesis pack a layer on the model engine is painted by
     /// (docs/impl/addons.md §7). Asked once per frame named, so the answer is
     /// worked out once and remembered until the addons folder changes: a walk
@@ -211,8 +220,8 @@ impl lumit_eval::SourceStamper for Stamper<'_> {
         native: bool,
         layer: &lumit_core::model::Layer,
     ) -> Option<(String, u64)> {
-        let shown = (!native && self.quality.shown_size)
-            .then(|| self.shown.largest_scale(layer))
+        let shown = (!native)
+            .then(|| self.shown.scale(layer, item, self.quality.shown_size))
             .flatten();
         self.stamp_with(item, lt, native, shown)
     }

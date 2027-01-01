@@ -15,6 +15,7 @@
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/icons/lumit_icon.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -57,6 +58,7 @@ void main() {
         uiState: p.uiState as LumitUiState,
         size: size,
         shape: shape,
+        density: DensityTokens.forShape(shape, false),
       ));
       await tester.pump();
     }
@@ -66,7 +68,7 @@ void main() {
       final p = withLayer();
 
       bool shows(String key) =>
-          find.byKey(ValueKey<String>(key)).evaluate().isNotEmpty;
+          find.byKey(ValueKey<String>(key)).hitTestable().evaluate().isNotEmpty;
 
       await mount(tester, p, size: const Size(900, 520));
       expect(shows('viewer-play'), isTrue);
@@ -117,6 +119,74 @@ void main() {
           expect(tester.takeException(), isNull);
         }
       }
+    });
+
+    testWidgets('a short Viewer keeps its picture and folds its controls',
+        (tester) async {
+      final p = withLayer();
+      for (final shape in [ThemeShape.studio, ThemeShape.lantern]) {
+        for (final bars in ViewerBars.values) {
+          final reason = '$bars with $shape';
+          await tester.pumpWidget(const SizedBox.shrink());
+          await mount(tester, p,
+              size: const Size(330, 165), bars: bars, shape: shape);
+          expect(tester.takeException(), isNull, reason: reason);
+          expect(
+              tester.getSize(find.byKey(const ValueKey('viewer-stage'))).height,
+              greaterThan(75),
+              reason: reason);
+          for (final key in ['viewer-play', 'viewer-timecode']) {
+            final shown = find.byKey(ValueKey(key)).hitTestable();
+            expect(shown, findsOneWidget, reason: '$key in $reason');
+            expect(tester.getRect(shown).bottom, lessThanOrEqualTo(165),
+                reason: reason);
+          }
+          bool shows(String key) =>
+              find.byKey(ValueKey(key)).hitTestable().evaluate().isNotEmpty;
+          final wanted = [
+            'viewer-exposure',
+            'viewer-readout',
+            if (bars != ViewerBars.split) 'viewer-comp-name',
+          ];
+          final folded = [...wanted.where((key) => !shows(key))];
+          if (folded.isNotEmpty) {
+            await tester.tap(find.byKey(const ValueKey('viewer-overflow')));
+            await tester.pump();
+          }
+          expect(folded.where((key) => !shows(key)), isEmpty, reason: reason);
+          expect(tester.takeException(), isNull, reason: reason);
+        }
+      }
+    });
+
+    testWidgets('a control in the fold follows its own press', (tester) async {
+      final p = withLayer();
+      await mount(tester, p,
+          size: const Size(330, 165),
+          bars: ViewerBars.deck,
+          shape: ThemeShape.lantern);
+      final folded = find.byKey(const ValueKey('viewer-shown-size'));
+      final shown = folded.hitTestable();
+      expect(shown, findsNothing);
+      await tester.pump();
+      expect(
+          Focus.of(tester.element(
+                  find.descendant(of: folded, matching: find.byType(LumitIcon))))
+              .canRequestFocus,
+          isFalse);
+      await tester.tap(find.byKey(const ValueKey('viewer-deck-overflow')));
+      await tester.pump();
+
+      LumitIcon glyph() => tester.widget<LumitIcon>(
+          find.descendant(of: shown, matching: find.byType(LumitIcon)));
+      final performance = p.uiState.workspace.performance;
+      final was = performance.decodeAtShownSize;
+      final before = glyph().colour;
+      await tester.tap(shown);
+      await tester.pump();
+      await tester.pump();
+      expect(performance.decodeAtShownSize, !was);
+      expect(glyph().colour, isNot(before));
     });
   }, skip: !engineAvailable);
 }

@@ -521,6 +521,12 @@ mod tests {
             ("Stems", ExportFormat::Stems(AudioFormat::Wav)),
             ("Captions", ExportFormat::Captions(SubtitleFormat::Srt)),
             ("Hap", ExportFormat::Video(VideoCodec::Hap)),
+            ("Av1", ExportFormat::Video(VideoCodec::Av1)),
+            ("DNxHR", ExportFormat::Video(VideoCodec::DnxhrHqx)),
+            ("FFV1", ExportFormat::Video(VideoCodec::Ffv1)),
+            ("MPEG-2", ExportFormat::Video(VideoCodec::Mpeg2)),
+            ("MP3", ExportFormat::Audio(AudioFormat::Mp3)),
+            ("FLAC", ExportFormat::Audio(AudioFormat::Flac)),
             (
                 "Mkv",
                 ExportFormat::video(VideoCodec::H264, Container::Mkv, Sound::Aac).unwrap(),
@@ -565,6 +571,7 @@ mod tests {
         struct Spec {
             format: Format,
             bitrate: Rate,
+            depth: lumit_media::encode::BitDepth,
             audio_depth: Depth,
             also: Vec<Also>,
             target: Option<(u32, u32)>,
@@ -578,12 +585,19 @@ mod tests {
         enum Format {
             Video(Codec),
             Images(Image),
-            Audio(AudioFormat),
+            Audio(Sounds),
         }
         #[derive(Debug, PartialEq, serde::Deserialize)]
         enum Codec {
             H264,
+            Hevc,
             ProRes422Hq,
+            ProRes4444,
+        }
+        #[derive(Debug, PartialEq, serde::Deserialize)]
+        enum Sounds {
+            M4a,
+            Wav,
         }
         #[derive(Debug, PartialEq, serde::Deserialize)]
         enum Image {
@@ -610,13 +624,20 @@ mod tests {
             [
                 &Format::Images(Image::Png),
                 &Format::Images(Image::Png),
-                &Format::Audio(AudioFormat::Wav),
+                &Format::Audio(Sounds::Wav),
                 &Format::Video(Codec::H264),
                 &Format::Video(Codec::ProRes422Hq),
+                &Format::Video(Codec::Hevc),
+                &Format::Video(Codec::ProRes422Hq),
+                &Format::Video(Codec::ProRes4444),
+                &Format::Video(Codec::H264),
+                &Format::Audio(Sounds::M4a),
+                &Format::Audio(Sounds::Wav),
                 &Format::Video(Codec::H264),
             ]
         );
         assert_eq!(read[0].spec.audio_depth, Depth::Sixteen);
+        assert_eq!(read[5].spec.depth, lumit_media::encode::BitDepth::Eight);
         for Preset { spec, .. } in &read[1..] {
             assert_eq!(spec.target, a_spec().target);
             assert_eq!(spec.bitrate, Rate::Auto);

@@ -610,6 +610,7 @@ pub(crate) struct QueueRow {
     pub activity: Option<crate::api::export::session::BridgeExportActivity>,
     pub stopped: Option<crate::api::export::session::BridgeExportStopped>,
     pub fault: Option<crate::api::export::session::BridgeExportFault>,
+    pub partly: Option<crate::api::export::session::BridgeExportPart>,
     pub held: bool,
     pub id: u32,
     pub group: Option<u32>,
@@ -854,7 +855,7 @@ pub(crate) fn frame_file(path: &str, codec: &str, n: usize) -> std::path::PathBu
                 return stem;
             }
         }
-        Ok(ExportFormat::Captions(_)) if !std::path::Path::new(path).exists() => {
+        Ok(ExportFormat::Captions(_)) if !lumit_media::exists(std::path::Path::new(path)) => {
             let files = taken::beside(std::path::Path::new(path), ".");
             if let Some(file) = files.into_iter().next() {
                 return file;
@@ -889,5 +890,5 @@ fn to_reveal(path: &str) -> Option<std::path::PathBuf> {
         .map(|e| e.to_string_lossy().to_lowercase())
         .unwrap_or_default();
     let first = first_file(path, &ending);
-    [file, first].into_iter().find(|p| p.exists())
+    [file, first].into_iter().find(|p| lumit_media::exists(p))
 }

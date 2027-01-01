@@ -38,11 +38,10 @@ pub(crate) fn format_caps(codec: &str) -> BridgeFormatCaps {
             })
             .collect(),
         bit_rate: caps.bit_rate,
-        // Uncompressed PCM is exactly what it is; AAC and Opus have a rate to choose.
         audio_bit_rate: caps.audio
-            && !format
+            && format
                 .audio_codec(lumit_render::export::format::AudioDepth::Sixteen)
-                .is_pcm(),
+                .has_bit_rate(),
         audio_rates: caps.audio_rates.to_vec(),
         audio_depths: caps.audio_depths.iter().map(|d| d.bits()).collect(),
         metadata: caps.metadata && !web,

@@ -84,8 +84,17 @@ fn write_shipped(root: &std::path::Path) {
             }
         }
     }
-    for (family, name, text, picture) in lumit_core::fx::particle_presets::PRESETS {
-        let folder = root.join("Particles").join(family);
+    let particles =
+        lumit_core::fx::particle_presets::PRESETS
+            .iter()
+            .map(|&(family, name, text, picture)| {
+                let folder = root.join("Particles").join(family);
+                (folder, name, text.to_owned(), picture)
+            });
+    let visualisers = lumit_core::fx::visualisers::visualisers()
+        .into_iter()
+        .map(|(name, text, picture)| (root.join("Visualisers"), name, text, picture));
+    for (folder, name, text, picture) in particles.chain(visualisers) {
         let path = folder.join(format!("{name}.{}", lumit_core::preset::PRESET_EXTENSION));
         let _ = std::fs::create_dir_all(&folder);
         for (path, bytes) in [

@@ -36,10 +36,11 @@ extension _AlsoRows on _ExportDialogState {
     _alsoOffered = _on.isNotEmpty || checkWith(const []).isNotEmpty
         ? const []
         : [
-            for (final f in _formats)
-              if (checkWith([BridgeExportAlso(codec: f.key, suffix: '_')])
+            for (final codec in exportOffered(
+                _added, [_format.key, for (final a in _also) a.codec]))
+              if (checkWith([BridgeExportAlso(codec: codec, suffix: '_')])
                   .isEmpty)
-                f.key,
+                codec,
           ];
   }
 

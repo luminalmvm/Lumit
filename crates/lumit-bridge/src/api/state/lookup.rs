@@ -51,6 +51,13 @@ pub(crate) fn project(id: Uuid) -> Result<Arc<State>, BridgeError> {
         .ok_or(BridgeError::InvalidProject)
 }
 
+pub(crate) fn while_open<T>(found: Result<T, BridgeError>) -> Result<Option<T>, BridgeError> {
+    match found {
+        Err(BridgeError::InvalidProject) => Ok(None),
+        found => found.map(Some),
+    }
+}
+
 pub(crate) fn open() -> Vec<Arc<State>> {
     if PROJECTS.is_poisoned() {
         PROJECTS.clear_poison();

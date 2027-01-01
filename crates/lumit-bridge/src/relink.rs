@@ -192,7 +192,7 @@ fn found(
         if item.id == target.id {
             return Some(pick.file.clone());
         }
-        if item.media.by_name_only() {
+        if item.media.by_name_only() || item.media.waiting() {
             return None;
         }
         if place.is_some_and(Path::is_file) {
@@ -214,7 +214,7 @@ fn found(
             _ => true,
         };
         let mut files = moved.into_iter().chain(beside);
-        files.find(|file| file.is_file() && same(file))
+        files.find(|file| lumit_core::connections::permits(file) && file.is_file() && same(file))
     };
     let look = |item: &FootageItem| {
         let place = FootageReference::resolve_in(project, item);
@@ -302,12 +302,10 @@ fn ops(
 
         let mut media = item.media.clone();
         media.absolute_path = found.file.to_string_lossy().into_owned();
-        if let Some(relative) = project
+        media.relative_path = project
             .and_then(Path::parent)
             .and_then(|dir| lumit_project::relative_between(dir, &found.file))
-        {
-            media.relative_path = relative;
-        }
+            .unwrap_or_else(|| media.absolute_path.clone());
         media.fingerprint.clone_from(&found.fingerprint);
         media.extra.remove(MediaRef::SENT_BY_NAME);
 

@@ -33,6 +33,8 @@ pub enum AudioFormat {
     #[default]
     M4a,
     Wav,
+    Mp3,
+    Flac,
 }
 
 impl AudioFormat {
@@ -40,6 +42,8 @@ impl AudioFormat {
         match self {
             AudioFormat::M4a => "M4A (AAC)",
             AudioFormat::Wav => "WAV (uncompressed)",
+            AudioFormat::Mp3 => "MP3",
+            AudioFormat::Flac => "FLAC",
         }
     }
 
@@ -47,6 +51,8 @@ impl AudioFormat {
         match self {
             AudioFormat::M4a => "m4a",
             AudioFormat::Wav => "wav",
+            AudioFormat::Mp3 => "mp3",
+            AudioFormat::Flac => "flac",
         }
     }
 
@@ -57,6 +63,11 @@ impl AudioFormat {
     pub fn codec(self, depth: AudioDepth) -> lumit_media::encode::audio_codec::AudioCodec {
         match (self, depth) {
             (AudioFormat::M4a, _) => lumit_media::encode::audio_codec::AudioCodec::Aac,
+            (AudioFormat::Mp3, _) => lumit_media::encode::audio_codec::AudioCodec::Mp3,
+            (AudioFormat::Flac, AudioDepth::Sixteen) => {
+                lumit_media::encode::audio_codec::AudioCodec::FlacS16
+            }
+            (AudioFormat::Flac, _) => lumit_media::encode::audio_codec::AudioCodec::FlacS24,
             (AudioFormat::Wav, AudioDepth::Sixteen) => {
                 lumit_media::encode::audio_codec::AudioCodec::PcmS16
             }
@@ -148,6 +159,7 @@ const EXR_DEPTHS: &[BitDepth] = &[BitDepth::Half, BitDepth::Float];
 const AAC_DEPTH: &[AudioDepth] = &[AudioDepth::Sixteen];
 /// Opus runs at 48 kHz, the one rate the export offers it.
 const OPUS_RATES: &[u32] = &[48_000];
+const MP3_RATES: &[u32] = &[44_100, 48_000];
 const PCM_DEPTHS: &[AudioDepth] = &[AudioDepth::Sixteen, AudioDepth::TwentyFour];
 const WAV_DEPTHS: &[AudioDepth] = &AudioDepth::ALL;
 /// What a still sequence can state. PNG carries cICP and TIFF carries nothing,
@@ -181,13 +193,19 @@ impl ExportFormat {
                 subtitles: false,
                 any_size: false,
             },
+            ExportFormat::Video(lumit_media::encode::VideoCodec::Av1) => FormatCaps {
+                alpha: false,
+                alpha_mode: false,
+                depths: EIGHT_OR_SIXTEEN,
+                ..ExportFormat::Video(lumit_media::encode::VideoCodec::Vp9).caps()
+            },
             ExportFormat::Video(c) if c.intra() => FormatCaps {
                 video: true,
                 audio: true,
                 alpha: c.has_alpha(),
                 alpha_mode: c.has_alpha(),
                 gif: false,
-                depths: if c.is_prores() {
+                depths: if c.deep() {
                     EIGHT_OR_SIXTEEN
                 } else {
                     EIGHT_ONLY
@@ -200,6 +218,10 @@ impl ExportFormat {
                 max_fps: None,
                 subtitles: true,
                 any_size: c.any_size(),
+            },
+            ExportFormat::Video(lumit_media::encode::VideoCodec::Mpeg2) => FormatCaps {
+                max_fps: Some(60),
+                ..ExportFormat::Video(lumit_media::encode::VideoCodec::H264).caps()
             },
             ExportFormat::Video(_) => FormatCaps {
                 video: true,
@@ -278,12 +300,16 @@ impl ExportFormat {
                 alpha_mode: false,
                 gif: false,
                 depths: &[],
-                audio_rates: EXPORT_AUDIO_RATES,
-                audio_depths: match f {
-                    AudioFormat::M4a => AAC_DEPTH,
-                    AudioFormat::Wav => WAV_DEPTHS,
+                audio_rates: match f {
+                    AudioFormat::Mp3 => MP3_RATES,
+                    _ => EXPORT_AUDIO_RATES,
                 },
-                bit_rate: f == AudioFormat::M4a,
+                audio_depths: match f {
+                    AudioFormat::M4a | AudioFormat::Mp3 => AAC_DEPTH,
+                    AudioFormat::Wav => WAV_DEPTHS,
+                    AudioFormat::Flac => PCM_DEPTHS,
+                },
+                bit_rate: f.codec(AudioDepth::Sixteen).has_bit_rate(),
                 metadata: true,
                 colour_spaces: &[],
                 max_fps: None,
@@ -301,6 +327,9 @@ impl ExportFormat {
             ExportFormat::Video(codec) => codec.in_this_build(),
             ExportFormat::VideoIn(pair) => pair.parts().0.in_this_build(),
             ExportFormat::Webp { .. } => lumit_media::encode::webp::in_this_build(),
+            ExportFormat::Audio(f) | ExportFormat::Stems(f) => {
+                f.codec(AudioDepth::Sixteen).in_this_build()
+            }
             _ => true,
         }
     }
@@ -331,9 +360,9 @@ impl ExportFormat {
     pub fn audio_codec(self, depth: AudioDepth) -> lumit_media::encode::audio_codec::AudioCodec {
         match self {
             ExportFormat::VideoIn(pair) => pair.audio_codec(depth),
-            ExportFormat::Video(lumit_media::encode::VideoCodec::Vp9) => {
-                lumit_media::encode::audio_codec::AudioCodec::Opus
-            }
+            ExportFormat::Video(
+                lumit_media::encode::VideoCodec::Vp9 | lumit_media::encode::VideoCodec::Av1,
+            ) => lumit_media::encode::audio_codec::AudioCodec::Opus,
             ExportFormat::Video(c) if c.intra() => AudioFormat::Wav.codec(depth),
             ExportFormat::Audio(f) | ExportFormat::Stems(f) => f.codec(depth),
             _ => lumit_media::encode::audio_codec::AudioCodec::Aac,

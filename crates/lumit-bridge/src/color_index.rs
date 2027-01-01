@@ -17,7 +17,9 @@ fn canonical_source(src: &MediaSource) -> Option<MediaSource> {
     if src.sequence_fps.is_some() {
         return None;
     }
-    let path = src.path.canonicalize().ok()?;
+    let path = lumit_core::connections::target(&src.path)?
+        .canonicalize()
+        .ok()?;
     if path.extension() != src.path.extension() {
         return None;
     }

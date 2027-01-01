@@ -12,6 +12,7 @@ use super::OfxEffectDef;
 use crate::instance::ParamSnapshot;
 
 const PATIENCE: Duration = Duration::from_millis(100);
+const ONE_EDIT: Duration = Duration::from_millis(250);
 const LANDING_TRIES: u32 = 50;
 const LANDING_STEP: Duration = Duration::from_millis(20);
 
@@ -90,6 +91,31 @@ struct Job {
     reply: Arc<Reply>,
 }
 
+struct Waited {
+    until: Instant,
+    spent: Duration,
+    on: Vec<Uuid>,
+}
+
+static WAITED: Mutex<Option<Waited>> = Mutex::new(None);
+
+fn wait_in_turn(reply: &Reply, effect: Uuid) -> Option<Pressed> {
+    let (spent, mut on) = WAITED
+        .lock()
+        .take()
+        .filter(|last| last.until.elapsed() < ONE_EDIT && !last.on.contains(&effect))
+        .map_or_else(Default::default, |last| (last.spent, last.on));
+    let from = Instant::now();
+    let answer = reply.wait(PATIENCE.saturating_sub(spent));
+    on.push(effect);
+    *WAITED.lock() = Some(Waited {
+        until: Instant::now(),
+        spent: spent + from.elapsed(),
+        on,
+    });
+    answer
+}
+
 static ASKING: Mutex<BTreeMap<Uuid, Option<Job>>> = Mutex::new(BTreeMap::new());
 
 pub(super) fn settle(
@@ -139,7 +165,7 @@ pub(super) fn settle(
         let job = ASKING.lock().remove(&after.id).flatten()?;
         return def.answer(&job.made_with, &job.handed, &job.after);
     }
-    reply.wait(PATIENCE)
+    wait_in_turn(&reply, after.id)
 }
 
 fn ask(def: &OfxEffectDef, id: Uuid) {

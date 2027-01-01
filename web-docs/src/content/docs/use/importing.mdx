@@ -283,8 +283,8 @@ too. The layer above the picture shows the lines of the model, where its faces s
 <Shot file="importing-model-texture.webp" caption="Edit beside Base colour layer in Effect controls, and the model's lines over the picture it opens." />
 
 Where the Base colour layer is already a Precomp layer, Edit opens that composition. Any
-other layer is left as it is, and a notice says *The Base colour layer isn't a composition.*
-A material with no texture coordinates gets *Couldn't make a texture for this material.*
+other layer is left as it is, and a notice says *Base colour layer not a composition*.
+A material with no texture coordinates gets *Edit texture failed*.
 
 The composition and its pictures are filed together in a folder named after the model, beside
 the model in the Project panel. On disk the pictures are kept in a `.textures` folder next to
@@ -355,6 +355,12 @@ converted before keeps drawing without it. To use another Blender, choose it in
 run at once, and the rest wait.
 **Edit in 3D app**, under **Layer ▸ 3D** and on the item's right-click menu, opens a `.blend` in
 your own Blender, or the **3D app** row in Settings when you have none. On a phone or in the browser a `.blend` reads `unreadable`.
+
+Files that came with a project wait for you. When it opens, **Convert 3D files** says
+how many there are. **Convert** converts them. **Not now** leaves them out of the picture
+with the `stopped` badge, and Lumit asks again the next time the project opens. A file you
+choose, drop or relink converts at once, and one already converted on this computer is not
+asked about until its contents change.
 
 A new Model layer casts shadows, on itself, on other models and on 3D layers, and takes
 theirs. Its **Casts shadows** and **Accepts shadows** rows work as on any 3D layer, and
@@ -530,7 +536,8 @@ The import is one undo step.
 A `.blend` is read by your own Blender, the **3D app** in
 [Settings](/use/settings/#general), or by the [Blender import](/use/addons/#blender-import)
 addon. It runs in the background until the composition
-opens. With neither, nothing is imported and the addon's row in Settings opens.
+opens. With neither, nothing is imported and the addon's row in Settings opens. A script can
+only import a `.blend` you have chosen or already converted on this computer.
 
 | In Blender | In the composition |
 | --- | --- |

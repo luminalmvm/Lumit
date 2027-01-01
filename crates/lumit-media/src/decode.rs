@@ -270,7 +270,7 @@ impl VideoDecoder {
         let requested = mode;
         let mode = if alpha { Decoder::Software } else { mode };
         let coded = (
-            u32::try_from(par.width).unwrap_or(0),
+            crate::probe::shown_width(&par),
             u32::try_from(par.height).unwrap_or(0),
         );
         for stream in input.streams_mut() {

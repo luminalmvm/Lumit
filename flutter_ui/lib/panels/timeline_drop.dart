@@ -131,8 +131,8 @@ class TimelineFiles extends FootageDragData {
         }
         app.notifyDocumentChanged();
       }
-    } on BridgeError {
-      app.postNotice(l10n.assetsProblem, error: true);
+    } on BridgeError catch (error) {
+      app.postNotice(l10n.assetsProblem, error: true, cause: error);
     } finally {
       release();
     }
@@ -262,9 +262,7 @@ class _TimelineDropTargetState extends State<TimelineDropTarget> {
         onDragDone: (d) async {
           if (!dropLandsOn(context, d.globalPosition)) return;
           final drag = _files;
-          final paths = kIsWeb
-              ? await droppedPaths(d.files)
-              : [for (final file in d.files) file.path];
+          final paths = await droppedPaths(d.files);
           if (!mounted) return;
           _accept(
               drag != null && listEquals(drag.paths, paths)
