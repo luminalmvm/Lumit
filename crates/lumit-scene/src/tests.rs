@@ -310,6 +310,19 @@ fn a_model_in_an_old_project_keeps_its_converted_copy() {
 }
 
 #[test]
+fn an_obj_wound_inside_out_still_shows() {
+    let dir = tempfile::tempdir().unwrap();
+    for named in ["", "usemtl Skin\n"] {
+        let path = dir.path().join("inside.obj");
+        let text = format!("v 0 0 0\nv 1 0 0\nv 0 1 0\n{named}f 3 2 1\n");
+        std::fs::write(&path, text).unwrap();
+        let scene = crate::read_here(&path, Limits::MODEL, &AtomicBool::new(false)).unwrap();
+        let used = scene.meshes[0].primitives[0].material.unwrap();
+        assert!(scene.materials[used].double_sided);
+    }
+}
+
+#[test]
 fn an_fbx_that_lets_no_light_through_isnt_glass() {
     let material = |shading: &str, values: &[&str], picture: bool| {
         let values = values.join("\n\t\t\tP: ");

@@ -167,6 +167,20 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
         .iter()
         .map(|m| material(&root, m, &id))
         .collect();
+    if is_obj(r) {
+        let parts = || scene.meshes.iter().flat_map(|m| &m.primitives);
+        if parts().any(|p| p.material.is_none()) {
+            let plain = scene.materials.len();
+            scene.materials.push(Material::default());
+            let parts = scene.meshes.iter_mut().flat_map(|m| &mut m.primitives);
+            for p in parts {
+                p.material.get_or_insert(plain);
+            }
+        }
+        for m in &mut scene.materials {
+            m.double_sided = true;
+        }
+    }
 
     for t in &root.textures {
         r.check()?;
