@@ -76,10 +76,16 @@ class _Mouse {
 }
 
 Future<void> _sway(String command) async {
-  final result = await Process.run('swaymsg', [command]);
-  if (result.exitCode == 0) return;
-  stderr.writeln('$command: ${result.stdout}${result.stderr}');
-  exit(1);
+  final clock = Stopwatch()..start();
+  while (true) {
+    final result = await Process.run('swaymsg', [command]);
+    if (result.exitCode == 0) return;
+    if (clock.elapsed > const Duration(seconds: 10)) {
+      stderr.writeln('$command: ${result.stdout}${result.stderr}');
+      exit(1);
+    }
+    await _wait(100);
+  }
 }
 
 Future<void> _wait(int milliseconds) =>
