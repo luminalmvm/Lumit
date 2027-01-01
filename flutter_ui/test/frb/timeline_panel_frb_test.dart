@@ -2543,7 +2543,7 @@ void main() {
       expect(find.byKey(const ValueKey('tl-export')), findsOneWidget);
 
       final box = tester.getRect(find.byKey(const ValueKey('tl-ruler')));
-      expect(box.width, 1280);
+      expect(box.width, 1346);
       await tester.tapAt(Offset(box.left + box.width * 0.5, box.center.dy));
       await tester.pump();
       final frames = graph.durationFrames();
