@@ -149,9 +149,10 @@ pub fn stop_brokers(folder: &std::path::Path) {
     };
     for (binary, shared) in brokers {
         if binary.starts_with(folder) {
-            let mut broker = shared.broker.lock();
-            broker.disabled = true;
-            broker.kill();
+            shared.exclusive(|broker| {
+                broker.disabled = true;
+                broker.kill();
+            });
         }
     }
 }
@@ -161,9 +162,7 @@ pub fn stop_all_brokers() {
         return;
     };
     for (_, shared) in brokers {
-        if let Some(mut broker) = shared.broker.try_lock() {
-            broker.park();
-        }
+        shared.park_idle();
     }
 }
 
@@ -176,14 +175,7 @@ pub fn follow_gpu_setting() {
     };
     let env = crate::gpu::broker_env();
     for (_, shared) in &brokers {
-        let mut broker = shared.broker.lock();
-        if !broker.disabled && broker.config.env != env {
-            broker.config.env.clone_from(&env);
-            // A parked broker starts with the new setting when it is next woken.
-            if !broker.is_parked() {
-                let _ = broker.restart();
-            }
-        }
+        shared.exclusive(|broker| broker.configure_gpu(&env));
     }
     renote_paths();
 }
@@ -196,9 +188,10 @@ fn renote_paths() {
         return;
     };
     for (_, shared) in brokers.iter().rev() {
-        let mut broker = shared.broker.lock();
-        let paths = broker.paths.clone();
-        broker.note_paths(paths);
+        shared.exclusive(|broker| {
+            let paths = broker.paths.clone();
+            broker.note_paths(paths);
+        });
     }
 }
 

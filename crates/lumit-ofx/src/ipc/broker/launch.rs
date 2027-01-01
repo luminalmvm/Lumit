@@ -119,7 +119,7 @@ impl Broker {
         let mut broker = Self::idle(config, &identifier)?;
         broker.probe_job = Some(probe);
         if !broker.start(&identifier)? {
-            broker.restart()?;
+            broker.restart_after_fault()?;
         } else if let Err(error) = broker.describe() {
             if broker.descriptors.is_empty() {
                 return Err(error);

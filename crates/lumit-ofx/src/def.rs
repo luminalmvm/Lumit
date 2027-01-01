@@ -801,72 +801,107 @@ impl PluginHost for LocalHost {
 }
 
 pub struct SharedBroker {
-    pub(crate) broker: Mutex<Broker>,
-    /// Set for as long as a plugin is inside a press. A Viewer render that finds it
-    /// set answers identity with a badge instead of queueing behind a window
-    /// that may stay open for minutes.
+    worker: Mutex<Option<Box<Worker>>>,
+    ready: parking_lot::Condvar,
     pressing: AtomicBool,
+}
+
+struct Worker {
+    broker: Broker,
+    instances: BTreeMap<(u32, &'static str), crate::kept::Kept>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Access {
+    Frame,
+    Press,
+    Exclusive,
+    Idle,
+}
+
+struct Lease<'a> {
+    owner: &'a SharedBroker,
+    worker: Option<Box<Worker>>,
+}
+
+impl Drop for Lease<'_> {
+    fn drop(&mut self) {
+        let mut slot = self.owner.worker.lock();
+        *slot = self.worker.take();
+        self.owner.pressing.store(false, Ordering::Release);
+        self.owner.ready.notify_all();
+    }
 }
 
 impl SharedBroker {
     #[must_use]
     pub fn new(broker: Broker) -> Self {
         Self {
-            broker: Mutex::new(broker),
+            worker: Mutex::new(Some(Box::new(Worker {
+                broker,
+                instances: BTreeMap::new(),
+            }))),
             pressing: AtomicBool::new(false),
+            ready: parking_lot::Condvar::new(),
         }
     }
 
-    /// The broker, or `None` for the Viewer while a plugin in this bundle is in a press.
-    ///
-    /// A render waits its turn however long the queue is. Every render ahead
-    /// of it ends within the broker's own deadline, and one that gave up here
-    /// would be the layer drawn without its effect, in export too. A project
-    /// with dozens of Sapphire effects queues past any fixed wait.
-    fn lock(&self) -> Option<parking_lot::MutexGuard<'_, Broker>> {
+    fn lease(&self, access: Access) -> Result<Lease<'_>, String> {
         loop {
-            let waits = stepped::waits_for_plugins() && !stepped::stopping();
-            if !waits && self.pressing.load(Ordering::Acquire) {
-                return None;
+            if access == Access::Frame && stepped::stopping() {
+                return Err(lumit_core::fx::registry::STOPPED.to_owned());
             }
-            if let Some(guard) = self.broker.try_lock_for(PRESS_CHECK) {
-                return Some(guard);
+            let mut slot = self.worker.lock();
+            if access == Access::Frame
+                && !stepped::waits_for_plugins()
+                && self.pressing.load(Ordering::Acquire)
+            {
+                return Err(BUSY.to_owned());
+            }
+            if slot.is_some() {
+                if access == Access::Press {
+                    self.pressing.store(true, Ordering::Release);
+                    self.ready.notify_all();
+                }
+                return Ok(Lease {
+                    owner: self,
+                    worker: slot.take(),
+                });
+            }
+            if access == Access::Idle {
+                return Err(BUSY.to_owned());
+            }
+            if access == Access::Frame {
+                self.ready.wait_for(&mut slot, Duration::from_millis(8));
+            } else {
+                self.ready.wait(&mut slot);
+            }
+        }
+    }
+
+    pub(crate) fn exclusive(&self, f: impl FnOnce(&mut Broker)) {
+        if let Ok(mut lease) = self.lease(Access::Exclusive) {
+            if let Some(worker) = lease.worker.as_mut() {
+                f(&mut worker.broker);
+            }
+        }
+    }
+
+    pub(crate) fn park_idle(&self) {
+        if let Ok(mut lease) = self.lease(Access::Idle) {
+            if let Some(worker) = lease.worker.as_mut() {
+                worker.broker.park();
             }
         }
     }
 }
-
-const PRESS_CHECK: Duration = Duration::from_millis(250);
 
 const BUSY: &str = "the plugin is busy in its own window";
 
-fn turned_away() -> String {
-    let why = if stepped::waits_for_plugins() {
-        lumit_core::fx::registry::STOPPED
-    } else {
-        BUSY
-    };
-    why.to_owned()
-}
-
-/// A plugin hosted **in a broker process** — the shipping arrangement
-/// (docs/12 §2.3).
-///
-/// One broker per bundle behind one lock, because a broker owns a pipe and a
-/// shared-memory ring and both are single-conversation things. That lock is the
-/// bundle serialisation an unsafe plugin needs anyway; a fully safe plugin pays
-/// for it too, which is the recorded ceiling — the parallelism is across
-/// *brokers* until one broker can carry two conversations at once.
 pub struct BrokerHost {
-    /// **Shared**, because a bundle holds many plugins and docs/12 §2.3 puts
-    /// one broker process behind the bundle rather than behind each of them:
-    /// openfx-misc alone would otherwise be eighty processes. The lock is the
-    /// bundle serialisation described above, now also serialising the bundle's
-    /// plugins against each other.
     broker: Arc<SharedBroker>,
     plugin: u32,
     context: Context,
-    instances: Mutex<crate::kept::Kept>,
 }
 
 impl BrokerHost {
@@ -876,18 +911,31 @@ impl BrokerHost {
             broker,
             plugin,
             context,
-            instances: Mutex::default(),
         }
     }
 
-    fn instance_of(
+    fn call<T>(
         &self,
-        broker: &mut Broker,
+        access: Access,
         instance: Uuid,
         params: &ParamSnapshot,
-    ) -> Option<InstanceId> {
-        let made = (self.plugin, self.context);
-        self.instances.lock().of(broker, made, instance, params)
+        f: impl FnOnce(&mut Broker, InstanceId) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut lease = self.broker.lease(access)?;
+        let worker = lease.worker.as_mut().ok_or(BUSY)?;
+        let broker = &mut worker.broker;
+        let instances = worker
+            .instances
+            .entry((self.plugin, self.context.ofx_name()))
+            .or_default();
+        let result = instances
+            .of(broker, (self.plugin, self.context), instance, params)
+            .ok_or_else(|| "the plugin would not make an instance".to_owned())
+            .and_then(|id| f(broker, id));
+        let notes = broker.take_notes();
+        drop(lease);
+        file(notes);
+        result
     }
 }
 

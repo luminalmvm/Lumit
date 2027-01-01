@@ -706,7 +706,7 @@ impl Broker {
             return;
         }
         if process_is_suspect {
-            let _ = self.restart();
+            let _ = self.restart_after_fault();
         }
     }
 
@@ -746,7 +746,18 @@ impl Broker {
         woke
     }
 
-    pub(crate) fn restart(&mut self) -> Result<(), BrokerError> {
+    pub(crate) fn configure_gpu(&mut self, env: &[(String, String)]) {
+        if self.disabled || self.config.env == env {
+            return;
+        }
+        env.clone_into(&mut self.config.env);
+        if !self.is_parked() {
+            self.park();
+            let _ = self.wake();
+        }
+    }
+
+    fn restart_after_fault(&mut self) -> Result<(), BrokerError> {
         self.kill();
         self.restarts = self.restarts.saturating_add(1);
         // A broker that died with plugins on the card comes back on the CPU: a
