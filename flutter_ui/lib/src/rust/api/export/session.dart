@@ -7,7 +7,7 @@ import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 bool exportQueueCarryOn({required int id, String? path}) =>
     BridgeLib.instance.api
@@ -83,6 +83,27 @@ class BridgeExportFault {
           runtimeType == other.runtimeType &&
           layer == other.layer &&
           frame == other.frame;
+}
+
+class BridgeExportPart {
+  final List<String> finished;
+  final List<String> failed;
+
+  const BridgeExportPart({
+    required this.finished,
+    required this.failed,
+  });
+
+  @override
+  int get hashCode => finished.hashCode ^ failed.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeExportPart &&
+          runtimeType == other.runtimeType &&
+          finished == other.finished &&
+          failed == other.failed;
 }
 
 enum BridgeExportPhase {

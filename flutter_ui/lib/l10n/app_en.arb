@@ -2266,7 +2266,7 @@
   },
   "exportFailed": "Export failed: {error}",
   "@exportFailed": {
-    "description": "Bottom strip, when an export could not finish. {error} comes from the engine.",
+    "description": "Notice, and the title of the system notification, when an export failed. {error} is what failed: a file's name, a composition's, or how many files. For a transcript it is the reason.",
     "placeholders": {
       "error": {
         "type": "String"
@@ -31171,7 +31171,7 @@
       }
     }
   },
-  "remoteNewsFailed": "{computer} couldn't export {composition}",
+  "remoteNewsFailed": "Export failed: {composition} on {computer}",
   "@remoteNewsFailed": {
     "description": "Error notice on the computer that sent an export: the export on another computer failed. The reason follows it.",
     "placeholders": {
@@ -31183,7 +31183,7 @@
       }
     }
   },
-  "remoteNewsFailedFor": "Couldn't export {composition} for {computer}",
+  "remoteNewsFailedFor": "Export failed: {composition} for {computer}",
   "@remoteNewsFailedFor": {
     "description": "Error notice on the computer doing an export another of the account's computers sent: it failed here. {computer} is the computer that sent it. The reason follows it.",
     "placeholders": {
@@ -31247,13 +31247,6 @@
     "description": "Title of the system notification when an export on this computer has written its file. The body is the folder it is in.",
     "placeholders": {
       "file": {"type": "String", "example": "Solstice.mp4"}
-    }
-  },
-  "notifyFailed": "Couldn't export {composition}",
-  "@notifyFailed": {
-    "description": "Title of the system notification when an export on this computer stopped short. The body is the reason.",
-    "placeholders": {
-      "composition": {"type": "String", "example": "Solstice"}
     }
   },
   "notifyExportsEnded": "{count, plural, =1{1 export ended} other{{count} exports ended}}",
