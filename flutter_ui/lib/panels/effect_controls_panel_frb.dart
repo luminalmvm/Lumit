@@ -2544,6 +2544,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
     final open = _isOpen(storageKey);
     return HoverMark(
       onPressed: () => _toggle(storageKey),
+      ringInside: true,
       builder: (context, lit) {
         final ink = Color.lerp(t.textMuted, t.textPrimary, lit)!;
         return GestureDetector(
