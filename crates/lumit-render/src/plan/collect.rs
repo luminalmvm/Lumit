@@ -43,6 +43,7 @@ pub(super) fn walk(
                 .magnified(ctx.magnified)
             })
         });
+    let readers = crate::build::region::Readers::default();
     let clocks = lumit_core::group::retime::GroupClocks::new(comp);
     let in_span = |l: &lumit_core::model::Layer| clocks.in_span(l, t);
     // Occlusion cull (docs/06 §1.1): the layers under a full-frame
@@ -320,7 +321,7 @@ pub(super) fn walk(
                     && !lumit_core::reactions::shapes::drives(layer) =>
             {
                 if let Some(((batch, seen), shared)) = ctx.shaders.zip(seen).zip(shared) {
-                    batch.add_shape(shared, (comp, layer, contents), t, &seen);
+                    batch.add_shape(shared, (comp, layer, contents), t, (&seen, &readers));
                 }
             }
             LayerKind::Solid { .. }
