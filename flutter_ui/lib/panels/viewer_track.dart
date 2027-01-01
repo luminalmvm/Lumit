@@ -34,6 +34,7 @@ import 'package:uuid/uuid.dart' show UuidValue;
 
 import '../l10n/strings.dart';
 import '../state/dock.dart';
+import '../theme/theme.dart' show LumitTheme;
 import '../widgets/controls.dart';
 import '../widgets/escape_ladder.dart';
 import '../widgets/marquee.dart';
@@ -685,7 +686,8 @@ class TrackSurfacePainter extends CustomPainter {
       Paint(),
     );
     final rim = Path()..addPolygon(disc.rim, true);
-    final shade = const Color(0xFF000000).withValues(alpha: 0.35 * disc.strength);
+    final shade =
+        LumitTheme.opaqueBlack.withValues(alpha: 0.35 * disc.strength);
     final line = Paint()
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
