@@ -182,14 +182,16 @@ impl HeadlessRenderer {
         }
     }
 
-    pub fn start_backup(&mut self, parked: &dyn Fn(u128) -> bool) -> bool {
+    pub fn start_backup(&mut self, skip: &dyn Fn(u128, &FrameProvenance) -> bool) -> bool {
         if self.demotions_saturated() {
             return false;
         }
         let found = self.frame_textures.keys().find_map(|&key| {
             let frame = self.frame_textures.peek(&key)?;
-            (!frame.from_lower_tier && !parked(key.0) && !self.copying_frame(key.0, key.1))
-                .then(|| (key, frame.clone()))
+            (!frame.from_lower_tier
+                && !skip(key.0, &frame.provenance)
+                && !self.copying_frame(key.0, key.1))
+            .then(|| (key, frame.clone()))
         });
         found.is_some_and(|(key, frame)| self.copy_to_ram(key, &frame, true, false))
     }
