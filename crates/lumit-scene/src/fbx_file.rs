@@ -223,6 +223,21 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
             nearest: false,
         });
     }
+    if !is_obj(r) {
+        for (m, out) in root.materials.iter().zip(&mut scene.materials) {
+            let picture = out.base_colour_texture.map(|t| t.texture);
+            let picture = picture.and_then(|t| scene.textures.get(t));
+            if picture.is_some_and(|t| t.image.is_some()) {
+                let whole = &m.pbr.base_factor;
+                let factor = if whole.has_value {
+                    whole.value_vec4.x as f32
+                } else {
+                    1.0
+                };
+                out.base_colour[..3].fill(factor);
+            }
+        }
+    }
     pack_metal_rough(r, &root, &mut scene, &id)?;
     pack_opacity(r, &root, &mut scene, &id)?;
     slope_bumps(r, &mut scene)?;

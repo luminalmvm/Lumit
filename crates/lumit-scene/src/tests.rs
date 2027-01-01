@@ -323,6 +323,61 @@ fn an_obj_wound_inside_out_still_shows() {
 }
 
 #[test]
+fn an_fbx_picture_isnt_tinted_by_the_colour_it_stands_in_for() {
+    let text = r#"; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+	FBXVersion: 7400
+}
+Objects:  {
+	Geometry: 10, "Geometry::Sheet", "Mesh" {
+		Vertices: *9 {
+			a: 0,0,0,1,0,0,0,1,0
+		}
+		PolygonVertexIndex: *3 {
+			a: 0,1,-3
+		}
+		LayerElementMaterial: 0 {
+			MappingInformationType: "AllSame"
+			ReferenceInformationType: "IndexToDirect"
+			Materials: *1 {
+				a: 0
+			}
+		}
+	}
+	Model: 20, "Model::Sheet", "Mesh" {
+	}
+	Material: 30, "Material::Shell", "" {
+		ShadingModel: "lambert"
+		Properties70:  {
+			P: "DiffuseColor", "Color", "", "A",0.8,0.4,0
+		}
+	}
+	Texture: 40, "Texture::Paint", "" {
+		FileName: "paint.bmp"
+		RelativeFilename: "paint.bmp"
+	}
+}
+Connections:  {
+	C: "OO",20,0
+	C: "OO",10,20
+	C: "OO",30,20
+	C: "OP",40,30, "DiffuseColor"
+}
+"#;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shell.fbx");
+    std::fs::write(&path, text).unwrap();
+    let colour = || {
+        let stop = AtomicBool::new(false);
+        let scene = crate::read_here(&path, Limits::MODEL, &stop).unwrap();
+        scene.materials[0].base_colour
+    };
+    assert_eq!(colour(), [0.8, 0.4, 0.0, 1.0], "no picture to show");
+    std::fs::write(dir.path().join("paint.bmp"), picture()).unwrap();
+    assert_eq!(colour(), [1.0; 4]);
+}
+
+#[test]
 fn an_fbx_that_lets_no_light_through_isnt_glass() {
     let material = |shading: &str, values: &[&str], picture: bool| {
         let values = values.join("\n\t\t\tP: ");
