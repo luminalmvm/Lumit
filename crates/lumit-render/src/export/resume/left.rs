@@ -276,6 +276,8 @@ mod tests {
             (Hevc, Mp4),
             (Vp9, WebM),
             (Vp9, Mkv),
+            (Av1, WebM),
+            (Av1, Mkv),
             (HapQ, Mov),
             (ProRes422, Mov),
             (ProRes422, Mkv),
@@ -284,6 +286,10 @@ mod tests {
             for crashed in [false, true] {
                 carries_on(format, container.extension(), crashed);
             }
+        }
+        let mp4 = ExportFormat::video(Av1, Mp4, Sound::Aac).unwrap();
+        for crashed in [false, true] {
+            carries_on(mp4, "mp4", crashed);
         }
     }
 }
