@@ -364,11 +364,16 @@ class ReactionLine extends StatelessWidget {
             ?.id;
     void edit() => showReactionWindow(context,
         layer: layer, effect: r.effect, param: param);
-    void remove() => _write(
-        context,
-        () => retime
-            ? layer.removeRetimeReaction(linked: carriesSound(ui, layer))
-            : layer.removeReaction(effect: r.effect, param: param));
+    void remove() {
+      final settle = keepFocusNear(context);
+      _write(
+          context,
+          () => retime
+              ? layer.removeRetimeReaction(linked: carriesSound(ui, layer))
+              : layer.removeReaction(effect: r.effect, param: param));
+      settle();
+    }
+
     Widget action(String id, String mark, String tip, VoidCallback run) =>
         LumitTooltip(
           message: tip,

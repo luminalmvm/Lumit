@@ -705,6 +705,66 @@ void main() {
     expect(find.byType(ReactionWindow), findsOneWidget);
   });
 
+  testWidgets('a reaction opens and goes by keyboard', (tester) async {
+    final p = scene();
+    for (final param in ['rotation', 'opacity']) {
+      p.layer.react(
+          params: [param],
+          reaction: 'pulse',
+          hearing: const BridgeHearing.comp(),
+          frame: 0);
+    }
+    p.uiState.model.refresh();
+    await mount(
+        tester,
+        p,
+        Shortcuts(
+          shortcuts: WidgetsApp.defaultShortcuts,
+          child: Actions(
+            actions: WidgetsApp.defaultActions,
+            child: const ValueTabScope(child: EffectControlsPanelFrb()),
+          ),
+        ));
+    final effect = p.layer.getEffects().single.id();
+    bool on(Key key) {
+      final at = FocusManager.instance.primaryFocus?.context;
+      var found = at?.widget.key == key;
+      at?.visitAncestorElements((el) => !(found = found || el.widget.key == key));
+      return found;
+    }
+
+    Future<void> enterOn(String id) async {
+      final key = ValueKey<String>(id);
+      for (var i = 0; i < 80 && !on(key); i++) {
+        if (FocusManager.instance.primaryFocus is ValueEditorFocusNode) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pump();
+        }
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(on(key), isTrue, reason: 'Tab reaches $id');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+    }
+
+    final amount =
+        find.byKey(ValueKey<String>('fx-reaction-$effect-rotation-amount'));
+    FocusManager.instance.rootScope.traversalDescendants.first.requestFocus();
+    await tester.pump();
+    await enterOn('fx-twirl-reaction-$effect-rotation');
+    expect(amount, findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(amount, findsNothing);
+    await enterOn('fx-reaction-remove-$effect-rotation');
+    expect(find.byType(ReactionLine), findsOneWidget);
+    final focus = FocusManager.instance.primaryFocus;
+    expect(focus, isA<ControlFocusNode>());
+    expect(focus!.context!.findAncestorWidgetOfExactType<ReactionLine>(),
+        isNotNull);
+  });
+
   testWidgets('a reaction shows once, and its boxes nowhere else',
       (tester) async {
     final p = scene();
