@@ -16,6 +16,7 @@ import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart' show MenuEntry, effectMenuEntries, addEffectsToTargets;
+import '../state/camera_rows.dart' show CameraValues;
 import '../state/clipboard.dart' show ClipboardKind;
 import '../state/tools.dart' show ToolMode;
 import '../state/comp_time.dart';
@@ -294,6 +295,7 @@ class FoldRow extends StatelessWidget {
   /// rows are still *read* — the numbers are what the document holds and the
   /// curves still draw — but nothing on them can be touched.
   final bool locked;
+  final CameraValues camera;
 
   const FoldRow({
     this.presentation,
@@ -323,6 +325,7 @@ class FoldRow extends StatelessWidget {
     this.onFoldPaths,
     this.keysPickedOn,
     this.artwork,
+    this.camera = const {},
   });
 
   @override
@@ -962,7 +965,7 @@ class FoldRow extends StatelessWidget {
 
   Widget _control(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final off = switchedOffRow(row);
+    final off = switchedOffRow(row, camera);
     return switch (row) {
       FoldAnimationRow(:final parent, :final lane, :final weight, :final scalars, :final expanded) =>
         AnimationLaneControl(
@@ -979,7 +982,7 @@ class FoldRow extends StatelessWidget {
           selected: selectedProperties.contains(path),
           column: valueColumn,
           switchedOff: off != null,
-          offReason: off == null ? null : switchedOffWhy(off),
+          offReason: off == null ? null : switchedOffWhy(off, camera),
           expanded: weight ? null : expanded,
           onToggle: () => onFoldPaths == null
               ? onToggle(path)
@@ -1375,6 +1378,7 @@ class FoldRow extends StatelessWidget {
           comp: comp,
           layer: layer,
           row: row as FoldEffectParamRow,
+          camera: camera,
           valueColumn: valueColumn,
           playheadFrame: playheadFrame,
           onSeek: onSeek,
@@ -1730,6 +1734,7 @@ class _TimelineParamRow extends StatefulWidget {
   final CompositionReference comp;
   final LayerReference layer;
   final FoldEffectParamRow row;
+  final CameraValues camera;
   final ValueColumn valueColumn;
   final int playheadFrame;
   final ValueChanged<int> onSeek;
@@ -1742,6 +1747,7 @@ class _TimelineParamRow extends StatefulWidget {
     required this.comp,
     required this.layer,
     required this.row,
+    required this.camera,
     required this.valueColumn,
     required this.playheadFrame,
     required this.onSeek,
@@ -1830,8 +1836,9 @@ class _TimelineParamRowState extends State<_TimelineParamRow> with Outlived {
       null => null,
     };
     final owner = widget.layer.internallayerId;
-    final rows = switchedOffRows(row.info);
-    final off = switchedOffRow(row) != null;
+    final camera = widget.camera;
+    final rows = switchedOffRows(row.info, camera);
+    final off = switchedOffRow(row, camera) != null;
     return EffectParamRowFrb(
       key: ValueKey<String>('tl-fx-${row.info.id}-${row.param.id}'),
       // A row of the layer's own stack or styles, or on a copy the control
@@ -1865,11 +1872,12 @@ class _TimelineParamRowState extends State<_TimelineParamRow> with Outlived {
       // padding on top of that clipped the fields.
       rowPadding: EdgeInsets.zero,
       sliderTrack: false,
-      value: _editor.stagedValue(row.info.id, row.param.id) ?? row.value,
+      value: _editor.stagedValue(row.info.id, row.param.id) ??
+          rows.values[row.param.id],
       siblings: rows.values,
       enabled: !off,
       disabledReason: off ? rows.why[row.param.id] : null,
-      offBecause: off ? switchedOffWhy(row) : null,
+      offBecause: off ? switchedOffWhy(row, camera) : null,
       // The wire deciding this parameter, read once per revision by the panel:
       // the mark replaces the row's stopwatch and the field stops taking a
       // drag.

@@ -13,6 +13,7 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/lens.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 import 'package:uuid/uuid.dart';
@@ -299,6 +300,74 @@ void main() {
       await settleFrb(tester);
       expect(read(), hasLength(3));
     }
+  });
+
+  testWidgets('a row a camera takes over reads the same in both panels',
+      (tester) async {
+    final p = _scene();
+    p.layer.addEffect(name: 'dof_pro');
+    final id = p.layer.getEffects().single.id();
+    final camera = p.comp.addCameraLayer();
+    void drive(bool drives) => camera.setCameraSettingsAndLens(
+        settings: camera.getCameraSettings()!,
+        lens: BridgeCameraLensChoice(
+            drives: drives, lensModel: 17, character: 1));
+    drive(true);
+    p.uiState.setSelection([p.layer]);
+    final layer = '${p.layer.internallayerId}';
+    await _mount(
+        tester, p, [layer, effectsPath(layer), effectPath(layer, '$id')],
+        panel: const Row(children: [
+          SizedBox(width: 760, child: TimelinePanelFrb()),
+          Expanded(child: EffectControlsPanelFrb()),
+        ]));
+
+    Map<String, (bool, BridgeEffectValue?)> rows(String prefix) => {
+          for (final row in tester.widgetList<EffectParamRowFrb>(
+              find.byWidgetPredicate((w) =>
+                  w is EffectParamRowFrb && '${w.key}'.contains('$prefix-$id-'))))
+            row.param.id: (row.enabled, row.value),
+        };
+    void same() {
+      final cards = rows('fx-row');
+      final timeline = rows('tl-fx')
+        ..removeWhere((id, _) => !cards.containsKey(id));
+      expect(timeline, isNotEmpty);
+      expect(timeline, {for (final id in timeline.keys) id: cards[id]});
+    }
+
+    final stop = find.byKey(ValueKey<String>('tl-fx-$id-fstop'));
+    final own = p.layer.getEffects().single.getValue(id: 'fstop');
+    same();
+    for (final param in ['lens_model', 'fstop', 'focus_m', 'focal_mm']) {
+      expect(rows('tl-fx')[param]!.$1, isFalse, reason: param);
+    }
+    expect(rows('tl-fx')['fstop']!.$2, isNot(own));
+    expect(await drawnBright(tester, stop), isFalse);
+    final revision = p.comp.documentRevision();
+    await tester.drag(
+        find.byKey(ValueKey<String>('fx-float-$id-fstop')).first,
+        const Offset(40, 0),
+        warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(p.comp.documentRevision(), revision);
+
+    for (final change in [
+      () => drive(false),
+      () => drive(true),
+      () => p.layer.setEffects(
+          effects: p.layer.getEffects()
+            ..first.setValue(
+                id: 'ignore_camera',
+                value: const BridgeEffectValue.bool(true))),
+    ]) {
+      change();
+      p.uiState.model.refresh();
+      await settleFrb(tester);
+      same();
+    }
+    expect(rows('tl-fx')['fstop'], (true, own));
+    expect(await drawnBright(tester, stop), isTrue);
   });
 
   testWidgets('searching Effect controls keeps a ruled-out row switched off',
