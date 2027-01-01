@@ -316,5 +316,33 @@ void main() {
       p.state.project!.undo();
       expect(p.state.project!.colourSummary().loaded, isTrue);
     });
+
+    testWidgets('a config with tables on other computers asks about each',
+        (tester) async {
+      final path = writeConfig();
+      final config = File(path);
+      config.writeAsStringSync("""${config.readAsStringSync()}
+  - !<ColorSpace>
+    name: film
+    to_reference: !<FileTransform> {src: '//tables.invalid/luts/film.cube'}
+  - !<ColorSpace>
+    name: print
+    to_reference: !<FileTransform> {src: '//tables.invalid/luts/print.cube'}
+  - !<ColorSpace>
+    name: log
+    to_reference: !<FileTransform> {src: '//others.invalid/luts/log.cube'}
+""");
+      final p = await open(tester, pick: path);
+      final asked = <(String, int)>[];
+      p.state.askConnection = (request) async {
+        asked.add((request.name, request.count));
+        return false;
+      };
+      await tester
+          .tap(find.byKey(const ValueKey('project-colour-config-choose')));
+      await settleFrb(tester, until: () => asked.isNotEmpty);
+      expect(asked, [('tables.invalid', 2)]);
+      expect(pathWell(tester), contains('config.ocio'));
+    }, skip: !Platform.isWindows);
   });
 }

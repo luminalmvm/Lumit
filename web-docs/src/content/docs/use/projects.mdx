@@ -59,6 +59,34 @@ Lumit refuses to open:
   pixels in all.
 - A project that another Lumit window has open. That window comes forward.
 
+### Files on another computer
+
+The project opens with files on an unknown computer marked as missing.
+**Connect** loads them and remembers the computer for all its shared folders.
+Lumit starts with the computer holding the most files. **Not now** stops
+the questions until you open the project again. Click a missing file's badge
+in the Project panel to ask again for that computer.
+
+**Connect to remote drive** names the computer, its port if there is one, and
+the shared folder when its name is short and plain. A computer name with
+letters outside A to Z is followed by its plain-letter form, which starts
+`xn--`.
+
+Lumit already knows the computer holding the project and any computer you
+choose a file or folder from or type on the command line. Drives with a letter
+and mounted volumes are already connected. To remove a computer, go to
+**Settings ▸ General ▸ Allowed computers**.
+
+A symbolic link to a project on an unknown computer does not open.
+
+An export from the command line leaves files on an unknown computer missing
+and names them. An export to a computer you removed stops and names it. One
+left part way there waits until you allow the computer again.
+
+If the project also holds [3D models](/use/importing/#3d-models) that have to be
+converted, **Convert 3D files** asks next. From the command line they are left out and
+named.
+
 A title or shape made directly on a clip stays editable in the project. Its contents
 stay with that clip when you bring the composition into another project. Project,
 scripts and the Resolve preview list show the compositions you created. Saving

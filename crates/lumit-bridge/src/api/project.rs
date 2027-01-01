@@ -524,7 +524,7 @@ impl ProjectReference {
     ) -> Result<lumit_core::model::FootageItem, BridgeError> {
         use lumit_core::model::{FootageItem, MediaRef, SequenceRef};
 
-        if path.trim().is_empty() {
+        if path.trim().is_empty() || !lumit_core::connections::allowed(path) {
             return Err(BridgeError::MediaPathUnresolved);
         }
         let picked = std::path::PathBuf::from(path);
@@ -926,7 +926,7 @@ impl ProjectReference {
                 if target.extension().is_none() {
                     target.set_extension("lum");
                 }
-                lumit_project::behind_link(target)
+                lumit_project::connections::behind_link(target).ok_or(BridgeError::WriteFailed)?
             };
             // The document and its revision in one moment. Other people's
             // edits arrive without this project's lock, and one landing

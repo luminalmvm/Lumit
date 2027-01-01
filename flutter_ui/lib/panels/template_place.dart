@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:lumit_flutter/src/rust/api/cut/fold/decompose.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/connections.dart' show mayOpen;
 import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
@@ -24,14 +26,16 @@ import 'place_items.dart';
 Future<CompositionReference?> bringTemplate(LumitState app, String path) async {
   final project = app.project;
   if (project == null) return null;
-  if (!await File(path).exists()) {
+  if (!mayOpen(path: path) || !await File(path).exists()) {
     app.postNotice(l10n.templateGone, error: true);
     return null;
   }
   try {
     if (app.project != project) return null;
-    return await project.placeTemplate(
+    final placed = await project.placeTemplate(
         path: path, folder: l10n.templatesFolder);
+    unawaited(app.offerConnections());
+    return placed;
   } catch (_) {
     app.postNotice(l10n.templatePlaceFailed, error: true);
     return null;

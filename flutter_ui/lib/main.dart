@@ -13,6 +13,8 @@ import 'package:lumit_flutter/src/rust/api/cache.dart'
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/shell/about_window_frb.dart' show lumitVersion;
 import 'package:lumit_flutter/shell/splash_window.dart';
+import 'package:lumit_flutter/src/rust/api/connections.dart'
+    show startComputers;
 import 'package:lumit_flutter/src/rust/api/effect.dart'
     show BridgeScanProgress, BridgeScanStage, rescanPlugins;
 import 'package:lumit_flutter/src/rust/api/export.dart' show exportQueueRestore;
@@ -129,6 +131,7 @@ Future<void> _start(List<String> args) async {
   ];
   final ui = LumitUiState(state);
   faultTheme = () => ui.workspace.theme;
+  await startComputers(chosen: ui.workspace.chosenPaths);
   // A double-clicked theme is in use before anything is drawn.
   await openPresetOrTheme(state, ui, args);
   // Up once the settings are read, so it speaks the person's language.

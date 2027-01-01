@@ -24,7 +24,7 @@ macro_rules! out {
     };
 }
 
-mod host;
+pub(crate) mod host;
 mod interrupt;
 mod job;
 mod relay;
@@ -208,6 +208,7 @@ fn main() -> i32 {
             return 2;
         }
     };
+    remember_typed(&command);
     let done = match command {
         #[cfg(any(windows, target_os = "macos"))]
         Command::ResolveSetup { directory } => resolve_link::run(&directory),
@@ -225,12 +226,7 @@ fn main() -> i32 {
             out: path,
             collect,
         } => open(&project).and_then(|host| {
-            let answer = lumit_script::dispatch(
-                &host,
-                "project.pack",
-                serde_json::json!({"path": path, "collect":collect}),
-            )
-            .map_err(|e| e.to_string())?;
+            let answer = lumit_script::pack(&host, &path, collect).map_err(|e| e.to_string())?;
             out!("{answer}");
             Ok(())
         }),
@@ -506,6 +502,47 @@ fn parse(args: Vec<OsString>) -> Result<Command, String> {
         }
         other => Err(format!("There is no command called {other}.")),
     }
+}
+
+fn remember_typed(command: &Command) {
+    let mut typed: Vec<&Path> = Vec::new();
+    match command {
+        Command::Export { project, how } => {
+            typed.push(project);
+            typed.extend(
+                [&how.spec, &how.out, &how.data]
+                    .into_iter()
+                    .flatten()
+                    .map(PathBuf::as_path),
+            );
+        }
+        Command::Pack { project, out, .. } => typed.extend([project.as_path(), out]),
+        Command::Run {
+            script,
+            project,
+            save,
+            args,
+        } => {
+            typed.push(script);
+            typed.extend(project.as_deref());
+            if let Save::As(path) | Save::Replace(path) = save {
+                typed.push(path);
+            }
+            typed.extend(args.values().map(Path::new));
+        }
+        Command::Mcp { project } => typed.extend(project.as_deref()),
+        _ => {}
+    }
+    for path in typed {
+        let whole = std::path::absolute(path).ok();
+        let forms = [Some(path), whole.as_deref()];
+        lumit_project::connections::picked(forms.into_iter().flatten().filter_map(Path::to_str));
+        forms
+            .into_iter()
+            .flatten()
+            .for_each(crate::api::blender::picked);
+    }
+    lumit_project::connections::known();
 }
 
 fn open(path: &Path) -> Result<Headless, String> {

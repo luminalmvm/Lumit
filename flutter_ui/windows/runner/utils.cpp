@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <windowsx.h>
 
+#include <cstring>
 #include <iostream>
 
 void CreateAndAttachConsole() {
@@ -34,7 +35,12 @@ std::vector<std::string> GetCommandLineArguments() {
 
   // Skip the first argument as it's the binary name.
   for (int i = 1; i < argc; i++) {
-    command_line_arguments.push_back(Utf8FromUtf16(argv[i]));
+    std::string argument = Utf8FromUtf16(argv[i]);
+    if (_strnicmp(argument.c_str(), "lumit:", 6) == 0) {
+      command_line_arguments = {argument};
+      break;
+    }
+    command_line_arguments.push_back(argument);
   }
 
   ::LocalFree(argv);

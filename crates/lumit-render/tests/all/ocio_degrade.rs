@@ -392,3 +392,46 @@ fn a_footage_layers_pixels_carry_the_items_colour_space() {
     }
     assert_eq!(footage_colour_space(&plain, &footage, 0.0), None);
 }
+
+#[cfg(windows)]
+#[test]
+fn a_config_is_read_again_once_the_computer_with_its_tables_is_allowed() {
+    use lumit_core::connections::set_known;
+    use lumit_render::colour::computers_waiting;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.ocio");
+    let film = r"
+  - !<ColorSpace>
+    name: film
+    to_reference: !<FileTransform> {src: '//127.0.0.1/no-such-share/film.cube'}
+";
+    std::fs::write(&path, format!("{GOOD}{film}")).unwrap();
+    let mut doc = doc_naming(&path);
+    doc.items.clear();
+    let asked = |doc: &Document| -> Vec<_> {
+        let requests = computers_waiting(doc);
+        requests
+            .iter()
+            .map(|r| (r.name.clone(), r.files.len()))
+            .collect()
+    };
+
+    let mut state = ColourState::default();
+    state.sync(&doc);
+    let before = state.loaded().unwrap().clone();
+    assert!(before.usable());
+    assert!(before.problems().contains_key(&Item::Input("film".into())));
+    assert_eq!(asked(&doc), [("127.0.0.1".to_string(), 1)]);
+    state.sync(&doc);
+    assert!(std::sync::Arc::ptr_eq(&before, state.loaded().unwrap()));
+
+    set_known(["127.0.0.1".to_string()].into());
+    state.sync(&doc);
+    let after = state.loaded().unwrap().clone();
+    assert!(!std::sync::Arc::ptr_eq(&before, &after));
+    assert!(asked(&doc).is_empty());
+    state.sync(&doc);
+    assert!(std::sync::Arc::ptr_eq(&after, state.loaded().unwrap()));
+    set_known(Default::default());
+}
