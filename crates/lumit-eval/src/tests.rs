@@ -932,6 +932,7 @@ mod paint_keys;
 mod past_views;
 mod picture_free_edits;
 mod seed_keys;
+mod shape_reactions;
 
 #[test]
 fn a_layer_keys_by_the_shade_on_its_own_colour() {

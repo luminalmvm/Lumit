@@ -49,6 +49,7 @@ import 'layer.dart';
 import 'layer/clip_transform.dart';
 import 'layer/editorial_clips.dart';
 import 'layer/property_edit.dart';
+import 'layer/reactions.dart';
 import 'mixer.dart';
 import 'model.dart';
 import 'model_patch.dart';
@@ -2349,6 +2350,11 @@ class CompositionReference {
   bool exportIsDefault({required BridgeExportOpening opening}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceExportIsDefault(
+              that: this, opening: opening);
+
+  bool exportIsPreset({required BridgeExportOpening opening}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportIsPreset(
               that: this, opening: opening);
 
   BridgeExportList? exportLast() =>

@@ -679,8 +679,10 @@ final Map<String, int> _newer = {};
 
 void _dropAside(File file) {
   _newer.update(file.path, (n) => n + 1, ifAbsent: () => 1);
+  final own = _aside[file.path];
+  if (own == null) return;
   try {
-    _aside[file.path]?.part.deleteSync();
+    whenFree(() => _deleteAny(own.part), tries: own.landing ? _freeTries : 0);
   } on FileSystemException {
     return;
   }
@@ -688,12 +690,17 @@ void _dropAside(File file) {
 
 void deleteWhole(File file) {
   _dropAside(file);
-  file.deleteSync();
+  whenFree(() => _deleteAny(file));
+}
+
+void _deleteAny(File file) {
+  if (file.existsSync()) file.deleteSync();
 }
 
 class _Aside {
   final File part;
   final Completer<void> over = Completer();
+  bool landing = false;
 
   _Aside(this.part);
 }
@@ -711,11 +718,13 @@ Future<bool> writeAside(File file, String text) async {
   try {
     await own.part.writeAsString(text, flush: true);
     for (var tries = _freeTries; !late(); tries--) {
+      own.landing = true;
       try {
         await own.part.rename(path);
         break;
       } on FileSystemException catch (error) {
         if (tries <= 0 || !_mayPass(error)) rethrow;
+        own.landing = false;
         await Future<void>.delayed(_freeWait);
       }
     }
@@ -1682,6 +1691,24 @@ class Workspace extends ChangeNotifier {
     save();
   }
 
+  List<String> addedCodecs = const [];
+
+  void setCodecAdded(String codec, bool on) {
+    addedCodecs = [
+      for (final kept in addedCodecs)
+        if (kept != codec) kept,
+      if (on) codec,
+    ];
+    save();
+    notifyListeners();
+  }
+
+  void clearAddedCodecs() {
+    addedCodecs = const [];
+    save();
+    notifyListeners();
+  }
+
   /// The relay a shared project keeps a room at, as `host` or `host:port`,
   /// or null for none. Somebody's own server, which Lumit only uses once it
   /// has been typed here.
@@ -1748,6 +1775,17 @@ class Workspace extends ChangeNotifier {
     extensionFolders[id] = folders;
     save();
   }
+
+  List<String> get chosenPaths => [
+        projectTemplate,
+        titleTemplate,
+        scriptsFolder,
+        blenderPath,
+        performance.diskCacheFolder ?? '',
+        ...remoteFolders,
+        ...eventScripts.values,
+        for (final folders in extensionFolders.values) ...folders,
+      ];
 
   static const int maxShareHosted = 16;
 
@@ -1979,6 +2017,7 @@ class Workspace extends ChangeNotifier {
       recompose();
     };
     WindowBackdrop.want(kind, dark: _theme.mode == ThemeMode2.dark);
+    WindowBackdrop.ground(_solidTheme.m.ground);
   }
 
   /// The room Lantern's cards stand in, from the setting: the theme's own
@@ -2087,7 +2126,8 @@ class Workspace extends ChangeNotifier {
     final String text;
     try {
       text = await File(path).readAsString();
-    } catch (_) {
+    } catch (error) {
+      recordFault('File unreadable: $error', null);
       return l10n.keymapFileUnreadable;
     }
     final file = path.split(RegExp(r'[\\/]')).last;
@@ -3291,6 +3331,7 @@ class Workspace extends ChangeNotifier {
         'keep_running': keepRunning,
         'open_at_sign_in': openAtSignIn,
         'notify_exports': notifyExports,
+        'added_codecs': addedCodecs,
         'share_up_limit': shareUpLimit,
         'share_down_limit': shareDownLimit,
         'share_give': shareGive,
@@ -3542,6 +3583,8 @@ class Workspace extends ChangeNotifier {
     keepRunning = j['keep_running'] == true;
     openAtSignIn = keepRunning && j['open_at_sign_in'] == true;
     notifyExports = j['notify_exports'] is! bool || j['notify_exports'] as bool;
+    final codecs = j['added_codecs'];
+    addedCodecs = [if (codecs is List) ...codecs.whereType<String>()];
     final (up, down) = (j['share_up_limit'], j['share_down_limit']);
     shareUpLimit = up is int ? up.clamp(0, 10000000) : 0;
     shareDownLimit = down is int ? down.clamp(0, 10000000) : 0;

@@ -14,42 +14,44 @@ String _searchKey(LibraryAsset a) =>
 int _byKey(LibraryAsset a, String aKey, LibraryAsset b, String bKey) =>
     a.folder != b.folder ? (a.folder ? -1 : 1) : aKey.compareTo(bKey);
 
-Future<_Listed> _listFolder(String top, String id, {required bool deep}) =>
-    Isolate.run(() {
-      final root = id.split('|').first;
-      final found = <(LibraryAsset, String)>[];
-      final waiting = [top];
-      var gone = false;
-      while (waiting.isNotEmpty) {
-        final dir = waiting.removeLast();
-        final parent = dir == top ? id : '$root|$dir';
-        final List<FileSystemEntity> inside;
-        try {
-          inside = Directory(dir).listSync(followLinks: false);
-        } on FileSystemException {
-          gone |= dir == top;
+Future<_Listed> _listFolder(String top, String id, {required bool deep}) {
+  final allowed = mayOpen(path: top);
+  return Isolate.run(() {
+    final root = id.split('|').first;
+    final found = <(LibraryAsset, String)>[];
+    final waiting = [if (allowed) top];
+    var gone = !allowed;
+    while (waiting.isNotEmpty) {
+      final dir = waiting.removeLast();
+      final parent = dir == top ? id : '$root|$dir';
+      final List<FileSystemEntity> inside;
+      try {
+        inside = Directory(dir).listSync(followLinks: false);
+      } on FileSystemException {
+        gone |= dir == top;
+        continue;
+      }
+      for (final f in inside) {
+        final name = assetName(f.path);
+        if (name.startsWith('.') ||
+            f is! Directory && !(f is File && _allowed(f.path))) {
           continue;
         }
-        for (final f in inside) {
-          final name = assetName(f.path);
-          if (name.startsWith('.') ||
-              f is! Directory && !(f is File && _allowed(f.path))) {
-            continue;
-          }
-          final item = LibraryAsset('$root|${f.path}', name,
-              f is Directory ? AssetKind.external : AssetKind.media,
-              parent: parent, path: f.path);
-          found.add((item, _searchKey(item)));
-          if (deep && f is Directory) waiting.add(f.path);
-        }
+        final item = LibraryAsset('$root|${f.path}', name,
+            f is Directory ? AssetKind.external : AssetKind.media,
+            parent: parent, path: f.path);
+        found.add((item, _searchKey(item)));
+        if (deep && f is Directory) waiting.add(f.path);
       }
-      found.sort((a, b) => _byKey(a.$1, a.$2, b.$1, b.$2));
-      return (
-        items: [for (final (item, _) in found) item],
-        keys: [for (final (_, key) in found) key],
-        gone: gone
-      );
-    });
+    }
+    found.sort((a, b) => _byKey(a.$1, a.$2, b.$1, b.$2));
+    return (
+      items: [for (final (item, _) in found) item],
+      keys: [for (final (_, key) in found) key],
+      gone: gone
+    );
+  });
+}
 
 class _LibraryContents extends StatefulWidget {
   final _Browse browse;
@@ -274,9 +276,9 @@ class _LibraryContentsState extends State<_LibraryContents> {
     watcher?.cancel();
     missing = false;
     final dir = find(b.folder);
-    if (dir?.kind == AssetKind.external) {
+    if (dir?.kind == AssetKind.external && mayOpen(path: dir!.path)) {
       try {
-        watcher = Directory(dir!.path).watch().listen((event) {
+        watcher = Directory(dir.path).watch().listen((event) {
           debounce?.cancel();
           debounce = Timer(const Duration(milliseconds: 300), _scan);
         }, onError: (_) {
@@ -306,7 +308,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
   }
 
   Future<_Listed> _deepList(LibraryAsset dir) {
-    if (!deepWatchers.containsKey(dir.path)) {
+    if (!deepWatchers.containsKey(dir.path) && mayOpen(path: dir.path)) {
       try {
         deepWatchers[dir.path] =
             Directory(dir.path).watch(recursive: true).listen((_) {

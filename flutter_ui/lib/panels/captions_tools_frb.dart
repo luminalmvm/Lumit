@@ -60,8 +60,8 @@ Future<void> showCaptionLimitsPopover(
         try {
           setCaptionLimits(app, layer, held, next, rebuild: rebuild);
           onEdited();
-        } catch (_) {
-          app.postNotice(l10n.captionsEditFailed, error: true);
+        } catch (error) {
+          app.postNotice(l10n.editFailed, error: true, cause: error);
         }
         setState(() => held = next);
       }
@@ -224,8 +224,8 @@ Future<void> showCaptionPositionPopover(
             }
           }, name: 'Edit captions');
           onEdited();
-        } catch (_) {
-          app.postNotice(l10n.captionsEditFailed, error: true);
+        } catch (error) {
+          app.postNotice(l10n.editFailed, error: true, cause: error);
         }
       }
 
@@ -274,8 +274,9 @@ List<MenuEntry> captionExportRows(
       await layer.exportCaptions(format: format, path: path);
       await handOver(path);
       app.postNotice(l10n.captionsExported(path.split(RegExp(r'[\\/]')).last), done: true);
-    } catch (_) {
-      app.postNotice(l10n.captionsExportFailed, error: true);
+    } catch (error) {
+      app.postNotice(l10n.exportFailed(path),
+          error: true, cause: error, path: path);
     }
   }
 
@@ -309,8 +310,8 @@ List<MenuEntry> captionMoreRows(BuildContext context, LumitState app,
     try {
       run();
       onEdited();
-    } catch (_) {
-      app.postNotice(l10n.captionsEditFailed, error: true);
+    } catch (error) {
+      app.postNotice(l10n.editFailed, error: true, cause: error);
     }
   }
 

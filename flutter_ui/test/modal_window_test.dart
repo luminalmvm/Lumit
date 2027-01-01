@@ -73,6 +73,32 @@ void main() {
   final body = find.byKey(const ValueKey('body'));
   final grip = find.byKey(const ValueKey('window-resize-grip'));
 
+  test('a window placed beside what is in use covers as little of it as it can', () {
+    const room = Size(1480, 900);
+    Rect put(List<Rect> used, {Size room = room}) {
+      final (at, size) = placeBeside(
+          used, room, const Size(560, 580), const Size(480, 470));
+      return Rect.fromCenter(
+          center: room.center(at), width: size.width, height: size.height);
+    }
+
+    const middle = Rect.fromLTRB(500, 80, 880, 300);
+    final free = put([middle]);
+    expect(free.size, const Size(560, 580));
+    expect(free.overlaps(middle), isFalse);
+
+    const wide = Rect.fromLTRB(414, 86, 1066, 452);
+    final over = put([wide]).intersect(wide);
+    expect(over.width * over.height, lessThan(wide.width * wide.height * 0.02));
+
+    const rows = Rect.fromLTRB(0, 86, 410, 560);
+    expect(put([wide, rows]).overlaps(rows), isFalse);
+
+    final small = put([const Rect.fromLTRB(0, 0, 300, 200)],
+        room: const Size(400, 300));
+    expect(small.size, const Size(376, 276));
+  });
+
   testWidgets('where it was left is remembered, and reopening lands there',
       (tester) async {
     await tester.pumpWidget(host(id: 'test-window'));
@@ -101,7 +127,8 @@ void main() {
     await tester.pumpWidget(host(initialSize: const Size(300, 200)));
     await open(tester);
     final before = tester.getRect(body);
-    for (final target in [body, grip]) {
+    final corner = find.byKey(const ValueKey('window-resize-grip-left-top'));
+    for (final target in [body, grip, corner]) {
       final at = tester.getCenter(target);
       final pad = await tester.createGesture(kind: PointerDeviceKind.trackpad);
       await pad.panZoomStart(at);
@@ -131,24 +158,31 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('the corner grip resizes, and the top-left edge stays put',
+  testWidgets('every corner resizes, and the opposite one stays put',
       (tester) async {
-    await tester.pumpWidget(
-        host(id: 'sized-window', initialSize: const Size(300, 200)));
-    await open(tester);
+    for (final (key, by, opposite) in [
+      ('', const Offset(80, 60), (Rect r) => r.topLeft),
+      ('-left-top', const Offset(-80, -60), (Rect r) => r.bottomRight),
+      ('-right-top', const Offset(80, -60), (Rect r) => r.bottomLeft),
+      ('-left-bottom', const Offset(-80, 60), (Rect r) => r.topRight),
+    ]) {
+      final id = 'sized-window$key';
+      await tester.pumpWidget(const SizedBox());
+      await tester
+          .pumpWidget(host(id: id, initialSize: const Size(300, 200)));
+      await open(tester);
+      final before = tester.getRect(find.byType(FloatSurface));
+      expect(before.size, const Size(300, 200));
 
-    final before = tester.getRect(find.byType(FloatSurface));
-    expect(before.size, const Size(300, 200));
+      await tester.drag(
+          find.byKey(ValueKey('window-resize-grip$key')), by);
+      await tester.pump();
 
-    await tester.drag(grip, const Offset(80, 60));
-    await tester.pump();
-
-    final after = tester.getRect(find.byType(FloatSurface));
-    expect(after.size, const Size(380, 260));
-    expect(after.topLeft, before.topLeft,
-        reason: 'dragging the bottom-right corner moves only that corner');
-    expect(workspace.windowPlacements['sized-window']?.size,
-        const Size(380, 260));
+      final after = tester.getRect(find.byType(FloatSurface));
+      expect(after.size, const Size(380, 260), reason: id);
+      expect(opposite(after), opposite(before), reason: id);
+      expect(workspace.windowPlacements[id]?.size, const Size(380, 260));
+    }
   });
 
   testWidgets('an app window smaller than the minimum still opens it',
@@ -162,6 +196,24 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(tester.getSize(find.byType(FloatSurface)), const Size(90, 70));
+  });
+
+  testWidgets('a window stays whole when the app window shrinks',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1480, 900);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+        host(id: 'moved-window', initialSize: const Size(300, 200)));
+    await open(tester);
+    await tester.drag(body, const Offset(-560, 300));
+    await tester.pump();
+
+    const small = Size(500, 400);
+    tester.view.physicalSize = small;
+    await tester.pump();
+    final at = tester.getRect(find.byType(FloatSurface));
+    expect(at, const Rect.fromLTWH(0, 200, 300, 200));
   });
 
   /// The panels hang their keyboard commands off the hardware keyboard, so

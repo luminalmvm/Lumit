@@ -26,6 +26,7 @@ import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../shell/dialog_frame.dart';
 import '../shell/theme_name_dialog.dart';
+import '../state/faults.dart' show recordFault;
 import '../state/file_dialogs.dart';
 import '../state/landed.dart';
 import '../state/preview_throttle.dart';
@@ -619,8 +620,9 @@ class _FlareWindowState extends State<FlareWindow>
         if (path == null || !mounted) return;
         try {
           await exportFlare(json: jsonEncode(_design), path: path);
-        } catch (_) {
-          if (mounted) setState(() => _said = l10n.flareNotSaved);
+        } catch (error) {
+          recordFault('Save failed: $error', null);
+          if (mounted) setState(() => _said = l10n.keymapFileUnwritable);
         }
     }
   }
@@ -641,8 +643,9 @@ class _FlareWindowState extends State<FlareWindow>
         _yours = true;
         _said = null;
       });
-    } catch (_) {
-      if (mounted) setState(() => _said = l10n.flareNotSaved);
+    } catch (error) {
+      recordFault('Save failed: $error', null);
+      if (mounted) setState(() => _said = l10n.keymapFileUnwritable);
     }
   }
 

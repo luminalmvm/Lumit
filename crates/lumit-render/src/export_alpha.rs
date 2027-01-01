@@ -1,5 +1,5 @@
-use crate::export::{format::ExportFormat, AlphaMode, Channels, ExportSpec};
-use lumit_media::encode::{image_alpha::ImageAlpha, Metadata, VideoCodec};
+use crate::export::{AlphaMode, Channels, ExportSpec};
+use lumit_media::encode::{image_alpha::ImageAlpha, Metadata};
 use std::path::Path;
 
 pub(crate) fn written(spec: &ExportSpec) -> Option<ImageAlpha> {
@@ -14,7 +14,7 @@ pub(crate) fn metadata(spec: &ExportSpec) -> Metadata {
     let mut metadata = spec.metadata.clone();
     metadata.remove(ImageAlpha::TAG);
     match written(spec) {
-        Some(mode) if spec.format == ExportFormat::Video(VideoCodec::Vp9) => {
+        Some(mode) if matches!(spec.format.extension(), "webm" | "mkv") => {
             metadata.set(ImageAlpha::TAG, mode.tag());
         }
         Some(mode) => metadata.set("xmp", &mode.xmp()),
@@ -24,8 +24,11 @@ pub(crate) fn metadata(spec: &ExportSpec) -> Metadata {
 }
 
 pub(crate) fn premultiplied(path: &Path) -> Option<bool> {
+    if !lumit_core::connections::permits(path) {
+        return None;
+    }
     let mode = match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
-        "mov" | "webm" => lumit_media::probe::movie_alpha(path),
+        "mov" | "webm" | "mkv" => lumit_media::probe::movie_alpha(path),
         "png" | "tif" | "tiff" | "exr" => lumit_media::encode::image_alpha::read(path),
         _ => None,
     };

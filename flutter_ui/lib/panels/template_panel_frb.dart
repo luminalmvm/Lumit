@@ -233,8 +233,8 @@ class _TemplatePanelFrbState extends State<TemplatePanelFrb> {
   bool _try(void Function() edit, {String? refused}) {
     try {
       edit();
-    } catch (_) {
-      _app.postNotice(refused ?? l10n.templateEditFailed, error: true);
+    } catch (error) {
+      _app.postNotice(refused ?? l10n.editFailed, error: true, cause: error);
       return false;
     }
     _app.notifyDocumentChanged();

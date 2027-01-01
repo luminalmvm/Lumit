@@ -9,6 +9,7 @@ import 'dart:io' hide Platform;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/state/faults.dart';
 import 'package:lumit_flutter/state/platform.dart'
     if (dart.library.js_interop) 'package:lumit_flutter/state/platform_web.dart';
@@ -80,7 +81,7 @@ void main() {
         expect(tester.takeException(), isA<StateError>());
         expect(find.byType(FaultBox), findsOneWidget,
             reason: "Flutter's own error widget is blank in a release build");
-        expect(find.textContaining('could not be drawn'), findsOneWidget);
+        expect(find.textContaining(l10n.faultPanelTitle), findsOneWidget);
         expect(find.textContaining('the panel broke'), findsOneWidget,
             reason: 'the fault has to name itself to be worth photographing');
       });

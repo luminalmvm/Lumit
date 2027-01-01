@@ -59,9 +59,26 @@ struct Request {
     room: Option<FreeSpace>,
     left: Option<Left>,
     blame: Option<blame::Blame>,
+    landed: folder::Landed,
 }
 
 impl Control {
+    fn land(&self, folder: Folder, chosen: &Path, files: &[out::File]) -> Result<(), String> {
+        let wrote = out::verdict(files);
+        let (mut landed, moved) = folder.deliver(chosen);
+        let missing = files.iter().filter(|(_, wrote)| wrote.is_err());
+        let missing =
+            missing.filter_map(|(path, _)| Some(chosen.with_file_name(path.file_name()?)));
+        landed.failed.extend(missing);
+        if let Ok(mut state) = self.state.lock() {
+            state.landed = landed;
+        }
+        match (wrote, moved) {
+            (Err(wrote), Err(moved)) => Err(format!("{wrote}; {moved}")),
+            (wrote, moved) => wrote.and(moved),
+        }
+    }
+
     fn leave(&self, left: Option<Left>, blame: Option<blame::Blame>) {
         if let Ok(mut state) = self.state.lock() {
             state.done = true;
@@ -100,6 +117,14 @@ impl ExportHandle {
 
     pub fn left(&self) -> Option<Left> {
         self.control.state.lock().ok()?.left.take()
+    }
+
+    pub fn landed(&self) -> folder::Landed {
+        let state = self.control.state.lock();
+        state.map_or_else(
+            |_| Default::default(),
+            |mut state| std::mem::take(&mut state.landed),
+        )
     }
 
     pub fn blame(&self) -> Option<blame::Blame> {
@@ -183,6 +208,7 @@ fn sources(doc: &Document, comp: &Composition) -> Sources {
 }
 
 fn file_stamp(path: &Path) -> Option<(u64, std::time::SystemTime)> {
+    let path = lumit_core::connections::target(path)?;
     let meta = std::fs::metadata(path).ok()?;
     Some((meta.len(), meta.modified().ok()?))
 }
@@ -319,13 +345,9 @@ impl Pass<'_> {
         cancel: &AtomicBool,
     ) -> Result<usize, String> {
         let folder = self.folder.take().ok_or("missing export folder")?;
-        let beside = spec
-            .also
-            .iter()
-            .map(|also| outputs::path_for(&self.path, also));
         self.current = Some(Completed {
             folder,
-            paths: std::iter::once(self.path.clone()).chain(beside).collect(),
+            paths: outputs::paths(&self.path, spec).collect(),
             document: doc.clone(),
             analyses: Some(ExportAnalyses::current(doc)),
             span: frame::Span::of(comp, spec),
@@ -361,10 +383,7 @@ impl Pass<'_> {
         Ok(self.skip)
     }
 
-    pub(super) fn attach(
-        &mut self,
-        outs: &mut [write::Out],
-    ) -> Result<Vec<Option<Prefix>>, String> {
+    pub(super) fn attach(&mut self, outs: &mut [out::Out]) -> Result<Vec<Option<Prefix>>, String> {
         let current = self.current.as_mut().ok_or("missing export pass")?;
         for out in outs.iter() {
             current.settings.push(match &out.sink {
@@ -426,7 +445,9 @@ fn place(path: &Path) -> Result<(&Path, &std::ffi::OsStr), String> {
 }
 
 pub(super) fn why(path: &Path, error: String) -> String {
-    let gone = error != "cancelled" && place(path).is_ok_and(|(dir, _)| !dir.exists());
+    let gone = error != "cancelled"
+        && own_footage::permitted(path).is_ok()
+        && place(path).is_ok_and(|(dir, _)| !dir.exists());
     if gone {
         NO_FOLDER.into()
     } else {
@@ -435,11 +456,25 @@ pub(super) fn why(path: &Path, error: String) -> String {
 }
 
 fn check(doc: &Document, comp_id: Uuid, path: &Path, spec: &ExportSpec) -> Result<(), String> {
+    own_footage::permitted(path)?;
     outputs::check(spec)?;
-    for target in own_footage::files(doc, comp_id, path, spec)? {
-        folder::replaceable(&target).map_err(|e| folder::could_not_replace(&target, &e))?;
+    let targets = own_footage::files(doc, comp_id, path, spec)?;
+    let in_the_way = |target: &PathBuf| {
+        let why = folder::replaceable(target).err()?;
+        Some(folder::could_not_replace(target, &why))
+    };
+    let mut refused = Ok(());
+    for file in folder::whole_files(targets, |target| target) {
+        match file.iter().find_map(in_the_way) {
+            Some(why) => refused = refused.and(Err(why)),
+            None => return Ok(()),
+        }
     }
-    Ok(())
+    refused
+}
+
+fn all_failed(files: &[out::File]) -> bool {
+    !files.is_empty() && files.iter().all(|(_, wrote)| wrote.is_err())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -461,13 +496,22 @@ pub(super) fn once(
     control.writes_in(&folder);
     let staged = folder.path().join(name);
     let stop = || cancel.load(Ordering::Relaxed);
-    captions::write_files(doc, comp_id, &staged, spec, &stop)?;
-    sound_only::write_stems(doc, comp_id, audio, &staged, spec, cancel)?;
-    deliver::run(doc, comp_id, audio, &staged, spec, tx, cancel, None)?;
+    let mut files = captions::write_files(doc, comp_id, &staged, spec, &stop);
+    let stems = sound_only::write_stems(doc, comp_id, audio, &staged, spec, cancel)?;
+    let wrote = deliver::run(doc, comp_id, audio, &staged, spec, tx, cancel, None)?;
     if stop() {
         return Err("cancelled".into());
     }
-    folder.deliver(path)
+    files.extend(stems);
+    files.extend(
+        wrote
+            .into_iter()
+            .map(|file| (staged.clone(), file.map(|_| ()))),
+    );
+    if all_failed(&files) {
+        return out::verdict(&files);
+    }
+    control.land(folder, path, &files)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -526,9 +570,10 @@ pub(super) fn run(
             written: 0,
         };
         let deliver = || {
-            captions::write_files(&doc, comp_id, &staged, spec, &stop)?;
-            sound_only::write_stems(&doc, comp_id, &audio, &staged, spec, cancel)?;
-            let shares = deliver::run(
+            let mut beside = captions::write_files(&doc, comp_id, &staged, spec, &stop);
+            let stems = sound_only::write_stems(&doc, comp_id, &audio, &staged, spec, cancel)?;
+            beside.extend(stems);
+            let wrote = deliver::run(
                 &doc,
                 comp_id,
                 &audio,
@@ -539,18 +584,20 @@ pub(super) fn run(
                 Some(&mut pass),
             )?;
             if pass.changing() {
-                return Ok(None);
+                return Ok((Vec::new(), Vec::new()));
             }
-            fit::run(&doc, comp_id, &audio, &staged, spec, shares, tx, cancel)
+            let wrote = fit::run(&doc, comp_id, &audio, &staged, spec, wrote, tx, cancel)?;
+            Ok((wrote, beside))
         };
-        let delivered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(deliver))
-            .unwrap_or_else(|_| Err("the export stopped unexpectedly".into()));
+        let delivered: Result<_, String> =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(deliver))
+                .unwrap_or_else(|_| Err("the export stopped unexpectedly".into()));
         if pass.incompatible {
             old = None;
             continue;
         }
-        let over = match delivered {
-            Ok(over) => over,
+        let (mut files, beside) = match delivered {
+            Ok(files) => files,
             Err(mut why) => {
                 if !stop() {
                     let lost = pass.lost.zip(pass.current.as_ref());
@@ -573,12 +620,13 @@ pub(super) fn run(
                 return Err(why);
             }
         };
-        if let Some(bytes) = over {
-            return Err(options::too_small(bytes));
-        }
         if stop() {
             return Err("cancelled".into());
         }
+        if all_failed(&files) {
+            return out::verdict(&files);
+        }
+        files.extend(beside);
         let mut result = pass.current.take().ok_or("missing export pass")?;
         result.written = pass.written;
         let next = {
@@ -605,7 +653,7 @@ pub(super) fn run(
             let comp = doc.comp(comp_id).ok_or("composition missing")?;
             audio = crate::headless::AudioJobsBuilder::new().audio_jobs(&doc, comp);
         } else {
-            return result.folder.deliver(path);
+            return control.land(result.folder, path, &files);
         }
     }
 }

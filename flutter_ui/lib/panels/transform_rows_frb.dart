@@ -23,6 +23,7 @@ import 'animation_lanes.dart';
 // An animated property is not draggable at all —
 // writing a static value over a curve would delete it — and says so instead.
 
+import '../state/effect_target.dart' show StackGraphReference;
 import '../state/preview_throttle.dart';
 import 'dart:math' as math;
 
@@ -73,6 +74,7 @@ import 'expression_editor.dart'
     show axisAsKeys, expressionAsKeys, expressionTakenOff, showExpressionEditor;
 import 'property_link.dart';
 import '../state/colour_links.dart';
+import 'reaction_marks.dart';
 
 class TransformAxis {
   final BridgeTransformProp prop;
@@ -1072,6 +1074,17 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
             )),
           ControlMark(
               transformControlRow(widget.layer.internallayerId, group)),
+          if (widget.artwork == null)
+            ReactionMark(
+              key: ValueKey<String>(
+                  '${widget.keyPrefix}-reacts-${group.axes.first.prop.name}'),
+              layer: _reactsOn,
+              params: [
+                for (final (_, rows)
+                    in _reactionRows([for (final a in group.axes) a.prop]))
+                  ...rows,
+              ],
+            ),
           if ((widget.graphColours?.length ?? 0) > 1)
             for (final colour in widget.graphColours!)
               Padding(
@@ -1862,12 +1875,14 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       // No socket on a transform, so Wiggle is written as an expression on
       // every axis of the row, as one op. A tenth of a turn for a rotation, a
       // tenth of the row's own range otherwise.
-      drive: widget.artwork != null || widget.placement != null ||
-          group.colour || expression.isNotEmpty
+      drive: widget.artwork != null || group.colour
           ? null
           : DriveRow(
-              layer: widget.layer,
-              wiggle: () {
+              layer: _reactsOn,
+              moves: _drawsItself(context) ? _reactionRows(props) : const [],
+              wiggle: expression.isNotEmpty || widget.placement != null
+                  ? null
+                  : () {
                 final language = newExpressionLanguage(context);
                 final amount = _turnsIn3d(group) ||
                         props.first == BridgeTransformProp.rotation
@@ -1890,6 +1905,44 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
             ),
     );
   }
+
+  LayerReference get _reactsOn => switch (widget.placement) {
+        final clip? => widget.layer.forGraph(clip.id),
+        null => widget.layer,
+      };
+
+  bool _drawsItself(BuildContext context) {
+    final entry = Provider.of<LumitUiState>(context, listen: false)
+        .model
+        .byId(widget.layer.internallayerId);
+    return entry != null &&
+        !const {
+          BridgeLayerKind.camera,
+          BridgeLayerKind.light,
+          BridgeLayerKind.nullLayer,
+          BridgeLayerKind.audio,
+          BridgeLayerKind.bus,
+        }.contains(entry.info.kind);
+  }
+
+  static List<(String, List<String>)> _reactionRows(
+          List<BridgeTransformProp> props) =>
+      switch (props) {
+        [BridgeTransformProp.positionX] => [('', ['position_x'])],
+        [BridgeTransformProp.positionY] => [('', ['position_y'])],
+        [BridgeTransformProp.positionX, BridgeTransformProp.positionY, ...] => [
+            (axisName(0), ['position_x']),
+            (axisName(1), ['position_y']),
+          ],
+        [BridgeTransformProp.scaleX] => [('', ['scale_x'])],
+        [BridgeTransformProp.scaleY] => [('', ['scale_y'])],
+        [BridgeTransformProp.scaleX, BridgeTransformProp.scaleY, ...] => [
+            ('', ['scale_x', 'scale_y']),
+          ],
+        [BridgeTransformProp.rotation, ...] => [('', ['rotation'])],
+        [BridgeTransformProp.opacity] => [('', ['opacity'])],
+        _ => const [],
+      };
 
   /// What [prop] goes back to, where there is one value for every layer: the
   /// rest depend on the layer's source.
@@ -2136,8 +2189,8 @@ void showTransformMenu(BuildContext context, Offset at, LayerReference layer,
           layer.pasteEffects(text:text,atFrame:frame);
         }
         onChanged();
-      } catch (_) {
-        app.postNotice(l10n.presetFileNotPreset,error:true);
+      } catch (error) {
+        app.postNotice(l10n.presetFileNotPreset,error:true, cause: error);
       }
     }),
   ];

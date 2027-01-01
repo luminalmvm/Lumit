@@ -23,6 +23,7 @@ import 'package:flutter/foundation.dart';
 import 'blockmap.dart';
 import 'cache_dir.dart';
 import 'download.dart';
+import 'faults.dart' show recordFault;
 import 'install_site.dart';
 import 'release_signature.dart';
 import 'usage_data.dart' show UsageData;
@@ -720,7 +721,8 @@ class UpdateService extends ChangeNotifier {
     } on HttpException catch (e) {
       _fail(e.message);
       return;
-    } catch (_) {
+    } catch (error) {
+      recordFault('Update check failed: $error', null);
       _fail(l10n.updateCheckFailed);
       return;
     }
@@ -822,6 +824,7 @@ class UpdateService extends ChangeNotifier {
       _stage = UpdateStage.ready;
       UsageData.note('update', 'downloaded');
     } catch (e) {
+      if (!_cancelRequested) recordFault('Update download failed: $e', null);
       if (file != null && (_cancelRequested || e is FileSystemException)) {
         discardDownload(file);
       }
@@ -1031,7 +1034,8 @@ class UpdateService extends ChangeNotifier {
     }
     try {
       await _launch(file, platform);
-    } catch (_) {
+    } catch (error) {
+      recordFault('Installer failed to start: $error', null);
       _fail(l10n.updateInstallerFailed);
       return;
     }
@@ -1068,7 +1072,8 @@ class UpdateService extends ChangeNotifier {
       markStagedUpdateReady(site);
 
       swapInStagedUpdate(site);
-    } catch (_) {
+    } catch (error) {
+      recordFault('Update failed: $error', null);
       _sweep(site.unpacking);
       _sweep(site.staging);
       _fail(l10n.updateSwapFailed);
@@ -1094,7 +1099,8 @@ class UpdateService extends ChangeNotifier {
         }
       }
       next.renameSync(site.launcher.path);
-    } catch (_) {
+    } catch (error) {
+      recordFault('Update failed: $error', null);
       discardDownload(next);
       _fail(l10n.updateSwapFailed);
       return;
@@ -1105,7 +1111,8 @@ class UpdateService extends ChangeNotifier {
   Future<void> _restart() async {
     try {
       await _relaunch(site.launcher);
-    } catch (_) {
+    } catch (error) {
+      recordFault('Updated, restart failed: $error', null);
       // The files are already the new version, so there is nothing to undo —
       // starting Lumit again by hand gets the update either way.
       _fail(l10n.updateRestartFailed);

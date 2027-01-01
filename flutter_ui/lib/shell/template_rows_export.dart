@@ -38,6 +38,7 @@ import 'export_dialog_frb.dart'
         exportTokenComp,
         exportTokenDate;
 import '../state/export_session.dart';
+import '../state/faults.dart' show recordFault;
 import '../state/preset_export.dart' show rememberPreset;
 import 'export_presets.dart';
 import 'status_line_frb.dart';
@@ -248,7 +249,8 @@ class _RowsExportState extends State<_RowsExport> {
         hostClip: host?.clip,
         start: true,
       );
-    } catch (_) {
+    } catch (error) {
+      recordFault('Row export failed: $error', null);
       setState(() => _outcome = l10n.templateRowsFailed);
       return;
     }
@@ -290,7 +292,8 @@ class _RowsExportState extends State<_RowsExport> {
         frame: widget.template?.poster ?? 0,
       );
       outcome = l10n.templateRowsWritten(written);
-    } catch (_) {
+    } catch (error) {
+      recordFault('Row export failed: $error', null);
       outcome = l10n.templateRowsFailed;
     }
     _polling?.cancel();

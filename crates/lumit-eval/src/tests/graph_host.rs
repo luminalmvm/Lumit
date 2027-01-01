@@ -12,6 +12,14 @@ fn a_graph_on_a_layer_is_named_by_the_layers_sound_and_masks() {
         fn mix_fingerprint(&self, _: &Arc<Document>, comp: &Composition) -> Option<u64> {
             Some(if comp.graph.is_some() { 0 } else { self.0 })
         }
+        fn heard_fingerprint(
+            &self,
+            doc: &Arc<Document>,
+            comp: &Composition,
+            _: Option<Uuid>,
+        ) -> Option<u64> {
+            self.mix_fingerprint(doc, comp)
+        }
     }
     let masks = vec![
         lumit_core::mask::Mask::ellipse(8.0, 8.0, 4.0, 4.0),
@@ -57,7 +65,7 @@ fn a_graph_on_a_layer_is_named_by_the_layers_sound_and_masks() {
         let mut slid = loud.clone();
         slid.1.layers[0].start_offset = secs(1.0);
         assert_ne!(named(&loud, 1, 1.0), named(&slid, 1, 2.0), "the moment");
-        for name in ["audio_level", "beat_trigger"] {
+        for name in lumit_core::fx::drivers::audio_level::LISTENERS {
             let driven = host_of(name, None, nested);
             assert_ne!(named(&driven, 1, 1.0), named(&driven, 2, 1.0), "{name}");
         }

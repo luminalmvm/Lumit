@@ -76,8 +76,8 @@ void main() {
 
   test('a runner that never reports a draw is flagged, not switched off',
       () async {
-    final controller =
-        ViewerTextureController(channel: fakeRunner((_) => null));
+    final controller = ViewerTextureController(
+        channel: fakeRunner((_) => null), grace: Duration.zero);
     expect(await controller.ensureRegistered(0, 640, 360, fd: 3), 7);
     expect(controller.available, isTrue);
 
@@ -96,6 +96,28 @@ void main() {
     // The record itself goes to the shared diagnostics file, so this test
     // appends one line to it. That is what the file is for, and giving the
     // controller a seam to write somewhere else would be a seam for one test.
+  });
+
+  test('a Viewer that is hidden or only just open is not flagged', () async {
+    final hidden = ViewerTextureController(
+        channel: fakeRunner((_) => null), grace: Duration.zero);
+    await hidden.ensureRegistered(0, 640, 360, fd: 3);
+    for (var i = 0; i < 20; i++) {
+      await hidden.frameReady(shown: () => false);
+    }
+    expect(hidden.neverDrawn, isFalse);
+    for (var i = 0; i < 12; i++) {
+      await hidden.frameReady(shown: () => true);
+    }
+    expect(hidden.neverDrawn, isTrue);
+
+    final opening =
+        ViewerTextureController(channel: fakeRunner((_) => null));
+    await opening.ensureRegistered(0, 640, 360, fd: 3);
+    for (var i = 0; i < 20; i++) {
+      await opening.frameReady();
+    }
+    expect(opening.neverDrawn, isFalse);
   });
 
   /// Frames arrive faster than a platform round trip, so a resize used to start

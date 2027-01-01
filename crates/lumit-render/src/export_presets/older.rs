@@ -1,7 +1,7 @@
 use super::NamedPreset;
-use crate::export::format::{AudioDepth, ExportFormat};
+use crate::export::format::{AudioDepth, AudioFormat, ExportFormat};
 use crate::export::{Bitrate, ExportSpec};
-use lumit_media::encode::VideoCodec;
+use lumit_media::encode::{BitDepth, VideoCodec};
 use serde_json::Value;
 
 const WHOLE: &str = "whole";
@@ -27,6 +27,9 @@ fn for_0_12_1(spec: &ExportSpec) -> ExportSpec {
     let mut plain = spec.clone();
     plain.format = plain_format(spec.format);
     plain.stems |= matches!(spec.format, ExportFormat::Stems(_));
+    if plain.format != spec.format && !plain.format.caps().depths.contains(&spec.depth) {
+        plain.depth = BitDepth::Eight;
+    }
     if matches!(spec.bitrate, Bitrate::MaxSize { .. }) {
         plain.bitrate = Bitrate::Auto;
     }
@@ -45,19 +48,37 @@ fn plain_format(format: ExportFormat) -> ExportFormat {
         ExportFormat::Video(codec) => ExportFormat::Video(plain_codec(codec)),
         ExportFormat::VideoIn(pair) => ExportFormat::Video(plain_codec(pair.parts().0)),
         ExportFormat::Still(image) => ExportFormat::Images(image),
-        ExportFormat::Stems(sound) => ExportFormat::Audio(sound),
+        ExportFormat::Stems(sound) | ExportFormat::Audio(sound) => {
+            ExportFormat::Audio(plain_sound(sound))
+        }
         ExportFormat::Captions(_) => ExportSpec::default().format,
-        ExportFormat::Images(_)
-        | ExportFormat::Audio(_)
-        | ExportFormat::Gif
-        | ExportFormat::Webp { .. } => format,
+        ExportFormat::Images(_) | ExportFormat::Gif | ExportFormat::Webp { .. } => format,
     }
 }
 
 fn plain_codec(codec: VideoCodec) -> VideoCodec {
     match codec {
-        VideoCodec::Hap | VideoCodec::HapQ => VideoCodec::ProRes422Hq,
-        VideoCodec::HapAlpha => VideoCodec::ProRes4444,
-        other => other,
+        VideoCodec::Av1 => VideoCodec::Hevc,
+        VideoCodec::Mpeg2 => VideoCodec::H264,
+        VideoCodec::H264
+        | VideoCodec::Hevc
+        | VideoCodec::Vp9
+        | VideoCodec::QtAnimation
+        | VideoCodec::ProRes422Proxy
+        | VideoCodec::ProRes422Lt
+        | VideoCodec::ProRes422
+        | VideoCodec::ProRes422Hq
+        | VideoCodec::ProRes4444
+        | VideoCodec::ProRes4444Xq => codec,
+        codec if codec.has_alpha() => VideoCodec::ProRes4444,
+        _ => VideoCodec::ProRes422Hq,
+    }
+}
+
+fn plain_sound(sound: AudioFormat) -> AudioFormat {
+    match sound {
+        AudioFormat::Mp3 => AudioFormat::M4a,
+        AudioFormat::Flac => AudioFormat::Wav,
+        AudioFormat::M4a | AudioFormat::Wav => sound,
     }
 }

@@ -416,6 +416,7 @@ class HoverMark extends StatefulWidget {
   final Widget Function(BuildContext context, double lit) builder;
   final VoidCallback? onPressed;
   final double? ringRadius;
+  final bool ringInside;
 
   const HoverMark({
     super.key,
@@ -425,6 +426,7 @@ class HoverMark extends StatefulWidget {
     this.alignment = Alignment.center,
     this.onPressed,
     this.ringRadius,
+    this.ringInside = false,
     required this.builder,
   });
 
@@ -465,7 +467,10 @@ class _HoverMarkState extends State<HoverMark> with TickerProviderStateMixin {
       onShowFocusHighlight: (on) => setState(() => _ringed = on),
       child: Container(
         foregroundDecoration:
-            _ringed ? m.focusRing(radius: widget.ringRadius) : null,
+            _ringed
+                ? m.focusRing(
+                    radius: widget.ringRadius, inset: widget.ringInside)
+                : null,
         child: _mark(context),
       ),
     );

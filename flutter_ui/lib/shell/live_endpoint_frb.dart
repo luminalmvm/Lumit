@@ -49,12 +49,15 @@ void applyLiveEndpointFrb(bool on, LumitState app, LumitUiState ui) {
     if (applied != _applied) return;
     final events = RustStreamSink<BridgeLiveEvent>();
     var started = false;
+    Object? cause;
     try {
       started = await startLiveEndpoint(events: events);
-    } catch (_) {}
+    } catch (error) {
+      cause = error;
+    }
     if (applied != _applied) return;
     if (!started) {
-      app.postNotice(l10n.liveCouldNotStart, error: true);
+      app.postNotice(l10n.liveCouldNotStart, error: true, cause: cause);
       return;
     }
     _listen(events, app, ui);

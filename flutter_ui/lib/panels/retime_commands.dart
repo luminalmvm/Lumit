@@ -8,17 +8,21 @@ import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/layer/reactions/retimed.dart';
 import 'package:lumit_flutter/src/rust/api/retime.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../shell/stretch_dialog_frb.dart';
 import '../state/comp_time.dart' show sampledScalar;
+import '../state/effect_target.dart';
 import '../state/layer_edits.dart';
 import '../widgets/controls.dart';
 import 'clip_curve_clock.dart';
 import 'graph_maths.dart';
 import 'layer_fold_frb.dart';
+import 'param_row_menu.dart' show reactionRow;
+import 'reaction_marks.dart' show retimeSpeed;
 import 'retime_popovers.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'package:lumit_flutter/state/group_clock.dart';
@@ -99,7 +103,7 @@ void _mapLayers(BuildContext context, List<BridgeLayerEntry> targets,
   ];
   if (maps.isEmpty) {
     if (targets.isNotEmpty) {
-      Provider.of<LumitState>(context, listen: false).postNotice(l10n.layerEditRefused);
+      Provider.of<LumitState>(context, listen: false).postNotice(l10n.editFailed);
     }
     return;
   }
@@ -724,6 +728,16 @@ void showRetimeMenu(BuildContext context, LumitUiState ui,
       row(close, retimed ? l10n.menuDisableRetime : l10n.menuEnableRetime,
           () => setRetime(context, targets, !retimed),
           action: 'layer.retime.enable', keyName: 'retime-menu-toggle'),
+      if (targets.length == 1 && canRetime(targets.single))
+        reactionRow(
+          context,
+          targets.single.layer,
+          l10n.reactionMenu,
+          () => close(null),
+          effect: retimeSubject(),
+          params: const [retimeSpeed],
+          changed: () {},
+        ),
       if (more != null) ...[
         const MenuDivider(),
         ...more(() => close(null)),
@@ -776,6 +790,16 @@ void showClipRetimeMenu(BuildContext context, LumitUiState ui,
       if (clips.any((c) => !c.clip.retimed))
         row(close, 'retime-clip-menu-enable', l10n.menuEnableRetime,
             () => enableClipRetime(context, clips)),
+      if (clips.length == 1 && canRetimeClip(clips.single.clip))
+        reactionRow(
+          context,
+          clips.single.layer.forGraph(clips.single.clip.id),
+          l10n.reactionMenu,
+          () => close(null),
+          effect: retimeSubject(),
+          params: const [retimeSpeed],
+          changed: () {},
+        ),
       if (rows.isNotEmpty && picksFrames(rows.first.info)) ...[
         const MenuDivider(),
         _blendRow(context, rows, () => close(null)),

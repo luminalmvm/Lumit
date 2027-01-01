@@ -68,6 +68,7 @@ class BootSplash {
 
   static bool _over = false;
   static BootSplash? _current;
+  static bool get isUp => _current != null;
 
   final double _scale;
   final ui.Image? _art;

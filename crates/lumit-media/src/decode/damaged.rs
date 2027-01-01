@@ -234,8 +234,12 @@ impl VideoDecoder {
         }
         loop {
             match self.decoder.receive_frame() {
-                Ok(frame) => {
+                Ok(mut frame) => {
                     self.damage.in_a_row = 0;
+                    if self.decoder.codec_id == ffi::AV_CODEC_ID_CFHD {
+                        let shown = i32::try_from(self.stored.0).unwrap_or(i32::MAX);
+                        frame.set_width(frame.width.min(shown));
+                    }
                     return Ok(frame);
                 }
                 Err(RsmpegError::DecoderDrainError | RsmpegError::DecoderFlushedError) => {}

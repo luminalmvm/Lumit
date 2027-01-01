@@ -3,6 +3,7 @@ import 'package:uuid/uuid.dart';
 import '../src/rust/api/effect.dart';
 import '../src/rust/api/composition.dart';
 import '../src/rust/api/layer.dart';
+import '../src/rust/api/layer/reactions.dart';
 import 'copies.dart' show shownClipName;
 import 'ui_state.dart';
 
@@ -69,6 +70,13 @@ extension StackGraphReference on LayerReference {
   EffectTarget get graphTarget => (layer: forGraph(null), clip: graphClip);
 }
 
+extension ReactionParts on List<BridgeReacting> {
+  Set<UuidValue> get parts => {
+        for (final r in this)
+          if (r.reaction != null) ...r.parts,
+      };
+}
+
 extension ClipEffects on BridgeClip {
   bool isAppliedEffect(UuidValue key) => key != id && key != transformEffect;
   bool get hasAppliedEffects => effects.any((fx) => !fx.transformCrop && isAppliedEffect(fx.id));
@@ -112,12 +120,28 @@ extension EffectTargetStack on EffectTarget {
     return layer.duplicateClipEffects(clip: clip!, effects: picked);
   }
 
-  Iterable<BridgeEffectInstance> appliedInstances() => instances().where(
-      (fx) => fx.id() != clip && !fx.getInfo().transformCrop);
+  Iterable<BridgeEffectInstance> appliedInstances([LumitUiState? ui]) {
+    final parts = ui == null ? const <UuidValue>{} : reactionParts(ui);
+    return instances().where((fx) =>
+        fx.id() != clip &&
+        !parts.contains(fx.id()) &&
+        !fx.getInfo().transformCrop);
+  }
+
+  Set<UuidValue> reactionParts(LumitUiState ui) => switch (clip) {
+        final clip? => ui.model.placement('$clip')?.clip.reactions.parts,
+        null => ui.model.byId(layer.internallayerId)?.info.reactions.parts,
+      } ??
+      const {};
 
   bool hasEffects(LumitUiState ui) {
     final entry = ui.model.byId(layer.internallayerId, placement: clip != null);
-    if (clip == null) return entry?.info.effects.any((fx) => !fx.transformCrop) ?? false;
+    if (clip == null) {
+      final parts = entry?.info.reactions.parts ?? const {};
+      return entry?.info.effects
+              .any((fx) => !fx.transformCrop && !parts.contains(fx.id)) ??
+          false;
+    }
     return entry?.info.clips.any((c) => c.id == clip && c.hasAppliedEffects) ??
         false;
   }

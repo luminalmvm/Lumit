@@ -186,6 +186,11 @@ pub fn uses_source_clock(map: &Property) -> bool {
     map.extra.contains_key(COMPOSITION_CLOCK)
 }
 
+pub fn start_clock(map: &mut Property, parent: Rational) {
+    let clock = serde_json::json!([Rational::ZERO, parent]);
+    map.extra.insert(COMPOSITION_CLOCK.into(), clock);
+}
+
 pub fn source_clock(map: &Property) -> Option<(Rational, Rational)> {
     serde_json::from_value(map.extra.get(COMPOSITION_CLOCK)?.clone()).ok()
 }

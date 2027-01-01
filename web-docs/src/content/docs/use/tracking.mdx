@@ -23,8 +23,8 @@ and hands them out as points.
 
 [Bake points](/effects/points/bake-points/) writes a points stream to disk for every
 frame of its layer, and counts as the one analysis running. Its status reads *Not baked
-yet*, *Waiting to start*, *Baking frame 12 of 300*, *Bake stopped*, *The bake could not be
-made*, *Not enough video memory*, *Baked 300 frames*, or *200 of 300 frames baked* for a bake
+yet*, *Waiting to start*, *Baking frame 12 of 300*, *Bake stopped*, *Bake
+failed*, *Not enough video memory*, *Baked 300 frames*, or *200 of 300 frames baked* for a bake
 that reached its size limit first.
 
 ## Camera track
@@ -82,12 +82,14 @@ the end.
 
 An analysis that cannot be done is **refused**, with one of these lines:
 
-- The media could not be read.
-- There are no frames to analyse.
-- The frames could not be followed.
-- Too little in the shot stayed still enough to follow.
-- The camera only turned, so there is no depth to recover.
-- The shot does not carry a camera move that could be solved.
+| Line | When |
+| --- | --- |
+| *Media unreadable* | The file would not open, or carries no video. |
+| *No frames in the media* | The file opened and holds no pictures. |
+| *Tracking failed* | The picture changed size part-way through. |
+| *Too little to follow* | Too little in the shot stayed still. |
+| *Camera turned without moving* | The camera only turned, so there is no depth to recover. |
+| *No camera move found* | The shot carries no camera move that could be solved. |
 
 ### The camera
 
@@ -96,7 +98,7 @@ solve. Its Transform heading wears a *Following the solve* badge, and its positi
 rotation and zoom are derived from the shot on every frame.
 
 Past the end of what was solved the badge reads *Holding the last solved frame*. If the
-tracked layer is deleted or its media goes offline it reads *The solve could not be found*
+tracked layer is deleted or its media goes offline it reads *Solve not found*
 and the camera holds where it was.
 
 <Shot file="tracking-camera-link.webp" caption="A linked camera after a nudge, its Transform heading reading Following the solve." />
@@ -187,7 +189,7 @@ A second line may read *Re-anchored 2 times*. When too few of the reference fram
 features survive, the measurement adopts a recent frame instead and carries a little error
 forward.
 
-*What is inside the shape is not one flat surface* means the four points enclose something
+*Not one flat surface* means the four points enclose something
 that is not flat, or whose parts move against each other. Following points instead does not
 ask that question.
 

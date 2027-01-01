@@ -1129,11 +1129,11 @@ Future<bool> saveAnimatorPreset(
     dir.createSync(recursive: true);
     writeWhole(file, json);
     return true;
-  } catch (_) {
+  } catch (error) {
     if (context.mounted) {
       context
           .read<LumitState>()
-          .postNotice(l10n.particleSaveFailed, error: true);
+          .postNotice(l10n.particleSaveFailed, error: true, cause: error);
     }
     return false;
   }

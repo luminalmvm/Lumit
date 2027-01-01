@@ -195,6 +195,8 @@ class HouseProgressBar extends StatelessWidget {
 
   final bool sheen;
 
+  final Color? colour;
+
   const HouseProgressBar({
     super.key,
     required this.fraction,
@@ -202,6 +204,7 @@ class HouseProgressBar extends StatelessWidget {
     this.eased = true,
     this.pro = false,
     this.sheen = true,
+    this.colour,
   });
 
   @override
@@ -213,7 +216,9 @@ class HouseProgressBar extends StatelessWidget {
       height: height,
       // The hairline, not a surface: the light schemes draw surface3 in the
       // panel's own white, and the track vanished with it.
-      decoration: BoxDecoration(color: t.hairline, borderRadius: radius),
+      decoration: BoxDecoration(
+          color: colour == null ? t.hairline : t.m.inkAt(0.1),
+          borderRadius: radius),
       // A job reports its progress in steps, and a bar that jumped from one
       // to the next read as a stutter in the job. The fill runs to each new
       // reading instead (docs/15 §8). It is paint inside a fixed track, so
@@ -237,7 +242,7 @@ class HouseProgressBar extends StatelessWidget {
         child: Container(
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-              color: t.m.inkAt(0.55), borderRadius: radius),
+              color: colour ?? t.m.inkAt(0.55), borderRadius: radius),
           child: sheen && eased && fraction > 0 && fraction < 1
               ? _Sheen(colour: t.m.inkAt(0.3))
               : null,
