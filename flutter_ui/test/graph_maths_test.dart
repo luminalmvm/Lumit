@@ -611,7 +611,7 @@ void envelopeShapeTests() {
               closeTo(percent, 0.02 * (percent - 100).abs() + 0.01),
               reason: why);
           final off = (percent - 100) / (reach * 4);
-          expect((at(out, 1e-4) - at(out, 1e-8)) / 1e-4,
+          expect((at(out, 1e-5) - at(out, 1e-8)) / 1e-5,
               closeTo(off, 0.03 * off.abs() + 0.1), reason: why);
         }
       }
