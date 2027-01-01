@@ -235,7 +235,8 @@ class ViewerDeck extends StatelessWidget {
               Row(mainAxisSize: MainAxisSize.min, children: extras),
               ...cache,
             ];
-            return viewerControlRows(controls, height, detached);
+            return viewerControlRows(controls, height, detached,
+                mark: 'viewer-deck-overflow', keep: transport);
           },
         ),
       ),

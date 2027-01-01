@@ -19,17 +19,20 @@ import 'source_rows_frb.dart';
 class ClipPropertyList extends StatelessWidget {
   const ClipPropertyList({
     super.key,
+    this.controller,
     this.before = const [],
     this.properties,
     this.after = const [],
   });
 
+  final ScrollController? controller;
   final List<Widget> before;
   final ClipArtworkControls? properties;
   final List<Widget> after;
 
   @override
   Widget build(BuildContext context) => CustomScrollView(
+        controller: controller,
         slivers: [
           SliverPadding(
             padding: const EdgeInsets.symmetric(vertical: 4),

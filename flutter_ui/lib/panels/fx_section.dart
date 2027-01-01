@@ -787,6 +787,8 @@ class FxSection extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           onTap: onToggle,
           child: HoverMark(
+            onPressed: onToggle,
+            ringInside: true,
             builder: (context, lit) => Padding(
               // Room to aim at, now that it is the only way in.
               padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -845,19 +847,7 @@ class FxSection extends StatelessWidget {
         // The status and the actions share one place, and swap at once: the
         // name keeps its room, and nothing beside them moves.
         if (status != null || hoverActions.isNotEmpty)
-          Stack(
-            alignment: AlignmentDirectional.centerEnd,
-            children: [
-              if (hoverActions.isNotEmpty)
-                FxQuiet(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: hoverActions,
-                  ),
-                ),
-              if (status case final widget?) _FxRestOnly(child: widget),
-            ],
-          ),
+          _FxHeadingEnd(status: status, actions: hoverActions),
         // The keyframe strip's column, kept on the heading too so the close
         // mark stands clear of it. Shut, it carries the section's keys.
         Builder(
@@ -914,9 +904,44 @@ class FxSection extends StatelessWidget {
       );
 }
 
+class _FxHeadingEnd extends StatefulWidget {
+  final Widget? status;
+  final List<Widget> actions;
+  const _FxHeadingEnd({required this.status, required this.actions});
+
+  @override
+  State<_FxHeadingEnd> createState() => _FxHeadingEndState();
+}
+
+class _FxHeadingEndState extends State<_FxHeadingEnd> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onFocusChange: (on) => setState(() => _focused = on),
+        child: Stack(
+          alignment: AlignmentDirectional.centerEnd,
+          children: [
+            if (widget.actions.isNotEmpty)
+              FxQuiet(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: widget.actions,
+                ),
+              ),
+            if (widget.status case final status?)
+              _FxRestOnly(hidden: _focused, child: status),
+          ],
+        ),
+      );
+}
+
 class _FxRestOnly extends StatelessWidget {
+  final bool hidden;
   final Widget child;
-  const _FxRestOnly({required this.child});
+  const _FxRestOnly({required this.hidden, required this.child});
 
   @override
   Widget build(BuildContext context) {
@@ -927,7 +952,7 @@ class _FxRestOnly extends StatelessWidget {
       valueListenable: over,
       child: reading,
       builder: (context, lit, child) =>
-          Opacity(opacity: lit ? 0 : 1, child: child),
+          Opacity(opacity: lit || hidden ? 0 : 1, child: child),
     );
   }
 }
@@ -1221,7 +1246,7 @@ Widget fxGroupHeaderRow(
     onTap: onToggle,
     onSecondaryTapUp:
         onContextMenu == null ? null : (d) => onContextMenu(d.globalPosition),
-    child: HoverMark(builder: (context, lit) {
+    child: HoverMark(onPressed: onToggle, builder: (context, lit) {
       final ink = open
           ? t.textPrimary
           : Color.lerp(t.textMuted, t.textPrimary, lit)!;

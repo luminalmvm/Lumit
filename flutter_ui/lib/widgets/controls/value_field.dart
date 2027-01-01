@@ -215,6 +215,38 @@ class _WellOrder extends ReadingOrderTraversalPolicy {
       sortDescendants(nodes, from).toList();
 }
 
+VoidCallback keepFocusNear(BuildContext context) {
+  final at = FocusManager.instance.primaryFocus;
+  final scope = at?.nearestScope;
+  if (at is! ControlFocusNode || scope == null) return () {};
+  var inside = false;
+  at.context?.visitAncestorElements((el) => !(inside = el == context));
+  if (!inside) return () {};
+  final panel =
+      context.getElementForInheritedWidgetOfExactType<ValueTabScope>();
+  final scroll = Scrollable.maybeOf(context)?.position;
+  double down(FocusNode node) => node.rect.center.dy + (scroll?.pixels ?? 0);
+  final was = down(at);
+  double away(FocusNode node) => (down(node) - was).abs();
+  return () => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (at.parent != null) return;
+        final left = _WellOrder().sorted([
+          for (final node in scope.traversalDescendants)
+            if (node is ControlFocusNode &&
+                node is! _WellFocusNode &&
+                node.context?.getElementForInheritedWidgetOfExactType<
+                        ValueTabScope>() ==
+                    panel)
+              node,
+        ], scope);
+        if (left.isEmpty) return;
+        final nearest = left.map(away).reduce(math.min);
+        const sameRow = 4;
+        FocusTraversalPolicy.defaultTraversalRequestFocusCallback(
+            left.firstWhere((node) => away(node) <= nearest + sameRow));
+      });
+}
+
 /// The **value well** (docs/15-DESIGN.md §2.1/§3.1): drag horizontally
 /// to adjust, click to type, right-click for Reset / Copy / Paste.
 ///
@@ -501,6 +533,10 @@ class _DragValueFieldState extends State<DragValueField>
         _editing) {
       if (_typed) widget.onTyped?.call(false);
       _endEdit();
+      if (_byKeys) {
+        _resting = true;
+        _idleFocus.requestFocus();
+      }
       return KeyEventResult.handled;
     }
     if (event is! KeyUpEvent &&
@@ -538,6 +574,8 @@ class _DragValueFieldState extends State<DragValueField>
   }
 
   final _WellFocusNode _idleFocus = _WellFocusNode();
+  bool _byKeys = false;
+  bool _resting = false;
 
   final GlobalKey<EditableTextState> textFieldKey = GlobalKey();
 
@@ -602,7 +640,9 @@ class _DragValueFieldState extends State<DragValueField>
   /// Open the text editor with the whole value selected — a value box is
   /// retyped far more often than it is amended, and a selected value means
   /// the first keystroke replaces it.
-  void _beginEdit() {
+  void _beginEdit({bool byKeys = false}) {
+    _byKeys = byKeys;
+    _resting = false;
     _held?.add(_flushOpen);
     setState(() {
       _editing = true;
@@ -1307,15 +1347,22 @@ class _DragValueFieldState extends State<DragValueField>
       autofocus: _autofocus,
       // Enter only, no Space: this is a number box, and `Enter` opening the
       // editor is what Tab-and-type needs.
-      shortcuts: const {
-        SingleActivator(LogicalKeyboardKey.enter, includeRepeats: false):
-            ActivateIntent(),
-        SingleActivator(LogicalKeyboardKey.numpadEnter, includeRepeats: false):
-            ActivateIntent(),
+      shortcuts: {
+        const SingleActivator(LogicalKeyboardKey.enter, includeRepeats: false):
+            const ActivateIntent(),
+        const SingleActivator(LogicalKeyboardKey.numpadEnter,
+            includeRepeats: false): const ActivateIntent(),
+        if (_resting)
+          const SingleActivator(LogicalKeyboardKey.escape):
+              const DismissIntent(),
       },
       actions: <Type, Action<Intent>>{
         ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
-          _beginEdit();
+          _beginEdit(byKeys: true);
+          return null;
+        }),
+        DismissIntent: CallbackAction<DismissIntent>(onInvoke: (_) {
+          _idleFocus.unfocus();
           return null;
         }),
       },
@@ -1324,7 +1371,8 @@ class _DragValueFieldState extends State<DragValueField>
         // **Tab arrives ready to type** (§12A.3). The only way this box
         // takes focus is keyboard traversal: a click opens the editor
         // directly.
-        if (has && !_editing) _beginEdit();
+        if (!has) _resting = false;
+        if (has && !_editing && !_resting) _beginEdit(byKeys: true);
       },
       mouseCursor: SystemMouseCursors.resizeLeftRight,
       onShowHoverHighlight: (over) => setState(() => _hover = over),
@@ -1416,7 +1464,7 @@ class _DragValueFieldState extends State<DragValueField>
           decoration: widget.bare
               ? null
               : m.wellBox(context, states, fill: widget.fill, style: well),
-          foregroundDecoration: widget.bare && !_refused
+          foregroundDecoration: widget.bare && !_refused && !_focused
               ? null
               : m.wellEdge(states, style: well, lit: lit),
           child: _beside(word, Align(

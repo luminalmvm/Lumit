@@ -98,6 +98,52 @@ void main() {
     expect(_written, [7, 12]);
   });
 
+  testWidgets('Escape in a box reached by Tab rests there, and Tab moves on',
+      (tester) async {
+    _written.clear();
+    await tester.pumpWidget(_harness());
+    String? resting() {
+      final at = FocusManager.instance.primaryFocus?.context;
+      final field = at?.findAncestorWidgetOfExactType<DragValueField>();
+      return (field?.key as ValueKey<String>?)?.value;
+    }
+
+    await _tab(tester);
+    await _tab(tester);
+    expect(_editing(tester), 'r0c0');
+    await _tab(tester);
+    expect(_editing(tester), 'r0c1');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(_editing(tester), isNull);
+    expect(resting(), 'r0c1');
+
+    await _tab(tester);
+    expect(_editing(tester), isNull);
+    expect(resting(), isNull);
+    expect(
+        FocusManager.instance.primaryFocus?.context
+            ?.findAncestorWidgetOfExactType<HouseButton>(),
+        isNotNull);
+
+    await _tab(tester);
+    expect(_editing(tester), 'r1c0');
+    for (final at in ['r1c0', null]) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_editing(tester), isNull);
+      expect(resting(), at);
+    }
+
+    await tester.tap(find.byKey(const ValueKey('r0c0')));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(resting(), isNull, reason: 'a clicked box gives the keyboard back');
+    expect(_written, isEmpty);
+  });
+
   testWidgets('Enter on an untouched number keeps every digit it has',
       (tester) async {
     num? written;
