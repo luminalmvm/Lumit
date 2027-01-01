@@ -1826,6 +1826,8 @@ class _TimelineParamRowState extends State<_TimelineParamRow> with Outlived {
       null => null,
     };
     final owner = widget.layer.internallayerId;
+    final rows = switchedOffRows(row.info);
+    final off = switchedOffRow(row) != null;
     return EffectParamRowFrb(
       key: ValueKey<String>('tl-fx-${row.info.id}-${row.param.id}'),
       // A row of the layer's own stack or styles, or on a copy the control
@@ -1860,7 +1862,10 @@ class _TimelineParamRowState extends State<_TimelineParamRow> with Outlived {
       rowPadding: EdgeInsets.zero,
       sliderTrack: false,
       value: _editor.stagedValue(row.info.id, row.param.id) ?? row.value,
-      siblings: {for (final v in row.info.values) v.id: v.value},
+      siblings: rows.values,
+      enabled: !off,
+      disabledReason: off ? rows.why[row.param.id] : null,
+      offBecause: off ? switchedOffWhy(row) : null,
       // The wire deciding this parameter, read once per revision by the panel:
       // the mark replaces the row's stopwatch and the field stops taking a
       // drag.

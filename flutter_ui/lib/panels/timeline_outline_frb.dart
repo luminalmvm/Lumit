@@ -919,6 +919,7 @@ Widget timelinePropertyRow({
       return withLaneButton(FxRowHoverRegion(child: widget), path, comp, onChanged,
           expanded: owner.laneGroups[row],
           axes: animationAxes(row),
+          adds: switchedOffRow(row) == null,
           setExpanded: (open) => onFoldPaths == null
               ? onToggle('$path/lane')
               : onFoldPaths(['$path/lane'], open));

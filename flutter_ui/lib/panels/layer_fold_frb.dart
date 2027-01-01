@@ -122,6 +122,21 @@ Iterable<FoldAnimationRow> animationChildren(
   }
 }
 
+FoldEffectParamRow? switchedOffRow(LayerFoldRow row) => switch (row) {
+      FoldEffectParamRow(:final info, :final param)
+          when switchedOffRows(info).off.contains(param.id) &&
+              laneKeysOf(row).isEmpty =>
+        row,
+      _ => null,
+    };
+
+String? switchedOffWhy(FoldEffectParamRow row) {
+  final (:values, off: _, :why) = switchedOffRows(row.info);
+  return waitsForSimulate(row.info.name, row.param.id, values)
+      ? l10n.fxNeedsSimulate
+      : why[row.param.id];
+}
+
 List<LayerFoldRow> withAnimationRows(
         List<LayerFoldRow> rows, String id, Set<String> open) => [
       for (final row in rows) ...[row, ...animationChildren(row, id, open)]

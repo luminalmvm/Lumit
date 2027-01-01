@@ -4037,6 +4037,29 @@ Map<String, String> disabledReasons(
   return out;
 }
 
+typedef SwitchedOffRows = ({
+  Map<String, BridgeEffectValue> values,
+  Set<String> off,
+  Map<String, String> why,
+});
+
+final _switchedOff = Expando<(Object, SwitchedOffRows)>();
+
+SwitchedOffRows switchedOffRows(BridgeEffectInstanceInfo info) {
+  if (_switchedOff[info] case (final words, final rows)
+      when identical(words, l10n)) {
+    return rows;
+  }
+  final values = {for (final v in info.values) v.id: v.value};
+  final rows = (
+    values: values,
+    off: {...disabledParams(info.name, values), ...info.disabledRows},
+    why: disabledReasons(info.name, values),
+  );
+  _switchedOff[info] = (l10n, rows);
+  return rows;
+}
+
 String? optionNoteOf(String effect, String param, int option) =>
     switch ((effect, param, option)) {
       ('clone_deformer', 'mode', 0) => l10n.tipCloneModeRaster,

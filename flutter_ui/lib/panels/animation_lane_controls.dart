@@ -467,6 +467,7 @@ Widget withLaneButton(Widget child, String path, CompositionReference comp,
     required bool? expanded,
     required List<BridgeScalar> axes,
     required ValueChanged<bool> setExpanded,
+    bool adds = true,
     bool effectControls = false}) {
   final add = FxQuiet(
       child: LaneButton(
@@ -498,7 +499,7 @@ Widget withLaneButton(Widget child, String path, CompositionReference comp,
                     if (axes[i].lanes.isNotEmpty) _LaneMark(p, axes[i].lanes),
             ]);
           }),
-    action: add,
+    action: adds ? add : const SizedBox.shrink(),
     child: child,
   );
   if (effectControls || expanded == null) return row;
