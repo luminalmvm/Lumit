@@ -14,6 +14,7 @@
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart'
@@ -36,6 +37,7 @@ import '../panels/graph_maths.dart' show rationalSeconds, evaluateKeys, evaluate
 import '../panels/layer_fit.dart';
 import '../panels/picture_crop.dart';
 import '../state/layer_bounds.dart' show captionGeometry;
+import '../state/layer_edits.dart' show reportEditFailure;
 import '../panels/layer_fold_frb.dart';
 import '../panels/light_rows_frb.dart'
     show LayerSetting, layerSettings, orientChoices, orientLabel;
@@ -480,6 +482,8 @@ List<MenuEntry> expandAllCopiesRows(LumitState app, LumitUiState ui) {
           intoLayers: intoLayers,
         );
         app.notifyDocumentChanged();
+      } on BridgeError catch (error) {
+        reportEditFailure(app, error);
       } catch (_) {}
     };
   }

@@ -176,7 +176,7 @@ impl<'a> Ramp<'a> {
     }
 }
 
-fn left_out(report: &mut Report, at: &Place, label: &'static str) {
+pub(crate) fn left_out(report: &mut Report, at: &Place, label: &'static str) {
     report.left_out(
         at,
         "modifier_animated",

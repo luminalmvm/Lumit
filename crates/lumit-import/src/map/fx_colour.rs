@@ -137,15 +137,7 @@ impl<'a> Fx<'a> {
     /// effect — which an edited `ae-effect-map.toml` can now ask for, and which
     /// is a placeholder rather than a panic when it does (docs/14 §4).
     pub(super) fn new(path: &ItemPath, node: &'a Property, row: &'static Row) -> Option<Fx<'a>> {
-        let mut inst = lumit_core::fx::builtins::instantiate(&row.lumit)?;
-        inst.enabled = node.enabled.unwrap_or(true);
-        Some(Fx {
-            ae: &row.name,
-            node,
-            here: path.property(display_name(node, match_name_of(node))),
-            at: path.clone(),
-            inst,
-        })
+        Self::of(path, node, &row.name, &row.lumit)
     }
 
     /// The same, for an effect that is **not in the mapping table**: the layer
@@ -191,6 +183,14 @@ impl<'a> Fx<'a> {
         value
     }
 
+    fn on(&mut self, conv: &mut Conv<'_>, ae_id: &str) -> bool {
+        self.still(conv, ae_id).unwrap_or(0.0).abs() > f64::EPSILON
+    }
+
+    fn pick(&mut self, conv: &mut Conv<'_>, ae_id: &str) -> i64 {
+        self.still(conv, ae_id).unwrap_or(1.0).round() as i64
+    }
+
     fn blob(&mut self, conv: &mut Conv<'_>, ae_id: &str) -> Option<Vec<u8>> {
         let node = self.leaf(ae_id)?;
         let value = node.value.as_ref()?;
@@ -202,7 +202,7 @@ impl<'a> Fx<'a> {
         Some(bytes)
     }
 
-    fn fixed(&mut self, lumit_id: &str, value: f64) {
+    pub(super) fn fixed(&mut self, lumit_id: &str, value: f64) {
         self.set(lumit_id, EffectValue::Float(LumProperty::fixed(value)));
     }
 
@@ -270,20 +270,7 @@ impl<'a> Fx<'a> {
         let Some(node) = self.leaf(ae_id) else {
             return;
         };
-        let at = self.at.clone();
-        let lane = |conv: &mut Conv<'_>, axis: usize, linearise: bool| {
-            let p = from_node(conv, &at, node, axis, f64::from(u8::from(axis == 3)));
-            if !linearise {
-                return p;
-            }
-            map_values(p, |v| f64::from(srgb_to_linear(v)))
-        };
-        let value = EffectValue::Colour([
-            lane(conv, 0, true),
-            lane(conv, 1, true),
-            lane(conv, 2, true),
-            lane(conv, 3, false),
-        ]);
+        let value = EffectValue::Colour(lanes(conv, &self.at, node));
         self.set(lumit_id, value);
     }
 
@@ -364,6 +351,15 @@ impl<'a> Fx<'a> {
     pub(super) fn drop_params(&mut self, conv: &mut Conv<'_>, params: &[&str]) {
         for param in params {
             self.drop_param(conv, param);
+        }
+    }
+
+    pub(super) fn unless(&mut self, conv: &mut Conv<'_>, ae_id: &str, name: &str, neutral: f64) {
+        if self
+            .still(conv, ae_id)
+            .is_some_and(|v| (v - neutral).abs() > 1e-6)
+        {
+            self.drop_param(conv, name);
         }
     }
 
@@ -483,6 +479,17 @@ pub(super) fn map_values(p: LumProperty, f: impl Fn(f64) -> f64) -> LumProperty 
         animation,
         extra: p.extra,
     }
+}
+
+pub(super) fn lanes(conv: &mut Conv<'_>, at: &ItemPath, node: &Property) -> [LumProperty; 4] {
+    [0, 1, 2, 3].map(|axis| {
+        let alpha = axis == 3;
+        let p = from_node(conv, at, node, axis, f64::from(u8::from(alpha)));
+        if alpha {
+            return p;
+        }
+        map_values(p, |v| f64::from(srgb_to_linear(v)))
+    })
 }
 
 /// "Gaussian Blur" → **Gaussian blur** (docs/08 §3.8). One control carries the
@@ -714,10 +721,7 @@ fn levels(
             .collect();
         (numbers.len() == 25).then_some(numbers)
     });
-    let channel = fx
-        .still(conv, "ADBE Easy Levels2-0001")
-        .unwrap_or(1.0)
-        .round() as i64;
+    let channel = fx.pick(conv, "ADBE Easy Levels2-0001");
     let alpha = "the master group, the alpha having no lane";
     if let Some(numbers) = block {
         for (at, value) in numbers.iter().enumerate() {
@@ -758,12 +762,7 @@ fn hue_saturation(
     row: &'static Row,
 ) -> Option<EffectInstance> {
     let mut fx = Fx::new(path, node, row)?;
-    if fx
-        .still(conv, "ADBE HUE SATURATION-0007")
-        .unwrap_or(0.0)
-        .abs()
-        > f64::EPSILON
-    {
+    if fx.on(conv, "ADBE HUE SATURATION-0007") {
         conv.report.row(
             fx.here.clone(),
             Outcome::Placeholder,
@@ -968,12 +967,7 @@ fn shadow_highlight(
         0.0,
     );
     fx.float(conv, "ADBE ShadowHighlight-0016", "mix", -1.0, 100.0);
-    if fx
-        .still(conv, "ADBE ShadowHighlight-0001")
-        .unwrap_or(0.0)
-        .abs()
-        > f64::EPSILON
-    {
+    if fx.on(conv, "ADBE ShadowHighlight-0001") {
         fx.approx_named(
             conv,
             "Auto Amounts",
@@ -1102,7 +1096,7 @@ fn invert(
 ) -> Option<EffectInstance> {
     let mut fx = Fx::new(path, node, row)?;
     fx.float(conv, "ADBE Invert-0002", "mix", -1.0, 100.0);
-    if fx.still(conv, "ADBE Invert-0001").unwrap_or(1.0).round() as i64 != 1 {
+    if fx.pick(conv, "ADBE Invert-0001") != 1 {
         fx.approx_named(conv, "Channel", "RGB, the channels Lumit's Invert works on");
     }
     fx.done()
@@ -1175,8 +1169,8 @@ fn fill(
     let mut fx = Fx::new(path, node, row)?;
     fx.colour(conv, "ADBE Fill-0002", "colour");
     fx.float(conv, "ADBE Fill-0005", "mix", 100.0, 0.0);
-    let targeted = fx.still(conv, "ADBE Fill-0001").unwrap_or(0.0) > 0.5
-        || fx.still(conv, "ADBE Fill-0007").unwrap_or(0.0).abs() > f64::EPSILON;
+    let targeted =
+        fx.still(conv, "ADBE Fill-0001").unwrap_or(0.0) > 0.5 || fx.on(conv, "ADBE Fill-0007");
     if targeted {
         fx.approx_named(
             conv,
@@ -1472,10 +1466,7 @@ fn radio_waves(
     // AE's Star Depth is signed and Lumit's is a depth; the magnitude is the
     // shape and the sign is which way the points face.
     if let Some(depth) = fx.still(conv, "APC Radio Waves-0016") {
-        fx.set(
-            "star_depth",
-            EffectValue::Float(LumProperty::fixed((depth.abs() * 100.0).clamp(0.0, 100.0))),
-        );
+        fx.fixed("star_depth", (depth.abs() * 100.0).clamp(0.0, 100.0));
         if depth < 0.0 {
             fx.approx_named(
                 conv,
@@ -1511,11 +1502,7 @@ fn radio_waves(
     fx.rebased(conv, "Fade-in Time and Fade-out Time");
 
     // 1 Polygon, 2 Image Contours, 3 Mask.
-    match fx
-        .still(conv, "APC Radio Waves-0002")
-        .unwrap_or(1.0)
-        .round() as i64
-    {
+    match fx.pick(conv, "APC Radio Waves-0002") {
         2 => fx.approx_named(
             conv,
             "Wave Type",
@@ -1555,7 +1542,7 @@ fn vegas(
 ) -> Option<EffectInstance> {
     let mut fx = Fx::new(path, node, row)?;
     // 1 Image Contours, 2 Mask/Path.
-    let mask_half = fx.still(conv, "APC Vegas-0052").unwrap_or(1.0).round() as i64 == 2;
+    let mask_half = fx.pick(conv, "APC Vegas-0052") == 2;
     let perimeter = fx.mask(conv, "APC Vegas-0050", "path");
 
     if mask_half {
@@ -1565,13 +1552,13 @@ fn vegas(
         // Source is the same question with a shorter list, and its first entry
         // is AE's default.
         fx.set("source", EffectValue::Choice(0));
-        if fx.still(conv, "APC Vegas-0010").unwrap_or(1.0).round() as i64 != 1 {
+        if fx.pick(conv, "APC Vegas-0010") != 1 {
             fx.approx_named(conv, "Channel", "a level set of the perceptual luma");
         }
-        if fx.still(conv, "APC Vegas-0002").unwrap_or(0.0).abs() > f64::EPSILON {
+        if fx.on(conv, "APC Vegas-0002") {
             fx.drop_param(conv, "Input Layer");
         }
-        if fx.still(conv, "APC Vegas-0004").unwrap_or(0.0).abs() > f64::EPSILON {
+        if fx.on(conv, "APC Vegas-0004") {
             fx.drop_param(conv, "Invert Input");
         }
         fx.float(conv, "APC Vegas-0012", "threshold", 100.0 / 255.0, 0.0);
@@ -1599,10 +1586,7 @@ fn vegas(
             2.0 * (w + h) / segments
         }
     };
-    fx.set(
-        "segment_length",
-        EffectValue::Float(LumProperty::fixed(length.max(1.0))),
-    );
+    fx.fixed("segment_length", length.max(1.0));
 
     fx.colour(conv, "APC Vegas-0018", "colour");
     fx.float(conv, "APC Vegas-0020", "width", 1.0, 0.0);
@@ -1730,24 +1714,14 @@ fn scribble(
             EffectValue::Bool(v.round() as i64 != 1),
         );
     }
-    if fx
-        .still(conv, "ADBE Scribble Fill-0064")
-        .unwrap_or(1.0)
-        .round() as i64
-        != 1
-    {
+    if fx.pick(conv, "ADBE Scribble Fill-0064") != 1 {
         fx.approx_named(
             conv,
             "Scribble",
             "one mask, docs/08 §1.2's mask-path row naming a single mask by design",
         );
     }
-    if fx
-        .still(conv, "ADBE Scribble Fill-0050")
-        .unwrap_or(1.0)
-        .round() as i64
-        != 1
-    {
+    if fx.pick(conv, "ADBE Scribble Fill-0050") != 1 {
         fx.approx_named(conv, "Fill Type", "the plain fill");
     }
     fx.drop_params(
@@ -1789,7 +1763,7 @@ fn stroke(
     fx.choice(conv, "ADBE Stroke-0007", "paint_style", |v| {
         (u32::try_from((v - 1).clamp(0, 2)).unwrap_or(0), None)
     });
-    if fx.still(conv, "ADBE Stroke-0010").unwrap_or(0.0).abs() > f64::EPSILON {
+    if fx.on(conv, "ADBE Stroke-0010") {
         fx.approx_named(
             conv,
             "All Masks",
@@ -1854,12 +1828,7 @@ pub(crate) fn perimeter(path: &lumit_core::mask::BezierPath) -> f64 {
     let last = if path.closed { v.len() } else { v.len() - 1 };
     let mut total = 0.0;
     for i in 0..last {
-        let a = &v[i];
-        let b = &v[(i + 1) % v.len()];
-        let p0 = a.pos;
-        let p1 = (a.pos.0 + a.tan_out.0, a.pos.1 + a.tan_out.1);
-        let p2 = (b.pos.0 + b.tan_in.0, b.pos.1 + b.tan_in.1);
-        let p3 = b.pos;
+        let [p0, p1, p2, p3] = lumit_core::shape::geometry::segment_at(path, i);
         let d = |a: (f64, f64), b: (f64, f64)| ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
         let chord = d(p0, p3);
         let net = d(p0, p1) + d(p1, p2) + d(p2, p3);

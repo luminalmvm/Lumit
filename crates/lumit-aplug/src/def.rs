@@ -714,13 +714,10 @@ impl AudioPlugin for crate::catalogue::Installed {
         // missing link, the sound goes through dry, and the badge comes from
         // the bridge reading the same list rather than from a block that was
         // never asked for.
-        let def = &self.definition;
-        if crate::ipc::broker::session_disabled()
-            .lock()
-            .is_ok_and(|list| list.contains(&def.plugin_id))
-        {
+        if self.switched_off() {
             return None;
         }
+        let def = &self.definition;
         let current = crate::catalogue::current(&def.schema.match_name)?;
         if !std::ptr::eq(self, &*current) {
             return None;
@@ -743,7 +740,15 @@ impl AudioPlugin for crate::catalogue::Installed {
             rate,
         )))
     }
+
+    fn switched_off(&self) -> bool {
+        crate::ipc::broker::session_disabled()
+            .lock()
+            .is_ok_and(|list| list.contains(&self.definition.plugin_id))
+    }
 }
+
+const LONGEST_DELAY_SECONDS: u32 = 10;
 
 fn sorted(mut routes: Vec<ValueRoute>) -> Arc<[ValueRoute]> {
     routes.sort_unstable_by_key(|route| route.id);
@@ -846,7 +851,8 @@ impl AudioProcessor for HostedAudio {
     }
 
     fn latency(&self) -> u32 {
-        self.host.latency()
+        let longest = self.rate.saturating_mul(LONGEST_DELAY_SECONDS);
+        self.host.latency().min(longest)
     }
 
     fn may_ring_on(&self) -> bool {

@@ -1,6 +1,4 @@
-use super::{
-    outline_bounds, placed, CloneDeformer, Reads, DEFORM_ALIGN, DEFORM_ROUND, MODE_VECTOR,
-};
+use super::{outline_bounds, CloneDeformer, Laid, Reads, DEFORM_ALIGN, DEFORM_ROUND, MODE_VECTOR};
 
 pub const SUBS: usize = 4;
 
@@ -171,16 +169,12 @@ impl CloneDeformer {
                 let Some(result) = result else {
                     pass.edge = drawn(grow);
                     if vector {
-                        let frame = [
-                            (w as f32 - 2.0 * grow[0]) / k.max(1e-6),
-                            (h as f32 - 2.0 * grow[1]) / k.max(1e-6),
-                        ];
-                        let outline = reads
+                        let laid = reads
                             .boolean
-                            .map(|shape| placed(shape, self.boolean_layer_placement, frame))
-                            .filter(|outline| !outline.is_empty());
-                        pass.cut = outline.map_or(Edge::Picture, |outline| {
-                            Edge::Cover(vec![(1.0, runs(&outline, k, grow, w, h))])
+                            .and_then(|shape| self.boolean_laid(shape, w, h, k, grow));
+                        pass.cut = laid.map_or(Edge::Picture, |laid| {
+                            let cut = |l: &Laid<'_>| (1.0, runs(&l.contours, k, grow, w, h));
+                            Edge::Cover(laid.iter().map(cut).collect())
                         });
                     }
                     return Some(pass);

@@ -927,6 +927,7 @@ fn a_retimed_precomps_key_follows_its_map() {
 }
 
 mod kept_lists;
+mod nested_comps;
 mod paint_keys;
 mod past_views;
 mod picture_free_edits;

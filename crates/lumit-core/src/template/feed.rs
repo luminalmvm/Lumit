@@ -319,43 +319,26 @@ pub fn starting_table(doc: &Document, comp: &Composition, template: &Template) -
     let mut columns: Vec<String> = Vec::new();
     let mut row: Vec<String> = Vec::new();
     for control in &template.controls {
-        let own = super::rows::read(doc, comp, &control.target);
-        columns.push(control.label.clone());
-        row.push(own.map(|v| value_cell(control, &v)).unwrap_or_default());
+        let mut column = |name: String, target: &super::Target| {
+            let own = super::rows::read(doc, comp, target);
+            columns.push(name);
+            row.push(own.map(|v| value_cell(control, &v)).unwrap_or_default());
+        };
+        let label = &control.label;
+        column(label.clone(), &control.target);
         if control.kind != ControlKind::Text {
             continue;
         }
         let layer = control.target.layer();
-        let read = |target: super::Target| super::rows::read(doc, comp, &target);
+        let text_row = |value| super::Target::TextRow { layer, value };
         if control.font {
-            columns.push(format!("{} font", control.label));
-            row.push(
-                read(super::Target::Font { layer })
-                    .map(|v| value_cell(control, &v))
-                    .unwrap_or_default(),
-            );
+            column(format!("{label} font"), &super::Target::Font { layer });
         }
         if control.size {
-            columns.push(format!("{} size", control.label));
-            row.push(
-                read(super::Target::TextRow {
-                    layer,
-                    value: super::TextRow::Size,
-                })
-                .map(|v| value_cell(control, &v))
-                .unwrap_or_default(),
-            );
+            column(format!("{label} size"), &text_row(super::TextRow::Size));
         }
         if control.colour {
-            columns.push(format!("{} colour", control.label));
-            row.push(
-                read(super::Target::TextRow {
-                    layer,
-                    value: super::TextRow::Fill,
-                })
-                .map(|v| value_cell(control, &v))
-                .unwrap_or_default(),
-            );
+            column(format!("{label} colour"), &text_row(super::TextRow::Fill));
         }
     }
     Table {

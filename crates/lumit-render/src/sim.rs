@@ -140,7 +140,7 @@ pub(crate) fn kept_in<T>(
     })
 }
 
-fn state_name(walk: &[u8; 32], frame: i64) -> u128 {
+pub(crate) fn state_name(walk: &[u8; 32], frame: i64) -> u128 {
     let mut h = blake3::Hasher::new();
     h.update(walk);
     h.update(&frame.to_le_bytes());
@@ -493,6 +493,19 @@ pub fn let_go() {
     if let Ok(mut stores) = STORES.lock() {
         stores.clear();
     }
+    crate::trails::let_go();
+}
+
+pub(crate) struct DropAfterCard;
+
+impl Drop for DropAfterCard {
+    fn drop(&mut self) {
+        if let Ok(mut stores) = STORES.lock() {
+            stores.retain(|s| s.card.strong_count() > 0);
+        }
+        phys_air::let_go_of_closed();
+        crate::trails::let_go_of_closed();
+    }
 }
 
 pub(crate) fn start_again(ctx: &GpuContext) {
@@ -505,6 +518,7 @@ pub(crate) fn start_again(ctx: &GpuContext) {
         s.files.clear();
     });
     phys_air::start_again(ctx);
+    crate::trails::let_go_on(ctx);
 }
 
 pub fn clear_kept() {
@@ -512,6 +526,7 @@ pub fn clear_kept() {
         stores.iter_mut().for_each(Store::clear_kept);
     }
     phys_air::clear_kept();
+    crate::trails::let_go();
 }
 
 fn clear_kept_on(ctx: &GpuContext) {
@@ -541,7 +556,7 @@ pub fn timed_steps(
     live.ledger.frame = 0;
     let mut best = f64::INFINITY;
     for k in 0..warm + runs {
-        let begun = std::time::Instant::now();
+        let begun = web_time::Instant::now();
         now = frame_on(&fx, &ctx, &src, &mut live, &now)?;
         ctx.device.poll(wgpu::Maintain::Wait);
         if k >= warm {

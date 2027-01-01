@@ -10,7 +10,7 @@ use lumit_core::model::{
     LinearColour, ProjectItem, SolidDef,
 };
 use lumit_core::ops::Op;
-use lumit_ingress::files;
+use lumit_ingress::{files, names::composed};
 use lumit_scene::{AlphaMode, Image, ModelScene};
 use uuid::Uuid;
 
@@ -305,7 +305,7 @@ fn filling(comp: &Composition, name: &str, kind: LayerKind, natural: (u32, u32))
 fn free_path(folder: &Path, name: &str) -> std::io::Result<PathBuf> {
     let taken: Vec<String> = files::list(folder)?
         .into_iter()
-        .map(|(name, _)| name.to_lowercase())
+        .map(|(name, _)| composed(&name).to_lowercase())
         .collect();
     let plain: String = name
         .char_indices()
@@ -318,7 +318,7 @@ fn free_path(folder: &Path, name: &str) -> std::io::Result<PathBuf> {
     let plain = plain.trim();
     let mut path = format!("{plain}.png");
     let mut n = 2;
-    while taken.contains(&path.to_lowercase()) {
+    while taken.contains(&composed(&path).to_lowercase()) {
         path = format!("{plain} ({n}).png");
         n += 1;
     }

@@ -120,6 +120,11 @@ class CompModel extends ChangeNotifier {
     return _model?.startFrame.toInt() ?? 0;
   }
 
+  int get trimmed {
+    _freshen();
+    return _model?.trimmed.toInt() ?? 0;
+  }
+
   /// Whether the comp's master motion-blur shutter is on — what the
   /// Timeline's master button draws. Writes go through
   /// `CompositionReference.setMotionBlurEnabled`.
@@ -242,6 +247,11 @@ class CompModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  void reread() {
+    _revision = null;
+    refresh();
+  }
+
   /// Re-read **only if the document is actually somewhere this model has not
   /// been**, and say nothing when it is not.
   ///
@@ -264,6 +274,9 @@ class CompModel extends ChangeNotifier {
   Set<UuidValue> get _visibleControls =>
       {for (final ids in _controls.values) ...ids};
 
+  bool showsControls(UuidValue id) =>
+      _controls.values.any((clips) => clips.contains(id));
+
   void showControls(Object owner, Set<UuidValue> ids) {
     if (ids.isEmpty) {
       _controls.remove(owner);
@@ -274,25 +287,26 @@ class CompModel extends ChangeNotifier {
     if (_model == null || !ids.any(_missing)) return;
     final binding = SchedulerBinding.instance;
     if (binding.schedulerPhase != SchedulerPhase.persistentCallbacks) {
-      _loadControls();
+      _loadControls(deferred: _readScheduled);
       return;
     }
     if (_readScheduled) return;
     _readScheduled = true;
     binding.addPostFrameCallback((_) {
       _readScheduled = false;
-      if (_controls.isNotEmpty) _loadControls();
+      if (_controls.isNotEmpty) _loadControls(deferred: true);
     });
   }
 
   bool _missing(UuidValue id) =>
       placement(id.toString())?.clip.controlsLoaded == false;
 
-  void _loadControls() {
+  void _loadControls({required bool deferred}) {
     final needed = _visibleControls.where(_missing).toList();
     if (needed.isEmpty) return;
     _checkedIn = null;
     _freshen(explicit: true, reveal: needed);
+    if (!deferred && _revision == _told) return;
     _told = _revision;
     notifyListeners();
   }

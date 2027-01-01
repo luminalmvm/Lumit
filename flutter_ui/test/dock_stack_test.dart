@@ -270,10 +270,16 @@ void main() {
       final before = tester.getSize(body(Panel.effectsAndPresets)).height;
       final seam = tester.getBottomLeft(body(Panel.effectsAndPresets)) +
           const Offset(40, 3);
-      await tester.dragFrom(seam, const Offset(0, 60));
+      final drag = await tester.startGesture(seam);
+      await drag.moveBy(const Offset(0, 90));
+      await tester.pump();
+      await drag.moveBy(const Offset(0, 520));
+      await tester.pump();
+      await drag.moveTo(seam + const Offset(0, 60));
+      await drag.up();
       await tester.pump();
       final after = tester.getSize(body(Panel.effectsAndPresets)).height;
-      expect(after, greaterThan(before + 30));
+      expect(after, closeTo(before + 60, 1));
       expect(stackOf(root).shareOf(Panel.effectsAndPresets.pane()),
           greaterThan(stackOf(root).shareOf(Panel.text.pane())));
     });

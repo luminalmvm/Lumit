@@ -1,35 +1,5 @@
 use super::*;
 
-/// The CPU reference draw: a feathered disc per particle, over the picture
-/// (docs/08 §1.6).
-///
-/// **In plain terms.** Each particle is stamped as a soft round dab into the
-/// buffer, oldest first so newer particles land on top — the same order, and
-/// so the same picture, as the instanced quads the GPU draws. `feather` is
-/// `0..=1`: at 0 the disc has a hard edge (with the half-pixel ramp any
-/// rasteriser needs so it is not jagged), at 1 it fades out from its own
-/// centre.
-///
-/// A dab and not a full-frame pass: a particle covers a few dozen pixels, and
-/// visiting two million of them per particle to find that out is the shape a
-/// reference implementation cannot afford even as an oracle.
-pub fn draw_discs(rgba: &mut [f32], w: u32, h: u32, s: &PointsStream, feather: f32) {
-    draw_stream(
-        rgba,
-        w,
-        h,
-        s,
-        &[],
-        &DrawStyle {
-            mode: RenderMode::Disc,
-            feather,
-            streak_seconds: 0.0,
-            mix: 1.0,
-        },
-        None,
-    );
-}
-
 /// The picture the Sprite mode stamps: the referenced layer's frame, linear
 /// premultiplied RGBA, `w × h` (layer-input.md).
 #[derive(Debug, Clone, Copy)]

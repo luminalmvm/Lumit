@@ -45,6 +45,9 @@ typedef PickedEffect = ({
   bool style,
 });
 
+bool isAudioPlugin(BridgeEffectInstanceInfo effect) =>
+    effect.name.startsWith('vst3:') || effect.name.startsWith('clap:');
+
 /// One effect, on whichever list holds it, and everything its menu can do.
 ///
 /// Holds no handles. Each command reads the list as it stands when it runs, as
@@ -91,7 +94,7 @@ class EffectCommands {
   bool get canOpenNativeEditor =>
       !kIsWeb && const {TargetPlatform.windows, TargetPlatform.linux, TargetPlatform.macOS}.contains(defaultTargetPlatform) &&
       (onStack || clip != null) &&
-      (info.name.startsWith('vst3:') || info.name.startsWith('clap:'));
+      isAudioPlugin(info);
 
   void openNativeEditor(BuildContext context) {
     if (!canOpenNativeEditor) return;
@@ -127,9 +130,15 @@ class EffectCommands {
     if (!onStack && clip==null) return alone;
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final ids = ui.effectsToCopy(layer, info.id);
-    final entry = ui.model.byId(layer.internallayerId);
+    final entry = ui.model.byId(layer.internallayerId, placement: clip != null);
+    final selected = entry?.info.clips.where((c) => c.id == clip).firstOrNull;
+    final effects = clip == null
+        ? entry?.info.effects ?? const <BridgeEffectInstanceInfo>[]
+        : selected != null && selected.controlsLoaded
+            ? selected.effects
+            : instances().map((fx) => fx.getInfo());
     final run = [
-      for (final e in clip!=null ? instances().map((fx)=>fx.getInfo()) : entry?.info.effects ?? const <BridgeEffectInstanceInfo>[])
+      for (final e in effects)
         if (ids.contains(e.id)) (layer: layer, info: e, style: false),
     ];
     return run.any((p) => p.info.id == info.id) ? run : alone;

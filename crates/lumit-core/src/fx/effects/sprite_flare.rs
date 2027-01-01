@@ -7,6 +7,7 @@
 use std::sync::{Arc, Mutex};
 
 use crate::anim::Animation;
+use crate::fx::effects::{vary_points::POINTS_IN, when};
 use crate::fx::flare::design::{self, Design, Element, Kind};
 use crate::fx::flare::presets::default_design;
 use crate::fx::flare::raster::{self, Frame, Light};
@@ -15,9 +16,7 @@ use crate::fx::{
     params::{ParamId, Params, Unit, Value},
     points::PointsStream,
     registry::{EffectDef, EffectMetadata, ResolveCx, Signature},
-    schema::{
-        EffectSchema, EnabledCond, EnabledWhen, ParamGroup, ParamKind, ParamSchema, Port, PortType,
-    },
+    schema::{EffectSchema, EnabledCond, EnabledWhen, ParamGroup, ParamKind, ParamSchema},
 };
 use crate::model::{Composition, EffectInstance, EffectParam, EffectValue};
 use lumit_fx_macros::Effect;
@@ -99,16 +98,6 @@ pub const LIGHTS: u32 = 2;
 pub const BRIGHT_SPOTS: u32 = 3;
 pub const MASK_POINTS: u32 = 4;
 pub const POINTS: u32 = 5;
-
-const POINTS_IN: &[Port] = &[Port::new(
-    crate::fx::effects::clone_to_points::POINTS_PORT,
-    "Points",
-    PortType::Points,
-)];
-
-const fn when(param: &'static str, on: &'static str, cond: EnabledCond) -> EnabledWhen {
-    EnabledWhen { param, on, cond }
-}
 
 pub const SPRITE_FLARE_ENABLED_WHEN: &[EnabledWhen] = &[
     when("light_x", "light_from", EnabledCond::ChoiceIsNot(LIGHTS)),

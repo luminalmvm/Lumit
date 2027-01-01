@@ -1,4 +1,7 @@
 use super::*;
+use lumit_media::decode::PixelFormat;
+
+type Moment = (Arc<Vec<u8>>, u32, u32, PixelFormat);
 
 impl OpenDecoders {
     #[must_use]
@@ -166,6 +169,11 @@ impl DecodePool {
     /// missing, and the refusal is what keeps it out of a file (docs/08 §3.1).
     pub fn refuse_substitution(&mut self) {
         self.refuse_substitution = true;
+    }
+
+    pub(crate) fn take_unread(&mut self) -> Option<(Uuid, std::path::PathBuf)> {
+        let unread = self.decoders.unread.take();
+        unread.filter(|_| !self.refuse_substitution)
     }
 
     /// Hand a frame decoded ahead to the last layer of its comp frame that
@@ -440,7 +448,7 @@ fn combine_pair(
     flow: Option<&lumit_core::retime::FlowParams>,
     stood_in: u64,
 ) -> Result<Arc<Vec<u8>>, String> {
-    let Some((ceil, w)) = blend else {
+    let Some((ceil, w)) = blend.filter(|&(ceil, _)| ceil != a.frame) else {
         return Ok(a.rgba);
     };
     let req2 = Request {
@@ -454,10 +462,8 @@ fn combine_pair(
         // crossfade would be between two different pictures.
         channels: job.channels.clone(),
     };
-    let mut b = decode(decoders, cache, &req2, false)?;
-    b.rgba = deep_pair::matching(b.rgba, b.format, a.format)
-        .ok_or_else(|| "incompatible frame formats".to_owned())?;
-    b.format = a.format;
+    let b = decode(decoders, cache, &req2, false)?;
+    let b = deep_pair::fitted(b, &a).ok_or_else(|| "incompatible frame formats".to_owned())?;
     let Some(params) = flow else {
         return Ok(deep_pair::blend(&a, &b, w));
     };
@@ -505,7 +511,7 @@ fn combine_pair(
         job.item,
         a.frame,
         ceil,
-        || deep_pair::grays(&a, &b, (fw, fh), &set),
+        || neighbour_fields::grays(a.format, &a.rgba, &b.rgba, (fw, fh), &set),
         &set,
         true,
     )?;
@@ -543,7 +549,7 @@ fn decode_comp(
 ) -> Result<CompFrame, String> {
     let decode_started = web_time::Instant::now();
     let mut layers = Vec::with_capacity(jobs.len());
-    let mut moments: HashMap<u128, (Arc<Vec<u8>>, u32, u32)> = HashMap::new();
+    let mut moments: HashMap<u128, Moment> = HashMap::new();
     for (i, job) in jobs.iter().enumerate() {
         let job = job.borrow();
         let stood_in = lumit_media::stand_ins();
@@ -575,7 +581,7 @@ fn decode_comp(
         // Neighbour frames for a temporal effect, and the motion fields the
         // stack's flow readers want, measured from the raw current frame
         // before it is consumed into `rgba` below.
-        let mut temporal = neighbour_frames::of_job(decoders, cache, job);
+        let mut temporal = neighbour_frames::of_job(decoders, cache, job, &px);
         let flow_fields = neighbour_fields::neighbour_fields(
             flow_engine,
             flow_cache,
@@ -608,7 +614,7 @@ fn decode_comp(
                     .is_none()
                     .then(|| moments.get(&key).cloned())
                     .flatten();
-                let (rgba, width, height) = match hit {
+                let (rgba, width, height, read) = match hit {
                     Some(hit) => hit,
                     None => {
                         let sreq = Request {
@@ -623,7 +629,7 @@ fn decode_comp(
                             channels: job.channels.clone(),
                         };
                         let spx = decode(decoders, cache, &sreq, false).ok()?;
-                        let (width, height) = (spx.width, spx.height);
+                        let (width, height, read) = (spx.width, spx.height, spx.format);
                         let rgba = combine_pair(
                             decoders,
                             cache,
@@ -641,11 +647,12 @@ fn decode_comp(
                         )
                         .ok()?;
                         if job.shutter_flow.is_none() {
-                            moments.insert(key, (Arc::clone(&rgba), width, height));
+                            moments.insert(key, (Arc::clone(&rgba), width, height, read));
                         }
-                        (rgba, width, height)
+                        (rgba, width, height, read)
                     }
                 };
+                let rgba = deep_pair::matching(rgba, read, format)?;
                 Some((
                     s.offset,
                     Some(Box::new(CompLayerPixels {

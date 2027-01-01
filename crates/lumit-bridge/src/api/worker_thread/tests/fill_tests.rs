@@ -6,7 +6,9 @@ use super::{project_with_solid_of, worker_state};
 use crate::api::composition::CompositionReference;
 use uuid::Uuid;
 
-fn project_with_turning_solid(frames: i64) -> (crate::api::project::ProjectReference, Uuid) {
+pub(super) fn project_with_turning_solid(
+    frames: i64,
+) -> (crate::api::project::ProjectReference, Uuid) {
     let (project, comp) = project_with_solid_of(frames);
     // A still solid names every frame the same (content keying), so the
     // solid turns.

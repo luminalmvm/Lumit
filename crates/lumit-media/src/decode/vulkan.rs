@@ -1,6 +1,11 @@
-use super::{hw::HwKind, FrameIndex, MediaSource, VideoDecoder};
+use super::VideoDecoder;
+#[cfg(any(feature = "desktop-vulkan", test))]
+use super::{backend::Decoder, hw::Vulkan, FrameIndex, MediaSource};
 use crate::MediaError;
-use rsmpeg::avutil::{AVFrame, AVHWDeviceContext};
+use rsmpeg::avutil::AVFrame;
+#[cfg(test)]
+use rsmpeg::avutil::AVHWDeviceContext;
+#[cfg(test)]
 use rsmpeg::ffi;
 
 #[cfg(feature = "desktop-vulkan")]
@@ -14,27 +19,23 @@ pub struct DecodedPicture(#[cfg_attr(not(feature = "desktop-vulkan"), allow(dead
 pub struct VulkanVideoDecoder(VideoDecoder);
 
 impl VulkanVideoDecoder {
+    #[cfg(feature = "desktop-vulkan")]
     pub fn open(
         source: impl Into<MediaSource>,
         index: FrameIndex,
-        device: &AVHWDeviceContext,
+        device: &renderer_device::MediaDevice,
     ) -> Result<Self, MediaError> {
-        // SAFETY: the AVBufferRef owned by AVHWDeviceContext contains the
-        // corresponding FFmpeg device struct for its entire lifetime.
-        #[allow(unsafe_code)]
-        let is_vulkan = unsafe {
-            device
-                .data
-                .cast::<ffi::AVHWDeviceContext>()
-                .as_ref()
-                .is_some_and(|context| context.type_ == ffi::AV_HWDEVICE_TYPE_VULKAN)
-        };
-        if !is_vulkan {
-            return Err(MediaError::Ffmpeg(
-                "Vulkan video requires a Vulkan device".into(),
-            ));
-        }
-        let reader = VideoDecoder::open_on(source, index, Some(HwKind::Vulkan(device)))?;
+        Self::from_device(source, index, device.decoder())
+    }
+
+    #[cfg(any(feature = "desktop-vulkan", test))]
+    fn from_device(
+        source: impl Into<MediaSource>,
+        index: FrameIndex,
+        device: Vulkan,
+    ) -> Result<Self, MediaError> {
+        let (reader, _) =
+            VideoDecoder::open_reader(source, index, Decoder::Vulkan, Some(device), None, false)?;
         if !reader.index.interpret.is_plain()
             || reader.own.is_some()
             || reader.turns != 0
@@ -88,7 +89,16 @@ mod tests {
         let count = index.frame_count();
         assert!(count >= 8);
         let device = AVHWDeviceContext::create(ffi::AV_HWDEVICE_TYPE_VULKAN, None, None, 0)?;
-        let mut gpu = VulkanVideoDecoder::open(&path, index.clone(), &device)?;
+        let mut gpu = VulkanVideoDecoder::from_device(
+            &path,
+            index.clone(),
+            Vulkan {
+                context: device,
+                operations: u32::MAX,
+                #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+                device: None,
+            },
+        )?;
         let mut software = VideoDecoder::open_with(&path, index.clone(), false)?;
         let mut held = Vec::new();
         #[cfg(feature = "desktop-vulkan")]
@@ -165,7 +175,7 @@ mod tests {
                 }
             }
         }
-        drop((gpu, device));
+        drop(gpu);
         let mut scalers = super::super::scaler::Scalers::default();
         for (n, frame) in held {
             let expected = software.decode_exact(n)?;

@@ -17,7 +17,8 @@
 //! | 286 | pattern line spacing in mm, line width share, pattern strength, pattern radius in mm |
 
 use super::{Hologram, RAINBOW, STEREOGRAM};
-use crate::fx::effects::holographic_foil::{motion::Motion, pack, HolographicFoil, BLOCKS};
+use crate::fx::effects::holographic_foil::pack::{self, put, Blocks};
+use crate::fx::effects::holographic_foil::{motion::Motion, HolographicFoil};
 use crate::fx::params::Params;
 use crate::fx::registry::EffectMetadata;
 
@@ -31,14 +32,6 @@ const PATTERN: usize = 286;
 
 /// Line spacings across a pattern's width.
 const LINES_ACROSS: f64 = 48.0;
-
-type Blocks = [[f32; 4]; BLOCKS];
-
-fn put(b: &mut Blocks, row: usize, v: [f64; 4]) {
-    if let Some(r) = b.get_mut(row) {
-        *r = v.map(|x| x as f32);
-    }
-}
 
 /// The foil whose packing gives the film's shared rows. Its grating is the
 /// film's line patterns: shallow grooves at Pitch, a little fan and no dye.

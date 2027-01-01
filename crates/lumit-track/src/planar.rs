@@ -527,29 +527,13 @@ fn follow(
                 dy.push(c.to[1] - c.from[1]);
             }
         }
-        if dx.is_empty() {
-            return None;
-        }
         weakest = weakest.min(dx.len());
-        out.push([centre[0] + median(&mut dx), centre[1] + median(&mut dy)]);
+        out.push([
+            centre[0] + geom::median(&mut dx)?,
+            centre[1] + geom::median(&mut dy)?,
+        ]);
     }
     Some((out, weakest))
-}
-
-/// The middle value of `v`, which this reorders. Even counts take the mean of
-/// the two middles; `total_cmp` so the order — and therefore the answer — does
-/// not depend on how the compiler feels about a NaN.
-fn median(v: &mut [f64]) -> f64 {
-    v.sort_by(|a, b| a.total_cmp(b));
-    let n = v.len();
-    if n == 0 {
-        return 0.0;
-    }
-    if n % 2 == 1 {
-        v[n / 2]
-    } else {
-        (v[n / 2 - 1] + v[n / 2]) / 2.0
-    }
 }
 
 /// The warp taking the reference points to where they are now: a translation

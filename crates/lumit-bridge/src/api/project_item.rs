@@ -5,13 +5,8 @@ use lumit_core::model::ProjectItem;
 use uuid::Uuid;
 
 use crate::api::{
-    composition::CompositionReference,
-    folder::FolderReference,
-    footage::FootageReference,
-    project::ProjectReference,
-    solid::SolidReference,
-    state::{LumitBridgeState, PROJECTS},
-    BridgeError,
+    composition::CompositionReference, folder::FolderReference, footage::FootageReference,
+    project::ProjectReference, solid::SolidReference, state::LumitBridgeState, BridgeError,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -145,8 +140,15 @@ impl ItemReference {
     /// ([`lumit_core::ops::delete_item_ops`]).
     #[frb(sync)]
     pub fn delete(&self) -> Result<(), BridgeError> {
-        let ops = self.delete_ops()?;
-        self.commit(lumit_core::ops::Op::Batch { ops })
+        let op = lumit_core::ops::Op::Batch {
+            ops: self.delete_ops()?,
+        };
+        let doc = {
+            let project = self.project()?;
+            let project = project.read().map_err(|_| BridgeError::ReadFailed)?;
+            project.store.snapshot()
+        };
+        self.commit(crate::freed::over(self.project_id(), &doc, op)?)
     }
 
     /// **Duplicate**: a copy of this item under a free name ("Shot copy"),
@@ -321,12 +323,7 @@ impl ItemReference {
     }
 
     fn project(&self) -> Result<Arc<RwLock<LumitBridgeState>>, BridgeError> {
-        let projects = PROJECTS.read().map_err(|_| BridgeError::ReadFailed)?;
-        let project = projects
-            .get(&self.project_id())
-            .ok_or(BridgeError::InvalidProject)?;
-
-        Ok(project.clone())
+        crate::api::state::lookup::project(self.project_id())
     }
 
     fn item(&self) -> Result<ProjectItem, BridgeError> {

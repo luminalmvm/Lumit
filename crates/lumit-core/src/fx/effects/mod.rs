@@ -179,3 +179,9 @@ pub mod vibrancy;
 pub mod vignette;
 pub mod warp;
 pub mod wave_warp;
+
+use super::schema::{EnabledCond, EnabledWhen};
+
+pub(crate) const fn when(param: &'static str, on: &'static str, cond: EnabledCond) -> EnabledWhen {
+    EnabledWhen { param, on, cond }
+}

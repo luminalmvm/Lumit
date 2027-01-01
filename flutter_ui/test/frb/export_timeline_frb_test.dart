@@ -77,7 +77,7 @@ void main() {
         ),
         SizedBox(
           height: 220,
-          child: ExportTimelinePanel(read: (_, frame, __) async {
+          child: ExportTimelinePanel(read: (_, frame, __, ___) async {
             asked.add(frame);
             return null;
           }),
@@ -131,7 +131,7 @@ void main() {
   }
 
   BridgeExportQueueItem at(int id, BridgeExportQueueState state,
-      {BridgeExportStopped? stopped, BridgeExportFault? fault}) {
+      {BridgeExportStopped? stopped, BridgeExportFault? fault, String? path}) {
     final item = row(id);
     return BridgeExportQueueItem(
         byScript: item.byScript,
@@ -139,7 +139,7 @@ void main() {
         groupName: item.groupName,
         comp: item.comp,
         compName: item.compName,
-        path: item.path,
+        path: path ?? item.path,
         preset: item.preset,
         codec: item.codec,
         rangeStartFrame: item.rangeStartFrame,
@@ -421,6 +421,7 @@ void main() {
       Future<void> stop(BridgeExportStopped stopped) async {
         ui.exportSession.rows.value = [
           at(first, const BridgeExportQueueState.failed(error: 'Blur stopped'),
+              path: 'first.mp4',
               stopped: stopped,
               fault: BridgeExportFault(layer: layer.internallayerId, frame: 30)),
         ];

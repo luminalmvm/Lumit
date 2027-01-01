@@ -142,26 +142,17 @@ String _scriptName(String path) {
   return dot > 0 ? file.substring(0, dot) : file;
 }
 
-/// The folder File ▸ Scripts lists: [chosen] in Settings, else Lumit's own,
-/// made the first time it is asked for. Null when there is nowhere.
-String? scriptsFolderIn(String chosen) {
-  if (chosen.isNotEmpty) return chosen;
-  try {
-    return scriptsFolder();
-  } catch (_) {
-    return null;
-  }
-}
-
 /// Give LumitState somewhere to run the scripts chosen in Settings. Called
 /// once, from the widget that is up for the whole life of the window.
 void installEventScripts(BuildContext context) {
   final app = context.read<LumitState>();
   final ui = context.read<LumitUiState>();
-  app.runEventScript = (event, path) {
+  app.runEventScript = (event, path) async {
     final script = ui.workspace.eventScripts[event];
-    final folder = scriptsFolderIn(ui.workspace.scriptsFolder);
-    if (script == null || folder == null || app.project == null) return;
+    final project = app.project;
+    if (script == null || project == null) return;
+    final folder = ui.scripts.folder ?? await ui.scripts.resolve();
+    if (!context.mounted || folder == null || app.project != project) return;
     final sep = Platform.pathSeparator;
     // Never on top of another script, or anything else the card is up for.
     // A script's own saves and exports never get here, so none can loop.
@@ -295,12 +286,9 @@ class _ScriptLogState extends State<_ScriptLog> {
 /// as the menu opens.
 List<MenuEntry> scriptRows(
     BuildContext context, LumitState app, LumitUiState ui) {
-  final folder = scriptsFolderIn(ui.workspace.scriptsFolder);
-  var scripts = const <String>[];
-  try {
-    if (folder != null) scripts = listScripts(folder: folder);
-  } catch (_) {}
-  VoidCallback? run(String path) => app.project == null
+  final folder = ui.scripts.folder;
+  final scripts = ui.scripts.names;
+  VoidCallback? run(String path) => app.project == null || folder == null
       ? null
       : () => runScriptFrb(context, app, ui,
           path: '$folder${Platform.pathSeparator}'

@@ -87,18 +87,16 @@ impl FootageReference {
         start_seconds: f64,
         arrival: Option<crate::api::streams::BridgeStreamsArrival>,
     ) -> Result<bool, BridgeError> {
-        let project = self.project()?;
-        let proj = project.read().map_err(|_| BridgeError::ReadFailed)?;
-        let doc = proj.store.snapshot();
+        let (doc, path) = self.snapshot()?;
         let Some(lumit_core::model::ProjectItem::Footage(footage)) = doc.item(self.id) else {
             return Err(BridgeError::InvalidItem);
         };
-        let Some(src) = Self::resolve_source(&proj, footage) else {
+        let Some(src) = Self::source_at(path.as_deref(), footage) else {
             return Ok(false);
         };
 
         let arrival = arrival.unwrap_or(crate::api::streams::BridgeStreamsArrival::First);
-        let count = crate::streams::of_item(&proj, footage).len();
+        let count = crate::streams::at(path.as_deref(), footage).len();
         let places: Vec<u32> = arrival
             .sounds(count)
             .iter()
@@ -106,7 +104,6 @@ impl FootageReference {
             .collect();
         let sound = lumit_media::audio::SoundSource::streams_of(src.path, &places);
 
-        drop(proj);
         crate::audio::preview::preview(self.id, sound, start_seconds);
         Ok(true)
     }

@@ -1609,22 +1609,25 @@ fn the_bundle_converges_from_a_perturbed_start() {
         }
     }
 
-    let report = bundle_adjust(
-        &mut solved,
-        &mut focals,
-        &mut points,
-        &obs,
-        centre,
-        2.0,
-        60,
-        &[],
-        &|| false,
-    );
+    let mut adjust = |steps| {
+        bundle_adjust(
+            &mut solved,
+            &mut focals,
+            &mut points,
+            &obs,
+            centre,
+            2.0,
+            steps,
+            &[],
+            &|| false,
+        )
+    };
+    let start_px = adjust(0);
     assert!(
-        report.initial_mean_px > 3.0,
-        "the perturbation has to be visible: {} px",
-        report.initial_mean_px
+        start_px > 3.0,
+        "the perturbation has to be visible: {start_px} px"
     );
+    let mean_px = adjust(60);
     // The observations here carry no jitter, so the true minimum is exactly
     // zero and anything short of machine precision is a defect in the maths
     // rather than in the data. The measured value is 1.6e-14 px; a threshold of
@@ -1633,11 +1636,8 @@ fn the_bundle_converges_from_a_perturbed_start() {
     // test exists to catch. 1e-6 px is still eight orders above the measurement
     // and cannot flake on a different libm.
     assert!(
-        report.mean_px < 1e-6,
-        "converged to {} px from {} px in {} steps",
-        report.mean_px,
-        report.initial_mean_px,
-        report.iterations
+        mean_px < 1e-6,
+        "converged to {mean_px} px from {start_px} px"
     );
     let focal = focals.first().copied().unwrap_or(0.0);
     assert!(

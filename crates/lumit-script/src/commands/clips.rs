@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::keys::{animation_json, defaulted, keyed, KeyArgs, Values};
-use super::{bad, commit, exact, find_comp, find_layer, items, layers, present, Time};
+use super::{bad, commit, exact, find_comp, find_layer, items, present, Time};
 use crate::{Host, ScriptError};
 
 #[derive(Deserialize)]
@@ -59,7 +59,7 @@ fn source(doc: &Document, comp: &Composition, key: &str) -> Result<ClipSource, S
         ProjectItem::Footage(f) => Ok(ClipSource::Footage(f.id)),
         ProjectItem::Solid(s) => Ok(ClipSource::Solid(s.id)),
         ProjectItem::Composition(c) => {
-            if c.id == comp.id || layers::holds(doc, c, comp.id, &mut Vec::new()) {
+            if lumit_core::edits::reached_comps(doc, c.id).contains(&comp.id) {
                 return Err(bad("A clip cannot place a comp inside itself."));
             }
             Ok(ClipSource::Comp(c.id))

@@ -126,6 +126,7 @@ impl CompositionReference {
         };
         let ops: Vec<lumit_core::ops::Op> = members
             .iter()
+            .filter(|l| !l.switches.locked || matches!(switch, BridgeLayerSwitch::Locked))
             .filter_map(|l| switches::layer_switch_op(self.id, l, switch, on))
             .collect();
         if ops.is_empty() {

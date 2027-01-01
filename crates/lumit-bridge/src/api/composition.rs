@@ -28,7 +28,7 @@ mod graph_preview;
 pub mod groups;
 pub mod layer_edit;
 mod preview;
-mod ranges;
+pub(crate) mod ranges;
 pub(crate) mod shape_artwork;
 mod sound;
 pub(crate) mod switches;
@@ -275,6 +275,14 @@ pub enum BridgeGroupPrecompose {
     Locked,
 }
 
+#[frb(non_opaque)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BridgeCompClock {
+    pub frames: i64,
+    pub start_frame: i64,
+    pub trimmed: i64,
+}
+
 /// The comp read model: what one `get_model` crossing carries. Dart
 /// holds this and refreshes it when the engine reports a change; panels draw
 /// from it with no bridge calls at all.
@@ -284,6 +292,7 @@ pub struct BridgeCompModel {
     /// The frame the comp's clock reads at its first frame: its Start
     /// timecode at its own rate. Every clock face adds it; nothing else does.
     pub start_frame: i64,
+    pub trimmed: i64,
     /// The comp's rate as a plain number, for panels that map seconds to
     /// pixels (the waveform lane) without a bridge call per paint.
     pub fps: f64,
@@ -586,6 +595,7 @@ impl CompositionReference {
             .commit(lumit_core::ops::Op::SetCompStart {
                 comp: comp.id,
                 start,
+                trimmed: None,
             })
             .map(|_| ())
             .map_err(BridgeError::OpError)
@@ -792,6 +802,7 @@ impl CompositionReference {
 
     #[frb(ignore)]
     pub(crate) fn commit(&self, op: lumit_core::ops::Op) -> Result<(), BridgeError> {
+        let op = crate::freed::over(self.project, &self.document()?, op)?;
         let proj = self.project()?;
         let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
         proj.store.commit(op).map_err(BridgeError::OpError)?;

@@ -347,6 +347,7 @@ impl Realiser<'_> {
         fx_ms: &mut Option<crate::profile::clock::LayerClock<'_>>,
         seen: Option<[f32; 4]>,
     ) -> (wgpu::Texture, (f32, f32), Option<wgpu::Texture>) {
+        let _same = lumit_gpu::same_read::ask(l.reads.source);
         let model = matches!(l.source, DrawSource::Model(_));
         if l.opacity <= 0.0 && !model && !super::scene::draws_in_scene(l) {
             return (self.transparent(1, 1), (1.0, 1.0), None);
@@ -721,6 +722,11 @@ impl Realiser<'_> {
             key
         } else {
             crate::cache::folded(b"working/", key, format!("{working:?}").as_bytes())
+        };
+        let key = if lumit_gpu::same_read::asked() {
+            crate::cache::folded(b"same-read/", key, &[])
+        } else {
+            key
         };
         let Some(config) = self.colour_config else {
             return key;

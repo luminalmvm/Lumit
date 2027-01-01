@@ -823,6 +823,7 @@ pub fn bake_walk(
     }
     let total = (end - first) as usize;
     report(Progress::Tracking { done: 0, total });
+    let _kept = super::DropAfterCard;
     let ctx = GpuContext::headless().map_err(|_| AnalysisError::Unreadable)?;
     let name = name_of(&src);
     let s = settings_at(&src, 0).ok_or(AnalysisError::Unreadable)?;

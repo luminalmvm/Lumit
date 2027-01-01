@@ -76,6 +76,8 @@ impl Track {
 }
 
 impl SoundReader {
+    pub const TIMING_VERSION: &str = "placed";
+
     #[cfg(not(target_arch = "wasm32"))]
     #[must_use]
     pub fn is_mono(&self) -> bool {

@@ -75,6 +75,6 @@ pub(crate) fn export(
         .frame_at(lumit_core::time::CompTime(held.comp.duration.0));
     let cues = comp_cues(&held.doc, &held.comp, layer.layer_id, 0, frames);
     let text = file_text(&cues, format, &held.captions.language);
-    lumit_ingress::files::write(std::path::Path::new(&path), text.as_bytes())
+    lumit_ingress::files::write_whole(std::path::Path::new(&path), text.as_bytes())
         .map_err(|_| BridgeError::WriteFailed)
 }

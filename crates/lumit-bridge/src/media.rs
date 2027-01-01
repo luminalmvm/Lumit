@@ -47,20 +47,6 @@ impl MediaCache {
     pub fn clear(&mut self) {
         *self = Self::default();
     }
-
-    #[cfg(feature = "media")]
-    fn thumb_get(&self, key: ThumbKey) -> Option<Thumb> {
-        self.thumbs.get(&key).cloned()
-    }
-
-    #[cfg(feature = "media")]
-    fn thumb_put(&mut self, key: ThumbKey, w: u32, h: u32, rgba: Vec<u8>) {
-        self.thumbs.insert(key, (w, h, rgba));
-        let bytes: usize = self.thumbs.values().map(|(_, _, rgba)| rgba.len()).sum();
-        if bytes > THUMB_BUDGET_BYTES {
-            self.thumbs.retain(|(_, _, frame, _, _, _), _| *frame == 0);
-        }
-    }
 }
 /// Decode one footage frame to tightly-packed RGBA8 (`media` feature only).
 /// `None` on any failure (missing file, unreadable, frame index empty). Rebuilds
@@ -95,15 +81,19 @@ pub(crate) fn decode_frame(
 }
 
 #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+static STILLS: crate::workers::Turns = crate::workers::Turns::new(4);
+
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
 pub(crate) fn small_frame(
     src: &lumit_media::sequence::MediaSource,
     frame: u64,
     width: u32,
 ) -> Option<lumit_media::decode::DecodedFrame> {
-    let own = !lumit_media::is_file(src.on_disk())
-        || lumit_scene::is_model(&src.path)
-        || lumit_media::reads_own(src);
-    if own {
+    if !lumit_media::is_file(src.on_disk()) || lumit_scene::is_model(&src.path) {
+        return None;
+    }
+    if lumit_media::reads_own(src) {
+        let _turn = STILLS.take();
         return decode_frame(src, frame, Some(width));
     }
     lumit_render::stills::frame(src, frame, Some(width))
@@ -128,7 +118,8 @@ pub(crate) fn thumb_cached(
     max_edge: u32,
     frame: i64,
 ) -> Option<Thumb> {
-    cache.thumb_get(thumb_key(id, src, max_edge, frame))
+    let key = thumb_key(id, src, max_edge, frame);
+    cache.thumbs.get(&key).cloned()
 }
 
 /// Decode and downscale one frame, touching no cache and holding no lock.
@@ -194,8 +185,13 @@ pub(crate) fn thumb_store(
     frame: i64,
     thumb: &Thumb,
 ) {
-    let (w, h, rgba) = thumb;
-    cache.thumb_put(thumb_key(id, src, max_edge, frame), *w, *h, rgba.clone());
+    let key = thumb_key(id, src, max_edge, frame);
+    let thumbs = &mut cache.thumbs;
+    thumbs.insert(key, thumb.clone());
+    let bytes: usize = thumbs.values().map(|(_, _, rgba)| rgba.len()).sum();
+    if bytes > THUMB_BUDGET_BYTES {
+        thumbs.retain(|(_, _, frame, _, _, _), _| *frame == 0);
+    }
 }
 
 #[cfg(feature = "media")]
@@ -293,6 +289,58 @@ mod tests {
         let (w, h, rgba) = thumb_decode(&src, 64, 0).expect("a thumbnail");
         assert_eq!((w, h), (64, 48), "the thumbnail is the size it always was");
         assert_eq!(rgba.len(), 64 * 48 * 4);
+    }
+
+    #[test]
+    fn only_so_many_large_stills_are_read_at_once() {
+        use flutter_rust_bridge::for_generated::BaseThreadPool;
+        use lumit_media::encode::{BitDepth, ColourTags, ImageFormat, ImageSequenceEncoder};
+        let wait = std::time::Duration::from_secs(120);
+        let dir = tempfile::tempdir().expect("temp dir");
+        let file = dir.path().join("large.exr");
+        let mut out = ImageSequenceEncoder::open(
+            &file,
+            ImageFormat::Exr,
+            2048,
+            2048,
+            30,
+            1,
+            BitDepth::Float,
+            ColourTags::Srgb,
+        )
+        .expect("a picture");
+        out.write_rgba(&vec![0; 2048 * 2048 * 16])
+            .expect("a picture");
+        out.finish().expect("a picture");
+        let file = lumit_media::encode::sequence_frame_path(&file, 1);
+        let mut src = lumit_media::sequence::MediaSource::file(file);
+        src.render_pass = Some("RGBA".into());
+        assert!(lumit_media::reads_own(&src));
+
+        let workers = crate::workers::Workers::new(8);
+        let (say, said) = std::sync::mpsc::channel();
+        let held: Vec<_> = (0..4).map(|_| STILLS.take()).collect();
+        for _ in 0..24 {
+            let (say, src) = (say.clone(), src.clone());
+            workers.execute(move || {
+                let size = thumb_decode(&src, 64, 0).map(|(w, h, _)| (w, h));
+                say.send(size).expect("still asked for");
+            });
+        }
+        let early = said.recv_timeout(std::time::Duration::from_millis(300));
+        assert!(early.is_err(), "none is read before there is room");
+
+        drop(held);
+        let (mut most, mut read) = (0, 0);
+        let until = std::time::Instant::now() + wait;
+        while read < 24 && std::time::Instant::now() < until {
+            most = most.max(*STILLS.out());
+            if let Ok(size) = said.recv_timeout(std::time::Duration::from_millis(1)) {
+                assert_eq!(size, Some((64, 64)));
+                read += 1;
+            }
+        }
+        assert_eq!((most, read), (4, 24));
     }
 
     #[test]

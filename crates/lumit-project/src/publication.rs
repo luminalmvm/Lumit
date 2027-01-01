@@ -48,6 +48,7 @@ pub fn snapshot(document: &Document, dir: &Path) -> Result<(Document, Restore), 
 
 impl JournalFile {
     pub fn checkpoint(&self) -> u64 {
+        crate::journal_queue::settle(&self.path);
         self.size().max(self.restore.len() as u64)
     }
 

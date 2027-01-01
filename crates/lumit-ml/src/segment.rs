@@ -143,7 +143,7 @@ impl Segment {
         let (fed_width, fed_height) = tensor::fit(width, height, size, 1);
         let small = tensor::resample_u8(rgba, width, height, fed_width, fed_height);
         let planes = tensor::pack_u8(&small, fed_width, fed_height, Some(self.names.normalise));
-        let (square, _, _) = tensor::pad(&planes, fed_width, fed_height, 3, size);
+        let (square, _, _) = tensor::pad(&planes, fed_width, fed_height, size);
         let outputs = self.encoder.run(&[(
             self.names.image.as_str(),
             &[1, 3, size, size],

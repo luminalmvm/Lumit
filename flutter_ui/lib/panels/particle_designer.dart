@@ -275,7 +275,7 @@ class _ParticleDesignerState extends State<ParticleDesigner>
       picture?.dispose();
     }
     _viewer.cancel();
-    stagedParticleWires.value = const {};
+    scheduleMicrotask(() => stagedParticleWires.value = const {});
     super.dispose();
   }
 

@@ -127,9 +127,9 @@ void main() {
 
     testWidgets('what is dropped lands in the box shown under the pointer',
         (tester) async {
-      final p = withComp();
       final dir = Directory.systemTemp.createTempSync('lumit_drop');
       addTearDown(() => dir.deleteSync(recursive: true));
+      final p = withComp();
       final model = File('${dir.path}/wall.obj')
         ..writeAsStringSync('v 0 0 0\nv 2 0 0\nv 2 1 0\nv 0 1 0\nf 1 2 3 4\n');
       final inner = p.state.project!.newComposition(name: 'Inner');
@@ -207,9 +207,9 @@ void main() {
 
     testWidgets('a file dropped on what covers the Viewer stays off it',
         (tester) async {
-      final p = withComp();
       final dir = Directory.systemTemp.createTempSync('lumit_drop');
       addTearDown(() => dir.deleteSync(recursive: true));
+      final p = withComp();
       final picture = File('${dir.path}/wide.ppm')
         ..writeAsBytesSync([...'P6\n4 2\n255\n'.codeUnits, ...List.filled(24, 9)]);
       p.uiState.model.refresh();

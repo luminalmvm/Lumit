@@ -211,6 +211,20 @@ fn a_ribbon_holds_together_on_awkward_paths() {
 }
 
 #[test]
+fn a_short_path_there_and_back_never_shrinks_to_nothing() {
+    for d in 1..=600 {
+        let d = f64::from(d);
+        for path in [
+            [[0.0; 3], [d, 0.0, 0.0], [-d, 0.0, 0.0], [0.0; 3]],
+            [[0.0; 3], [d / 2.0, 0.0, 0.0], [d, 0.0, 0.0], [0.0; 3]],
+        ] {
+            let ribbon = Ribbon::of(&way(&path, true), &plain(), &|_| 0.0);
+            assert!(ribbon.is_none_or(|r| r.length > 1e-6), "{d} px");
+        }
+    }
+}
+
+#[test]
 fn a_level_ribbon_stands_upright_with_its_pictures_to_the_front() {
     let run: &[Point] = &[[-900.0, 40.0, 0.0], [0.0, 0.0, 0.0], [900.0, 40.0, 0.0]];
     let ribbon = Ribbon::of(&way(run, true), &plain(), &|_| 0.0).unwrap();

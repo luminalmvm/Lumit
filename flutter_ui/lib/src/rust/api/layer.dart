@@ -3333,6 +3333,11 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceApplySavedPreset(
           that: this, effect: effect, text: text, atFrame: atFrame);
 
+  void applyTextPlacement(
+          {required BridgeTextDocument document, required String placement}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceApplyTextPlacement(
+          that: this, document: document, placement: placement);
+
   /// Ask the render for this layer's mesh before it has a puppet — what
   /// arming a puppet tool does, and what makes the first pin placeable
   /// (docs/impl/puppet.md §5).
@@ -5048,6 +5053,11 @@ class LayerReference {
           effects: effects,
           transformKeys: transformKeys,
           textAnimators: textAnimators);
+
+  String saveTextPlacement() =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceSaveTextPlacement(
+        that: this,
+      );
 
   String saveTransformPreset({required String name}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceSaveTransformPreset(that: this, name: name);

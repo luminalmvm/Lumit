@@ -830,6 +830,7 @@ pub struct CompLayerDraw {
     /// What a Particulate in the scene takes from the comp beyond its rows.
     /// `None` on every other layer.
     pub in_scene: Option<crate::realise::scene::Carried>,
+    pub reads: crate::same_read::Reads,
 }
 
 impl CompLayerDraw {
@@ -879,6 +880,7 @@ impl CompLayerDraw {
             flow_below: Vec::new(),
             before: None,
             in_scene: None,
+            reads: Default::default(),
         }
     }
 }

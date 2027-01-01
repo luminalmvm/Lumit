@@ -60,28 +60,48 @@ pub(super) fn fullscreen_pipeline(
 ) -> DeferredRenderPipeline {
     let (device, layout, shader) = (device.clone(), layout.clone(), shader.clone());
     std::sync::LazyLock::new(Box::new(move || {
-        device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(label),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some(vertex),
-                buffers: &[],
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some(entry),
-                targets: &[Some(target.into())],
-                compilation_options: Default::default(),
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview: None,
-            cache: None,
-        })
+        single_target_pipeline(
+            &device,
+            &layout,
+            &shader,
+            target.into(),
+            label,
+            vertex,
+            entry,
+        )
     }))
+}
+
+pub(super) fn single_target_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    target: wgpu::ColorTargetState,
+    label: &str,
+    vertex: &str,
+    entry: &str,
+) -> wgpu::RenderPipeline {
+    device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some(vertex),
+            buffers: &[],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(entry),
+            targets: &[Some(target)],
+            compilation_options: Default::default(),
+        }),
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview: None,
+        cache: None,
+    })
 }
 
 fn view_uniform(ctx: &GpuContext, label: &str, view: DisplayParams) -> wgpu::Buffer {
@@ -100,6 +120,7 @@ impl ColourEngine {
         // The OCIO sampler is prepended rather than included: WGSL has no
         // modules, and the effects' kernel prepends the same file, which is
         // what makes an effect and the display pass one implementation.
+        let asked = crate::same_read::ask(true);
         let shader = ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("colour"),
             source: wgpu::ShaderSource::Wgsl(
@@ -110,6 +131,7 @@ impl ColourEngine {
                 .into(),
             ),
         });
+        drop(asked);
         let layout = ctx
             .device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -331,6 +353,7 @@ impl ColourEngine {
         LinearisePair {
             decode: make(&self.pipeline_layout, "linearise-decode", "fs_decode"),
             plain: make(&self.pipeline_layout, "linearise", "fs_copy"),
+            table: make(&self.pipeline_layout, "linearise-table", "fs_table"),
             ocio: make(&self.ocio_pipeline_layout, "linearise-ocio", "fs_ocio_in"),
         }
     }
@@ -512,6 +535,8 @@ impl ColourEngine {
         let pair = self.linearise_pipelines(ctx, format);
         let pipeline = if ocio.is_some() {
             &pair.ocio
+        } else if crate::same_read::tabled(src) {
+            &pair.table
         } else {
             &pair.plain
         };

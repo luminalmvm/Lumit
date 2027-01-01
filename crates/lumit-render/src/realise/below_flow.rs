@@ -31,6 +31,10 @@ impl Realiser<'_> {
     ) -> (Vec<(i32, wgpu::Texture)>, Vec<(i32, wgpu::Texture)>) {
         let mut neighbours = Vec::with_capacity(l.flow_below.len());
         let mut fields = Vec::with_capacity(l.flow_below.len());
+        let asked = |side: i32| {
+            let mut every = l.flow_below.iter().flat_map(|(.., measure)| measure);
+            every.any(|&(under, want)| under == side && want != FlowWant::Still)
+        };
         let drawn = l
             .flow_below
             .iter()
@@ -42,7 +46,10 @@ impl Realiser<'_> {
             // field measured on the other side of the frame is turned round.
             for &(under, want) in measure {
                 let field = match under == *offset && want != FlowWant::Still {
-                    true => self.rebuilt_field([now, &then], offset.unsigned_abs().into()),
+                    true => {
+                        let ahead = asked(-offset).then(|| offset.unsigned_abs().into());
+                        self.rebuilt_field([now, &then], ahead)
+                    }
                     false => self.field_to(now, &then, under != *offset, want),
                 };
                 fields.extend(field.map(|field| (under, field)));
@@ -52,25 +59,38 @@ impl Realiser<'_> {
         (neighbours, fields)
     }
 
-    /// Motion between two rebuilt pictures `frames` apart. Both ways are kept:
-    /// a frame ahead asks for this pair the other way round.
-    fn rebuilt_field(&self, between: [&wgpu::Texture; 2], frames: u64) -> Option<wgpu::Texture> {
+    /// Motion between two rebuilt pictures. Both ways are measured and kept
+    /// where a frame `ahead` frames on asks for this pair the other way round.
+    fn rebuilt_field(
+        &self,
+        between: [&wgpu::Texture; 2],
+        ahead: Option<u64>,
+    ) -> Option<wgpu::Texture> {
         let [now, then] = between;
         let carried = between.map(|t| self.fx_cache.borrow().carries(t));
         if carried != [true; 2] {
             return self.measure_flow(now, then, 1.0);
         }
-        let known = self.flow?.borrow_mut().neighbours.field(now, then);
+        let known = self.flow?.borrow_mut().neighbours.field((now, then), 1.0);
         if known.is_some() {
             return known;
         }
-        let set = neighbour_fields::settings();
-        let (on, back) =
-            self.measuring(|engine| engine.fields_both_ways(&self.ctx, between, &set))?;
+        let (on, back) = match ahead {
+            Some(_) => {
+                let set = neighbour_fields::settings();
+                let both = |engine: &mut lumit_flow::FlowEngine| {
+                    engine.fields_both_ways(&self.ctx, between, &set)
+                };
+                self.measuring(both).map(|(on, back)| (on, Some(back)))?
+            }
+            None => (self.measure_flow(now, then, 1.0)?, None),
+        };
         let mut held = self.flow?.borrow_mut();
         let store = &mut held.neighbours;
-        store.keep_rebuilt(&self.ctx, [then, now], &back, frames);
-        store.keep_rebuilt(&self.ctx, between, &on, 0);
+        if let Some((back, frames)) = back.zip(ahead) {
+            store.keep_rebuilt(&self.ctx, [then, now], (&back, 1.0), frames);
+        }
+        store.keep_rebuilt(&self.ctx, between, (&on, 1.0), 0);
         Some(on)
     }
 
@@ -114,9 +134,9 @@ impl Realiser<'_> {
             (w > 0 && h > 0)
                 .then(|| lumit_gpu::fx::common::upload_flow_texels(&self.ctx, &f.texels, w, h))
         };
-        let now = match field {
+        let (now, share) = match field {
             FlowFieldData::Measured(f) => return upload(f),
-            FlowFieldData::From(now) => now,
+            FlowFieldData::From(now, share) => (now, *share),
         };
         let (_, then, w, h) = l.neighbours.iter().find(|n| n.0 == offset)?;
         let picture = |rgba: &Arc<Vec<u8>>| {
@@ -124,10 +144,10 @@ impl Realiser<'_> {
         };
         let (from, to) = (picture(now), picture(then));
         let store = || self.flow?.try_borrow_mut().ok();
-        if let Some(field) = store().and_then(|mut f| f.neighbours.field(&from, &to)) {
+        if let Some(field) = store().and_then(|mut f| f.neighbours.field((&from, &to), share)) {
             return Some(field);
         }
-        let field = match self.measure_flow(&from, &to, 1.0) {
+        let field = match self.measure_flow(&from, &to, share) {
             Some(field) => field,
             None if self.measures_on_card() => return None,
             None => {
@@ -135,11 +155,13 @@ impl Realiser<'_> {
                     return None;
                 };
                 let size = (*w as usize, *h as usize);
-                upload(&neighbour_fields::on_processor(*format, now, then, size))?
+                let leg = neighbour_fields::on_processor(*format, now, then, size);
+                upload(leg.scaled(share).as_ref().unwrap_or(&leg))?
             }
         };
         if let Some(mut flow) = store() {
-            flow.neighbours.keep_field(&self.ctx, [&from, &to], &field);
+            flow.neighbours
+                .keep_field(&self.ctx, [&from, &to], (&field, share));
         }
         Some(field)
     }

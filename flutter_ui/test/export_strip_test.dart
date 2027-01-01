@@ -29,7 +29,7 @@ void main() {
     final gates = <Completer<ui.Image?>>[];
     final strip = ExportStrip(
         resting: () => resting,
-        read: (_, frame, __) {
+        read: (_, frame, __, ___) {
           asked.add(frame);
           gates.add(Completer());
           return gates.last.future;
@@ -67,7 +67,7 @@ void main() {
 
   testWidgets('a width gone back to is filled again', (tester) async {
     final strip =
-        ExportStrip(resting: () => false, read: (_, __, ___) async => _image());
+        ExportStrip(resting: () => false, read: (_, __, ___, ____) async => _image());
     addTearDown(strip.dispose);
     final comp = _comp(1);
     for (final frames in const [
@@ -86,7 +86,7 @@ void main() {
     var busy = true;
     final strip = ExportStrip(
         resting: () => false,
-        read: (_, __, ___) async => busy ? null : _image());
+        read: (_, __, ___, ____) async => busy ? null : _image());
     addTearDown(strip.dispose);
     strip.show(_comp(1), 1, [0, 10], 64);
     await tester.pump();
@@ -95,5 +95,39 @@ void main() {
     unawaited(strip.fill());
     await tester.pump();
     expect(strip.near(0, 0), isNotNull);
+  });
+
+  testWidgets('a picture nobody wants any more is let go of', (tester) async {
+    final left = <int>[];
+    final gates = <Completer<ui.Image?>>[];
+    final strip = ExportStrip(
+        resting: () => false,
+        read: (_, frame, __, unwanted) {
+          unawaited(unwanted.then((_) => left.add(frame)));
+          gates.add(Completer());
+          return gates.last.future;
+        });
+    final comp = _comp(1);
+    strip.show(comp, 1, [0, 10, 20], 64);
+    gates.last.complete(_image());
+    await tester.pump();
+    expect(left, isEmpty);
+    expect(gates.length, 2);
+    strip.show(comp, 1, [0, 10, 20, 30], 64);
+    await tester.pump();
+    expect(left, isEmpty);
+    strip.show(comp, 2, [0, 10, 20, 30], 64);
+    await tester.pump();
+    expect(left, [10]);
+    gates.last.complete(null);
+    await tester.pump();
+    expect(left, [10]);
+    expect(gates.length, 3);
+    strip.dispose();
+    await tester.pump();
+    expect(left, [10, 20]);
+    gates.last.complete(null);
+    await tester.pump();
+    expect(gates.length, 3);
   });
 }

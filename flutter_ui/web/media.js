@@ -41,6 +41,7 @@ const REACH_SECONDS = 2;
 const MOST_WAITING = 64;
 
 const files = new Map();
+const sounds = new Map();
 let waiting = [];
 let decoding = false;
 
@@ -67,27 +68,40 @@ async function ends(file) {
   return both;
 }
 
-// The whole sound as interleaved stereo at its own rate.
-// ponytail: all of it in memory, about 23 MB a minute. Decode stretches as
-// they are played if long files run the page out of memory.
+// Values in a block of sound: about 22 seconds of stereo at 48 kHz.
+const BLOCK = 1 << 21;
+
+// The whole sound as interleaved stereo at its own rate, in blocks. About
+// 23 MB a minute, kept here because the engine can hold no more than 4 GB of
+// anything. It copies out the stretch it wants through `sound`.
 async function stereo(track) {
-  const parts = [];
-  let frames = 0;
-  for await (const { buffer } of new AudioBufferSink(track).buffers()) {
-    parts.push(buffer);
-    frames += buffer.length;
-  }
-  const out = new Float32Array(frames * 2);
+  const blocks = [];
   let at = 0;
-  for (const buffer of parts) {
+  for await (const { buffer } of new AudioBufferSink(track).buffers()) {
     const left = buffer.getChannelData(0);
     const right = buffer.getChannelData(Math.min(1, buffer.numberOfChannels - 1));
-    for (let i = 0; i < buffer.length; i++) {
-      out[at++] = left[i];
-      out[at++] = right[i];
+    for (let i = 0; i < buffer.length; i++, at += 2) {
+      const inside = at % BLOCK;
+      if (inside === 0) blocks.push(new Float32Array(BLOCK));
+      const block = blocks[blocks.length - 1];
+      block[inside] = left[i];
+      block[inside + 1] = right[i];
     }
   }
-  return out;
+  return { blocks, frames: at / 2 };
+}
+
+// Fill `out`, the engine's own memory, with sound from frame `first` on.
+function sound(path, stream, first, out) {
+  const blocks = sounds.get(path)?.[stream]?.blocks ?? [];
+  for (let at = first * 2, to = 0; to < out.length;) {
+    const inside = at % BLOCK;
+    const some = Math.min(BLOCK - inside, out.length - to);
+    const block = blocks[Math.floor(at / BLOCK)];
+    if (block) out.set(block.subarray(inside, inside + some), to);
+    at += some;
+    to += some;
+  }
 }
 
 // Open `file` (a File) and hand it to the engine, as `path` when it is one
@@ -97,11 +111,11 @@ async function open(file, path) {
   if (!(await input.canRead())) return null;
   let video = await input.getPrimaryVideoTrack();
   if (video && !(await video.canDecode())) video = null;
-  const sounds = [];
+  const tracks = [];
   for (const track of await input.getAudioTracks()) {
-    if (await track.canDecode()) sounds.push(track);
+    if (await track.canDecode()) tracks.push(track);
   }
-  if (!video && !sounds.length) return null;
+  if (!video && !tracks.length) return null;
 
   const fresh = path === undefined;
   path ??= `/web/${crypto.randomUUID().slice(0, 8)}/${file.name}`;
@@ -137,7 +151,7 @@ async function open(file, path) {
     };
   }
   const infos = [];
-  for (const track of sounds) {
+  for (const track of tracks) {
     infos.push({
       sample_rate: await track.getSampleRate(),
       channels: await track.getNumberOfChannels(),
@@ -150,8 +164,11 @@ async function open(file, path) {
     path, JSON.stringify(probe), file.size, Math.floor(file.lastModified / 1000),
     await ends(file), ticks, Float64Array.from(stamps), Uint8Array.from(keys));
   if (!registered) return null;
-  for (const [stream, track] of sounds.entries()) {
-    wasm_bindgen.lumit_web_sound(path, stream, infos[stream].sample_rate, await stereo(track));
+  const held = [];
+  sounds.set(path, held);
+  for (const [stream, track] of tracks.entries()) {
+    held[stream] = await stereo(track);
+    wasm_bindgen.lumit_web_sound(path, stream, infos[stream].sample_rate, held[stream].frames);
   }
   // Where each keyframe starts, in seconds, so a run starts exactly on one.
   const keyTimes = stamps.filter((_, i) => keys[i]).map((stamp) => stamp / ticks);
@@ -395,12 +412,43 @@ function exportState(id) {
   return job.output && !job.finishing && job.queued < MOST_QUEUED ? 'room' : 'busy';
 }
 
+const chromium = 'userAgentData' in navigator;
+const bt709 = {
+  primaries: 'bt709', transfer: 'iec61966-2-1', matrix: 'bt709', fullRange: false,
+};
+
+function yuvOf(rgba, width, height) {
+  const across = (width + 1) >> 1;
+  const down = (height + 1) >> 1;
+  const yuv = new Uint8Array(width * height + 2 * across * down);
+  for (let i = 0, p = 0; i < width * height; i++, p += 4) {
+    yuv[i] = (11966 * rgba[p] + 40254 * rgba[p + 1] + 4064 * rgba[p + 2] + 1081344) >> 16;
+  }
+  let u = width * height;
+  let v = u + across * down;
+  for (let y = 0; y < height; y += 2) {
+    const below = y + 1 < height ? width * 4 : 0;
+    for (let x = 0; x < width; x += 2) {
+      const a = (y * width + x) * 4;
+      const b = x + 1 < width ? a + 4 : a;
+      const c = a + below;
+      const d = b + below;
+      const red = rgba[a] + rgba[b] + rgba[c] + rgba[d];
+      const green = rgba[a + 1] + rgba[b + 1] + rgba[c + 1] + rgba[d + 1];
+      const blue = rgba[a + 2] + rgba[b + 2] + rgba[c + 2] + rgba[d + 2];
+      yuv[u++] = (-6596 * red - 22189 * green + 28785 * blue + 33685504) >> 18;
+      yuv[v++] = (28785 * red - 26145 * green - 2640 * blue + 33685504) >> 18;
+    }
+  }
+  return yuv;
+}
+
 // Frame `n`, as RGBA. The bytes are the engine's and are copied at once.
 function exportFrame(id, rgba, n) {
   const job = exports.get(id);
   if (!job?.output) return;
-  const sample = new VideoSample(new Uint8Array(rgba), {
-    format: 'RGBX',
+  const sample = new VideoSample(chromium ? new Uint8Array(rgba) : yuvOf(rgba, job.width, job.height), {
+    ...(chromium ? { format: 'RGBX' } : { format: 'I420', colorSpace: bt709 }),
     codedWidth: job.width,
     codedHeight: job.height,
     timestamp: (n * job.fpsDen) / job.fpsNum,
@@ -477,6 +525,6 @@ function exportCancel(id) {
 }
 
 globalThis.lumitMedia = {
-  open, holds: (path) => files.has(path), want, exportCodecs, exportOpen, exportState,
+  open, holds: (path) => files.has(path), want, sound, exportCodecs, exportOpen, exportState,
   exportFrame, exportSound, exportFinish, exportCancel, exportText,
 };

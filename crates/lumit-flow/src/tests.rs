@@ -701,3 +701,37 @@ fn engine_interpolates_on_any_backend() {
     assert_eq!(cpu.backend(), "dis-cpu");
     assert_eq!(cpu.interpolate_at(&a, &b, w, h, 0.5, &set).len(), mid.len());
 }
+
+#[test]
+fn a_card_with_no_room_is_asked_again() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        return;
+    };
+    let full = || wgpu::Error::OutOfMemory {
+        source: "no room".into(),
+    };
+    let wrong = || wgpu::Error::Validation {
+        source: "wrong".into(),
+        description: "wrong".into(),
+    };
+    assert!(gpu::refused([None, None]).is_ok());
+    let answer = gpu::refused([Some(wrong()), None]);
+    assert!(matches!(answer, Err(gpu::FlowError::Pipeline(_))));
+    let answer = gpu::refused([Some(wrong()), Some(full())]);
+    assert!(matches!(answer, Err(gpu::FlowError::Refused)));
+
+    let mut engine = FlowEngine::with_context(&ctx);
+    assert_eq!(engine.backend(), "dis-gpu");
+    let before = ctx.starved();
+    assert!(engine
+        .or_starved::<()>(&ctx, Err(gpu::FlowError::Refused))
+        .is_none());
+    assert!(ctx.starved() > before);
+    let lost = engine.or_missed::<()>(Err(gpu::FlowError::Refused));
+    assert_eq!(lost, Err(between::Missed::NoCard));
+    assert_eq!(
+        engine.backend(),
+        "dis-gpu",
+        "one refusal gave the card up for good"
+    );
+}

@@ -21,7 +21,7 @@ type Opened = (ClockHandle, Arc<Meters>, u32);
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn open(wanted: Option<String>, rx: Receiver<Cmd>) -> Option<Opened> {
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
+    let started = std::thread::Builder::new().spawn(move || {
         let engine = match AudioEngine::new_on(wanted.as_deref()) {
             Ok(engine) => {
                 let _ = ready_tx.send(Some((
@@ -58,6 +58,7 @@ pub(super) fn open(wanted: Option<String>, rx: Receiver<Cmd>) -> Option<Opened> 
             }
         }
     });
+    started.ok()?;
     ready_rx.recv().ok().flatten()
 }
 
@@ -153,7 +154,9 @@ fn apply(engine: &AudioEngine, cmd: Cmd) {
 /// and in a turn of the page's straight after this one in the browser.
 pub(super) fn spawn(work: impl FnOnce() + Send + 'static) {
     #[cfg(not(target_arch = "wasm32"))]
-    std::thread::spawn(work);
+    if let Err(why) = lumit_render::drawing_thread::start("lumit-audio-work", work) {
+        note!("Could not prepare the sound: {why}");
+    }
     #[cfg(target_arch = "wasm32")]
     {
         let mut work = Some(work);
@@ -190,15 +193,13 @@ pub(super) fn prepare(work: impl FnOnce() + Send + 'static) {
             }
         }
         let (tx, rx) = std::sync::mpsc::sync_channel::<Box<dyn FnOnce() + Send>>(1);
-        let started = std::thread::Builder::new()
-            .name("lumit-audio-prepare".into())
-            .spawn(move || {
+        let started = lumit_render::drawing_thread::start("lumit-audio-prepare", move || {
+            lumit_audio::hurry_this_thread(true);
+            while let Ok(work) = rx.recv() {
+                work();
                 lumit_audio::hurry_this_thread(true);
-                while let Ok(work) = rx.recv() {
-                    work();
-                    lumit_audio::hurry_this_thread(true);
-                }
-            });
+            }
+        });
         match started {
             Ok(thread) => {
                 let _ = tx.send(work);
@@ -252,6 +253,7 @@ pub(super) fn clock_for(timeline: bool) -> (f64, bool, bool) {
         _ => return (0.0, false, false),
     };
     if lost {
+        st.device_changes = st.device_changes.saturating_add(1);
         reopen(&mut st);
         return (0.0, false, false);
     }

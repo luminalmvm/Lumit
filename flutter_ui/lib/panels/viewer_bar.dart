@@ -17,6 +17,7 @@ import '../state/viewer_view.dart'
 import '../state/workspace.dart' show ViewerLook;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../widgets/layout_selector.dart';
 import '../widgets/playhead_clock.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'viewer_camera.dart' show activeCameraAt;
@@ -133,17 +134,18 @@ class ViewerBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    Widget bar(EdgeInsets room) => LayoutBuilder(builder: (context, box) {
-          final padding = EdgeInsets.only(
-                left: viewerStripPaddingFor(t) - viewerMarkEdge,
-                right: viewerStripPaddingFor(t),
-              ) +
-              room;
-          final width = box.maxWidth - padding.horizontal;
-          final height = viewerStripHeightFor(t);
-          final gathered = title != null;
-          final compact =
-              width < (gathered ? (transport ? 940 : 760) : _barMinimum);
+    Widget bar(EdgeInsets room) {
+      final padding = EdgeInsets.only(
+            left: viewerStripPaddingFor(t) - viewerMarkEdge,
+            right: viewerStripPaddingFor(t),
+          ) +
+          room;
+      final height = viewerStripHeightFor(t);
+      final gathered = title != null;
+      final minimum = gathered ? (transport ? 940 : 760) : _barMinimum;
+      return LayoutSelector<bool>(
+        select: (box) => box.maxWidth - padding.horizontal < minimum,
+        builder: (context, compact) {
           Widget strip(Widget contents,
                   {bool handle = false, bool wrap = false}) =>
               Container(
@@ -274,7 +276,9 @@ class ViewerBar extends StatelessWidget {
                 if (detached) SizedBox(height: t.tokens.tileGap),
                 top ? status : controls,
               ]);
-        });
+        },
+      );
+    }
     return top ? dockTopLine(context, bar) : bar(EdgeInsets.zero);
   }
 
@@ -413,6 +417,10 @@ class _ExposureState extends State<_Exposure> {
   bool _pressed = false;
   bool _typing = false;
 
+  void _release() {
+    if (mounted) setState(() => _pressed = false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
@@ -443,8 +451,8 @@ class _ExposureState extends State<_Exposure> {
             message: l10n.tipViewerExposure,
             child: Listener(
               onPointerDown: (_) => setState(() => _pressed = true),
-              onPointerUp: (_) => setState(() => _pressed = false),
-              onPointerCancel: (_) => setState(() => _pressed = false),
+              onPointerUp: (_) => _release(),
+              onPointerCancel: (_) => _release(),
               child: Focus(
                 canRequestFocus: false,
                 skipTraversal: true,

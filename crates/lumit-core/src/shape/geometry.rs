@@ -49,7 +49,7 @@ pub(super) fn segment_steps(p: [(f64, f64); 4], tolerance: f64) -> usize {
     }
 }
 
-pub(super) fn segment_at(path: &BezierPath, i: usize) -> [(f64, f64); 4] {
+pub fn segment_at(path: &BezierPath, i: usize) -> [(f64, f64); 4] {
     let n = path.vertices.len();
     let a = &path.vertices[i % n];
     let b = &path.vertices[(i + 1) % n];
@@ -222,7 +222,7 @@ pub(super) fn point_at(ring: &[(f64, f64)], arc: &[f64], s: f64) -> (f64, f64) {
 
 /// Twice the signed area of a ring: positive for the winding a shape tool
 /// draws.
-pub(super) fn shoelace(ring: &[(f64, f64)]) -> f64 {
+pub fn shoelace(ring: &[(f64, f64)]) -> f64 {
     (0..ring.len())
         .map(|i| {
             let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
@@ -242,7 +242,7 @@ fn cubic_at(p0: (f64, f64), p1: (f64, f64), p2: (f64, f64), p3: (f64, f64), t: f
 
 /// A polyline as a [`BezierPath`]: every handle zero, so the segments stay
 /// straight and the one rasteriser in the crate can draw it.
-pub(super) fn polyline_path(points: &[(f64, f64)], closed: bool) -> BezierPath {
+pub fn polyline_path(points: &[(f64, f64)], closed: bool) -> BezierPath {
     BezierPath {
         vertices: points
             .iter()

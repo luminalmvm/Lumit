@@ -140,6 +140,10 @@ pub(crate) enum Probe {
     /// Not on disk, or present-but-unreadable: render the colour-bars slate,
     /// exactly as export's `item_infos` carries a `Missing` item (docs/07 §3.3).
     Slate,
+    Damaged {
+        width: u32,
+        height: u32,
+    },
 }
 
 /// A reusable, window-free renderer that turns `(Document, comp, frame)` into an
@@ -224,6 +228,7 @@ pub struct HeadlessRenderer {
     /// in 16 ms has no use for a progress bar and no time to describe itself.
     progress: Option<crate::profile::ProgressSink>,
     pending_profile: Option<crate::profile::clock::Pending>,
+    rest_owed: bool,
     profile: Option<crate::profile::ProfileSink>,
     /// Whether the *next* frame is watched, and whether it is measured. Set per
     /// render by the owner, because the same renderer serves both a scrub (a
@@ -272,6 +277,7 @@ pub struct HeadlessRenderer {
     shared_dmabuf: Vec<(u32, lumit_gpu::shared_linux::SharedDmabuf)>,
     #[cfg(all(target_os = "macos", feature = "shared-texture-macos"))]
     shared_iosurface: Vec<(u32, lumit_gpu::shared_metal::SharedIoSurface)>,
+    _kept: crate::sim::DropAfterCard,
 }
 
 /// How many differently-sized Viewer targets to keep alive **per view**.
@@ -605,10 +611,10 @@ pub struct PrefetchWant {
 
 /// A frame composited and display-encoded but not yet shown, still on the
 /// graphics card — the payload of the playback scheduler's ring buffer
-/// (docs/impl/playback-scheduler.md §5). Rendering and presenting used to be
-/// one call (`render_to_shared`); splitting them is what lets the worker
-/// render frames AHEAD of the clock and present each one only when it is due,
-/// so one slow frame spends the slack the cheap frames before it banked.
+/// (docs/impl/playback-scheduler.md §5). Rendering and presenting are two
+/// calls, which is what lets the worker render frames AHEAD of the clock and
+/// present each one only when it is due, so one slow frame spends the slack
+/// the cheap frames before it banked.
 /// Holding one costs its texture's VRAM and nothing else; dropping it frees
 /// that. It is only valid on the renderer that made it.
 #[derive(Clone)]

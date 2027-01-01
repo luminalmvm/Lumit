@@ -159,7 +159,7 @@ struct Params {
     // Whether `curves` carries Colour over life's red, green, blue and alpha
     // tables after its two.
     ramp: u32,
-    _pad: u32,
+    pile: u32,
 
     sprite_time: u32,
     sprite_count: u32,
@@ -735,10 +735,22 @@ fn pt_blocks() {
     // The instanced draw's arguments: six vertices, one instance per drawn
     // particle. Written here so the draw never waits on a read-back, which is
     // what would turn one frame's work into two.
+    pt_piles(min(total, p.cap));
+}
+
+fn pt_piles(shown: u32) {
     args[0] = 6u;
-    args[1] = min(total, p.cap);
+    args[1] = shown;
     args[2] = 0u;
     args[3] = 0u;
+    let ends = arrayLength(&args) / 4u;
+    for (var i = 1u; i < ends; i = i + 1u) {
+        let first = min((i - 1u) * p.pile, shown);
+        args[i * 4u] = 6u;
+        args[i * 4u + 1u] = min(shown - first, p.pile);
+        args[i * 4u + 2u] = 0u;
+        args[i * 4u + 3u] = first;
+    }
 }
 
 // One particle into slot `dst` of the stream: `look` is the birth whose dice it
@@ -986,7 +998,8 @@ fn pt_geo(ii: u32, head: vec2<f32>, tail: vec2<f32>, size: f32) -> Geo {
     g.tail = tail;
     // The host Mix, folded into the source's coverage. For a premultiplied
     // `over` that is the dissolve exactly, so no second pass runs.
-    g.colour = vec4<f32>(rg.x, rg.y, ba.x, ba.y) * dp.mix;
+    let most = vec4<f32>(65504.0);
+    g.colour = clamp(vec4<f32>(rg.x, rg.y, ba.x, ba.y), -most, most) * dp.mix;
     g.geom = vec4<f32>(radius, edge, size, rot);
     g.stretch = stretch;
     g.centre = centre;

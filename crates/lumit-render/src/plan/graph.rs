@@ -79,6 +79,7 @@ pub(super) fn collect_graph_jobs(
                 layer: None,
                 t,
                 between: ctx.between,
+                ahead: ctx.ahead,
             };
             nested_graph_jobs(ctx, &host, inst, t, moments, jobs, visited);
             continue;
@@ -101,7 +102,7 @@ pub(super) fn collect_graph_jobs(
         };
         match &layer.kind {
             LayerKind::Precomp { comp: nested_id } => {
-                if visited.contains(nested_id) {
+                if lumit_core::nesting::stops(visited, nested_id) {
                     continue;
                 }
                 let Some(nested) = doc.comp(*nested_id) else {
@@ -131,6 +132,7 @@ pub(super) fn collect_graph_jobs(
                     continue;
                 };
                 if probe.slates() {
+                    let (natural_w, natural_h) = probe.slate_size(comp);
                     jobs.push(CompJob {
                         channels: None,
                         layer: *id,
@@ -140,12 +142,13 @@ pub(super) fn collect_graph_jobs(
                         source: media_source(doc, *item, media),
                         source_frame: 0,
                         target_width: None,
-                        natural_w: comp.width,
-                        natural_h: comp.height,
+                        natural_w,
+                        natural_h,
                         blend: None,
                         flow: None,
                         temporal: Vec::new(),
                         flow_neighbours: Vec::new(),
+                        share: 1.0,
                         slate: true,
                         shutter: Vec::new(),
                         shutter_flow: None,
@@ -160,6 +163,17 @@ pub(super) fn collect_graph_jobs(
                     lumit_core::pixels::frame_pick(t, fps, src_frames, false, None);
                 let mut shutter = Vec::new();
                 let comp_dt = comp.frame_seconds();
+                let measured = moments
+                    .iter()
+                    .filter(|&&m| ctx.ahead.contains(&Moment::plain(m)));
+                for &tau in measured.filter(|&&m| !moments::has(ctx.between, m)) {
+                    let (source_frame, blend) = ahead::between(t, tau, (fps, src_frames));
+                    shutter.push(crate::decode::ShutterSample {
+                        offset: moments::moment_offset(tau, t, comp_dt),
+                        source_frame,
+                        blend,
+                    });
+                }
                 let read = moments.iter().map(|&tau| {
                     (
                         moments::moment_offset(tau, t, comp_dt),
@@ -183,6 +197,7 @@ pub(super) fn collect_graph_jobs(
                     flow: None,
                     temporal: Vec::new(),
                     flow_neighbours: Vec::new(),
+                    share: 1.0,
                     slate: false,
                     shutter,
                     shutter_flow: None,
@@ -209,7 +224,7 @@ pub(super) fn nested_graph_jobs(
     let Some(named) = lumit_core::fx::effects::node_graph::comp_of(inst) else {
         return;
     };
-    if visited.contains(&named) {
+    if lumit_core::nesting::stops(visited, &named) {
         return;
     }
     let Some(nested) = ctx.doc.comp(named) else {
@@ -217,6 +232,7 @@ pub(super) fn nested_graph_jobs(
     };
     let ctx = &PlanContext {
         between: host.between,
+        ahead: host.ahead,
         filed: None,
         inputs: None,
         ..*ctx

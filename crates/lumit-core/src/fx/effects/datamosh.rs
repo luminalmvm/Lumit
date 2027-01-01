@@ -135,6 +135,10 @@ impl EffectDef for DatamoshDef {
         &<Datamosh as EffectMetadata>::SCHEMA
     }
 
+    fn wants_same_read(&self) -> bool {
+        true
+    }
+
     /// The ramp is `(lt ÷ interval) mod 1`, in `f64` and `rem_euclid` so a
     /// negative layer time still lands inside the period rather than reflecting;
     /// a zero or negative interval turns the periodic reset off and the ramp is

@@ -10,6 +10,13 @@ use flutter_rust_bridge::frb;
 use std::sync::Arc;
 
 #[frb(non_opaque)]
+pub struct BridgeWaveformWindow {
+    pub first: u32,
+    pub last: u32,
+    pub source: WaveformSource,
+}
+
+#[frb(non_opaque)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BridgeAnalysisStatus {
     Ready,
@@ -189,7 +196,7 @@ impl TimelineSource {
         last: u32,
         streams: Vec<u32>,
         multiwave: bool,
-    ) -> (BridgeAnalysisStatus, Option<WaveformSource>) {
+    ) -> (BridgeAnalysisStatus, Option<BridgeWaveformWindow>) {
         #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
         {
             let source = self.data.clone();
@@ -203,7 +210,14 @@ impl TimelineSource {
                     source.epoch,
                 );
                 source.check()?;
-                Ok(range.map(|data| WaveformSource { data }))
+                Ok(range.map(|data| {
+                    let (first, last) = data.coverage(first, last);
+                    BridgeWaveformWindow {
+                        first,
+                        last,
+                        source: WaveformSource { data },
+                    }
+                }))
             })
             .await;
             match result {

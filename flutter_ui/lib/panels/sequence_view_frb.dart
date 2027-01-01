@@ -85,6 +85,7 @@ const double sequenceGraphMax = sequenceRow * 16;
 String? sequenceShapeClipboard;
 
 const double _clipInset = 2;
+const double _nameWidth = 25;
 
 class SequenceViewFrb extends StatefulWidget {
   final BridgeLayerEntry entry;
@@ -538,18 +539,29 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   Widget _strip(LumitTheme t, ClipLook look) {
     final ordered = _visibleClips();
     final edges = <SequenceEdge>[];
+    final closing = <(double, double)>[];
     final bodies = <Widget>[];
     final sound = widget.entry.info.kind == BridgeLayerKind.audio;
     final switches = widget.entry.info.switches;
     final muted = !(sound ? switches.audible : switches.visible);
+    final separate = !TimelineClipWindow.of(_clips).hasOverlaps;
     for (final clip in ordered) {
+      if (_edits.clock.isAnimating) {
+        if (_edits.closing(clip) case final seam?) {
+          closing.add((_xOf(seam.$1), seam.$2));
+        }
+      }
       final (left, width) = _place(clip);
-      if (width <= clipDetailWidth && !_edits.partlyShown(clip) &&
+      final thin = width <= clipDetailWidth;
+      final compact = width < _nameWidth && separate && !clip.hasStripKeys &&
+          (!sound || _sourceBacked(clip));
+      if ((thin || compact) && !_edits.partlyShown(clip) &&
           _drag?.carries(clip.id) != true) {
         final label = _clipLabel(t, clip, sound);
-        edges.add((clip: clip, left: left, width: width,
-            colour: cutPicked.contains(clip.id.toString())
-                ? look.m.ink : look.edge(label, muted: muted)));
+        edges.add((clip: clip, left: left, width: width, label: label,
+            wave: sound && !thin
+                ? _sourceWave(t, look, clip, left, width, label, _edits.slip(clip))
+                : null));
       } else {
         bodies.add(_clip(t, look, clip));
       }
@@ -574,6 +586,9 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
           top: _clipInset, bottom: _clipInset,
           child: SequenceEdges(
             entry: widget.entry, edges: edges, look: look, razor: widget.razor,
+            muted: muted, picked: cutPicked,
+            waves: sound && edges.isNotEmpty
+                ? widget.sourceWaves?.views.animationFor(_waveRow) : null,
             onSelect: (clip) => _pickClip(clip, extend: true),
             onMenu: _clipMenu, onStart: _beginDrag, onShift: _shiftDrag,
             onEnd: _dropClip, onCancel: _finishDrag,
@@ -588,10 +603,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
             if (widget.entry.info.kind != BridgeLayerKind.audio && !widget.razor)
               Positioned.fill(child:TransitionLane(span:_drawnSpan,ui:_ui!,layer:widget.entry.layer,clips:widget.entry.info.clips,axis:widget.axis,scroll:widget.hScroll,
                 locked:widget.entry.info.switches.locked)),
-        if (_edits.clock.isAnimating)
-          for (final c in ordered)
-            if (_edits.closing(c) case final closing?)
-              _divider(t, closing.$1, closing.$2),
+        if (closing.isNotEmpty) _dividers(t, closing),
       ],
     );
   }
@@ -600,13 +612,10 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   /// a drag in flight has done to them, the same arithmetic [_clip] draws
   /// its box with. The crossfades read this so a fade follows the edge being
   /// dragged rather than jumping on release.
-  Widget _divider(LumitTheme t, num frame, double progress) => Positioned(
-    left: _xOf(frame) - clipCutWidth / 2, width: clipCutWidth,
-    top: _clipInset, bottom: _clipInset,
-    child: IgnorePointer(child: FractionallySizedBox(
-      alignment: Alignment.topCenter, heightFactor: progress,
-      child: ColoredBox(color: clipCutInk(t.m)),
-    )),
+  Widget _dividers(LumitTheme t, List<(double, double)> seams) => Positioned.fill(
+    top: _clipInset,
+    bottom: _clipInset,
+    child: CustomPaint(painter: _Dividers(seams, clipCutInk(t.m))),
   );
 
   (num, num) _drawnSpan(BridgeClip clip) {
@@ -631,6 +640,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   /// by trimming an end past the join, which the edge grabs already do.
   List<Widget> _crossfades(LumitTheme t, List<BridgeClip> ordered) {
     final out = <Widget>[];
+    final seams = <(double, double)>[];
     for (var i = 0; i + 1 < ordered.length; i++) {
       final outgoing = ordered[i];
       final incoming = ordered[i + 1];
@@ -638,7 +648,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
       final (_, outEnd) = _drawnSpan(outgoing);
       final (inStart, _) = _drawnSpan(incoming);
       if (outEnd == inStart && _place(outgoing).$2 >= 5 && _place(incoming).$2 >= 5) {
-        out.add(_divider(t, inStart, _edits.seam(incoming)));
+        seams.add((_xOf(inStart), _edits.seam(incoming)));
       }
       if (outEnd <= inStart || incoming.transition != null) continue;
       final left = _xOf(inStart);
@@ -673,6 +683,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
         x: left + width,
       ));
     }
+    if (seams.isNotEmpty) out.add(_dividers(t, seams));
     return out;
   }
 
@@ -785,6 +796,22 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     return (left, width);
   }
 
+  SourceWavePainter _sourceWave(LumitTheme t, ClipLook look, BridgeClip clip,
+          double left, double width, Color label, double shift) =>
+      SourceWavePainter(
+        views: widget.sourceWaves!.views, id: clip.id.toString(),
+        splitFrom: _edits.waveOrigin(clip, widget.fps),
+        row: _waveRow, scroll: widget.hScroll, contentLeft: left,
+        axis: widget.axis,
+        start: 0, end: width,
+        step: widget.axis.perFrame <= 0 || widget.fps <= 0
+            ? 0 : 1 / (widget.axis.perFrame * widget.fps),
+        shift: shift,
+        colour: look.wave(label), colours: t.waveform, style: widget.style,
+        full: t.error,
+        gainDb: clip.gainDb + widget.entry.info.audioGainDb,
+      );
+
   Widget _clip(LumitTheme t, ClipLook look, BridgeClip clip, {bool leaving = false}) {
     final drag = _drag;
     final moving = drag != null && drag.carries(clip.id);
@@ -871,23 +898,12 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
               children: [
                 if (sound)
                   Positioned.fill(
-                  top: width >= 25 ? header : 0,
+                  top: width >= _nameWidth ? header : 0,
                   child: _sourceBacked(clip)
                     ? RepaintBoundary(
                         key: ValueKey<String>('seq-wave-${clip.id}'),
-                        child: CustomPaint(painter: SourceWavePainter(
-                          views: widget.sourceWaves!.views, id: clip.id.toString(),
-                          splitFrom: _edits.waveOrigin(clip, widget.fps),
-                          row: _waveRow, scroll: widget.hScroll, contentLeft: left,
-                          axis: widget.axis,
-                          start: 0, end: width,
-                          step: widget.axis.perFrame <= 0 || widget.fps <= 0
-                              ? 0 : 1 / (widget.axis.perFrame * widget.fps),
-                          shift: originSeconds - rationalSeconds(clip.placeStart),
-                          colour: look.wave(label), colours: t.waveform, style: widget.style,
-                          full: t.error,
-                          gainDb: clip.gainDb + widget.entry.info.audioGainDb,
-                        )),
+                        child: CustomPaint(painter: _sourceWave(t, look, clip, left, width,
+                            label, originSeconds - rationalSeconds(clip.placeStart))),
                       )
                     : Stack(fit: StackFit.expand, children: [
                       for (final (nth, piece) in clipPieces(widget.axis,
@@ -917,7 +933,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                     )),
                     ]),
                 ),
-                if (room >= 25)
+                if (room >= _nameWidth)
                   Positioned(
                     left: crop + before, right: after, top: 0, height: header,
                     child: ColoredBox(
@@ -1301,6 +1317,27 @@ class _InlineFaceState extends State<_InlineFace> {
 /// lines, as the board draws them; the mixer's ramps underneath are
 /// equal-power quarter-sines, and the picture's job is to say *where the
 /// fade is*, which the crossing does.
+class _Dividers extends CustomPainter {
+  const _Dividers(this.seams, this.ink);
+  final List<(double, double)> seams;
+  final Color ink;
+
+  @override
+  bool hitTest(Offset position) => false;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = ink;
+    for (final (x, progress) in seams) {
+      canvas.drawRect(Rect.fromLTWH(x - clipCutWidth / 2, 0,
+          clipCutWidth, size.height * progress), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Dividers old) => seams != old.seams || ink != old.ink;
+}
+
 class _CrossfadePainter extends CustomPainter {
   final Color line;
 

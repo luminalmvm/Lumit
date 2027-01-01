@@ -20,7 +20,7 @@ pub(super) struct LightDefFile {
     falloff_px: Property,
     #[serde(default)]
     two_node: bool,
-    #[serde(default = "LightDef::zero3")]
+    #[serde(default = "super::zero3")]
     point_of_interest: [Property; 3],
     #[serde(default)]
     casts_shadows: bool,

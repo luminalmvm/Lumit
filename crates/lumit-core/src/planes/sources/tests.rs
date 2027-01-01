@@ -58,7 +58,8 @@ fn an_effect_on_a_row_or_a_clip_finds_the_file_it_reads() {
 #[test]
 fn the_span_is_what_the_clips_show() {
     let layer = row(Uuid::now_v7(), Uuid::now_v7());
-    let (own, clip) = (layer.effects[0].id, on_clip(&layer));
+    let worn = instance(&layer, on_clip(&layer)).unwrap();
+    let (own, clip) = (&layer.effects[0], worn);
     assert_eq!(
         shown_between(&layer, own, (1.0, 5.0)),
         Some((11.0, 31.0)),

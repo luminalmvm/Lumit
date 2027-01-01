@@ -902,6 +902,43 @@ fn a_ripple_stretch_from_the_head_keeps_the_start() {
 }
 
 #[test]
+fn a_ripple_stretch_finds_its_clips_after_another_is_taken_out() {
+    use lumit_core::time::Rational;
+    let (project, comp, top, length) = cut_row(2);
+    let below = comp.add_sequence_layer(None).expect("a second row");
+    let second = |n| Rational::new(n, 1).expect("a time");
+    let mut held = row_clips(&top)[0].clone();
+    held.id = Uuid::now_v7();
+    let mut covered = held.clone();
+    covered.id = Uuid::now_v7();
+    covered.place_start = second(3);
+    covered.place_duration = second(1);
+    covered.source_out = second(2);
+    put(&below, vec![covered, held.clone()]);
+    let before = (row_clips(&top), row_clips(&below));
+
+    let done = comp
+        .edit_selection(
+            crate::api::cut::selection::BridgeSelectionEdit::Stretch {
+                clips: vec![row_clips(&top)[1].id, held.id],
+                frames: length / 2,
+                from_start: false,
+                ripple: true,
+                linked: false,
+            },
+            None,
+        )
+        .map(|o| o.result);
+    assert_eq!(done.expect("stretched"), BridgeCutResult::Done);
+    let half = length / 2;
+    assert_eq!(row_frames(&top), [(0, half), (half, length)]);
+    assert_eq!(row_frames(&below), [(0, half)]);
+    assert_eq!(row_clips(&below)[0].id, held.id);
+    project.undo().expect("undone");
+    assert_eq!((row_clips(&top), row_clips(&below)), before);
+}
+
+#[test]
 fn a_clip_dropped_before_a_rows_own_start_lands_there() {
     let (project, comp, row) = offset_audio_row();
     let held = row.get_clips().expect("clips").remove(0);

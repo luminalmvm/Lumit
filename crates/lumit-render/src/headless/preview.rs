@@ -59,7 +59,7 @@ impl HeadlessRenderer {
     ///
     /// Its callers differ only in what they do with the texture: read it back to
     /// bytes ([`Self::render_preview`]) or copy it into a texture the frontend
-    /// samples directly ([`Self::render_to_shared`]). So both show the
+    /// samples directly ([`Self::present_prepared`]). So both show the
     /// same pixels, and both get the drag fast path.
     pub(super) fn preview_display_texture(
         &mut self,

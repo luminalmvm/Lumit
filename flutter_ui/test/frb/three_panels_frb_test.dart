@@ -58,6 +58,14 @@ void main() {
       await tester.pump();
     }
 
+    testWidgets('a closed Presets panel gives its keys back', (tester) async {
+      final p = withLayer();
+      await mount(tester, p, presetsLister: () => const []);
+      expect(p.uiState.deleteClaim, isNotNull);
+      await tester.pumpWidget(const SizedBox());
+      expect(p.uiState.deleteClaim, isNull);
+    });
+
     testWidgets('the list is the engine schema, grouped and searchable',
         (tester) async {
       final p = withLayer();

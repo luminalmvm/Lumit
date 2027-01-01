@@ -7,7 +7,8 @@
 #
 # -Version overrides the installer's version (the release workflow passes the
 # tag); without it the .iss default stands.
-param([string]$Version)
+# -NoInstaller stops before the installer, for make-installer.ps1 to finish.
+param([string]$Version, [switch]$NoInstaller)
 
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path "$PSScriptRoot\..\.."
@@ -73,8 +74,6 @@ Get-ChildItem -LiteralPath "$release\lib" -Filter '*.dll' -File | Where-Object {
 } | ForEach-Object { Remove-Item -LiteralPath $_.FullName }
 Copy-Item "$ffbin\*.dll" "$release\lib" -Force
 Write-Host "Bundled FFmpeg DLLs from $ffbin"
-& python "$root\scripts\desktop-media.py" verify --bundle $release
-if ($LASTEXITCODE -ne 0) { throw "Desktop runtime verification failed" }
 
 # Lumit, its brokers and the bridge need Microsoft's C++ runtime, which a clean
 # Windows doesn't have. Microsoft's vc_redist installer needs an administrator,
@@ -128,28 +127,7 @@ New-Item -ItemType Directory -Force "$link\LumitPreview.ofx.bundle\Contents\Win6
 Copy-Item "$root\ofx\link.lua", "$root\ofx\import.js", "$root\ofx\canvas.png" $link -Force
 Copy-Item "$root\flutter_ui\build\resolve-ofx\Release\LumitPreview.ofx" "$link\LumitPreview.ofx.bundle\Contents\Win64" -Force
 
-$iscc = Get-Command iscc -ErrorAction SilentlyContinue
-if ($null -ne $iscc) {
-    $iscc = $iscc.Source
-} else {
-    # Machine-wide and per-user (winget default) install locations. The
-    # ${env:ProgramFiles(x86)} braces are required — the parens are part of
-    # the variable's name.
-    $candidates = @(
-        (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
-        (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe')
-    )
-    $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-    if ($null -eq $iscc) {
-        Write-Error ("Inno Setup not found. Install it with: " +
-            "winget install JRSoftware.InnoSetup")
-        exit 1
-    }
-}
+. "$PSScriptRoot\own-files.ps1"
+if ($Version) { Set-OwnVersion $release $Version }
 
-$isccArgs = @()
-if ($Version) { $isccArgs += "/DMyAppVersion=$Version" }
-$isccArgs += "$PSScriptRoot\lumit.iss"
-& $iscc @isccArgs
-if ($LASTEXITCODE -ne 0) { throw "iscc failed" }
-Write-Host "Installer written to $PSScriptRoot\dist"
+if (-not $NoInstaller) { & "$PSScriptRoot\make-installer.ps1" -Version $Version }

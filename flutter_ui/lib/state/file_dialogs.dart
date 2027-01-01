@@ -105,6 +105,7 @@ const List<String> _pickerExtensions = [
   'json',
   'lottie',
   'svg',
+  'svgz',
   'eps',
 ];
 

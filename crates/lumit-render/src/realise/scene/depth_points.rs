@@ -4,7 +4,7 @@
 //! depth. The frame it draws into and how it joins the 3D layers are
 //! Particulate's in the scene.
 
-use super::{Joined, FRAMES, PENDING};
+use super::{join, FRAMES};
 use crate::fxops::LayerInput;
 use glam::{DMat4, DVec3};
 use lumit_core::fx::effects::depth_points::{self, DepthPoints};
@@ -175,13 +175,6 @@ pub(crate) fn draw<'a>(
     );
     (*out_w, *out_h) = (colour.width(), colour.height());
     *tex = colour;
-    PENDING.with(|pending| {
-        *pending.borrow_mut() = Some(Joined {
-            depth: inv_w,
-            middle: middle.as_vec3(),
-            plane: None,
-            own: OwnLight::None,
-        });
-    });
+    join(inv_w, middle.as_vec3(), None, OwnLight::None);
     None
 }
