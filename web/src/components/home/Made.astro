@@ -1,0 +1,241 @@
+---
+import { getImage } from "astro:assets";
+import SectionHead from "../SectionHead.astro";
+import { projects } from "../../scripts/projects";
+
+// Everything the projects page hands out, cut together: four seconds of each
+// on one track, with the picture over it. The playhead can be dragged, and a
+// clip pressed is gone to. scripts/home/made.ts plays it.
+const LENGTH = 4;
+const order = ["decode", "stella", "flood-the-grid", "booleans", "solstice", "stack", "iris", "pulse", "luma-key", "morph"];
+const clips = await Promise.all(
+  order.map(async (slug) => {
+    const p = projects.find((q) => q.slug === slug)!;
+    return { ...p, poster: (await getImage({ src: p.shot, width: 1600, quality: 82 })).src, by: p.credit?.[0].name };
+  }),
+);
+const first = clips[0];
+---
+
+<section class="made" id="made" data-made data-length={LENGTH} aria-labelledby="made-h">
+  <div class="wrap">
+    <SectionHead title="Made in Lumit." id="made-h">
+      <Fragment slot="lede">Open any of them and see how.</Fragment>
+      <a class="go" href="/projects">All ten projects</a>
+    </SectionHead>
+  </div>
+
+  <div class="cut" data-reveal>
+    <div class="screen" data-screen>
+      <img src={first.poster} alt="" loading="lazy" data-poster />
+      <video muted playsinline preload="none" tabindex="-1" aria-hidden="true"></video>
+      <video muted playsinline preload="none" tabindex="-1" aria-hidden="true"></video>
+    </div>
+
+    <div class="bar">
+      <button class="play" data-play aria-label="Play" aria-pressed="false">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <path class="p1" d="M4 2.5v11l9-5.5z"></path>
+          <path class="p2" d="M4 3h3v10H4zM9 3h3v10H9z"></path>
+        </svg>
+      </button>
+      <p class="now"><b data-name>{first.name}</b><span data-by>{first.by ? `by ${first.by}` : first.tag}</span></p>
+      <a class="go" data-get href={`/projects#${first.slug}`}>Open the project</a>
+    </div>
+
+    <div class="line" data-track>
+      <ol class="track">
+        {
+          clips.map((p) => (
+            <li>
+              <button
+                class="piece"
+                style={`--c:var(--label-${p.c});--strip:url(${p.strip.src})`}
+                data-slug={p.slug}
+                data-src={p.clip}
+                data-from={p.from}
+                data-poster={p.poster}
+                data-name={p.name}
+                data-by={p.by ? `by ${p.by}` : p.tag}
+                aria-label={p.name}
+              >
+                <span>{p.name}</span>
+              </button>
+            </li>
+          ))
+        }
+      </ol>
+      <i class="head" data-head aria-hidden="true"></i>
+    </div>
+  </div>
+</section>
+
+<style>
+  .made {
+    padding-block: clamp(90px, 12vw, 190px) clamp(80px, 11vw, 170px);
+  }
+  .cut {
+    width: min(100vw - 2 * var(--gutter), (100svh - 64px - 196px) * 16 / 9, 1900px);
+    min-width: min(100vw - 2 * var(--gutter), 720px);
+    margin: clamp(32px, 4vw, 64px) auto 0;
+  }
+  .screen {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    border-radius: var(--radius-card);
+    background: var(--color-ink-2);
+  }
+  .screen > * {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  /* A cut is a cut: nothing fades. */
+  .screen video {
+    visibility: hidden;
+  }
+  .screen :global(video.on) {
+    visibility: visible;
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-block: 14px 12px;
+  }
+  .play {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-left: -14px;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--color-fg);
+    cursor: pointer;
+  }
+  .play:hover {
+    background: rgb(255 255 255 / 0.07);
+  }
+  .play .p2,
+  .play[aria-pressed="true"] .p1 {
+    display: none;
+  }
+  .play[aria-pressed="true"] .p2 {
+    display: block;
+  }
+  .now {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin-right: auto;
+    color: var(--color-fg-3);
+    font-size: 15px;
+  }
+  .now b {
+    color: var(--color-fg);
+    font-size: clamp(20px, 1.8vw, 28px);
+    font-weight: 400;
+    letter-spacing: -0.03em;
+  }
+  /* The track, with a ruler's ticks above it. */
+  .line {
+    position: relative;
+    padding-top: 16px;
+    background: repeating-linear-gradient(to right, var(--color-line-2) 0 1px, transparent 1px 2.5%) 0 0 / 100% 6px no-repeat;
+    cursor: ew-resize;
+    touch-action: pan-y;
+    user-select: none;
+  }
+  .track {
+    display: flex;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .track li {
+    flex: 1;
+    min-width: 0;
+  }
+  .piece {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: clamp(46px, 5.6vw, 84px);
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--strip) 0 100% / auto calc(100% - 18px) no-repeat, color-mix(in srgb, var(--c) 34%, var(--color-ink));
+    color: #fff;
+    font-size: 11px;
+    line-height: 18px;
+    text-align: left;
+    cursor: inherit;
+    transition: opacity 0.25s;
+  }
+  .piece span {
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 18px;
+    padding-inline: 7px;
+    background: color-mix(in srgb, var(--c) 58%, var(--color-ink));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .made :global(.piece:not(.on)) {
+    opacity: 0.5;
+  }
+  .piece:hover,
+  .piece:focus-visible {
+    opacity: 1 !important;
+  }
+  .head {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .head::before,
+  .head::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+  }
+  .head::before {
+    margin-left: -6px;
+    border: 6px solid transparent;
+    border-top: 8px solid var(--color-fg);
+  }
+  .head::after {
+    bottom: -8px;
+    width: 1.5px;
+    margin-left: -0.75px;
+    background: var(--color-fg);
+  }
+  @media (max-width: 760px) {
+    .screen {
+      margin-inline: calc(var(--gutter) * -1);
+      border-radius: 0;
+    }
+    .now span {
+      display: none;
+    }
+    .piece {
+      background-size: auto 100%;
+    }
+    .piece span {
+      display: none;
+    }
+  }
+</style>
+
+<script>
+  import "../../scripts/home/made";
+</script>

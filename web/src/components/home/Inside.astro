@@ -1,0 +1,230 @@
+---
+import { Image } from "astro:assets";
+import compositingShot from "../../assets/shots/ws-compositing.png";
+import compositingClip from "../../assets/clips/ws-compositing.mp4";
+import compositingSmall from "../../assets/clips/ws-compositing-small.mp4";
+import nodesShot from "../../assets/shots/ws-nodes.png";
+import nodesClip from "../../assets/clips/ws-nodes.mp4";
+import nodesSmall from "../../assets/clips/ws-nodes-small.mp4";
+import colourShot from "../../assets/shots/ws-colour.png";
+import colourClip from "../../assets/clips/ws-colour.mp4";
+import colourSmall from "../../assets/clips/ws-colour-small.mp4";
+import audioShot from "../../assets/shots/ws-audio.png";
+import audioClip from "../../assets/clips/ws-audio.mp4";
+import audioSmall from "../../assets/clips/ws-audio-small.mp4";
+import nleShot from "../../assets/shots/ws-nle.png";
+import nleClip from "../../assets/clips/ws-nle.mp4";
+import nleSmall from "../../assets/clips/ws-nle-small.mp4";
+import exportShot from "../../assets/shots/ws-export.png";
+import exportClip from "../../assets/clips/ws-export.mp4";
+import exportSmall from "../../assets/clips/ws-export-small.mp4";
+import places from "../../scripts/home/workspaces.json";
+
+// Lumit itself, in its six workspaces. They take turns, and each turns into the
+// next: every panel moves from its place in one to its place in the other
+// (scripts/home/inside.ts). The names under it go straight to one, which stays.
+//
+// All six are the same four seconds of the same project, recorded in the app at
+// 1600 by 900. `workspaces.json` has where each panel is in each of them. The
+// small clips are for a browser drawing without the graphics card.
+const piece = { name: "Solstice", href: "/projects#solstice" };
+
+// `x` is the middle of what a phone shows, as part of the window's width.
+const views = [
+  { id: "compositing", name: "Compositing", x: 0.5, shot: compositingShot, clip: compositingClip, small: compositingSmall, alt: "Lumit's Compositing workspace: effect controls, the Viewer, the effects list and the layers in the timeline" },
+  { id: "nodes", name: "Nodes", x: 0.3, shot: nodesShot, clip: nodesClip, small: nodesSmall, alt: "The Nodes workspace: a layer's effects wired as a graph, with the Viewer beside it" },
+  { id: "colour", name: "Colour", x: 0.42, shot: colourShot, clip: colourClip, small: colourSmall, alt: "The Colour workspace: shots, grade nodes, scopes, colour wheels and curves round the Viewer" },
+  { id: "audio", name: "Audio", x: 0.36, shot: audioShot, clip: audioClip, small: audioSmall, alt: "The Audio workspace: four sound tracks, audio effects and a mixer" },
+  { id: "nle", name: "NLE", x: 0.5, shot: nleShot, clip: nleClip, small: nleSmall, alt: "The NLE workspace: clips cut together over their sound, with the project's files and a mixer" },
+  { id: "export", name: "Export", x: 0.5, shot: exportShot, clip: exportClip, small: exportSmall, alt: "The Export workspace: file settings, the Viewer and the queue" },
+];
+---
+
+<section class="inside" id="inside" data-inside data-places={JSON.stringify(views.map((v) => places[v.id as keyof typeof places]))} aria-labelledby="inside-h">
+  <h2 id="inside-h" class="sec-title title" data-reveal>Everything<br />in one application.</h2>
+  <div class="track" data-track>
+    <div class="hold">
+      <div class="win">
+        <div class="app" data-app style={`--x:${views[0].x}`}>
+          {
+            views.map((v, i) => (
+              <div class:list={["view", { on: i === 0 }]} id={`view-${v.id}`} data-view={v.x} role="tabpanel" aria-labelledby={`tab-${v.id}`}>
+                <Image src={v.shot} alt={v.alt} widths={[1280, 1920, 2560]} sizes="(max-width: 760px) 230vw, 94vw" loading="lazy" quality={84} />
+                <video src={v.clip} data-small={v.small} muted loop playsinline preload="none" tabindex="-1" aria-hidden="true" />
+              </div>
+            ))
+          }
+          <canvas data-draw aria-hidden="true"></canvas>
+        </div>
+      </div>
+      <div class="dock">
+        <div class="tabs" role="tablist" aria-labelledby="inside-h">
+          {
+            views.map((v, i) => (
+              <button role="tab" id={`tab-${v.id}`} aria-controls={`view-${v.id}`} aria-selected={i === 0 ? "true" : "false"} tabindex={i ? -1 : 0}>
+                {v.name}
+              </button>
+            ))
+          }
+        </div>
+        <a class="by" href={piece.href}><b>{piece.name}</b></a>
+      </div>
+    </div>
+  </div>
+  <noscript>
+    <style is:inline>
+      .inside .tabs {
+        display: none !important;
+      }
+    </style>
+  </noscript>
+</section>
+
+<style>
+  .inside {
+    position: relative;
+    /* The bar at the top of the page, and the names under the window. */
+    --top: 72px;
+    --dock: 76px;
+    --W: min(100vw - 2 * var(--gutter), (100svh - var(--top) - var(--dock)) * 16 / 9);
+    --h: calc(var(--W) * 9 / 16);
+  }
+  .title {
+    padding-inline: var(--gutter);
+    margin-bottom: clamp(28px, 4.5svh, 48px);
+  }
+  .hold {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .win {
+    position: relative;
+    width: var(--W);
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    border-radius: var(--radius-card);
+    background: #0e0f11;
+    box-shadow: 0 50px 120px -40px rgb(0 0 0 / 0.9);
+  }
+  .win::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+    pointer-events: none;
+  }
+  .app {
+    position: absolute;
+    inset: 0;
+  }
+  .view {
+    position: absolute;
+    inset: 0;
+    visibility: hidden;
+  }
+  .view.on {
+    visibility: visible;
+  }
+  .view :global(img),
+  .view video,
+  .app canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .view video {
+    opacity: 0;
+  }
+  .view video.playing {
+    opacity: 1;
+  }
+  .app canvas {
+    visibility: hidden;
+  }
+  .app.moving canvas {
+    visibility: visible;
+  }
+  .dock {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    width: var(--W);
+    height: var(--dock);
+  }
+  .tabs {
+    display: flex;
+    margin-left: -14px;
+  }
+  .tabs button {
+    height: 44px;
+    padding: 0 14px;
+    border: 0;
+    background: none;
+    color: var(--color-fg-3);
+    font-size: clamp(17px, 1.4vw, 22px);
+    letter-spacing: -0.02em;
+    cursor: pointer;
+    transition: color 0.3s;
+  }
+  .tabs button:hover {
+    color: var(--color-fg-2);
+  }
+  .tabs [aria-selected="true"] {
+    color: var(--color-fg);
+  }
+  @media (max-width: 760px) {
+    /* Too small to read whole on a phone, so it shows a tall part of the
+       window, over the panel that matters in each workspace. */
+    .inside {
+      --dock: 104px;
+      --h: min(100svh - var(--top) - var(--dock), 144vw);
+    }
+    .win {
+      width: 100vw;
+      height: var(--h);
+      aspect-ratio: auto;
+      border-radius: 0;
+    }
+    .app {
+      inset: 0 auto auto 0;
+      width: calc(var(--h) * 16 / 9);
+      height: 100%;
+      transform: translateX(clamp(100vw - var(--h) * 16 / 9, 50vw - var(--x) * var(--h) * 16 / 9, 0px));
+      transition: transform 0.9s cubic-bezier(0.5, 0, 0.1, 1);
+    }
+    .dock {
+      flex-direction: column;
+      align-items: stretch;
+      justify-content: center;
+      gap: 0;
+      width: 100vw;
+    }
+    .tabs {
+      margin: 0;
+      padding-inline: calc(var(--gutter) - 10px);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .tabs button {
+      flex: none;
+      padding: 0 10px;
+    }
+    .by {
+      padding-inline: var(--gutter);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .app {
+      transition: none;
+    }
+  }
+</style>
+
+<script>
+  import "../../scripts/home/inside";
+</script>

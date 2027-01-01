@@ -77,18 +77,15 @@ dollars.
 
 ## Release notes
 
-`/releases` is the changelog, in the shape of Astro's Starlog example: a sticky
-version pill on the left, that release's notes beside it, newest first. One
-Markdown file per release under `web/src/content/releases`, named for its version -
+`/releases` shows the newest release's notes, with every version listed down the side
+(`Release.astro`). One Markdown file per release under `web/src/content/releases`, named for its version -
 `0.1.0.md` is served at `/releases/0.1.0`, and each release also gets that page of
 its own. The frontmatter is `title`, `description`, `versionNumber` and `date`;
 `_template.md` in that directory is the file to copy, and the leading underscore
 keeps it out of the collection.
 
-The notes are written by hand and there are none yet, so the page shows a short
-line pointing at GitHub releases instead. That empty state is a supported build,
-not a broken one - the only sign of it is Astro warning during `npm run build` that the
-glob matched nothing and that the collection is empty.
+The notes are written by hand. With none, the page shows a short line pointing at GitHub
+releases, and the build still passes.
 
 This is separate from the download page, which reads the GitHub releases API: the
 API gives the assets, these files give the prose. Nothing here needs a tag to exist,
@@ -125,65 +122,20 @@ The social card every page shares is `web/public/og.png`, rasterised from
 `web/src/assets/og.svg` by `npm run og`. Its text is outlines too, so it comes out the
 same on any machine; changing the words means outlining them again.
 
-## Screenshots
+## Screenshots and clips
 
-`src/assets/shots/` holds the pictures the front page shows. Every one is a real
-capture of the application - nothing is a mockup and nothing has a fake window
-frame around it:
+`src/assets/shots/` holds real captures of Lumit, with nothing mocked up, and stills of pieces
+made in it. `src/assets/clips/` holds a clip under the same name for the ones that move, with no
+sound. A picture is one frame of its clip and the same shape, so replacing one means replacing
+both. The `pro-` ones are Lumit's Pro windows, the `ws-` ones its workspaces, and `workspace`,
+`graph-workspace`, `nodes-workspace` and `hero` are projects open in Lumit, for `/projects`.
 
-| File | Where it appears |
-| --- | --- |
-| `hero.png` | the wide picture under "Composite the way you know" |
-| `lanes.png` | "Intuitively designed." |
-| `effects.png` | "Dynamic effects." |
-| `workspace.png` | Meet the interface, Timeline |
-| `graph-workspace.png` | Meet the interface, Graph |
-| `nodes-workspace.png` | Meet the interface, Nodes |
-| `audio-workspace.png` | Meet the interface, Audio |
-| `cut-workspace.png` | Meet the interface, Cut |
-| `story-shared.png` | Inside Lumit, Shared projects |
-| `story-setup.png` | Inside Lumit, Setup |
-| `story-shortcuts.png` | Inside Lumit, Shortcuts |
-| `story-text.png` | Inside Lumit, Text |
+They are in `src/assets/` and not `public/`, so Astro resizes each picture and serves it as WebP.
+A clip is fetched when it first comes on screen, plays while it is in view, and is left out for a
+visitor who has asked for less motion (`src/scripts/clips.ts`).
 
-They sit in `src/assets/` rather than `public/` so Astro's `<Image>` resizes
-each one, re-encodes it as WebP and writes the `srcset` the page serves. Source
-format and size do not matter; a 1.5 MB PNG leaves the build as a 149 KB WebP.
-To replace a picture, overwrite the file with a capture of the same shape - the
-two card pictures are both 1910 by 666, the rest are whole windows or whole
-panels shown at their own aspect.
-
-The tab pictures are whole windows, one per workspace. The two card pictures
-are cut out of a window with the Timeline given half its height: `lanes.png`
-is the Timeline from its left edge, and `effects.png` is the row above it,
-Effect controls beside the Viewer.
-
-The pictures are of motion-graphics projects built in Lumit for the site, and
-Meet the interface is the one section still on an edit of footage.
-
-The four `story-` pictures are cut out of whole-window captures, so the interface
-in them can be read. A wide card and a narrow one share a row, and the two
-pictures in a row are cut to come out the same height: 1424 by 864 beside
-1000 by 860, and 1636 by 700 beside 876 by 530.
-
-The small drawings above the ten reasons are diagrams and not captures. They are
-drawn in `src/components/home/Features.astro`.
-
-## Clips
-
-The wide picture, the two cards under it, the five workspaces and the four `story-`
-cards each play a clip over the picture. The clips are in `src/assets/clips/`, one MP4
-a picture under the picture's own name, with no sound, at 30 frames a second. A clip
-is the same box as its picture and the picture is the clip's first
-frame, so replacing one means replacing both. A clip is fetched when it first comes on
-screen, plays while it is in view, and is left out for a visitor who has asked for
-less motion.
-
-They are recordings of the application, made a frame at a time: a script puts Lumit in
-the state a frame wants, waits for it to draw, and saves the picture, and ffmpeg makes
-the clip from the frames. The pointer in them is drawn by the script, since the capture
-reads Lumit's own picture and the system's pointer is not in it. The script is not
-checked in.
+The captures are made a frame at a time by a script that puts Lumit in the state a frame wants,
+and it draws the pointer too. The script is not checked in.
 
 ## Projects
 
@@ -206,23 +158,49 @@ The clips here and on the front page are played by `src/scripts/clips.ts`.
 `/media` hands out the wordmark, the wordmark opening, and the mark, each on a
 transparent, black, or white background. The files are in `public/media/`. The stills
 are the lockup out of `Wordmark.astro` and the mark out of `assets/brand/`, and the
-animated ones are `Wordmark.astro` posed a frame at a time and handed to ffmpeg, so they
-are the same move the home page plays. The script that makes them is not checked in.
+animated ones are `Wordmark.astro` posed a frame at a time and handed to ffmpeg, and
+that is the mark opening into the name. The script that makes them is not checked in.
 White letters do not show on white, so the white files have dark letters.
 
 ## Sections
 
-Every section opens with `SectionHead.astro`: the ruled line with its name on it,
-the heading, and a line under it. The home page below the hero is one component a
-section, in `src/components/home/`, and each keeps its own words and styles.
+Every section opens with `SectionHead.astro`: the heading, and a line under it. The home
+page below the hero is one component a section, in `src/components/home/`, with its script
+in `src/scripts/home/`, and each keeps its own words and styles. The projects shown there
+and on `/projects` are listed once, in `src/scripts/projects.ts`.
+
+"Everything in one application" (`home/Inside.astro`) is Lumit's six workspaces, each turning
+into the next. The clips are four seconds of one project recorded at 1600 by 900, all starting
+on the same frame, and `scripts/home/workspaces.json` says where each panel is in each of them.
+Record all six again when a workspace's layout changes. The `-small` clips are the
+same ones at 1600 by 900.
 
 ## The front page arrives
 
-The home page opens on Stella, by andrea68, drawn live in WebGL behind the page
-(`src/scripts/stella/`, `Film.astro`, `scripts/film.ts`). A browser that cannot draw it, a
-phone, or a visitor who asked for less motion gets the project's first frame and its clip.
-So does a browser drawing without the graphics card, which `Base.astro` marks with
-`html.software`; there the blurs over moving parts become plain tints too.
+The home page opens on one project from `src/scripts/projects.ts`, credited and linked. The
+line `featured` there picks it: the name, the credit, the link and the film all follow, and
+the project is listed first. White text sits over it, so a dark piece reads best.
+
+Stella, by andrea68, is drawn live in WebGL behind the page (`src/scripts/stella/`,
+`Film.astro`, `scripts/film.ts`). Any other project plays its clip. A browser that cannot
+draw it, a phone, or a visitor who asked for less motion gets the project's first frame and
+its clip.
+
+A browser drawing without the graphics card is marked `html.software`, by `Base.astro` before
+the page is drawn, or once a page has kept under 20 frames a second for three seconds
+(`pacer` in `scripts/page.ts`). There the hero is the clip, blurs over moving parts are plain
+tints and the workspaces use the small clips. Chrome started with `--disable-gpu` shows it.
+
+Clips are marked as sRGB (`-color_trc iec61966-2-1` in ffmpeg), which is what Lumit draws in.
+Without it Macs show them too bright.
+
+The effects are clips filmed in Lumit, one each in `assets/effects`, listed in `Effects.astro`.
+Each has a `-small` copy for phones and for browsers without a graphics card.
+Every clip is the same 126 frames of the same piece, plain at both ends, with the control turned
+up over the first 27% and down over the last 24%. `scripts/home/effects.ts` counts on that to
+change from one to another and to read the control's value. They move on by themselves
+until the visitor chooses one, and again once it has been scrolled past.
+
 The film is kept loaded from page to page, so coming back to the home page finds it still
 running.
 

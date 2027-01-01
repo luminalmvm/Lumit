@@ -13,11 +13,8 @@ const rail = contents.length >= 3;
 <Base title={`${frontmatter.title} - Lumit`} description={frontmatter.description}>
   <section class="pt-14 pb-24 sm:pt-20 sm:pb-32">
     <div class="wrap">
-      <div class="sec-rule">
-        <p class="kicker pl-3">{frontmatter.kicker}</p>
-        <span class="sec-no">{frontmatter.updated}</span>
-      </div>
-      <h1 class:list={["sec-title mt-7", opticalType(frontmatter.title)]}>{frontmatter.title}</h1>
+      <h1 class:list={["sec-title", opticalType(frontmatter.title)]}>{frontmatter.title}</h1>
+      {frontmatter.updated && <p class="mt-5 text-[15px] text-fg-3">{frontmatter.updated}</p>}
       <div class:list={["page mt-10", rail && "has-rail"]}>
         {
           rail && (

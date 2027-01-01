@@ -208,9 +208,9 @@
     @apply inline-flex items-center gap-2 rounded-full border border-line bg-ink-2
            px-3 py-[5px] text-[13px] text-fg-2 no-underline;
   }
+  /* A part of a page that stands by itself: a rule over it, and no box. */
   .card {
-    @apply rounded-card border border-line bg-ink-2 p-7;
-    box-shadow: var(--lift);
+    @apply border-t border-line pt-7;
   }
   /* A card the pointer lights: the glow follows it. The script sets --mx
      and --my on every [data-spot]. */
@@ -321,46 +321,13 @@
            transition-colors hover:text-accent-2 hover:decoration-accent;
   }
 
-  /* A section opens on a ruled line, the way the hero's timeline does: ticks
-     along the top, a marker hanging from it, the section's name and its
-     place in the page. */
-  .sec-rule {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding-top: 18px;
-    border-top: 1px solid var(--color-line);
-  }
-  .sec-rule::before {
-    content: "";
-    position: absolute;
-    inset: 0 0 auto 0;
-    height: 5px;
-    background: repeating-linear-gradient(to right, var(--color-line-2) 0 1px, transparent 1px 60px);
-    -webkit-mask-image: linear-gradient(to right, #000, transparent 70%);
-    mask-image: linear-gradient(to right, #000, transparent 70%);
-  }
-  .sec-rule::after {
-    content: "";
-    position: absolute;
-    top: -1px;
-    left: 0;
-    margin-left: -5px;
-    border: 5px solid transparent;
-    border-top: 7px solid var(--color-accent-2);
-  }
-  .sec-no {
-    @apply ml-auto font-mono text-[11px] leading-none text-fg-4;
-    font-feature-settings: "zero";
-  }
   .sec-title {
-    @apply text-[clamp(30px,3.9vw,46px)] leading-[1.05];
+    @apply text-[clamp(36px,5.2vw,88px)] leading-[1.02] tracking-[-0.04em];
     /* Two even lines on a narrow screen, not a line and a lone word. */
     text-wrap: balance;
   }
   .lede {
-    @apply max-w-[620px] text-[16px] leading-[1.5] text-fg-3;
+    @apply max-w-[560px] text-[clamp(16px,1.25vw,20px)] leading-[1.45] text-fg-3;
     text-wrap: pretty;
   }
   /* Small mono caps, for a tag on a card or a note beside a number. */
@@ -381,6 +348,24 @@
   .key-hollow {
     background: transparent;
   }
+  /* Whose work it is, beside a piece shown large. */
+  .by {
+    flex: none;
+    color: var(--color-fg-3);
+    font-size: 15px;
+    line-height: 44px;
+    text-decoration: none;
+    transition: color 0.2s;
+  }
+  .by b {
+    font-weight: 500;
+    color: var(--color-fg-2);
+  }
+  .by:hover,
+  .by:hover b {
+    color: var(--color-fg);
+  }
+
   /* A link that reads as the next step: mono, with an arrow that moves. */
   .go {
     @apply inline-flex items-center gap-2 font-mono text-[13px] text-fg-2

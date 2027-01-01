@@ -19,12 +19,15 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), h
 // The star in the window, in CSS pixels. The live film puts it where it is
 // aimed unless the crop meets the side of the square. The picture and the
 // clip are the band, covering the box from the foot, a little closer.
-function star(wrap: HTMLElement, live: HTMLCanvasElement): [number, number] {
+function star(wrap: HTMLElement, live: HTMLCanvasElement | null): [number, number] {
   const w = wrap.offsetWidth, h = wrap.offsetHeight;
   const a = w / Math.max(h, 1);
   const band = BAND[0] / BAND[1];
   let fx: number, fy: number;
-  if (live.classList.contains("playing")) {
+  if (!live) {
+    // Another film: to the right, clear of the words.
+    [fx, fy] = [0.66, 0.5];
+  } else if (live.classList.contains("playing")) {
     const cw = (a >= band ? BAND[0] : BAND[1] * a) / ZOOM;
     const ch = cw / a;
     const x = clamp(FOCUS[0] - AIM[0] * cw, 0, SQUARE - cw);
@@ -47,7 +50,7 @@ function star(wrap: HTMLElement, live: HTMLCanvasElement): [number, number] {
 // Plays the reveal over the page. False when it is not to be played: less
 // motion was asked for, the tab is hidden, the film is out of view, or the
 // browser cannot draw the hole. The caller then fades the page up plainly.
-export function reveal(wrap: HTMLElement, live: HTMLCanvasElement): boolean {
+export function reveal(wrap: HTMLElement, live: HTMLCanvasElement | null): boolean {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches || document.hidden) return false;
   if (!window.CSS?.supports?.("color", "color-mix(in srgb, red, blue)")) return false;
   if (wrap.getBoundingClientRect().bottom <= 0) return false;

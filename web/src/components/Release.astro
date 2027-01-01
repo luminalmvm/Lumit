@@ -1,0 +1,140 @@
+---
+import type { CollectionEntry } from "astro:content";
+import { render } from "astro:content";
+import Base from "../layouts/Base.astro";
+import ReleaseDate from "./ReleaseDate.astro";
+import { releasesNewestFirst } from "../scripts/releases";
+
+// One release's notes, with every version down the side. /releases shows the
+// newest, and each has a page of its own.
+interface Props {
+  release: CollectionEntry<"releases">;
+  /** The page is /releases itself. */
+  index?: boolean;
+}
+const { release, index = false } = Astro.props;
+const { Content } = await render(release);
+const all = await releasesNewestFirst();
+---
+
+<Base
+  title={index ? "Releases - Lumit" : `${release.data.title} - Lumit`}
+  description={index ? "Lumit changelog" : release.data.description}
+>
+  {
+    index && (
+      /* An older link names a version after the #, and each now has its page. */
+      <script is:inline define:vars={{ ids: all.map((r) => r.id) }}>
+        (function () {
+          var want = decodeURIComponent(location.hash.slice(1)).replace(/^v/, "");
+          if (ids.includes(want)) location.replace("/releases/" + want);
+        })();
+      </script>
+    )
+  }
+  <section class="wrap pt-14 pb-24 sm:pt-20 sm:pb-40">
+    <header>
+      <h1 class="sec-title big">{release.data.versionNumber}</h1>
+      <p class="mt-5 text-[15px] text-fg-3">
+        <ReleaseDate date={release.data.date} />
+        <a class="link ml-5" href="/releases/rss.xml">RSS feed</a>
+      </p>
+    </header>
+    <div class="cols">
+      <nav aria-label="Versions">
+        <ol>
+          {
+            all.map((r) => (
+              <li>
+                <a href={`/releases/${r.id}`} aria-current={r.id === release.id ? "page" : undefined}>
+                  {r.data.versionNumber}
+                </a>
+              </li>
+            ))
+          }
+        </ol>
+      </nav>
+      <article class="release-prose min-w-0">
+        <Content />
+      </article>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .big {
+    font-size: clamp(64px, 12vw, 210px);
+    line-height: 0.9;
+    letter-spacing: -0.06em;
+  }
+  .cols {
+    display: grid;
+    gap: 32px;
+    margin-top: clamp(36px, 5vw, 90px);
+  }
+  nav {
+    min-width: 0;
+  }
+  ol {
+    display: flex;
+    gap: 4px;
+    margin: 0 calc(var(--gutter) * -1);
+    padding: 0 calc(var(--gutter) - 10px);
+    overflow-x: auto;
+    scrollbar-width: none;
+    list-style: none;
+  }
+  nav a {
+    display: flex;
+    align-items: center;
+    height: 44px;
+    padding: 0 10px;
+    color: var(--color-fg-3);
+    font-size: 16px;
+    font-variant-numeric: tabular-nums;
+    text-decoration: none;
+    transition: color 0.15s;
+  }
+  nav a:hover {
+    color: var(--color-fg);
+  }
+  nav [aria-current] {
+    color: var(--color-fg);
+  }
+  article {
+    max-width: 72ch;
+  }
+  @media (min-width: 900px) {
+    .cols {
+      grid-template-columns: minmax(160px, 1fr) minmax(0, 3fr);
+      gap: 48px;
+    }
+    nav {
+      position: sticky;
+      top: 84px;
+      align-self: start;
+      max-height: calc(100vh - 120px);
+      overflow-y: auto;
+      scrollbar-width: none;
+    }
+    ol {
+      flex-direction: column;
+      gap: 0;
+      margin: 0;
+      padding: 0;
+    }
+    nav a {
+      height: 34px;
+      padding: 0;
+    }
+    /* A keyframe marks the one being read. */
+    nav [aria-current]::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      margin-right: 12px;
+      background: var(--color-key);
+      transform: rotate(45deg);
+    }
+  }
+</style>

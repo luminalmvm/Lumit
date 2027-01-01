@@ -1,46 +1,117 @@
 ---
 import Field from "../Field.astro";
-// The last thing on the page: the same light the page opened in, and the
-// download once more. The button's words and where it points are set by the
-// hero's own platform check, which finds every [data-dl] on the page.
+import { MONTHLY, YEARLY } from "../../scripts/pro";
+// The last thing on the page: what it costs, both ways, in the light the page
+// opened in. The download's words and where it points are set by the hero's own
+// platform check, which finds every [data-dl] on the page.
+const free = ["Every effect, format and resolution", "Edit together on your own network", "No account, no licence key"];
+const pro = ["Edit together from anywhere", "Previews with comments", "A backup of every save", "Settings on every device", "Exports from your phone"];
 ---
 
-<section class="closing grain">
+<section class="closing grain" aria-labelledby="free-h">
   <div class="bed" aria-hidden="true"><Field ramp="quiet" loop={30} phase={0.55} narrow={0.75} /></div>
-  <div class="wrap flex flex-col items-center text-center" data-reveal>
-    <div class="sec-rule w-full"><p class="kicker pl-3">Download</p><span class="sec-no">08 / 08</span></div>
-    <img src="/lumit-mark.svg" alt="" width="56" height="56" class="mt-16 block" />
-    <h2 class="mt-7 text-[clamp(40px,6.4vw,76px)] leading-[1]">Free, forever.</h2>
-    <p class="lede mx-auto mt-6">
-      Windows, Linux, and macOS builds are all ready now - no account, no licence key.
-    </p>
-    <div class="mt-9 flex flex-wrap justify-center gap-3">
-      <a class="btn btn-solid" href="/download" data-dl>
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-          <path d="M8 2v9M4 7l4 4 4-4M2 13h12"></path>
-        </svg>
-        <span data-dl-label>Download Lumit</span>
-      </a>
-      <a class="btn btn-ghost" href="https://docs.lumitlab.com">Read the docs</a>
+  <div class="wrap">
+    <h2 id="free-h" class="big" data-reveal>Free, forever.</h2>
+    <div class="plans">
+      <article class="plan" data-reveal>
+        <h3>Lumit</h3>
+        <p class="price"><b>$0</b></p>
+        <ul>{free.map((f) => <li><i class="key" style="--k:var(--color-fg-3)"></i>{f}</li>)}</ul>
+        <a class="btn btn-solid" href="/download" data-dl>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <path d="M8 2v9M4 7l4 4 4-4M2 13h12"></path>
+          </svg>
+          <span data-dl-label>Download Lumit</span>
+        </a>
+        <script is:inline data-astro-rerun>
+          (function () {
+            // The hero has already worked the platform out and left it on <html>.
+            var os = document.documentElement.dataset.os;
+            var label = document.currentScript.parentElement.querySelector("[data-dl-label]");
+            if (os && label) label.textContent = "Download for " + os;
+          })();
+        </script>
+      </article>
+      <article class="plan lit-edge" data-light="edge" data-face="#12181a" data-reveal style="--i:1">
+        <h3>Lumit Pro</h3>
+        <p class="price"><b>${MONTHLY}</b> a month, or <b>${YEARLY}</b> a year</p>
+        <ul>{pro.map((f) => <li><i class="key" style="--k:var(--label-mint)"></i>{f}</li>)}</ul>
+        <a class="btn btn-lit" href="/pro" data-light="edge" data-face="#1a1d20">See Lumit Pro</a>
+      </article>
     </div>
-    <script is:inline data-astro-rerun>
-      (function () {
-        // The hero has already worked the platform out and left it on <html>.
-        var os = document.documentElement.dataset.os;
-        var label = document.currentScript.parentElement.querySelector("[data-dl-label]");
-        if (os && label) label.textContent = "Download for " + os;
-      })();
-    </script>
   </div>
 </section>
 
 <style>
-  /* The close stands in the same light the page opened in. */
   .closing {
     position: relative;
     isolation: isolate;
     overflow: hidden;
-    padding: 0 0 clamp(96px, 12vw, 150px);
+    padding: clamp(80px, 10vw, 170px) 0 clamp(80px, 9vw, 150px);
+  }
+  .big {
+    margin-left: calc(var(--bearing) * -1);
+    font-size: clamp(52px, 11vw, 200px);
+    line-height: 0.95;
+    letter-spacing: -0.055em;
+  }
+  .plans {
+    display: grid;
+    gap: 16px;
+    margin-top: clamp(36px, 5vw, 80px);
+  }
+  @media (min-width: 800px) {
+    .plans {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: clamp(16px, 2vw, 32px);
+    }
+  }
+  .plan {
+    --face: #12181a;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: clamp(22px, 2.6vw, 44px);
+    border-radius: var(--radius-card);
+  }
+  .plan:not(.lit-edge) {
+    border: 1px solid rgb(255 255 255 / 0.09);
+    background: rgb(11 12 14 / 0.55);
+  }
+  h3 {
+    font-size: clamp(22px, 1.9vw, 32px);
+    line-height: 1.1;
+  }
+  .price {
+    margin: 10px 0 0;
+    color: var(--color-fg-2);
+    font-size: clamp(16px, 1.2vw, 20px);
+    line-height: 1.4;
+  }
+  .price b {
+    color: var(--color-fg);
+    font-weight: 500;
+  }
+  ul {
+    display: grid;
+    gap: 12px;
+    margin: 26px 0 32px;
+    padding: 0;
+    list-style: none;
+    color: var(--color-fg-2);
+    font-size: clamp(15px, 1.1vw, 18px);
+    line-height: 1.35;
+  }
+  li {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+  }
+  li .key {
+    translate: 0 -1px;
+  }
+  .plan .btn {
+    margin-top: auto;
   }
   .bed {
     position: absolute;
@@ -60,3 +131,7 @@ import Field from "../Field.astro";
     mask-image: linear-gradient(to top, #000, transparent 60%);
   }
 </style>
+
+<script>
+  import "../../scripts/light";
+</script>

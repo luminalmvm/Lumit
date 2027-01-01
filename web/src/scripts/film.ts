@@ -1,10 +1,11 @@
-// The film behind the home page (Film.astro). It is drawn live from the
-// project where the browser can, and the clip is kept for where it cannot.
+// The film behind the home page (Film.astro). Stella is drawn live from the
+// project where the browser can, and the clip is kept for where it cannot and
+// for any other project.
 // The film is carried from page to page, put away on the others, so coming
 // back to the home page finds it already drawn and still running. On another
 // page the renderer is made ahead, when the browser is idle, so the home
 // page does not wait for it the first time either.
-import { eachPage } from "./page";
+import { eachPage, goLight, isLight } from "./page";
 import { reveal } from "./reveal";
 
 type Renderer = typeof import("./stella/index");
@@ -17,7 +18,7 @@ const saveData = (navigator as Navigator & { connection?: { saveData?: boolean }
 // A phone keeps the clip: its graphics chip would not keep up.
 const wide = () => matchMedia("(min-width: 761px)").matches;
 // Nor would a browser drawing without one (html.software, Base.astro).
-const canDraw = () => !still && !saveData && wide() && !root.classList.contains("software") && "WebGL2RenderingContext" in window;
+const canDraw = () => !still && !saveData && wide() && !isLight() && "WebGL2RenderingContext" in window;
 // Set once the live film has failed on this visit. The clip stands in.
 let broken = false;
 // How the page now showing was reached. Back and forward put the scroll
@@ -36,16 +37,16 @@ eachPage((signal) => {
   const wrap = document.querySelector<HTMLElement>(".film");
   const film = wrap?.querySelector<HTMLVideoElement>("[data-film]");
   const live = wrap?.querySelector<HTMLCanvasElement>("[data-live]");
-  if (!wrap || !film || !live) return;
-  if (wrap.closest(".stage")) home(wrap, film, live, signal);
-  else away(film, live, signal);
+  if (!wrap || !film) return;
+  if (wrap.closest(".stage")) home(wrap, film, live ?? null, signal);
+  else away(film, live ?? null, signal);
 });
 
 // Another page: the clip stops, and the renderer is made once the page has
 // loaded and the browser has nothing else to do.
-function away(film: HTMLVideoElement, live: HTMLCanvasElement, signal: AbortSignal) {
+function away(film: HTMLVideoElement, live: HTMLCanvasElement | null, signal: AbortSignal) {
   film.pause();
-  if (broken || !canDraw()) return;
+  if (!live || broken || !canDraw()) return;
   const idle = () => {
     const ric = window.requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 300));
     const id = ric(() => {
@@ -80,7 +81,7 @@ function follow() {
   setTimeout(step, 250);
 }
 
-function home(wrap: HTMLElement, film: HTMLVideoElement, live: HTMLCanvasElement, signal: AbortSignal) {
+function home(wrap: HTMLElement, film: HTMLVideoElement, live: HTMLCanvasElement | null, signal: AbortSignal) {
   // On the first page of a visit nothing shows until the film can be seen
   // moving and the fonts are in. Then the page comes up as one piece. If
   // something stalls it comes up anyway after four seconds. Coming back to
@@ -137,10 +138,10 @@ function home(wrap: HTMLElement, film: HTMLVideoElement, live: HTMLCanvasElement
   if (film.classList.contains("playing")) filmReady();
   else film.addEventListener("playing", () => (film.classList.add("playing"), filmReady()), { once: true, signal });
 
-  if (live.classList.contains("playing")) {
+  if (live?.classList.contains("playing")) {
     // Back from another page: still drawn, and drawing again as it is seen.
     filmReady();
-  } else if (broken || !canDraw()) {
+  } else if (!live || broken || !canDraw()) {
     playClip();
   } else {
     load()
@@ -151,8 +152,9 @@ function home(wrap: HTMLElement, film: HTMLVideoElement, live: HTMLCanvasElement
             live.classList.add("playing");
             filmReady();
           },
-          () => {
+          (slow) => {
             broken = true;
+            if (slow) goLight();
             live.classList.remove("playing");
             if (live.closest(".stage")) playClip();
           },

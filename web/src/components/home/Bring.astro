@@ -1,0 +1,370 @@
+---
+import SectionHead from "../SectionHead.astro";
+
+// What somebody already has, and what comes with them. The large drawing is one
+// project twice, layer for layer: as it was on the left of the line, and in
+// Lumit on the right. The line can be dragged.
+// Each bar is from, to, and where its keyframes are, all as hundredths.
+const layers = [
+  { name: "Title", c: "coral", at: [8, 70], keys: [12, 26, 58] },
+  { name: "Subtitle", c: "coral", at: [18, 74], keys: [24, 36] },
+  { name: "Glow", c: "violet", at: [0, 100], keys: [10, 34, 52, 88] },
+  { name: "Camera", c: "amber", at: [0, 100], keys: [2, 40, 78] },
+  { name: "Particles", c: "teal", at: [26, 92], keys: [30, 66] },
+  { name: "Rings", c: "azure", at: [12, 84], keys: [16, 44, 80] },
+  { name: "Footage", c: "mint", at: [0, 62], keys: [] },
+  { name: "Music", c: "indigo", at: [0, 100], keys: [4, 96] },
+];
+const sets = [
+  { name: "After Effects", keys: [["Split a layer", "Ctrl Shift D"], ["Next keyframe", "K"], ["Razor", "Shift C"]] },
+  { name: "Vegas", keys: [["Split a layer", "S"], ["Add a marker", "M"], ["Zoom in", "↑"]] },
+];
+---
+
+<section class="bring wrap" aria-labelledby="bring-h">
+  <SectionHead title="Bring your work with you." id="bring-h" />
+
+  <div class="grid">
+    <article class="wide" data-reveal>
+      <div class="over" data-over style="--at:42%">
+        <p class="ends" aria-hidden="true"><span>.aep</span><span>.lum</span></p>
+        <div class="tables" aria-hidden="true">
+          {
+            ["was", "now"].map((side) => (
+              <ul class={side}>
+                {layers.map((l, i) => (
+                  <li style={`--c:var(--label-${l.c})`}>
+                    <span class="n">{i + 1}</span>
+                    <span class="name">{l.name}</span>
+                    <span class="track">
+                      <i class="bar" style={`left:${l.at[0]}%;right:${100 - l.at[1]}%`} />
+                      {l.keys.map((k) => <i class="key" style={`left:${k}%`} />)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ))
+          }
+          <i class="line"></i>
+        </div>
+        <input type="range" min="0" max="100" value="42" aria-label="Before and after importing" data-over-range />
+      </div>
+      <h3>Your After Effects projects</h3>
+      <p>Layers, keyframes and expressions come across. A report lists anything that changed.</p>
+    </article>
+
+    <article data-reveal style="--i:1">
+      <div class="chips" aria-hidden="true">
+        <span>Glow</span>
+        <span class="plug">Your plugin<b>OFX</b></span>
+        <span>Levels</span>
+        <span class="plug">Your plugin<b>VST3</b></span>
+        <span>Echo</span>
+        <span class="plug">Your plugin<b>CLAP</b></span>
+      </div>
+      <h3>Your plugins</h3>
+      <p>OFX, CLAP and VST3.</p>
+    </article>
+
+    <article data-reveal style="--i:2">
+      <div class="sets" data-sets>
+        <div class="pick" role="group" aria-label="Shortcut sets">
+          {sets.map((s, i) => <button aria-pressed={i ? "false" : "true"}>{s.name}</button>)}
+        </div>
+        {
+          sets.map((s, i) => (
+            <dl hidden={i > 0}>
+              {s.keys.map(([what, keys]) => (
+                <div>
+                  <dt>{what}</dt>
+                  <dd>{keys.split(" ").map((k) => <kbd>{k}</kbd>)}</dd>
+                </div>
+              ))}
+            </dl>
+          ))
+        }
+      </div>
+      <h3>Your shortcuts</h3>
+      <p>Pick a set, or import your own.</p>
+    </article>
+  </div>
+</section>
+
+<style>
+  .bring {
+    padding-block: clamp(80px, 9vw, 150px);
+  }
+  .grid {
+    display: grid;
+    gap: clamp(44px, 4vw, 64px) clamp(28px, 4vw, 72px);
+    margin-top: clamp(32px, 4vw, 64px);
+  }
+  @media (min-width: 960px) {
+    .grid {
+      grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
+      grid-template-rows: auto auto;
+    }
+    .wide {
+      grid-row: span 2;
+    }
+  }
+  h3 {
+    margin-top: 22px;
+    font-size: clamp(19px, 1.5vw, 25px);
+    line-height: 1.2;
+  }
+  article > p {
+    margin-top: 6px;
+    color: var(--color-fg-3);
+    font-size: clamp(15px, 1.1vw, 18px);
+    line-height: 1.4;
+  }
+
+  .over {
+    position: relative;
+    padding: 0 clamp(12px, 1.6vw, 24px) clamp(12px, 1.6vw, 24px);
+    border-radius: var(--radius-card);
+    background: var(--color-ink-2);
+    box-shadow: var(--ring);
+  }
+  .over:has(:focus-visible) {
+    outline: 1px solid var(--color-accent-2);
+    outline-offset: 3px;
+  }
+  .ends {
+    display: flex;
+    justify-content: space-between;
+    margin: 0;
+    padding: 16px 0 14px;
+    color: var(--color-fg-3);
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 1;
+  }
+  .ends span:last-child {
+    color: var(--color-fg);
+  }
+  .tables {
+    position: relative;
+  }
+  .tables ul {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  /* The same table over itself, each cut off at the line. */
+  .now {
+    position: absolute;
+    inset: 0;
+    background: var(--color-ink-2);
+    clip-path: inset(-14px -30px -14px var(--at));
+  }
+  .tables li {
+    display: grid;
+    grid-template-columns: 26px clamp(74px, 9vw, 130px) minmax(0, 1fr);
+    align-items: center;
+    height: clamp(32px, 3.1vw, 46px);
+    border-top: 1px solid var(--color-line);
+    font-size: clamp(13px, 1vw, 15px);
+    line-height: 1;
+  }
+  .n {
+    color: var(--color-fg-4);
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+  .name {
+    color: var(--color-fg-3);
+  }
+  .now .name {
+    color: var(--color-fg);
+  }
+  .track {
+    position: relative;
+    height: 100%;
+  }
+  .bar {
+    position: absolute;
+    top: 18%;
+    bottom: 18%;
+    border: 1px solid var(--color-line-2);
+    border-radius: 4px;
+    background: var(--color-ink-3);
+  }
+  .now .bar {
+    border-color: color-mix(in srgb, var(--c) 60%, transparent);
+    background: color-mix(in srgb, var(--c) 34%, var(--color-ink-2));
+  }
+  .track .key {
+    position: absolute;
+    top: 50%;
+    width: 8px;
+    height: 8px;
+    margin: -4px;
+  }
+  .was .key {
+    --k: var(--color-fg-4);
+  }
+  .line {
+    position: absolute;
+    top: -14px;
+    bottom: 0;
+    left: var(--at);
+    width: 1px;
+    background: var(--color-fg);
+  }
+  .line::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: -6px;
+    width: 13px;
+    height: 13px;
+    border-radius: 3px 3px 7px 7px;
+    background: var(--color-fg);
+  }
+  .over input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: ew-resize;
+    touch-action: pan-y;
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 10px;
+    min-height: 132px;
+  }
+  .chips span {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 12px;
+    border-radius: var(--radius-ctl);
+    background: var(--color-ink-2);
+    box-shadow: var(--ring);
+    color: var(--color-fg-2);
+    font-size: 14px;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .chips .plug {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--label-teal) 55%, transparent);
+    color: var(--color-fg);
+  }
+  .chips b {
+    color: var(--label-teal);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 400;
+  }
+
+  .sets {
+    min-height: 168px;
+  }
+  .pick {
+    display: flex;
+    margin-left: -12px;
+  }
+  .pick button {
+    height: 44px;
+    padding: 0 12px;
+    border: 0;
+    background: none;
+    color: var(--color-fg-3);
+    font-size: 16px;
+    cursor: pointer;
+    transition: color 0.2s;
+  }
+  .pick button:hover {
+    color: var(--color-fg-2);
+  }
+  .pick [aria-pressed="true"] {
+    color: var(--color-fg);
+  }
+  .sets dl {
+    margin: 0;
+  }
+  .sets dl div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 41px;
+    border-top: 1px solid var(--color-line);
+    color: var(--color-fg-2);
+    font-size: 15px;
+  }
+  .sets dd {
+    display: flex;
+    gap: 5px;
+    margin: 0;
+  }
+  kbd {
+    min-width: 26px;
+    padding: 6px 8px;
+    border-radius: var(--radius-ctl);
+    background: var(--color-ink-3);
+    box-shadow: var(--ring);
+    color: var(--color-fg);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1;
+    text-align: center;
+  }
+</style>
+
+<script>
+  import { eachPage, until } from "../../scripts/page";
+
+  eachPage((signal) => {
+    const over = document.querySelector<HTMLElement>("[data-over]");
+    const range = over?.querySelector<HTMLInputElement>("[data-over-range]");
+    if (!over || !range) return;
+    const set = (v: number) => over.style.setProperty("--at", `${v}%`);
+    // The line crosses once as it is first seen, unless it is already in hand.
+    let run = 0;
+    const stop = () => cancelAnimationFrame(run);
+    range.addEventListener("input", () => (stop(), set(+range.value)), { signal });
+    signal.addEventListener("abort", stop, { once: true });
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const seen = until(
+        signal,
+        new IntersectionObserver(
+          ([e]) => {
+            if (!e.isIntersecting) return;
+            seen.disconnect();
+            const from = performance.now();
+            const step = (now: number) => {
+              const t = Math.min(1, (now - from) / 1600);
+              const v = 100 - 58 * (1 - (1 - t) ** 3);
+              range.value = String(v);
+              set(v);
+              if (t < 1) run = requestAnimationFrame(step);
+            };
+            run = requestAnimationFrame(step);
+          },
+          { threshold: 0.5 },
+        ),
+      );
+      seen.observe(over);
+    }
+
+    const sets = document.querySelector("[data-sets]")!;
+    if (/Mac|iPhone|iPad/.test(navigator.userAgent)) for (const k of sets.querySelectorAll("kbd")) if (k.textContent === "Ctrl") k.textContent = "⌘";
+    const picks = [...sets.querySelectorAll("button")];
+    const lists = [...sets.querySelectorAll("dl")];
+    for (const [i, b] of picks.entries()) {
+      b.addEventListener("click", () => {
+        picks.forEach((p, k) => p.setAttribute("aria-pressed", String(k === i)));
+        lists.forEach((l, k) => (l.hidden = k !== i));
+      });
+    }
+  });
+</script>

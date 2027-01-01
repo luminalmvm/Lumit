@@ -3,6 +3,7 @@
 // 30 frames a second, looping every 8 seconds. It answers false when it
 // cannot run (no WebGL2 or no float targets), and the caller keeps the clip.
 
+import { pacer } from "../page";
 import { Stella } from "./render";
 
 // The clip was the 1300 by 730 band of the 1300 square from row 330.
@@ -84,7 +85,7 @@ export function prepareStella(canvas: HTMLCanvasElement): boolean {
   return !!prepare(canvas);
 }
 
-export function mountStella(canvas: HTMLCanvasElement, onReady: () => void, onFail: () => void): boolean {
+export function mountStella(canvas: HTMLCanvasElement, onReady: () => void, onFail: (slow: boolean) => void): boolean {
   const S = prepare(canvas);
   if (!S) return false;
   // Once a canvas, which then draws whenever it can be seen.
@@ -118,16 +119,18 @@ export function mountStella(canvas: HTMLCanvasElement, onReady: () => void, onFa
   let raf = 0, shown = false, last = -1, slow = 0, lastAt = 0, on = true, failed = false;
   let start = 0;
 
-  const fail = () => {
+  const fail = (tooSlow = false) => {
     if (failed) return;
     failed = true;
     cancelAnimationFrame(raf);
-    onFail();
+    onFail(tooSlow);
   };
+  const late = pacer();
 
   const tick = (now: number) => {
     raf = 0;
     if (!on || failed) return;
+    if (shown && !resizing && late(now)) return fail(true);
     try {
       // Nothing is drawn until the programs have compiled. The first frame
       // is the film's first, as the picture under it is.
