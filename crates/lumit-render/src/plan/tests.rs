@@ -127,7 +127,21 @@ fn enlarged_footage_is_decoded_at_the_size_a_reduced_preview_shows() {
         divisor: 2,
         ..Quality::default()
     };
-    assert_eq!(half.target_width_shown(1920, Some(1.5)), Some(1440));
+    assert_eq!(
+        half.target_width_shown(3840, Some(1.1)),
+        half.target_width(3840),
+        "a small enlargement is left as it was"
+    );
+    assert_eq!(half.target_width_shown(3840, Some(1.5)), None);
+    let quarter_size = Quality {
+        divisor: 4,
+        ..Quality::default()
+    };
+    assert_eq!(
+        quarter_size.target_width_shown(3840, Some(1.3)),
+        Some(1280),
+        "shrunk by a whole number, which is quick"
+    );
     let full = Quality::default();
     assert_eq!(full.target_width_shown(1920, Some(4.0)), None);
     let draft = Quality {
