@@ -35,6 +35,18 @@ pub(super) fn blank_frame(pix_fmt: i32, width: u32, height: u32) -> Result<AVFra
         fill_plane(frame.data[0], frame.linesize[0], rows, 0)?;
         return Ok(frame);
     }
+    let deep_planes = match pix_fmt {
+        ffi::AV_PIX_FMT_YUV420P10LE => 3,
+        ffi::AV_PIX_FMT_P010LE => 2,
+        _ => 0,
+    };
+    if deep_planes > 0 {
+        for p in 0..deep_planes {
+            let rows = if p == 0 { rows } else { chroma_rows };
+            fill_plane(frame.data[p], frame.linesize[p], rows, 0)?;
+        }
+        return Ok(frame);
+    }
     // Y = 16, chroma = 128 is video-range black for both layouts we feed.
     fill_plane(frame.data[0], frame.linesize[0], rows, 16)?;
     if pix_fmt == ffi::AV_PIX_FMT_YUVA420P {

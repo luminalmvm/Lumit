@@ -248,7 +248,7 @@ fn the_caps_row_says_what_the_engine_says() {
 fn a_container_and_codec_keep_their_key_and_their_file_ending() {
     use lumit_render::export::container::Container;
     let mut pairs = 0;
-    for codec in ["h264", "hevc", "prores_hq", "hap", "qtrle", "vp9"] {
+    for codec in ["h264", "hevc", "av1", "prores_hq", "hap", "qtrle", "vp9"] {
         for container in Container::ALL.map(Container::extension) {
             for sound in ["aac", "pcm", "opus"] {
                 let Ok(format) = export_format(&format!("{codec}.{container}.{sound}")) else {
@@ -263,9 +263,10 @@ fn a_container_and_codec_keep_their_key_and_their_file_ending() {
             }
         }
     }
-    assert_eq!(pairs, 25);
+    assert_eq!(pairs, 30);
     assert_eq!(pairs::in_file("h264", "film.mov".as_ref()), "h264.mov.aac");
     assert_eq!(pairs::in_file("h264.mov.pcm", "film.mp4".as_ref()), "h264");
+    assert_eq!(pairs::in_file("av1", "film.mp4".as_ref()), "av1.mp4.aac");
     let mut deep = BridgeExportSpec {
         codec: "h264.mov.pcm".into(),
         audio_depth: 24,

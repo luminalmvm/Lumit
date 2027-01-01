@@ -16718,10 +16718,18 @@ fn wire__crate__api__composition__composition_reference_render_frame_impl(
             );
             let api_view = <u32>::sse_decode(&mut deserializer);
             let api_active = <bool>::sse_decode(&mut deserializer);
+            let api_play_scale = <Option<f32>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, BridgeError>((move || {
                 let output_ok = crate::api::composition::CompositionReference::render_frame(
-                    &api_that, api_frame, api_scale, api_mode, api_prefix, api_view, api_active,
+                    &api_that,
+                    api_frame,
+                    api_scale,
+                    api_mode,
+                    api_prefix,
+                    api_view,
+                    api_active,
+                    api_play_scale,
                 )?;
                 Ok(output_ok)
             })())
@@ -68888,6 +68896,17 @@ impl SseDecode for Option<crate::api::composition::CompositionReference> {
     }
 }
 
+impl SseDecode for Option<f32> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<f32>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<f64> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -103054,6 +103073,16 @@ impl SseEncode for Option<crate::api::composition::CompositionReference> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::composition::CompositionReference>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<f32> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <f32>::sse_encode(value, serializer);
         }
     }
 }

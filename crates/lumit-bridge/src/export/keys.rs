@@ -11,6 +11,8 @@ pub(super) fn export_format(codec: &str) -> Result<ExportFormat, String> {
         #[cfg(not(target_arch = "wasm32"))]
         "vp9" => ExportFormat::Video(VideoCodec::Vp9),
         #[cfg(not(target_arch = "wasm32"))]
+        "av1" => ExportFormat::Video(VideoCodec::Av1),
+        #[cfg(not(target_arch = "wasm32"))]
         "qtrle" => ExportFormat::Video(VideoCodec::QtAnimation),
         #[cfg(not(target_arch = "wasm32"))]
         "hap" => ExportFormat::Video(VideoCodec::Hap),
@@ -55,6 +57,7 @@ pub(super) fn format_key(format: ExportFormat) -> String {
         ExportFormat::Video(VideoCodec::ProRes4444) => "prores_4444",
         ExportFormat::Video(VideoCodec::ProRes4444Xq) => "prores_4444xq",
         ExportFormat::Video(VideoCodec::Vp9) => "vp9",
+        ExportFormat::Video(VideoCodec::Av1) => "av1",
         ExportFormat::Video(VideoCodec::QtAnimation) => "qtrle",
         ExportFormat::Video(VideoCodec::Hap) => "hap",
         ExportFormat::Video(VideoCodec::HapAlpha) => "hap_alpha",

@@ -3274,9 +3274,11 @@ class _ExportDialogState extends State<ExportSettingsBody>
   // not. Naming those by their depth alone keeps the row honest
   // without a second word for what is already an established
   // abbreviation.
-  String _depthLabel(int d) => _format.key == 'exr'
-      ? l10n.bitsPerChannel('$d')
-      : (d >= 16 ? l10n.exportDepth16 : l10n.exportDepth8);
+  String _depthLabel(int d) => switch (exportCodecOf(_format.key)) {
+        'exr' || 'exr_still' => l10n.bitsPerChannel('$d'),
+        'av1' when d >= 16 => l10n.exportDepth10,
+        _ => d >= 16 ? l10n.exportDepth16 : l10n.exportDepth8,
+      };
 
   /// One crop inset: its mark and its well, in pixels at composition size.
   Widget _cropWell(LumitTheme t, String id, String mark, int value,

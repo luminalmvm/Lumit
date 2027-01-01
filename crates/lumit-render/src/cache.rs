@@ -211,8 +211,8 @@ impl lumit_eval::SourceStamper for Stamper<'_> {
         native: bool,
         layer: &lumit_core::model::Layer,
     ) -> Option<(String, u64)> {
-        let shown = (!native && self.quality.shown_size)
-            .then(|| self.shown.largest_scale(layer))
+        let shown = (!native)
+            .then(|| self.shown.scale(layer, item, self.quality.shown_size))
             .flatten();
         self.stamp_with(item, lt, native, shown)
     }

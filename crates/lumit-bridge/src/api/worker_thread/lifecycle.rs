@@ -387,6 +387,7 @@ pub(super) fn worker_loop(
         layer_sample: None,
         pending_measure: None,
         sharpen: None,
+        sharpen_beside: Vec::new(),
         stand_ins: Vec::new(),
         presented: None,
         epochs,
@@ -602,7 +603,7 @@ pub(super) fn one_turn(
                 republish_once_there_is_room(state, stream);
                 let rested = state.last_request.elapsed();
                 let lull = sharpen::fill_lull(state);
-                let idle = rested >= lull.min(CACHE_IDLE_DELAY) && state.sharpen.is_none();
+                let idle = rested >= lull.min(CACHE_IDLE_DELAY) && sharpen::none(state);
                 if idle {
                     state.renderer.warm_shaders();
                     let filling = rested >= lull && !state.fill_rests();

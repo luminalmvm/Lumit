@@ -634,6 +634,7 @@ void writeWhole(File file, String text, {int tries = _freeTries}) {
 
 const int _freeTries = 40;
 const Duration _freeWait = Duration(milliseconds: 5);
+const Duration _lockLasts = Duration(seconds: 10);
 
 bool _mayPass(Object error) =>
     Platform.isWindows &&
@@ -678,8 +679,10 @@ final Map<String, int> _newer = {};
 
 void _dropAside(File file) {
   _newer.update(file.path, (n) => n + 1, ifAbsent: () => 1);
+  final own = _aside[file.path];
+  if (own == null) return;
   try {
-    _aside[file.path]?.part.deleteSync();
+    whenFree(() => _deleteAny(own.part), tries: own.landing ? _freeTries : 0);
   } on FileSystemException {
     return;
   }
@@ -687,12 +690,17 @@ void _dropAside(File file) {
 
 void deleteWhole(File file) {
   _dropAside(file);
-  file.deleteSync();
+  whenFree(() => _deleteAny(file));
+}
+
+void _deleteAny(File file) {
+  if (file.existsSync()) file.deleteSync();
 }
 
 class _Aside {
   final File part;
   final Completer<void> over = Completer();
+  bool landing = false;
 
   _Aside(this.part);
 }
@@ -710,11 +718,13 @@ Future<bool> writeAside(File file, String text) async {
   try {
     await own.part.writeAsString(text, flush: true);
     for (var tries = _freeTries; !late(); tries--) {
+      own.landing = true;
       try {
         await own.part.rename(path);
         break;
       } on FileSystemException catch (error) {
         if (tries <= 0 || !_mayPass(error)) rethrow;
+        own.landing = false;
         await Future<void>.delayed(_freeWait);
       }
     }
@@ -3995,6 +4005,7 @@ class Workspace extends ChangeNotifier {
     previous: _onFile,
     keysRead: _keysRead,
     tries: tries,
+    waits: _backgroundSaves,
   );
 
   Future<void> _writePending() async {
@@ -4016,7 +4027,7 @@ class Workspace extends ChangeNotifier {
     f.parent.createSync(recursive: true);
     final mine = _asRead(update.current);
     final lock = File('${f.path}.lock');
-    final held = _claim(lock, update.tries);
+    final held = _claim(lock, update.tries, waits: update.waits);
     try {
       final was = update.previous;
       final there =
@@ -4032,18 +4043,22 @@ class Workspace extends ChangeNotifier {
     }
   }
 
-  static bool _claim(File lock, int tries) {
-    for (; tries > 0 && !kIsWeb; tries--) {
+  static bool _claim(File lock, int tries, {required bool waits}) {
+    final waited = Stopwatch()..start();
+    while (tries > 0 && !kIsWeb) {
       try {
         lock.createSync(exclusive: true);
         return true;
       } on FileSystemException {
-        final old = DateTime.now().subtract(const Duration(seconds: 10));
+        final old = DateTime.now().subtract(_lockLasts);
+        var held = false;
         try {
-          if (lock.lastModifiedSync().isBefore(old)) lock.deleteSync();
+          held = !lock.lastModifiedSync().isBefore(old);
+          if (!held) lock.deleteSync();
         } on FileSystemException {
           // Whoever held it has just let go, or still has it.
         }
+        if (!held || !waits || waited.elapsed > _lockLasts) tries--;
         sleep(_freeWait);
       }
     }
@@ -4212,4 +4227,5 @@ typedef _WorkspaceWrite = ({
   Map<String, dynamic>? previous,
   Set<String> keysRead,
   int tries,
+  bool waits,
 });

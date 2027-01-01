@@ -236,7 +236,7 @@ fn a_format_kept_beside_the_preset_is_carried_over() {
     assert_eq!(kept("GIF", "").chosen, Start::preset("GIF"));
     assert!(!kept("", "").chosen.is_set());
 
-    for codec in ["hevc", "prores_4444", "exr", "wav", "gif", "vp9"] {
+    for codec in ["hevc", "prores_4444", "exr", "wav", "gif", "vp9", "av1"] {
         for preset in ["", "YouTube", "Deleted since"] {
             let stored = kept(preset, codec);
             assert!(stored.codec.is_empty());

@@ -317,12 +317,14 @@ again to have Lumit read it.
 A USD file opens with the other files it is made of: layers, references, payloads and the
 variants it has chosen. Meshes, cubes, spheres, cylinders, cones, capsules, planes, cameras,
 instances, skeletons, blend shapes and moving points come in, and so do materials made with
-**USD Preview Surface**. A material made any other way comes in plain grey under its own
-name, and a skewed part is straightened. These are left out, and the rest of the file still opens:
+**USD Preview Surface**. Instances can move, appear and disappear. A material made any other way
+comes in plain grey under its own name, and a skewed part is straightened. A mesh whose faces
+change through the file stays at its first sample, and so does a part whose movement would take
+more than 2 GB of memory. These are left out, and the rest of the file still opens:
 
 - lights, curves, points, volumes, patches and text;
 - subdivision, creases and displacement;
-- visibility that changes over time, and instances that move on their own;
+- visibility that changes over time, except on instances;
 - value clips, splines and in-between blend shapes;
 - a colour set on a group instead of a mesh, a mesh's own opacity, and a material given to a
   collection or forced on from a parent;
@@ -506,8 +508,8 @@ the file, and its pictures are written beside the file in a folder named after i
 
 ## SVG and EPS files
 
-An SVG (`.svg`) or an EPS (`.eps`) picked in the import dialogue, or dropped on the window,
-becomes a composition of Shape layers, one for each top-level part of the drawing or one for
+An SVG (`.svg` or `.svgz`) or an EPS (`.eps`) picked in the import dialogue, or dropped on the
+window, becomes a composition of Shape layers, one for each top-level part of the drawing or one for
 each path. The shapes stay vectors. See [Import an SVG](/use/lottie-and-svg/#import-an-svg)
 and [Import an EPS](/use/lottie-and-svg/#import-an-eps).
 

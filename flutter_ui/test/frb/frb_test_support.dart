@@ -24,6 +24,7 @@ import 'dart:ffi' hide Size;
 import 'dart:io' hide Platform;
 
 import 'package:ffi/ffi.dart';
+import 'package:flutter/rendering.dart' show OffsetLayer;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -443,4 +444,43 @@ class SlowFootage implements FootageReference {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+Future<bool> drawnBright(WidgetTester tester, Finder found,
+    {double from = 0}) async {
+  await tester.runAsync(() async {
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+  });
+  await tester.pump();
+  final box = tester.renderObject<RenderBox>(found);
+  RenderObject boundary = box;
+  while (!boundary.isRepaintBoundary) {
+    boundary = boundary.parent!;
+  }
+  final layer = boundary.debugLayer! as OffsetLayer;
+  final muted = ThemeScope.of(tester.element(found)).theme.textMuted;
+  double luma(double r, double g, double b) =>
+      0.2126 * r + 0.7152 * g + 0.0722 * b;
+  final limit = 255 * luma(muted.r, muted.g, muted.b) + 3;
+  final at = MatrixUtils.transformRect(
+      box.getTransformTo(boundary),
+      Rect.fromLTRB(from, 0, box.size.width, box.size.height));
+  return (await tester.runAsync(() async {
+    final image = await layer.toImage(boundary.paintBounds);
+    final bytes = (await image.toByteData())!;
+    final area = at.intersect(
+        Offset.zero & Size(image.width.toDouble(), image.height.toDouble()));
+    var bright = false;
+    for (var y = area.top.ceil(); y < area.bottom.floor(); y++) {
+      for (var x = area.left.ceil(); x < area.right.floor(); x++) {
+        final i = (y * image.width + x) * 4;
+        bright |= luma(bytes.getUint8(i).toDouble(),
+                bytes.getUint8(i + 1).toDouble(),
+                bytes.getUint8(i + 2).toDouble()) >
+            limit;
+      }
+    }
+    image.dispose();
+    return bright;
+  }))!;
 }
