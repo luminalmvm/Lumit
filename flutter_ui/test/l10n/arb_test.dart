@@ -76,6 +76,14 @@ const _bannedWordIsAnotherSense = {
   'cutNewVideoDestination',
   'cutNewAudioDestination',
   'captionsUseTrackStyle',
+  'keyTrackTool',
+  'toolTrackPoint',
+  'trackPoints',
+  'trackForwards',
+  'trackBackwards',
+  'trackAndAttach',
+  'trackAll',
+  'trackOnLayer',
 };
 
 Map<String, dynamic> _arb() =>

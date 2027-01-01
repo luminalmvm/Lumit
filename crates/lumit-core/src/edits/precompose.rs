@@ -240,6 +240,7 @@ pub(super) fn precompose_ops(
             layer.blend = Default::default();
             layer.switches = Default::default();
             layer.parent = None;
+            layer.tracking = Default::default();
             layer.matte = None;
             layer.adjustment = false;
             layer.audio_routes = Default::default();
@@ -437,6 +438,11 @@ pub(super) fn precompose_ops(
         layer.masks = src.masks.clone();
         layer.paint = src.paint.clone();
         layer.puppet = src.puppet.clone();
+        layer.tracking = src.tracking.clone();
+        let fps = comp.frame_rate.fps();
+        let frames = comp.frame_rate.frame_at(CompTime(duration.0));
+        let inner = (inner_id, fps, frames.max(1));
+        layer.tracking.points = crate::tracking::nested(comp, src, inner, lead.to_f64());
         layer.volume_db = src.volume_db.clone();
         layer.pan = src.pan.clone();
         layer.automation = src.automation;

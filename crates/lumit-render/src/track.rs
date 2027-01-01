@@ -97,6 +97,7 @@ pub(crate) use queue::{finish, report, start};
 
 mod analysis_settings;
 mod frames;
+pub mod points;
 mod rescale;
 mod shot;
 pub(crate) mod solves;
@@ -458,17 +459,18 @@ pub fn owned_ids(doc: &Document) -> Vec<Uuid> {
     for item in &doc.items {
         match item {
             lumit_core::model::ProjectItem::Footage(f) => ids.push(f.id),
-            lumit_core::model::ProjectItem::Composition(comp) => ids.extend(
-                std::iter::once(comp.id).chain(
-                    comp.effects()
-                        .filter(|e| {
-                            e.effect.match_name == PLANAR_TRACK
-                                || e.effect.match_name == track_points::MATCH_NAME
-                                || e.effect.match_name == bake_points::MATCH_NAME
-                        })
-                        .map(|e| e.id),
-                ),
-            ),
+            lumit_core::model::ProjectItem::Composition(comp) => {
+                let owned = [
+                    PLANAR_TRACK,
+                    track_points::MATCH_NAME,
+                    bake_points::MATCH_NAME,
+                ];
+                let owns = |e: &&EffectInstance| owned.contains(&e.effect.match_name.as_str());
+                let tracked = comp.layers.iter().filter(|l| !l.tracking.points.is_empty());
+                ids.push(comp.id);
+                ids.extend(comp.effects().filter(owns).map(|e| e.id));
+                ids.extend(tracked.map(|l| l.id));
+            }
             _ => {}
         }
     }
@@ -664,7 +666,7 @@ pub fn job_for(
         settings,
         kind: JobKind::Camera,
         masks,
-        open: Box::new(move || MediaLuma::open(&path).map(|s| Box::new(s) as Box<dyn LumaFrames>)),
+        open: file_frames(path),
         analyse,
         range: None,
         repair: None,
@@ -745,11 +747,7 @@ pub fn planar_job_for(
     let LayerKind::Footage { .. } = layer.kind else {
         return None;
     };
-    let mut job = planar_job(
-        layer,
-        Box::new(move || MediaLuma::open(&path).map(|s| Box::new(s) as Box<dyn LumaFrames>)),
-        analyse,
-    )?;
+    let mut job = planar_job(layer, file_frames(path), analyse)?;
     job.key = Some(AnalysisKey::new(fingerprint, job.settings, &job.masks));
     Some(job)
 }
@@ -770,14 +768,20 @@ pub fn planar_job_for_precomp(doc: &Arc<Document>, layer: &Layer, analyse: bool)
     planar_job(layer, comp_frames(doc, nested), analyse)
 }
 
-fn comp_frames(doc: &Arc<Document>, nested: Uuid) -> OpenFrames {
+#[must_use]
+pub fn file_frames(path: lumit_media::sequence::MediaSource) -> OpenFrames {
+    Box::new(move || MediaLuma::open(&path).map(|s| Box::new(s) as Box<dyn LumaFrames>))
+}
+
+#[must_use]
+pub fn comp_frames(doc: &Arc<Document>, nested: Uuid) -> OpenFrames {
     let doc = Arc::clone(doc);
     Box::new(move || {
         CompLuma::open_at(doc, nested, 1.0).map(|s| Box::new(s) as Box<dyn LumaFrames>)
     })
 }
 
-type OpenFrames = Box<dyn FnOnce() -> Option<Box<dyn LumaFrames>> + Send>;
+pub type OpenFrames = Box<dyn FnOnce() -> Option<Box<dyn LumaFrames>> + Send>;
 
 fn planar_job(layer: &Layer, open: OpenFrames, analyse: bool) -> Option<Job> {
     let fx = planar_track_effect(layer)?;
@@ -838,7 +842,7 @@ pub fn points_job_for(
         settings: AnalysisSettings::default(),
         kind: JobKind::TrackPoints(analysis),
         masks: MaskTrack::default(),
-        open: Box::new(move || MediaLuma::open(&path).map(|s| Box::new(s) as Box<dyn LumaFrames>)),
+        open: file_frames(path),
         analyse,
         range: None,
         repair: None,

@@ -390,7 +390,7 @@ fn a_shape_whose_art_moves_is_placed_and_followed_where_it_is_drawn() {
         let mut doc = Document::new();
         doc.items.push(ProjectItem::Composition(c.clone().into()));
         c.layers[1].parent = Some(parent.id);
-        for op in parent_ops(&Arc::new(doc), c.id, child.id, Some(parent.id), t) {
+        for op in super::attach::parent_ops(&Arc::new(doc), c.id, child.id, Some(parent.id), t) {
             if let lumit_core::ops::Op::SetTransformProperty {
                 prop, animation, ..
             } = op

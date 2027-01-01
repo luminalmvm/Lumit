@@ -234,6 +234,7 @@ pub(crate) fn feed_place(
     h: &mut blake3::Hasher,
 ) -> bool {
     crate::group::retime::feed_beyond(comp, owner.id, l.id, h);
+    crate::tracking::feed(comp, l, h);
     h.update(&[u8::from(l.switches.three_d), u8::from(l.switches.visible)]);
     crate::feed_json::feed_json(h, &l.transform);
     crate::feed_json::feed_json(h, &l.start_offset);

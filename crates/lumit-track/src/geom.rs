@@ -17,6 +17,8 @@ use crate::Correspondence;
 /// A 3×3 matrix, row-major. The two-view models are all one of these.
 pub type Mat3 = [[f64; 3]; 3];
 
+pub(crate) const IDENTITY: Mat3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+
 /// Jacobi sweeps before the eigensolver gives up. Convergence is quadratic; a
 /// 9×9 normal matrix is done in six or seven, and the cap only bounds the
 /// pathological case.

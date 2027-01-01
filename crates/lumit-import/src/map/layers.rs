@@ -230,6 +230,7 @@ pub(crate) fn map_layer(
         masks,
         paint: Vec::new(),
         puppet: None,
+        tracking: Default::default(),
         effects,
         styles,
         // AE has no driver graph, so an import never produces one; the round

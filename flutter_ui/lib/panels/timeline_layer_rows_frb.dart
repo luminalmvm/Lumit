@@ -38,6 +38,7 @@ import '../state/effect_target.dart';
 import 'effect_controls_panel_frb.dart' show showAddEffectMenu;
 import 'effect_param_row_frb.dart';
 import 'viewer_effect_points.dart' show pickForPoint;
+import 'fan_edit.dart';
 import 'keyframe_controls_frb.dart';
 import 'param_row_menu.dart';
 import 'timeline_metrics_frb.dart' show dimmedRowOpacity, TimelineProperty;
@@ -88,6 +89,8 @@ import 'package:lumit_flutter/src/rust/api/assets.dart' show BridgeTextAnimator;
 import 'timeline_retime_row_frb.dart';
 import 'timeline_disclosure.dart' show timelineLayerTwirl;
 import 'timeline_text_row_frb.dart';
+import 'timeline_tracking_rows_frb.dart';
+import 'track_point_menu.dart' show trackingEntries;
 import 'timeline_layer_menu_frb.dart' show audioRows, showMenuEntriesAt;
 import 'viewer_shapes.dart' show shapePath;
 
@@ -328,6 +331,22 @@ class FoldRow extends StatelessWidget {
     this.camera = const {},
   });
 
+  void _fan(BuildContext context, bool typed, VoidCallback edit) {
+    void keys() => editPickedKeys(keysPickedOn!(path), typed, edit);
+    final picks = context.getInheritedWidgetOfExactType<FanScope>();
+    if (picks == null || artwork != null) return keys();
+    fanEdit(
+      context.read<LumitUiState>(),
+      context.read<LumitState>().project,
+      layerId: '${layer.internallayerId}',
+      typed: typed,
+      path: path,
+      picksOn: keysPickedOn,
+      pickedLayers: picks.layersWithKeysOn(path),
+      edit: keys,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // Just inside the layer's twirl, then one step per level, so a parameter
@@ -380,8 +399,9 @@ class FoldRow extends StatelessWidget {
                   child: keysPickedOn == null
                       ? _control(context)
                       : ValueEditScope(
-                          run: (typed, edit) =>
-                              editPickedKeys(keysPickedOn!(path), typed, edit),
+                          shares: () => sharesOut(context.read<LumitUiState>(),
+                              '${layer.internallayerId}'),
+                          run: (typed, edit) => _fan(context, typed, edit),
                           child: _control(context),
                         ),
                 ),
@@ -572,6 +592,10 @@ class FoldRow extends StatelessWidget {
       return (context, at) => _animatorMenu(context, at, index);
     }
     if (path == audioPath(id)) return _audioMenu;
+    if (path == trackingPath(id)) {
+      return (context, at) => showMenuEntriesAt(
+          context, at, trackingEntries(_aboutThisLayer(context), layer));
+    }
     return null;
   }
 
@@ -1526,6 +1550,13 @@ class FoldRow extends StatelessWidget {
           playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: onChanged,
+          onLabelTap: () => onSelectProperty(path),
+        ),
+      FoldTrackPointRow(:final point) => TrackPointRow(
+          key: ValueKey<String>('tl-track-point-${point.id}'),
+          layer: layer,
+          point: point,
+          valueColumn: valueColumn,
           onLabelTap: () => onSelectProperty(path),
         ),
       FoldMaskRow(:final mask) => MaskRow(

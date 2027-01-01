@@ -4,7 +4,10 @@ use flutter_rust_bridge::frb;
 use lumit_core::store::DocumentStore;
 
 use crate::api::{
-    composition::CompositionReference, project::ProjectReference, worker_thread::WorkerRequest,
+    composition::CompositionReference,
+    layer::{BridgeLayerInfo, LayerReference},
+    project::ProjectReference,
+    worker_thread::WorkerRequest,
     BridgeError,
 };
 
@@ -60,5 +63,17 @@ impl CompositionReference {
     #[frb(sync)]
     pub fn render_staged_at(&self, frame: u64) -> Result<(), BridgeError> {
         self.dispatch(WorkerRequest::RenderStaged(Some(frame)))
+    }
+}
+
+impl LayerReference {
+    #[frb(sync)]
+    pub fn staged_info(&self) -> Result<BridgeLayerInfo, BridgeError> {
+        let state = ProjectReference::new(self.project_id).state()?;
+        let (store, path) = {
+            let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
+            (Arc::clone(&state.store), state.path.clone())
+        };
+        self.info_in(&store.stage_view(), path)
     }
 }

@@ -172,6 +172,8 @@ pub(crate) fn info<'a>(
             .puppet
             .as_ref()
             .map(|p| BridgePuppet::read_at(p, layer.start_offset.0)),
+        tracked_points: super::tracking::points(comp, layer),
+        follows: super::tracking::follow(comp, layer),
         markers: layer
             .markers
             .iter()

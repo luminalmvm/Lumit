@@ -848,7 +848,7 @@ impl Host for Headless {
 
     fn parent_ops(&self, comp: Uuid, layer: Uuid, parent: Option<Uuid>, at: CompTime) -> Vec<Op> {
         let doc = self.store.snapshot();
-        lumit_render::build::parent_ops(&doc, comp, layer, parent, at.0.to_f64())
+        lumit_render::build::attach::parent_ops(&doc, comp, layer, parent, at.0.to_f64())
     }
 
     #[cfg(feature = "media")]

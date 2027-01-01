@@ -246,10 +246,10 @@ fn covers_frame(doc: &Document, comp: &Composition, layer: &Layer, t: f64) -> bo
     // each sampled at its own layer time — the order `parent_world_placement`
     // composes in the renderer.
     let mut world = own;
-    for id in crate::model::layer_parent_chain(comp, layer.id) {
-        let Some(parent) = comp.layers.iter().find(|l| l.id == id) else {
-            continue;
-        };
+    for (parent, child) in crate::tracking::links(comp, layer) {
+        if child.tracking.follows.is_some() {
+            return false;
+        }
         let Some(p) = placement(parent, layer_time(t, parent.start_offset.0)) else {
             return false;
         };
@@ -333,6 +333,7 @@ mod tests {
             masks: Vec::new(),
             paint: Vec::new(),
             puppet: None,
+            tracking: Default::default(),
             effects: Vec::new(),
             styles: Vec::new(),
             switches: Switches::default(),

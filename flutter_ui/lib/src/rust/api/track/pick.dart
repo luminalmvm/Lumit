@@ -11,7 +11,7 @@ import '../layer/property_edit.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-// These functions are ignored because they are not marked as `pub`: `centre`, `follows`, `lay`, `made`, `short_edge`, `solve_of`, `worn_at`
+// These functions are ignored because they are not marked as `pub`: `follows`, `lay`, `made`, `short_edge`, `solve_of`, `worn_at`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`
 
 BridgeTrackSurface? trackSurface(

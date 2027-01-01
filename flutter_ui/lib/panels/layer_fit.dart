@@ -79,6 +79,7 @@ ViewerLayerMap mapInComp(
     time: at,
     orientTurn: (e) => ui.orientTurns.of(e,
         frame: frame, revision: revision, generation: ui.solveLanded.value),
+    carried: (e) => ui.pointTracking.carried(e, frame),
     cameraPose: (camera) => ui.cameraPoses.ownOf(camera.layer,
         id: camera.layer.internallayerId,
         frame: frame,
@@ -105,7 +106,9 @@ void _fit(
   BridgeOrientTurn? turnOf(BridgeLayerEntry e) => ui.orientTurns.of(e,
       frame: frame, revision: revision, generation: ui.solveLanded.value);
   final parent = parentMatrix(entry, byId, (e) => e.info.transform, read,
-          time: at, orientTurn: turnOf)
+          time: at,
+          orientTurn: turnOf,
+          carried: (e) => ui.pointTracking.carried(e, frame))
       ?.storage;
   final tf = entry.info.transform;
   double value(BridgeScalar s, BridgeTransformProp p) =>
@@ -125,8 +128,8 @@ void _fit(
     positionY: py,
     anchorX: value(tf.anchorX, BridgeTransformProp.anchorX) - moved.dx,
     anchorY: value(tf.anchorY, BridgeTransformProp.anchorY) - moved.dy,
-    scaleXPercent: sx,
-    scaleYPercent: sy,
+    scaleXPercent: sx * (turnOf(entry)?.size ?? 1),
+    scaleYPercent: sy * (turnOf(entry)?.size ?? 1),
     rotationDegrees: value(tf.rotation, BridgeTransformProp.rotation) +
         (turnOf(entry)?.degrees ?? 0),
     origin: Offset.zero,

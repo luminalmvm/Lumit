@@ -119,6 +119,7 @@ pub fn base_layer(
         masks: Vec::new(),
         paint: Vec::new(),
         puppet: None,
+        tracking: Default::default(),
         effects: Vec::new(),
         styles: Vec::new(),
         switches: Switches::default(),
@@ -916,7 +917,7 @@ pub fn transform_ops_with_keys(
     ops
 }
 
-pub(crate) mod comp_settings;
+pub mod comp_settings;
 mod link_copies;
 
 #[cfg(test)]

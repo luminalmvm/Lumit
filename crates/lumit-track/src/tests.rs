@@ -25,6 +25,7 @@ use super::*;
 use lumit_core::mask::Mask;
 
 mod held;
+mod patch;
 mod repaired;
 
 /// A deterministic integer hash in 0..1. Splitmix-style finaliser over the two

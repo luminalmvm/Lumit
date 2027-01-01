@@ -107,15 +107,11 @@ pub(super) fn orientation_edits(
 /// channels are carried together as one eye, so a key on any of them is a key
 /// on all of them, and a key already there keeps its ease.
 pub(super) fn reparented_eye(
-    comp: &lumit_core::model::Composition,
-    layer: &lumit_core::model::Layer,
-    new_parent: Option<Uuid>,
+    (comp, layer): (&lumit_core::model::Composition, &lumit_core::model::Layer),
+    (after, child): (&lumit_core::model::Composition, &lumit_core::model::Layer),
     t_comp: f64,
     context: &Arc<ExpressionContext>,
-) -> Vec<(
-    lumit_core::model::TransformProp,
-    lumit_core::anim::Animation,
-)> {
+) -> super::attach::Edits {
     use lumit_core::anim::{Animation, Keyframe, SideInterp};
     use lumit_core::camera::{place, Eye};
     use lumit_core::model::{parent_space, LayerKind, TransformProp as P};
@@ -129,10 +125,7 @@ pub(super) fn reparented_eye(
     let read = lumit_core::model::context_reader(context, t_comp);
     let solves = crate::track::solves_for(&context.document);
     let was = parent_space(comp, layer, t_comp, &read, solves).unwrap_or(identity);
-    let now = match new_parent.and_then(|id| comp.layers.iter().find(|l| l.id == id)) {
-        Some(parent) => lumit_core::model::layer_space(comp, parent, t_comp, &read, solves),
-        None => identity,
-    };
+    let now = parent_space(after, child, t_comp, &read, solves).unwrap_or(identity);
     if was == now {
         return Vec::new();
     }

@@ -176,6 +176,7 @@ pub fn stress_document(p: &StressParams) -> Document {
                 masks: Vec::new(),
                 paint: Vec::new(),
                 puppet: None,
+                tracking: Default::default(),
                 effects: Vec::new(),
                 styles: Vec::new(),
                 graph: Default::default(),

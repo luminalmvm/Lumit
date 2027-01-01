@@ -32,6 +32,29 @@ already there. `Alt+Shift+P`, `S`, `R`, `T` and `A` do the same to Position, Sca
 Rotation, Opacity and Anchor point on the selected layers, and open those rows in the
 Timeline.
 
+## Edit several layers at once
+
+With several layers selected, an edit to a property on one of them reaches the same property
+on the others, in the Timeline and in Effect controls. The Viewer shows them all moving as
+you drag.
+
+- Dragging a number changes each layer by the same amount. Typing one gives every layer that
+  number.
+- The stopwatch and **Add keyframe** follow the row you click. Each layer's new keyframe holds
+  that layer's own value.
+- Hold `Ctrl+Alt` (`Cmd+Option` on macOS) while dragging to share the change out in the order
+  the layers were selected. The first stays as it is, the last takes all of it. Three
+  rising bars beside the pointer show the keys are held.
+- A colour, a switch, a choice from a list and **Reset** go to every layer as they are. Files,
+  text, gradients and curves change only the layer you are on.
+- With Scale linked, each layer keeps its own proportions.
+- An effect's settings pair up by kind and order, and a layer without the effect is skipped.
+  Locked layers, and settings a wire decides, are left alone.
+- Keyframes of one property selected on several layers move together too: put the playhead on
+  one of them and drag or type its value.
+
+The whole gesture is one undo step.
+
 ## The controls on a row
 
 <Shot file="keyframes-row-controls.webp" caption="Transform rows, with Position animated: its stopwatch lit and its three keyframe buttons showing." />
@@ -114,11 +137,21 @@ the playhead, and a colour picked there sets a keyframe.
   [Stagger panel](/use/layers/#stagger) sets. Keyframes on one layer stagger by property.
 - `Ctrl`+click a lane that has keyframes to add one under the pointer.
 - Press delete to remove the selected keyframes.
+- `Ctrl+Alt`+click a keyframe (`Cmd+Option` on macOS, `Ctrl+Shift` on Linux) to switch it
+  between Hold and Linear, with the rest of the selection when it is part of one.
+- `Alt+←` and `Alt+→` move the selected keyframes a frame, and ten with `Shift`.
+- With the magnet off, hold `Shift` while dragging to snap to the playhead and the other
+  targets.
+- Right-click a keyframe and choose **Edit value…** to type its value. Every selected
+  keyframe of that property takes it.
+- Right-click a keyframe and choose **Select keyframes** for those of the same value, or all
+  before or after it on the property.
 - With several keyframes selected on one row and the playhead on one of them, dragging
   the row's value moves each by the same amount, and typing a number sets each to it.
 
 `,` and `.` move the playhead to the previous and the next keyframe on the selected layers,
-or on every layer when none is selected.
+or on every layer when none is selected. They also stop at markers, other than beat markers,
+and at the ends of the work area. With `Shift` they keep to the keyframes of the selected properties.
 
 Every gesture on a lane is listed under [Compositing timeline](/panels/timeline/#keyframes-on-a-lane),
 and on a curve under [Graph editor](/panels/graph-editor/#keyframes).
@@ -134,6 +167,7 @@ first row selected.
 - The earliest copied keyframe lands on the playhead and the rest keep their spacing.
 - A copied value replaces the value of a row with no keyframes, and sets a keyframe at the
   playhead on a row that has them.
+- `Ctrl+Shift+V` pastes the keyframes in reverse order.
 - With layers selected and no property rows, each layer takes the keyframes on its own
   matching property. Masks and shape items are matched by the item itself, then by name,
   then by position; effects

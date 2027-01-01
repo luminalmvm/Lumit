@@ -89,12 +89,14 @@ pub(crate) fn space(
     let solves = crate::track::solve_store().map(|store| (doc, store));
     let mut world = crate::orient::placed_in(comp, layer, t, read, solves).place();
     let mut cost = 1u32;
-    for id in crate::model::layer_parent_chain(comp, layer.id) {
-        if let Some(parent) = comp.layers.iter().find(|l| l.id == id) {
-            let place = parent_placement(comp, parent, at(parent), read, solves).place();
-            world = world.within(&place);
-            cost = cost.saturating_add(1);
+    for (parent, child) in crate::tracking::links(comp, layer) {
+        let carried = crate::tracking::carriers(comp, parent, child, at(parent), read);
+        for on in carried.collect::<Vec<_>>().iter().rev() {
+            world = world.within(&on.place());
         }
+        let place = parent_placement(comp, parent, at(parent), read, solves).place();
+        world = world.within(&place);
+        cost = cost.saturating_add(1);
     }
     let three_d = layer.is_3d();
     let (width, height) = (f64::from(comp.width), f64::from(comp.height));

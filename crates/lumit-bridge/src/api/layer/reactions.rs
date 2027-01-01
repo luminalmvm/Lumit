@@ -644,7 +644,7 @@ impl LayerReference {
     }
 
     #[frb(ignore)]
-    fn seconds_at(&self, frame: i64) -> Result<f64, BridgeError> {
+    pub(super) fn seconds_at(&self, frame: i64) -> Result<f64, BridgeError> {
         let rate = self.composition()?.frame_rate;
         let time = rate.time_of_frame(frame);
         Ok(time.map_err(|_| BridgeError::InvalidTime)?.0.to_f64())

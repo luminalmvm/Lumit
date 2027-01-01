@@ -167,9 +167,9 @@ const int dropperWindow = 129;
 /// within four pixels of the window's edge before another is needed. Edge
 /// repeats mean a window against the picture's border still covers points
 /// beyond it, so no border case is needed here either.
-bool windowCovers(BridgeSampledPixels window, int x, int y) {
+bool windowCovers(BridgeSampledPixels window, int x, int y,
+    {int reach = dropperGrid ~/ 2}) {
   final half = window.window ~/ 2;
-  final reach = dropperGrid ~/ 2;
   return (x - reach) >= window.x - half &&
       (x + reach) <= window.x + half &&
       (y - reach) >= window.y - half &&

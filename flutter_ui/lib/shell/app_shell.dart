@@ -32,6 +32,7 @@ import 'package:lumit_flutter/shell/flowchart_frb.dart';
 import 'package:lumit_flutter/shell/extension_install_frb.dart';
 import 'package:lumit_flutter/shell/look_fade.dart';
 import 'package:lumit_flutter/shell/style_import.dart';
+import '../state/comp_time.dart' show frameAtTime, markersOf;
 import '../state/export_session.dart';
 import '../state/preset_export.dart' show readExportSettings;
 import 'package:lumit_flutter/shell/fx_console_frb.dart'
@@ -1018,11 +1019,28 @@ class _LumitAppViewState extends State<LumitAppView> {
         final before = action.endsWith('prev');
         final at = ui.playheadFrame.value;
         int? to;
+        void stopAt(int frame) {
+          if (frame < 0 || frame >= ui.model.durationFrames) return;
+          if (before ? frame >= at : frame <= at) return;
+          if (to == null || (before ? frame > to! : frame < to!)) to = frame;
+        }
+
+        final keyed = action.startsWith('keyframe');
+        if (keyed && comp != null) {
+          for (final marker in markersOf(comp)) {
+            if (!marker.isBeat) stopAt(frameAtTime(comp, marker.time));
+          }
+          final work = ui.model.heldWorkArea;
+          if (!ui.isCutEditing && !work.whole) {
+            stopAt(work.start);
+            stopAt(work.end - 1);
+          }
+        }
         for (final entry in ui.model.layers) {
           if (ids.isNotEmpty && !ids.contains(entry.layer.internallayerId)) {
             continue;
           }
-          final frames = action.startsWith('keyframe')
+          final frames = keyed
               ? [
                   for (final key in layerKeys(
                     entry: entry,
@@ -1037,16 +1055,17 @@ class _LumitAppViewState extends State<LumitAppView> {
                     for (final edge in [clip.startFrame, clip.endFrame])
                       compFrameOf(entry.layer, edge, near: at),
                 ];
-          for (final frame in frames) {
-            if (frame < 0 || frame >= ui.model.durationFrames) continue;
-            if (before ? frame >= at : frame <= at) continue;
-            if (to == null || (before ? frame > to : frame < to)) to = frame;
+          frames.forEach(stopAt);
+          if (keyed) {
+            for (final marker in entry.info.markers) {
+              stopAt(compFrameOf(entry.layer, marker.frame, near: at));
+            }
           }
         }
         if (to == null) {
           handled = false;
         } else {
-          ui.scrubTo(to);
+          ui.scrubTo(to!);
         }
       case 'playback.comp.start':
         ui.scrubTo(0);

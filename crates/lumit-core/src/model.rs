@@ -3110,6 +3110,8 @@ pub struct Layer {
     /// layer's alpha at the block's reference time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub puppet: Option<crate::puppet::PuppetBlock>,
+    #[serde(default, skip_serializing_if = "crate::tracking::Tracking::is_empty")]
+    pub tracking: crate::tracking::Tracking,
     /// The ordered effect stack (docs/03 §8; applied top-to-bottom after
     /// masks, before transform — docs/06 render order).
     #[serde(default)]
@@ -3223,10 +3225,13 @@ impl Layer {
     #[must_use]
     pub fn source_reach(&self) -> (f64, f64) {
         let offset = self.start_offset.0.to_f64();
-        let (from, to) = (
+        self.source_between(
             self.in_point.0.to_f64() - offset,
             self.out_point.0.to_f64() - offset,
-        );
+        )
+    }
+
+    pub(crate) fn source_between(&self, from: f64, to: f64) -> (f64, f64) {
         let steps = if self.retime.is_some() { 256 } else { 1 };
         let keys = match self.retime.as_ref().map(|r| &r.animation) {
             Some(crate::anim::Animation::Keyframed(keys)) => keys.as_slice(),
@@ -3478,19 +3483,13 @@ pub fn parent_placements(
     if layer.parent.is_none() {
         return Vec::new();
     }
-    let chain = layer_parent_chain(comp, layer.id);
-    let ancestors = chain
-        .iter()
-        .rev()
-        .filter_map(|id| comp.layers.iter().find(|l| l.id == *id));
-    ancestors
-        .map(|a| {
-            (
-                a.id,
-                parent_placement::parent_placement(comp, a, t, read, solves),
-            )
-        })
-        .collect()
+    let links = crate::tracking::links(comp, layer);
+    let placed = links.iter().rev().flat_map(|(parent, child)| {
+        let own = parent_placement::parent_placement(comp, parent, t, read, solves);
+        let carried = crate::tracking::carriers(comp, parent, child, t, read);
+        std::iter::once(own).chain(carried).map(|p| (parent.id, p))
+    });
+    placed.collect()
 }
 
 /// The space `layer`'s parents put it in at comp time `t`. `None` with no
@@ -4849,6 +4848,7 @@ mod tests {
             masks: Vec::new(),
             paint: Vec::new(),
             puppet: None,
+            tracking: Default::default(),
             effects: Vec::new(),
             styles: Vec::new(),
             switches: Switches {
@@ -5193,6 +5193,7 @@ mod tests {
             masks: Vec::new(),
             paint: Vec::new(),
             puppet: None,
+            tracking: Default::default(),
             effects: Vec::new(),
             styles: Vec::new(),
             switches: Switches::default(),

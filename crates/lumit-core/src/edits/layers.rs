@@ -167,6 +167,9 @@ pub fn link_only(layer: &mut Layer, local: &BTreeSet<Uuid>) {
         .retain(|s| local.contains(&s.source));
     layer.duck = layer.duck.filter(|d| local.contains(&d.behind));
     layer.parent = layer.parent.filter(|id| local.contains(id));
+    if layer.parent.is_none() {
+        layer.tracking.follows = None;
+    }
     if layer
         .matte
         .as_ref()

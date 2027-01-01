@@ -325,7 +325,7 @@ impl Table {
         let followers = followers.filter(|l| l.parent == Some(layer.layer_id));
         let placed = followers.map(|l| {
             let t = time.0.to_f64();
-            let ops = lumit_render::build::parent_ops(&before, comp.id, l.id, None, t);
+            let ops = lumit_render::build::attach::parent_ops(&before, comp.id, l.id, None, t);
             let mut kept = l.transform.clone();
             for op in ops {
                 if let lumit_core::ops::Op::SetTransformProperty {
