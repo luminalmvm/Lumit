@@ -50,8 +50,9 @@ class ViewerTextureController {
   bool _available = true;
   bool _disposed = false;
 
-  ViewerTextureController({MethodChannel? channel})
-      : _channel = channel ?? const MethodChannel(channelName);
+  ViewerTextureController({MethodChannel? channel, Duration grace = _graceTime})
+      : _channel = channel ?? const MethodChannel(channelName),
+        _grace = grace;
 
   int? get textureId => _textureId;
 
@@ -176,6 +177,9 @@ class ViewerTextureController {
       if (previous != id) {
         _announced = 0;
         _drawn = 0;
+        _waited
+          ..stop()
+          ..reset();
       }
       _handle = handle;
       _fd = fd;
@@ -268,22 +272,34 @@ class ViewerTextureController {
   /// Frames to allow before deciding. Enough that a slow first composite or a
   /// window that has not been painted yet is not mistaken for a broken path.
   static const int _graceFrames = 12;
+  static const Duration _graceTime = Duration(seconds: 5);
+  final Duration _grace;
+  final Stopwatch _waited = Stopwatch();
 
-  bool get neverDrawn => _announced >= _graceFrames && _drawn == 0;
+  bool get neverDrawn =>
+      _announced >= _graceFrames && _drawn == 0 && _waited.elapsed >= _grace;
 
   /// The raw counters, for the integration test that hunts the silent-failure
   /// case on a real window — they mean nothing to production code.
   int get debugAnnounced => _announced;
   int get debugDrawn => _drawn;
 
-  Future<void> frameReady() async {
+  Future<void> frameReady({bool Function()? shown}) async {
     final id = _textureId;
     if (!_available || id == null) return;
     try {
       final drawn =
           await _channel.invokeMethod<int>('frameReady', {'textureId': id});
       if (id != _textureId) return;
-      _announced++;
+      if (_drawn == 0 && shown != null && !shown()) {
+        _announced = 0;
+        _waited
+          ..stop()
+          ..reset();
+      } else {
+        _announced++;
+        _waited.start();
+      }
       if (drawn != null && drawn > _drawn) {
         _presentedFrames += drawn - _drawn;
         _drawn = drawn;

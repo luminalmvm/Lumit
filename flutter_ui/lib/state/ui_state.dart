@@ -4188,7 +4188,12 @@ class LumitUiState extends ChangeNotifier {
 
   void _adoptTexture(int? id, int engineId) {
     if (id == null) return;
-    if (!kIsWeb) controllerFor(engineId).frameReady();
+    if (!kIsWeb) {
+      controllerFor(engineId).frameReady(shown: () {
+        final view = _surfaceOf(engineId);
+        return view == null || _onScreen(view);
+      });
+    }
     final slot = textureOf(engineId);
     if (slot.value != id) slot.value = id;
     // The one-Viewer notifier still names the active view's texture, so
