@@ -2903,7 +2903,7 @@
     "description": "Why a font a style names wasn't loaded: there's no file of that name in the style's folder.",
     "placeholders": {"file": {"type": "String"}}
   },
-  "styleFontKind": "{file} not a TTF or OTF font",
+  "styleFontKind": "Not a TTF or OTF font: {file}",
   "@styleFontKind": {
     "description": "Why a font a style names wasn't loaded: the file is another kind, such as WOFF. Keep TTF and OTF as they are.",
     "placeholders": {"file": {"type": "String"}}
@@ -26036,7 +26036,7 @@
   "@shareFull": {
     "description": "Shown when joining a shared project is refused because the maximum number of people are already in it."
   },
-  "shareUnsafe": "Shared project over this computer's limits",
+  "shareUnsafe": "Shared project over Lumit's limits",
   "@shareUnsafe": {
     "description": "Shown when a shared project is refused because the document the host sent breaks a safety limit, such as a composition far larger than Lumit composes."
   },
@@ -40428,7 +40428,7 @@
   "@cutRefusedStreams": {
     "description": "Shown when replacement media cannot supply every selected component of a linked edit."
   },
-  "cutRefusedNestingLoop": "Composition inside itself",
+  "cutRefusedNestingLoop": "Composition would contain itself",
   "@cutRefusedNestingLoop": {
     "description": "A timeline edit would put a composition inside itself, directly or through another composition."
   },
