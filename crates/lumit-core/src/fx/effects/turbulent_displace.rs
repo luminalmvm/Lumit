@@ -2,18 +2,10 @@
 //! family's anchor, and the first effect to *steer* with §3.37's noise core
 //! rather than draw it.
 //!
-//! **In plain terms.** Every pixel asks a hidden pattern of swirls "which way,
-//! and how far?", then fetches its colour from there instead of from where it
-//! sits. Size is how big a swirl is, Amount how far it can pull, Complexity how
-//! much fine detail rides on the big swirls. Evolution is depth: turn it and the
-//! swirls churn through themselves rather than being redrawn, which is the
-//! difference between water moving and water flickering.
-//!
 //! The pattern is [`crate::fx::noise`], the same module Fractal noise draws —
 //! not a copy of it (docs/impl/ae-effect-parity.md). Point a Fractal noise and a
 //! Turbulent displace at the same Seed, Size, Complexity and Evolution and the
-//! swirls line up with the picture, which is the whole reason the core is a
-//! module.
+//! swirls line up with the picture.
 
 use crate::fx::{
     cpu, noise, params::Params, registry::EffectDef, registry::EffectMetadata,
@@ -35,10 +27,7 @@ pub const TURBULENT_DISPLACE_ENABLED_WHEN: &[EnabledWhen] = &[EnabledWhen {
     cond: EnabledCond::BoolIs(true),
 }];
 
-/// Turbulent displace's controls.
-///
-/// Both lengths here are px@comp (§2.3), declared `Px`, so the resolve step
-/// converts them to the raster in play — the same divergence from AE's per cent
+/// Both lengths here are px@comp (§2.3) — the same divergence from AE's per cent
 /// that §3.37 decision 1 records for Fractal noise's Scale, for the same reason.
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
@@ -146,14 +135,6 @@ impl TurbulentDisplace {
     pub const GAIN: f32 = 0.5;
     pub const LACUNARITY: f32 = 2.0;
 
-    /// The bundle both kernels consume (docs/impl/effect-registry.md §2.4).
-    ///
-    /// Every division and every fold happens here, once: the size becomes a
-    /// reciprocal, the pin band becomes a reciprocal, Evolution is folded into
-    /// the cycle so the kernel never sees an unbounded angle, and the
-    /// Displacement choice becomes a pair of axis multipliers rather than a
-    /// branch. Both render paths read this one method, so the CPU reference and
-    /// the WGSL kernel cannot drift apart.
     #[must_use]
     pub fn packed(self) -> cpu::TurbulentDisplaceParams {
         let cycle = if self.cycle_evolution {
@@ -210,9 +191,8 @@ impl TurbulentDisplace {
     }
 }
 
-/// Turbulent displace's behaviour. `apply_cpu` runs the reference with no matte
-/// — the single-buffer dispatcher carries no second picture, exactly as the
-/// Gaussian blur's does.
+/// `apply_cpu` runs the reference with no matte — the single-buffer dispatcher
+/// carries no second picture.
 pub struct TurbulentDisplaceDef;
 
 impl EffectDef for TurbulentDisplaceDef {

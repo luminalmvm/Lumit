@@ -16,6 +16,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:lumit_flutter/src/rust/api/state.dart' show ScopedChange;
 import 'package:lumit_flutter/src/rust/api/template.dart';
 import 'package:lumit_flutter/src/rust/api/template/data.dart';
@@ -26,7 +27,6 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../main.dart';
 import '../panels/timeline_extras_frb.dart' show showMenuAt;
-import '../state/dock.dart' show WorkspacePreset;
 import '../state/file_dialogs.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -93,6 +93,8 @@ class _DataWindowState extends State<_DataWindow> {
   /// The one window up, so opening again points it rather than stacking.
   static _DataWindowState? _open;
 
+  ProjectReference? _project;
+
   late CompositionReference _comp;
   String _name = '';
   BridgeData? _data;
@@ -123,10 +125,12 @@ class _DataWindowState extends State<_DataWindow> {
     super.initState();
     _open = this;
     _comp = widget.comp;
+    _project = widget.app.project;
     _changes = widget.app.onChange.listen(_changed);
     widget.ui.model.addListener(_selectionMoved);
     widget.ui.selectedLayer.addListener(_selectionMoved);
     widget.ui.cutClip.addListener(_selectionMoved);
+    widget.ui.timelineClipIds.addListener(_selectionMoved);
     _read();
     _findHost();
     WidgetsBinding.instance.addPostFrameCallback((_) => _show());
@@ -140,6 +144,7 @@ class _DataWindowState extends State<_DataWindow> {
     widget.ui.model.removeListener(_selectionMoved);
     widget.ui.selectedLayer.removeListener(_selectionMoved);
     widget.ui.cutClip.removeListener(_selectionMoved);
+    widget.ui.timelineClipIds.removeListener(_selectionMoved);
     _unshow();
     _focus.dispose();
     _rows.dispose();
@@ -180,6 +185,12 @@ class _DataWindowState extends State<_DataWindow> {
 
   void _changed(ScopedChange change) {
     if (!mounted) return;
+    if (!identical(widget.app.project, _project)) {
+      _changes?.cancel();
+      _debounce?.cancel();
+      widget.onClose();
+      return;
+    }
     _debounce?.cancel();
     _debounce = Timer(_settle, () {
       if (!mounted) return;
@@ -203,15 +214,13 @@ class _DataWindowState extends State<_DataWindow> {
     _show();
   }
 
-  /// The selected copy of this template: the clip picked in the Cut
-  /// timeline in the Cut workspace, else the selected layer.
   void _findHost() {
     final ui = widget.ui;
     final id = _comp.internalid;
     CopyHost? found;
     final clip = ui.cutClip.value;
-    if (clip != null && ui.workspace.activePreset == WorkspacePreset.cut) {
-      final entry = ui.model.byId(clip.layer.internallayerId);
+    if (clip != null) {
+      final entry = ui.model.byId(clip.layer.internallayerId, placement: true);
       for (final c in entry?.info.clips ?? const <BridgeClip>[]) {
         final copy = c.copy;
         if (c.id == clip.clip && copy != null && copy.comp == id) {
@@ -220,7 +229,7 @@ class _DataWindowState extends State<_DataWindow> {
       }
     }
     final layer = ui.selectedLayer.value;
-    if (found == null && layer != null) {
+    if (ui.timelineClipIds.value.isEmpty && clip == null && layer != null) {
       final copy = ui.model.byId(layer.internallayerId)?.info.copy;
       if (copy != null && copy.comp == id) {
         found = (layer: layer, clip: null, copy: copy);
@@ -363,28 +372,28 @@ class _DataWindowState extends State<_DataWindow> {
     final path = await pickTemplateData();
     if (path == null || !mounted) return;
     await _run(() => _comp.linkData(path: path, folder: l10n.templateDataFolder),
-        l10n.templateDataOpenFailed);
+        l10n.keymapFileUnreadable, path: path);
   }
 
   Future<void> _reload() => _run(
       () => _comp.reloadData(folder: l10n.templateDataFolder),
-      l10n.templateDataOpenFailed);
+      l10n.keymapFileUnreadable);
 
   Future<void> _saveStarting() async {
     final path = await pickTemplateDataSaveLocation(_name);
     if (path == null || !mounted) return;
     await _run(() => _comp.saveStartingData(path: path),
-        l10n.templateDataSaveFailed,
-        edits: false);
+        l10n.keymapFileUnwritable,
+        edits: false, path: path);
   }
 
   Future<void> _run(Future<void> Function() act, String failed,
-      {bool edits = true}) async {
+      {bool edits = true, String? path}) async {
     setState(() => _busy = true);
     try {
       await act();
-    } catch (_) {
-      widget.app.postNotice(failed, error: true);
+    } catch (error) {
+      widget.app.postNotice(failed, error: true, cause: error, path: path);
     }
     if (!mounted) return;
     setState(() => _busy = false);
@@ -394,8 +403,8 @@ class _DataWindowState extends State<_DataWindow> {
   void _unlink() {
     try {
       _comp.unlinkData();
-    } catch (_) {
-      widget.app.postNotice(l10n.templateEditFailed, error: true);
+    } catch (error) {
+      widget.app.postNotice(l10n.editFailed, error: true, cause: error);
       return;
     }
     _picked.clear();
@@ -408,8 +417,8 @@ class _DataWindowState extends State<_DataWindow> {
     try {
       _comp.setDataFeed(
           column: column, feeds: feed.feeds, control: feed.control);
-    } catch (_) {
-      widget.app.postNotice(l10n.templateEditFailed, error: true);
+    } catch (error) {
+      widget.app.postNotice(l10n.editFailed, error: true, cause: error);
       return;
     }
     _edited();
@@ -425,8 +434,8 @@ class _DataWindowState extends State<_DataWindow> {
     if (host == null || _head == null) return;
     try {
       host.layer.followDataRow(row: _follows ? null : _head, clip: host.clip);
-    } catch (_) {
-      widget.app.postNotice(l10n.templateEditFailed, error: true);
+    } catch (error) {
+      widget.app.postNotice(l10n.editFailed, error: true, cause: error);
       return;
     }
     _edited();
@@ -438,24 +447,15 @@ class _DataWindowState extends State<_DataWindow> {
     if (target == null) return;
     final rows = _rowsAsked;
     final at = ui.playheadFrame.value;
-    if (ui.workspace.activePreset == WorkspacePreset.cut) {
-      final BridgeCutResult result;
-      try {
-        result = target.cutPlaceRows(template: _comp, rows: rows, atFrame: at);
-      } catch (_) {
-        widget.app.postNotice(l10n.templateDataPlaceFailed, error: true);
-        return;
-      }
-      ui.reportCut(result);
-      if (result != BridgeCutResult.done) return;
-    } else {
-      try {
-        target.placeDataRows(template: _comp, rows: rows, atFrame: at);
-      } catch (_) {
-        widget.app.postNotice(l10n.templateDataPlaceFailed, error: true);
-        return;
-      }
+    final BridgeCutResult result;
+    try {
+      result = target.cutPlaceRows(template: _comp, rows: rows, atFrame: at);
+    } catch (error) {
+      widget.app.postNotice(l10n.templateDataPlaceFailed, error: true, cause: error);
+      return;
     }
+    ui.reportCut(result);
+    if (result != BridgeCutResult.done) return;
     _edited();
   }
 
@@ -598,26 +598,14 @@ class _DataWindowState extends State<_DataWindow> {
                   context: context,
                   position: box.localToGlobal(Offset(0, box.size.height + 2)),
                   rows: (close) => [
-                    MenuRow(
-                      key: const ValueKey('template-data-menu-starting'),
-                      enabled: !_busy,
-                      onPressed: () {
-                        close(null);
-                        unawaited(_saveStarting());
-                      },
-                      child: MenuLabel(l10n.templateDataSaveStarting,
-                          enabled: !_busy),
-                    ),
-                    MenuRow(
-                      key: const ValueKey('template-data-menu-unlink'),
-                      enabled: !_busy,
-                      onPressed: () {
-                        close(null);
-                        _unlink();
-                      },
-                      child:
-                          MenuLabel(l10n.templateDataUnlink, enabled: !_busy),
-                    ),
+                    commandRow(
+                        l10n.templateDataSaveStarting,
+                        _busy ? null : () => unawaited(_saveStarting()),
+                        () => close(null),
+                        id: 'template-data-menu-starting'),
+                    commandRow(l10n.templateDataUnlink, _busy ? null : _unlink,
+                        () => close(null),
+                        id: 'template-data-menu-unlink'),
                   ],
                 );
               },
@@ -745,15 +733,11 @@ class _DataWindowState extends State<_DataWindow> {
               position: at,
               rows: (close) => [
                 for (final feed in _feeds)
-                  MenuRow(
-                    key: ValueKey<String>(
-                        'template-data-feed-$index-${feed.feeds.name}-${feed.control}'),
-                    onPressed: () {
-                      close(null);
-                      if (!feed.matches(column)) _feed(index, feed);
-                    },
-                    child: MenuLabel(feed.label, ticked: feed.matches(column)),
-                  ),
+                  commandRow(feed.label, () {
+                    if (!feed.matches(column)) _feed(index, feed);
+                  }, () => close(null),
+                      id: 'template-data-feed-$index-${feed.feeds.name}-${feed.control}',
+                      ticked: feed.matches(column)),
               ],
             );
         return HoverFill(

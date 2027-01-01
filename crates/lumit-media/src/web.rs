@@ -12,7 +12,6 @@ pub mod sound;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use crate::decode::DecodedFrame;
 use crate::encode::gif::{GifEncoder, GifOptions};
@@ -42,8 +41,8 @@ struct Held {
     probe: MediaProbe,
     fingerprint: Fingerprint,
     index: FrameIndex,
-    /// Each audio stream at the file's own rate, interleaved stereo.
-    sound: Vec<Option<(u32, Arc<[f32]>)>>,
+    /// Each audio stream's own rate and length in frames.
+    sound: Vec<Option<(u32, u64)>>,
 }
 
 thread_local! {
@@ -56,24 +55,21 @@ pub fn register(path: PathBuf, opened: Opened) {
         mtime_unix: opened.modified,
         content_hash: blake3::hash(&opened.ends).to_hex().to_string(),
     };
-    let mut entries: Vec<IndexEntry> = opened
+    let entries: Vec<IndexEntry> = opened
         .frames
         .iter()
         .map(|&(pts, keyframe)| IndexEntry { pts, keyframe })
         .collect();
-    entries.sort_by_key(|e| e.pts);
-    entries.dedup_by_key(|e| e.pts);
-    let mut deltas: Vec<i64> = entries.windows(2).map(|w| w[1].pts - w[0].pts).collect();
-    deltas.sort_unstable();
-    let index = FrameIndex {
-        timebase_num: 1,
-        timebase_den: i32::try_from(opened.ticks.max(1)).unwrap_or(i32::MAX),
+    let ticks = i32::try_from(opened.ticks.max(1)).unwrap_or(i32::MAX);
+    let video = opened.probe.video.as_ref();
+    let rate = video.map_or((0, 1), |v| (v.fps_num, v.fps_den));
+    let index = FrameIndex::from_packets(
         entries,
-        vfr: false,
-        median_delta: deltas.get(deltas.len() / 2).copied().unwrap_or(0),
-        fingerprint: fingerprint.clone(),
-        interpret: Default::default(),
-    };
+        (1, ticks),
+        rate,
+        fingerprint.clone(),
+        Default::default(),
+    );
     let held = Held {
         probe: opened.probe,
         fingerprint,
@@ -84,15 +80,15 @@ pub fn register(path: PathBuf, opened: Opened) {
     HELD.with(|files| files.borrow_mut().insert(path, held));
 }
 
-/// Audio stream `stream` of file `path`: interleaved stereo at `rate`.
-pub fn register_sound(path: &Path, stream: u32, rate: u32, samples: Vec<f32>) {
+/// `frames` of stereo at `rate`, kept by the page.
+pub fn register_sound(path: &Path, stream: u32, rate: u32, frames: u64) {
     HELD.with(|files| {
         if let Some(held) = files.borrow_mut().get_mut(path) {
             let stream = stream as usize;
             if held.sound.len() <= stream {
                 held.sound.resize(stream + 1, None);
             }
-            held.sound[stream] = Some((rate, samples.into()));
+            held.sound[stream] = Some((rate, frames));
         }
     });
 }
@@ -120,9 +116,9 @@ pub(crate) fn index(path: &Path) -> Option<FrameIndex> {
     .flatten()
 }
 
-pub(crate) fn sound(path: &Path, stream: u32) -> Option<(u32, Arc<[f32]>)> {
+fn sound(path: &Path, stream: u32) -> Option<(u32, u64)> {
     with(path, |held| {
-        held.sound.get(stream as usize).cloned().flatten()
+        held.sound.get(stream as usize).copied().flatten()
     })
     .flatten()
 }
@@ -192,6 +188,15 @@ impl Encoder {
         Err(no_ffmpeg())
     }
 
+    pub fn open_sound(
+        _path: &Path,
+        _audio: &AudioSettings,
+        _samples: usize,
+        _metadata: &Metadata,
+    ) -> Result<Self, MediaError> {
+        Err(no_ffmpeg())
+    }
+
     pub fn open_with_subtitles(
         _path: &Path,
         _video: Option<&VideoSettings>,
@@ -200,6 +205,29 @@ impl Encoder {
         _metadata: &Metadata,
     ) -> Result<Self, MediaError> {
         Err(no_ffmpeg())
+    }
+
+    pub fn open_picked(
+        _path: &Path,
+        _video: &VideoSettings,
+        _ahead: Option<crate::encode::ahead::Ahead>,
+        _audio: Option<&AudioSettings>,
+        _languages: &[String],
+        _metadata: &Metadata,
+    ) -> Result<Self, MediaError> {
+        Err(no_ffmpeg())
+    }
+
+    pub fn plane_weights(&self) -> Option<[[i32; 3]; 3]> {
+        match self.0 {}
+    }
+
+    pub fn write_planes(
+        &mut self,
+        _planes: &[u8],
+        _rows: (usize, usize),
+    ) -> Result<(), MediaError> {
+        match self.0 {}
     }
 
     pub fn write_subtitle(
@@ -212,15 +240,7 @@ impl Encoder {
         match self.0 {}
     }
 
-    pub fn encoder_name(&self) -> &'static str {
-        match self.0 {}
-    }
-
     pub fn encoder_label(&self) -> &'static str {
-        match self.0 {}
-    }
-
-    pub fn has_video(&self) -> bool {
         match self.0 {}
     }
 

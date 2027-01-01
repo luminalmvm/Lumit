@@ -20,9 +20,6 @@ import historyClip from "../../assets/clips/pro-history.mp4";
 import phoneAppShot from "../../assets/shots/story-iphone.jpg";
 import { MONTHLY, YEARLY, SAVING } from "../../scripts/pro";
 
-// What Pro is, what it costs, and how to get it. It can be bought here, with
-// the account Lumit uses, or from inside Lumit.
-
 // All five are on show at once, each picture with its words under it.
 const features = [
   {
@@ -128,7 +125,6 @@ const questions = [
     document.documentElement.classList.add("anim");
   </script>
 
-  <!-- ---------- the opening: the headline, the two plans, and multi-edit drawn live ---------- -->
   <section class="hero relative isolate -mt-16 overflow-hidden pt-30 pb-20 sm:pt-36 sm:pb-28">
     <div class="sky" aria-hidden="true"><Field ramp="quiet" loop={30} aspect={2.6} narrow={0.4} /></div>
     <div class="wrap grid items-center gap-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] lg:gap-10">
@@ -169,7 +165,6 @@ const questions = [
     </div>
   </section>
 
-  <!-- ---------- the features: every picture on show, its words under it ---------- -->
   <section id="adds" class="pb-20 sm:pb-28">
     <div class="wrap flex flex-col gap-12">
       <SectionHead kicker="What you get" title="Pro features." no="01 / 03" />
@@ -205,7 +200,6 @@ const questions = [
     </div>
   </section>
 
-  <!-- ---------- free and Pro, and the questions beside it on a wide screen ---------- -->
   <div class="wrap duo pb-24 sm:pb-32">
   <section class="pb-20 sm:pb-28">
     <div class="flex flex-col gap-12">
@@ -231,7 +225,6 @@ const questions = [
     </div>
   </section>
 
-  <!-- ---------- questions ---------- -->
   <section>
     <div class="flex flex-col gap-12">
       <SectionHead kicker="Questions" title="FAQ." no="03 / 03" />

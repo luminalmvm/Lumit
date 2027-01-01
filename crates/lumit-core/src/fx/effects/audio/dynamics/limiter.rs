@@ -1,5 +1,4 @@
-//! The limiter: a ceiling the sound is not allowed through
-//! (docs/impl/audio-effects.md §4).
+//! The limiter: a ceiling the sound is not allowed through.
 //!
 //! # In plain terms
 //!
@@ -35,6 +34,7 @@ use crate::fx::effects::audio::dsp::{
     db::gain_of_db, delay_line::DelayLine, oversample::Oversample4x, smoother::coeff_of_ms,
     smoother::Smoother,
 };
+use crate::fx::effects::audio::modulation::put;
 use crate::fx::{
     audio_chain::AudioProcessor, audio_chain::AUDIO_CHANNELS, params::ParamId, registry::EffectDef,
     registry::EffectMetadata, schema::EffectSchema,
@@ -64,8 +64,6 @@ const TRUE_PEAK_OFF: f64 = 0.0;
     category = Audio,
     cost = Trivial,
     roi = Exact,
-    // Sound, and no picture at all: no matte row, and nothing to draw
-    // (docs/impl/audio-effects.md §2).
     matte = false,
 )]
 pub struct AudioLimiter {
@@ -88,7 +86,6 @@ pub struct AudioLimiter {
     pub true_peak: i32,
 }
 
-/// The Limiter's behaviour: one live instance per bake.
 pub struct AudioLimiterDef;
 
 impl EffectDef for AudioLimiterDef {
@@ -228,12 +225,9 @@ impl AudioProcessor for Limiter {
                 st.floor
             };
             let gain = st.gain as f32;
-            if let Some(slot) = goes.first_mut() {
-                *slot = st.left.read_linear(delay) * gain;
-            }
-            if let Some(slot) = goes.get_mut(1) {
-                *slot = st.right.read_linear(delay) * gain;
-            }
+            let l = st.left.read_linear(delay) * gain;
+            let r = st.right.read_linear(delay) * gain;
+            put(goes, l, r);
 
             // Let go, for the next frame. Held first, so a peak seen now keeps
             // the gain down for every frame up to the one it lands in.

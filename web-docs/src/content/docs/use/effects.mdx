@@ -12,20 +12,29 @@ applying in that order.
 
 <Shot file="effect-menu.png" caption="The Effect menu." eager/>
 
+Saved effects carry the size of the picture where you created them. When you
+apply a preset to another size, points such as Transform’s Anchor and Position,
+Radial blur’s centre and Corner pin’s corners keep their relative positions.
+Their keyframes follow the same rule. Scale stays in percent and distances such
+as a blur radius keep their pixel values. Older presets with no size keep their
+pixel coordinates.
+
 ## Apply an effect
 
 1. Select a layer.
 2. Choose **Effect**, then a category, then the effect.
 
+A new effect's points are placed to fit the layer.
+
 An effect is also applied from:
 
 - **Effect ▸** on a layer's right-click menu in the Timeline.
-- **Add effect ▸** on the right-click menu of a layer's **Effects** heading in the Timeline.
+- **Add effect ▸** on the right-click menu of the **Add effect** button beside an expanded layer's name in the Timeline.
 - **Add effect** in the header of [Effect controls](/panels/effect-controls/), which lists
   the same categories.
 - The [Effects console](/use/fx-console/), `Ctrl+Space`.
-- [Effects & presets](/panels/effects-presets/), by a double-click, or by a drag onto a
-  layer in the Timeline, onto Effect controls, onto a clip in the Cut timeline or onto the
+- [Effects](/panels/effects-presets/), by a double-click, or by a drag onto a
+  layer in the Timeline, onto Effect controls, onto a clip in the NLE timeline or onto the
   [node graph](/use/nodes/).
 - The command palette, where every effect is a row.
 
@@ -40,13 +49,15 @@ Lumit started it reads **Apply last effect**, greyed. **Remove all effects**
 [Denoise](/effects/blur-sharpen/denoise/#commands) and the sound repair effects.
 
 A [driver](/use/nodes/#drivers) chosen from any of these lands on the layer's node graph,
-not in its stack. **Effect ▸ Drivers** lists the drivers alone. The
+not in its stack, and is listed under
+[**Drivers**](/panels/effect-controls/#drivers) in Effect controls. **Effect ▸ Drivers**
+lists the drivers alone. The
 [Compositing](/effects/#compositing) boxes and a bare **Node graph** are refused on a stack.
 
 A clip on a Sequence layer carries an effect stack of its own. See
 [Cutting](/use/cutting/#effects-and-blend-mode-on-a-clip). A layer group's header carries
-one too, shown in Effect controls while the header is selected. A driver is refused on a
-clip and on a group header.
+one too, shown in Effect controls while the header is selected. With a clip picked, a driver
+lands on that clip's own node graph. A group header refuses one.
 
 Effects on a **null layer** change no picture. Their parameters still animate and can be
 read by [expressions](/use/expressions/).
@@ -55,7 +66,7 @@ read by [expressions](/use/expressions/).
 
 | Applied from | Goes on |
 | --- | --- |
-| The Effect menu, a layer's right-click menu, the command palette, a double-click in Effects & presets | Every selected layer, as one undo step. |
+| The Effect menu, a layer's right-click menu, the command palette, a double-click in Effects | Every selected layer, as one undo step. |
 | The Effects console | The primary layer. |
 | **Add effect** in Effect controls | The layer the panel is showing. |
 | A drag | The layer or clip it is dropped on. |
@@ -72,8 +83,9 @@ Right-click a parameter and choose **Drive with** to wire a driver onto it:
 
 | Row | Wires |
 | --- | --- |
-| **Wiggle** | A [Wiggle](/effects/drivers/wiggle/), on a number. On a transform row it writes an expression. |
-| **Audio level ▸**, **Beat trigger ▸** | An [Audio level](/effects/drivers/audio-level/) or a [Beat trigger](/effects/drivers/beat-trigger/), on a number, listening to **Whole composition** or to one layer that carries sound. |
+| **Wiggle** | A [Wiggle](/effects/drivers/wiggle/), on a number or a seed. On a transform row it writes an expression. |
+| **Audio level ▸**, **Beat trigger ▸** | An [Audio level](/effects/drivers/audio-level/) or a [Beat trigger](/effects/drivers/beat-trigger/), on a number or a seed, listening to **Whole composition** or to one layer that carries sound. |
+| **Audio reaction…** | A [reaction to the sound](#audio-reactions), on a number, an angle, a colour or a transform row, and opens its window. |
 | **Colour cycle** | A [Colour cycle](/effects/drivers/colour-cycle/), on a colour. |
 | **Expression…** | An [Expression](/effects/drivers/expression/) box, and opens its text. |
 | **Remove driver** | Takes the wire and its boxes away. Listed while a wire feeds the row. |
@@ -82,12 +94,109 @@ Each is one undo step. The row then reads **driven**, and a click on that word o
 driver in the Node panel. A driver that cannot be wired says so in a notice. An
 effect on a clip or a group header has no **Drive with**.
 
+### Audio reactions
+
+**Drive with ▸ Audio reaction…** makes a row react to the sound. It adds a **Pulse** and opens
+[its window](#the-reaction-window), where **Reaction** holds the other kinds. It listens to what
+the composition's last reaction listens to, or to the longest audio layer, or to **Whole
+composition** when there is neither.
+
+| Reaction | What the row does |
+| --- | --- |
+| **Pulse** | Follows how loud the range is. With **Adding up**, it moves on while the range is loud and holds when it stops. |
+| **Oscillate** | Swings in a wave as tall as the range is loud. With **Adding up**, it moves along the wave while the range is loud and holds when it stops. |
+| **Wiggle** | Wanders at random, further when the range is loud. |
+| **Strobe** | Flickers between two values while the range is loud, two frames each. |
+| **Gate** | Is on while the range is over the band's **Threshold**. |
+| **Step** | Moves one step per hit, and starts again after the last. With **Back and forth**, it goes up and then back down. |
+| **Rise** | Grows until the next hit, then starts again. |
+| **Bounce** | Bounces and settles on each hit. |
+| **Custom shape** | Goes up and back on each hit, along curves you draw. |
+
+Each adds to the row's own number, so its keyframes still play and stay editable. A sound icon
+beside the row's name marks it, on Transform rows too. [Retime](/use/retime/#retime-to-the-sound)
+reacts as well, and so do a shape layer's [contents](/use/shapes/#react-to-the-sound).
+
+**Reactions**, at the top of Effect controls, holds everything on the layer or clip that
+reacts, one line each, with how loud its range is at the playhead. Its **Amount**, or its first
+colour, is on the line too where there is room. Twirl a line open for the rest of its numbers.
+Click its name for its window. The tick switches it off and on, and **×** removes it. Its boxes
+are in the Graph panel and are not listed under **Drivers**.
+
+#### Colours
+
+A colour takes three reactions, and its own colour is where each one starts:
+
+| Reaction | What the colour does |
+| --- | --- |
+| **Pulse** | Goes to the listed colour as the range gets loud, and back. With several listed, a louder sound reaches further along. |
+| **Gate** | Is the listed colour while the range is over the **Threshold**. |
+| **Step** | Goes to the next listed colour on each hit, then back to its own. |
+
+**Colours** holds the list, up to 12. Click a colour to change it, drag it to move it along the
+list, and right-click it for **Move earlier**, **Move later** and **Remove**. With the
+keyboard, `Tab` to a colour, then `Enter` opens it and `Shift+F10` opens the menu. The plus
+adds one.
+
+For a visualiser that already reacts, apply one of the
+[Visualisers](/use/presets/#visualisers) presets.
+
+#### The reaction window
+
+Adding a reaction opens its window, and a click on the row's sound icon opens it again, as
+does **Drive with ▸ Edit reaction…**. It opens clear of the picture and the effect's controls
+where there is room, and stays open while you work and play. Drag its corner to resize it.
+
+The spectrum shows the sound at the playhead, low notes on the left. The box is what the
+reaction listens to. Its sides are the lowest and highest frequency, its bottom edge the
+loudness that reads nothing and its top edge the loudness that reads full. The box fills to
+the highest point of the spectrum inside its sides, so sound that stays under the box reads
+nothing. The bar on the right is the result.
+
+- Drag the box to move it, or an edge or a corner to resize it. An edge glows when a drag
+  would take it. A drag is one undo step.
+- Hold `Shift` to move the box from anywhere, however small it is.
+- Drag with the right button to draw a new box.
+- **From**, **To**, **Floor** and **Ceiling** under the spectrum are the four sides of the
+  box, to type or drag.
+- **Kick**, **Bass**, **Mid** and **Treble** set the range.
+- Drag the line inside the box to set the **Threshold**, on a reaction that counts hits.
+- Scroll to zoom in on a frequency, drag beside the box to move along, and double-click to
+  see everything again.
+- **Play** and the speed beside it are the Viewer's.
+
+| Control | What it sets |
+| --- | --- |
+| **Reaction** | Which reaction it is. A change keeps the range, the amount and the starting value. |
+| **Listens to** | The layer or [Bus](/use/audio/) it hears, or **Whole composition**. A layer or Bus picked here is heard even when it is muted, and a Bus is heard as everything routed and sent to it, at its own Volume. [Audio effects](/use/audio/#audio-effects) are heard, except by a reaction on an audio effect. |
+| **Amount** | How far the row moves. |
+| **Starts at** | The value in silence, on Retime and on a reaction made before rows kept their own number. |
+| **Speed** | How many waves, wanders, flashes or bounces a second. **Strobe** stops at a quarter of the composition's frame rate. |
+| **Steps** | How many steps before it starts again. |
+| **Attack**, **Release** | On a **Custom shape**, how long it takes to reach the **Amount** and to come back. Click the curve beside one to open **Easing**, pick a preset or draw a curve, and click **Apply**. A new hit starts the shape again. |
+| **Fall** | How slowly the level drops after a sound. |
+| **Threshold** | How loud a hit has to be, on a reaction that counts hits. |
+
+**Remove reaction** takes it off every row it moves. **Show in Graph** shows its boxes, which
+are ordinary ones. Once they are rewired by hand, Reaction reads **Custom**, only the range
+is set here, and the boxes are listed under **Drivers**. A range with keyframes is changed in the Node panel.
+
+On **Position**, **Scale**, **Rotation** and **Opacity**, a layer's or a clip's, the reaction
+goes through a [Transform](/effects/utility/transform/) effect at the end of the stack, shown in
+the Graph panel alone, turning about the anchor, so the row's own keyframes still count. On these rows Amount is in
+the layer's own pixels, before its scale and rotation. This Transform keeps what it moves past
+the layer's edges. It moves the layer's picture, so layers parented to it stay
+where they are. To move them together, precompose them and add the reaction to that layer.
+
 ### Points on the picture
 
 With an effect selected, each of its points wears a mark on the picture in the Viewer.
+For a selected clip effect, the mark appears while that clip is under the playhead.
 With the Selection tool a mark is dragged, and `Shift` holds the drag to one axis. A point
 worked out by an expression or fed by a wire does not move. Right-click a mark for
 **Move to centre**, **Reset point** and **Reveal in Effect controls**.
+
+The [Gradient](/effects/generate/gradient/) effect's Start and End are joined by a line.
 
 <Shot file="effects-points.webp" caption="Gradient selected, with its Start and End points marked on the picture." />
 
@@ -96,7 +205,7 @@ worked out by an expression or fed by a wire does not move. Right-click a mark f
 Effects run in stack order. An exposure ahead of a glow does not look like a glow ahead of an
 exposure. Drag an effect's heading onto another effect to reorder it: the upper half of that
 effect places it before, the lower half after, and a line shows where. In the Timeline, an
-effect's row under a layer's **Effects** group drags by its name the same way, within that
+effect's row under an expanded layer drags by its name the same way, within that
 layer. Or right-click the heading for **Move ▸**, which holds **Move up**, **Move to
 top**, **Move down** and **Move to bottom**. With several effects picked, the menu moves
 them together.
@@ -131,7 +240,7 @@ clears the pick.
   **Paste** on a heading's menu puts them right below that effect. The earliest copied
   keyframe lands on the playhead and the rest keep their spacing.
 - **Edit ▸ Paste**, or `Ctrl+V` in the Timeline, adds them to the primary selected layer.
-  **Paste effect** on the right-click menu of a layer's **Effects** heading in the Timeline
+  **Paste effect** on the right-click menu of the **Add effect** button beside an expanded layer's name in the Timeline
   adds them to that layer.
 
 A pasted or duplicated effect whose name is already on the layer takes a number, such as
@@ -142,8 +251,16 @@ system clipboard as text, and `Ctrl+V` in another Lumit window pastes them.
 
 ## Past the layer's edges
 
-A layer's picture is the size of the layer, and a shape or text layer's is the size of its
-art. Some effects reach past it, and the layer grows to hold them:
+**Effect room** extends a Shape or Text layer's picture to cover the comp frame before
+the first effect. The switch is in the Timeline's modes column, on for new layers and
+off for layers saved before it was added.
+
+Each picture in the stack takes about a frame of card memory, more near the edge of
+the comp. A **Layer** row without **Map placement** reads the layer where it stands in
+the comp. **Stretch to fit** still stretches it over the art.
+
+With **Effect room** off, the picture starts at the size of the art. These effects
+and styles can grow it.
 
 <Shot file="effects-past-edges.webp" caption="Glow on a shape layer with Repeat edge pixels off, reaching past the shape's edges." />
 
@@ -159,8 +276,8 @@ art. Some effects reach past it, and the layer grows to hold them:
   **Stroke** style set Outside or Centre.
 
 An effect after one of these works on the grown layer. Its points and mask paths stay
-where they were on the layer. A **Matte** is black past the layer's edges. On an
-adjustment layer nothing reaches past the frame.
+where they were on the layer. With **Effect room** off, a **Matte** is black past the
+layer's edges. On an adjustment layer nothing reaches past the frame.
 
 ## Adjustment layers
 
@@ -202,9 +319,10 @@ composition. If it is the same layer the effect is *on*, it reads that layer's o
 at that point in the stack.
 
 A layer named in a **Matte** row, or in another row that reads a layer's picture, is read
-with its own effects while they are [switched on](/use/layers/#switches). Those effects run
-there without their own mattes and layer rows. A **Set matte**, **Part matte** or **Scene
-pass** on the named layer does nothing in that reading.
+with its own effects and [layer styles](/use/layer-styles/) while they are
+[switched on](/use/layers/#switches), and with those of a **Pass through** group it is
+in. They run there without their own mattes and layer rows. A **Set matte**, **Part
+matte** or **Scene pass** on the named layer does nothing in that reading.
 
 ## The built-in roster
 

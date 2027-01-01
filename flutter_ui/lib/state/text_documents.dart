@@ -7,7 +7,7 @@
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/assets/style.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
-import 'package:lumit_flutter/src/rust/api/layer.dart' show LayerReference;
+import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeLayerInfo, LayerReference;
 import 'package:lumit_flutter/src/rust/api/text_keys.dart';
 import 'package:uuid/uuid.dart';
 
@@ -32,6 +32,7 @@ const BridgeTextStyle plainTextStyle = BridgeTextStyle(
   fauxBold: false,
   fauxItalic: false,
   ligatures: true,
+  features: [],
   fillOn: true,
   strokeOn: false,
   stroke: BridgeColourRgba(r: 0, g: 0, b: 0, a: 1),
@@ -59,7 +60,16 @@ const BridgeParagraphStyle plainParagraphStyle = BridgeParagraphStyle(
   orientation: BridgeTextOrientation.horizontal,
 );
 
+extension LayerText on BridgeLayerInfo {
+  List<BridgeTextAnimator> get textAnimators => textSource?.animators ?? const [];
+}
+
 extension TextDocumentCopy on BridgeTextDocument {
+  BridgeScalar get scalar => number?.value ?? keys?.index ?? const BridgeScalar.static_(0);
+  bool get counts => number != null;
+  int get decimals => number?.decimals ?? 0;
+  bool get driven => expression?.trim().isNotEmpty ?? false;
+
   /// [clearPath] lays the line straight again, since a null [path] means
   /// "leave it alone".
   BridgeTextDocument copyWith({
@@ -92,12 +102,12 @@ extension TextDocumentCopy on BridgeTextDocument {
       );
 }
 
-void writeTextSourceScalar(
+bool writeTextSourceScalar(
     LayerReference layer, bool counts, BridgeScalar next) {
   final document = layer.getText();
   final number = document?.number;
   final keys = document?.keys;
-  if (document == null) return;
+  if (document == null) return false;
   if (counts && number != null) {
     layer.setText(
         document: document.copyWith(
@@ -106,12 +116,18 @@ void writeTextSourceScalar(
                 decimals: number.decimals,
                 prefix: number.prefix,
                 suffix: number.suffix,
-                separator: number.separator)));
+                separator: number.separator,
+                format: number.format,
+                rateNum: number.rateNum,
+                rateDen: number.rateDen)));
   } else if (!counts && keys != null) {
     layer.setText(
         document: document.copyWith(
             keys: BridgeTextKeys(words: keys.words, index: next)));
+  } else {
+    return false;
   }
+  return true;
 }
 
 extension TextStyleCopy on BridgeTextStyle {
@@ -119,6 +135,7 @@ extension TextStyleCopy on BridgeTextStyle {
   /// means "leave it alone".
   BridgeTextStyle copyWith({
     String? family,
+    String? emojiFamily,
     String? face,
     List<BridgeFontAxisValue>? axes,
     BridgeAxisSpacing? axisSpacing,
@@ -134,6 +151,7 @@ extension TextStyleCopy on BridgeTextStyle {
     bool? fauxBold,
     bool? fauxItalic,
     bool? ligatures,
+    List<String>? features,
     bool? fillOn,
     bool? strokeOn,
     BridgeColourRgba? stroke,
@@ -148,6 +166,7 @@ extension TextStyleCopy on BridgeTextStyle {
   }) =>
       BridgeTextStyle(
         family: family ?? this.family,
+        emojiFamily: emojiFamily ?? this.emojiFamily,
         face: face ?? this.face,
         axes: axes ?? this.axes,
         axisSpacing: axisSpacing ?? this.axisSpacing,
@@ -162,6 +181,7 @@ extension TextStyleCopy on BridgeTextStyle {
         fauxBold: fauxBold ?? this.fauxBold,
         fauxItalic: fauxItalic ?? this.fauxItalic,
         ligatures: ligatures ?? this.ligatures,
+        features: features ?? this.features,
         fillOn: fillOn ?? this.fillOn,
         strokeOn: strokeOn ?? this.strokeOn,
         stroke: stroke ?? this.stroke,

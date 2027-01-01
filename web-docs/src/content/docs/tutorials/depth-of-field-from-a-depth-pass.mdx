@@ -1,0 +1,50 @@
+---
+title: Depth of field from a depth pass
+description: Focus a finished render from the depth pass rendered with it.
+sidebar:
+  order: 22
+---
+
+[Depth of field pro](/effects/blur-sharpen/depth-of-field-pro/) reads how far away each
+pixel is from a layer. This focuses a finished render from the depth pass rendered with it.
+
+**1. Bring in both.** Import the render and its depth pass and put both in the composition.
+Turn off the depth pass's **Visible** switch.
+
+**2. Add the effect.** Select the render and choose **Effect ▸ Blur & sharpen ▸ Depth of
+field pro**. With no depth, the whole frame sits at **Farthest (m)**.
+
+**3. Point it at the pass.** Set **Depth** to the depth pass.
+
+**4. Say what the pass holds.** Set **Depth is**:
+
+- **White far** or **White near** for a grey pass. Open **Depth map** and set **Nearest
+  (m)** and **Farthest (m)** to the distances its two ends stand for.
+- **Metres** for a pass that holds the distance itself.
+- **1 over distance** for a pass that holds one over the distance.
+
+For a pass that holds the straight-line distance from the camera, tick **Measured from the
+camera point** under **Depth map**.
+
+**5. Check the depth.** Set **Display** to **Depth** to see the distance the blur uses, then
+back to **Final**.
+
+**6. Focus.** Set **Focus distance (m)**, or tick **Use focus point** and set **Focus point
+x** and **Focus point y** to the spot to keep sharp. **Zebra** stripes what is sharp.
+
+**7. Set the blur.** Lower **F-stop** for more blur. **Near blur** and **Far blur** scale it
+in front of the focus and behind it, and **Focus range (m)** keeps a band round the focus
+sharp.
+
+**8. Repair the edges.** Where a sharp thing has a blurred fringe, or a blurred thing a
+sharp one, open **Depth repair** and raise **Edge fix** to the width of the soft edge in the
+pass. Tick **Despeckle** for stray pixels.
+
+**9. Work faster.** Set **Quality** to **Half** or **Draft** while working and back to
+**Full** before the export. The export uses whichever is set.
+
+## Related
+
+- [Depth of field pro](/effects/blur-sharpen/depth-of-field-pro/)
+- [Depth](/effects/utility/depth/)
+- [The lens](/use/lens/)

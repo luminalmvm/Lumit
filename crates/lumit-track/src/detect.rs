@@ -1,17 +1,5 @@
 //! Shi–Tomasi feature detection on a bucketed grid (docs/impl/tracking.md §2).
 //!
-//! # In plain terms
-//!
-//! A patch of sky can be matched to any other patch of sky, so it is useless to
-//! track. A straight edge is only half useful: you can tell how far it moved
-//! across itself, never along itself (the "aperture problem"). What is worth
-//! tracking is a spot that pins down *both* directions — a corner, a speck, the
-//! meeting of two edges. Shi–Tomasi measures exactly that: it looks at how the
-//! brightness changes across a little window in every direction and takes the
-//! *weakest* of those changes as the score. Weak in every direction means flat;
-//! weak in one direction means an edge; strong even at its weakest means a
-//! corner.
-//!
 //! Scores alone would pile every feature onto the one high-contrast object in
 //! the shot and leave the rest of the frame bare, and a camera solve needs
 //! features spread across the picture. So the frame is cut into a grid of
@@ -40,14 +28,9 @@ pub(crate) struct Scratch {
     pre: Vec<[f64; 3]>,
 }
 
-fn fit(v: &mut Vec<f32>, n: usize) {
+fn fit<T: Clone + Default>(v: &mut Vec<T>, n: usize) {
     v.clear();
-    v.resize(n, 0.0);
-}
-
-fn fit3(v: &mut Vec<[f64; 3]>, n: usize) {
-    v.clear();
-    v.resize(n, [0.0; 3]);
+    v.resize(n, T::default());
 }
 
 /// Write the frame's Shi–Tomasi min-eigenvalue response into `s.resp`, one value
@@ -95,8 +78,8 @@ pub(crate) fn response_map_into(s: &mut Scratch, p: &Plane, radius: usize) {
             gy[y * w + x] = ((bl + 2.0 * b + br) - (tl + 2.0 * t + tr)) / 8.0;
         }
     }
-    fit3(cols, w);
-    fit3(pre, w + 1);
+    fit(cols, w);
+    fit(pre, w + 1);
     let r = radius as i64;
     let row_of = |k: i64| (k.clamp(0, h as i64 - 1) as usize) * w;
     // The window on the first row. An edge row is counted once for every
@@ -299,7 +282,7 @@ fn a_bright_corner_outside_the_search_box_does_not_hide_a_faint_one_inside(
     let track = |image: &[f32]| {
         let mut tracker = Tracker::new(TrackSettings::default())
             .with_masks(vec![ExclusionMask::from_points(area.clone(), true)]);
-        tracker.push(0, FramePlane::new(image, 96, 64)?, None)?;
+        tracker.push(0, FramePlane::new(image, 96, 64)?)?;
         Ok::<_, crate::TrackError>(tracker.finish())
     };
     let mut image = vec![0.0; 96 * 64];

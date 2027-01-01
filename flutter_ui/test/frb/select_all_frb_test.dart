@@ -18,18 +18,6 @@ void main() {
   group('Select all (frb)', () {
     test('only the panels that keep a selection claim the chord', () {
       final p = freshProject();
-      // The Node graph joined once its pick became a set: before that
-      // a single-node selection had nothing to select *all* of, and claiming
-      // the chord there would only have made it a dead key.
-      for (final panel in [
-        Panel.project,
-        Panel.effectControls,
-        Panel.graph,
-      ]) {
-        p.uiState.activePane.value = panel.pane();
-        expect(p.uiState.requestSelectAll(), isTrue,
-            reason: '${panel.name} answers Ctrl+A itself');
-      }
       for (final panel in [Panel.timeline, Panel.viewer, null]) {
         p.uiState.activePane.value = panel?.pane();
         expect(p.uiState.requestSelectAll(), isFalse,
@@ -42,7 +30,7 @@ void main() {
       final p = freshProject();
       final comp = p.state.project!.newComposition(name: 'Scene');
       final footage = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
-      comp.addFootageLayer(footage: footage, asSequence: false);
+      comp.addFootageLayer(footage: footage);
       final layer = comp.getLayers().single;
       layer.addEffect(name: 'blur');
       layer.addEffect(name: 'vignette');

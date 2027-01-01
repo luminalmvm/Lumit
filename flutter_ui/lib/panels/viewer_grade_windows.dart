@@ -15,6 +15,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -25,12 +26,14 @@ import 'package:uuid/uuid.dart';
 
 import '../l10n/engine_labels.dart';
 import '../theme/theme.dart';
+import '../state/comp_time.dart';
 import '../state/grade_target.dart';
 import '../widgets/controls.dart';
 import 'effect_param_row_frb.dart'
     show EffectStackEditor, cachedListParameters, scalarValueAt;
-import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'viewer_animation.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
+import 'viewer_gizmo.dart' show sweptAbout;
 import 'viewer_grade.dart';
 import 'viewer_layer_map.dart';
 import 'viewer_menus.dart' show viewerRow;
@@ -198,10 +201,11 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
   _Grip? _grip;
   _Win? _from;
   Offset _down = Offset.zero;
+  double _swept = 0;
   int _point = -1;
   Map<String, BridgeEffectValue> _moved = {};
 
-  int? _picked;
+  (String, int, int)? _picked;
 
   /// A polygon being drawn, in the shot's pixels, and the slot it is for.
   List<Offset>? _drawing;
@@ -262,10 +266,18 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
     return null;
   }
 
+  CompositionReference get _clocked =>
+      onGradeClock(_ui, widget.comp, _g.shot.value);
+
   double _float(BridgeEffectInstanceInfo node, String id) {
     final v = _value(node, id);
     if (v is! BridgeEffectValue_Float) return 0;
-    return scalarValueAt(v.field0, widget.comp, _ui.playheadFrame.value) ?? 0;
+    final shot = _g.shot.value;
+    final (s, frame) = (v.field0, _ui.playheadFrame.value);
+    return s is BridgeScalar_Expression && shot != null
+        ? sampledExpression(s, timeOfFrame(_clocked, frame), shot.layer,
+            _ui.model.revision)
+        : scalarValueAt(s, _clocked, frame) ?? 0;
   }
 
   _Win? _win(BridgeEffectInstanceInfo node, int n) {
@@ -303,8 +315,13 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
   BridgeEffectValue _floatFor(
       BridgeEffectInstanceInfo node, String id, double v) {
     final was = node.values.where((p) => p.id == id).firstOrNull?.value;
+    if (was is BridgeEffectValue_Float &&
+        was.field0 is BridgeScalar_Expression) {
+      return was;
+    }
     return BridgeEffectValue.float(was is BridgeEffectValue_Float
-        ? scalarWithValueAt(was.field0, v, widget.comp, _ui.playheadFrame.value)
+        ? viewerValue(_ui, '${_g.shot.value?.layer.internallayerId}', was.field0, v,
+            _clocked, _ui.playheadFrame.value)
         : BridgeScalar.static_(v));
   }
 
@@ -330,9 +347,10 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
       _grip = grip;
       _from = w;
       _down = _layer(screen);
+      _swept = 0;
       _point = point;
       _moved = {};
-      if (grip == _Grip.point) _picked = point;
+      if (grip == _Grip.point) _picked = _pointOf(w, point);
     });
   }
 
@@ -362,8 +380,8 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
       case _Grip.edgeY:
         _live(shot, node, {r('h'): f('h', q.dy.abs() * 2)});
       case _Grip.turn:
-        final a0 = (_down - w.centre).direction, a1 = (p - w.centre).direction;
-        var angle = w.angle + (a1 - a0) * 180 / math.pi;
+        _swept = sweptAbout(w.centre, from: _down, to: p, last: _swept);
+        var angle = w.angle + _swept;
         if (shift) angle = (angle / 15).roundToDouble() * 15;
         _live(shot, node, {r('angle'): f('angle', angle)});
       case _Grip.aim:
@@ -483,8 +501,11 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
     });
   }
 
+  (String, int, int) _pointOf(_Win w, int point) =>
+      (_g.shot.value?.key ?? '', w.slot, point);
+
   void _deletePoint(GradeShot shot, BridgeEffectInstanceInfo node, _Win w) {
-    final i = _picked;
+    final i = _picked?.$3;
     if (i == null || i >= w.points.length) return;
     setState(() => _picked = null);
     _commit(shot, node.id,
@@ -505,7 +526,10 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
         return KeyEventResult.handled;
       }
     }
-    if (_picked != null && picked != null && picked.shape == 3) {
+    if (_picked case (_, _, final i)?
+        when picked != null &&
+            picked.shape == 3 &&
+            _picked == _pointOf(picked, i)) {
       if (k == LogicalKeyboardKey.delete || k == LogicalKeyboardKey.backspace) {
         _deletePoint(shot, node, picked);
         return KeyEventResult.handled;
@@ -667,7 +691,7 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
         _handle('viewer-window-$s-$name', _screen(w.out(local)), cursor, t,
             dot: dot,
             lit: _grip == g && (point < 0 || _point == point) ||
-                (g == _Grip.point && _picked == point),
+                (g == _Grip.point && _picked == _pointOf(w, point)),
             onStart: (at) => _start(g, w, at, point: point),
             onMove: (at) => _move(shot, node, at),
             onEnd: () => _end(shot, node.id),
@@ -675,7 +699,7 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
             onTap: g == _Grip.point
                 ? () {
                     _focus.requestFocus();
-                    setState(() => _picked = point);
+                    setState(() => _picked = _pointOf(w, point));
                   }
                 : null);
     final reach = 28 * px;
@@ -735,13 +759,14 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
       child: MouseRegion(
         cursor: cursor,
         child: GestureDetector(
+          dragStartBehavior: DragStartBehavior.down,
           supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
           onPanStart:
-              onStart == null ? null : (d) => onStart(d.globalPosition - _origin),
+              onStart == null ? null : (d) => onStart(_here(d.globalPosition)),
           onPanUpdate:
-              onMove == null ? null : (d) => onMove(d.globalPosition - _origin),
+              onMove == null ? null : (d) => onMove(_here(d.globalPosition)),
           onPanEnd: onEnd == null ? null : (_) => onEnd(),
           onPanCancel: onEnd == null ? null : _cancel,
           onSecondaryTapUp:
@@ -753,12 +778,10 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
     );
   }
 
-  /// Where this overlay's corner is on screen, so a handle's pointer reads
-  /// in the overlay's own frame however the handle has moved.
-  Offset get _origin {
-    final box = context.findRenderObject();
-    return box is RenderBox ? box.localToGlobal(Offset.zero) : Offset.zero;
-  }
+  /// A handle's pointer in the overlay's own frame, however the handle has
+  /// moved.
+  Offset _here(Offset pointer) =>
+      (context.findRenderObject()! as RenderBox).globalToLocal(pointer);
 }
 
 class _WindowsPainter extends CustomPainter {
@@ -793,7 +816,7 @@ class _WindowsPainter extends CustomPainter {
         ..strokeWidth = 1
         ..color = ink.withValues(alpha: 0.55);
       for (final r in [outer, inner]) {
-        _dashed(canvas, r, closed, ring);
+        _dashed(canvas, size, r, closed, ring);
       }
     }
     if (drawing.isNotEmpty) {
@@ -809,27 +832,31 @@ class _WindowsPainter extends CustomPainter {
     }
   }
 
-  static void _dashed(Canvas canvas, List<Offset> p, bool closed, Paint paint) {
+  static void _dashed(Canvas canvas, Size size, List<Offset> p, bool closed,
+      Paint paint) {
     final n = p.length;
     if (n < 2) return;
-    var on = true;
-    var left = 4.0;
+    final from = Offset(size.width / 2, size.height / 2);
+    final reach = from.distance;
+    var walked = 0.0;
     for (var i = 0; i < (closed ? n : n - 1); i++) {
-      var a = p[i];
-      final b = p[(i + 1) % n];
-      var span = (b - a).distance;
-      while (span > 0) {
-        final step = math.min(left, span);
-        final c = Offset.lerp(a, b, step / (b - a).distance)!;
-        if (on) canvas.drawLine(a, c, paint);
-        span -= step;
-        left -= step;
-        a = c;
-        if (left <= 0) {
-          on = !on;
-          left = 4;
+      final a = p[i], b = p[(i + 1) % n];
+      final span = (b - a).distance;
+      if (span <= 0 || !span.isFinite) continue;
+      final along = (b - a) / span;
+      final mid = (from - a).dx * along.dx + (from - a).dy * along.dy;
+      final end = math.min(span, mid + reach);
+      var at = math.max(0.0, mid - reach);
+      while (at < end) {
+        final place = (walked + at) % 8;
+        final step = math.max((place < 4 ? 4 : 8) - place, 0.01);
+        if (place < 4) {
+          canvas.drawLine(
+              a + along * at, a + along * math.min(at + step, span), paint);
         }
+        at += step;
       }
+      walked += span;
     }
   }
 

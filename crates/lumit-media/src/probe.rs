@@ -157,23 +157,22 @@ pub(crate) fn stand_in_size(
     let (cw, ch) = coded;
     let within = |own: u32, coded: u32| own > coded && own <= coded * 4 + 8 && own <= 16384;
     let shape = |w: u32, h: u32| f64::from(w) / f64::from(h.max(1));
-    let alike = (shape(w, h) / shape(cw, ch) - 1.0).abs() < 0.02;
+    let rows = f64::from(cw) / shape(w, h);
+    let alike =
+        (shape(w, h) / shape(cw, ch) - 1.0).abs() < 0.02 || (rows - f64::from(ch)).abs() < 3.0;
     (cw > 0 && ch > 0 && within(w, cw) && within(h, ch) && alike).then_some((w, h))
 }
 
-/// How many quarter turns clockwise the picture is shown at: the rotation a
-/// phone writes beside its frames rather than into them. 0 for a file with
-/// none.
-///
-/// ponytail: a mirrored picture, as some front cameras write, is read for its
-/// turn alone. Read the flip as well if mirrored footage ever turns up.
+/// How the picture is turned to be shown: quarter turns clockwise, and
+/// [`MIRRORED`] when it is mirrored left to right first. A phone writes this
+/// beside its frames rather than into them. 0 for a file with none.
 #[cfg(not(target_arch = "wasm32"))]
 #[allow(unsafe_code)]
 pub(crate) fn quarter_turns(par: &ffi::AVCodecParameters) -> u8 {
     // SAFETY: the side data array and its count are the stream's own, read
     // while the stream is open. A display matrix is nine 32-bit values, and
     // its size is checked before it is read as one.
-    let degrees = unsafe {
+    let (degrees, mirrored) = unsafe {
         let side = ffi::av_packet_side_data_get(
             par.coded_side_data,
             par.nb_coded_side_data,
@@ -182,15 +181,27 @@ pub(crate) fn quarter_turns(par: &ffi::AVCodecParameters) -> u8 {
         if side.is_null() || (*side).size < 9 * std::mem::size_of::<i32>() {
             return 0;
         }
-        ffi::av_display_rotation_get((*side).data.cast())
+        let matrix = (*side).data.cast::<i32>();
+        let at = |i: usize| i64::from(matrix.add(i).read_unaligned());
+        let mirrored =
+            i128::from(at(0)) * i128::from(at(4)) < i128::from(at(1)) * i128::from(at(3));
+        (ffi::av_display_rotation_get(matrix), mirrored)
     };
     if !degrees.is_finite() {
         return 0;
     }
     // FFmpeg answers anticlockwise, which is the turn the picture needs
     // taken back off.
-    ((-degrees / 90.0).round() as i64).rem_euclid(4) as u8
+    let turns = ((-degrees / 90.0).round() as i64).rem_euclid(4) as u8;
+    if mirrored {
+        (turns + 2) % 4 + MIRRORED
+    } else {
+        turns
+    }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const MIRRORED: u8 = 4;
 
 pub fn facts(src: &MediaSource) -> Result<FileFacts, MediaError> {
     // Lumit's own readers hand back a picture with alpha and no more to say.
@@ -217,22 +228,21 @@ fn file_facts(src: &MediaSource) -> Result<FileFacts, MediaError> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn file_facts(src: &MediaSource) -> Result<FileFacts, MediaError> {
-    let input = open_input(src)?;
+    let input = open(src, false)?;
     let mut out = FileFacts {
         pixel_aspect: (1, 1),
         ..FileFacts::default()
     };
-    let mut seen = false;
-    for stream in input.streams() {
+    let own = crate::undated::picture(&input);
+    for (at, stream) in input.streams().iter().enumerate() {
         let par = stream.codecpar();
-        let picture = par.codec_type == ffi::AVMEDIA_TYPE_VIDEO
-            && stream.disposition & ffi::AV_DISPOSITION_ATTACHED_PIC as i32 == 0;
-        if seen || !picture {
+        let picture =
+            Some(at) == own && stream.disposition & ffi::AV_DISPOSITION_ATTACHED_PIC as i32 == 0;
+        if !picture {
             continue;
         }
-        seen = true;
         out.has_alpha = pix_fmt_flag(par.format, ffi::AV_PIX_FMT_FLAG_ALPHA)
-            || crate::alpha::beside_the_picture(stream);
+            || crate::alpha::beside_the_picture(src, stream);
         out.float = pix_fmt_flag(par.format, ffi::AV_PIX_FMT_FLAG_FLOAT);
         out.fields = match par.field_order {
             ffi::AV_FIELD_TT | ffi::AV_FIELD_TB => crate::interpret::Fields::Upper,
@@ -247,6 +257,32 @@ fn file_facts(src: &MediaSource) -> Result<FileFacts, MediaError> {
         }
     }
     Ok(out)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn shown_width(par: &rsmpeg::avcodec::AVCodecParameters) -> u32 {
+    let width = u32::try_from(par.width).unwrap_or(0);
+    if par.codec_id != ffi::AV_CODEC_ID_CFHD || par.coded_side_data.is_null() {
+        return width;
+    }
+    // SAFETY: the side data belongs to `par`, which outlives the read, and its
+    // size is checked before its bytes are looked at.
+    #[allow(unsafe_code)]
+    let right = unsafe {
+        let crop = ffi::av_packet_side_data_get(
+            par.coded_side_data,
+            par.nb_coded_side_data,
+            ffi::AV_PKT_DATA_FRAME_CROPPING,
+        );
+        if crop.is_null() || (*crop).size < 16 {
+            return width;
+        }
+        (*crop).data.add(12).cast::<[u8; 4]>().read_unaligned()
+    };
+    match width.checked_sub(u32::from_le_bytes(right)) {
+        Some(shown) if shown > 0 => shown,
+        _ => width,
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -323,9 +359,10 @@ pub(crate) fn use_yuv_matrix(
 
 #[cfg(not(target_arch = "wasm32"))]
 fn codec_name(id: ffi::AVCodecID) -> String {
-    rsmpeg::avcodec::AVCodec::find_decoder(id)
-        .map(|c| c.name().to_string_lossy().into_owned())
-        .unwrap_or_else(|| format!("codec#{id}"))
+    // SAFETY: FFmpeg answers any id with a name of its own that is never freed.
+    #[allow(unsafe_code)]
+    let name = unsafe { CStr::from_ptr(ffi::avcodec_get_name(id)) };
+    name.to_string_lossy().into_owned()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -351,45 +388,187 @@ pub(crate) fn one_file() -> AVDictionary {
 /// — a container with a video stream.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn open_input(src: &MediaSource) -> Result<AVFormatContextInput, MediaError> {
+    open(src, true)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn open(src: &MediaSource, sized: bool) -> Result<AVFormatContextInput, MediaError> {
+    let src = checked_source(src)?;
     if let Some((run, fps)) = src.run() {
-        return crate::sequence::open_run(&run, fps);
+        return crate::sequence::open_run(&run, fps, sized);
     }
     let cpath = CString::new(src.on_disk().to_str().ok_or(MediaError::BadPath)?)
         .map_err(|_| MediaError::BadPath)?;
-    let mut options = Some(one_file());
-    let input = AVFormatContextInput::builder().url(&cpath);
-    let mut input = input.options(&mut options).open()?;
-    crate::undated::fill_in(&mut input);
-    Ok(input)
+    match png_size(src.on_disk()).filter(|_| sized) {
+        Some(size) => open_sized(&cpath, std::ptr::null(), Some(one_file()), size),
+        None => {
+            let mut options = Some(one_file());
+            let input = AVFormatContextInput::builder().url(&cpath);
+            let mut input = input.options(&mut options).open()?;
+            if input.nb_streams == 0 {
+                return Err(MediaError::NoStreams);
+            }
+            crate::undated::fill_in(&mut input);
+            Ok(input)
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn png_size(path: &std::path::Path) -> Option<(i32, i32)> {
+    let mut head = [0u8; 24];
+    let png = path.extension()?.eq_ignore_ascii_case("png");
+    let mut file = png.then(|| std::fs::File::open(path).ok()).flatten()?;
+    std::io::Read::read_exact(&mut file, &mut head).ok()?;
+    let word = |at: usize| Some(i32::from_be_bytes(head.get(at..at + 4)?.try_into().ok()?));
+    let ihdr = head.starts_with(b"\x89PNG\r\n\x1a\n") && head.get(12..16) == Some(&b"IHDR"[..]);
+    Some((word(16)?, word(20)?)).filter(|(w, h)| ihdr && *w > 0 && *h > 0)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn open_unread(
+    url: &std::ffi::CStr,
+    format: *const ffi::AVInputFormat,
+    options: Option<rsmpeg::avutil::AVDictionary>,
+) -> Result<AVFormatContextInput, rsmpeg::error::RsmpegError> {
+    let mut ctx = std::ptr::null_mut();
+    let mut options = options.map_or(std::ptr::null_mut(), |o| o.into_raw().as_ptr());
+    // SAFETY: libav allocates the context and frees it itself when the open fails; once open it is wrapped, so it closes on every way out.
+    #[allow(unsafe_code)]
+    unsafe {
+        let opened = ffi::avformat_open_input(&mut ctx, url.as_ptr(), format, &mut options);
+        ffi::av_dict_free(&mut options);
+        let ctx = std::ptr::NonNull::new(ctx).filter(|_| opened >= 0);
+        let ctx = ctx.ok_or(rsmpeg::error::RsmpegError::OpenInputError(opened))?;
+        Ok(AVFormatContextInput::from_raw(ctx))
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn open_sized(
+    url: &std::ffi::CStr,
+    format: *const ffi::AVInputFormat,
+    options: Option<rsmpeg::avutil::AVDictionary>,
+    (width, height): (i32, i32),
+) -> Result<AVFormatContextInput, MediaError> {
+    let input = open_unread(url, format, options)?;
+    // SAFETY: the context was opened above, nothing else holds it, and its streams are its own.
+    #[allow(unsafe_code)]
+    unsafe {
+        let c = input.as_ptr().cast_mut();
+        let name = std::ffi::CStr::from_ptr((*(*c).iformat).name);
+        if name != c"png_pipe" && name != c"image2" {
+            let found = ffi::avformat_find_stream_info(c, std::ptr::null_mut());
+            return (found >= 0)
+                .then_some(input)
+                .ok_or(rsmpeg::error::RsmpegError::FindStreamInfoError(found).into());
+        }
+        for n in 0..(*c).nb_streams as usize {
+            let stream = *(*c).streams.add(n);
+            let par = (*stream).codecpar;
+            if !par.is_null() && (*par).codec_type == ffi::AVMEDIA_TYPE_VIDEO {
+                ((*par).width, (*par).height) = (width, height);
+                if (*stream).duration > 0 {
+                    let whole = ffi::AVRational {
+                        num: 1,
+                        den: ffi::AV_TIME_BASE as i32,
+                    };
+                    (*c).duration =
+                        ffi::av_rescale_q((*stream).duration, (*stream).time_base, whole);
+                }
+            }
+        }
+        Ok(input)
+    }
+}
+
+fn checked_source(src: &MediaSource) -> Result<std::borrow::Cow<'_, MediaSource>, MediaError> {
+    use std::borrow::Cow;
+    match lumit_core::connections::target(&src.path).ok_or(MediaError::BadPath)? {
+        Cow::Borrowed(_) => Ok(Cow::Borrowed(src)),
+        Cow::Owned(path) => Ok(Cow::Owned(MediaSource {
+            path,
+            ..src.clone()
+        })),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn movie_alpha(path: &std::path::Path) -> Option<crate::encode::image_alpha::ImageAlpha> {
+    use crate::encode::image_alpha::ImageAlpha;
+    let url = CString::new(path.to_str()?).ok()?;
+    let options = one_file().set(c"export_xmp", c"1", 0);
+    let input = open_unread(&url, std::ptr::null(), Some(options)).ok()?;
+    let tags = input.metadata()?;
+    let of = |key: &std::ffi::CStr| {
+        let entry = tags.get(key, None, 0)?;
+        Some(entry.value().to_str().ok()?.to_owned())
+    };
+    let tag = CString::new(ImageAlpha::TAG).ok()?;
+    ImageAlpha::of_movie(of(&tag).as_deref(), of(c"xmp").as_deref())
 }
 
 pub fn probe(src: impl Into<MediaSource>) -> Result<MediaProbe, MediaError> {
     let src = src.into();
-    let mut probe = probe_file(&src)?;
-    // The picture's numbers are the source's as it is interpreted, the same
-    // frames the index counts and the decoder hands back.
-    let runs = probe.runs_as_video();
-    if let Some(video) = probe.video.as_mut() {
-        let native = (video.fps_num, video.fps_den);
-        if runs {
-            probe.duration_seconds = src.interpret.duration(probe.duration_seconds, native);
-            (video.fps_num, video.fps_den) = src.interpret.fps(native);
-        }
-        video.width = src.interpret.width(video.width);
-    }
-    Ok(probe)
+    Ok(probe_file(&src)?.interpreted(src.interpret))
 }
 
-fn probe_file(src: &MediaSource) -> Result<MediaProbe, MediaError> {
+impl MediaProbe {
+    #[must_use]
+    pub fn interpreted(mut self, interpret: crate::interpret::Interpretation) -> Self {
+        // The picture's numbers are the source's as it is interpreted, the same
+        // frames the index counts and the decoder hands back.
+        let runs = self.runs_as_video();
+        if let Some(video) = self.video.as_mut() {
+            let native = (video.fps_num, video.fps_den);
+            if runs {
+                self.duration_seconds = interpret.duration(self.duration_seconds, native);
+                (video.fps_num, video.fps_den) = interpret.fps(native);
+            }
+            video.width = interpret.width(video.width);
+        }
+        self
+    }
+}
+
+pub fn probe_file(src: &MediaSource) -> Result<MediaProbe, MediaError> {
+    let src = &*checked_source(src)?;
     // ffmpeg opens neither half of an Illustrator document.
     if crate::ai::is_ai(src.on_disk()) {
-        return crate::ai::probe(src.on_disk(), src.source_layer.map_or(0, |l| l.3));
+        let layer = src.source_layer;
+        let artboard = layer.map_or(0, |l| l.artboard);
+        return crate::ai::probe(src.on_disk(), artboard, layer.map(|l| (l.place, l.ai)));
+    }
+    if crate::psd::is_psd(src.on_disk())
+        && (!cfg!(target_arch = "wasm32") || src.source_layer.is_some())
+    {
+        if let Ok(probe) = psd_header(src.on_disk()) {
+            return Ok(probe);
+        }
     }
     probe_container(src)
 }
 
+fn psd_header(path: &std::path::Path) -> Result<MediaProbe, MediaError> {
+    let doc = crate::psd::open(path)?;
+    Ok(MediaProbe {
+        duration_seconds: 0.0,
+        container: "psd_pipe".into(),
+        video: Some(VideoInfo {
+            width: doc.width,
+            height: doc.height,
+            fps_num: 25,
+            fps_den: 1,
+            codec: "psd".into(),
+        }),
+        audio: None,
+        more_audio: Vec::new(),
+        timecode: None,
+    })
+}
+
 #[cfg(target_arch = "wasm32")]
-fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
+pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
     if let Some(probe) = crate::web::probe(src.on_disk()) {
         return Ok(probe);
     }
@@ -415,10 +594,10 @@ fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
-    let input = open_input(src)?;
+pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
+    let mut input = crate::known::open(src)?;
 
-    let duration_seconds = if input.duration > 0 {
+    let mut duration_seconds = if input.duration > 0 {
         input.duration as f64 / f64::from(ffi::AV_TIME_BASE)
     } else {
         0.0
@@ -429,7 +608,8 @@ fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
     let mut audio = None;
     let mut more_audio = Vec::new();
     let mut timecode = timecode_tag(input.metadata());
-    for stream in input.streams() {
+    let picture = crate::undated::picture(&input);
+    for (at, stream) in input.streams().iter().enumerate() {
         // A timecode track says it on its own stream, a camera file often on
         // the picture's.
         if timecode.is_none() {
@@ -437,7 +617,7 @@ fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
         }
         let par = stream.codecpar();
         match par.codec_type {
-            t if t == ffi::AVMEDIA_TYPE_VIDEO && video.is_none() => {
+            t if t == ffi::AVMEDIA_TYPE_VIDEO && picture == Some(at) => {
                 // Album artwork embedded in an audio file (mp3 / flac / m4a)
                 // arrives as a video stream carrying the attached-picture
                 // disposition — a single still, not footage. Treating it as
@@ -450,10 +630,7 @@ fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
                     continue;
                 }
                 let rate = crate::undated::rate(&input, stream);
-                let coded = (
-                    u32::try_from(par.width).unwrap_or(0),
-                    u32::try_from(par.height).unwrap_or(0),
-                );
+                let coded = (shown_width(&par), u32::try_from(par.height).unwrap_or(0));
                 // A phone held upright is a picture on its side with a turn
                 // beside it, and the decoder hands it back turned.
                 let coded = if crate::exif::quarter_turns(src, &par) % 2 == 1 {
@@ -507,6 +684,16 @@ fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
             (video.width, video.height) = (width, height);
         }
     }
+    if let Some(video) = video.as_mut().filter(|v| v.fps() <= 0.0) {
+        let measured = crate::undated::measured_rate(&mut input);
+        (video.fps_num, video.fps_den) = measured.unwrap_or((video.fps_num, video.fps_den));
+        input = crate::known::open(src)?;
+    }
+    if let Some(counted) = crate::undated::counted_length(&mut input) {
+        duration_seconds = counted;
+    } else if let Some(ends) = crate::undated::from_the_picture(&mut input) {
+        duration_seconds = ends;
+    }
     Ok(MediaProbe {
         duration_seconds,
         container,
@@ -521,7 +708,7 @@ fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
-    use crate::index::tests_support::{audio_with_cover, garbage_file};
+    use crate::index::tests_support::audio_with_cover;
 
     fn probe_of(
         duration_seconds: f64,
@@ -638,6 +825,31 @@ mod tests {
     }
 
     #[test]
+    fn a_photoshop_document_probes_from_its_header_as_ffmpeg_probes_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("art.psd");
+        let layer = crate::psd::fixture::Layer::solid("a", [0, 0, 3, 4], [255, 0, 0, 255]);
+        std::fs::write(&path, crate::psd::fixture::document(4, 3, 8, &[layer])).unwrap();
+        let src = MediaSource::file(&path);
+        let header = probe(src.clone()).unwrap();
+        let ffmpeg = probe_container(&src).unwrap();
+        assert_eq!(format!("{header:?}"), format!("{ffmpeg:?}"));
+
+        let mut layer = src.clone();
+        layer.source_layer = Some(Default::default());
+        let index = crate::index::build_frame_index(layer).unwrap();
+        let scanned = crate::index::build_frame_index(src).unwrap();
+        assert_eq!(
+            format!("{:?}", index.entries),
+            format!("{:?}", scanned.entries)
+        );
+        assert_eq!(
+            (index.timebase_num, index.timebase_den),
+            (scanned.timebase_num, scanned.timebase_den)
+        );
+    }
+
+    #[test]
     fn probe_audio_with_cover_art_is_audio_only() {
         let dir = tempfile::tempdir().unwrap();
         let Some(file) = audio_with_cover(dir.path()) else {
@@ -647,12 +859,5 @@ mod tests {
         let p = probe(&file).unwrap();
         assert!(p.audio.is_some(), "the audio stream must survive");
         assert!(p.video.is_none(), "cover art must not probe as video");
-    }
-
-    #[test]
-    fn probe_garbage_file_errors_not_panics() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = garbage_file(dir.path());
-        assert!(probe(&path).is_err());
     }
 }

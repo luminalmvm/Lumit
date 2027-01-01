@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <windowsx.h>
 
+#include <cstring>
 #include <iostream>
 
 void CreateAndAttachConsole() {
@@ -34,7 +35,12 @@ std::vector<std::string> GetCommandLineArguments() {
 
   // Skip the first argument as it's the binary name.
   for (int i = 1; i < argc; i++) {
-    command_line_arguments.push_back(Utf8FromUtf16(argv[i]));
+    std::string argument = Utf8FromUtf16(argv[i]);
+    if (_strnicmp(argument.c_str(), "lumit:", 6) == 0) {
+      command_line_arguments = {argument};
+      break;
+    }
+    command_line_arguments.push_back(argument);
   }
 
   ::LocalFree(argv);
@@ -81,4 +87,16 @@ bool OnTopEdge(HWND window, LPARAM point) {
     return false;
   }
   return GET_Y_LPARAM(point) < frame.top + FrameThickness(window) / 2;
+}
+
+RECT WorkspaceOffset(const RECT& screen_rect, bool to_screen) {
+  HMONITOR monitor = MonitorFromRect(&screen_rect, MONITOR_DEFAULTTONEAREST);
+  MONITORINFO info{sizeof(info)};
+  RECT out = screen_rect;
+  if (GetMonitorInfo(monitor, &info)) {
+    const LONG dx = info.rcWork.left - info.rcMonitor.left;
+    const LONG dy = info.rcWork.top - info.rcMonitor.top;
+    OffsetRect(&out, to_screen ? dx : -dx, to_screen ? dy : -dy);
+  }
+  return out;
 }

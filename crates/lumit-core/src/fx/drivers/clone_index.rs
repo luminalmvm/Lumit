@@ -16,6 +16,7 @@ use crate::fx::{
 };
 use crate::graph::LayerGraph;
 use crate::model::{Document, EffectInstance, Layer, LayerKind};
+use crate::sequence::ClipSource;
 use lumit_fx_macros::Effect;
 use uuid::Uuid;
 
@@ -63,44 +64,63 @@ pub fn reads_copy(match_name: &str) -> bool {
 }
 
 /// Whether a Clone index that is switched on is anywhere a render of `layer`
-/// evaluates drivers: its own graph, the layers of a precomp it shows and the
-/// precomps inside that, and a node graph it or one of those layers shows or
+/// evaluates drivers: its own graph, the layers of a precomp or a clip's comp it
+/// shows and the comps inside that, and a node graph it or one of those layers shows or
 /// applies. Clone to points asks this to decide whether a layer needs a
 /// render per copy.
 ///
 /// Each composition is looked in once, so comps that show each other stop.
 #[must_use]
 pub fn reaches(doc: &Document, layer: &Layer) -> bool {
-    in_layer(doc, layer, &mut Vec::new())
-}
-
-fn in_layer(doc: &Document, layer: &Layer, seen: &mut Vec<Uuid>) -> bool {
-    if present(&layer.graph) {
+    let mut inside = Vec::new();
+    if in_layer(layer, &mut inside) {
         return true;
     }
-    if let LayerKind::Precomp { comp } = &layer.kind {
-        if in_comp(doc, *comp, seen) {
+    let mut next = 0;
+    while let Some(&id) = inside.get(next) {
+        if in_comp(doc, id, &mut inside) {
             return true;
         }
+        next += 1;
     }
-    applied(doc, &layer.effects, seen)
+    false
 }
 
-fn applied(doc: &Document, effects: &[EffectInstance], seen: &mut Vec<Uuid>) -> bool {
-    effects
-        .iter()
-        .any(|e| e.enabled && node_graph::comp_of(e).is_some_and(|comp| in_comp(doc, comp, seen)))
+fn in_layer(layer: &Layer, inside: &mut Vec<Uuid>) -> bool {
+    match &layer.kind {
+        LayerKind::Precomp { comp } => look_in(*comp, inside),
+        LayerKind::Sequence { clips } => {
+            for clip in clips {
+                if let ClipSource::Comp(comp) = clip.source {
+                    look_in(comp, inside);
+                }
+            }
+        }
+        _ => {}
+    }
+    applied(&layer.effects, inside);
+    present(&layer.graph)
 }
 
-fn in_comp(doc: &Document, id: Uuid, seen: &mut Vec<Uuid>) -> bool {
-    if seen.contains(&id) {
-        return false;
+fn applied(effects: &[EffectInstance], inside: &mut Vec<Uuid>) {
+    for effect in effects.iter().filter(|e| e.enabled) {
+        if let Some(comp) = node_graph::comp_of(effect) {
+            look_in(comp, inside);
+        }
     }
-    seen.push(id);
+}
+
+fn look_in(comp: Uuid, inside: &mut Vec<Uuid>) {
+    if !inside.contains(&comp) {
+        inside.push(comp);
+    }
+}
+
+fn in_comp(doc: &Document, id: Uuid, inside: &mut Vec<Uuid>) -> bool {
     let Some(comp) = doc.comp(id) else {
         return false;
     };
-    if comp.layers.iter().any(|l| in_layer(doc, l, seen)) {
+    if comp.layers.iter().any(|l| in_layer(l, inside)) {
         return true;
     }
     // A node graph comp's drivers are boxes of its own, and it may read or
@@ -108,11 +128,13 @@ fn in_comp(doc: &Document, id: Uuid, seen: &mut Vec<Uuid>) -> bool {
     comp.graph.as_ref().is_some_and(|graph| {
         graph.nodes.iter().any(|node| match node {
             GraphNode::Fx(inst) => {
-                inst.enabled
-                    && (reads_copy(&inst.effect.match_name)
-                        || applied(doc, std::slice::from_ref(inst), seen))
+                applied(std::slice::from_ref(inst), inside);
+                inst.enabled && reads_copy(&inst.effect.match_name)
             }
-            GraphNode::Read { item, .. } => in_comp(doc, *item, seen),
+            GraphNode::Read { item, .. } => {
+                look_in(*item, inside);
+                false
+            }
             _ => false,
         })
     })
@@ -152,7 +174,7 @@ impl EffectDef for CloneIndexDef {
         push(NORMALISED_PORT, Value::Float(index as f32 / last as f32));
         push(
             RANDOM_PORT,
-            Value::Float(points::draw(seed, u64::from(index), RANDOM_ATTR)),
+            Value::Float(points::closed::draw(seed, u64::from(index), RANDOM_ATTR)),
         );
     }
 }

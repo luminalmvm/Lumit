@@ -22,7 +22,7 @@ fn lumit_shade(@builtin(global_invocation_id) gid: vec3<u32>) {
     // NaN: the only value that is not equal to itself.
     c = select(c, vec4<f32>(0.0, 0.0, 0.0, 0.0), c != c);
     // +/-Inf, without clamping any picture a person could have meant.
-    c = clamp(c, vec4<f32>(-3.4e38), vec4<f32>(3.4e38));
+    c = clamp(c, vec4<f32>(-3.4e38, -3.4e38, -3.4e38, 0.0), vec4<f32>(3.4e38, 3.4e38, 3.4e38, 1.0));
     let o = textureLoad(src, xy, 0);
     textureStore(dst, xy, mix(o, c, lumit.mix_amt));
 }

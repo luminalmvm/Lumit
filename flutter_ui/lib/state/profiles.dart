@@ -23,17 +23,18 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' hide Platform;
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:lumit_flutter/src/rust/api/library.dart'
     show libraryFolders, libraryUseHome;
 import 'package:uuid/uuid.dart';
 
+import '../l10n/strings.dart';
 import '../theme/custom_theme.dart';
 import '../theme/theme_file.dart';
 
 import 'account.dart';
 import 'custom_easings.dart';
+import 'saved_gradients.dart';
 import 'secret_store.dart';
 import 'workspace.dart';
 import 'package:lumit_flutter/state/platform.dart'
@@ -74,6 +75,8 @@ enum ProfileGroup {
             'precompose_adjust_duration',
             'precompose_open_new_comp',
             'last_comp_settings',
+            'added_codecs',
+            'start_in_cut',
             'timeline_columns',
             'default_expression_language',
             'share_name',
@@ -96,7 +99,7 @@ enum ProfileGroup {
 
 /// The interface scale belongs to the screen it was chosen on, so it is the
 /// one preference that stays behind.
-const String _scaleKey = 'ui_scale';
+const _scaleKeys = ['ui_scale', 'ui_scale_user'];
 
 /// The most a group may come to before it is left out of a sync. The server
 /// takes a mebibyte, and this leaves room for the envelope.
@@ -242,9 +245,6 @@ Object? _mergeNamed(Object? base, Object? local, Object? remote) {
 
 bool _same(Object? a, Object? b) => jsonEncode(a) == jsonEncode(b);
 
-String _hash(Object? data) =>
-    sha256.convert(utf8.encode(jsonEncode(data))).toString();
-
 /// Whether a file name from a profile's settings stays in its folder. These
 /// names may have come from the server.
 bool _safeName(String name) =>
@@ -331,7 +331,7 @@ class ProfilesState extends ChangeNotifier {
         }
       }
     } catch (_) {
-      // No file yet, or one that will not read: start with one profile.
+      setAside(_index, () => l10n.profilesReset);
     }
     if (all.isEmpty) {
       // The settings this machine already has become the first profile,
@@ -392,6 +392,7 @@ class ProfilesState extends ChangeNotifier {
         [engine.flares, '$home${sep}flares'],
         [engine.fonts, '$home${sep}fonts'],
         [engine.luts, '$home${sep}luts'],
+        [engine.templates, '$home${sep}templates'],
         [engine.exportPresets, '$home${sep}export-presets.json'],
       ]);
     } catch (_) {
@@ -521,7 +522,8 @@ class ProfilesState extends ChangeNotifier {
   Future<void> remove(Profile profile) async {
     if (profile == current || !all.remove(profile)) return;
     await deleteSecret(profile.slot);
-    for (final what in const [
+    for (final what in [
+      for (final group in ProfileGroup.values) 'before-sync.${group.name}',
       'settings',
       'synced',
       'reviews',
@@ -612,12 +614,18 @@ class ProfilesState extends ChangeNotifier {
     switch (group) {
       case ProfileGroup.preferences:
         if (data['interface'] case final Map<String, dynamic> interface) {
-          data['interface'] = {...interface}..remove(_scaleKey);
+          data['interface'] = {
+            for (final MapEntry(:key, :value) in interface.entries)
+              if (!_scaleKeys.contains(key)) key: value,
+          };
         }
       case ProfileGroup.layout:
         data['workspaces'] = _files(Workspace.userWorkspaceDir());
       case ProfileGroup.library:
         data['easings'] = _text(CustomEasings.storeFile());
+        if (_text(SavedGradients.storeFile()) case final gradients?) {
+          data['gradients'] = gradients;
+        }
       default:
     }
     // Through text and back, so what is compared and kept is exactly what a
@@ -661,7 +669,7 @@ class ProfilesState extends ChangeNotifier {
         if (key is! String || value is! String || !_safeName(key)) continue;
         wanted.add(key);
         final file = File('${dir.path}${Platform.pathSeparator}$key');
-        if (_text(file) != value) file.writeAsStringSync(value);
+        if (_text(file) != value) writeWhole(file, value);
       }
       for (final entry in dir.listSync()) {
         if (entry is File && !wanted.contains(entry.uri.pathSegments.last)) {
@@ -693,8 +701,11 @@ class ProfilesState extends ChangeNotifier {
             live[key] is Map<String, dynamic>) {
           final here = live[key] as Map<String, dynamic>;
           live[key] = {
-            ...(data[key] as Map).cast<String, dynamic>(),
-            if (here.containsKey(_scaleKey)) _scaleKey: here[_scaleKey],
+            for (final MapEntry(:key, :value)
+                in (data[key] as Map).cast<String, dynamic>().entries)
+              if (!_scaleKeys.contains(key)) key: value,
+            for (final key in _scaleKeys)
+              if (here.containsKey(key)) key: here[key],
           };
         } else {
           live[key] = data[key];
@@ -713,11 +724,20 @@ class ProfilesState extends ChangeNotifier {
           }
           _place(Workspace.userWorkspaceDir(), data['workspaces']);
         case ProfileGroup.library:
-          final easings = data['easings'];
-          if (easings is String && easings != _text(CustomEasings.storeFile())) {
-            _writeText(CustomEasings.storeFile(), easings);
+          for (final (file, text) in [
+            (CustomEasings.storeFile(), data['easings']),
+            (SavedGradients.storeFile(), data['gradients']),
+          ]) {
+            final held = _text(file);
+            final next = text is String
+                ? text
+                : whole && held != null
+                    ? '[]'
+                    : held;
+            if (next != null && next != held) _writeText(file, next);
           }
           CustomEasings.reload();
+          SavedGradients.reload();
         default:
       }
     }
@@ -727,6 +747,13 @@ class ProfilesState extends ChangeNotifier {
       // settings file is read as decoded JSON and nothing else.
       workspace.loadUserWorkspaces();
       workspace.applyJson(jsonDecode(jsonEncode(live)) as Map<String, dynamic>);
+      if (whole && workspace.keymapJson == null && settings['shortcuts'] is Map) {
+        final preferences = settings['preferences'];
+        if (preferences is Map && preferences['interface'] is Map) {
+          workspace.earlierShortcuts =
+              !(preferences['interface'] as Map).containsKey('speech_model');
+        }
+      }
       // Reading settings in fronts the Project panel, as a launch does.
       // Unless the layout itself changed, the panels stay as they were.
       if (!layout) {
@@ -900,11 +927,6 @@ class ProfilesState extends ChangeNotifier {
       _again = false;
     }
   }
-
-  /// A fingerprint of every synced group as it stands, for a test to tell
-  /// whether two machines hold the same settings.
-  @visibleForTesting
-  String get fingerprint => _hash(_export());
 
   @override
   void dispose() {

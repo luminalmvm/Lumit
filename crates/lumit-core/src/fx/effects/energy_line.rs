@@ -149,15 +149,12 @@ pub struct EnergyLine {
     #[slider(label = "From x", min = 0.0, max = 3840.0, default = 480.0, unit = Px)]
     pub start_x: f32,
 
-    /// px@comp.
     #[slider(label = "From y", min = 0.0, max = 2160.0, default = 540.0, unit = Px)]
     pub start_y: f32,
 
-    /// px@comp.
     #[slider(label = "To x", min = 0.0, max = 3840.0, default = 1440.0, unit = Px)]
     pub end_x: f32,
 
-    /// px@comp.
     #[slider(label = "To y", min = 0.0, max = 2160.0, default = 540.0, unit = Px)]
     pub end_y: f32,
 
@@ -316,7 +313,7 @@ pub struct EnergyLine {
 
     /// Dips a second.
     #[slider(
-        label = "Flicker speed",
+        label = "Flicker frequency",
         min = 0.0,
         max = 30.0,
         default = 12.0,
@@ -381,7 +378,7 @@ pub struct EnergyLine {
 
     /// How fast the noise changes, a second.
     #[slider(
-        label = "Evolution speed",
+        label = "Evolution frequency",
         min = 0.0,
         max = 10.0,
         default = 1.0,
@@ -492,6 +489,7 @@ impl EnergyLine {
         }
         let px_scale = p.float(Self::DERIVED_PX_SCALE, 1.0).max(1e-6);
         let size = self.distortion_size.max(1.0);
+        let [left, top, ..] = crate::fx::schema::frame_rect(p).unwrap_or_default();
         let wind = p.vec4(Self::DERIVED_WIND, [0.0; 4]);
         let rgb = |c: [f32; 4]| [c[0].max(0.0), c[1].max(0.0), c[2].max(0.0)];
         let radius = self.glow_size.max(0.0);
@@ -499,7 +497,11 @@ impl EnergyLine {
         // line, so the gain makes up the difference: the glow beside a thin
         // core is as bright as beside a thick one.
         let gain = if radius > 0.0 && core_half > 0.0 {
-            self.glow_intensity.max(0.0) / 100.0 * (radius / (2.0 * core_half)).max(1.0) * 0.6
+            let faint = (2.0 * core_half / px_scale).min(1.0);
+            self.glow_intensity.max(0.0) / 100.0
+                * (radius / (2.0 * core_half)).max(1.0)
+                * 0.6
+                * faint
         } else {
             0.0
         };
@@ -534,7 +536,10 @@ impl EnergyLine {
             },
             inv_size: 1.0 / size,
             evolution: p.float(Self::DERIVED_EVOLUTION, 0.0),
-            drift: [wind[0] * px_scale / size, wind[1] * px_scale / size],
+            drift: [
+                (wind[0] * px_scale - left) / size,
+                (wind[1] * px_scale - top) / size,
+            ],
             flicker: p.float(Self::DERIVED_FLICKER, 1.0),
             composite: self.composite_on_original,
             mix,
@@ -630,7 +635,7 @@ fn core_reach(look: &Look) -> f32 {
     } else {
         0.0
     };
-    r + halo + look.core_warp + 1.0
+    r + halo.max(0.5 * look.softness * r) + look.core_warp + 1.0
 }
 
 /// Glow falloff's per cent onto Glow's Falloff, where 0 keeps the light in
@@ -686,10 +691,9 @@ fn shutter(cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         }
         .sample_offsets();
     }
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     let at = |t: f64| {
-        let f =
-            |id: &str, or: f64| e.float_at_with_context(id, t, ctx.clone()).unwrap_or(or) as f32;
+        let f = |id: &str, or: f64| e.float_at_moment(id, t, (cx.lt, ctx)).unwrap_or(or) as f32;
         (
             [
                 f("start_x", 480.0),
@@ -748,24 +752,28 @@ impl EffectDef for EnergyLineDef {
             e.float_at_with_context(id, cx.lt, cx.context.clone())
                 .unwrap_or(or)
         };
+        let rate = |id: &str, or: f64| {
+            e.mean_rate(id, (0.0, cx.lt), cx.context.clone())
+                .unwrap_or(or)
+        };
         let seed = e.seed_at("seed", cx.lt).unwrap_or(0);
         push(EnergyLine::DERIVED_PX_SCALE, Value::Float(cx.px_scale));
         // A smooth wander between 0 and 1, so the light dips and recovers
         // rather than blinking.
         let amount = (fl("flicker", 0.0) / 100.0).clamp(0.0, 1.0) as f32;
-        let turns = (cx.lt * fl("flicker_speed", 12.0).max(0.0)) as f32;
+        let turns = (cx.lt * rate("flicker_speed", 12.0).max(0.0)) as f32;
         let dip = 0.5 + 0.5 * crate::fx::noise::value3(seed, 7, turns, 0.0, 0.0, 0);
         push(
             EnergyLine::DERIVED_FLICKER,
             Value::Float(1.0 - amount * dip),
         );
-        let evolution = cx.lt * fl("distortion_speed", 1.0).max(0.0);
+        let evolution = cx.lt * rate("distortion_speed", 1.0).max(0.0);
         push(
             EnergyLine::DERIVED_EVOLUTION,
             Value::Float(evolution as f32),
         );
         // The noise is carried with the wind, so the field reads from behind.
-        let travelled = cx.lt * fl("wind_speed", 0.0).max(0.0);
+        let travelled = cx.lt * rate("wind_speed", 0.0).max(0.0);
         let angle = fl("wind_direction", 0.0).to_radians();
         let wind = [
             (-travelled * angle.sin()) as f32,
@@ -805,6 +813,6 @@ impl EffectDef for EnergyLineDef {
 
 /// The halo both paths build, so the GPU walks the CPU's numbers.
 #[must_use]
-pub fn octaves(look: &Look, w: u32, h: u32) -> [cpu::GlowOctave; cpu::GLOW_OCTAVES] {
-    cpu::glow_octaves(look.glow_radius, look.glow_falloff, w, h)
+pub fn octaves(look: &Look, w: u32, h: u32) -> [cpu::glow::GlowOctave; cpu::glow::GLOW_OCTAVES] {
+    cpu::glow::glow_octaves(look.glow_radius, look.glow_falloff, w, h)
 }

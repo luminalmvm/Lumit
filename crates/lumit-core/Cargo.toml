@@ -8,7 +8,9 @@ license = "GPL-3.0-only"
 publish = false
 
 [dependencies]
+unicode-properties = { version = "0.1.5", default-features = false, features = ["emoji"] }
 lumit-fx-macros = { path = "../lumit-fx-macros" }
+bytemuck = { version = "1", features = ["derive"] }
 # An audio plugin's opaque state blob is bytes in a pretty-printed JSON file,
 # which wants a string. Already in the lock, so this downloads nothing.
 hex = "0.4"
@@ -21,7 +23,7 @@ rhai = { version = "1.25.1", features=["metadata", "sync"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 thiserror = "2"
-uuid = { version = "1", features = ["v7", "serde"] }
+uuid = { version = "1", features = ["v5", "v7", "serde"] }
 i_overlay = { version = "8.1.0", default-features = false }
 # Constrained Delaunay + quality refinement for the puppet mesh
 # (docs/impl/puppet.md §1.3). Robust predicates and termination guarantees are
@@ -34,6 +36,26 @@ half = "2"
 # finder): any size, so a frame is the same length in seconds at every rate.
 # Already in the lock through lumit-audio, same version.
 realfft = "3.5"
+
+# Pinned features, not new dependencies. Cargo turns on only the features the packages it
+# was asked for need, so without these `cargo test -p lumit-text` and
+# `cargo build -p lumit_bridge` each compiled their own lumit-core.
+# `scripts/shared-features.py` names what to add when that slips.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+arrayvec = "0.7"
+bitflags = { version = "2", features = ["serde", "std"] }
+bytemuck = { version = "1", features = ["aarch64_simd", "extern_crate_alloc", "min_const_generics", "wasm_simd"] }
+either = { version = "1", features = ["use_std"] }
+getrandom = { version = "0.3", features = ["std"] }
+half = { version = "2", features = ["bytemuck"] }
+hashbrown = { version = "0.17", features = ["raw-entry"] }
+libc = { version = "0.2", features = ["extra_traits"] }
+memchr = "2"
+num-complex = { version = "0.4", features = ["bytemuck"] }
+once_cell = { version = "1", features = ["portable-atomic"] }
+portable-atomic = "1"
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
+smallvec = { version = "1", features = ["const_new", "serde", "union"] }
 
 [dev-dependencies]
 proptest = "1"

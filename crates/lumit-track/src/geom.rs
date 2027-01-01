@@ -1,30 +1,13 @@
 //! Two-view models and the residuals that judge them (docs/impl/tracking.md §3).
 //!
-//! # In plain terms
-//!
-//! Two pictures of the same still scene, taken from two places, are not
-//! independent. A speck seen at one spot in the first picture can only appear
-//! somewhere along one *line* in the second, and which line it is depends
-//! entirely on how the camera moved between the two. The whole of that
-//! relationship packs into a single 3×3 table of numbers — the **fundamental
-//! matrix**. This file works that table out from a list of "this speck here went
-//! to there" pairs, and measures how far a pair sits from the line the table
-//! predicts. That distance is what later decides which specks belong to the
-//! still world and which belong to something walking through the shot.
-//!
-//! A second table — the **homography** — describes the special case where the
-//! second picture is something a flat sheet of paper could have done to the
-//! first: the camera only turned on the spot or zoomed, or everything visible
-//! lies on one plane. Comparing how well the two tables explain the same pairs
-//! is how the next file up tells a pan from a move.
-//!
-//! Both are worked out the same way: write one linear equation per pair, stack
-//! them, and find the direction that comes closest to satisfying all of them at
-//! once — the eigenvector of the stack's normal matrix with the smallest
-//! eigenvalue. Before any of that the points are shifted and scaled so they sit
-//! around the origin at a typical distance of √2 (Hartley's normalisation),
-//! because the raw pixel numbers differ in size by four orders of magnitude
-//! across the equation and the answer would otherwise be arithmetic noise.
+//! The fundamental matrix and the homography are worked out the same way: write
+//! one linear equation per pair, stack them, and find the direction that comes
+//! closest to satisfying all of them at once — the eigenvector of the stack's
+//! normal matrix with the smallest eigenvalue. Before any of that the points are
+//! shifted and scaled so they sit around the origin at a typical distance of √2
+//! (Hartley's normalisation), because the raw pixel numbers differ in size by
+//! four orders of magnitude across the equation and the answer would otherwise
+//! be arithmetic noise.
 //!
 //! Everything here is `f64`, has no state, and has no iteration whose order
 //! depends on anything but its input: two runs give the same bits.
@@ -33,6 +16,8 @@ use crate::Correspondence;
 
 /// A 3×3 matrix, row-major. The two-view models are all one of these.
 pub type Mat3 = [[f64; 3]; 3];
+
+pub(crate) const IDENTITY: Mat3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
 /// Jacobi sweeps before the eigensolver gives up. Convergence is quadratic; a
 /// 9×9 normal matrix is done in six or seven, and the cap only bounds the
@@ -258,8 +243,12 @@ pub(crate) fn det3(m: &Mat3) -> f64 {
 }
 
 pub(crate) fn invert3(m: &Mat3) -> Option<Mat3> {
+    invert3_over(m, 1e-15)
+}
+
+pub(crate) fn invert3_over(m: &Mat3, least: f64) -> Option<Mat3> {
     let d = det3(m);
-    if !d.is_finite() || d.abs() < 1e-15 {
+    if !d.is_finite() || d.abs() < least {
         return None;
     }
     let mut out = [[0.0f64; 3]; 3];
@@ -403,10 +392,10 @@ enum Side {
 /// distance of √2 from it — Hartley's conditioning, without which the eight-
 /// point algorithm is a well-known way to get noise back.
 #[derive(Clone, Copy)]
-struct Hartley {
-    s: f64,
-    cx: f64,
-    cy: f64,
+pub(crate) struct Hartley {
+    pub(crate) s: f64,
+    pub(crate) cx: f64,
+    pub(crate) cy: f64,
 }
 
 impl Hartley {
@@ -440,11 +429,11 @@ impl Hartley {
         })
     }
 
-    fn apply(&self, p: [f64; 2]) -> [f64; 2] {
+    pub(crate) fn apply(&self, p: [f64; 2]) -> [f64; 2] {
         [(p[0] - self.cx) * self.s, (p[1] - self.cy) * self.s]
     }
 
-    fn matrix(&self) -> Mat3 {
+    pub(crate) fn matrix(&self) -> Mat3 {
         [
             [self.s, 0.0, -self.s * self.cx],
             [0.0, self.s, -self.s * self.cy],
@@ -452,7 +441,7 @@ impl Hartley {
         ]
     }
 
-    fn inverse_matrix(&self) -> Mat3 {
+    pub(crate) fn inverse_matrix(&self) -> Mat3 {
         [
             [1.0 / self.s, 0.0, self.cx],
             [0.0, 1.0 / self.s, self.cy],

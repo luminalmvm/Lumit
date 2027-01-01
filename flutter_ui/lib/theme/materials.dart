@@ -64,7 +64,7 @@ class Materials {
 
   final LumitTheme t;
 
-  final Color ground, sunk, panel, raised, overlay, surround;
+  final Color ground, sunk, panel, raised, overlay;
   final Color ink, line, lineStrong, wash, fill, press;
   final Color accentLine;
   final Color wellLine, separator;
@@ -107,7 +107,6 @@ class Materials {
         panel = t.surface1,
         raised = t.surface2,
         overlay = t.surface3,
-        surround = t.viewerSurround,
         ink = t.textPrimary,
         line = t.hairline,
         lineStrong = t.hairlineStrong,
@@ -406,17 +405,16 @@ class Materials {
   BoxDecoration? raisedEdge(
     Set<WidgetState> states, {
     bool primary = false,
-    double? radius,
     PartStyle style = PartStyle.none,
   }) {
     if (states.contains(WidgetState.focused) &&
         !states.contains(WidgetState.disabled)) {
-      return focusRing(radius: radius);
+      return focusRing();
     }
     if (states.contains(WidgetState.selected) && !primary) {
-      return _ring(lineStrong, edge, radius ?? rAction, style);
+      return _ring(lineStrong, edge, rAction, style);
     }
-    return style.edge(BorderRadius.circular(radius ?? rAction));
+    return style.edge(BorderRadius.circular(rAction));
   }
 
   BoxDecoration wellBox(
@@ -436,8 +434,11 @@ class Materials {
   Decoration wellEdge(
     Set<WidgetState> states, {
     PartStyle style = PartStyle.none,
+    Color? lit,
   }) {
-    final (colour, width) = states.contains(WidgetState.error)
+    final (colour, width) = lit != null
+        ? (lit, 1.0)
+        : states.contains(WidgetState.error)
         ? (t.error, 1.0)
         : states.contains(WidgetState.focused)
             ? (accentLine, 1.0)
@@ -476,7 +477,6 @@ class Materials {
     bool selected = false,
     bool muted = false,
     double strength = 1,
-    double? radius,
     PartStyle? style,
   }) =>
       barFace(
@@ -485,7 +485,6 @@ class Materials {
         selected: selected,
         muted: muted,
         strength: strength,
-        radius: radius,
       );
 
   BoxDecoration barFace(
@@ -494,13 +493,12 @@ class Materials {
     bool selected = false,
     bool muted = false,
     double strength = 1,
-    double? radius,
   }) =>
       dress(
         BoxDecoration(
           color: barColour(label,
               selected: selected, muted: muted, strength: strength),
-          borderRadius: BorderRadius.circular(radius ?? timeline.barRadius),
+          borderRadius: BorderRadius.circular(timeline.barRadius),
           border: Border.all(color: label, width: 0, style: BorderStyle.none),
         ),
         style,
@@ -555,33 +553,31 @@ class Materials {
   BoxDecoration nodeBox(
     BuildContext context, {
     bool flat = false,
-    double? radius,
-    PartStyle? style,
   }) =>
       dress(
         BoxDecoration(
           color: raised,
-          borderRadius: BorderRadius.circular(radius ?? rMd),
+          borderRadius: BorderRadius.circular(rMd),
           boxShadow: flat ? null : raisedShadow,
         ),
-        (style ?? part(context, 'node')).fill,
+        part(context, 'node').fill,
       );
 
   BoxDecoration? pickRing({
+    double strength = 1,
     bool selected = false,
     bool error = false,
     double? radius,
-  }) =>
-      error || selected
-          ? BoxDecoration(
-              borderRadius: BorderRadius.circular(radius ?? rMd),
-              border: Border.all(
-                color: error ? t.error : inkAt(0.75),
-                width: 1.5,
-                strokeAlign: BorderSide.strokeAlignOutside,
-              ),
-            )
-          : null;
+  }) => error || selected
+      ? BoxDecoration(
+          borderRadius: BorderRadius.circular(radius ?? rMd),
+          border: Border.all(
+            color: error ? t.error : inkAt(0.75 * strength),
+            width: 1.5,
+            strokeAlign: BorderSide.strokeAlignOutside,
+          ),
+        )
+      : null;
 
   static const double glassBlur = 12;
 
@@ -705,7 +701,6 @@ class Materials {
     BuildContext context,
     Set<WidgetState> states, {
     double? lit,
-    String name = 'scrollbar',
   }) =>
       dress(
         BoxDecoration(
@@ -717,7 +712,7 @@ class Materials {
                           (states.contains(WidgetState.hovered) ? 1 : 0))),
           borderRadius: BorderRadius.circular(ShapeTokens.stadium),
         ),
-        part(context, name, states),
+        part(context, 'scrollbar', states),
       );
 
   BoxDecoration sectionBox(

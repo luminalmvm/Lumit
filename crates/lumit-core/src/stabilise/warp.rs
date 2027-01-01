@@ -27,7 +27,7 @@ pub struct WarpParams {
 ///
 /// `motion` is `(α, β, vx, vy)`: while the frame was read the picture moved
 /// `[[α, −β], [β, α]]·q + (vx, vy)` pixels a frame, the frame's slide, turn and
-/// growth. `readout` is `(r, axis, size, 0)`: the read took `r` of a frame
+/// growth. `readout` is `(r, axis, size, start)`: the read took `r` of a frame
 /// interval along x (axis 0) or y (axis 1), over `size` pixels starting at
 /// `start`. A point at `c` along the axis was read
 /// `r·((c − start) / size − 0.5)` of a frame from the middle,
@@ -123,10 +123,17 @@ pub fn bicubic(src: &[f32], w: u32, h: u32, sx: f32, sy: f32) -> [f32; 4] {
     acc
 }
 
+pub(super) fn times(m: &[[f32; 3]; 3], x: f32, y: f32) -> [f32; 3] {
+    [
+        m[0][0] * x + m[0][1] * y + m[0][2],
+        m[1][0] * x + m[1][1] * y + m[1][2],
+        m[2][0] * x + m[2][1] * y + m[2][2],
+    ]
+}
+
 #[must_use]
 pub fn warp(src: &[f32], w: u32, h: u32, p: &WarpParams) -> Vec<f32> {
     let mut out = vec![0.0f32; (w * h * 4) as usize];
-    let m = &p.map;
     for y in 0..h {
         for x in 0..w {
             let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
@@ -134,9 +141,7 @@ pub fn warp(src: &[f32], w: u32, h: u32, p: &WarpParams) -> Vec<f32> {
             if !kept {
                 continue;
             }
-            let u = m[0][0] * px + m[0][1] * py + m[0][2];
-            let t = m[1][0] * px + m[1][1] * py + m[1][2];
-            let d = m[2][0] * px + m[2][1] * py + m[2][2];
+            let [u, t, d] = times(&p.map, px, py);
             if d <= 0.0 {
                 continue;
             }

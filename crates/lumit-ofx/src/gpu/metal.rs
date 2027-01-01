@@ -5,6 +5,8 @@
 
 use std::collections::BTreeMap;
 
+pub(crate) mod shared;
+
 use metal::foreign_types::ForeignType;
 use metal::objc::rc::autoreleasepool;
 use metal::{Buffer, CommandQueue, Device, MTLResourceOptions};

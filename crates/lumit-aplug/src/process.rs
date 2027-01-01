@@ -21,15 +21,6 @@
 //! live: a plugin that overwrites its input halfway through and then reads it
 //! again produces sound that is wrong in a way nobody can hear until the mix is
 //! finished.
-//!
-//! # Denormals
-//!
-//! A denormal is a floating-point number so close to zero the processor stops
-//! being fast about it — a reverb tail decaying into silence generates
-//! thousands of them, and on some machines each one costs a hundred times what
-//! a normal number costs. Both plugin standards assume the host has switched
-//! denormals off before calling `process`, so [`Denormals`] does that and puts
-//! the setting back afterwards.
 
 use clap_sys::events::{
     clap_event_header, clap_event_param_value, clap_event_transport, clap_input_events,
@@ -72,6 +63,7 @@ pub struct Block {
     /// Planar input: channel 0's frames, then channel 1's.
     input: Vec<f32>,
     output: Vec<f32>,
+    sidechain: Vec<f32>,
     /// The events for this block, time-sorted. CLAP calls an unsorted list
     /// undefined, and real plugins crash on one (§9).
     events: Vec<clap_event_param_value>,
@@ -91,6 +83,7 @@ impl Block {
         Self {
             input: vec![0.0; BLOCK_FRAMES * CHANNELS],
             output: vec![0.0; BLOCK_FRAMES * CHANNELS],
+            sidechain: vec![0.0; BLOCK_FRAMES * CHANNELS],
             // A block's events are one per automated parameter at this control
             // rate; sixteen covers every plugin worth automating and the Vec
             // grows once if one ever exceeds it.
@@ -113,6 +106,37 @@ impl Block {
                 }
             }
         }
+    }
+
+    pub fn load_sidechain(&mut self, src: &[f32]) {
+        self.sidechain.fill(0.0);
+        for (frame, pair) in src.chunks_exact(2).take(BLOCK_FRAMES).enumerate() {
+            self.sidechain[frame] = pair[0];
+            self.sidechain[BLOCK_FRAMES + frame] = pair[1];
+        }
+    }
+
+    pub(crate) fn fold_sidechain(&mut self) {
+        let (left, right) = self.sidechain.split_at_mut(BLOCK_FRAMES);
+        for (left, right) in left.iter_mut().zip(right) {
+            *left = *left * 0.5 + *right * 0.5;
+        }
+    }
+
+    pub(crate) fn repeat_mono_output(&mut self) {
+        let (left, right) = self.output.split_at_mut(BLOCK_FRAMES);
+        right.copy_from_slice(left);
+    }
+
+    pub(crate) fn routed_planes(
+        &mut self,
+    ) -> (&mut [f32], &mut [f32], &mut [f32], &mut ProcessContext) {
+        (
+            &mut self.input,
+            &mut self.output,
+            &mut self.sidechain,
+            &mut self.context,
+        )
     }
 
     pub fn store(&self, dst: &mut [f32]) {
@@ -147,16 +171,6 @@ impl Block {
         self.context = at.vst3();
     }
 
-    #[must_use]
-    pub fn input(&self) -> &[f32] {
-        &self.input
-    }
-
-    #[must_use]
-    pub fn output(&self) -> &[f32] {
-        &self.output
-    }
-
     /// Everything the boundary needs at once: the two planar buffers, the
     /// sorted events and the transport. One method because the buffers are
     /// handed over as `*mut` and the rest as `*const` **in the same call**,
@@ -166,21 +180,17 @@ impl Block {
     ) -> (
         &mut [f32],
         &mut [f32],
+        &mut [f32],
         &[clap_event_param_value],
         &clap_event_transport,
     ) {
         (
             &mut self.input,
             &mut self.output,
+            &mut self.sidechain,
             &self.events,
             &self.transport,
         )
-    }
-
-    /// The two planar buffers and the process context, for a boundary that
-    /// carries its events some other way — VST3's ride in a queue object.
-    pub(crate) fn planes(&mut self) -> (&mut [f32], &mut [f32], &mut ProcessContext) {
-        (&mut self.input, &mut self.output, &mut self.context)
     }
 }
 

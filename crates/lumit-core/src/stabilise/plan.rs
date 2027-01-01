@@ -22,7 +22,7 @@ use super::motion::{
 };
 use super::path::{corrections, sigma_frames, Model, Smoothing};
 use super::shown::Shown;
-use crate::anim::Keyframe;
+use crate::anim::Animation;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Smoothness {
@@ -32,7 +32,7 @@ pub enum Smoothness {
     /// which is `times[i]` for analysed frame `i`, the analysis being at
     /// `rate`.
     Keyed {
-        keys: Vec<Keyframe>,
+        curve: Animation,
         rate: f64,
         times: Vec<f64>,
     },
@@ -45,12 +45,12 @@ impl Smoothness {
     pub fn sigmas(&self, frames: usize) -> Vec<f64> {
         match self {
             Smoothness::Even(s) => vec![*s; frames],
-            Smoothness::Keyed { keys, rate, times } => {
+            Smoothness::Keyed { curve, rate, times } => {
                 let rate = rate.max(1.0);
                 (0..frames)
                     .map(|i| {
                         let lt = times.get(i).or(times.last()).copied().unwrap_or(0.0);
-                        let pct = crate::anim::evaluate(keys, lt).unwrap_or(50.0);
+                        let pct = curve.sample(lt, &|_| 50.0);
                         sigma_frames(pct.clamp(0.0, 300.0), rate)
                     })
                     .collect()
@@ -64,9 +64,9 @@ impl Smoothness {
                 0u8.hash(h);
                 s.to_bits().hash(h);
             }
-            Smoothness::Keyed { keys, rate, times } => {
+            Smoothness::Keyed { curve, rate, times } => {
                 1u8.hash(h);
-                serde_json::to_vec(keys).unwrap_or_default().hash(h);
+                serde_json::to_vec(curve).unwrap_or_default().hash(h);
                 rate.to_bits().hash(h);
                 times.iter().for_each(|t| t.to_bits().hash(h));
             }
@@ -127,7 +127,6 @@ pub struct Plan {
     /// A hash of the analysis generation and the rows, unique enough to name
     /// the frames drawn with it.
     pub id: u64,
-    pub first: i64,
     pub frames: usize,
     pub size: [f64; 2],
     /// Output pixel to input pixel per analysed frame, before the scale.
@@ -357,7 +356,6 @@ pub fn build(analysis: &Analysis, generation: u64, rows: &PlanRows) -> Plan {
     let motion = super::shutter::motions(&steps, frames);
     Plan {
         id: rows.key(generation),
-        first: analysis.first,
         frames,
         size,
         maps,

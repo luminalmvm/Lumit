@@ -18,13 +18,16 @@
 import 'dart:io' hide Platform;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart' show PointerScrollEvent;
+import 'package:flutter/gestures.dart'
+    show GestureBinding, PointerScrollEvent, PointerSignalEvent;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show SingleActivator;
 import 'package:flutter_rust_bridge/flutter_rust_bridge.dart';
 
+import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../src/rust/api/keymap.dart';
+import 'faults.dart' show recordFault;
 import 'key_layout.dart';
 import 'os_keys.dart';
 import 'workspace.dart';
@@ -101,14 +104,7 @@ String? keyName(LogicalKeyboardKey key) {
 /// translation, so a keymap written on a Mac still reads on Windows.
 String? chordText(KeyEvent event) {
   keyLayout.follow();
-  final logical = event.logicalKey;
-  final label = logical.keyLabel;
-  final name = _namedKeys[logical] ??
-      (label.length == 1 && RegExp('[A-Za-z]').hasMatch(label)
-          ? label.toUpperCase()
-          : null) ??
-      keyLayout.nameAt(event.physicalKey) ??
-      keyName(logical);
+  final name = _chordKeyName(event.logicalKey, event.physicalKey);
   if (name == null) return null;
   final keys = HardwareKeyboard.instance.logicalKeysPressed;
   bool held(LogicalKeyboardKey a, LogicalKeyboardKey b) =>
@@ -131,12 +127,53 @@ String? chordText(KeyEvent event) {
   ].join('+');
 }
 
+String? _chordKeyName(
+    LogicalKeyboardKey logical, PhysicalKeyboardKey physical) {
+  final label = logical.keyLabel;
+  return _namedKeys[logical] ??
+      (label.length == 1 && RegExp('[A-Za-z]').hasMatch(label)
+          ? label.toUpperCase()
+          : null) ??
+      keyLayout.nameAt(physical) ??
+      keyName(logical);
+}
+
+bool _chordHeld(String chord) {
+  final key = _keyOf(chord);
+  final mods = chord.substring(0, chord.length - key.length).split('+');
+  final keys = HardwareKeyboard.instance;
+  final primary = defaultTargetPlatform == TargetPlatform.macOS
+      ? keys.isMetaPressed
+      : keys.isControlPressed;
+  if (mods.contains('Mod') != primary ||
+      mods.contains('Alt') != altActuallyHeld() ||
+      mods.contains('Shift') != keys.isShiftPressed) {
+    return false;
+  }
+  return keys.physicalKeysPressed.any((physical) {
+    final logical = keys.lookUpLayout(physical);
+    return logical != null && _chordKeyName(logical, physical) == key;
+  });
+}
+
 /// The logical key each keymap name stands for — [_namedKeys] read backwards.
 /// Where two keys share a name (`Enter` is both), the first declared wins, so
 /// the main-row key is the one a menu shows.
 final Map<String, LogicalKeyboardKey> _keysByName = {
   for (final e in _namedKeys.entries.toList().reversed) e.value: e.key,
 };
+
+const keymapModifiers = {'Mod', 'Alt', 'Shift'};
+
+Set<String> boardKeysAfter(Set<String> chosen, String key) =>
+    chosen.contains(key)
+        ? chosen.difference({key})
+        : {
+            ...keymapModifiers.contains(key)
+                ? chosen
+                : chosen.intersection(keymapModifiers),
+            key,
+          };
 
 String _keyOf(String chord) =>
     // `Mod++` would split into an empty last part; the trailing `+` *is* the key.
@@ -198,11 +235,61 @@ String chordLabel(String chord) {
       };
 }
 
+const Map<String, String> _modifierWords = {
+  'mod': 'Mod',
+  'cmd': 'Mod',
+  'command': 'Mod',
+  'ctrl': 'Mod',
+  'control': 'Mod',
+  'alt': 'Alt',
+  'opt': 'Alt',
+  'option': 'Alt',
+  'shift': 'Shift',
+};
+
+typedef ChordAsked = ({Set<String> mods, String key});
+
+ChordAsked? chordAsked(String typed) {
+  final spelt = typed
+      .toLowerCase()
+      .replaceAll('⌘', 'cmd ')
+      .replaceAll('⌥', 'alt ')
+      .replaceAll('⇧', 'shift ')
+      .trim();
+  final plus = spelt == '+' || RegExp(r'[+\s]\+$').hasMatch(spelt);
+  final words = spelt.split(RegExp(r'[+\s]+')).where((w) => w.isNotEmpty);
+  final mods = {for (final w in words) _modifierWords[w]}.nonNulls.toSet();
+  final key = [
+    for (final w in words)
+      if (!_modifierWords.containsKey(w)) w,
+    if (plus) '+',
+  ].join(' ');
+  return mods.isEmpty && key.length != 1 ? null : (mods: mods, key: key);
+}
+
+bool chordAnswers(String chord, ChordAsked asked) {
+  if (chord.isEmpty) return false;
+  final key = _keyOf(chord);
+  final mods = chord.substring(0, chord.length - key.length).split('+');
+  if (!asked.mods.every(mods.contains)) return false;
+  final names = [key.toLowerCase(), chordLabel(key).toLowerCase()];
+  return asked.key.length == 1
+      ? names.contains(asked.key)
+      : names.any((name) => name.contains(asked.key));
+}
+
 /// How far a wheel event moved, on whichever axis carries it. Some platforms
 /// turn a Shift+wheel sideways, and the modifier can be any of the three.
 double wheelDelta(PointerScrollEvent event) {
   final d = event.scrollDelta;
   return d.dy.abs() >= d.dx.abs() ? d.dy : d.dx;
+}
+
+void claimWheel(
+    PointerSignalEvent event, void Function(PointerScrollEvent) then) {
+  if (event is! PointerScrollEvent) return;
+  GestureBinding.instance.pointerSignalResolver
+      .register(event, (_) => then(event));
 }
 
 /// The live keymap: the table Settings → Keymap draws, and the lookup every
@@ -310,6 +397,11 @@ class KeymapState extends ChangeNotifier {
     return false;
   }
 
+  bool swipeHeld(BridgeWheelAction action) => _wheel.any((row) =>
+          row.action == action && row.modifier == BridgeWheelModifier.bare)
+      ? altActuallyHeld()
+      : wheelHeld(action);
+
   /// Give a wheel action a new modifier. Whatever shares its panel swaps.
   Future<void> setWheel(
       BridgeWheelAction action, BridgeWheelModifier modifier) async {
@@ -319,6 +411,9 @@ class KeymapState extends ChangeNotifier {
   }
 
   BridgeHandleModifier get breakHandles => _breakHandles;
+
+  bool actionHeld(String action) =>
+      _chordsByAction[action]?.any(_chordHeld) ?? false;
 
   bool get breakHandlesHeld => switch (_breakHandles) {
         BridgeHandleModifier.alt => altActuallyHeld(),
@@ -346,10 +441,14 @@ class KeymapState extends ChangeNotifier {
   /// chord, and only it knows all three.
   List<BridgeKeymapGroup> get visibleGroups {
     if (_query.trim().isEmpty) return _groups;
-    final hits = keymapSearch(query: _query.trim())
-        .map((b) => '${b.context}/${b.action}')
-        .toSet();
     final shown = _query.trim().toLowerCase();
+    final asked = chordAsked(shown);
+    final oneKey = shown.length == 1;
+    final hits = oneKey
+        ? const <String>{}
+        : keymapSearch(query: shown)
+            .map((b) => '${b.context}/${b.action}')
+            .toSet();
     return _groups
         .map((g) => BridgeKeymapGroup(
               context: g.context,
@@ -357,7 +456,16 @@ class KeymapState extends ChangeNotifier {
               bindings: g.bindings
                   .where((b) =>
                       hits.contains('${b.context}/${b.action}') ||
-                      chordLabel(b.chord).toLowerCase().contains(shown))
+                      (asked != null && chordAnswers(b.chord, asked)) ||
+                      (!oneKey &&
+                          (b.description.toLowerCase().contains(shown) ||
+                              engineLabel(b.description)
+                                  .toLowerCase()
+                                  .contains(shown) ||
+                              b.action.contains(shown) ||
+                              chordLabel(b.chord)
+                                  .toLowerCase()
+                                  .contains(shown))))
                   .toList(),
             ))
         .where((g) => g.bindings.isNotEmpty)
@@ -423,6 +531,7 @@ class KeymapState extends ChangeNotifier {
   }
 
   Map<String, List<BridgeKeyBinding>> _byChord = const {};
+  Map<String, List<String>> _chordsByAction = const {};
 
   /// Everything [chord] runs, in every context. The table shows one chord a
   /// row, so the keyboard picture reads this to light a key for an action's
@@ -430,13 +539,52 @@ class KeymapState extends ChangeNotifier {
   List<BridgeKeyBinding> bindingsFor(String chord) =>
       _byChord[chord] ?? const [];
 
+  List<String> chordsOf(BridgeKeyContext context, String action) => [
+        for (final MapEntry(key: chord, value: bindings) in _byChord.entries)
+          if (chord.isNotEmpty &&
+              bindings.any((b) => b.context == context && b.action == action))
+            chord,
+      ];
+
+  Map<(BridgeKeyContext, String), String> chordsOn(Set<String> keys) {
+    final modifiers = keys.intersection(keymapModifiers);
+    final key = keys.difference(keymapModifiers).firstOrNull;
+    bool answers(String chord) {
+      if (chord.isEmpty) return false;
+      final last = _keyOf(chord);
+      if (key != null && last != key) return false;
+      if (key != null && modifiers.isEmpty) return true;
+      return setEquals(
+          chord.substring(0, chord.length - last.length).split('+').toSet()
+            ..remove(''),
+          modifiers);
+    }
+
+    final chords = <(BridgeKeyContext, String), String>{};
+    for (final MapEntry(key: chord, value: bindings) in _byChord.entries) {
+      if (!answers(chord)) continue;
+      for (final b in bindings) {
+        chords.putIfAbsent((b.context, b.action), () => chord);
+      }
+    }
+    for (final b in _groups.expand((g) => g.bindings)) {
+      if (answers(b.chord)) chords[(b.context, b.action)] = b.chord;
+    }
+    return chords;
+  }
+
   /// An empty search is every binding the engine holds.
   void _indexChords() {
     final byChord = <String, List<BridgeKeyBinding>>{};
+    final chordsByAction = <String, List<String>>{};
     for (final binding in keymapSearch(query: '')) {
       (byChord[binding.chord] ??= []).add(binding);
+      if (binding.chord.isNotEmpty) {
+        (chordsByAction[binding.action] ??= []).add(binding.chord);
+      }
     }
     _byChord = byChord;
+    _chordsByAction = chordsByAction;
   }
 
   void refresh() {
@@ -571,7 +719,8 @@ class KeymapState extends ChangeNotifier {
     final String text;
     try {
       text = await _setFile(name).readAsString();
-    } on FileSystemException {
+    } on FileSystemException catch (error) {
+      recordFault('File unreadable: $error', null);
       return l10n.keymapFileUnreadable;
     }
     return fromJson(text, set: '$name.$_setExtension');
@@ -639,7 +788,11 @@ class KeymapState extends ChangeNotifier {
   Future<void> restore() async {
     final stored = _workspace?.keymapJson;
     if (stored == null || stored.isEmpty) {
-      await loadPreset(BridgeKeymapPreset.lumit);
+      if (_workspace?.earlierShortcuts == true) {
+        _adopt(await keymapLoadEarlier());
+      } else {
+        await loadPreset(BridgeKeymapPreset.lumit);
+      }
     } else {
       await fromJson(stored, set: _workspace?.keymapSet);
     }
@@ -651,7 +804,10 @@ class KeymapState extends ChangeNotifier {
   /// the store.
   Future<void> _restore() async {
     final stored = _workspace?.keymapJson;
-    if (stored == null || stored.isEmpty) return;
+    if (stored == null || stored.isEmpty) {
+      if (_workspace?.earlierShortcuts == true) await restore();
+      return;
+    }
     try {
       await keymapFromJson(json: stored);
       refresh();

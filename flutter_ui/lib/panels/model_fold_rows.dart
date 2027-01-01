@@ -34,6 +34,7 @@ BridgeEffectInstanceInfo? partRowsOf(
       final u? => BridgeEffectInstanceInfo(
           id: part.id,
           name: u.name,
+      transformCrop: u.transformCrop,
           customName: u.customName,
           enabled: u.enabled,
           audio: u.audio,
@@ -44,6 +45,7 @@ BridgeEffectInstanceInfo? partRowsOf(
           derivedParams: u.derivedParams,
           hiddenRows: u.hiddenRows,
           disabledRows: u.disabledRows,
+          hideDisabledRows: u.hideDisabledRows,
           rowOptions: u.rowOptions,
           rowLabels: u.rowLabels,
           nodeGraphComp: u.nodeGraphComp,
@@ -92,11 +94,6 @@ List<String> modelPartReveal(
     ...paths.reversed,
     modelPartRowsPath(layerId, partId),
   ];
-}
-
-String? modelPartOfPath(String layerId, String path) {
-  final head = '${modelPartsPath(layerId)}/';
-  return path.startsWith(head) ? path.substring(head.length) : null;
 }
 
 void setModelPartShown(LayerReference layer, String part, bool shown) {

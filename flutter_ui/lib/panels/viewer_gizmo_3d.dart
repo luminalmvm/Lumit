@@ -318,8 +318,8 @@ class Gizmo3d {
   final List<Vec3> axes;
   final List<Vec3> turns;
 
-  /// The screen's right, down and away, in parent space.
-  final Vec3 viewX, viewY, viewZ;
+  /// The screen's right and down, in parent space.
+  final Vec3 viewX, viewY;
 
   /// How far in parent space an arrow reaches.
   final double unit;
@@ -328,7 +328,7 @@ class Gizmo3d {
   final List<Vec3> own;
 
   Gizmo3d._(this.rows, this.origin, this.viewScale, this.at, this.axes,
-      this.turns, this.viewX, this.viewY, this.viewZ, this.unit, this.own);
+      this.turns, this.viewX, this.viewY, this.unit, this.own);
 
   /// The handles of [map]'s layer at [at] in its parent's space, null where
   /// that point is behind the eye. [local] are the axes Local mode points
@@ -365,7 +365,6 @@ class Gizmo3d {
           : [for (final a in axes) _unit(a)],
       vx,
       vy,
-      vz,
       gizmoArrowLength / perUnit,
       scales ? [for (final a in local) _unit(a)] : const [],
     );
@@ -390,7 +389,7 @@ class Gizmo3d {
     ];
     final view = screenAxes(rows, at);
     if (view == null) return null;
-    final (vx, vy, vz, perScreen) = view;
+    final (vx, vy, _, perScreen) = view;
     final perUnit = map.viewScale * perScreen;
     if (perUnit < 1e-12) return null;
     return Gizmo3d._(
@@ -402,7 +401,6 @@ class Gizmo3d {
       [for (final a in turns) _unit(a)],
       vx,
       vy,
-      vz,
       gizmoArrowLength / perUnit,
       const [],
     );
@@ -570,11 +568,12 @@ class Gizmo3d {
 
   /// The part under [point]: a ring with the Rotation tool, otherwise a
   /// square before an arrow, as the squares sit between the arrows.
-  GizmoPick? pick(Offset point, {required bool turning}) {
+  GizmoPick? pick(Offset point, {required bool turning, int? only}) {
     GizmoPick? best;
     var nearest = gizmoReach;
     if (turning) {
       for (var i = 0; i < 3; i++) {
+        if (only != null && i != only) continue;
         for (final run in rings[i]) {
           for (var k = 0; k + 1 < run.length; k++) {
             final d = _toSegment(point, run[k], run[k + 1]);
@@ -663,6 +662,11 @@ class Gizmo3d {
     final a = _along(axes[axis], from), b = _along(axes[axis], to);
     if (a == null || b == null) return null;
     return _times(axes[axis], _snapped(b - a, step));
+  }
+
+  double? alongOf(Vec3 d, Offset from, Offset to) {
+    final a = _along(d, from), b = _along(d, to);
+    return a == null || b == null ? null : b - a;
   }
 
   /// The move a drag from [from] to [to] on square [normal] makes.
@@ -826,6 +830,7 @@ void paintGizmo3d(
   GizmoPick? hot,
   GizmoPick? held,
   Color? tint,
+  int? only,
 }) {
   Color colourOf(int i) => tint ?? gizmoAxisColours[i];
   bool shows(GizmoKind kind, int axis) =>
@@ -842,7 +847,7 @@ void paintGizmo3d(
 
   if (turning) {
     for (var i = 0; i < 3; i++) {
-      if (!shows(GizmoKind.ring, i)) continue;
+      if (!shows(GizmoKind.ring, i) || (only != null && i != only)) continue;
       final width = lit(GizmoKind.ring, i) ? 3.0 : 1.6;
       for (final run in gizmo.rings[i]) {
         final path = Path()..addPolygon(run, false);

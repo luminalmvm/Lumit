@@ -28,6 +28,7 @@ enum ToolGroup {
   paint,
   roto,
   puppet,
+  track,
   camera,
 }
 
@@ -86,8 +87,6 @@ enum ToolMode {
   // Cutting a subject out of a shot (docs/impl/roto.md §6). The
   // **Roto brush** scribbles what is subject and what is not — `Alt` says "not"
   // — and **Refine edge** paints the band where the edge is allowed to be soft.
-  // Both are live: a scribble is an edit to the Roto brush effect on the layer,
-  // and the propagation carries it through the shot.
   rotoBrush(ToolGroup.roto, LumitIcon.rotoBrush, ready: true),
   refineEdge(ToolGroup.roto, LumitIcon.refineEdge, ready: true),
 
@@ -100,6 +99,8 @@ enum ToolMode {
   puppetStarch(ToolGroup.puppet, LumitIcon.puppetStarch, ready: true),
   puppetOverlap(ToolGroup.puppet, LumitIcon.puppetOverlap, ready: true),
   puppetBend(ToolGroup.puppet, LumitIcon.puppetBend, ready: true),
+
+  trackPoint(ToolGroup.track, LumitIcon.trackPoint, ready: true),
 
   // Moving the composition's active camera by dragging on the picture:
   // orbit round what it is looking at, track across, dolly in. The unified
@@ -155,6 +156,7 @@ enum ToolMode {
         ToolMode.puppetStarch => l10n.toolPuppetStarch,
         ToolMode.puppetOverlap => l10n.toolPuppetOverlap,
         ToolMode.puppetBend => l10n.toolPuppetBend,
+        ToolMode.trackPoint => l10n.toolTrackPoint,
         ToolMode.cameraUnified => l10n.toolCameraUnified,
         ToolMode.cameraOrbit => l10n.toolCameraOrbit,
         ToolMode.cameraPan => l10n.toolCameraPan,
@@ -191,10 +193,27 @@ const Map<String, ToolGroup> toolActions = {
   'tool.paint': ToolGroup.paint,
   'tool.roto': ToolGroup.roto,
   'tool.puppet': ToolGroup.puppet,
+  'tool.track': ToolGroup.track,
   'tool.camera': ToolGroup.camera,
 };
 
 enum GizmoAxes { local, world, view }
+
+enum TrackMotion {
+  slow(0.02),
+  normal(0.045),
+  fast(0.08);
+
+  const TrackMotion(this.reach);
+
+  final double reach;
+
+  String get label => switch (this) {
+        TrackMotion.slow => l10n.trackMotionSlow,
+        TrackMotion.normal => l10n.trackMotionNormal,
+        TrackMotion.fast => l10n.trackMotionFast,
+      };
+}
 
 enum RotateSets { orientation, rotation }
 
@@ -309,9 +328,7 @@ class ToolsState extends ChangeNotifier {
   /// It lives here, on the toolbar's own state, because the toolbar is where
   /// the switch that applies to a *gesture* goes — and the Viewer's guides menu
   /// shows the same switch under its own name, the way the layer-controls
-  /// switch is shown in two places. It was taken off the strip when nothing in
-  /// the application read it; it is back because the Viewer's layer
-  /// drags read it now.
+  /// switch is shown in two places.
   ///
   /// On by default, as the Timeline's magnet is: `Ctrl` held suspends it for
   /// the length of a gesture, which is the escape hatch for the one drag in ten
@@ -346,8 +363,7 @@ class ToolsState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Put [group]'s options back as they ship, for the tool's own menu. The
-  /// starting values are the ones below, so each is written once.
+  /// Put [group]'s options back as they ship, for the tool's own menu.
   void resetOptionsOf(ToolGroup group) {
     switch (group) {
       case ToolGroup.select || ToolGroup.rotate:
@@ -370,6 +386,8 @@ class ToolsState extends ChangeNotifier {
       case ToolGroup.puppet:
         _puppetDensity = 24;
         _puppetExpansion = 3;
+      case ToolGroup.track:
+        _trackMotion = TrackMotion.normal;
       case ToolGroup.camera:
         _cameraPivot = CameraPivot.cursor;
       case ToolGroup.hand ||
@@ -464,8 +482,7 @@ class ToolsState extends ChangeNotifier {
   /// The **stroke** a shape layer's art is outlined in, and how wide that
   /// outline is in layer pixels.
   ///
-  /// Live since shape layers landed: a width of zero draws no outline, which is
-  /// how a fill-only shape is made.
+  /// A width of zero draws no outline, which is how a fill-only shape is made.
   ToolColour get stroke => paintOf(_tool.group).stroke;
 
   bool get strokeOn => paintOf(_tool.group).strokeOn;
@@ -475,8 +492,7 @@ class ToolsState extends ChangeNotifier {
   /// The **brush**: how wide a paint stroke is in layer pixels, how hard its
   /// edge is and how opaque the mark it leaves. Its own settings rather
   /// than the shape tools' stroke, because a brush is a different thing that
-  /// happens to have a width — and because these three are live while the
-  /// stroke pair is not.
+  /// happens to have a width.
   double _brushSize = 20;
   double get brushSize => _brushSize;
   set brushSize(double value) {
@@ -570,6 +586,14 @@ class ToolsState extends ChangeNotifier {
     notifyListeners();
   }
 
+  TrackMotion _trackMotion = TrackMotion.normal;
+  TrackMotion get trackMotion => _trackMotion;
+  set trackMotion(TrackMotion value) {
+    if (_trackMotion == value) return;
+    _trackMotion = value;
+    notifyListeners();
+  }
+
   CameraPivot _cameraPivot = CameraPivot.cursor;
   CameraPivot get cameraPivot => _cameraPivot;
   set cameraPivot(CameraPivot value) {
@@ -601,6 +625,14 @@ class ToolsState extends ChangeNotifier {
     if (_tool == tool) return;
     _tool = tool;
     notifyListeners();
+  }
+
+  final ValueNotifier<ToolMode?> fullShape = ValueNotifier(null);
+
+  void makeFullShape() {
+    if (_tool.group != ToolGroup.shape) return;
+    fullShape.value = null;
+    fullShape.value = _tool;
   }
 
   void selectGroup(ToolGroup group) => select(memberOf(group));

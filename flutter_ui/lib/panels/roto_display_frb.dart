@@ -7,14 +7,10 @@
 // again, and how much of the shot the matte actually covers. When it cannot be
 // done, it says why, calmly, and nothing about the shot has changed.
 //
-// **The words are separable from the row.** [rotoStatusSentence] and
-// [rotoFailureSentence] are free functions so what a status *says* can be
-// asserted directly: that is a decision about wording, and testing it through a
-// mounted widget would be testing the mounting. [RotoDisplayFrb] is the row
-// itself — the span bar, the sentence, and the base frame with the one
-// button that moves it. The buttons above it are the effect's own Action rows
-// (`ParamKind::Action`), drawn by the ordinary parameter row; the scribbling is
-// the Viewer's (`panels/viewer_roto.dart`).
+// [RotoDisplayFrb] is the row itself — the span bar, the sentence, and the base
+// frame with the one button that moves it. The buttons above it are the
+// effect's own Action rows (`ParamKind::Action`), drawn by the ordinary
+// parameter row; the scribbling is the Viewer's (`panels/viewer_roto.dart`).
 
 import 'dart:async';
 
@@ -44,20 +40,16 @@ import 'status_poller.dart';
 String rotoFailureSentence(BridgeRotoFailure failure) => switch (failure) {
       BridgeRotoFailure.offline => l10n.rotoFailedOffline,
       BridgeRotoFailure.flowUnavailable => l10n.rotoFailedFlowUnavailable,
-      BridgeRotoFailure.busy => l10n.rotoFailedBusy,
+      BridgeRotoFailure.busy => l10n.planeFailedBusy,
       BridgeRotoFailure.noBaseFrame => l10n.rotoFailedNoBaseFrame,
-      BridgeRotoFailure.unreadable => l10n.rotoFailedUnreadable,
-      BridgeRotoFailure.noFrames => l10n.rotoFailedNoFrames,
+      BridgeRotoFailure.unreadable => l10n.trackFailedUnreadable,
+      BridgeRotoFailure.noFrames => l10n.trackFailedNoFrames,
       BridgeRotoFailure.noSeeds => l10n.rotoFailedNoSeeds,
       BridgeRotoFailure.modelMissing => l10n.rotoFailedModelMissing,
       BridgeRotoFailure.modelFailed => l10n.rotoFailedModelFailed,
     };
 
 /// The sentence for one reading of the propagation.
-///
-/// Pulled out of any widget so it can be asserted directly: what a status
-/// *says* is a decision about wording, and testing it through a mounted widget
-/// would be testing the mounting.
 String rotoStatusSentence(BridgeRotoStatus? status) {
   if (status == null) return '';
   switch (status.stage) {
@@ -92,36 +84,22 @@ String rotoStatusSentence(BridgeRotoStatus? status) {
   }
 }
 
-/// How far the matte reaches, and whether that is the whole shot.
-///
-/// A **cancelled** run says exactly the same thing as a finished one, because
-/// it is the same kind of answer: the frames it got to are correct and are
-/// kept, and the honest reading is how far it got — never "stopped", which
-/// would suggest there was nothing to show.
 String _span(BridgeRotoStatus status) {
   final first = status.firstFrame;
   final last = status.lastFrame;
   if (first == null || last == null) return l10n.rotoNoMatte;
   final covered = last - first + 1;
-  return covered >= status.clipFrames
+  final span = covered >= status.clipFrames
       ? l10n.rotoSpanWhole(covered)
       : l10n.rotoSpanPartial(first, last);
-}
-
-/// How many source frames the matte covers — the accent half of the span bar.
-///
-/// Zero before anything is propagated, which draws the bar entirely in the
-/// surface tone: an honest "none of this shot is cut yet" rather than no bar at
-/// all.
-int rotoCoveredFrames(BridgeRotoStatus status) {
-  final first = status.firstFrame;
-  final last = status.lastFrame;
-  if (first == null || last == null || status.baseFrame == null) return 0;
-  return (last - first + 1).clamp(0, status.clipFrames);
+  return status.stage == BridgeRotoStage.cancelled
+      ? l10n.rotoStoppedSpan(span)
+      : l10n.rotoMatteReady(span);
 }
 
 class RotoDisplayFrb extends StatefulWidget {
   final LayerReference? layer;
+  final UuidValue? clip;
 
   /// The node graph the brush is a box in, where it is one rather than an
   /// effect on a layer. One of the two is given.
@@ -144,14 +122,13 @@ class RotoDisplayFrb extends StatefulWidget {
   final int pressed;
 
   /// Where the reading comes from. The engine's own answer by default; a test
-  /// hands one in, which is the seam the two tracking displays already are — a
-  /// propagation cannot be produced from Dart, so what this side *does* with one
-  /// is asserted by handing one over.
+  /// hands one in, because a propagation cannot be produced from Dart.
   final BridgeRotoStatus Function()? fetch;
 
   const RotoDisplayFrb({
     super.key,
     this.layer,
+    this.clip,
     this.graph,
     required this.effectId,
     required this.playheadFrame,
@@ -170,7 +147,8 @@ class _RotoDisplayFrbState extends State<RotoDisplayFrb>
   BridgeRotoStatus fetchStatus() =>
       widget.fetch?.call() ??
       widget.graph?.graphRotoStatus(effect: widget.effectId) ??
-      rotoStatus(layer: widget.layer!, effect: widget.effectId);
+      (widget.clip == null ? rotoStatus(layer: widget.layer!, effect: widget.effectId)
+          : widget.layer!.clipRotoStatus(clip: widget.clip!, effect: widget.effectId));
 
   @override
   VoidCallback get onChanged => widget.onChanged;
@@ -246,8 +224,12 @@ class _RotoDisplayFrbState extends State<RotoDisplayFrb>
         return;
       }
       final layer = widget.layer!;
-      final source = rotoSourceFrame(layer: layer, frame: widget.playheadFrame);
-      final staged = layer.getEffects();
+      final clip = widget.clip;
+      final source = clip == null
+          ? rotoSourceFrame(layer: layer, frame: widget.playheadFrame)
+          : layer.clipRotoSourceFrame(clip: clip, frame: widget.playheadFrame);
+      final staged = clip == null ? layer.getEffects()
+          : layer.getClipEffects(clip: clip, onCompClock: false);
       final instance =
           staged.where((e) => e.id() == widget.effectId).firstOrNull;
       if (instance == null) return;
@@ -269,11 +251,13 @@ class _RotoDisplayFrbState extends State<RotoDisplayFrb>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (status != null && status.clipFrames > 0)
+          if (status != null &&
+              status.stage == BridgeRotoStage.solving &&
+              status.total > 0)
             TrackSpanBar(
               key: const ValueKey('fx-roto-span'),
-              analysed: rotoCoveredFrames(status),
-              total: status.clipFrames,
+              analysed: status.done,
+              total: status.total,
             ),
           Row(
             children: [
@@ -301,10 +285,10 @@ class _RotoDisplayFrbState extends State<RotoDisplayFrb>
           ),
           // The frame the propagation runs outward from, and the one gesture
           // that moves it. Offered only once there is something to move: before
-          // the first scribble the base is set *by* that scribble, and a button
+          // the first scribble or tap the base is set *by* that scribble, and a button
           // that assigned a base to a brush with no strokes would aim a
           // propagation at nothing.
-          if (status != null && status.strokes > 0)
+          if (status != null && (status.strokes > 0 || status.prompts > 0))
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Row(

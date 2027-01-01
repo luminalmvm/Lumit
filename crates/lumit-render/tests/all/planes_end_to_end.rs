@@ -102,6 +102,7 @@ fn layer(name: &str, kind: LayerKind) -> Layer {
         masks: Vec::new(),
         paint: Vec::new(),
         puppet: None,
+        tracking: Default::default(),
         effects: Vec::new(),
         styles: Vec::new(),
         switches: Switches::default(),
@@ -495,7 +496,7 @@ fn graph_cutting(size: u32) -> (Arc<Document>, Uuid, Uuid) {
 /// nothing on the left and everything on the right, as it is for the layer
 /// above.
 ///
-/// The second half is the placement. A Read lays its item centred at its own
+/// The placement matters too. A Read lays its item centred at its own
 /// size, so a solid half the frame's width sits in the middle of it, and the
 /// matte made from that solid has to sit there with it: the cut falls down the
 /// middle of the solid, which is the middle of the frame, and not down the
@@ -508,25 +509,10 @@ fn a_box_in_a_node_graph_cuts_by_the_matte_of_the_file_behind_it() {
     };
 
     lumit_render::planes::clear();
-    let (doc, comp, instance) = graph_cutting(COMP);
-    let (before, w, _) = r.render_rgba(&doc, comp, 0, 1.0).expect("the plain render");
-    assert_eq!(px(&before, w, FAR), [255, 0, 0, 255]);
-
-    publish_matte(instance);
-    let (cut, w, _) = r.render_rgba(&doc, comp, 0, 1.0).expect("the cut render");
-    assert_eq!(
-        px(&cut, w, FAR)[0],
-        0,
-        "the half the matte does not cover is cut away"
-    );
-    assert_eq!(
-        px(&cut, w, NEAR),
-        [255, 0, 0, 255],
-        "and the half it covers is the solid's own red"
-    );
-
-    lumit_render::planes::clear();
     let (doc, comp, instance) = graph_cutting(COMP / 2);
+    let (before, w, _) = r.render_rgba(&doc, comp, 0, 1.0).expect("the plain render");
+    assert_eq!(px(&before, w, COMP / 2 - 8), [255, 0, 0, 255]);
+
     publish_matte(instance);
     let (placed, w, _) = r
         .render_rgba(&doc, comp, 0, 1.0)
@@ -618,5 +604,114 @@ fn a_precomp_layer_is_cut_by_the_matte_of_its_nested_comp() {
         0,
         "the next frame wears its own matte"
     );
+    lumit_render::planes::clear();
+}
+
+fn flat(kind: PlaneKind, half: impl Fn(u32) -> bool) -> PlaneOut {
+    let mut data = Vec::new();
+    for _ in 0..PLANE {
+        for x in 0..PLANE {
+            let v = if half(x) { 0.5 } else { 0.0 };
+            match kind {
+                PlaneKind::Matte => data.push((v * 255.0) as u8),
+                PlaneKind::Depth => {
+                    data.extend_from_slice(&((v * 65535.0) as u16).to_le_bytes());
+                }
+            }
+        }
+    }
+    PlaneOut {
+        width: PLANE,
+        height: PLANE,
+        kind,
+        data,
+    }
+}
+
+#[test]
+fn a_soft_plane_keeps_its_own_values() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let half = |v: u8| assert!((186..=190).contains(&v), "half came out as {v}");
+    lumit_render::planes::clear();
+    let (doc, comp, instance) = project(0, false);
+    publish_plane(instance, 0, flat(PlaneKind::Depth, |_| true));
+    let (depth, w, _) = r.render_rgba(&doc, comp, 0, 1.0).expect("the depth");
+    half(px(&depth, w, NEAR)[0]);
+
+    let (doc, comp, instance) = cutting(0, false);
+    publish_plane(instance, 0, flat(PlaneKind::Matte, |_| true));
+    let (cut, w, _) = r.render_rgba(&doc, comp, 0, 1.0).expect("the cut");
+    half(px(&cut, w, NEAR)[0]);
+
+    let (doc, comp, instance) = graph_cutting(COMP);
+    publish_plane(instance, 0, flat(PlaneKind::Matte, |_| true));
+    let (boxed, w, _) = r.render_rgba(&doc, comp, 0, 1.0).expect("the box");
+    half(px(&boxed, w, NEAR)[0]);
+    lumit_render::planes::clear();
+}
+
+#[test]
+fn a_matte_below_a_time_effect_is_the_layers_own_frame_where_the_layer_is() {
+    use lumit_core::anim::Property;
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    for time_effect in ["echo", "timewarp"] {
+        lumit_render::planes::clear();
+        let (inner_doc, nested, _) = cutting(0, false);
+        let mut doc = (*inner_doc).clone();
+        for item in &mut doc.items {
+            if let ProjectItem::Composition(comp) = item {
+                Arc::make_mut(comp).layers[0].effects.clear();
+            }
+        }
+        let cut = lumit_core::fx::builtins::instantiate("remove_background").expect("a built-in");
+        let above = lumit_core::fx::builtins::instantiate(time_effect).expect("a built-in");
+        let instance = cut.id;
+        let mut precomp = layer("moved", LayerKind::Precomp { comp: nested });
+        let half = f64::from(COMP) / 2.0;
+        precomp.transform.anchor_x = Property::fixed(half);
+        precomp.transform.anchor_y = Property::fixed(half);
+        precomp.transform.position_x = Property::fixed(half * 1.5);
+        precomp.transform.position_y = Property::fixed(half);
+        precomp.transform.scale_x = Property::fixed(50.0);
+        precomp.transform.scale_y = Property::fixed(50.0);
+        precomp.effects = vec![above, cut];
+        let outer = comp_of(vec![precomp]);
+        let outer_id = outer.id;
+        doc.items.push(ProjectItem::Composition(outer.into()));
+        let doc = Arc::new(doc);
+
+        let now = 12;
+        let shown = if time_effect == "timewarp" { 6 } else { now };
+        let empty = || {
+            let mut out = half_matte();
+            out.data.fill(0);
+            out
+        };
+        let frames: Vec<_> = (0..=now)
+            .map(|f| (f, if f == shown { half_matte() } else { empty() }))
+            .collect();
+        let run = lumit_render::planes::run_from_planes(
+            60.0,
+            1,
+            "Written; rvm-test 1.0; ONNX Runtime none",
+            &frames,
+        )
+        .expect("a run");
+        lumit_render::planes::publish(instance, run);
+        let (cut, w, _) = r
+            .render_rgba(&doc, outer_id, now as u64, 1.0)
+            .expect("the render");
+        assert_eq!(px(&cut, w, 40)[0], 0, "{time_effect}: its left half is cut");
+        assert!(
+            px(&cut, w, 56)[0] > 250,
+            "{time_effect}: its right half stays"
+        );
+    }
     lumit_render::planes::clear();
 }

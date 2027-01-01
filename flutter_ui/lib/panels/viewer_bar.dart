@@ -1,4 +1,3 @@
-
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -18,14 +17,15 @@ import '../state/viewer_view.dart'
 import '../state/workspace.dart' show ViewerLook;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
-import '../widgets/edge_fade.dart';
-import '../widgets/time_readout.dart';
+import '../widgets/layout_selector.dart';
+import '../widgets/playhead_clock.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'viewer_camera.dart' show activeCameraAt;
 import 'viewer_menus.dart';
 import 'viewer_grade.dart' show ViewerGradeChips;
 import 'viewer_overlays.dart';
 import 'viewer_panel_frb.dart' show showViewerBackgroundPicker;
+import 'viewer_playback_fps.dart';
 import 'viewer_progress_bar.dart';
 import 'viewer_stage.dart';
 import 'viewer_strips.dart';
@@ -33,7 +33,6 @@ import 'viewer_strips.dart';
 class ViewerBar extends StatelessWidget {
   final ViewerChannel channel;
   final bool grid;
-  final bool wireframes;
 
   /// How the fronted comp is being looked at. Passed down rather than
   /// read here: this bar rebuilds for every frame that arrives, and a control
@@ -54,16 +53,11 @@ class ViewerBar extends StatelessWidget {
   /// rather than asked for, for the same reason as everything else here.
   final int tier;
 
-  /// The magnification actually on screen, as a multiple of comp resolution.
-  final double shownScale;
-
   /// The comp's background colour, off the held read model. Null before the
   /// model's first read, which the swatch draws as black.
   final F32Array4? background;
 
-  final ValueChanged<ViewerChannel> onChannel;
   final VoidCallback onGrid;
-  final VoidCallback onWireframes;
   final ValueChanged<double> onStops;
 
   /// The exposure while it is scrubbed: the engine is told, nothing is saved.
@@ -85,7 +79,8 @@ class ViewerBar extends StatelessWidget {
   /// the panel's kicker and the three pickers the header would otherwise
   /// carry, in that same order. Empty in the drawing's own split, where the
   /// header carries them.
-  final List<Widget> leading;
+  final Widget? title;
+  final List<Widget> pickers;
 
   /// Whether the transport and its clock stand on this bar. Off when the
   /// deck under the picture carries them instead.
@@ -108,7 +103,6 @@ class ViewerBar extends StatelessWidget {
     super.key,
     required this.channel,
     required this.grid,
-    required this.wireframes,
     required this.look,
     required this.playing,
     required this.playhead,
@@ -117,11 +111,8 @@ class ViewerBar extends StatelessWidget {
     required this.comp,
     required this.compSize,
     required this.tier,
-    required this.shownScale,
     required this.background,
-    required this.onChannel,
     required this.onGrid,
-    required this.onWireframes,
     required this.onStops,
     required this.onStopsLive,
     required this.onPlayPause,
@@ -134,7 +125,8 @@ class ViewerBar extends StatelessWidget {
     required this.loop,
     required this.onLoop,
     required this.viewId,
-    this.leading = const [],
+    this.title,
+    this.pickers = const [],
     this.transport = true,
     this.top = false,
   });
@@ -142,129 +134,169 @@ class ViewerBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    Widget bar(EdgeInsets room) => Container(
-      key: const ValueKey('viewer-bar'),
-      height: viewerStripHeightFor(t),
-      decoration: viewerStripDecoration(t, detached),
-      // The drawing's 10 either end, measured to the first *glyph* and to the
-      // last word: the left one allows for the mark's own transparent edge,
-      // the right one has nothing to allow for because a reading is text.
-      padding: EdgeInsets.only(
-        left: viewerStripPaddingFor(t) - viewerMarkEdge,
-        right: viewerStripPaddingFor(t),
-      ) + room,
-      // The empty bar's own menu. Every mark on it takes its own click first.
-      // Above the picture in a floating window, the empty bar is the
-      // window's to move.
-      child: ViewerRightClick(
-        rows: (close) => viewerBarRows(
-            Provider.of<LumitUiState>(context, listen: false), close),
-        child: top
-            ? DockWindowGround(child: _body(context, t))
-            : _body(context, t),
-      ),
-    );
-    return top ? dockTopLine(context, bar) : bar(EdgeInsets.zero);
-  }
-
-  // A Viewer docked narrow has less width than this bar wants, and an
-  // overflow stripe is not a design: below the width the drawing needs,
-  // the same row is laid out with plain gaps and scrolls sideways
-  // (§12A.6's ladder, step 5).
-  Widget _body(BuildContext context, LumitTheme t) => LayoutBuilder(
-        builder: (context, constraints) {
-          final width = constraints.maxWidth;
-          final loose = width >= _barMinimum;
-          final keepsReading = width >= _barKeepsReading;
-          final keepsLoop = width >= _barKeepsLoop;
-          final keepsLooking = width >= _barKeepsLooking;
-          final keepsClock = width >= _barKeepsClock;
-          final reading = _Readout(
+    Widget bar(EdgeInsets room) {
+      final padding = EdgeInsets.only(
+            left: viewerStripPaddingFor(t) - viewerMarkEdge,
+            right: viewerStripPaddingFor(t),
+          ) +
+          room;
+      final height = viewerStripHeightFor(t);
+      final gathered = title != null;
+      final minimum = gathered ? (transport ? 940 : 760) : _barMinimum;
+      final gap = detached ? t.tokens.tileGap : 0.0;
+      return LayoutSelector<(bool, bool)>(
+        select: (box) => (
+          box.maxWidth - padding.horizontal < minimum,
+          box.maxHeight < 2 * height + gap,
+        ),
+        builder: (context, room) {
+          final (compact, short) = room;
+          Widget strip(Widget contents,
+                  {bool handle = false, bool wrap = false}) =>
+              Container(
+                key: handle ? const ValueKey('viewer-bar') : null,
+                height: wrap ? null : height,
+                decoration: viewerStripDecoration(t, detached),
+                padding: padding,
+                child: ViewerRightClick(
+                  rows: (close) => viewerBarRows(
+                      Provider.of<LumitUiState>(context, listen: false), close),
+                  child: top && handle
+                      ? DockWindowGround(child: contents)
+                      : contents,
+                ),
+              );
+          final readout = _Readout(
             comp: comp,
-            name: leading.isEmpty ? null : settings.name,
+            name: gathered && !compact ? settings.name : null,
             compSize: compSize,
             tier: tier,
             host: host,
           );
-          final looking = Row(mainAxisSize: MainAxisSize.min, children: [
-            ...leading,
-            if (leading.isNotEmpty) viewerBarGapBox(viewerBarGap),
-            if (keepsLooking)
-              ..._looking(context, t)
-            else
-              // **Step 4 of the ladder**: a run of buttons that no longer
-              // fits collapses into one overflow mark at the end of its
-              // run rather than shrinking or clipping. The very same
-              // widgets stand inside it, so nothing here has a second
-              // implementation that can drift from the first.
-              _LookingOverflow(
-                  marks: () => _looking(context, t, folded: true)),
-          ]);
           final ui = Provider.of<LumitUiState>(context, listen: false);
-          final marks = ViewerRightClick(
-            rows: (close) =>
-                viewerTransportRows(ui, settings, comp, onSeek, close),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              ...viewerTransportMarks(
-                t,
-                playing: playing,
-                playhead: playhead,
-                settings: settings,
-                startFrame: startFrame,
-                comp: comp,
-                onPlayPause: onPlayPause,
-                onSeek: onSeek,
-                detached: detached,
-                clock: keepsClock,
-              ),
-              // The loop mode, beside the clock. The first of the controls
-              // to leave a narrowing bar. One edge to allow for: the clock
-              // before it is text.
-              if (keepsLoop) ...[
-                SizedBox(width: viewerTransportGap - viewerMarkEdge),
-                viewerLoopMark(t, loop: loop, onLoop: onLoop),
-              ],
-            ]),
+          final reading = ViewerPlaybackFps(
+            ui: ui,
+            viewId: viewId,
+            fps: settings.fpsNum / settings.fpsDen,
+            child: readout,
           );
-          final progress = ViewerProgressBar(
-            tracker: Provider.of<LumitUiState>(context, listen: false)
-                .previewProgress,
-            analysis: Provider.of<LumitUiState>(context, listen: false)
-                .stabiliseProgress,
-          );
-          if (loose) {
-            return CustomMultiChildLayout(
-              delegate: _SpreadBar(Directionality.of(context)),
-              children: [
-                LayoutId(id: _BarPart.looking, child: looking),
-                if (transport) LayoutId(id: _BarPart.transport, child: marks),
-                LayoutId(id: _BarPart.progress, child: progress),
-                LayoutId(id: _BarPart.reading, child: reading),
-              ],
-            );
-          }
-          return EdgeFade(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(children: [
-                looking,
-                if (transport) ...[const SizedBox(width: 24), marks],
-                if (keepsReading) ...[
-                  const SizedBox(width: 24),
-                  progress,
-                  reading,
+          Widget looking() => Row(mainAxisSize: MainAxisSize.min, children: [
+                if (title != null) ...[
+                  Flexible(child: title!),
+                  viewerBarGapBox(viewerBarGap),
                 ],
-              ]),
-            ),
+                ...pickers,
+                if (gathered) viewerBarGapBox(viewerBarGap),
+                ..._looking(context, t),
+              ]);
+
+          final buttons = viewerTransportMarks(
+            t,
+            playing: playing,
+            playhead: playhead,
+            settings: settings,
+            startFrame: startFrame,
+            comp: comp,
+            onPlayPause: onPlayPause,
+            onSeek: onSeek,
+            detached: detached,
+            wrap: compact,
           );
+          Widget transportMenu(Widget child) => ViewerRightClick(
+                rows: (close) =>
+                    viewerTransportRows(ui, settings, comp, onSeek, close),
+                child: child,
+              );
+          final loopMark = viewerLoopMark(t, loop: loop, onLoop: onLoop);
+          final marks =
+              transportMenu(Row(mainAxisSize: MainAxisSize.min, children: [
+            ...buttons,
+            SizedBox(width: viewerTransportGap - viewerMarkEdge),
+            loopMark,
+          ]));
+          final progress = viewId == ui.activeViewId
+              ? ViewerProgressBar(
+                  tracker: ui.previewProgress, analysis: ui.stabiliseProgress)
+              : const SizedBox.shrink();
+          if (!compact) {
+            return strip(
+                CustomMultiChildLayout(
+                  delegate: _SpreadBar(Directionality.of(context)),
+                  children: [
+                    LayoutId(id: _BarPart.looking, child: looking()),
+                    if (transport)
+                      LayoutId(id: _BarPart.transport, child: marks),
+                    LayoutId(id: _BarPart.progress, child: progress),
+                    LayoutId(id: _BarPart.reading, child: reading),
+                  ],
+                ),
+                handle: true);
+          }
+          final reads = LayoutBuilder(
+              builder: (_, space) => Row(children: [
+                    if (gathered)
+                      Expanded(
+                          child: LumitTooltip(
+                        message: settings.name,
+                        child: Text(settings.name,
+                            key: const ValueKey('viewer-comp-name'),
+                            style: t.small.copyWith(color: t.textMuted),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis),
+                      ))
+                    else
+                      Expanded(child: progress),
+                    if (gathered)
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                            maxWidth: (space.maxWidth - 320).clamp(0, 240)),
+                        child: progress,
+                      ),
+                    const SizedBox(width: viewerHeaderGap),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                          maxWidth:
+                              (space.maxWidth - viewerHeaderGap).clamp(0, 300)),
+                      child: reading,
+                    ),
+                  ]));
+          final moving = [if (transport) ...buttons.map(transportMenu)];
+          final controls = strip(
+            viewerControlRows(
+              [
+                if (title != null) title!,
+                ...viewerPickerControls(pickers),
+                ..._looking(context, t, wrap: true),
+                ...moving,
+                if (transport) loopMark,
+              ],
+              height,
+              detached,
+              mark: 'viewer-overflow',
+              keep: [...moving, if (title != null) title!],
+              extra: short ? SizedBox(height: height, child: reads) : null,
+            ),
+            handle: true,
+            wrap: true,
+          );
+          if (short) return controls;
+          final status = strip(reads);
+          return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                top ? Flexible(child: controls) : status,
+                if (detached) SizedBox(height: gap),
+                top ? status : Flexible(child: controls),
+              ]);
         },
       );
+    }
+    return top ? dockTopLine(context, bar) : bar(EdgeInsets.zero);
+  }
 
-  /// The ways of looking, then the snapshot, then the exposure, a seam between
-  /// each. A right click on any of them opens its own rows. [folded] is the
-  /// overflow's strip, opened on purpose, where the exposure's number stays up.
   List<Widget> _looking(BuildContext context, LumitTheme t,
-          {bool folded = false}) =>
+          {bool wrap = false}) =>
       [
         // What's behind the picture: the checkerboard while it's there, the
         // flat block while the comp's own background is. On is what's usual, so
@@ -294,20 +326,18 @@ class ViewerBar extends StatelessWidget {
             tip: l10n.tipTransparencyGrid,
           ),
         ),
-        viewerBarGapBox(viewerBarGap),
+        if (!wrap) viewerBarGapBox(viewerBarGap),
         // Everything drawn *over* the picture, under one mark (docs/07 §2.2
         // items 5–6): the grid, the safe areas, the layer controls and the
         // region of interest — and the composition's own background, which is
         // the same question asked from behind.
         ViewerGuidesMenu(
-          wireframes: wireframes,
-          onWireframes: onWireframes,
           comp: comp,
           background: background,
           viewId: viewId,
           host: host,
         ),
-        viewerBarGapBox(viewerBarGap),
+        if (!wrap) viewerBarGapBox(viewerBarGap),
         // The channel as a mark tinted by its own answer: the face is read at
         // a glance during a key, where "Green" spelled out is a word to read
         // and a green mark is a thing to see. The menu still lists the names.
@@ -318,10 +348,10 @@ class ViewerBar extends StatelessWidget {
         // look round, so the mark waits until it does.
         if (viewerOffers3d(
             Provider.of<LumitUiState>(context, listen: false), viewId)) ...[
-          viewerBarGapBox(viewerBarGap),
+          if (!wrap) viewerBarGapBox(viewerBarGap),
           _ViewPicker(viewId: viewId),
         ],
-        const _BarSeam(),
+        if (!wrap) const _BarSeam(),
         ViewerRightClick(
           rows: (close) => viewerSnapshotRows(host, close),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -333,13 +363,13 @@ class ViewerBar extends StatelessWidget {
               tip: l10n.tipViewerSnapshotTake,
             ),
             if (hasSnapshot) ...[
-              viewerBarGapBox(viewerBarGap),
+              if (!wrap) viewerBarGapBox(viewerBarGap),
               _SnapshotShowButton(onHold: onSnapshotHold),
             ],
           ]),
         ),
         const ViewerGradeChips(),
-        const _BarSeam(),
+        if (!wrap) const _BarSeam(),
         // The exposure (docs/07 §2.2 item 12), at the end of the run because
         // its number comes and goes. A preview only, and the header's colour
         // picker says so while it's engaged.
@@ -347,7 +377,7 @@ class ViewerBar extends StatelessWidget {
             stops: look.stops,
             onStops: onStops,
             onLive: onStopsLive,
-            always: folded),
+            always: wrap),
       ];
 
   Offset _above(BuildContext context) {
@@ -400,6 +430,10 @@ class _ExposureState extends State<_Exposure> {
   bool _pressed = false;
   bool _typing = false;
 
+  void _release() {
+    if (mounted) setState(() => _pressed = false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
@@ -430,8 +464,8 @@ class _ExposureState extends State<_Exposure> {
             message: l10n.tipViewerExposure,
             child: Listener(
               onPointerDown: (_) => setState(() => _pressed = true),
-              onPointerUp: (_) => setState(() => _pressed = false),
-              onPointerCancel: (_) => setState(() => _pressed = false),
+              onPointerUp: (_) => _release(),
+              onPointerCancel: (_) => _release(),
               child: Focus(
                 canRequestFocus: false,
                 skipTraversal: true,
@@ -466,10 +500,6 @@ bool viewerOffers3d(LumitUiState ui, int viewId) =>
 /// pill when [detached]; the other shapes are handed the very same widgets
 /// with nothing wrapped round them.
 ///
-/// [clock] is the ladder's last step but one: on the narrowest bar the five
-/// buttons stand alone (see [_barMinimum]). [clockSize] is the clock's own
-/// type size, 11 on the bar and larger on the deck. [playFilled] draws the
-/// play mark as a 34 wide accent capsule, the deck's centre under Lantern.
 List<Widget> viewerTransportMarks(
   LumitTheme t, {
   required bool playing,
@@ -479,9 +509,9 @@ List<Widget> viewerTransportMarks(
   required VoidCallback onPlayPause,
   required ValueChanged<int> onSeek,
   required bool detached,
-  bool clock = true,
   double clockSize = viewerTimecodeSize,
   bool playFilled = false,
+  bool wrap = false,
   int startFrame = 0,
 }) {
   final play = viewerBarMark(
@@ -560,45 +590,38 @@ List<Widget> viewerTransportMarks(
         decoration: t.m.currentMarkBox(),
         child: Row(mainAxisSize: MainAxisSize.min, children: buttons),
       )
+    else if (wrap)
+      Row(mainAxisSize: MainAxisSize.min, children: buttons)
     else
       ...buttons,
     // One edge to allow for rather than two: the clock is text, and text
     // carries no button edge of its own.
-    if (clock) SizedBox(width: viewerTransportGap - viewerMarkEdge),
+    if (!wrap) SizedBox(width: viewerTransportGap - viewerMarkEdge),
     // The clock, in a slot wide enough for the longest time this comp can
     // show, and clickable to type one (docs/07 §2.2 item 11). A time past
     // either end of the composition lands on that end.
     // The one part of the transport that moves while playing.
-    if (clock)
-      Builder(
-        builder: (context) => ViewerRightClick(
-          rows: (close) => viewerClockRows(
-              Provider.of<LumitUiState>(context, listen: false),
-              settings,
-              comp,
-              onSeek,
-              close),
-          child: ValueListenableBuilder<int>(
-            valueListenable: playhead,
-            builder: (context, frame, _) => TimeReadout(
+    Builder(builder: (context) {
+        final ui = Provider.of<LumitUiState>(context, listen: false);
+        return ViewerRightClick(
+          rows: (close) => viewerClockRows(ui, settings, comp, onSeek, close),
+          child: ListenableBuilder(
+            listenable: Listenable.merge([playhead, ui.workspace]),
+            builder: (context, _) => playheadClock(
               key: const ValueKey('viewer-timecode'),
-              frame: frame,
-              format: (f) => timecodeOf(f + startFrame, settings),
-              widthChars: timecodeChars(settings.fpsNum, settings.fpsDen),
+              frame: playhead.value,
+              startFrame: startFrame,
+              lastFrame: _lastFrameOf(settings),
+              fpsNum: settings.fpsNum,
+              fpsDen: settings.fpsDen,
+              inFrames: ui.workspace.interface.timeInFrames,
               style: t.mono.copyWith(fontSize: clockSize, color: t.textPrimary),
-              parse: (text) => switch (
-                  framesOfTimecode(text, settings.fpsNum, settings.fpsDen)) {
-                final f? => f - startFrame,
-                null => null,
-              },
               onCommit: onSeek,
-              minFrame: 0,
-              maxFrame: _lastFrameOf(settings),
               tooltip: l10n.tipFrameOnScreen,
             ),
           ),
-        ),
-      ),
+        );
+      }),
   ];
 }
 
@@ -639,36 +662,6 @@ const double viewerPlayCapsuleWidth = 34;
 
 const double _barSideGap = 16;
 
-/// **The bar's shedding ladder, and what is left at the end of it** (§12A.6
-/// and the owner's ruling on the order).
-///
-/// In plain terms: the bar cannot hold everything on a Viewer docked into a
-/// sidebar, so things leave. **The transport is the last to go** — a person
-/// who has narrowed the Viewer is still watching something, and a panel that
-/// keeps the exposure field and loses Play has kept the wrong half. The clock
-/// stands with it until the very end, because a picture with no time on it is
-/// a picture you cannot say anything about.
-///
-/// Narrowing, in order:
-///
-/// 1. **the transport leaves the middle** and the bar stops spreading
-///    ([_barMinimum]), and the reading and the transport come together rather than
-///    a word being cut;
-/// 2. **the reading sheds its own statements**, which is the ladder inside
-///    [viewerReadoutLadder];
-/// 3. **the reading goes entirely** ([_barKeepsReading]) — every one of its
-///    facts is said again in the header, the tabs or the clock;
-/// 4. **the loop mark goes** ([_barKeepsLoop]), the least of the transport:
-///    what playback does at the end is set once and left;
-/// 5. **the ways of looking fold into one overflow mark**
-///    ([_barKeepsLooking]), which is §12A.6's step 4 exactly: a toolbar
-///    collapses into a menu rather than shrinking or clipping;
-/// 6. **the clock goes** ([_barKeepsClock]);
-/// 7. **the five transport buttons stand alone**, and only if the bar is
-///    narrower than *those* does it finally slide sideways (step 5).
-///
-/// The numbers are the widths at which the pieces below them stop fitting,
-/// rounded outward, and `viewer_metrics_test` walks the whole ladder.
 const double _barMinimum = 620;
 
 enum _BarPart { looking, transport, progress, reading }
@@ -730,16 +723,6 @@ class _SpreadBar extends MultiChildLayoutDelegate {
   bool shouldRelayout(_SpreadBar old) => old.direction != direction;
 }
 
-const double _barKeepsReading = 560;
-
-const double _barKeepsLoop = 530;
-
-const double _barKeepsLooking = 500;
-
-const double _barKeepsClock = 280;
-
-/// The exposure box. A scrub only tells the engine, so the number it shows
-/// meanwhile is held here, and the look is written down once when it lets go.
 class _ExposureField extends StatefulWidget {
   final double stops;
   final ValueChanged<double> onStops;
@@ -787,8 +770,9 @@ class _ExposureFieldState extends State<_ExposureField> {
         },
         onChangeEnd: (v) => _commit(_snap(v)),
         onDragCancel: () {
-          final live = _live;
-          if (live != null) _commit(live);
+          if (_live == null) return;
+          setState(() => _live = null);
+          widget.onLive(widget.stops);
         },
       );
 }
@@ -798,49 +782,14 @@ class _ExposureFieldState extends State<_ExposureField> {
 /// It opens the **same widgets** in a floating strip — not a menu written out
 /// a second time, which is the version that goes stale. A control that works
 /// on the bar works here, including the ones that are themselves menus.
-class _LookingOverflow extends StatelessWidget {
-  final List<Widget> Function() marks;
-  const _LookingOverflow({required this.marks});
-
-  @override
-  Widget build(BuildContext context) => OverflowMark(
-        buttonKey: const ValueKey('viewer-overflow'),
-        width: viewerBarIconSize,
-        height: viewerStripHeight - 2 * viewerMarkEdge,
-        onOpen: _open,
-      );
-
-  void _open(BuildContext context) {
-    final box = context.findRenderObject();
-    if (box is! RenderBox) return;
-    // Above the mark: the bar is at the bottom of the panel, so a strip hung
-    // under it would be off the window.
-    final over = box.localToGlobal(Offset(0, -viewerStripHeight - 6));
-    showLumitPopup<void>(
-      context: context,
-      position: over,
-      builder: (close) => FloatSurface(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          child: Row(mainAxisSize: MainAxisSize.min, children: marks()),
-        ),
-      ),
-    );
-  }
-}
-
 /// **The picture's pixels**, at the bar's right-hand end: what the composition
-/// is, and while the preview is made smaller, the arrowed pair
-/// (`1920×1080 → 960×540`) in the warning colour. It absorbs the degradation
-/// badge (docs/07 §2.2 item 9) that used to come and go beside the transport.
+/// is, and while the preview is made smaller, the arrowed pair (`1920×1080 →
+/// 960×540`) in the warning colour (docs/07 §2.2 item 9).
 ///
 /// The magnification is on the zoom picker and the name is on the header, so
 /// neither is said twice. Where the bars are gathered into one strip there's no
 /// header, and the name leads.
 ///
-/// Narrowing, it drops the name, then the arrowed pair, and only then does the
-/// size ellipsise. In practice the bar reaches [_barMinimum] and scrolls (step
-/// 5) before that, so a value is never cut.
 List<String> viewerReadoutLadder({
   required String? comp,
   required String source,
@@ -878,9 +827,8 @@ class _Readout extends StatelessWidget {
     final source = '${compSize.width}×${compSize.height}';
     final preview =
         '${compSize.width ~/ divisor}×${compSize.height ~/ divisor}';
-    final degraded = preview == source
-        ? null
-        : l10n.viewerReadoutDegraded(source, preview);
+    final degraded =
+        preview == source ? null : l10n.viewerReadoutDegraded(source, preview);
     final rungs = viewerReadoutLadder(
       comp: name,
       source: source,
@@ -904,8 +852,8 @@ class _Readout extends StatelessWidget {
         // named anything, and the name comes first.
         final at = degraded == null ? -1 : text.lastIndexOf(degraded);
         return ViewerRightClick(
-          rows: (close) => viewerCompositionRows(
-              context, ui, host, close, _spotOf(context)),
+          rows: (close) =>
+              viewerCompositionRows(context, ui, host, close, _spotOf(context)),
           child: Stack(
             alignment: Alignment.centerRight,
             children: [
@@ -974,17 +922,6 @@ class _Readout extends StatelessWidget {
   }
 }
 
-/// The channel picker's mark, and the menu of names behind it.
-///
-/// A bare mark rather than a boxed dropdown, which is what the drawing draws:
-/// the answer is a colour, and a border round a colour is a box round a colour.
-///
-/// **The closed face is the answer, in the answer's own colour** (§5): the
-/// Channels indicator is the one glyph in the set that carries real colour, and
-/// it carries it here — the tri-colour mark for RGB, and a single circle in the
-/// channel's own colour for R, G and B. Alpha is not a colour, so its circle is
-/// the near-white a matte is drawn in, which is also the only light circle on
-/// the bar and so tells itself apart from the three.
 /// The 3D view picker: the camera glyph, lit while the Viewer is looking
 /// through anything but the composition's own camera.
 ///
@@ -1004,8 +941,7 @@ class _ViewPicker extends StatelessWidget {
     final view = ui.viewOf(viewId);
     final display = ui.displayOf(viewId);
     final faces = ui.facesShown(viewId);
-    Widget row(String key, bool on, String text, VoidCallback pick) =>
-        MenuRow(
+    Widget row(String key, bool on, String text, VoidCallback pick) => MenuRow(
           key: ValueKey<String>(key),
           onPressed: pick,
           child: MenuLabel(text, ticked: on),
@@ -1014,7 +950,7 @@ class _ViewPicker extends StatelessWidget {
       // Asked as the menu opens, never on a rebuild.
       final models = ui.holdsModels(viewId);
       final camera =
-          activeCameraAt(ui, ui.playheadFrame.value / ui.model.fps)?.info.name;
+          activeCameraAt(ui, ui.playheadFrame.value)?.info.name;
       String title(ViewerView v) =>
           v == ViewerView.activeCamera && camera != null
               ? l10n.viewerViewActiveCameraNamed(camera)
@@ -1065,8 +1001,8 @@ class _ViewPicker extends StatelessWidget {
             }),
           ],
           const MenuDivider(),
-          viewerRow(l10n.menuOpenIn3dViewport, ui.addViewportPanel,
-              () => close(null),
+          viewerRow(
+              l10n.menuOpenIn3dViewport, ui.addViewportPanel, () => close(null),
               id: 'viewer-view-viewport', action: 'viewer.new.viewport'),
         ],
       );
@@ -1096,10 +1032,9 @@ class _ViewPicker extends StatelessWidget {
                 child: lumitIcon(
                   LumitIcon.cube3d,
                   size: viewerBarIconSize,
-                  color:
-                      view == ViewerView.activeCamera
-                          ? t.textMuted
-                          : t.textPrimary,
+                  color: view == ViewerView.activeCamera
+                      ? t.textMuted
+                      : t.textPrimary,
                 ),
               ),
             ),
@@ -1232,11 +1167,8 @@ class ChannelFacePainter extends CustomPainter {
 /// bridge: what is stored is what the stage's own boundary rasterised.
 ///
 /// **Its own mark rather than a hold on Take**. Folding both gestures onto one
-/// glyph left a taken snapshot with nothing on screen to say it existed or how
-/// to see it: the only way to find the comparison was to hold a button that, as
-/// far as anyone could tell, took photographs. A second mark states the
-/// affordance — and states its absence, by standing muted with a tooltip saying
-/// why, until one has been taken.
+/// glyph leaves a taken snapshot with nothing on screen to say it exists or how
+/// to see it.
 ///
 /// A raw [Listener] rather than a gesture recogniser: the comparison must last
 /// exactly as long as the button is down, and a recogniser only reports once

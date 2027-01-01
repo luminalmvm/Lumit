@@ -40,6 +40,11 @@ pub fn cell_file(data_file: &str, cell: &str) -> PathBuf {
 }
 
 #[must_use]
+pub fn cell_allowed(cell: &str, file: &Path) -> bool {
+    crate::connections::allowed(cell) && crate::connections::permits(file)
+}
+
+#[must_use]
 pub fn stays_beside(cell: &str) -> bool {
     let mut parts = Path::new(cell).components();
     parts.all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
@@ -157,20 +162,20 @@ pub fn refeed_ops(
             let LayerKind::Sequence { clips } = &layer.kind else {
                 continue;
             };
-            let mut changed = false;
-            let mut next_clips = clips.clone();
-            for clip in &mut next_clips {
-                if let Some(next) = clip.inputs.as_ref().and_then(again) {
-                    clip.inputs = next;
-                    changed = true;
+            let mut next = clips.clone();
+            for (index, clip) in clips.iter().enumerate() {
+                if let Some(inputs) = clip.inputs.as_ref().and_then(again) {
+                    next[index].inputs = inputs;
                 }
             }
-            if changed {
-                ops.push(Op::SetSequenceClips {
-                    comp: owner.id,
-                    layer: layer.id,
-                    clips: next_clips,
-                });
+            if !next.same_snapshot(clips) {
+                if let Some(edit) = crate::ops::sequence::Splice::between(clips, next.into_vec()) {
+                    ops.push(Op::SpliceSequence {
+                        comp: owner.id,
+                        layer: layer.id,
+                        edit,
+                    });
+                }
             }
         }
     }
@@ -232,8 +237,8 @@ pub fn row_version(
                 let LayerKind::Sequence { clips } = &layer.kind else {
                     return None;
                 };
-                let mut clips = clips.clone();
-                let clip = clips.iter_mut().find(|c| c.id == clip_id)?;
+                let at = clips.iter().position(|c| c.id == clip_id)?;
+                let mut clip = clips[at].clone();
                 clip.inputs = fed(
                     template_comp,
                     template,
@@ -242,11 +247,19 @@ pub fn row_version(
                     clip.inputs.as_ref(),
                     pictures,
                 );
-                Op::SetSequenceClips {
+                let edit = crate::ops::sequence::Splice::one(clips, at, clip);
+                return Some(RowVersion {
+                    ops: edit
+                        .map(|edit| Op::SpliceSequence {
+                            comp: host.comp,
+                            layer: host.layer,
+                            edit,
+                        })
+                        .into_iter()
+                        .collect(),
                     comp: host.comp,
-                    layer: host.layer,
-                    clips,
-                }
+                    read,
+                });
             }
         };
         return Some(RowVersion {
@@ -400,17 +413,20 @@ pub fn row_name(
             .position(|c| matched_name(c) == wanted)
             .and_then(|at| cells.get(at));
         match (wanted.as_str(), cell) {
-            (_, Some(cell)) => made.push_str(cell.trim()),
+            (_, Some(cell)) => made.push_str(&cell.trim().replace(['/', '\\'], "_")),
             ("row", None) => made.push_str(&(row + 1).to_string()),
-            ("comp", None) => made.push_str(comp_name),
+            ("comp", None) => made.push_str(&comp_name.replace(['/', '\\'], "_")),
             ("date", None) => made.push_str(today),
             _ => made.push_str(&rest[open..=open + close]),
         }
         rest = &rest[open + close + 1..];
     }
     made.push_str(rest);
-    made.split(['/', '\\'])
+    let (folders, file) = made.rsplit_once(['/', '\\']).unwrap_or(("", &made));
+    folders
+        .split(['/', '\\'])
         .filter(|piece| !piece.trim().is_empty() && piece.trim() != "..")
+        .chain([file])
         .map(plain)
         .collect::<Vec<_>>()
         .join("/")

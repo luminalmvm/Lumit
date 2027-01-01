@@ -18,6 +18,8 @@ import 'package:lumit_flutter/panels/timeline_extras_frb.dart'
     show workAreaFrames;
 import 'package:lumit_flutter/shell/export_dialog_frb.dart'
     show exportDefaultPath;
+import 'package:lumit_flutter/shell/export_queue_rows.dart'
+    show exportErrorWords;
 import 'package:lumit_flutter/shell/pro_window.dart' show writtenDay;
 import 'package:lumit_flutter/shell/project_history_window.dart'
     show backupTime;
@@ -53,13 +55,13 @@ String remoteWhy(String error) => switch (error) {
       'too_old' => l10n.remoteWhyTooOld,
       'no_space' => l10n.remoteWhyNoSpace,
       'lost' => l10n.remoteWhyLost,
-      'not_found' => l10n.remoteWhyGone,
+      'not_found' => l10n.extensionBrokenHint,
       'turned_off' => l10n.remoteNotTaking,
       'cancelled' => l10n.remoteCancelled,
       // Any other code says only that it failed: `failed`, or the room's
       // own, such as `bad_request`.
-      _ when _code.hasMatch(error) => l10n.remoteWhyFailed,
-      _ => error,
+      _ when _code.hasMatch(error) => l10n.signInErrorGeneric,
+      _ => exportErrorWords(error),
     };
 
 final RegExp _code = RegExp(r'^[a-z_]+$');
@@ -102,8 +104,8 @@ Future<void> remoteBringHere(LumitState app, String job, String file) async {
   if (path == null) return;
   try {
     remoteFetch(job: job, path: path);
-  } catch (_) {
-    app.postNotice(l10n.remoteFetchFailed(file), error: true);
+  } catch (error) {
+    app.postNotice(l10n.remoteFetchFailed(file), error: true, cause: error);
   }
 }
 
@@ -264,6 +266,7 @@ class RemoteExports extends ChangeNotifier {
       'state': state,
       'frame': job.frame,
       'total': job.total,
+      if (stage == 'paused' && state == 'running') 'paused': true,
       'error': job.stage == BridgeRemoteStage.cancelled
           ? 'cancelled'
           : state == 'failed'
@@ -400,7 +403,8 @@ class RemoteExports extends ChangeNotifier {
           try {
             error = job.stage == BridgeRemoteStage.done
                 ? phones.preview(job.comp, job.compName, job.rangeStartFrame,
-                    job.rangeEndFrame)
+                    job.rangeEndFrame,
+                    of: job.item)
                 : 'failed';
           } catch (_) {
             error = 'failed';
@@ -433,7 +437,7 @@ class RemoteExports extends ChangeNotifier {
         ?.$1;
     final preset = j['preset'];
     if (comp == null || preset is! String || preset.isEmpty) return 'not_found';
-    final stored = exportPresetGet(name: preset);
+    final stored = exportPresetGet(name: preset, comp: comp);
     if (stored == null) return 'not_found';
     final computer = remoteComputers().where((c) => c.id == on).firstOrNull;
     if (computer == null) return 'not_found';
@@ -453,11 +457,10 @@ class RemoteExports extends ChangeNotifier {
             codec: stored.codec,
             projectPath: project.path()) ??
         (lands == BridgeRemoteLands.worker
-            ? exportPreset(
-                    preset: preset,
-                    compName: settings.name,
-                    template: exportDefaultsGet().filenameTemplate)
-                .defaultName
+            ? exportDefaultName(
+                preset: preset,
+                compName: settings.name,
+                template: exportDefaultsGet().filenameTemplate)
             : null);
     if (path == null || path.isEmpty) return 'no_folder';
     // Nobody at a phone was asked about a file already there, so it is kept,
@@ -474,6 +477,7 @@ class RemoteExports extends ChangeNotifier {
           captions: stored.captions,
           also: const []);
     }
+    if (app.relinking && !await app.settleRelinks()) return 'no_project';
     final area = j['range'] == 'whole' ? null : workAreaFrames(comp);
     try {
       comp.remoteSend(
@@ -481,7 +485,6 @@ class RemoteExports extends ChangeNotifier {
           spec: presetExportSpec(
               preset: preset,
               stored: stored,
-              settings: settings,
               start: area?.start ?? 0,
               end: area?.end ?? comp.durationFrames()),
           path: path,
@@ -489,6 +492,7 @@ class RemoteExports extends ChangeNotifier {
     } catch (_) {
       return 'failed';
     }
+    unawaited(rememberPreset(comp, stored));
     // Wake the status line, which follows a sent export as it does one here.
     statusLineExportStarted.value++;
     app.postNotice(l10n.remotePhoneSent(settings.name, computer.name));
@@ -575,7 +579,7 @@ class RemoteExports extends ChangeNotifier {
     final (title, body) = switch (news.kind) {
       BridgeExportNewsKind.exported => (l10n.notifyExported(news.file), folder),
       BridgeExportNewsKind.failed => (
-          l10n.notifyFailed(news.compName),
+          l10n.exportFailed(news.compName),
           remoteWhy(news.error)
         ),
       BridgeExportNewsKind.landed => (

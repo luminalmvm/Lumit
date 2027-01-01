@@ -1,7 +1,179 @@
 use super::{straight_to_composite, upload_roto_matte, Realiser};
-use crate::draw::{CompLayerDraw, DrawSource};
+use crate::draw::{CompLayerDraw, DrawSource, LayerInputDraw};
+use crate::profile::viewer::Transfer;
+use lumit_gpu::fx::phys_map::OwnLight;
+
+fn fills_canvas(l: &CompLayerDraw, width: u32, height: u32) -> bool {
+    let turned = [l.rotation_deg, l.rotation_x_deg, l.rotation_y_deg, l.z];
+    if l.three_d || l.pre.is_some() || turned != [0.0; 4] {
+        return false;
+    }
+    let m = lumit_gpu::composite::place_matrix(l.position, l.anchor, l.scale, 0.0, 0.0, 0.0, 0.0);
+    let covers = |axis: usize, size: f32, extent: u32| {
+        let start = m[3][axis];
+        let end = start + m[axis][axis] * size;
+        start <= 0.0 && end.is_finite() && end >= extent as f32
+    };
+    covers(0, l.natural_size.0, width) && covers(1, l.natural_size.1, height)
+}
 
 impl Realiser<'_> {
+    pub(super) fn linear_resident(
+        &self,
+        texture: &wgpu::Texture,
+        colour_space: &Option<String>,
+        coverage: Option<&[u8]>,
+    ) -> wgpu::Texture {
+        let linear =
+            self.engine
+                .linearise_video(&self.ctx, texture, self.input_transform(colour_space));
+        let Some(coverage) = coverage else {
+            return linear;
+        };
+        let (w, h) = (texture.width(), texture.height());
+        let size = wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        };
+        let mask = self.ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("footage coverage"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        self.ctx.queue.write_texture(
+            mask.as_image_copy(),
+            coverage,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(w),
+                rows_per_image: Some(h),
+            },
+            size,
+        );
+        self.fx.set_matte(
+            &self.ctx,
+            &linear,
+            w,
+            h,
+            Some(&mask),
+            &lumit_gpu::fx::utility::SetMatteOp {
+                channel: 2,
+                combine: true,
+                invert: false,
+                mix: 1.0,
+            },
+        )
+    }
+
+    pub(super) fn resident_picture(
+        &self,
+        texture: &wgpu::Texture,
+        colour_space: &Option<String>,
+        coverage: Option<&[u8]>,
+        premultiply: bool,
+    ) -> wgpu::Texture {
+        if !premultiply || coverage.is_some() {
+            return self.linear_resident(texture, colour_space, coverage);
+        }
+        let ocio = self.input_transform(colour_space);
+        let codes = texture.format() == wgpu::TextureFormat::Rgba16Float;
+        self.engine
+            .linearise_premultiplied(&self.ctx, texture, ocio, codes)
+    }
+
+    pub(super) fn blend_adjustment(
+        &self,
+        camera: Option<lumit_core::model::CameraPose>,
+        (width, height): (u32, u32),
+        l: &CompLayerDraw,
+        below: &wgpu::Texture,
+        processed: wgpu::Texture,
+        (background, solid): ([f64; 4], bool),
+    ) -> wgpu::Texture {
+        let opacity = (l.opacity / 100.0).clamp(0.0, 1.0);
+        let full = l.mask_cov.is_none() && l.matte.is_none() && fills_canvas(l, width, height);
+        if full && opacity == 1.0 && (solid || background == [0.0; 4]) {
+            return processed;
+        }
+        let coverage = (!full).then(|| self.adjustment_coverage(camera, width, height, l));
+        let out = self.fx.adjust_blend(
+            &self.ctx,
+            below,
+            &processed,
+            coverage.as_ref(),
+            processed.width(),
+            processed.height(),
+            opacity,
+            background,
+        );
+        if let Some(texture) = coverage {
+            self.ctx.recycle(texture);
+        }
+        out
+    }
+
+    fn adjustment_coverage(
+        &self,
+        camera: Option<lumit_core::model::CameraPose>,
+        width: u32,
+        height: u32,
+        l: &CompLayerDraw,
+    ) -> wgpu::Texture {
+        let src = match &l.mask_cov {
+            Some((rgba, w, h)) => self.kept_codes(rgba, *w, *h),
+            None => self.engine.upload_srgb8(&self.ctx, &[255; 4], 1, 1),
+        };
+        let linear = self.engine.linearise(&self.ctx, &src);
+        let cam_mat = camera.map(|pose| crate::export::camera_mat(width, height, pose));
+        let matte_tex = l
+            .matte
+            .as_ref()
+            .map(|m| self.matte_texture(width, height, cam_mat, m, None));
+        let matte = matte_tex
+            .as_ref()
+            .zip(l.matte.as_ref())
+            .map(|(texture, m)| lumit_gpu::composite::MatteInput {
+                texture,
+                luma: m.luma,
+                inverted: m.inverted,
+            });
+        self.compositor.composite_seeded(
+            &self.ctx,
+            width,
+            height,
+            [0.0; 4],
+            &[lumit_gpu::composite::CompositeLayer {
+                texture: &linear,
+                size: l.natural_size,
+                position: l.position,
+                anchor: l.anchor,
+                scale: l.scale,
+                rotation_deg: l.rotation_deg,
+                opacity: 100.0,
+                matte,
+                blend: lumit_gpu::composite::Blend::Normal,
+                z: l.z,
+                rotation_x_deg: l.rotation_x_deg,
+                rotation_y_deg: l.rotation_y_deg,
+                three_d: l.three_d,
+                layer_mask: None,
+                pre: l.pre,
+                premultiplied: false,
+            }],
+            cam_mat,
+            None,
+            self.render_scale,
+            self.samples,
+            None,
+        )
+    }
+
     /// A roto matte, filed at the file's own size, stretched to the `w × h`
     /// raster the stack runs on. A preview tier decodes below the file's
     /// size, and a matte cut round its centre there sat in the wrong place.
@@ -12,6 +184,9 @@ impl Realiser<'_> {
         h: u32,
     ) -> wgpu::Texture {
         let uploaded = upload_roto_matte(&self.ctx, m);
+        if let Some(place) = &m.place {
+            return self.baked_texture(&uploaded, place, w, h);
+        }
         if (m.width, m.height) == (w, h) {
             return uploaded;
         }
@@ -30,19 +205,31 @@ impl Realiser<'_> {
     }
 
     /// A Precomp layer read as another's input: its comp with the strokes on
-    /// the layer itself over it, as the layer's own picture has them.
-    pub(super) fn painted_input(&self, n: &crate::draw::NestedInputDraw) -> wgpu::Texture {
-        let nested =
-            self.realise_nested(n.key, n.camera, n.width, n.height, n.background, &n.draws);
+    /// the layer itself over it and its masks cutting it.
+    pub(super) fn painted_input(
+        &self,
+        n: &crate::draw::NestedInputDraw,
+        ground: Option<[f64; 4]>,
+    ) -> wgpu::Texture {
+        let nested = self.realise_nested(
+            n.key,
+            None,
+            n.camera,
+            n.width,
+            n.height,
+            ground.unwrap_or(n.background),
+            &n.draws,
+        );
         let (w, h) = (f64::from(n.width), f64::from(n.height));
-        self.paint_over(nested, w, h, &n.paint, n.paint_time)
+        let painted = self.paint_over(nested, w, h, &n.paint, n.paint_time);
+        self.cut(painted, n.mask_cov.as_ref())
     }
 
     fn flow_between(
         &self,
         layer: uuid::Uuid,
-        a: &wgpu::Texture,
-        b: &wgpu::Texture,
+        (a, b): (&wgpu::Texture, &wgpu::Texture),
+        names: Option<[u128; 2]>,
         phase: f32,
         params: &lumit_core::retime::FlowParams,
     ) -> wgpu::Texture {
@@ -66,21 +253,7 @@ impl Realiser<'_> {
             let engine = held.engine.get_or_insert_with(|| {
                 lumit_flow::FlowEngine::with_context(&self.ctx).stopping(crate::cancel::requested)
             });
-            // The solver and the reads run on encoders of their own.
-            self.ctx.flush();
-            let (fwd, bwd) = engine.flow_pair_textures(a, b, &set)?;
-            let (fwd, bwd) = (
-                lumit_flow::borrow_uncertain(&fwd, &bwd),
-                lumit_flow::borrow_uncertain(&bwd, &fwd),
-            );
-            let bytes = |t: &wgpu::Texture| {
-                let px = self.engine.readback_linear_f32(&self.ctx, t).ok()?;
-                Some(px.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>())
-            };
-            let (pa, pb) = (bytes(a)?, bytes(b)?);
-            let px =
-                engine.synthesize_at_f32(&pa, &pb, w as usize, h as usize, &fwd, &bwd, phase, &set);
-            Some(self.engine.upload_float_frame(&self.ctx, &px, w, h))
+            engine.between_pictures(&self.ctx, (a, b), names, phase, &set)
         };
         painted().unwrap_or_else(|| {
             self.compositor
@@ -105,7 +278,9 @@ impl Realiser<'_> {
         crate::decode::opened(&mut held.borrow_mut().synthesis)?;
         self.ctx.flush();
         let read = |t: &wgpu::Texture| {
+            let transfer = Transfer::start();
             let px = self.engine.readback_linear_f32(&self.ctx, t);
+            transfer.image("model_read", t);
             px.map_err(|e| crate::decode::SynthesisRefusal::Failed(e.to_string()))
         };
         let (pa, pb) = (read(a)?, read(b)?);
@@ -149,7 +324,10 @@ impl Realiser<'_> {
             })
             .flat_map(f32::to_le_bytes)
             .collect();
-        Ok(self.engine.upload_float_frame(&self.ctx, &px, w, h))
+        let transfer = Transfer::start();
+        let texture = self.engine.upload_float_frame(&self.ctx, &px, w, h);
+        transfer.image("model_upload", &texture);
+        Ok(texture)
     }
 
     /// `l`'s picture before it is lit or placed, how much its effects grew
@@ -162,34 +340,52 @@ impl Realiser<'_> {
         camera: Option<lumit_core::model::CameraPose>,
         (width, height): (u32, u32),
         shadows: (
-            Option<&lumit_gpu::fx::lighting::ShadowCasters>,
+            Option<&lumit_gpu::fx::lighting::casters::ShadowCasters>,
             Option<&lumit_gpu::mesh::shadow::ShadowMaps>,
             Option<&lumit_gpu::fx::environment::EnvironmentLight>,
         ),
-        fx_ms: &mut Option<Vec<f32>>,
+        fx_ms: &mut Option<crate::profile::clock::LayerClock<'_>>,
+        seen: Option<[f32; 4]>,
     ) -> (wgpu::Texture, (f32, f32), Option<wgpu::Texture>) {
+        let _same = lumit_gpu::same_read::ask(l.reads.source);
+        let model = matches!(l.source, DrawSource::Model(_));
+        if l.opacity <= 0.0 && !model && !super::scene::draws_in_scene(l) {
+            return (self.transparent(1, 1), (1.0, 1.0), None);
+        }
         let mut model_depth = None;
         let stood_in = self.stood_in();
+        let looped = super::looped::looped_at(l);
         let tex = match &l.source {
-            DrawSource::Pixels {
-                rgba,
-                tex_w,
-                tex_h,
-                format,
+            DrawSource::Video(src, _) => {
+                if straight_to_composite(l, camera) && (shadows.2.is_none() || !l.three_d) {
+                    src.clone()
+                } else if l.fx.is_empty() {
+                    self.engine.linearise(&self.ctx, src)
+                } else {
+                    self.engine
+                        .linearise_premultiplied(&self.ctx, src, None, false)
+                }
+            }
+            DrawSource::Transition(pair) => self.transition_pair(pair),
+            DrawSource::Resident {
+                texture,
                 colour_space,
-            } if straight_to_composite(l, camera)
-                && (shadows.2.is_none() || !l.three_d)
-                && matches!(format, lumit_media::decode::PixelFormat::Srgb8)
-                && self.input_transform(colour_space).is_none() =>
-            {
-                // Nothing between here and the composite draw, so the
-                // eight-bit upload goes there as it arrived. The sampler
-                // decodes sRGB in hardware, which is the decode the
-                // linearise pass was asking it for anyway, so the picture
-                // is the same one and the working-format copy is never
-                // made.
-                let upload = |rgba: &[u8], w, h| self.engine.upload_srgb8(&self.ctx, rgba, w, h);
-                self.kept_source(rgba, *tex_w, *tex_h, *format, colour_space, true, upload)
+                coverage,
+                ..
+            } => {
+                if straight_to_composite(l, camera)
+                    && (shadows.2.is_none() || !l.three_d)
+                    && coverage.is_none()
+                    && texture.format().is_srgb()
+                    && texture.width() as f32 >= l.natural_size.0 * self.render_scale
+                    && texture.height() as f32 >= l.natural_size.1 * self.render_scale
+                    && self.input_transform(colour_space).is_none()
+                {
+                    texture.clone()
+                } else {
+                    let stacked = !l.fx.is_empty();
+                    self.resident_picture(texture, colour_space, coverage.as_deref(), stacked)
+                }
             }
             DrawSource::Pixels {
                 rgba,
@@ -198,10 +394,25 @@ impl Realiser<'_> {
                 format,
                 colour_space,
             } => {
-                let upload =
-                    |rgba: &[u8], w, h| self.upload_source(rgba, w, h, *format, colour_space);
-                self.kept_source(rgba, *tex_w, *tex_h, *format, colour_space, false, upload)
+                // Nothing between here and the composite draw, so the
+                // eight-bit upload goes there as it arrived. The sampler
+                // decodes sRGB in hardware, which is the decode the
+                // linearise pass was asking it for anyway, so the picture
+                // is the same one and the working-format copy is never
+                // made.
+                let raw = straight_to_composite(l, camera)
+                    && (shadows.2.is_none() || !l.three_d)
+                    && matches!(format, lumit_media::decode::PixelFormat::Srgb8)
+                    && self.input_transform(colour_space).is_none();
+                let (w, h) = rgba.dimensions((*tex_w, *tex_h));
+                self.kept_source(l, (rgba, l.fx_input_key), w, h, raw)
             }
+            DrawSource::Nested {
+                width,
+                height,
+                scale,
+                ..
+            } if looped.is_some() => self.magnified(*scale).blank_nested(*width, *height),
             DrawSource::Nested {
                 width,
                 height,
@@ -213,13 +424,41 @@ impl Realiser<'_> {
                 paint_time,
                 flow,
                 scale,
+                held,
             } => {
                 let at = self.magnified(*scale);
-                let mut nested =
-                    at.realise_nested(*key, *camera, *width, *height, *background, draws);
+                let marks = self.nested_marks();
+                let mut nested = if key.is_none() && super::kept::shows_only_moments(l) {
+                    at.realise_nested(None, None, *camera, *width, *height, *background, &[])
+                } else if l.flow_below.is_empty() && !held {
+                    at.realise_nested(
+                        *key,
+                        Some(l.layer),
+                        *camera,
+                        *width,
+                        *height,
+                        *background,
+                        draws,
+                    )
+                } else {
+                    at.realise_shown(*key, *camera, (*width, *height), *background, draws)
+                };
                 if let Some(f) = flow {
-                    let then = at.realise(f.camera, *width, *height, *background, &f.draws);
-                    nested = self.flow_between(l.layer, &nested, &then, f.phase, &f.params);
+                    let then = at.realise_nested(
+                        f.key,
+                        None,
+                        f.camera,
+                        *width,
+                        *height,
+                        *background,
+                        &f.draws,
+                    );
+                    let whole = !crate::cancel::requested() && self.nested_marks() == marks;
+                    let name = |k| crate::fxops::nested_texture_key(k, at.render_scale, at.samples);
+                    let names = key.zip(f.key).filter(|_| whole);
+                    let names = names.map(|(a, b)| [name(a), name(b)]);
+                    nested =
+                        self.flow_between(l.layer, (&nested, &then), names, f.phase, &f.params);
                 }
                 if let Some(ab) = &l.accumulation_below {
                     nested = at.accumulate_below(*width, *height, *background, ab, &nested);
@@ -240,11 +479,19 @@ impl Realiser<'_> {
             DrawSource::Graph(plan) => {
                 let (gw, gh) =
                     lumit_gpu::composite::scaled_size(plan.width, plan.height, self.render_scale);
-                self.realise_graph(plan, None, gw, gh, self.render_scale)
+                self.realise_graph(plan, None, (gw, gh), self.render_scale)
             }
             DrawSource::Model(m) => {
                 match self.model_picture(l, m, camera, (width, height), shadows) {
                     Some(p) => {
+                        if super::scene::draws_in_scene(l) {
+                            super::scene::join(
+                                p.depth.clone(),
+                                glam::Vec3::ZERO,
+                                None,
+                                OwnLight::None,
+                            );
+                        }
                         model_depth = Some(p.depth);
                         p.colour
                     }
@@ -262,199 +509,203 @@ impl Realiser<'_> {
         // The raster the stack starts from, kept because one effect can
         // grow it and the composite must then place a picture wider
         // than the layer it came from.
-        let (source_w, source_h) = (tex.width(), tex.height());
+        let (source_w, source_h) = match &l.source {
+            DrawSource::Pixels { tex_w, tex_h, .. } => (*tex_w, *tex_h),
+            _ => (tex.width(), tex.height()),
+        };
         // The effect stack runs on the linear source, after masks and
         // before the transform (docs/08 §1.5; docs/06 render order).
         let tex = if l.fx.is_empty() {
             tex
         } else {
-            let tex = if l.premultiplied() {
-                tex
-            } else {
-                self.fx.premultiply(&self.ctx, &tex)
-            };
-            let (w, h) = (tex.width(), tex.height());
-            // Neighbour source frames a temporal effect (echo) reads;
-            // empty for a plain stack, so this uploads nothing then.
-            // **A Precomp measures its own motion** (docs/08 §3.2).
-            // A comp has no decoded frames either, so a Motion blur or
-            // Datamosh on a Precomp layer bound nothing and passed through;
-            // the nested picture was built again at each neighbour time, and
-            // the pair is compared here. Every other kind takes the decoded
-            // route below, unchanged.
-            let one_by_one = super::neighbour_textures::one_at_a_time(l);
-            let fetch = |offset: i32| match &l.source {
-                DrawSource::Nested {
-                    width,
-                    height,
-                    background,
-                    scale,
-                    ..
-                } => self.magnified(*scale).rebuilt_neighbour(
-                    l,
-                    offset,
-                    (*width, *height),
-                    *background,
-                ),
-                _ => self.decoded_neighbour(l, offset),
-            };
-            let (neighbours, flow) = match &l.source {
-                _ if one_by_one => (Vec::new(), Vec::new()),
-                DrawSource::Nested {
-                    width,
-                    height,
-                    background,
-                    scale,
-                    ..
-                } if !l.flow_below.is_empty() => {
-                    self.magnified(*scale)
-                        .measure_below_flow(l, &tex, *width, *height, *background)
-                }
-                _ => {
-                    // A neighbour is the same footage at another moment, so it
-                    // is read the way the frame it sits beside was: a float
-                    // plate stays float and a tagged one goes through its
-                    // input transform, or the trail is another colour.
-                    let (format, colour_space) = match &l.source {
-                        DrawSource::Pixels {
-                            format,
-                            colour_space,
-                            ..
-                        } => (*format, colour_space.clone()),
-                        _ => (lumit_media::decode::PixelFormat::Srgb8, None),
-                    };
-                    let upload = |rgba: &[u8], nw, nh| {
-                        self.upload_source(rgba, nw, nh, format, &colour_space)
-                    };
-                    let neighbours: Vec<(i32, wgpu::Texture)> = match self.flow {
-                        Some(kept) if !l.neighbours.is_empty() => {
-                            kept.borrow_mut().neighbours.pictures(
-                                &self.ctx,
-                                self.colour_config,
-                                &l.neighbours,
-                                format,
-                                &colour_space,
-                                upload,
-                            )
-                        }
-                        _ => l
+            let key = super::auxiliary_cache::key(
+                &l.fx,
+                (tex.width(), tex.height()),
+                l.premultiplied(),
+                matches!(l.source, DrawSource::Pixels { .. })
+                    && fx_ms.is_none()
+                    && l.mask_cov.is_none()
+                    && l.fx_ref_width.is_none()
+                    && l.flow_fields.is_empty()
+                    && l.neighbours.is_empty()
+                    && l.colour_tables.iter().all(Option::is_none)
+                    && l.flare_lens_files.iter().all(Option::is_none)
+                    && l.roto_mattes.is_empty()
+                    && l.planes.is_empty()
+                    && l.graph_fx.is_empty()
+                    && l.mask_paths.is_empty()
+                    && l.points_schedules.is_empty()
+                    && l.mattes
+                        .iter()
+                        .chain(&l.dof_inputs)
+                        .all(|slot| matches!(slot, LayerInputDraw::Absent)),
+            );
+            self.fold_auxiliary(key, tex, |tex, _| {
+                let (w, h) = (source_w, source_h);
+                // Neighbour source frames a temporal effect (echo) reads;
+                // empty for a plain stack, so this uploads nothing then.
+                // **A Precomp measures its own motion** (docs/08 §3.2).
+                // A comp has no decoded frames either, so a Motion blur or
+                // Datamosh on a Precomp layer bound nothing and passed through;
+                // the nested picture was built again at each neighbour time, and
+                // the pair is compared here. Every other kind takes the decoded
+                // route below, unchanged.
+                let one_by_one = super::neighbour_textures::one_at_a_time(l);
+                let cut = |picture| self.cut(picture, l.mask_cov.as_ref());
+                let fetch = |offset: i32| match &l.source {
+                    DrawSource::Nested {
+                        width,
+                        height,
+                        background,
+                        scale,
+                        ..
+                    } => self
+                        .magnified(*scale)
+                        .rebuilt_neighbour(l, offset, (*width, *height), *background)
+                        .map(cut),
+                    _ => self.decoded_neighbour(l, offset),
+                };
+                let (neighbours, flow) = match &l.source {
+                    _ if one_by_one => (Vec::new(), Vec::new()),
+                    DrawSource::Resident {
+                        texture,
+                        neighbours,
+                        motion,
+                        colour_space,
+                        ..
+                    } => self.resident_neighbours(l, texture, neighbours, motion, colour_space),
+                    DrawSource::Nested {
+                        width,
+                        height,
+                        background,
+                        scale,
+                        ..
+                    } if !l.flow_below.is_empty() => self.magnified(*scale).measure_below_flow(
+                        l,
+                        &tex,
+                        *width,
+                        *height,
+                        *background,
+                    ),
+                    _ => {
+                        // A neighbour is the same footage at another moment, so it
+                        // is read the way the frame it sits beside was: a float
+                        // plate stays float and a tagged one goes through its
+                        // input transform, or the trail is another colour.
+                        let neighbours = l
                             .neighbours
                             .iter()
-                            .map(|(offset, rgba, nw, nh)| (*offset, upload(rgba, *nw, *nh)))
-                            .collect(),
-                    };
-                    let neighbours = match l.premultiplied() {
-                        true => neighbours,
-                        false => neighbours
-                            .into_iter()
-                            .map(|(offset, t)| (offset, self.fx.premultiply(&self.ctx, &t)))
-                            .collect(),
-                    };
-                    // The dense motion fields, one per offset a
-                    // flow-consuming effect asked for, each uploaded
-                    // as its own texture at the size it was filed at: the
-                    // layer's raster for Motion blur and Datamosh, which
-                    // only bind one that matches it, the measured size for
-                    // Denoise. The confidence rides in the .z channel
-                    // (FX-19).
-                    let flow: Vec<(i32, wgpu::Texture)> = l
-                        .flow_fields
-                        .iter()
-                        .filter(|(_, f)| f.w > 0 && f.h > 0)
-                        .map(|(offset, f)| {
-                            let (fw, fh) = (f.w as u32, f.h as u32);
-                            (
-                                *offset,
-                                lumit_gpu::fx::common::upload_flow_texels(
-                                    &self.ctx, &f.texels, fw, fh,
-                                ),
-                            )
-                        })
-                        .collect();
-                    (neighbours, flow)
+                            .map(|(offset, rgba, nw, nh)| {
+                                let rgba = match &l.before {
+                                    Some(before) if *offset == -1 => before.clone(),
+                                    _ => std::sync::Arc::clone(rgba).into(),
+                                };
+                                let (pw, ph) = rgba.dimensions((*nw, *nh));
+                                let then = self.kept_source(l, (&rgba, None), pw, ph, false);
+                                if l.before.is_none() {
+                                    return (*offset, then);
+                                }
+                                let (tw, th) = (tex.width(), tex.height());
+                                (*offset, lumit_gpu::fx::fit_centred(&self.ctx, then, tw, th))
+                            })
+                            .collect();
+                        // The dense motion fields, one per offset a
+                        // flow-consuming effect asked for.
+                        (neighbours, self.decoded_fields(l))
+                    }
+                };
+                let cut_too = neighbours.into_iter().map(|(offset, p)| (offset, cut(p)));
+                let neighbours: Vec<(i32, wgpu::Texture)> = cut_too.collect();
+                let tex = cut(tex);
+                // The parsed-and-uploaded `.cube` LUTs, 1:1 with the stack's
+                // `lut` ops (§3.11); the same load export uses.
+                let tables = self.load_tables(&l.colour_tables);
+                // A stack resolved against a raster wider than the one it is
+                // about to run on (a Precomp layer's, under reduced-resolution
+                // preview) has its px@comp parameters rescaled to this raster,
+                // the same correction the adjustment path applies. `None` —
+                // every other kind — resolved at its own decode scale already,
+                // so nothing moves.
+                let mut fx_ops = std::borrow::Cow::Borrowed(&l.fx);
+                if let Some(ref_w) = l.fx_ref_width.filter(|&v| v > 0.0 && v != w as f32) {
+                    fx_ops.to_mut().rescale_spatial(w as f32 / ref_w);
                 }
-            };
-            // The parsed-and-uploaded `.cube` LUTs, 1:1 with the stack's
-            // `lut` ops (§3.11); the same load export uses.
-            let tables = self.load_tables(&l.colour_tables);
-            // The layer inputs — a depth pass, a Light wrap background —
-            // resampled to this layer's working raster (w, h), 1:1 with the
-            // stack's consuming ops (§3.22, §3.28); the same render export
-            // runs.
-            let layer_inputs = self.render_layer_inputs(&l.dof_inputs, w, h, l.natural_size, None);
-            let mattes = self.render_layer_inputs(&l.mattes, w, h, l.natural_size, None);
-            let flare_lens = self.load_flare_lens(&l.flare_lens_files);
-            // A stack resolved against a raster wider than the one it is
-            // about to run on (a Precomp layer's, under reduced-resolution
-            // preview) has its px@comp parameters rescaled to this raster,
-            // the same correction the adjustment path applies. `None` —
-            // every other kind — resolved at its own decode scale already,
-            // so nothing moves.
-            let fx_ops = match l.fx_ref_width {
-                Some(ref_w) if ref_w > 0.0 => {
-                    let mut ops = l.fx.clone();
-                    ops.rescale_spatial(w as f32 / ref_w);
-                    ops
-                }
-                _ => l.fx.clone(),
-            };
-            // The baked pictures a background analysis filed, each resampled
-            // to the working raster: a roto matte by `roto_texture`, since a
-            // preview tier decodes below the file's size, and a plane by
-            // `plane_texture`, because it is at the model's own
-            // few-hundred-pixel raster. Empty on every layer with no such
-            // effect, which costs nothing at all.
-            let roto_mattes: Vec<Option<wgpu::Texture>> = l
-                .roto_mattes
-                .iter()
-                .map(|slot| slot.as_ref().map(|m| self.roto_texture(m, w, h)))
-                .collect();
-            // The graphs this layer's Node graph effects apply
-            // (docs/impl/node-graph-comp.md §2.4): `run_ops` cannot reach
-            // the realiser, so it is handed one closure per enabled
-            // instance and calls the k-th where the k-th such op would
-            // have dispatched a kernel.
-            let plans = self.graph_closures(l, w);
-            let graphs: Vec<&dyn Fn(wgpu::Texture, u32, u32) -> wgpu::Texture> =
-                plans.iter().map(|f| &**f).collect();
-            let planes: Vec<Option<wgpu::Texture>> = l
-                .planes
-                .iter()
-                .map(|slot| slot.as_ref().map(|p| self.plane_texture(p, w, h)))
-                .collect();
-            let late = |slot: usize, points: usize| {
-                self.late_clones(l.dof_inputs.get(slot), points, w, h, l.natural_size)
-            };
-            let side = crate::fxops::Side {
-                roto: &roto_mattes,
-                planes: &planes,
-                late: Some(&late),
-                neighbour: one_by_one.then_some(&fetch as &dyn Fn(i32) -> Option<wgpu::Texture>),
-            };
-            crate::fxops::run_ops(
-                self.fx,
-                &self.ctx,
-                tex,
-                w,
-                h,
-                &fx_ops,
-                &neighbours,
-                &flow,
-                &tables,
-                &layer_inputs,
-                &flare_lens,
-                &mattes,
-                &l.mask_paths,
-                &l.points_schedules,
-                &side,
-                &graphs,
-                fx_ms.as_mut(),
-                // The per-effect cache, for a source the builder
-                // could name; one it could not runs as before.
-                l.fx_input_key
-                    .filter(|_| self.stood_in() == stood_in)
-                    .map(|key| (self.fx_cache, self.fx_store_key(key, &l.source))),
-            )
+                // The layer inputs — a depth pass, a Light wrap background —
+                // resampled to this layer's working raster (w, h), 1:1 with the
+                // stack's consuming ops (§3.22, §3.28); the same render export
+                // runs.
+                let (iw, ih, of) = roomed(fx_ops.room(), (w, h), l.natural_size);
+                let layer_inputs = self.render_op_inputs(&l.fx, &l.dof_inputs, (iw, ih), of, None);
+                let mattes = self.render_layer_inputs(&l.mattes, iw, ih, of, None);
+                let flare_lens = self.load_flare_lens(&l.flare_lens_files);
+                // The baked pictures a background analysis filed, each resampled
+                // to the working raster: a roto matte by `roto_texture`, since a
+                // preview tier decodes below the file's size, and a plane by
+                // `plane_texture`, because it is at the model's own
+                // few-hundred-pixel raster. Empty on every layer with no such
+                // effect, which costs nothing at all.
+                let roto_mattes: Vec<Option<wgpu::Texture>> = l
+                    .roto_mattes
+                    .iter()
+                    .map(|slot| slot.as_ref().map(|m| self.roto_texture(m, w, h)))
+                    .collect();
+                // The graphs this layer's Node graph effects apply
+                // (docs/impl/node-graph-comp.md §2.4): `run_ops` cannot reach
+                // the realiser, so it is handed one closure per enabled
+                // instance and calls the k-th where the k-th such op would
+                // have dispatched a kernel.
+                let plans = self.graph_closures(l, w);
+                let graphs: Vec<&dyn Fn(wgpu::Texture, [u32; 4]) -> wgpu::Texture> =
+                    plans.iter().map(|f| &**f).collect();
+                let planes: Vec<Option<wgpu::Texture>> = l
+                    .planes
+                    .iter()
+                    .map(|slot| slot.as_ref().map(|p| self.plane_texture(p, w, h)))
+                    .collect();
+                let late = |slot: usize, points: usize| {
+                    self.late_clones(l.dof_inputs.get(slot), points, w, h, l.natural_size)
+                };
+                let names: Vec<Option<u128>> = (l.dof_inputs.iter())
+                    .map(|slot| match slot {
+                        LayerInputDraw::Layer(d) => d.name_at(self.ctx.working(), (iw, ih), of),
+                        _ => None,
+                    })
+                    .collect();
+                let side = crate::fxops::Side {
+                    auxiliary: None,
+                    names: &names,
+                    roto: &roto_mattes,
+                    planes: &planes,
+                    late: Some(&late),
+                    neighbour: one_by_one.then_some(super::neighbour_textures::fetching(l, &fetch)),
+                    most: seen.and_then(|seen| super::grow::shown_room(l, (w, h), seen)),
+                    from: looped.unwrap_or(0),
+                };
+                crate::fxops::run_ops(
+                    self.fx,
+                    &self.ctx,
+                    tex,
+                    w,
+                    h,
+                    &fx_ops,
+                    &neighbours,
+                    &flow,
+                    &tables,
+                    &layer_inputs,
+                    &flare_lens,
+                    &mattes,
+                    &l.mask_paths,
+                    &l.points_schedules,
+                    &side,
+                    &graphs,
+                    fx_ms.as_mut(),
+                    // The per-effect cache, for a source the builder
+                    // could name; one it could not runs as before.
+                    l.fx_input_key
+                        .filter(|_| self.stood_in() == stood_in)
+                        .map(|key| (self.fx_cache, self.fx_store_key(key, &l.source))),
+                )
+            })
         };
         // How much its effects grew the picture, which the depth of field
         // reads to place each pixel.
@@ -465,21 +716,40 @@ impl Realiser<'_> {
         (tex, grow, model_depth)
     }
 
-    fn fx_store_key(&self, key: u128, source: &DrawSource) -> u128 {
+    pub(crate) fn fx_store_key(&self, key: u128, source: &DrawSource) -> u128 {
         let working = self.ctx.working();
         let key = if working == lumit_gpu::WORKING_FORMAT {
             key
         } else {
             crate::cache::folded(b"working/", key, format!("{working:?}").as_bytes())
         };
+        let key = if lumit_gpu::same_read::asked() {
+            crate::cache::folded(b"same-read/", key, &[])
+        } else {
+            key
+        };
         let Some(config) = self.colour_config else {
             return key;
         };
         let space = match source {
-            DrawSource::Pixels { colour_space, .. } => colour_space.as_deref(),
+            DrawSource::Pixels { colour_space, .. } | DrawSource::Resident { colour_space, .. } => {
+                colour_space.as_deref()
+            }
             _ => None,
         };
         let colour = format!("{}/{space:?}", config.hash);
         crate::cache::folded(b"colour/", key, colour.as_bytes())
     }
+}
+
+fn roomed(room: [u32; 2], (w, h): (u32, u32), (nw, nh): (f32, f32)) -> (u32, u32, (f32, f32)) {
+    let per = nw.max(1.0) / w.max(1) as f32;
+    (
+        w + room[0] * 2,
+        h + room[1] * 2,
+        (
+            nw + (room[0] * 2) as f32 * per,
+            nh + (room[1] * 2) as f32 * per,
+        ),
+    )
 }

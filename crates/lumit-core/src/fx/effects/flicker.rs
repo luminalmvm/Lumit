@@ -12,6 +12,7 @@ use crate::fx::{
     presets::PresetValue, registry::EffectDef, registry::EffectMetadata, registry::ResolveCx,
     schema::EffectSchema,
 };
+use crate::model::EffectValue;
 use lumit_fx_macros::Effect;
 
 /// The grey Contrast turns about, scene-linear.
@@ -23,7 +24,6 @@ const PHASE_LIMIT: f64 = 1.0e7;
 /// Motion's Hold: each value is held for one flicker, then jumps.
 const MOTION_HOLD: u32 = 1;
 
-/// Flicker's controls.
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "flicker",
@@ -50,7 +50,7 @@ pub struct Flicker {
     pub amount: f32,
 
     /// Flickers a second.
-    #[slider(min = 0.0, max = 60.0, default = 12.0, hard_min = 0.0, unit = Raw)]
+    #[slider(label = "Frequency", min = 0.0, max = 60.0, default = 12.0, hard_min = 0.0, unit = Raw)]
     pub speed: f32,
 
     /// Per instance, so two layers do not flicker together.
@@ -122,7 +122,6 @@ pub struct Flicker {
     )]
     pub opacity: f32,
 
-    /// The host-uniform Mix every effect ends with, per cent.
     #[slider(
         min = 0.0,
         max = 100.0,
@@ -216,10 +215,10 @@ pub fn flicker(rgba: &mut [f32], p: &FlickerParams) {
     }
 }
 
-/// Flicker's looks.
 pub const FLICKER_LOOKS: &[EffectPreset] = &[
     EffectPreset {
         name: "Neon tube",
+        scope: None,
         values: &[
             ("amount", PresetValue::Float(70.0)),
             ("speed", PresetValue::Float(20.0)),
@@ -229,6 +228,7 @@ pub const FLICKER_LOOKS: &[EffectPreset] = &[
     },
     EffectPreset {
         name: "Failing light",
+        scope: None,
         values: &[
             ("amount", PresetValue::Float(100.0)),
             ("speed", PresetValue::Float(4.0)),
@@ -237,6 +237,7 @@ pub const FLICKER_LOOKS: &[EffectPreset] = &[
     },
     EffectPreset {
         name: "Film projector",
+        scope: None,
         values: &[
             ("amount", PresetValue::Float(12.0)),
             ("speed", PresetValue::Float(24.0)),
@@ -245,6 +246,7 @@ pub const FLICKER_LOOKS: &[EffectPreset] = &[
     },
     EffectPreset {
         name: "CRT",
+        scope: None,
         values: &[
             ("amount", PresetValue::Float(10.0)),
             ("speed", PresetValue::Float(50.0)),
@@ -254,7 +256,6 @@ pub const FLICKER_LOOKS: &[EffectPreset] = &[
     },
 ];
 
-/// Flicker's behaviour.
 pub struct FlickerDef;
 
 impl EffectDef for FlickerDef {
@@ -273,8 +274,13 @@ impl EffectDef for FlickerDef {
                 .unwrap_or(or)
         };
         // Held well inside what the noise lattice can count.
-        let phase = ((cx.lt + fl("time_offset", 0.0)) * fl("speed", 12.0).max(0.0))
-            .clamp(-PHASE_LIMIT, PHASE_LIMIT);
+        let at = cx.lt + fl("time_offset", 0.0);
+        let now = fl("speed", 12.0);
+        let speed = match cx.inst.param("speed") {
+            Some(EffectValue::Float(p)) => p.mean_rate(0.0, at, now),
+            _ => now,
+        };
+        let phase = (at * speed.max(0.0)).clamp(-PHASE_LIMIT, PHASE_LIMIT);
         push(Flicker::DERIVED_PHASE, Value::Float(phase as f32));
         push(Flicker::DERIVED_STEP, Value::Float(phase.floor() as f32));
     }

@@ -10,8 +10,6 @@
 // vertical or 45 degree line. Enter, Esc, a click outside the Viewer or another tool applies it open.
 // A click on either end of the selected layer's open path carries that path
 // on, and a click on its other end closes it.
-// (That gesture was briefly on the polygon tool; it is After Effects' pen, and
-// it belongs on the Pen.)
 //
 // **What it does with nothing selected.** Makes a *shape layer* — the art
 // itself rather than a hole in someone else's picture. It is the same
@@ -24,25 +22,35 @@
 // The geometry is in viewer_shapes.dart and is pure; this is the gesture and
 // the drawing.
 
+import 'dart:typed_data';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart' show BridgeColourRgba;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
+import 'package:lumit_flutter/state/comp_time.dart' show timeOfFrame;
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
+import '../state/os_keys.dart';
 import '../widgets/controls.dart';
-import 'layer_fold_frb.dart' show shapeItemWith, stillColour;
+import 'artwork_target.dart';
+import 'layer_fold_frb.dart' show asOneUndoStep, shapeItemWith, stillColour;
+import 'shape_entries.dart' show ShapeEntries;
 import 'shape_target.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'viewer_gizmo.dart';
-import 'viewer_menus.dart' show viewerRow;
+import 'viewer_artwork.dart';
+import 'viewer_menus.dart' show PathEnd, ViewerMenuHost, viewerRow;
 import 'viewer_tool_cursor.dart';
+import '../widgets/drag_escape.dart';
 import '../widgets/escape_ladder.dart';
 import 'viewer_shapes.dart';
 
@@ -70,6 +78,8 @@ class ViewerShapeLayer extends StatefulWidget {
   /// Every layer with its box, top first — for the layer being masked and the
   /// map that turns the pointer into layer coordinates.
   final List<LayerBox> boxes;
+  final ViewerArtworkBox? artwork;
+  final bool clipSelected;
 
   final CompositionReference comp;
 
@@ -82,6 +92,8 @@ class ViewerShapeLayer extends StatefulWidget {
 
   final void Function(TapUpDetails)? onPictureMenu;
 
+  final ViewerMenuHost menus;
+
   const ViewerShapeLayer({
     super.key,
     required this.active,
@@ -89,12 +101,15 @@ class ViewerShapeLayer extends StatefulWidget {
     required this.state,
     required this.uiState,
     required this.boxes,
+    this.artwork,
+    this.clipSelected = false,
     required this.comp,
     required this.fitted,
     required this.compSize,
     required this.accent,
     required this.onChanged,
     this.onPictureMenu,
+    required this.menus,
   });
 
   @override
@@ -112,6 +127,9 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   Offset? _downAt;
 
   PathDraft _draft = const PathDraft();
+
+  UuidValue? _begunOn;
+  bool _placing = false;
   Offset? _penPointer;
 
   _Carrying? _carrying;
@@ -125,21 +143,35 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
 
   bool get _isPen => widget.tool == ToolMode.pen;
 
+  bool get _live => widget.active || _carrying != null;
+
+  bool _carryAsked(PathEnd end) {
+    final box = widget.boxes.where((b) => b.id == end.layer).firstOrNull;
+    return _isPen && _draft.isEmpty && box != null && _carryEnd(box, end);
+  }
+
+  LayerBox? _boxFor(_Carrying? carrying) => carrying == null
+      ? _target
+      : widget.boxes.where((b) => b.id == carrying.layer).firstOrNull;
+
   @override
   void initState() {
     super.initState();
     widget.uiState.penKeys.add(_onKey);
+    widget.uiState.tools.fullShape.addListener(_fillComposition);
+    widget.menus.carryPath = _carryAsked;
     _escapeRelease = EscapeLadder.register(EscapeRung.gesture, _escape);
   }
 
   VoidCallback? _escapeRelease;
+  final DragEscape _dragEscape = DragEscape();
 
   /// Escape ends a path in progress and keeps it open, as After Effects does —
   /// the ladder's gesture rung (widgets/escape_ladder.dart), ahead of every
   /// menu and dialogue, because a half-drawn path is the innermost thing on
   /// screen while it is being drawn.
   bool _escape() {
-    if (!widget.active || !_isPen || _draft.isEmpty) return false;
+    if (!_live || !_isPen || _draft.isEmpty) return false;
     _finishOpen();
     return true;
   }
@@ -149,19 +181,22 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   @override
   void didUpdateWidget(ViewerShapeLayer old) {
     super.didUpdateWidget(old);
-    final penGone = old.active &&
+    if (old.artwork?.scope.target != widget.artwork?.scope.target) {
+      _clearDraft();
+      _from = _to = _handleFrom = _handleTo = null;
+    }
+    final penGone = (old.active || _carrying != null) &&
         old.tool == ToolMode.pen &&
-        (!widget.active || widget.tool != ToolMode.pen);
+        (!_live || widget.tool != ToolMode.pen);
     if (!penGone || _draft.vertices.length < 2) {
       if (penGone) _clearDraft();
       return;
     }
     final path = _draft.vertices;
-    final box = _target;
     final carrying = _carrying;
     _clearDraft();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _place(path, box, closed: false, carrying: carrying);
+      if (mounted) _place(path, closed: false, carrying: carrying);
     });
   }
 
@@ -170,12 +205,22 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     final carrying = _carrying;
     setState(_clearDraft);
     if (path.length < 2) return;
-    _place(path, _target, closed: false, carrying: carrying);
+    _place(path, closed: false, carrying: carrying);
   }
 
   void _clearDraft() {
     _draft = const PathDraft();
     _carrying = null;
+    _handleFrom = null;
+    _handleTo = null;
+  }
+
+  bool _refused() {
+    final why = _draft.isEmpty && _target == null
+        ? whyNotDrawnOn(widget.uiState)
+        : null;
+    if (why != null) widget.state.postNotice(why);
+    return why != null;
   }
 
   /// Whether the path's menu is up: a click on it isn't a click outside the
@@ -201,8 +246,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
                       final path = _draft.vertices;
                       final carrying = _carrying;
                       setState(_clearDraft);
-                      _place(path, _target,
-                          closed: true, carrying: carrying);
+                      _place(path, closed: true, carrying: carrying);
                     }
                   : null,
               close,
@@ -226,7 +270,17 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     _menuUp = false;
   }
 
-  void _place(List<BridgeVertex> path, LayerBox? box,
+  void _place(List<BridgeVertex> path,
+      {required bool closed, required _Carrying? carrying}) {
+    _placing = true;
+    try {
+      _placeOn(_boxFor(carrying), path, closed: closed, carrying: carrying);
+    } finally {
+      _placing = false;
+    }
+  }
+
+  void _placeOn(LayerBox? box, List<BridgeVertex> path,
       {required bool closed, required _Carrying? carrying}) {
     if (carrying != null) {
       if (box != null && (closed || path.length > carrying.had)) {
@@ -234,7 +288,10 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
       }
       return;
     }
-    if (box == null) {
+    if (box == null && _begunOn != null) {
+      widget.state
+          .postNotice(whyNotDrawnOn(widget.uiState) ?? l10n.penLayerGone);
+    } else if (box == null) {
       _commitShapeLayer(ToolMode.pen, path, closed: closed);
     } else {
       _commit(ToolMode.pen, box, path, closed: closed);
@@ -244,12 +301,15 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   @override
   void dispose() {
     widget.uiState.penKeys.remove(_onKey);
+    widget.uiState.tools.fullShape.removeListener(_fillComposition);
+    if (widget.menus.carryPath == _carryAsked) widget.menus.carryPath = null;
     _escapeRelease?.call();
     _escapeRelease = null;
+    _dragEscape.dispose();
     super.dispose();
   }
 
-  /// Backspace takes back the path's last point — what every path tool does,
+  /// Backspace or Delete takes back the path's last point — what every path tool does,
   /// and part of why a half-drawn path is never a trap. Enter ends the path
   /// open, as Escape does ([_escape], on the ladder).
   ///
@@ -267,9 +327,10 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   /// taken too, and a held key's repeats are, so the press that empties the
   /// path does not go on to the document while the key is still down.
   bool _onKey(KeyEvent event) {
+    if (_from != null || _handleFrom != null) setState(_noteAlt);
     if (event is KeyDownEvent) _held = null;
     if (event is KeyRepeatEvent && event.logicalKey == _held) return true;
-    if (!widget.active || !_isPen || _draft.isEmpty) return false;
+    if (!_live || !_isPen || _draft.isEmpty) return false;
     if (event is! KeyDownEvent) return false;
     final key = event.logicalKey;
     final keys = HardwareKeyboard.instance;
@@ -281,7 +342,9 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
       _held = key;
       return true;
     }
-    if (undo || key == LogicalKeyboardKey.backspace) {
+    if (undo ||
+        key == LogicalKeyboardKey.backspace ||
+        key == LogicalKeyboardKey.delete) {
       _held = key;
       setState(() => _draft.vertices.length == _carrying?.had
           ? _clearDraft()
@@ -308,8 +371,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   /// The mark is the answer to "how close do I need to be" — the first vertex
   /// grows a ring, and the pointer says a click will close rather than place.
   /// Answered through [_space], so the ring appears whether the path is
-  /// becoming a mask or a shape layer — it used to need a selected layer, so
-  /// the half of the gesture that makes a shape layer had no closing mark.
+  /// becoming a mask or a shape layer.
   bool get _wouldClose {
     if (!_isPen || !_draft.canClose) return false;
     final at = _penPointer;
@@ -339,17 +401,48 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     return _space.toScreen(last.x, last.y);
   }
 
-  LayerBox? get _target =>
-      primarySelectedBox(widget.boxes, widget.uiState.selectedLayerIds);
+  LayerBox? get _target {
+    if (_placing || !_draft.isEmpty) return widget.boxes.where((b) => b.id == _begunOn).firstOrNull;
+    if (widget.artwork case final artwork?) return artwork.box;
+    if (widget.clipSelected) return widget.boxes.where((b) => b.clipId != null).firstOrNull;
+    final target = primarySelectedBox(widget.boxes, widget.uiState.selectedLayerIds);
+    return target != null && (!viewerEditsClips(widget.uiState) ||
+        _altForMask ||
+        viewerRowCanMask(widget.uiState, target.id))
+        ? target : null;
+  }
 
   /// Whether what is drawn is art rather than a mask: with nothing selected,
   /// or on a shape layer unless Alt is held.
   bool get _drawsArt {
     final box = _target;
     return box == null ||
-        (box.shapeContents.isNotEmpty &&
-            !HardwareKeyboard.instance.isAltPressed);
+        ((widget.artwork?.scope.isShape ?? box.isShape) &&
+            !_altForMask);
   }
+
+  bool? _maskHeld;
+
+  bool get _altForMask =>
+      _maskHeld ?? altActuallyHeld();
+
+  bool get _altMakesMask {
+    if (!altActuallyHeld()) return false;
+    _maskHeld = false;
+    final plain = (_target?.id, _drawsArt);
+    _maskHeld = true;
+    final held = (_target?.id, _drawsArt);
+    _maskHeld = null;
+    return plain != held;
+  }
+
+  bool _altIsMasks = false;
+
+  void _noteAlt() {
+    if (!altActuallyHeld()) _altIsMasks = false;
+  }
+
+  bool get _even => _from != null && !_altIsMasks && altActuallyHeld();
 
   ShapePaint get _paint {
     final box = _target;
@@ -359,27 +452,26 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
         : shapeTargets(widget.uiState, only: box.id).firstOrNull;
     return held == null
         ? paintOfTools(tools)
-        : paintOfShape(shownShape(held), tools, held.layer, widget.comp,
+        : paintOfShape(shownShape(held), tools, held.layer, onClock(widget.comp, held.layer),
             widget.uiState.playheadFrame.value);
   }
 
   /// The space the art being drawn lives in, and how to get it back on screen.
   ///
-  /// The preview used to be drawn only when a layer was selected, because it
-  /// asked that layer's map to place every point. With nothing selected — the
-  /// case that makes a *shape layer*, which is most of the reason to reach for
-  /// a shape tool — there was no map, so nothing was drawn: you dragged and saw
-  /// nothing until you let go. The composition's own placement is the map in
-  /// that case.
+  /// With nothing selected — the case that makes a *shape layer* — there is no
+  /// layer map to place every point, and the composition's own placement is the
+  /// map.
   ShapeSpace get _space {
-    final box = _target;
+    final box = _boxFor(_carrying);
     if (box != null) return ShapeSpace.ofLayer(box);
     return ShapeSpace.ofComp(fitted: widget.fitted, compSize: widget.compSize);
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.active) return const SizedBox.shrink();
+    if (!_live || widget.clipSelected && _target == null) {
+      return const SizedBox.shrink();
+    }
     final t = ThemeScope.of(context).theme;
     // A carried path is already on the picture, so its draft is outline only.
     final art = _drawsArt && _carrying == null;
@@ -433,6 +525,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
                       from: _from,
                       to: _to,
                       square: HardwareKeyboard.instance.isShiftPressed,
+                      even: _even,
                       draft: _draft,
                       penPointer: _penPointer == null
                           ? null
@@ -449,8 +542,9 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
                 ToolPointer(
                   at: _pointer,
                   tool: widget.tool,
-                  mark: t.textPrimary,
-                  outline: t.surface0,
+                  caption: _drawsArt ? l10n.toolShape : l10n.shapeMask,
+                  mark: _drawsArt ? t.m.ink : widget.accent,
+                  outline: t.m.sunk,
                 ),
               ]),
             ),
@@ -461,6 +555,8 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   }
 
   void _onPanStart(DragStartDetails details) {
+    if (_refused()) return;
+    if (!_isPen || _draft.isEmpty) _dragEscape.begin(_dropDrag);
     final at = _downAt ?? details.localPosition;
     if (_isPen) {
       setState(() {
@@ -469,15 +565,20 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
       });
       return;
     }
+    final masks = _altMakesMask;
     setState(() {
+      _maskHeld = _altIsMasks = masks;
       _from = at;
       _to = details.localPosition;
     });
   }
 
   void _onPanUpdate(DragUpdateDetails details) {
+    final dropped = _from == null && _handleFrom == null;
     setState(() {
+      _noteAlt();
       _pointer = details.localPosition;
+      if (dropped) return;
       if (_isPen) {
         _handleTo = details.localPosition;
         _penPointer = details.localPosition;
@@ -488,38 +589,80 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   }
 
   void _onPanEnd() {
+    _dragEscape.end();
     if (_isPen) {
       _finishHandleDrag();
       return;
     }
     final from = _from;
     final to = _to;
-    setState(() {
-      _from = null;
-      _to = null;
-    });
-    if (from == null || to == null) return;
+    final even = _even;
     // A drag of a few pixels is a slip of the hand, not a shape.
-    if ((to - from).distance < 4) return;
+    if (from != null && to != null && (to - from).distance >= 4) {
+      _finishDrag(from, to, even);
+    }
+    if (mounted) _dropDrag();
+  }
 
+  void _finishDrag(Offset from, Offset to, bool even) {
     // The layer's coordinates when one is selected, the composition's when
     // not — the same path either way, and only what it will belong to differs:
     // a mask on the layer, or a new shape layer at the top of the
     // composition.
+    _make(from, to,
+        even: even, square: HardwareKeyboard.instance.isShiftPressed);
+  }
+
+  void _fillComposition() {
+    final tools = widget.uiState.tools;
+    if (widget.comp != widget.uiState.selectedComp ||
+        tools.fullShape.value != widget.tool ||
+        widget.clipSelected && _target == null) {
+      return;
+    }
+    tools.fullShape.value = null;
+    if (_refused()) return;
+    final box = _target;
     final space = _space;
-    final square = HardwareKeyboard.instance.isShiftPressed;
+    final Offset from, to;
+    if (box != null && !_drawsArt) {
+      from = box.framePoint(0, 0);
+      to = box.framePoint(1, 1);
+    } else {
+      Offset placed(Offset at) {
+        final (x, y) = space.ofScreen(at);
+        return Offset(x, y);
+      }
+
+      final fitted = widget.fitted;
+      final corner = placed(fitted.topLeft);
+      final half = Offset((placed(fitted.topRight) - corner).distance,
+              (placed(fitted.bottomLeft) - corner).distance) / 2;
+      from = placed(fitted.center) - half;
+      to = placed(fitted.center) + half;
+    }
+    _make(space.toScreen(from.dx, from.dy), space.toScreen(to.dx, to.dy),
+        even: false, square: false);
+  }
+
+  void _make(Offset from, Offset to,
+      {required bool even, required bool square}) {
+    final space = _space;
+    final (start, end) =
+        shapeCorners(space.ofScreen(from), space.ofScreen(to),
+            even: even, square: square);
     final path = shapePath(
       tool: widget.tool,
-      from: space.ofScreen(from),
-      to: space.ofScreen(to),
+      from: start,
+      to: end,
       square: square,
     );
     // The numbers the same shape is made from, so a shape layer's art keeps
     // its size and corners as rows that key.
     final primitive = shapePrimitive(
       tool: widget.tool,
-      from: space.ofScreen(from),
-      to: space.ofScreen(to),
+      from: start,
+      to: end,
       square: square,
     );
     final box = _target;
@@ -530,7 +673,13 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     }
   }
 
-  void _onPanCancel() => setState(() {
+  void _onPanCancel() {
+    _dragEscape.end();
+    _dropDrag();
+  }
+
+  void _dropDrag() => setState(() {
+        _maskHeld = null;
         _from = null;
         _to = null;
         _handleFrom = null;
@@ -541,23 +690,32 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     // The path is built in the layer's coordinates when there is a layer, and
     // in the composition's when there is not — the same path either way, and
     // the difference is only which thing it will belong to.
+    if (_refused() || _closesOrCarriesOn(details.localPosition)) return;
+    final at =
+        _space.ofScreen(_locked(details.localPosition, _lastPoint));
+    _begin();
+    setState(() => _draft = _draft.withCorner(at));
+  }
+
+  bool _closesOrCarriesOn(Offset at) {
     final space = _space;
     final start = _draft.first;
     // Closing is judged on where the pointer is, not where Shift would hold it.
     if (start != null &&
         _draft.canClose &&
-        withinClosingDistance(space.ofScreen(details.localPosition), start,
+        withinClosingDistance(space.ofScreen(at), start,
             screenScale: space.screenScale)) {
       final path = _draft.vertices;
       final carrying = _carrying;
       setState(_clearDraft);
-      _place(path, _target, closed: true, carrying: carrying);
-      return;
+      _place(path, closed: true, carrying: carrying);
+      return true;
     }
-    if (_draft.isEmpty && _startCarrying(details.localPosition)) return;
-    final at =
-        space.ofScreen(_locked(details.localPosition, _lastPoint));
-    setState(() => _draft = _draft.withCorner(at));
+    return _draft.isEmpty && _startCarrying(at);
+  }
+
+  void _begin() {
+    if (_draft.isEmpty) _begunOn = _target?.id;
   }
 
   /// A first click on either end of an open path of the selected layer
@@ -566,21 +724,79 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   bool _startCarrying(Offset at) {
     final box = _target;
     if (box == null) return false;
-    final only = pathBeingEdited(widget.uiState.selectedProperties.value);
+    final paths = widget.uiState.selectedProperties.value;
+    final only = pathBeingEdited(
+        box.placement?.editTarget.toLayerPaths(paths) ?? paths, boxes: [box]);
     final hit = pathPointAt([box], at, only: only);
-    if (hit == null) return false;
-    final path = pathsOf(box).firstWhere((p) => p.id == hit.pathId);
+
+    final PathEnd? end = hit == null
+        ? _artOpenEnd(box, at)
+        : (layer: box.id, path: hit.pathId, index: hit.index, shape: hit.shape);
+    return end != null && _carryEnd(box, end);
+  }
+
+  bool _carryEnd(LayerBox box, PathEnd end) {
+    final path = end.shape
+        ? box.shapeContents.items
+            .where((i) => i.id == end.path)
+            .map((i) => (vertices: i.vertices, closed: i.closed))
+            .firstOrNull
+        : box.masks
+            .where((m) => m.id == end.path)
+            .map((m) => (vertices: m.vertices, closed: m.closed))
+            .firstOrNull;
+    if (path == null || path.closed) return false;
     final last = path.vertices.length - 1;
-    if (path.closed || (hit.index != 0 && hit.index != last)) return false;
+    if (end.index != 0 && end.index != last) return false;
     final points =
-        _shifted(path.vertices, hit.shape ? -box.artOrigin : Offset.zero);
-    final turned = hit.index == 0 && last > 0;
+        _shifted(path.vertices, end.shape ? -box.artOrigin : Offset.zero);
+    final turned = end.index == 0 && last > 0;
     setState(() {
-      _carrying =
-          (id: path.id, shape: hit.shape, turned: turned, had: points.length);
+      _carrying = (
+        layer: box.id,
+        id: end.path,
+        shape: end.shape,
+        turned: turned,
+        had: points.length
+      );
       _draft = PathDraft(vertices: turned ? _turned(points) : points);
     });
     return true;
+  }
+
+  PathEnd? _artOpenEnd(LayerBox box, Offset at) {
+    PathEnd? best;
+    var bestDistance = gizmoAnchorSlop / 2;
+    int? hiddenGroup;
+    for (final entry in box.shapeContents) {
+      final under = hiddenGroup;
+      if (under != null && entry.depth > under) continue;
+      hiddenGroup = switch (entry.kind) {
+        BridgeShapeEntryKind_Group(:final field0) when field0.hidden =>
+          entry.depth,
+        _ => null,
+      };
+      final item = switch (entry.kind) {
+        BridgeShapeEntryKind_Item(:final field0) => field0,
+        _ => null,
+      };
+      if (item == null || item.hidden || item.closed || item.vertices.isEmpty) {
+        continue;
+      }
+      final last = item.vertices.length - 1;
+      for (final i in {0, last}) {
+        final v = item.vertices[i];
+        if (!box.map.inFront(v.x - box.artOrigin.dx, v.y - box.artOrigin.dy)) {
+          continue;
+        }
+        final d = (box.shapePoint(v.x, v.y) - at).distance;
+        if (d <= bestDistance) {
+          bestDistance = d;
+          best = (layer: box.id, path: item.id, index: i, shape: true);
+        }
+      }
+    }
+    return best;
   }
 
   void _finishHandleDrag() {
@@ -590,13 +806,16 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
       _handleFrom = null;
       _handleTo = null;
     });
-    if (from == null || raw == null) return;
+    if (from == null || raw == null || _closesOrCarriesOn(_downAt ?? from)) {
+      return;
+    }
     final to = _locked(raw, from);
     final space = _space;
+    _begin();
     setState(() => _draft = _draft.withBezier(
           space.ofScreen(from),
           space.ofScreen(to),
-          independent: HardwareKeyboard.instance.isAltPressed,
+          independent: altActuallyHeld(),
         ));
   }
 
@@ -604,14 +823,17 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
       {BridgeShapePrimitive? primitive, bool closed = true}) {
     if (path.length < 2) return;
     try {
-      final layer = widget.comp.addShapeLayer(
-        name: shapeMaskName(tool),
-        contents: [_item(tool, path, primitive, closed)],
+      final made = widget.comp.createArtwork(
+        artwork: BridgeArtwork.shape(
+          name: shapeMaskName(tool),
+          contents: [_item(tool, path, primitive, closed)],
+        ),
+        span: viewerArtworkSpan(widget.uiState),
       );
-      widget.uiState.setSelection([layer]);
       widget.onChanged();
-    } catch (_) {
-      widget.state.postNotice(l10n.couldNotAddShapeLayer, error: true);
+      selectArtwork(widget.uiState, made);
+    } catch (error) {
+      widget.state.postNotice(l10n.couldNotAddShapeLayer, error: true, cause: error);
     }
   }
 
@@ -643,6 +865,9 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
       gradientEndY: const BridgeScalar.static_(0),
       gradientStartOpacity: const BridgeScalar.static_(100),
       gradientEndOpacity: const BridgeScalar.static_(100),
+      gradientStartPosition: const BridgeScalar.static_(0),
+      gradientEndPosition: const BridgeScalar.static_(100),
+      gradientMidpoints: Float64List(0),
       gradientHighlight: const BridgeScalar.static_(0),
       gradientHighlightAngle: const BridgeScalar.static_(0),
       gradientStops: const [],
@@ -651,6 +876,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
       hidden: false,
       fillHidden: false,
       strokeHidden: false,
+      keepWidth: false,
       pathKeys: const [],
       primitive: primitive,
     );
@@ -664,14 +890,16 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
       return;
     }
     try {
-      box.layer.addMask(
-        mask: shapeMask(
-          vertices: path,
-          name: maskName(tool, box.masks.length),
-          closed: closed,
-        ),
+      final mask = shapeMask(
+        vertices: path,
+        name: maskName(tool, box.masks.length),
+        closed: closed,
       );
-      widget.onChanged();
+      if (box.edit(widget.uiState, (layer) => layer.addMask(mask: mask))) {
+        widget.onChanged();
+        final key = '${box.propertyRoot}/masks/${mask.id}';
+        widget.uiState.focusPictureProperty(box.placement?.editTarget.propertyPath(key) ?? key);
+      }
     } catch (_) {
       // The layer went away, or the engine refused the path. Nothing on
       // screen: the same calm refusal every other tool gives.
@@ -681,30 +909,42 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   void _carryOn(LayerBox box, _Carrying carrying, List<BridgeVertex> path,
       bool closed) {
     final points = carrying.turned ? _turned(path) : path;
-    final at =
-        widget.comp.timeOfFrame(frame: widget.uiState.playheadFrame.value);
+    final at = timeOfFrame(box.compositionIn(widget.comp),
+        box.frameIn(widget.uiState.playheadFrame.value));
+    void close(LayerReference layer, UuidValue id) {
+      if (closed) layer.setPathClosed(id: id, closed: true);
+    }
+
     try {
-      if (carrying.shape) {
-        final art = _shifted(points, box.artOrigin);
-        box.layer.setShapeContents(contents: [
-          for (final entry in box.shapeContents)
-            if (entry.kind case BridgeShapeEntryKind_Item(field0: final item)
-                when item.id == carrying.id)
-              BridgeShapeEntry(
-                  depth: entry.depth,
-                  kind: BridgeShapeEntryKind.item(
-                      shapeItemWith(item, vertices: art, closed: closed)))
-            else
-              entry,
-        ], at: at);
-      } else {
-        final mask = box.masks.firstWhere((m) => m.id == carrying.id);
-        box.layer.setMask(
-          mask: maskWith(maskEdited(box, mask, (_, __, ___) => points)!,
-              closed: closed),
-          at: at,
-        );
-      }
+      asOneUndoStep(box.placement == null ? widget.state.project : null, () {
+        if (carrying.shape) {
+          final art = _shifted(points, box.artOrigin);
+          box.edit(widget.uiState, (layer) {
+            box.writeShapes(layer, [
+              for (final entry in box.shapeContents)
+                if (entry.kind case BridgeShapeEntryKind_Item(field0: final item)
+                    when item.id == carrying.id)
+                  BridgeShapeEntry(
+                      depth: entry.depth,
+                      kind: BridgeShapeEntryKind.item(
+                          shapeItemWith(item, vertices: art, closed: closed)))
+                else
+                  entry,
+            ], at: at);
+            close(layer, box.member(layer, carrying.id));
+          });
+        } else {
+          final mask = box.masks.firstWhere((m) => m.id == carrying.id);
+          box.editMask(widget.uiState, mask.id, (layer, id) {
+            layer.setMask(
+              mask: maskWith(maskEdited(box, mask, (_, __, ___) => points)!,
+                  id: id, closed: closed),
+              at: at,
+            );
+            close(layer, id);
+          });
+        }
+      });
       widget.onChanged();
     } catch (_) {
       // The path went away while it was being carried on.
@@ -720,7 +960,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     BridgeScalar moved(BridgeScalar s, double by) =>
         BridgeScalar.static_((s as BridgeScalar_Static).field0 + by);
     try {
-      box.layer.addShapeItem(
+      _editLayer(box, (layer) => layer.addShapeItem(
         item: _item(tool, _shifted(path, o), switch (primitive) {
           null => null,
           final p => BridgeShapePrimitive(
@@ -738,15 +978,25 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
               innerRoundness: p.innerRoundness,
             ),
         }, closed),
-      );
-      widget.onChanged();
+      ));
     } catch (_) {
       // The layer went away between the press and the release.
     }
   }
+
+  void _editLayer(LayerBox box, void Function(LayerReference) write) {
+    box.edit(widget.uiState, write);
+    widget.onChanged();
+  }
 }
 
-typedef _Carrying = ({UuidValue id, bool shape, bool turned, int had});
+typedef _Carrying = ({
+  UuidValue layer,
+  UuidValue id,
+  bool shape,
+  bool turned,
+  int had
+});
 
 List<BridgeVertex> _shifted(List<BridgeVertex> path, Offset by) => [
       for (final v in path)
@@ -770,14 +1020,11 @@ List<BridgeVertex> _turned(List<BridgeVertex> path) => [
             tanOutY: v.tanInY),
     ];
 
-/// The shape being dragged, and the polygon being built.
 /// Where the art being drawn lives, and how to put it on screen.
 ///
 /// A shape tool draws in the selected layer's coordinates when there is one and
-/// in the composition's when there is not. Both are a pair of maps and
-/// nothing else, so the preview takes the pair rather than a layer it might not
-/// have — which is what used to leave the shape-layer half of the gesture with
-/// no preview at all.
+/// in the composition's when there is not. Both are a pair of maps and nothing
+/// else, so the preview takes the pair rather than a layer it might not have.
 class ShapeSpace {
   final Offset Function(double x, double y) toScreen;
   final (double, double) Function(Offset at) ofScreen;
@@ -830,6 +1077,7 @@ class ShapePreviewPainter extends CustomPainter {
   final Offset? from;
   final Offset? to;
   final bool square;
+  final bool even;
   final PathDraft draft;
   final Offset? penPointer;
   final Offset? handleFrom;
@@ -847,6 +1095,7 @@ class ShapePreviewPainter extends CustomPainter {
     required this.from,
     required this.to,
     required this.square,
+    this.even = false,
     required this.draft,
     required this.penPointer,
     required this.handleFrom,
@@ -865,10 +1114,13 @@ class ShapePreviewPainter extends CustomPainter {
     // The dragged shape, drawn as the real path rather than as its bounding
     // box: an ellipse being dragged should look like an ellipse.
     if (from != null && to != null) {
+      final (start, end) =
+          shapeCorners(space.ofScreen(from!), space.ofScreen(to!),
+              even: even, square: square);
       final path = shapePath(
         tool: tool,
-        from: space.ofScreen(from!),
-        to: space.ofScreen(to!),
+        from: start,
+        to: end,
         square: square,
       );
       if (path.isNotEmpty) {
@@ -955,7 +1207,7 @@ class ShapePreviewPainter extends CustomPainter {
     if (hFrom != null && hTo != null) {
       final mirrored = hFrom * 2 - hTo;
       canvas.drawLine(hFrom, hTo, outline);
-      if (!HardwareKeyboard.instance.isAltPressed) {
+      if (!altActuallyHeld()) {
         canvas.drawLine(hFrom, mirrored, outline);
         canvas.drawCircle(mirrored, 3, Paint()..color = accent);
       }
@@ -1001,7 +1253,7 @@ class ShapePreviewPainter extends CustomPainter {
   Offset _incomingHandle(Offset landing) {
     final hTo = handleTo;
     if (handleFrom == null || hTo == null) return landing;
-    if (HardwareKeyboard.instance.isAltPressed) return landing;
+    if (altActuallyHeld()) return landing;
     return landing * 2 - hTo;
   }
 

@@ -4,12 +4,15 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+import 'effect.dart';
+import 'effect/dynamic_side.dart';
+import 'layer/reactions.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
 part 'graph.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `catalogue_ports`, `core`, `core`, `core`, `of`, `of`, `of`, `of`, `of`, `param_ports`, `read_layer_graph`, `read`, `wiring_into`
+// These functions are ignored because they are not marked as `pub`: `catalogue_ports`, `core`, `core`, `core`, `of`, `of`, `of`, `of`, `of`, `param_ports`, `read_layer_graph`, `read`, `shape_ports`, `wiring_into`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// One wire.
@@ -53,6 +56,7 @@ class BridgeGraphNode {
   /// The user's own name for this instance, shown in place of
   /// `label`. Always `None` for the derived boxes.
   final String? customName;
+  final UuidValue? partOf;
 
   /// False draws the border dashed — the `B` badge. Always true for the
   /// derived boxes, which cannot be bypassed.
@@ -65,6 +69,7 @@ class BridgeGraphNode {
     required this.matchName,
     required this.label,
     this.customName,
+    this.partOf,
     required this.enabled,
     required this.inputs,
     required this.outputs,
@@ -76,6 +81,7 @@ class BridgeGraphNode {
       matchName.hashCode ^
       label.hashCode ^
       customName.hashCode ^
+      partOf.hashCode ^
       enabled.hashCode ^
       inputs.hashCode ^
       outputs.hashCode;
@@ -89,6 +95,7 @@ class BridgeGraphNode {
           matchName == other.matchName &&
           label == other.label &&
           customName == other.customName &&
+          partOf == other.partOf &&
           enabled == other.enabled &&
           inputs == other.inputs &&
           outputs == other.outputs;
@@ -213,14 +220,16 @@ class BridgeLayerGraph {
   /// path, because the stack *is* the path (§1.1).
   final List<BridgeGraphNode> nodes;
   final BridgeGraphWiring wiring;
+  final List<BridgeReacting> reactions;
 
   const BridgeLayerGraph({
     required this.nodes,
     required this.wiring,
+    this.reactions = const [],
   });
 
   @override
-  int get hashCode => nodes.hashCode ^ wiring.hashCode;
+  int get hashCode => nodes.hashCode ^ wiring.hashCode ^ reactions.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -228,7 +237,8 @@ class BridgeLayerGraph {
       other is BridgeLayerGraph &&
           runtimeType == other.runtimeType &&
           nodes == other.nodes &&
-          wiring == other.wiring;
+          wiring == other.wiring &&
+          reactions == other.reactions;
 }
 
 /// A named region of the canvas: a tinted wash behind a set of boxes.

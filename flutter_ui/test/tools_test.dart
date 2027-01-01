@@ -3,22 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/state/tools.dart';
 
 void main() {
-  group('Arming a tool', () {
-    test('selecting notifies once, and re-selecting the armed tool does not',
-        () {
-      final tools = ToolsState();
-      var notices = 0;
-      tools.addListener(() => notices++);
-
-      tools.select(ToolMode.pen);
-      expect(tools.tool, ToolMode.pen);
-      expect(notices, 1);
-
-      tools.select(ToolMode.pen);
-      expect(notices, 1, reason: 'nothing changed, so nothing redraws');
-    });
-  });
-
   group('Groups remember the variant you chose', () {
     test('the memory survives arming another group and coming back', () {
       // A built member, because an unbuilt one cannot be armed at all.

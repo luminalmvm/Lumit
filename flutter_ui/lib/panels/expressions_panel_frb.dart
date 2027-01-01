@@ -15,6 +15,8 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'preset_actions.dart';
+import 'expression_starters.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:provider/provider.dart';
@@ -24,10 +26,10 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/menu_animation_frb.dart' show selectedChannels;
 import '../shell/theme_name_dialog.dart';
-import '../state/comp_time.dart';
 import '../state/dock.dart' show Panel;
 import '../state/expression_language.dart';
 import '../state/file_dialogs.dart';
+import '../state/workspace.dart' show writeWhole;
 import '../theme/theme.dart';
 import '../widgets/autofill.dart';
 import '../widgets/controls.dart';
@@ -236,8 +238,8 @@ class _ExpressionsPanelFrbState extends State<ExpressionsPanelFrb> {
       );
     }
     final frame = ui.playheadFrame.value;
-    final time = timeOfFrame(comp, frame);
     final layer = on.entry.layer;
+    final time = ui.timeOn(layer, comp, frame);
     final asked = '${on.id}\n${_language.name}\n$frame\n${_code.text}';
     if (asked != _faultOf) {
       _faultOf = asked;
@@ -259,13 +261,13 @@ class _ExpressionsPanelFrbState extends State<ExpressionsPanelFrb> {
           fault != null
               ? TextSpan(text: fault, style: t.small.copyWith(color: t.error))
               : TextSpan(
-                  text: '= ${sampleScalarWithContext(
+                  text: '= ${fixedText(sampleScalarWithContext(
                     scalar: BridgeScalar_Expression(_code.text, _language),
                     time: time,
                     layer: layer,
                     held: on.scalar,
                     row: on.expressionRow,
-                  ).toStringAsFixed(expressionDecimals(on))}'
+                  ), expressionDecimals(on))}'
                       '${unit == null ? '' : ' $unit'}',
                   style: t.mono.copyWith(color: t.textMuted),
                 ),
@@ -400,22 +402,8 @@ class _ExpressionsPanelFrbState extends State<ExpressionsPanelFrb> {
     _pick(ui, copy);
   }
 
-  /// The few that come with Lumit, so the list has something to start from.
-  /// Written in JavaScript whatever Settings names: each reads the property's
-  /// own `value` or its keys, and Rhai can read neither.
-  static List<(String, String)> get _starters => [
-        (l10n.expressionStarterWiggle, 'wiggle(2, 20)'),
-        (l10n.expressionStarterLoop, 'loopOut("cycle")'),
-        (
-          l10n.expressionStarterBounce,
-          'var t = time - inPoint;\n'
-              'value + 40 * Math.sin(t * 6 * Math.PI) / Math.exp(t * 5)'
-        ),
-        (l10n.expressionStarterOverTime, 'value + time * 30'),
-      ];
-
   static String? _starterCode(String name) {
-    for (final (named, code) in _starters) {
+    for (final (_, named, code) in expressionStarters) {
       if (named == name) return code;
     }
     return null;
@@ -438,10 +426,11 @@ class _ExpressionsPanelFrbState extends State<ExpressionsPanelFrb> {
     final path = await pickExpressionsSaveLocation();
     if (path == null) return;
     try {
-      await File(path).writeAsString(ui.workspace.encodeExpressions());
+      writeWhole(File(path), ui.workspace.encodeExpressions());
       app.postNotice(l10n.expressionsExported, done: true);
-    } catch (_) {
-      app.postNotice(l10n.workspaceFileUnwritable, error: true);
+    } catch (error) {
+      app.postNotice(l10n.exportFailed(path),
+          error: true, cause: error, path: path);
     }
   }
 
@@ -455,7 +444,7 @@ class _ExpressionsPanelFrbState extends State<ExpressionsPanelFrb> {
       count = null;
     }
     if (count == null) {
-      app.postNotice(l10n.expressionsFileNotExpressions, error: true);
+      app.postNotice(l10n.expressionsFileNotExpressions, error: true, path: path);
       return;
     }
     app.postNotice(l10n.expressionsImported(count));
@@ -465,10 +454,7 @@ class _ExpressionsPanelFrbState extends State<ExpressionsPanelFrb> {
   void _apply(LumitState app, LumitUiState ui) {
     final targets = _targets(ui);
     if (targets.isEmpty || _code.text.trim().isEmpty) return;
-    commitChannelEdits({
-      for (final channel in targets)
-        channel: BridgeScalar.expression(_code.text, _language),
-    });
+    if(!putExpression(targets,_code.text,_language))return;
     app.notifyDocumentChanged();
     ui.model.refresh();
   }
@@ -490,7 +476,7 @@ class _ExpressionsPanelFrbState extends State<ExpressionsPanelFrb> {
           key,
     ]..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
     final starters = [
-      for (final (name, code) in _starters)
+      for (final (_, name, code) in expressionStarters)
         if (!saved.containsKey(name) &&
             (name.toLowerCase().contains(needle) ||
                 code.toLowerCase().contains(needle)))
@@ -600,7 +586,9 @@ class _ExpressionsPanelFrbState extends State<ExpressionsPanelFrb> {
               child: HouseTextField(
                 key: const ValueKey('expr-code'),
                 controller: _code,
-                autofill: ExpressionAutofillGenerator(),
+                autofill: _language == BridgeExpressionLanguage.rhai
+                    ? ExpressionAutofillGenerator()
+                    : null,
                 multiline: true,
                 indentOnTab: true,
                 topAlign: true,

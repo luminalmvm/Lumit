@@ -5,25 +5,17 @@ use lumit_gpu::fx::sprite_atlas::SpriteFrames;
 use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
 
-use crate::gpufx::{path_of, stream_points, AuxSlot, GpuEffect};
+use crate::gpufx::{path_of, AuxSlot, GpuEffect};
 
 type Tex = wgpu::Texture;
 
 /// Particulate's GPU op, built from the resolved bag and the schedule threaded
 /// beside it (docs/08 §3.86, points-stream.md §3.3).
-///
-/// Nothing here decides anything: `Particulate::points` and
-/// `Particulate::draw_style` did the reducing, in the one expression the CPU
-/// reference also reads, and this only lays the numbers out the way the kernel
-/// wants them. The two things it *does* work out are the two the bag cannot
-/// carry — the candidate window, and each recorded frame's distance from the
-/// evaluation time, subtracted in `f64` so a two-second age never has to be
-/// recovered from inside an hour-long clock.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn particulate_op<'a>(
     packed: &'a lumit_core::fx::points::PointsParams,
     style: lumit_core::fx::points::DrawStyle,
-    sched: &lumit_core::fx::points::PointsSchedule,
+    sched: &lumit_core::fx::points::schedule::PointsSchedule,
     frames: &'a [[u32; 4]],
     curves: &'a [f32],
     path: &'a [[f32; 4]],
@@ -123,7 +115,7 @@ pub(crate) fn sprite_atlas(
         Some((atlas, cols)) => (
             Some(atlas),
             SpriteFrames {
-                time: P::read(p).sprite_time,
+                time: P::read(p).render.sprite_time,
                 count: pictures.len() as u32,
                 cols,
                 rate: P::sprite_rate_of(p),
@@ -136,8 +128,11 @@ pub(crate) fn sprite_atlas(
 /// The per-frame table the kernel searches: `[birth offset, bits of
 /// (t − that frame's start), the frame's first birth index low and high]`,
 /// the steady flow's frames oldest first and then the bursts', with a closing
-/// offset that is the candidate count.
-pub(crate) fn particulate_frames(sched: &lumit_core::fx::points::PointsSchedule) -> Vec<[u32; 4]> {
+/// offset that is the candidate count. The times are subtracted in `f64` so a
+/// two-second age never has to be recovered from inside an hour-long clock.
+pub(crate) fn particulate_frames(
+    sched: &lumit_core::fx::points::schedule::PointsSchedule,
+) -> Vec<[u32; 4]> {
     let s = &sched.schedule;
     let (dt, first) = (s.dt(), s.first_frame());
     let mut out: Vec<[u32; 4]> = Vec::with_capacity(s.counts().len() + s.bursts().len() + 1);
@@ -165,12 +160,6 @@ pub(crate) fn particulate_frames(sched: &lumit_core::fx::points::PointsSchedule)
 /// Sprite layer means the mode arrives as Disc, because a render mode must
 /// always draw something (particulate.md §2) and one branch resolved host-side
 /// cannot come to mean two things in two places.
-///
-/// **The degradation rung is [`lumit_gpu::fx::particulate::ParticulateOp::cap`]**:
-/// halve it and the newest half is what draws, by the same rule the cap itself
-/// applies. This pass always hands over the *declared* cap, which is why the
-/// rung is never on the export path — there is nothing on this path that could
-/// turn it on.
 pub(crate) struct Particulate;
 
 /// The ready-made Sprite shapes uploaded on one device, by shape and Star
@@ -283,7 +272,7 @@ impl Particulate {
             RenderMode::Sprite => 0,
             RenderMode::Streak => 2,
         };
-        let default_schedule = lumit_core::fx::points::PointsSchedule::default();
+        let default_schedule = lumit_core::fx::points::schedule::PointsSchedule::default();
         let sched = aux.schedule().unwrap_or(&default_schedule);
         let frames = particulate_frames(sched);
         let curves = packed.particle.curves();
@@ -318,7 +307,7 @@ impl Particulate {
             mode,
             projection,
             density,
-            inst.particle_blend,
+            inst.render.particle_blend,
         );
         let op = lumit_gpu::fx::particulate::ParticulateOp {
             sprite_frames,
@@ -326,68 +315,6 @@ impl Particulate {
         };
         let out = f(&op, sprite.filter(|_| mode == 1));
         if let (Some((_, ctx)), Some(atlas)) = (gpu, atlas) {
-            ctx.recycle(atlas);
-        }
-        out
-    }
-
-    /// The particles a collider walk got to, drawn through the shared points
-    /// draw. `stream` is in px@comp.
-    #[allow(clippy::too_many_arguments)]
-    fn stepped(
-        fx: &FxEngine,
-        ctx: &GpuContext,
-        tex: &Tex,
-        w: u32,
-        h: u32,
-        p: Params<'_>,
-        aux: AuxSlot<'_>,
-        stream: &lumit_core::fx::points::PointsStream,
-    ) -> Tex {
-        use lumit_core::fx::effects::particulate::Particulate as P;
-        let inst = P::read(p);
-        let style = inst.draw_style();
-        let (preset, ready_made) = Self::preset_sprite(fx, ctx, p);
-        let px_scale = P::px_scale_of(p);
-        let points = stream_points(&stream.rescaled(px_scale), style.streak_seconds);
-        let pictures = if ready_made || style.mode != lumit_core::fx::points::RenderMode::Sprite {
-            Vec::new()
-        } else {
-            sprite_pictures(aux)
-        };
-        let (atlas, frames) = sprite_atlas(fx, ctx, &pictures, p);
-        let sprite = if ready_made {
-            preset.as_ref()
-        } else {
-            atlas.as_ref().or(pictures.first().copied())
-        };
-        let projection = aux
-            .schedule()
-            .and_then(|sched| sched.projection)
-            .map(|proj| proj.rescaled(px_scale).m);
-        let out = fx.points_draw_runs(
-            ctx,
-            tex,
-            w,
-            h,
-            &[(
-                lumit_gpu::fx::points_draw::PointsDrawOp {
-                    points: &points,
-                    feather: style.feather,
-                    mix: style.mix,
-                    projection,
-                    field: lumit_gpu::fx::points_draw::FieldTest::None,
-                    seed: inst.seed,
-                    mode: u32::from(sprite.is_some()),
-                    sprite,
-                },
-                lumit_gpu::fx::points_draw::SpriteFit {
-                    frames,
-                    ..Default::default()
-                },
-            )],
-        );
-        if let Some(atlas) = atlas {
             ctx.recycle(atlas);
         }
         out
@@ -408,22 +335,8 @@ impl GpuEffect for Particulate {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
-        // Composite on original off: every road below draws over a clear
-        // picture instead of the layer's, so the layer is clear where no
-        // particle is.
-        let clear;
-        let tex =
-            if lumit_core::fx::effects::particulate::Particulate::read(p).composite_on_original {
-                tex
-            } else {
-                clear = fx.particulate_clear(ctx, w, h);
-                &clear
-            };
         if let Some(trails) = aux.schedule().and_then(|s| s.trails.as_ref()) {
             return crate::trails::draw(fx, ctx, tex, w, h, p, aux, trails);
-        }
-        if let Some(stream) = aux.schedule().and_then(|s| s.stepped.as_ref()) {
-            return Particulate::stepped(fx, ctx, tex, w, h, p, aux, stream);
         }
         Particulate::with_op(Some((fx, ctx)), p, aux, |op, sprite| {
             crate::realise::scene::draw(fx, ctx, tex, (w, h), sprite, op, p)
@@ -438,68 +351,12 @@ impl GpuEffect for Particulate {
         &self,
         fx: &FxEngine,
         ctx: &GpuContext,
-        tex: &Tex,
+        _tex: &Tex,
         w: u32,
         h: u32,
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Option<lumit_core::fx::points::PointsStream> {
-        use lumit_core::fx::effects::particulate::Particulate as P;
-        // A walked stream was made before the render, by the driver walk, and
-        // Trails draw from that walk too. A simulation's is only on the card.
-        let walked = crate::sim::for_stream(fx, ctx, aux);
-        if aux
-            .schedule()
-            .is_some_and(|s| s.stepped.is_some() || (s.trails.is_some() && walked.is_none()))
-        {
-            return None;
-        }
-        let px_scale = P::px_scale_of(p);
-        let (count, words, projection) = Particulate::with_op(None, p, aux, |op, _| {
-            let sim = walked.as_ref().map(|w| crate::sim::view(w, p));
-            let op = &lumit_gpu::fx::particulate::ParticulateOp { sim, ..*op };
-            sim.is_some().then_some(()).or(op.density.map(|_| ()))?;
-            let (count, words) = fx.particulate_stream(ctx, tex, w, h, op)?;
-            Some((count, words, op.projection))
-        })?;
-        let cap = P::read(p).points().cap as usize;
-        let word = |i: usize| words.get(i).copied().unwrap_or(0);
-        let f = |i: usize| f32::from_bits(word(i));
-        // Half precision, two to a word, as the colour region is written.
-        let half = |i: usize, hi: bool| {
-            lumit_gpu::fx::common::f16_to_f32(if hi {
-                (word(i) >> 16) as u16
-            } else {
-                word(i) as u16
-            })
-        };
-        let mut s = lumit_core::fx::points::PointsStream {
-            projection: projection.map_or(lumit_core::fx::points::Projection::FLAT, |m| {
-                lumit_core::fx::points::Projection { m }
-            }),
-            ..Default::default()
-        };
-        for i in 0..(count as usize).min(cap) {
-            s.position.push([f(i * 3), f(i * 3 + 1), f(i * 3 + 2)]);
-            s.speed.push([
-                f(3 * cap + i * 3),
-                f(3 * cap + i * 3 + 1),
-                f(3 * cap + i * 3 + 2),
-            ]);
-            s.age.push(f(6 * cap + i));
-            s.life.push(f(7 * cap + i));
-            s.size.push(f(8 * cap + i));
-            s.rotation.push(f(9 * cap + i));
-            let c = 10 * cap + i * 2;
-            s.colour.push([
-                half(c, false),
-                half(c, true),
-                half(c + 1, false),
-                half(c + 1, true),
-            ]);
-            let id = 12 * cap + i * 2;
-            s.id.push(u64::from(word(id)) | (u64::from(word(id + 1)) << 32));
-        }
-        Some(s.rescaled(1.0 / px_scale.max(1e-6)))
+        crate::sim::phys_points::stream(fx, ctx, (w, h), p, aux)
     }
 }

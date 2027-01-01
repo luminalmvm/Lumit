@@ -2,6 +2,7 @@ use super::{AudioReader, SoundReader, SoundSource};
 use crate::MediaError;
 #[cfg(not(target_arch = "wasm32"))]
 use rsmpeg::{avformat::AVFormatContextInput, ffi};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(not(target_arch = "wasm32"))]
 const LEAST_APART_SECONDS: f64 = 0.002;
@@ -37,25 +38,61 @@ impl Track {
         (total + self.after).saturating_sub(self.before)
     }
 
+    fn part(
+        &mut self,
+        start: u64,
+        frames: usize,
+        exact: bool,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<(Vec<f32>, bool), MediaError> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.reader.read_until(start, frames, exact, cancel)
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = cancel;
+            self.reader.read(start, frames, exact)
+        }
+    }
+
     fn read(
         &mut self,
         start: u64,
         frames: usize,
         exact: bool,
+        cancel: &std::sync::atomic::AtomicBool,
     ) -> Result<(Vec<f32>, bool), MediaError> {
         let lead = usize::try_from(self.after.saturating_sub(start)).unwrap_or(frames);
         if lead == 0 {
-            return self.reader.read(self.own(start), frames, exact);
+            return self.part(self.own(start), frames, exact, cancel);
         }
         let lead = lead.min(frames);
         let mut out = vec![0.0; lead * 2];
-        let (rest, exact) = self.reader.read(self.before, frames - lead, exact)?;
+        let (rest, exact) = self.part(self.before, frames - lead, exact, cancel)?;
         out.extend_from_slice(&rest);
         Ok((out, exact))
     }
 }
 
 impl SoundReader {
+    pub const TIMING_VERSION: &str = "placed";
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[must_use]
+    pub fn is_mono(&self) -> bool {
+        self.tracks
+            .iter()
+            .all(|r| r.reader.decoder.ch_layout.nb_channels == 1)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn duration_hint(&self) -> Option<u64> {
+        self.tracks.iter().try_fold(0, |longest, r| {
+            Some(longest.max(r.placed(r.reader.total.or(r.reader.hint)?)))
+        })
+    }
+
     pub fn open(sound: &SoundSource, target_rate: u32) -> Result<Self, MediaError> {
         let mut tracks = Vec::with_capacity(sound.streams().len());
         for &stream in sound.streams() {
@@ -101,10 +138,23 @@ impl SoundReader {
         frames: usize,
         exact: bool,
     ) -> Result<(Vec<f32>, bool), MediaError> {
+        self.read_until(start, frames, exact, &AtomicBool::new(false))
+    }
+
+    pub fn read_until(
+        &mut self,
+        start: u64,
+        frames: usize,
+        exact: bool,
+        cancel: &AtomicBool,
+    ) -> Result<(Vec<f32>, bool), MediaError> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(MediaError::Interrupted);
+        }
         let mut sum: Vec<f32> = Vec::new();
         let mut all_exact = true;
         for (i, track) in self.tracks.iter_mut().enumerate() {
-            let (part, part_exact) = track.read(start, frames, exact)?;
+            let (part, part_exact) = track.read(start, frames, exact, cancel)?;
             all_exact &= part_exact;
             if i == 0 {
                 sum = part;
@@ -136,8 +186,11 @@ impl AudioReader {
         let Some(picture) = self.picture_starts else {
             return 0.0;
         };
-        while self.origin.is_none() && matches!(self.step(), Ok(true)) {}
-        let Some(origin) = self.origin.filter(|at| *at != ffi::AV_NOPTS_VALUE) else {
+        while (self.first.is_none() || self.lands && self.origin.is_none())
+            && matches!(self.step(), Ok(true))
+        {}
+        let start = self.origin.or(self.first);
+        let Some(origin) = start.filter(|at| *at != ffi::AV_NOPTS_VALUE) else {
             return 0.0;
         };
         let (num, den) = self.time_base;
@@ -154,9 +207,7 @@ impl AudioReader {
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn picture_starts(input: &AVFormatContextInput) -> Option<f64> {
     let streams = input.streams();
-    let picture = streams
-        .iter()
-        .find(|s| s.codecpar().codec_type == ffi::AVMEDIA_TYPE_VIDEO)?;
+    let picture = streams.get(crate::undated::picture(input)?)?;
     let still = picture.disposition & ffi::AV_DISPOSITION_ATTACHED_PIC as i32 != 0;
     let (num, den) = (picture.time_base.num, picture.time_base.den);
     if still || picture.start_time == ffi::AV_NOPTS_VALUE || num <= 0 || den <= 0 {
@@ -184,17 +235,18 @@ mod tests {
         let beep = "aevalsrc=0.5*sin(2*PI*1000*t)*between(t\\,1\\,1.2):s=48000:d=3";
         let picture = "testsrc2=s=64x64:r=30:d=3";
         let cases = [
-            ("together.mkv", "[0]null[v];[1]anull[a]", 1.0),
-            ("late.mkv", "[0]null[v];[1]atrim=0.5[a]", 1.0),
-            ("late.mp4", "[0]null[v];[1]atrim=0.5[a]", 1.0),
-            ("early.mp4", "[0]trim=0.5[v];[1]anull[a]", 0.5),
+            ("together.mkv", "aac", "[0]null[v];[1]anull[a]", 1.0),
+            ("padded.mkv", "ac3", "[0]null[v];[1]anull[a]", 1.0),
+            ("late.mkv", "aac", "[0]null[v];[1]atrim=0.5[a]", 1.0),
+            ("late.mp4", "aac", "[0]null[v];[1]atrim=0.5[a]", 1.0),
+            ("early.mp4", "aac", "[0]trim=0.5[v];[1]anull[a]", 0.5),
         ];
-        for (name, cut, want) in cases {
+        for (name, codec, cut, want) in cases {
             let file = dir.path().join(name);
             let made = Command::new(bin)
                 .args(["-v", "error", "-y", "-f", "lavfi", "-i", picture])
                 .args(["-f", "lavfi", "-i", beep, "-filter_complex", cut])
-                .args(["-map", "[v]", "-map", "[a]", "-c:v", "mpeg4", "-c:a", "aac"])
+                .args(["-map", "[v]", "-map", "[a]", "-c:v", "mpeg4", "-c:a", codec])
                 .arg(&file)
                 .status()
                 .is_ok_and(|status| status.success());
@@ -205,7 +257,7 @@ mod tests {
             let whole = decode_all(&file, RATE).unwrap();
             let heard = |s: &f32| s.abs() > 0.1;
             let at = whole.samples.iter().position(heard).unwrap() as f64 / 2.0 / f64::from(RATE);
-            assert!((at - want).abs() < 0.01, "{name}: heard at {at}");
+            assert!((at - want).abs() < 0.002, "{name}: heard at {at}");
 
             let mut reader = SoundReader::open(&SoundSource::file(&file), RATE).unwrap();
             assert_eq!(reader.length().unwrap(), whole.frames() as u64, "{name}");

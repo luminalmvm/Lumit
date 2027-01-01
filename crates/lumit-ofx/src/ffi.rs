@@ -217,9 +217,7 @@ pub struct OfxMemorySuiteV1 {
 /// format string). Rust cannot *define* a C-variadic function on stable, and
 /// the fixed part of the call is ABI-identical on every platform this host
 /// targets, so the pointer is declared with the four fixed arguments only and
-/// the format string is taken verbatim. Substituting the trailing arguments
-/// needs a `printf` parser and lands with the out-of-process broker, which is
-/// where messages become something a person sees.
+/// the format string is taken verbatim.
 #[repr(C)]
 pub struct OfxMessageSuiteV1 {
     pub message: unsafe extern "C" fn(
@@ -230,14 +228,6 @@ pub struct OfxMessageSuiteV1 {
     ) -> OfxStatus,
 }
 
-/// `OfxImageEffectSuiteV1` — thirteen entry points, in the order the header
-/// declares them. The order **is** the ABI.
-///
-/// This package builds the *definition* half only: the three a plugin uses
-/// while it is describing itself. Everything from `clip_get_handle` onwards
-/// belongs to an instance, and no instance exists yet, so each of those answers
-/// `kOfxStatErrUnsupported` — a code the spec already requires plugins to cope
-/// with, and an honest one, because the feature genuinely is not here.
 /// `OfxInteractSuiteV1` — the suite an overlay would draw through. This
 /// host offers no overlays (`kOfxImageEffectPropSupportsOverlays` is nought),
 /// so no interact is ever made; the suite exists because the stock support
@@ -272,6 +262,8 @@ pub struct OfxMessageSuiteV2 {
     pub clear_persistent_message: unsafe extern "C" fn(handle: *mut c_void) -> OfxStatus,
 }
 
+/// `OfxImageEffectSuiteV1` — thirteen entry points, in the order the header
+/// declares them. The order **is** the ABI.
 #[repr(C)]
 pub struct OfxImageEffectSuiteV1 {
     pub get_property_set: unsafe extern "C" fn(
@@ -436,8 +428,6 @@ pub mod suite_names {
     pub const IMAGE_EFFECT: &str = "OfxImageEffectSuite";
     pub const PARAMETER: &str = "OfxParameterSuite";
     pub const MULTI_THREAD: &str = "OfxMultiThreadSuite";
-    /// `kOfxInteractSuite` — deliberately never fetched successfully in v1;
-    /// overlays degrade to no overlay (docs/impl/ofx-host.md §2).
     pub const INTERACT: &str = "OfxInteractSuite";
 }
 
@@ -523,6 +513,11 @@ pub mod prop_keys {
     pub const CONTEXT: &str = "OfxImageEffectPropContext";
     pub const PLUGIN_RENDER_THREAD_SAFETY: &str = "OfxImageEffectPluginRenderThreadSafety";
     pub const GROUPING: &str = "OfxImageEffectPluginPropGrouping";
+    pub const FILE_PATH: &str = "OfxPluginPropFilePath";
+    pub const PLUGIN_DESCRIPTION: &str = "OfxPropPluginDescription";
+    pub const PARAM_PAGE_ORDER: &str = "OfxPluginPropParamPageOrder";
+    pub const CLIP_PREFERENCES_SLAVE_PARAM: &str = "OfxImageEffectPropClipPreferencesSlaveParam";
+    pub const OPENGL_PIXEL_DEPTH: &str = "OfxOpenGLPropPixelDepth";
 
     pub const PARAM_SUPPORTS_STRING_ANIMATION: &str = "OfxParamHostPropSupportsStringAnimation";
     pub const PARAM_SUPPORTS_CUSTOM_INTERACT: &str = "OfxParamHostPropSupportsCustomInteract";
@@ -555,6 +550,15 @@ pub mod prop_keys {
     pub const PARAM_GROUP_OPEN: &str = "OfxParamPropGroupOpen";
     pub const PARAM_SECRET: &str = "OfxParamPropSecret";
     pub const PARAM_ENABLED: &str = "OfxParamPropEnabled";
+    pub const PARAM_INCREMENT: &str = "OfxParamPropIncrement";
+    pub const PARAM_DIGITS: &str = "OfxParamPropDigits";
+    pub const PARAM_IS_ANIMATING: &str = "OfxParamPropIsAnimating";
+    pub const PARAM_IS_AUTO_KEYING: &str = "OfxParamPropIsAutoKeying";
+    pub const PARAM_PERSISTENT: &str = "OfxParamPropPersistant";
+    pub const PARAM_EVALUATE_ON_CHANGE: &str = "OfxParamPropEvaluateOnChange";
+    pub const PARAM_CACHE_INVALIDATION: &str = "OfxParamPropCacheInvalidation";
+    pub const PARAM_DATA_PTR: &str = "OfxParamPropDataPtr";
+    pub const PARAM_PARAMETRIC_DIMENSION: &str = "OfxParamPropParametricDimension";
 
     pub const CLIP_OPTIONAL: &str = "OfxImageClipPropOptional";
     pub const CLIP_IS_MASK: &str = "OfxImageClipPropIsMask";
@@ -595,6 +599,7 @@ pub mod prop_keys {
     /// property's name, which is what the header says and what the OFX support
     /// library reads.
     pub const CLIP_UNMAPPED_FRAME_RANGE: &str = "OfxImageEffectPropUnmappedFrameRange";
+    pub const CLIP_UNMAPPED_FRAME_RATE: &str = "OfxImageEffectPropUnmappedFrameRate";
     pub const CLIP_UNMAPPED_COMPONENTS: &str = "OfxImageClipPropUnmappedComponents";
     pub const CLIP_UNMAPPED_PIXEL_DEPTH: &str = "OfxImageClipPropUnmappedPixelDepth";
     pub const CLIP_FIELD_ORDER: &str = "OfxImageClipPropFieldOrder";
@@ -674,7 +679,6 @@ pub mod double_types {
     pub const ANGLE: &str = "OfxParamDoubleTypeAngle";
     pub const SCALE: &str = "OfxParamDoubleTypeScale";
     pub const TIME: &str = "OfxParamDoubleTypeTime";
-    pub const ABSOLUTE_TIME: &str = "OfxParamDoubleTypeAbsoluteTime";
     pub const X: &str = "OfxParamDoubleTypeX";
     pub const X_ABSOLUTE: &str = "OfxParamDoubleTypeXAbsolute";
     pub const Y: &str = "OfxParamDoubleTypeY";
@@ -692,13 +696,13 @@ pub mod coordinates {
 
 pub mod string_modes {
     pub const SINGLE_LINE: &str = "OfxParamStringIsSingleLine";
-    pub const MULTI_LINE: &str = "OfxParamStringIsMultiLine";
     pub const FILE_PATH: &str = "OfxParamStringIsFilePath";
     pub const DIRECTORY_PATH: &str = "OfxParamStringIsDirectoryPath";
     pub const LABEL: &str = "OfxParamStringIsLabel";
 }
 
 pub mod prop_values {
+    pub const PARAM_INVALIDATE_VALUE_CHANGE: &str = "OfxParamInvalidateValueChange";
     pub const TYPE_IMAGE_EFFECT_HOST: &str = "OfxTypeImageEffectHost";
     pub const COMPONENT_RGBA: &str = "OfxImageComponentRGBA";
     pub const BIT_DEPTH_FLOAT: &str = "OfxBitDepthFloat";
@@ -711,10 +715,6 @@ pub mod prop_values {
     pub const CONTEXT_GENERAL: &str = "OfxImageEffectContextGeneral";
     pub const CONTEXT_GENERATOR: &str = "OfxImageEffectContextGenerator";
     pub const CONTEXT_TRANSITION: &str = "OfxImageEffectContextTransition";
-    /// The retimer context, which docs/12 §2.1 defers: real retimers ship as
-    /// filter or general effects.
-    pub const CONTEXT_RETIMER: &str = "OfxImageEffectContextRetimer";
-    pub const CONTEXT_PAINT: &str = "OfxImageEffectContextPaint";
     pub const RENDER_THREAD_SAFETY_FULLY_SAFE: &str = "OfxImageEffectRenderFullySafe";
     pub const RENDER_THREAD_SAFETY_INSTANCE_SAFE: &str = "OfxImageEffectRenderInstanceSafe";
     pub const RENDER_THREAD_SAFETY_UNSAFE: &str = "OfxImageEffectRenderUnsafe";
@@ -726,17 +726,13 @@ pub mod prop_values {
     /// The only premultiplication state this host hands out (docs/12 §2.1).
     /// The macro is `kOfxImagePreMultiplied`; the string is not.
     pub const IMAGE_PRE_MULTIPLIED: &str = "OfxImageAlphaPremultiplied";
+    pub const IMAGE_UN_PRE_MULTIPLIED: &str = "OfxImageAlphaUnPremultiplied";
     /// Macro `kOfxImageFieldNone`, string `OfxFieldNone`.
     pub const IMAGE_FIELD_NONE: &str = "OfxFieldNone";
-    /// Macro `kOfxImageFieldBoth`, string `OfxFieldBoth`.
-    pub const IMAGE_FIELD_BOTH: &str = "OfxFieldBoth";
     pub const CHANGE_USER_EDITED: &str = "OfxChangeUserEdited";
-    pub const CHANGE_PLUGIN_EDITED: &str = "OfxChangePluginEdited";
-    pub const CHANGE_TIME: &str = "OfxChangeTime";
 }
 
 pub mod message_types {
-    pub const FATAL: &str = "OfxMessageFatal";
     pub const ERROR: &str = "OfxMessageError";
     pub const WARNING: &str = "OfxMessageWarning";
     pub const MESSAGE: &str = "OfxMessageMessage";

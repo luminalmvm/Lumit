@@ -163,8 +163,6 @@ class OnlineDoor {
 
   ServerSocket? _server;
 
-  int? get port => _server?.port;
-
   final Set<Socket> _callers = {};
 
   /// The last thing the engine was told had failed, as the server's code or
@@ -179,7 +177,7 @@ class OnlineDoor {
   /// saved copy that is opened again. Null when this machine would not give
   /// it a port.
   Future<int?> open() async {
-    if (_server != null) return port;
+    if (_server case final server?) return server.port;
     try {
       // This machine only. Nothing outside it can reach the door.
       final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);

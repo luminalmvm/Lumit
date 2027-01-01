@@ -27,9 +27,11 @@
 import 'dart:convert' show jsonDecode;
 import 'dart:io' show File;
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
+import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart'
     show
         BridgePresetInfo,
@@ -39,13 +41,13 @@ import 'package:lumit_flutter/src/rust/api/effect.dart'
 import 'package:lumit_flutter/src/rust/api/graph.dart' show BridgeGraphNote;
 import 'package:lumit_flutter/src/rust/api/keymap.dart' show BridgeKeyContext;
 import 'package:lumit_flutter/src/rust/api/shell.dart' show revealInFolder;
+import 'package:provider/provider.dart';
 
 import '../icons/icons.dart' show LumitIcon, lumitIcon;
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/settings_account.dart' show askBefore;
-import '../state/ui_state.dart';
 import '../state/workspace.dart' show writeWhole;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -101,7 +103,7 @@ class SavedGroup {
   }
 }
 
-enum _GroupDo { rename, colour, save, ungroup }
+enum _GroupDo { rename, colour, save, promote, ungroup }
 
 enum _NoteDo { edit, fold, colour, delete }
 
@@ -134,6 +136,18 @@ mixin GraphGroups<W extends StatefulWidget> on State<W> {
   bool groupCarries(String key);
 
   String groupText(String name, int colour, List<String> members);
+
+  VoidCallback? promoteGroup(List<String> members) => null;
+
+  String graphNameFor(List<String> members) {
+    final ids = members.toSet();
+    for (final group in groups) {
+      if (group.members.length == ids.length && group.members.every(ids.contains)) {
+        return group.name;
+      }
+    }
+    return '';
+  }
 
   String get groupExtension;
 
@@ -404,21 +418,27 @@ mixin GraphGroups<W extends StatefulWidget> on State<W> {
     }
     if (!mounted) return;
 
-    if (at == null) {
+    final now = at == null
+        ? null
+        : groups.indexWhere((g) => setEquals(g.members.toSet(), members.toSet()));
+    if (now == null) {
       commitGroups(_grouped(members, details.name, colour: details.colour));
-    } else if (details.name != groups[at].name ||
-        details.colour != groups[at].colour) {
-      _set(at, name: details.name, colour: details.colour);
+    } else if (now >= 0 &&
+        (details.name != groups[now].name ||
+            details.colour != groups[now].colour)) {
+      _set(now, name: details.name, colour: details.colour);
     }
     try {
       writeWhole(
           file, groupText(details.name, details.colour, members));
       editSavedGroup(path: file.path, to: file.path, details: details);
-    } catch (_) {
-      // The library is the user's own folder. A write it refused leaves the
-      // group on the canvas, which is the half that did land.
+    } catch (error) {
+      if (mounted) {
+        Provider.of<LumitState>(context, listen: false)
+            .postNotice(l10n.graphGroupNotSaved, error: true, cause: error);
+      }
     }
-    refreshShelf();
+    savedGroupsChanged.value++;
   }
 
   Future<void> _openSaved() async {
@@ -432,7 +452,7 @@ mixin GraphGroups<W extends StatefulWidget> on State<W> {
       ),
     );
     if (!mounted) return;
-    refreshShelf();
+    savedGroupsChanged.value++;
     if (path != null) insertSavedGroup(path);
   }
 
@@ -489,6 +509,7 @@ mixin GraphGroups<W extends StatefulWidget> on State<W> {
         );
 
   Future<void> _menu(int at, Offset position) async {
+    final promote = promoteGroup(groups[at].members);
     final picked = await showMenuAt<_GroupDo>(
       context: context,
       position: position,
@@ -505,6 +526,11 @@ mixin GraphGroups<W extends StatefulWidget> on State<W> {
           child: Text(l10n.graphGroupColour),
         ),
         const MenuDivider(),
+        if (promote != null)
+          MenuRow(
+            onPressed: () => close(_GroupDo.promote),
+            child: MenuLabel(l10n.graphCopyToProject),
+          ),
         MenuRow(
           key: const ValueKey('graph-group-menu-save'),
           onPressed: () => close(_GroupDo.save),
@@ -526,6 +552,8 @@ mixin GraphGroups<W extends StatefulWidget> on State<W> {
         final colour =
             await showLabelPicker(context, position, keyPrefix: 'graph-group');
         if (colour != null && mounted) _set(at, colour: colour);
+      case _GroupDo.promote:
+        promote?.call();
       case _GroupDo.save:
         await saveGroup(at);
       case _GroupDo.ungroup:
@@ -862,8 +890,6 @@ mixin GraphGroups<W extends StatefulWidget> on State<W> {
 
   /// The toolbar's group and note buttons, shared so both canvases word them
   /// alike.
-  /// The toolbar's three group buttons, as items of the row that folds them
-  /// into the overflow mark when the panel is narrow.
   List<FoldItem> groupFoldItems(LumitTheme t) => [
         FoldItem(
           label: l10n.tipGraphGroup,
@@ -978,7 +1004,9 @@ class GraphGroupWash extends StatelessWidget {
         // canvas, which is what lets a selection box start there.
         Positioned.fill(
           child: IgnorePointer(
-            child: DecoratedBox(
+            child: AnimatedContainer(
+              duration: ThemeScope.of(context).motion.mark.duration,
+              curve: ThemeScope.of(context).motion.mark.curve,
               decoration: BoxDecoration(
                 color: colour.withValues(alpha: lit ? 0.14 : 0.07),
                 border: Border.all(
@@ -1009,7 +1037,9 @@ class GraphGroupWash extends StatelessWidget {
                   builder: (context, hover) => Listener(
                     onPointerDown: (_) => onPress(),
                     behavior: HitTestBehavior.opaque,
-                    child: Container(
+                    child: AnimatedContainer(
+                      duration: ThemeScope.of(context).motion.mark.duration,
+                      curve: ThemeScope.of(context).motion.mark.curve,
                       decoration: BoxDecoration(
                         color: colour.withValues(
                             alpha: picked ? 0.42 : 0.2 + 0.12 * hover),
@@ -1132,6 +1162,7 @@ class GraphNoteCard extends StatelessWidget {
                   supportedDevices: dragDevices,
                   behavior: HitTestBehavior.opaque,
                   onDoubleTap: onEdit,
+                  dragStartBehavior: DragStartBehavior.down,
                   onPanUpdate: (details) => onDrag?.call(details.delta),
                   onPanEnd: (_) => onDragEnd?.call(),
                   child: Padding(
@@ -1371,8 +1402,9 @@ class _SavedGroupsState extends State<_SavedGroups> {
             File(saved.path).parent.path, details.name, widget.extension),
         details: details,
       );
-    } catch (_) {
-      // The name is another saved group's, so this one keeps its own.
+    } catch (error) {
+      Provider.of<LumitState>(context, listen: false)
+          .postNotice(l10n.libraryNotRenamed(saved.details.name), error: true, cause: error);
     }
     if (mounted) setState(() => _rows = _read());
   }
@@ -1438,12 +1470,14 @@ class _SavedGroupsState extends State<_SavedGroups> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
+            padding: const EdgeInsets.fromLTRB(
+                menuRowInset, 4, menuRowInset, 8),
             child: Text(l10n.graphSavedGroups, style: t.bodyPrimary),
           ),
           if (_rows.isEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
+              padding: const EdgeInsets.fromLTRB(
+                menuRowInset, 4, menuRowInset, 8),
               child: Text(l10n.graphSavedGroupsEmpty, style: t.small),
             )
           else

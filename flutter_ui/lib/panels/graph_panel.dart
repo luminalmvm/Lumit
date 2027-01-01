@@ -28,6 +28,7 @@
 // no colour crosses the bridge — the engine sends the type, the frontend maps
 // it to the token.
 
+import '../state/effect_target.dart';
 import 'dart:io' show File;
 import 'dart:math' as math;
 import 'dart:typed_data' show Float32List;
@@ -38,7 +39,7 @@ import 'package:flutter/rendering.dart'
     show BoxHitTestEntry, BoxHitTestResult, RenderStack;
 import 'package:flutter/services.dart'
     show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
-import 'package:flutter/rendering.dart' show RenderOffstage;
+import '../widgets/panel_visibility.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -49,7 +50,6 @@ import 'package:lumit_flutter/src/rust/api/keymap.dart' show BridgeKeyContext;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
-import 'package:lumit_flutter/src/rust/api/track.dart' show fireEffectAction;
 import 'package:lumit_flutter/src/rust/api/wire_tie.dart' show BridgeWireTie;
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -59,11 +59,14 @@ import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
+import 'drive_chain.dart';
 import '../shell/fx_console_frb.dart';
-import '../state/comp_time.dart' show timeOfFrame;
 import '../state/dock.dart';
 import '../state/drag_payloads.dart';
+import 'template_place.dart';
+import 'preset_actions.dart';
 import '../state/external_links.dart' show effectManualUrl, openExternalLink;
+import 'particulate_systems.dart' show graphSystemTitle;
 import 'timeline_outline_row_frb.dart' show showLayerRowMenu;
 import '../state/staged_edit.dart';
 import '../state/settings.dart' show InterfaceSettings;
@@ -71,10 +74,14 @@ import '../state/timeline_columns.dart' show ValueColumn;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/marquee.dart';
+import '../widgets/outlived.dart';
 import 'comp_graph_panel.dart' show CompBoxRows, CompGraphPanel, compBoxRows;
 import 'effect_commands.dart' show EffectCommands;
 import 'effect_param_row_frb.dart'
     show
+        disabledReasons,
+        effectHeading,
+        pressEffectAction,
         EffectParamRowFrb,
         EffectStackEditor,
         instanceParameters,
@@ -82,12 +89,15 @@ import 'effect_param_row_frb.dart'
         withChained;
 import 'flare_window.dart' show pressFlareButton;
 import 'lens_window.dart' show pressLensButton;
+import 'graph_camera.dart';
 import 'graph_card.dart';
 import 'graph_cut_fade.dart';
 import 'graph_groups.dart';
 import 'node_menus.dart';
+import 'graph_instance_actions.dart';
 import 'graph_ties.dart';
 import '../state/clipboard.dart' show ClipboardKind;
+import '../state/keymap.dart' show claimWheel;
 import 'control_rows.dart' show paramControlRow;
 import 'layer_fold_frb.dart' show effectPath;
 import '../state/share.dart';
@@ -97,6 +107,7 @@ import 'shader_editor.dart'
 import 'shader_graph.dart' show ShaderGraphPanel, ShaderGraphThumb;
 import 'timeline_extras_frb.dart' show DoubleTap;
 import 'viewer_tool_cursor.dart' show handPanLayer;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 export 'graph_card.dart';
 
@@ -310,6 +321,13 @@ Color portColour(LumitTheme t, BridgePortType type) => switch (type) {
       BridgePortType.audio => t.port.audio,
     };
 
+Color portInk(LumitTheme t, BridgePortType type) {
+  final colour = portColour(t, type);
+  return t.mode == ThemeMode2.light
+      ? Color.lerp(colour, t.textPrimary, 0.6)!
+      : colour;
+}
+
 /// Every item in the project, folders walked, in the order they are filed.
 ///
 /// The engine answers one level at a time so the project panel draws only the
@@ -388,7 +406,21 @@ Offset? graphPointerIn(GlobalKey key) {
 /// What a parameter row needs to know about the wire feeding it: the
 /// driver's name, the type the wire carries, and whether the source is a box
 /// reading a points stream that has none.
-typedef DrivenParam = ({String driver, BridgePortType type, bool noStream});
+typedef DrivenParam = ({
+  String driver,
+  BridgePortType type,
+  bool noStream,
+  bool reacts,
+  bool adds,
+});
+
+({bool reacts, bool adds}) reactingIn(
+    BridgeLayerGraph graph, UuidValue? effect, String port) {
+  final now = graph.reactions
+      .where((r) => r.effect == effect && r.params.contains(port))
+      .firstOrNull;
+  return (reacts: now != null, adds: now?.adds ?? false);
+}
 
 /// Which of [layer]'s effect parameters a driver is wired to, by
 /// `effectId/paramId`. A wire's colour is its **source** port's type, which is
@@ -415,7 +447,14 @@ Map<String, DrivenParam> drivenParamsIn(BridgeLayerGraph graph) {
   final byRef = {for (final n in graph.nodes) graphNodeKey(n.node): n};
   for (final edge in graph.wiring.edges) {
     if (edge.to case BridgeInputRef_Param(:final node, :final port)) {
-      if (node is! BridgeNodeRef_Effect) continue;
+      final UuidValue row;
+      switch (node) {
+        case BridgeNodeRef_Effect(:final field0):
+        case BridgeNodeRef_Driver(:final field0):
+          row = field0;
+        default:
+          continue;
+      }
       final (fromKey, fromPort) = switch (edge.from) {
         BridgeOutputRef_Driver(node: final d, port: final p) => (
             graphNodeKey(BridgeNodeRef.driver(d)),
@@ -441,10 +480,13 @@ Map<String, DrivenParam> drivenParamsIn(BridgeLayerGraph graph) {
       if (source == null) continue;
       final socket = source.outputs.where((o) => o.id == fromPort);
       if (socket.isEmpty) continue;
-      out['${node.field0}/$port'] = (
+      final reacting = reactingIn(graph, row, port);
+      out['$row/$port'] = (
         driver: source.customName ?? engineLabel(source.label),
         type: socket.first.portType,
         noStream: graphNoStream(source),
+        reacts: reacting.reacts,
+        adds: reacting.adds,
       );
     }
   }
@@ -501,20 +543,6 @@ Offset graphClearSpot(Offset at, Iterable<Rect> taken) {
   return spot;
 }
 
-/// Whether [context] is drawn. The dock keeps a pane behind another tab
-/// alive but offstage, and such a canvas must not answer for the one in
-/// front.
-bool graphOnStage(BuildContext context) {
-  RenderObject? node = context.findRenderObject();
-  if (node == null || !node.attached) return false;
-  while (node != null) {
-    if (node is RenderOffstage && node.offstage) return false;
-    final parent = node.parent;
-    node = parent is RenderObject ? parent : null;
-  }
-  return true;
-}
-
 /// The view that fits [rects] in [viewport] with a little air round them,
 /// the zoom held to [maxZoom]. Null when there is nothing to fit.
 ({Offset pan, double zoom})? graphFrame(Size viewport, Iterable<Rect> rects,
@@ -567,6 +595,13 @@ class GraphLayout {
   final Map<String, GraphBox> byKey;
 
   GraphLayout(this.boxes) : byKey = {for (final b in boxes) b.key: b};
+
+  Iterable<String> touching(Rect rect, Offset Function(Offset) toCanvas) sync* {
+    final band = Rect.fromPoints(toCanvas(rect.topLeft), toCanvas(rect.bottomRight));
+    for (final box in boxes) {
+      if (band.overlaps(box.rect)) yield box.key;
+    }
+  }
 
   GraphSocket? socketAt(Offset at) {
     for (final box in boxes) {
@@ -630,6 +665,17 @@ class GraphLayout {
 /// always, and a parameter socket when a wire is on it or when the box is
 /// twirled open. An open box draws a control on each of its [params] rows, as
 /// a node graph composition's does.
+({List<Rect> boxes, List<(Offset,Offset)> wires}) presetGraphLayout(BridgeLayerGraph graph) {
+  final layout = _layoutOf(graph, {
+    for(final p in graph.wiring.layout) graphNodeKey(p.node):Offset(p.x,p.y)
+  }, {}, {}, '', {}, clip:false);
+  final wires = _layerWires(layout,graph.wiring.edges);
+  return (
+    boxes:[for(final box in layout.boxes) box.rect],
+    wires:[for(final (wire,_,_) in wires) (wire.from,wire.to)]
+  );
+}
+
 GraphLayout _layoutOf(
   BridgeLayerGraph graph,
   Map<String, Offset> positions,
@@ -637,6 +683,7 @@ GraphLayout _layoutOf(
   Set<String> exposed,
   String layerName,
   Map<String, CompBoxRows> params, {
+  required bool clip,
   BridgeNodeLooks? looks,
 }) {
   final colours = {
@@ -646,7 +693,7 @@ GraphLayout _layoutOf(
   final folded = {...?looks?.collapsed.map(graphNodeKey)};
   final boxes = <GraphBox>[];
   var chainX = _autoX;
-  var drivers = 0;
+  final loose = <String>{};
   for (final node in graph.nodes) {
     final key = graphNodeKey(node.node);
     final isDriver = node.node is BridgeNodeRef_Driver;
@@ -660,11 +707,9 @@ GraphLayout _layoutOf(
             ? graphNodeOpenWidth
             : graphNodeWidth;
     final placed = positions[key] ??
-        (isDriver
-            ? graphAutoPlace(drivers, lower: true, width: graphNodeOpenWidth)
-            : Offset(chainX, _autoY));
+        (isDriver ? Offset.zero : Offset(chainX, _autoY));
     if (isDriver) {
-      drivers++;
+      if (!positions.containsKey(key)) loose.add(key);
     } else {
       chainX += shut + _chainAir;
     }
@@ -675,6 +720,7 @@ GraphLayout _layoutOf(
     // sockets already wired, which would leave nothing to wire to.
     final open = exposed.contains(key) ||
         isDriver ||
+        node.node is BridgeNodeRef_Out ||
         textSource;
     // Open, every row under its group's heading; shut, the rows that tell
     // something: a wire on them, a key, or a value off its default.
@@ -686,10 +732,12 @@ GraphLayout _layoutOf(
     boxes.add(graphLayoutBox(
       (
         key: key,
-        title: node.node is BridgeNodeRef_Source
-            ? layerName
-            : engineLabel(node.label),
-        customName: node.customName,
+        title: switch (node.node) {
+          BridgeNodeRef_Source() => layerName,
+          BridgeNodeRef_Out() when clip => l10n.graphClipOut,
+          _ => graphSystemTitle(node, graph.nodes) ?? engineLabel(node.label),
+        },
+        customName: node.partOf == null ? node.customName : null,
         kicker: null,
         enabled: node.enabled,
         tick: !derived,
@@ -717,7 +765,73 @@ GraphLayout _layoutOf(
       collapsed: folded.contains(key),
     ));
   }
-  return GraphLayout(boxes);
+  return GraphLayout(
+      loose.isEmpty ? boxes : _seated(boxes, loose, graph.wiring.edges));
+}
+
+List<GraphBox> _seated(
+    List<GraphBox> boxes, Set<String> loose, List<BridgeGraphEdge> edges) {
+  final feeds = <String, Set<String>>{};
+  final near = <String, Set<String>>{for (final k in loose) k: {}};
+  for (final e in edges) {
+    final (from, to) = switch ((e.from, e.to)) {
+      (
+        BridgeOutputRef_Driver(node: final a),
+        BridgeInputRef_Param(node: final b)
+      ) =>
+        (graphNodeKey(BridgeNodeRef.driver(a)), graphNodeKey(b)),
+      _ => ('', ''),
+    };
+    if (!loose.contains(from) || !loose.contains(to) || from == to) continue;
+    (feeds[from] ??= {}).add(to);
+    near[from]!.add(to);
+    near[to]!.add(from);
+  }
+  final depths = <String, int>{};
+  int depth(String key, Set<String> above) {
+    if (depths[key] case final known?) return known;
+    if (!above.add(key)) return 0;
+    var deepest = 0;
+    for (final next in feeds[key] ?? const <String>{}) {
+      deepest = math.max(deepest, depth(next, above) + 1);
+    }
+    above.remove(key);
+    return depths[key] = deepest;
+  }
+
+  final sized = {for (final b in boxes) b.key: b.rect};
+  var top = _autoDriverY;
+  for (final b in boxes) {
+    if (!loose.contains(b.key)) top = math.max(top, b.rect.bottom + _autoAir);
+  }
+  final seats = <String, Offset>{};
+  final waiting = [for (final b in boxes) if (loose.contains(b.key)) b.key];
+  while (waiting.isNotEmpty) {
+    final group = <String>[waiting.first];
+    for (var i = 0; i < group.length; i++) {
+      for (final k in waiting) {
+        if (near[group[i]]!.contains(k) && !group.contains(k)) group.add(k);
+      }
+    }
+    waiting.removeWhere(group.contains);
+    final deepest = group.map((k) => depth(k, {})).reduce(math.max);
+    var bottom = top;
+    for (var column = 0; column <= deepest; column++) {
+      var y = top;
+      for (final k in group.where((k) => deepest - depths[k]! == column)) {
+        seats[k] =
+            Offset(_autoX + column * (graphNodeOpenWidth + _autoAir), y);
+        y += sized[k]!.height + _autoAir;
+      }
+      bottom = math.max(bottom, y);
+    }
+    top = bottom;
+  }
+  return [
+    for (final b in boxes)
+      if (seats[b.key] case final at?) GraphBox(b.card, at & b.rect.size, b.inputs, b.outputs, b.rows,
+            colour: b.colour, collapsed: b.collapsed) else b
+  ];
 }
 
 /// The picture's own ends, which are read off the effect list rather than put
@@ -952,7 +1066,7 @@ const double graphMaxNodeWidth = 900;
 
 /// The narrowest a box can be: a shut one keeps its name, an open one a name
 /// and a short value.
-double graphMinWidth({required bool open}) => open ? 140 : graphMinNodeWidth;
+double graphMinWidth({required bool open}) => open ? graphNodeOpenWidth : graphMinNodeWidth;
 
 /// A box's content width: the one an edge drag gave it, held inside what the
 /// box can take, or [fallback] where it has none.
@@ -1038,7 +1152,10 @@ class GraphPanelFrb extends StatefulWidget {
 }
 
 class _GraphPanelFrbState extends State<GraphPanelFrb>
-    with GraphGroups<GraphPanelFrb>, GraphTies<GraphPanelFrb> {
+    with
+        GraphGroups<GraphPanelFrb>,
+        GraphTies<GraphPanelFrb>,
+        Outlived<GraphPanelFrb> {
   LumitUiState? _ui;
   LayerReference? _layer;
 
@@ -1132,7 +1249,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   /// of the three is marked in all of them, and a driver by a name of its
   /// own. Null for the two ends of the graph.
   String? _boxName(LayerReference layer, String key) {
-    final owner = layer.internallayerId.toString();
+    final owner = layer.graphTarget.path;
     final colon = key.indexOf(':');
     if (colon < 0) return null;
     final id = key.substring(colon + 1);
@@ -1143,6 +1260,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
 
   void _publishPick() {
     groupPick = null;
+    tieUnpick();
     _ui?.graphNode.value = _selected;
     final layer = _layer;
     if (layer == null) return;
@@ -1173,8 +1291,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   /// selection nothing: a press still picks the box the instant it lands.
   String? _renamingNode;
 
-  Offset _pan = Offset.zero;
-  double _zoom = 1;
+  final _camera = GraphCamera();
 
   /// Adding a node wires it up in the same commit; deleting one takes its
   /// wires with it. Both on, both the drawing's state, and both `animated`
@@ -1200,8 +1317,10 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   /// The wire the box being dragged is over and would drop into (N7), drawn
   /// picked while it is. Held so the highlight and the release agree.
   BridgeGraphEdge? _dropWire;
+  String? _dropChain;
   Offset? _panFrom;
   Offset? _pressAt;
+  bool _past = false;
 
   /// Set by a control on a card on its way down, so the canvas behind it
   /// leaves the press alone: pressing a box's enable tick or its twirl is not
@@ -1211,12 +1330,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   /// to say.
   bool _claimed = false;
 
-  /// The rubber band in flight, in the canvas widget's own pixels (so it is
-  /// drawn without the pan/zoom transform and turned into canvas units only
-  /// when it is released), and whether it adds to the standing pick.
-  Offset? _marqueeFrom;
-  Offset? _marqueeTo;
-  bool _marqueeAdds = false;
+  final _marquee = MarqueeDrag<BridgeNodeRef>();
 
   /// Whether the search console is up, so a second ask cannot stack another.
   bool _searching = false;
@@ -1238,6 +1352,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       graph.wiring.exposed.map(graphNodeKey).toSet(),
       _layerName,
       _params,
+      clip: _layer?.graphClip != null,
       looks: _looks,
     ));
   }
@@ -1252,6 +1367,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       graph.wiring.exposed.map(graphNodeKey).toSet(),
       _layerName,
       _params,
+      clip: _layer?.graphClip != null,
       looks: _looks,
     ).boxes;
   }
@@ -1272,10 +1388,12 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       ..roster.addListener(_onRoster);
     _sharing = _share!.active;
     ui.selectedLayer.addListener(_reload);
+    ui.cutClip.addListener(_reload);
     ui.model.addListener(_reload);
     // Entering (or leaving) a Custom shader's inner graph swaps this panel's
     // whole face, from either surface the double-click lives on.
     ui.shaderGraphEntry.addListener(_onShaderEntry);
+    ui.clipGraph.addListener(_onShaderEntry);
     ui.selectAllRequest.addListener(_onSelectAllRequested);
     ui.graphNode.addListener(_onGraphNodeAsked);
     ui.frameBoxRequest.addListener(_onFrameAsked);
@@ -1361,7 +1479,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   /// Whether the panel's face is the **node graph composition's** canvas,
   /// which holds its own pick and answers the keys itself. Read off the held
   /// model, so asking costs nothing.
-  bool get _showsCompGraph => _ui?.model.isNodeGraph ?? false;
+  bool get _showsCompGraph => _ui?.nodeSubjectIsGraph ?? false;
 
   bool Function()? _priorConsoleClaim;
 
@@ -1398,8 +1516,10 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     _exhibitDown?.call();
     _exhibitDown = null;
     _ui?.selectedLayer.removeListener(_reload);
+    _ui?.cutClip.removeListener(_reload);
     _ui?.model.removeListener(_reload);
     _ui?.shaderGraphEntry.removeListener(_onShaderEntry);
+    _ui?.clipGraph.removeListener(_onShaderEntry);
     _ui?.selectAllRequest.removeListener(_onSelectAllRequested);
     _ui?.graphNode.removeListener(_onGraphNodeAsked);
     _ui?.graphBoxMenuAsk.removeListener(_onBoxMenuAsked);
@@ -1420,6 +1540,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   void _onSelectAllRequested() {
     final ui = _ui;
     if (!mounted || ui == null || _showsCompGraph) return;
+    if (ui.shaderGraphEntry.value != null) return;
     if (!ui.selectAllRequestIsFor(Panel.graph)) return;
     setState(() => _pick([for (final n in _graph?.nodes ?? const []) n.node]));
   }
@@ -1429,7 +1550,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   /// lands here too and finds the box already picked.
   void _onGraphNodeAsked() {
     final node = _ui?.graphNode.value;
-    if (!mounted || _showsCompGraph || !graphOnStage(context)) return;
+    if (!mounted || _showsCompGraph || !panelOnStage(context)) return;
     if (node == null) {
       if (_selection.isNotEmpty) setState(() => _pick(const []));
       return;
@@ -1441,7 +1562,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
 
   void _onBoxMenuAsked() {
     final ask = _ui?.graphBoxMenuAsk.value;
-    if (!mounted || ask == null || _showsCompGraph || !graphOnStage(context)) {
+    if (!mounted || ask == null || _showsCompGraph || !panelOnStage(context)) {
       return;
     }
     final node = _byKey[ask.key];
@@ -1453,6 +1574,8 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
 
   @override
   void dispose() {
+    _camera.dispose();
+    _marquee.dispose();
     _unbind();
     // A held tick would fire into a panel that is gone.
     _driverPreview.cancel();
@@ -1463,8 +1586,12 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
 
   void _reload() {
     if (!mounted) return;
-    final layer = _ui?.selectedLayer.value;
-    if (layer?.internallayerId != _layer?.internallayerId) {
+    final layer = _ui?.graphLayer;
+    if (layer != _layer) {
+      if (_layer != null) {
+        Provider.of<LumitState>(context, listen: false).sendHeldTyping();
+      }
+      tieUnpick();
       _frameNext = true;
       _viewMoved = false;
     }
@@ -1481,7 +1608,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
         notes = layer.getGraphNotes();
         ties = layer.getGraphTies();
         looks = layer.getGraphLooks();
-        name = layer.getInfo().name;
+        name = _ui!.graphSourceName(layer);
         final ports = {for (final n in graph.nodes) graphNodeKey(n.node): n.inputs};
         // The rows a box draws, by the Effect controls panel's rules.
         void read(BridgeNodeRef node, BridgeEffectInstance instance) {
@@ -1566,7 +1693,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       builder: (context, frame, _) => Text(
         sampleScalarWithContext(
           scalar: held.field0,
-          time: timeOfFrame(comp, frame),
+          time: ui.timeOn(layer, comp, frame),
           layer: layer,
           row: BridgeExpressionRow.effect(effect: info.id, param: param),
         ).toStringAsFixed(2),
@@ -1591,6 +1718,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
         p == null) {
       return const SizedBox.shrink();
     }
+    final on = onClock(comp, layer);
     final driver = key.startsWith('driver:');
     final values = {for (final v in info.values) v.id: v.value};
     final drag = _driverDrag;
@@ -1601,7 +1729,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
         values[id];
     Map<String, BridgeEffectValue> chained(
             String param, BridgeEffectValue value) =>
-        withChained(info, param, value, comp, ui.playheadFrame.value);
+        withChained(info, param, value, on, ui.playheadFrame.value);
     return EffectParamRowFrb(
       key: ValueKey<String>('graph-row-$key-$param'),
       // An effect on the layer's stack. A driver's rows are not a graphics
@@ -1611,23 +1739,25 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       effectId: info.id,
       param: p,
       value: valueOf(param),
-      comp: comp,
+      comp: on,
       ownerLayerId: layer.internallayerId,
       ownerLayers: ui.model.layers,
       playheadFrame: ui.playheadFrame.value,
-      onSeek: (frame) => ui.playheadFrame.value = frame,
+      onSeek: ui.scrubTo,
       onWrite: (_, param, value) =>
           _writeParams(key, info, chained(param, value)),
       onLive: (_, param, value) =>
           _liveParams(key, info, chained(param, value)),
+      pairSource: info,
+      onWritePair: (_, values) => _writeParams(key, info, values),
       rowPadding: EdgeInsets.zero,
+      compactKeys: true,
       valueColumn: const ValueColumn(graphControlColumn, graphRowInset),
       siblings: values,
       enabled: !held.disabled.contains(param),
-      riders: [
-        for (final r in held.riders[param] ?? const <BridgeParamInfo>[])
-          (r, valueOf(r.id)),
-      ],
+      disabledReason: held.disabled.contains(param)
+          ? disabledReasons(info.name, values)[param]
+          : null,
       onAction: (effect, param) => _pressParam(info, driver, effect, param),
     );
   }
@@ -1674,6 +1804,10 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     if (ui == null || layer == null || comp == null) return;
     if (key.startsWith('driver:')) {
       setState(() => _driverDrag = (key: key, values: values));
+      EffectStackEditor.onAbandon = () {
+        _driverPreview.cancel();
+        if (mounted) setState(() => _driverDrag = null);
+      };
       _driverPreview.tick(
           ProjectReference(internalid: layer.internalprojectId),
           () => layer.setGraph(
@@ -1739,14 +1873,11 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     if (info.name == 'node_graph' && param == 'open') {
       final project = Provider.of<LumitState>(context, listen: false).project;
       final inner = graphCompById(project, info.nodeGraphComp);
-      if (inner != null) ui.setSelectedComp(inner);
+      if (inner != null) ui.editAppliedGraph(layer, inner);
       return;
     }
     if (driver) return;
-    try {
-      fireEffectAction(layer: layer, effect: effect, param: param, frame: frame);
-    } catch (_) {
-    }
+    pressEffectAction(context, layer, effect, param, frame);
   }
 
   /// The wiring as it stands, with the staged positions folded in. Every write
@@ -2378,9 +2509,17 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       'node_graph' => l10n.fxOpenGraph,
       _ => null,
     };
+    final bands = {
+      for (final k in picked)
+        if (_node(k) case final n? when n.matchName == 'frequency_band')
+          if (_driverIdOf(n.node) case final id?) id,
+    };
     showGraphBoxMenu(
       context,
       at,
+      onCopyRange: node.matchName != 'frequency_band' ? null : () => _copyRange(node),
+      onPasteRange: bands.isEmpty ? null : () => _pasteRange(bands.toList()),
+      canPasteRange: copiedBand != null,
       // The effect's own menu while only effects are picked. A pick with a
       // driver or an end in it keeps the box rows, which act on all of it.
       effect: picked.every((k) => k.startsWith('effect:'))
@@ -2414,6 +2553,20 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       onDuplicate: effects.isEmpty ? null : _duplicatePicked,
       onGroup: groupPicked,
       onSaveGroup: () => saveGroup(),
+      onPromote: promoteGroup(_selection.keys.toList()),
+      instance: switch ((_effectIdOf(node.node), ui.selectedComp)) {
+        (final id?, final comp?) when node.matchName == 'node_graph' && picked.length == 1 =>
+          GraphInstanceActions(context, comp, id, _boxRects[key]?.topLeft ?? Offset.zero,
+              (ids) {
+                _reload();
+                if (!mounted) return;
+                setState(() => _pick([
+                  for (final n in _byKey.values)
+                    if (ids.contains(_effectIdOf(n.node) ?? _driverIdOf(n.node))) n.node,
+                ]));
+              }, layer: _layer),
+        _ => null,
+      },
       canSaveGroup: canSaveGroup,
       onUngroup: ungroupPicked,
       canUngroup: groups.any((g) => g.members.any(picked.contains)),
@@ -2447,6 +2600,27 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     );
   }
 
+  void _copyRange(BridgeGraphNode node) {
+    final id = _driverIdOf(node.node);
+    copiedBand = bandsOf(_layer!, _ui!.playheadFrame.value)
+        .where((b) => b.id == id)
+        .firstOrNull;
+  }
+
+  void _pasteRange(List<UuidValue> onto) {
+    final band = copiedBand;
+    if (band == null) return;
+    try {
+      _layer!.pasteBand(band: band, onto: onto);
+    } catch (_) {
+      sayDriveRefused(context);
+      return;
+    }
+    Provider.of<LumitState>(context, listen: false).notifyDocumentChanged();
+    _ui?.model.refresh();
+    _reload();
+  }
+
   EffectCommands? _effectCommands(String key) {
     final ui = _ui;
     final layer = _layer;
@@ -2472,7 +2646,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     final ui = _ui;
     final layer = _layer;
     if (!mounted || ui == null || layer == null) return;
-    if (ui.selectedEffectsLayer?.internallayerId == layer.internallayerId) {
+    if (ui.selectedEffectTarget == layer.graphTarget) {
       _selection
         ..clear()
         ..addEntries([
@@ -2774,7 +2948,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
             FxConsoleEntry(
               label: engineLabel(driver.label),
               kind: FxConsoleKind.effect,
-              group: engineLabel(driver.categoryLabel),
+              group: effectHeading(driver),
               run: () => _addDriver(driver, at, wire, feed: feed),
             ),
         // Then every effect: chosen, it joins the layer's stack,
@@ -2788,7 +2962,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
               FxConsoleEntry(
                 label: engineLabel(effect.label),
                 kind: FxConsoleKind.effect,
-                group: engineLabel(effect.categoryLabel),
+                group: effectHeading(effect),
                 run: () => chain
                     ? _addEffectBefore(effect.name, before)
                     : _addEffect(effect.name),
@@ -2868,11 +3042,42 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     _reload();
   }
 
+  String? _projectWire(GraphLayout layout, Offset global) {
+    final box = _canvasKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || _graph == null) return null;
+    final hit = _wireAt(layout, _toCanvas(box.globalToLocal(global)));
+    return hit?.$2 == null ? hit?.$1.key : null;
+  }
+
+  void _aimProjectWire(String? key) {
+    if (_dropChain != key) setState(() => _dropChain = key);
+  }
+
+  Future<void> _dropGraph(Object data, Offset global, GraphLayout layout) async {
+    final layer = _layer;
+    final box = _canvasKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || layer == null || _graph == null) return;
+    final key = _projectWire(layout, global);
+    _aimProjectWire(null);
+    final before = key == null ? null : _effectIdOf(_refOf(key.split('/').first));
+    final at = graphClearSpot(_toCanvas(box.globalToLocal(global)),
+        layout.boxes.map((b) => b.rect));
+    if (await applyGraphDrop(context.read<LumitState>(), _ui!, layer.graphTarget, data, before: before, at: at) && mounted) {
+      _reload();
+    }
+  }
+
   /// An effect dragged in from Effects & presets goes where the console puts
   /// it: a driver lands where it was let go, anything else joins the stack.
-  void _dropped(EffectDragData data, Offset global) {
+  Future<void> _dropped(EffectDragData data, Offset global) async {
     final box = _canvasKey.currentContext?.findRenderObject();
     if (box is! RenderBox || _graph == null) return;
+    if(data is PresetDrag){
+      final layer=_layer;
+      if(layer!=null){applyLibraryPreset(data.app,data.ui,data.item,target:layer.graphTarget,
+        point:_toCanvas(box.globalToLocal(global))).then((_){if(mounted)_reload();});}
+      return;
+    }
     final driver = (widget.driversLister ?? listDrivers)()
         .where((d) => d.name == data.name)
         .firstOrNull;
@@ -2951,6 +3156,29 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       ]);
 
   @override
+  VoidCallback? promoteGroup(List<String> members) {
+    final layer = _layer;
+    final ui = _ui;
+    if (layer == null || ui == null) return null;
+    final nodes = [
+      for (final key in members)
+        if (_refOf(key) case final ref?) ref,
+    ];
+    if (!nodes.any((ref) => ref is BridgeNodeRef_Effect)) return null;
+    return () {
+      if (!mounted || _layer != layer) return;
+      final app = context.read<LumitState>();
+      try {
+        final graph = layer.promoteNodeGroup(nodes: nodes, name: graphNameFor(members));
+        app.notifyDocumentChanged();
+        ui.setSelectedComp(graph);
+      } catch (error) {
+        app.postNotice(l10n.portfolioCopyFailed, error: true, cause: error);
+      }
+    };
+  }
+
+  @override
   String get groupExtension => graphGroupExtension;
 
   @override
@@ -2997,7 +3225,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   }
 
   @override
-  double get tieZoom => _zoom;
+  double get tieZoom => _camera.zoom;
 
   List<TieWire> _wiresOf(GraphLayout layout) => [
         for (final (w, _, _) in _layerWires(
@@ -3017,7 +3245,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   bool get groupSnaps => _snapToGrid;
 
   @override
-  double get groupZoom => _zoom;
+  double get groupZoom => _camera.zoom;
 
   @override
   LumitUiState? get groupUi => _ui;
@@ -3104,7 +3332,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     }
     _ui?.model.refresh();
     _reload();
-    setState(() => _pick([ref]));
+    if (mounted) setState(() => _pick([ref]));
   }
 
   /// The wire joining the box about to be added to the wire in hand, or null
@@ -3201,7 +3429,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     return null;
   }
 
-  Offset _toCanvas(Offset local) => (local - _pan) / _zoom;
+  Offset _toCanvas(Offset local) => _camera.toCanvas(local);
 
   void _down(PointerDownEvent event, GraphLayout layout) {
     // A press in a name or a note being typed leaves the keyboard there.
@@ -3216,6 +3444,8 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     // that means "never mind".
     final at = _toCanvas(event.localPosition);
     _pressAt = event.localPosition;
+    _past = false;
+    tieUnpick();
 
     final socket =
         layout.socketAt(tieWireFrom(event, at, _wiresOf(layout)) ?? at);
@@ -3269,7 +3499,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       }
     }
     if (socket == null && event.buttons == kPrimaryMouseButton) {
-      if (graphEdgeAt(layout, at, _zoom) case final edge?) {
+      if (graphEdgeAt(layout, at, _camera.zoom) case final edge?) {
         setState(() => _edgeDrag = GraphEdgeDrag(
             edge.box.key, edge.left, at.dx, edge.box.rect,
             open: edge.box.hasControls));
@@ -3361,22 +3591,15 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     // used to have. A press with no modifier clears, exactly as it always did;
     // an additive one keeps what is picked and adds the catch to it.
     if (event.buttons == kMiddleMouseButton) {
-      setState(() => _panFrom = _pan - event.localPosition);
+      _panFrom = _camera.pan - event.localPosition;
       return;
     }
     if (tieDown(event, at, _wiresOf(layout))) {
       _menuPress = event.buttons == kSecondaryMouseButton;
       return;
     }
-    final keys = HardwareKeyboard.instance;
-    final additive =
-        keys.isShiftPressed || keys.isControlPressed || keys.isMetaPressed;
-    setState(() {
-      if (!additive) _pick(const []);
-      _marqueeFrom = event.localPosition;
-      _marqueeTo = null;
-      _marqueeAdds = additive;
-    });
+    _marquee.begin(event.localPosition, _selection.values,
+        (ids) => setState(() => _pick(ids)));
   }
 
   Widget? _shaderThumb(String key) {
@@ -3419,13 +3642,49 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     final comp = graphCompById(
         Provider.of<LumitState>(context, listen: false).project, bound);
     if (comp == null) return false;
-    _ui?.setSelectedComp(comp);
+    _ui?.editAppliedGraph(layer, comp);
     return true;
   }
 
+  bool _wentPast(Offset at) => _past =
+      _past || _pressAt == null || (at - _pressAt!).distance > graphDragSlop;
+
+  void _dropDrag(Map<String, Offset> positions, Map<String, double> widths) {
+    _positions
+      ..clear()
+      ..addAll(positions);
+    _widths
+      ..clear()
+      ..addAll(widths);
+    _edgeDrag = null;
+    _flight = null;
+    _nodeDrag = null;
+    _dropWire = null;
+    _marquee.cancel();
+    _menuPress = false;
+    _menuBox = null;
+    groupLit = null;
+  }
+
+  void _pressed(PointerDownEvent event, GraphLayout layout) {
+    _down(event, layout);
+    if (_edgeDrag == null &&
+        _flight == null &&
+        _nodeDrag == null &&
+        !_marquee.active &&
+        !tieHeld) {
+      return;
+    }
+    final positions = Map.of(_positions), widths = Map.of(_widths);
+    canvasDragBegins(() => _dropDrag(positions, widths));
+  }
+
   void _move(PointerMoveEvent event, GraphLayout layout) {
+    if (!mounted || canvasDropped) return;
     final at = _toCanvas(event.localPosition);
+    final past = _wentPast(event.localPosition);
     if (_edgeDrag case final edge?) {
+      if (!past) return;
       final next = edge.at(at.dx);
       setState(() {
         _widths[edge.key] = next.width;
@@ -3441,6 +3700,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       return;
     }
     if (_nodeDrag case final drag?) {
+      if (!past) return;
       setState(() {
         var delta = at - drag.grab;
         // The magnet: the grabbed box lands on the dot grid's pitch, and the
@@ -3464,20 +3724,23 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       return;
     }
     if (tieMove(at, _wiresOf(layout))) return;
-    if (_marqueeFrom != null) {
-      setState(() => _marqueeTo = event.localPosition);
+    if (_marquee.active) {
+      _marquee.update(event.localPosition, (rect) => [
+        for (final key in layout.touching(rect, _toCanvas))
+          if (_refOf(key) case final id?) id,
+      ]);
       return;
     }
     if (_panFrom case final from?) {
       _viewMoved = true;
-      setState(() => _pan = from + event.localPosition);
+      _camera.pan = from + event.localPosition;
     }
   }
 
   void _up(PointerUpEvent event, GraphLayout layout) {
+    if (canvasDragEnds()) return;
     final at = _toCanvas(event.localPosition);
-    final moved = _pressAt == null ||
-        (event.localPosition - _pressAt!).distance > graphDragSlop;
+    final moved = _wentPast(event.localPosition);
 
     if (_edgeDrag case final edge?) {
       setState(() => _edgeDrag = null);
@@ -3587,28 +3850,12 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       return;
     }
 
-    if (_marqueeFrom case final from?) {
-      final to = _marqueeTo;
-      final adds = _marqueeAdds;
-      setState(() {
-        _marqueeFrom = null;
-        _marqueeTo = null;
-        if (to == null) return;
-        // **Wholly inside**, the house rule for every rubber band here
-        // (docs/07 §4.5): a box the band clipped a corner off was not what the
-        // gesture pointed at.
-        final band = Rect.fromPoints(_toCanvas(from), _toCanvas(to));
-        final caught = [
-          for (final box in layout.boxes)
-            if (band.contains(box.rect.topLeft) &&
-                band.contains(box.rect.bottomRight))
-              if (_refOf(box.key) case final ref?) ref,
-        ];
-        _pick([if (adds) ..._selection.values, ...caught]);
-      });
+    if (_marquee.active) {
+      if (!_marquee.moved && !_marquee.adding) setState(() => _pick(const []));
+      _marquee.end();
       return;
     }
-    setState(() => _panFrom = null);
+    _panFrom = null;
   }
 
   /// Fit every box on screen, with a little air round the edges. Asked for
@@ -3629,23 +3876,12 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
 
   void _frame(({Offset pan, double zoom})? view) {
     if (view == null) return;
-    setState(() {
-      _zoom = view.zoom;
-      _pan = view.pan;
-    });
+    _camera.value = view;
   }
 
-  void _wheel(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent) return;
-    final was = _zoom;
-    final next = (was * (event.scrollDelta.dy > 0 ? 0.9 : 1.1)).clamp(0.2, 2.0);
-    if (next == was) return;
-    final anchor = (event.localPosition - _pan) / was;
+  void _wheel(PointerScrollEvent event) {
+    if (!_camera.wheel(event)) return;
     _viewMoved = true;
-    setState(() {
-      _zoom = next;
-      _pan = event.localPosition - anchor * next;
-    });
   }
 
   @override
@@ -3656,6 +3892,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     // layer's own graph back.
     if (_ui?.shaderGraphEntry.value case final entry?) {
       return ShaderGraphPanel(
+        key: ValueKey(entry.effect),
         entry: entry,
         onExit: () => _ui?.exitShaderGraph(),
       );
@@ -3665,7 +3902,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     // asked for, and before the layer branch because a node graph has no
     // layers for that branch to draw.
     if (_ui case final ui?) {
-      if (ui.selectedComp case final comp? when _showsCompGraph) {
+      if (ui.nodeSubject case final comp? when _showsCompGraph) {
         return CompGraphPanel(
           comp: comp,
           nodesLister: widget.graphNodesLister,
@@ -3689,19 +3926,53 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       graph.wiring.exposed.map(graphNodeKey).toSet(),
       _layerName,
       _params,
+      clip: _layer?.graphClip != null,
       looks: _looks,
     );
     _boxRects = {for (final box in layout.boxes) box.key: box.rect};
 
+    final cards = <Widget>[
+      for (final box in layout.boxes)
+        Positioned(
+          key: ValueKey(box.key),
+          left: box.rect.left,
+          top: box.rect.top,
+          width: box.rect.width,
+          height: box.rect.height,
+          child: GraphNodeCard(
+            box: box,
+            selected: _isPicked(box.key),
+            exposed: _graph!.wiring.exposed.any(
+                (e) => graphNodeKey(e) == box.key),
+            onOwnPress: () => _claimed = true,
+            onExpose: () => _toggleExposed(box.key),
+            onBypass: () =>
+                _toggleBypass(box.key, box.card.enabled),
+            renaming: _renamingNode == box.key,
+            onStartRename: () =>
+                setState(() => _renamingNode = box.key),
+            onRenamed: (name) =>
+                _renameNode(box.key, name),
+            onRenameCancelled: () =>
+                setState(() => _renamingNode = null),
+            foot: _shaderThumb(box.key),
+            paramRow: (param) =>
+                _paramRow(box.key, param),
+            drivenValue: (param) =>
+                _drivenValue(box.key, param),
+            snap: _flight?.snap?.node == box.key
+                ? _flight!.snap
+                : null,
+          ),
+        ),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _toolbarMenu(t, layout),
         if (groupShelf(t) case final shelf?) shelf,
         Expanded(
-          child: LayoutBuilder(
-            builder: (context, box) => _canvas(t, layout, box.biggest),
-          ),
+          child: _camera.viewport((size) => _canvas(t, layout, size, cards)),
         ),
       ],
     );
@@ -3777,11 +4048,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
                     onPressed: () => _frameAll(_viewport, layout)),
               ],
             ),
-            Text(
-              l10n.graphZoom((_zoom * 100).round()),
-              key: const ValueKey('graph-zoom'),
-              style: t.mono.copyWith(fontSize: 10, color: t.textMuted),
-            ),
+            _camera.label(t, const ValueKey('graph-zoom')),
           ],
         ),
       );
@@ -3796,10 +4063,11 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   Size? _framedFor;
   bool _viewMoved = false;
 
-  Widget _canvas(LumitTheme t, GraphLayout layout, Size size) {
+  Widget _canvas(
+      LumitTheme t, GraphLayout layout, Size size, List<Widget> cards) {
     _viewport = size;
     final cut = GraphCutFade.cuts(
-        size, [for (final b in layout.boxes) b.rect], _pan, _zoom);
+        size, layout.boxes.map((b) => b.rect), _camera.pan, _camera.zoom);
     if (_frameKey case final key? when layout.byKey.containsKey(key)) {
       _frameKey = null;
       _frameNext = false;
@@ -3812,10 +4080,10 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
         // A quarter in from the left, with the box's chain running on to the
         // right: a box's card is wider than its collapsed face, so centring
         // the card pushed the face to the edge.
-        setState(() {
-          _zoom = 1;
-          _pan = Offset(size.width / 4 - box.left, size.height / 2 - box.center.dy);
-        });
+        _camera.value = (
+          pan: Offset(size.width / 4 - box.left, size.height / 2 - box.center.dy),
+          zoom: 1.0,
+        );
       });
     }
     if (layout.boxes.isNotEmpty &&
@@ -3910,17 +4178,18 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
         children: [
           Positioned.fill(
             child: Listener(
-              onPointerDown: (e) => _down(e, layout),
+              onPointerDown: (e) => _pressed(e, layout),
               onPointerMove: (e) => _move(e, layout),
               onPointerUp: (e) => _up(e, layout),
+              onPointerCancel: (_) => canvasDragCancelled(),
               onPointerHover: (e) {
                 final at = _toCanvas(e.localPosition);
                 tieHover(at, _wiresOf(layout));
                 final edge = layout.socketAt(at) == null &&
-                    graphEdgeAt(layout, at, _zoom) != null;
+                    graphEdgeAt(layout, at, _camera.zoom) != null;
                 if (edge != _edgeHover) setState(() => _edgeHover = edge);
               },
-              onPointerSignal: _wheel,
+              onPointerSignal: (event) => claimWheel(event, _wheel),
               behavior: HitTestBehavior.opaque,
               child: tieCursorRegion(GraphCutFade(
                 left: cut.left,
@@ -3944,8 +4213,8 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
                         child: CustomPaint(
                           key: const ValueKey('graph-ground'),
                           painter: GraphGroundPainter(
-                            pan: _pan,
-                            zoom: _zoom,
+                            pan: _camera.pan,
+                            zoom: _camera.zoom,
                             grid: t.m.line,
                             ground: t.m.sunk,
                           ),
@@ -3959,8 +4228,9 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
                           edges: _graph!.wiring.edges,
                           flight: _flight,
                           dropWire: _dropWire,
-                          pan: _pan,
-                          zoom: _zoom,
+                          dropChain: _dropChain,
+                          pan: _camera.pan,
+                          zoom: _camera.zoom,
                           theme: t,
                           dragged: t.textPrimary,
                           outUnwired: _graph!.wiring.outUnwired,
@@ -3971,13 +4241,8 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
                       ),
                     ),
                     Positioned.fill(
-                      child: Transform(
-                        transform: Matrix4.identity()
-                          ..setEntry(0, 3, _pan.dx)
-                          ..setEntry(1, 3, _pan.dy)
-                          ..setEntry(0, 0, _zoom)
-                          ..setEntry(1, 1, _zoom),
-                        child: GraphBoxStack(
+                      child: _camera.transform(
+                        GraphBoxStack(
                           children: [
                             ...groupWashes(t, () => _claimed = true),
                             ...graphNotes(t, () => _claimed = true),
@@ -4007,38 +4272,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
                                         ),
                                       ),
                                     ),
-                            for (final box in layout.boxes)
-                              Positioned(
-                                left: box.rect.left,
-                                top: box.rect.top,
-                                width: box.rect.width,
-                                height: box.rect.height,
-                                child: GraphNodeCard(
-                                  box: box,
-                                  selected: _isPicked(box.key),
-                                  exposed: _graph!.wiring.exposed.any(
-                                      (e) => graphNodeKey(e) == box.key),
-                                  onOwnPress: () => _claimed = true,
-                                  onExpose: () => _toggleExposed(box.key),
-                                  onBypass: () =>
-                                      _toggleBypass(box.key, box.card.enabled),
-                                  renaming: _renamingNode == box.key,
-                                  onStartRename: () =>
-                                      setState(() => _renamingNode = box.key),
-                                  onRenamed: (name) =>
-                                      _renameNode(box.key, name),
-                                  onRenameCancelled: () =>
-                                      setState(() => _renamingNode = null),
-                                  foot: _shaderThumb(box.key),
-                                  paramRow: (param) =>
-                                      _paramRow(box.key, param),
-                                  drivenValue: (param) =>
-                                      _drivenValue(box.key, param),
-                                  snap: _flight?.snap?.node == box.key
-                                      ? _flight!.snap
-                                      : null,
-                                ),
-                              ),
+                            ...cards,
                           ],
                         ),
                       ),
@@ -4047,12 +4281,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
                     // band is drawn where the pointer is, not where the canvas
                     // is. The face is the application's one selection box
                     // ([MarqueeBox]).
-                    if (_marqueeFrom != null && _marqueeTo != null)
-                      Positioned.fromRect(
-                        key: const ValueKey('graph-marquee'),
-                        rect: Rect.fromPoints(_marqueeFrom!, _marqueeTo!),
-                        child: const MarqueeBox(),
-                      ),
+                    MarqueeOverlay(box: _marquee.box, boxKey: const ValueKey('graph-marquee')),
                   ],
                 ),
               ))),
@@ -4061,16 +4290,35 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
           // An effect dragged in from Effects & presets. Translucent, so every
           // other press still reaches the canvas under it.
           Positioned.fill(
-            child: DragTarget<EffectDragData>(
-              onAcceptWithDetails: (details) =>
-                  _dropped(details.data, details.offset),
+            child: DragTarget<Object>(
+              onWillAcceptWithDetails: (details) => details.data is PresetDrag
+                  ? !(details.data as PresetDrag).item.composition && _layer!=null
+                  : details.data is EffectDragData ||
+                  graphEffectDrop(details.data) && _layer?.graphTarget.acceptsGraph(_ui!) == true,
+              onMove: (details) {
+                if (graphEffectDrop(details.data)) {
+                  _aimProjectWire(_projectWire(layout, details.offset));
+                }
+              },
+              onLeave: (_) => _aimProjectWire(null),
+              onAcceptWithDetails: (details) {
+                switch (details.data) {
+                  case final data when graphEffectDrop(data):
+                    _dropGraph(data, details.offset, layout);
+                  case final EffectDragData data:
+                    _dropped(data, details.offset);
+                }
+              },
               builder: (context, candidate, _) => DropZone(
                 lit: candidate.isNotEmpty,
                 child: const SizedBox.expand(),
               ),
             ),
           ),
-          handPanLayer(_ui!.tools, t, (d) => setState(() => _pan += d)),
+          handPanLayer(_ui!.tools, t, (d) {
+        _viewMoved = true;
+        _camera.pan += d;
+      }),
           graphEdgeCursor(_edgeHover || _edgeDrag != null),
         ],
       ),
@@ -4180,25 +4428,52 @@ Widget graphToolbarFold(List<FoldItem> items, {required Key markKey}) =>
 /// Public for the reason [GraphNodeFrame] is: all three canvases lay their
 /// boxes out the same way.
 class GraphBoxStack extends Stack {
-  const GraphBoxStack({super.key, super.children})
+  final bool card;
+
+  const GraphBoxStack({super.key, super.children, this.card = false})
       : super(clipBehavior: Clip.none);
 
   @override
   RenderStack createRenderObject(BuildContext context) => _RenderBoxStack(
+        card: card,
         alignment: alignment,
         textDirection: textDirection ?? Directionality.maybeOf(context),
         fit: fit,
         clipBehavior: clipBehavior,
       );
+
+  @override
+  void updateRenderObject(BuildContext context, RenderStack renderObject) {
+    super.updateRenderObject(context, renderObject);
+    (renderObject as _RenderBoxStack).card = card;
+  }
 }
 
 class _RenderBoxStack extends RenderStack {
+  bool _card;
+
+  set card(bool value) {
+    if (_card == value) return;
+    _card = value;
+    markNeedsCompositingBitsUpdate();
+    markNeedsPaint();
+  }
+
+  @override
+  bool get isRepaintBoundary => _card;
+
+  @override
+  Rect get paintBounds => isRepaintBoundary
+      ? super.paintBounds.inflate(graphSocketSize)
+      : super.paintBounds;
+
   _RenderBoxStack({
+    required bool card,
     super.alignment,
     super.textDirection,
     super.fit,
     super.clipBehavior,
-  });
+  }) : _card = card;
 
   @override
   bool hitTest(BoxHitTestResult result, {required Offset position}) {
@@ -4304,6 +4579,7 @@ class _GraphPainter extends CustomPainter {
   final _InFlight? flight;
 
   final BridgeGraphEdge? dropWire;
+  final String? dropChain;
   final Offset pan;
   final double zoom;
   final Color dragged;
@@ -4322,6 +4598,7 @@ class _GraphPainter extends CustomPainter {
     required this.edges,
     required this.flight,
     required this.dropWire,
+    required this.dropChain,
     required this.pan,
     required this.zoom,
     required this.dragged,
@@ -4359,10 +4636,10 @@ class _GraphPainter extends CustomPainter {
             // will act on".
             (
               wire,
-              edge != null && edge == dropWire
+              wire.key == dropChain || edge != null && edge == dropWire
                   ? theme.textPrimary
                   : portColour(theme, type),
-              (edge != null && edge == dropWire) || _lit(wire) ? 2.0 : 1.0,
+              (wire.key == dropChain || edge != null && edge == dropWire) || _lit(wire) ? 2.0 : 1.0,
             ),
         ],
         ties,
@@ -4463,7 +4740,9 @@ class _GraphNameFieldState extends State<GraphNameField> {
         multiline: widget.multiline,
         topAlign: widget.multiline,
         hint: widget.hint,
-        onSubmitted: widget.onDone,
+        onSubmitted: (text) => text == widget.initial
+            ? widget.onCancel()
+            : widget.onDone(text),
         onCancelled: widget.onCancel,
       );
 }

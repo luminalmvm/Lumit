@@ -22,7 +22,9 @@ computer.
 ## Save and open
 
 - **File ▸ Save**, `Ctrl+S` by default, saves the project. A project that has never been
-  saved asks where.
+  saved asks where. If another computer has saved the file since you opened it, that
+  version is kept beside yours, as `name 2.lum`, and a notice names it. A project from
+  another version of Lumit can be kept the same way, as `name (Lumit 0.12.1).lum`.
 - **File ▸ Save as…**, `Ctrl+Shift+S`, saves to a new path. If already saved, it creates a
   new copy at the location.
 - **File ▸ Revert to saved…** throws away every change since the last save, after asking.
@@ -32,7 +34,7 @@ computer.
   [Settings](/use/settings/). The copy is a new, unsaved project. It keeps the
   template's packed footage and saves it in its own file. **Pack automatically** is off
   until you turn it on. A template that cannot be read gives an empty project and the
-  notice *The project template would not open*.
+  notice *Project template unavailable*.
 - **File ▸ Close project** puts an empty project in place of the open one. It never uses
   the template.
 - **File ▸ Open from backup…** and **Save a version…** are part of
@@ -56,6 +58,42 @@ Lumit refuses to open:
 - A project holding a composition over 65,536 pixels a side, or over 1,073,741,824
   pixels in all.
 - A project that another Lumit window has open. That window comes forward.
+
+### Files on another computer
+
+The project opens with files on an unknown computer marked as missing.
+**Connect** loads them and remembers the computer for all its shared folders.
+Lumit starts with the computer holding the most files. **Not now** stops
+the questions until you open the project again. Click a missing file's badge
+in the Project panel to ask again for that computer.
+
+**Connect to remote drive** names the computer, its port if there is one, and
+the shared folder when its name is short and plain. A computer name with
+letters outside A to Z is followed by its plain-letter form, which starts
+`xn--`.
+
+Lumit already knows the computer holding the project and any computer you
+choose a file or folder from or type on the command line. Drives with a letter
+and mounted volumes are already connected. To remove a computer, go to
+**Settings ▸ General ▸ Allowed computers**.
+
+A symbolic link to a project on an unknown computer does not open.
+
+An export from the command line leaves files on an unknown computer missing
+and names them. An export to a computer you removed stops and names it. One
+left part way there waits until you allow the computer again.
+
+If the project also holds [3D models](/use/importing/#3d-models) that have to be
+converted, **Convert 3D files** asks next. From the command line they are left out and
+named.
+
+A title or shape made directly on a clip stays editable in the project. Its contents
+stay with that clip when you bring the composition into another project. Project,
+scripts and the Resolve preview list show the compositions you created. Saving
+leaves out private artwork after you remove its last use. Compositions you keep
+in the Project panel stay in the file, even if the timeline does not use them.
+Undo and local recovery can still restore deleted artwork. Older project versions
+and backups keep their original contents.
 
 ## Packed projects
 
@@ -82,7 +120,8 @@ A file that has changed on disk since it was packed is packed again on the next 
 
 :::note
 Proxies and the files effects read, such as a LUT, are packed with the footage, and so is
-the OCIO config with the look-up tables in its folder. Autosave copies hold the document
+the OCIO config with the look-up tables in its folder. A 3D model is packed with its
+pictures, its materials and the data in its own folder. Autosave copies hold the document
 only, and an autosave reads its footage from the project file it was written beside.
 :::
 
@@ -127,8 +166,8 @@ letter. Up to five show. With more, four show and a count stands for the rest. P
 a disc gives the person's name and the composition they have open, and a click on it
 follows them or stops following. For a project
 [kept online](#keeping-a-shared-project-online) the button reads **Kept online**. While
-the host or the server cannot be reached the button says so, as in *Host cannot be
-reached*, and the discs are dimmed. While conflicts wait the button counts them, and a
+the host or the server cannot be reached the button says so, as in *Host
+unreachable*, and the discs are dimmed. While conflicts wait the button counts them, and a
 press opens the **Conflicts** window.
 
 <Shot file="projects-shared-top-line.webp" caption="Shared on the top line, with the other people's discs, a ring on the one followed and a count of conflicts."/>
@@ -273,7 +312,7 @@ along it is.
 
 ### Exporting without the originals
 
-The export dialogue shows **Missing footage** when the composition uses footage the
+The Export page shows **Missing footage** when the composition uses footage the
 computer has no original of.
 
 | Choice | What happens |
@@ -298,7 +337,7 @@ that no longer applies once a conflict is settled is dropped too, and a notice c
 
 <Shot file="projects-shared-conflicts.webp" caption="The Conflicts window, with two edits held back."/>
 
-A notice says when the host is lost and when it is back: *The host cannot be reached* and
+A notice says when the host is lost and when it is back: *Host unreachable* and
 *The host is back*, or *Reconnecting* and *In step again* for a project
 [kept online](#keeping-a-shared-project-online). When changes were dropped, the notice
 counts them and stays until it is dismissed or the Multi-edit window is opened. The window
@@ -318,7 +357,7 @@ it opens the project and shares it again on the same port, the guests who are wa
 back by themselves and their edits are merged. If the host's address has changed, a guest
 pastes the new invite under **New invite** in the Multi-edit window and presses
 **Reconnect**. An invite that leads to a different project joins nothing, and a notice
-reads *That invite is for a different project*.
+reads *Invite for a different project*.
 
 A host keeps every edit made since its last save, its guests' included. If it closed
 without saving, or Lumit crashed, **Start sharing** puts those edits back, and a notice
@@ -474,8 +513,10 @@ is written.
 
 The interval and how many copies are kept are both under Settings, on the Autosave page:
 every 5 minutes and 5 copies by default. Turning the interval to zero switches the timer
-off. A project that has not changed since its last save or autosave writes nothing, and a
-project that has never been saved has no autosaves.
+off. A project that has not changed since its last save or autosave writes nothing. The
+copies of a project that has never been saved are kept with Lumit's own files, and go once
+it is saved or closed. A notice says when a copy cannot be written, as in a folder you may
+only read.
 
 ## Crash recovery
 
@@ -485,22 +526,25 @@ asks again later. The dialogue has three choices:
 
 | Choice | Recovers |
 | --- | --- |
-| **Restore all changes** | Everything up to the moment things stopped. |
+| **Restore Changes** | Everything up to the moment things stopped. |
 | **Restore latest autosave** | The project as it was at the last autosave. Absent while there is no autosave. |
-| **Don't restore changes** | Nothing. The project stays as it was opened. |
+| **Resume without changes** | Nothing. The project stays as it was opened. |
 
 The command is live once the project has been saved to a file, and does nothing while
-there is no autosave beside it. After a crash, an answer other than **Restore all
-changes** throws the recorded edits away.
+there is no autosave beside it. After a crash, an answer other than **Restore
+Changes** throws the recorded edits away.
 
-**Restore all changes** shows a card while the edits are put back, with **Cancel**. A
-cancelled restore keeps the edits and asks again. Closing the dialogue after a crash
-counts as **Don't restore changes**.
+**Restore Changes** shows a card while the edits are put back, with **Cancel**. A
+cancelled restore keeps the edits and asks again. After a crash in a saved project, closing
+the dialogue counts as **Resume without changes**.
 
 **Restore latest autosave** opens the autosave itself. Saving it asks where to, starting
 from the project's own folder and name. If it cannot be opened, the dialogue asks again.
 
-A project that has never been saved is not recovered after a crash.
+After a crash in a project that has never been saved, Lumit asks the next time it opens.
+Closing the dialogue keeps the work, and Lumit asks again at the next start. The restored
+project still has no file, so save it to keep it. The browser build does not recover a
+project that has never been saved.
 
 ## Project settings
 

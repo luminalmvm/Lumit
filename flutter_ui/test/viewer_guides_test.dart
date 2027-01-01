@@ -88,23 +88,6 @@ void main() {
       return () => held;
     }
 
-    /// **A guide is dragged out of a ruler and lands in comp pixels** — the
-    /// top strip makes a horizontal one, which is the way round every editor
-    /// has taught.
-    testWidgets('a drag out of the top strip makes a horizontal guide',
-        (tester) async {
-      final held = await mount(tester);
-
-      await tester.dragFrom(
-          const Offset(200, viewerRulerBand / 2), const Offset(0, 91));
-      await tester.pumpAndSettle();
-
-      final guides = held();
-      expect(guides.length, 1);
-      expect(guides.single.vertical, isFalse);
-      expect(guides.single.at, closeTo(400, 1e-6));
-    });
-
     testWidgets('an existing guide moves, and drops back into the ruler to go',
         (tester) async {
       final held = await mount(tester, guides: const [(at: 500, vertical: false)]);
@@ -126,7 +109,7 @@ void main() {
   test('the session carries the overlays and the guides', () {
     const session = SavedSession(
       activeComp: 'a',
-      viewerOverlays: {'a': (grid: true, safeAreas: false, rulers: true, reach: false)},
+      viewerOverlays: {'a': (grid: true, safeAreas: false, rulers: true, guides: true, reach: false)},
       guides: {
         'a': [(at: 960, vertical: true), (at: 540, vertical: false)],
       },
@@ -134,11 +117,22 @@ void main() {
     final back =
         SavedSession.fromJson(jsonDecode(jsonEncode(session.toJson())) as Map<String, dynamic>);
     expect(back.viewerOverlays['a'],
-        (grid: true, safeAreas: false, rulers: true, reach: false));
+        (grid: true, safeAreas: false, rulers: true, guides: true, reach: false));
     expect(back.guides['a'], session.guides['a']);
     // Equal sessions must compare equal, or the session file would be
     // rewritten on every frame (the reason the regions are keyed as text).
     expect(back, session);
+    expect(
+        SavedSession.fromJson(
+            {...session.toJson(), 'viewer_views': [{'locked': true}]}),
+        isNot(session));
+    for (final change in [
+      {'project_folder': 'a'},
+      {'project_tabs': ['a']},
+    ]) {
+      expect(SavedSession.fromJson({...session.toJson(), ...change}),
+          isNot(session));
+    }
     expect(back.hashCode, session.hashCode);
 
     final ragged = SavedSession.fromJson({

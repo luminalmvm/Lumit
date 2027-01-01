@@ -9,18 +9,16 @@
 // heading reading "This project", which is a caption doing a window's job. So
 // the project's own settings have their own window, reached from
 // **File ▸ Project settings…**, and Settings is machine-local throughout again.
-//
-// It asks two questions so far. That is fine: the window exists to say where
-// the project's answers live, and the export defaults land here when they are
-// built (docs/TODO.md) rather than back in Settings.
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/colour.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/shell.dart' show largestPicture;
+import 'package:provider/provider.dart';
 
 import '../l10n/engine_labels.dart' show colourProblem;
 import '../l10n/strings.dart';
+import '../state/app_state.dart' show LumitState;
 import '../state/file_dialogs.dart' show pickOcioConfig;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -112,9 +110,12 @@ class _ProjectSettingsWindowState extends State<_ProjectSettingsWindow> {
 
   /// Point the project at a config, or at none. An ordinary op, so it is one
   /// undo step and it travels in the `.lum`.
-  void _setConfig(String? path) {
+  Future<void> _setConfig(String? path) async {
     widget.project.setColourConfig(path: path);
     setState(() => _colour = _readColour());
+    if (path == null) return;
+    await context.read<LumitState>().offerConnections();
+    if (mounted) setState(() => _colour = _readColour());
   }
 
   @override
@@ -132,7 +133,7 @@ class _ProjectSettingsWindowState extends State<_ProjectSettingsWindow> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [..._rendering(t, first: true), ..._colourGroup(t)],
+            children: [..._rendering(t), ..._colourGroup(t)],
           ),
         ),
         dialogFooter(
@@ -153,9 +154,7 @@ class _ProjectSettingsWindowState extends State<_ProjectSettingsWindow> {
     );
   }
 
-  /// Rendering: the settings that change what the composition looks like, and
-  /// so are the same for the preview and the export.
-  List<Widget> _rendering(LumitTheme t, {bool first = false}) {
+  List<Widget> _rendering(LumitTheme t) {
     final project = widget.project;
     final set = project.antiAliasing();
     final inUse = project.antiAliasingInUse();
@@ -164,7 +163,7 @@ class _ProjectSettingsWindowState extends State<_ProjectSettingsWindow> {
     final largest = largestPicture();
     final room = project.graphRoom();
     return [
-      settingsSection(t, l10n.settingsGroupRendering, first: first, [
+      settingsSection(t, l10n.settingsGroupRendering, first: true, [
         settingsRow(
           t,
           l10n.settingsColourDepth,
@@ -257,11 +256,9 @@ class _ProjectSettingsWindowState extends State<_ProjectSettingsWindow> {
   /// project's property rather than the machine's for the same reason
   /// anti-aliasing is: it changes what the comp looks like, so it travels.
   ///
-  /// The state line is where a config that is not in force says why, in one
-  /// calm sentence and in the words the engine sent an id for. Nothing else
-  /// happens: the picture keeps rendering through the built-in family and
-  /// every name the project has stored is kept (§3.3). Choosing again is how a
-  /// config that moved is relinked — the same gesture as the first choice.
+  /// When a config is not in force the picture keeps rendering through the
+  /// built-in family and every name the project has stored is kept (§3.3).
+  /// Choosing again is how a config that moved is relinked.
   List<Widget> _colourGroup(LumitTheme t) => [
         settingsSection(t, l10n.settingsGroupColour, [
           settingsRow(
@@ -283,7 +280,7 @@ class _ProjectSettingsWindowState extends State<_ProjectSettingsWindow> {
                 onPressed: () async {
                   final path = await widget.configPicker();
                   if (path == null || !mounted) return;
-                  _setConfig(path);
+                  await _setConfig(path);
                 },
                 child: Text(l10n.chooseEllipsis),
               ),

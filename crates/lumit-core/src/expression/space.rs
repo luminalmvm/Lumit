@@ -12,9 +12,11 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
-use crate::anim::{Animation, Property};
+use crate::anim::Property;
 use crate::camera::{self, Place};
-use crate::expression::{ExpressionContext, Slot};
+use crate::expression::{ExpressionContext, OnLayer};
+use crate::group::retime::GroupClocks;
+use crate::model::parent_placement::parent_placement;
 use crate::model::{CameraPose, Composition, Document, Layer};
 
 type P3 = (f64, f64, f64);
@@ -52,34 +54,50 @@ pub(crate) struct Space {
 /// the numbers under its expressions, as After Effects reads a property that
 /// refers to itself.
 pub(crate) fn space(
-    doc: &Arc<Document>,
+    context: &ExpressionContext,
     comp: &Composition,
     layer: &Layer,
-    t: f64,
+    at: &dyn Fn(&Layer) -> f64,
     read: &dyn Fn(&Layer, &Property) -> f64,
 ) -> Space {
-    let again = WALKING.with(|walking| {
+    let doc = &context.document;
+    let t = at(layer);
+    let above = WALKING.with(|walking| {
         let mut walking = walking.borrow_mut();
-        let again = walking.contains(&layer.id);
-        if !again {
-            walking.push(layer.id);
-        }
-        again
+        let above = walking.iter().filter(|id| **id == layer.id).count();
+        walking.push(layer.id);
+        above
     });
-    let _walking = (!again).then_some(Walking);
-    let plain =
-        |l: &Layer, p: &Property| underneath(p, crate::time::layer_time(t, l.start_offset.0));
-    let read: &dyn Fn(&Layer, &Property) -> f64 = if again { &plain } else { read };
+    let _walking = Walking;
+    let _art = if above > 1 {
+        OnLayer::none()
+    } else {
+        let own = ExpressionContext {
+            comp: Some(comp.id),
+            ..context.increase_depth()
+        };
+        OnLayer::reading(own, layer, t)
+    };
+    let plain = |l: &Layer, p: &Property| {
+        p.underneath(crate::time::layer_time(at(l), l.start_offset.0))
+            .unwrap_or(0.0)
+    };
+    let read: &dyn Fn(&Layer, &Property) -> f64 = if above > 0 { &plain } else { read };
     // The compositor's own walk, so a point lands where the picture has it:
     // 2D parents flat, a camera or light parent aimed and with no anchor or
     // scale, a solved camera on its solve.
     let solves = crate::track::solve_store().map(|store| (doc, store));
     let mut world = crate::orient::placed_in(comp, layer, t, read, solves).place();
-    let parents = crate::model::parent_placements(comp, layer, t, read, solves);
-    for (_, parent) in parents.iter().rev() {
-        world = world.within(&parent.place());
+    let mut cost = 1u32;
+    for (parent, child) in crate::tracking::links(comp, layer) {
+        let carried = crate::tracking::carriers(comp, parent, child, at(parent), read);
+        for on in carried.collect::<Vec<_>>().iter().rev() {
+            world = world.within(&on.place());
+        }
+        let place = parent_placement(comp, parent, at(parent), read, solves).place();
+        world = world.within(&place);
+        cost = cost.saturating_add(1);
     }
-    let cost = 1 + u32::try_from(parents.len()).unwrap_or(u32::MAX);
     let three_d = layer.is_3d();
     let (width, height) = (f64::from(comp.width), f64::from(comp.height));
     let camera = three_d.then(|| {
@@ -95,44 +113,41 @@ pub(crate) fn space(
     }
 }
 
-/// What a property holds under any expression on it: the number the
-/// expression was put on, or its keys at layer time `lt`.
-fn underneath(property: &Property, lt: f64) -> f64 {
-    match &property.animation {
-        Animation::Expression(_) => Slot::read(&property.extra).own().unwrap_or(0.0),
-        _ => property.value_at(lt),
-    }
+pub(crate) fn clock(
+    comp: &Composition,
+    reader: Option<Uuid>,
+    t: f64,
+) -> impl Fn(&Layer) -> f64 + '_ {
+    let clocks = GroupClocks::new(comp);
+    move |l| clocks.comp_time_from(reader, l.id, t)
 }
 
 /// Reads a property as the renderer does: at its layer's own time, with any
 /// expression on it run for that layer, in its comp, a level deeper.
-pub(crate) fn reader(
-    context: &ExpressionContext,
+pub(crate) fn reader<'a>(
+    context: &'a ExpressionContext,
     comp: Uuid,
-    t: f64,
-) -> impl Fn(&Layer, &Property) -> f64 + '_ {
+    at: impl Fn(&Layer) -> f64 + 'a,
+) -> impl Fn(&Layer, &Property) -> f64 + 'a {
     move |layer, property| {
+        let t = at(layer);
         let lt = crate::time::layer_time(t, layer.start_offset.0);
-        match &property.animation {
-            Animation::Expression(_) => property.value_at_with_context(
-                lt,
-                Arc::new(ExpressionContext {
-                    comp: Some(comp),
-                    layer: Some(layer.id),
-                    comp_time: t,
-                    ..context.increase_depth()
-                }),
-            ),
-            _ => property.value_at(lt),
+        if !property.animation.has_expression() {
+            return property.value_at(lt);
         }
+        property.value_at_with_context(
+            lt,
+            Arc::new(ExpressionContext {
+                comp: Some(comp),
+                layer: Some(layer.id),
+                comp_time: t,
+                ..context.increase_depth()
+            }),
+        )
     }
 }
 
 impl Space {
-    fn to_world(&self, p: P3) -> P3 {
-        self.world.point(p)
-    }
-
     fn world_to_layer(&self, p: P3) -> Option<P3> {
         Some(self.world.invert()?.point(p))
     }
@@ -226,10 +241,6 @@ impl Space {
         Some(sub(self.comp_to_layer(at)?, self.comp_to_layer(origin)?))
     }
 
-    fn to_world_vec(&self, v: P3) -> P3 {
-        self.world.vector(v)
-    }
-
     fn world_vec_to_layer(&self, v: P3) -> Option<P3> {
         Some(self.world.invert()?.vector(v))
     }
@@ -253,15 +264,17 @@ pub(crate) fn anchor_in(
         current_depth: 0,
         inputs: None,
     };
-    let read = reader(&context, comp.id, t);
+    let clocks = GroupClocks::new(comp);
+    let at = |l: &Layer| clocks.comp_time(l.id, t);
+    let read = reader(&context, comp.id, at);
     let tr = &from.transform;
     let anchor = (
         read(from, &tr.anchor_x),
         read(from, &tr.anchor_y),
         read(from, &tr.anchor_z),
     );
-    let world = space(doc, comp, from, t, &read).to_world(anchor);
-    let p = space(doc, comp, into, t, &read).world_to_layer(world)?;
+    let world = space(&context, comp, from, &at, &read).world.point(anchor);
+    let p = space(&context, comp, into, &at, &read).world_to_layer(world)?;
     (p.0.is_finite() && p.1.is_finite()).then_some((p.0, p.1))
 }
 
@@ -287,11 +300,11 @@ impl Space {
         let out = match way {
             Way::ToComp => self.to_comp(p),
             Way::FromComp => self.comp_to_layer(p)?,
-            Way::ToWorld => self.to_world(p),
+            Way::ToWorld => self.world.point(p),
             Way::FromWorld => self.world_to_layer(p)?,
             Way::ToCompVec => self.to_comp_vec(p)?,
             Way::FromCompVec => self.comp_vec_to_layer(p)?,
-            Way::ToWorldVec => self.to_world_vec(p),
+            Way::ToWorldVec => self.world.vector(p),
             Way::FromWorldVec => self.world_vec_to_layer(p)?,
             Way::FromCompToSurface => self.comp_to_surface(p)?,
         };

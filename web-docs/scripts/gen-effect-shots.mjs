@@ -18,11 +18,12 @@
 // an image, and a throwaway encoder written for documentation tooling is exactly
 // the code that should not exist.
 //
-// The two committed inputs are one frame of a Counter-Strike 2 demo recorded and
+// Two of the committed inputs are one frame of a Counter-Strike 2 demo recorded and
 // rendered by the project owner: src/assets/effect-plate.jpg is the picture, and
 // src/assets/effect-depth.png is the depth pass the same render produced. The
 // depth pass is what makes Depth of field's figure a real one, and it stands in
-// for a second layer wherever an effect reads one.
+// for a second layer wherever an effect reads one. src/assets/effect-next.jpg is
+// a frame of a valley made in Lumit, the incoming shot for Move and Slices.
 //
 // Run:  npm run docs:effect-shots
 //       npm run docs:effect-shots -- --keep    (leave the working files behind)
@@ -41,6 +42,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const REPO = join(here, "../..");
 const PLATE = join(here, "../src/assets/effect-plate.jpg");
 const DEPTH = join(here, "../src/assets/effect-depth.png");
+const NEXT = join(here, "../src/assets/effect-next.jpg");
 // Gitignored, and preferred when present: see step 1 below for what they buy.
 const PLATE_CLIP = join(here, "../src/assets/effect-plate.mp4");
 const DEPTH_CLIP = join(here, "../src/assets/effect-depth.mp4");
@@ -81,19 +83,11 @@ function die(message) {
 
 // --- 1. the source clip ----------------------------------------------------
 //
-// There are two ways to feed the harness, and the difference matters to about
-// four of the eighty-odd pictures.
-//
-// The good way is a real clip: src/assets/effect-plate.mp4 and its depth twin,
-// forty-eight frames of the actual recording sampled to 24 fps, with frame 24
-// being the frame the manual is built around. Real footage moves, and Fast
-// motion blur, Echo and Datamosh all smear motion that is already in the
-// footage. Those clips are gitignored, because a couple of megabytes of video
-// per file is not what a repository is for.
-//
-// The fallback is the committed pair of stills, panned sideways so that
-// something at least moves. Everything except the temporal handful looks
-// identical either way, which is why the stills are what ships.
+// The good way is a real clip: forty-eight frames of the actual recording
+// sampled to 24 fps, with frame 24 being the frame the manual is built around.
+// Fast motion blur, Echo and Datamosh all smear motion that is already in the
+// footage. The fallback is the committed pair of stills, panned sideways so that
+// something at least moves. Everything else looks identical either way.
 
 const clipsPresent = existsSync(PLATE_CLIP);
 if (!clipsPresent && !existsSync(PLATE)) {
@@ -147,6 +141,7 @@ mkdirSync(raws, { recursive: true });
 console.log("rendering one frame per effect (this takes a few minutes)");
 process.env.LUMIT_FX_EXAMPLES_CLIP = clip;
 process.env.LUMIT_FX_EXAMPLES_OUT = raws;
+process.env.LUMIT_FX_EXAMPLES_NEXT = NEXT;
 if (hasDepth) process.env.LUMIT_FX_EXAMPLES_DEPTH = depthClip;
 if (existsSync(LUT)) process.env.LUMIT_FX_EXAMPLES_LUT = LUT;
 run(
@@ -171,7 +166,7 @@ for (const entry of readdirSync(raws, { withFileTypes: true, recursive: true }))
   const meta = parse(entry.name);
   if (!meta) continue;
   const rel = join(entry.parentPath ?? entry.path, entry.name).slice(raws.length + 1);
-  const dir = join(OUT, dirname(rel));
+  const dir = join(OUT, dirname(rel).replace(/^textures\b/, "generate"));
   mkdirSync(dir, { recursive: true });
   const raw = readFileSync(join(raws, rel));
   jobs.push(

@@ -1,15 +1,10 @@
-// The Mixer's small controls: the meters with their clip lamp and the
-// gain-reduction bar, the fader, the pots, the dB well, the switches and the
-// chips a strip wears. Each draws what it is handed and hands its gestures
-// back; the strip decides what they write.
-
 import '../state/os_keys.dart';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
-import '../icons/icons.dart';
 import '../l10n/strings.dart';
 import '../shell/dialog_frame.dart' show FittedText;
 import '../theme/theme.dart' show ShapeTokens;
@@ -71,10 +66,6 @@ double faderY(double height, double db) =>
 const double _meterWidth = 11;
 const double _reductionWidth = 2;
 
-/// One strip's stereo meters: RMS body, peak behind, and the panel's own
-/// hold line, on the fader's scale beside them, with the gain-reduction bar
-/// at the right.
-///
 /// A [RepaintBoundary] around a [CustomPaint] whose painter repaints off the
 /// feed's frame notifier directly: a meter tick is a repaint of this band
 /// and a rebuild of nothing.
@@ -278,8 +269,8 @@ const List<(double, String)> _faderScale = [
   (-40, '40'),
 ];
 
-class _MixFaderState extends State<MixFader> with TickerProviderStateMixin {
-  late final HoverGlow _glow = HoverGlow(this, () => setState(() {}));
+class _MixFaderState extends State<MixFader> {
+  List<(double, TextPainter)> _marks = [];
   final DragEscape _escape = DragEscape();
   double _from = 0;
   double _travel = 0;
@@ -287,68 +278,77 @@ class _MixFaderState extends State<MixFader> with TickerProviderStateMixin {
   @override
   void dispose() {
     _escape.dispose();
-    _glow.dispose();
+    _disposeMarks();
     super.dispose();
+  }
+
+  void _disposeMarks() {
+    for (final (_, label) in _marks) {
+      label.dispose();
+    }
+    _marks = [];
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _disposeMarks();
+    final t = ThemeScope.of(context).theme;
+    final style = t.mono.copyWith(fontSize: 9, color: t.textMuted);
+    for (final (db, text) in _faderScale) {
+      final mark = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      _marks.add((db, mark));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final scope = ThemeScope.of(context);
-    final t = scope.theme;
-    final motion = scope.motion;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final throw_ = math.max(1.0, constraints.maxHeight - _knobHeight);
-        return MouseRegion(
-          cursor: SystemMouseCursors.resizeUpDown,
-          onEnter: (_) => _glow.mark(motion, over: true),
-          onExit: (_) => _glow.mark(motion, over: false),
-          child: GestureDetector(
-            supportedDevices: dragDevices,
-            behavior: HitTestBehavior.opaque,
-            onVerticalDragStart: (_) {
-              _from = faderFraction(widget.db);
-              _travel = 0;
-              _glow.mark(motion, held: true);
-              _escape.begin(() {
-                _glow.mark(motion, held: false);
-                widget.onCancel();
-              });
-            },
-            onVerticalDragUpdate: (d) {
-              if (!_escape.running) return;
-              _travel += d.delta.dy * dragScale();
-              widget.onLive(faderDb(_from - _travel / throw_));
-            },
-            // The strip fed [db] every live tick, so what is showing is what
-            // the release commits.
-            onVerticalDragEnd: (_) {
-              _glow.mark(motion, held: false);
-              if (_escape.end()) widget.onCommit(widget.db);
-            },
-            onVerticalDragCancel: () {
-              _glow.mark(motion, held: false);
-              if (_escape.end()) widget.onCancel();
-            },
-            onDoubleTap: () => widget.onCommit(0.0),
-            child: SizedBox(
-              width: 26,
-              child: CustomPaint(
-                painter: _FaderPainter(
-                  db: widget.db,
-                  rail: t.m.inkAt(0.13),
-                  knob: widget.recording ? t.error : t.m.knob,
-                  notch: t.m.panel,
-                  ring: t.m.inkAt(0.3),
-                  shadows: t.m.knobShadow,
-                  tick: t.textMuted,
-                  label: t.mono.copyWith(fontSize: 9, color: t.textMuted),
-                ),
-              ),
+    final t = ThemeScope.of(context).theme;
+    return MouseRegion(
+      cursor: SystemMouseCursors.resizeUpDown,
+      child: GestureDetector(
+        supportedDevices: dragDevices,
+        behavior: HitTestBehavior.opaque,
+        dragStartBehavior: DragStartBehavior.down,
+        onVerticalDragStart: (_) {
+          _from = faderFraction(widget.db);
+          _travel = 0;
+          _escape.begin(widget.onCancel);
+        },
+        onVerticalDragUpdate: (d) {
+          if (!_escape.running) return;
+          _travel += d.delta.dy * dragScale();
+          final travel = math.max(1.0, context.size!.height - _knobHeight);
+          widget.onLive(faderDb(_from - _travel / travel));
+        },
+        // The strip fed [db] every live tick, so what is showing is what
+        // the release commits.
+        onVerticalDragEnd: (_) {
+          if (_escape.end()) widget.onCommit(widget.db);
+        },
+        onVerticalDragCancel: () {
+          if (_escape.end()) widget.onCancel();
+        },
+        onDoubleTap: () => widget.onCommit(0.0),
+        child: SizedBox(
+          width: 26,
+          child: CustomPaint(
+            painter: _FaderPainter(
+              db: widget.db,
+              rail: t.m.inkAt(0.13),
+              knob: widget.recording ? t.error : t.m.knob,
+              notch: t.m.panel,
+              ring: t.m.inkAt(0.3),
+              shadows: t.m.knobShadow,
+              tick: t.textMuted,
+              marks: _marks,
             ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }
@@ -357,7 +357,7 @@ class _FaderPainter extends CustomPainter {
   final double db;
   final Color rail, knob, notch, ring, tick;
   final List<BoxShadow> shadows;
-  final TextStyle label;
+  final List<(double, TextPainter)> marks;
 
   const _FaderPainter({
     required this.db,
@@ -367,7 +367,7 @@ class _FaderPainter extends CustomPainter {
     required this.notch,
     required this.shadows,
     required this.tick,
-    required this.label,
+    required this.marks,
   });
 
   @override
@@ -381,7 +381,7 @@ class _FaderPainter extends CustomPainter {
     // On a short strip the numbers would run into each other, so any too near
     // the last one printed gives way, working down from the top.
     var lastY = double.negativeInfinity;
-    for (final (db, text) in _faderScale) {
+    for (final (db, words) in marks) {
       final y = faderY(size.height, db);
       final unity = db == 0;
       canvas.drawRect(
@@ -390,10 +390,6 @@ class _FaderPainter extends CustomPainter {
       );
       if (y - lastY < 12) continue;
       lastY = y;
-      final words = TextPainter(
-        text: TextSpan(text: text, style: label),
-        textDirection: TextDirection.ltr,
-      )..layout();
       words.paint(canvas, Offset(x - 9 - words.width, y - words.height / 2));
     }
     final y = faderY(size.height, db);
@@ -422,6 +418,7 @@ class _FaderPainter extends CustomPainter {
   @override
   bool shouldRepaint(_FaderPainter old) =>
       old.db != db ||
+      old.marks != marks ||
       old.knob != knob ||
       old.ring != ring ||
       old.rail != rail ||
@@ -477,6 +474,7 @@ class _PanPotState extends State<PanPot> {
         builder: (context, lit) => GestureDetector(
           supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
+          dragStartBehavior: DragStartBehavior.down,
           onVerticalDragStart: (_) {
             _live = widget.value;
             _escape.begin(widget.onCancel);
@@ -484,7 +482,8 @@ class _PanPotState extends State<PanPot> {
           onVerticalDragUpdate: (d) {
             if (!_escape.running) return;
             _live = (_live - d.delta.dy * range / 50 * dragScale())
-                .clamp(-range, range);
+                .clamp(math.min(-range, widget.value),
+                    math.max(range, widget.value));
             widget.onLive(_live);
           },
           onVerticalDragEnd: (_) {
@@ -499,7 +498,8 @@ class _PanPotState extends State<PanPot> {
             height: 14,
             child: CustomPaint(
               painter: _PotPainter(
-                fraction: (widget.value + range) / (2 * range),
+                fraction:
+                    ((widget.value + range) / (2 * range)).clamp(0.0, 1.0),
                 ring: Color.lerp(t.hairlineStrong, t.textSecondary, lit)!,
                 mark: Color.lerp(t.textSecondary, t.textPrimary,
                     widget.value == 0 ? lit * 0.3 : 1)!,
@@ -569,7 +569,7 @@ class _DbWellState extends State<DbWell> {
     final t = ThemeScope.of(context).theme;
     final shown = widget.db <= faderFloorDb
         ? l10n.volumeNegInf
-        : widget.db.toStringAsFixed(1);
+        : fixedText(widget.db, 1);
     return Container(
       width: 50,
       height: 16,
@@ -618,8 +618,7 @@ class _DbWellState extends State<DbWell> {
 class SwitchGlyph extends StatelessWidget {
   final String keyName;
 
-  final String? mark;
-  final LumitIcon? icon;
+  final String mark;
   final bool on;
   final String tip;
   final VoidCallback onTap;
@@ -627,8 +626,7 @@ class SwitchGlyph extends StatelessWidget {
   const SwitchGlyph({
     super.key,
     required this.keyName,
-    this.mark,
-    this.icon,
+    required this.mark,
     required this.on,
     required this.tip,
     required this.onTap,
@@ -651,7 +649,7 @@ class SwitchGlyph extends StatelessWidget {
             curve: scope.motion.mark.curve,
             builder: (context, ink, _) {
               final colour = Color.lerp(ink, t.textPrimary, on ? lit : 0)!;
-              return ToggleGlyph(mark ?? glyphOf(icon!)!,
+              return ToggleGlyph(mark,
                   on: on, size: 12, colour: colour);
             },
           ),

@@ -8,7 +8,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'extensions.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `flatten`, `offer_bundles`, `outcome`, `read`, `register_effects`, `release`, `scan_options`
+// These functions are ignored because they are not marked as `pub`: `flatten`, `offer_bundles`, `outcome`, `read`, `register_effects`, `release_when_replaced`, `scan_options`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Every extension installed, by id.
@@ -16,13 +16,6 @@ part 'extensions.freezed.dart';
 /// Not sync: it reads every folder's manifests.
 Future<List<BridgeExtension>> extensionList() =>
     BridgeLib.instance.api.crateApiExtensionsExtensionList();
-
-/// What the extension in `folder` says about itself and asks to be allowed,
-/// for the person to read before they agree. Nothing is installed.
-///
-/// Not sync: it reads the folder.
-Future<BridgeExtensionOutcome> extensionInspect({required String folder}) =>
-    BridgeLib.instance.api.crateApiExtensionsExtensionInspect(folder: folder);
 
 /// What the `.lfx` package at `path` holds and asks to be allowed, for the
 /// install dialogue. Nothing is unpacked.
@@ -33,33 +26,14 @@ Future<BridgeExtensionOutcome> extensionInspectPackage(
     BridgeLib.instance.api
         .crateApiExtensionsExtensionInspectPackage(path: path);
 
-/// Install the extension in `folder`, over one of the same id if there is
-/// one. Its files are copied, so the folder can go afterwards. Its effects
-/// are registered.
-///
-/// Not sync: a folder of pictures takes a moment to copy.
-Future<BridgeExtensionOutcome> extensionInstall({required String folder}) =>
-    BridgeLib.instance.api.crateApiExtensionsExtensionInstall(folder: folder);
-
-/// Install the `.lfx` package at `path` into `folder`, or Lumit's own
-/// folder when None, over one of the same id there. A folder Lumit does not
-/// scan already is added to the extra folders. Its effects are registered.
+/// Install the `.lfx` package at `path` into Lumit's own folder, over one of
+/// the same id there. Its effects are registered.
 ///
 /// Not sync: a package of pictures takes a moment to unpack.
 Future<BridgeExtensionOutcome> extensionInstallPackage(
-        {required String path, String? folder}) =>
+        {required String path}) =>
     BridgeLib.instance.api
-        .crateApiExtensionsExtensionInstallPackage(path: path, folder: folder);
-
-/// Make a package of the extension in `folder` at `out`, checked by the
-/// same reader an install uses. `Ready` carries what it holds. The effects
-/// are rescanned, so an author's changed shader is picked up.
-///
-/// Not sync: a folder of pictures takes a moment to pack.
-Future<BridgeExtensionOutcome> extensionMakePackage(
-        {required String folder, required String out}) =>
-    BridgeLib.instance.api
-        .crateApiExtensionsExtensionMakePackage(folder: folder, out: out);
+        .crateApiExtensionsExtensionInstallPackage(path: path);
 
 /// Remove an extension and its folder, from Lumit's own folder only. Its
 /// effects stay in any project that uses them, as missing.
@@ -81,13 +55,6 @@ Future<void> extensionRescan() =>
 Future<BridgeExtensionFolders> extensionFolders() =>
     BridgeLib.instance.api.crateApiExtensionsExtensionFolders();
 
-/// Scan `folder` for extensions too, and register what it carries. False
-/// when it is scanned already or would not be remembered.
-///
-/// Not sync: registering reads every extension's shaders.
-Future<bool> extensionAddFolder({required String folder}) =>
-    BridgeLib.instance.api.crateApiExtensionsExtensionAddFolder(folder: folder);
-
 /// Stop scanning a folder the person added. Nothing in it is deleted, and
 /// its effects read as missing. False when it was not one of theirs.
 ///
@@ -95,6 +62,8 @@ Future<bool> extensionAddFolder({required String folder}) =>
 Future<bool> extensionRemoveFolder({required String folder}) =>
     BridgeLib.instance.api
         .crateApiExtensionsExtensionRemoveFolder(folder: folder);
+
+void stopPlugins() => BridgeLib.instance.api.crateApiExtensionsStopPlugins();
 
 /// Where the extension `id` keeps what its page stores, which outlives an
 /// update of the extension. `None` when the platform has no home directory.
@@ -301,27 +270,22 @@ class BridgeExtensionEffect {
           height == other.height;
 }
 
-/// The folders extensions are found in, in the order they are scanned. The
-/// first extension of an id wins.
+/// The folders extensions are found in that Settings lists.
 class BridgeExtensionFolders {
-  /// Lumit's own, where an install goes unless another is picked. None
-  /// when the machine has no home folder.
+  /// Lumit's own, where an install goes. None when the machine has no home
+  /// folder.
   final String? own;
 
-  /// The machine-wide ones, for authors who ship their own installer.
-  final List<String> machine;
-
-  /// The ones the person added.
+  /// The ones the person added in an earlier Lumit, still scanned.
   final List<String> extra;
 
   const BridgeExtensionFolders({
     this.own,
-    required this.machine,
     required this.extra,
   });
 
   @override
-  int get hashCode => own.hashCode ^ machine.hashCode ^ extra.hashCode;
+  int get hashCode => own.hashCode ^ extra.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -329,7 +293,6 @@ class BridgeExtensionFolders {
       other is BridgeExtensionFolders &&
           runtimeType == other.runtimeType &&
           own == other.own &&
-          machine == other.machine &&
           extra == other.extra;
 }
 
@@ -341,7 +304,7 @@ sealed class BridgeExtensionOutcome with _$BridgeExtensionOutcome {
     required BridgeExtension extension_,
   }) = BridgeExtensionOutcome_Ready;
 
-  /// The folder has no `extension.json`.
+  /// The package has no `extension.json`.
   const factory BridgeExtensionOutcome.notAnExtension() =
       BridgeExtensionOutcome_NotAnExtension;
 

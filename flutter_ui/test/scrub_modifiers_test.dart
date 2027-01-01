@@ -64,6 +64,67 @@ void main() {
     return value - before;
   }
 
+  testWidgets('Escape drops a drag on a number box and on a slider',
+      (tester) async {
+    num shown = 5;
+    final written = <num>[];
+    Future<void> drop(Widget Function(StateSetter) build, Type type) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+          _host(StatefulBuilder(builder: (_, set) => build(set))));
+      final gesture = await tester.startGesture(
+          tester.getCenter(find.byType(type)),
+          kind: PointerDeviceKind.mouse);
+      await gesture.moveBy(const Offset(20, 0));
+      await tester.pump();
+      await gesture.moveBy(const Offset(10, 0));
+      await tester.pump();
+      expect(shown, isNot(5));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(shown, 5);
+      await gesture.moveBy(const Offset(10, 0));
+      await gesture.up();
+      await tester.pump();
+      expect(shown, 5);
+      expect(written, isEmpty);
+    }
+
+    await drop(
+        (set) => DragValueField(
+              value: shown,
+              min: 0,
+              max: 1000,
+              onChangeLive: (v) => set(() => shown = v),
+              onChanged: written.add,
+            ),
+        DragValueField);
+    await drop(
+        (set) => HouseSlider(
+              value: shown.toDouble(),
+              min: 0,
+              max: 10,
+              commitOnRelease: true,
+              onChangeLive: (v) => set(() => shown = v),
+              onChanged: written.add,
+            ),
+        HouseSlider);
+    await drop(
+        (set) => TimeReadout(
+              frame: shown.toInt(),
+              format: (f) => '$f',
+              parse: int.tryParse,
+              widthChars: 6,
+              style: LumitTheme.dark().mono,
+              minFrame: 0,
+              maxFrame: 1000,
+              draggable: true,
+              onDragLive: (v) => set(() => shown = v),
+              onCommit: written.add,
+            ),
+        TimeReadout);
+  });
+
   testWidgets('shift makes the drag coarse: ten units per pixel',
       (tester) async {
     expect(
@@ -106,8 +167,8 @@ void main() {
         reason: 'all ten 10 px moves count, not only the last one');
   });
 
-  Future<int> dragClock(WidgetTester tester,
-      {required double px, LogicalKeyboardKey? modifier}) async {
+  testWidgets('the clock ticks one frame per four pixels, plain',
+      (tester) async {
     final live = <int>[];
     await tester.pumpWidget(_host(TimeReadout(
       key: const ValueKey('clock'),
@@ -131,19 +192,11 @@ void main() {
     await tester.pump();
     final before = live.isEmpty ? 10 : live.last;
 
-    if (modifier != null) await tester.sendKeyDownEvent(modifier);
-    await gesture.moveBy(Offset(px, 0));
+    await gesture.moveBy(const Offset(4, 0));
     await tester.pump();
-    if (modifier != null) await tester.sendKeyUpEvent(modifier);
-
     await gesture.up();
     await tester.pump();
-    return (live.isEmpty ? 10 : live.last) - before;
-  }
-
-  testWidgets('the clock ticks one frame per four pixels, plain',
-      (tester) async {
-    expect(await dragClock(tester, px: 4), 1);
+    expect(live.last - before, 1);
   });
 
   group('The floating ladder', () {

@@ -3,34 +3,8 @@
 //! both of which are one Retime in Lumit
 //! ([docs/11](../../../../docs/11-AE-IMPORT.md) §3, docs/04-RETIMING.md).
 //!
-//! # In plain terms
-//!
-//! A layer is the part of an import where the most small facts have to survive
-//! at once, and most of them map straight across: the stacking order is the
-//! order, the in and out points are the in and out points, the switches are
-//! the switches. Three do not, and each gets its own care here.
-//!
-//! **The matte.** After Effects has had two ways of saying "use that layer's
-//! alpha to cut this one out": the old way, where the matte is simply whatever
-//! sits directly above, and the new way, where the layer is chosen from a
-//! dropdown. Lumit has only the second, so the old form is resolved to the
-//! layer above and both arrive as one thing.
-//!
-//! **Time stretch.** A layer stretched to 50% plays at double speed. Lumit has
-//! no stretch switch — it has Retime, which says the same thing in a more
-//! general way — so the stretch becomes the straight-line Retime that plays
-//! the source at that rate: source time is layer time times the rate, which is
-//! After Effects' own arithmetic. A *negative* stretch means "backwards", and
-//! needs no special case, because After Effects has already turned the layer
-//! round for us — it puts the layer's own zero at the far end of the bar, so
-//! layer time runs negative there and the same multiplication comes out
-//! walking back towards the beginning of the source.
-//!
-//! **Time remap.** This one is already a Retime — AE's time-remap value graph
-//! and Lumit's Retime value graph are the same mathematical object — so it is
-//! a value copy, and a hold key on it *is* a freeze without anything having to
-//! translate it. When a layer has both, the remap wins, because in After
-//! Effects it does too.
+//! When a layer has both a stretch and a remap, the remap wins, because in
+//! After Effects it does too.
 
 use std::collections::BTreeMap;
 
@@ -64,20 +38,23 @@ pub(crate) fn map_layer(
     comp: &ItemPath,
     ae: &AeLayer,
     items: &Items,
-    ids: &BTreeMap<u32, Uuid>,
     origins: &mut BTreeMap<Uuid, (f64, f64)>,
 ) -> Option<Layer> {
     let name = ae.name.clone().unwrap_or_else(|| "(unnamed)".to_string());
     // A layer with no stacking index cannot be parented to, cannot be a matte,
     // and cannot be placed. It is the one layer-level skip, and it is a row
     // rather than a failure: the rest of the composition still imports.
-    let Some(id) = ae.index.and_then(|index| ids.get(&index).copied()) else {
+    let Some(id) = ae
+        .index
+        .and_then(|index| conv.layer_ids.get(&index).copied())
+    else {
         conv.report
             .row(comp.layer(&name), Outcome::Skipped, Reason::LayerUnreadable);
         return None;
     };
     let index = ae.index.unwrap_or(0);
     let path = comp.layer(&name);
+    let ae = &super::keys::on_comp_clock(ae);
 
     // Every key time in this layer's properties is measured against the same
     // origin, so the offset is set once, here.
@@ -124,16 +101,10 @@ pub(crate) fn map_layer(
     // Which layer an effect parameter means by "this one" (docs/11 §5's Set
     // Channels row).
     conv.self_index = index;
-    // **An effect is measured against the layer, not the composition**. After
-    // Effects runs an effect on the layer's own raster, so Motion Tile's per
-    // cents are per cents of *that* frame and its Tile Center is a point in it;
-    // a 2560 × 1088 precomp sitting in a 1920 × 816 comp took the comp's
-    // numbers and imported with its tile cut from up and to the left of the
-    // middle. A layer with no source of its own — text, a shape, a null — draws
-    // at the comp's size, which is what the fallback is.
     let comp_size = conv.size;
     conv.size = ae
         .source_id
+        .filter(|_| ae.switches.as_ref().and_then(|s| s.adjustment) != Some(true))
         .and_then(|id| items.size(id))
         .unwrap_or(comp_size);
     let effects = group(props, "ADBE Effect Parade")
@@ -162,6 +133,8 @@ pub(crate) fn map_layer(
         }
         _ => lumit_core::orient::Orient::Off,
     };
+    transform.z_along_path =
+        transform.after_effects_order && transform.orient == lumit_core::orient::Orient::AlongPath;
     // Nothing lights a camera, a light or a null, so it keeps the material a
     // file leaves out.
     transform.material = Box::new(match kind {
@@ -186,6 +159,9 @@ pub(crate) fn map_layer(
     if let Some((x, y)) = origin {
         shift(&mut transform.anchor_x, x);
         shift(&mut transform.anchor_y, y);
+        if let Some(anchor) = child(group(props, "ADBE Transform Group"), "ADBE Anchor Point") {
+            moved_origin(conv, &path, anchor, (x, y));
+        }
         for mask in &mut masks {
             let keyed = mask.path_keys.iter_mut().map(|key| &mut key.path);
             for vertex in std::iter::once(&mut mask.path)
@@ -199,6 +175,17 @@ pub(crate) fn map_layer(
         origins.insert(id, (x, y));
     }
     let styles = super::styles::styles(conv, &path, props, &transform);
+    let mut adjusts = ae.switches.as_ref().and_then(|s| s.adjustment) == Some(true);
+    if adjusts && matches!(kind, LayerKind::Text { .. }) {
+        conv.report.row(
+            path.clone(),
+            Outcome::Adjusted,
+            Reason::ShapeOperatorNotCarried {
+                name: "The adjustment layer switch".to_string(),
+            },
+        );
+    }
+    adjusts &= matches!(kind, LayerKind::Shape { .. });
     // After Effects' own label when the file has one (its None stays none),
     // else the colour Lumit gives a new layer of this kind.
     let label = ae.label.map_or_else(
@@ -214,15 +201,21 @@ pub(crate) fn map_layer(
         out_point,
         start_offset,
         transform,
-        matte: matte(conv, &path, ae, index, ids),
-        parent: parent(conv, &path, ae, ids),
+        matte: matte(conv, &path, ae, index),
+        parent: parent(conv, &path, ae),
         label,
-        markers: markers(conv, &ae.markers),
+        markers: markers(conv, &ae.markers)
+            .into_iter()
+            .map(|m| Marker {
+                time: CompTime(conv.offset_from(m.time.0)),
+                ..m
+            })
+            .collect(),
         volume_db: volume(conv, &path, props),
         pan: lumit_core::anim::Property::zero(),
         audio_only: false,
         audio_streams: Default::default(),
-        adjustment: false,
+        adjustment: adjusts,
         pitch_follows_speed: false,
         audio_routes: Default::default(),
         audio_gain_db: 0.0,
@@ -237,6 +230,7 @@ pub(crate) fn map_layer(
         masks,
         paint: Vec::new(),
         puppet: None,
+        tracking: Default::default(),
         effects,
         styles,
         // AE has no driver graph, so an import never produces one; the round
@@ -305,17 +299,14 @@ fn layer_kind(
             // transform group's anchor point. A two-node camera is aimed by
             // that point rather than by its own angles.
             let two_node = ae.auto_orient.as_deref() == Some("CAMERA_OR_POINT_OF_INTEREST");
-            let group = child(props, "ADBE Transform Group").map_or(&[][..], |g| g.children());
+            let group = group(props, "ADBE Transform Group");
             let zoom = scalar(conv, path, props, "ADBE Camera Zoom", 0, 1000.0);
             let zoom_now = zoom.value_at(0.0);
             LayerKind::Camera {
-                options: Box::new(lumit_core::model::CameraOptions {
+                options: Box::new(lumit_core::camera_options::CameraOptions {
                     two_node,
-                    point_of_interest: [
-                        scalar(conv, path, group, "ADBE Anchor Point", 0, 0.0),
-                        scalar(conv, path, group, "ADBE Anchor Point", 1, 0.0),
-                        scalar(conv, path, group, "ADBE Anchor Point", 2, 0.0),
-                    ],
+                    point_of_interest: [0, 1, 2]
+                        .map(|axis| scalar(conv, path, group, "ADBE Anchor Point", axis, 0.0)),
                     depth_of_field: still(props, "ADBE Camera Depth of Field", 0)
                         .is_some_and(|v| v != 0.0),
                     focus_distance: scalar(
@@ -337,7 +328,8 @@ fn layer_kind(
                     blur_level: scalar(conv, path, props, "ADBE Camera Blur Level", 0, 100.0),
                     lock_to_zoom: false,
                     film_size_mm: lumit_core::camera::FILM_MM,
-                    px_per_metre: lumit_core::model::CameraOptions::DEFAULT_PX_PER_METRE,
+                    px_per_metre: lumit_core::camera_options::CameraOptions::DEFAULT_PX_PER_METRE,
+                    ..Default::default()
                 }),
                 zoom,
                 // An imported camera is the file's own; nothing has been solved,
@@ -381,9 +373,71 @@ fn layer_kind(
     }
 }
 
+pub(super) fn moved_origin(
+    conv: &mut Conv<'_>,
+    layer: &ItemPath,
+    node: &Property,
+    (x, y): (f64, f64),
+) {
+    let written = std::iter::once(node)
+        .chain(node.separated.iter().flatten())
+        .filter(|p| super::props::expressed(p))
+        .filter_map(|p| p.expression.as_deref())
+        .any(|text| {
+            !["sourceRectAtTime", "fromComp", "fromWorld"]
+                .iter()
+                .any(|n| text.contains(n))
+        });
+    if written {
+        let whole = |n: f64| (n * 100.0).round() / 100.0;
+        conv.report.row(
+            layer.property(display_name(node, "Position")),
+            Outcome::Adjusted,
+            Reason::ExpressionOrigin {
+                x: whole(x),
+                y: whole(y),
+            },
+        );
+    }
+}
+
+pub(super) fn cover(layer: &mut Layer, source: Option<(f64, f64)>, comp: (f64, f64)) {
+    use super::fx_colour::affine;
+    let size = match &layer.kind {
+        LayerKind::Shape { contents } => lumit_core::shape::contents_bounds(contents, 0.0)
+            .map(|(x0, y0, x1, y1)| (x1 - x0, y1 - y0)),
+        _ => source,
+    };
+    let Some((w, h)) = size.filter(|(w, h)| layer.is_adjustment() && *w > 0.0 && *h > 0.0) else {
+        return;
+    };
+    let (kx, ky) = (comp.0 / w, comp.1 / h);
+    let tr = &mut layer.transform;
+    for (property, k) in [
+        (&mut tr.anchor_x, kx),
+        (&mut tr.anchor_y, ky),
+        (&mut tr.scale_x, 1.0 / kx),
+        (&mut tr.scale_y, 1.0 / ky),
+    ] {
+        *property = affine(std::mem::replace(property, LumProperty::zero()), k, 0.0);
+    }
+    for mask in &mut layer.masks {
+        let keyed = mask.path_keys.iter_mut().map(|key| &mut key.path);
+        for vertex in std::iter::once(&mut mask.path)
+            .chain(keyed)
+            .flat_map(|path| &mut path.vertices)
+        {
+            for point in [&mut vertex.pos, &mut vertex.tan_in, &mut vertex.tan_out] {
+                point.0 *= kx;
+                point.1 *= ky;
+            }
+        }
+    }
+}
+
 pub(crate) fn shift(property: &mut LumProperty, by: f64) {
     let moved = std::mem::replace(property, LumProperty::zero());
-    *property = super::fx_colour::map_values(moved, |v| v + by).0;
+    *property = super::fx_colour::map_values(moved, |v| v + by);
 }
 
 /// A Light layer's own properties, keyframes and all. AE's intensity and cone
@@ -412,7 +466,7 @@ fn light(conv: &mut Conv<'_>, path: &ItemPath, ae: &AeLayer, props: &[Property])
     let options = group(props, "ADBE Light Options Group");
     let mut colour_axis = |axis: usize| {
         let p = scalar(conv, path, options, "ADBE Light Color", axis, 1.0);
-        super::fx_colour::map_values(p, |v| f64::from(srgb_to_linear(v))).0
+        super::fx_colour::map_values(p, |v| f64::from(srgb_to_linear(v)))
     };
     let colour = [colour_axis(0), colour_axis(1), colour_axis(2)];
     let mut option = |name: &str, fallback: f64| scalar(conv, path, options, name, 0, fallback);
@@ -431,7 +485,7 @@ fn light(conv: &mut Conv<'_>, path: &ItemPath, ae: &AeLayer, props: &[Property])
         Some(v) if v.round() == 3.0 => LightFalloff::InverseSquareClamped,
         _ => LightFalloff::None,
     };
-    let group = child(props, "ADBE Transform Group").map_or(&[][..], |g| g.children());
+    let group = group(props, "ADBE Transform Group");
     LightDef {
         kind,
         colour,
@@ -442,11 +496,8 @@ fn light(conv: &mut Conv<'_>, path: &ItemPath, ae: &AeLayer, props: &[Property])
         radius_px,
         falloff_px,
         two_node: ae.auto_orient.as_deref() == Some("CAMERA_OR_POINT_OF_INTEREST"),
-        point_of_interest: [
-            scalar(conv, path, group, "ADBE Anchor Point", 0, 0.0),
-            scalar(conv, path, group, "ADBE Anchor Point", 1, 0.0),
-            scalar(conv, path, group, "ADBE Anchor Point", 2, 0.0),
-        ],
+        point_of_interest: [0, 1, 2]
+            .map(|axis| scalar(conv, path, group, "ADBE Anchor Point", axis, 0.0)),
         casts_shadows,
         shadow_darkness,
         shadow_diffusion,
@@ -467,6 +518,8 @@ fn material(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> Materia
         metal: read("ADBE Metal Coefficient", 100.0),
         light_transmission: read("ADBE Light Transmission", 0.0),
         reflection: read("ADBE Reflection Coefficient", 0.0),
+        grazing: lumit_core::anim::Property::zero(),
+        grazing_colour: Material::default().grazing_colour,
         casts_shadows: shadow_mode(
             shadow_switch(conv, path, options, "ADBE Casts Shadows", "Casts Shadows"),
             ShadowMode::Off,
@@ -500,7 +553,7 @@ fn geometry(
     let style = still(options, "ADBE Bevel Styles", 0).map_or(1, |v| v.round() as i64);
     for (id, name, fallback) in [
         ("extrusion_depth", "ADBE Extrsn Depth", 0.0),
-        ("bevel_depth", "ADBE Bevel Depth", 0.0),
+        ("bevel_depth", "ADBE Bevel Depth", 2.0),
         ("hole_bevel_depth", "ADBE Hole Bevel Depth", 100.0),
     ] {
         let value = match (id, style) {
@@ -594,14 +647,15 @@ fn transform(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> Transf
         },
         material: Box::default(),
         after_effects_order: false,
+        z_along_path: false,
         extra: serde_json::Map::new(),
+        own_colour: TransformGroup::default().own_colour,
     }
 }
 
 /// After Effects' Orientation, angles, keys and all. Its keys ease the turn as
-/// a whole, at a speed in degrees a second along it, so each angle is given
-/// its share of that speed, and the three move round together as they do
-/// there.
+/// a whole, at a multiple of an even turn, so each angle is given that multiple
+/// of its own, and the three move round together as they do there.
 fn orientation(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> [LumProperty; 3] {
     use lumit_core::anim::{Animation, SideInterp};
 
@@ -620,7 +674,7 @@ fn orientation(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> [Lum
     for i in 1..x.len() {
         let at = |n: usize| (x[n].value, y[n].value, z[n].value);
         let (a, b) = (at(i - 1), at(i));
-        let turn = lumit_core::camera::turn_between_deg(a, b);
+        let seconds = (x[i].time.to_f64() - x[i - 1].time.to_f64()).max(f64::MIN_POSITIVE);
         for (lane, moved) in [
             (&mut *x, b.0 - a.0),
             (&mut *y, b.1 - a.1),
@@ -628,11 +682,7 @@ fn orientation(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> [Lum
         ] {
             let share = |side: &mut SideInterp| {
                 if let SideInterp::Bezier { speed, .. } = side {
-                    *speed = if turn > 1e-9 {
-                        *speed * moved / turn
-                    } else {
-                        0.0
-                    };
+                    *speed *= moved / seconds;
                 }
             };
             share(&mut lane[i - 1].interp_out);
@@ -646,9 +696,7 @@ fn orientation(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> [Lum
 ///
 /// After Effects gives a layer one level per channel and Lumit gives it one
 /// level, so a mix that rides the two apart cannot come across whole: the left
-/// channel is what arrives, and the report says what the right one was. Read as
-/// a flat 0 dB instead — which is what this was — every layer plays at unity
-/// and a song mixed twenty decibels down comes back at full.
+/// channel is what arrives, and the report says what the right one was.
 fn volume(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> LumProperty {
     let audio = group(props, "ADBE Audio Group");
     let Some(node) = child(audio, "ADBE Audio Levels") else {
@@ -695,6 +743,7 @@ fn switches(conv: &mut Conv<'_>, path: &ItemPath, ae: &AeLayer, props: &[Propert
         locked: s.lock.unwrap_or(false),
         three_d: s.three_d.unwrap_or(false),
         collapse: s.collapse.unwrap_or(false),
+        effect_room: true,
         fx: s.effects_active.unwrap_or(true),
         solo: s.solo.unwrap_or(false),
         motion_blur: s.motion_blur.unwrap_or(false),
@@ -709,7 +758,7 @@ fn switches(conv: &mut Conv<'_>, path: &ItemPath, ae: &AeLayer, props: &[Propert
                 0,
             )
             .is_none_or(|v| v != 0.0),
-        solo_safe: false,
+        ..Switches::default()
     }
 }
 
@@ -779,13 +828,7 @@ fn standard(ae: &str) -> Option<BlendMode> {
     })
 }
 
-fn matte(
-    conv: &mut Conv<'_>,
-    path: &ItemPath,
-    ae: &AeLayer,
-    index: u32,
-    ids: &BTreeMap<u32, Uuid>,
-) -> Option<MatteRef> {
+fn matte(conv: &mut Conv<'_>, path: &ItemPath, ae: &AeLayer, index: u32) -> Option<MatteRef> {
     let matte = ae.matte.as_ref()?;
     let (channel, inverted) = match matte.kind.as_deref() {
         Some("ALPHA") => (MatteChannel::Alpha, false),
@@ -797,7 +840,7 @@ fn matte(
     // The 23.0+ form names the layer; the legacy form means the one above,
     // which in AE's 1-based top-first stack is this index minus one.
     let target = matte.layer_index.unwrap_or(index.saturating_sub(1));
-    let Some(layer) = ids.get(&target).copied() else {
+    let Some(layer) = conv.layer_ids.get(&target).copied() else {
         conv.report.row(
             path.clone(),
             Outcome::Adjusted,
@@ -815,14 +858,9 @@ fn matte(
     })
 }
 
-fn parent(
-    conv: &mut Conv<'_>,
-    path: &ItemPath,
-    ae: &AeLayer,
-    ids: &BTreeMap<u32, Uuid>,
-) -> Option<Uuid> {
+fn parent(conv: &mut Conv<'_>, path: &ItemPath, ae: &AeLayer) -> Option<Uuid> {
     let index = ae.parent_index?;
-    match ids.get(&index).copied() {
+    match conv.layer_ids.get(&index).copied() {
         Some(id) => Some(id),
         None => {
             conv.report.row(

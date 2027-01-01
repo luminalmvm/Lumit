@@ -19,10 +19,12 @@ use super::rows::{choice, Reader};
 use super::shown::{nearest, Shown};
 use super::shutter::{motion_at, readout};
 use crate::fx::effects::stabilise::{
-    blend, dropped, frame_at, source_of, Planned, EDGES_DEFAULT, EDGES_FILL, MATCH_NAME,
+    blend, dropped_in, frame_at, source_of, Planned, EDGES_DEFAULT, EDGES_FILL, MATCH_NAME,
     MODE_REVERSE,
 };
 use crate::model::{Composition, Document, EffectInstance, Layer, LayerKind};
+use crate::planes::sources::{drawn, played};
+use crate::sequence::{shown_at, Shown as Clips};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Resolved {
@@ -100,9 +102,11 @@ fn fill_at(r: &Reader<'_>, lt: f64, p: &Planned, shown: Shown) -> Vec<(i32, usiz
 /// is a few pixels at most, and work laid over the steadied plate never had
 /// it.
 fn reverse(r: &Reader<'_>, lt: f64) -> Option<Resolved> {
-    let (doc, comp, layer) = (r.doc, r.comp, r.layer);
+    let (doc, comp) = (r.doc, r.comp);
+    let raw = comp.layers.iter().find(|l| l.id == r.layer.id);
+    let clip = raw.and_then(|l| drawn(l, r.inst.id));
+    let layer = clip.as_ref().unwrap_or(r.layer);
     let (target, via) = reversed(doc, comp, layer, r.inst)?;
-    let fx = forward(target)?;
     // The moment the reversed layer shows when this one is at `lt`: out to
     // this comp's clock, then, through a Precomp, down into the nested comp's.
     let t_comp = lt + layer.start_offset.0.to_f64();
@@ -117,11 +121,12 @@ fn reverse(r: &Reader<'_>, lt: f64) -> Option<Resolved> {
         None => (comp, t_comp),
     };
     let lt_target = crate::time::layer_time(t_inner, target.start_offset.0);
+    let target = &*played(target, forward_at(target, lt_target)?.id);
     let stabilised = Reader {
         doc,
         comp: inner,
         layer: target,
-        inst: fx,
+        inst: forward(target)?,
     };
     let (fm, _, p) = frame_at(&stabilised, lt_target)?;
     let back = invert(&stabilised.drawn(lt_target, &fm, p.size()))?;
@@ -208,7 +213,28 @@ pub fn takes_out(e: &EffectInstance) -> bool {
 /// that analyses.
 #[must_use]
 pub fn forward(layer: &Layer) -> Option<&EffectInstance> {
-    layer.effects.iter().find(|e| takes_out(e))
+    forwards(layer).next()
+}
+
+pub fn forwards(layer: &Layer) -> impl Iterator<Item = &EffectInstance> {
+    let clips = crate::planes::sources::clips(layer);
+    let stacks = clips.iter().map(|c| c.effects.as_slice());
+    std::iter::once(layer.effects.as_slice())
+        .chain(stacks)
+        .filter_map(|stack| stack.iter().find(|e| takes_out(e)))
+}
+
+fn forward_at(layer: &Layer, lt: f64) -> Option<&EffectInstance> {
+    let own = layer.effects.iter().find(|e| takes_out(e));
+    let LayerKind::Sequence { clips } = &layer.kind else {
+        return own;
+    };
+    own.or_else(|| match shown_at(clips, lt) {
+        Clips::One { clip, .. } | Clips::Two { incoming: clip, .. } => {
+            clip.effects.iter().find(|e| takes_out(e))
+        }
+        Clips::Nothing => None,
+    })
 }
 
 /// What a frame `inst` draws on `layer` of `comp` at layer time `lt` reads
@@ -225,33 +251,42 @@ pub fn stamp(
     inst: &EffectInstance,
     lt: f64,
 ) -> Option<[u8; 32]> {
-    let (target, fx) = if choice(inst, "mode", 0) == MODE_REVERSE {
+    let raw = comp.layers.iter().find(|l| l.id == layer.id);
+    let layer = &*played(raw.unwrap_or(layer), inst.id);
+    let reader = Reader {
+        doc,
+        comp,
+        layer,
+        inst,
+    };
+    let backwards = choice(inst, "mode", 0) == MODE_REVERSE;
+    let (target, fx) = if backwards {
         let (target, _) = reversed(doc, comp, layer, inst)?;
-        (target, forward(target)?)
+        let filed = |e: &&EffectInstance| super::analysis::filed(e.id).is_some();
+        let fx = forwards(target).find(filed)?;
+        (target, fx)
     } else {
         (layer, inst)
     };
-    let filed = super::analysis::filed(fx.id)?;
-    if Some(filed.source) != source_of(target) {
+    let filed = if backwards {
+        super::analysis::filed(fx.id)?
+    } else {
+        super::span::filed_for(&reader)?
+    };
+    if Some(filed.source) != source_of(&played(target, fx.id)) {
         return None;
     }
     let mut h = blake3::Hasher::new();
-    h.update(&filed.key);
+    h.update(&filed.name);
     h.update(&filed.points);
     h.update(&filed.analysis.frames.to_le_bytes());
-    for d in dropped(fx, &filed.points) {
+    for d in dropped_in(fx, &filed) {
         h.update(&d.to_le_bytes());
     }
     let mut feed = |v: &[f64]| {
         for x in v {
             h.update(&x.to_le_bytes());
         }
-    };
-    let reader = Reader {
-        doc,
-        comp,
-        layer,
-        inst,
     };
     if let Some(r) = resolve(&reader, lt) {
         for row in r.map {
@@ -292,6 +327,61 @@ mod tests {
         }
     }
 
+    fn shaken(layers: Vec<Layer>) -> (Arc<Document>, Composition, Analysis) {
+        let comp = Composition {
+            graph: None,
+            master_volume_db: 0.0,
+            master_keys: None,
+            master_automation: Default::default(),
+            loudness_target: None,
+            lighting: Default::default(),
+            blending: Default::default(),
+            sound_mix: false,
+            groups: Vec::new(),
+            beat_grid: None,
+            id: Uuid::now_v7(),
+            name: "c".into(),
+            width: 64,
+            height: 36,
+            frame_rate: FrameRate::new(30, 1).unwrap(),
+            duration: Duration(Rational::new(10, 1).unwrap()),
+            background: LinearColour([0.0, 0.0, 0.0, 1.0]),
+            work_area: None,
+            layers,
+            markers: Vec::new(),
+            motion_blur: Default::default(),
+            extra: serde_json::Map::new(),
+        };
+        let mut doc = Document::new();
+        doc.items
+            .push(ProjectItem::Composition(comp.clone().into()));
+        let doc = Arc::new(doc);
+        let steps = (0..9)
+            .map(|i| Step {
+                similarity: [1.0, 0.0, if i % 2 == 0 { 5.0 } else { -5.0 }, 0.0],
+                homography: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+                kept: 100,
+                kept_similarity: 100,
+                seen: 100,
+                cut: false,
+            })
+            .collect();
+        let analysis = Analysis {
+            fps: 30.0,
+            rate_scale: 1.0,
+            width: 64,
+            height: 36,
+            scale: 1.0,
+            first: 0,
+            frames: 10,
+            asked: 10,
+            steps,
+            runs: Vec::new(),
+            readout: [0.0; 2],
+        };
+        (doc, comp, analysis)
+    }
+
     /// Reverse puts back exactly what the stabilised layer took out, its
     /// Amount and Extra scale included: a point drawn through both comes back
     /// where it started.
@@ -320,57 +410,7 @@ mod tests {
         set(&mut back, "mode", EffectValue::Choice(MODE_REVERSE));
         set(&mut back, "stabilised", EffectValue::Layer(Some(shot.id)));
         work.effects.push(back.clone());
-        let comp = Composition {
-            graph: None,
-            master_volume_db: 0.0,
-            master_keys: None,
-            master_automation: Default::default(),
-            loudness_target: None,
-            lighting: Default::default(),
-            blending: Default::default(),
-            sound_mix: false,
-            groups: Vec::new(),
-            beat_grid: None,
-            id: Uuid::now_v7(),
-            name: "c".into(),
-            width: 64,
-            height: 36,
-            frame_rate: FrameRate::new(30, 1).unwrap(),
-            duration: Duration(Rational::new(10, 1).unwrap()),
-            background: LinearColour([0.0, 0.0, 0.0, 1.0]),
-            work_area: None,
-            layers: vec![work.clone(), shot.clone()],
-            markers: Vec::new(),
-            motion_blur: Default::default(),
-            extra: serde_json::Map::new(),
-        };
-        let mut doc = Document::new();
-        doc.items
-            .push(ProjectItem::Composition(comp.clone().into()));
-        let doc = Arc::new(doc);
-        let steps = (0..9)
-            .map(|i| Step {
-                similarity: [1.0, 0.0, if i % 2 == 0 { 5.0 } else { -5.0 }, 0.0],
-                homography: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
-                kept: 100,
-                kept_similarity: 100,
-                seen: 100,
-                cut: false,
-            })
-            .collect();
-        let analysis = Analysis {
-            fps: 30.0,
-            rate_scale: 1.0,
-            width: 64,
-            height: 36,
-            scale: 1.0,
-            first: 0,
-            frames: 10,
-            asked: 10,
-            steps,
-            runs: Vec::new(),
-            readout: [0.0; 2],
-        };
+        let (doc, comp, analysis) = shaken(vec![work.clone(), shot.clone()]);
         publish(fx.id, [3; 32], footage, analysis);
         let reader = |layer, inst| Reader {
             doc: &doc,
@@ -391,6 +431,71 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_reverse_on_a_placed_clip_reads_where_the_clip_sits() {
+        use crate::sequence::geometry::{PicturePlacement, Sizing};
+        use crate::sequence::{Clip, ClipSource};
+        let (footage, nested) = (Uuid::now_v7(), Uuid::now_v7());
+        let ten = Rational::new(10, 1).unwrap();
+        let layer = |kind, transform| crate::edits::base_layer("l".into(), kind, ten, transform);
+        let still = TransformGroup::default;
+        let mut shot = layer(LayerKind::Footage { item: footage }, still());
+        let fx = crate::fx::builtins::instantiate(MATCH_NAME).unwrap();
+        shot.effects.push(fx.clone());
+        let back = || {
+            let mut back = crate::fx::builtins::instantiate(MATCH_NAME).unwrap();
+            set(&mut back, "mode", EffectValue::Choice(MODE_REVERSE));
+            set(&mut back, "stabilised", EffectValue::Layer(Some(shot.id)));
+            back
+        };
+        let mut placed = PicturePlacement::new((32.0, 18.0), (64.0, 36.0), Sizing::Original);
+        placed.transform.scale_x = Property::fixed(50.0);
+        placed.transform.scale_y = Property::fixed(50.0);
+        placed.transform.rotation = Property::fixed(20.0);
+        let mut plain = layer(
+            LayerKind::Precomp { comp: nested },
+            placed.transform.clone(),
+        );
+        plain.effects.push(back());
+        let zero = Rational::ZERO;
+        let mut clip = Clip::new(ClipSource::Comp(nested), zero, ten, zero, ten);
+        clip.placement = Some(Box::new(placed));
+        clip.effects.push(back());
+        let clips = vec![clip].into();
+        let row = layer(LayerKind::Sequence { clips }, still());
+        let (doc, comp, analysis) = shaken(vec![row.clone(), plain.clone(), shot]);
+        let mut doc = (*doc).clone();
+        let mut inner = comp.clone();
+        (inner.id, inner.width, inner.height) = (nested, 32, 18);
+        inner.layers.clear();
+        doc.items.push(ProjectItem::Composition(inner.into()));
+        let doc = Arc::new(doc);
+        publish(fx.id, [5; 32], footage, analysis);
+        let put = |layer: &Layer, inst: &EffectInstance| {
+            let r = Reader {
+                doc: &doc,
+                comp: &comp,
+                layer: &played(layer, inst.id),
+                inst,
+            };
+            resolve(&r, 0.1).unwrap()
+        };
+        let LayerKind::Sequence { clips } = &row.kind else {
+            panic!("a row");
+        };
+        let (on_clip, on_layer) = (
+            put(&row, &clips[0].effects[0]),
+            put(&plain, &plain.effects[0]),
+        );
+        assert_ne!(on_layer.map, IDENTITY);
+        assert_eq!(on_clip.size, [32.0, 18.0]);
+        assert_eq!(on_clip.size, on_layer.size);
+        for p in [[0.0, 0.0], [32.0, 5.0], [7.0, 18.0]] {
+            let [q, r] = [&on_clip, &on_layer].map(|m| apply(&m.map, p).unwrap());
+            assert!((q[0] - r[0]).hypot(q[1] - r[1]) < 1e-6, "{q:?} for {r:?}");
+        }
+    }
+
     /// The status line's scale comes from a plan no frame has drawn: the read
     /// says it is being made, and it is made without one.
     #[test]
@@ -405,57 +510,7 @@ mod tests {
         );
         let fx = crate::fx::builtins::instantiate(MATCH_NAME).unwrap();
         shot.effects.push(fx.clone());
-        let comp = Composition {
-            graph: None,
-            master_volume_db: 0.0,
-            master_keys: None,
-            master_automation: Default::default(),
-            loudness_target: None,
-            lighting: Default::default(),
-            blending: Default::default(),
-            sound_mix: false,
-            groups: Vec::new(),
-            beat_grid: None,
-            id: Uuid::now_v7(),
-            name: "c".into(),
-            width: 64,
-            height: 36,
-            frame_rate: FrameRate::new(30, 1).unwrap(),
-            duration: Duration(Rational::new(10, 1).unwrap()),
-            background: LinearColour([0.0, 0.0, 0.0, 1.0]),
-            work_area: None,
-            layers: vec![shot.clone()],
-            markers: Vec::new(),
-            motion_blur: Default::default(),
-            extra: serde_json::Map::new(),
-        };
-        let mut doc = Document::new();
-        doc.items
-            .push(ProjectItem::Composition(comp.clone().into()));
-        let doc = Arc::new(doc);
-        let steps = (0..9)
-            .map(|i| Step {
-                similarity: [1.0, 0.0, if i % 2 == 0 { 5.0 } else { -5.0 }, 0.0],
-                homography: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
-                kept: 100,
-                kept_similarity: 100,
-                seen: 100,
-                cut: false,
-            })
-            .collect();
-        let analysis = Analysis {
-            fps: 30.0,
-            rate_scale: 1.0,
-            width: 64,
-            height: 36,
-            scale: 1.0,
-            first: 0,
-            frames: 10,
-            asked: 10,
-            steps,
-            runs: Vec::new(),
-            readout: [0.0; 2],
-        };
+        let (doc, comp, analysis) = shaken(vec![shot.clone()]);
         publish(fx.id, [4; 32], footage, analysis);
         let read = || needed_scale(&doc, &comp, &shot, &fx);
         assert_eq!(read(), Held::Making, "no frame has made the plan yet");

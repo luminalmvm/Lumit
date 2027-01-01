@@ -72,6 +72,29 @@ pub(super) fn export_job(folder: &Path) -> Result<(), String> {
             *slot = path;
         }
     }
+    doc.cache_location = None;
+    lumit_project::connections::known();
+    for path in references
+        .values()
+        .map(String::as_str)
+        .chain([text("cache"), text("out")])
+    {
+        if !lumit_core::connections::allowed(path) {
+            return Err(failed(format!("Missing file: {path}")));
+        }
+    }
+    if let Some(file) = lumit_core::connections::pending(&doc)
+        .into_iter()
+        .flat_map(|request| request.files)
+        .next()
+    {
+        return Err(failed(format!("Missing file: {file}")));
+    }
+    if let Some(file) = crate::api::blender::waiting(&doc).first() {
+        return Err(failed(format!(
+            "The 3D app hasn't been allowed to open {file}"
+        )));
+    }
     let cache = PathBuf::from(text("cache"));
     lumit_render::sim::bake::set_root(Some(cache));
     lumit_render::sent::warm(&doc);

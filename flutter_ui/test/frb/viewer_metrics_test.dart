@@ -15,6 +15,7 @@
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/icons/lumit_icon.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -57,22 +58,17 @@ void main() {
         uiState: p.uiState as LumitUiState,
         size: size,
         shape: shape,
+        density: DensityTokens.forShape(shape, false),
       ));
       await tester.pump();
     }
 
-    /// **The transport is the last thing standing** (owner ruling). The bar
-    /// cannot hold everything on a Viewer docked into a sidebar, so as it
-    /// narrows the reading goes, then the ways of looking fold into one
-    /// overflow mark, then the clock — and Play is still there at a width
-    /// where nothing else is. A bar that kept the exposure field and lost Play
-    /// would have kept the wrong half.
-    testWidgets('the bar sheds everything before it sheds the transport',
+    testWidgets('the narrow bar keeps the readout and transport together',
         (tester) async {
       final p = withLayer();
 
       bool shows(String key) =>
-          find.byKey(ValueKey<String>(key)).evaluate().isNotEmpty;
+          find.byKey(ValueKey<String>(key)).hitTestable().evaluate().isNotEmpty;
 
       await mount(tester, p, size: const Size(900, 520));
       expect(shows('viewer-play'), isTrue);
@@ -83,25 +79,20 @@ void main() {
           reason: 'and so need no overflow mark');
       expect(find.byKey(const ValueKey('viewer-readout')), findsOneWidget);
 
-      // The reading goes first: every fact on it is said again elsewhere.
       await mount(tester, p, size: const Size(530, 520));
-      expect(find.byKey(const ValueKey('viewer-readout')), findsNothing,
-          reason: 'the reading is the first whole thing to go');
+      expect(find.byKey(const ValueKey('viewer-readout')), findsOneWidget);
       expect(shows('viewer-grid'), isTrue);
       expect(shows('viewer-timecode'), isTrue);
       expect(shows('viewer-play'), isTrue);
 
       await mount(tester, p, size: const Size(430, 520));
-      expect(shows('viewer-overflow'), isTrue,
-          reason: 'a toolbar collapses into a menu rather than clipping');
-      expect(shows('viewer-grid'), isFalse,
-          reason: 'the marks are inside it now, not beside it');
+      expect(shows('viewer-overflow'), isFalse);
+      expect(shows('viewer-grid'), isTrue);
       expect(shows('viewer-timecode'), isTrue);
       expect(shows('viewer-play'), isTrue);
 
       await mount(tester, p, size: const Size(250, 520));
-      expect(shows('viewer-timecode'), isFalse,
-          reason: 'the clock is the last thing to leave before the transport');
+      expect(shows('viewer-timecode'), isTrue);
       expect(shows('viewer-play'), isTrue,
           reason: 'the transport outlives everything else on the bar');
       for (final mark in [
@@ -115,21 +106,87 @@ void main() {
       }
     });
 
-    testWidgets('the overflow mark opens the marks it folded away',
-        (tester) async {
+    testWidgets('narrow Viewer bars keep the controls directly available', (tester) async {
       final p = withLayer();
-      await mount(tester, p, size: const Size(340, 520));
-
-      await tester.tap(find.byKey(const ValueKey('viewer-overflow')));
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const ValueKey('viewer-grid')), findsOneWidget,
-          reason: 'the transparency board is in there');
-      expect(find.byKey(const ValueKey('viewer-guides-menu')), findsOneWidget,
-          reason: 'and the guides menu, which is itself a menu');
-      expect(find.byKey(const ValueKey('viewer-exposure')), findsOneWidget,
-          reason: 'and the exposure, which is a drag field');
+      for (final shape in [ThemeShape.studio, ThemeShape.lantern]) {
+        for (final bars in ViewerBars.values) {
+          await mount(tester, p, size: const Size(340, 640), bars: bars, shape: shape);
+          for (final mark in ['viewer-grid', 'viewer-guides-menu', 'viewer-exposure',
+              'viewer-zoom', 'viewer-colour', 'viewer-play', 'viewer-comp-name']) {
+            expect(find.byKey(ValueKey(mark)).hitTestable(), findsOneWidget,
+                reason: '$mark in $bars with $shape');
+          }
+          expect(tester.takeException(), isNull);
+        }
+      }
     });
 
+    testWidgets('a short Viewer keeps its picture and folds its controls',
+        (tester) async {
+      final p = withLayer();
+      for (final shape in [ThemeShape.studio, ThemeShape.lantern]) {
+        for (final bars in ViewerBars.values) {
+          final reason = '$bars with $shape';
+          await tester.pumpWidget(const SizedBox.shrink());
+          await mount(tester, p,
+              size: const Size(330, 165), bars: bars, shape: shape);
+          expect(tester.takeException(), isNull, reason: reason);
+          expect(
+              tester.getSize(find.byKey(const ValueKey('viewer-stage'))).height,
+              greaterThan(75),
+              reason: reason);
+          for (final key in ['viewer-play', 'viewer-timecode']) {
+            final shown = find.byKey(ValueKey(key)).hitTestable();
+            expect(shown, findsOneWidget, reason: '$key in $reason');
+            expect(tester.getRect(shown).bottom, lessThanOrEqualTo(165),
+                reason: reason);
+          }
+          bool shows(String key) =>
+              find.byKey(ValueKey(key)).hitTestable().evaluate().isNotEmpty;
+          final wanted = [
+            'viewer-exposure',
+            'viewer-readout',
+            if (bars != ViewerBars.split) 'viewer-comp-name',
+          ];
+          final folded = [...wanted.where((key) => !shows(key))];
+          if (folded.isNotEmpty) {
+            await tester.tap(find.byKey(const ValueKey('viewer-overflow')));
+            await tester.pump();
+          }
+          expect(folded.where((key) => !shows(key)), isEmpty, reason: reason);
+          expect(tester.takeException(), isNull, reason: reason);
+        }
+      }
+    });
+
+    testWidgets('a control in the fold follows its own press', (tester) async {
+      final p = withLayer();
+      await mount(tester, p,
+          size: const Size(330, 165),
+          bars: ViewerBars.deck,
+          shape: ThemeShape.lantern);
+      final folded = find.byKey(const ValueKey('viewer-shown-size'));
+      final shown = folded.hitTestable();
+      expect(shown, findsNothing);
+      await tester.pump();
+      expect(
+          Focus.of(tester.element(
+                  find.descendant(of: folded, matching: find.byType(LumitIcon))))
+              .canRequestFocus,
+          isFalse);
+      await tester.tap(find.byKey(const ValueKey('viewer-deck-overflow')));
+      await tester.pump();
+
+      LumitIcon glyph() => tester.widget<LumitIcon>(
+          find.descendant(of: shown, matching: find.byType(LumitIcon)));
+      final performance = p.uiState.workspace.performance;
+      final was = performance.decodeAtShownSize;
+      final before = glyph().colour;
+      await tester.tap(shown);
+      await tester.pump();
+      await tester.pump();
+      expect(performance.decodeAtShownSize, !was);
+      expect(glyph().colour, isNot(before));
+    });
   }, skip: !engineAvailable);
 }

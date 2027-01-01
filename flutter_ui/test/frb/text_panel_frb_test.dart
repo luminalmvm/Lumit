@@ -1,14 +1,19 @@
 
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/paragraph_panel_frb.dart';
+import 'package:lumit_flutter/panels/properties_panel_frb.dart';
 import 'package:lumit_flutter/panels/text_panel_frb.dart';
+import 'package:lumit_flutter/panels/transform_rows_frb.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/text_documents.dart';
+import 'package:lumit_flutter/widgets/colour_picker.dart';
+import 'package:lumit_flutter/widgets/controls.dart' show Caret, HouseCheckbox, MenuRow;
 
 import 'frb_test_support.dart';
 
@@ -37,7 +42,10 @@ void main() {
   Future<void> typeInto(WidgetTester tester, String name, String value) async {
     await tester.tap(find.byKey(ValueKey<String>(name)));
     await tester.pump();
-    await tester.enterText(find.byType(EditableText).last, value);
+    await tester.enterText(
+        find.byWidgetPredicate(
+            (w) => w is EditableText && w.focusNode.hasFocus),
+        value);
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump();
   }
@@ -51,7 +59,11 @@ void main() {
     final engine = defaultTextStyle();
     expect(plainTextStyle.axes, isEmpty);
     expect(engine.axes, isEmpty);
-    expect(plainTextStyle.copyWith(axes: engine.axes), engine);
+    expect(plainTextStyle.features, isEmpty);
+    expect(engine.features, isEmpty);
+    expect(
+        plainTextStyle.copyWith(axes: engine.axes, features: engine.features),
+        engine);
     expect(plainParagraphStyle, defaultParagraphStyle());
   });
 
@@ -86,6 +98,16 @@ void main() {
       expect(text.getText()!.style.strokeOn, isFalse);
       expect(text.getText()!.style.kerning, BridgeKerning.metrics,
           reason: 'one undo took back one change');
+      p.uiState.model.refresh();
+
+      await tester.tapAt(tester.getCenter(find.text('Text').first),
+          buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reset'));
+      await tester.pumpAndSettle();
+      final reset = text.getText()!;
+      expect((reset.size, reset.fill.g, reset.style.kerning),
+          (plainTextSize, 1.0, BridgeKerning.metrics));
     });
 
     testWidgets('More shows the rest, and the capitals are one choice',
@@ -133,6 +155,112 @@ void main() {
       p.state.project!.undo();
       expect(first.getText()!.style.tracking, 0);
       expect(second.getText()!.style.tracking, 0);
+    });
+
+    testWidgets('a size picked from the list goes to every title in one step',
+        (tester) async {
+      final p = withComp();
+      final first = p.comp.addTextLayer();
+      final second = p.comp.addTextLayer();
+      final was = [first, second].map((l) => l.getText()!.size).toList();
+      p.uiState.setSelection([first, second]);
+      await mount(tester, p, const TextPanelFrb());
+
+      await tester.tap(find.descendant(
+          of: find.byKey(const ValueKey('text-size')),
+          matching: find.byType(Caret)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(
+          of: find.byType(MenuRow), matching: find.text('150 px')));
+      await tester.pumpAndSettle();
+      expect([first, second].map((l) => l.getText()!.size), [150, 150]);
+
+      p.state.project!.undo();
+      expect([first, second].map((l) => l.getText()!.size), was);
+    });
+
+    testWidgets('mixed text layers take one style and keep their own numbers',
+        (tester) async {
+      final p = withComp();
+      final first = p.comp.addTextLayer();
+      final second = p.comp.addTextLayer();
+      void set(LayerReference layer, double size, double alpha, bool bold) {
+        final d = layer.getText()!;
+        layer.setText(
+            document: d.copyWith(
+                size: size,
+                fill: BridgeColourRgba(r: 1, g: 1, b: 1, a: alpha),
+                style: d.style.copyWith(fauxBold: bold)));
+      }
+
+      set(first, 72, 1, false);
+      set(second, 100, 0.5, true);
+      p.uiState.setSelection([first, second]);
+      await mount(tester, p, const TextPanelFrb());
+      await tester.tap(find.byKey(const ValueKey('text-more')));
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey('text-faux-bold')));
+      await tester.pump();
+      expect(first.getText()!.style.fauxBold, second.getText()!.style.fauxBold);
+
+      await tester.tap(find.byKey(const ValueKey('text-leading-auto')));
+      await tester.pump();
+      expect(first.getText()!.style.leading, closeTo(72 * 1.2, 1e-4));
+      expect(second.getText()!.style.leading, closeTo(100 * 1.2, 1e-4));
+
+      tester
+          .widget<ColourSwatchButton>(find.byKey(const ValueKey('text-fill')))
+          .onPicked(const PickedColour(1, 0, 0));
+      await tester.pump();
+      expect(second.getText()!.fill,
+          const BridgeColourRgba(r: 1, g: 0, b: 0, a: 0.5));
+      expect(first.getText()!.fill.a, 1);
+    });
+
+    testWidgets('Properties has one colour for a text layer and for a solid',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(400, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final p = withComp();
+      final text = p.comp.addTextLayer();
+      p.uiState.setSelection([text]);
+      await mount(tester, p, const PropertiesPanelFrb());
+      BridgeTransform transform() => text.getTransform();
+      final fill = find.byKey(const ValueKey('text-fill'));
+      final keys = find.byKey(const ValueKey('kf-stopwatch-tf-ownColourR'));
+      final tick =
+          find.descendant(of: find.byType(TransformRowFrb), matching: find.byType(HouseCheckbox));
+
+      expect(find.text('Fill'), findsOneWidget);
+      expect(find.text('Colour'), findsNothing);
+      expect(find.byKey(const ValueKey('tf-ownColourR')), findsNothing);
+      await tester.ensureVisible(keys);
+      await tester.tap(keys);
+      await tester.pump();
+      expect(transform().ownColour!.r, isA<BridgeScalar_Keyframed>());
+      tester.widget<ColourSwatchButton>(fill).onPicked(const PickedColour(1, 0, 0));
+      await tester.pump();
+      expect([
+        for (final k in (transform().ownColour!.g as BridgeScalar_Keyframed).field0) k.value
+      ], [0]);
+
+      await tester.tap(tick);
+      await tester.pump();
+      expect(text.getText()!.style.fillOn, isFalse);
+      expect(keys, findsNothing);
+      expect(fill, findsOneWidget);
+
+      p.comp.addSolidLayer();
+      p.uiState.model.refresh();
+      final solid = p.uiState.model.layers
+          .firstWhere((e) => e.info.solidSource != null)
+          .layer;
+      p.uiState.setSelection([solid]);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('tf-ownColourR')), findsOneWidget);
+      expect(find.byKey(const ValueKey('src-solid-width')), findsOneWidget);
+      expect(find.byKey(const ValueKey('src-solid-colour')), findsNothing);
     });
 
     testWidgets('with no text layer selected it sets what new text is made in',

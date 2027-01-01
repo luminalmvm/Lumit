@@ -5,6 +5,7 @@
 
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
@@ -138,7 +139,7 @@ class _FoldingRowState extends State<FoldingRow> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (ticks) menuTick(item.selected),
+                    if (ticks) MenuTick(item.selected),
                     SizedBox(width: iconSize, child: item.icon),
                     const SizedBox(width: 8),
                     Text(
@@ -173,27 +174,181 @@ class _FoldingRowState extends State<FoldingRow> {
       );
 }
 
-class _Fold extends MultiChildRenderObjectWidget {
+class FoldingRows extends StatefulWidget {
+  final List<Widget> children;
+  final List<Widget> keep;
+  final Widget? extra;
+  final double gap;
+  final double markWidth;
+  final double markHeight;
+  final Key? markKey;
+
+  const FoldingRows({
+    super.key,
+    required this.children,
+    required this.gap,
+    required this.markWidth,
+    required this.markHeight,
+    this.keep = const [],
+    this.extra,
+    this.markKey,
+  });
+
+  @override
+  State<FoldingRows> createState() => _FoldingRowsState();
+}
+
+class _FoldingRowsState extends State<FoldingRows> {
+  final _folded = <int>[];
+  final _builds = ValueNotifier<int>(0);
+
+  @override
+  void didUpdateWidget(FoldingRows old) {
+    super.didUpdateWidget(old);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _builds.value++;
+    });
+  }
+
+  @override
+  void dispose() {
+    _builds.dispose();
+    super.dispose();
+  }
+
+  void _open(BuildContext context) {
+    final box = context.findRenderObject();
+    if (box is! RenderBox) return;
+    showLumitPopup<void>(
+      context: context,
+      position: box.localToGlobal(Offset(0, box.size.height)),
+      builder: (_) => FloatSurface(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 300),
+            child: ValueListenableBuilder<int>(
+              valueListenable: _builds,
+              builder: (_, __, ___) => Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: widget.gap,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [for (final i in _folded) widget.children[i]],
+                  ),
+                  if (widget.extra != null) widget.extra!,
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => _Fold(
+        keep: [for (final child in widget.children) widget.keep.contains(child)],
+        folded: _folded,
+        axis: Axis.horizontal,
+        rows: (
+          gap: widget.gap,
+          marked: widget.extra != null,
+          last: [
+            for (final child in widget.keep.skip(1).toList().reversed)
+              widget.children.indexOf(child)
+          ],
+          rtl: Directionality.of(context) == TextDirection.rtl,
+        ),
+        children: [
+          ...widget.children,
+          OverflowMark(
+            buttonKey: widget.markKey,
+            width: widget.markWidth,
+            height: widget.markHeight,
+            onOpen: _open,
+          ),
+        ],
+      );
+}
+
+typedef _Rows = ({double gap, bool marked, List<int> last, bool rtl});
+
+class _Fold extends StatefulWidget {
   final List<bool> keep;
   final List<int> folded;
   final Axis axis;
+  final _Rows? rows;
+  final List<Widget> children;
 
   const _Fold({
     required this.keep,
     required this.folded,
     required this.axis,
+    this.rows,
+    required this.children,
+  });
+
+  @override
+  State<_Fold> createState() => _FoldState();
+}
+
+class _FoldState extends State<_Fold> {
+  var _hidden = <int>{};
+  var _latest = <int>{};
+
+  void _laidOut(Set<int> hidden) {
+    _latest = hidden;
+    if (setEquals(hidden, _hidden)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || setEquals(_latest, _hidden)) return;
+      setState(() => _hidden = _latest);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => _FoldLayout(
+        keep: widget.keep,
+        folded: widget.folded,
+        axis: widget.axis,
+        rows: widget.rows,
+        laidOut: _laidOut,
+        children: [
+          for (final (i, child) in widget.children.indexed)
+            ExcludeFocus(excluding: _hidden.contains(i), child: child),
+        ],
+      );
+}
+
+class _FoldLayout extends MultiChildRenderObjectWidget {
+  final List<bool> keep;
+  final List<int> folded;
+  final Axis axis;
+  final _Rows? rows;
+  final ValueChanged<Set<int>> laidOut;
+
+  const _FoldLayout({
+    required this.keep,
+    required this.folded,
+    required this.axis,
+    required this.rows,
+    required this.laidOut,
     required super.children,
   });
 
   @override
   _RenderFold createRenderObject(BuildContext context) =>
-      _RenderFold(keep, folded, axis);
+      _RenderFold(keep, folded, axis, laidOut)..rows = rows;
 
   @override
   void updateRenderObject(BuildContext context, _RenderFold renderObject) {
     renderObject
       ..keep = keep
       ..folded = folded
+      ..laidOut = laidOut
+      ..rows = rows
       ..axis = axis;
   }
 }
@@ -209,7 +364,9 @@ class _RenderFold extends RenderBox
     with
         ContainerRenderObjectMixin<RenderBox, _FoldParent>,
         RenderBoxContainerDefaultsMixin<RenderBox, _FoldParent> {
-  _RenderFold(this._keep, this.folded, this._axis);
+  _RenderFold(this._keep, this.folded, this._axis, this.laidOut);
+
+  ValueChanged<Set<int>> laidOut;
 
   List<bool> _keep;
   set keep(List<bool> v) {
@@ -221,6 +378,12 @@ class _RenderFold extends RenderBox
   set axis(Axis v) {
     if (v == _axis) return;
     _axis = v;
+    markNeedsLayout();
+  }
+
+  _Rows? _rows;
+  set rows(_Rows? v) {
+    _rows = v;
     markNeedsLayout();
   }
 
@@ -281,8 +444,80 @@ class _RenderFold extends RenderBox
   double computeMinIntrinsicHeight(double width) =>
       _down ? 0 : computeMaxIntrinsicHeight(width);
 
+  void _layoutRows(_Rows rows) {
+    final kids = _kids;
+    final mark = kids.removeLast();
+    final width = constraints.maxWidth;
+    for (final k in [...kids, mark]) {
+      k.layout(BoxConstraints(maxWidth: width), parentUsesSize: true);
+      (k.parentData! as _FoldParent).shown = true;
+    }
+    _FoldParent at(RenderBox k) => k.parentData! as _FoldParent;
+    double wide(List<RenderBox> row) =>
+        row.fold(0.0, (w, k) => w + k.size.width) + rows.gap * (row.length - 1);
+    double high(List<RenderBox> row) =>
+        row.fold(0.0, (h, k) => max(h, k.size.height));
+    List<List<RenderBox>> placed() {
+      at(mark).shown = rows.marked || folded.isNotEmpty;
+      final out = <List<RenderBox>>[];
+      for (final k in [...kids, mark].where((k) => at(k).shown)) {
+        if (out.isEmpty || wide([...out.last, k]) > width) out.add([]);
+        out.last.add(k);
+      }
+      return out;
+    }
+
+    double tall(List<List<RenderBox>> out) =>
+        out.fold(0.0, (h, row) => h + high(row));
+    folded.clear();
+    var out = placed();
+    for (final i in [
+      for (var i = kids.length - 1; i >= 0; i--)
+        if (!_keep[i]) i,
+      ...rows.last,
+    ]) {
+      if (out.length < 2 || tall(out) <= constraints.maxHeight) break;
+      at(kids[i]).shown = false;
+      folded
+        ..add(i)
+        ..sort();
+      out = placed();
+    }
+    var y = 0.0;
+    for (final row in out) {
+      var x = (width - wide(row)) / 2;
+      for (final k in row) {
+        at(k).offset = Offset(rows.rtl ? width - x - k.size.width : x,
+            y + (high(row) - k.size.height) / 2);
+        x += k.size.width + rows.gap;
+      }
+      y += high(row);
+    }
+    _cut = false;
+    size = constraints.constrain(Size(width, y));
+  }
+
   @override
   void performLayout() {
+    if (_rows case final rows?) {
+      _layoutRows(rows);
+    } else {
+      _layoutLine();
+    }
+    laidOut({
+      for (final (i, k) in _kids.indexed)
+        if (!(k.parentData! as _FoldParent).shown) i,
+    });
+  }
+
+  @override
+  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
+    for (final k in _kids) {
+      if ((k.parentData! as _FoldParent).shown) visitor(k);
+    }
+  }
+
+  void _layoutLine() {
     final kids = _kids;
     final down = _down;
     double along(RenderBox k) => down ? k.size.height : k.size.width;

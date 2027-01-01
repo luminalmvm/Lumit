@@ -9,9 +9,9 @@ app never crashes. The crate list is in [GUIDE.md](GUIDE.md).
   engine crate depends on the bridge or a UI, so the UI can be replaced without touching
   the engine. It already was, once (egui to Flutter).
 - `lumit-core` has no wgpu, FFmpeg or audio dependency. The document tests anywhere.
-- `lumit-eval` depends only on `lumit-core`. Its seams are traits it defines
-  (`SourceStamper`, `FrameSource`, `KernelExecutor`, `CacheStore`), so it tests against
-  fakes. Today the shipped pixel path is the draw-list renderer in `lumit-render`.
+- `lumit-eval` depends only on `lumit-core`. It learns about footage through a trait it
+  defines (`SourceStamper`), so it tests against fakes. The pixels are made in
+  `lumit-render`.
 - Heavy FFI crates live in one owning crate. wgpu is the exception: `lumit-gpu`,
   `lumit-flow` and `lumit-render` all use it.
 - If two crates want each other, the shared piece moves down.
@@ -24,7 +24,7 @@ for each remote export this computer does for another.
 | Thread | Role |
 |---|---|
 | UI | Input, edits, painting. Never evaluates, decodes, runs expressions or waits on a frame |
-| Worker pool | `cores - 3`, at least 2. Interactive jobs pre-empt background ones at job boundaries |
+| Worker pool | rayon's shared pool. An OFX plugin's threads are a pool of their own: `cores - 3`, at least 2 |
 | Decode | One per active stream, never on the pool, because a long-GOP seek would stall it |
 | IO | Disk cache, journal, export files |
 | Analysis | Camera tracking, one at a time |
@@ -52,7 +52,8 @@ the top, so its samples do not depend on what was played.
 ## 3. The document
 
 - Every edit is an op (`AddLayer`, `SetKeyframe`, ...) with an inverse. Applying one
-  makes a new immutable snapshot. Today that clones the whole `Document`.
+  makes a new immutable snapshot. Today that clones the whole `Document`, unless the open
+  undo group has an earlier one that nobody is reading. That one is brought up to date.
 - Undo and redo walk the journal. Autosave appends the same journal to disk. Recovery is
   the last snapshot plus a journal replay.
 - Every entity has a stable UUID. Nothing is identified by index or position.
@@ -70,30 +71,36 @@ the top, so its samples do not depend on what was played.
   without its host writes the last document both had, the edits since and open conflicts
   for its copy to reopen from, less what a close left unsaved (`lumit-share`, `kept.rs`).
 
-## 4. The evaluation graph
+## 4. How a frame is worked out
 
-Layers in the UI, a graph underneath. On each edit the affected comp recompiles:
+Nothing is compiled when a project is edited. Each frame is read from the document's
+snapshot in four steps, all in `lumit-render`, and the Viewer and an export take the same
+ones:
 
-1. A layer becomes source, then effects, then masks and matte, then transform, then a blend
-   over everything below. Adjustment layers apply to the composite so far. A Precomp is
-   the nested comp behind one boundary node.
-2. A Sequence layer becomes a switch: for a given time one clip is live and its subgraph
-   is emitted, a clip that plays a comp as a Precomp's is, or two where clips overlap,
-   crossfaded into one source by the incoming clip's fade.
-3. Retime isn't a pixel node. It changes the time asked of the nodes above it. Frame
-   interpolation adds a node only when the source time falls between frames.
+1. **Plan.** Walk the comp at that time and list which layer needs which frame of which
+   file, and how wide. Precomps, mattes, layers an effect names and the other frames an
+   effect reads are walked too. No file is opened.
+2. **Decode.** Read the listed frames. While a drag leaves the plan as it was, the pixels
+   already decoded are used again.
+3. **Build.** Turn the document and those pixels into a draw list: each layer's picture,
+   place, blend, matte and masks, with its effects as plain numbers. No GPU yet.
+4. **Realise.** Draw the list on the GPU, bottom layer first.
 
-**Two passes.** A cheap metadata pass works out each node's format, frame range and the
-region it defines, pushes the needed region down, and folds out effects that do nothing.
-The pixel pass then runs on workers, full frame per node, tiling only under pressure.
+An adjustment layer applies to the composite so far. A Precomp is drawn on its own first,
+unless Collapse puts its layers straight into the list. A Sequence layer shows one clip at a
+time, or two where clips overlap, crossfaded by the incoming clip's fade. Retime isn't a
+step: it changes the time a layer's source is asked for.
 
-**Content hashing.** Each node hashes its type, version, parameters, time, quality and its
-inputs' hashes. The hash is the cache key, so identical work dedupes and nothing needs
-invalidating. An effect that reads other frames declares them so their hashes fold in.
+**Content hashing.** `lumit-eval` names a frame by hashing everything that can change its
+pixels: evaluated values, source frames, quality and `ALGO_VERSION`. The name is the cache
+key, so identical work is found and nothing needs invalidating. A Precomp's frame and the
+picture after each effect have names of their own, so an edit draws again only what it
+changed. An effect that reads other frames declares them so their hashes fold in.
 
 ## 5. GPU
 
-- One wgpu device. DX12 on Windows, Metal on macOS, Vulkan on Linux.
+- One wgpu device. Vulkan on Windows and Linux, Metal on macOS. With no working Vulkan
+  driver the app still starts, with no picture in the Viewer.
 - First-party effects are WGSL compute. The working format is fp16 scene-linear
   premultiplied RGBA.
 - Textures come from a pool that spends against the resource governor.
@@ -101,6 +108,12 @@ invalidating. An effect that reads other frames declares them so their hashes fo
 - Device loss is routine on Windows. Everything GPU belongs to the renderer, so recovery
   is dropping it, building a new one, and refilling from the RAM and disk tiers.
 - Every GPU effect has a CPU twin. It's the test oracle and the fallback.
+- Cards round a read between two pixels, and the sRGB value of a byte, each in their own
+  way. It never shows, except through an effect that sorts, thresholds or follows what it
+  reads. Such an effect says `wants_same_read`, or `"same_read": true` in an extension's
+  manifest. `lumit_core::same_read` finds every layer and composition whose picture reaches
+  one, and on every other card those are read the way NVIDIA does it, by `same_read.wgsl`. Everything
+  else keeps the card's own read.
 
 ## 6. Media
 

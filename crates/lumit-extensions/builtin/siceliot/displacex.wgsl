@@ -9,7 +9,7 @@
 // own share of the transform.
 
 struct Params {
-    /// @choice("Layer itself", "Map layer", "Gradient ramp") @default("Layer itself") Map
+    /// @choice("Layer itself", "Map layer", "Gradient ramp") @default("Layer itself") @reads_input(1) Map
     map: u32,
     /// @choice("Luminance", "Red", "Green", "Blue", "Alpha", "Hue", "Saturation", "Lightness") @default("Luminance") @enabled_if(map != 2) Channel
     channel: u32,
@@ -21,13 +21,13 @@ struct Params {
     ramp_y: f32,
     /// @slider(1, 4000) @default(500) @unit(px) @enabled_if(map = 2) Ramp scale
     ramp_scale: f32,
-    /// @dial @default(0) @enabled_if(map = 2, ramp_shape = 1) Ramp angle
+    /// @dial @default(0) @enabled_if(map = 2) @enabled_if(ramp_shape = 1) Ramp angle
     ramp_angle: f32,
     /// @choice("Standard", "Legacy") @default("Standard") Map interpretation
     mode: u32,
     /// @toggle @default(0) Invert map
     invert: u32,
-    /// @bounded(0, 100) @default(0) @enabled_if(map != 0) Map mix input
+    /// @bounded(0, 100) @default(0) @enabled_if(map = 1) Map mix input
     mix_input: f32,
     /// @slider(0, 200) @default(0) @unit(px) Map softness
     softness: f32,
@@ -140,8 +140,16 @@ fn dx_origin() -> vec2<f32> {
     return vec2<f32>(p.ramp_x, p.ramp_y) * 0.01 * dx_frame();
 }
 
+// `quick` is for the softening, which averages the card's coarse blend away.
+fn dx_see(t: texture_2d<f32>, uv: vec2<f32>, quick: bool) -> vec4<f32> {
+    if (quick) {
+        return lumit_bilinear(t, uv);
+    }
+    return lumit_read(t, uv);
+}
+
 // The map's raw value at uv, before softness and the adjustments.
-fn dx_raw(uv: vec2<f32>) -> f32 {
+fn dx_raw(uv: vec2<f32>, quick: bool) -> f32 {
     var v = 0.0;
     if (p.map == 2u) {
         let d = uv * dx_frame() - dx_origin();
@@ -154,13 +162,13 @@ fn dx_raw(uv: vec2<f32>) -> f32 {
         }
         v = clamp(v, 0.0, 1.0);
     } else {
-        var m = lumit_sample(uv);
+        var m = dx_see(src, uv, quick);
         if (p.map == 1u && lumit.input2_on > 0.5) {
-            m = lumit_sample2(uv);
+            m = dx_see(input2, uv, quick);
         }
         v = dx_channel(m);
         if (p.map != 0u) {
-            v = mix(v, dx_channel(lumit_sample(uv)), clamp(p.mix_input * 0.01, 0.0, 1.0));
+            v = mix(v, dx_channel(dx_see(src, uv, quick)), clamp(p.mix_input * 0.01, 0.0, 1.0));
         }
     }
     if (p.invert != 0u) {
@@ -169,42 +177,61 @@ fn dx_raw(uv: vec2<f32>) -> f32 {
     return clamp(v, 0.0, 1.0);
 }
 
-// Map softness as a Gaussian, half of it across and half down, in pass
-// pixels: the passes are drawn at half size.
-const DX_TAPS: i32 = 24;
+fn dx_split_for_16_bits(v: f32) -> vec4<f32> {
+    let short = unpack2x16float(pack2x16float(vec2<f32>(v, 0.0))).x;
+    return vec4<f32>(short, v - short, 0.0, 1.0);
+}
+
+fn dx_joined(c: vec4<f32>) -> f32 {
+    return c.r + c.g;
+}
+
+// Map softness as a Gaussian, half across and half down, in half-size pixels.
+const DX_TAPS: f32 = 48.0;
 
 fn dx_sigma() -> f32 {
     return max(p.softness * lumit.comp_scale * 0.5, 1e-3) / 2.0;
 }
 
 fn map_h(uv: vec2<f32>) -> vec4<f32> {
+    if (p.softness <= 0.0) {
+        return vec4<f32>(0.0);
+    }
     let size = lumit_size() * 0.5;
     let sigma = dx_sigma();
-    let reach = sigma * 3.0;
+    let step = max(ceil(sigma * 3.0 / DX_TAPS), 1.0);
+    let reach = min(i32(ceil(sigma * 3.0 / step)), i32(DX_TAPS));
     var sum = 0.0;
     var weight = 0.0;
-    for (var i = -DX_TAPS; i <= DX_TAPS; i += 1) {
-        let off = f32(i) * reach / f32(DX_TAPS);
+    for (var i = -reach; i <= reach; i += 1) {
+        let off = f32(i) * step;
         let w = exp(-0.5 * off * off / (sigma * sigma));
-        sum += w * dx_raw(uv + vec2<f32>(off / size.x, 0.0));
+        sum += w * dx_raw(uv + vec2<f32>(off / size.x, 0.0), true);
         weight += w;
     }
-    return vec4<f32>(sum / max(weight, 1e-6), 0.0, 0.0, 1.0);
+    return dx_split_for_16_bits(sum / max(weight, 1e-6));
 }
 
 fn map_v(uv: vec2<f32>) -> vec4<f32> {
-    let size = lumit_size() * 0.5;
+    if (p.softness <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    let size = vec2<f32>(textureDimensions(pass_map_h));
+    let last = vec2<i32>(size) - 1;
+    let at = vec2<i32>(floor((uv * lumit_size() + vec2<f32>(lumit.roi_offset)) / lumit_raster() * size));
     let sigma = dx_sigma();
-    let reach = sigma * 3.0;
+    let step = max(ceil(sigma * 3.0 / DX_TAPS), 1.0);
+    let reach = min(i32(ceil(sigma * 3.0 / step)), i32(DX_TAPS));
     var sum = 0.0;
     var weight = 0.0;
-    for (var i = -DX_TAPS; i <= DX_TAPS; i += 1) {
-        let off = f32(i) * reach / f32(DX_TAPS);
+    for (var i = -reach; i <= reach; i += 1) {
+        let off = f32(i) * step;
         let w = exp(-0.5 * off * off / (sigma * sigma));
-        sum += w * lumit_read(pass_map_h, uv + vec2<f32>(0.0, off / size.y)).r;
+        let q = clamp(at + vec2<i32>(0, i * i32(step)), vec2<i32>(0), last);
+        sum += w * dx_joined(textureLoad(pass_map_h, q, 0));
         weight += w;
     }
-    return vec4<f32>(sum / max(weight, 1e-6), 0.0, 0.0, 1.0);
+    return dx_split_for_16_bits(sum / max(weight, 1e-6));
 }
 
 fn dx_ease(v: f32) -> f32 {
@@ -226,9 +253,9 @@ fn dx_ease(v: f32) -> f32 {
 fn dx_map(uv: vec2<f32>) -> f32 {
     var v = 0.0;
     if (p.softness > 0.0) {
-        v = lumit_read(pass_map_v, uv).r;
+        v = dx_joined(lumit_read(pass_map_v, uv));
     } else {
-        v = dx_raw(uv);
+        v = dx_raw(uv, false);
     }
     v = pow(clamp(v, 0.0, 1.0), max(p.gamma, 0.01));
     return dx_ease(v);
@@ -260,15 +287,21 @@ fn dx_fold(x: f32, lo: f32, hi: f32) -> f32 {
     return lo + (1.0 - m) * span;
 }
 
-fn dx_read(q: vec2<f32>) -> vec4<f32> {
+fn dx_read(q: vec2<f32>, fine: vec2<f32>) -> vec4<f32> {
     let b = dx_bounds();
     var at = q;
+    if (p.edge == 0u) {
+        let edge = clamp(min(q - b.xy, b.zw - q) * fine + 0.505, vec2<f32>(0.0), vec2<f32>(1.0));
+        if (edge.x * edge.y <= 0.0) {
+            return vec4<f32>(0.0);
+        }
+        return lumit_sample(at / dx_frame()) * edge.x * edge.y;
+    }
     let outside = q.x < b.x || q.y < b.y || q.x > b.z || q.y > b.w;
     if (outside) {
         switch p.edge {
             case 1u: { at = clamp(q, b.xy, b.zw); }
-            case 2u, 3u: { at = vec2<f32>(dx_fold(q.x, b.x, b.z), dx_fold(q.y, b.y, b.w)); }
-            default: { return vec4<f32>(0.0); }
+            default: { at = vec2<f32>(dx_fold(q.x, b.x, b.z), dx_fold(q.y, b.y, b.w)); }
         }
     }
     return lumit_sample(at / dx_frame());
@@ -282,7 +315,7 @@ fn dx_turn(v: vec2<f32>, rad: f32) -> vec2<f32> {
 
 // The picture that lands at q when the pixel takes `a` of the transform: the
 // transform turned round, read where it came from.
-fn dx_take(q: vec2<f32>, a: f32) -> vec4<f32> {
+fn dx_take(q: vec2<f32>, a: f32, grid: f32) -> vec4<f32> {
     var anchor = vec2<f32>(p.anchor_x, p.anchor_y) * 0.01 * dx_frame();
     if (p.map == 2u && p.link_anchor != 0u) {
         anchor = dx_origin();
@@ -301,10 +334,10 @@ fn dx_take(q: vec2<f32>, a: f32) -> vec4<f32> {
     let t = vec2<f32>(p.translate_x, p.translate_y) * a * p.mult_translate;
     let turn = radians(p.rotate) * a * p.mult_rotate;
     let back = anchor + dx_turn(q - anchor - t, -turn) / k;
-    return dx_read(back);
+    return dx_read(back, abs(k) * lumit.comp_scale * grid);
 }
 
-fn dx_point(q: vec2<f32>, uv: vec2<f32>) -> vec4<f32> {
+fn dx_point(q: vec2<f32>, uv: vec2<f32>, grid: f32) -> vec4<f32> {
     let a = dx_amount(dx_map(uv));
     let n = clamp(i32(round(p.iterations)), 1, 32);
     let spread = clamp(p.shutter * 0.01, 0.0, 1.0);
@@ -316,12 +349,12 @@ fn dx_point(q: vec2<f32>, uv: vec2<f32>) -> vec4<f32> {
             f = 1.0 - spread * f32(i) / f32(n - 1);
         }
         if (split) {
-            let r = dx_take(q, a * f * p.red);
-            let g = dx_take(q, a * f * p.green);
-            let b = dx_take(q, a * f * p.blue);
+            let r = dx_take(q, a * f * p.red, grid);
+            let g = dx_take(q, a * f * p.green, grid);
+            let b = dx_take(q, a * f * p.blue, grid);
             sum += vec4<f32>(r.r, g.g, b.b, max(r.a, max(g.a, b.a)));
         } else {
-            sum += dx_take(q, a * f);
+            sum += dx_take(q, a * f, grid);
         }
     }
     return sum / f32(n);
@@ -348,7 +381,7 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
         for (var x = 0; x < grid; x += 1) {
             let off = (vec2<f32>(f32(x), f32(y)) + 0.5) / f32(grid) - 0.5;
             let q = uv * frame + off * px;
-            sum += dx_point(q, q / frame);
+            sum += dx_point(q, q / frame, f32(grid));
         }
     }
     return sum / f32(grid * grid);

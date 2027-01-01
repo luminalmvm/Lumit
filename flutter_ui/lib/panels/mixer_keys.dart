@@ -51,13 +51,14 @@ bool runMixerAction({
         'mixer.fader.down.fine' => -0.1,
         _ => null,
       };
-      final frame = ui.playheadFrame.value;
       asOneUndoStep(app.project, () {
         for (final e in picked) {
           final now = positions[e.layer.internallayerId.toString()]?.volumeDb ??
               (e.info.volumeDb is BridgeScalar_Static
                   ? (e.info.volumeDb as BridgeScalar_Static).field0
-                  : sampledScalar(e.info.volumeDb, timeOfFrame(comp, frame)));
+                  : sampledScalar(
+                      e.info.volumeDb, ui.timeOn(e.layer, comp),
+                      on: e.layer));
           final db =
               by == null ? 0.0 : ((math.max(now, -60) + by) * 10).round() / 10;
           final target = volumeOf(e);

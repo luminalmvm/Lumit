@@ -31,9 +31,7 @@ pub(super) fn effects(
 ) -> Result<Vec<EffectInstance>, LottieError> {
     let mut out = Vec::new();
     for (n, e) in read::list(v, "ef").iter().enumerate() {
-        let name = text(e, "nm")
-            .filter(|n| !n.trim().is_empty())
-            .map_or_else(|| format!("Effect {}", n + 1), str::to_owned);
+        let name = read::named(e).map_or_else(|| format!("Effect {}", n + 1), str::to_owned);
         let here = path.property(&name);
         let values = read::list(e, "ef");
         let value = |i: usize| values.get(i).and_then(|p| p.get("v"));
@@ -77,10 +75,10 @@ pub(super) fn effects(
                 float(cx, &here, &mut fx, "opacity", value(1), 100.0 / 255.0, 0.0)?;
                 float(cx, &here, &mut fx, "direction", value(2), 1.0, 0.0)?;
                 float(cx, &here, &mut fx, "distance", value(3), 1.0, 0.0)?;
-                float(cx, &here, &mut fx, "softness", value(4), 1.0, 0.0)?;
+                float(cx, &here, &mut fx, "softness", value(4), 0.5, 0.0)?;
             }
             _ => {
-                float(cx, &here, &mut fx, "radius", value(0), 1.0, 0.0)?;
+                float(cx, &here, &mut fx, "radius", value(0), 0.6, 0.0)?;
                 if num(value(1).and_then(|d| d.get("k"))).is_some_and(|d| d != 1.0) {
                     cx.approximated(here.property("Blur dimensions"), "Blur dimensions");
                 }
@@ -135,12 +133,8 @@ fn colour(
         return Ok(());
     };
     let clock = cx.clock;
-    let channel = |d: usize| keys::property(&read.track, d, &clock, 1.0);
-    set(
-        fx,
-        id,
-        EffectValue::Colour([channel(0), channel(1), channel(2), Property::fixed(1.0)]),
-    );
+    let channels = super::paints::channels(&read.track, 0, &clock);
+    set(fx, id, EffectValue::Colour(channels));
     Ok(())
 }
 

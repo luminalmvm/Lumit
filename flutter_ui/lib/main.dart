@@ -1,5 +1,6 @@
 
 import 'dart:async';
+import 'dart:io' show File;
 
 import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:flutter/material.dart';
@@ -12,8 +13,11 @@ import 'package:lumit_flutter/src/rust/api/cache.dart'
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/shell/about_window_frb.dart' show lumitVersion;
 import 'package:lumit_flutter/shell/splash_window.dart';
+import 'package:lumit_flutter/src/rust/api/connections.dart'
+    show startComputers;
 import 'package:lumit_flutter/src/rust/api/effect.dart'
     show BridgeScanProgress, BridgeScanStage, rescanPlugins;
+import 'package:lumit_flutter/src/rust/api/export.dart' show exportQueueRestore;
 import 'package:lumit_flutter/src/rust/api/system.dart' show prepareGraphics;
 import 'package:lumit_flutter/src/rust/frb_generated.dart';
 import 'package:lumit_flutter/state/install_site.dart';
@@ -28,10 +32,16 @@ import 'package:lumit_flutter/state/bridge_trace.dart';
 import 'package:lumit_flutter/state/faults.dart';
 import 'package:lumit_flutter/state/files.dart'
     if (dart.library.js_interop) 'package:lumit_flutter/state/files_web.dart';
+import 'package:lumit_flutter/state/platform.dart'
+    if (dart.library.js_interop) 'package:lumit_flutter/state/platform_web.dart';
+import 'package:lumit_flutter/state/preset_export.dart'
+    show readExportSettings;
 import 'package:lumit_flutter/state/ui_state.dart';
 import 'package:lumit_flutter/state/updates.dart' show versionFromBootLine;
 import 'package:lumit_flutter/theme/theme.dart' show AnimationLevel;
 import 'package:lumit_flutter/state/usage_data.dart' show UsageData;
+import 'package:lumit_flutter/state/workspace.dart'
+    show onUnread, sayUnread;
 import 'package:lumit_flutter/widgets/wave.dart';
 
 // main.dart is the entry point and nothing else; the shell's parts live beside
@@ -72,6 +82,12 @@ Future<void> main(List<String> args) async {
 }
 
 BootSplash? _splash;
+({String step, String detail, double fraction})? _said;
+
+void _say(String step, {String detail = '', required double fraction}) {
+  _said = (step: step, detail: detail, fraction: fraction);
+  _splash?.say(step, detail: detail, fraction: fraction);
+}
 
 Future<void> _start(List<String> args) async {
   // Sweep up after an update before anything else happens: delete the
@@ -91,46 +107,64 @@ Future<void> _start(List<String> args) async {
       handler: kDebugMode ? CustomHandler() : probeBridge);
   // The browser build's files live in the engine, so they come after it.
   await installFiles();
-  // The browser hands its graphics card over as a promise, so it is asked for
-  // here, before a project needs it.
-  if (kIsWeb && !await prepareGraphics()) throw l10n.webNoGraphicsCard;
-  await ExpressionsMetadata.load();
-  await ExpressionTextEditingController.initSyntaxHighlighting();
+  final graphics = prepareGraphics();
+  if (kIsWeb) {
+    if (!await graphics) throw l10n.webNoGraphicsCard;
+  } else {
+    unawaited(graphics);
+  }
   unawaited(Wave.load());
   final state = LumitState();
   warnBeforeLeaving(() => state.unsavedNeedsAsking);
-  // Start with an empty project rather than nothing at all. Every document
-  // command — import, new composition, save — is disabled while there is no
-  // project, so booting without one left the whole File and Composition menu
-  // dead and no way to make it live: the first thing a user does needs
-  // something to do it *to*.
-  state.newProject();
   // macOS says what a double-click or a clicked link asked for in an event,
   // not on the command line. What has come so far joins the arguments.
   args = [...args, ...await takeOpenRequests()];
   final fromArgs = projectPathFromArgs(args) ??
       (probeProjectPath.isEmpty ? null : probeProjectPath);
+  // Only allocate the blank document and its render worker when opening into
+  // an empty editor. A document launch starts the worker for that file.
+  if (fromArgs == null) await state.newProject();
   // An invite link clicked in a browser starts Lumit with the link, and the
   // Shared project window opens on it once there is a window to open it in.
   state.launchInvite = inviteFromArgs(args);
-  state.launchPackage = packagePathFromArgs(args);
-  state.launchStyle = stylePathFromArgs(args);
-  state.launchTemplate = templatePathFromArgs(args);
+  state.launchFiles = [
+    for (final ending in ['.lfx', '.lumstyle', '.lumt'])
+      ...filesFromArgs(args, ending),
+  ];
   final ui = LumitUiState(state);
   faultTheme = () => ui.workspace.theme;
+  await startComputers(chosen: ui.workspace.chosenPaths);
   // A double-clicked theme is in use before anything is drawn.
   await openPresetOrTheme(state, ui, args);
   // Up once the settings are read, so it speaks the person's language.
-  _splash = await BootSplash.open(
-      version: versionFromBootLine(lumitVersion()) ?? '',
-      step: l10n.bootLoadingExtensions,
-      theme: ui.workspace.themedSplash ? ui.workspace.theme : null,
-      still: ui.workspace.animationLevel != AnimationLevel.all,
-      pro: ui.profiles.current.account?.pro ?? false);
+  var loaded = false;
+  Future<void> showSplash() async {
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    if (loaded) return;
+    _splash = await BootSplash.open(
+        version: versionFromBootLine(lumitVersion()) ?? '',
+        step: _said?.step ?? l10n.bootLoadingExtensions,
+        theme: ui.workspace.themedSplash ? ui.workspace.theme : null,
+        still: ui.workspace.animationLevel != AnimationLevel.all,
+        pro: ui.profiles.current.account?.pro ?? false);
+    if (_said case final said?) {
+      _splash?.say(said.step, detail: said.detail, fraction: said.fraction);
+    }
+  }
+
   // Every plugin is in before anything opens, so a project never draws one as
   // missing because the scan had not reached it yet.
-  await _scanPlugins();
-  _splash?.say(l10n.bootStartingUp, fraction: 1);
+  final scan = _scanPlugins();
+  unawaited(showSplash());
+  unawaited(readExportSettings());
+  if (!kIsWeb && probeProjectPath.isEmpty) unawaited(_restoreExports());
+  await Future.wait([
+    scan,
+    ExpressionsMetadata.load(),
+    ExpressionTextEditingController.initSyntaxHighlighting(),
+  ]);
+  loaded = true;
+  _say(l10n.bootStartingUp, fraction: 1);
   // A document on the command line opens over the empty project. On failure
   // openProject posts its notice and the empty project stands — the same
   // degraded-but-alive behaviour as a failed File → Open.
@@ -140,7 +174,13 @@ Future<void> _start(List<String> args) async {
       state.launchResolve = args;
     }
   }
-  if (fromArgs != null) state.openProject(fromArgs, launch: true);
+  if (fromArgs != null) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(state.openProject(fromArgs, launch: true).whenComplete(() async {
+      if (state.project == null) await state.newProject(ask: false, blank: true);
+    }));
+    });
+  }
   // Where a new project's template is, which is the workspace's to say. The
   // project Lumit starts on is a new one too, unless something else was asked
   // for.
@@ -167,40 +207,60 @@ Future<void> _start(List<String> args) async {
   listenToRunner(hidden: () {
     clearCache();
     clearVramCache();
+  }, reopen: () {
+    final project = state.project;
+    // Asking this writes out the edits still on their way to the journal,
+    // which the next start offers back.
+    project?.endedBadly();
+    return project?.path();
   });
   unawaited(applyBackground(ui.workspace));
-  WidgetsBinding.instance.addPostFrameCallback((_) => BootSplash.handOver());
+  WidgetsBinding.instance.addPostFrameCallback((_) async {
+    if (!kIsWeb && Platform.isWindows && BootSplash.isUp) {
+      await WidgetsBinding.instance.waitUntilFirstFrameRasterized
+          .timeout(const Duration(seconds: 10), onTimeout: () {});
+    }
+    await BootSplash.handOver();
+  });
+  if (await scan) unawaited(ui.extensions.finishPlugins());
   // Somebody who double-clicked a `.lum` has already answered the welcome
   // screen's question, so it is not put to them.
-  runApp(LumitAppNew(state, ui,
-      welcome: fromArgs == null &&
-          state.launchResolve == null &&
-          state.launchInvite == null &&
-          state.launchPackage == null &&
-          state.launchStyle == null &&
-          state.launchTemplate == null));
+  final plain = fromArgs == null &&
+      state.launchResolve == null &&
+      state.launchInvite == null &&
+      state.launchFiles.isEmpty;
+  runApp(LumitAppNew(state, ui, welcome: plain));
+  if (plain) unawaited(state.offerNeverSaved());
+  onUnread = (said) => state.postNotice(said, error: true);
   // The probe drives the measured gestures and writes its table, only when
   // asked for by the define — an ordinary build compiles all of it out of reach.
   if (probeProjectPath.isNotEmpty) startPerfProbe(state, ui, probeBridge);
 }
 
+Future<void> _restoreExports() async {
+  if (await exportQueueRestore()) {
+    sayUnread(File('queue-v1.json'), () => l10n.exportQueueReset);
+  }
+}
+
 /// The one start-up plugin scan (docs/12 §2.6), saying on the splash which
 /// bundle it is opening. A bundle that would not load is a line in the report
 /// rather than anything the user is stopped by.
-Future<void> _scanPlugins() async {
+Future<bool> _scanPlugins() async {
   final progress = RustStreamSink<BridgeScanProgress>();
   StreamSubscription<BridgeScanProgress>? listening;
   try {
     // The sink has a stream only once the call has taken it.
-    final scan =
-        effectSchema.scanned(() => rescanPlugins(progress: progress));
+    final scan = effectSchema
+        .scanned(() => rescanPlugins(progress: progress, again: false));
     listening = progress.stream.listen(_sayScan, onError: (_) {});
-    await scan;
+    return (await scan).late_ > 0;
   } catch (_) {
     // A scan that failed found nothing, and Lumit runs without plugins.
   } finally {
     await listening?.cancel();
   }
+  return false;
 }
 
 /// One step of the scan, as a line on the splash. The OFX bundles are most
@@ -211,12 +271,12 @@ void _sayScan(BridgeScanProgress p) {
   final detail = p.effect.isEmpty ? p.bundle : '${p.bundle} · ${p.effect}';
   switch (p.stage) {
     case BridgeScanStage.extensions:
-      _splash?.say(l10n.bootLoadingExtensions, fraction: 0.05);
+      _say(l10n.bootLoadingExtensions, fraction: 0.05);
     case BridgeScanStage.effects:
-      _splash?.say(l10n.bootLoadingPlugins,
+      _say(l10n.bootLoadingPlugins,
           detail: detail, fraction: 0.1 + 0.75 * through);
     case BridgeScanStage.audio:
-      _splash?.say(l10n.bootLoadingAudioPlugins,
+      _say(l10n.bootLoadingAudioPlugins,
           detail: detail, fraction: 0.85 + 0.15 * through);
   }
 }

@@ -10,7 +10,7 @@
 
 use crate::GpuContext;
 
-use super::{work_texture, FxEngine};
+use super::{source_bounded_output, work_texture, FxEngine};
 
 /// One resolved Turbulent displace (docs/08 §3.38). Mirrors
 /// `lumit_core::fx::cpu::TurbulentDisplaceParams` with its `FractalField`
@@ -61,9 +61,9 @@ struct TurbulentDisplaceParams {
     cycle: i32,
     mix_amt: f32,
     matte_on: f32,
-    /// Was Invert; the seam applies it once instead. Always 0.
     _pad1: f32,
     bulge: f32,
+    frame: [f32; 4],
 }
 
 /// One resolved Tile (docs/08 §3.39). Mirrors `lumit_core::fx::cpu::TileParams`.
@@ -119,7 +119,7 @@ struct OffsetParams {
 struct MirrorParams {
     centre_normal: [f32; 4],
     mix_amt: f32,
-    _pad0: f32,
+    fade: f32,
     _pad1: f32,
     _pad2: f32,
 }
@@ -234,6 +234,7 @@ struct PolarParams {
     mix_amt: f32,
     to_polar: u32,
     edge: u32,
+    frame: [f32; 4],
 }
 
 /// One resolved Twirl (docs/08 §3.51). Mirrors
@@ -375,6 +376,7 @@ struct WaveWarpParams {
     /// 1 = scale Wave height by the matte.
     matte_on: f32,
     _pad1: u32,
+    frame: [f32; 4],
 }
 
 /// One resolved Warp (docs/08 §3.56). Mirrors
@@ -401,10 +403,10 @@ struct WarpParams {
     v_distort: f32,
     mix_amt: f32,
     style: u32,
-    /// 1 = scale Bend and both distortions by the matte.
     matte_on: f32,
     edge: u32,
-    _pad2: u32,
+    framed: u32,
+    frame: [f32; 4],
 }
 
 impl FxEngine {
@@ -453,6 +455,20 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &WaveWarpOp,
     ) -> wgpu::Texture {
+        self.wave_warp_in(ctx, src, w, h, matte, op, [0.0, 0.0, w as f32, h as f32])
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn wave_warp_in(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        w: u32,
+        h: u32,
+        matte: Option<&wgpu::Texture>,
+        op: &WaveWarpOp,
+        frame: [f32; 4],
+    ) -> wgpu::Texture {
         let out = work_texture(ctx, w, h, "fx-wave-warp-out");
         self.dispatch_matted(
             ctx,
@@ -474,6 +490,7 @@ impl FxEngine {
                 shape: op.shape,
                 matte_on: f32::from(matte.is_some()),
                 _pad1: 0,
+                frame,
             }),
         );
         out
@@ -487,6 +504,20 @@ impl FxEngine {
         h: u32,
         matte: Option<&wgpu::Texture>,
         op: &WarpOp,
+    ) -> wgpu::Texture {
+        self.warp_in(ctx, src, w, h, matte, op, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn warp_in(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        w: u32,
+        h: u32,
+        matte: Option<&wgpu::Texture>,
+        op: &WarpOp,
+        frame: Option<[f32; 4]>,
     ) -> wgpu::Texture {
         let out = work_texture(ctx, w, h, "fx-warp-out");
         self.dispatch_matted(
@@ -506,16 +537,13 @@ impl FxEngine {
                 style: op.style,
                 matte_on: f32::from(matte.is_some()),
                 edge: op.edge,
-                _pad2: 0,
+                framed: u32::from(frame.is_some()),
+                frame: frame.unwrap_or([0.0, 0.0, w as f32, h as f32]),
             }),
         );
         out
     }
 
-    /// Apply one Corner pin (docs/08 §3.48) to a linear working texture,
-    /// returning a new texture of the same size. One matrix multiply, one divide
-    /// and one bilinear tap a pixel — the projective derivation happened
-    /// host-side.
     pub fn corner_pin(
         &self,
         ctx: &GpuContext,
@@ -525,7 +553,7 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &CornerPinOp,
     ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-corner-pin-out");
+        let out = source_bounded_output(ctx, src, w, h, "fx-corner-pin-out");
         let row = |r: [f32; 3]| [r[0], r[1], r[2], 0.0];
         self.dispatch_matted(
             ctx,
@@ -549,10 +577,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one Displacement map (docs/08 §3.49) to a linear working texture,
-    /// returning a new texture of the same size. One map read and one bilinear
-    /// tap a pixel.
-    ///
     /// **The matte IS the map**, so it goes into the kernel and no
     /// dissolve runs beside this op. With none bound the kernel is a
     /// passthrough — the labelled no-op every layer-input effect follows.
@@ -603,6 +627,23 @@ impl FxEngine {
         mix: f32,
         edge: u32,
     ) -> wgpu::Texture {
+        let whole = [0.0, 0.0, w as f32, h as f32];
+        self.polar_coordinates_in(ctx, src, w, h, whole, to_polar, interp, mix, edge)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn polar_coordinates_in(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        w: u32,
+        h: u32,
+        frame: [f32; 4],
+        to_polar: bool,
+        interp: f32,
+        mix: f32,
+        edge: u32,
+    ) -> wgpu::Texture {
         let out = work_texture(ctx, w, h, "fx-polar-out");
         self.dispatch(
             ctx,
@@ -617,6 +658,7 @@ impl FxEngine {
                 mix_amt: mix,
                 to_polar: u32::from(to_polar),
                 edge,
+                frame,
             }),
         );
         out
@@ -686,10 +728,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one Turbulent displace (docs/08 §3.38) to a linear working texture,
-    /// returning a new texture of the same size. One pass: two fractal sums and
-    /// one bilinear tap a pixel.
-    ///
     /// **The matte scales the displacement**, so it goes into the kernel
     /// and no dissolve runs beside this op. With none bound the kernel takes the
     /// branch it always takes and the vector is used exactly as the field gave it.
@@ -701,6 +739,20 @@ impl FxEngine {
         h: u32,
         matte: Option<&wgpu::Texture>,
         op: &TurbulentDisplaceOp,
+    ) -> wgpu::Texture {
+        self.turbulent_displace_in(ctx, src, w, h, matte, op, [0.0, 0.0, w as f32, h as f32])
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn turbulent_displace_in(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        w: u32,
+        h: u32,
+        matte: Option<&wgpu::Texture>,
+        op: &TurbulentDisplaceOp,
+        frame: [f32; 4],
     ) -> wgpu::Texture {
         let out = work_texture(ctx, w, h, "fx-turbdisplace-out");
         self.dispatch_matted(
@@ -727,6 +779,7 @@ impl FxEngine {
                 matte_on: f32::from(matte.is_some()),
                 _pad1: 0.0,
                 bulge: op.bulge,
+                frame,
             }),
         );
         out
@@ -801,12 +854,7 @@ impl FxEngine {
         out
     }
 
-    /// Apply one Mirror (docs/08 §3.41) to a linear working texture, returning a
-    /// new texture of the same size. `normal` is the host-computed `(cos, sin)`
-    /// of Angle — the kernel runs no trigonometry.
-    ///
-    /// Three scalars rather than an op struct, like [`Self::offset`]: an effect
-    /// with two points and a mix does not need a named bundle to be read.
+    /// `normal` is the host-computed `(cos, sin)` of Angle.
     #[allow(clippy::too_many_arguments)]
     pub fn mirror(
         &self,
@@ -816,6 +864,7 @@ impl FxEngine {
         h: u32,
         centre: [f32; 2],
         normal: [f32; 2],
+        fade: f32,
         mix: f32,
     ) -> wgpu::Texture {
         let out = work_texture(ctx, w, h, "fx-mirror-out");
@@ -830,7 +879,7 @@ impl FxEngine {
             bytemuck::bytes_of(&MirrorParams {
                 centre_normal: [centre[0], centre[1], normal[0], normal[1]],
                 mix_amt: mix,
-                _pad0: 0.0,
+                fade,
                 _pad1: 0.0,
                 _pad2: 0.0,
             }),

@@ -1,13 +1,5 @@
 //! Black and white (docs/08 §3.62): six weights, one grey — AE's Black & White.
 //!
-//! **In plain terms.** Turning a colour picture grey throws information away, and
-//! *which* information decides whether the result is a photograph or a mush. A
-//! flat conversion gives a red jumper and the green grass behind it the same
-//! grey, and the jumper vanishes. This effect asks six questions instead — how
-//! bright should reds be, and yellows, and greens, and cyans, and blues, and
-//! magentas — so a photographer can darken a sky until the clouds stand out, the
-//! way a red filter on black-and-white film always did.
-//!
 //! The maths under it is a decomposition, not a weighted sum: every colour is
 //! written exactly as a grey plus one *secondary* (yellow, cyan or magenta) plus
 //! one *primary* (red, green or blue), and the two weights that apply are the
@@ -42,8 +34,6 @@ pub const BLACK_AND_WHITE_ENABLED_WHEN: &[EnabledWhen] = &[EnabledWhen {
     enabled_when = BLACK_AND_WHITE_ENABLED_WHEN,
 )]
 pub struct BlackAndWhite {
-    /// Per cent: how bright the red part of a colour comes out. Raise it to
-    /// lift skin and brick, lower it to darken them.
     #[slider(min = -200.0, max = 300.0, default = 40.0, hard_min = -200.0, unit = Percent)]
     pub reds: f32,
 
@@ -93,9 +83,7 @@ impl BlackAndWhite {
             self.tint_colour[2],
         ];
         let tl = t[0] * cpu::LUMA[0] + t[1] * cpu::LUMA[1] + t[2] * cpu::LUMA[2];
-        // A tint of pure black has no hue to give, so it falls back to neutral
-        // rather than dividing by zero (docs/14 §4).
-        let inv = if tl > 1e-6 { 1.0 / tl } else { 0.0 };
+        // A tint of pure black has no hue to give, so it falls back to neutral.
         cpu::BlackAndWhiteParams {
             // Red, yellow, green, cyan, blue, magenta — the order the
             // decomposition indexes them in.
@@ -107,7 +95,11 @@ impl BlackAndWhite {
                 self.blues / 100.0,
                 self.magentas / 100.0,
             ],
-            tint: [t[0] * inv, t[1] * inv, t[2] * inv],
+            tint: if tl > 1e-6 {
+                t.map(|c| c / tl)
+            } else {
+                [1.0; 3]
+            },
             // A float rather than a bool so the kernel multiplies instead of
             // branching.
             tint_on: f32::from(u8::from(self.tint)),
@@ -125,5 +117,9 @@ impl EffectDef for BlackAndWhiteDef {
 
     fn apply_cpu(&self, rgba: &mut [f32], _w: u32, _h: u32, p: Params<'_>) {
         cpu::black_and_white(rgba, &BlackAndWhite::read(p).packed());
+    }
+
+    fn stays_on_art(&self) -> bool {
+        true
     }
 }

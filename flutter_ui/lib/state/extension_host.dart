@@ -19,6 +19,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/shell/about_window_frb.dart';
+import 'package:lumit_flutter/src/rust/api/connections.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/extensions.dart';
 import 'package:lumit_flutter/src/rust/api/share.dart';
@@ -232,6 +233,7 @@ class ExtensionHost with WidgetsBindingObserver {
     }
     if (_allowed(BridgeExtensionPermission.export_)) {
       _exportWas = exportPoll();
+      _exportsEnded();
       _exportTimer = Timer.periodic(_exportBeat, (_) => _pollExport());
     }
   }
@@ -347,6 +349,29 @@ class ExtensionHost with WidgetsBindingObserver {
           },
       };
 
+  Set<int> _ended = {};
+
+  List<BridgeExportQueueItem> _exportsEnded() {
+    final List<BridgeExportQueueItem> ended;
+    try {
+      ended = [
+        for (final item in exportQueueList())
+          if (!item.facts.earlier &&
+              (item.state is BridgeExportQueueState_Done ||
+                  item.state is BridgeExportQueueState_Failed))
+            item,
+      ];
+    } catch (_) {
+      return [];
+    }
+    final before = _ended;
+    _ended = {for (final item in ended) item.id};
+    return [
+      for (final item in ended)
+        if (!before.contains(item.id)) item,
+    ];
+  }
+
   void _pollExport() {
     final BridgeExportState now;
     try {
@@ -357,10 +382,23 @@ class ExtensionHost with WidgetsBindingObserver {
     final was = _exportWas;
     if (now == was) return;
     _exportWas = now;
+    final missed = _exportsEnded();
+    if (now is! BridgeExportState_Running && missed.isNotEmpty) {
+      missed.removeLast();
+    }
+    for (final item in missed) {
+      if (item.state case BridgeExportQueueState_Failed(:final error)) {
+        _emit('export.failed',
+            _exportInfo(BridgeExportState.failed(error: error)));
+      } else {
+        _emit('export.finished',
+            _exportInfo(BridgeExportState.done(path: item.path)));
+      }
+    }
     switch (now) {
       case BridgeExportState_Running():
         _emit(
-            was is BridgeExportState_Running
+            was is BridgeExportState_Running && missed.isEmpty
                 ? 'export.progress'
                 : 'export.started',
             _exportInfo(now));
@@ -400,7 +438,7 @@ class ExtensionHost with WidgetsBindingObserver {
 
   void _pollWatch() {
     final folder = _watched;
-    if (folder == null) return;
+    if (folder == null || !mayOpen(path: folder)) return;
     final List<FileSystemEntity> listed;
     try {
       listed = Directory(folder).listSync(followLinks: false);
@@ -701,11 +739,8 @@ class ExtensionHost with WidgetsBindingObserver {
 
   Future<Object?> _import(Map<Object?, Object?> params) async {
     final asked = params['paths'];
-    final paths = [
-      if (asked is List)
-        for (final path in asked)
-          if (path is String && File(path).existsSync()) path,
-    ];
+    final paths = await readableFiles(
+        paths: asked is List ? asked.whereType<String>().toList() : const []);
     if (paths.isEmpty || app.project == null) {
       throw const ExtensionRefusal(
           'bad-params', 'paths names no file, or no project is open');
@@ -829,14 +864,8 @@ const String _bootstrap = r'''
       call.reject(error);
     }
   };
-  let send;
-  if (webview2) {
-    webview2.addEventListener('message', (event) => receive(event.data));
-    send = (message) => webview2.postMessage(message);
-  } else {
-    Object.defineProperty(window, '__lumitDeliver', { value: receive });
-    send = (message) => webkit.postMessage(JSON.stringify({ key: __KEY__, message }));
-  }
+  Object.defineProperty(window, '__lumitDeliver', { value: receive });
+  const send = (message) => (webview2 || webkit).postMessage(JSON.stringify({ key: __KEY__, message }));
   window.lumit = Object.freeze({
     call(method, params) {
       return new Promise((resolve, reject) => {

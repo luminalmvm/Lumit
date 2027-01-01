@@ -11,6 +11,7 @@ import 'dart:ui' as ui;
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/main.dart' show LumitState, LumitUiState;
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart' show saveProjectFrb;
 import 'package:lumit_flutter/shell/project_history_window.dart';
@@ -22,6 +23,68 @@ import 'package:lumit_flutter/state/workspace.dart';
 import 'frb_test_support.dart';
 import 'package:lumit_flutter/state/platform.dart'
     if (dart.library.js_interop) 'package:lumit_flutter/state/platform_web.dart';
+
+class _Fetching extends BackupState {
+  final asked = Completer<void>(), answer = Completer<void>();
+
+  _Fetching(super.app, super.account, super.profiles)
+      : super(looking: () => (null, 0));
+
+  @override
+  String? get id => 'p';
+
+  @override
+  Future<int?> versionOnDisk() async => 1;
+
+  @override
+  Future<void> fetch(String id, BackupVersion version, String path,
+      {bool home = false}) async {
+    asked.complete();
+    await answer.future;
+    File(path).writeAsStringSync('an earlier version');
+  }
+}
+
+class _FetchingUi extends LumitUiState {
+  final LumitState app;
+  _FetchingUi(this.app) : super(app, workspace: Workspace());
+
+  @override
+  // ignore: overridden_fields
+  late final BackupState backup = _Fetching(app, account, profiles);
+}
+
+class _Served extends AccountState {
+  final sent = <String>[];
+  Map<String, dynamic>? head;
+
+  @override
+  Future<Map<String, dynamic>> call(String method, String path,
+      {Object? body,
+      List<int>? bytes,
+      String? contentType,
+      Map<String, String>? headers}) async {
+    if (method == 'DELETE') return const {};
+    if (head case final head? when method == 'GET') {
+      return {
+        'project': {'id': path.split('/').last, 'head': head},
+        'versions': [head],
+      };
+    }
+    if (body case {'hash': final String hash, 'size': final int size}) {
+      sent.add(hash);
+      return {
+        'version': {
+          'n': sent.length,
+          'hash': hash,
+          'size': size,
+          'thumb': true,
+        },
+      };
+    }
+    throw const CloudError('not_found', 404);
+  }
+}
 
 void main() {
   setUpAll(initEngineForTests);
@@ -125,6 +188,153 @@ void main() {
     expect(app.notice.value?.message, l10n.backupPutBackUnsent);
   }, skip: !engineAvailable);
 
+  test('Put back stops when its window closed or the project was saved',
+      () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    for (final closed in [true, false]) {
+      final path = '${scratch().path}${Platform.pathSeparator}Project.lum';
+      final app = LumitState()..newProject();
+      final ui = _FetchingUi(app);
+      settleProgressOf(ui);
+      addTearDown(ui.dispose);
+      addTearDown(() => app.project?.close());
+      await saveProjectFrb(app, ui, forcePicker: true, picker: () async => path);
+      final backup = ui.backup as _Fetching;
+      var open = true;
+      final done = putBackVersion(app, ui,
+          BackupVersion(n: 1, hash: '', size: 1, created: DateTime.now()),
+          wanted: () => open);
+      await backup.asked.future;
+      if (closed) {
+        open = false;
+      } else {
+        app.project!.newComposition(name: 'Since');
+        await saveProjectFrb(app, ui);
+      }
+      final kept = File(path).readAsBytesSync();
+      final project = app.project;
+      backup.answer.complete();
+      expect(await done, isFalse);
+      expect(File(path).readAsBytesSync(), kept);
+      expect(app.project, same(project));
+      expect(Directory(File(path).parent.path).listSync(), hasLength(1));
+    }
+  }, skip: !engineAvailable);
+
+  test('an autosave is sent once, and again after new work or a delete',
+      () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final path = '${scratch().path}${Platform.pathSeparator}Project.lum';
+    final p = freshProject();
+    final project = p.state.project!;
+    final account = _Served()
+      ..account = const CloudAccount(
+          id: 'a', email: 'a@example.com', name: 'A', pro: true);
+    addTearDown(account.dispose);
+    final profiles = p.uiState.profiles;
+    File('${Workspace.storeFile().parent.path}/profiles'
+        '/${profiles.current.id}.backup.json')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(jsonEncode({
+        'account': 'a',
+        'projects': {
+          'gone': {'path': '$path.gone', 'owed': true},
+        },
+      }));
+    await project.save(path: path);
+    final backup = BackupState(p.state, account, profiles,
+        looking: () => (null, 0));
+    addTearDown(backup.dispose);
+
+    backup.stamp('{}', path);
+    backup.saved(path);
+    while (backup.status != BackupStatus.backedUp) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+
+    final saved = DateTime.now();
+    void work(int n) {
+      project.newComposition(name: 'Since $n');
+      File(project.autosave(projectPath: path, keep: 3))
+          .setLastModifiedSync(saved.add(Duration(minutes: n)));
+    }
+
+    work(1);
+    expect(await backup.checkpoint(), isTrue);
+    expect(await backup.checkpoint(), isFalse);
+    work(2);
+    expect(await backup.checkpoint(), isTrue);
+    expect(await backup.checkpoint(), isFalse);
+    await backup.deleteVersion(
+        backup.id!,
+        BackupVersion(
+            n: 3, hash: account.sent.last, size: 1, created: saved));
+    expect(await backup.checkpoint(), isTrue);
+    expect(account.sent, hasLength(4));
+  }, skip: !engineAvailable);
+
+  test('a save during upload leaves the announced bytes intact', () async {
+    final file = File('${scratch().path}${Platform.pathSeparator}Project.lum')
+      ..writeAsStringSync('first');
+    final (bytes, hash, _) = await backupSnapshot(file.path);
+    file.writeAsStringSync('later');
+    expect(bytes, utf8.encode('first'));
+    expect(sha256.convert(bytes!).toString(), hash);
+  });
+
+  test('a project too large to back up is not read to tell how it stands',
+      () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final path = '${scratch().path}${Platform.pathSeparator}Project.lum';
+    final p = freshProject();
+    final account = _Served()
+      ..account = const CloudAccount(
+          id: 'a', email: 'a@example.com', name: 'A', pro: true);
+    addTearDown(account.dispose);
+    BackupState open() => BackupState(p.state, account, p.uiState.profiles,
+        looking: () => (null, 0));
+
+    final first = open()..stamp('{}', path);
+    await p.state.project!.save(path: path);
+    first.saved(path);
+    for (var i = 0; i < 300 && first.status != BackupStatus.backedUp; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(first.status, BackupStatus.backedUp);
+    first.dispose();
+
+    final file = File(path).openSync(mode: FileMode.append)
+      ..truncateSync(backupLargest + 1);
+    addTearDown(file.closeSync);
+    if (Platform.isWindows) {
+      file.lockSync();
+    } else {
+      Process.runSync('chmod', ['000', path]);
+    }
+    account.head = {'n': 9, 'hash': '', 'device': 'Laptop'};
+
+    final backup = open();
+    addTearDown(backup.dispose);
+    for (var i = 0; i < 300 && backup.newer == null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(backup.newer?.n, 9);
+    expect(await backup.onDisk(), allOf(isNotNull, isNot(backup.held)));
+    expect(await backup.versionOnDisk(), isNull);
+    expect(backup.status, BackupStatus.tooLarge);
+    expect(account.sent, hasLength(1));
+  }, skip: !engineAvailable);
+
+  test('a version opened again goes beside the copy already there', () {
+    final dir = scratch();
+    final sep = Platform.pathSeparator;
+    final first = versionCopyPath('${dir.path}${sep}Film.lum', 'Film (then)');
+    expect(first, '${dir.path}${sep}Film (then).lum');
+    File(first).writeAsStringSync('worked on');
+    expect(versionCopyPath('${dir.path}${sep}Film.lum', 'Film (then)'),
+        '${dir.path}${sep}Film (then) (2).lum');
+  });
+
   test('a picture that says what it shows is still the same picture',
       () async {
     final pixels = Uint8List.fromList([
@@ -160,4 +370,30 @@ void main() {
         ByteData.sublistView(Uint8List.fromList(packed))
             .getUint32(packed.length - 8, Endian.little));
   });
+
+  test('Put back waits for a relink before it writes over the file', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final path = '${scratch().path}${Platform.pathSeparator}Project.lum';
+    final app = LumitState()..newProject();
+    final ui = _FetchingUi(app);
+    settleProgressOf(ui);
+    addTearDown(ui.dispose);
+    addTearDown(() => app.project?.close());
+    await saveProjectFrb(app, ui, forcePicker: true, picker: () async => path);
+    final backup = ui.backup as _Fetching;
+
+    final slow = SlowFootage();
+    final relinking = app.relink(slow, 'N:/shot.mov');
+    expect(app.holdsUnsaved, isTrue);
+    final done = putBackVersion(app, ui,
+        BackupVersion(n: 1, hash: '', size: 1, created: DateTime.now()));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(backup.asked.isCompleted, isFalse);
+
+    slow.done.complete();
+    await relinking;
+    await backup.asked.future;
+    backup.answer.complete();
+    await done;
+  }, skip: !engineAvailable);
 }

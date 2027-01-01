@@ -32,10 +32,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use lumit_colour::{
-    bake::bake, bake::Artefact, bake::Shaper, bake::Stage, op::Chain, op::Direction, op::Op,
-    resolve::LoadedConfig,
+    bake::bake, bake::check_steps, bake::Artefact, bake::Shaper, bake::Stage,
+    config::CONFIG_FILE_BYTES, op::Chain, op::Direction, op::Op, resolve::LoadedConfig,
+    resolve::RESOLVE,
 };
+use lumit_core::connections::{allowed, pending_with, permits, Request};
 use lumit_core::model::{Document, WorkingSpace};
+use lumit_ingress::{Budget, IngressError, Limits};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Edge {
@@ -221,15 +224,25 @@ impl Loaded {
             .into_iter()
             .map(str::to_owned)
             .collect();
-        let displays = c
-            .config
-            .displays
-            .iter()
+        let active = |all: Vec<String>, listed: &[String]| {
+            let kept: Vec<String> = listed
+                .iter()
+                .filter_map(|l| all.iter().find(|n| n.eq_ignore_ascii_case(l)).cloned())
+                .collect();
+            if kept.is_empty() {
+                all
+            } else {
+                kept
+            }
+        };
+        let all = &c.config.displays;
+        let names = all.iter().map(|d| d.name.clone()).collect();
+        let displays = active(names, &c.config.active_displays)
+            .into_iter()
+            .filter_map(|name| all.iter().find(|d| d.name == name))
             .map(|d| {
-                (
-                    d.name.clone(),
-                    d.views.iter().map(|v| v.name.clone()).collect(),
-                )
+                let views = d.views.iter().map(|v| v.name.clone()).collect();
+                (d.name.clone(), active(views, &c.config.active_views))
             })
             .collect();
         (spaces, displays, looks)
@@ -362,6 +375,7 @@ pub struct ColourState {
     /// of them has been edited — the file list is only knowable once the config
     /// has been parsed, and editing a LUT leaves the config's own bytes alone.
     files: Vec<std::path::PathBuf>,
+    waiting: Vec<String>,
 }
 
 impl ColourState {
@@ -373,14 +387,14 @@ impl ColourState {
             self.loaded = None;
             self.from = None;
             self.files.clear();
+            self.waiting.clear();
             return;
         };
-        let path = if media.absolute_path.is_empty() {
-            media.relative_path.clone()
-        } else {
-            media.absolute_path.clone()
+        let path = media.on_disk().to_owned();
+        let bytes = match lumit_ingress::read_capped(Path::new(&path), CONFIG_FILE_BYTES) {
+            Err(IngressError::FileTooLarge { .. }) => Some(Vec::new()),
+            read => read.ok(),
         };
-        let bytes = std::fs::read(&path).ok();
         // The LUT list belongs to the config already loaded, which is the only
         // list there is until this one is parsed: an edited LUT changes this
         // hash, the parse below hands back the list again, and a *changed* list
@@ -390,7 +404,8 @@ impl ColourState {
         let hash = bytes
             .as_ref()
             .map_or(0, |b| content_hash(b, self.files.as_slice(), working));
-        if self.from.as_ref() == Some(&(path.clone(), hash, working)) {
+        let arrived = self.waiting.iter().any(|file| allowed(file));
+        if !arrived && self.from.as_ref() == Some(&(path.clone(), hash, working)) {
             return;
         }
         let mut loaded = load(&path, hash, bytes.is_some(), working);
@@ -398,6 +413,11 @@ impl ColourState {
             .config
             .as_ref()
             .map(LoadedConfig::files_read)
+            .unwrap_or_default();
+        self.waiting = loaded
+            .config
+            .as_ref()
+            .map(LoadedConfig::files_waiting)
             .unwrap_or_default();
         // Re-fold with the list this config actually names, so the identity
         // stored is the one the next sync will compute rather than one parse
@@ -451,11 +471,30 @@ impl ColourState {
 }
 
 #[must_use]
+pub fn computers_waiting(doc: &Document) -> Vec<Request> {
+    let config = doc.colour.config.as_ref().and_then(|c| match c.on_disk() {
+        "" => None,
+        path => LoadedConfig::load(Path::new(path)).ok(),
+    });
+    let tables = config.map(|c| c.files_waiting()).unwrap_or_default();
+    pending_with(doc, &tables)
+}
+
+#[must_use]
 pub fn config_files(path: &Path) -> Vec<std::path::PathBuf> {
     LoadedConfig::load(path)
         .map(|config| config.files_read())
         .unwrap_or_default()
 }
+
+const ACROSS_NAMES: Limits = Limits {
+    bytes: 64 << 30,
+    items: 2_000_000,
+    work: 8 << 20,
+    ..RESOLVE
+};
+
+type Resolved = Result<Chain, lumit_colour::error::ColourError>;
 
 fn load(path: &str, hash: u64, present: bool, working: WorkingSpace) -> Loaded {
     let empty = |problem: String, refusal: Refusal| Loaded {
@@ -489,7 +528,18 @@ fn load(path: &str, hash: u64, present: bool, working: WorkingSpace) -> Loaded {
     // whole file for those would lose the views people actually use, so each
     // name refuses on its own and says why where it is offered.
     let mut problems = BTreeMap::new();
-    let mut note = |item: Item, result: Result<Chain, lumit_colour::error::ColourError>| {
+    let mut left = ACROSS_NAMES;
+    let mut note = |item: Item, resolve: &dyn Fn(&mut Budget) -> Resolved| {
+        let mut spent = Budget::new(Limits {
+            bytes: RESOLVE.bytes.min(left.bytes),
+            items: RESOLVE.items.min(left.items),
+            work: RESOLVE.work.min(left.work),
+            ..RESOLVE
+        });
+        let result = resolve(&mut spent).and_then(|chain| check_steps(&chain));
+        left.bytes -= spent.spent_bytes();
+        left.items -= spent.spent_items();
+        left.work -= spent.spent_work();
         if let Err(e) = result {
             problems.insert(item, (e.to_string(), Refusal::from_error(&e, None)));
         }
@@ -499,17 +549,23 @@ fn load(path: &str, hash: u64, present: bool, working: WorkingSpace) -> Loaded {
         if !seen.insert(name) {
             continue;
         }
-        note(Item::Input(name.clone()), loaded.from_space(name));
-        note(Item::Output(name.clone()), loaded.to_space(name));
+        note(Item::Input(name.clone()), &|spent| {
+            loaded.convert_within(Some(name), None, spent)
+        });
+        note(Item::Output(name.clone()), &|spent| {
+            loaded.convert_within(None, Some(name), spent)
+        });
     }
     for (display, view) in lumit_colour::resolve::all_views(&loaded.config) {
         note(
             Item::View(display.to_string(), view.name.clone()),
-            loaded.display_view(display, &view.name),
+            &|spent| loaded.display_view_within(None, display, &view.name, spent),
         );
     }
     for name in loaded.config.look_names() {
-        note(Item::Look(name.to_string()), loaded.looks(name));
+        note(Item::Look(name.to_string()), &|spent| {
+            loaded.looks_within(name, spent)
+        });
     }
     // A `scene_linear` the config cannot place against Rec.709 is taken as
     // Rec.709, which is what compose-through always meant; the matrix is
@@ -534,6 +590,9 @@ fn content_hash(bytes: &[u8], files: &[std::path::PathBuf], working: WorkingSpac
     // choice renames every frame as surely as an edit to the file does.
     hasher.update(&[u8::from(working == WorkingSpace::ConfigSceneLinear)]);
     for file in files {
+        if !permits(file) {
+            continue;
+        }
         hasher.update(file.as_os_str().as_encoded_bytes());
         if let Ok(meta) = std::fs::metadata(file) {
             hasher.update(&meta.len().to_le_bytes());
@@ -614,11 +673,27 @@ pub fn tables(artefact: &Artefact) -> lumit_gpu::OcioTables {
 }
 
 #[must_use]
-pub fn footage_colour_space(doc: &Document, kind: &lumit_core::model::LayerKind) -> Option<String> {
-    let lumit_core::model::LayerKind::Footage { item } = kind else {
-        return None;
-    };
-    match doc.item(*item) {
+pub fn footage_colour_space(
+    doc: &Document,
+    kind: &lumit_core::model::LayerKind,
+    lt: f64,
+) -> Option<String> {
+    use lumit_core::{model::LayerKind, sequence::ClipSource};
+    match kind {
+        LayerKind::Footage { item } => item_colour_space(doc, *item),
+        LayerKind::Sequence { clips } => {
+            match lumit_core::sequence::active_clip(clips, lt)?.source {
+                ClipSource::Footage(item) => item_colour_space(doc, item),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+#[must_use]
+pub fn item_colour_space(doc: &Document, item: uuid::Uuid) -> Option<String> {
+    match doc.item(item) {
         Some(lumit_core::model::ProjectItem::Footage(f)) if f.interpretation.preserve_rgb => {
             Some(PRESERVED.to_string())
         }

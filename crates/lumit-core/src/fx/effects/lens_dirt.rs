@@ -21,6 +21,7 @@ pub const LENS_DIRT_GROUPS: &[ParamGroup] = &[
     ParamGroup {
         label: "Dirt",
         params: &[
+            "pattern",
             "dust",
             "grit",
             "hairs",
@@ -80,6 +81,9 @@ pub struct LensDirt {
     #[slider(min = 0.0, max = 2.0, default = 0.35, hard_min = 0.0, unit = Raw)]
     pub intensity: f32,
 
+    #[toggle(label = "Ignore camera lens", default = false)]
+    pub ignore_camera: bool,
+
     /// The working f-stop: how far out of focus the glass is. Wire Depth of
     /// field pro's F-stop here to follow it.
     #[slider(
@@ -106,7 +110,6 @@ pub struct LensDirt {
     )]
     pub focus_m: f32,
 
-    /// The pattern's size, per cent.
     #[slider(
         label = "Dirt scale",
         min = 25.0,
@@ -132,6 +135,20 @@ pub struct LensDirt {
     )]
     pub curvature: f32,
 
+    #[slider(
+        label = "Distance (mm)",
+        min = 0.0,
+        max = 150.0,
+        default = 0.0,
+        hard_min = 0.0,
+        hard_max = 1000.0,
+        unit = Raw
+    )]
+    pub distance_mm: f32,
+
+    #[layer(label = "Pattern", self_default = false)]
+    pub pattern: bool,
+
     // ---- Dirt ----
     /// Specks on the lens's surfaces, out of focus into rimmed discs of many
     /// sizes.
@@ -141,7 +158,7 @@ pub struct LensDirt {
     #[slider(min = 0.0, max = 1.0, default = 0.2, hard_min = 0.0, hard_max = 1.0, unit = Raw)]
     pub grit: f32,
 
-    #[slider(min = 0.0, max = 1.0, default = 0.0, hard_min = 0.0, hard_max = 1.0, unit = Raw)]
+    #[slider(min = 0.0, max = 1.0, default = 0.12, hard_min = 0.0, hard_max = 1.0, unit = Raw)]
     pub hairs: f32,
 
     #[slider(min = 0.0, max = 1.0, default = 0.5, hard_min = 0.0, hard_max = 1.0, unit = Raw)]
@@ -176,7 +193,7 @@ pub struct LensDirt {
     #[slider(min = 0.0, max = 1.0, default = 0.35, hard_min = 0.0, hard_max = 2.0, unit = Raw)]
     pub spread: f32,
 
-    #[slider(min = 0.0, max = 1.0, default = 0.15, hard_min = 0.0, unit = Raw)]
+    #[slider(min = 0.0, max = 1.0, default = 0.02, hard_min = 0.0, unit = Raw)]
     pub ambient: f32,
 
     // ---- Colour ----
@@ -230,14 +247,29 @@ impl LensDirt {
     pub fn defocus(&self) -> f32 {
         // Glass about 5 cm in front of the lens, out of focus by how far its
         // image lands from the focused one.
-        let near = 1.0 - (0.05 / self.focus_m.max(0.06)).min(0.9);
-        12.0 * 2.8 / self.fstop.max(0.5) * near
+        let away = 0.05 + self.distance_mm.max(0.0) / 1000.0;
+        let near = 1.0 - (away / self.focus_m.max(0.06)).min(0.9);
+        12.0 * 2.8 / self.fstop.max(0.5) * near * (0.05 / away)
     }
 }
 
 pub struct LensDirtDef;
 
 impl EffectDef for LensDirtDef {
+    fn follows_lens(
+        &self,
+        _: &crate::model::EffectInstance,
+    ) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
+        use crate::fx::optics::state::LensRole as R;
+        &[
+            ("fstop", R::FStop),
+            ("focus_m", R::FocusM),
+            ("blades", R::Blades),
+            ("roundness", R::RoundnessShare),
+            ("rotation", R::IrisRotation),
+        ]
+    }
+
     fn schema(&self) -> &'static EffectSchema {
         &<LensDirt as EffectMetadata>::SCHEMA
     }

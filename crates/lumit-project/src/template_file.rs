@@ -35,7 +35,7 @@ pub const FORMAT: &str = "lumit-template";
 
 const INFO_ENTRY: &str = "template.json";
 const POSTER_ENTRY: &str = "poster.png";
-const PREVIEW_ENTRY: &str = "preview.jpg";
+const PREVIEW_ENTRY: &str = "preview.png";
 const FONTS_PREFIX: &str = "fonts/";
 
 /// The most `template.json` may decompress to. It is a few lines for each
@@ -81,6 +81,8 @@ pub struct TemplateInfo {
     /// The frame the library shows for it. `None` is the first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub poster: Option<Rational>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_span: Option<(i64, i64)>,
     /// The moment the intro ends. `None` is no intro.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intro: Option<Rational>,
@@ -90,6 +92,8 @@ pub struct TemplateInfo {
     /// The controls, in the order a copy shows them.
     #[serde(default)]
     pub controls: Vec<ControlInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graph_inputs: Option<Vec<TemplateInput>>,
     #[serde(default)]
     pub fonts: Vec<FontUse>,
     /// The archive entries of the footage it carries. [`write`] fills this in.
@@ -97,6 +101,12 @@ pub struct TemplateInfo {
     pub footage: Vec<String>,
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TemplateInput {
+    pub label: String,
+    pub kind: lumit_core::comp_graph::InputKind,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -129,8 +139,8 @@ pub struct FontUse {
 pub struct Pictures {
     /// The poster frame, as a PNG. Empty leaves it out.
     pub poster_png: Vec<u8>,
-    /// A strip of frames for scrubbing, as a JPEG. Empty leaves it out.
-    pub preview_jpg: Vec<u8>,
+    /// A strip of frames for scrubbing, as a PNG. Empty leaves it out.
+    pub preview_png: Vec<u8>,
 }
 
 #[derive(Debug, Clone)]
@@ -204,8 +214,18 @@ pub fn info_of(
         frame_rate: c.frame_rate,
         duration: c.duration,
         poster: template.and_then(|t| t.poster),
+        preview_span: None,
         intro: template.and_then(|t| t.intro),
         outro: template.and_then(|t| t.outro),
+        graph_inputs: c.graph.as_ref().map(|graph| {
+            graph
+                .inputs()
+                .map(|input| TemplateInput {
+                    label: input.label.clone(),
+                    kind: input.kind,
+                })
+                .collect()
+        }),
         controls: controls
             .iter()
             .map(|control| ControlInfo {
@@ -237,8 +257,8 @@ pub fn info_of(
 ///
 /// `info` is written with what the archive ended up holding: each font
 /// handed over in `fonts` gets its entry, and `footage` lists the media
-/// entries. `progress` hears the bytes of footage copied and the bytes there
-/// are.
+/// entries. `carry_on` hears the bytes of footage copied and the bytes there
+/// are, and stops the write by answering false.
 pub fn write_from(
     path: &Path,
     held: &Document,
@@ -246,7 +266,7 @@ pub fn write_from(
     pictures: &Pictures,
     fonts: &[FontFile],
     sources: &[PackSource],
-    progress: &mut dyn FnMut(u64, u64),
+    carry_on: &mut dyn FnMut(u64, u64) -> bool,
 ) -> Result<(), ProjectError> {
     // Where a packed file was on the machine that made the template means
     // nothing anywhere else, so each one is written by its name alone.
@@ -263,7 +283,9 @@ pub fn write_from(
     }
     for file in written.effect_file_paths_mut() {
         let name = crate::file_name_of(file).map(str::to_owned);
-        if let Some(name) = name.filter(|_| Path::new(file).is_file()) {
+        if let Some(name) =
+            name.filter(|_| lumit_core::connections::allowed(file) && Path::new(file).is_file())
+        {
             *file = name;
         }
     }
@@ -271,7 +293,7 @@ pub fn write_from(
     let mut info = info.clone();
     let manifest = Manifest {
         format: FORMAT.into(),
-        ..Manifest::current()
+        ..Manifest::for_document(&written, &serde_json::to_string(&written)?)
     };
     let mut more = |zip: &mut ZipWriter<File>,
                     packed: &BTreeMap<Uuid, PackedMedia>|
@@ -317,7 +339,7 @@ pub fn write_from(
         // Compressed already, as footage is.
         for (entry, bytes) in [
             (POSTER_ENTRY, &pictures.poster_png),
-            (PREVIEW_ENTRY, &pictures.preview_jpg),
+            (PREVIEW_ENTRY, &pictures.preview_png),
         ] {
             if !bytes.is_empty() {
                 zip.start_file(entry, stored)?;
@@ -327,16 +349,7 @@ pub fn write_from(
         Ok(())
     };
     pack::save_packed_with(
-        &written,
-        path,
-        None,
-        sources,
-        &manifest,
-        &mut more,
-        &mut |done, total| {
-            progress(done, total);
-            true
-        },
+        &written, path, None, sources, &manifest, &mut more, carry_on,
     )?;
     Ok(())
 }
@@ -344,7 +357,7 @@ pub fn write_from(
 fn is_font(name: &str) -> bool {
     let extension = Path::new(name).extension().and_then(|e| e.to_str());
     extension.is_some_and(|e| {
-        ["ttf", "otf", "ttc"]
+        ["ttf", "otf", "ttc", "otc"]
             .iter()
             .any(|font| e.eq_ignore_ascii_case(font))
     })
@@ -439,8 +452,7 @@ pub fn rename(from: &Path, to: &Path, name: &str) -> Result<(), ProjectError> {
     let mut info = info_in(&mut zip)?;
     info.name = name.to_owned();
     let text = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-    // Beside where it is going, so the last step is a rename on one disk.
-    let mut part = to.as_os_str().to_owned();
+    let mut part = from.as_os_str().to_owned();
     part.push(".part");
     let part = PathBuf::from(part);
     let written = (|| -> Result<(), ProjectError> {
@@ -455,7 +467,7 @@ pub fn rename(from: &Path, to: &Path, name: &str) -> Result<(), ProjectError> {
                 out.raw_copy_file(entry)?;
             }
         }
-        out.finish()?.sync_all()?;
+        crate::on_disk::sync(&out.finish()?)?;
         Ok(())
     })();
     drop(zip);
@@ -463,9 +475,9 @@ pub fn rename(from: &Path, to: &Path, name: &str) -> Result<(), ProjectError> {
         let _ = fs::remove_file(&part);
         return Err(e);
     }
-    fs::rename(&part, to)?;
+    fs::rename(&part, from)?;
     if from != to {
-        fs::remove_file(from)?;
+        fs::rename(from, to)?;
     }
     Ok(())
 }
@@ -481,10 +493,16 @@ pub fn read_poster(path: &Path) -> Result<Vec<u8>, ProjectError> {
     entry_bytes(&mut archive(path)?, POSTER_ENTRY, PICTURE_MAX_BYTES)
 }
 
-/// The strip of frames for scrubbing, as a JPEG. Empty when the file has
+/// The strip of frames for scrubbing, as a PNG. Empty when the file has
 /// none.
 pub fn read_preview(path: &Path) -> Result<Vec<u8>, ProjectError> {
-    entry_bytes(&mut archive(path)?, PREVIEW_ENTRY, PICTURE_MAX_BYTES)
+    let mut zip = archive(path)?;
+    let name = if zip.index_for_name(PREVIEW_ENTRY).is_some() {
+        PREVIEW_ENTRY
+    } else {
+        "preview.jpg"
+    };
+    entry_bytes(&mut zip, name, PICTURE_MAX_BYTES)
 }
 
 /// The whole template: its document, with every footage item pointing at a
@@ -560,7 +578,7 @@ pub fn unpack_fonts(path: &Path, dest: &Path) -> Result<Vec<PathBuf>, ProjectErr
                         limit: size,
                     });
                 }
-                to.sync_all()?;
+                crate::on_disk::sync(&to)?;
                 Ok(())
             })();
             if let Err(e) = copied {
@@ -688,7 +706,7 @@ mod tests {
         }];
         let pictures = Pictures {
             poster_png: b"a poster".to_vec(),
-            preview_jpg: Vec::new(),
+            preview_png: Vec::new(),
         };
         let id = Uuid::now_v7();
         let info = info_of(&held, comp, "Lower third", id, 3, "2026-11-11T14:03:22Z").unwrap();
@@ -706,7 +724,7 @@ mod tests {
             &pictures,
             &fonts,
             &sources,
-            &mut |_, _| {},
+            &mut |_, _| true,
         )
         .unwrap();
 
@@ -722,6 +740,12 @@ mod tests {
         );
         assert_eq!(read_poster(&path).unwrap(), b"a poster");
         assert!(read_preview(&path).unwrap().is_empty());
+
+        let capitals = dir.path().join("Lower-Third.lumt");
+        rename(&path, &capitals, "Lower Third").unwrap();
+        assert_eq!(read_info(&capitals).unwrap().name, "Lower Third");
+        rename(&capitals, &path, "Lower third").unwrap();
+        assert_eq!(read_info(&path).unwrap(), listed);
 
         let media = dir.path().join("media");
         let (opened, info) = open(&path, &media).unwrap();

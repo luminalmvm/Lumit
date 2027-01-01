@@ -1,15 +1,7 @@
 //! The nine style declarations (docs/impl/layer-styles.md §1's parameter
 //! table), in §2's painting order.
 //!
-//! **In plain terms.** Nine little control panels, written the way every effect
-//! in the catalogue is written, so that keyframes, expressions, drivers, undo
-//! and the panel widgets all arrive with them and none of it had to be built
-//! twice. **Seven of the nine render** (§8): Drop shadow, Outer glow, Gradient
-//! overlay, Colour overlay, Inner glow, Inner shadow and Stroke. Satin and Bevel
-//! and emboss are declared but not rendered in v1, so that an imported project
-//! keeps its data and no file ever has to migrate when their kernels land.
-//!
-//! Four of the seven are **one kernel** — the drop-shadow core, generalised.
+//! Four of them are **one kernel** — the drop-shadow core, generalised.
 //! Outer glow is that kernel at zero offset; Inner shadow is it reading the
 //! inverted alpha and compositing inside the shape; Inner glow is the inner
 //! shadow at zero offset, with the Centre source declining the inversion. That
@@ -40,6 +32,7 @@
 //! stroke — keep their own Opacity, because there it means how dark the shadow
 //! is and not how much of the style you take.
 
+use crate::fx::effects::drop_shadow::shadow_base;
 use crate::fx::{
     cpu, params::Params, registry::EffectDef, registry::EffectMetadata, schema::EffectSchema,
 };
@@ -83,13 +76,9 @@ pub struct DropShadowStyle {
     #[dial(default = 135.0, step = 15.0)]
     pub direction: f32,
 
-    /// How far the shadow slides, px@comp.
     #[slider(min = 0.0, max = 500.0, default = 12.0, hard_min = 0.0, unit = Px)]
     pub distance: f32,
 
-    /// The gaussian half-width the shape is softened by, px@comp. Independent of
-    /// Distance on purpose: a shadow can be moved without changing how sharp it
-    /// is, which is what animating one usually wants.
     #[slider(min = 0.0, max = 250.0, default = 8.0, hard_min = 0.0, unit = Px)]
     pub softness: f32,
 
@@ -133,29 +122,15 @@ pub struct DropShadowStyle {
 impl DropShadowStyle {
     /// The bundle both render paths consume — the Drop shadow effect's own
     /// bundle, generalised (docs/impl/layer-styles.md §4).
-    ///
-    /// The one trigonometric pair is spent here, host-side, so neither render
-    /// path evaluates a sine; `sin θ, −cos θ` is "from straight up, clockwise"
-    /// on a raster whose y grows downward.
     #[must_use]
     pub fn packed(self) -> cpu::DropShadowParams {
         let theta = self.direction.to_radians();
         let (sin, cos) = theta.sin_cos();
         cpu::DropShadowParams {
-            colour: [
-                self.shadow_colour[0],
-                self.shadow_colour[1],
-                self.shadow_colour[2],
-            ],
-            opacity: (self.opacity / 100.0).clamp(0.0, 1.0),
             offset: [self.distance * sin, self.distance * -cos],
-            softness_px: self.softness.max(0.0),
-            shadow_only: false,
-            mix: (self.mix / 100.0).clamp(0.0, 1.0),
             spread_scale: cpu::spread_scale(self.spread),
             knockout: self.knockout,
-            invert: false,
-            inner: false,
+            ..shadow_base(self.shadow_colour, self.opacity, self.softness, self.mix)
         }
     }
 }
@@ -184,9 +159,6 @@ impl EffectDef for DropShadowStyleDef {
     category = Stylise,
     cost = Trivial,
     roi = Exact,
-    // `colour · a` IS the premultiplied form of "this colour at this coverage",
-    // and the source colour is never read, so there is no round trip to lose
-    // precision in (docs/08 §2.2).
     premultiplied = true,
     matte = false,
 )]
@@ -268,7 +240,6 @@ pub struct OuterGlow {
     )]
     pub opacity: f32,
 
-    /// The gaussian half-width the shape is softened by, px@comp.
     #[slider(min = 0.0, max = 250.0, default = 12.0, hard_min = 0.0, unit = Px)]
     pub softness: f32,
 
@@ -302,23 +273,12 @@ impl OuterGlow {
     #[must_use]
     pub fn packed(self) -> cpu::DropShadowParams {
         cpu::DropShadowParams {
-            colour: [
-                self.glow_colour[0],
-                self.glow_colour[1],
-                self.glow_colour[2],
-            ],
-            opacity: (self.opacity / 100.0).clamp(0.0, 1.0),
-            offset: [0.0, 0.0],
-            softness_px: self.softness.max(0.0),
-            shadow_only: false,
-            mix: (self.mix / 100.0).clamp(0.0, 1.0),
             spread_scale: cpu::spread_scale(self.spread),
             // A glow is not knocked out by its own layer: it is meant to be seen
             // through a semi-transparent one, which is half of what makes it
             // read as light rather than as a shadow with a colour.
             knockout: false,
-            invert: false,
-            inner: false,
+            ..shadow_base(self.glow_colour, self.opacity, self.softness, self.mix)
         }
     }
 }
@@ -404,14 +364,20 @@ pub struct GradientOverlay {
 impl GradientOverlay {
     #[must_use]
     pub fn packed(self, w: u32, h: u32) -> cpu::gradient::GradientParams {
-        let theta = self.angle.to_radians();
-        let (sin, cos) = theta.sin_cos();
-        // "From straight up, clockwise" on a raster whose y grows downward —
-        // the convention every angle in this file follows.
-        let dir = [sin, -cos];
-        let (wf, hf) = (w as f32, h as f32);
-        let s = (self.scale / 100.0).max(0.01);
-        let centre = [wf * 0.5, hf * 0.5];
+        self.packed_on([0.0, 0.0, w as f32, h as f32])
+    }
+
+    #[must_use]
+    pub fn aim(self) -> [f32; 3] {
+        let (sin, cos) = self.angle.to_radians().sin_cos();
+        [sin, -cos, (self.scale / 100.0).max(0.01)]
+    }
+
+    #[must_use]
+    pub fn packed_on(self, [left, top, wf, hf]: [f32; 4]) -> cpu::gradient::GradientParams {
+        let [across, down, s] = self.aim();
+        let dir = [across, down];
+        let centre = [left + wf * 0.5, top + hf * 0.5];
         let (start, axis) = if self.gradient_type == 1 {
             // Radial reads only the axis's LENGTH, so the direction is spent on
             // nothing and the radius is the half-diagonal — the distance at
@@ -455,7 +421,14 @@ impl EffectDef for GradientOverlayDef {
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
         let display = crate::fx::effects::gradient::in_display(p);
-        let g = GradientOverlay::read(p).packed(w, h).in_display(display);
+        let shown = |i: usize| rgba[i * 4 + 3];
+        let on = crate::fx::effects::clone_deformer::alpha_bounds(shown, w, h);
+        let style = GradientOverlay::read(p);
+        let whole = [0.0, 0.0, w as f32, h as f32];
+        let [left, top, right, bottom] = on.unwrap_or(whole);
+        let g = style
+            .packed_on([left, top, right - left, bottom - top])
+            .in_display(display);
         cpu::gradient::gradient(rgba, w, h, &g);
     }
 }
@@ -488,11 +461,9 @@ pub struct Satin {
     #[dial(default = 135.0, step = 15.0)]
     pub direction: f32,
 
-    /// How far they are thrown, px@comp.
     #[slider(min = 0.0, max = 500.0, default = 11.0, hard_min = 0.0, unit = Px)]
     pub distance: f32,
 
-    /// The gaussian half-width the sheen is softened by, px@comp.
     #[slider(min = 0.0, max = 250.0, default = 14.0, hard_min = 0.0, unit = Px)]
     pub softness: f32,
 
@@ -510,11 +481,36 @@ pub struct Satin {
     pub mix: f32,
 }
 
+impl Satin {
+    #[must_use]
+    pub fn packed(self) -> cpu::DropShadowParams {
+        let (sin, cos) = self.direction.to_radians().sin_cos();
+        let [r, g, b, _] = self.satin_colour;
+        cpu::DropShadowParams {
+            colour: [r, g, b],
+            opacity: (self.opacity / 100.0).clamp(0.0, 1.0),
+            offset: [self.distance * sin, self.distance * -cos],
+            softness_px: self.softness.max(0.0),
+            shadow_only: false,
+            mix: (self.mix / 100.0).clamp(0.0, 1.0),
+            spread_scale: 1.0,
+            knockout: false,
+            invert: self.invert,
+            inner: true,
+            twin: true,
+        }
+    }
+}
+
 pub struct SatinDef;
 
 impl EffectDef for SatinDef {
     fn schema(&self) -> &'static EffectSchema {
         &<Satin as EffectMetadata>::SCHEMA
+    }
+
+    fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
+        cpu::drop_shadow(rgba, w, h, &Satin::read(p).packed());
     }
 }
 
@@ -547,7 +543,6 @@ pub struct InnerGlow {
     )]
     pub opacity: f32,
 
-    /// The gaussian half-width the glow is softened by, px@comp.
     #[slider(min = 0.0, max = 250.0, default = 12.0, hard_min = 0.0, unit = Px)]
     pub softness: f32,
 
@@ -589,20 +584,10 @@ impl InnerGlow {
     #[must_use]
     pub fn packed(self) -> cpu::DropShadowParams {
         cpu::DropShadowParams {
-            colour: [
-                self.glow_colour[0],
-                self.glow_colour[1],
-                self.glow_colour[2],
-            ],
-            opacity: (self.opacity / 100.0).clamp(0.0, 1.0),
-            offset: [0.0, 0.0],
-            softness_px: self.softness.max(0.0),
-            shadow_only: false,
-            mix: (self.mix / 100.0).clamp(0.0, 1.0),
             spread_scale: cpu::spread_scale(self.choke),
-            knockout: false,
             invert: self.source == 0,
             inner: true,
+            ..shadow_base(self.glow_colour, self.opacity, self.softness, self.mix)
         }
     }
 }
@@ -648,15 +633,12 @@ pub struct InnerShadow {
     )]
     pub opacity: f32,
 
-    /// Where the light is coming from, degrees, from straight up and clockwise.
     #[dial(default = 135.0, step = 15.0)]
     pub direction: f32,
 
-    /// How far the shadow slides inward, px@comp.
     #[slider(min = 0.0, max = 500.0, default = 8.0, hard_min = 0.0, unit = Px)]
     pub distance: f32,
 
-    /// The gaussian half-width the shape is softened by, px@comp.
     #[slider(min = 0.0, max = 250.0, default = 8.0, hard_min = 0.0, unit = Px)]
     pub softness: f32,
 
@@ -695,22 +677,13 @@ impl InnerShadow {
         let theta = self.direction.to_radians();
         let (sin, cos) = theta.sin_cos();
         cpu::DropShadowParams {
-            colour: [
-                self.shadow_colour[0],
-                self.shadow_colour[1],
-                self.shadow_colour[2],
-            ],
-            opacity: (self.opacity / 100.0).clamp(0.0, 1.0),
             offset: [self.distance * sin, self.distance * -cos],
-            softness_px: self.softness.max(0.0),
-            shadow_only: false,
-            mix: (self.mix / 100.0).clamp(0.0, 1.0),
             // Choke is Spread's twin on an interior style: the same remap of the
             // same ramp, pulling the softened edge back in rather than out.
             spread_scale: cpu::spread_scale(self.choke),
-            knockout: false,
             invert: true,
             inner: true,
+            ..shadow_base(self.shadow_colour, self.opacity, self.softness, self.mix)
         }
     }
 }
@@ -757,7 +730,6 @@ pub struct StrokeStyle {
     )]
     pub opacity: f32,
 
-    /// How thick the stroke is, px@comp.
     #[slider(min = 0.0, max = 250.0, default = 3.0, hard_min = 0.0, unit = Px)]
     pub size: f32,
 
@@ -786,14 +758,14 @@ impl StrokeStyle {
     /// difference of the two copies, so those three lines are the whole of what
     /// "which side of the edge" means.
     #[must_use]
-    pub fn packed(self) -> cpu::StrokeContourParams {
+    pub fn packed(self) -> super::stroke::StrokeContourParams {
         let size = self.size.max(0.0);
         let (grow_px, shrink_px) = match self.position {
             1 => (0.0, size),
             2 => (size * 0.5, size * 0.5),
             _ => (size, 0.0),
         };
-        cpu::StrokeContourParams {
+        super::stroke::StrokeContourParams {
             colour: [
                 self.stroke_colour[0],
                 self.stroke_colour[1],
@@ -815,13 +787,13 @@ impl EffectDef for StrokeStyleDef {
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        cpu::stroke_contour(rgba, w, h, &StrokeStyle::read(p).packed());
+        super::stroke::stroke_contour(rgba, w, h, &StrokeStyle::read(p).packed());
     }
 
     fn spread_px(&self, p: Params<'_>) -> [f32; 2] {
         let stroke = StrokeStyle::read(p).packed();
         let reach = if stroke.opacity > 0.0 && stroke.mix > 0.0 {
-            stroke.grow_px
+            stroke.grow_px.min(cpu::MATTE_MORPH_MAX_PX)
         } else {
             0.0
         };
@@ -862,7 +834,6 @@ pub struct BevelEmboss {
     #[choice(options = ["Up", "Down"], default = 0)]
     pub direction: u32,
 
-    /// How wide the relief band is, px@comp.
     #[slider(min = 0.0, max = 250.0, default = 5.0, hard_min = 0.0, unit = Px)]
     pub size: f32,
 
@@ -870,7 +841,6 @@ pub struct BevelEmboss {
     #[slider(min = 0.0, max = 250.0, default = 0.0, hard_min = 0.0, unit = Px)]
     pub softness: f32,
 
-    /// Where the light is coming from, degrees, from straight up and clockwise.
     #[dial(default = 135.0, step = 15.0)]
     pub angle: f32,
 
@@ -879,7 +849,6 @@ pub struct BevelEmboss {
     #[slider(min = 0.0, max = 90.0, default = 30.0, hard_min = 0.0, hard_max = 90.0)]
     pub altitude: f32,
 
-    /// The colour of the lit face, scene-linear.
     #[colour(label = "Highlight colour", default = [1.0, 1.0, 1.0, 1.0], max = 4.0)]
     pub highlight_colour: [f32; 4],
 
@@ -894,7 +863,6 @@ pub struct BevelEmboss {
     )]
     pub highlight_opacity: f32,
 
-    /// The colour of the shaded face, scene-linear.
     #[colour(label = "Shadow colour", default = [0.0, 0.0, 0.0, 1.0], max = 4.0)]
     pub shadow_colour: [f32; 4],
 
@@ -920,10 +888,74 @@ pub struct BevelEmboss {
     pub mix: f32,
 }
 
+impl BevelEmboss {
+    #[must_use]
+    pub fn packed(self) -> super::bevel::BevelParams {
+        let (sin, cos) = self.angle.to_radians().sin_cos();
+        let (up, along) = self.altitude.clamp(0.0, 90.0).to_radians().sin_cos();
+        let chisel = self.technique != 0;
+        let share = if self.bevel_style < 2 { 1.0 } else { 0.5 };
+        let most = if chisel {
+            super::bevel::BEVEL_MAX_PX / share
+        } else {
+            f32::INFINITY
+        };
+        let size = self.size.clamp(0.0, most);
+        let reach_px = size * share;
+        let depth = (self.depth / 100.0).max(0.0) * if chisel { size } else { reach_px };
+        let lit = |colour: [f32; 4], opacity: f32| {
+            let [r, g, b, _] = colour;
+            [r, g, b, (opacity / 100.0).clamp(0.0, 1.0)]
+        };
+        super::bevel::BevelParams {
+            light: [-sin * along, cos * along, up],
+            gain: if self.direction == 1 { -depth } else { depth },
+            highlight: lit(self.highlight_colour, self.highlight_opacity),
+            shadow: lit(self.shadow_colour, self.shadow_opacity),
+            reach: reach_px.min(super::bevel::BEVEL_MAX_PX).ceil() as i32 + 1,
+            ramp: 1.0 / size.max(1e-3),
+            bias: match self.bevel_style {
+                0 => 1.0,
+                1 => 0.0,
+                _ => 0.5,
+            },
+            height_blur_px: match self.technique {
+                0 => reach_px,
+                1 => 1.0,
+                _ => (size * 0.25).max(1.0),
+            },
+            chisel,
+            pillow: self.bevel_style == 3,
+            inside: self.bevel_style != 0,
+            outside: self.bevel_style != 1,
+            softness_px: self.softness.max(0.0),
+            mix: if size > 0.0 {
+                (self.mix / 100.0).clamp(0.0, 1.0)
+            } else {
+                0.0
+            },
+        }
+    }
+}
+
 pub struct BevelEmbossDef;
 
 impl EffectDef for BevelEmbossDef {
     fn schema(&self) -> &'static EffectSchema {
         &<BevelEmboss as EffectMetadata>::SCHEMA
+    }
+
+    fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
+        super::bevel::bevel_emboss(rgba, w, h, &BevelEmboss::read(p).packed());
+    }
+
+    fn spread_px(&self, p: Params<'_>) -> [f32; 2] {
+        let bevel = BevelEmboss::read(p).packed();
+        if !bevel.outside || bevel.mix <= 0.0 {
+            return [0.0, 0.0];
+        }
+        let ramp = if bevel.chisel { bevel.reach } else { 1 };
+        let blurs = cpu::blur_reach(bevel.height_blur_px) + cpu::blur_reach(bevel.softness_px);
+        [(i64::from(ramp) + blurs) as f32; 2]
     }
 }

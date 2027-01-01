@@ -17,14 +17,15 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use lumit_core::anim::Property;
+use lumit_core::edits::{base_layer, new_comp_ops, CompSettings};
 use lumit_core::fx::effects::template as values;
 use lumit_core::model::{
-    Composition, Document, Layer, LayerKind, LinearColour, ProjectItem, SolidDef, Switches,
-    TransformGroup, TransformProp,
+    Document, Layer, LayerKind, LinearColour, ProjectItem, SolidDef, TransformGroup, TransformProp,
 };
+use lumit_core::ops::apply;
 use lumit_core::sequence::{Clip, ClipSource};
 use lumit_core::template::{Control, ControlKind, Target, Template, Value};
-use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
+use lumit_core::time::{Duration, FrameRate, Rational};
 use lumit_render::headless::HeadlessRenderer;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -34,70 +35,24 @@ const CARD: u32 = 32;
 const HEIGHT: u32 = 64;
 
 fn layer(name: &str, kind: LayerKind) -> Layer {
-    Layer {
-        graph: Default::default(),
-        markers: Vec::new(),
-        id: Uuid::now_v7(),
-        name: name.into(),
-        kind,
-        in_point: CompTime(Rational::ZERO),
-        out_point: CompTime(Rational::new(1, 1).unwrap()),
-        start_offset: CompTime(Rational::ZERO),
-        transform: TransformGroup::default(),
-        matte: None,
-        parent: None,
-        label: 0,
-        volume_db: Property::zero(),
-        pan: Property::zero(),
-        audio_only: false,
-        audio_streams: Default::default(),
-        adjustment: false,
-        pitch_follows_speed: false,
-        audio_routes: Default::default(),
-        audio_gain_db: 0.0,
-        automation: Default::default(),
-        duck: None,
-        retime: None,
-        interpolation: Default::default(),
-        parked_flow: None,
-        grade_versions: None,
-        graph_inputs: None,
-        blend: Default::default(),
-        masks: Vec::new(),
-        paint: Vec::new(),
-        puppet: None,
-        effects: Vec::new(),
-        styles: Vec::new(),
-        switches: Switches::default(),
-        extra: serde_json::Map::new(),
-    }
+    base_layer(name.into(), kind, Rational::ONE, TransformGroup::default())
 }
 
-fn comp_of(name: &str, width: u32, layers: Vec<Layer>) -> Composition {
-    Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: Uuid::now_v7(),
+fn comp_of(doc: &mut Document, name: &str, width: u32, layers: Vec<Layer>) -> Uuid {
+    let settings = CompSettings {
         name: name.into(),
         width,
         height: HEIGHT,
         frame_rate: FrameRate::new(30, 1).unwrap(),
-        duration: Duration(Rational::new(1, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers,
-        markers: Vec::new(),
-        motion_blur: Default::default(),
-        extra: serde_json::Map::new(),
+        duration: Duration(Rational::ONE),
+        ..CompSettings::default()
+    };
+    let (id, ops) = new_comp_ops(doc, settings, None);
+    for op in &ops {
+        apply(doc, op).unwrap();
     }
+    doc.comp_mut(id).unwrap().layers = layers;
+    id
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -131,10 +86,9 @@ fn project(left: Copy, right: Option<Copy>, as_clip: bool) -> (Arc<Document>, Uu
         controls: vec![control.clone()],
         ..Template::default()
     };
-    let mut inner = comp_of("template", CARD, vec![plate]);
+    let inner_id = comp_of(&mut doc, "template", CARD, vec![plate]);
+    let inner = doc.comp_mut(inner_id).unwrap();
     inner.set_template(Some(&template));
-    let inner_id = inner.id;
-    doc.items.push(ProjectItem::Composition(inner.into()));
 
     let values_of = |copy: Copy| {
         (copy == Copy::Hidden).then(|| {
@@ -153,7 +107,12 @@ fn project(left: Copy, right: Option<Copy>, as_clip: bool) -> (Arc<Document>, Uu
             second,
         );
         clip.inputs = values_of(left);
-        vec![layer("cut", LayerKind::Sequence { clips: vec![clip] })]
+        vec![layer(
+            "cut",
+            LayerKind::Sequence {
+                clips: vec![clip].into(),
+            },
+        )]
     } else {
         let mut first = layer("left", LayerKind::Precomp { comp: inner_id });
         first.graph_inputs = values_of(left);
@@ -166,9 +125,7 @@ fn project(left: Copy, right: Option<Copy>, as_clip: bool) -> (Arc<Document>, Uu
         }
         layers
     };
-    let parent = comp_of("parent", CARD * 2, layers);
-    let parent_id = parent.id;
-    doc.items.push(ProjectItem::Composition(parent.into()));
+    let parent_id = comp_of(&mut doc, "parent", CARD * 2, layers);
     (Arc::new(doc), parent_id)
 }
 

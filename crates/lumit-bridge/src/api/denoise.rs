@@ -263,7 +263,11 @@ pub fn repair_view(
     let fx = find(&item, effect).ok_or(BridgeError::InvalidEffect)?;
     let t = comp
         .frame_rate
-        .time_of_frame(i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?)
+        .time_of_frame(lumit_core::group::retime::shown_frame(
+            &comp,
+            item.id,
+            i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?,
+        ))
         .map_err(|_| BridgeError::InvalidTime)?
         .0
         .to_f64();
@@ -274,7 +278,7 @@ pub fn repair_view(
         "audio_dehum" => HUM_HALF,
         _ => SPECTRUM_HALF,
     };
-    let (window, rate) = crate::sound_span::sound_window(&doc, &comp, &item, t, lt, half);
+    let (window, rate) = crate::sound_span::heard_window(&doc, &comp, &item, &fx, t, half);
     let mut out = BridgeRepairView {
         kind: 0,
         input: Vec::new(),
@@ -342,12 +346,18 @@ pub fn repair_view(
         "audio_deess" => spectrum(&mut out, view::de_esser(&values, &window, rate)),
         "audio_dereverb" => {
             out.kind = 3;
-            spectrum(&mut out, view::reverb_reduction(&values, &window, rate));
-            let (long, long_rate) =
-                crate::sound_span::sound_window(&doc, &comp, &item, t, lt, DECAY_HALF);
-            if !long.is_empty() {
-                out.value = view::reverb_time(&long, long_rate).map_or(0.0, f64::from);
-            }
+            let found = if row(&values, "auto").is_none_or(|on| on > 0.5) {
+                let (long, long_rate) =
+                    crate::sound_span::heard_window(&doc, &comp, &item, &fx, t, DECAY_HALF);
+                view::reverb_time(&long, long_rate)
+            } else {
+                None
+            };
+            out.value = found.unwrap_or(0.0);
+            spectrum(
+                &mut out,
+                view::reverb_reduction(&values, found, &window, rate),
+            );
         }
         _ => return Err(BridgeError::InvalidEffect),
     }
@@ -424,29 +434,27 @@ fn press_sound(
     if param != LEARN {
         return Err(BridgeError::InvalidParam);
     }
-    let (layer, effect, frame) = (*layer, fx.id, frame.unwrap_or(0));
+    let (layer, effect, frame) = (layer.clone(), fx.id, frame.unwrap_or(0));
     let key = key(&layer, effect);
     if !begin(key, Asked::Learn) {
         return Err(BridgeError::AnalysisBusy);
     }
-    std::thread::Builder::new()
-        .name("noise learn".to_owned())
-        .spawn(move || {
-            let learned = learn_sound(&layer, effect, frame);
-            let busy = end(key, Asked::Learn);
-            set_status(key, |s| {
-                s.busy = busy;
-                s.failure = u32::from(learned.is_err());
-                if learned.is_ok() {
-                    s.generation = next_generation();
-                }
-            });
-        })
-        .map_err(|_| {
-            let busy = end(key, Asked::Learn);
-            set_status(key, |s| s.busy = busy);
-            BridgeError::AnalysisBusy
-        })?;
+    lumit_render::drawing_thread::start("noise learn", move || {
+        let learned = learn_sound(&layer, effect, frame);
+        let busy = end(key, Asked::Learn);
+        set_status(key, |s| {
+            s.busy = busy;
+            s.failure = u32::from(learned.is_err());
+            if learned.is_ok() {
+                s.generation = next_generation();
+            }
+        });
+    })
+    .map_err(|_| {
+        let busy = end(key, Asked::Learn);
+        set_status(key, |s| s.busy = busy);
+        BridgeError::AnalysisBusy
+    })?;
     Ok(())
 }
 
@@ -466,27 +474,12 @@ fn learn_sound(layer: &LayerReference, effect: Uuid, frame: u64) -> Result<(), B
     let comp = layer.composition()?;
     let item = layer.item()?;
     let fx = find(&item, effect).ok_or(BridgeError::InvalidEffect)?;
-    let playhead = comp
-        .frame_rate
-        .time_of_frame(i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?)
-        .map_err(|_| BridgeError::InvalidTime)?
-        .0
-        .to_f64();
-    // The layer's sounding span, in comp seconds.
-    let (from, to) = (item.in_point.0.to_f64(), item.out_point.0.to_f64());
-    let narrowed = comp.work_area.and_then(|(a, b)| {
-        let (a, b) = (a.0.to_f64().max(from), b.0.to_f64().min(to));
-        (b - a > 0.05 && (b - a) < (to - from) - 1e-6).then_some((a, b.min(a + LEARN_MOST)))
-    });
-    let (a, b) = narrowed.unwrap_or_else(|| {
-        let a = (playhead - LEARN_MOST / 2.0).max(from);
-        (a, (a + LEARN_MOST).min(to))
-    });
+    let (a, b, narrowed) = learn_stretch(&comp, &item, frame)?;
     let (mono, rate) = crate::sound_span::read_span(&doc, &comp, &item, a, b);
     if mono.is_empty() || rate == 0 {
         return Err(BridgeError::ReadFailed);
     }
-    let mono = if narrowed.is_some() {
+    let mono = if narrowed {
         mono
     } else {
         crate::sound_span::quietest(&mono, rate, LEARN_QUIET).ok_or(BridgeError::ReadFailed)?
@@ -508,6 +501,29 @@ fn learn_sound(layer: &LayerReference, effect: Uuid, frame: u64) -> Result<(), B
     })
 }
 
+pub(crate) fn learn_stretch(
+    comp: &lumit_core::model::Composition,
+    item: &lumit_core::model::Layer,
+    frame: u64,
+) -> Result<(f64, f64, bool), BridgeError> {
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
+    let frame = i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?;
+    let playhead = lumit_core::group::retime::moment_shown(comp, &clocks, item.id, frame)
+        .ok_or(BridgeError::InvalidTime)?
+        .0
+        .to_f64();
+    let (from, to) = (item.in_point.0.to_f64(), item.out_point.0.to_f64());
+    let narrowed = comp.work_area.and_then(|(a, b)| {
+        let [a, b] = [a, b].map(|t| clocks.comp_time(item.id, t.0.to_f64()));
+        let (a, b) = (a.min(b).max(from), a.max(b).min(to));
+        (b - a > 0.05 && (b - a) < (to - from) - 1e-6).then_some((a, b.min(a + LEARN_MOST), true))
+    });
+    Ok(narrowed.unwrap_or_else(|| {
+        let a = (playhead - LEARN_MOST / 2.0).max(from);
+        (a, (a + LEARN_MOST).min(to), false)
+    }))
+}
+
 fn press(
     layer: &LayerReference,
     fx: &EffectInstance,
@@ -518,7 +534,7 @@ fn press(
         return Err(BridgeError::InvalidParam);
     }
     let frame = frame.unwrap_or(0);
-    let (layer, effect) = (*layer, fx.id);
+    let (layer, effect) = (layer.clone(), fx.id);
     let key = key(&layer, effect);
     if !begin(key, Asked::Learn) {
         return Err(BridgeError::AnalysisBusy);
@@ -639,7 +655,11 @@ pub fn denoise_peek(layer: LayerReference, effect: Uuid, frame: u64) -> Result<(
     }
     let lt = comp
         .frame_rate
-        .time_of_frame(i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?)
+        .time_of_frame(lumit_core::group::retime::shown_frame(
+            &comp,
+            item.id,
+            i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?,
+        ))
         .map_err(|_| BridgeError::InvalidTime)?
         .0
         .to_f64()
@@ -706,7 +726,11 @@ fn write(
     let item = layer.item()?;
     let at = comp
         .frame_rate
-        .time_of_frame(i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?)
+        .time_of_frame(lumit_core::group::retime::shown_frame(
+            &comp,
+            item.id,
+            i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?,
+        ))
         .map_err(|_| BridgeError::InvalidTime)?
         .0
         .checked_sub(item.start_offset.0)
@@ -733,17 +757,7 @@ fn write(
 
 /// The instance `effect` on `layer`: its own stack, or one of its clips'.
 fn find(layer: &lumit_core::model::Layer, effect: Uuid) -> Option<EffectInstance> {
-    if let Some(fx) = layer.effects.iter().find(|e| e.id == effect) {
-        return Some(fx.clone());
-    }
-    match &layer.kind {
-        lumit_core::model::LayerKind::Sequence { clips } => clips
-            .iter()
-            .flat_map(|c| c.effects.iter())
-            .find(|e| e.id == effect)
-            .cloned(),
-        _ => None,
-    }
+    lumit_core::planes::sources::instance(layer, effect).cloned()
 }
 
 /// The picture `effect` is handed at `frame`, in the layer's own pixels,
@@ -751,12 +765,17 @@ fn find(layer: &lumit_core::model::Layer, effect: Uuid) -> Option<EffectInstance
 /// no transform, mask or matte, and with `effect` and everything after it
 /// switched off, on the layer's stack or a clip's rack. `None` with no
 /// graphics adapter or nothing drawn.
-fn effect_input(layer: &LayerReference, effect: Uuid, frame: u64) -> Option<(Vec<f32>, u32, u32)> {
+#[frb(ignore)]
+pub(crate) fn effect_input(
+    layer: &LayerReference,
+    effect: Uuid,
+    frame: u64,
+) -> Option<(Vec<f32>, u32, u32)> {
     let project = layer.project().ok()?;
     let doc = project.read().ok()?.store.snapshot();
     let comp = layer.composition().ok()?;
     let item = layer.item().ok()?;
-    let (w, h) = raster_size(&doc, &comp, &item);
+    let (w, h) = lumit_text::seed::raster_size(&doc, &comp, &item);
     let mut solo = item.clone();
     solo.transform = TransformGroup::default();
     solo.parent = None;
@@ -783,7 +802,11 @@ fn effect_input(layer: &LayerReference, effect: Uuid, frame: u64) -> Option<(Vec
         if let lumit_core::model::LayerKind::Sequence { clips } = &mut solo.kind {
             let lt = comp
                 .frame_rate
-                .time_of_frame(i64::try_from(frame).ok()?)
+                .time_of_frame(lumit_core::group::retime::shown_frame(
+                    &comp,
+                    item.id,
+                    i64::try_from(frame).ok()?,
+                ))
                 .ok()?
                 .0
                 .to_f64()
@@ -812,6 +835,10 @@ fn effect_input(layer: &LayerReference, effect: Uuid, frame: u64) -> Option<(Vec
     scratch_comp.width = w;
     scratch_comp.height = h;
     scratch_comp.layers = vec![solo];
+    scratch_comp
+        .groups
+        .iter_mut()
+        .for_each(|g| g.effects.clear());
     let mut scratch = Document::clone(&doc);
     scratch
         .items
@@ -822,47 +849,6 @@ fn effect_input(layer: &LayerReference, effect: Uuid, frame: u64) -> Option<(Vec
         renderer.render_preview_linear(&scratch, id, frame, crate::render::quality_for(1.0))
     })?
     .ok()
-}
-
-/// The size of the picture `layer`'s effects run on: what the document holds
-/// for a solid, a precomp or a shape, and for footage the frame the renderer
-/// read when it opened the file.
-pub(crate) fn raster_size(
-    doc: &Document,
-    comp: &lumit_core::model::Composition,
-    layer: &lumit_core::model::Layer,
-) -> (u32, u32) {
-    if let lumit_core::model::LayerKind::Footage { item } = &layer.kind {
-        if let Some(size) = lumit_core::fx::drivers::measure::footage_frame(*item) {
-            return size;
-        }
-    }
-    let (w, h) = lumit_core::fx::builtins::picture_size(doc, comp, layer);
-    (w.round().max(1.0) as u32, h.round().max(1.0) as u32)
-}
-
-// The size a new effect on `layer` is seeded at: `raster_size`, and for a Text
-// layer the box its typed words are drawn into, along its path when it has one.
-pub(crate) fn seed_size(
-    doc: &Document,
-    comp: &lumit_core::model::Composition,
-    layer: &lumit_core::model::Layer,
-) -> (u32, u32) {
-    let lumit_core::model::LayerKind::Text { document } = &layer.kind else {
-        return raster_size(doc, comp, layer);
-    };
-    let path = (document.path)
-        .map(|id| lumit_core::mask::mask_path_at(&layer.masks, Some(id), false, 0.0))
-        .filter(|p| !p.is_empty());
-    let (w, h) = match path {
-        Some(path) => lumit_text::path_box(&path, document.size as f32),
-        None => {
-            let laid =
-                lumit_text::layout(&lumit_text::TextBlock::of(document, &document.text), false);
-            (laid.width, laid.height)
-        }
-    };
-    (w.max(1), h.max(1))
 }
 
 /// The measured patch for the display: a crop of the picture round the

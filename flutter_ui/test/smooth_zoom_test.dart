@@ -52,6 +52,24 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('a wheel update on every frame keeps the view moving',
+        (tester) async {
+      final zoom = SmoothZoom(vsync: tester);
+      addTearDown(zoom.dispose);
+      zoom.goTo(2, motion: flight);
+      await tester.pump();
+      for (var i = 3; i <= 12; i++) {
+        final before = zoom.value;
+        zoom.goTo(i.toDouble(), motion: flight);
+        await tester.pump(const Duration(milliseconds: 5));
+        expect(zoom.value, greaterThan(before));
+      }
+      zoom.jumpTo(zoom.target);
+      expect(zoom.value, 12);
+      expect(zoom.moving, isFalse);
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('a rolled wheel goes further than the same notches clicked',
         (tester) async {
       var now = Duration.zero;

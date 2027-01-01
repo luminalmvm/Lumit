@@ -7,124 +7,388 @@ sidebar:
 
 import Shot from "../../../components/Shot.astro";
 
-**Export** writes a composition out as a file. One dialogue collects the settings, and a
-queue does the writing. A composition written as shapes and keys rather than pixels is
+**Export** writes a composition out as a file. The Export workspace keeps the settings,
+Viewer, queue and [Export timeline](#export-timeline) together. A composition written as shapes and keys rather than pixels is
 [Lottie and SVG](/use/lottie-and-svg/).
+
+## Export workspace
+
+Switch to **Export**, or use an Export command in any workspace. **Edit in** on the Export
+timeline goes back to the one you came from. Choosing **Export region** brings the selected
+range with you.
+
+Drag a range with the right mouse button on the NLE timeline. Drag either end to
+adjust it. **Mark selected clips** covers the earliest selected start to the latest
+selected end, including any gaps. **Select region range** picks a named region.
+Check the span before you queue the file. The composition length stays the same.
+
+For local video, park the playhead inside the export range. The Viewer keeps the
+original on the left and shows the decoded result of the primary output settings
+on the right. The sample uses the export dimensions. Zooming the Viewer changes
+the magnification. Drag the divider to compare details. Double-click to centre it.
+During playback the Viewer compares matching frames as they become available.
+If the encoder falls behind, the original stays visible. Pause to inspect the
+current frame in more detail. Changing a setting refreshes the comparison.
+A short sample can compress differently from a long file.
+
+When a queued composition starts, the Viewer and the Export timeline show it.
+For local picture exports the playhead follows the frame being written. If the
+export runs faster than the display, the Viewer shows the latest frame. Moving the
+playhead or choosing another file stops following. Click the row being exported to
+follow it again.
+You can switch to another workspace to keep editing while the queue runs.
+Return to **Export** to follow the current composition again.
+
+Under the Viewer, click the composition name to return to the job in progress.
+The strip shows its place in the queue, the timecode within the export range,
+elapsed time and, once the speed settles, frames per second and estimated time
+left. **Mixing audio** can appear alongside the picture export. **Finalising**
+means Lumit is finishing the files. Wait for **Export complete** before opening
+the result. Choose **Open file** for a movie or **Show in folder** to find the
+output. **Dismiss** clears the strip and keeps the finished rows.
+
+**Schedule queue**, under the queue and on its right-click menu, sets a delayed start. Set
+the local hour and minute and check the date before applying. The button then reads
+**Cancel schedule** and the time. Keep Lumit open. **Cancel schedule** leaves
+the jobs waiting. Changing which jobs are waiting cancels the schedule.
+
+## Export timeline
+
+The Export timeline shows the finished frames and the mixed sound of the file chosen
+last, in **Export settings** or in the queue. **No sound** stands in for the sound when
+the composition has none. Layers can't be edited here.
+
+- Drag **Start** or **End** to export part of the composition. With either selected, the
+  arrow keys move it one frame, and ten with `Shift`. `Home` and `End` move it to the first
+  or last frame of the composition.
+- Click a named region above the frames to export only that. Click it again for the whole
+  composition.
+- Click a waiting row in the queue to see it here, with its own settings in **Settings**.
+  **Start** and **End** then trim that row and nothing else. A row that is being exported or
+  has finished can't be trimmed.
+- While a file is exported, what is done is lit and the rest is dimmed.
+
+**Edit in** names the workspace the composition was last edited in, and opens it at the
+same frame. Return to **Export** for the same file.
+
+To use another timeline here, open it from the **Window** menu and dock it.
 
 ## Export a composition
 
-<Shot file="export.png" caption="The export dialogue." eager/>
+<Shot file="export.png" caption="Export settings." eager/>
 
 1. Front the composition, or select it in the Project panel.
-2. Choose **File ▸ Export…**, or press `Ctrl+Alt+M`.
+2. Choose **File ▸ Export…**, or press `Ctrl+M`.
 3. Pick a preset, or set the fields yourself.
-4. Press **Export**, or `Enter`. If you have not chosen where to write with **Browse…**,
-   it asks.
+4. Choose the folder at the foot of the panel.
+5. Press **Export**, or `Ctrl+Enter`. With no folder chosen, it asks.
 
-**Composition ▸ Add to export queue…** (`Ctrl+M`) opens the same dialogue. **Export** sets
-the queue running; **Add to queue** leaves the item waiting for you to start it. A queue
-that is already running exports it in its turn.
+**Composition ▸ Add to export queue…** (`Ctrl+M`) opens the same page. **Export** sets
+that item running. **Add to queue** leaves it waiting for **Start queue**, even if another
+export is running.
+
+`Ctrl+Alt+M` exports the composition again, with every file of its last export, without
+opening anything. The new files get the next free number, unless the last export was
+set to overwrite. A composition that hasn't been exported before opens **Export** instead.
 
 **Export** on the [Timeline](/panels/timeline/)'s top line opens it too, and so does
 **Export…** on a composition's right-click menu in the [Project panel](/panels/project/).
 
-When the file is already there, or the first frame of a sequence is, the dialogue asks
-first: **Overwrite**, **Keep both**, which writes `name_2`, `name_3` and so on, or
-**Cancel**. It asks too for a caption file or an **Also write** file that is already there.
+When the file is already there, or the first frame of a sequence is, the export is given
+a number instead: `name_2`, `name_3` and so on. A line above the buttons says so, and
+**Overwrite** on it replaces the file when the export starts. **Keep both** goes back to the
+number. A caption file or a stem that is already there counts too. **Overwrite** holds for every
+file of the composition.
 
 An export never writes over footage the composition uses. It stops and names the file.
 
 With [Lumit Pro](/use/profiles/#lumit-pro), the **Export on** row sends the export to
 another of your computers. See [Export on another computer](/use/remote-export/).
 
-## The dialogue
+Lumit writes the mix in small blocks, even when you export a long programme or separate stems. For a short range it starts close to the first frame when it can. Effects, ducking and the master limiter can require earlier sound, so you still hear a reverb tail or a gain change that began before the range.
 
-The top of the dialogue holds the preset, the format (video, image sequence or audio only),
-where to write, and whether to make a noise or open the folder when it finishes. The rest
+## Files
+
+The list at the top of the Settings panel holds every file the export writes. Click a file to
+set its own preset, format, picture and sound under the list. The range, **Quality**, the
+overrides in **Time** and **When done** are shared by all the files of a composition.
+
+- **Add a file** adds one from a preset, or **Still at the playhead**,
+  **Stems, a file for each bus** or **Captions**. Stems need a bus, and captions a caption layer
+  of the composition's own. Type in the list to find one, as in the preset list.
+- **Add a composition** exports another composition in the same press. Each keeps its own files
+  and range. Click its name to open it.
+- The range beside the composition's name is the work area, the whole composition, the edit,
+  one named region, or **A file for each region**, which puts the region's name after the
+  file's.
+- Double-click a file to rename it, or press `Enter` or `F2` on it. Typing an ending such as
+  `.mov` changes the format.
+- The three dots, or a right-click, hold **Rename**, **Duplicate**, **Move up** and **Remove**.
+  `Delete` removes a file too. The last one stays.
+- The up and down arrows move between files.
+- Hold `Ctrl`, `Cmd` or `Shift` and click a second video to compare the two in the Viewer,
+  the second on the left. `Shift` with an arrow does the same, and `Esc` goes back to one.
+
+A name can hold these words in braces. Type `{` or press **+** for the list.
+
+| Word | What it becomes |
+| --- | --- |
+| `{comp}` | The composition's name. |
+| `{preset}` | The preset's name. |
+| `{date}` | The date in UTC, as `2027-01-31`. |
+| `{project}` | The project's name. |
+| `{size}` | The size in pixels, as `1920x1080`. |
+| `{fps}` | The frame rate. |
+| `{format}` | The format, such as `ProRes 422 HQ`. |
+| `{version}` | `v1`, or the next version not already in the folder. |
+
+A still takes its frame from the playhead when it is added. **Frame**, in **Time**, holds it, and
+**Use playhead** takes the playhead's again. Its timecode goes after its name.
+
+Up to four files with the same range, frame rate, quality and sound settings are written from the
+same frames, where their formats allow. Each keeps its own size, crop, depth, bit rate and
+transparency.
+
+Once they are queued, the foot of the panel reads **Waiting**, with **Start queue**, then
+**Exporting** or the time left. An export that stopped partway reads **Stopped** and why, such
+as **Needs 4 GB, 1 GB free**, with **Carry on**. A finished one reads the number of files, their
+size and how long they took, with **Show in folder** and **Export again**.
+
+A file shows how far it has got once it is queued, then its size. Change a setting and only that file
+is exported by the next press. The list and the folder are remembered with the composition, for the next
+time it is opened.
+
+## Export settings
+
+Under the list are the preset, the [container and codec](#container-and-codec), or the format
+of a still, stems or captions, and whether to make a noise or open the folder when it finishes. The rest
 folds away under it. A shut section reads out what it is set to, and one you open stays open
 until you close Lumit.
 
 | Section | What it holds |
 | --- | --- |
-| **Composition** | Quality, resolution, whether effects and solo switches are honoured, proxies, guide layers, the disk cache and colour depth. |
+| **Composition** | Quality, resolution, whether effects and solo switches are honoured, proxies, guide layers and colour depth. |
 | **Time** | The span, the frame rate, and overrides for motion blur and Retime blend. |
-| **Picture** | Channels and alpha, depth, bit rate, resize, crop, and the resampler. |
+| **Picture** | Channels and alpha, depth, bit rate, resize and its quality, and crop. |
 | **Colour** | The space the file is written and tagged in. |
 | **Audio** | Whether sound is written, its sample rate, sample width, channel layout and bit rate, and its [loudness and stems](#loudness-and-stems). |
 | **Metadata** | Title, author, copyright, comment and created, plus any field of your own. |
 
-The frame rate starts as the composition's own; the span starts as the work area where one
-is set and the whole composition where it is not.
+The frame rate starts as the composition’s own. **Entire edit** runs from zero
+through the last picture or sound, including any gaps. It is the default with
+automatic duration. Choose the whole composition to include a fixed ending, or
+**Work area** to use the composition’s working range. A time selection on the NLE timeline
+opens as the range. Changing the range leaves the composition and its work area untouched.
+After **Trim comp to work area**, a range already set keeps the same pictures, cut to the
+composition's new ends.
 
-The footer states what pressing the button would produce: frames, length, size, rate, and
-an estimate of the file where its bit rate is known. When a setting is one the format
+The footer holds the folder, then the number of files, their size, how long the export takes
+and how much room is left on the drive. The size and the time are worked out by exporting a few
+short pieces of the composition once the settings have been still for a moment. The number of
+frames and the length are always beside **Time**. **Under**
+means the picture needs less than its bit rate allows. No size shows when the pieces can't
+tell, and neither shows for more than 64 files at once, or for a GIF or an animated WebP that
+takes over two seconds. The working out stops while the Viewer plays, and there is no time for a sound file,
+another computer or a queued export. When a setting is one the format
 cannot carry, the footer says so, and both buttons go quiet until it is fixed.
 
+Lines above the buttons say what may go wrong, each with a button that puts it right. You can
+export anyway. With three or more, the first shows and **2 more** opens the rest.
+
+| Line | Its button |
+| --- | --- |
+| **Needs 4.2 GB, 1.1 GB free** | **Change folder** |
+| **clip.mov is missing** | **Relink…** |
+| **Solo leaves out 3 layers** | **Ignore solo** |
+| **Half quality** | **Full** |
+| **Effects are off** | **Turn on** |
+| **One frame long** | **Whole composition** |
+| **Nothing shows before** or **after** a time | **Start there** or **End there** |
+| **Every sound layer is muted** | **Unmute** |
+| **Transparency turns black** | **Keep alpha**, or **Use ProRes 4444** when the format has none, and **Use HAP Alpha** from HAP or HAP Q. **Alpha** is set to *Straight*, or *Premultiplied* for OpenEXR |
+| **film.mp4 is already there** | **Overwrite** |
+| **0.8 Mb/s is low for 1920 × 1080** | A size that looks better at that bit rate, down to 360p. |
+| **Too long for 2 MB** | None. Even the lowest bit rate would make a larger file than **Max size** allows. |
+| **Black bars** | **Fill**. The size is another shape than the composition. |
+
+Transparency is looked for a quarter, half and three quarters of the way through, when the
+composition's background is black.
+Room on the drive is checked when the format's bit rate is known. Layers left out by Solo are
+counted in nested compositions too.
+
 An export that needs an addon the computer does not have is refused, and **Open addons**
-in the footer opens **Settings ▸ Addons**.
+beside the reason opens **Settings ▸ Addons**.
 
 The Composition section names any 3D model in the composition that cannot be read.
 
 ## Presets
 
-A **preset** fills in every section at once.
+A **preset** fills in every section at once. **Preset** reads **Custom** while the settings differ
+from it, and picking the preset again puts them back.
 
-| Preset | What it is |
-| --- | --- |
-| **Master** | The composition's own frame and rate, HEVC at a worked-out bit rate, everything on. |
-| **YouTube 1080p60** | 1920×1080, H.264, 16 Mb/s target. |
-| **YouTube 1440p60** | 2560×1440, HEVC, 25 Mb/s target. |
-| **YouTube 4K60** | 3840×2160, HEVC, 45 Mb/s target. |
-| **Vertical 1080×1920p60** | H.264 for shorts and reels. |
+The page opens on what you last exported or added to the queue with, in any project. That is
+the preset, or **Custom** with the same settings if you had changed any. A preset is worked
+out again for each composition. Custom settings keep a size you typed for a composition of the
+same shape, and leave out the crop. The first time, the page opens on the first preset in the
+list. It does too when what you last used cannot be exported, such as **Sound only** for a
+composition with no sound.
 
-Those five ship with Lumit and cannot be changed. **Save as…** stores the settings in
-force under a name of your own. The three dots beside it hold **Edit…**, **Set as default**
-and **Delete**. **Edit…** opens the preset's name with **Save**, **Delete** and **Cancel**:
-**Save** stores the settings in force under the name typed, over a preset of that name.
-Edit and Delete grey for a shipped preset, and a shipped preset's name is refused. A
-right-click on the preset has the same rows and **Save as…**. Your presets live with the
-application rather than with the project.
+A composition you have exported before opens on its own files instead. A default you set
+yourself comes before what you last used. Stills, stems and captions are never opened on.
+Scripts and the command line neither follow this nor change it.
 
-<Shot file="export-preset-menu.webp" caption="The three dots on the shipped Master preset, with Edit and Delete greyed."/>
+| Group | Preset | What it makes |
+| --- | --- | --- |
+| Edit | **ProRes 422 HQ** | A MOV at the composition's own size and rate, with 24-bit sound. |
+| | **Transparent** | The same in ProRes 4444, with transparency kept. |
+| | **PNG images** | A PNG for each frame, with transparency kept. |
+| | **OpenEXR images** | A half float OpenEXR for each frame, with transparency kept. |
+| | **Sound only** | A 24-bit WAV. |
+| Post | **YouTube** | An H.264 .mp4 at the composition's own size. |
+| | **YouTube 4K** | An H.264 .mp4 fitted to 3840×2160, or 2160×3840 for a tall composition, and enlarged if it is smaller. |
+| | **Vertical** | An H.264 .mp4 at 1080×1920 for TikTok, Reels and Shorts. A composition of another shape has black bars. |
+| | **GIF** | A looping GIF up to 480 pixels on its longer side, with transparency kept. |
+| Live | **Stream overlay** | A VP9 .webm at the composition's own size, with transparency kept. |
+| | **LED wall** | A HAP Q .mov at the composition's own size, for LED walls, projection and media servers. |
+
+These ship with Lumit and cannot be changed. The list shows the size or format beside a name
+that does not say it, and your own presets under **Yours**.
+
+Type in the list to find one by its name, a service, a format or a file ending: *tiktok* finds
+**Vertical** and *mov* the ones that write a MOV. Enter picks the first.
+
+A preset never raises the frame rate. **Stream overlay** and the ones under **Post** stop at
+60 fps, and **GIF** at 25. All of them resize at **High** and write 48 kHz stereo, brought to the
+composition's [loudness target](/use/mixing/#loudness) when it has one. **Sound only** greys
+when the composition has no sound.
+
+A preset from an earlier Lumit, such as **Master**, still works by name in a script or on the
+command line. It is listed under **Older** while you are using it, when it is what you last
+exported with, and while it is your default.
+
+**Save as…** stores the settings in force under a name of your own. The three dots beside it
+hold **Edit…**, **Set as default** and **Delete**. **Edit…** opens the preset's name with
+**Save**, **Delete** and **Cancel**: **Save** stores the settings in force under the name
+typed, over a preset of that name. Edit and Delete grey for a shipped preset, and a new
+preset cannot take the name of one in the list. A right-click on the preset has the same
+rows and **Save as…**. Your presets live with the application rather than with the project.
+
+<Shot file="export-preset-menu.webp" caption="The three dots on a shipped preset, with Edit and Delete greyed."/>
 
 A preset does not hold the span, **Use region of interest**, where to write, the metadata
 or **When done**.
 
-**Set as default** remembers the preset and format showing as what the dialogue opens on
-next time. Where exports are written lives in **Edit ▸ Settings ▸ Export**: ask each time,
-beside the project, or always the same folder, with a filename template. The template
-takes `{comp}`, `{preset}` and `{date}`, the date as `YYYY-MM-DD` in UTC, and names the
-file where the destination gives a folder. **Browse…** suggests `export.<extension>`.
+**Set as default** makes the settings showing what the page opens on from then on. **Last
+used** in **Edit ▸ Settings ▸ Export** takes it off again. Where exports are written is set
+there too: ask each time, beside the project, or always the same folder, with a filename
+template. The template takes the words listed under [Files](#files), and names every file you
+have not named yourself.
 Beside the project asks each time until the project has been saved.
+
+## Container and codec
+
+**Format** has two boxes. The first is the kind of file, the second what the picture or sound is
+stored as.
+
+| Container | Codecs | Sound |
+| --- | --- | --- |
+| **MP4** | H.264, HEVC, AV1 | AAC |
+| **MOV** | H.264, HEVC, every ProRes, every HAP, Animation | AAC or PCM |
+| **MKV** | H.264, HEVC, AV1, every ProRes, VP9 | AAC, PCM or Opus |
+| **WebM** | AV1, VP9 | Opus |
+| **Animated image** | GIF, WebP, WebP lossless | None |
+| **Image sequence** | PNG, TIFF, OpenEXR | None |
+| **Sound only** | WAV, M4A | Its own |
+
+**Add codecs…**, at the foot of the codec list, opens [**Settings ▸ Export ▸
+Codecs**](/use/settings/#codecs), which has ten more:
+
+| Codec | Containers |
+| --- | --- |
+| **CineForm** | MOV, MKV |
+| **DNxHR** | MOV, MKV |
+| **FFV1** | MOV, MKV |
+| **FLAC** | Sound only |
+| **JPEG 2000** | MOV, MKV |
+| **MagicYUV** | MOV, MKV |
+| **Motion JPEG** | MOV, MKV |
+| **MP3** | Sound only |
+| **MPEG-2** | MP4, MOV, MKV |
+| **Ut Video** | MOV, MKV |
+
+One that has been added comes after the others its container holds. A project, a preset or a
+queued export that uses one works whether it has been added or not, and the list has it while it
+is in use.
+
+The codec list starts with the codecs the container holds. The rest are greyed under a line,
+beside the containers that hold them, and cannot be picked. A mark is on each codec that keeps
+transparency, and the size at the end of a row is an estimate for the export as it is set.
+
+A change of container keeps the codec where it fits. Otherwise the codec becomes H.264 for MP4 and
+MKV, ProRes 422 HQ for MOV, or ProRes 4444 where the picture is transparent, VP9 for WebM, GIF, PNG
+or WAV.
+
+Type in either list to search it. The codec list stays in its container. The container list finds
+codecs too, and picks both at once: *prores* then `Enter` is a MOV with ProRes 422 HQ, or stays
+an MKV in one, and *hevc mov* is a MOV with HEVC. The arrow keys move through both lists.
+
+A name typed in the list of files or in **Browse…** that ends in `.mp4`, `.mov`, `.mkv` or `.webm` changes the container.
 
 ## What each format can hold
 
 A control the chosen format cannot use is **disabled**, and its tooltip says why: *Format
 limit*, *Needs alpha*, *Audio off*, *No picture*, *No sound* or *No metadata*.
 
-| Format | Picture | Sound | Alpha | Depth | Bit rate | Colour space | Metadata |
+| Codec | Picture | Sound | Alpha | Depth | Bit rate | Colour space | Metadata |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **H.264 video (.mp4)** | Yes | Yes | No | 8 bit | Yes | Stated in the file | Yes |
-| **HEVC video (.mp4)** | Yes | Yes | No | 8 bit | Yes | Stated in the file | Yes |
-| **ProRes 422 Proxy, LT, 422, HQ (.mov)** | Yes | Yes | No | 8 or 16 bit | No | Stated in the file | Yes |
-| **ProRes 4444, 4444 XQ (.mov)** | Yes | Yes | Yes | 8 or 16 bit | No | Stated in the file | Yes |
-| **QuickTime Animation (.mov)** | Yes | Yes | Yes | 8 bit | No | Stated in the file | Yes |
-| **VP9 video (.webm)** | Yes | Yes | Yes | 8 bit | Yes | Stated in the file | Yes |
-| **GIF (.gif)** | Yes | No | Yes | 8 bit | No | None stated | No |
-| **WebP, WebP lossless (.webp)** | Yes | No | Yes | 8 bit | No | None stated | No |
-| **PNG image sequence** | Yes | No | Yes | 8 or 16 bit | No | None stated | No |
-| **TIFF image sequence** | Yes | No | Yes | 8 or 16 bit | No | None stated | No |
-| **OpenEXR image sequence** | Yes | No | Yes | 16 or 32 bit float | No | None stated | No |
-| **M4A (AAC)** | No | Yes | No | 16 bit | Yes | None | Yes |
-| **WAV (uncompressed)** | No | Yes | No | 16 or 24 bit | No | None | Yes |
+| **H.264** | Yes | Yes | No | 8 bit | Yes | Stated in the file | Yes |
+| **HEVC** | Yes | Yes | No | 8 bit | Yes | Stated in the file | Yes |
+| **AV1** | Yes | Yes | No | 8 or 10 bit | Yes | Stated in the file | Yes |
+| **ProRes 422 Proxy, LT, 422, HQ** | Yes | Yes | No | 8 or 16 bit | No | Stated in the file | Yes |
+| **ProRes 4444, 4444 XQ** | Yes | Yes | Yes | 8 or 16 bit | No | Stated in the file | Yes |
+| **Animation** | Yes | Yes | Yes | 8 bit | No | Stated in the file | Yes |
+| **HAP, HAP Q** | Yes | Yes | No | 8 bit | No | Stated in the file | Yes |
+| **HAP Alpha** | Yes | Yes | Yes | 8 bit | No | Stated in the file | Yes |
+| **VP9** | Yes | Yes | Yes | 8 bit | Yes | Stated in the file | Yes |
+| **CineForm, FFV1, JPEG 2000** | Yes | Yes | Yes | 8 or 16 bit | No | Stated in the file | Yes |
+| **DNxHR LB, SQ, HQ** | Yes | Yes | No | 8 bit | No | Stated in the file | Yes |
+| **DNxHR HQX, 444** | Yes | Yes | No | 8 or 16 bit | No | Stated in the file | Yes |
+| **MagicYUV, Ut Video** | Yes | Yes | Yes | 8 bit | No | Stated in the file | Yes |
+| **Motion JPEG** | Yes | Yes | No | 8 bit | No | Stated in the file | Yes |
+| **MPEG-2** | Yes | Yes | No | 8 bit | Yes | Stated in the file | Yes |
+| **GIF** | Yes | No | Yes | 8 bit | No | None stated | No |
+| **WebP, WebP lossless** | Yes | No | Yes | 8 bit | No | None stated | No |
+| **PNG** | Yes | No | Yes | 8 or 16 bit | No | None stated | No |
+| **TIFF** | Yes | No | Yes | 8 or 16 bit | No | None stated | No |
+| **OpenEXR** | Yes | No | Yes | 16 or 32 bit float | No | None stated | No |
+| **M4A** | No | Yes | No | 16 bit | Yes | None | Yes |
+| **WAV** | No | Yes | No | 16 bit, 24 bit or 32 bit float | No | None | Yes |
+| **FLAC** | No | Yes | No | 16 or 24 bit | No | None | Yes |
+| **MP3** | No | Yes | No | 16 bit | Yes | None | Yes |
 
 HEVC is tagged `hvc1`, so Apple's players open it.
 
-ProRes files are ten-bit. At **16 bit** they are filled from the sixteen-bit picture.
-Their sound is uncompressed PCM, at 16 or 24 bit.
+ProRes files carry a ten-bit picture even when 4444 reads as twelve-bit. At **16 bit**
+they are filled from the sixteen-bit picture.
 
-QuickTime Animation is lossless, with uncompressed PCM sound at 16 or 24 bit. A VP9 file's
-sound is Opus at 48 kHz.
+Animation, FFV1, JPEG 2000, MagicYUV and Ut Video are lossless.
+
+DNxHR has a **Quality** in **Picture**: **LB**, **SQ**, **HQ**, **HQX** or **444**, from the
+smallest file to the largest. HQX and 444 are 10 bit. It is written at 256×120 or larger.
+
+CineForm is 12 bit. MPEG-2 is written at no more than 60 frames a second.
+
+The sound starts as AAC with H.264, HEVC and MPEG-2, as uncompressed PCM at 16 or 24 bit with
+every other codec a MOV holds and FFV1, and as Opus at 48 kHz with VP9 and AV1. AV1 in an MP4 has AAC. **Codec** under
+**Audio** changes it in a MOV or an MKV.
+
+HAP is made for media servers and video walls. **HAP** has the smallest files, **HAP Q** has
+better colour at about twice the size, and **HAP Alpha** keeps transparency. Choosing **HAP
+Alpha** sets **Channels** to *RGB + alpha*. A frame larger than 1920×1088 is stored in up to four parts,
+which a player can read at once.
+
+A HAP file is written at the exact width and height, odd sizes included. Some players only take
+a HAP file whose width and height both divide by four.
 
 A GIF holds 256 colours. Three rows in **Picture** apply to a GIF and nothing else:
 
@@ -139,42 +403,35 @@ A GIF is written at no more than 50 frames a second.
 <Shot file="export-gif-picture-rows.webp" caption="Picture open on a GIF export, with Dither, Palette and Plays."/>
 
 A WebP keeps the whole of its alpha and plays forever. **WebP lossless** keeps every pixel
-exactly.
+exactly. A WebP is written at no more than 60 frames a second.
 
 An image sequence writes one numbered file per frame beside the name you chose:
 `name.00001.png`, `name.00002.png` and so on, counting from 1 whichever frame the span
 starts on. Nothing is written under the name itself. A sequence has no container to carry
-metadata, so that section is disabled. A still is an image sequence with a span of one
-frame.
+metadata, so that section is disabled. For one frame, add **Still at the playhead**.
 
 An OpenEXR sequence is written scene-linear, with no colour transform and nothing clipped.
 
-A video other than a GIF or a WebP is written at an even width and height, one pixel
+A video other than HAP, a GIF or a WebP is written at an even width and height, one pixel
 smaller where a side is odd.
 
-H.264 and HEVC are encoded by the graphics card where it has an encoder: NVENC, AMD AMF,
-Intel Quick Sync, or VAAPI on Linux. Otherwise, and for every other format, the file is
-encoded in software. On macOS every export is encoded in software.
+H.264, HEVC and AV1 are encoded by the graphics card where it has an encoder for them: NVENC,
+AMD AMF, Intel Quick Sync, or VAAPI on Linux. Otherwise, and for every other format, the file is
+encoded in software. On macOS every export is encoded in software. Many cards that encode H.264 and
+HEVC cannot encode AV1.
 
 ## What each row does
 
 ### Output
 
-- **Format**: **Video**, **Image sequence** or **Audio only**, then the formats of that kind.
-- **Write to**: the file, chosen with **Browse…**. A change of format changes its
-  extension. A right-click on the file has **Copy path**, **Browse…** and **Show in
-  folder**.
-- **Also write**: up to three more files from the same frames, each a video or an image
-  sequence, written beside the file as `<file name><suffix>.<extension>`. **Add a file**
-  adds one and **Remove** takes it off. **Add a file** is absent while the format is a GIF,
-  a WebP or audio only, and a file added before the format was changed to one of those is
-  refused until it is removed. Each takes the export's span, rate, size, crop,
-  depth, colour space and sound. A format that cannot carry them is not offered, and one
-  that no longer can is refused by name. Its bitrate is always automatic, and an alpha
-  channel, sound depth or embedded captions it cannot carry are left out, not refused. Two
-  files with the same extension need different suffixes. Caption files and stems are
-  written beside the main file only. An export sent to another computer writes the main
-  file only.
+- **Format**: the [container and codec](#container-and-codec). Any setting the new format
+  cannot write goes to one it can.
+- **Write to** and **Also write**: shown for a waiting row of the queue. **Browse…** picks the
+  file. **Also write** holds up to three more files from the same frames, each a video or an
+  image sequence, written beside it as `<file name><suffix>.<extension>`. Each takes the
+  export's range, rate and sound. One added here also takes its size, crop, depth and colour
+  space, with an automatic bit rate.
+  Two files with the same extension need different suffixes.
 - **When done**: **Make a noise** plays a sound, and **Open folder** opens the folder the
   file was written to.
 
@@ -190,9 +447,8 @@ encoded in software. On macOS every export is encoded in software.
 | **Solo switches** | *Current settings*, or *All off*, which exports as if nothing were soloed. |
 | **Proxies** | *Use no proxies*, or *Use all proxies*. See [Proxies](/use/proxies/). |
 | **Guide layers** | *All off*, or *Current settings*, which writes the [guide layers](/use/layers/#guide-layers) too. |
-| **Disk cache** | *Off*, or *Read only*, which reads frames already on disk and stores none. |
 | **Colour depth** | The same setting as **Depth** in Picture. |
-| **Captions** | Drawn when the composition has a caption layer of its own. *Burn in*, an *SRT file* or *WebVTT file* beside the export, one per caption layer, or *In the video file*, which only an MP4 or MOV holds. |
+| **Captions** | Drawn when the composition has a caption layer of its own. *Burn in*, an *SRT file* or *WebVTT file* beside the export, one per caption layer, or *In the video file*, which only an MP4, MOV or MKV holds. |
 
 An audio-only export takes none of these.
 
@@ -203,15 +459,18 @@ choice: `name.srt` for one caption layer, and `name.<language>.srt` for each of 
 times count from the export's first frame. A hidden caption layer, or one that solo switches
 hide, is left out. A caption layer inside a precomp stays in the picture.
 
-<Shot file="export-composition-section.webp" caption="The export dialogue with Composition open."/>
+<Shot file="export-composition-section.webp" caption="Export settings with Composition open."/>
 
 ### Time
 
-- **Span**: the work area, the whole composition, or *Custom*, which shows **Frames** for
-  the first and last frame.
-- **Frame rate**: the composition's, or *Custom*, from 1 to 240. At another rate each frame
-  written is the nearest frame of the composition, over the same length of time. No frames
-  are blended.
+- **Span**: shown for a waiting row of the queue. The work area, the whole composition, or
+  *Custom*, which shows **Frames** for the first and last frame, numbered as on the ruler.
+- **Frame**: shown for a still.
+- **Frame rate**: *Composition*, or a rate typed or picked, from 1 to 240. At another rate the
+  composition is drawn at each written frame's own time, over the same length of time, and
+  its motion blur follows that rate. Footage keeps its own frames, and anything counted in
+  frames counts the composition's. Smoke and particle simulations still step once a composition
+  frame. Particles keep moving between steps, and smoke holds.
 - **Motion blur**: *Current settings*, *On for checked layers* or *Off for all layers*.
 - **Retime blend**: *Current settings* or *Off for all layers*.
 
@@ -227,26 +486,40 @@ timecode, counted from the composition's [**Start timecode**](/use/compositions/
 | Row | What it sets |
 | --- | --- |
 | **Channels** | *RGB*, or *RGB + alpha*, which leaves the composition's background out. |
-| **Alpha** | *Premultiplied* or *Straight*, where alpha is written. |
+| **Alpha** | *Straight* or *Premultiplied*, where alpha is written. It starts on *Straight*, or *Premultiplied* for OpenEXR. |
 | **Depth** | The bits in each channel. |
-| **Bit rate** | **Auto** works one out from the size and the rate. Unticked, it takes a number up to 400 Mb/s. At 0 the encoder chooses. |
-| **Bitrate encoding** | **VBR** spends more where the picture is busy, up to **Maximum**. **CBR** holds the bit rate throughout. |
-| **Maximum** | The most a VBR file may spend, up to 800 Mb/s, with a bit rate typed. Left empty, and under **Auto**, it is 1.5 × the bit rate. |
-| **Resize** | A size in pixels, from 16 to 16384 each way. The picture is fitted whole inside it and centred on black. |
+| **Bit rate** | **Auto** works one out from the size and the rate. **Custom** takes a number up to 400 Mb/s, and at 0 the encoder chooses. **Max size** takes a file size, from 0.5 to 4000 MB. |
+| **Bitrate encoding** | Not shown with **Max size**. **VBR** spends more where the picture is busy, up to **Maximum**. **CBR** holds the bit rate throughout. |
+| **Maximum** | The most a VBR file may spend, up to 800 Mb/s, with a bit rate typed. Left empty, and under **Auto**, it is 1.5 × the bit rate. AV1 encoded in software can go over it. |
+| **Resize** | A size in pixels, from 16 to 16384 each way. The picture is centred in it. |
 | **Lock aspect** | Changes the other side with the one typed. |
-| *Fast*, *High* | The resampler a resized picture goes through. |
+| **Shape** | Shown when the size is another shape than the composition. *Fit* keeps the whole picture, with bars where it doesn't reach. *Fill* covers the whole size and cuts off what falls outside. |
+| **Resize quality** | Shown with **Resize** ticked. *High* keeps fine detail clean. *Fast* takes less time. |
 | **Crop** | Pixels taken off the top, left, bottom and right, at the composition's size. *Cropped to* under the row reads the size that is left, and *Final* the size of the file. |
 | **Use region of interest** | Crops to the Viewer's region of interest. |
 
+With **Max size** the file is never larger than the size typed, with 1 MB as a million bytes.
+Sound keeps the bit rate chosen for it unless it would take more than half the file. A short or
+very busy video can come out too large the first time, and is then rendered again at a lower bit
+rate. If it still does not fit after three more tries, the export stops. The web version has no
+**Max size**.
+
 <Shot file="export-picture-section.webp" caption="Picture open, on an HEVC export with the bit rate on Auto."/>
+
+With *RGB + alpha*, the file says whether its alpha is *Straight* or *Premultiplied*, and importing
+it reads that back. Every video codec that keeps transparency does, and so does
+each frame of a PNG, TIFF or OpenEXR sequence, so frames can be renamed or moved. Footage already in
+a project keeps its [**Interpret footage**](/use/importing/#interpretation) settings. PNG is meant to
+hold straight alpha, so other programs may read a *Premultiplied* one wrongly.
 
 ### Audio
 
 **Sound** is *Auto*, which writes the composition's sound, or *Off*. Beside it on the row
-are the sample rate (44.1, 48 or 96 kHz), the sample width (16 bit, or 24 bit where the
-sound is uncompressed), **Stereo** or **Mono**, which folds the mix down, and the bit rate
-of AAC sound (128, 192, 256 or 320 kb/s). They start at 48 kHz, 16 bit, stereo and
-320 kb/s.
+are the sample rate (44.1, 48 or 96 kHz, or those of them the format takes), the sample width (16 bit, 24 bit for PCM and FLAC or
+**32 bit float** for WAV alone), **Stereo** or **Mono** (folded down), and the bit rate
+of AAC, Opus or MP3 sound (128, 192, 256 or 320 kb/s). They start at 48 kHz, 16 bit, stereo and
+320 kb/s. **Codec**, on a MOV or an MKV, is how the sound is stored: **AAC**, **PCM** or, in an
+MKV, **Opus**.
 
 <Shot file="export-audio-section.webp" caption="Audio open, with Loudness off."/>
 
@@ -255,7 +528,8 @@ The sound written is the composition's mix after the
 −0.3 dBFS, or at the true peak of the composition's
 [loudness target](/use/mixing/#loudness) or of the export's
 [**Loudness**](#loudness-and-stems). A video of a composition with no sound in it is
-written with no sound stream.
+written with no sound stream. PCM sound in a WAV or beside a picture lasts exactly the
+length of the export range.
 
 ### Metadata
 
@@ -263,12 +537,12 @@ written with no sound stream.
 are filled in. **Add field** adds a field with a name of its own, and **Remove** takes one
 off. A field with no name or no value is not written.
 
-## Audio only
+## Sound only
 
-**Audio only** on the **Format** row writes sound and no picture: the composition's finished
-mix as an M4A or a WAV. The Audio section sets the sample rate (44.1, 48 or 96 kHz), the
-width (16 bit, or 24 for the uncompressed forms) and the layout (stereo, or folded down
-to mono). An AAC bit rate is 128, 192, 256 or 320 kb/s. A composition with no sound in it
+**Sound only** on the **Format** row writes sound and no picture: the composition's finished
+mix as an M4A or a WAV, or as a FLAC or an MP3 once [added](/use/settings/#codecs). The Audio section sets the sample rate (44.1, 48 or 96 kHz), the
+width (16 bit, 24 bit for WAV and FLAC or **32 bit float** for WAV) and the layout (stereo, or folded down
+to mono). An AAC or MP3 bit rate is 128, 192, 256 or 320 kb/s. A composition with no sound in it
 is written as silence, for the length of the span.
 
 ## Loudness and stems
@@ -281,11 +555,9 @@ A composition with a
 target starts on **Target**, with the target's true peak, unless a preset of your own or a
 queued export names its own Loudness, **Off** included.
 
-**Stems**, shown when the composition has a bus, writes **A file for each bus** beside the
-export, named `<file name> - <bus name>`. A stem is the bus after its own fader, without the
-master's fader, limiter or loudness, over the export's span. Beside an audio-only export it
-takes the same format, beside a ProRes or QuickTime Animation file it is a WAV, and beside
-any other video an M4A.
+**Stems, a file for each bus** in the [list of files](#files) writes a WAV or an M4A of each bus,
+named `<file name> - <bus name>`. A stem is the bus after its own fader, without the
+master's fader, limiter or loudness, over the export's range.
 A character a file name cannot hold becomes `_`. Stopping the export removes the stems it
 wrote.
 
@@ -295,7 +567,7 @@ The Colour section names the space the file is written and tagged in: sRGB / Rec
 Linear, Rec. 709, Rec. 2020 or Display P3. An image sequence, a GIF and a WebP are offered
 sRGB / Rec. 709 only.
 
-<Shot file="export-colour-section.webp" caption="The export dialogue with Colour open, and the Colour space list."/>
+<Shot file="export-colour-section.webp" caption="Export settings with Colour open, and the Colour space list."/>
 
 **sRGB / Rec. 709**, the default, writes the picture as the Viewer shows it. A video is
 tagged Rec. 709, which is what YouTube and most players expect.
@@ -306,7 +578,7 @@ appear under a heading of their own. A file written through one of those is left
 
 ## Missing footage
 
-In a [shared project](/use/projects/#shared-projects), the dialogue shows **Missing
+In a [shared project](/use/projects/#shared-projects), the page shows **Missing
 footage** when the composition uses footage the computer has no original of. See
 [Exporting without the originals](/use/projects/#exporting-without-the-originals).
 
@@ -318,18 +590,22 @@ missing footage too, does not run.
 
 <Shot file="export-queue.png" caption="The export queue, with one composition waiting."/>
 
-Both buttons put the item in the queue, and the queue window opens on top. **Window ▸
-Export queue…** (`Ctrl+Alt+0`) reopens it later.
+The Export workspace shows the queue beside the Viewer. **Window ▸
+Export queue…** (`Ctrl+Alt+0`) brings the queue to the front.
 
-One export runs at a time and the rest wait. Each row says which composition it came
-from, its preset or format, the file it writes, and how it is getting on: *Waiting*,
-*Preparing…* while it reads its captions and waits for any
-[Stabilise](/effects/distortion/stabilise/) analysis, a bar with how much is done and about
-how long is left,
-*Paused*, *Done* with how long it took and the size of its files, or the failure. A row
-that writes other files beside its own shows how many after the file's name, and pointing
-at the name lists them all. Pointing at the bar
-names the encoder, and pointing at a failure shows the whole of it. The footer counts the rows waiting and done.
+One export runs at a time and the rest wait. The running export is at the top with any that
+failed, then the rows **Waiting** in the order they will run, then the ones **Done**, newest first.
+Each row has a picture, its filename, and its format and height. Point at the filename to see the
+composition it came from, the full path and any additional outputs. Point at a failure to read the
+error. Five seconds into an export, the footer says about how long the whole queue has left.
+
+A finished row reads its size and how long it took, or the day it was exported if that was not
+today. The newest 50 stay in the list after Lumit closes, on desktop, until you remove them. A row
+whose file has been moved or deleted reads **Missing**.
+
+**Edited since** means the composition, one nested in it or something it uses has changed since the
+row was queued or exported. It shows while the project is open. On a waiting row, **Update** exports
+the composition as it is now.
 
 <Shot file="export-queue-running.webp" caption="One export running, with its bar and how long is left."/>
 
@@ -341,31 +617,70 @@ sizes, and so it does for smoke or a 3D model the card can't hold. A frame the c
 A frame a [plugin](/use/plugins/#when-something-goes-wrong) missed is drawn again the same way. If the
 plugin still misses it the export fails, naming the plugin.
 
-A cancelled or failed export removes what it wrote: its file, the frames of a sequence, its
-caption files and its **Also write** files. An earlier export it was to replace is put back, with
-its frames, stems and captions. That one waits beside the new one, with `.earlier1` on the end of its name, until the export is done.
+A video or image sequence that stops partway keeps the frames already written, whether a frame
+could not be drawn, the drive filled up or was pulled out, or Lumit closed. Its row says why, and
+how many are kept. **Carry on** goes on from there, once the drive is back if it was pulled out,
+and **Show layer** goes to the layer that could not be drawn.
+Frames after the last keyframe are drawn again. After a full
+drive, **Change folder** carries on in another folder. Carrying on writes a new file beside the
+frames kept, so the drive needs room for the whole file. Without it, the row says how much is
+needed. Frames whose footage has changed since are drawn again.
 
-- **Start** sets the waiting rows running, and greys while the queue is running.
+**Remove** on the row removes its frames. Changing its settings does too. The frames wait in a
+hidden folder beside the file, and an earlier export of the same name stays until the new one is done.
+
+An export of several files goes on when one of them cannot be written, and saves the rest under
+their own names. That goes for caption files and stems too. Its row names each failed file with
+the reason, and **Show in folder** opens the rest. On a full drive, the file that failed is
+removed to make room for the others. Where that would not leave room for any of them, the export
+stops and keeps its frames as above.
+
+A cancelled export removes what it wrote, and so does a failed one that has no frames to
+keep: its file, the frames of a sequence, its caption files and its **Also write** files. An earlier export it was to replace stays as it was, with
+its frames, stems and captions.
+
+- **Start queue** runs the waiting rows in order. Paused rows stay put. Rows added or
+  duplicated during a run wait for the next **Start queue**. A duplicate keeps the
+  original job's copy of the edit and gets a free filename.
 - **Add compositions…** queues several compositions at once. See
   [Add several compositions](#add-several-compositions).
 - **Drag a waiting row** to move it up or down. A row that is running, has run, or has
   failed cannot be picked up.
-- **The cog on a waiting or failed row** opens its settings in the export dialogue, where
-  **Save** keeps the changes. It shows while the pointer is on the row. If the row has
-  started meanwhile, the footer reads **No longer waiting** and nothing is saved.
-- **The × on a row** cancels it while it is writing, and removes it otherwise.
-- **Click a finished row** to open the folder its file was written to.
-- **Right-click a row** for **Show in folder**, **Settings…**, **Duplicate**, **Queue again**,
-  **Move to top**, **Move to bottom** and **Remove**, as far as they apply to it. **Duplicate**
-  writes to a file of its own, and **Queue again** writes over the row's file. Both export
-  the composition as it is now, and a row from Export rows as it was queued. On a failed
+- **Click a waiting row**, or its cog, to load it into **Settings**. **Save** updates the row
+  and goes back to the composition's settings. So do `Esc` on the row, a click on an empty part
+  of the queue, and picking another row. **Cancel** goes back without saving. When the row
+  starts, its settings can no longer be changed.
+- **On a row reached with `Tab`**, the up and down arrows pick the row above or below.
+- **The cog on a failed row** loads that row into **Settings**.
+- **Stop after this one** finishes the current file and holds the rest of the queue.
+  **Continue queue** includes all waiting jobs that are ready.
+- **Cancel export** under the Viewer stops the current job. The cross on an
+  inactive row removes it from the queue.
+- **Click a finished row** to open the folder its file was written to, or its picture to
+  open the file.
+- **Copy file** on a finished row puts its file on the clipboard, with its **Also write** files
+  and every frame of a sequence, to paste into a folder or a message.
+- **Right-click a row** for **Open file**, **Show in folder**, **Copy file**, **Add to project**,
+  **Settings…**, **Duplicate**, **Export again**, **Move to top**, **Move to bottom** and
+  **Remove**, as far as they apply to it. The three dots on a finished row open the same menu.
+  **Add to project** imports the finished file. **Duplicate** keeps the original edit and gets
+  a new filename. For a row finished before Lumit was last opened it uses the latest edit.
+  **Export again** exports the latest edit straight away with the row's settings. After a
+  finished row it writes a new file with the next free number. After a failed one it writes the
+  file that failed. Template rows have **Queue again**, which keeps the original version. On a failed
   row, **Settings…** queues it again with the changes, and its button reads **Queue
   again**. On the running row, **Remove** reads **Cancel export**, **Stop after this one**
   lets that export finish and starts nothing after it, and **Pause** holds it between two
-  frames until **Go on**. **Stop after this one** is ticked while it is on, and choosing it
-  again lets the queue go on. On a row reached with `Tab`, `Shift+F10` or the menu key
+  frames. **Stop after this one** is ticked while it is on, and choosing it
+  again lets the queue go on. A paused export has **Resume**, or **Resume with edits**
+  after an edit, with **Resume original export** and **Restart from beginning**. See
+  [Pause to make an edit](#pause-to-make-an-edit). On a waiting row, **Pause** leaves it out of
+  **Start queue** and **Go on** puts it back, and **Update from current edit** replaces its
+  saved edit with the latest one. A row that stopped partway has **Carry on** and **Change
+  folder**. On a row reached with `Tab`, `Shift+F10` or the menu key
   opens the same menu.
-- **Right-click around the rows**, or the count under them, for **Start**, **Stop after
+- **Remove finished** beside **Done** clears the finished rows. Their files stay.
+- **Right-click around the rows** for **Schedule queue**, **Start**, **Stop after
   this one**, **Add compositions…**, **Show in folder** for the last file written,
   **Cancel all**, which asks first, and **Remove finished**. `Shift+F10` or the menu key
   opens the same menu while no row has the focus.
@@ -380,10 +695,45 @@ its frames, stems and captions. That one waits beside the new one, with `.earlie
 
 <Shot file="export-queue-menu.webp" caption="The right-click menu on the second of two waiting rows."/>
 
-<Shot file="export-queue-template-runs.webp" caption="Two runs from Export rows, the first shut and the second open."/>
+<Shot file="export-queue-template-runs.webp" caption="Two runs from Export rows, the first open and the second shut."/>
 
-An item's settings are captured the moment it is queued, so working on the project 
-afterwards does not impact the export. The queue is not saved with the project.
+### Pause to make an edit
+
+Click **Pause** under the Viewer. Make your changes on any page, including in
+a nested composition. Click **Export paused** beside the workspaces to return.
+Choose **Resume** to continue, or **Resume with edits** after making changes.
+The menu beside Resume also offers **Resume original export** to ignore those
+changes and **Restart from beginning** to use the current edit without reusing
+any frames.
+
+While **Checking edits** is visible, the timeline ruler keeps the previous
+progress. Once the check finishes, the bar moves back to the reusable portion.
+The marked section ahead of it shows how much of the previous export remains
+to be replaced.
+
+Lumit checks the frames already written. It reuses the unchanged beginning up to
+a safe cut in the encoded video and draws the rest again. That cut can be a little
+earlier than your change. For numbered stills it can start at the changed frame
+itself. When Lumit cannot verify the beginning, it starts again from the first
+frame. It mixes the sound continuously from the start of the export range with
+your edits, so a change halfway through a reverb keeps the sound leading into it.
+
+This works on desktop for local video files and numbered stills while the job is
+open. Leave space beside the destination for temporary files. GIF, animated WebP,
+audio-only, remote and template exports can resume the original edit only.
+Cancelling discards the unfinished job.
+
+An item's settings are captured when it is queued. Edits made while it runs are
+only included when you choose **Resume with edits** or **Restart from beginning**. On desktop the first open instance saves local
+jobs on this computer separately from the project. **Export queue reset** as Lumit starts means that
+list was damaged and is empty again. The damaged one is kept, and exported files are untouched. Right-click a waiting job
+and choose **Update from current edit** to replace its saved composition with your
+latest edit. Its output path, range and encoding settings stay the same. A video or image sequence
+that was being written when Lumit closed comes back **Stopped**, and **Carry on** goes on from
+the frames kept. One whose last frame was already written comes back done. A job with no frames kept, such as a GIF or a sound file, comes back paused.
+Resume it and start the queue to write it from the beginning. Keep the
+original media available. Removing a job removes its saved copy of the edit, leaving
+the project and any finished files alone. A finished job keeps no copy of the edit.
 
 A paired phone can follow the queue and start it. See [Devices](/use/profiles/#devices).
 
@@ -395,14 +745,12 @@ in front.
 <Shot file="export-add-compositions.webp" caption="Add compositions, before a folder is chosen."/>
 
 - **+** under the list adds a row for another composition, on the preset of the row above.
-- Each row has a **Composition** and a **Preset**, and reads the **File** it writes. The ×
-  takes a row off, and the last row stays.
-- **Write to** is one folder for every file, chosen with **Browse…**. It starts as the
-  folder set in **Edit ▸ Settings ▸ Export**. While it reads *Not chosen*, neither button
-  queues.
-- A file takes its name from the filename template, or from its composition where the
-  template is empty.
-- **Add to queue** queues every row, and **Export** also starts the queue.
+- Choose a **Composition** and a **Preset** for each row. Edit the filename in
+  **File**. The preset supplies the extension. The initial name comes from the
+  filename template or the composition. The last row stays in the list.
+- **Write to** sets one folder for every file. Choose it with **Browse…**.
+  It starts with the folder set in **Edit ▸ Settings ▸ Export**.
+- **Add to queue** leaves the batch waiting. **Export** starts only this batch.
 
 Files that are already there are asked about once for all of them. Two rows that would
 write the same file are given different names. A composition that cannot be queued stays
@@ -427,13 +775,13 @@ the export.
 
 ## In the browser
 
-The browser version of Lumit offers the formats the browser has an encoder for. **AV1 video
-(.webm)** is offered there and nowhere else. There is no
+The browser version of Lumit offers the formats the browser has an encoder for. There is no MKV,
+and each codec has one container, a WebM for **AV1**. AV1 is 8 bit there. There is no
 **Browse…**: the browser asks where to save as the export starts. A file written there
 carries no metadata and no captions inside it, and is offered sRGB / Rec. 709 only.
 
 :::note[Not built yet]
-DNxHR, and an export priority control. The **Managed by** row reads back the configuration
+An export priority control. The **Managed by** row reads back the configuration
 the project names, or *No OCIO configuration*, and cannot be set from here.
 :::
 
@@ -446,3 +794,4 @@ the project names, or *No OCIO configuration*, and cannot be set from here.
 - [Colour management](/use/colour-management/)
 - [Previews](/use/review-links/)
 - [Settings](/use/settings/)
+- [Exporting several files at once](/tutorials/export-several-files/)

@@ -18,19 +18,15 @@ void main() {
     });
   });
 
-  group('The slider\'s two landscapes nudge the zoom (§6.5)', () {
-    test('a step is a doubling either way', () {
-      expect(zoomNudged(4, inward: true, maxZoom: 64), 8);
-      expect(zoomNudged(4, inward: false, maxZoom: 64), 2);
-      expect(zoomKeyStep, 2);
-    });
-  });
-
   group('Lane keys travel with a bar being moved (§6.26)', () {
     test('a move carries them, an edge trim does not', () {
       expect(keyShiftOf(barDragPreview('a', BarGrab.move, 12), 'a'), 12);
       expect(keyShiftOf(barDragPreview('a', BarGrab.trimIn, 12), 'a'), 0);
       expect(keyShiftOf(barDragPreview('a', BarGrab.trimOut, 12), 'a'), 0);
+      final both = barDragPreview('a', BarGrab.trimOut, 12,
+          trims: {'b': (0, 30)});
+      expect(both.layers, {'a', 'b'});
+      expect(keyShiftOf(both, 'b'), 0);
     });
   });
 
@@ -60,8 +56,58 @@ void main() {
         heading('effects/blur', 2),
         still(3),
       ];
-      expect(animatedFoldRows(rows), [rows[0], rows[1], rows[2]],
+      expect(revealFoldRows(rows, RevealFilter.keyframed),
+          [rows[0], rows[1], rows[2]],
           reason: 'the effect with nothing keyed goes, headings and all');
+    });
+
+    test('a heading shut there still has its keys to draw', () {
+      final rows = [
+        heading('effects', 1),
+        heading('effects/glow', 2),
+        keyed(3),
+        heading('transform', 1),
+      ];
+      final shut = withRevealFolds(rows, {'effects':false}, 'layer');
+      expect(shut, hasLength(2));
+      expect(keysOfRows((shut.first as FoldGroupRow).inside), hasLength(1));
+    });
+
+    test('keys sharing a mark keep the side they agree on', () {
+      FoldVolumeRow row(BridgeSideInterp out) => FoldVolumeRow(
+          depth: 2,
+          scalar: BridgeScalar.keyframed([
+            BridgeKeyframe(
+                time: const BridgeRational(num: 1, den: 1),
+                value: 0,
+                interpIn: const BridgeSideInterp.hold(),
+                interpOut: out),
+          ]));
+      const hold = BridgeSideInterp.hold();
+      List<(KeyShape, KeyShape)> marks(BridgeSideInterp a, BridgeSideInterp b) =>
+          [for (final k in keysOfRows([row(a), row(b)])) keyShapeOf(k)];
+      expect(marks(hold, hold), [(KeyShape.square, KeyShape.square)]);
+      expect(marks(hold, const BridgeSideInterp.linear()),
+          [(KeyShape.square, KeyShape.diamond)]);
+    });
+
+    test('a summary marks each frame once, in order, with the shape its keys share', () {
+      BridgeKeyframe key(int at, BridgeSideInterp into, BridgeSideInterp out) =>
+          BridgeKeyframe(
+              time: BridgeRational(num: at, den: 1),
+              value: 0,
+              interpIn: into,
+              interpOut: out);
+      const hold = BridgeSideInterp.hold();
+      const ease = BridgeSideInterp.bezier(
+          BridgeBezierSide(speed: 0, influence: 33));
+      final marks = summaryMarks(
+          [key(2, hold, hold), key(1, ease, hold), key(2, hold, ease)], 25);
+      expect(marks.frames, [25, 50]);
+      expect(marks.shapes, [
+        (KeyShape.hourglass, KeyShape.square),
+        (KeyShape.square, KeyShape.diamond),
+      ]);
     });
   });
 
@@ -130,6 +176,7 @@ void main() {
         unit: BridgeUnit.raw,
         derived: false);
     final info = BridgeEffectInstanceInfo(
+      transformCrop: false,
         id: fxId,
         name: 'lumit.glow',
         enabled: true,
@@ -139,6 +186,7 @@ void main() {
         derivedParams: const [],
         hiddenRows: const [],
         disabledRows: const [],
+        hideDisabledRows: false,
         rowOptions: const [],
         rowLabels: const []);
     final driven = FoldEffectParamRow(
@@ -147,7 +195,9 @@ void main() {
         driven: (
           driver: 'Wobble',
           type: BridgePortType.number,
-          noStream: false
+          noStream: false,
+          reacts: false,
+          adds: false
         ));
 
     // A mask's values: its Opacity at the 100 every mask is drawn with,

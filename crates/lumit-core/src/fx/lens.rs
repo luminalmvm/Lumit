@@ -21,9 +21,9 @@ pub struct LensRow {
     pub ior: f32,
     /// Abbe number of what follows (0 for air).
     pub abbe: f32,
-    /// Clear semi-aperture, mm.
+    /// Clear diameter, mm, though the files name the column `semi_ap`.
     pub semi_ap_mm: f32,
-    /// The coating column: 0 bare, 1 single layer, 2 and up multicoat.
+    /// The coating column: 0 bare, 1 coated, 2 and up multicoat.
     pub coating: f32,
     pub stop: bool,
 }
@@ -35,7 +35,7 @@ pub struct LensRows {
     pub rows: Vec<LensRow>,
 }
 
-/// Read a `.lens` text (the FlareSim and PhotonsToPhotos format): `name:` and
+/// Read a `.lens` text (the PhotonsToPhotos format): `name:` and
 /// `focal_length:` lines, then `surfaces:` rows of
 /// `radius thickness ior abbe semi_ap coating`, with `stop` or `inf` for the
 /// radius. Bad rows are skipped. Under three surfaces, or no focal length, is
@@ -165,7 +165,13 @@ pub enum LensSource {
 
 /// The lens an effect reads at `lt`, other than its Lens row's: the kept one
 /// first, then a Lens file.
-pub fn source_at(e: &EffectInstance, lt: f64) -> Option<LensSource> {
+pub fn source_at(e: &EffectInstance, lt: f64, camera: Option<Option<&str>>) -> Option<LensSource> {
+    let ignored = e
+        .bool_of(crate::fx::optics::state::IGNORE_ROW)
+        .unwrap_or(false);
+    if let Some(camera) = camera.filter(|_| !ignored) {
+        return camera.map(|text| LensSource::Text(text.to_owned()));
+    }
     if let Some((_, text)) = embedded(e) {
         return Some(LensSource::Text(text.to_owned()));
     }

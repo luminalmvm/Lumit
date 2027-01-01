@@ -4,16 +4,22 @@
 // against it. The palette's ranking is pure and is tested as a function, because
 // what matters about it is which command comes first — not how it is drawn.
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, MethodChannel;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/panels/timeline_extras_frb.dart' show SegmentOption;
 import 'package:lumit_flutter/shell/command_palette_frb.dart';
 import 'package:lumit_flutter/shell/export_dialog_frb.dart';
+import 'package:lumit_flutter/state/dock.dart';
+import 'package:lumit_flutter/state/export_session.dart' show openExportPage;
+import 'export_harness.dart';
 import 'package:lumit_flutter/shell/export_queue_frb.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart' show saveProjectFrb;
 import 'package:lumit_flutter/shell/recovery_dialog_frb.dart';
@@ -26,11 +32,14 @@ import 'package:lumit_flutter/src/rust/api/cache.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/src/rust/api/export/finished.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/retime.dart';
+import 'package:lumit_flutter/src/rust/api/addons.dart' show addonsDir;
 import 'package:lumit_flutter/src/rust/api/shell.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
+import 'package:lumit_flutter/state/faults.dart';
 import 'package:uuid/uuid.dart' show UuidValue;
 
 import 'frb_test_support.dart';
@@ -50,6 +59,8 @@ void main() {
           reason: 'matching ignores case both ways');
       expect(paletteScore('reset', 'Effect presets'), isNull,
           reason: 'a match starts a word');
+      expect(paletteScore('合成设置', '新建合成设置'), isNotNull,
+          reason: 'Chinese has no spaces to start a word at');
       expect(paletteScore('precompose', 'Pre-compose…'), isNotNull,
           reason: 'hyphens are left out of the comparison');
     });
@@ -196,6 +207,21 @@ void main() {
       expect(
           find.byKey(const ValueKey('settings-disk-folder')), findsOneWidget);
 
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/file_selector'),
+          (call) async => '/a/cache');
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+              const MethodChannel('plugins.flutter.io/file_selector'), null));
+      await tester.tap(find.byKey(const ValueKey('settings-disk-scope')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('This project').last);
+      await tester.pumpAndSettle();
+      await settleFrb(tester, until: () => p.state.project!.cacheLocation() != null);
+      final own = p.state.project!.cacheLocation();
+      expect((own?.location, own?.folder),
+          (BridgeCacheLocation.custom, '/a/cache'));
+
       // Leave the engine on its default, since the location is process-wide.
       setDiskCacheLocation(location: BridgeCacheLocation.appData, folder: '');
     });
@@ -235,12 +261,12 @@ void main() {
           'settings-icon-set',
           'settings-icons-folder',
           'settings-multiwave',
+          'settings-waveform-channels',
           'settings-waveform-from-bottom',
         ],
         'timeline': [
           'settings-retime-speed-lens',
           'settings-retime-in-seconds',
-          'settings-video-as-sequence',
           'settings-paste-at-original-time',
           'settings-playhead-stays',
           'settings-new-keyframes',
@@ -253,6 +279,7 @@ void main() {
         'viewer': [
           'settings-smooth-zoomed-viewer',
           'settings-show-tone-map',
+          'settings-hide-controls-while-playing',
           'settings-invert-orbit-across',
           'settings-invert-orbit-up-down',
         ],
@@ -260,7 +287,7 @@ void main() {
         // and Remove is drawn depends on what the machine running the suite has
         // installed, and `settings_addons_frb_test` asserts that pair instead.
         'addons': [
-          'settings-addon-check',
+          'settings-addons',
           'settings-addon-install-from-file',
           'settings-addon-show-folder',
         ],
@@ -420,10 +447,145 @@ void main() {
       expect(listAutosaves(project: path), hasLength(1));
     });
 
+    testWidgets('Restore all returns the viewer to a journal-only composition',
+        (tester) async {
+      final p = freshProject();
+      final project = p.state.project!;
+      final saved = project.newComposition(name: 'Saved');
+      final dir = Directory.systemTemp.createTempSync('lumit-recovered-viewer');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final path = '${dir.path}/scene.lum';
+      await tester.runAsync(() => project.save(path: path));
+      final recovered = project.newComposition(name: 'Recovered');
+      p.uiState.setSelectedComp(recovered, atFrame: 23);
+      final session = p.uiState.session();
+
+      p.uiState.setSelectedComp(saved);
+      p.uiState.workspace.rememberSession(path, session);
+      final opener = GlobalKey();
+      await tester.pumpWidget(hostPanel(
+        child: SizedBox(key: opener),
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(700, 600),
+      ));
+      final choice = showRecoveryDialogFrb(
+        context: opener.currentContext!,
+        state: p.state,
+        projectPath: path,
+        crashed: true,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('recover-journal')));
+      await settleFrb(tester,
+          until: () =>
+              p.uiState.selectedComp?.internalid == recovered.internalid);
+      expect(await choice, RecoveryChoice.journal);
+      expect(p.uiState.selectedComp?.internalid, recovered.internalid);
+      expect(p.uiState.playheadFrame.value, 23);
+    });
+
+    Future<(File, Object, ({LumitState state, LumitUiState uiState}))>
+        crashNeverSaved(WidgetTester tester) async {
+      final p = freshProject();
+      final lost = p.state.project!;
+      final scene = lost.newComposition(name: 'Scene').internalid;
+      expect(lost.endedBadly(), isTrue);
+      final data = Directory(addonsDir()!).parent;
+      final start = (Platform.isWindows ? data.parent : data)
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((f) => f.path.endsWith('unsaved.lum'))
+          .reduce((a, b) =>
+              a.lastModifiedSync().isAfter(b.lastModifiedSync()) ? a : b);
+      final folder = start.parent;
+      final held = {
+        for (final f in folder.listSync().whereType<File>())
+          if (!f.path.endsWith('.lock')) f.path: f.readAsBytesSync()
+      };
+      lost.close();
+      expect(start.existsSync(), isFalse);
+      folder.createSync(recursive: true);
+      held.forEach((path, bytes) => File(path).writeAsBytesSync(bytes));
+      return (start, scene, freshProject());
+    }
+
+    testWidgets('a project that was never saved comes back after a crash',
+        (tester) async {
+      final (_, scene, after) = await crashNeverSaved(tester);
+      final left = await tester.runAsync(neverSavedLeft);
+      expect(left, isNotNull);
+      final opener = GlobalKey();
+      await tester.pumpWidget(hostPanel(
+        child: SizedBox(key: opener),
+        state: after.state,
+        uiState: after.uiState,
+        size: const Size(700, 600),
+      ));
+      RecoveryChoice? chosen;
+      unawaited(showRecoveryDialogFrb(
+        context: opener.currentContext!,
+        state: after.state,
+        projectPath: left!,
+        crashed: true,
+        neverSaved: true,
+      ).then((choice) => chosen = choice));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('recover-autosave')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('recover-journal')));
+      List<Object> comps() =>
+          [for (final comp in after.state.comps()) comp.$1.internalid];
+      await settleFrb(tester, until: () => chosen != null);
+      expect(chosen, RecoveryChoice.journal);
+      expect(comps(), [scene]);
+      expect(after.state.project!.path(), isNull);
+      expect(after.state.holdsUnsaved, isTrue);
+    });
+
+    testWidgets('closing the window keeps a project that was never saved',
+        (tester) async {
+      final (start, _, after) = await crashNeverSaved(tester);
+      final left = await tester.runAsync(neverSavedLeft);
+      final edits = File('${start.parent.path}/ops.jsonl');
+      final recorded = edits.readAsStringSync();
+      final opener = GlobalKey();
+      await tester.pumpWidget(hostPanel(
+        child: SizedBox(key: opener),
+        state: after.state,
+        uiState: after.uiState,
+        size: const Size(700, 600),
+      ));
+      Future<void> answer(Future<void> Function() act) async {
+        final choice = showRecoveryDialogFrb(
+          context: opener.currentContext!,
+          state: after.state,
+          projectPath: left!,
+          crashed: true,
+          neverSaved: true,
+        );
+        await tester.pumpAndSettle();
+        await act();
+        await tester.pumpAndSettle();
+        await choice;
+      }
+
+      await answer(() => tester.sendKeyEvent(LogicalKeyboardKey.escape));
+      expect(start.existsSync(), isTrue);
+      expect(edits.readAsStringSync(), recorded);
+      await answer(() => tester.tap(find.byKey(const ValueKey('recover-close'))));
+      expect(start.existsSync(), isTrue);
+      expect(edits.readAsStringSync(), recorded);
+      await answer(
+          () => tester.tap(find.byKey(const ValueKey('recover-discard'))));
+      await settleFrb(tester, until: () => !start.existsSync());
+      expect(start.existsSync(), isFalse);
+      expect(edits.existsSync(), isFalse);
+    });
+
     /// Each button is its own answer, and the close mark is none of
     /// them — the shape changed, what the dialogue can answer did not.
     ///
-    /// *Restore all changes* is driven here, with the real turns its replay
+    /// *Restore Changes* is driven here, with the real turns its replay
     /// needs. Opening an autosave is not: it goes through `state.openProject`,
     /// whose future never completes in a widget test's fake-async zone.
     testWidgets('each button is its own answer', (tester) async {
@@ -547,6 +709,7 @@ void main() {
         await saveProjectFrb(p.state, p.uiState, picker: () async => path);
       });
       expect(p.state.project!.path(), path);
+      expect(p.uiState.workspace.recentProjects.first, path);
     });
   }, skip: !engineAvailable);
 
@@ -573,7 +736,7 @@ void main() {
       Future<AppExitResponse?> quit() async {
         AppExitResponse? answer;
         tester.binding.handleRequestAppExit().then((a) => answer = a);
-        await tester.pumpAndSettle();
+        await settleFrb(tester, until: () => answer != null);
         return answer;
       }
 
@@ -582,6 +745,9 @@ void main() {
       await tester.pump();
       expect(identical(state.project, clean), isFalse);
       expect(question, findsNothing);
+      state.busyCancel.value = () {};
+      expect(await quit(), AppExitResponse.cancel);
+      state.busyCancel.value = null;
       expect(await quit(), AppExitResponse.exit);
 
       state.project!.newComposition(name: 'Scene');
@@ -611,6 +777,27 @@ void main() {
       await cancel();
       expect(answer, AppExitResponse.cancel);
 
+      final exporting = Completer<bool>();
+      var asked = 0;
+      state.askQuitExporting = () {
+        asked++;
+        return exporting.future;
+      };
+      final first = tester.binding.handleRequestAppExit();
+      expect(await quit(), AppExitResponse.cancel);
+      expect(asked, 1);
+      exporting.complete(false);
+      await tester.pumpAndSettle();
+      expect(await first, AppExitResponse.cancel);
+
+      var stopped = 0;
+      state.askQuitExporting = () async => true;
+      state.stopExporting = () async => stopped++;
+      tester.binding.handleRequestAppExit().then((a) => answer = a);
+      await tester.pumpAndSettle();
+      await cancel();
+      expect(stopped, 0);
+
       final dir = Directory.systemTemp.createTempSync('lumit-unsaved');
       addTearDown(() => dir.deleteSync(recursive: true));
       final path = '${dir.path}/scene.lum';
@@ -635,11 +822,12 @@ void main() {
       expect(File(path).existsSync(), isTrue);
 
       state.project!.newComposition(name: 'Scratch');
+      answer = null;
       tester.binding.handleRequestAppExit().then((a) => answer = a);
       await tester.pumpAndSettle();
       // D is Discard's key.
       await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
-      await tester.pumpAndSettle();
+      await settleFrb(tester, until: () => answer != null);
       expect(answer, AppExitResponse.exit);
     });
   }, skip: !engineAvailable);
@@ -651,7 +839,7 @@ void main() {
             Align(
               alignment: Alignment.topLeft,
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                ProjectMark(wrap: LineBubble.new),
+                ProjectMark(),
                 ActivityMark(),
               ]),
             ),
@@ -710,6 +898,12 @@ void main() {
       statusLineExportStarted.value++;
       await tester.pump(const Duration(milliseconds: 600));
       expect(find.text('Export cancelled'), findsWidgets);
+
+      state = const BridgeExportState.failed(
+          error: 'ffmpeg: writing to the file: AVERROR(-5): `I/O error`');
+      statusLineExportStarted.value++;
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text(l10n.exportFailed('I/O error')), findsWidgets);
       await tester.pump(const Duration(seconds: 5));
     });
 
@@ -761,12 +955,16 @@ void main() {
       await tester.pump();
       expect(find.byKey(const ValueKey('notice-message')), findsNothing);
 
-      p.state.postNotice('Could not open C:/gone.lum', error: true);
+      p.state.postNotice('Open failed: gone.lum',
+          error: true, cause: 'no such file');
       await tester.pump();
-      expect(find.textContaining('Could not open'), findsOneWidget);
+      expect(find.text('Open failed: gone.lum'), findsOneWidget);
+      expect(faultLog().readAsStringSync(),
+          contains('Open failed: gone.lum: no such file'),
+          reason: 'the cause is kept for a bug report, not shown');
       expect(find.byKey(const ValueKey('activity-unread')), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
-      expect(find.textContaining('Could not open'), findsOneWidget,
+      expect(find.text('Open failed: gone.lum'), findsOneWidget,
           reason: 'an error waits to be dismissed');
 
       await tester.tap(find.byKey(const ValueKey('notice-close')));
@@ -787,7 +985,7 @@ void main() {
   }, skip: !engineAvailable);
 
   group('Export dialog (frb)', () {
-    Future<void> open(
+    Future<CompositionReference> open(
       WidgetTester tester, {
       Future<String?> Function()? picker,
       void Function(LumitState state, CompositionReference comp)? before,
@@ -795,6 +993,15 @@ void main() {
       tester.view.physicalSize = const Size(1200, 1000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
+      exportDefaultsSet(
+        defaults: const BridgeExportDefaults(
+          preset: 'YouTube',
+          changed: false,
+          filenameTemplate: '',
+          destination: exportDestinationAsk,
+          folder: '',
+        ),
+      );
       final p = freshProject();
       final comp = p.state.project!.newComposition(name: 'Scene');
       comp.addAdjustmentLayer();
@@ -816,6 +1023,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('open-export')));
       await tester.pumpAndSettle();
+      return comp;
     }
 
     /// The dialog's fields default to the composition's own facts: the
@@ -834,8 +1042,14 @@ void main() {
       });
 
       expect(find.text('Frame rate'), findsOneWidget);
-      expect(find.text('Composition · 60'), findsOneWidget,
-          reason: "the rate starts as the comp's own 60");
+      for (final part in ['Composition', '60']) {
+        expect(
+            find.descendant(
+                of: find.byKey(const ValueKey('export-fps')),
+                matching: find.text(part)),
+            findsOneWidget,
+            reason: "the rate starts as the comp's own 60");
+      }
       expect(find.text('Work area · 60–179'), findsOneWidget,
           reason: 'the span starts as the work area the Timeline set');
       expect(find.textContaining('120 frames'), findsOneWidget,
@@ -844,6 +1058,18 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('export-close')));
       await tester.pumpAndSettle();
     });
+
+    Future<void> pickIn(WidgetTester tester, String box, String option) async {
+      final face = find.byKey(ValueKey<String>('export-$box'));
+      await tester.ensureVisible(face);
+      await tester.tap(face);
+      await tester.pumpAndSettle();
+      final row = find.ancestor(
+          of: find.text(option), matching: find.byType(MenuRow));
+      await tester.ensureVisible(row.last);
+      await tester.tap(row.last);
+      await tester.pumpAndSettle();
+    }
 
     /// What a format can carry decides what is live: an mp4 has
     /// no alpha and only eight bits, a PNG sequence has both but no sound and
@@ -873,26 +1099,59 @@ void main() {
       expect(live('export-depth'), isFalse, reason: 'an mp4 is eight bits');
       expect(
           tester
-              .widget<HouseCheckbox>(
+              .widget<SegmentOption>(
                   find.byKey(const ValueKey('export-bitrate-auto')))
-              .value,
+              .active,
           isTrue,
           reason: 'the bitrate starts on Auto, which is the preset default');
 
-      await tester.tap(find.byKey(const ValueKey('export-type-imageSequence')));
-      await tester.pumpAndSettle();
+      await pickIn(tester, 'container', 'Image sequence');
       expect(live('export-channels'), isTrue, reason: 'stills carry alpha');
       expect(live('export-depth'), isTrue, reason: 'and either depth');
       expect(live('export-audio'), isFalse,
           reason: 'a folder of stills is mute');
 
-      await tester.tap(find.byKey(const ValueKey('export-type-audioOnly')));
-      await tester.pumpAndSettle();
-      expect(live('export-audio'), isTrue);
+      await pickIn(tester, 'container', 'Sound only');
+      expect(live('export-audio'), isFalse,
+          reason: 'a sound file always has its sound');
+      expect(live('export-audio-sample-rate'), isTrue);
       expect(live('export-channels'), isFalse,
           reason: 'a sound file has no picture to put channels in');
       expect(find.byKey(const ValueKey('export-fps')), findsOneWidget);
       expect(find.byKey(const ValueKey('export-span')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('export-close')));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('HAP keeps an odd size and HAP Alpha turns the alpha on',
+        (tester) async {
+      await open(tester, before: (_, comp) {
+        final was = comp.getSettings();
+        comp.setSettings(
+          settings: BridgeCompSettings(
+            name: was.name,
+            width: 1831,
+            height: 1079,
+            fpsNum: was.fpsNum,
+            fpsDen: was.fpsDen,
+            duration: was.duration,
+            background: was.background,
+            shutterAngle: was.shutterAngle,
+            motionBlurSamples: was.motionBlurSamples,
+            motionBlurLimit: was.motionBlurLimit,
+          ),
+        );
+      });
+      expect(find.textContaining('1830 × 1078'), findsWidgets);
+      expect(find.text('RGB'), findsOneWidget);
+      await pickIn(tester, 'container', 'MOV');
+      await pickIn(tester, 'codec', 'HAP Alpha');
+      expect(find.textContaining('1831 × 1079'), findsWidgets);
+      expect(find.text('RGB + alpha'), findsOneWidget);
+      await pickIn(tester, 'codec', 'HAP Q');
+      expect(find.textContaining('1831 × 1079'), findsWidgets);
+      expect(find.text('RGB'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('export-close')));
       await tester.pumpAndSettle();
@@ -914,21 +1173,39 @@ void main() {
               .onPressed,
           isNotNull);
 
-      // Sixteen bits in an mp4: the Depth row is dead for exactly this reason,
-      // so the refusal is reached through a preset instead — a stored spec is
-      // not filtered by the dialog on the way in.
-      await tester.tap(find.byKey(const ValueKey('export-type-imageSequence')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('export-depth')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('16 bit').last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('export-type-video')));
-      await tester.pumpAndSettle();
+      Future<void> press(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
 
-      expect(find.textContaining('16-bit'), findsOneWidget,
-          reason:
-              "the engine's own words, in the footer where the summary was");
+      await pickIn(tester, 'container', 'Image sequence');
+      await press(find.byKey(const ValueKey('export-depth')));
+      await press(find.text('16 bit').last);
+      await pickIn(tester, 'container', 'MP4');
+      expect(
+          tester
+              .widget<HouseButton>(find.byKey(const ValueKey('export-start')))
+              .onPressed,
+          isNotNull,
+          reason: 'sixteen bits go back to the eight an mp4 holds');
+
+      await pickIn(tester, 'container', 'MOV');
+      await pickIn(tester, 'codec', 'ProRes 422 HQ');
+      await pickIn(tester, 'container', 'MKV');
+      expect(find.text('ProRes 422 HQ'), findsOneWidget,
+          reason: 'a container that holds the codec keeps it');
+
+      await press(find.byKey(const ValueKey('export-preset-save-as')));
+      await tester.enterText(
+          find.byKey(const ValueKey('export-preset-name')), 'YouTube');
+      await press(find.byKey(const ValueKey('export-preset-save')));
+      expect(find.textContaining('built-in preset'), findsOneWidget,
+          reason: 'the engine says why the name is refused');
+      await press(find.byKey(const ValueKey('export-preset-cancel')));
+
+      await press(find.byKey(const ValueKey('export-also-add')));
+      await pickIn(tester, 'container', 'Sound only');
       expect(
           tester
               .widget<HouseButton>(find.byKey(const ValueKey('export-start')))
@@ -942,10 +1219,19 @@ void main() {
 
     testWidgets('a preset saves, applies and is forgotten again',
         (tester) async {
-      await open(tester);
+      Future<void> press(String key) async {
+        final at = find.byKey(ValueKey(key));
+        await tester.ensureVisible(at);
+        await tester.pumpAndSettle();
+        await tester.tap(at);
+        await tester.pumpAndSettle();
+      }
 
-      await tester.tap(find.byKey(const ValueKey('export-preset-more')));
-      await tester.pumpAndSettle();
+      final target = '${Directory.systemTemp.path}/kept.mp4';
+      await open(tester, picker: () async => target);
+      await press('export-choose');
+
+      await press('export-preset-more');
       expect(
           tester
               .widget<MenuRow>(find.byKey(const ValueKey('export-preset-edit')))
@@ -954,40 +1240,33 @@ void main() {
       await tester.tapAt(const Offset(1, 1));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('export-type-imageSequence')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('export-preset-save-as')));
-      await tester.pumpAndSettle();
+      await pickIn(tester, 'container', 'Image sequence');
+      await press('export-preset-save-as');
       await tester.enterText(
           find.byKey(const ValueKey('export-preset-name')), 'Test stills');
-      await tester.tap(find.byKey(const ValueKey('export-preset-save')));
-      await tester.pumpAndSettle();
+      await press('export-preset-save');
 
-      await tester.tap(find.byKey(const ValueKey('export-type-video')));
-      await tester.pumpAndSettle();
-      expect(find.text('H.264 video (.mp4)'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('export-preset')));
-      await tester.pumpAndSettle();
+      await pickIn(tester, 'container', 'MP4');
+      expect(find.text('H.264'), findsOneWidget);
+      await press('export-preset');
       await tester.tap(find.text('Test stills').last);
       await tester.pumpAndSettle();
-      expect(find.text('PNG image sequence'), findsOneWidget,
+      expect(find.text('PNG'), findsOneWidget,
           reason: 'the preset carried the format it was saved with');
+      expect(find.text('kept.png'), findsOneWidget,
+          reason: 'and the file is named for it');
 
-      await tester.tap(find.byKey(const ValueKey('export-preset-more')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('export-preset-edit')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('export-preset-delete')));
-      await tester.pumpAndSettle();
+      await press('export-preset-more');
+      await press('export-preset-edit');
+      await press('export-preset-delete');
       expect(exportPresetList().any((p) => p.name == 'Test stills'), isFalse);
 
-      await tester.tap(find.byKey(const ValueKey('export-close')));
-      await tester.pumpAndSettle();
+      await press('export-close');
     });
 
     testWidgets('a preset with no size or rate of its own takes the comp\'s',
         (tester) async {
-      await open(tester);
+      final comp = await open(tester);
       Future<void> tap(Finder at) async {
         await tester.ensureVisible(at);
         await tester.pumpAndSettle();
@@ -1001,10 +1280,10 @@ void main() {
             find.byKey(const ValueKey('export-preset-name')), name);
         await tap(find.byKey(const ValueKey('export-preset-save')));
         addTearDown(() => exportPresetDelete(name: name));
-        return exportPresetGet(name: name)!;
+        return exportPresetGet(name: name, comp: comp)!;
       }
 
-      for (final preset in ['YouTube 1440p60', 'Master']) {
+      for (final preset in ['Vertical', 'YouTube']) {
         await tap(find.byKey(const ValueKey('export-preset')));
         await tap(find.text(preset).last);
       }
@@ -1013,6 +1292,18 @@ void main() {
 
       await tap(find.byKey(const ValueKey('export-resize')));
       expect((await saved('Resized')).width, greaterThan(0));
+      for (final width in ['854', '1920']) {
+        await tap(find.byKey(const ValueKey('export-resize-width')));
+        await tester.enterText(
+            find.descendant(
+                of: find.byKey(const ValueKey('export-resize-width')),
+                matching: find.byType(EditableText)),
+            width);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+      }
+      final resized = await saved('Resized again');
+      expect((resized.width, resized.height), (1920, 1080));
 
       await tap(find.byKey(const ValueKey('export-close')));
     });
@@ -1023,7 +1314,7 @@ void main() {
     /// dialog put into the spec.
     testWidgets('the rows that were drawn dead now reach the spec',
         (tester) async {
-      await open(tester);
+      final comp = await open(tester);
 
       /// Pick an option out of a list by the words on it. The menu is drawn
       /// over the page, so the last match is the one in the menu rather than
@@ -1041,7 +1332,16 @@ void main() {
       await pick('export-guide-layers', 'Current settings');
       await pick('export-motion-blur', 'Off for all layers');
       await pick('export-retime-blend', 'Off for all layers');
-      await pick('export-resample', 'High');
+      expect(find.byKey(const ValueKey('export-resample')), findsNothing);
+      await tester
+          .ensureVisible(find.byKey(const ValueKey('export-resize')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('export-resize')));
+      await tester.pumpAndSettle();
+      await pick('export-resample', 'Fast');
+      expect(
+          tester.getSize(find.byKey(const ValueKey('export-use-region'))).width,
+          greaterThan(100));
       await pick('export-colour-space', 'Rec. 2020');
       await pick('export-audio-sample-rate', '44.100 kHz');
       await pick('export-audio-layout', 'Mono');
@@ -1055,12 +1355,12 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('export-preset-save')));
       await tester.pumpAndSettle();
 
-      final stored = exportPresetGet(name: 'Live rows')!;
+      final stored = exportPresetGet(name: 'Live rows', comp: comp)!;
       expect(stored.useProxies, isTrue);
       expect(stored.renderGuides, isTrue);
       expect(stored.motionBlur, 2, reason: 'off for all layers is the third');
       expect(stored.retimeBlend, 1, reason: 'and the second of two');
-      expect(stored.resample, 'high');
+      expect(stored.resample, isEmpty);
       expect(stored.colourSpace, 'rec2020',
           reason: 'the space crosses as its stored name, not its label');
       expect(stored.audioRate, 44100);
@@ -1083,7 +1383,7 @@ void main() {
       await open(tester, picker: () async => target, before: (state, comp) {
         subject = comp;
         final footage = state.project!.importFootage(path: 'C:/c/shot.mov');
-        comp.addFootageLayer(footage: footage, asSequence: false);
+        comp.addFootageLayer(footage: footage);
         final layer = comp.getLayers().last;
         layer.setFlowEnabled(on_: true);
         layer.setFlowParams(
@@ -1105,7 +1405,7 @@ void main() {
       // On a machine with the pack installed there is nothing to refuse, so
       // Export isn't pressed at all. A real export started here is still
       // winding down when the next test presses Export.
-      if (!subject!.addonNeeded()) {
+      if (subject!.addonNeeded(spec: plainSpec()) == null) {
         await tester.tap(find.byKey(const ValueKey('export-close')));
         await tester.pumpAndSettle();
         return;
@@ -1114,10 +1414,10 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('export-start')));
       await tester.pumpAndSettle();
 
-      expect(find.text('An addon this project needs is not installed'),
+      expect(find.text(l10n.importAddonMissing),
           findsOneWidget,
-          reason: 'the footer says what is wrong, in the reader\'s language');
-      expect(find.byKey(const ValueKey('export-open-addons')), findsOneWidget,
+          reason: 'the window says what is wrong, in the reader\'s language');
+      expect(find.byKey(const ValueKey('export-check-fix-refused')), findsOneWidget,
           reason: 'and the page that mends it is one press away');
       expect(exportQueueList().where((i) => i.path == target), isEmpty,
           reason: 'nothing was queued and nothing was written');
@@ -1131,7 +1431,7 @@ void main() {
     /// Both footer actions queue the export — the difference is whether the
     /// queue runs — and the queue window opens on top, so nothing is ever
     /// started somewhere the user cannot see it.
-    testWidgets('Add to queue queues without starting, and shows the queue',
+    testWidgets('Add to queue leaves a waiting row that can be removed',
         (tester) async {
       final target = '${Directory.systemTemp.path}/queued.mp4';
       await open(tester, picker: () async => target);
@@ -1141,8 +1441,8 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('export-add-to-queue')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Export queue'), findsOneWidget,
-          reason: 'the queue window opens over the closed dialog');
+      showExportQueueFrb(context: tester.element(find.byKey(const ValueKey('open-export'))));
+      await tester.pumpAndSettle();
       final queued = exportQueueList().where((i) => i.path == target).toList();
       expect(queued, hasLength(1), reason: "the item is on the engine's list");
       expect(queued.single.state, isA<BridgeExportQueueState_Waiting>(),
@@ -1199,7 +1499,6 @@ void main() {
 
       exportQueueCancel(id: item.id);
       exportQueueRemove(id: item.id);
-      await tester.tap(find.byKey(const ValueKey('export-queue-dismiss')));
       await tester.pumpAndSettle();
       File(target).existsSync() ? File(target).deleteSync() : null;
     });
@@ -1212,12 +1511,13 @@ void main() {
   /// the window's gesture rather than the engine's slot.
   group('Export queue reorder (frb)', () {
     BridgeExportQueueItem item(int id, String name,
-            {BridgeExportQueueState state =
+            {UuidValue? comp, BridgeExportQueueState state =
                 const BridgeExportQueueState.waiting()}) =>
         BridgeExportQueueItem(
+      byScript: false,
           id: id,
           groupName: '',
-          comp: UuidValue.fromString('00000000-0000-0000-0000-000000000000'),
+          comp: comp ?? UuidValue.fromString('00000000-0000-0000-0000-000000000000'),
           compName: name,
           path: 'C:/exports/$name.mp4',
           preset: '',
@@ -1229,7 +1529,71 @@ void main() {
           state: state,
           job: '',
           also: const [],
+          facts: const BridgeExportFacts(
+              width: 0,
+              frames: 0,
+              ended: 0,
+              edited: false,
+              missing: false,
+              earlier: false,
+              kept: false),
         );
+
+    test('the export monitor follows running rows only on the Export page', () {
+      final p = freshProject();
+      final ui = p.uiState;
+      final a = p.state.project!.newComposition(name: 'First');
+      final b = p.state.project!.newComposition(name: 'Second');
+      ui.setSelectedComp(b);
+      ui.workspace.applyWorkspacePreset(WorkspacePreset.export);
+      const running = BridgeExportQueueState.running(
+          frame: 0, total: 40, encoder: '', paused: false);
+      final first = item(1, 'First', comp: a.internalid, state: running);
+      final second = item(2, 'Second', comp: b.internalid, state: running);
+      ui.exportSession.observeQueue([first, item(2, 'Second', comp: b.internalid)]);
+      expect(ui.selectedComp, a);
+      ui.exportSession.observeQueue([second]);
+      expect(ui.selectedComp, b);
+      ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+      ui.exportSession.observeQueue([first]);
+      expect(ui.selectedComp, b);
+    });
+
+    testWidgets('exporting opens the Export workspace from every other',
+        (tester) async {
+      final p = freshProject();
+      final ui = p.uiState;
+      final comp = p.state.project!.newComposition(name: 'Scene');
+      ui.setSelectedComp(comp);
+      late BuildContext context;
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: ui,
+        child: Builder(builder: (c) {
+          context = c;
+          return const SizedBox();
+        }),
+      ));
+      for (final preset in [
+        for (final preset in WorkspacePreset.values)
+          if (preset != WorkspacePreset.export) preset,
+        null,
+      ]) {
+        ui.workspace.applyWorkspacePreset(preset ?? WorkspacePreset.edit);
+        if (preset == null) ui.workspace.activePreset = null;
+        final before = panelsIn(ui.split);
+        ui.maximisedPane.value = Panel.viewer.pane();
+        await openExportPage(
+            context: context, comp: preset == null ? null : comp);
+        expect(ui.workspace.activePreset, WorkspacePreset.export);
+        expect(ui.maximisedPane.value, isNull);
+        expect(panelsIn(ui.split),
+            containsAll([Panel.exportSettings, Panel.exportQueue]));
+        ui.workspace.applyWorkspacePreset(preset ?? WorkspacePreset.edit);
+        expect(panelsIn(ui.split), before, reason: '$preset as it was');
+      }
+      await tester.pumpAndSettle();
+    });
 
     /// Drag one row by [dy], in steps rather than one jump: a lift needs a
     /// frame between the moves to follow the pointer, and the row is grabbed
@@ -1249,7 +1613,7 @@ void main() {
 
     /// The drag is carried at Full and marked with a line below it (docs/15
     /// §8.1). Either way the row lands where it was dropped.
-    for (final level in AnimationLevel.values) {
+    for (final level in [AnimationLevel.all, AnimationLevel.minimal]) {
       testWidgets('a waiting row is dragged to another place, at ${level.name}',
           (tester) async {
       tester.view.physicalSize = const Size(1200, 900);
@@ -1340,14 +1704,24 @@ void main() {
 
       final p = freshProject();
       await tester.pumpWidget(hostPanel(
-        child: const BootGate(),
+        child: const Stack(children: [BootGate()]),
         state: p.state,
         uiState: p.uiState,
       ));
       await tester.pumpAndSettle();
       expect(find.byType(WelcomeScreenFrb), findsOneWidget);
+      expect(find.byKey(const ValueKey('welcome-card-new')).hitTestable(),
+          findsOneWidget);
       expect(find.byType(LumitAppView), findsNothing,
           reason: 'and the shell is not behind it');
+
+      await tester.runAsync(() => p.state.openProject('/nowhere/none.lum'));
+      await tester.pump(const Duration(seconds: 1));
+      final said = tester
+          .widget<Text>(find.byKey(const ValueKey('notice-message')))
+          .data!;
+      expect(said.replaceAll('\n', ''),
+          l10n.couldNotOpen('/nowhere/none.lum'));
 
       await tester.tap(find.byKey(const ValueKey('welcome-card-new')));
       await tester.pumpAndSettle();

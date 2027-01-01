@@ -12,7 +12,7 @@ the files the other computer lacks go to it, it exports there, and the file come
 stays there. It is part of [Lumit Pro](/use/profiles/#lumit-pro). Both computers run Lumit,
 signed in to the same account.
 
-<Shot file="remote-export.png" caption="Export on, in the export dialogue." eager/>
+<Shot file="remote-export.png" caption="Export on, in the Export page." eager/>
 
 Exports on this computer need no account. Without Lumit Pro the **Export on** row is absent,
 and **File ▸ Export as ▸ On another computer…** opens the **Lumit Pro** window.
@@ -25,12 +25,12 @@ and **File ▸ Export as ▸ On another computer…** opens the **Lumit Pro** wi
 4. On the **File goes to** row, choose **This computer** or the other computer.
 5. Press **Export**.
 
-The [export queue](#the-export-queue) opens, with the export under the other computer's name.
+The [export queue](#the-export-queue) lists the export under the other computer's name.
 
-**File ▸ Export as ▸ On another computer…** opens the export dialogue with **Export on** set
+**File ▸ Export as ▸ On another computer…** opens the Export page with **Export on** set
 to the computer last chosen since Lumit started. Before one is chosen it is **Any free
 computer**, or the other computer when the list has only one. **File ▸ Export…** opens the
-same dialogue set to **This computer**.
+same page set to **This computer**.
 
 The **Export on** row is shown while its list has another computer. With another computer
 chosen there is no **Add to queue**.
@@ -71,8 +71,8 @@ this export**.
 
 | Choice | Where the file is written |
 | --- | --- |
-| **This computer** | It comes back, to the place **Write to** names. |
-| The other computer's name | It stays there. **Write to** shows that computer's name and the file's name, and has no **Browse…**. |
+| **This computer** | It comes back, to the folder chosen for the export. |
+| The other computer's name | It stays there. |
 
 With **Any free computer**, the second choice reads **That computer**. `Tab` reaches each
 choice, and `Enter` or `Space` picks it.
@@ -86,9 +86,9 @@ A file that comes back replaces one that was at its place when the export was se
 **Bring here** was chosen. One that turned up since is kept, and the file that comes back is
 named `name_2` or the next free number, as its notice says.
 
-The file comes back alone, or as the frames of an image sequence. Caption files and stems
-are not brought back, and **Also write** files are not written. Their rows are disabled, with
-*Another computer* on hover.
+Each file of the list is sent as an export of its own, and comes back alone or as the frames of
+an image sequence. Stems and captions added to the list are written on this computer. Caption
+files beside a video are not brought back.
 
 ## What is sent
 
@@ -139,9 +139,9 @@ A failed export shows the reason. Any other reason is the export's own message.
 | **Needs a newer Lumit** | The other computer's Lumit cannot read the project. |
 | **Out of disk space** | The other computer lacks room for the files and 1 GB more. |
 | **Not taking exports** | **Other computers can export here** is off there. |
-| **Lost the connection** | A file did not arrive whole, the other computer no longer has the export, or seven days passed. |
-| **The file is no longer there** | **Bring here** asked for a file that has been moved or deleted on the other computer. |
-| **Stopped with an error** | It failed, and no more is known. |
+| **Connection lost** | A file did not arrive whole, the other computer no longer has the export, or seven days passed. |
+| **File missing** | **Bring here** asked for a file that has been moved or deleted on the other computer. |
+| **Unknown error** | It failed, and no more is known. |
 
 Right-click a row:
 
@@ -223,13 +223,13 @@ setting on and closes the window.
 | --- | --- |
 | The file comes back | **… is here from …**, with **Show** |
 | The file stays there | **… exported …**, with **Bring here** |
-| It fails, or the other computer cancels it | **… couldn't export …**, with the reason |
-| **Bring here** fails | **Couldn't bring … here**, with the reason |
+| It fails, or the other computer cancels it | **Export failed: … on …**, with the reason |
+| **Bring here** fails | **Fetch failed: …**, with the reason |
 | Another computer sends this one an export | **Exporting … for …** |
-| That export fails here, or the other computer cancels it | **Couldn't export … for …**, with the reason |
+| That export fails here, or the other computer cancels it | **Export failed: … for …**, with the reason |
 
 While Lumit is not the window in front, each is also a notification from the system, and so
-is an export ending on this computer: **… is ready**, or **Couldn't export …**. Exports
+is an export ending on this computer: **… is ready**, or **Export failed: …**. Exports
 that end within three seconds of each other share one. An export cancelled on this computer
 sends none. A click on the notification brings Lumit's window back.
 [**Settings ▸ Export ▸ Notify when exports end**](/use/settings/#export) turns them off.

@@ -1,0 +1,26 @@
+---
+title: Place a 3D layer behind part of a picture
+description: Use the Z channel of an OpenEXR file to put a layer between two objects.
+sidebar:
+  order: 22.5
+---
+
+**1. Match the camera.** Make a composition the size of the picture. Set the **Camera**
+layer's position, rotation and **Zoom** to the view the picture was made from. Set
+**Pixels per metre** to the number of composition pixels in one metre of the scene.
+
+**2. Read the depth.** Place the OpenEXR footage in the composition twice. On the
+second layer add [Extract channels](/effects/utility/extract-channels/). Set **Red from**
+to the Z channel. Leave the other channels at **None**. Turn off the layer's **Visible**
+switch.
+
+**3. Place the picture.** On the first layer choose **Effect ▸ Utility ▸ Depth in scene**.
+Set **Depth** to the second layer. Leave **Depth is** at **Metres** for a Z pass measured
+along the viewing direction.
+
+**4. Add a layer.** Put a Solid layer beside the picture in the Timeline. Turn on **3D**
+and move it between the two objects. The nearer object covers the Solid.
+
+**5. Focus.** Add an Adjustment layer above both layers. Add
+[Depth of field pro](/effects/blur-sharpen/depth-of-field-pro/) and set its **Depth** to
+the Adjustment layer itself. Set **Focus distance (m)** to the distance of the Solid.

@@ -28,6 +28,7 @@ frame, the picture is clear.
 | **Centre X** | Slider | 0 to 3840; any value by typing | 960 | Pixels at composition size |
 | **Centre Y** | Slider | 0 to 2160; any value by typing | 540 | Pixels at composition size |
 | **Angle** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
+| **Fade** | Slider | 0 to 2160; higher | 0 | Pixels at composition size |
 | **Mix** | Slider | 0 to 100 | 100 | Per cent |
 | **Blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity | Normal | - |
 | **Matte** | Layer | Any layer in the composition | None | - |
@@ -45,13 +46,22 @@ In the Effect Controls panel:
 - **Centre X** and **Centre Y** choose the point the reflection line passes through.
 - **Angle** turns the reflection line clockwise. At 0° the line is upright and the right
   side becomes the reflection of the left.
+- **Fade** is how far from the line the reflection fades away to nothing. At 0 it does
+  not fade.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).
 - **Channel**: the channel of the Matte layer that is read.
 
+## Presets
+
+**Floor reflection**, on the effect's menu under **Presets**, sets **Angle** to 90° and
+**Fade** to 400, so the picture is reflected below **Centre Y** and fades out. Move
+**Centre Y** to where the floor starts.
+
 ## Related
 
+- [Kaleidoscope](/effects/distortion/kaleidoscope/)
 - [Tile](/effects/distortion/tile/)
 - [Turbulent displace](/effects/distortion/turbulent-displace/)
 - [Transform](/effects/utility/transform/)

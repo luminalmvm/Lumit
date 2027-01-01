@@ -7,6 +7,7 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/mixer.dart';
 
 import '../state/comp_time.dart';
+import '../state/group_clock.dart' show flatComp;
 import '../state/ui_state.dart';
 
 BridgeMixTarget volumeOf(BridgeLayerEntry entry) =>
@@ -28,7 +29,7 @@ void mixerTouch(
 /// the playhead when the property is keyed.
 void mixerRelease(
     CompositionReference comp, BridgeMixTarget target, LumitUiState ui) {
-  final at = timeOfFrame(comp, ui.playheadFrame.value);
+  final at = timeOfFrame(flatComp(comp), ui.playheadFrame.value);
   try {
     comp.mixerRelease(
         target: target,

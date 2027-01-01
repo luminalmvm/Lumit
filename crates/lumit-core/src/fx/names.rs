@@ -4,13 +4,35 @@
 //! answers, so two effects on one layer must never share one.
 
 use crate::model::{EffectInstance, Layer};
+use std::collections::HashSet;
 
 #[must_use]
-pub fn name_of(inst: &EffectInstance) -> &str {
-    inst.custom_name.as_deref().unwrap_or_else(|| {
-        super::builtins::schema(&inst.effect.match_name)
-            .map_or(&inst.effect.match_name, |s| s.label)
-    })
+pub fn name_of(inst: &EffectInstance) -> std::borrow::Cow<'_, str> {
+    use super::registry::installed::Definition;
+    use std::borrow::Cow;
+    if let Some(name) = &inst.custom_name {
+        return Cow::Borrowed(name);
+    }
+    let name = &inst.effect.match_name;
+    match Definition::get(name) {
+        Some(Definition::Fixed(def)) => Cow::Borrowed(def.schema().label),
+        Some(Definition::Plugin(plugin)) => Cow::Owned(plugin.schema().label.clone()),
+        None => Cow::Borrowed(name),
+    }
+}
+
+pub fn label_now<'a>(labels: impl IntoIterator<Item = &'a str>, name: &'a str) -> &'a str {
+    let now = name.to_ascii_lowercase().replace("speed", "frequency");
+    let mut found = name;
+    for label in labels {
+        if label.eq_ignore_ascii_case(name) {
+            return name;
+        }
+        if label.eq_ignore_ascii_case(&now) {
+            found = label;
+        }
+    }
+    found
 }
 
 /// Give each of `copies` a name no effect in `stack` or an earlier copy has,
@@ -18,7 +40,7 @@ pub fn name_of(inst: &EffectInstance) -> &str {
 pub fn name_copies(stack: &[EffectInstance], copies: &mut [EffectInstance]) {
     let mut taken: Vec<String> = stack.iter().map(|e| name_of(e).to_lowercase()).collect();
     for copy in copies {
-        if let Some(free) = free_name(name_of(copy), &taken) {
+        if let Some(free) = free_name(&name_of(copy), &taken) {
             copy.custom_name = Some(free);
         }
         taken.push(name_of(copy).to_lowercase());
@@ -47,7 +69,14 @@ pub fn free_name(name: &str, taken: &[String]) -> Option<String> {
         },
         _ => (name, 2),
     };
+    let before = format!("{stem} ").to_lowercase();
+    let used: HashSet<u32> = taken
+        .iter()
+        .filter_map(|t| t.strip_prefix(&before))
+        .filter(|n| *n == "0" || !n.starts_with(['0', '+']))
+        .filter_map(|n| n.parse().ok())
+        .collect();
     (from..)
+        .find(|n| !used.contains(n))
         .map(|n| format!("{stem} {n}"))
-        .find(|n| !taken.contains(&n.to_lowercase()))
 }

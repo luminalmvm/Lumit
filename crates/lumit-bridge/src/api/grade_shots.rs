@@ -58,28 +58,34 @@ impl CompositionReference {
                 .map_or("", |i| names[i].1)
         };
 
+        let draws = |e: &EffectInstance| match lumit_core::fx::effects::grade_group::group_of(e) {
+            Some(id) => lumit_core::grade::groups::group(&doc, id)
+                .is_some_and(|g| g.pre.iter().chain(&g.post).any(|e| e.enabled)),
+            None => true,
+        };
         let mut shots = Vec::new();
         for (row, layer) in comp.layers.iter().enumerate() {
             if !gradeable(layer) {
                 continue;
             }
             let reference = LayerReference::new(self.project, self.id, layer.id);
+            let clock = clock_of(comp, layer);
             let mut push = |clip: Option<&Clip>, name: &str, effects: &[EffectInstance]| {
-                let Some((start_frame, end_frame)) = span(comp, layer, clip) else {
+                let Some((start_frame, end_frame)) = span(comp, layer, clip, &clock) else {
                     return;
                 };
                 let grade = effects
                     .iter()
                     .filter(|e| lumit_render::grade_lut::in_grade(e));
                 shots.push(BridgeShot {
-                    layer: reference,
+                    layer: reference.clone(),
                     clip: clip.map(|c| c.id),
                     name: name.to_owned(),
                     start_frame,
                     end_frame,
                     row: row as u32,
                     label: clip.and_then(|c| c.label).unwrap_or(layer.label),
-                    graded: grade.clone().any(|e| e.enabled),
+                    graded: grade.clone().any(|e| e.enabled && draws(e)),
                     colour_effects: grade.count() as u32,
                 });
             };
@@ -152,8 +158,7 @@ impl CompositionReference {
         let doc = self.snapshot()?;
         let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
         let (shown, clip_shown) = shot_in(comp, layer, clip)?;
-        let (start, end) = span(comp, shown, clip_shown).ok_or(BridgeError::NoClipThere)?;
-        let frame = (frame as i64).clamp(start, end - 1).max(0) as u64;
+        let frame = frame_in_shot(comp, shown, clip_shown, frame as i64)?.max(0) as u64;
         let longest = comp.width.max(comp.height).max(1);
         let held = after.and_then(|node| {
             lumit_core::grade::groups::holder(&doc, shot_effects(shown, clip_shown), node)
@@ -210,16 +215,15 @@ impl CompositionReference {
             cut_after(g.part_mut(part), node)?;
         }
         let scale = (f64::from(max_edge.max(1)) / f64::from(longest)).clamp(1e-4, 1.0) as f32;
-        Ok(
-            crate::render::thumbnail(&Arc::new(alone), self.id, frame, scale).map(
-                |(rgba, width, height)| BridgeRenderedFrame {
-                    frame,
-                    width,
-                    height,
-                    rgba,
-                },
-            ),
-        )
+        let alone = Arc::new(alone);
+        let asked = crate::render::asked::Asked::by(self.project_id());
+        let made = asked.during(|| crate::render::thumbnail(&alone, self.id, frame, scale));
+        Ok(made.map(|(rgba, width, height)| BridgeRenderedFrame {
+            frame,
+            width,
+            height,
+            rgba,
+        }))
     }
 
     /// The project as it stands, read under the lock and let go of at once.
@@ -261,16 +265,55 @@ fn gradeable(layer: &Layer) -> bool {
 
 /// The comp frames a shot covers, the end not included: the layer's span, or
 /// the clip's place inside it. `None` for one that covers no whole frame.
-fn span(comp: &Composition, layer: &Layer, clip: Option<&Clip>) -> Option<(i64, i64)> {
+fn span(
+    comp: &Composition,
+    layer: &Layer,
+    clip: Option<&Clip>,
+    clock: &[[f64; 2]],
+) -> Option<(i64, i64)> {
     let (mut start, mut end) = (layer.in_point.0, layer.out_point.0);
     if let Some(clip) = clip {
         let offset = layer.start_offset.0;
         start = start.max(offset.checked_add(clip.place_start).ok()?);
         end = end.min(offset.checked_add(clip.place_end()).ok()?);
     }
-    let frame = |t: Rational| comp.frame_rate.frame_at(CompTime(t));
+    if !clock.is_empty() {
+        let (low, high) = (start.to_f64(), end.to_f64());
+        let mut seen: Option<(f64, f64)> = None;
+        for pair in clock.windows(2) {
+            let ([c0, o0], [c1, o1]) = (pair[0], pair[1]);
+            if o0.max(o1) < low || o0.min(o1) >= high {
+                continue;
+            }
+            let at = |own: f64| match o1 - o0 {
+                rise if rise.abs() < 1e-9 => None,
+                rise => Some(c0 + (c1 - c0) * ((own - o0) / rise).clamp(0.0, 1.0)),
+            };
+            let (a, b) = (at(low).unwrap_or(c0), at(high).unwrap_or(c1));
+            let (was, till) = seen.unwrap_or((f64::INFINITY, 0.0));
+            seen = Some((was.min(a.min(b)), till.max(a.max(b))));
+        }
+        let (from, to) = seen?;
+        let frame = |t: f64| (t * comp.frame_rate.fps() - 1e-4).ceil() as i64;
+        let (start, end) = (frame(from), frame(to));
+        return (start < end).then_some((start, end));
+    }
+    let frame = |t: Rational| {
+        let at = comp.frame_rate.frame_at(CompTime(t));
+        at + i64::from(comp.frame_rate.time_of_frame(at).is_ok_and(|on| on.0 < t))
+    };
     let (start, end) = (frame(start), frame(end));
     (start < end).then_some((start, end))
+}
+
+fn clock_of(comp: &Composition, layer: &Layer) -> Vec<[f64; 2]> {
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
+    let groups = clocks.groups(layer.id);
+    if groups.is_empty() {
+        return Vec::new();
+    }
+    let step = 1.0 / comp.frame_rate.fps();
+    lumit_core::group::clock_table::clock_table(groups, comp.duration.0.to_f64(), step)
 }
 
 /// The layer and clip a shot names, refused when either is gone or the layer
@@ -288,7 +331,6 @@ pub(crate) fn shot_in(
         .filter(|l| gradeable(l))
         .ok_or(BridgeError::InvalidLayer)?;
     let clip = match (clip, &layer.kind) {
-        (None, LayerKind::Sequence { .. }) => return Err(BridgeError::InvalidItem),
         (None, _) => None,
         (Some(id), LayerKind::Sequence { clips }) => Some(
             clips
@@ -330,7 +372,9 @@ pub(crate) fn shot_time(
 ) -> Result<f64, BridgeError> {
     let at = comp
         .frame_rate
-        .time_of_frame(frame)
+        .time_of_frame(lumit_core::group::retime::shown_frame(
+            comp, layer.id, frame,
+        ))
         .map_err(|_| BridgeError::InvalidTime)?;
     let mut local =
         at.0.checked_sub(layer.start_offset.0)
@@ -351,27 +395,7 @@ pub(crate) fn frame_in_shot(
     clip: Option<&Clip>,
     frame: i64,
 ) -> Result<i64, BridgeError> {
-    let (start, end) = span(comp, layer, clip).ok_or(BridgeError::NoClipThere)?;
+    let (start, end) =
+        span(comp, layer, clip, &clock_of(comp, layer)).ok_or(BridgeError::NoClipThere)?;
     Ok(frame.clamp(start, end - 1))
-}
-
-/// The stack that holds `ids`: the layer's own, or the stack of the clip on
-/// it that holds the first of them, so a picked clip's grade is copied by its
-/// ids the way a layer's is.
-#[frb(ignore)]
-pub(crate) fn stack_holding(
-    effects: Vec<EffectInstance>,
-    kind: LayerKind,
-    ids: &[Uuid],
-) -> Vec<EffectInstance> {
-    if ids.is_empty() || effects.iter().any(|e| ids.contains(&e.id)) {
-        return effects;
-    }
-    match kind {
-        LayerKind::Sequence { clips } => clips
-            .into_iter()
-            .find(|c| c.effects.iter().any(|e| ids.contains(&e.id)))
-            .map_or(effects, |c| c.effects),
-        _ => effects,
-    }
 }

@@ -55,15 +55,23 @@ keyframes under it, each holding the number it came to. The same menu lists
 
 **Animation ▸ Add expression**, `Alt+Shift+=`, opens the same editor for the property rows
 selected in the Timeline, and puts the expression on every one of them. A mask's **Path**
-row is left out.
+row is left out. Select a drawn shape's [**Path**](/use/shapes/#a-path-from-an-expression)
+on its own to write a JavaScript path. A Text layer's [**Expression**](/use/text/#words-from-an-expression)
+row gives its words.
 
 Transform properties, effect parameters and a layer's Retime take one, and so do the rows
-of masks, paint, puppet pins and text animators. An effect's point takes one on each half,
+of masks, paint, puppet pins and text animators. So does every number row on a
+[shape](/use/shapes/#numbers-from-an-expression) and its modifiers. An effect's point takes
+one on each half,
 and is then drawn as two rows. On a row with several axes,
 **Add expression ▸** names the axis. A linked Scale or point takes one expression on both
-axes. A colour takes one expression for its four channels. A list, `[r, g, b, a]`, gives each
+axes. Adding an expression to Scale keeps the starting value of each axis. Edit the
+expression on either axis to update both, or unlink them first to edit just one. A colour takes one expression for its four channels. A list, `[r, g, b, a]`, gives each
 channel its own number, and one number goes to all four. **Convert to keyframes** keys all
 four.
+
+On an effect's row the result is held to the limits a typed number has. An angle keeps
+turning past them.
 
 ## Keyframes under an expression
 
@@ -223,6 +231,10 @@ classes and regular expressions.
 
 ## Save expressions to use again
 
+Your saved expressions also appear in **Presets** under **Expressions**. Drag one to a
+property or select several property rows and double-click the expression. Editing a
+saved expression in the Expressions panel updates the same library entry.
+
 **Window ▸ Panels ▸ Expressions** opens a panel that keeps expressions between projects.
 
 <Shot file="expressions-panel.webp" caption="The Expressions panel with Wiggle picked, and the selected property's value under the editor." />
@@ -232,7 +244,7 @@ classes and regular expressions.
 - **Save** stores the script and its language under the name in the name field. A name
   already in the list is replaced.
 - Right-click an entry for **Apply**, **Rename…**, **Duplicate** and **Delete**. A rename to
-  a name already in the list is **refused**, and a notice says *That name is taken.*
+  a name already in the list is **refused**, and a notice says *Name taken*.
 - **Wiggle**, **Loop**, **Bounce** and **Grow over time** come with Lumit, after your own,
   in JavaScript. **Duplicate** keeps one as yours to change.
 - **Apply** puts the script on every property row selected in the Timeline, named under the
@@ -258,7 +270,9 @@ An entry picked from the list stays in the editor when the selection moves.
 - **An expression that runs too long is stopped.** A Rhai expression has 100,000
   operations a run, and a JavaScript one 2,000,000 steps. The
   [expression reference](/reference/expressions/) lists every limit.
-- **A text layer's expression is Rhai.** See [Text](/use/text/#words-from-an-expression).
+- **Text and paths keep their original values.** A failed expression shows the
+  [typed words](/use/text/#words-from-an-expression) or the
+  [drawn or keyed path](/use/shapes/#a-path-from-an-expression).
 
 - **One property reading another that reads it back** stops after a hundred cycles 
   rather than at the first.

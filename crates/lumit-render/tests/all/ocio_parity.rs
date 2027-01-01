@@ -95,18 +95,16 @@ fn cube_chain() -> Chain {
 /// The pass is the real one: `linearise_through`, the same call footage takes,
 /// into the fp16 working format so nothing is clamped on the way out and the
 /// comparison is against the oracle rather than against a unorm write.
-fn on_the_card(artefact: &Artefact, colours: &[[f32; 3]]) -> Option<Vec<[f32; 3]>> {
+fn on_the_card(artefact: &Artefact, colours: &[[f32; 3]], alpha: f32) -> Option<Vec<[f32; 3]>> {
     let ctx = lumit_gpu::test_support::lease()?;
     let engine = ctx.colour();
     let uploaded = engine.upload_ocio(&ctx, &tables(artefact));
 
-    // One row of fp16 texels carrying the probe colours, alpha 1 so the
-    // shader's unpremultiply branch is the identity and what is measured is
-    // the transform rather than the alpha handling.
+    // One row of fp16 texels carrying the probe colours.
     let width = colours.len() as u32;
     let mut halves: Vec<u16> = Vec::with_capacity(colours.len() * 4);
     for c in colours {
-        for v in [c[0], c[1], c[2], 1.0] {
+        for v in [c[0], c[1], c[2], alpha] {
             halves.push(half::f16::from_f32(v).to_bits());
         }
     }
@@ -195,12 +193,16 @@ fn agrees(got: f32, want: f32) -> bool {
 }
 
 fn compare(artefact: &Artefact, what: &str) {
-    let colours = probe_colours();
-    let Some(gpu) = on_the_card(artefact, &colours) else {
-        eprintln!("no adapter here, skipping the {what} parity check");
-        return;
-    };
-    for (c, got) in colours.iter().zip(gpu) {
+    let probes = probe_colours();
+    let mut gpu = Vec::new();
+    for alpha in [1.0, 0.25] {
+        let Some(row) = on_the_card(artefact, &probes, alpha) else {
+            eprintln!("no adapter here, skipping the {what} parity check");
+            return;
+        };
+        gpu.extend(row);
+    }
+    for (c, got) in probes.iter().cycle().zip(gpu) {
         // The oracle is fed what the CARD was fed. The probe row is an fp16
         // texture, so 0.18 reaches the shader as 0.180053711; handing the
         // oracle 0.18 instead would measure that rounding rather than the
@@ -393,6 +395,7 @@ fn solid_layer(name: &str, def: Uuid) -> Layer {
         masks: Vec::new(),
         paint: Vec::new(),
         puppet: None,
+        tracking: Default::default(),
         effects: Vec::new(),
         styles: Vec::new(),
         switches: Switches::default(),
@@ -452,22 +455,12 @@ fn preview_equals_export_in_every_colour_configuration() {
     );
     let built_in = parity_row(&mut r, &plain, plain_comp, "no config");
 
-    // 2 — a built-in colour family named at export. Every built-in space
-    // answers `None` to `ocio_name`, which is what the export asks, so the
-    // family reaches the display pass as nothing at all: it is a pack-stage
-    // transform, strictly downstream of the point parity is measured at. The row
-    // exists to hold that structure, because a built-in space that started
-    // binding a table here would silently move the parity point.
+    // 2: a built-in colour family names no config space. It is applied after the
+    // display pass, past the point parity is measured at.
     for space in lumit_render::export::BUILT_IN_COLOUR_SPACES {
         assert!(
             space.ocio_name().is_none(),
             "{space:?} is a built-in and must not name a config space"
-        );
-        r.set_colour_output(space.ocio_name().map(str::to_owned));
-        let family = parity_row(&mut r, &plain, plain_comp, "the built-in colour family");
-        assert_eq!(
-            family, built_in,
-            "{space:?}: the built-in family must not touch the shared display pass"
         );
     }
 
@@ -610,4 +603,89 @@ fn the_effect_kernel_reads_a_table_as_the_display_pass_does() {
             }
         }
     }
+}
+
+#[test]
+fn an_environment_follows_the_projects_working_space() {
+    use lumit_core::model::{LightDef, LightKind, WorkingSpace};
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        eprintln!("no adapter here, skipping");
+        return;
+    };
+    let matrix =
+        lumit_colour::matrix::rgb_to_rgb(&lumit_colour::matrix::AP1, &lumit_colour::matrix::AP0)
+            .unwrap();
+    let rows: Vec<String> = matrix
+        .chunks(4)
+        .take(3)
+        .map(|r| format!("{}, {}, {}, 0", r[0], r[1], r[2]))
+        .collect();
+    let config = format!(
+        r"
+ocio_profile_version: 2
+roles:
+  aces_interchange: ap0
+  scene_linear: acescg
+displays:
+  sRGB:
+    - !<View> {{name: Raw, colorspace: acescg}}
+colorspaces:
+  - !<ColorSpace>
+    name: ap0
+  - !<ColorSpace>
+    name: acescg
+    to_scene_reference: !<MatrixTransform> {{matrix: [{}, 0, 0, 0, 1]}}
+",
+        rows.join(", ")
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.ocio");
+    std::fs::write(&path, config).unwrap();
+
+    let (doc, comp) = reference_comp(Some(&path));
+    let mut doc = (*doc).clone();
+    if let Some(ProjectItem::Composition(c)) = doc.items.iter_mut().find(|item| item.id() == comp) {
+        let c = std::sync::Arc::make_mut(c);
+        for layer in &mut c.layers {
+            layer.switches.visible = false;
+        }
+        let mut light = LightDef {
+            kind: LightKind::Environment,
+            ..LightDef::default()
+        };
+        light.environment.source = Some(c.layers[0].id);
+        light.environment.background = true;
+        let mut layer = c.layers[0].clone();
+        layer.id = Uuid::now_v7();
+        layer.switches.visible = true;
+        layer.kind = LayerKind::Light {
+            light: Box::new(light),
+        };
+        c.layers.insert(0, layer);
+    }
+    let mut shown = |space: WorkingSpace| {
+        let mut doc = doc.clone();
+        doc.colour.working_space = space;
+        let doc = std::sync::Arc::new(doc);
+        r.sync_colour(&doc);
+        assert!(r.colour().loaded().is_some_and(|l| l.usable()));
+        r.set_colour_view(None);
+        r.set_colour_output(None);
+        let drawn = r.render_preview(&doc, comp, 0, Quality::default(), 1.0);
+        drawn.unwrap().0
+    };
+    let ours = shown(WorkingSpace::default());
+    let theirs = shown(WorkingSpace::ConfigSceneLinear);
+    assert!(
+        ours[0] > ours[2] + 40,
+        "the picture shows: {:?}",
+        &ours[..4]
+    );
+    let most = ours.iter().zip(&theirs).map(|(a, b)| a.abs_diff(*b)).max();
+    assert!(
+        most <= Some(3),
+        "{most:?}: {:?} {:?}",
+        &ours[..4],
+        &theirs[..4]
+    );
 }

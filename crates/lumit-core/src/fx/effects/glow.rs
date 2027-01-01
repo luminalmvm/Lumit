@@ -3,9 +3,11 @@
 //! gaussian, or round exponentials once Falloff is up), and an additive
 //! recombine.
 
+use crate::fx::presets::{EffectPreset, PresetValue};
 use crate::fx::{
     cpu, maths::normalise_tint_columns, params::Params, registry::EffectDef,
-    registry::EffectMetadata, schema::EffectSchema, schema::ParamGroup,
+    registry::EffectMetadata, schema::EffectSchema, schema::EnabledCond, schema::EnabledWhen,
+    schema::ParamGroup,
 };
 use crate::model::{EffectInstance, EffectParam, EffectValue};
 use lumit_fx_macros::Effect;
@@ -31,11 +33,21 @@ pub const GLOW_GROUPS: &[ParamGroup] = &[ParamGroup {
     visible_when_lens_elements: None,
 }];
 
+pub const GLOW_ENABLED_WHEN: &[EnabledWhen] = &[
+    EnabledWhen::switched("chromatic_samples", "chromatic_wavelength"),
+    EnabledWhen {
+        param: "edge_width",
+        on: "glow_from",
+        cond: EnabledCond::ChoiceIs(1),
+    },
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "glow",
     label = "Glow",
     version = 1,
+    enabled_when = GLOW_ENABLED_WHEN,
     category = Stylise,
     cost = Moderate,
     groups = GLOW_GROUPS,
@@ -56,6 +68,12 @@ pub const GLOW_GROUPS: &[ParamGroup] = &[ParamGroup {
     ),
 )]
 pub struct Glow {
+    #[choice(label = "Glow from", options = ["Bright areas", "Edges"], default = 0)]
+    pub glow_from: u32,
+
+    #[slider(min = 0.0, max = 20.0, default = 2.0, hard_min = 0.0, hard_max = 100.0, unit = Px)]
+    pub edge_width: f32,
+
     /// Linear-light value above which pixels bloom. The one-sided hard range
     /// made concrete: clamped at zero below, unbounded above — HDR values
     /// beyond the slider are legal and glow harder (§2.1). Default 0.8 so
@@ -87,9 +105,7 @@ pub struct Glow {
 
     /// px@comp (§2.3): the halo gaussian's half-width in real pixels,
     /// clamped at zero below and unbounded above, so a wide bloom is a matter of
-    /// typing a larger number rather than hitting a cap. Declared `Px`, so the
-    /// resolve step scales it by the preview factor and the generic rescale moves
-    /// it again — what the old arm and `rescale_px` did between them.
+    /// typing a larger number rather than hitting a cap.
     #[slider(
         min = 0.0,
         max = 200.0,
@@ -102,7 +118,7 @@ pub struct Glow {
     /// The shape of the halo's light. **Zero is the gaussian, while Core is 0.**
     /// Above zero the halo is built from round exponentials instead, which
     /// fall away from a bright core and never stop at a hard edge, and higher
-    /// sends more of the light further out (see `cpu::glow_octaves`). Open
+    /// sends more of the light further out (see `cpu::glow::glow_octaves`). Open
     /// above the slider, though past 8 it changes little.
     #[slider(min = 0.0, max = 8.0, default = 1.0, hard_min = 0.0, unit = Raw)]
     pub falloff: f32,
@@ -196,6 +212,9 @@ pub struct Glow {
     #[toggle(label = "Repeat edge pixels", default = true)]
     pub repeat_edge_pixels: bool,
 
+    #[toggle(label = "Halo only", default = false)]
+    pub halo_only: bool,
+
     #[slider(
         min = 0.0,
         max = 100.0,
@@ -208,14 +227,9 @@ pub struct Glow {
 }
 
 impl Glow {
-    /// The halo's shape, threshold, knee, intensity, tint and mix, clamped
-    /// exactly as the old resolve arm clamped them (docs/impl/effect-registry.md
-    /// §2.4). The radius arrives already scaled by the §2.3 preview factor, so
-    /// this only floors it, the same `.max(0.0)` the arm applied to the same
-    /// product. The fringe is taken as a fraction of that same scaled radius, so
-    /// it follows the halo it sits on into a preview. Both render
-    /// paths read this one method, so the CPU reference and the WGSL kernel
-    /// cannot drift apart.
+    /// The halo's shape, threshold, knee, intensity, tint and mix. The fringe is
+    /// taken as a fraction of the scaled radius, so it follows the halo it sits
+    /// on into a preview.
     pub fn packed(self) -> (cpu::GlowHalo, f32, f32, f32, [f32; 4], f32) {
         let radius_px = self.radius.max(0.0);
         let falloff = self.falloff.max(0.0);
@@ -246,6 +260,9 @@ impl Glow {
                 // Rounded in f64, as every other spectral pack rounds it.
                 fringe_samples: f64::from(self.chromatic_samples).round() as i32,
                 rolloff: self.rolloff.clamp(0.0, 1.0),
+                halo_only: self.halo_only,
+                edge: (self.glow_from == 1 && self.edge_width > 0.0)
+                    .then(|| cpu::glow::GlowEdge::of(self.edge_width)),
             },
             self.threshold.max(0.0),
             self.knee.clamp(0.0, 1.0),
@@ -253,6 +270,15 @@ impl Glow {
             self.tint,
             (self.mix / 100.0).clamp(0.0, 1.0),
         )
+    }
+
+    #[must_use]
+    pub fn reach_px(self) -> f32 {
+        let (halo, ..) = self.packed();
+        let ratio = 1.0 - 1.0 / (1.0 + halo.falloff);
+        halo.radius_px * (0.5 * cpu::glow::GLOW_GAUSS_REACH + 18.0 * ratio)
+            + halo.chromatic_px
+            + halo.edge.map_or(0.0, |e| e.step as f32)
     }
 }
 
@@ -285,6 +311,21 @@ impl EffectDef for GlowDef {
         &<Glow as EffectMetadata>::SCHEMA
     }
 
+    fn presets(&self) -> &'static [EffectPreset] {
+        use PresetValue::{Choice, Float};
+        &[EffectPreset {
+            name: "Edge glow",
+            values: &[
+                ("glow_from", Choice(1)),
+                ("threshold", Float(0.6)),
+                ("knee", Float(0.8)),
+                ("radius", Float(40.0)),
+                ("intensity", Float(1.5)),
+            ],
+            scope: None,
+        }]
+    }
+
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
         let (halo, threshold, knee, intensity, tint, mix) = Glow::read(p).packed();
         // No matte through the single-buffer dispatcher: it carries one
@@ -308,13 +349,10 @@ impl EffectDef for GlowDef {
 
     fn spread_px(&self, p: Params<'_>) -> [f32; 2] {
         let glow = Glow::read(p);
-        let (halo, _, _, intensity, _, mix) = glow.packed();
+        let (_, _, _, intensity, _, mix) = glow.packed();
         if glow.repeat_edge_pixels || intensity <= 0.0 || mix <= 0.0 {
             return [0.0, 0.0];
         }
-        let ratio = 1.0 - 1.0 / (1.0 + halo.falloff);
-        let reach =
-            halo.radius_px * (0.5 * cpu::GLOW_GAUSS_REACH + 18.0 * ratio) + halo.chromatic_px;
-        [reach, reach]
+        [glow.reach_px(); 2]
     }
 }

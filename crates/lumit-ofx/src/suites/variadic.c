@@ -30,6 +30,7 @@
  */
 
 #include <stdarg.h>
+#include <math.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -49,7 +50,7 @@ enum { LUMIT_OFX_INT = 0, LUMIT_OFX_DOUBLE = 1, LUMIT_OFX_TEXT = 2 };
  * Never fails; a handle Rust cannot serve is a count of nought. */
 typedef void (*lumit_ofx_shape_fn)(OfxParamHandle param, int *kind, int *count);
 /* Rust: the fixed-arity halves. */
-typedef OfxStatus (*lumit_ofx_get_fn)(OfxParamHandle param, void *v0, void *v1, void *v2,
+typedef OfxStatus (*lumit_ofx_get_fn)(OfxParamHandle param, OfxTime time, void *v0, void *v1, void *v2,
                                       void *v3);
 typedef OfxStatus (*lumit_ofx_set_fn)(OfxParamHandle param, uint64_t v0, uint64_t v1,
                                       uint64_t v2, uint64_t v3);
@@ -65,7 +66,7 @@ void lumit_ofx_variadic_bind(lumit_ofx_shape_fn shape, lumit_ofx_get_fn get,
     set_fn = set;
 }
 
-static OfxStatus get_from(OfxParamHandle param, va_list ap) {
+static OfxStatus get_from(OfxParamHandle param, OfxTime time, va_list ap) {
     int kind = 0, count = 0;
     void *slots[4] = {0, 0, 0, 0};
     if (shape_fn == NULL || get_fn == NULL) {
@@ -75,7 +76,7 @@ static OfxStatus get_from(OfxParamHandle param, va_list ap) {
     for (int i = 0; i < count && i < 4; i++) {
         slots[i] = va_arg(ap, void *);
     }
-    return get_fn(param, slots[0], slots[1], slots[2], slots[3]);
+    return get_fn(param, time, slots[0], slots[1], slots[2], slots[3]);
 }
 
 static OfxStatus set_from(OfxParamHandle param, va_list ap) {
@@ -108,18 +109,15 @@ static OfxStatus set_from(OfxParamHandle param, va_list ap) {
 OfxStatus lumit_ofx_param_get_value(OfxParamHandle param, ...) {
     va_list ap;
     va_start(ap, param);
-    OfxStatus status = get_from(param, ap);
+    OfxStatus status = get_from(param, NAN, ap);
     va_end(ap);
     return status;
 }
 
 OfxStatus lumit_ofx_param_get_value_at_time(OfxParamHandle param, OfxTime time, ...) {
-    /* The snapshot is one moment; see parameter.rs for why the time is not
-     * looked at. */
-    (void)time;
     va_list ap;
     va_start(ap, time);
-    OfxStatus status = get_from(param, ap);
+    OfxStatus status = get_from(param, time, ap);
     va_end(ap);
     return status;
 }

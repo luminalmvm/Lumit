@@ -1,11 +1,7 @@
 //! The import report (docs/11-AE-IMPORT.md §9): what the importer did, item by
 //! item, in the four grades the spec names.
 //!
-//! In plain terms: an import never fails and never stops to ask a question, so
-//! the only way a person finds out that a blend mode had no equivalent, or that
-//! an effect came across as an inert placeholder, is this list. Every row names
-//! where it happened (composition → layer → property), what grade the outcome
-//! got, and why in one line.
+//! An import never fails and never stops to ask a question.
 //!
 //! The report is **data first, prose second** (docs/impl/ae-import.md §4). A
 //! [`Reason`] is a typed enum carrying the facts — the AE name that had no
@@ -35,7 +31,6 @@ pub struct ItemPath {
 }
 
 impl ItemPath {
-    /// A row about a project item or a whole composition.
     #[must_use]
     pub fn item(name: &str) -> Self {
         Self {
@@ -44,7 +39,6 @@ impl ItemPath {
         }
     }
 
-    /// The same path, narrowed to one layer.
     #[must_use]
     pub fn layer(&self, name: &str) -> Self {
         Self {
@@ -54,7 +48,6 @@ impl ItemPath {
         }
     }
 
-    /// The same path, narrowed to one property of the layer.
     #[must_use]
     pub fn property(&self, name: &str) -> Self {
         // A property nobody renamed has only its match name to go by, and
@@ -226,6 +219,8 @@ pub enum Reason {
     SpatialTangentsFlattened,
     /// An expression came across as source text and now drives the property.
     ExpressionCarried,
+    #[serde(rename = "expression_from_another_origin")]
+    ExpressionOrigin { x: f64, y: f64 },
     /// A disabled expression: the text is kept in the `ae` namespace, and the
     /// keyframes or the still value drive the property, exactly as in AE.
     ExpressionDisabledCarried,
@@ -399,6 +394,9 @@ impl std::fmt::Display for Reason {
                 write!(f, "The motion path's curves were not carried")
             }
             Self::ExpressionCarried => write!(f, "The expression was imported"),
+            Self::ExpressionOrigin { x, y } => {
+                write!(f, "Add [{x}, {y}] to the expression to match After Effects")
+            }
             Self::ExpressionDisabledCarried => {
                 write!(f, "The expression was imported switched off")
             }
@@ -551,6 +549,10 @@ pub struct ImportReport {
     /// without a single adjustment.
     pub imported: usize,
     pub rows: Vec<ReportRow>,
+    #[serde(skip)]
+    pub(crate) shape_points: u64,
+    #[serde(skip)]
+    pub(crate) shape_keys_apart: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

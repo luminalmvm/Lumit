@@ -22,8 +22,11 @@ mixin _GradeCurves on _GradeModel, _GradePrimaries {
   String? _curveMode;
   int _curveChannel = 0;
   final GlobalKey<GradeHueCurveState> _hueCurve = GlobalKey();
+  String? _hueShown;
 
-  static const double _plotMax = 300;
+  static const double _plotMax = 420;
+
+  static const double _softHeight = 56;
 
   static const double _softWidth = 280;
 
@@ -44,9 +47,10 @@ mixin _GradeCurves on _GradeModel, _GradePrimaries {
           final column = channelColumnWidth(labels) + channelColumnGap;
           final inner = box.maxWidth - gradeInset * 2;
           if (room != null) {
-            final plot = (room.height - 6).clamp(96.0, _plotMax).toDouble();
-            final side = plot + column + 16 + _softWidth + 16;
-            if (inner >= side + plot * 2) {
+            final most = (inner - column - 32 - _softWidth) / 3;
+            final tall = (room.height - 6).clamp(96.0, _plotMax).toDouble();
+            if (most >= math.min(tall, 300)) {
+              final plot = math.min(tall, most);
               final hue = _curveMode ?? _hueCurves.first;
               return Padding(
                 padding: const EdgeInsets.fromLTRB(gradeInset, 6, gradeInset, 0),
@@ -88,15 +92,19 @@ mixin _GradeCurves on _GradeModel, _GradePrimaries {
                     height: tall == null ? null : tall - _swatchRow)
               else
                 () {
-                  final plot = math
-                      .min(inner - column, tall ?? _plotMax)
+                  var plot = math
+                      .min(inner - column, tall ?? 300)
                       .clamp(48.0, _plotMax)
                       .toDouble();
+                  final beside = inner >= plot + column + 16 + _softWidth;
+                  if (tall != null && !beside && tall - _softHeight >= 200) {
+                    plot = math.min(plot, tall - _softHeight);
+                  }
                   final curve = Padding(
                     padding: const EdgeInsetsDirectional.only(start: gradeInset),
                     child: _customCurve(t, enabled, labels, plot),
                   );
-                  if (inner >= plot + column + 16 + _softWidth) {
+                  if (beside) {
                     return Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -190,8 +198,8 @@ mixin _GradeCurves on _GradeModel, _GradePrimaries {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          IgnorePointer(
-            ignoring: !enabled,
+          Inert(
+            inert: !enabled,
             child: Opacity(
               opacity: enabled ? 1 : 0.5,
               child: CurveEditor(
@@ -202,6 +210,7 @@ mixin _GradeCurves on _GradeModel, _GradePrimaries {
                 rest: _curveRest(id),
                 onLive: (p) => _curveLive(id, p),
                 onCommit: (p) => _curveCommit(id, p),
+                onCancel: _touchCancel,
               ),
             ),
           ),
@@ -241,6 +250,7 @@ mixin _GradeCurves on _GradeModel, _GradePrimaries {
   Widget _hueCurvePane(LumitTheme t, String id, bool enabled,
       {double? height, double inset = gradeInset}) {
     final input = _inputOf(id);
+    _hueShown = id;
     return GradeMenu(
       rows: (close) => _menuFor(close, rows: [id]),
       child: Padding(
@@ -266,10 +276,10 @@ mixin _GradeCurves on _GradeModel, _GradePrimaries {
                   width: width,
                   height: h,
                   enabled: enabled,
-                  keyed: false,
                   rest: _curveRest(id),
                   onLive: (p) => _curveLive(id, p),
                   onCommit: (p) => _curveCommit(id, p),
+                  onCancel: _touchCancel,
                 ),
                 const SizedBox(height: 6),
                 Row(
@@ -318,7 +328,7 @@ mixin _GradeCurves on _GradeModel, _GradePrimaries {
     final node = _node;
     if (shot == null || comp == null) return;
     (double, double)? found;
-    if (_GradeModel._engine.solversReady && node != null) {
+    if (node != null) {
       final size = comp.getSize();
       found = await _GradeModel._engine.hueCurvePick(
           comp,
@@ -331,7 +341,14 @@ mixin _GradeCurves on _GradeModel, _GradePrimaries {
           id);
     }
     found ??= _pickedLocally(id, s);
-    if (!mounted) return;
+    final now = _shot;
+    if (!mounted ||
+        now == null ||
+        !now.same(shot) ||
+        _node?.id != node?.id ||
+        _hueShown != id) {
+      return;
+    }
     _hueCurve.currentState?.dropThree(found.$1, found.$2);
   }
 

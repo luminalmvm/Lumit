@@ -5,6 +5,7 @@ import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
 import 'package:lumit_flutter/src/rust/api/effect.dart' show BridgeRational;
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -12,11 +13,11 @@ import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../shell/lottie_import_frb.dart';
 import '../shell/model_settings_dialog.dart'
-    show modelLightNames, showDroppedModelSettingsFrb;
+    show showDroppedModelSettingsFrb;
 import '../state/file_dialogs.dart';
 import '../state/platform.dart'
     if (dart.library.js_interop) '../state/platform_web.dart';
-import 'layer_fold_frb.dart' show startLayersAt;
+import 'place_items.dart';
 import 'project_panel_frb.dart' show importDroppedPaths;
 
 typedef FootageDrop = (FootageReference, BridgeMediaInfo);
@@ -61,7 +62,6 @@ CutPlaced cutPlaceFootage(
         atFrame: at,
         insert: false,
         linked: ui.cutLinked.value,
-        withPicture: ui.workspace.interface.cutSoundWithPicture,
         arrival: ui.streamsArrival,
       );
     } catch (_) {
@@ -156,6 +156,7 @@ Future<void> insertFootage(
         try {
           facts = ui.itemFacts(f) ?? await f.mediaInfo();
         } catch (_) {}
+        if (app.project != project) return;
         if (facts != null &&
             (facts.audioCodec != null ||
                 (facts.videoCodec != null && facts.width > 0))) {
@@ -163,23 +164,15 @@ Future<void> insertFootage(
           continue;
         }
         footage.remove(f);
-        app.postNotice(l10n.couldNotOpen(f.filePath()), error: true);
+        final path = f.filePath();
+        app.postNotice(l10n.couldNotOpen(path), error: true, path: path);
       }
     } finally {
       app.busy.value = null;
     }
     if (app.project != project) return;
 
-    List<LayerReference> layers(List<FootageReference> of) => of.isEmpty
-        ? const []
-        : comp.addFootageLayers(
-            footage: of,
-            asSequence: ui.workspace.interface.videoAsSequenceLayer,
-            row: row,
-            arrival: ui.streamsArrival,
-            endToEnd: true,
-            lightNames: modelLightNames(),
-            startFrame: frame);
+    List<LayerReference> layers(List<FootageReference> of) => of.isEmpty ? const [] : placeItems(app, ui, comp, [for(final f in of) ItemReference.footage(f)], row:row,frame:frame,endToEnd:true);
     try {
       if (cut) {
         final picture = drops.any((d) => d.$2.videoCodec != null);
@@ -206,9 +199,7 @@ Future<void> insertFootage(
       } else {
         placed.addAll(layers(footage));
         for (final made in comps) {
-          final layer = comp.addPrecompLayer(comp: made, row: row);
-          startLayersAt(comp, [layer], frame);
-          placed.add(layer);
+          placed.addAll(placeItems(app,ui,comp,[ItemReference.composition(made)],row:row,frame:frame));
         }
       }
     } catch (_) {}
@@ -259,6 +250,15 @@ _Runs _runsAmong(Map<String, FootageReference> footage) {
   }
   return runs;
 }
+
+FootageReference? runInProject(ProjectReference project, String path) =>
+    _runHolding(
+        path,
+        _runsAmong({
+          for (final item in _items(project.getItems()))
+            if (item case ItemReference_Footage(:final field0))
+              _pathKey(field0.filePath()): field0,
+        }));
 
 FootageReference? _runHolding(String path, _Runs runs) {
   final still = _numbered(path);

@@ -1,14 +1,11 @@
 //! Reading a driven row: what the wire into a parameter carries at a frame.
-//!
-//! The interface never asks this in a rebuild; the panels name the driver
-//! and leave the number to the render. It is here so a drive wired from a
-//! row's menu can be checked from the interface side, with no sound.
-
-use std::sync::Arc;
 
 use flutter_rust_bridge::frb;
+use lumit_core::time::Rational;
 use uuid::Uuid;
 
+use crate::api::effect::sampling::{driven_value, driver_shown};
+use crate::api::effect::BridgeExpressionRow;
 use crate::api::layer::LayerReference;
 use crate::api::BridgeError;
 
@@ -21,30 +18,48 @@ pub fn driven_value_at(
     param: String,
     frame: i64,
 ) -> Result<Option<f64>, BridgeError> {
-    let item = layer.item()?;
+    layer.item()?;
+    let row = BridgeExpressionRow::Effect { effect, param };
+    Ok(driven_value(&layer, shown_time(&layer, frame)?, Some(&row)))
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeDriverLevel {
+    pub driver: Uuid,
+    pub fill: f64,
+    pub colour: Option<[f32; 4]>,
+}
+
+pub fn driver_levels(
+    layer: LayerReference,
+    frame: i64,
+) -> Result<Vec<BridgeDriverLevel>, BridgeError> {
+    use lumit_core::fx::drivers::level::Shown;
+    let time = shown_time(&layer, frame)?;
+    Ok(driver_shown(&layer, time)?
+        .into_iter()
+        .map(|l| {
+            let (fill, colour) = match l.shown {
+                Shown::Fill(at) => (f64::from(at), None),
+                Shown::Colour(c) => (1.0, Some(c)),
+            };
+            BridgeDriverLevel {
+                driver: l.driver,
+                fill,
+                colour,
+            }
+        })
+        .collect())
+}
+
+fn shown_time(layer: &LayerReference, frame: i64) -> Result<Rational, BridgeError> {
     let comp = layer.composition()?;
-    let Some(doc) = crate::api::effect::document_for(&layer) else {
-        return Ok(None);
-    };
-    let time = comp
-        .frame_rate
-        .time_of_frame(frame)
-        .map_err(|_| BridgeError::InvalidComp)?;
-    let comp_time = time.0.to_f64();
-    let context = Arc::new(lumit_core::expression::ExpressionContext {
-        document: doc,
-        comp: Some(layer.comp_id),
-        layer: Some(layer.layer_id),
-        comp_time,
-        current_depth: 0,
-        inputs: None,
-    });
-    Ok(lumit_core::fx::drivers::driven_param(
-        &item.graph,
-        effect,
-        &param,
-        lumit_core::time::layer_time(comp_time, item.start_offset.0),
-        context,
-        None,
-    ))
+    comp.frame_rate
+        .time_of_frame(lumit_core::group::retime::shown_frame(
+            &comp,
+            layer.layer_id,
+            frame,
+        ))
+        .map(|t| t.0)
+        .map_err(|_| BridgeError::InvalidComp)
 }

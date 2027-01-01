@@ -20,7 +20,7 @@
 //!
 //! An Illustrator document comes in the same way, a comp for each artboard
 //! in a folder when there are several, with a Footage layer for each top-level
-//! layer. Its opacity and blend mode are in its picture, so it arrives plain.
+//! layer, or for each run of its objects in one blend mode.
 //!
 //! Pure, like `edits`: it returns ops and commits nothing.
 
@@ -41,6 +41,10 @@ use lumit_media::ai::{AiArtboard, AiDocument};
 use lumit_media::psd::{PsdDocument, PsdLayer, Section};
 use uuid::Uuid;
 
+use crate::api::project::BridgeAiImport;
+use illustrator::AiShapes;
+
+mod illustrator;
 mod place;
 mod styles;
 
@@ -135,8 +139,8 @@ fn masks(psd: &PsdDocument, record: &PsdLayer) -> Vec<Mask> {
                 (_, 2) => MaskMode::Subtract,
                 (0, _) => MaskMode::Add,
                 (_, 3) => MaskMode::Intersect,
-                (_, 0) => MaskMode::Difference,
-                _ => MaskMode::Add,
+                (_, 1) => MaskMode::Add,
+                _ => MaskMode::Difference,
             };
             // An inverted mask is the same list with every step turned over.
             let (mode, inverted) = match mode {
@@ -164,6 +168,7 @@ fn masks(psd: &PsdDocument, record: &PsdLayer) -> Vec<Mask> {
                 feather: Property::fixed(vector.feather * 2.0),
                 vertex_feather: Vec::new(),
                 expansion: Property::zero(),
+                colour: None,
                 extra: serde_json::Map::new(),
             }
         })
@@ -403,25 +408,54 @@ fn adjustment(record: &PsdLayer) -> Option<(Vec<EffectInstance>, bool)> {
 
 pub(crate) enum Layered {
     Psd(PsdDocument),
-    Ai(AiDocument),
+    Ai(AiDocument, BridgeAiImport, AiShapes),
 }
 
 impl Layered {
     /// `None` unless `path` is a layered file of a kind that is read, holding
-    /// two or more layers with a picture, or two or more artboards.
-    pub(crate) fn open(path: &Path) -> Option<Self> {
+    /// two or more layers with a picture, two or more artboards, or pieces.
+    pub(crate) fn open(path: &Path, how: BridgeAiImport) -> Option<Self> {
+        if !lumit_core::connections::permits(path) {
+            return None;
+        }
         if lumit_media::psd::is_psd(path) {
             let psd = lumit_media::psd::open(path).ok()?;
             let pictures = psd.layers.iter().filter(|l| l.has_pixels()).count();
             return (pictures >= 2).then_some(Self::Psd(psd));
         }
         if lumit_media::ai::is_ai(path) {
-            let ai = lumit_media::ai::open(path).ok()?;
+            let ai = match how {
+                BridgeAiImport::Layers => lumit_media::ai::open(path),
+                BridgeAiImport::LayersAndSublayers => lumit_media::ai::open_sublayers(path, false),
+                BridgeAiImport::Shapes => lumit_media::ai::open_shapes(path),
+                _ => lumit_media::ai::open_sublayers(path, true),
+            }
+            .ok()?;
             let layered = match ai.artboards.as_slice() {
-                [one] => one.layers.len() >= 2,
+                [one] => match how {
+                    BridgeAiImport::Layers => one.layers.len() >= 2,
+                    BridgeAiImport::Shapes => !one.layers.is_empty(),
+                    _ => one.layers.len() >= 2 || one.layers.iter().any(|l| !l.pieces.is_empty()),
+                },
                 many => many.len() >= 2,
             };
-            return layered.then_some(Self::Ai(ai));
+            if !layered {
+                return None;
+            }
+            let mut shapes = AiShapes::new();
+            if how == BridgeAiImport::Shapes {
+                for (artboard, board) in (0u32..).zip(&ai.artboards) {
+                    for index in 0..board.layers.len() {
+                        let place = u32::try_from(index).ok();
+                        let objects = Some(lumit_media::ai::OBJECTS);
+                        let read = lumit_media::ai::read_paths(path, artboard, place, objects);
+                        if let Ok(paths) = read {
+                            shapes.insert((artboard, index), paths);
+                        }
+                    }
+                }
+            }
+            return Some(Self::Ai(ai, how, shapes));
         }
         None
     }
@@ -439,7 +473,9 @@ pub(crate) fn remember_ids(doc: &mut Document) {
         let ProjectItem::Footage(f) = item else {
             continue;
         };
-        let path = Path::new(&f.media.absolute_path);
+        let Some(path) = f.media.resolved().map(Path::new) else {
+            continue;
+        };
         let Some(layer) = f.source_layer.as_mut().filter(|l| l.id.is_none()) else {
             continue;
         };
@@ -460,8 +496,7 @@ fn layer_item(
     id: Uuid,
     (index, artboard): (usize, u32),
     name: &str,
-    file_id: Option<u32>,
-    matted: bool,
+    layer: FileLayer,
 ) -> ProjectItem {
     let file_name = path
         .file_name()
@@ -483,9 +518,8 @@ fn layer_item(
         sequence: None,
         source_layer: u32::try_from(index).ok().map(|place| FileLayer {
             place,
-            id: file_id,
-            matted,
             artboard,
+            ..layer
         }),
         interpretation: Default::default(),
         extra: serde_json::Map::new(),
@@ -536,41 +570,6 @@ fn filed(
     ops
 }
 
-fn ai_ops(
-    (ai, artboard): (&AiArtboard, u32),
-    (path, name): (&Path, &str),
-    comp: Uuid,
-    comp_size: (u32, u32),
-    out: Rational,
-    first_index: usize,
-) -> Vec<Op> {
-    let mut items = Vec::new();
-    let mut layers = Vec::new();
-    let mut records: Vec<(&str, bool)> = ai
-        .layers
-        .iter()
-        .map(|l| (l.name.as_str(), l.visible))
-        .collect();
-    if records.is_empty() {
-        records.push((name, true));
-    }
-    // The file lists its layers bottom first, and a comp lists them top first.
-    for (index, (record, visible)) in records.into_iter().enumerate().rev() {
-        let id = Uuid::now_v7();
-        items.push(layer_item(path, id, (index, artboard), record, None, false));
-        let (width, height) = (f64::from(ai.width), f64::from(ai.height));
-        let mut layer = crate::edits::base_layer(
-            record.to_owned(),
-            LayerKind::Footage { item: id },
-            out,
-            crate::edits::centred_transform(width, height, comp_size.0, comp_size.1),
-        );
-        layer.switches.visible = visible;
-        layers.push(layer);
-    }
-    filed(name, items, layers, Vec::new(), comp, first_index)
-}
-
 struct Scope<'a> {
     /// The group's header. `None` for the document.
     header: Option<&'a PsdLayer>,
@@ -618,6 +617,7 @@ impl<'a> Scope<'a> {
         for (clipped, _) in self.waiting.iter().filter(|(_, base)| *base == index) {
             if let Some(above) = self.layers.iter_mut().find(|l| l.id == *clipped) {
                 above.matte = Some(matte);
+                above.switches.visible &= layer.switches.visible;
             }
         }
         self.place(layer);
@@ -682,7 +682,17 @@ fn psd_ops(
     first_index: usize,
 ) -> (Vec<Op>, u32) {
     let footage = |id: Uuid, index: usize, record: &PsdLayer, matted: bool| {
-        layer_item(path, id, (index, 0), &record.name, record.id(), matted)
+        layer_item(
+            path,
+            id,
+            (index, 0),
+            &record.name,
+            FileLayer {
+                id: record.id(),
+                matted,
+                ..Default::default()
+            },
+        )
     };
     let centred = |width: u32, height: u32| {
         let (width, height) = (f64::from(width), f64::from(height));
@@ -738,6 +748,9 @@ fn psd_ops(
                     id: Uuid::now_v7(),
                     name: record.name.clone(),
                     label: 0,
+                    position: None,
+                    pass_through: false,
+                    retime: None,
                     members: Vec::new(),
                     effects: Vec::new(),
                 };

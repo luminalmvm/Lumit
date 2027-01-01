@@ -29,7 +29,7 @@ import 'library_parts.dart' show libraryStatusWords;
 import 'library_window.dart' show showLibrary;
 import 'pro_window.dart';
 import 'profile_chip.dart';
-import 'project_history_window.dart' show backupSize, backupTime;
+import 'project_history_window.dart' show backupSize, backupTime, isYesterday;
 import 'question_window.dart';
 import 'settings_rows.dart';
 import 'share_dialog_frb.dart' show askStopKeeping;
@@ -291,8 +291,11 @@ class AccountSettings extends StatelessWidget {
         actions: [
           if (account.subscription != null && !account.onIphone)
             _button(t, 'manage', l10n.proManage,
-                () => unawaited(openSubscriptionPage(ui.account)))
-          else if (!(account.onIphone && account.pro))
+                () => unawaited(openSubscriptionPage(
+                    context.read<LumitState>(), ui.account)))
+          else if (!account.pro)
+            const ProSee(key: ValueKey('settings-pro'))
+          else if (!account.onIphone)
             _button(t, 'pro', l10n.shareCloudSee,
                 () => unawaited(showProWindow(context))),
         ],
@@ -405,7 +408,7 @@ class AccountSettings extends StatelessWidget {
           ],
           description: switch (profiles.status) {
             SyncStatus.syncing => l10n.syncStatusSyncing,
-            SyncStatus.failed => l10n.syncStatusFailed,
+            SyncStatus.failed => l10n.libraryStatusFailed,
             SyncStatus.idle => l10n.syncStatusSynced,
             SyncStatus.off => '',
           },
@@ -485,19 +488,8 @@ class _BackupRow extends StatelessWidget {
                   value: backup.on,
                   onChanged: backup.setOn,
                 )
-              : LumitTooltip(
-                  message: l10n.backupNeedsPro,
-                  child: IgnorePointer(
-                    child: Opacity(
-                      opacity: 0.4,
-                      child: HouseToggle(
-                        key: const ValueKey('settings-backup-on'),
-                        value: false,
-                        onChanged: backup.setOn,
-                      ),
-                    ),
-                  ),
-                ),
+              : const ProGate(ProFeature.backup,
+                  key: ValueKey('settings-backup-pro')),
         );
       },
     );
@@ -562,7 +554,7 @@ class _KeptOnlineState extends State<_KeptOnline> {
     bool same(DateTime day) =>
         at.year == day.year && at.month == day.month && at.day == day.day;
     if (same(now)) return l10n.settingsOnlineToday(backupTime(at));
-    if (same(now.subtract(const Duration(days: 1)))) {
+    if (isYesterday(at)) {
       return l10n.settingsOnlineYesterday(backupTime(at));
     }
     return writtenDay(at);
@@ -603,12 +595,9 @@ class _KeptOnlineState extends State<_KeptOnline> {
             '',
             const SizedBox.shrink(),
             actions: [
-              HouseButton(
-                key: const ValueKey('settings-online-pro'),
-                small: true,
-                onPressed: () => unawaited(
-                    showProWindow(context, focus: ProFeature.online)),
-                child: Text(l10n.shareCloudSee, style: t.small),
+              const ProSee(
+                key: ValueKey('settings-online-pro'),
+                focus: ProFeature.online,
               ),
             ],
           ),

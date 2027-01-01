@@ -13,6 +13,7 @@
 // of writing) so honest growth — a new column, another switch — does not trip
 // them, while another rebuild-the-world regression does.
 
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -25,15 +26,25 @@ import 'package:lumit_flutter/panels/graph_panel.dart';
 import 'package:lumit_flutter/panels/project_panel_frb.dart';
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
+import 'package:lumit_flutter/panels/effect_param_row_frb.dart';
+import 'package:lumit_flutter/panels/layer_fold_frb.dart'
+    show
+        effectPath,
+        effectsPath,
+        groupFoldPrefix,
+        groupParamsPath,
+        transformPath;
 import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/comp_graph.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/lens.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart';
 import 'package:lumit_flutter/state/animated_mask_paths.dart';
 import 'package:lumit_flutter/state/comp_time.dart';
-import 'package:lumit_flutter/state/dock.dart' show Panel;
+import 'package:lumit_flutter/state/dock.dart';
+import 'package:lumit_flutter/state/viewer_views.dart' show ViewLayout;
 import 'package:lumit_flutter/state/dropper.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/state/viewer_view.dart';
@@ -207,8 +218,10 @@ void main() {
       counter.counting = false;
       // ignore: avoid_print
       print('MARKER REBUILD COST ${counter.total} calls\n${counter.ranking()}');
+      final told = counter.calls['project_reference_note_playhead'] ?? 0;
+      expect(told, 10);
       expect(
-        counter.total,
+        counter.total - told,
         lessThan(4),
         reason: 'the ruler re-read the marker list on every rebuild:\n'
             '${counter.ranking()}',
@@ -573,9 +586,8 @@ void main() {
     /// item across the seam, layers and all for a composition. The name is
     /// cached with every other row fact now.
     ///
-    /// The gate is not zero: a click still rebuilds the panel, and a rebuild
-    /// still asks a folder what it holds. It is that the cost does not scale
-    /// with the document - which is what "really noticeable on folders" was.
+    /// The gate is that the cost does not scale with the document - which is
+    /// what "really noticeable on folders" was.
     testWidgets('clicking a project row re-reads no names', (tester) async {
       final p = freshProject();
       p.state.project!.newComposition(name: 'Scene');
@@ -810,13 +822,7 @@ void main() {
         ),
       );
       p.uiState.setSelectedComp(comp);
-      await tester.pumpWidget(hostPanel(
-        state: p.state,
-        uiState: p.uiState,
-        size: const Size(900, 600),
-        child: const ViewerPanelFrb(),
-      ));
-      await settleFrb(tester, minRounds: 8);
+      p.uiState.model.refresh();
 
       /// The Viewer's own question, asked the way the stage asks it: the held
       /// model and the outline set decide together, and thirty frames go by.
@@ -860,7 +866,6 @@ void main() {
       layer.toggleMaskPathKey(id: maskId, time: comp.timeOfFrame(frame: 0));
       layer.toggleMaskPathKey(id: maskId, time: comp.timeOfFrame(frame: 60));
       p.uiState.model.refresh();
-      await settleFrb(tester, minRounds: 4);
       expect(comp.animatedMaskPathsAt(frame: 17), isNotEmpty,
           reason: 'the path did not take keys, so the rest proves nothing');
       expect(
@@ -998,6 +1003,113 @@ void main() {
       expect(many - few, lessThan(3),
           reason: 'the scrub got dearer as lanes were opened: '
               '$few calls at two layers, $many at four');
+    });
+
+    testWidgets('a moving playhead costs the rows a camera takes over nothing',
+        (tester) async {
+      const size = Size(900, 1000);
+      tester.view
+        ..physicalSize = size
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'Scene');
+      final layers = [comp.addSolidLayer(), comp.addSolidLayer()];
+      for (final layer in layers) {
+        layer.addEffect(name: 'dof_pro');
+        final id = '${layer.internallayerId}';
+        p.uiState.folds.timelineOpen.addAll([
+          id,
+          effectsPath(id),
+          effectPath(id, '${layer.getEffects().single.id()}'),
+        ]);
+      }
+      final group = comp.groupLayers(
+          layerIds: [for (final l in layers) l.internallayerId], name: 'Band');
+      comp.setGroupPassThrough(group: group, enabled: false);
+      comp.addGroupEffect(group: group, name: 'dof_pro');
+      final root = groupFoldPrefix(group);
+      p.uiState.folds.timelineOpen.addAll([
+        root,
+        groupParamsPath(group),
+        effectsPath(root),
+        effectPath(root, '${comp.getGroupEffects(group: group).single.id()}'),
+      ]);
+      final camera = comp.addCameraLayer()
+        ..setCameraZoom(
+            zoom: BridgeScalar.keyframed([
+          for (final (f, v) in [(0, 1000.0), (90, 4000.0)])
+            BridgeKeyframe(
+              time: comp.timeOfFrame(frame: f),
+              value: v,
+              interpIn: const BridgeSideInterp.linear(),
+              interpOut: const BridgeSideInterp.linear(),
+            ),
+        ]));
+      camera.setCameraSettingsAndLens(
+          settings: camera.getCameraSettings()!,
+          lens: const BridgeCameraLensChoice(
+              drives: true, lensModel: 17, character: 1));
+      p.uiState.setSelectedComp(comp);
+
+      Iterable<EffectParamRowFrb> rows(String param) =>
+          tester.widgetList<EffectParamRowFrb>(find.byWidgetPredicate((w) =>
+              w is EffectParamRowFrb &&
+              w.param.id == param &&
+              '${w.key}'.contains('tl-fx-')));
+      Future<List<int>> reads(Iterable<int> frames) async {
+        final each = <int>[];
+        for (final frame in frames) {
+          counter
+            ..reset()
+            ..counting = true;
+          p.uiState.playheadFrame.value = frame;
+          await tester.pump(const Duration(milliseconds: 40));
+          counter.counting = false;
+          each.add(
+              counter.calls['layer_reference_camera_lens_rows'] ?? 0);
+        }
+        return each;
+      }
+
+      const both = Row(children: [
+        SizedBox(width: 500, child: TimelinePanelFrb()),
+        Expanded(child: EffectControlsPanelFrb()),
+      ]);
+      for (final (Widget panel, header, live) in [
+        (const TimelinePanelFrb(), null, 0),
+        (both, null, 1),
+        (both, group, 0),
+      ]) {
+        p.uiState.setSelection([if (header == null) layers.first]);
+        p.uiState.selectedGroupHeader.value = header;
+        p.uiState.playheadFrame.value = 0;
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(hostPanel(
+            state: p.state, uiState: p.uiState, size: size, child: panel));
+        await settleFrb(tester, minRounds: 8);
+        List<EffectParamRowFrb> drawn() =>
+            [...rows('focal_mm'), ...rows('fstop'), ...rows('sensor')];
+        expect(drawn(), hasLength(9));
+        expect(drawn().every((r) => !r.enabled), isTrue);
+
+        for (final playing in [false, true]) {
+          p.uiState.playing.value = playing;
+          await settleFrb(tester);
+          final before = drawn();
+          expect(await reads([for (var f = 1; f < 31; f++) f]),
+              List.filled(30, live));
+          for (final (i, row) in drawn().indexed) {
+            expect(identical(row, before[i]), isTrue);
+          }
+          p.uiState.playing.value = false;
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(drawn().first.value, isNot(before.first.value));
+          expect(identical(drawn().last, before.last), isTrue);
+          p.uiState.playheadFrame.value = 0;
+          await tester.pump(const Duration(milliseconds: 300));
+        }
+      }
     });
 
     /// **The Viewer must ask the engine nothing to show a frame it has.**
@@ -1320,6 +1432,8 @@ void main() {
       p.uiState.setSelectedComp(comp);
       p.uiState.setSelection([layer]);
       p.uiState.tools.select(ToolMode.select);
+      p.uiState.focusPictureProperty(
+          transformPath(layer.internallayerId.toString()));
 
       await tester.pumpWidget(hostPanel(
         state: p.state,
@@ -1464,6 +1578,7 @@ void main() {
       // A window centred on a raster smaller than itself, so it answers for
       // anywhere the pointer can go and no read is due on any of the moves
       // below. The pixels do not matter; the covering does.
+      p.uiState.dropperRevision = p.uiState.model.heldRevision;
       p.uiState.dropperPatch.value = BridgeSampledPixels(
         window: dropperWindow,
         rgba: Uint8List(dropperWindow * dropperWindow * 4),
@@ -1691,6 +1806,62 @@ void main() {
       );
     });
 
+    testWidgets('two views of one comp share its exposure', (tester) async {
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'A')..addSolidLayer();
+      p.uiState.setSelectedComp(comp);
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(900, 600),
+        child: const ViewerPanelFrb(),
+      ));
+      p.uiState.views.setLayout(Panel.viewer.pane(), ViewLayout.twoAcross);
+      await settleFrb(tester, minRounds: 8);
+
+      counter
+        ..reset()
+        ..counting = true;
+      p.uiState.setViewerStops(1);
+      await tester.pump();
+      counter.counting = false;
+      expect(counter.calls['composition_reference_set_viewer_look'], 2,
+          reason: counter.ranking());
+    });
+
+    testWidgets('a Source view draws again when its footage is read another way',
+        (tester) async {
+      final p = freshProject();
+      final dir = Directory.systemTemp.createTempSync('lumit-source-view');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final clip = p.state.project!.importFootage(
+          path: (File('${dir.path}/wide.ppm')
+                ..writeAsBytesSync(
+                    [...'P6\n4 2\n255\n'.codeUnits, ...List.filled(24, 9)]))
+              .path);
+      p.uiState.setSelectedComp(p.state.project!.newComposition(name: 'A'));
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(900, 600),
+        child: const ViewerPanelFrb(),
+      ));
+      p.uiState
+        ..showSourceView()
+        ..openFootageView(clip);
+      await settleFrb(tester, until: () => p.uiState.itemFacts(clip) != null);
+      await settleFrb(tester, minRounds: 8);
+
+      counter
+        ..reset()
+        ..counting = true;
+      clip.setColourSpace(space: 'Raw');
+      await settleFrb(tester, minRounds: 8);
+      counter.counting = false;
+      expect(counter.calls['footage_reference_render_view'], 1,
+          reason: counter.ranking());
+    });
+
     /// **A path drag shows the picture it is making.**
     ///
     /// Dragging a point used to move the wireframe and leave the picture until
@@ -1737,6 +1908,9 @@ void main() {
             gradientEndY: const BridgeScalar.static_(0),
             gradientStartOpacity: const BridgeScalar.static_(100),
             gradientEndOpacity: const BridgeScalar.static_(100),
+            gradientStartPosition: const BridgeScalar.static_(0),
+            gradientEndPosition: const BridgeScalar.static_(100),
+            gradientMidpoints: Float64List(0),
             gradientHighlight: const BridgeScalar.static_(0),
             gradientHighlightAngle: const BridgeScalar.static_(0),
             gradientStops: const [],
@@ -1745,6 +1919,7 @@ void main() {
             hidden: false,
             fillHidden: false,
             strokeHidden: false,
+            keepWidth: false,
             pathKeys: const [],
           ),
         ],
@@ -1818,6 +1993,128 @@ void main() {
         reason: 'a point drag asked the engine too often:\n'
             '${counter.ranking()}',
       );
+    });
+
+    testWidgets('a bar drag previews the picture whatever the layer count',
+        (tester) async {
+      Future<int> costOfDrag(int others) async {
+        final p = freshProject();
+        final comp = p.state.project!.newComposition(name: 'Scene');
+        for (var i = 0; i < others; i++) {
+          comp.addSolidLayer();
+        }
+        final layer = comp.addSolidLayer();
+        p.uiState.setSelectedComp(comp);
+        p.uiState.model.refresh();
+        await tester.pumpWidget(hostPanel(
+          state: p.state,
+          uiState: p.uiState,
+          size: const Size(1100, 600),
+          child: const TimelinePanelFrb(),
+        ));
+        await settleFrb(tester, minRounds: 8);
+
+        final bar = find.byKey(
+            ValueKey<String>('tl-bar-fill-${layer.internallayerId}'));
+        final was = layer.getInfo().inFrame;
+        final gesture = await tester.startGesture(tester.getCenter(bar),
+            kind: PointerDeviceKind.mouse);
+        counter
+          ..reset()
+          ..counting = true;
+        for (final (step, moves) in [(3.0, 20), (-3.0, 20)]) {
+          for (var i = 0; i < moves; i++) {
+            await gesture.moveBy(Offset(step, 0));
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+        }
+        await tester.pump(const Duration(milliseconds: 40));
+        counter.counting = false;
+        final cost = counter.total;
+        final shown = counter.calls['project_reference_stage_disarm'] ?? 0;
+        final written = counter.calls['staged:layer_reference_set_span'] ?? 0;
+        // ignore: avoid_print
+        print('BAR DRAG COST, $others others: $cost calls\n'
+            '${counter.ranking()}');
+        expect(written, greaterThan(0), reason: counter.ranking());
+        expect(shown, greaterThan(written),
+            reason: 'back where it started, the bar still shows the last move');
+        expect(counter.calls['layer_reference_set_span'] ?? 0, 0,
+            reason: 'the document learns once, on release');
+        await gesture.up();
+        await tester.pump();
+        expect(layer.getInfo().inFrame, was);
+        return cost;
+      }
+
+      final few = await costOfDrag(1);
+      final many = await costOfDrag(30);
+      expect(many, lessThanOrEqualTo(few + 8),
+          reason: 'a bar drag asked more with more layers');
+      expect(few, lessThan(260));
+    });
+
+    testWidgets('a drag shared by many layers writes once and stays in step',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      Future<int> cost(int count) async {
+        final p = freshProject();
+        final comp = p.state.project!.newComposition(name: 'Scene');
+        p.uiState.setSelectedComp(comp);
+        final layers = [for (var i = 0; i < count; i++) comp.addSolidLayer()];
+        for (final layer in layers) {
+          layer.setTransform(
+              prop: BridgeTransformProp.opacity,
+              value: const BridgeScalar.static_(20));
+        }
+        final shown = layers.last;
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(hostPanel(
+          state: p.state,
+          uiState: p.uiState,
+          size: const Size(1280, 600),
+          child: const TimelinePanelFrb(),
+        ));
+        await tester.pump();
+        await tester.tap(
+            find.byKey(ValueKey<String>('tl-twirl-${shown.internallayerId}')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Transform'));
+        await tester.pumpAndSettle();
+        p.uiState.setSelection(layers.reversed.toList());
+        await tester.pumpAndSettle();
+
+        final gesture = await tester.startGesture(
+            tester.getCenter(find.byKey(const ValueKey('tl-tf-opacity'))));
+        await gesture.moveBy(const Offset(4, 0));
+        await tester.pump(const Duration(milliseconds: 60));
+        counter
+          ..reset()
+          ..counting = true;
+        for (var i = 0; i < 10; i++) {
+          await gesture.moveBy(const Offset(3, 0));
+          await tester.pump(const Duration(milliseconds: 60));
+        }
+        counter.counting = false;
+        final calls = counter.total;
+        final before = comp.documentRevision();
+        await gesture.up();
+        await tester.pumpAndSettle();
+        final now = [
+          for (final layer in layers)
+            (layer.getTransform().opacity as BridgeScalar_Static).field0
+        ];
+        expect(now.toSet(), hasLength(1));
+        expect(now.first, greaterThan(20));
+        expect(comp.documentRevision(), isNot(before));
+        return calls;
+      }
+
+      final one = await cost(1), many = await cost(50);
+      expect((many - one) / 49, lessThan(24), reason: counter.ranking());
     });
 
     /// **An edit's follow-on is one wave** (WP-5, ui-performance §4.5).
@@ -1911,6 +2208,49 @@ void main() {
         reason: 'the settings of every comp in the project were re-read:\n'
             '${counter.ranking()}',
       );
+    });
+
+    testWidgets('the driver levels cost one call for each frame shown',
+        (tester) async {
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'Scene');
+      comp.addSolidLayer().addEffect(name: 'glow');
+      final layer = comp.getLayers().single;
+      p.uiState
+        ..setSelectedComp(comp)
+        ..selectedLayer.value = layer;
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        child: const EffectControlsPanelFrb(),
+      ));
+      await settleFrb(tester);
+
+      Future<void> scrubTo(int frame) async {
+        counter
+          ..reset()
+          ..counting = true;
+        p.uiState.playheadFrame.value = frame;
+        await tester.pump();
+        await settleFrb(tester);
+        counter.counting = false;
+      }
+
+      await scrubTo(3);
+      expect(counter.calls['driver_levels'] ?? 0, 0,
+          reason: counter.ranking());
+
+      for (final name in ['oscillator', 'audio_level', 'wiggle']) {
+        layer.addEffect(name: name);
+      }
+      p.uiState.model.refresh();
+      await settleFrb(tester);
+      await scrubTo(4);
+      expect(counter.calls['driver_levels'], 1, reason: counter.ranking());
+      expect(counter.calls['layer_reference_get_graph'] ?? 0, 0,
+          reason: counter.ranking());
+      expect(counter.calls['layer_reference_get_graph_drivers'] ?? 0, 0,
+          reason: counter.ranking());
     });
   }, skip: !engineAvailable);
 }

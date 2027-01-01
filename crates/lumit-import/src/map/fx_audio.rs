@@ -11,42 +11,25 @@ use crate::capture::Property;
 use crate::report::ItemPath;
 
 use super::fx_colour::Fx;
+use super::fx_energy::named;
 use super::table::Row;
 use super::Conv;
 
-fn named(node: &Property, name: &str) -> String {
-    fn walk<'a>(props: &'a [Property], out: &mut Vec<&'a Property>) {
-        for p in props {
-            if p.group.is_some() {
-                walk(p.children(), out);
-            } else {
-                out.push(p);
-            }
-        }
-    }
-    let mut leaves = Vec::new();
-    walk(node.children(), &mut leaves);
-    leaves
-        .into_iter()
-        .find(|p| p.name.as_deref() == Some(name))
-        .and_then(|p| p.match_name.clone())
-        .unwrap_or_default()
-}
-
 fn shared(conv: &mut Conv<'_>, fx: &mut Fx<'_>, node: &Property) {
-    let id = |name: &str| named(node, name);
+    let id = |name: &str| named(node, name, 0).unwrap_or_default();
     fx.set("source", EffectValue::Choice(SOURCE_LAYER));
-    fx.point(conv, &id("Start Point"), "from_x", "from_y", 1.0);
-    fx.point(conv, &id("End Point"), "to_x", "to_y", 1.0);
+    fx.point(conv, &id("Start Point"), "from_x", "from_y");
+    fx.point(conv, &id("End Point"), "to_x", "to_y");
     // A path chosen is what the bands are laid along.
-    if fx.mask(conv, &id("Path"), "path").is_some_and(|v| v > 0.0) {
+    fx.mask(conv, &id("Path"), "path");
+    if fx.still(conv, &id("Path")).is_some_and(|v| v >= 1.0) && !conv.masks.is_empty() {
         fx.set(
             "along",
             EffectValue::Choice(lumit_core::fx::effects::audio_spectrum::ALONG_MASK),
         );
     }
     fx.float(conv, &id("Maximum Height"), "height", 1.0, 0.0);
-    fx.float(conv, &id("Thickness"), "thickness", 1.0, 0.1);
+    fx.float(conv, &id("Thickness"), "thickness", 1.0, 0.0);
     fx.float(conv, &id("Softness"), "softness", 1.0, 0.0);
     fx.colour(conv, &id("Inside Color"), "inside_colour");
     fx.colour(conv, &id("Outside Color"), "outside_colour");
@@ -69,8 +52,17 @@ pub(super) fn audio_spectrum(
     row: &'static Row,
 ) -> Option<EffectInstance> {
     let mut fx = Fx::new(path, node, row)?;
-    let id = |name: &str| named(node, name);
+    let id = |name: &str| named(node, name, 0).unwrap_or_default();
     shared(conv, &mut fx, node);
+    fx.float(conv, &id("Start Frequency"), "start_frequency", 1.0, 0.0);
+    fx.float(conv, &id("End Frequency"), "end_frequency", 1.0, 0.0);
+    fx.float(conv, &id("Frequency bands"), "bands", 1.0, 0.0);
+    fx.float(conv, &id("Hue Interpolation"), "hue_spread", 1.0, 0.0);
+    // Display Options: 1 Digital, 2 Analog lines, 3 Analog dots.
+    fx.choice(conv, &id("Display Options"), "shape", |v| match v {
+        2 | 3 => (lumit_core::fx::effects::audio_spectrum::SHAPE_LINE, None),
+        _ => (lumit_core::fx::effects::audio_spectrum::SHAPE_BARS, None),
+    });
     // Its Polar Path is a circle round the Start Point, and Ring is a circle
     // between From and To.
     if fx
@@ -87,15 +79,6 @@ pub(super) fn audio_spectrum(
             "a Ring between its Start and End points",
         );
     }
-    fx.float(conv, &id("Start Frequency"), "start_frequency", 1.0, 1.0);
-    fx.float(conv, &id("End Frequency"), "end_frequency", 1.0, 1.0);
-    fx.float(conv, &id("Frequency bands"), "bands", 1.0, 2.0);
-    fx.float(conv, &id("Hue Interpolation"), "hue_spread", 1.0, 0.0);
-    // Display Options: 1 Digital, 2 Analog lines, 3 Analog dots.
-    fx.choice(conv, &id("Display Options"), "shape", |v| match v {
-        2 | 3 => (lumit_core::fx::effects::audio_spectrum::SHAPE_LINE, None),
-        _ => (lumit_core::fx::effects::audio_spectrum::SHAPE_BARS, None),
-    });
     side_options(conv, &mut fx, &id("Side Options"));
     fx.float(conv, &id("Duration Averaging"), "smoothing", 1.0, 0.0);
     fx.drop_params(
@@ -116,13 +99,13 @@ pub(super) fn audio_waveform(
     row: &'static Row,
 ) -> Option<EffectInstance> {
     let mut fx = Fx::new(path, node, row)?;
-    let id = |name: &str| named(node, name);
+    let id = |name: &str| named(node, name, 0).unwrap_or_default();
     fx.set(
         "shape",
         EffectValue::Choice(lumit_core::fx::effects::audio_spectrum::SHAPE_WAVEFORM),
     );
     shared(conv, &mut fx, node);
-    fx.float(conv, &id("Displayed Samples"), "bands", 1.0, 2.0);
+    fx.float(conv, &id("Displayed Samples"), "bands", 1.0, 0.0);
     side_options(conv, &mut fx, &id("Waveform Options"));
     fx.drop_params(conv, &["Display Options"]);
     fx.done()

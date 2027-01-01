@@ -1,6 +1,13 @@
 use lumit_audio::stream::Source;
+use lumit_core::fx::audio_chain::AudioProcessor;
+use lumit_core::fx::catalogue::BUILTIN_DEFS;
+use lumit_core::fx::params::ParamId;
+use lumit_core::fx::registry::installed::{AudioPlugin, Plugins};
+use lumit_core::fx::registry::AudioOpenContext;
+use lumit_core::fx::schema::{MatteRole, PluginSchema};
 use lumit_core::model::Document;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -11,11 +18,32 @@ use crate::headless::tests::{push_comp, push_footage_item, push_layer, seed_has_
 use crate::headless::AudioJobsBuilder;
 use lumit_core::model::LayerKind;
 
+mod nested;
+mod seek;
+
+#[test]
+fn a_clip_that_is_not_playing_is_not_decoded() {
+    let mut late = racked_job(None, None);
+    (late.in_s, late.out_s) = (5.0, 6.0);
+    let mut now = racked_job(None, None);
+    (now.in_s, now.out_s) = (0.0, 6.0);
+    let asked = std::cell::RefCell::new(Vec::new());
+    let pieces = super::window::pieces(&[&late, &now], 48_000, 48_960, 48_000, &|job| {
+        asked.borrow_mut().push(job.in_s);
+        Source::whole(Arc::new(lumit_media::audio::AudioBuffer {
+            rate: 48_000,
+            samples: vec![0.0; 48_000 * 12],
+        }))
+    });
+    assert_eq!((pieces.len(), asked.into_inner()), (1, vec![0.0]));
+}
+
 #[test]
 fn volume_bake_static_gain_and_animated_envelope() {
     use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
     use lumit_core::time::Rational;
     let job = |volume: Property, offset_s: f64| AudioJob {
+        child: None,
         item: uuid::Uuid::nil(),
         layer: uuid::Uuid::nil(),
         clip: None,
@@ -72,6 +100,7 @@ fn volume_bake_static_gain_and_animated_envelope() {
         pan: Property::zero(),
         offset_s: 0.0,
         fade: None,
+        driven: None,
         chain: None,
         retime: None,
         scope: None,
@@ -88,6 +117,7 @@ fn volume_bake_static_gain_and_animated_envelope() {
         pan: Property::zero(),
         offset_s: 0.0,
         fade: None,
+        driven: None,
         chain: None,
         retime: None,
         scope: None,
@@ -109,6 +139,7 @@ fn volume_bake_static_gain_and_animated_envelope() {
         pan: Property::fixed(lumit_audio::mix::PAN_FULL),
         offset_s: 0.0,
         fade: None,
+        driven: None,
         chain: None,
         retime: None,
         scope: None,
@@ -151,40 +182,6 @@ fn volume_bake_static_gain_and_animated_envelope() {
     assert_eq!(env.gain_at(48_000), [0.0, 0.0], "silent a second later");
 }
 
-#[test]
-fn a_clip_join_is_two_opposed_equal_power_ramps() {
-    let out = ClipFade {
-        start_s: 0.0,
-        head_s: 0.0,
-        end_s: 2.0,
-        tail_s: 1.0,
-        ..Default::default()
-    };
-    let into = ClipFade {
-        start_s: 1.0,
-        head_s: 1.0,
-        end_s: 3.0,
-        tail_s: 0.0,
-        ..Default::default()
-    };
-    assert!(out.is_active() && into.is_active());
-    assert!((out.gain_at(0.5) - 1.0).abs() < 1e-6, "before the join");
-    assert!((into.gain_at(2.5) - 1.0).abs() < 1e-6, "after it");
-    assert!(out.gain_at(2.0).abs() < 1e-6, "A is gone by its end");
-    assert!(into.gain_at(1.0).abs() < 1e-6, "B starts from nothing");
-
-    for n in 0..=10 {
-        let t = 1.0 + f64::from(n) / 10.0;
-        let (a, b) = (out.gain_at(t), into.gain_at(t));
-        assert!(
-            (a * a + b * b - 1.0).abs() < 1e-5,
-            "t={t}: {a}² + {b}² is not one"
-        );
-    }
-    assert!(!ClipFade::default().is_active());
-    assert_eq!(ClipFade::default().gain_at(5.0), 1.0);
-}
-
 /// **Preview and export hear the same mix**, with a pan sweep and
 /// a clip crossfade ramp on it — the two later additions to the gain
 /// stage.
@@ -219,6 +216,7 @@ fn a_panned_and_faded_clip_mixes_the_same_in_both_paths() {
         interp_out: SideInterp::Linear,
     };
     let job = AudioJob {
+        child: None,
         item: uuid::Uuid::nil(),
         layer: uuid::Uuid::nil(),
         clip: None,
@@ -235,6 +233,7 @@ fn a_panned_and_faded_clip_mixes_the_same_in_both_paths() {
         fade: Some(ClipFade {
             start_s: 0.0,
             head_s: 0.25,
+            head_shape: lumit_core::sequence::FadeShape::custom(0.001, 1.0, 0.5, 1.0),
             end_s: 1.0,
             tail_s: 0.0,
             ..Default::default()
@@ -247,6 +246,25 @@ fn a_panned_and_faded_clip_mixes_the_same_in_both_paths() {
     };
 
     let (gain, envelope) = volume_bake(&job, 0, frames, rate);
+    let steep = job.fade.as_ref().expect("a fade");
+    let flat = |t: f64| {
+        let lr = lumit_audio::mix::pan_gains(job.pan.value_at(t));
+        lr.map(|g| f64::from(g * lumit_audio::mix::db_to_gain(-3.0)))
+    };
+    let env = envelope.as_ref().expect("an envelope");
+    for i in [1usize, 7, 24, 120, 479] {
+        let (t, frac) = (i as f64 / f64::from(rate), i as f64 / 480.0);
+        let (a, b) = (flat(0.0), flat(0.01));
+        let ramp = steep.ramp_at(t);
+        for c in 0..2 {
+            let want = (a[c] + (b[c] - a[c]) * frac) * ramp;
+            assert!(
+                (f64::from(env.gain_at(i)[c]) - want).abs() < 1e-5,
+                "sample {i}: a fade is read at every sample, {} for {want}",
+                env.gain_at(i)[c]
+            );
+        }
+    }
     let envelope = envelope.expect("a sweep and a ramp both force the envelope");
     let baked = lumit_audio::mix::mix_stereo_at(
         &[lumit_audio::mix::PlacedAudio {
@@ -297,6 +315,32 @@ fn a_panned_and_faded_clip_mixes_the_same_in_both_paths() {
         l0.abs() > r0.abs() && r1.abs() > l1.abs(),
         "the sweep starts on the left and ends on the right"
     );
+    let plan = Arc::new(plan);
+    let whole = super::render::render(Arc::clone(&plan), rate, true, &mut |_| {});
+    compare_export_range(plan, rate, &whole, 12513);
+}
+
+fn compare_export_range(
+    plan: Arc<lumit_audio::plan::MixPlan>,
+    rate: u32,
+    whole: &[f32],
+    first: usize,
+) {
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let frames = whole.len() / 2;
+    let size = frames - first + 201;
+    let mut run = super::render::MixRange::new(plan, rate, true, first, size);
+    let mut slice = Vec::new();
+    for through in (0..size).step_by(1601).chain([size]) {
+        while let Some(block) = run.read(through, &stop).expect("range mix") {
+            slice.extend_from_slice(block);
+        }
+        assert_eq!(slice.len(), through * 2);
+    }
+    assert!(slice[..(frames - first) * 2] == whole[first * 2..]);
+    assert!(slice[(frames - first) * 2..]
+        .iter()
+        .all(|sample| *sample == 0.0));
 }
 
 #[test]
@@ -350,7 +394,72 @@ fn rack_of(effects: Vec<lumit_core::model::EffectInstance>) -> Arc<AudioChain> {
         graph: lumit_core::graph::LayerGraph::default(),
         offset_s: 0.0,
         base_s: 0.0,
+        clock_s: 0.0,
+        jobs: Default::default(),
     })
+}
+
+struct Refuses {
+    schema: PluginSchema,
+    off: AtomicBool,
+}
+
+impl AudioPlugin for Refuses {
+    fn schema(&self) -> &PluginSchema {
+        &self.schema
+    }
+    fn audio_sidechain(&self) -> Option<(&str, u32)> {
+        None
+    }
+    fn open_audio_routed(
+        &self,
+        _state: Option<Vec<u8>>,
+        _values: &[(ParamId, f64)],
+        _rate: u32,
+        _context: AudioOpenContext,
+    ) -> Option<Arc<dyn AudioProcessor>> {
+        None
+    }
+    fn switched_off(&self) -> bool {
+        self.off.load(Ordering::Relaxed)
+    }
+}
+
+#[test]
+fn a_plugin_that_is_switched_off_is_not_said_to_have_failed() {
+    let name = "clap:org.example.refuses";
+    let gain = lumit_core::fx::builtins::def("audio_gain")
+        .unwrap()
+        .schema();
+    let plugin = Arc::new(Refuses {
+        schema: PluginSchema {
+            match_name: name.to_owned(),
+            label: "Refuses".to_owned(),
+            version: 1,
+            category: gain.category,
+            traits: gain.traits,
+            params: Vec::new(),
+            groups: Vec::new(),
+            enabled_when: &[],
+            matte: MatteRole::None,
+        },
+        off: AtomicBool::new(false),
+    });
+    BUILTIN_DEFS.replace_plugins(Plugins::from([(
+        name.to_owned(),
+        plugin.clone() as Arc<dyn AudioPlugin>,
+    )]));
+    let effect = lumit_core::fx::builtins::instantiate(name).unwrap();
+    let id = effect.id;
+    let rack = rack_of(vec![effect]);
+    let said = |off| {
+        plugin.off.store(off, Ordering::Relaxed);
+        let _ = super::bake::chain_bake(&rack, &[0.0; 64], 0, 48_000, true);
+        crate::gpufx::ofx::error_of(id)
+    };
+    assert_eq!(said(false).as_deref(), Some("The plugin would not open."));
+    assert_eq!(said(true), None);
+    BUILTIN_DEFS.replace_plugins(Plugins::new());
 }
 
 /// A job carrying the two racks and nothing else. Both are `None` for a
@@ -359,6 +468,7 @@ fn rack_of(effects: Vec<lumit_core::model::EffectInstance>) -> Arc<AudioChain> {
 /// `crate::headless` pins the switches to.
 fn racked_job(clip: Option<Arc<AudioChain>>, row: Option<Arc<AudioChain>>) -> AudioJob {
     AudioJob {
+        child: None,
         item: Uuid::nil(),
         layer: Uuid::nil(),
         clip: None,
@@ -380,6 +490,45 @@ fn racked_job(clip: Option<Arc<AudioChain>>, row: Option<Arc<AudioChain>>) -> Au
 
 fn loudest(samples: &[f32]) -> f32 {
     samples.iter().fold(0.0f32, |top, s| top.max(s.abs()))
+}
+
+#[test]
+fn a_held_effect_value_reaches_playback_and_stays_out_of_offline_audio() {
+    use lumit_audio::rack::RackOpener;
+    use lumit_core::fx::params::ParamId;
+
+    let chain = audio_rack("audio_gain", &[("gain", 0.0)]);
+    let effect = chain.effects[0].id;
+    let preview = Arc::new(super::rack_preview::RackPreview::default());
+    let rack = super::rack_stream::NodeRack::new(chain, 0).with_preview(Some(Arc::clone(&preview)));
+    let mut playing = rack.open_live(48_000).expect("playback rack");
+    let mut offline = rack.open(48_000, true).expect("offline rack");
+    let input = [0.25; 1024];
+    let mut output = [0.0; 1024];
+    preview.hold(effect, ParamId::new("gain"), -12.0);
+    assert!(playing.process(&input, &mut output, 0));
+    assert!(
+        output[1023] < 0.1,
+        "held gain left output at {}",
+        output[1023]
+    );
+    for at in (512..4096).step_by(512) {
+        assert!(playing.process(&input, &mut output, at));
+    }
+    assert!((output[1023] - 0.25 * 10_f32.powf(-12.0 / 20.0)).abs() < 0.001);
+    assert!(offline.process(&input, &mut output, 0));
+    assert!((output[1023] - 0.25).abs() < 0.001);
+    assert!(preview.finish(effect, None));
+    assert!(playing.process(&input, &mut output, 4096));
+    assert!(
+        output[1023] > 0.2,
+        "cancelled gain left output at {}",
+        output[1023]
+    );
+    for at in (4608..8192).step_by(512) {
+        assert!(playing.process(&input, &mut output, at));
+    }
+    assert!((output[1023] - 0.25).abs() < 0.001);
 }
 
 /// **The clip's rack runs ahead of the row's, and a rack that is gone is
@@ -420,7 +569,12 @@ fn a_clips_rack_runs_ahead_of_the_rows_and_a_missing_rack_is_not_run() {
         let c = doc.comp(comp).unwrap().clone();
         let mut job = AudioJobsBuilder::new().audio_jobs(&doc, &c).remove(0);
         job.out_s = 0.25;
-        job.clip_chain = clip;
+        job.clip_chain = clip.map(|mut chain| {
+            let chain_context = Arc::get_mut(&mut chain).unwrap();
+            chain_context.comp = comp;
+            chain_context.layer = job.layer;
+            chain
+        });
         mixdown_prepared(&doc, &c, &[(Arc::clone(&input), job)], rate, 0.25)
     };
 
@@ -454,6 +608,79 @@ fn a_clips_rack_runs_ahead_of_the_rows_and_a_missing_rack_is_not_run() {
         .is_none(),
         "no rack, no bake"
     );
+}
+
+#[test]
+fn adaptive_noise_analysis_is_reused_after_a_reduction_change_and_cancelled_after_source_change() {
+    use super::{graph::build_graph, live::RackBakes};
+    use lumit_core::anim::Property;
+    use lumit_core::model::EffectValue;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let rate = 48_000;
+    let mut doc = Document::new();
+    let item = push_footage_item(&mut doc, "noise.wav");
+    seed_has_audio(&doc, item);
+    let id = push_comp(&mut doc, "noise", 32, 32);
+    push_layer(&mut doc, id, LayerKind::Footage { item });
+    let doc = Arc::new(doc);
+    let comp = doc.comp(id).unwrap();
+    let mut job = AudioJobsBuilder::new().audio_jobs(&doc, comp).remove(0);
+    job.out_s = 1.0;
+    let mut chain = rack_of(vec![audio_effect("audio_denoise", &[])]);
+    Arc::get_mut(&mut chain).unwrap().comp = comp.id;
+    job.clip_chain = Some(chain);
+    let source = Source::whole(tone(rate, rate as usize, 0.1));
+    let mut bakes = RackBakes::default();
+    bakes.defer_clip_analysis(true);
+    let stop = AtomicBool::new(false);
+    let plan = |job: AudioJob, source: &Arc<Source>, bakes: &mut RackBakes| {
+        build_graph(
+            &doc,
+            comp,
+            vec![job],
+            &|_| Some(Arc::clone(source)),
+            rate,
+            1.0,
+            bakes,
+            None,
+            false,
+            &stop,
+            None,
+        )
+        .unwrap()
+        .0
+    };
+    let initial = plan(job.clone(), &source, &mut bakes);
+    assert_eq!(initial.racks.len(), 1);
+    assert_eq!(initial.racks[0].input_clip, Some(0));
+    assert!(bakes.clip_analysis_pending());
+    assert_eq!(bakes.bytes(), 0);
+
+    stop.store(true, Ordering::Relaxed);
+    bakes.take_clip_analysis().run(Some(&stop));
+    assert!(bakes.clip_analysis_pending());
+    stop.store(false, Ordering::Relaxed);
+    let _retry = plan(job.clone(), &source, &mut bakes);
+    bakes.take_clip_analysis().run(None);
+    assert!(!bakes.clip_analysis_pending());
+
+    let mut effect = job.clip_chain.as_ref().unwrap().effects[0].clone();
+    let value = effect
+        .params
+        .iter_mut()
+        .find(|row| row.id == "reduction")
+        .unwrap();
+    value.value = EffectValue::Float(Property::fixed(20.0));
+    let mut chain = rack_of(vec![effect]);
+    Arc::get_mut(&mut chain).unwrap().comp = comp.id;
+    job.clip_chain = Some(chain);
+    let _ready = plan(job.clone(), &source, &mut bakes);
+    assert!(bakes.take_clip_analysis().is_empty());
+
+    let different = Source::whole(tone(rate, rate as usize, 0.2));
+    let _new_source = plan(job, &different, &mut bakes);
+    assert!(bakes.clip_analysis_pending());
 }
 
 fn tone(rate: u32, frames: usize, level: f32) -> Arc<lumit_media::audio::AudioBuffer> {
@@ -591,6 +818,9 @@ fn an_export_made_to_a_loudness_lands_within_half_a_unit() {
         .unwrap()
         .integrated;
     assert!(measured < lufs - 3.0, "the tone starts quieter: {measured}");
+    let quiet = Arc::new(plan.clone());
+    let reference = super::render::render(Arc::clone(&quiet), rate, true, &mut |_| {});
+    compare_export_range(quiet, rate, &reference, 100137);
     let lifted = 0.6 * 10f64.powf((lufs - measured) / 20.0);
     assert!(lifted > 1.0, "the bursts go past the ceiling: {lifted}");
     let mut once = plan.clone();
@@ -604,7 +834,9 @@ fn an_export_made_to_a_loudness_lands_within_half_a_unit() {
         "one lift by the difference lands over a unit short: {once}"
     );
     super::render::aim(&mut plan, rate, lufs, true_peak_db, &stop, &mut |_| {}).unwrap();
-    let out = super::render::render(Arc::new(plan), rate, true, &mut |_| {});
+    let plan = Arc::new(plan);
+    let out = super::render::render(Arc::clone(&plan), rate, true, &mut |_| {});
+    compare_export_range(plan, rate, &out, 100137);
 
     let mut meter = lumit_audio::loudness::Loudness::new(rate);
     meter.add(&out);
@@ -688,6 +920,7 @@ fn a_retimed_layer_trimmed_later_is_heard_to_its_new_end() {
         job.out_s = out_s;
         let clips = super::live::place_clips(
             std::slice::from_ref(&job),
+            uuid::Uuid::nil(),
             &|_| Some(Arc::clone(&file)),
             &|_| 0,
             rate,
@@ -695,7 +928,7 @@ fn a_retimed_layer_trimmed_later_is_heard_to_its_new_end() {
             &mut bakes,
             &std::sync::atomic::AtomicBool::new(false),
         );
-        clips.unwrap_or_default().first().map(|clip| clip.len)
+        clips.ok()?.clips.first().map(|clip| clip.len)
     };
     assert_eq!(plays(1.0), Some(rate as usize));
     assert_eq!(plays(2.0), Some(rate as usize * 2));
@@ -703,20 +936,155 @@ fn a_retimed_layer_trimmed_later_is_heard_to_its_new_end() {
 }
 
 #[test]
-fn an_expression_on_a_sound_effect_follows_the_time() {
+fn a_cut_in_a_retimed_clip_is_not_heard() {
+    use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
     let rate = 48_000u32;
+    let key = |frame: i64| Keyframe {
+        time: lumit_core::time::Rational::new(frame, 24).unwrap(),
+        value: 0.1 + frame as f64 / 12.0,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    let file = Source::whole(tone(rate, rate as usize * 3, 0.5));
+    let piece = |from: i64, to: i64| {
+        let mut job = racked_job(None, None);
+        (job.in_s, job.out_s) = (from as f64 / 24.0, to as f64 / 24.0);
+        job.retime = Some(Arc::new(super::jobs::Retimed {
+            map: Property {
+                animation: Animation::Keyframed(vec![key(from), key(to)]),
+                extra: Default::default(),
+            },
+            origin_s: 0.0,
+            comp_start_s: 0.0,
+            held: None,
+            pitch_follows_speed: true,
+        }));
+        let never = std::sync::atomic::AtomicBool::new(false);
+        super::mixdown::dry_run(&file, &job, rate, true, &never)
+            .expect("the piece plays")
+            .1
+    };
+    let whole = piece(0, 24);
+    let mut cut = piece(0, 7);
+    cut.extend(piece(7, 24));
+    assert_eq!(whole.len(), cut.len());
+    let apart = whole
+        .iter()
+        .zip(&cut)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0f32, f32::max);
+    assert!(apart < 1e-3, "{apart} apart");
+}
+
+#[test]
+fn an_expression_on_a_sound_effect_follows_the_time() {
+    use lumit_core::anim::lanes::{Blend, Lane, Stack};
+    use lumit_core::anim::{Animation, Property};
+    let rate = 48_000u32;
+    let curve = Animation::Expression("time * -20.0".into());
+    let laned = Animation::Layered(Box::new(Stack {
+        base: curve.clone(),
+        lanes: vec![Lane {
+            id: Uuid::nil(),
+            name: String::new(),
+            enabled: true,
+            linked: false,
+            blend: Blend::Additive,
+            value: Property::zero(),
+            weight: Property::fixed(100.0),
+        }],
+    }));
+    for animation in [curve, laned] {
+        let mut gain = audio_effect("audio_gain", &[]);
+        for row in gain.params.iter_mut().filter(|p| p.id == "gain") {
+            row.value = lumit_core::model::EffectValue::Float(Property {
+                animation: animation.clone(),
+                extra: Default::default(),
+            });
+        }
+        assert!(super::jobs::expressed(std::slice::from_ref(&gain)));
+        let dry = tone(rate, rate as usize, 0.5);
+        let (wet, _) =
+            super::bake::chain_bake(&rack_of(vec![gain]), &dry.samples, 0, rate, true).unwrap();
+        let tenth = rate as usize / 10 * 2;
+        let (first, last) = (loudest(&wet[..tenth]), loudest(&wet[wet.len() - tenth..]));
+        assert!((first - 0.5).abs() < 0.06, "starts at {first}");
+        assert!((last - 0.05).abs() < 0.02, "ends at {last}");
+    }
+}
+
+#[test]
+fn keys_after_an_effect_that_delays_stay_with_the_sound() {
+    use lumit_audio::rack::RackOpener;
+    use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
+    use lumit_core::fx::audio_chain::AUDIO_BLOCK_FRAMES;
+
+    let rate = 48_000u32;
+    let key = |num: i64, value: f64| Keyframe {
+        time: lumit_core::time::Rational::new(num, 2).unwrap(),
+        value,
+        interp_in: SideInterp::Hold,
+        interp_out: SideInterp::Hold,
+    };
     let mut gain = audio_effect("audio_gain", &[]);
     for row in gain.params.iter_mut().filter(|p| p.id == "gain") {
-        row.value = lumit_core::model::EffectValue::Float(lumit_core::anim::Property {
-            animation: lumit_core::anim::Animation::Expression("time * -20.0".into()),
+        row.value = lumit_core::model::EffectValue::Float(Property {
+            animation: Animation::Keyframed(vec![key(0, 0.0), key(1, -60.0)]),
             extra: Default::default(),
         });
     }
+    let slow = || audio_effect("audio_declick", &[]);
+    let rack = rack_of(vec![slow(), slow(), gain]);
     let dry = tone(rate, rate as usize, 0.5);
-    let (wet, _) =
-        super::bake::chain_bake(&rack_of(vec![gain]), &dry.samples, 0, rate, true).unwrap();
-    let tenth = rate as usize / 10 * 2;
-    let (first, last) = (loudest(&wet[..tenth]), loudest(&wet[wet.len() - tenth..]));
-    assert!((first - 0.5).abs() < 0.06, "starts at {first}");
-    assert!((last - 0.05).abs() < 0.02, "ends at {last}");
+    let (baked, latency) =
+        super::bake::chain_bake(&rack, &dry.samples, 0, rate, true).expect("the rack opens");
+    assert!(latency as usize > 2 * AUDIO_BLOCK_FRAMES, "{latency} late");
+
+    let mut stream = super::rack_stream::NodeRack::new(rack, 0)
+        .open(rate, true)
+        .expect("the rack opens");
+    let mut streamed = vec![0.0f32; dry.samples.len()];
+    let block = AUDIO_BLOCK_FRAMES * 2;
+    let blocks = dry
+        .samples
+        .chunks_exact(block)
+        .zip(streamed.chunks_exact_mut(block));
+    for (n, (from, to)) in blocks.enumerate() {
+        stream.process(from, to, (n * AUDIO_BLOCK_FRAMES) as i64);
+    }
+    for (how, wet) in [("baked", baked), ("streamed", streamed)] {
+        let end = wet.iter().rposition(|s| s.abs() > 0.2).unwrap_or(0) / 2;
+        let off = end as i64 - i64::from(latency) - i64::from(rate) / 2;
+        let soon = 0..2 * AUDIO_BLOCK_FRAMES as i64;
+        assert!(soon.contains(&off), "{how}: the key lands {off} frames off");
+    }
+}
+
+#[test]
+fn a_wobble_keeps_its_place_wherever_its_run_starts() {
+    use lumit_core::fx::audio_chain::AUDIO_BLOCK_FRAMES;
+
+    let rate = 48_000;
+    let start = 37 * AUDIO_BLOCK_FRAMES;
+    let mut sound = vec![0.0f32; start * 2];
+    for n in 0..rate as usize {
+        let v = (n as f32 * 0.05).sin() * 0.5;
+        sound.extend([v, v]);
+    }
+    for name in ["tremolo", "chorus", "phaser", "vibrato", "wah"] {
+        let rack = audio_rack(&format!("audio_{name}"), &[("rate", 1.7)]);
+        let bake = |samples: &[f32], at: usize| {
+            super::bake::chain_bake(&rack, samples, at as i64, rate, true)
+                .expect("the rack opens")
+                .0
+        };
+        let whole = bake(&sound, 0);
+        let part = bake(&sound[start * 2..], start);
+        let apart = whole[start * 2..]
+            .iter()
+            .zip(&part)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(apart < 2e-3, "{name} is {apart} apart");
+    }
 }

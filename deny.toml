@@ -1,12 +1,5 @@
 # Dependency hygiene (docs/14-ENGINEERING-RULES.md §9), enforced by
 # `cargo deny check` in CI.
-#
-# In plain terms: Lumit is GPLv3, and a GPLv3 program may only carry libraries
-# whose licences the GPL can absorb. It also should not quietly pick up a
-# library with a published security advisory, or one whose author has said they
-# have stopped maintaining it. Nobody can hold four hundred transitive
-# dependencies in their head, so this file states the rules and a robot checks
-# them on every push.
 
 [graph]
 # Every desktop Lumit ships for, so a dependency that only appears on one of
@@ -20,8 +13,6 @@ targets = [
 all-features = true
 
 [advisories]
-# A published vulnerability fails the build; there is no version of "ship it
-# anyway" that survives contact with a user's project file.
 yanked = "deny"
 # Unmaintained is a different question from vulnerable: four of the crates in
 # this tree are transitively unmaintained with no safe upgrade, and failing
@@ -31,7 +22,7 @@ yanked = "deny"
 ignore = [
     # RUSTSEC-2026-0192 — ttf-parser, via fontdue, via lumit-text. The
     # replacement is `skrifa`; swapping the font rasteriser is its own piece of
-    # work with its own glyph-metric tests, tracked in docs/TODO.md.
+    # work with its own glyph-metric tests.
     "RUSTSEC-2026-0192",
     # RUSTSEC-2025-0141 — bincode 1.x, reached through rsmpeg's own tree in
     # lumit-media. Unmaintained, not vulnerable; it leaves when that dependency
@@ -70,8 +61,6 @@ allow = [
     "MPL-2.0",
     "GPL-3.0-only",
 ]
-# A dual-licensed crate satisfies this list by either half, which is how
-# "MIT OR Apache-2.0" resolves without preferring one by hand.
 confidence-threshold = 0.9
 
 [bans]
@@ -81,13 +70,12 @@ confidence-threshold = 0.9
 multiple-versions = "warn"
 # A wildcard version on a crates.io dependency means "any version at all",
 # which is unreproducible. Lumit's own crates reference each other by `path`,
-# which cargo records as a wildcard and which is not that problem at all — the
-# code is in this repository, at this commit.
+# which cargo records as a wildcard.
 wildcards = "deny"
 allow-wildcard-paths = true
 
 [sources]
 # crates.io only. A git dependency is a version nobody can reproduce a year
-# later, which is the opposite of what a project file promises (docs/10 §1.1).
+# later, which is the opposite of what a project file promises.
 unknown-registry = "deny"
 unknown-git = "deny"

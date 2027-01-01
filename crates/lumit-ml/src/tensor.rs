@@ -45,57 +45,43 @@ pub fn pack_u8(rgba: &[u8], width: usize, height: usize, norm: Option<Normalise>
     out
 }
 
-#[must_use]
-pub fn pack_f32(rgba: &[f32], width: usize, height: usize, norm: Option<Normalise>) -> Vec<f32> {
-    let pixels = width * height;
-    let mut out = vec![0.0f32; 3 * pixels];
-    for channel in 0..3 {
-        let (mean, std) = scale(norm, channel);
-        for pixel in 0..pixels {
-            let value = rgba.get(pixel * 4 + channel).copied().unwrap_or(0.0);
-            out[channel * pixels + pixel] = (value - mean) / std;
+pub(crate) fn pack_u16(rgba: &[u8], pixels: usize) -> Vec<f32> {
+    let mut planes = vec![0.0; 3 * pixels];
+    for (channel, plane) in planes.chunks_exact_mut(pixels.max(1)).enumerate() {
+        let i = channel * 2;
+        for (v, p) in plane.iter_mut().zip(rgba.chunks_exact(8)) {
+            *v = f32::from(u16::from_le_bytes([p[i], p[i + 1]])) / 65535.0;
         }
     }
-    out
+    planes
+}
+
+pub(crate) fn unpack_u16(planes: &[f32], pixels: usize) -> Vec<u8> {
+    let mut rgba = vec![255; 8 * pixels];
+    for (channel, plane) in planes.chunks_exact(pixels.max(1)).take(3).enumerate() {
+        let i = channel * 2;
+        for (&v, p) in plane.iter().zip(rgba.chunks_exact_mut(8)) {
+            let code = (v.clamp(0.0, 1.0) * 65535.0).round() as u16;
+            p[i..i + 2].copy_from_slice(&code.to_le_bytes());
+        }
+    }
+    rgba
 }
 
 #[must_use]
-pub fn unpack_u8(planes: &[f32], width: usize, height: usize, norm: Option<Normalise>) -> Vec<u8> {
+pub fn unpack_u8(planes: &[f32], width: usize, height: usize) -> Vec<u8> {
     let pixels = width * height;
     let mut out = vec![255u8; 4 * pixels];
     for channel in 0..3 {
-        let (mean, std) = scale(norm, channel);
         for pixel in 0..pixels {
-            let value = planes
-                .get(channel * pixels + pixel)
-                .map_or(0.0, |v| v * std + mean);
+            let value = planes.get(channel * pixels + pixel).copied().unwrap_or(0.0);
             out[pixel * 4 + channel] = (value.clamp(0.0, 1.0) * 255.0).round() as u8;
         }
     }
     out
 }
 
-#[must_use]
-pub fn unpack_f32(
-    planes: &[f32],
-    width: usize,
-    height: usize,
-    norm: Option<Normalise>,
-) -> Vec<f32> {
-    let pixels = width * height;
-    let mut out = vec![1.0f32; 4 * pixels];
-    for channel in 0..3 {
-        let (mean, std) = scale(norm, channel);
-        for pixel in 0..pixels {
-            out[pixel * 4 + channel] = planes
-                .get(channel * pixels + pixel)
-                .map_or(0.0, |v| v * std + mean);
-        }
-    }
-    out
-}
-
-/// Grow a `[channels, height, width]` plane so both sides are a multiple of
+/// Grow a `[3, height, width]` plane so both sides are a multiple of
 /// `multiple`, repeating the edge pixel outward.
 ///
 /// Repeating the edge rather than filling with black, because a black border
@@ -106,7 +92,6 @@ pub fn pad(
     planes: &[f32],
     width: usize,
     height: usize,
-    channels: usize,
     multiple: usize,
 ) -> (Vec<f32>, usize, usize) {
     let up = |n: usize| {
@@ -121,8 +106,8 @@ pub fn pad(
         return (planes.to_vec(), width, height);
     }
 
-    let mut out = vec![0.0f32; channels * grown_width * grown_height];
-    for channel in 0..channels {
+    let mut out = vec![0.0f32; 3 * grown_width * grown_height];
+    for channel in 0..3 {
         for y in 0..grown_height {
             let from_y = y.min(height.saturating_sub(1));
             for x in 0..grown_width {
@@ -144,10 +129,9 @@ pub fn crop(
     grown_height: usize,
     width: usize,
     height: usize,
-    channels: usize,
 ) -> Vec<f32> {
-    let mut out = Vec::with_capacity(channels * width * height);
-    for channel in 0..channels {
+    let mut out = Vec::with_capacity(3 * width * height);
+    for channel in 0..3 {
         for y in 0..height {
             let row = channel * grown_width * grown_height + y * grown_width;
             out.extend_from_slice(planes.get(row..row + width).unwrap_or(&[]));
@@ -211,7 +195,43 @@ pub fn resample_gray(
     out_width: usize,
     out_height: usize,
 ) -> Vec<u8> {
-    resample(plane, Pixel::GRAY, (width, height), (out_width, out_height))
+    let (w, h) = (width.min(out_width), height.min(out_height));
+    let small = resample(plane, Pixel::GRAY, (width, height), (w, h));
+    if (w, h) == (out_width, out_height) || small.is_empty() {
+        return resample(&small, Pixel::GRAY, (w, h), (out_width, out_height));
+    }
+    let across = w as f32 / out_width as f32;
+    let down = h as f32 / out_height as f32;
+    let mut out = Vec::with_capacity(out_width * out_height);
+    for y in 0..out_height {
+        let y = (y as f32 + 0.5) * down - 0.5;
+        out.extend((0..out_width).map(|x| {
+            let x = (x as f32 + 0.5) * across - 0.5;
+            (sample(&small, w, h, x, y) + 0.5) as u8
+        }));
+    }
+    out
+}
+
+pub(crate) fn sample<T: Copy + Into<f32>>(
+    plane: &[T],
+    width: usize,
+    height: usize,
+    x: f32,
+    y: f32,
+) -> f32 {
+    let x = x.clamp(0.0, (width.saturating_sub(1)) as f32);
+    let y = y.clamp(0.0, (height.saturating_sub(1)) as f32);
+    let x0 = x.floor() as usize;
+    let y0 = y.floor() as usize;
+    let x1 = (x0 + 1).min(width.saturating_sub(1));
+    let y1 = (y0 + 1).min(height.saturating_sub(1));
+    let tx = x - x0 as f32;
+    let ty = y - y0 as f32;
+    let at = |xi: usize, yi: usize| plane.get(yi * width + xi).map_or(0.0, |v| (*v).into());
+    let top = at(x0, y0) + (at(x1, y0) - at(x0, y0)) * tx;
+    let bottom = at(x0, y1) + (at(x1, y1) - at(x0, y1)) * tx;
+    top + (bottom - top) * ty
 }
 
 struct Pixel {
@@ -246,14 +266,10 @@ fn resample(src: &[u8], pixel: Pixel, from: (usize, usize), to: (usize, usize)) 
     }
     for y in 0..out_height {
         let y0 = y * height / out_height;
-        let y1 = (((y + 1) * height).div_ceil(out_height))
-            .max(y0 + 1)
-            .min(height);
+        let y1 = ((y + 1) * height).div_ceil(out_height);
         for x in 0..out_width {
             let x0 = x * width / out_width;
-            let x1 = (((x + 1) * width).div_ceil(out_width))
-                .max(x0 + 1)
-                .min(width);
+            let x1 = ((x + 1) * width).div_ceil(out_width);
             let mut sum = [0u32; 4];
             let mut count = 0u32;
             for row in y0..y1 {
@@ -318,7 +334,7 @@ mod tests {
     }
 
     #[test]
-    fn eight_bit_packing_round_trips() {
+    fn integer_packing_round_trips() {
         let (width, height) = (5, 3);
         let rgba = frame(width, height);
         let planes = pack_u8(&rgba, width, height, None);
@@ -328,7 +344,14 @@ mod tests {
             (planes[width * height] - f32::from(rgba[1]) / 255.0).abs() < 1e-6,
             "green starts one plane in"
         );
-        assert_eq!(unpack_u8(&planes, width, height, None), rgba);
+        assert_eq!(unpack_u8(&planes, width, height), rgba);
+
+        let wide: Vec<_> = rgba
+            .iter()
+            .flat_map(|&v| [v.saturating_add(1), v])
+            .collect();
+        let planes = pack_u16(&wide, width * height);
+        assert_eq!(unpack_u16(&planes, width * height), wide);
     }
 
     #[test]
@@ -336,13 +359,13 @@ mod tests {
         for multiple in [32usize, 14] {
             let (width, height) = (37, 21);
             let planes: Vec<f32> = (0..3 * width * height).map(|n| n as f32).collect();
-            let (grown, grown_width, grown_height) = pad(&planes, width, height, 3, multiple);
+            let (grown, grown_width, grown_height) = pad(&planes, width, height, multiple);
             assert_eq!(grown_width % multiple, 0);
             assert_eq!(grown_height % multiple, 0);
             assert!(grown_width >= width && grown_height >= height);
             assert_eq!(grown.len(), 3 * grown_width * grown_height);
             assert_eq!(
-                crop(&grown, grown_width, grown_height, width, height, 3),
+                crop(&grown, grown_width, grown_height, width, height),
                 planes
             );
         }
@@ -395,5 +418,18 @@ mod tests {
             big.chunks_exact(4).all(|p| p[0] == 0 || p[0] == 255),
             "a magnification invents no in-between value"
         );
+    }
+
+    #[test]
+    fn coverage_grown_to_a_large_frame_has_no_steps() {
+        let (side, out_width, out_height) = (64usize, 256usize, 40usize);
+        let ramp: Vec<u8> = (0..side * side).map(|i| (i % side * 4) as u8).collect();
+        let grown = resample_gray(&ramp, side, side, out_width, out_height);
+        assert_eq!(grown.len(), out_width * out_height);
+        for row in grown.chunks_exact(out_width) {
+            assert_eq!((row[0], row[out_width - 1]), (0, 252));
+            assert!(row.windows(2).all(|p| matches!(p[1] - p[0], 0..=1)));
+        }
+        assert_eq!(resample_gray(&ramp, side, side, side, side), ramp);
     }
 }

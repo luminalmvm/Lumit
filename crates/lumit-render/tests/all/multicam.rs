@@ -48,6 +48,7 @@ fn layer(name: &str, kind: LayerKind) -> Layer {
         masks: Vec::new(),
         paint: Vec::new(),
         puppet: None,
+        tracking: Default::default(),
         effects: Vec::new(),
         styles: Vec::new(),
         switches: Switches::default(),
@@ -94,7 +95,12 @@ fn multicam(doc: &mut Document) -> (Uuid, Uuid, Uuid) {
             extra: serde_json::Map::new(),
         }));
         let clip = Clip::new(ClipSource::Solid(def), s(0), s(10), s(0), s(10));
-        layer(name, LayerKind::Sequence { clips: vec![clip] })
+        layer(
+            name,
+            LayerKind::Sequence {
+                clips: vec![clip].into(),
+            },
+        )
     };
     let red = angle(doc, "Red", [1.0, 0.0, 0.0, 1.0]);
     let blue = angle(doc, "Blue", [0.0, 0.0, 1.0, 1.0]);
@@ -113,7 +119,12 @@ fn cut(doc: &mut Document, mc: Uuid, rows: &[(Uuid, f64)]) -> Uuid {
             let mut clip = Clip::new(ClipSource::Comp(mc), s(0), s(2), s(0), s(2));
             clip.angle = Some(*angle);
             clip.opacity = *opacity;
-            layer("row", LayerKind::Sequence { clips: vec![clip] })
+            layer(
+                "row",
+                LayerKind::Sequence {
+                    clips: vec![clip].into(),
+                },
+            )
         })
         .collect();
     let comp = comp_of("Cut", layers);

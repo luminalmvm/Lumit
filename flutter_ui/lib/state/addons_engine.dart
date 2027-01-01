@@ -6,9 +6,13 @@
 // it is the only file that names them. Everything the engine can be asked about
 // an addon goes through here.
 
+import 'dart:convert';
+
 import 'package:lumit_flutter/src/rust/api/addons.dart';
 
 import 'addons.dart';
+
+void selectModelDevice(String name) => addonSetDevice(name: name);
 
 AddonService createAddonService() => AddonService(
       list: _list,
@@ -17,6 +21,7 @@ AddonService createAddonService() => AddonService(
       remove: _remove,
       runtime: _runtime,
       folder: addonsDir,
+      space: addonSpace,
     );
 
 List<Addon> _list() => [for (final addon in addonList()) _addon(addon)];
@@ -30,9 +35,11 @@ RuntimeStatus _runtime() => _status(addonRuntime());
 
 Addon _addon(BridgeAddon addon) => Addon(
       id: addon.id,
-      kind: addon.kind == BridgeAddonKind.runtime
-          ? AddonKind.runtime
-          : AddonKind.model,
+      kind: switch (addon.kind) {
+        BridgeAddonKind.runtime => AddonKind.runtime,
+        BridgeAddonKind.model => AddonKind.model,
+        BridgeAddonKind.program => AddonKind.program,
+      },
       name: addon.name,
       version: addon.version,
       summary: addon.summary,
@@ -41,9 +48,14 @@ Addon _addon(BridgeAddon addon) => Addon(
       sizeBytes: addon.sizeBytes.toInt(),
       task: addon.task,
       broken: addon.broken,
+      devices: addon.devices,
+      manifest: addon.runtimeManifest == null
+          ? null
+          : jsonDecode(addon.runtimeManifest!) as Map<String, dynamic>,
     );
 
 RuntimeStatus _status(BridgeRuntimeStatus status) => RuntimeStatus(
+      nvidia: status.nvidia,
       state: switch (status.state) {
         BridgeRuntimeState.missing => RuntimeState.missing,
         BridgeRuntimeState.present => RuntimeState.present,

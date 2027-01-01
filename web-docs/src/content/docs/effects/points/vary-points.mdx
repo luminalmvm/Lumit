@@ -93,7 +93,7 @@ A stream carries at most 64 names. One more is not written.
 | **Pattern** | Dropdown | Index · Random · Noise · Distance · Age · Constant · Across · Down · Image · Picked · Number · Stripes · Checker · Waves · Depth | Random | - |
 | **Curve** | Curve | 2 to 32 points in the unit square | The identity diagonal | - |
 | **Noise scale** | Slider | 10 to 1000; down to 1 and higher | 200 | Pixels at composition size |
-| **Noise speed** | Slider | 0 to 5; higher | 0 | - |
+| **Noise frequency** | Slider | 0 to 5; higher | 0 | - |
 | **Centre X** | Slider | 0 to 3840; any value by typing | 960 | Pixels at composition size |
 | **Centre Y** | Slider | 0 to 2160; any value by typing | 540 | Pixels at composition size |
 | **Centre Z** | Slider | -4000 to 4000; any value by typing | 0 | Pixels at composition size |
@@ -126,9 +126,9 @@ A stream carries at most 64 names. One more is not written.
 | **Offset forward** | Slider | -1000 to 1000; any value by typing | 0 | Pixels at composition size |
 | **Offset sideways** | Slider | -1000 to 1000; any value by typing | 0 | Pixels at composition size |
 | **Use colour ramp** | Checkbox | On or off | Off | - |
-| **Red** | Curve | 2 to 32 points in the unit square | The identity diagonal | - |
-| **Green** | Curve | 2 to 32 points in the unit square | The identity diagonal | - |
-| **Blue** | Curve | 2 to 32 points in the unit square | The identity diagonal | - |
+| **Red** | Curve | 2 to 32 points in the unit square | A flat line at 1 | - |
+| **Green** | Curve | 2 to 32 points in the unit square | A flat line at 1 | - |
+| **Blue** | Curve | 2 to 32 points in the unit square | A flat line at 1 | - |
 | **Set number** | Checkbox | On or off | Off | - |
 | **Number › Name** | Text | A short line of text | Empty | - |
 | **Store** | Dropdown | Number · Offset · Colour | Number | - |
@@ -152,12 +152,11 @@ In the Effect Controls panel:
 - **Point** groups **Feather**.
 - **Group** is editable while **Apply to** is anything but All points.
 - **Threshold** is editable while **Apply to** is anything but All points.
-- **Name** is editable while **Set number** is on.
+- **Number › Name** is editable while **Set number** is on.
 - **Store** is editable while **Set number** is on.
-- **Middle colour** is editable while **Use middle colour** is on.
+- **Middle colour** is editable while **Use middle colour** is on and **Use colour ramp** is off.
 - **Start colour** is editable while **Use colour ramp** is off.
 - **Use middle colour** is editable while **Use colour ramp** is off.
-- **Middle colour** is editable while **Use colour ramp** is off.
 - **Colour mixing** is editable while **Use colour ramp** is off.
 - **Colour** is editable while **Use colour ramp** is off.
 - **Red** is editable while **Use colour ramp** is on.
@@ -194,7 +193,7 @@ In the Effect Controls panel:
 - **Curve**: reshapes the pattern's number before the changes read it.
 - **Seed**: which roll, or which noise. It shows for Random and Noise.
 - **Noise scale**: how far apart two points must be to differ. It shows for Noise.
-- **Noise speed**: how fast the noise changes over time, and how many waves pass a point
+- **Noise frequency**: how many times a second the noise changes, and how many waves pass a point
   each second. At nought they hold still. It shows for Noise and Waves.
 - **Centre X** and **Centre Y**: the place Distance, Across and Down are measured from, and
   where the stripes, squares and waves start.

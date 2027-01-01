@@ -124,9 +124,7 @@ extension _Elements on _FlareWindowState {
                 key: ValueKey('flare-grip-$i'),
                 behavior: HitTestBehavior.opaque,
                 onVerticalDragStart: (_) {
-                  _undo.add((jsonEncode(_design), _selected));
-                  _redo.clear();
-                  _coalesce = null;
+                  _beforeDrag = (jsonEncode(_design), _selected);
                   _dragFrom = i;
                   _dragAt = i;
                 },
@@ -197,6 +195,7 @@ extension _Elements on _FlareWindowState {
                         autofocus: true,
                         submitOnLostFocus: true,
                         onSubmitted: (text) {
+                          if (_renaming != i) return;
                           final name = text.trim();
                           _renaming = null;
                           if (name.isEmpty || name == e['name']) {
@@ -224,6 +223,8 @@ extension _Elements on _FlareWindowState {
   }
 
   void _endDrag() {
+    if (_dragAt != _dragFrom) _keepStep(_beforeDrag);
+    _coalesce = null;
     _dragFrom = null;
     _dragAt = null;
     _dragDy = 0;

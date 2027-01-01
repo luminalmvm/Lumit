@@ -1,17 +1,12 @@
-use std::cell::{Cell, RefCell};
+pub(super) mod operations;
+
+use crate::expression::budget;
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::ae::{Ae, Host};
 use super::parse::{Binary, Expr, Function, Logical, Pattern, Program, Stmt, Sym, Unary};
 
-// What one evaluation may spend. A property is read for every frame, twice,
-// so an expression that loops for ever or builds something enormous has to
-// stop on its own: there is nobody watching a render thread.
-//
-// A step is roughly one thing done. Work that is bigger than that is charged
-// by its size ([`Interp::spend`]): a list by its items, text by its length. So
-// the one budget bounds the time a run takes and the memory it holds as well.
-const MAX_STEPS: u32 = 2_000_000;
 const MAX_CALL_DEPTH: u32 = 64;
 pub(super) const MAX_ITEMS: usize = 16_384;
 const MAX_TEXT_BYTES: usize = 1 << 20;
@@ -19,61 +14,6 @@ const MAX_TEXT_BYTES: usize = 1 << 20;
 /// number. A list can hold itself, so this is also what stops that going
 /// round for ever.
 const MAX_LIST_DEPTH: u32 = 16;
-
-thread_local! {
-    // The budget belongs to the whole evaluation, not to one interpreter. An
-    // expression that reads another expression's property starts a second
-    // interpreter inside the first, and a budget each would multiply: twenty
-    // layers that each follow the one before would be a million full runs.
-    static RUNNING: Cell<u32> = const { Cell::new(0) };
-    static SPENT: Cell<u32> = const { Cell::new(0) };
-    static LIMIT: Cell<u32> = const { Cell::new(MAX_STEPS) };
-}
-
-/// Held for as long as an evaluation runs on this thread. The first one in
-/// starts the count again, the ones inside it carry on from where it is.
-pub(crate) struct Running;
-
-impl Running {
-    pub(crate) fn begin() -> Running {
-        RUNNING.with(|running| {
-            if running.get() == 0 {
-                SPENT.with(|spent| spent.set(0));
-            }
-            running.set(running.get() + 1);
-        });
-        Running
-    }
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        RUNNING.with(|running| running.set(running.get().saturating_sub(1)));
-    }
-}
-
-/// Run `work` with every evaluation inside it sharing one budget of `steps`.
-/// For the interface's own thread, which must never wait as long as a render
-/// may.
-pub(crate) fn sparingly<T>(steps: u32, work: impl FnOnce() -> T) -> T {
-    let before = LIMIT.with(|limit| limit.replace(steps.min(MAX_STEPS)));
-    let running = Running::begin();
-    let done = work();
-    drop(running);
-    LIMIT.with(|limit| limit.set(before));
-    done
-}
-
-/// Charge `work` steps to the evaluation running on this thread, from outside
-/// the interpreter. False once the budget is spent.
-pub(crate) fn charge(work: u32) -> bool {
-    SPENT.with(|spent| spent.set(spent.get().saturating_add(work)));
-    !spent_out()
-}
-
-fn spent_out() -> bool {
-    SPENT.with(Cell::get) > LIMIT.with(Cell::get)
-}
 
 #[derive(Clone)]
 pub(super) enum Value {
@@ -127,6 +67,10 @@ impl Env {
         })
     }
 
+    fn has_own(&self, sym: Sym) -> bool {
+        self.vars.borrow().iter().any(|(s, _)| *s == sym)
+    }
+
     fn get(&self, sym: Sym) -> Option<Value> {
         let mut env = self;
         loop {
@@ -173,6 +117,12 @@ impl Env {
     }
 }
 
+enum Place<'e> {
+    Name(&'e Expr, Sym),
+    Field(Value, &'e Rc<str>),
+    Item(Value, Value),
+}
+
 enum Flow {
     Next,
     Break,
@@ -194,7 +144,62 @@ pub(super) struct Interp<'a> {
     /// tens of thousands of times a second. They are emptied when the run ends.
     heap: Vec<Value>,
     scopes: Vec<Rc<Env>>,
+    held: Vec<Value>,
 }
+
+fn has_method(on: &Value, name: &str) -> bool {
+    match on {
+        Value::Array(_) => ARRAY_METHODS.contains(&name),
+        Value::Str(_) => TEXT_METHODS.contains(&name),
+        Value::Num(_) => matches!(name, "toFixed" | "toString"),
+        _ => false,
+    }
+}
+
+const ARRAY_METHODS: [&str; 21] = [
+    "push",
+    "pop",
+    "shift",
+    "unshift",
+    "slice",
+    "concat",
+    "indexOf",
+    "includes",
+    "lastIndexOf",
+    "join",
+    "reverse",
+    "map",
+    "filter",
+    "forEach",
+    "some",
+    "every",
+    "find",
+    "findIndex",
+    "reduce",
+    "sort",
+    "toString",
+];
+const TEXT_METHODS: [&str; 19] = [
+    "toUpperCase",
+    "toLowerCase",
+    "trim",
+    "toString",
+    "indexOf",
+    "lastIndexOf",
+    "includes",
+    "startsWith",
+    "endsWith",
+    "charAt",
+    "charCodeAt",
+    "slice",
+    "substring",
+    "substr",
+    "split",
+    "replace",
+    "repeat",
+    "padStart",
+    "padEnd",
+];
 
 impl Drop for Interp<'_> {
     fn drop(&mut self) {
@@ -222,6 +227,7 @@ impl<'a> Interp<'a> {
             scopes: vec![root.clone()],
             root,
             heap: Vec::new(),
+            held: Vec::new(),
         }
     }
 
@@ -241,13 +247,15 @@ impl<'a> Interp<'a> {
     }
 
     fn step(&mut self) -> Res<()> {
+        if budget::too_deep() {
+            return fail(budget::TOO_DEEP);
+        }
         self.spend(1)
     }
 
     pub(super) fn spend(&mut self, work: usize) -> Res<()> {
         let work = u32::try_from(work).unwrap_or(u32::MAX);
-        SPENT.with(|spent| spent.set(spent.get().saturating_add(work)));
-        if spent_out() {
+        if !budget::charge(work) {
             return fail("the expression ran for too long");
         }
         Ok(())
@@ -352,7 +360,7 @@ impl<'a> Interp<'a> {
                             Some(value) => scope.define(*name, value),
                             // `var x;` over an `x` that already holds
                             // something leaves it alone.
-                            None if scope.get(*name).is_none() || *block_scoped => {
+                            None if *block_scoped || !scope.has_own(*name) => {
                                 scope.define(*name, Value::Undefined);
                             }
                             None => {}
@@ -442,6 +450,7 @@ impl<'a> Interp<'a> {
             }
             Stmt::ForEach {
                 name,
+                block_scoped,
                 keys,
                 subject,
                 body,
@@ -464,9 +473,14 @@ impl<'a> Interp<'a> {
                     _ => return fail("this cannot be looped over"),
                 };
                 let scope = Env::new(Some(env.clone()), false);
+                let holds = if *block_scoped {
+                    scope.clone()
+                } else {
+                    env.function_scope()
+                };
                 for item in items {
                     self.step()?;
-                    scope.define(*name, item);
+                    holds.define(*name, item);
                     match self.exec(body, &scope)? {
                         Flow::Break => break,
                         Flow::Return(value) => return Ok(Flow::Return(value)),
@@ -490,7 +504,7 @@ impl<'a> Interp<'a> {
                 if let (Err(abort), Some(handler)) = (&done, handler) {
                     // Running out of steps is not something to catch: a loop
                     // that never ends inside a `try` would carry on for ever.
-                    if !spent_out() {
+                    if !budget::spent_out() {
                         let caught = match abort {
                             Abort::Throw(value) => value.clone(),
                             Abort::Error(why) => {
@@ -562,18 +576,27 @@ impl<'a> Interp<'a> {
                 }
             },
             Expr::Array(items) => {
-                let mut out = Vec::with_capacity(items.len());
-                for item in items {
-                    out.push(self.eval(item, env)?);
-                }
+                let out = self.arguments(items, env)?;
                 self.array(out)?
             }
             Expr::Object(fields) => {
-                let mut out = Vec::with_capacity(fields.len());
+                let made = self.object(Vec::with_capacity(fields.len()));
                 for (key, value) in fields {
-                    out.push((key.clone(), self.eval(value, env)?));
+                    if let Expr::Spread(from) = value {
+                        let from = self.eval(from, env)?;
+                        if let Value::Object(from) = self.plain(from)? {
+                            let from = from.borrow().clone();
+                            self.spend(from.len() * (from.len() / 64 + 1))?;
+                            for (key, value) in from {
+                                self.set_field(made.clone(), &key, value)?;
+                            }
+                        }
+                    } else {
+                        let value = self.eval(value, env)?;
+                        self.set_field(made.clone(), key, value)?;
+                    }
                 }
-                self.object(out)
+                made
             }
             Expr::Template(pieces) => {
                 let mut out = String::new();
@@ -605,9 +628,10 @@ impl<'a> Interp<'a> {
                 delta,
                 prefix,
             } => {
-                let old = self.eval(target, env)?;
+                let place = self.place(target, env)?;
+                let old = self.read(&place, env)?;
                 let old = self.number(&old)?;
-                self.assign(target, Value::Num(old + delta), env)?;
+                self.put(place, Value::Num(old + delta), env)?;
                 Value::Num(if *prefix { old + delta } else { old })
             }
             Expr::Binary(op, left, right) => {
@@ -637,12 +661,13 @@ impl<'a> Interp<'a> {
                 logical,
                 value,
             } => {
+                let place = self.place(target, env)?;
                 let value = if let Some(op) = op {
-                    let old = self.eval(target, env)?;
+                    let old = self.read(&place, env)?;
                     let value = self.eval(value, env)?;
                     self.binary(*op, old, value)?
                 } else if let Some(logical) = logical {
-                    let old = self.eval(target, env)?;
+                    let old = self.read(&place, env)?;
                     if self.settles(*logical, &old)? {
                         return Ok(old);
                     }
@@ -650,20 +675,24 @@ impl<'a> Interp<'a> {
                 } else {
                     self.eval(value, env)?
                 };
-                self.assign(target, value.clone(), env)?;
+                self.put(place, value.clone(), env)?;
                 value
             }
-            Expr::Member {
-                object,
-                name,
-                optional,
-            } => {
+            Expr::Member { object, name } => {
                 let object = self.eval(object, env)?;
-                if *optional && matches!(object, Value::Undefined | Value::Null) {
-                    return Ok(Value::Undefined);
-                }
                 self.member(object, name)?
             }
+            Expr::Optional(object, rest) => {
+                let object = self.eval(object, env)?;
+                if matches!(object, Value::Undefined | Value::Null) {
+                    return Ok(Value::Undefined);
+                }
+                self.held.push(object);
+                let answer = self.eval(rest, env);
+                self.held.pop();
+                answer?
+            }
+            Expr::Held => self.held.last().cloned().unwrap_or(Value::Undefined),
             Expr::Index(object, index) => {
                 let object = self.eval(object, env)?;
                 let index = self.eval(index, env)?;
@@ -672,16 +701,8 @@ impl<'a> Interp<'a> {
             Expr::Call(callee, args) => {
                 // `list.push(x)` is a call *on* the list, so the thing before
                 // the dot is kept rather than thrown away after the lookup.
-                if let Expr::Member {
-                    object,
-                    name,
-                    optional,
-                } = &**callee
-                {
+                if let Expr::Member { object, name } = &**callee {
                     let object = self.eval(object, env)?;
-                    if *optional && matches!(object, Value::Undefined | Value::Null) {
-                        return Ok(Value::Undefined);
-                    }
                     let args = self.arguments(args, env)?;
                     return self.invoke(object, name, args);
                 }
@@ -689,7 +710,16 @@ impl<'a> Interp<'a> {
                 let args = self.arguments(args, env)?;
                 self.call(callee, args)?
             }
-            Expr::Function(func) => self.closure(func, env),
+            Expr::Function(func) => match func.name {
+                Some(name) => {
+                    let own = Env::new(Some(env.clone()), false);
+                    let closure = self.closure(func, &own);
+                    own.define(name, closure.clone());
+                    closure
+                }
+                None => self.closure(func, env),
+            },
+            Expr::Spread(_) => return fail("`...` cannot be used here"),
             Expr::Seq(all) => {
                 let mut last = Value::Undefined;
                 for expr in all {
@@ -703,7 +733,23 @@ impl<'a> Interp<'a> {
     fn arguments(&mut self, args: &[Expr], env: &Rc<Env>) -> Res<Vec<Value>> {
         let mut out = Vec::with_capacity(args.len());
         for arg in args {
-            out.push(self.eval(arg, env)?);
+            let Expr::Spread(list) = arg else {
+                out.push(self.eval(arg, env)?);
+                continue;
+            };
+            let list = self.eval(list, env)?;
+            match self.plain(list)? {
+                Value::Array(items) => out.extend(items.borrow().iter().cloned()),
+                Value::Str(text) => out.extend(
+                    text.chars()
+                        .map(|c| Value::Str(Rc::from(c.to_string().as_str()))),
+                ),
+                _ => return fail("only a list can be spread"),
+            }
+            if out.len() > MAX_ITEMS {
+                return fail("a list too long to hold");
+            }
+            self.spend(out.len())?;
         }
         Ok(out)
     }
@@ -716,44 +762,56 @@ impl<'a> Interp<'a> {
         })
     }
 
-    fn assign(&mut self, target: &Expr, value: Value, env: &Rc<Env>) -> Res<()> {
-        match target {
-            Expr::Ident(sym) => {
-                if !env.set(*sym, &value) {
-                    self.root.define(*sym, value);
-                }
-            }
-            Expr::Member { object, name, .. } => {
-                let object = self.eval(object, env)?;
-                self.set_field(object, name, value)?;
-            }
+    fn place<'e>(&mut self, target: &'e Expr, env: &Rc<Env>) -> Res<Place<'e>> {
+        Ok(match target {
+            Expr::Ident(sym) => Place::Name(target, *sym),
+            Expr::Member { object, name, .. } => Place::Field(self.eval(object, env)?, name),
             Expr::Index(object, index) => {
                 let object = self.eval(object, env)?;
                 let index = self.eval(index, env)?;
-                let index = self.plain(index)?;
-                match (&object, &index) {
-                    (Value::Array(items), Value::Num(n)) if *n >= 0.0 => {
-                        let i = *n as usize;
-                        if i >= MAX_ITEMS {
-                            return fail("a list too long to hold");
-                        }
-                        let grown = (i + 1).saturating_sub(items.borrow().len());
-                        self.spend(grown)?;
-                        let mut items = items.borrow_mut();
-                        if i >= items.len() {
-                            items.resize(i + 1, Value::Undefined);
-                        }
-                        if let Some(slot) = items.get_mut(i) {
-                            *slot = value;
-                        }
-                    }
-                    _ => {
-                        let name = self.text(&index);
-                        self.set_field(object, &name, value)?;
-                    }
-                }
+                Place::Item(object, self.plain(index)?)
             }
             _ => return fail("this cannot be assigned to"),
+        })
+    }
+
+    fn read(&mut self, place: &Place, env: &Rc<Env>) -> Res<Value> {
+        match place {
+            Place::Name(name, _) => self.eval(name, env),
+            Place::Field(object, name) => self.member(object.clone(), name),
+            Place::Item(object, index) => self.index(object.clone(), index.clone()),
+        }
+    }
+
+    fn put(&mut self, place: Place, value: Value, env: &Rc<Env>) -> Res<()> {
+        match place {
+            Place::Name(_, sym) => {
+                if !env.set(sym, &value) {
+                    self.root.define(sym, value);
+                }
+            }
+            Place::Field(object, name) => self.set_field(object, name, value)?,
+            Place::Item(object, index) => match (&object, &index) {
+                (Value::Array(items), Value::Num(n)) if *n >= 0.0 => {
+                    let i = *n as usize;
+                    if i >= MAX_ITEMS {
+                        return fail("a list too long to hold");
+                    }
+                    let grown = (i + 1).saturating_sub(items.borrow().len());
+                    self.spend(grown)?;
+                    let mut items = items.borrow_mut();
+                    if i >= items.len() {
+                        items.resize(i + 1, Value::Undefined);
+                    }
+                    if let Some(slot) = items.get_mut(i) {
+                        *slot = value;
+                    }
+                }
+                _ => {
+                    let name = self.text(&index);
+                    self.set_field(object, &name, value)?;
+                }
+            },
         }
         Ok(())
     }
@@ -841,6 +899,7 @@ impl<'a> Interp<'a> {
                 None => Value::Bound(Rc::new((object.clone(), name.clone()))),
             },
             Value::Func(_) | Value::Bound(_) => Value::Undefined,
+            _ if !has_method(&object, name) => Value::Undefined,
             _ => Value::Bound(Rc::new((object.clone(), name.clone()))),
         })
     }
@@ -931,504 +990,6 @@ impl<'a> Interp<'a> {
             many => self.numbers(many),
         }
     }
-
-    fn unary(&mut self, op: Unary, value: Value) -> Res<Value> {
-        let value = self.plain(value)?;
-        Ok(match op {
-            Unary::Not => Value::Bool(!self.truthy(value)?),
-            Unary::Neg => match &value {
-                Value::Array(_) => {
-                    let numbers: Vec<f64> = self.vector(&value)?.iter().map(|n| -n).collect();
-                    self.numbers(&numbers)?
-                }
-                other => Value::Num(-to_number(other)),
-            },
-            Unary::Plus => Value::Num(to_number(&value)),
-            Unary::BitNot => Value::Num(f64::from(!to_int(to_number(&value)))),
-            Unary::Void => Value::Undefined,
-            Unary::TypeOf => Value::Str(Rc::from(match value {
-                Value::Undefined => "undefined",
-                Value::Bool(_) => "boolean",
-                Value::Num(_) => "number",
-                Value::Str(_) => "string",
-                Value::Func(_) | Value::Bound(_) => "function",
-                _ => "object",
-            })),
-        })
-    }
-
-    /// Arithmetic between two values, either of which may be a list.
-    ///
-    /// After Effects reads `[10, 20] + [1, 2]` as `[11, 22]` and
-    /// `[10, 20] * 2` as `[20, 40]`, where JavaScript proper would glue two
-    /// pieces of text together. Nearly every expression on a position leans
-    /// on this, so it is what the operators do here.
-    fn spread(
-        &mut self,
-        left: &Value,
-        right: &Value,
-        op: impl Fn(f64, f64) -> f64,
-        pad: bool,
-    ) -> Res<Value> {
-        let lists = matches!(left, Value::Array(_)) || matches!(right, Value::Array(_));
-        if !lists {
-            return Ok(Value::Num(op(to_number(left), to_number(right))));
-        }
-        let a = self.vector(left)?;
-        let b = self.vector(right)?;
-        let scale_a = !matches!(left, Value::Array(_)) && !pad;
-        let scale_b = !matches!(right, Value::Array(_)) && !pad;
-        let len = a.len().max(b.len());
-        let at = |list: &[f64], i: usize, scale: bool| {
-            if scale {
-                list.first().copied().unwrap_or(0.0)
-            } else {
-                list.get(i).copied().unwrap_or(0.0)
-            }
-        };
-        let out: Vec<f64> = (0..len)
-            .map(|i| op(at(&a, i, scale_a), at(&b, i, scale_b)))
-            .collect();
-        self.numbers(&out)
-    }
-
-    pub(super) fn binary(&mut self, op: Binary, left: Value, right: Value) -> Res<Value> {
-        let left = self.plain(left)?;
-        let right = self.plain(right)?;
-        let (a, b) = (&left, &right);
-        Ok(match op {
-            Binary::Add => {
-                if matches!(a, Value::Str(_)) || matches!(b, Value::Str(_)) {
-                    self.string(format!("{}{}", self.text(a), self.text(b)))?
-                } else {
-                    self.spread(a, b, |x, y| x + y, true)?
-                }
-            }
-            Binary::Sub => self.spread(a, b, |x, y| x - y, true)?,
-            Binary::Mul => self.spread(a, b, |x, y| x * y, false)?,
-            Binary::Div => self.spread(a, b, |x, y| x / y, false)?,
-            Binary::Rem => Value::Num(to_number(a) % to_number(b)),
-            Binary::Pow => Value::Num(to_number(a).powf(to_number(b))),
-            Binary::Eq => Value::Bool(loose_equal(a, b)),
-            Binary::Ne => Value::Bool(!loose_equal(a, b)),
-            Binary::StrictEq => Value::Bool(strict_equal(a, b)),
-            Binary::StrictNe => Value::Bool(!strict_equal(a, b)),
-            Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge => {
-                let order = match (a, b) {
-                    (Value::Str(x), Value::Str(y)) => Some(x.cmp(y)),
-                    _ => to_number(a).partial_cmp(&to_number(b)),
-                };
-                Value::Bool(order.is_some_and(|order| match op {
-                    Binary::Lt => order.is_lt(),
-                    Binary::Le => order.is_le(),
-                    Binary::Gt => order.is_gt(),
-                    _ => order.is_ge(),
-                }))
-            }
-            Binary::BitAnd => Value::Num(f64::from(to_int(to_number(a)) & to_int(to_number(b)))),
-            Binary::BitOr => Value::Num(f64::from(to_int(to_number(a)) | to_int(to_number(b)))),
-            Binary::BitXor => Value::Num(f64::from(to_int(to_number(a)) ^ to_int(to_number(b)))),
-            Binary::Shl => Value::Num(f64::from(
-                to_int(to_number(a)).wrapping_shl(to_int(to_number(b)) as u32 & 31),
-            )),
-            Binary::Shr => Value::Num(f64::from(
-                to_int(to_number(a)).wrapping_shr(to_int(to_number(b)) as u32 & 31),
-            )),
-            Binary::UShr => Value::Num(f64::from(
-                (to_int(to_number(a)) as u32).wrapping_shr(to_int(to_number(b)) as u32 & 31),
-            )),
-        })
-    }
-
-    pub(super) fn method(&mut self, on: Value, name: &str, args: Vec<Value>) -> Res<Value> {
-        match on {
-            Value::Host(host) => self.host_method(host, name, args),
-            Value::Array(items) => self.array_method(&items, name, args),
-            Value::Str(text) => self.text_method(&text, name, args),
-            Value::Num(n) => match name {
-                "toFixed" => {
-                    let digits = match args.first() {
-                        Some(digits) => self.number(digits)?.clamp(0.0, 20.0) as usize,
-                        None => 0,
-                    };
-                    self.string(fixed_text(n, digits))
-                }
-                "toString" => {
-                    let radix = to_int(self.arg(&args, 0)?);
-                    self.string(match radix {
-                        2..=9 | 11..=36 if n.is_finite() => radix_text(n, radix as u32),
-                        _ => number_text(n),
-                    })
-                }
-                _ => fail(format!("a number has no '{name}'")),
-            },
-            _ => fail(format!("'{name}' is not a function")),
-        }
-    }
-
-    pub(super) fn arg(&mut self, args: &[Value], i: usize) -> Res<f64> {
-        match args.get(i) {
-            Some(value) => self.number(value),
-            None => Ok(f64::NAN),
-        }
-    }
-
-    pub(super) fn math(&mut self, name: &str, args: &[Value]) -> Res<Value> {
-        let x = self.arg(args, 0)?;
-        Ok(Value::Num(match name {
-            "abs" => x.abs(),
-            "acos" => x.acos(),
-            "asin" => x.asin(),
-            "atan" => x.atan(),
-            "atan2" => x.atan2(self.arg(args, 1)?),
-            "cbrt" => x.cbrt(),
-            "ceil" => x.ceil(),
-            "cos" => x.cos(),
-            "exp" => x.exp(),
-            "floor" => x.floor(),
-            "log" => x.ln(),
-            "log2" => x.log2(),
-            "log10" => x.log10(),
-            "pow" => x.powf(self.arg(args, 1)?),
-            // JavaScript rounds a half upwards, so -2.5 becomes -2.
-            "round" => (x + 0.5).floor(),
-            "sign" => {
-                if x > 0.0 {
-                    1.0
-                } else if x < 0.0 {
-                    -1.0
-                } else {
-                    x
-                }
-            }
-            "sin" => x.sin(),
-            "sqrt" => x.sqrt(),
-            "tan" => x.tan(),
-            "trunc" => x.trunc(),
-            "random" => self.ae.random(),
-            "hypot" | "max" | "min" => {
-                let mut numbers = Vec::with_capacity(args.len());
-                for arg in args {
-                    numbers.push(self.number(arg)?);
-                }
-                match name {
-                    "hypot" => numbers.iter().map(|n| n * n).sum::<f64>().sqrt(),
-                    _ if numbers.iter().any(|n| n.is_nan()) => f64::NAN,
-                    "max" => numbers.iter().copied().fold(f64::NEG_INFINITY, f64::max),
-                    _ => numbers.iter().copied().fold(f64::INFINITY, f64::min),
-                }
-            }
-            _ => return fail(format!("Math has no '{name}'")),
-        }))
-    }
-
-    fn array_method(
-        &mut self,
-        items: &Rc<RefCell<Vec<Value>>>,
-        name: &str,
-        args: Vec<Value>,
-    ) -> Res<Value> {
-        // A copy to walk, so a callback that changes the list it is being
-        // called over cannot pull it out from under the loop.
-        let list = || items.borrow().clone();
-        if !matches!(name, "push" | "pop") {
-            self.spend(items.borrow().len() / 8)?;
-        }
-        let first = args.first().cloned().unwrap_or(Value::Undefined);
-        Ok(match name {
-            "push" => {
-                let mut items = items.borrow_mut();
-                if items.len() + args.len() > MAX_ITEMS {
-                    return fail("a list too long to hold");
-                }
-                items.extend(args);
-                Value::Num(items.len() as f64)
-            }
-            "pop" => items.borrow_mut().pop().unwrap_or(Value::Undefined),
-            "shift" => {
-                let mut items = items.borrow_mut();
-                if items.is_empty() {
-                    Value::Undefined
-                } else {
-                    items.remove(0)
-                }
-            }
-            "unshift" => {
-                let mut items = items.borrow_mut();
-                if items.len() + args.len() > MAX_ITEMS {
-                    return fail("a list too long to hold");
-                }
-                items.splice(0..0, args);
-                Value::Num(items.len() as f64)
-            }
-            "slice" => {
-                let list = list();
-                let (from, to) = self.range(&args, list.len())?;
-                self.array(list.get(from..to).unwrap_or_default().to_vec())?
-            }
-            "concat" => {
-                let mut out = list();
-                for arg in args {
-                    match self.plain(arg)? {
-                        Value::Array(more) => out.extend(more.borrow().iter().cloned()),
-                        other => out.push(other),
-                    }
-                }
-                self.array(out)?
-            }
-            "indexOf" | "includes" => {
-                let first = self.plain(first)?;
-                let at = list().iter().position(|item| strict_equal(item, &first));
-                if name == "includes" {
-                    Value::Bool(at.is_some())
-                } else {
-                    Value::Num(at.map_or(-1.0, |i| i as f64))
-                }
-            }
-            "join" => {
-                let glue = match &first {
-                    Value::Undefined => ",".to_string(),
-                    other => self.text(other),
-                };
-                let mut parts = Vec::new();
-                for item in list() {
-                    let item = self.plain(item)?;
-                    parts.push(match item {
-                        Value::Undefined | Value::Null => String::new(),
-                        other => self.text(&other),
-                    });
-                }
-                self.string(parts.join(&glue))?
-            }
-            "reverse" => {
-                items.borrow_mut().reverse();
-                Value::Array(items.clone())
-            }
-            "map" | "filter" | "forEach" | "some" | "every" | "find" | "findIndex" => {
-                let mut mapped = Vec::new();
-                for (i, item) in list().into_iter().enumerate() {
-                    self.step()?;
-                    let answer = self.call(
-                        first.clone(),
-                        vec![
-                            item.clone(),
-                            Value::Num(i as f64),
-                            Value::Array(items.clone()),
-                        ],
-                    )?;
-                    match name {
-                        "map" => mapped.push(answer),
-                        "forEach" => {}
-                        _ => {
-                            let hit = self.truthy(answer)?;
-                            match name {
-                                "filter" if hit => mapped.push(item),
-                                "some" if hit => return Ok(Value::Bool(true)),
-                                "every" if !hit => return Ok(Value::Bool(false)),
-                                "find" if hit => return Ok(item),
-                                "findIndex" if hit => return Ok(Value::Num(i as f64)),
-                                _ => {}
-                            }
-                        }
-                    }
-                }
-                match name {
-                    "map" | "filter" => self.array(mapped)?,
-                    "some" => Value::Bool(false),
-                    "every" => Value::Bool(true),
-                    "findIndex" => Value::Num(-1.0),
-                    _ => Value::Undefined,
-                }
-            }
-            "reduce" => {
-                let mut list = list().into_iter().enumerate();
-                let mut total = match args.get(1) {
-                    Some(start) => start.clone(),
-                    None => match list.next() {
-                        Some((_, item)) => item,
-                        None => return fail("an empty list reduces to nothing"),
-                    },
-                };
-                for (i, item) in list {
-                    self.step()?;
-                    total = self.call(first.clone(), vec![total, item, Value::Num(i as f64)])?;
-                }
-                total
-            }
-            "sort" => {
-                let mut list = list();
-                // An insertion sort: the comparison is a call back into the
-                // expression, which can fail, and a short list is the only
-                // kind an expression sorts.
-                for i in 1..list.len() {
-                    let mut j = i;
-                    while j > 0 {
-                        self.step()?;
-                        let (Some(a), Some(b)) = (list.get(j - 1).cloned(), list.get(j).cloned())
-                        else {
-                            break;
-                        };
-                        let after = match &first {
-                            Value::Undefined => self.text(&a) > self.text(&b),
-                            compare => {
-                                let order = self.call(compare.clone(), vec![a, b])?;
-                                self.number(&order)? > 0.0
-                            }
-                        };
-                        if !after {
-                            break;
-                        }
-                        list.swap(j - 1, j);
-                        j -= 1;
-                    }
-                }
-                *items.borrow_mut() = list;
-                Value::Array(items.clone())
-            }
-            "toString" => {
-                let items = Value::Array(items.clone());
-                self.string(self.text(&items))?
-            }
-            _ => return fail(format!("a list has no '{name}'")),
-        })
-    }
-
-    /// The `(start, end)` a `slice` asks for, counted from the end when
-    /// negative, inside a thing `len` long.
-    fn range(&mut self, args: &[Value], len: usize) -> Res<(usize, usize)> {
-        let mut at = |i: usize, missing: f64| -> Res<usize> {
-            let n = match args.get(i) {
-                None | Some(Value::Undefined) => missing,
-                Some(value) => self.number(value)?,
-            };
-            let n = n.trunc();
-            let n = if n < 0.0 { n + len as f64 } else { n };
-            Ok(n.clamp(0.0, len as f64) as usize)
-        };
-        let from = at(0, 0.0)?;
-        let to = at(1, len as f64)?;
-        Ok((from, to.max(from)))
-    }
-
-    fn text_method(&mut self, text: &Rc<str>, name: &str, args: Vec<Value>) -> Res<Value> {
-        let first = match args.first() {
-            Some(first) => {
-                let first = self.plain(first.clone())?;
-                Some(self.text(&first))
-            }
-            None => None,
-        };
-        let needle = first.clone().unwrap_or_default();
-        self.spend(text.len() / 64)?;
-        let chars: Vec<char> = text.chars().collect();
-        let char_index = |byte: Option<usize>| {
-            byte.map_or(-1.0, |byte| {
-                text.get(..byte).map_or(0, |s| s.chars().count()) as f64
-            })
-        };
-        Ok(match name {
-            "toUpperCase" => self.string(text.to_uppercase())?,
-            "toLowerCase" => self.string(text.to_lowercase())?,
-            "trim" => self.string(text.trim().to_string())?,
-            "toString" => Value::Str(text.clone()),
-            "indexOf" => Value::Num(char_index(text.find(&needle))),
-            "lastIndexOf" => Value::Num(char_index(text.rfind(&needle))),
-            "includes" => Value::Bool(text.contains(&needle)),
-            "startsWith" => Value::Bool(text.starts_with(&needle)),
-            "endsWith" => Value::Bool(text.ends_with(&needle)),
-            "charAt" => {
-                let i = self.arg(&args, 0)?;
-                let c = if i <= -1.0 {
-                    None
-                } else {
-                    chars.get(i as usize)
-                };
-                self.string(c.map(char::to_string).unwrap_or_default())?
-            }
-            "charCodeAt" => {
-                let i = self.arg(&args, 0)?;
-                let c = if i <= -1.0 {
-                    None
-                } else {
-                    chars.get(i as usize)
-                };
-                Value::Num(c.map_or(f64::NAN, |c| f64::from(u32::from(*c))))
-            }
-            "slice" => {
-                let (from, to) = self.range(&args, chars.len())?;
-                self.string(chars.get(from..to).unwrap_or_default().iter().collect())?
-            }
-            "substring" => {
-                let end = chars.len() as f64;
-                let a = self.arg(&args, 0)?.clamp(0.0, end) as usize;
-                let b = match args.get(1) {
-                    None | Some(Value::Undefined) => chars.len(),
-                    Some(b) => self.number(b)?.clamp(0.0, end) as usize,
-                };
-                let (from, to) = (a.min(b), a.max(b));
-                self.string(chars.get(from..to).unwrap_or_default().iter().collect())?
-            }
-            "substr" => {
-                let (from, _) = self.range(&args, chars.len())?;
-                let count = match args.get(1) {
-                    Some(count) => self.number(count)?.max(0.0) as usize,
-                    None => chars.len(),
-                };
-                self.string(chars.iter().skip(from).take(count).collect())?
-            }
-            "split" => {
-                let parts: Vec<Value> = match &first {
-                    None => vec![Value::Str(text.clone())],
-                    Some(glue) if glue.is_empty() => chars
-                        .iter()
-                        .map(|c| Value::Str(Rc::from(c.to_string().as_str())))
-                        .collect(),
-                    Some(glue) => text
-                        .split(glue.as_str())
-                        .map(|part| Value::Str(Rc::from(part)))
-                        .collect(),
-                };
-                self.array(parts)?
-            }
-            "replace" => {
-                let with = match args.get(1) {
-                    Some(with) => {
-                        let with = self.plain(with.clone())?;
-                        self.text(&with)
-                    }
-                    None => "undefined".into(),
-                };
-                self.string(text.replacen(&needle, &with, 1))?
-            }
-            "repeat" => {
-                let count = self.arg(&args, 0)?.max(0.0) as usize;
-                if text.len().saturating_mul(count) > MAX_TEXT_BYTES {
-                    return fail("text too long to hold");
-                }
-                self.string(text.repeat(count))?
-            }
-            "padStart" | "padEnd" => {
-                let width = self.arg(&args, 0)?.clamp(0.0, 4096.0) as usize;
-                let fill = match args.get(1) {
-                    Some(fill) => {
-                        let fill = self.plain(fill.clone())?;
-                        self.text(&fill)
-                    }
-                    None => " ".into(),
-                };
-                let missing = width.saturating_sub(chars.len());
-                let pad: String = fill.chars().cycle().take(missing).collect();
-                if fill.is_empty() {
-                    Value::Str(text.clone())
-                } else if name == "padStart" {
-                    self.string(format!("{pad}{text}"))?
-                } else {
-                    self.string(format!("{text}{pad}"))?
-                }
-            }
-            _ => return fail(format!("text has no '{name}'")),
-        })
-    }
 }
 
 /// A value as a number, the way JavaScript's arithmetic reads it. Properties
@@ -1509,69 +1070,8 @@ fn to_int(n: f64) -> i32 {
     }
 }
 
-pub(super) fn parse_int(text: &str, radix: f64) -> f64 {
-    let (sign, text) = match text.strip_prefix('-') {
-        Some(rest) => (-1.0, rest),
-        None => (1.0, text.strip_prefix('+').unwrap_or(text)),
-    };
-    let hex = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X"));
-    let (radix, text) = match (to_int(radix), hex) {
-        (0 | 16, Some(hex)) => (16, hex),
-        (0, None) => (10, text),
-        (radix @ 2..=36, _) => (radix as u32, text),
-        _ => return f64::NAN,
-    };
-    text.chars()
-        .map_while(|c| c.to_digit(radix))
-        .fold(None, |n: Option<f64>, digit| {
-            Some(n.unwrap_or(0.0) * f64::from(radix) + f64::from(digit))
-        })
-        .map_or(f64::NAN, |n| sign * n)
-}
-
-fn radix_text(n: f64, radix: u32) -> String {
-    let digit = |d: f64| char::from_digit(d as u32, radix).unwrap_or('0');
-    let base = f64::from(radix);
-    let (mut whole, mut part) = (n.abs().trunc(), n.abs().fract());
-    let mut out = Vec::new();
-    while whole >= 1.0 || out.is_empty() {
-        out.push(digit(whole % base));
-        whole = (whole / base).trunc();
-    }
-    if n < 0.0 {
-        out.push('-');
-    }
-    out.reverse();
-    if part > 0.0 {
-        out.push('.');
-    }
-    for _ in 0..52 {
-        if part <= 0.0 {
-            break;
-        }
-        part *= base;
-        out.push(digit(part.trunc()));
-        part = part.fract();
-    }
-    out.into_iter().collect()
-}
-
-fn fixed_text(n: f64, digits: usize) -> String {
-    if !n.is_finite() || n.abs() >= 1e21 {
-        return number_text(n);
-    }
-    let n = if n == 0.0 { 0.0 } else { n };
-    let by = 10f64.powi(digits as i32);
-    let scaled = n * by;
-    if scaled.fract().abs() == 0.5 && n.mul_add(by, -scaled) == 0.0 {
-        let away = (scaled.trunc() + scaled.signum()) / by;
-        return format!("{away:.digits$}");
-    }
-    format!("{n:.digits$}")
-}
-
 /// A number as JavaScript prints it: a whole number has no `.0`.
-pub(super) fn number_text(n: f64) -> String {
+pub(crate) fn number_text(n: f64) -> String {
     if n.is_nan() {
         "NaN".into()
     } else if n.is_infinite() {

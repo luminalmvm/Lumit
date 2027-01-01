@@ -34,11 +34,8 @@ impl BlendMode {
         BlendMode::Luminosity,
     ];
 
-    /// Every mode's display name, in [`Self::ALL`]'s order — the same words
-    /// [`Self::name`] returns, as one `'static` list so a schema's Choice
-    /// parameter can offer the layer modes verbatim (the injected effect
-    /// Blend row). `blend_mode_all_is_complete_and_named` holds the two
-    /// in step.
+    /// Every mode's display name, in [`Self::ALL`]'s order, for a schema's Choice
+    /// parameter.
     pub const NAMES: &'static [&'static str] = &[
         "Normal",
         "Darken",

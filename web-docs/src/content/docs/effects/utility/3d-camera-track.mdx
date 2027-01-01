@@ -1,0 +1,66 @@
+---
+title: 3D camera track
+description: "Works out how the camera moved in a shot."
+---
+
+3D camera track is a **Utility** effect.
+
+{/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+
+
+{/* END GENERATED */}
+
+## What it does
+
+Tracks the footage and allows you to recreate the camera path within Lumit. The picture is
+left as it is. When the solve is done, **Create camera** beside the status makes a Camera
+layer that follows it. Pick points in the Viewer to place layers on the surface they lie
+on, or to delete the bad ones; see [Tracking](/use/tracking/#the-point-cloud).
+
+**Animation ▸ Track camera** applies the effect to the selected Footage and Precomp layers
+and presses **Analyse**. On a layer that already has a 3D camera track it presses that one's
+**Analyse**. On a Precomp layer the nested composition is analysed.
+
+A track can also cover only part of a shot. Where the shot stops being followable,
+the analysis stops there and solves the part that worked.
+
+## Parameters
+
+{/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+| Parameter | Control | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| **Analyse** | Button | - | - | - |
+| **Cancel** | Button | - | - | - |
+| **Feature density** | Dropdown | Low · Normal · High | Normal | - |
+| **Focal length** | Slider | 0 to 300; higher | 0 | - |
+| **Use masks** | Checkbox | On or off | On | - |
+| **Frames** | Dropdown | All frames · Layer in to out · Work area | All frames | - |
+| **Show points** | Checkbox | On or off | On | - |
+
+{/* END GENERATED */}
+
+## What each control does
+
+- **Analyse**: start tracking.
+- **Cancel**: stop a track that's running.
+- **Feature density**: how many points are tracked. More is slower but copes better
+  with hard footage.
+- **Focal length**: the lens in millimetres on 35 mm film. At 0 the track works it out.
+- **Use masks**: what is inside the layer's masks is left out of the track. An inverted
+  mask leaves out what is outside it.
+- **Frames**: which frames Analyse tracks. **All frames** is the whole footage however the
+  layer is trimmed, **Layer in to out** is the frames between the layer's in and out
+  points, and **Work area** is the frames inside the composition's work area. With no
+  work area set, **Work area** tracks all frames.
+- **Show points**: draws the solved points over the picture. Points that fit the solve badly
+  are orange.
+
+## Related
+
+- [Tracking](/use/tracking/)
+- [Cameras and 3D](/use/camera/)
+- [Masks](/use/masks/)
+- [Utility](/effects/#utility)
+- [Effects](/use/effects/)

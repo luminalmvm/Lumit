@@ -119,16 +119,17 @@ pub fn instantiated(preset: &EffectPreset) -> Vec<EffectInstance> {
 #[must_use]
 pub fn first_key_time(effects: &[EffectInstance]) -> Option<crate::time::Rational> {
     let mut earliest: Option<crate::time::Rational> = None;
-    for_each_property(effects, &mut |property| {
-        if let crate::anim::Animation::Keyframed(keys) = &property.animation {
-            if let Some(first) = keys.first() {
-                earliest = Some(match earliest {
-                    Some(held) if held <= first.time => held,
-                    _ => first.time,
-                });
+    for param in effects.iter().flat_map(|e| &e.params) {
+        param.for_each_property(|property| {
+            let mut visit = |time| {
+                earliest = Some(earliest.map_or(time, |old| old.min(time)));
+            };
+            property.animation.visit_times(&mut visit);
+            if let Some(keys) = property.keys_under_expression() {
+                keys.into_iter().for_each(|k| visit(k.time));
             }
-        }
-    });
+        });
+    }
     earliest
 }
 
@@ -141,149 +142,29 @@ pub fn shift_keys(effects: &mut [EffectInstance], delta: crate::time::Rational) 
     if delta.is_zero() {
         return;
     }
-    for_each_property_mut(effects, &mut |property| {
-        if let crate::anim::Animation::Keyframed(keys) = &mut property.animation {
-            for key in keys.iter_mut() {
-                if let Ok(moved) = key.time.checked_add(delta) {
-                    key.time = moved;
-                }
-            }
-        }
-    });
-}
-
-/// Visit every animatable [`crate::anim::Property`] in `effects`.
-///
-/// **Exhaustive on purpose**, like `fx::rescale_px`: a new `EffectValue`
-/// variant must decide here whether it carries animation, so a parameter added
-/// later cannot quietly stop being shifted by a paste.
-fn for_each_property(effects: &[EffectInstance], visit: &mut impl FnMut(&crate::anim::Property)) {
-    for effect in effects {
-        for param in &effect.params {
-            if let Some(keys) = &param.seed_keys {
-                visit(keys);
-            }
-            match &param.value {
-                crate::model::EffectValue::Float(p) => visit(p),
-                crate::model::EffectValue::Point(x, y) => {
-                    visit(x);
-                    visit(y);
-                }
-                crate::model::EffectValue::Colour(channels) => {
-                    for channel in channels {
-                        visit(channel);
-                    }
-                }
-                crate::model::EffectValue::File(f) => visit(&f.index),
-                // Carry no animation: a bool, a dropdown choice, a random
-                // seed (its keys sit beside it), a layer reference, a clip
-                // reference, a mask-path reference, a tone
-                // curve and a colour name are all static in v1 (docs/03 §8).
-                // A mask path's *shape* animates, but it animates on the mask,
-                // not here - this value is only which mask; a curve's shape is
-                // right here and still does not animate, because a list that
-                // grows has nothing to interpolate.
-                crate::model::EffectValue::Bool(_)
-                | crate::model::EffectValue::Choice(_)
-                | crate::model::EffectValue::Seed(_)
-                | crate::model::EffectValue::Layer(_)
-                | crate::model::EffectValue::Clip(_)
-                | crate::model::EffectValue::MaskPath(_)
-                | crate::model::EffectValue::Curve(_)
-                | crate::model::EffectValue::Shape(_)
-                | crate::model::EffectValue::Gradient(_)
-                | crate::model::EffectValue::Text(_) => {}
-            }
-        }
+    for param in effects.iter_mut().flat_map(|e| &mut e.params) {
+        param.for_each_property_mut(|property| {
+            let _ = shift_property(property, delta);
+        });
     }
 }
 
-fn for_each_property_mut(
-    effects: &mut [EffectInstance],
-    visit: &mut impl FnMut(&mut crate::anim::Property),
-) {
-    for effect in effects {
-        for param in &mut effect.params {
-            if let Some(keys) = &mut param.seed_keys {
-                visit(keys);
-            }
-            match &mut param.value {
-                crate::model::EffectValue::Float(p) => visit(p),
-                crate::model::EffectValue::Point(x, y) => {
-                    visit(x);
-                    visit(y);
-                }
-                crate::model::EffectValue::Colour(channels) => {
-                    for channel in channels {
-                        visit(channel);
-                    }
-                }
-                crate::model::EffectValue::File(f) => visit(&mut f.index),
-                crate::model::EffectValue::Bool(_)
-                | crate::model::EffectValue::Choice(_)
-                | crate::model::EffectValue::Seed(_)
-                | crate::model::EffectValue::Layer(_)
-                | crate::model::EffectValue::Clip(_)
-                | crate::model::EffectValue::MaskPath(_)
-                | crate::model::EffectValue::Curve(_)
-                | crate::model::EffectValue::Shape(_)
-                | crate::model::EffectValue::Gradient(_)
-                | crate::model::EffectValue::Text(_) => {}
-            }
+pub(crate) fn shift_property(
+    property: &mut crate::anim::Property,
+    delta: crate::time::Rational,
+) -> Option<()> {
+    let move_keys = |keys: &mut [crate::anim::Keyframe]| {
+        for key in keys {
+            key.time = key.time.checked_add(delta).ok()?;
         }
-    }
-}
-
-/// One preset shown in the Effects & Presets browser (docs/07-UI-SPEC.md §7):
-/// its file path and the name to display — the preset's own `name` when the
-/// file parses, otherwise the file stem, so a hand-copied or partly written
-/// file still lists under a sensible label rather than vanishing.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PresetEntry {
-    pub path: std::path::PathBuf,
-    pub name: String,
-}
-
-/// Scan `dir` for `*.lumfx` presets and return them for the browser, sorted by
-/// display name (case-insensitive) so the list is stable between paints. A
-/// missing directory or an unreadable entry yields fewer results, never an
-/// error — the browser then shows a hint rather than a failure. Each entry's
-/// display name is the preset's own `name` when the file parses, else the file
-/// stem.
-pub fn list_presets(dir: &std::path::Path) -> Vec<PresetEntry> {
-    let Ok(read) = std::fs::read_dir(dir) else {
-        return Vec::new();
+        Some(())
     };
-    let mut out: Vec<PresetEntry> = Vec::new();
-    for entry in read.flatten() {
-        let path = entry.path();
-        if path
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_none_or(|e| !e.eq_ignore_ascii_case(PRESET_EXTENSION))
-        {
-            continue;
-        }
-        let stem = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("preset")
-            .to_owned();
-        let name = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|t| from_json(&t).ok())
-            .map(|p| p.name)
-            .filter(|n| !n.trim().is_empty())
-            .unwrap_or(stem);
-        out.push(PresetEntry { path, name });
+    property.animation.map_clock(&mut |k| move_keys(k))?;
+    if let Some(mut keys) = property.keys_under_expression() {
+        move_keys(&mut keys)?;
+        property.set_keys_under_expression(&keys);
     }
-    out.sort_by(|a, b| {
-        a.name
-            .to_lowercase()
-            .cmp(&b.name.to_lowercase())
-            .then_with(|| a.path.cmp(&b.path))
-    });
-    out
+    Some(())
 }
 
 // --- Node groups ----------------------------------------------------------
@@ -425,14 +306,14 @@ pub fn group_from_graph(
         .filter(|e| {
             let from = match &e.from {
                 OutputRef::Driver { node, .. } => wanted.contains(&NodeRef::Driver(*node)),
-                OutputRef::EffectData { effect, .. } => wanted.contains(&NodeRef::Effect(*effect)),
-                OutputRef::SourceMatte
-                | OutputRef::EffectOutput { .. }
-                | OutputRef::EffectKey { .. } => false,
+                OutputRef::EffectData { effect, .. }
+                | OutputRef::EffectOutput { effect }
+                | OutputRef::EffectKey { effect } => wanted.contains(&NodeRef::Effect(*effect)),
+                OutputRef::SourceMatte => false,
             };
             let to = match &e.to {
                 InputRef::Param { node, .. } => wanted.contains(node),
-                InputRef::Matte { .. } => false,
+                InputRef::Matte { effect } => wanted.contains(&NodeRef::Effect(*effect)),
             };
             from && to
         })
@@ -459,7 +340,8 @@ pub fn group_from_graph(
                 node: NodeRef::Driver(id) | NodeRef::Effect(id),
                 port,
             } => Some((*id, port.as_str())),
-            _ => None,
+            InputRef::Matte { effect } => Some((*effect, "matte")),
+            InputRef::Param { .. } => None,
         })
         .collect();
     let ties = crate::wire_tie::WireTie::saved(&graph.ties, &ends, origin);
@@ -541,9 +423,13 @@ pub fn group_instantiated(preset: &GroupPreset, at: [f64; 2]) -> InsertedGroup {
                     effect: *fresh.get(effect)?,
                     port: port.clone(),
                 },
-                OutputRef::SourceMatte
-                | OutputRef::EffectOutput { .. }
-                | OutputRef::EffectKey { .. } => return None,
+                OutputRef::EffectOutput { effect } => OutputRef::EffectOutput {
+                    effect: *fresh.get(effect)?,
+                },
+                OutputRef::EffectKey { effect } => OutputRef::EffectKey {
+                    effect: *fresh.get(effect)?,
+                },
+                OutputRef::SourceMatte => return None,
             };
             let to = match &e.to {
                 InputRef::Param { node, port } => InputRef::Param {
@@ -554,7 +440,9 @@ pub fn group_instantiated(preset: &GroupPreset, at: [f64; 2]) -> InsertedGroup {
                     },
                     port: port.clone(),
                 },
-                InputRef::Matte { .. } => return None,
+                InputRef::Matte { effect } => InputRef::Matte {
+                    effect: *fresh.get(effect)?,
+                },
             };
             Some(crate::graph::Edge { from, to })
         })
@@ -563,11 +451,8 @@ pub fn group_instantiated(preset: &GroupPreset, at: [f64; 2]) -> InsertedGroup {
     let placed =
         |made: &[EffectInstance], saved: &[[f64; 2]], as_ref: fn(uuid::Uuid) -> NodeRef| {
             made.iter()
-                .enumerate()
-                .map(|(i, n)| {
-                    let rel = saved.get(i).copied().unwrap_or([0.0, 0.0]);
-                    (as_ref(n.id), [at[0] + rel[0], at[1] + rel[1]])
-                })
+                .zip(saved)
+                .map(|(n, rel)| (as_ref(n.id), [at[0] + rel[0], at[1] + rel[1]]))
                 .collect::<Vec<(NodeRef, [f64; 2])>>()
         };
     let mut layout = placed(&nodes, &preset.layout, NodeRef::Driver);
@@ -576,7 +461,9 @@ pub fn group_instantiated(preset: &GroupPreset, at: [f64; 2]) -> InsertedGroup {
     let group = crate::graph::NodeGroup {
         name: preset.name.clone(),
         colour: preset.colour,
-        members: layout.iter().map(|(node, _)| *node).collect(),
+        members: (nodes.iter().map(|n| NodeRef::Driver(n.id)))
+            .chain(effects.iter().map(|n| NodeRef::Effect(n.id)))
+            .collect(),
     };
     let inner = preset
         .inner

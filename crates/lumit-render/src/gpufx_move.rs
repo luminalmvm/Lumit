@@ -24,7 +24,7 @@ impl GpuEffect for MoveFx {
         p: Params<'_>,
         _aux: AuxSlot<'_>,
     ) -> wgpu::Texture {
-        let m = MoveTransition::read(p).packed(w, h);
+        let m = MoveTransition::read(p).packed_in(p, w, h);
         if m.identity {
             return tex.clone();
         }

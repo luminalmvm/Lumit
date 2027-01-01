@@ -9,14 +9,17 @@
 // * in the acceleration graph, each curve's number at the playhead, in the
 //   pane's corner.
 
+
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 
 import '../l10n/strings.dart';
+import '../state/group_clock.dart';
 import '../widgets/controls.dart';
 import 'graph_key_fields.dart' show keyFieldRow;
 import 'graph_channels.dart';
 import 'graph_maths.dart';
+import 'graph_samples.dart' show ownSecondsOf;
 import 'timeline_extras_frb.dart';
 
 /// Whether [channel] has a curve the guides can read: keys to walk, not a
@@ -24,15 +27,7 @@ import 'timeline_extras_frb.dart';
 /// per cent of playback speed, not in the property's own unit).
 bool guidesRead(GraphChannel channel, List<BridgeKeyframe> keys,
         {required bool envelope}) =>
-    !envelope &&
-    !channel.isStatic &&
-    channel.scalar is! BridgeScalar_Expression &&
-    keys.length >= 2;
-
-double guideValueAt(List<BridgeKeyframe> keys, GraphLens lens, double seconds) =>
-    lens == GraphLens.acceleration
-        ? evaluateKeysAcceleration(keys, seconds)
-        : evaluateKeysSpeed(keys, seconds);
+    !envelope && !channel.isStatic && !channel.needsSamples && keys.length >= 2;
 
 /// The turning points of the reading under [lens] between the keys, in seconds:
 /// where the curve drawn peaks or dips. The keys themselves are left out, as a
@@ -41,6 +36,7 @@ double guideValueAt(List<BridgeKeyframe> keys, GraphLens lens, double seconds) =
 /// the view and not the length of the curve.
 List<double> turningPointsOf(List<BridgeKeyframe> keys, GraphLens lens,
     {int samples = 64,
+    double Function(double)? read,
     double from = double.negativeInfinity,
     double to = double.infinity,
     double shortest = 0}) {
@@ -55,9 +51,11 @@ List<double> turningPointsOf(List<BridgeKeyframe> keys, GraphLens lens,
         keys[k].interpOut is BridgeSideInterp_Dynamic) {
       continue;
     }
-    double at(double t) => lens == GraphLens.acceleration
-        ? accelerationInSpan(keys, k, t)
-        : speedInSpan(keys, k, t);
+    double at(double t) =>
+        read?.call(t) ??
+        (lens == GraphLens.acceleration
+            ? accelerationInSpan(keys, k, t)
+            : speedInSpan(keys, k, t));
     // Sampled just inside the span: at the keys the speed and acceleration
     // step, which is not a turning point.
     final step = (t1 - t0) / samples;
@@ -148,14 +146,21 @@ class GraphLensGuidesPainter extends CustomPainter {
         ..color = colour
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.2;
+      final read = channel.curve(keys, lens);
+      final clock = clockIn(channel.on);
+      final own = ownSecondsOf(channel, from, to, fps);
       for (final t in turningPointsOf(keys, lens,
-          from: from, to: to, shortest: shortest)) {
-        final px = axis.xOf(t * fps);
-        if (px < left - 4 || px > right + 4) continue;
-        canvas.drawCircle(
-            Offset(px, _yOf(guideValueAt(keys, lens, t), size)),
-            _ringRadius,
-            ring);
+          read: channel.followsRetime ? read : null,
+          from: own.$1,
+          to: own.$2,
+          shortest: shortest)) {
+        for (final at in clock == null
+            ? [t * fps]
+            : clock.showings(t * fps).map((s) => s.from)) {
+          final px = axis.xOf(at);
+          if (px < left - 4 || px > right + 4) continue;
+          canvas.drawCircle(Offset(px, _yOf(read(t), size)), _ringRadius, ring);
+        }
       }
     }
   }
@@ -196,14 +201,13 @@ class GraphLensReadout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final seconds = fps <= 0 ? 0.0 : frame / fps;
     final rows = <Widget>[];
     for (var c = 0; c < channels.length && rows.length < most; c++) {
       final channel = channels[c];
       final keys = shownKeys[c];
       if (!guidesRead(channel, keys, envelope: envelope[c])) continue;
       final unit = graphChannelUnit(channel) ?? '';
-      final v = evaluateKeysAcceleration(keys, seconds);
+      final v = channel.curve(keys, GraphLens.acceleration)(channel.secondsAt(frame.toDouble(),fps));
       final text = '${graphNumberText(v)} ${l10n.unitPerSecondSquared(unit)}';
       rows.add(Text('${channel.label}  ${text.trim()}',
           style: style.copyWith(

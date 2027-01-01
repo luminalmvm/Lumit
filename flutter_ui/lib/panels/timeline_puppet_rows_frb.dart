@@ -24,6 +24,7 @@ import '../icons/icons.dart';
 import '../l10n/strings.dart';
 import '../state/timeline_columns.dart';
 import '../widgets/controls.dart';
+import 'clip_artwork_binding.dart';
 import 'effect_param_row_frb.dart' show contentExpressionField;
 import 'keyframe_controls_frb.dart';
 import 'param_row_menu.dart';
@@ -38,6 +39,7 @@ LumitIcon puppetPinIcon(BridgePuppetPinKind kind) => switch (kind) {
     };
 
 class PuppetPinRow extends StatelessWidget {
+  final ClipArtworkBinding? artwork;
   final LayerReference layer;
   final BridgePuppetPin pin;
   final ValueColumn valueColumn;
@@ -49,11 +51,17 @@ class PuppetPinRow extends StatelessWidget {
     required this.pin,
     required this.valueColumn,
     required this.onChanged,
+    this.artwork,
   });
 
   void _write(BridgePuppetPin next) {
     try {
-      layer.setPuppetPin(pin: next);
+      if (artwork case final binding?) {
+        binding.editToolItem(pin.id, (layer, id) =>
+            layer.setPuppetPin(pin: puppetPinCopy(next, id: id)));
+      } else {
+        layer.setPuppetPin(pin: next);
+      }
       onChanged();
     } catch (_) {
     }
@@ -73,7 +81,11 @@ class PuppetPinRow extends StatelessWidget {
         onRename: (name) => _write(puppetPinCopy(pin, name: name)),
         onDelete: () {
           try {
-            layer.deletePuppetPin(id: pin.id);
+            if (artwork case final binding?) {
+              binding.editToolItem(pin.id, (layer, id) => layer.deletePuppetPin(id: id));
+            } else {
+              layer.deletePuppetPin(id: pin.id);
+            }
             onChanged();
           } catch (_) {
           }
@@ -111,7 +123,7 @@ class _ExtentFieldState extends State<_ExtentField> {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-        width: 72,
+        width: valueCellWidth,
         child: LumitTooltip(
           message: l10n.tipPuppetExtent,
           child: DragValueField(
@@ -141,6 +153,7 @@ class _ExtentFieldState extends State<_ExtentField> {
 /// no preview call of its own, so the picture catches up when the drag is let
 /// go. The op, the undo step and the committed value are the same either way.
 class PuppetPinValueRow extends StatefulWidget {
+  final ClipArtworkBinding? artwork;
   final CompositionReference comp;
   final LayerReference layer;
   final BridgePuppetPin pin;
@@ -150,7 +163,10 @@ class PuppetPinValueRow extends StatefulWidget {
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
 
+  final String? nameGroup;
+
   const PuppetPinValueRow({
+    this.nameGroup,
     super.key,
     required this.comp,
     required this.layer,
@@ -160,6 +176,7 @@ class PuppetPinValueRow extends StatefulWidget {
     required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
+    this.artwork,
   });
 
   @override
@@ -190,9 +207,13 @@ class _PuppetPinValueRowState extends State<PuppetPinValueRow> {
   void _write(BridgeScalar v) {
     setState(() => _staged = null);
     try {
-      widget.layer.setPuppetPin(
-        pin: puppetPinWithScalar(widget.pin, widget.value, v),
-      );
+      final next = puppetPinWithScalar(widget.pin, widget.value, v);
+      if (widget.artwork case final artwork?) {
+        artwork.editToolItem(next.id, (layer, id) =>
+            layer.setPuppetPin(pin: puppetPinCopy(next, id: id)));
+      } else {
+        widget.layer.setPuppetPin(pin: next);
+      }
       widget.onChanged();
     } catch (_) {
     }
@@ -209,6 +230,7 @@ class _PuppetPinValueRowState extends State<PuppetPinValueRow> {
       comp: widget.comp,
       onSeek: widget.onSeek,
       rowKey: _rowKey,
+      playheadOverride: widget.artwork?.playhead,
       navigatorApart: true,
     );
     return ParamRowMenu(
@@ -223,15 +245,17 @@ class _PuppetPinValueRowState extends State<PuppetPinValueRow> {
           keys,
           const SizedBox(width: 4),
           Expanded(
-            child: Text(t.propertyCase(puppetValueLabel(widget.value)),
-                style: t.body.copyWith(color: t.textMuted), overflow: TextOverflow.ellipsis),
+            child: Row(children: [
+              propertyLabel(t, widget.nameGroup, Text(t.propertyCase(puppetValueLabel(widget.value)),
+                  style: t.body.copyWith(color: t.textMuted), overflow: TextOverflow.ellipsis)),
+            ]),
           ),
           if (keys.trailingNavigator case final nav?) nav,
           SizedBox(
             width: widget.valueColumn.width,
             child: Align(
               alignment: Alignment.centerLeft,
-              child: SizedBox(width: 72, child: _field()),
+              child: SizedBox(width: valueCellWidth, child: _field()),
             ),
           ),
           SizedBox(width: widget.valueColumn.rightInset),
@@ -275,6 +299,7 @@ class _PuppetPinValueRowState extends State<PuppetPinValueRow> {
       max: max,
       suffix: suffix,
       onWrite: _write,
+      playheadOverride: widget.artwork?.playhead,
     );
   }
 }

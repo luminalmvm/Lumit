@@ -9,17 +9,26 @@ import Shot from "../../../components/Shot.astro";
 
 ## The app will not start
 
-Lumit requires a GPU for rendering. You need a GPU that supports D3D12, Vulkan, or
-Metal.
+Lumit needs a graphics card with a working Vulkan driver on Windows and Linux. Without
+one it says **Lumit could not start Vulkan. Make sure Vulkan is installed.** and closes.
+Vulkan comes with the graphics card's own driver. If the card has no Vulkan driver, the
+last version that opens without it on Windows is
+[0.12.1](https://github.com/luminalmvm/Lumit/releases/tag/v0.12.1).
 
-When Lumit cannot finish starting, it opens a window headed **Lumit could not start**. The
+On Windows, if Lumit stops unexpectedly while opening the graphics card or drawing the first Viewer
+frame, the next run shows **Lumit stopped while starting the graphics card last time, so this run uses
+safe graphics mode**. Saved shader pipelines, other programs'
+Vulkan layers and Vulkan Video are off. If the next normal start fails the same way, a notice
+reads **Lumit stopped twice while starting, so safe graphics mode stays until the driver changes**.
+
+When Lumit cannot finish starting, it opens a window headed **Startup failed**. The
 window gives the reason and the path of `lumit-diagnostics.log`, the file the same line
 was written to. Both can be selected and copied.
 
-In the browser, the reason reads **This browser has no WebGPU.** where the browser has
+In the browser, the reason reads **No WebGPU in this browser** where the browser has
 none.
 
-## Part of the window reads "This part could not be drawn"
+## Part of the window reads "Panel failed"
 
 A panel, row or control that fails to draw is replaced by a box with that heading, the
 first line of the fault, and the file it was recorded in. **Copy details** puts the fault
@@ -36,6 +45,7 @@ file starts again.
 | Windows | `%LOCALAPPDATA%\Lumit\Lumit\cache` |
 | macOS | `~/Library/Caches/dev.Lumit.Lumit` |
 | Linux | `$XDG_CACHE_HOME/lumit`, which is `~/.cache/lumit` by default |
+| Linux, the Flatpak | `~/.var/app/io.github.luminalmvm.Lumit/cache/lumit` |
 
 ## Lumit closed with unsaved work
 
@@ -76,16 +86,14 @@ suspends Viewer updates** turns the second off. See
 
 ## "Preview stopped."
 
-Lumit could not start drawing on the graphics card, or drawing failed several times
-running. The Viewer draws no further frames, and the rest of the window carries on. A
-failure while drawing is written to [the diagnostics file](#the-diagnostics-file).
+Drawing failed several times running. The Viewer draws no further frames, and the rest
+of the window carries on. The fault is in [the diagnostics file](#the-diagnostics-file).
 
-## "The graphics device was reset"
+## "Graphics card reset"
 
 The graphics card was reset under Lumit, as after a driver update, or drawing a frame
 failed. Lumit has built its renderer again and drawn the frame, and the VRAM cache starts
-empty. While the card does not answer, Lumit draws on the processor, and goes back to the
-card once it answers.
+empty. If no graphics device answers, Lumit tries again every ten seconds.
 
 ## The Flatpak cannot open footage on a drive
 
@@ -95,14 +103,16 @@ The Flatpak reads the home folder and anything mounted under `/media`, `/run/med
 
 ## Importing video freezes the computer
 
-On Windows or Linux, turn off **Settings ▸ Preview and cache ▸ Hardware video decoding**
-and open the project again.
+Set **Settings ▸ Preview and cache ▸ Video decoder** to **Software** and open the
+project again. If that fixes the problem, you can try another hardware decoder.
+On Windows, for example, try **Direct3D 11**. Choose **Automatic** to restore the
+default.
 
 ## There is no sound
 
 **Settings ▸ Audio** names the output device. While a device chosen there is not
 connected, Lumit plays through the system default and says so under the row. On a machine
-with nothing to play through, the row reads **This machine has no audio output.**
+with nothing to play through, the row reads **No audio output**.
 
 ## Playback is slow, or quality drops while working
 
@@ -148,7 +158,7 @@ frame rate. Despite this, export will always render at full quality. Any adjustm
 you've made to the Viewer, such as changing the preview resolution, exposure, displayed
 grids, etc. are not seen by the export. See [Exporting](/use/export/).
 
-## "Could not check for updates"
+## "Update check failed"
 
 The update check got no answer it could use. Where GitHub refused the request, the
 message names its answer instead, such as **GitHub answered 403**: GitHub answers 403 when
@@ -169,7 +179,7 @@ Each OpenFX plugin bundle that renders keeps a frame file of about 512 MB,
 `lumit-ofx-*.ring`, in the system temp folder. A bundle that is installed but not used
 takes a few kilobytes. The files are deleted when Lumit closes.
 
-## "Extensions need Microsoft WebView2, which isn't installed."
+## "Microsoft WebView2 not installed"
 
 On Windows, extension panels need the Microsoft WebView2 runtime. **Get WebView2** opens
 Microsoft's download page. See [Extensions](/use/extensions/).

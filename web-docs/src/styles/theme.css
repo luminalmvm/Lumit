@@ -25,15 +25,12 @@
   --lm-accent: #35785e;
   --lm-accent-2: #478a70;
   --lm-key: #d8a24a;
-  --lm-surface-1: var(--lm-ink-2);
 
   --label-azure: #4aa3e0;
   --label-amber: #e0a33c;
   --label-violet: #a06ce0;
   --label-mint: #46c98e;
   --label-teal: #3cc9c0;
-  --label-indigo: #6673e6;
-  --label-magenta: #d45cb8;
   --label-coral: #e0704a;
 
   --lm-radius-ctl: 6px;
@@ -43,7 +40,6 @@
   --lm-ring: 0 0 0 1px rgb(255 255 255 / 0.07);
   --lm-lift: 0 1px 2px rgb(0 0 0 / 0.45), 0 22px 48px -22px rgb(0 0 0 / 0.75);
   --lm-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --lm-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --lm-gutter: clamp(1.25rem, 2.6vw, 2.5rem);
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E");
 
@@ -242,41 +238,6 @@ starlight-menu-button button:active {
   color: var(--lm-fg-3);
   font-feature-settings: "zero";
 }
-.sec-title {
-  font-size: clamp(30px, 3.9vw, 46px);
-  line-height: 1.05;
-  text-wrap: balance;
-}
-.lede {
-  max-width: 620px;
-  font-size: 16px;
-  line-height: 1.5;
-  color: var(--lm-fg-3);
-  text-wrap: pretty;
-}
-.tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  font-family: var(--sl-font-mono);
-  font-size: 10px;
-  line-height: 1;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--lm-fg-3);
-}
-.key {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  flex: none;
-  border: 1px solid var(--k, var(--lm-key));
-  background: var(--k, var(--lm-key));
-  transform: rotate(45deg);
-}
-.key-hollow {
-  background: transparent;
-}
 .pill {
   display: inline-flex;
   align-items: center;
@@ -288,37 +249,6 @@ starlight-menu-button button:active {
   font-size: 13px;
   color: var(--lm-fg-2);
   text-decoration: none;
-}
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  height: 2.75rem;
-  padding-inline: 1.5rem;
-  border: 1px solid var(--lm-line-2);
-  border-radius: var(--lm-radius-pill);
-  background: transparent;
-  font-size: 15px;
-  color: var(--lm-fg);
-  text-decoration: none;
-  user-select: none;
-  touch-action: manipulation;
-  transition: color 0.15s, background-color 0.15s, border-color 0.15s;
-}
-.btn:hover {
-  background: rgb(255 255 255 / 0.06);
-}
-.btn:active {
-  scale: 0.97;
-}
-.btn-solid {
-  border-color: var(--lm-fg);
-  background: var(--lm-fg);
-  color: var(--lm-ink);
-}
-.btn-solid:hover {
-  background: #fff;
 }
 .dl-pill {
   position: relative;
@@ -416,9 +346,6 @@ starlight-menu-button button:active {
   opacity: 1;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .btn {
-    transition-property: color, background-color, border-color, scale;
-  }
   .go::after {
     transition: transform 0.2s;
   }
@@ -511,7 +438,7 @@ h1#_top {
   color: var(--lm-fg-3);
 }
 
-.sl-markdown-content a:not(:where(.not-content *, .btn, .go, .pill, .lit, .dl-pill)) {
+.sl-markdown-content a:not(:where(.not-content *, .go, .pill, .lit, .dl-pill)) {
   color: var(--lm-fg);
   text-decoration-line: underline;
   text-decoration-color: var(--lm-line-2);
@@ -519,7 +446,7 @@ h1#_top {
   text-underline-offset: 4px;
   transition: color 0.15s, text-decoration-color 0.15s;
 }
-.sl-markdown-content a:not(:where(.not-content *, .btn, .go, .pill, .lit, .dl-pill)):hover {
+.sl-markdown-content a:not(:where(.not-content *, .go, .pill, .lit, .dl-pill)):hover {
   color: var(--lm-accent-2);
   text-decoration-color: var(--lm-accent);
 }

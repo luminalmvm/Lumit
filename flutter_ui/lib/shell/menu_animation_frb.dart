@@ -17,20 +17,28 @@
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart' show BridgeLayerEntry;
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/project_item.dart';
+import 'package:lumit_flutter/src/rust/api/stabilise.dart' show canStabilise;
 import 'package:lumit_flutter/src/rust/api/track.dart' show fireEffectAction;
 
 import '../l10n/strings.dart';
+import '../panels/content_expression.dart';
 import '../panels/dynamic_ease.dart' show defaultDynamicSide;
 import '../panels/expression_editor.dart';
 import '../panels/graph_channels.dart';
+import '../panels/animation_lanes.dart';
 import '../panels/graph_edits.dart';
 import '../panels/graph_maths.dart';
 import '../panels/preset_save.dart';
 import '../panels/layer_fold_frb.dart'
     show
         asOneUndoStep,
+        PlacementTransform,
+        clipFoldRows,
+        FoldAnimationRow,
         everyFoldPath,
         foldRowPath,
         laneKeysOf,
@@ -39,38 +47,39 @@ import '../panels/layer_fold_frb.dart'
 import '../panels/text_animation_presets.dart' show textPresetRows;
 import '../panels/transform_rows_frb.dart'
     show TransformSection, transformGroups;
-import '../state/comp_time.dart';
+import '../state/effect_target.dart';
 import '../state/file_dialogs.dart';
 import 'keyframe_dialogs_frb.dart';
-import 'menu_bar_frb.dart' show MenuEntry;
+import 'menu_bar_frb.dart' show MenuEntry, addEffectsToTargets;
 import 'menu_layer_frb.dart' show onSelection;
 
 /// The curves behind the property rows the Timeline has picked.
 ///
 /// Entirely from the read model, so building the menu costs no bridge call —
 /// which matters because the tree is rebuilt whenever the selection changes.
-List<GraphChannel> selectedChannels(LumitUiState ui) => graphChannels(
-      layers: ui.model.layers,
-      selected: ui.selectedProperties.value,
-    );
+List<GraphChannel> selectedChannels(LumitUiState ui) =>
+    currentGraphChannels(ui, ui.selectedProperties.value);
 
 /// The first key sitting on the playhead across the picked rows, or null.
 ///
 /// What the dialogues open showing: a set of keys asked about together has to
 /// be seeded from one of them, and the first is the one whose row is highest.
 ({GraphChannel channel, List<BridgeKeyframe> keys, int index})? keyAtPlayhead(
-    LumitUiState ui) {
+        LumitUiState ui) =>
+    _heldAtPlayhead(ui).firstOrNull;
+
+Iterable<({GraphChannel channel, List<BridgeKeyframe> keys, int index})>
+    _heldAtPlayhead(LumitUiState ui) sync* {
   final channels = selectedChannels(ui);
   final here = _keysAtPlayhead(ui, channels);
   for (final channel in channels) {
     final keys = channel.keys;
     for (var i = 0; i < keys.length; i++) {
       if (here.contains('${channel.id}#$i')) {
-        return (channel: channel, keys: keys, index: i);
+        yield (channel: channel, keys: keys, index: i);
       }
     }
   }
-  return null;
 }
 
 Set<String> _keysAtPlayhead(LumitUiState ui, List<GraphChannel> channels) {
@@ -80,7 +89,7 @@ Set<String> _keysAtPlayhead(LumitUiState ui, List<GraphChannel> channels) {
     for (final channel in channels)
       if (!channel.isPath)
         for (var i = 0; i < channel.keys.length; i++)
-          if (keyFrame(channel.keys[i], fps).round() == frame)
+          if (channel.heldFrameOf(channel.keys[i], fps) == frame)
             '${channel.id}#$i',
   });
 }
@@ -191,7 +200,7 @@ bool _allKeyedAtPlayhead(LumitUiState ui, List<GraphChannel> channels) {
   final frame = ui.playheadFrame.value;
   return channels.isNotEmpty &&
       channels.every((channel) =>
-          channel.keys.any((key) => keyFrame(key, fps).round() == frame));
+          channel.keys.any((key) => channel.heldFrameOf(key, fps) == frame));
 }
 
 /// Add a key at the playhead on every one of [channels], each holding what its
@@ -209,13 +218,12 @@ bool toggleKeysAtPlayhead(
   final fps = ui.model.fps;
   final (fpsNum, fpsDen) = ui.model.fpsExact;
   final frame = ui.playheadFrame.value;
-  final seconds = frame / (fps <= 0 ? 1 : fps);
-  bool here(BridgeKeyframe key) => keyFrame(key, fps).round() == frame;
 
   final removing = _allKeyedAtPlayhead(ui, keyable);
   final edits = <GraphChannel, BridgeScalar>{};
   for (final channel in keyable) {
     final keys = channel.keys;
+    bool here(BridgeKeyframe key) => channel.heldFrameOf(key, fps) == frame;
     if (removing) {
       final rest = scalarWithoutKeys(channel, {
         for (final key in keys)
@@ -238,10 +246,12 @@ bool toggleKeysAtPlayhead(
       edits[channel] = BridgeScalar.keyframed(withKeyAt(
         keys,
         frame.toDouble(),
-        evaluateScalar(channel.scalar, seconds),
+        evaluateScalar(
+            channel.scalar, channel.secondsAt(frame.toDouble(), fps)),
         fps,
         fpsNum,
         fpsDen,
+        channel.on,
       ));
     }
   }
@@ -254,8 +264,9 @@ bool toggleKeysAtPlayhead(
 /// Animation ▸ Set keyframe: a key at the playhead on every picked row, else on
 /// the selected layers' keyed rows, or the ones there taken away.
 MenuEntry setKeyframeRow(LumitState app, LumitUiState ui) {
-  final picked = selectedChannels(ui);
-  final channels = _keyable(picked.isNotEmpty ? picked : _keyedRows(ui));
+  final picked = ui.pickedGraphRows?.call() ?? const <String>[];
+  final paths = picked.isEmpty ? ui.selectedProperties.value : picked;
+  final channels = _keyable(paths.isEmpty ? _keyedRows(ui) : _targets(ui, paths));
   return MenuEntry(
     _allKeyedAtPlayhead(ui, channels)
         ? l10n.tipRemoveKeyframe
@@ -265,18 +276,60 @@ MenuEntry setKeyframeRow(LumitState app, LumitUiState ui) {
   );
 }
 
+List<GraphChannel> _targets(LumitUiState ui, List<String> paths) {
+  final explicit = {for (final p in paths) if (p.contains('/lane/')) p.split('/lane/').first};
+  final parents = currentGraphChannels(ui, paths);
+  if (parents.isEmpty) {
+    return currentGraphChannels(ui, paths.expand(ui.animationTargets.under).toList());
+  }
+  final resolved = <String>{};
+  for (final c in parents) {
+    final active = explicit.contains(c.path) ? null : ui.animationTargets[c.path];
+    final lane = active == null ? null : c.stored.lane(active);
+    resolved.add(lane == null ? c.path : lanePath(c.path, lane, false));
+  }
+  return resolved.length == paths.length && resolved.containsAll(paths)
+      ? parents
+      : currentGraphChannels(ui, resolved.toList());
+}
+
 List<GraphChannel> _keyedRows(LumitUiState ui) {
   final ids = ui.selectedLayerIds;
-  return graphChannels(layers: ui.model.layers, selected: [
+  final clips = ui.timelineClipIds.value;
+  final active = currentGraphChannels(ui, [
+    if (clips.isNotEmpty)
+      for (final id in clips) ...ui.animationTargets.under('c:$id')
+    else
+      for (final id in ids) ...ui.animationTargets.under('$id'),
+  ]);
+  if (active.isNotEmpty) return active;
+  if (clips.isNotEmpty) {
+    final paths = <String>[];
+    for (final id in clips) {
+      final owner = ui.model.placement(id);
+      if (owner == null || owner.entry.info.switches.locked) continue;
+      final artwork = ui.artworkTargets.heldClip(ui.selectedComp, ui.model, id);
+      final entry = artwork?.entry ?? owner.entry;
+      final rows = artwork == null
+          ? clipFoldRows(clip: owner.clip, open: everyFoldPath, programmeLayer: entry)
+          : layerFoldRows(entry: entry, open: everyFoldPath, hasAudio: false);
+      for (final row in rows) {
+        if (row is FoldAnimationRow || laneKeysOf(row).isEmpty) continue;
+        final path = foldRowPath('${entry.layer.internallayerId}', row);
+        paths.add(artwork?.propertyPath(path) ?? path);
+      }
+    }
+    return currentGraphChannels(ui, paths);
+  }
+  return currentGraphChannels(ui, [
     for (final entry in ui.model.layers)
       if (ids.contains(entry.layer.internallayerId))
         for (final row in layerFoldRows(
           entry: entry,
           open: everyFoldPath,
-          hasAudio: true,
-          volumeDb: entry.info.volumeDb,
+          hasAudio: ui.model.media.hasAudio(entry),
         ))
-          if (laneKeysOf(row).isNotEmpty)
+          if (row is! FoldAnimationRow && laneKeysOf(row).isNotEmpty)
             foldRowPath('${entry.layer.internallayerId}', row),
   ]);
 }
@@ -286,10 +339,8 @@ List<GraphChannel> _keyedRows(LumitUiState ui) {
 /// names the reveal keys use. The rows it keyed are opened in the Timeline, as
 /// After Effects' own Alt+Shift chords do. Returns whether it wrote anything.
 bool toggleTransformKeys(LumitState app, LumitUiState ui, String property) {
-  final ids = ui.selectedLayerIds;
   final paths = <String>[];
-  for (final entry in ui.model.layers) {
-    if (!ids.contains(entry.layer.internallayerId)) continue;
+  Iterable<String> layerPaths(BridgeLayerEntry entry) sync* {
     for (final group in transformGroups(
       threeD: entry.info.switches.threeD,
       modes: entry.info.axisModes,
@@ -297,18 +348,54 @@ bool toggleTransformKeys(LumitState app, LumitUiState ui, String property) {
       twoNode: entry.info.camera?.twoNode ?? false,
       light: entry.info.light,
       material: entry.info.material,
+      ownColour: entry.info.transform.ownColour != null,
     )) {
-      if (group.section != TransformSection.transform) continue;
-      if (!group.axes.first.prop.name.startsWith(property)) continue;
-      paths.add(
-          transformGroupPath(entry.layer.internallayerId.toString(), group));
+      if (group.section == TransformSection.transform &&
+          group.axes.first.prop.name.startsWith(property)) {
+        yield transformGroupPath(entry.layer.internallayerId.toString(), group);
+      }
     }
   }
-  final channels = graphChannels(layers: ui.model.layers, selected: paths);
+
+  final comp = ui.selectedComp;
+  if (comp == null) return false;
+  final clips = ui.cutClips.value;
+  if (clips.isNotEmpty) {
+    for (final pick in clips) {
+      final owner = ui.model.placement(pick.clip.toString());
+      if (owner == null || owner.entry.info.switches.locked) continue;
+      final artwork = ui.artworkTargets.read(comp, ui.model, pick);
+      if (artwork != null) {
+        paths.addAll(layerPaths(artwork.entry).map(artwork.propertyPath));
+        continue;
+      }
+      final clip = owner.clip;
+      final pose = clip.placementTransform;
+      if (pose == null) continue;
+      for (final group in transformGroups(
+          threeD: false, modes: pose.modes, kind: clip.pictureKind)) {
+        final prop = group.axes.first.prop;
+        if (group.section == TransformSection.transform &&
+            prop.name.startsWith(property) && clip.parameterOf(prop) != null) {
+          paths.add(clip.transformPath(prop));
+        }
+      }
+    }
+  } else {
+    final ids = ui.selectedLayerIds;
+    for (final entry in ui.model.layers) {
+      if (ids.contains(entry.layer.internallayerId)) paths.addAll(layerPaths(entry));
+    }
+  }
+  final channels = _targets(ui, paths);
   if (!toggleKeysAtPlayhead(app, ui, channels)) return false;
-  for (final channel in channels) {
-    ui.requestRevealProperty(
-        channel.entry.layer.internallayerId, 'reveal.$property');
+  if (channels.every((channel) => channel.laneId != null)) return true;
+  if (clips.isNotEmpty) {
+    ui.requestRevealProperty(clips.first.layer.internallayerId, 'reveal.$property');
+  } else {
+    for (final id in channels.map((c) => c.entry.layer.internallayerId).toSet()) {
+      ui.requestRevealProperty(id, 'reveal.$property');
+    }
   }
   return true;
 }
@@ -352,19 +439,31 @@ MenuEntry keyframeInterpolationRow(
     at == null
         ? null
         : () async {
-            final key = at.keys[at.index];
+            final held = [
+              for (final at in _heldAtPlayhead(ui)) at.keys[at.index]
+            ];
+            final ins = {for (final key in held) interpOf(key.interpIn)};
+            final outs = {
+              for (final key in held) interpOf(key.interpOut, isOut: true)
+            };
             final asked = await showKeyframeInterpolationFrb(
               context: context,
-              inSide: interpOf(key.interpIn),
-              outSide: interpOf(key.interpOut, isOut: true),
+              inSide: ins.length == 1 ? ins.single : null,
+              outSide: outs.length == 1 ? outs.single : null,
             );
             if (asked == null) return;
+            final (:inSide, :outSide) = asked;
+            if (inSide == null && outSide == null) return;
             if (editKeysAtPlayhead(
               ui,
               (keys, i) => _keyWith(
                 keys[i],
-                inSide: sideFor(asked.inSide, keys, i, isOut: false),
-                outSide: sideFor(asked.outSide, keys, i, isOut: true),
+                inSide: inSide == null
+                    ? null
+                    : sideFor(inSide, keys, i, isOut: false),
+                outSide: outSide == null
+                    ? null
+                    : sideFor(outSide, keys, i, isOut: true),
               ),
             )) {
               app.notifyDocumentChanged();
@@ -415,10 +514,26 @@ MenuEntry animateTextRow(LumitState app, LumitUiState ui) =>
 /// expression does. The value and the reason under the text are that row's.
 MenuEntry addExpressionRow(
     BuildContext context, LumitState app, LumitUiState ui) {
-  final channels = [
-    for (final channel in selectedChannels(ui))
-      if (!channel.isPath) channel,
-  ];
+  final picked = graphChannels(
+    layers: ui.model.layers,
+    selected: ui.selectedProperties.value,
+    stillPaths: true,
+  );
+  final channels = picked.where((channel) => !channel.isPath).toList();
+  if (picked.length == 1 && picked.single.isShapePath) {
+    final channel = picked.single;
+    final item = channel.shape!;
+    return MenuEntry(
+      l10n.menuAddExpression,
+      channel.entry.info.switches.locked ? null : () {
+        final comp = ui.selectedComp;
+        if (comp == null) return;
+        editContentExpression(context, comp, channel.entry.layer,
+            item.pathExpression, app.notifyDocumentChanged, item: item);
+      },
+      action: 'expression.add',
+    );
+  }
   return MenuEntry(
     l10n.menuAddExpression,
     channels.isEmpty
@@ -430,6 +545,11 @@ MenuEntry addExpressionRow(
             final was = first.scalar;
             final layer = first.entry.layer;
             final size = MediaQuery.sizeOf(context);
+            void write(Map<GraphChannel, BridgeScalar> edits) {
+              commitChannelEdits(edits, replace: true);
+              app.notifyDocumentChanged();
+            }
+
             showExpressionEditor(
               context: context,
               // A menu has no row to open over, so it opens mid-window.
@@ -439,7 +559,7 @@ MenuEntry addExpressionRow(
                   : BridgeScalar_Expression(
                       sampleScalarWithContext(
                               scalar: was,
-                              time: timeOfFrame(comp, ui.playheadFrame.value),
+                              time: ui.timeOn(layer, comp),
                               layer: layer,
                               row: first.expressionRow)
                           .toString(),
@@ -450,16 +570,13 @@ MenuEntry addExpressionRow(
               layer: layer,
               row: first.expressionRow,
               decimals: expressionDecimals(first),
-              onCommit: (next) {
-                // An expression goes on every picked row. Taking one off
-                // leaves a number, which is only the first row's to hold.
-                commitChannelEdits(
-                    next is BridgeScalar_Expression
-                        ? {for (final channel in channels) channel: next}
-                        : {first: next},
-                    replace: true);
-                app.notifyDocumentChanged();
-              },
+              // An expression goes on every picked row. Taking one off
+              // leaves a number, which is only the first row's to hold.
+              onRemove: () => write(rowWithoutExpression(ui, comp, first)),
+              onConvert: (draft) => write(rowAsKeys(ui, comp, first, draft)),
+              onCommit: (next) => write({
+                for (final channel in channels) channel: next,
+              }),
             );
           },
     action: 'expression.add',
@@ -479,41 +596,67 @@ MenuEntry trackCameraRow(LumitState app, LumitUiState ui) => MenuEntry(
         app,
         ui,
         (entry) {
-          if (!entry.info.effects.any((fx) => fx.name == _cameraTrack)) {
+          if (_worn(entry.info, _cameraTrack).isEmpty) {
             entry.layer.addEffect(name: _cameraTrack);
           }
-          for (final fx in entry.layer.getInfo().effects) {
-            if (fx.name != _cameraTrack) continue;
-            fireEffectAction(
-                layer: entry.layer, effect: fx.id, param: 'analyse');
+          for (final fx in _worn(entry.layer.getInfo(), _cameraTrack)) {
+            try {
+              fireEffectAction(
+                  layer: entry.layer, effect: fx.id, param: 'analyse');
+            } catch (error) {
+              app.postNotice(l10n.actionNotStarted, cause: error);
+            }
             return;
           }
         },
-        when: (entry) =>
-            entry.info.kind == BridgeLayerKind.footage ||
-            entry.info.kind == BridgeLayerKind.precomp,
+        when: (entry) => _filmed(entry.info),
       ),
     );
+
+bool _filmed(BridgeLayerInfo info) => switch (info.kind) {
+      BridgeLayerKind.footage || BridgeLayerKind.precomp => true,
+      BridgeLayerKind.sequence => info.source is ItemReference_Footage,
+      _ => false,
+    };
 
 const String _cameraTrack = 'camera_track';
 
 /// Animation ▸ Stabilise: adds the effect, whose analysis starts by itself,
-/// to each selected footage or Precomp layer that has none.
-MenuEntry stabiliseRow(LumitState app, LumitUiState ui) => MenuEntry(
-      l10n.menuStabilise,
-      onSelection(
-        app,
-        ui,
-        (entry) => entry.layer.addEffect(name: _stabilise),
-        when: (entry) =>
-            (entry.info.kind == BridgeLayerKind.footage ||
-                entry.info.kind == BridgeLayerKind.precomp) &&
-            !entry.info.effects.any((fx) => fx.name == _stabilise),
-      ),
-      action: 'layer.stabilise',
-    );
+/// to each picked clip or selected layer it can steady that has none.
+MenuEntry stabiliseRow(LumitState app, LumitUiState ui) {
+  final targets = [
+    for (final target in selectedEffectTargets(ui, ui.selectedLayers.value))
+      if (_steadies(ui, target)) target,
+  ];
+  return MenuEntry(
+    l10n.menuStabilise,
+    targets.isEmpty
+        ? null
+        : () => addEffectsToTargets(app, ui, targets, _stabilise),
+    action: 'layer.stabilise',
+  );
+}
+
+bool _steadies(LumitUiState ui, EffectTarget target) {
+  final (:layer, :clip) = target;
+  final info =
+      ui.model.byId(layer.internallayerId, placement: clip != null)?.info;
+  return switch (info?.kind) {
+    BridgeLayerKind.footage ||
+    BridgeLayerKind.precomp =>
+      _worn(info!, _stabilise).isEmpty,
+    BridgeLayerKind.sequence => canStabilise(layer: layer, clip: clip),
+    _ => false,
+  };
+}
 
 const String _stabilise = 'stabilise';
+
+Iterable<BridgeEffectInstanceInfo> _worn(BridgeLayerInfo info, String effect) =>
+    [
+      ...info.effects,
+      for (final clip in info.clips) ...clip.effects,
+    ].where((fx) => fx.name == effect);
 
 /// The file the save row writes, which a test names, and the open row's file
 /// dialogue, which a test replaces: no plugin channel opens a real dialogue in

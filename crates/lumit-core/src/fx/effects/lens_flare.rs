@@ -2,14 +2,12 @@
 //! through a real lens prescription, and the starburst from the aperture's
 //! Fourier diffraction.
 //!
-//! **In plain terms.** The largest declaration in the catalogue — fifty-odd rows,
-//! twenty of them one per piece of glass — and, unusually, almost none of it is
-//! arithmetic. What the flare *does* is decided by a **bake**: the prescription
-//! is parsed, every ghost path is ray-probed and ranked, and the starburst is
-//! transformed, all from these numbers, and all of it lives in
+//! **In plain terms.** What the flare *does* is decided by a **bake**: the
+//! prescription is parsed, every ghost path is ray-probed and ranked, and the
+//! starburst is transformed, all from these numbers, and all of it lives in
 //! [`crate::fx::lens_flare`] rather than here. This file is the declaration and
 //! the one short step that turns the panel's rows into
-//! [`LensFlareParams`](crate::fx::lens_flare::LensFlareParams) — the flat bundle
+//! [`LensFlareParams`](crate::fx::lens_flare::params::LensFlareParams) — the flat bundle
 //! the bake, the CPU reference and the WGSL kernels all read, so the picture is
 //! decided in one place.
 //!
@@ -18,10 +16,6 @@
 //! - **The Matte source and the `.lens` file** are a picture and a file, so only
 //!   the render knows whether either turned up, and each comes beside the op on
 //!   its own list. The prescription is this effect's `AuxKind::LensFile`.
-//!   The Matte is no longer the flare's private business: it is the Matte row
-//!   every effect has, arriving on the one matte carriage, and the flare is
-//!   simply one of the four that claim it inside their own maths — here it
-//!   decides *where the light sources are*, not how strong the flare is.
 //! - **Lights mode's sources** are the comp's own Light layers at this
 //!   frame, which is not a parameter anyone could slide: they are read at resolve
 //!   time through the expression context — which already carries the document,
@@ -32,236 +26,53 @@
 //! a render pass and its baked tables, and neither reaches a single `&mut [f32]`.
 //! So `apply_cpu` keeps its identity default — the passthrough the old
 //! `Resolved::LensFlare` arm of `cpu::apply` was (the LUT precedent). The
-//! §1.6 oracle is [`crate::fx::lens_flare::cpu_flare`]/`cpu_combine`, exercised
+//! §1.6 oracle is [`crate::fx::lens_flare::cpu::cpu_flare`]/`cpu_combine`, exercised
 //! directly from the lumit-gpu tests.
 
+mod groups;
+mod lights;
+
 use crate::fx::lens_flare as lf;
-use crate::fx::{
-    params::ParamId, params::Params, params::Value, registry::EffectDef, registry::EffectMetadata,
-    registry::ResolveCx, schema::EffectSchema, schema::EnabledCond, schema::EnabledWhen,
-    schema::ParamGroup,
-};
-use crate::model::EffectValue;
+use crate::fx::{schema::EnabledCond, schema::EnabledWhen};
 use lumit_fx_macros::Effect;
 
-/// The panel's twirls and conditional runs, in the owner's
-/// panel order: the lens's own shaping, then one headerless row per glass
-/// element (drawn only when the lens in play *has* that element), then the flare
-/// detail, then the rows that answer to the Source mode.
-pub const LENS_FLARE_GROUPS: &[ParamGroup] = &[
-    ParamGroup {
-        label: "Lens options",
-        params: &[
-            "anamorphic",
-            "blades",
-            "aperture_rotation",
-            "coating",
-            "roundness",
-            "aperture_softness",
-        ],
-        collapsed: true,
-        visible_when: None,
-        visible_when_lens_elements: None,
+use groups::LENS_FLARE_GROUPS;
+
+pub const LENS_FLARE_ENABLED_WHEN: &[EnabledWhen] = &[
+    EnabledWhen {
+        param: "light_distance_m",
+        on: "depth_m",
+        cond: EnabledCond::LayerSet,
     },
-    ParamGroup {
-        label: "",
-        params: &["coating_el1"],
-        collapsed: false,
-        visible_when: None,
-        visible_when_lens_elements: Some(1),
+    EnabledWhen {
+        param: "matte",
+        on: "source_type",
+        cond: EnabledCond::Or("matte_hides", &EnabledCond::ChoiceIs(1)),
     },
-    ParamGroup {
-        label: "",
-        params: &["coating_el2"],
-        collapsed: false,
-        visible_when: None,
-        visible_when_lens_elements: Some(2),
+    EnabledWhen {
+        param: "sensor_ghosts",
+        on: "body",
+        cond: EnabledCond::ChoiceIsNot(0),
     },
-    ParamGroup {
-        label: "",
-        params: &["coating_el3"],
-        collapsed: false,
-        visible_when: None,
-        visible_when_lens_elements: Some(3),
+    EnabledWhen {
+        param: "barrel_type",
+        on: "barrel",
+        cond: EnabledCond::NotNought,
     },
-    ParamGroup {
-        label: "",
-        params: &["coating_el4"],
-        collapsed: false,
-        visible_when: None,
-        visible_when_lens_elements: Some(4),
-    },
-    ParamGroup {
-        label: "",
-        params: &["coating_el5"],
-        collapsed: false,
-        visible_when: None,
-        visible_when_lens_elements: Some(5),
-    },
-    ParamGroup {
-        label: "",
-        params: &["coating_el6"],
-        collapsed: false,
-        visible_when: None,
-        visible_when_lens_elements: Some(6),
-    },
-    ParamGroup {
-        label: "",
-        params: &["coating_el7"],
-        collapsed: false,
-        visible_when: None,
-        visible_when_lens_elements: Some(7),
-    },
-    ParamGroup {
-        label: "",
-        params: &["coating_el8"],
-        collapsed: false,
-        visible_when: None,
-        visible_when_lens_elements: Some(8),
-    },
-    ParamGroup {
-        label: "",
-        params: &["coating_el9"],
-        collapsed: false,
-        visible_when: None,
-        visible_when_lens_elements: Some(9),
-    },
-    ParamGroup {
-        label: "",
-        params: &["coating_el10"],
-        collapsed: false,
-        visible_when: None,
-        visible_when_lens_elements: Some(10),
-    },
-    ParamGroup {
-        label: "",
-        params: &["coating_el11"],
-        collapsed: false,
-        visible_when: None,
-        visible_when_lens_elements: Some(11),
-    },
-    ParamGroup {
-        label: "",
-        params: &["coating_el12"],
-        collapsed: false,
-        visible_when: None,
-        visible_when_lens_elements: Some(12),
-    },
-    ParamGroup {
-        label: "",
-        params: &["coating_el13"],
-        collapsed: false,
-        visible_when: None,
-        visible_when_lens_elements: Some(13),
-    },
-    ParamGroup {
-        label: "",
-        params: &["coating_el14"],
-        collapsed: false,
-        visible_when: None,
-        visible_when_lens_elements: Some(14),
-    },
-    ParamGroup {
-        label: "",
-        params: &["coating_el15"],
-        collapsed: false,
-        visible_when: None,
-        visible_when_lens_elements: Some(15),
-    },
-    ParamGroup {
-        label: "",
-        params: &["coating_el16"],
-        collapsed: false,
-        visible_when: None,
-        visible_when_lens_elements: Some(16),
-    },
-    ParamGroup {
-        label: "",
-        params: &["coating_el17"],
-        collapsed: false,
-        visible_when: None,
-        visible_when_lens_elements: Some(17),
-    },
-    ParamGroup {
-        label: "",
-        params: &["coating_el18"],
-        collapsed: false,
-        visible_when: None,
-        visible_when_lens_elements: Some(18),
-    },
-    ParamGroup {
-        label: "",
-        params: &["coating_el19"],
-        collapsed: false,
-        visible_when: None,
-        visible_when_lens_elements: Some(19),
-    },
-    ParamGroup {
-        label: "",
-        params: &["coating_el20"],
-        collapsed: false,
-        visible_when: None,
-        visible_when_lens_elements: Some(20),
-    },
-    ParamGroup {
-        label: "Flare options",
-        params: &[
-            "ghost_intensity",
-            "ghost_softness",
-            "max_ghosts",
-            "detail",
-            "dispersion",
-            "starburst_intensity",
-            "scale",
-        ],
-        collapsed: true,
-        visible_when: None,
-        visible_when_lens_elements: None,
-    },
-    ParamGroup {
-        label: "",
-        params: &["use_source_colour"],
-        collapsed: false,
-        visible_when: Some(("source_type", &[1, 2])),
-        visible_when_lens_elements: None,
-    },
-    ParamGroup {
-        label: "",
-        params: &["matte", "matte_invert", "threshold", "threshold_softness"],
-        collapsed: false,
-        visible_when: Some(("source_type", &[1])),
-        visible_when_lens_elements: None,
-    },
-    ParamGroup {
-        label: "",
-        params: &["light_distance_m"],
-        collapsed: false,
-        visible_when: Some(("source_type", &[0, 2])),
-        visible_when_lens_elements: None,
+    EnabledWhen {
+        param: "matte_invert",
+        on: "source_type",
+        cond: EnabledCond::Or("matte_hides", &EnabledCond::ChoiceIs(1)),
     },
 ];
-
-pub const LENS_FLARE_ENABLED_WHEN: &[EnabledWhen] = &[EnabledWhen {
-    param: "light_distance_m",
-    on: "depth_m",
-    cond: EnabledCond::LayerSet,
-}];
 
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "lens_flare",
     label = "Lens flare",
-    // 11: the ghost-edge diffraction is the knife-edge asymptotic at each
-    // ghost's own (derived, and far higher) Fresnel number, so the rim ringing
-    // hugs the rim and the broad interference pattern the old mask ladder
-    // painted across the frame is gone.
     // 12: Ghost softness crossed from a per cent of the frame diagonal to
     // px@comp. `migrate_percent_to_px` converts an older instance on
     // load, against the comp's own diagonal.
-    // 13: the Matte row grew its Invert, the one every other matte row has. It
-    // defaults off, which is what every flare saved before it rendered, so
-    // `backfill_builtin_params` alone reads an old save forward and nothing
-    // moves.
     version = 13,
     category = Stylise,
     cost = Heavy,
@@ -277,8 +88,8 @@ pub const LENS_FLARE_ENABLED_WHEN: &[EnabledWhen] = &[EnabledWhen {
     // injected over the top of it.
     matte = (
         "matte",
-        "where the flare looks for its light sources, in Matte source mode: the \
-         parts of the matte brighter than Detect threshold are the lights, and \
+        "is where the flare looks for its light sources, in Matte source mode: the \
+         parts of the matte brighter than Threshold are the lights, and \
          everything else contributes nothing",
     ),
     // The flare detects its sources from the matte as it is; no Channel choice.
@@ -337,6 +148,9 @@ pub struct LensFlare {
     #[slider(min = 0.0, max = 4.0, default = 1.0, hard_min = 0.0, unit = Raw)]
     pub intensity: f32,
 
+    #[toggle(label = "Ignore camera lens", default = false)]
+    pub ignore_camera: bool,
+
     /// The embedded prescription library (curated to twenty):
     /// real lenses, transcribed patent data, chosen for maximally different flare
     /// characters. Sorted by name; the default is the Master Prime 50, the
@@ -355,16 +169,10 @@ pub struct LensFlare {
 
     /// A user's own `.lens` prescription (the LUT File pattern): set, it
     /// overrides the Lens pick entirely — the twenty bundled lenses are a curated
-    /// palette, and this is the door to everything else (the FlareSim /
+    /// palette, and this is the door to everything else (the
     /// PhotonsToPhotos Optical Bench format the parser already reads). Unset,
     /// missing on disk or unparsable degrades to the picked lens — a labelled
     /// fallback, never a fault.
-    ///
-    /// **Always `None` here, by design.** A file slot is decided by the caller —
-    /// only the render knows which prescription actually loaded and what its text
-    /// hashes to — so `resolve_into_arena` carries no `Value::File`, and the file
-    /// arrives at the GPU pass as half of this effect's aux pair. The row
-    /// exists because the panel needs it.
     #[file(filter = ["lens"], filter_name = "Lens prescription")]
     pub lens_file: Option<u32>,
 
@@ -440,6 +248,17 @@ pub struct LensFlare {
     pub roundness: f32,
 
     #[slider(
+        label = "Round for (stops)",
+        min = 0.0,
+        max = 8.0,
+        default = 0.0,
+        hard_min = 0.0,
+        hard_max = 16.0,
+        unit = Raw
+    )]
+    pub round_stops: f32,
+
+    #[slider(
         label = "Softness",
         min = 0.0,
         max = 1.0,
@@ -450,6 +269,33 @@ pub struct LensFlare {
     )]
     pub aperture_softness: f32,
 
+    #[choice(options = ["Iris", "Round", "Star"], default = 0)]
+    pub shape: u32,
+
+    #[layer(label = "Aperture", self_default = false)]
+    pub aperture: bool,
+
+    #[slider(min = 0.0, max = 1.0, default = 0.0, hard_min = 0.0, hard_max = 1.0, unit = Raw)]
+    pub wear: f32,
+
+    #[choice(options = *lf::camera::BODY_OPTIONS, default = 0)]
+    pub body: u32,
+
+    #[slider(min = 0.0, max = 1.0, default = 1.0, hard_min = 0.0, hard_max = 2.0, unit = Raw)]
+    pub sensor_ghosts: f32,
+
+    #[slider(min = 0.0, max = 1.0, default = 0.0, hard_min = 0.0, hard_max = 1.0, unit = Raw)]
+    pub interior_dust: f32,
+
+    #[slider(min = 0.0, max = 1.0, default = 0.0, hard_min = 0.0, hard_max = 1.0, unit = Raw)]
+    pub fibres: f32,
+
+    #[slider(min = 0.0, max = 1.0, default = 0.0, hard_min = 0.0, hard_max = 1.0, unit = Raw)]
+    pub sensor_dust: f32,
+
+    #[slider(min = 0.0, max = 1.0, default = 1.0, hard_min = 0.0, hard_max = 1.0, unit = Raw)]
+    pub dust_strength: f32,
+
     // ---- One row per glass element ----
     // Each chooses a real AR design for one piece of glass. Twenty is the
     // schema's ceiling; each row's own group says how many elements a lens must
@@ -458,7 +304,7 @@ pub struct LensFlare {
     /// See the note above: the coating on glass element 1, the front piece.
     #[choice(
         label = "Element 1",
-        options = *lf::COATING_DESIGN_OPTIONS,
+        options = *lf::coating::COATING_DESIGN_OPTIONS,
         default = 0,
         dividers_after = &[0, 1]
     )]
@@ -466,7 +312,7 @@ pub struct LensFlare {
 
     #[choice(
         label = "Element 2",
-        options = *lf::COATING_DESIGN_OPTIONS,
+        options = *lf::coating::COATING_DESIGN_OPTIONS,
         default = 0,
         dividers_after = &[0, 1]
     )]
@@ -474,7 +320,7 @@ pub struct LensFlare {
 
     #[choice(
         label = "Element 3",
-        options = *lf::COATING_DESIGN_OPTIONS,
+        options = *lf::coating::COATING_DESIGN_OPTIONS,
         default = 0,
         dividers_after = &[0, 1]
     )]
@@ -482,7 +328,7 @@ pub struct LensFlare {
 
     #[choice(
         label = "Element 4",
-        options = *lf::COATING_DESIGN_OPTIONS,
+        options = *lf::coating::COATING_DESIGN_OPTIONS,
         default = 0,
         dividers_after = &[0, 1]
     )]
@@ -490,7 +336,7 @@ pub struct LensFlare {
 
     #[choice(
         label = "Element 5",
-        options = *lf::COATING_DESIGN_OPTIONS,
+        options = *lf::coating::COATING_DESIGN_OPTIONS,
         default = 0,
         dividers_after = &[0, 1]
     )]
@@ -498,7 +344,7 @@ pub struct LensFlare {
 
     #[choice(
         label = "Element 6",
-        options = *lf::COATING_DESIGN_OPTIONS,
+        options = *lf::coating::COATING_DESIGN_OPTIONS,
         default = 0,
         dividers_after = &[0, 1]
     )]
@@ -506,7 +352,7 @@ pub struct LensFlare {
 
     #[choice(
         label = "Element 7",
-        options = *lf::COATING_DESIGN_OPTIONS,
+        options = *lf::coating::COATING_DESIGN_OPTIONS,
         default = 0,
         dividers_after = &[0, 1]
     )]
@@ -514,7 +360,7 @@ pub struct LensFlare {
 
     #[choice(
         label = "Element 8",
-        options = *lf::COATING_DESIGN_OPTIONS,
+        options = *lf::coating::COATING_DESIGN_OPTIONS,
         default = 0,
         dividers_after = &[0, 1]
     )]
@@ -522,7 +368,7 @@ pub struct LensFlare {
 
     #[choice(
         label = "Element 9",
-        options = *lf::COATING_DESIGN_OPTIONS,
+        options = *lf::coating::COATING_DESIGN_OPTIONS,
         default = 0,
         dividers_after = &[0, 1]
     )]
@@ -530,7 +376,7 @@ pub struct LensFlare {
 
     #[choice(
         label = "Element 10",
-        options = *lf::COATING_DESIGN_OPTIONS,
+        options = *lf::coating::COATING_DESIGN_OPTIONS,
         default = 0,
         dividers_after = &[0, 1]
     )]
@@ -538,7 +384,7 @@ pub struct LensFlare {
 
     #[choice(
         label = "Element 11",
-        options = *lf::COATING_DESIGN_OPTIONS,
+        options = *lf::coating::COATING_DESIGN_OPTIONS,
         default = 0,
         dividers_after = &[0, 1]
     )]
@@ -546,7 +392,7 @@ pub struct LensFlare {
 
     #[choice(
         label = "Element 12",
-        options = *lf::COATING_DESIGN_OPTIONS,
+        options = *lf::coating::COATING_DESIGN_OPTIONS,
         default = 0,
         dividers_after = &[0, 1]
     )]
@@ -554,7 +400,7 @@ pub struct LensFlare {
 
     #[choice(
         label = "Element 13",
-        options = *lf::COATING_DESIGN_OPTIONS,
+        options = *lf::coating::COATING_DESIGN_OPTIONS,
         default = 0,
         dividers_after = &[0, 1]
     )]
@@ -562,7 +408,7 @@ pub struct LensFlare {
 
     #[choice(
         label = "Element 14",
-        options = *lf::COATING_DESIGN_OPTIONS,
+        options = *lf::coating::COATING_DESIGN_OPTIONS,
         default = 0,
         dividers_after = &[0, 1]
     )]
@@ -570,7 +416,7 @@ pub struct LensFlare {
 
     #[choice(
         label = "Element 15",
-        options = *lf::COATING_DESIGN_OPTIONS,
+        options = *lf::coating::COATING_DESIGN_OPTIONS,
         default = 0,
         dividers_after = &[0, 1]
     )]
@@ -578,7 +424,7 @@ pub struct LensFlare {
 
     #[choice(
         label = "Element 16",
-        options = *lf::COATING_DESIGN_OPTIONS,
+        options = *lf::coating::COATING_DESIGN_OPTIONS,
         default = 0,
         dividers_after = &[0, 1]
     )]
@@ -586,7 +432,7 @@ pub struct LensFlare {
 
     #[choice(
         label = "Element 17",
-        options = *lf::COATING_DESIGN_OPTIONS,
+        options = *lf::coating::COATING_DESIGN_OPTIONS,
         default = 0,
         dividers_after = &[0, 1]
     )]
@@ -594,7 +440,7 @@ pub struct LensFlare {
 
     #[choice(
         label = "Element 18",
-        options = *lf::COATING_DESIGN_OPTIONS,
+        options = *lf::coating::COATING_DESIGN_OPTIONS,
         default = 0,
         dividers_after = &[0, 1]
     )]
@@ -602,7 +448,7 @@ pub struct LensFlare {
 
     #[choice(
         label = "Element 19",
-        options = *lf::COATING_DESIGN_OPTIONS,
+        options = *lf::coating::COATING_DESIGN_OPTIONS,
         default = 0,
         dividers_after = &[0, 1]
     )]
@@ -610,7 +456,7 @@ pub struct LensFlare {
 
     #[choice(
         label = "Element 20",
-        options = *lf::COATING_DESIGN_OPTIONS,
+        options = *lf::coating::COATING_DESIGN_OPTIONS,
         default = 0,
         dividers_after = &[0, 1]
     )]
@@ -619,18 +465,19 @@ pub struct LensFlare {
     #[slider(min = 0.0, max = 4.0, default = 1.0, hard_min = 0.0, unit = Raw)]
     pub ghost_intensity: f32,
 
-    /// Box-blur radius in px@comp (FlareSim's Ghost Blur): a touch of
+    #[colour(default = [1.0, 1.0, 1.0, 1.0], min = 0.0, max = 4.0)]
+    pub ghost_tint: [f32; 4],
+
+    /// Box-blur radius in px@comp: a touch of
     /// out-of-focus softness. A blur radius is a distance, so it is pixels and
-    /// not a share of the frame diagonal. This row was the last exception to
-    /// that rule.
+    /// not a share of the frame diagonal.
     ///
     /// The declared default and the two range ends are the old per cents at the
     /// schema's nominal 1080p frame — 0.02 %, 1 % and a hard 2 % of a 2202.9 px
-    /// diagonal — so the shipped picture is the shipped picture and the dial
-    /// still runs the same distance. 0.44 px rounds to no blur at all, and that
-    /// is deliberate: with the vertex-smoothed density and the multisampled
-    /// raster the geometry no longer needs hiding, so the default is taste, not
-    /// cover, and 0 stays a usable, clean setting.
+    /// diagonal. 0.44 px rounds to no blur at all, and that is deliberate: with
+    /// the vertex-smoothed density and the multisampled raster the geometry no
+    /// longer needs hiding, so the default is taste, not cover, and 0 stays a
+    /// usable, clean setting.
     #[slider(min = 0.0, max = 22.0, default = 0.44, hard_min = 0.0, hard_max = 44.0, unit = Px)]
     pub ghost_softness: f32,
 
@@ -660,6 +507,43 @@ pub struct LensFlare {
     #[slider(min = 0.1, max = 4.0, default = 1.0, hard_min = 0.05, hard_max = 20.0, unit = Raw)]
     pub scale: f32,
 
+    #[slider(min = 0.0, max = 4.0, default = 0.25, hard_min = 0.0, unit = Raw)]
+    pub glare: f32,
+
+    #[slider(min = 0.0, max = 4.0, default = 0.0, hard_min = 0.0, unit = Raw)]
+    pub rings: f32,
+
+    #[slider(
+        min = 0.5,
+        max = 10.0,
+        default = 2.0,
+        hard_min = 0.05,
+        hard_max = 45.0,
+        unit = Degrees
+    )]
+    pub ring_size: f32,
+
+    #[slider(min = 0.0, max = 4.0, default = 0.0, hard_min = 0.0, unit = Raw)]
+    pub barrel: f32,
+
+    #[choice(label = "Barrel type", options = ["Drawn", "Traced"], default = 0)]
+    pub barrel_type: u32,
+
+    #[slider(min = 0.0, max = 4.0, default = 0.0, hard_min = 0.0, unit = Raw)]
+    pub edge_bloom: f32,
+
+    #[toggle(label = "Left edge", default = true)]
+    pub sensor_edge_left: bool,
+
+    #[toggle(label = "Right edge", default = true)]
+    pub sensor_edge_right: bool,
+
+    #[toggle(label = "Top edge", default = true)]
+    pub sensor_edge_top: bool,
+
+    #[toggle(label = "Bottom edge", default = true)]
+    pub sensor_edge_bottom: bool,
+
     // ---- Source ----
     /// Where the light comes from: Manual (the light point above), Matte (bright
     /// sources detected in a referenced layer), or **Lights** — the comp's own
@@ -672,36 +556,12 @@ pub struct LensFlare {
     )]
     pub source_type: u32,
 
-    /// Multiplies every light's colour, in every source mode: in Manual
-    /// it IS the flare's colour; in Matte it tints whatever the sources
-    /// contribute. Scene-linear, and open above 1 so an HDR tint can push a flare
-    /// hotter. Alpha unused.
-    #[colour(default = [1.0, 1.0, 1.0, 1.0], min = 0.0, max = 4.0)]
-    pub light_tint: [f32; 4],
-
-    /// On: a detected source's own colour tints its flare (a warm practical
-    /// flares warm). Off: every source flares white through Light tint alone,
-    /// which is what a matte used purely as a *position* mask wants.
-    #[toggle(default = true)]
-    pub use_source_colour: bool,
-
     /// The layer whose brightest sources spawn the flares (impl note §6); unset is
     /// a labelled no-flare, never a fault. `self_default`: a fresh flare
     /// points at its OWN layer, because "flare the lights in this picture" is what
     /// asking for a matte source nearly always means — and on an adjustment layer
     /// that reads the composite of everything below, so the effect works there
     /// without hunting for another layer to point at.
-    ///
-    /// **Always `false` here, by design.** A Layer binding is decided by the
-    /// caller — only the render knows which layer was actually rendered — so
-    /// `resolve_into_arena` carries no `Value::Layer`, and the matte arrives at
-    /// the GPU pass as half of this effect's aux pair. The row exists
-    /// because the panel needs it; the trace never asks the bag whether it is
-    /// bound, because a missing matte simply detects no sources.
-    ///
-    /// **Labelled "Matte", not "Matte layer"**: the uniform row's word,
-    /// shared with every other effect's matte. The stored id was already `matte`,
-    /// so nothing but the label moves.
     #[layer(label = "Matte", self_default = true)]
     pub matte: bool,
 
@@ -722,6 +582,22 @@ pub struct LensFlare {
     /// detects.
     #[toggle(label = "Invert", default = false)]
     pub matte_invert: bool,
+
+    /// Multiplies every light's colour, in every source mode: in Manual
+    /// it IS the flare's colour; in Matte it tints whatever the sources
+    /// contribute. Scene-linear, and open above 1 so an HDR tint can push a flare
+    /// hotter. Alpha unused.
+    #[colour(default = [1.0, 1.0, 1.0, 1.0], min = 0.0, max = 4.0)]
+    pub light_tint: [f32; 4],
+
+    /// On: a detected source's own colour tints its flare (a warm practical
+    /// flares warm). Off: every source flares white through Light tint alone,
+    /// which is what a matte used purely as a *position* mask wants.
+    #[toggle(default = true)]
+    pub use_source_colour: bool,
+
+    #[counter(min = 1, max = 16, default = 16, hard_min = 1, hard_max = 16, unit = Raw)]
+    pub max_lights: i32,
 
     /// The absolute scene-linear luma a pixel must EXCEED to flare: at 1.0
     /// only over-range highlights, at 0.0 anything brighter than black — black
@@ -752,6 +628,12 @@ pub struct LensFlare {
     )]
     pub light_distance_m: f32,
 
+    #[slider(min = 0.0, max = 1.0, default = 0.0, hard_min = 0.0, hard_max = 1.0, unit = Raw)]
+    pub hood: f32,
+
+    #[toggle(label = "Matte hides lights", default = false)]
+    pub matte_hides: bool,
+
     /// The ray-grid density and traced wavelength count; Draft renders the flare
     /// buffer at half resolution.
     #[choice(options = ["Draft", "Normal", "High", "Ultra"], default = 1)]
@@ -763,11 +645,9 @@ pub struct LensFlare {
     /// ill-defined on a premultiplied light overlay. Normal heads the list, then a
     /// divider, because it is the one mode that REPLACES the layer — the flare on
     /// its own opaque black, which is what Background = Black existed to export.
-    /// Default Add: the behaviour every flare had before this menu, so nothing
-    /// anyone had built moves.
     #[choice(
-        options = *lf::BLEND_OPTIONS,
-        default = lf::BLEND_ADD,
+        options = *lf::params::BLEND_OPTIONS,
+        default = lf::params::BLEND_ADD,
         dividers_after = &[0]
     )]
     pub blend: u32,
@@ -784,132 +664,11 @@ pub struct LensFlare {
 }
 
 impl LensFlare {
-    /// How many Lights-mode sources this frame resolved — never a panel
-    /// row, and 0 in every other mode.
-    pub const DERIVED_LIGHT_COUNT: ParamId = ParamId::new("derived.light_count");
-
-    /// One Lights-mode source's two derived entries: its geometry as
-    /// `(x, y, half_width, half_height)` in **raster pixels**, and its colour as
-    /// `(r, g, b, 0)` with the light's own intensity already folded in.
-    ///
-    /// Two [`Value::Colour`]s rather than seven floats because a colour is the
-    /// arena's widest value and a light is seven numbers: two entries a light
-    /// instead of seven, and the fixed sixteen ids below mean the bag never
-    /// allocates a name. Only the sources that actually exist are pushed, so a
-    /// Manual or Matte flare carries none of this at all.
-    ///
-    /// Spelled out rather than formatted, exactly as
-    /// [`COATING_ELEMENT_IDS`](crate::fx::lens_flare::COATING_ELEMENT_IDS) is, so
-    /// a typo is a compile error.
-    pub const DERIVED_LIGHTS: [(ParamId, ParamId); lf::MAX_SOURCES] = [
-        (
-            ParamId::new("derived.light0"),
-            ParamId::new("derived.light0_rgb"),
-        ),
-        (
-            ParamId::new("derived.light1"),
-            ParamId::new("derived.light1_rgb"),
-        ),
-        (
-            ParamId::new("derived.light2"),
-            ParamId::new("derived.light2_rgb"),
-        ),
-        (
-            ParamId::new("derived.light3"),
-            ParamId::new("derived.light3_rgb"),
-        ),
-        (
-            ParamId::new("derived.light4"),
-            ParamId::new("derived.light4_rgb"),
-        ),
-        (
-            ParamId::new("derived.light5"),
-            ParamId::new("derived.light5_rgb"),
-        ),
-        (
-            ParamId::new("derived.light6"),
-            ParamId::new("derived.light6_rgb"),
-        ),
-        (
-            ParamId::new("derived.light7"),
-            ParamId::new("derived.light7_rgb"),
-        ),
-        (
-            ParamId::new("derived.light8"),
-            ParamId::new("derived.light8_rgb"),
-        ),
-        (
-            ParamId::new("derived.light9"),
-            ParamId::new("derived.light9_rgb"),
-        ),
-        (
-            ParamId::new("derived.light10"),
-            ParamId::new("derived.light10_rgb"),
-        ),
-        (
-            ParamId::new("derived.light11"),
-            ParamId::new("derived.light11_rgb"),
-        ),
-        (
-            ParamId::new("derived.light12"),
-            ParamId::new("derived.light12_rgb"),
-        ),
-        (
-            ParamId::new("derived.light13"),
-            ParamId::new("derived.light13_rgb"),
-        ),
-        (
-            ParamId::new("derived.light14"),
-            ParamId::new("derived.light14_rgb"),
-        ),
-        (
-            ParamId::new("derived.light15"),
-            ParamId::new("derived.light15_rgb"),
-        ),
-    ];
-
-    /// The geometry half of every [`Self::DERIVED_LIGHTS`] pair — the sixteen
-    /// ids whose values are raster-pixel lengths and so must follow the raster
-    /// under [`ResolvedStack::rescale_spatial`](crate::fx::params::ResolvedStack::rescale_spatial).
-    /// The colour half is deliberately absent: `(r, g, b, 0)` is not a length.
-    /// Built from the pairs rather than spelled a second time, so the two lists
-    /// cannot drift apart.
-    pub const DERIVED_LIGHT_GEOMETRY: [ParamId; lf::MAX_SOURCES] = {
-        let mut ids = [ParamId(0); lf::MAX_SOURCES];
-        let mut i = 0;
-        while i < lf::MAX_SOURCES {
-            ids[i] = Self::DERIVED_LIGHTS[i].0;
-            i += 1;
-        }
-        ids
-    };
-
-    /// The Lights-mode sources out of a resolved bag — [`Self::packed`]'s
-    /// missing argument, so no caller has to know the ids. Empty in Manual and
-    /// Matte modes, which is exactly what the old resolve arm left there.
-    pub fn lights_of(p: Params<'_>) -> ([lf::FlareLight; lf::MAX_SOURCES], u32) {
-        let mut lights = [lf::DEAD_LIGHT; lf::MAX_SOURCES];
-        let count = p
-            .int(Self::DERIVED_LIGHT_COUNT, 0)
-            .clamp(0, lf::MAX_SOURCES as i32) as u32;
-        for (i, slot) in lights.iter_mut().take(count as usize).enumerate() {
-            let (geom, rgb) = Self::DERIVED_LIGHTS[i];
-            let g = p.colour(geom, [0.0; 4]);
-            let c = p.colour(rgb, [0.0; 4]);
-            *slot = lf::FlareLight {
-                pos: [g[0], g[1]],
-                rgb: [c[0], c[1], c[2]],
-                extent: [g[2], g[3]],
-            };
-        }
-        (lights, count)
-    }
-
     /// Every element's coating choice as the trace's array, each clamped
     /// to the palette. A row the panel never showed (this lens has fewer elements)
     /// reads its default and leaves the prescription's own column alone, so an
     /// unset row and a missing row are the same thing.
-    fn coating_elements(self) -> [u32; lf::MAX_COATING_ELEMENTS] {
+    fn coating_elements(self) -> [u32; lf::coating::MAX_COATING_ELEMENTS] {
         let chosen = [
             self.coating_el1,
             self.coating_el2,
@@ -932,7 +691,7 @@ impl LensFlare {
             self.coating_el19,
             self.coating_el20,
         ];
-        chosen.map(|c| c.min(lf::COATING_DESIGNS - 1))
+        chosen.map(|c| c.min(lf::coating::COATING_DESIGNS - 1))
     }
 
     /// What the bake and the kernels want (docs/impl/effect-registry.md §2.4),
@@ -943,10 +702,10 @@ impl LensFlare {
     /// which are not parameters and so cannot be read off `self`.
     pub fn packed(
         self,
-        lights: [lf::FlareLight; lf::MAX_SOURCES],
+        lights: [lf::params::FlareLight; lf::params::MAX_SOURCES],
         light_count: u32,
-    ) -> lf::LensFlareParams {
-        lf::LensFlareParams {
+    ) -> lf::params::LensFlareParams {
+        lf::params::LensFlareParams {
             // Already raster pixels: the declared `Px` unit is what carries the
             // §2.3 preview factor, and what `rescale_spatial` moves again if the
             // stack is reused at another size.
@@ -968,7 +727,7 @@ impl LensFlare {
             // §2.3 preview factor included, and capped where the blur is.
             ghost_softness: self
                 .ghost_softness
-                .clamp(0.0, lf::MAX_BLUR_RADIUS_PX as f32),
+                .clamp(0.0, lf::cpu::MAX_BLUR_RADIUS_PX as f32),
             max_ghosts: self.max_ghosts.clamp(0, 200) as u32,
             dispersion: self.dispersion.max(0.0),
             coating: self.coating.clamp(0.0, 1.0),
@@ -978,7 +737,7 @@ impl LensFlare {
             // than faulting.
             source: self.source_type.min(2),
             threshold: self.threshold.max(0.0),
-            threshold_softness: self.threshold_softness.max(0.0),
+            threshold_softness: lf::detect::threshold_fade(self.threshold, self.threshold_softness),
             // Scene-linear RGB, clamped at zero below and open above (an HDR tint
             // pushes the flare hotter). Alpha unused.
             light_tint: [
@@ -993,83 +752,43 @@ impl LensFlare {
             detail: self.detail.clamp(0.25, 4.0),
             // An index past the menu clamps to the last option; a project saved
             // before the menu existed is migrated by `backfill_builtin_params`.
-            blend: self.blend.min(lf::BLEND_OPTIONS.len() as u32 - 1),
+            blend: self.blend.min(lf::params::BLEND_OPTIONS.len() as u32 - 1),
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
+            extras: lf::params::FlareExtras {
+                max_lights: self.max_lights.clamp(1, lf::params::MAX_SOURCES as i32) as u32,
+                hood: self.hood.clamp(0.0, 1.0),
+                matte_hides: self.matte_hides,
+                glare: self.glare.max(0.0),
+                rings: self.rings.max(0.0),
+                ring_size_deg: self.ring_size.clamp(0.05, 45.0),
+                edge_bloom: self.edge_bloom.max(0.0),
+                barrel: self.barrel.max(0.0),
+                barrel_type: self.barrel_type.min(1),
+                sensor_edges: [
+                    self.sensor_edge_left,
+                    self.sensor_edge_right,
+                    self.sensor_edge_top,
+                    self.sensor_edge_bottom,
+                ],
+                ghost_tint: [
+                    self.ghost_tint[0].max(0.0),
+                    self.ghost_tint[1].max(0.0),
+                    self.ghost_tint[2].max(0.0),
+                ],
+                body: self.body.min(lf::camera::BODY_OPTIONS.len() as u32 - 1),
+                sensor_ghosts: self.sensor_ghosts.clamp(0.0, 2.0),
+                shape: self.shape.min(2),
+                wear: self.wear.clamp(0.0, 1.0),
+                interior_dust: self.interior_dust.clamp(0.0, 1.0),
+                fibres: self.fibres.clamp(0.0, 1.0),
+                sensor_dust: self.sensor_dust.clamp(0.0, 1.0),
+                dust_strength: self.dust_strength.clamp(0.0, 1.0),
+                sensor_w_mm: lf::params::SENSOR_MM[0],
+                aperture_key: 0,
+                round_stops: self.round_stops.clamp(0.0, 16.0),
+            },
         }
     }
 }
 
-/// The Lens flare's behaviour: no CPU reference through the single-image
-/// dispatcher (the flare is a render pass over baked tables), so `apply_cpu`
-/// keeps its identity default — the passthrough the old `Resolved::LensFlare` arm
-/// was.
 pub struct LensFlareDef;
-
-impl EffectDef for LensFlareDef {
-    fn schema(&self) -> &'static EffectSchema {
-        &<LensFlare as EffectMetadata>::SCHEMA
-    }
-
-    fn depth_inputs(&self) -> &'static [&'static str] {
-        &["depth_m"]
-    }
-
-    /// **Lights mode's sources**: the comp's own Light layers,
-    /// resolved here because the expression context already carries the document,
-    /// the comp and the time — everything needed, and nothing new to thread.
-    ///
-    /// Positions and extents go in RASTER pixels, so they ride the same preview
-    /// factor the Manual position does and `manual_light` turns both into
-    /// fractions in one place. Nothing at all is pushed in Manual or Matte mode,
-    /// which is the empty list the old arm left there — and a comp with no lights
-    /// flares with nothing rather than falling back to the Manual point, which
-    /// would put a flare somewhere nobody asked for.
-    fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
-        let source = match cx.inst.param("source_type") {
-            Some(EffectValue::Choice(c)) => *c,
-            _ => 0,
-        };
-        if source != 2 {
-            return;
-        }
-        let Some(owner) = cx.context.comp.and_then(|id| cx.context.document.comp(id)) else {
-            return;
-        };
-        let mut count = 0u32;
-        // An ambient light is not anywhere, so it has no place to flare from.
-        let t = cx.context.comp_time;
-        let read = crate::model::context_reader(&cx.context, t);
-        let solves = crate::track::solve_store().map(|store| (&cx.context.document, store));
-        let placed = owner
-            .lights_at(t, &read, solves, cx.context.document.colour_mixing)
-            .into_iter();
-        let view = crate::fx::flare::view::View::at(&cx.context.document, owner, t);
-        for resolved in placed.filter(|l| l.kind != crate::model::LightKind::Ambient) {
-            let Some(&(geom, rgb)) = LensFlare::DERIVED_LIGHTS.get(count as usize) else {
-                break;
-            };
-            let Some(seen) = view.place(&resolved, cx.px_scale) else {
-                continue;
-            };
-            push(geom, Value::Colour(seen));
-            push(
-                rgb,
-                Value::Colour([
-                    // A negative light takes light away, which a flare cannot.
-                    resolved.colour[0].max(0.0),
-                    resolved.colour[1].max(0.0),
-                    resolved.colour[2].max(0.0),
-                    0.0,
-                ]),
-            );
-            count += 1;
-        }
-        push(LensFlare::DERIVED_LIGHT_COUNT, Value::Int(count as i32));
-    }
-
-    /// Each light's `(x, y, half_w, half_h)` is raster pixels and follows the
-    /// raster; its `(r, g, b, 0)` and the count do not.
-    fn derived_spatial(&self) -> &'static [ParamId] {
-        &LensFlare::DERIVED_LIGHT_GEOMETRY
-    }
-}

@@ -13,7 +13,7 @@ import 'package:uuid/uuid.dart';
 part 'shape.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `groups`, `modifiers`, `read_at`, `read_at`, `read_entries`, `write_entries`, `write`, `write`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// A colour part way along a shape's gradient: where it sits as a per cent of
 /// the ramp, and how opaque it is, 0..100. All three animate.
@@ -21,15 +21,21 @@ class BridgeGradientStop {
   final BridgeScalar position;
   final BridgeColour colour;
   final BridgeScalar opacity;
+  final double midpoint;
 
   const BridgeGradientStop({
     required this.position,
     required this.colour,
     required this.opacity,
+    required this.midpoint,
   });
 
   @override
-  int get hashCode => position.hashCode ^ colour.hashCode ^ opacity.hashCode;
+  int get hashCode =>
+      position.hashCode ^
+      colour.hashCode ^
+      opacity.hashCode ^
+      midpoint.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -38,7 +44,8 @@ class BridgeGradientStop {
           runtimeType == other.runtimeType &&
           position == other.position &&
           colour == other.colour &&
-          opacity == other.opacity;
+          opacity == other.opacity &&
+          midpoint == other.midpoint;
 }
 
 /// One entry of a shape layer's contents, and how deep it sits: 0 at the top
@@ -350,6 +357,37 @@ class BridgeShapeTrim {
           offset == other.offset;
 }
 
+class BridgeStrokeEnds {
+  final int cap;
+  final int join;
+  final BridgeScalar capRoundness;
+  final BridgeScalar mitreLimit;
+
+  const BridgeStrokeEnds({
+    required this.cap,
+    required this.join,
+    required this.capRoundness,
+    required this.mitreLimit,
+  });
+
+  @override
+  int get hashCode =>
+      cap.hashCode ^
+      join.hashCode ^
+      capRoundness.hashCode ^
+      mitreLimit.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeStrokeEnds &&
+          runtimeType == other.runtimeType &&
+          cap == other.cap &&
+          join == other.join &&
+          capRoundness == other.capRoundness &&
+          mitreLimit == other.mitreLimit;
+}
+
 /// **A gradient outline**: the stroke colour at the start of the ramp,
 /// running through the stops to `colour` at its end. `kind` 1 is linear, 2
 /// radial, 3 along the outline's own line and 4 round the start point; 0 draws
@@ -364,6 +402,9 @@ class BridgeStrokeGradient {
   final BridgeScalar endY;
   final BridgeScalar startOpacity;
   final BridgeScalar endOpacity;
+  final BridgeScalar startPosition;
+  final BridgeScalar endPosition;
+  final Float64List midpoints;
   final BridgeScalar highlight;
   final BridgeScalar highlightAngle;
   final List<BridgeGradientStop> stops;
@@ -378,6 +419,9 @@ class BridgeStrokeGradient {
     required this.endY,
     required this.startOpacity,
     required this.endOpacity,
+    required this.startPosition,
+    required this.endPosition,
+    required this.midpoints,
     required this.highlight,
     required this.highlightAngle,
     required this.stops,
@@ -394,6 +438,9 @@ class BridgeStrokeGradient {
       endY.hashCode ^
       startOpacity.hashCode ^
       endOpacity.hashCode ^
+      startPosition.hashCode ^
+      endPosition.hashCode ^
+      midpoints.hashCode ^
       highlight.hashCode ^
       highlightAngle.hashCode ^
       stops.hashCode ^
@@ -412,6 +459,9 @@ class BridgeStrokeGradient {
           endY == other.endY &&
           startOpacity == other.startOpacity &&
           endOpacity == other.endOpacity &&
+          startPosition == other.startPosition &&
+          endPosition == other.endPosition &&
+          midpoints == other.midpoints &&
           highlight == other.highlight &&
           highlightAngle == other.highlightAngle &&
           stops == other.stops &&

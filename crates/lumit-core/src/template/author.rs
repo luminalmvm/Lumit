@@ -11,6 +11,7 @@ use super::{
 };
 use crate::fx::params::Unit;
 use crate::fx::schema::ParamKind;
+use crate::model::own_colour::OWN_COLOUR;
 use crate::model::{Composition, Document, Layer, LayerKind, ProjectItem, TransformProp};
 use crate::ops::Op;
 
@@ -82,13 +83,8 @@ pub fn control_for(
                 .iter()
                 .chain(&layer.styles)
                 .find(|e| e.id == *effect)?;
-            let def = crate::fx::builtins::def(&inst.effect.match_name)?;
-            let declared = def
-                .schema()
-                .params
-                .iter()
-                .chain(def.derived(inst))
-                .find(|p| p.id == param.as_str())?;
+            let def = crate::fx::registry::installed::Definition::get(&inst.effect.match_name)?;
+            let declared = def.rows(inst).find(|p| p.id == param.as_str())?;
             control.unit = declared.unit;
             control.kind = match &declared.kind {
                 ParamKind::Float { slider, hard, .. } => {
@@ -109,9 +105,9 @@ pub fn control_for(
                 ParamKind::Angle { .. } => ControlKind::Angle,
                 ParamKind::Choice { options, .. } => {
                     let own = def
-                        .row_state(inst)
-                        .options
+                        .fixed()
                         .into_iter()
+                        .flat_map(|def| def.row_state(inst).options)
                         .find(|(row, _)| *row == declared.id)
                         .map(|(_, words)| words);
                     control.options =
@@ -249,8 +245,13 @@ pub fn ops(doc: &Document, comp: Uuid, settings: &[Setting]) -> Vec<Op> {
 fn layer_ops(comp: Uuid, settings: &[Setting], before: &Layer, after: &Layer, made: &mut Vec<Op>) {
     let layer = after.id;
     for setting in settings {
-        let Target::Transform { layer: on, props } = &setting.target else {
-            continue;
+        let (on, props) = match &setting.target {
+            Target::Transform { layer, props } => (layer, props.as_slice()),
+            Target::TextRow {
+                layer,
+                value: TextRow::Fill,
+            } => (layer, OWN_COLOUR.as_slice()),
+            _ => continue,
         };
         if *on != layer {
             continue;
@@ -302,6 +303,11 @@ fn layer_ops(comp: Uuid, settings: &[Setting], before: &Layer, after: &Layer, ma
                 layer,
                 contents: contents.clone(),
             },
+            LayerKind::Sequence { clips } => Op::SetSequenceClips {
+                comp,
+                layer,
+                clips: clips.to_vec(),
+            },
             kind => Op::SetLayerKind {
                 comp,
                 layer,
@@ -321,6 +327,11 @@ fn layer_ops(comp: Uuid, settings: &[Setting], before: &Layer, after: &Layer, ma
             comp,
             layer,
             animation: after.volume_db.animation.clone(),
+            slot: after
+                .volume_db
+                .extra
+                .get(crate::expression::script::SLOT_KEY)
+                .cloned(),
         });
     }
     if before.graph_inputs != after.graph_inputs {
@@ -378,19 +389,6 @@ pub fn recorded(
         }
     }
     Some(next)
-}
-
-/// A name for a new folder or layer that nothing among `taken` has: `base`,
-/// or `base 2`, `base 3` and on.
-#[must_use]
-pub fn free_name(base: &str, taken: &[&str]) -> String {
-    if !taken.contains(&base) {
-        return base.to_owned();
-    }
-    (2u32..)
-        .map(|n| format!("{base} {n}"))
-        .find(|name| !taken.contains(&name.as_str()))
-        .unwrap_or_else(|| base.to_owned())
 }
 
 /// The folder in the Project panel that templates brought from the library

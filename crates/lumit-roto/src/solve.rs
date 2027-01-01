@@ -60,10 +60,6 @@ impl RotoSolver {
         }
     }
 
-    pub fn settings(&self) -> &RotoSettings {
-        &self.settings
-    }
-
     /// The segmentation's own answer for the frame last solved, before the
     /// refine band reshaped it — what the tests compare the filtered edge
     /// against, and what a Boundary view would draw.

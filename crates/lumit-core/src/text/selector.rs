@@ -1,4 +1,5 @@
-use serde::{Deserialize, Serialize};
+use serde::de::{value::MapAccessDeserializer, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{hundred, is_default, is_static_hundred, is_static_zero, is_zero};
 use crate::anim::Property;
@@ -102,6 +103,21 @@ pub enum SelectorMode {
     Said,
     Unsaid,
     Emphasis,
+    CaptionIn,
+    CaptionOut,
+}
+
+impl SelectorMode {
+    pub(super) fn whole_caption(self) -> bool {
+        matches!(self, Self::CaptionIn | Self::CaptionOut)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CaptionSpan {
+    pub start: f64,
+    pub end: f64,
+    pub fps: f64,
 }
 
 /// How a selector picks its letters: by where they come in the words, or by
@@ -203,6 +219,27 @@ fn is_static_two_hundred(p: &Property) -> bool {
     matches!(p.animation, crate::anim::Animation::Static(v) if v == 200.0) && p.extra.is_empty()
 }
 
+pub(super) fn read_list<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<RangeSelector>, D::Error> {
+    struct Named(RangeSelector);
+    struct Fields;
+    impl<'de> Visitor<'de> for Fields {
+        type Value = Named;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a selector's fields")
+        }
+        fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Named, A::Error> {
+            RangeSelector::deserialize(MapAccessDeserializer::new(map)).map(Named)
+        }
+    }
+    impl<'de> Deserialize<'de> for Named {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            d.deserialize_map(Fields)
+        }
+    }
+    let read = Vec::<Named>::deserialize(d)?;
+    Ok(read.into_iter().map(|Named(selector)| selector).collect())
+}
+
 /// Which stretch of the words an animator applies to, in **per cent of the
 /// run** — 0 is before the first unit, 100 is past the last.
 ///
@@ -237,11 +274,21 @@ pub struct RangeSelector {
     pub shape: SelectorShape,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub curve: Vec<[f32; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape_graph: Option<Property>,
     #[serde(default, skip_serializing_if = "is_default")]
     pub mode: SelectorMode,
     /// Seconds a spoken word takes to change.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub ease: f64,
+    #[serde(
+        default,
+        alias = "entrance_frames",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub caption_frames: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_stagger: Option<u8>,
     /// Range or Proximity. A Proximity selector ignores `start`, `end` and
     /// `offset` and reads the three fields below instead.
     #[serde(default, skip_serializing_if = "is_default_kind")]
@@ -361,11 +408,8 @@ pub struct RangeSelector {
     pub correlation: Property,
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub seed: u32,
-    /// How this selector is put together with the ones above it; see
-    /// [`SelectorCombine`].
     #[serde(default, skip_serializing_if = "is_default")]
     pub combine: SelectorCombine,
-    /// What a Range selector's Start, End and Offset count in.
     #[serde(default, skip_serializing_if = "is_default")]
     pub units: SelectorUnits,
     /// A Range selector's Randomize order: the units are reached in an order
@@ -381,7 +425,6 @@ pub struct RangeSelector {
     /// time between two.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub total: bool,
-    /// What a Stagger does after Amount's last key: hold, loop or ping-pong.
     #[serde(default, skip_serializing_if = "is_default")]
     pub repeat: StaggerRepeat,
     /// Bounce only after Amount's last key, rather than after every key.
@@ -410,8 +453,11 @@ impl Default for RangeSelector {
             basis: SelectorBasis::default(),
             shape: SelectorShape::default(),
             curve: Vec::new(),
+            shape_graph: None,
             mode: SelectorMode::default(),
             ease: 0.0,
+            caption_frames: None,
+            caption_stagger: None,
             kind: SelectorKind::default(),
             target: None,
             radius: two_hundred(),
@@ -442,10 +488,26 @@ impl Default for RangeSelector {
 }
 
 impl RangeSelector {
+    pub(super) fn custom_table(&self) -> Option<[f32; crate::fx::cpu::CURVE_TABLE]> {
+        use crate::fx::cpu::{curve_table, CURVE_TABLE};
+        if self.shape != SelectorShape::Custom {
+            return None;
+        }
+        if let Some(graph) = &self.shape_graph {
+            #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+            return Some(std::array::from_fn(|i| {
+                (graph.value_at(i as f64 / (CURVE_TABLE - 1) as f64) / 100.) as f32
+            }));
+        }
+        Some(curve_table(&crate::fx::params::CurvePoints::sanitised(
+            &self.curve,
+        )))
+    }
+
     #[must_use]
     pub fn wiggly_weights(&self, units: usize, lt: f64) -> Vec<f32> {
-        let rate = self.wiggles.value_at(lt);
-        let x = if rate.is_finite() { lt * rate } else { 0.0 };
+        let x = self.wiggles.run(lt);
+        let x = if x.is_finite() { x } else { 0.0 };
         let together = (self.correlation.value_at(lt) / 100.0).clamp(0.0, 1.0);
         let (lo, hi) = (
             self.min_amount.value_at(lt) / 100.0,
@@ -516,12 +578,6 @@ impl RangeSelector {
             .collect()
     }
 
-    /// The bounce on Amount at `at`, per cent, as the inertial-bounce
-    /// expression reads it: from the last of Amount's keys at or before `at`,
-    /// the speed Amount arrived at it with, times the amplitude, swung on a
-    /// sine of the frequency and dying away by the decay. Nothing before the
-    /// first key, nothing at an amplitude of 0, nothing on an Amount that is
-    /// not keyed. The three settings are read at the layer's own time `lt`.
     /// `at` folded back into Amount's keys by [`Self::repeat`]: after the
     /// last key a Loop starts again from the first, a Ping-pong plays back to
     /// it. Before the last key, or on an Amount with fewer than two keys, `at`
@@ -531,7 +587,7 @@ impl RangeSelector {
         if self.repeat == StaggerRepeat::Once {
             return at;
         }
-        let crate::anim::Animation::Keyframed(keys) = &self.amount.animation else {
+        let crate::anim::Animation::Keyframed(keys) = self.amount.animation.base() else {
             return at;
         };
         let (Some(first), Some(last)) = (keys.first(), keys.last()) else {
@@ -557,7 +613,7 @@ impl RangeSelector {
         if amp == 0.0 || !amp.is_finite() {
             return 0.0;
         }
-        let crate::anim::Animation::Keyframed(keys) = &self.amount.animation else {
+        let crate::anim::Animation::Keyframed(keys) = self.amount.animation.base() else {
             return 0.0;
         };
         let Some(at_key) = keys.iter().rposition(|k| k.time.to_f64() <= at) else {
@@ -586,7 +642,7 @@ impl RangeSelector {
     /// Each unit's place in a Stagger selector's order, 0 for the first to
     /// start. Units the same distance from the middle (or the edges) start
     /// together.
-    fn stagger_ranks(&self, units: usize) -> Vec<usize> {
+    pub(super) fn stagger_ranks(&self, units: usize) -> Vec<usize> {
         #[allow(clippy::cast_precision_loss)] // a line is short
         let mid = (units as f64 - 1.0) * 0.5;
         #[allow(
@@ -650,9 +706,7 @@ impl RangeSelector {
             std::mem::swap(&mut lo, &mut hi);
         }
         let shape = self.shape;
-        let table = (shape == SelectorShape::Custom).then(|| {
-            crate::fx::cpu::curve_table(&crate::fx::params::CurvePoints::sanitised(&self.curve))
-        });
+        let table = self.custom_table();
         let ease = Ease {
             high: (self.ease_high.value_at(lt) / 100.0).clamp(-1.0, 1.0),
             low: (self.ease_low.value_at(lt) / 100.0).clamp(-1.0, 1.0),
@@ -669,8 +723,6 @@ impl RangeSelector {
                 #[allow(clippy::cast_precision_loss)] // a run of 2^24 letters is not a line
                 let p = (i as f64 + 0.5) / units as f64;
                 let w = weight(shape, table.as_ref(), lo, hi, p, ease);
-                // Subtract: the letters the range reaches are the ones left
-                // alone.
                 if self.invert {
                     1.0 - w
                 } else {
@@ -734,7 +786,6 @@ pub(super) fn near_weight(shape: SelectorShape, d: f32, radius: f32) -> f32 {
     }
 }
 
-/// One unit's weight for a range `lo`–`hi` at position `p`, all in 0–1.
 #[must_use]
 /// Ease High and Ease Low as fractions, −1 to 1.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -832,7 +883,9 @@ pub struct Near {
     /// One per character; `None` for a character with no place, such as a
     /// line break. Empty when the letters weren't laid out.
     pub middles: Vec<Option<[f32; 2]>>,
+    pub caption: Option<CaptionSpan>,
     pub targets: Vec<(uuid::Uuid, [f32; 2])>,
+    pub(super) by_letter: bool,
 }
 
 impl Near {
@@ -852,7 +905,7 @@ pub fn near_of(
     layer: &crate::model::Layer,
     document: &crate::model::TextDocument,
     line: &str,
-    t_comp: f64,
+    (own, t_comp): (f64, f64),
 ) -> Near {
     let mut ids: Vec<uuid::Uuid> = document
         .animators
@@ -863,9 +916,33 @@ pub fn near_of(
         .collect();
     ids.sort_unstable();
     ids.dedup();
-    if ids.is_empty() {
+    let lt = crate::time::layer_time(own, layer.start_offset.0);
+    if ids.is_empty()
+        && !document.animators.iter().any(|a| {
+            a.enabled
+                && (a.selector.mode.whole_caption()
+                    || matches!(
+                        a.selector.basis,
+                        SelectorBasis::Words | SelectorBasis::Lines
+                    )
+                    || a.selectors.iter().any(|s| s.mode.whole_caption()))
+                && (a.scale_x.value_at(lt) != 100.
+                    || a.scale_y.value_at(lt) != 100.
+                    || a.rotation.value_at(lt) != 0.
+                    || a.skew.value_at(lt) != 0.)
+        })
+    {
         return Near::default();
     }
+    let context = crate::expression::ExpressionContext {
+        document: doc.clone(),
+        comp: Some(comp.id),
+        layer: Some(layer.id),
+        comp_time: own,
+        current_depth: 0,
+        inputs: None,
+    };
+    let (dx, dy) = crate::captions::show::moved(layer, &context);
     #[allow(clippy::cast_possible_truncation)]
     let targets = ids
         .into_iter()
@@ -873,11 +950,12 @@ pub fn near_of(
         .filter_map(|id| {
             let target = comp.layers.iter().find(|l| l.id == id)?;
             let (x, y) = crate::expression::space::anchor_in(doc, comp, target, layer, t_comp)?;
-            Some((id, [x as f32, y as f32]))
+            Some((id, [(x - dx) as f32, (y - dy) as f32]))
         })
         .collect();
-    let lt = crate::time::layer_time(t_comp, layer.start_offset.0);
     Near {
+        caption: None,
+        by_letter: super::pivot::by_letter(document),
         middles: super::GLYPH_MIDDLES
             .get()
             .map(|middles| middles(layer, document, line, lt))

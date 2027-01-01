@@ -3,16 +3,14 @@ use std::collections::HashMap;
 #[cfg(feature = "media")]
 use uuid::Uuid;
 
-/// A footage item's probe result — the plain-data mirror of `lumit-ui`'s
-/// `MediaStatus` (docs/07 §3.3). Compiled with or without the `media` feature;
 /// The decoded thumbnails, one downscaled RGBA per `(item, max_edge)`.
 ///
 /// Held per project and cleared when the document changes identity, because a
-/// relinked item's picture is a different picture. Probe *status* is not cached
-/// here any more: `FootageReference::get_status` asks the file each time, since
-/// a file can go missing between one question and the next.
+/// relinked item's picture is a different picture.
 #[derive(Default)]
 pub(crate) struct MediaCache {
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    pub(crate) readers: std::sync::Arc<crate::wave_tiles::Readers>,
     #[cfg(feature = "media")]
     /// Keyed by item, size **and source frame**: a Sequence layer's clips
     /// each want the frame they start on, not the file's first.
@@ -47,30 +45,14 @@ const THUMB_BUDGET_BYTES: usize = 64 * 1024 * 1024;
 
 impl MediaCache {
     pub fn clear(&mut self) {
-        #[cfg(feature = "media")]
-        self.thumbs.clear();
-    }
-
-    #[cfg(feature = "media")]
-    fn thumb_get(&self, key: ThumbKey) -> Option<Thumb> {
-        self.thumbs.get(&key).cloned()
-    }
-
-    #[cfg(feature = "media")]
-    fn thumb_put(&mut self, key: ThumbKey, w: u32, h: u32, rgba: Vec<u8>) {
-        self.thumbs.insert(key, (w, h, rgba));
-        let bytes: usize = self.thumbs.values().map(|(_, _, rgba)| rgba.len()).sum();
-        if bytes > THUMB_BUDGET_BYTES {
-            self.thumbs.retain(|(_, _, frame, _, _, _), _| *frame == 0);
-        }
+        *self = Self::default();
     }
 }
 /// Decode one footage frame to tightly-packed RGBA8 (`media` feature only).
 /// `None` on any failure (missing file, unreadable, frame index empty). Rebuilds
 /// nothing it can load: the frame index comes from the engine's one sidecar-cache
 /// helper ([`lumit_render::media_index`]), the same one the probe and the Viewer's
-/// decode use, then a decoder is opened for this one call — synchronous, and not
-/// yet pooled across calls (a later phase caches decoders per item).
+/// decode use, then a decoder is opened for this one call.
 ///
 /// `target_width` is handed to the decoder, which scales on the way out and
 /// keeps the aspect; it never upscales, so a width larger than the file's own
@@ -98,6 +80,34 @@ pub(crate) fn decode_frame(
     decoder.frame_rgba(n, target_width).ok()
 }
 
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+static STILLS: crate::workers::Turns = crate::workers::Turns::new(4);
+
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+pub(crate) fn small_frame(
+    src: &lumit_media::sequence::MediaSource,
+    frame: u64,
+    width: u32,
+) -> Option<lumit_media::decode::DecodedFrame> {
+    if !lumit_media::is_file(src.on_disk()) || lumit_scene::is_model(&src.path) {
+        return None;
+    }
+    if lumit_media::reads_own(src) {
+        let _turn = STILLS.take();
+        return decode_frame(src, frame, Some(width));
+    }
+    lumit_render::stills::frame(src, frame, Some(width))
+}
+
+#[cfg(all(feature = "media", target_arch = "wasm32"))]
+pub(crate) fn small_frame(
+    src: &lumit_media::sequence::MediaSource,
+    frame: u64,
+    width: u32,
+) -> Option<lumit_media::decode::DecodedFrame> {
+    decode_frame(src, frame, Some(width))
+}
+
 /// A thumbnail already decoded, if there is one. Read-only, so a caller can
 /// check under a read lock and let it go before decoding anything.
 #[cfg(feature = "media")]
@@ -108,7 +118,8 @@ pub(crate) fn thumb_cached(
     max_edge: u32,
     frame: i64,
 ) -> Option<Thumb> {
-    cache.thumb_get(thumb_key(id, src, max_edge, frame))
+    let key = thumb_key(id, src, max_edge, frame);
+    cache.thumbs.get(&key).cloned()
 }
 
 /// Decode and downscale one frame, touching no cache and holding no lock.
@@ -131,16 +142,9 @@ pub(crate) fn thumb_decode(
     // Ask the decoder for the small picture rather than the whole one: an 8K
     // frame never lands in memory at full size. Portrait media comes back
     // taller than `max_edge`, which the box filter below still trims.
-    let decoded = decode_frame(src, frame.max(0).unsigned_abs(), Some(max_edge))?;
-    let mut rgba = match decoded.format {
-        lumit_media::decode::PixelFormat::Srgb8 => decoded.rgba,
-        lumit_media::decode::PixelFormat::LinearF32 => (0..decoded.rgba.len() / 16)
-            .flat_map(|n| {
-                let px = lumit_core::pixels::f32_px(&decoded.rgba, n);
-                lumit_core::pixels::solid_rgba(lumit_core::model::LinearColour(px))
-            })
-            .collect(),
-    };
+    let decoded = small_frame(src, frame.max(0).unsigned_abs(), max_edge)?;
+    let (width, height) = (decoded.width, decoded.height);
+    let mut rgba = srgb8(decoded);
     for px in rgba.chunks_exact_mut(4) {
         if let [r, g, b, a] = px {
             for c in [r, g, b] {
@@ -148,12 +152,28 @@ pub(crate) fn thumb_decode(
             }
         }
     }
-    Some(downscale_to_max_edge(
-        decoded.width,
-        decoded.height,
-        &rgba,
-        max_edge,
-    ))
+    Some(downscale_to_max_edge(width, height, &rgba, max_edge))
+}
+
+#[cfg(feature = "media")]
+pub(crate) fn picture(src: &lumit_media::sequence::MediaSource, max_edge: u32) -> Option<Vec<u8>> {
+    small_frame(src, 0, max_edge).map(srgb8)
+}
+
+#[cfg(feature = "media")]
+pub(crate) fn srgb8(decoded: lumit_media::decode::DecodedFrame) -> Vec<u8> {
+    match decoded.format {
+        lumit_media::decode::PixelFormat::Srgb8 => decoded.rgba,
+        lumit_media::decode::PixelFormat::Srgb16 => {
+            lumit_media::decode::depth::srgb8_of(&decoded.rgba)
+        }
+        lumit_media::decode::PixelFormat::LinearF32 => (0..decoded.rgba.len() / 16)
+            .flat_map(|n| {
+                let px = lumit_core::pixels::f32_px(&decoded.rgba, n);
+                lumit_core::pixels::solid_rgba(lumit_core::model::LinearColour(px))
+            })
+            .collect(),
+    }
 }
 
 #[cfg(feature = "media")]
@@ -165,8 +185,13 @@ pub(crate) fn thumb_store(
     frame: i64,
     thumb: &Thumb,
 ) {
-    let (w, h, rgba) = thumb;
-    cache.thumb_put(thumb_key(id, src, max_edge, frame), *w, *h, rgba.clone());
+    let key = thumb_key(id, src, max_edge, frame);
+    let thumbs = &mut cache.thumbs;
+    thumbs.insert(key, thumb.clone());
+    let bytes: usize = thumbs.values().map(|(_, _, rgba)| rgba.len()).sum();
+    if bytes > THUMB_BUDGET_BYTES {
+        thumbs.retain(|(_, _, frame, _, _, _), _| *frame == 0);
+    }
 }
 
 #[cfg(feature = "media")]
@@ -191,8 +216,12 @@ fn thumb_key(
 /// most `max_edge`, preserving aspect. A box (area-average) filter — cheap and
 /// clean enough for a panel thumbnail. Returns the source unchanged when it
 /// already fits (never upscales) or when a degenerate size would result.
-#[cfg(feature = "media")]
-fn downscale_to_max_edge(sw: u32, sh: u32, src: &[u8], max_edge: u32) -> (u32, u32, Vec<u8>) {
+pub(crate) fn downscale_to_max_edge(
+    sw: u32,
+    sh: u32,
+    src: &[u8],
+    max_edge: u32,
+) -> (u32, u32, Vec<u8>) {
     if sw == 0 || sh == 0 || src.len() < (sw as usize * sh as usize * 4) {
         return (sw, sh, src.to_vec());
     }
@@ -260,6 +289,58 @@ mod tests {
         let (w, h, rgba) = thumb_decode(&src, 64, 0).expect("a thumbnail");
         assert_eq!((w, h), (64, 48), "the thumbnail is the size it always was");
         assert_eq!(rgba.len(), 64 * 48 * 4);
+    }
+
+    #[test]
+    fn only_so_many_large_stills_are_read_at_once() {
+        use flutter_rust_bridge::for_generated::BaseThreadPool;
+        use lumit_media::encode::{BitDepth, ColourTags, ImageFormat, ImageSequenceEncoder};
+        let wait = std::time::Duration::from_secs(120);
+        let dir = tempfile::tempdir().expect("temp dir");
+        let file = dir.path().join("large.exr");
+        let mut out = ImageSequenceEncoder::open(
+            &file,
+            ImageFormat::Exr,
+            2048,
+            2048,
+            30,
+            1,
+            BitDepth::Float,
+            ColourTags::Srgb,
+        )
+        .expect("a picture");
+        out.write_rgba(&vec![0; 2048 * 2048 * 16])
+            .expect("a picture");
+        out.finish().expect("a picture");
+        let file = lumit_media::encode::sequence_frame_path(&file, 1);
+        let mut src = lumit_media::sequence::MediaSource::file(file);
+        src.render_pass = Some("RGBA".into());
+        assert!(lumit_media::reads_own(&src));
+
+        let workers = crate::workers::Workers::new(8);
+        let (say, said) = std::sync::mpsc::channel();
+        let held: Vec<_> = (0..4).map(|_| STILLS.take()).collect();
+        for _ in 0..24 {
+            let (say, src) = (say.clone(), src.clone());
+            workers.execute(move || {
+                let size = thumb_decode(&src, 64, 0).map(|(w, h, _)| (w, h));
+                say.send(size).expect("still asked for");
+            });
+        }
+        let early = said.recv_timeout(std::time::Duration::from_millis(300));
+        assert!(early.is_err(), "none is read before there is room");
+
+        drop(held);
+        let (mut most, mut read) = (0, 0);
+        let until = std::time::Instant::now() + wait;
+        while read < 24 && std::time::Instant::now() < until {
+            most = most.max(*STILLS.out());
+            if let Ok(size) = said.recv_timeout(std::time::Duration::from_millis(1)) {
+                assert_eq!(size, Some((64, 64)));
+                read += 1;
+            }
+        }
+        assert_eq!((most, read), (4, 24));
     }
 
     #[test]

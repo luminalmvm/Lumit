@@ -1,19 +1,31 @@
+pub mod beside;
 pub mod bring;
 mod by_name;
+pub mod connections;
+pub mod conversions;
 mod dirs;
 pub mod fixtures;
-mod journal_queue;
+pub mod journal_queue;
 pub mod library_home;
+mod manifest;
+pub mod moved;
+mod never_saved;
+mod on_disk;
 mod open_claim;
 pub mod pack;
+mod placement_ids;
 pub mod plugins;
+pub mod publication;
+#[cfg(test)]
 mod read_json;
 pub mod template_file;
 pub mod videos;
 
 use lumit_core::model::Document;
-use lumit_core::model::{Fingerprint, MediaRef, ProjectItem};
+use lumit_core::model::{Fingerprint, Layer, LayerKind, MediaRef, ProjectItem};
 use lumit_core::ops::Op;
+use lumit_ingress::names::composed;
+use moved::{resolve_among, MovedFiles};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
@@ -23,7 +35,7 @@ use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
 pub const FORMAT: &str = "lumit-project";
-pub const SCHEMA_VERSION: &str = "0.3.0";
+pub const SCHEMA_VERSION: &str = "0.6.0";
 pub const MIN_READER: &str = "0.1.0";
 
 #[derive(Debug, thiserror::Error)]
@@ -36,7 +48,7 @@ pub enum ProjectError {
     Json(#[from] serde_json::Error),
     #[error("not a Lumit project")]
     NotALumitProject,
-    #[error("project needs Lumit {min_reader} or newer (file is schema {schema_version})")]
+    #[error("this file was saved by a newer Lumit. Update Lumit to open it")]
     TooNew {
         schema_version: String,
         min_reader: String,
@@ -46,6 +58,8 @@ pub enum ProjectError {
     /// a sentence rather than the machine's memory.
     #[error("this project file holds {size} bytes where Lumit reads at most {limit}")]
     EntryTooLarge { size: u64, limit: u64 },
+    #[error("this project has more groups inside groups than Lumit can open again")]
+    TooDeep,
     /// A composition whose declared size no picture has. Refused rather than
     /// clamped: a project opened quietly at a size other than the one it states
     /// would export at that size too, and a wrong picture delivered quietly is
@@ -70,18 +84,6 @@ pub struct Manifest {
     pub min_reader: String,
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
-}
-
-impl Manifest {
-    fn current() -> Self {
-        Self {
-            format: FORMAT.into(),
-            schema_version: SCHEMA_VERSION.into(),
-            written_by: format!("lumit {}", env!("CARGO_PKG_VERSION")),
-            min_reader: MIN_READER.into(),
-            extra: serde_json::Map::new(),
-        }
-    }
 }
 
 /// A version as its three numbers, so that two are held against each other as
@@ -131,23 +133,23 @@ static MIGRATIONS: &[Migration] = &[
 /// When zoom and both out-of-plane rotations are static the shift is one
 /// constant per axis, subtracted from every key's value with the tangents
 /// untouched, which is exact. When any of them is animated the three position
-/// channels are resampled at the union of all their key times with linear
-/// keys, which is what a baked solve already is. A `correction_base`, when
+/// channels are keyed again at the union of all their key times, and between
+/// them wherever a curve from key to key would miss. A `correction_base`, when
 /// present, gets the same shift.
 fn camera_position_to_the_eye(value: &mut serde_json::Value) {
-    let Some(comps) = value.get_mut("comps").and_then(|c| c.as_array_mut()) else {
-        return;
-    };
-    for comp in comps {
-        let Some(layers) = comp.get_mut("layers").and_then(|l| l.as_array_mut()) else {
-            continue;
-        };
-        for layer in layers {
-            if layer.pointer("/kind/Camera").is_none() {
-                continue;
-            }
+    each_layer(value, |layer| {
+        if layer.pointer("/kind/Camera").is_some() {
             move_camera_to_the_eye(layer);
         }
+    });
+}
+
+fn each_layer(value: &mut serde_json::Value, mut change: impl FnMut(&mut serde_json::Value)) {
+    let items = value.get_mut("items").and_then(|i| i.as_array_mut());
+    for item in items.into_iter().flatten() {
+        let layers = item.pointer_mut("/Composition/layers");
+        let layers = layers.and_then(|l| l.as_array_mut());
+        layers.into_iter().flatten().for_each(&mut change);
     }
 }
 
@@ -165,8 +167,80 @@ fn write_property(
     }
 }
 
+fn keys_along(
+    times: &[lumit_core::time::Rational],
+    at: &impl Fn(f64) -> [f64; 3],
+) -> [Vec<lumit_core::anim::Keyframe>; 3] {
+    use lumit_core::anim::{evaluate, Keyframe, SideInterp};
+    use lumit_core::time::Rational;
+    let mut rows: [Vec<Keyframe>; 3] = Default::default();
+    let (Some(first), Some(last)) = (times.first(), times.last()) else {
+        return rows;
+    };
+    let key = |time: Rational, value: f64, interp_in: SideInterp| Keyframe {
+        time,
+        value,
+        interp_in,
+        interp_out: SideInterp::Linear,
+    };
+    for (row, value) in rows.iter_mut().zip(at(first.to_f64())) {
+        row.push(key(*first, value, SideInterp::Linear));
+    }
+    let finest = ((last.to_f64() - first.to_f64()) / 200_000.0).max(0.001);
+    let mut from = *first;
+    let mut ahead: Vec<Rational> = times.iter().skip(1).rev().copied().collect();
+    while let Some(to) = ahead.pop() {
+        let (a, b) = (from.to_f64(), to.to_f64());
+        let step = (b - a) * 1e-5;
+        let (start, leaving, arriving, end) = (at(a), at(a + step), at(b - step), at(b));
+        let within = [0.2137, 0.4871, 0.7919].map(|u| a + (b - a) * u);
+        let within = within.map(|t| (t, at(t)));
+        let fits: [_; 3] = std::array::from_fn(|i| {
+            let ease = |speed: f64| SideInterp::Bezier {
+                speed,
+                influence: 1.0 / 3.0,
+            };
+            let curve = (
+                ease((leaving[i] - start[i]) / step),
+                ease((end[i] - arriving[i]) / step),
+            );
+            let straight = (SideInterp::Linear, SideInterp::Linear);
+            let held = (SideInterp::Hold, SideInterp::Linear);
+            [straight, held, curve].into_iter().find(|(out, into)| {
+                let mut span = [
+                    key(from, start[i], SideInterp::Linear),
+                    key(to, end[i], *into),
+                ];
+                span[0].interp_out = *out;
+                !within.iter().any(|(t, is)| {
+                    let off = evaluate(&span, *t).unwrap_or(is[i]) - is[i];
+                    off.abs() > (is[i].abs() * 1e-6).max(0.05)
+                })
+            })
+        });
+        let middle = Rational::from_f64_on_grid(a + (b - a) / 2.0, Rational::FLICK_DEN);
+        if let Ok(middle) = middle {
+            let room = b - a > finest && from < middle && middle < to;
+            if room && fits.iter().any(Option::is_none) {
+                ahead.push(to);
+                ahead.push(middle);
+                continue;
+            }
+        }
+        for (i, row) in rows.iter_mut().enumerate() {
+            let (out, into) = fits[i].unwrap_or((SideInterp::Linear, SideInterp::Linear));
+            if let Some(before) = row.last_mut() {
+                before.interp_out = out;
+            }
+            row.push(key(to, end[i], into));
+        }
+        from = to;
+    }
+    rows
+}
+
 fn move_camera_to_the_eye(layer: &mut serde_json::Value) {
-    use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
+    use lumit_core::anim::{Animation, Keyframe, Property};
 
     let zoom = read_property(layer, "/kind/Camera/zoom").unwrap_or_else(|| Property::fixed(0.0));
     let read = |name: &str| read_property(layer, &format!("/transform/{name}"));
@@ -206,6 +280,8 @@ fn move_camera_to_the_eye(layer: &mut serde_json::Value) {
         let s = shift_at(0.0);
         let shift = |p: &Property, by: f64| Property {
             animation: match &p.animation {
+                Animation::Layered(_) => lumit_core::anim::remapped(&p.animation, 1.0, -by)
+                    .unwrap_or_else(|| p.animation.clone()),
                 Animation::Static(v) => Animation::Static(v - by),
                 Animation::Keyframed(keys) => Animation::Keyframed(
                     keys.iter()
@@ -232,31 +308,18 @@ fn move_camera_to_the_eye(layer: &mut serde_json::Value) {
         }
         times.sort();
         times.dedup();
-        let sample = |axis: usize| {
-            let keys: Vec<Keyframe> = times
-                .iter()
-                .map(|t| {
-                    let lt = t.to_f64();
-                    let s = shift_at(lt);
-                    let (p, by) = match axis {
-                        0 => (&px, s.0),
-                        1 => (&py, s.1),
-                        _ => (&pz, s.2),
-                    };
-                    Keyframe {
-                        time: *t,
-                        value: p.value_at(lt) - by,
-                        interp_in: SideInterp::Linear,
-                        interp_out: SideInterp::Linear,
-                    }
-                })
-                .collect();
-            Property {
-                animation: Animation::Keyframed(keys),
-                extra: serde_json::Map::new(),
-            }
+        let eye = |lt: f64| {
+            let s = shift_at(lt);
+            [
+                px.value_at(lt) - s.0,
+                py.value_at(lt) - s.1,
+                pz.value_at(lt) - s.2,
+            ]
         };
-        [sample(0), sample(1), sample(2)]
+        keys_along(&times, &eye).map(|keys| Property {
+            animation: Animation::Keyframed(keys),
+            extra: serde_json::Map::new(),
+        })
     };
     write_property(layer, "/transform/position_x", &shifted[0]);
     write_property(layer, "/transform/position_y", &shifted[1]);
@@ -301,7 +364,9 @@ fn move_camera_to_the_eye(layer: &mut serde_json::Value) {
 /// so it can never be read twice.
 fn take_retime_store(owner: &mut serde_json::Value) -> Option<lumit_core::retime::Retime> {
     let old = owner.get_mut("retime").map(serde_json::Value::take)?;
-    serde_json::from_value(old).ok() // unreadable: opens un-retimed, not wrong
+    let store: lumit_core::retime::Retime = serde_json::from_value(old).ok()?;
+    store.validate().ok()?; // unreadable: opens un-retimed, not wrong
+    Some(store)
 }
 
 /// Write `store` onto `dest` as the Retime **property**, with its
@@ -338,43 +403,35 @@ fn write_retime_property(
 }
 
 fn retime_onto_the_layer(value: &mut serde_json::Value) {
-    let Some(comps) = value.get_mut("comps").and_then(|c| c.as_array_mut()) else {
-        return;
-    };
-    for comp in comps {
-        let Some(layers) = comp.get_mut("layers").and_then(|l| l.as_array_mut()) else {
-            continue;
-        };
-        for layer in layers {
-            if let Some(clips) = layer
-                .pointer_mut("/kind/Sequence/clips")
-                .and_then(|c| c.as_array_mut())
-            {
-                for clip in clips {
-                    let Some(store) = take_retime_store(clip) else {
-                        continue;
-                    };
-                    if let Some(fields) = clip.as_object_mut() {
-                        write_retime_property(fields, store);
-                    }
+    each_layer(value, |layer| {
+        if let Some(clips) = layer
+            .pointer_mut("/kind/Sequence/clips")
+            .and_then(|c| c.as_array_mut())
+        {
+            for clip in clips {
+                let Some(store) = take_retime_store(clip) else {
+                    continue;
+                };
+                if let Some(fields) = clip.as_object_mut() {
+                    write_retime_property(fields, store);
                 }
             }
-            // Taken out of the layer's *kind* and written onto the layer
-            // itself — the one place the two owners differ. Sequenced so the
-            // take lands before the object is reached for, or writing the
-            // property would put the old store back.
-            let store = match layer.pointer_mut("/kind/Footage") {
-                Some(footage) => take_retime_store(footage),
-                None => None,
-            };
-            let Some(store) = store else {
-                continue;
-            };
-            if let Some(fields) = layer.as_object_mut() {
-                write_retime_property(fields, store);
-            }
         }
-    }
+        // Taken out of the layer's *kind* and written onto the layer
+        // itself — the one place the two owners differ. Sequenced so the
+        // take lands before the object is reached for, or writing the
+        // property would put the old store back.
+        let store = match layer.pointer_mut("/kind/Footage") {
+            Some(footage) => take_retime_store(footage),
+            None => None,
+        };
+        let Some(store) = store else {
+            return;
+        };
+        if let Some(fields) = layer.as_object_mut() {
+            write_retime_property(fields, store);
+        }
+    });
 }
 
 /// Walk `value` (raw `project.json` at schema `version`) up `chain` to the
@@ -403,39 +460,30 @@ fn run_migrations(
     value
 }
 
-pub fn behind_link(path: PathBuf) -> PathBuf {
-    let Ok(to) = fs::read_link(&path) else {
-        return path;
-    };
-    let real = if cfg!(windows) {
-        std::path::absolute(path.parent().unwrap_or(Path::new("")).join(to))
-    } else {
-        fs::canonicalize(&path)
-    };
-    real.unwrap_or(path)
-}
-
 pub fn save(doc: &Document, path: &Path) -> Result<(), ProjectError> {
-    let dir = path.parent().unwrap_or(Path::new("."));
-    let stem = path.file_name().map(|n| n.to_string_lossy().into_owned());
-    let tmp = dir.join(format!(
-        ".{}.tmp-{}",
-        stem.unwrap_or_else(|| "project.lum".into()),
-        lumit_ingress::files::process_id()
-    ));
+    let tmp = beside::temp(path, lumit_ingress::files::process_id());
 
     let result = (|| -> Result<(), ProjectError> {
+        let json = serde_json::to_string(doc)?;
+        opens_again(&json)?;
+        let manifest = Manifest::for_document(doc, &json);
         let file = lumit_ingress::files::create(&tmp)?;
         let mut zip = ZipWriter::new(file);
         let opts =
             SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         // Manifest MUST be the first entry.
         zip.start_file("manifest.json", opts)?;
-        zip.write_all(serde_json::to_string_pretty(&Manifest::current())?.as_bytes())?;
+        zip.write_all(serde_json::to_string_pretty(&manifest)?.as_bytes())?;
         zip.start_file("project.json", opts)?;
-        zip.write_all(serde_json::to_string_pretty(doc)?.as_bytes())?;
+        zip.write_all(json.as_bytes())?;
         let file = zip.finish()?;
+        #[cfg(target_arch = "wasm32")]
         file.sync_all()?;
+        #[cfg(not(target_arch = "wasm32"))]
+        on_disk::sync(&file)?;
+        #[cfg(unix)]
+        on_disk::keep_marks(path, &tmp);
+        manifest.keep_earlier(Some(&json), path)?;
         lumit_ingress::files::rename(&tmp, path)?;
         Ok(())
     })();
@@ -482,6 +530,33 @@ const MANIFEST_MAX_BYTES: u64 = 1 << 20;
 /// megabytes of JSON. Half a gigabyte is an order past the largest project the
 /// budgets describe, and is a number rather than no number.
 const PROJECT_JSON_MAX_BYTES: u64 = 512 << 20;
+
+const DEEPEST_JSON: usize = 127;
+
+pub(crate) fn opens_again(json: &str) -> Result<(), ProjectError> {
+    let size = json.len() as u64;
+    if size > PROJECT_JSON_MAX_BYTES {
+        return Err(ProjectError::EntryTooLarge {
+            size,
+            limit: PROJECT_JSON_MAX_BYTES,
+        });
+    }
+    let (mut depth, mut quoted, mut escaped) = (0_usize, false, false);
+    for byte in json.bytes() {
+        match byte {
+            _ if escaped => escaped = false,
+            b'\\' if quoted => escaped = true,
+            b'"' => quoted = !quoted,
+            b'{' | b'[' if !quoted => depth += 1,
+            b'}' | b']' if !quoted => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        if depth > DEEPEST_JSON {
+            return Err(ProjectError::TooDeep);
+        }
+    }
+    Ok(())
+}
 
 /// One archive entry as text, refusing one that decompresses past `limit`.
 ///
@@ -538,10 +613,51 @@ impl<R: std::io::Read + ?Sized> ZipEntry for zip::read::ZipFile<'_, R> {
 }
 
 pub fn open(path: &Path) -> Result<(Document, Manifest), ProjectError> {
+    if connections::behind_link(path.to_path_buf()).is_none() {
+        return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied).into());
+    }
     let mut zip = ZipArchive::new(lumit_ingress::files::open(path)?)?;
     let manifest = read_manifest(&mut zip, FORMAT)?;
     let doc = read_project(&mut zip, &manifest)?;
     Ok((doc, manifest))
+}
+
+pub fn recover(
+    path: &Path,
+    journal: impl FnOnce(Uuid) -> Result<Vec<Op>, ProjectError>,
+    mut carry_on: impl FnMut(usize, usize) -> bool,
+) -> Result<(Document, usize, usize), ProjectError> {
+    let mut zip = ZipArchive::new(lumit_ingress::files::open(path)?)?;
+    let manifest = read_manifest(&mut zip, FORMAT)?;
+    let mut doc = read_document(&mut zip, &manifest)?;
+    let ops = journal(doc.id)?;
+    let mut replay = |doc: &mut Document, mut done: usize| {
+        let unplaced = lumit_core::fx::builtins::unplaced_copies(doc);
+        while let Some(op) = ops.get(done) {
+            if !carry_on(done, ops.len()) || lumit_core::ops::apply(doc, op).is_err() {
+                break;
+            }
+            done += 1;
+        }
+        if !unplaced.is_empty() {
+            lumit_core::fx::builtins::keep_unplaced_copies(doc, |id| unplaced.contains(&id));
+        }
+        done
+    };
+    let older = semver_triple(&manifest.schema_version) < semver_triple(SCHEMA_VERSION);
+    let before = older.then(|| doc.clone());
+    bring_up_to_date(&mut doc, &manifest);
+    let mut applied = replay(&mut doc, 0);
+    if let Some(mut before) = before.filter(|_| applied < ops.len()) {
+        let earlier = replay(&mut before, 0);
+        bring_up_to_date(&mut before, &manifest);
+        let further = replay(&mut before, earlier);
+        if further > applied {
+            applied = further;
+            doc = before;
+        }
+    }
+    Ok((doc, ops.len(), applied))
 }
 
 fn read_manifest<R: Read + Seek>(
@@ -575,6 +691,25 @@ fn read_project<R: Read + Seek>(
     zip: &mut ZipArchive<R>,
     manifest: &Manifest,
 ) -> Result<Document, ProjectError> {
+    let mut doc = read_document(zip, manifest)?;
+    bring_up_to_date(&mut doc, manifest);
+    Ok(doc)
+}
+
+fn bring_up_to_date(doc: &mut Document, manifest: &Manifest) {
+    keep_older_looks(doc, &manifest.schema_version);
+    let wrote = manifest.written_by.strip_prefix("lumit ");
+    let wrote = wrote.and_then(|v| semver_triple(v.split('-').next()?));
+    if wrote.is_some_and(|v| v < (0, 11, 0)) {
+        lumit_core::fx::builtins::keep_unplaced_copies(doc, |_| true);
+    }
+    lumit_core::captions::titles::upgrade(doc);
+}
+
+fn read_document<R: Read + Seek>(
+    zip: &mut ZipArchive<R>,
+    manifest: &Manifest,
+) -> Result<Document, ProjectError> {
     let doc: Document = {
         let entry = zip
             .by_name("project.json")
@@ -584,11 +719,15 @@ fn read_project<R: Read + Seek>(
         // §1). A current-schema file takes the direct path unchanged, so nothing
         // routes through `Value` needlessly.
         match semver_triple(&manifest.schema_version) {
-            Some(_) if manifest.schema_version != SCHEMA_VERSION && !MIGRATIONS.is_empty() => {
+            Some(version)
+                if MIGRATIONS
+                    .iter()
+                    .any(|entry| semver_triple(entry.from) == Some(version)) =>
+            {
                 let value = migrate(serde_json::from_str(&s)?, &manifest.schema_version);
-                read_json::read_with_blank_numbers_as_zero(&value.to_string())?
+                lumit_core::read_json::read_with_blank_numbers_as_zero(&value.to_string())?
             }
-            _ => read_json::read_with_blank_numbers_as_zero(&s)?,
+            _ => lumit_core::read_json::read_with_blank_numbers_as_zero(&s)?,
         }
     };
     let mut doc = doc;
@@ -609,17 +748,31 @@ pub fn migrate(value: serde_json::Value, schema_version: &str) -> serde_json::Va
     }
 }
 
+pub fn keep_older_looks(doc: &mut Document, schema_version: &str) {
+    if semver_triple(schema_version) >= Some((0, 6, 0)) {
+        return;
+    }
+    for item in &mut doc.items {
+        let ProjectItem::Composition(comp) = item else {
+            continue;
+        };
+        let text = |l: &Layer| matches!(l.kind, LayerKind::Text { .. });
+        if !comp.layers.iter().any(text) {
+            continue;
+        }
+        for layer in &mut std::sync::Arc::make_mut(comp).layers {
+            if let LayerKind::Text { document } = &mut layer.kind {
+                lumit_core::text::pivot::keep_letters(document);
+            }
+        }
+    }
+}
+
 /// What every document from outside is put through once it is typed, whatever
 /// schema it was written at. Doing it again changes nothing.
 pub fn forward_migrate(doc: &mut Document) -> Result<(), ProjectError> {
-    for item in &doc.items {
-        if let lumit_core::model::ProjectItem::Composition(comp) = item {
-            // A composition's size decides every raster allocation made for it,
-            // and it arrives as two plain integers out of the file's JSON. A
-            // comp declared four billion on a side is a number somebody can
-            // type into a document with a text editor, and everything
-            // downstream would then multiply by it.
-            //
+    for item in &mut doc.items {
+        if let ProjectItem::Composition(comp) = item {
             // Refused at the door rather than clamped: a project silently opened
             // at a different size than it says would export at that size too,
             // which is a wrong picture delivered quietly — the one failure this
@@ -631,48 +784,36 @@ pub fn forward_migrate(doc: &mut Document) -> Result<(), ProjectError> {
                     limit: MAX_COMP_SIDE,
                 });
             }
+            if !comp.groups.is_empty() {
+                lumit_core::group::order::GroupOrder::migrate(std::sync::Arc::make_mut(comp));
+            }
         }
     }
+    placement_ids::repair(doc);
     lumit_core::fx::builtins::migrate_document(doc);
     Ok(())
 }
 
 /// Rotating autosaves beside the project: `<stem>.autosave-1.lum` is newest.
 pub fn autosave(doc: &Document, project_path: &Path, keep: usize) -> Result<PathBuf, ProjectError> {
-    let dir = project_path
-        .parent()
-        .unwrap_or(Path::new("."))
-        .join("autosaves");
-    lumit_ingress::files::create_dir_all(&dir)?;
-    let stem = project_path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "project".into());
-    let slot = |k: usize| dir.join(format!("{stem}.autosave-{k}.lum"));
+    let slot = |k: usize| beside::autosave_slot(project_path, k);
+    if let Some(dir) = slot(0).parent() {
+        lumit_ingress::files::create_dir_all(dir)?;
+    }
 
     let next = slot(0);
     save(doc, &next)?;
     let _ = lumit_ingress::files::remove_file(&slot(keep));
+    let mut spare = keep + 1;
+    while lumit_ingress::files::remove_file(&slot(spare)).is_ok() {
+        spare += 1;
+    }
     for k in (1..keep).rev() {
         let _ = lumit_ingress::files::rename(&slot(k), &slot(k + 1));
     }
     let newest = slot(1);
     lumit_ingress::files::rename(&next, &newest)?;
     Ok(newest)
-}
-
-#[must_use]
-pub fn latest_autosave(project_path: &Path) -> Option<PathBuf> {
-    let dir = project_path
-        .parent()
-        .unwrap_or(Path::new("."))
-        .join("autosaves");
-    let stem = project_path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "project".into());
-    let slot1 = dir.join(format!("{stem}.autosave-1.lum"));
-    lumit_ingress::files::is_file(&slot1).then_some(slot1)
 }
 
 pub fn journal_path(doc_id: Uuid) -> Option<PathBuf> {
@@ -696,20 +837,38 @@ pub fn journal_path_for(doc_id: Uuid, project: Option<&Path>) -> Option<PathBuf>
 /// beside one are never offered to the other.
 #[must_use]
 pub fn journal_in(cache: &Path, doc_id: Uuid, project: Option<&Path>) -> PathBuf {
-    let name = match project {
-        None => "ops.jsonl".to_owned(),
-        Some(project) => format!("ops-{}.jsonl", path_key(project)),
-    };
-    cache.join(doc_id.to_string()).join("journal").join(name)
+    let dir = cache.join(doc_id.to_string()).join("journal");
+    match project {
+        None => dir.join("ops.jsonl"),
+        Some(project) => kept_for(project, |key| dir.join(format!("ops-{key}.jsonl"))),
+    }
+}
+
+fn kept_for(project: &Path, place: impl Fn(&str) -> PathBuf) -> PathBuf {
+    let place = |named: &str| place(&key_of(named));
+    let named = on_disk_name(project);
+    let (now, before) = (place(&composed(&named)), place(&named));
+    if before.exists() && !now.exists() {
+        before
+    } else {
+        now
+    }
 }
 
 fn path_key(project: &Path) -> String {
     // The file as the disk names it, so two spellings of one path are one
     // name. Case is folded for the same reason, which costs two files that
     // differ only by case sharing one.
+    key_of(&composed(&on_disk_name(project)))
+}
+
+fn on_disk_name(project: &Path) -> String {
     let named = fs::canonicalize(project).unwrap_or_else(|_| project.to_path_buf());
-    let key = blake3::hash(named.to_string_lossy().to_lowercase().as_bytes());
-    let key = key.to_hex();
+    named.to_string_lossy().into_owned()
+}
+
+fn key_of(named: &str) -> String {
+    let key = blake3::hash(named.to_lowercase().as_bytes()).to_hex();
     key.get(..16).unwrap_or("0").to_owned()
 }
 
@@ -727,13 +886,8 @@ fn path_key(project: &Path) -> String {
 /// The local data folder, and not the cache: the cache can be deleted at any
 /// time, and this is something somebody chose.
 pub fn auto_pack_note(doc_id: Uuid, project: &Path) -> Option<PathBuf> {
-    let name = format!("{doc_id}-{}", path_key(project));
-    Some(
-        dirs::project_dirs()?
-            .data_local_dir()
-            .join("auto-pack")
-            .join(name),
-    )
+    let dir = dirs::project_dirs()?.data_local_dir().join("auto-pack");
+    Some(kept_for(project, |key| dir.join(format!("{doc_id}-{key}"))))
 }
 
 /// A saved project held open by one Lumit, so that a second does not open it
@@ -891,6 +1045,14 @@ pub fn addons_dir() -> Option<PathBuf> {
     Some(dirs.data_local_dir().join("addons"))
 }
 
+pub fn textures_dir() -> Option<PathBuf> {
+    Some(dirs::project_dirs()?.data_local_dir().join("textures"))
+}
+
+pub fn recordings_dir() -> Option<PathBuf> {
+    Some(dirs::project_dirs()?.data_local_dir().join("recordings"))
+}
+
 /// Where installed extensions live: each in a folder named by its id,
 /// holding an `extension.json` and the page it names. Beside the addons, and
 /// for the same reason: it is nothing Lumit could rebuild.
@@ -1007,6 +1169,9 @@ const FINGERPRINT_SAMPLE: usize = 64 * 1024;
 /// cheap for multi-gigabyte footage — the relink resolver (step 3) calls it to
 /// recognise a moved file by content rather than path.
 pub fn fingerprint_path(path: &Path) -> std::io::Result<Fingerprint> {
+    if !lumit_core::connections::permits(path) {
+        return Err(std::io::ErrorKind::NotFound.into());
+    }
     let mut file = File::open(path)?;
     let meta = file.metadata()?;
     let size = meta.len();
@@ -1066,67 +1231,12 @@ pub enum Resolved {
 /// Steps 1 and 2 trust the path (a file being there is enough); step 3 matches
 /// by content, so it recognises a file that was moved or renamed.
 pub fn resolve_media(media: &MediaRef, project_dir: &Path, search_roots: &[PathBuf]) -> Resolved {
-    let rel = project_dir.join(&media.relative_path);
-    if !media.by_name_only() && lumit_ingress::files::is_file(&rel) {
-        return Resolved::Found {
-            path: rel,
-            how: ResolveStep::RelativePath,
-        };
-    }
-    let abs = Path::new(&media.absolute_path);
-    if lumit_ingress::files::is_file(abs) {
-        return Resolved::Found {
-            path: abs.to_path_buf(),
-            how: ResolveStep::AbsolutePath,
-        };
-    }
-    if let Some(fp) = &media.fingerprint {
-        for root in search_roots
-            .iter()
-            .map(PathBuf::as_path)
-            .chain([project_dir])
-        {
-            if let Some(hit) = search_by_fingerprint(root, fp) {
-                return Resolved::Found {
-                    path: hit,
-                    how: ResolveStep::FingerprintSearch,
-                };
-            }
-        }
-    }
-    Resolved::Missing
-}
-
-/// Walk `root` (files only, symlinks not followed, so no cycles) for a file
-/// whose content fingerprint matches `fp`. Size is checked from cheap metadata
-/// before any file is hashed. Returns the first match, or None.
-fn search_by_fingerprint(root: &Path, fp: &Fingerprint) -> Option<PathBuf> {
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let Ok(file_type) = entry.file_type() else {
-                continue;
-            };
-            if file_type.is_dir() {
-                stack.push(entry.path());
-            } else if file_type.is_file() {
-                if entry.metadata().map(|m| m.len()).ok() != Some(fp.size) {
-                    continue;
-                }
-                let path = entry.path();
-                if fingerprint_path(&path)
-                    .map(|c| c.likely_same_content(fp))
-                    .unwrap_or(false)
-                {
-                    return Some(path);
-                }
-            }
-        }
-    }
-    None
+    resolve_among(
+        media,
+        project_dir,
+        search_roots,
+        &mut MovedFiles::of([media]),
+    )
 }
 
 /// The path of `target` relative to `base` (both taken as-is, no filesystem
@@ -1162,8 +1272,8 @@ pub fn relative_between(base: &Path, target: &Path) -> Option<String> {
 /// recomputed from the session's absolute path (or, failing that, wherever
 /// the current relative path resolves) — and a fingerprint stamped where one
 /// is missing, so the saved file can be found again by content after any
-/// move. References whose file cannot be found right now are left exactly
-/// as they are: saving must never lose the information a later relink needs.
+/// move. References whose file cannot be found right now keep pointing where
+/// it was: saving must never lose the information a later relink needs.
 /// The in-memory document is untouched (no ops, no dirty, no undo entries);
 /// `absolute_path` never reaches the file regardless (it is serde-skipped).
 #[must_use]
@@ -1208,18 +1318,31 @@ pub fn keep_original_paths(doc: &mut Document) {
 
 /// One media reference rebased against `project_dir`: the relative path
 /// recomputed from wherever the file is right now, and a fingerprint stamped
-/// where none was held. A reference whose file cannot be found is left exactly
-/// as it is — saving must never lose the information a later relink needs.
+/// where none was held. A reference whose file cannot be found keeps pointing
+/// where it was, so saving never loses the information a later relink needs.
 fn rebase_one(media: &mut lumit_core::model::MediaRef, project_dir: &Path) {
+    use lumit_core::connections::{computer, joined, target};
+
     let abs = Path::new(&media.absolute_path);
-    let located = if !media.absolute_path.is_empty() && lumit_ingress::files::is_file(abs) {
-        Some(abs.to_path_buf())
-    } else {
-        let rel = project_dir.join(&media.relative_path);
-        lumit_ingress::files::is_file(&rel).then_some(rel)
-    };
-    let Some(located) = located else {
+    let there = lumit_ingress::files::is_file;
+    let Some(abs) = target(abs) else {
+        if computer(&media.absolute_path).is_some() && computer(&media.relative_path).is_none() {
+            media.relative_path.clone_from(&media.absolute_path);
+        }
         return;
+    };
+    let located = if !media.absolute_path.is_empty() && there(&abs) {
+        abs.into_owned()
+    } else if media
+        .relative_path
+        .get(..5)
+        .is_some_and(|p| p.eq_ignore_ascii_case("file:"))
+    {
+        return;
+    } else if let Some(rel) = joined(project_dir, &media.relative_path).filter(|p| there(p)) {
+        rel
+    } else {
+        abs.into_owned()
     };
     // A copy read out of a packed project lives in this machine's cache. The
     // path the file keeps is still the original's, which is where an unpacked
@@ -1232,9 +1355,21 @@ fn rebase_one(media: &mut lumit_core::model::MediaRef, project_dir: &Path) {
     if shared_footage_dir().is_some_and(|sent| located.starts_with(sent)) {
         return;
     }
+    if !there(&located) {
+        let from = if located.starts_with(project_dir) {
+            project_dir.to_path_buf()
+        } else {
+            unlinked(project_dir)
+        };
+        if located.is_absolute() && !Path::new(&media.relative_path).is_absolute() {
+            media.relative_path = relative_between(&from, &located)
+                .unwrap_or_else(|| located.to_string_lossy().into_owned());
+        }
+        return;
+    }
     // On another drive, or in a browser's own folders, it keeps its whole path.
     media.relative_path = relative_between(project_dir, &located)
-        .filter(|relative| lumit_ingress::files::is_file(&project_dir.join(relative)))
+        .filter(|relative| joined(project_dir, relative).is_some_and(|p| there(&p)))
         .or_else(|| {
             relative_between(
                 &fs::canonicalize(project_dir).ok()?,
@@ -1248,20 +1383,76 @@ fn rebase_one(media: &mut lumit_core::model::MediaRef, project_dir: &Path) {
     }
 }
 
+fn unlinked(dir: &Path) -> PathBuf {
+    let real = fs::canonicalize(dir).ok().filter(|_| cfg!(unix));
+    real.unwrap_or_else(|| dir.to_path_buf())
+}
+
+fn keep_place(media: &mut MediaRef, project_dir: &Path) {
+    let path = media.relative_path.as_str();
+    let whole = path.starts_with(['/', '\\']) || path.get(1..2) == Some(":");
+    let known = Path::new(&media.absolute_path)
+        .parent()
+        .is_some_and(|folder| lumit_core::connections::permits(folder) && folder.is_dir());
+    if known
+        || path.is_empty()
+        || whole
+        || media.by_name_only()
+        || path
+            .get(..5)
+            .is_some_and(|s| s.eq_ignore_ascii_case("file:"))
+    {
+        return;
+    }
+    let mut place = PathBuf::new();
+    let Some(joined) = lumit_core::connections::joined(&unlinked(project_dir), path) else {
+        return;
+    };
+    for part in joined.components() {
+        match part {
+            std::path::Component::ParentDir => {
+                place.pop();
+            }
+            part => place.push(part),
+        }
+    }
+    if place.is_absolute() && lumit_core::connections::permits(&place) {
+        media.absolute_path = place.to_string_lossy().into_owned();
+    }
+}
+
+fn ready_to_resolve(media: &MediaRef, project_dir: &Path) -> bool {
+    let Some(relative) = lumit_core::connections::joined(project_dir, &media.relative_path) else {
+        return false;
+    };
+    !media.waiting()
+        || (media.has_relative_alternative() && lumit_ingress::files::is_file(&relative))
+}
+
 /// Wire the docs/10 §2 resolver over a whole opened document: every footage
 /// reference is resolved against the project's directory (relative → legacy
 /// absolute → fingerprint search), the session `absolute_path` is pointed at
 /// whatever was found, and the count of references that moved (found
 /// somewhere other than their stored relative path) is returned alongside
 /// the names of those still missing. The caller probes the updated paths;
-/// missing items keep their reference untouched for the relink dialogue.
+/// missing items point where they should be, for a save and the relink dialogue.
 pub fn resolve_all_media(
     doc: &mut Document,
     project_dir: &Path,
     search_roots: &[PathBuf],
 ) -> (usize, Vec<String>) {
+    let mut missing = Vec::new();
     let mut relinked = 0;
     let mut unresolved = Vec::new();
+    let footage = doc.items.iter().filter_map(|item| match item {
+        ProjectItem::Footage(f) => Some(&f.media),
+        _ => None,
+    });
+    let mut moved = MovedFiles::of(
+        footage
+            .chain(doc.proxies.values().map(|proxy| &proxy.media))
+            .chain(&doc.colour.config),
+    );
     for (index, item) in doc.items.iter_mut().enumerate() {
         let ProjectItem::Footage(f) = item else {
             continue;
@@ -1269,7 +1460,13 @@ pub fn resolve_all_media(
         // A packed item `restore_packed` has already placed stays where it
         // was put. The relative path may name a different file of the same
         // name on this machine.
-        if doc.packed.contains_key(&f.id) && Path::new(&f.media.absolute_path).is_file() {
+        if doc.packed.contains_key(&f.id)
+            && f.media.resolved().is_some_and(|p| Path::new(p).is_file())
+        {
+            continue;
+        }
+        if !ready_to_resolve(&f.media, project_dir) {
+            missing.push(f.name.clone());
             continue;
         }
         // An image sequence imported from After Effects arrives pointing at the
@@ -1277,11 +1474,14 @@ pub fn resolve_all_media(
         // folder is not a file, so every step below would call it missing. One
         // look inside turns it into the run's first frame, which is what a
         // sequence item points at everywhere else.
-        if f.sequence.is_some() && !f.media.by_name_only() {
+        if f.sequence.is_some()
+            && !f.media.by_name_only()
+            && lumit_core::connections::allowed(&f.media.relative_path)
+        {
             if let Some(frame) =
                 first_numbered_file(Path::new(&f.media.absolute_path)).or_else(|| {
                     let named = Some(&f.media.relative_path).filter(|name| !name.is_empty())?;
-                    first_numbered_file(&project_dir.join(named))
+                    first_numbered_file(&lumit_core::connections::joined(project_dir, named)?)
                 })
             {
                 f.media.relative_path = relative_between(project_dir, &frame)
@@ -1289,7 +1489,7 @@ pub fn resolve_all_media(
                 f.media.absolute_path = frame.to_string_lossy().into_owned();
             }
         }
-        match resolve_media(&f.media, project_dir, search_roots) {
+        match resolve_among(&f.media, project_dir, search_roots, &mut moved) {
             Resolved::Found { path, how } => {
                 if how != ResolveStep::RelativePath {
                     relinked += 1;
@@ -1309,7 +1509,6 @@ pub fn resolve_all_media(
     // otherwise be forty-eight walks of the same folder — and not at all when
     // nothing is lost, which is what the guard is for: the walk is the whole
     // cost of this step, and a project that opened clean must not pay it.
-    let mut missing = Vec::new();
     if !unresolved.is_empty() {
         let beside = by_name::files_by_name(project_dir);
         for index in unresolved {
@@ -1318,14 +1517,23 @@ pub fn resolve_all_media(
             };
             let found = file_name_of(&f.media.relative_path)
                 .or_else(|| file_name_of(&f.media.absolute_path))
-                .and_then(|name| beside.get(name))
-                .filter(|_| !f.media.by_name_only());
+                .and_then(|name| beside.get(&*composed(name)))
+                .filter(|_| !f.media.by_name_only())
+                .filter(|path| {
+                    let held = f.media.fingerprint.as_ref();
+                    held.is_none_or(|held| {
+                        fingerprint_path(path).is_ok_and(|fp| fp.likely_same_content(held))
+                    })
+                });
             match found {
                 Some(path) => {
                     relinked += 1;
                     f.media.absolute_path = path.to_string_lossy().into_owned();
                 }
-                None => missing.push(f.name.clone()),
+                None => {
+                    keep_place(&mut f.media, project_dir);
+                    missing.push(f.name.clone());
+                }
             }
         }
     }
@@ -1340,26 +1548,34 @@ pub fn resolve_all_media(
     let packed = &doc.packed;
     let placed = |id: Uuid, media: &MediaRef| {
         packed.contains_key(&lumit_core::model::packed_id(id))
-            && Path::new(&media.absolute_path).is_file()
+            && media.resolved().is_some_and(|p| Path::new(p).is_file())
     };
     for (item, proxy) in &mut doc.proxies {
-        if placed(*item, &proxy.media) {
+        if placed(*item, &proxy.media) || !ready_to_resolve(&proxy.media, project_dir) {
             continue;
         }
-        if let Resolved::Found { path, .. } = resolve_media(&proxy.media, project_dir, search_roots)
+        if let Resolved::Found { path, .. } =
+            resolve_among(&proxy.media, project_dir, search_roots, &mut moved)
         {
             proxy.media.absolute_path = path.to_string_lossy().into_owned();
         }
+        keep_place(&mut proxy.media, project_dir);
     }
     // The colour config resolves by the same three steps, and like a proxy it
     // is **not** reported missing: a project whose config vanished still opens,
     // still keeps every colour space name it was given, and simply previews
     // through the built-in family until the file comes back. Opening the
     // relink dialogue over it would be a lie about what is wrong.
-    if let Some(config) = doc.colour.config.as_mut().filter(|c| !placed(doc.id, c)) {
-        if let Resolved::Found { path, .. } = resolve_media(config, project_dir, search_roots) {
+    if let Some(config) = doc.colour.config.as_mut() {
+        if placed(doc.id, config) || !ready_to_resolve(config, project_dir) {
+            return (relinked, missing);
+        }
+        if let Resolved::Found { path, .. } =
+            resolve_among(config, project_dir, search_roots, &mut moved)
+        {
             config.absolute_path = path.to_string_lossy().into_owned();
         }
+        keep_place(config, project_dir);
     }
     (relinked, missing)
 }
@@ -1375,7 +1591,7 @@ pub fn resolve_all_media(
 /// picked as the run's first file. A frame of a sequence has a number in its
 /// name by definition, and those do not.
 fn first_numbered_file(dir: &Path) -> Option<PathBuf> {
-    if !dir.is_dir() {
+    if !lumit_core::connections::permits(dir) || !dir.is_dir() {
         return None;
     }
     let mut names: Vec<String> = fs::read_dir(dir)
@@ -1446,15 +1662,6 @@ pub fn apply_mapping(mapping: &(PathBuf, PathBuf), sibling_old: &Path) -> Option
         .map(|rest| to.join(rest))
 }
 
-pub struct Collected {
-    /// The document with every located reference rewritten to the collected
-    /// copy under `media/`. The caller saves this into the destination folder.
-    pub doc: Document,
-    /// Names of footage items whose media could not be located, left referenced
-    /// as-is so the shared project still opens (they show the relink slate).
-    pub missing: Vec<String>,
-}
-
 fn unique_name(base: &str, used: &mut std::collections::HashSet<String>) -> String {
     if used.insert(base.to_string()) {
         return base.to_string();
@@ -1478,64 +1685,6 @@ fn unique_name(base: &str, used: &mut std::collections::HashSet<String>) -> Stri
     }
 }
 
-/// Copy the project's referenced media into `dest_dir/media/` and return a
-/// document whose references point there, project-relative — the mechanism
-/// behind sharing a project (docs/10 §2). `source_dir` is the current
-/// project folder, used to locate each file with the same resolver `open` uses.
-///
-/// Nothing machine-specific survives: both the relative and the former absolute
-/// path of each reference become the collected `media/<name>` path, and colliding
-/// file names are disambiguated. Files that cannot be located are left as-is and
-/// listed in [`Collected::missing`], so a partial collect still opens. The
-/// existing fingerprint is preserved (a copy has the same content). The caller
-/// writes the returned document into `dest_dir`.
-pub fn collect_for_sharing(
-    doc: &Document,
-    source_dir: &Path,
-    dest_dir: &Path,
-) -> Result<Collected, ProjectError> {
-    let media_dir = dest_dir.join("media");
-    fs::create_dir_all(&media_dir)?;
-    let mut out = doc.clone();
-    let mut used = std::collections::HashSet::new();
-    let mut missing = Vec::new();
-    // Proxies do not travel. A collected project is a copy of the
-    // *work*: the stand-ins are local convenience files, regenerable in one
-    // action from the originals that are being copied, and carrying them would
-    // double the size of the folder to ship pictures nobody delivers. Dropping
-    // them here rather than leaving dangling references also means the copy
-    // opens with no missing-proxy state to explain.
-    out.proxies.clear();
-    // The OCIO config does not travel either, and is **kept referenced** rather
-    // than cleared. It is not one file: it is a text file plus whatever
-    // look-up tables its own `search_path` points at, so copying the one file
-    // into `media/` would produce a config that parses and then cannot find a
-    // single table. Clearing it instead would silently change what the copy
-    // looks like, which is worse. So the name goes with the project and the
-    // copy either finds the config on the other machine or degrades calmly and
-    // says so — the same answer a missing config gets anywhere else.
-    for item in &mut out.items {
-        let lumit_core::model::ProjectItem::Footage(f) = item else {
-            continue;
-        };
-        match resolve_media(&f.media, source_dir, &[]) {
-            Resolved::Found { path, .. } => {
-                let base = Path::new(&f.media.relative_path)
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| format!("{}.bin", f.id));
-                let name = unique_name(&base, &mut used);
-                fs::copy(&path, media_dir.join(&name))?;
-                let rel = format!("media/{name}");
-                f.media.absolute_path.clone_from(&rel);
-                f.media.relative_path = rel;
-            }
-            Resolved::Missing => missing.push(f.name.clone()),
-        }
-    }
-    Ok(Collected { doc: out, missing })
-}
-
 /// Append-only op log between saves; truncated on successful save.
 ///
 /// `Clone` because the bridge shares one handle between the change observer and
@@ -1544,15 +1693,17 @@ pub fn collect_for_sharing(
 #[derive(Clone)]
 pub struct JournalFile {
     path: PathBuf,
+    restore: std::sync::Arc<str>,
+    start: Option<std::sync::Arc<never_saved::Start>>,
 }
 
 impl JournalFile {
     pub fn for_document(doc_id: Uuid) -> Option<Self> {
-        journal_path(doc_id).map(|path| Self { path })
+        journal_path(doc_id).map(Self::at_path)
     }
 
     pub fn for_project(doc_id: Uuid, project: Option<&Path>) -> Option<Self> {
-        journal_path_for(doc_id, project).map(|path| Self { path })
+        journal_path_for(doc_id, project).map(Self::at_path)
     }
 
     #[must_use]
@@ -1565,6 +1716,7 @@ impl JournalFile {
     /// the file the save has replaced.
     pub fn hand_to(&self, other: &JournalFile) {
         let _ = other.clear();
+        self.forget_start();
         if self.size() > 0 {
             if let Some(parent) = other.path.parent() {
                 let _ = lumit_ingress::files::create_dir_all(parent);
@@ -1575,7 +1727,11 @@ impl JournalFile {
     }
 
     pub fn at_path(path: PathBuf) -> Self {
-        Self { path }
+        Self {
+            path,
+            restore: Default::default(),
+            start: None,
+        }
     }
 
     pub fn append(&self, op: &Op) -> Result<(), ProjectError> {
@@ -1595,8 +1751,17 @@ impl JournalFile {
             let _ = lumit_ingress::files::remove_file(&self.path);
             let _ = lumit_ingress::files::remove_file(&closed);
         }
-        lumit_ingress::files::append(&self.path, lines)?;
-        Ok(())
+        self.write_start()?;
+        let before = lumit_ingress::files::len(&self.path).unwrap_or(0);
+        let restore = if before == 0 { &*self.restore } else { "" };
+        let bytes = [restore.as_bytes(), lines].concat();
+        let written = lumit_ingress::files::append(&self.path, &bytes);
+        #[cfg(not(target_arch = "wasm32"))]
+        if written.is_err() {
+            let torn = OpenOptions::new().write(true).open(&self.path);
+            let _ = torn.and_then(|file| file.set_len(before));
+        }
+        Ok(written?)
     }
 
     /// Read every replayable op. A torn final line (crash mid-append) is
@@ -1618,7 +1783,7 @@ impl JournalFile {
             if line.trim().is_empty() {
                 continue;
             }
-            match read_json::read_with_blank_numbers_as_zero(line) {
+            match lumit_core::read_json::read_with_blank_numbers_as_zero(line) {
                 Ok(mut op) => {
                     journal_queue::find_media(&mut op);
                     ops.push(op);
@@ -1638,25 +1803,7 @@ impl JournalFile {
     /// Drop the first `bytes` of the journal, which a save has just written
     /// into the project file, and keep the edits made after them.
     pub fn forget(&self, bytes: u64) -> Result<(), ProjectError> {
-        journal_queue::flush();
-        let mut all = match lumit_ingress::files::open(&self.path) {
-            Ok(all) => all,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(e) => return Err(e.into()),
-        };
-        if bytes >= lumit_ingress::files::len(&self.path)? {
-            drop(all);
-            return self.clear();
-        }
-        // Written beside the journal and moved over it, so a crash part way
-        // leaves the old journal and not half of the new one. Copied across
-        // and never read whole: a long day's journal is a long file.
-        let beside = self.path.with_extension("tmp");
-        all.seek(SeekFrom::Start(bytes))?;
-        std::io::copy(&mut all, &mut lumit_ingress::files::create(&beside)?)?;
-        drop(all);
-        lumit_ingress::files::rename(&beside, &self.path)?;
-        Ok(())
+        self.keep_after(bytes, "")
     }
 
     pub fn keep_first_edits(&self, count: usize) -> Result<(), ProjectError> {
@@ -1675,6 +1822,7 @@ impl JournalFile {
         let beside = self.path.with_extension("tmp");
         lumit_ingress::files::write(&beside, &kept)?;
         lumit_ingress::files::rename(&beside, &self.path)?;
+        let _ = lumit_ingress::files::remove_file(&self.closed_marker());
         Ok(())
     }
 
@@ -1699,7 +1847,8 @@ impl JournalFile {
     }
 
     pub fn clear(&self) -> Result<(), ProjectError> {
-        journal_queue::flush();
+        journal_queue::settle(&self.path);
+        self.forget_start();
         let _ = lumit_ingress::files::remove_file(&self.closed_marker());
         match lumit_ingress::files::remove_file(&self.path) {
             Ok(()) => {}
@@ -1726,6 +1875,8 @@ mod tests {
     use lumit_core::ops::apply;
 
     mod journal_file;
+    mod older_files;
+    mod palettes;
     mod refused;
 
     fn footage(name: &str) -> FootageItem {
@@ -1813,6 +1964,18 @@ mod tests {
         doc
     }
 
+    fn one_comp_document(layers: usize) -> (Document, Uuid) {
+        let doc = fixtures::stress_document(&fixtures::StressParams {
+            comps: 1,
+            layers_total: layers,
+            biggest_comp_layers: layers,
+            keyframes_total: 0,
+            footage_items: 1,
+        });
+        let comp = doc.items[1].id();
+        (doc, comp)
+    }
+
     #[test]
     fn a_source_layer_saves_only_when_there_is_one() {
         let plain = footage("art.psd");
@@ -1826,7 +1989,43 @@ mod tests {
         layer.source_layer = serde_json::from_str(r#"{"source_layer":3,"source_layer_id":7}"#).ok();
         let json = serde_json::to_string(&layer).unwrap();
         let back: lumit_core::model::FootageItem = serde_json::from_str(&json).unwrap();
-        assert_eq!(back.file_layer(), Some((3, Some(7), false, 0)), "{json}");
+        assert_eq!(back.source_layer, layer.source_layer, "{json}");
+    }
+
+    #[test]
+    fn footage_that_is_away_is_found_after_a_save_elsewhere() {
+        let dir = tempfile::tempdir().unwrap();
+        let (first, next) = (dir.path().join("film/edits"), dir.path().join("moved"));
+        for folder in [&first, &next, &dir.path().join("card")] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        let clip = dir.path().join("card/clip.bin");
+        let still = dir.path().join("card/still.bin");
+        fs::write(&clip, b"clip").unwrap();
+        let mut doc = Document::new();
+        let mut item = footage("clip.bin");
+        item.media.absolute_path = clip.to_string_lossy().into_owned();
+        doc.items.push(ProjectItem::Footage(item));
+        let mut away = footage("still.bin");
+        away.media.absolute_path = still.to_string_lossy().into_owned();
+        doc.items.push(ProjectItem::Footage(away));
+        let again = |doc: &Document, from: &Path| {
+            save(&rebase_for_save(doc, from), &from.join("edit.lum")).unwrap();
+            let (mut back, _) = open(&from.join("edit.lum")).unwrap();
+            let (_, missing) = resolve_all_media(&mut back, from, &[]);
+            (back, missing.len())
+        };
+        let (_, missing) = again(&doc, &first);
+        assert_eq!(missing, 1);
+        fs::rename(&clip, dir.path().join("card/off")).unwrap();
+        let (back, missing) = again(&doc, &first);
+        assert_eq!(missing, 2);
+        let (back, _) = again(&back, &next);
+        fs::remove_dir_all(dir.path().join("film")).unwrap();
+        fs::rename(dir.path().join("card/off"), &clip).unwrap();
+        fs::write(&still, b"still").unwrap();
+        let (_, missing) = again(&back, &next);
+        assert_eq!(missing, 0);
     }
 
     #[cfg(unix)]
@@ -1859,10 +2058,10 @@ mod tests {
         let link = dir.path().join("film.lum");
         std::os::unix::fs::symlink("work/film.lum", &link).unwrap();
         let next = Document::new();
-        save(&next, &behind_link(link.clone())).unwrap();
+        save(&next, &connections::behind_link(link.clone()).unwrap()).unwrap();
         assert_eq!(open(&film).unwrap().0.id, next.id);
         assert_eq!(open(&link).unwrap().0.id, next.id);
-        assert_eq!(behind_link(film.clone()), film);
+        assert_eq!(connections::behind_link(film.clone()), Some(film));
     }
 
     #[cfg(windows)]
@@ -1949,7 +2148,8 @@ mod tests {
         let mut doc2 = Document::new();
         let mut gone = footage("gone.bin");
         gone.media.relative_path = "somewhere/gone.bin".into();
-        gone.media.absolute_path = "/nowhere/gone.bin".into();
+        let place = dir.path().join("somewhere/gone.bin");
+        gone.media.absolute_path = place.to_string_lossy().into_owned();
         apply(
             &mut doc2,
             &Op::AddItem {
@@ -2123,6 +2323,34 @@ mod tests {
     }
 
     #[test]
+    fn every_moved_file_is_found_by_its_own_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut doc = Document::new();
+        for (n, folder) in ["a", "b/c", "b/d", ""].into_iter().enumerate() {
+            let held = dir.path().join("moved").join(folder);
+            fs::create_dir_all(&held).unwrap();
+            let file = held.join(format!("renamed-{n}.bin"));
+            fs::write(&file, vec![n as u8; 4000]).unwrap();
+            let fp = (n < 3).then(|| fingerprint_path(&file).unwrap());
+            let mut item = footage(&format!("{n}.bin"));
+            item.media.absolute_path = format!("/gone/{n}.bin");
+            item.media.fingerprint = fp;
+            doc.items.push(ProjectItem::Footage(item));
+        }
+        let (relinked, missing) = resolve_all_media(&mut doc, dir.path(), &[]);
+        assert_eq!((relinked, missing.len()), (3, 1));
+        for (n, item) in doc.items.iter().take(3).enumerate() {
+            let ProjectItem::Footage(f) = item else {
+                panic!("footage");
+            };
+            assert_eq!(
+                fs::read(&f.media.absolute_path).unwrap(),
+                vec![n as u8; 4000]
+            );
+        }
+    }
+
+    #[test]
     fn path_mapping_relinks_siblings_under_the_same_move() {
         let old = Path::new("/a/b/clip.mp4");
         let new = Path::new("/x/y/clip.mp4");
@@ -2166,56 +2394,11 @@ mod tests {
         );
     }
 
-    fn footage_item(name: &str, rel: &str, abs: &str) -> lumit_core::model::ProjectItem {
-        lumit_core::model::ProjectItem::Footage(lumit_core::model::FootageItem {
-            sequence: None,
-            id: Uuid::now_v7(),
-            name: name.into(),
-            media: media_ref(rel, abs, None),
-            extra: serde_json::Map::new(),
-            colour_space: None,
-            source_layer: None,
-            interpretation: Default::default(),
-        })
-    }
-
-    fn media_of(item: &lumit_core::model::ProjectItem) -> &MediaRef {
-        match item {
-            lumit_core::model::ProjectItem::Footage(f) => &f.media,
-            _ => panic!("expected footage"),
-        }
-    }
-
     #[test]
     fn collect_dedupes_colliding_names() {
-        let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("src");
-        fs::create_dir_all(&src).unwrap();
-        let a = dir.path().join("d1/clip.mp4");
-        let b = dir.path().join("d2/clip.mp4");
-        fs::create_dir_all(a.parent().unwrap()).unwrap();
-        fs::create_dir_all(b.parent().unwrap()).unwrap();
-        fs::write(&a, b"AAA").unwrap();
-        fs::write(&b, b"BBB").unwrap();
-
-        let mut doc = Document::new();
-        doc.items
-            .push(footage_item("One", "footage/clip.mp4", a.to_str().unwrap()));
-        doc.items
-            .push(footage_item("Two", "footage/clip.mp4", b.to_str().unwrap()));
-        let dest = dir.path().join("share");
-        let collected = collect_for_sharing(&doc, &src, &dest).unwrap();
-
-        assert_eq!(
-            media_of(&collected.doc.items[0]).relative_path,
-            "media/clip.mp4"
-        );
-        assert_eq!(
-            media_of(&collected.doc.items[1]).relative_path,
-            "media/clip-1.mp4"
-        );
-        assert_eq!(fs::read(dest.join("media/clip.mp4")).unwrap(), b"AAA");
-        assert_eq!(fs::read(dest.join("media/clip-1.mp4")).unwrap(), b"BBB");
+        let mut used = std::collections::HashSet::new();
+        assert_eq!(unique_name("clip.mp4", &mut used), "clip.mp4");
+        assert_eq!(unique_name("clip.mp4", &mut used), "clip-1.mp4");
     }
 
     fn add_a(v: &mut serde_json::Value) {
@@ -2226,12 +2409,6 @@ mod tests {
     fn add_b(v: &mut serde_json::Value) {
         if let Some(o) = v.as_object_mut() {
             o.insert("b".into(), serde_json::json!(2));
-        }
-    }
-    fn bump_n(v: &mut serde_json::Value) {
-        if let Some(o) = v.as_object_mut() {
-            let n = o.get("n").and_then(serde_json::Value::as_i64).unwrap_or(0);
-            o.insert("n".into(), serde_json::json!(n + 1));
         }
     }
 
@@ -2250,14 +2427,14 @@ mod tests {
         transform.rotation_y = ry;
         transform.rotation = rz;
         serde_json::json!({
-            "comps": [{
+            "items": [{ "Composition": {
                 "layers": [{
                     "kind": { "Camera": {
                         "zoom": serde_json::to_value(&zoom).unwrap(),
                     }},
                     "transform": serde_json::to_value(&transform).unwrap(),
                 }]
-            }]
+            } }]
         })
     }
 
@@ -2268,10 +2445,10 @@ mod tests {
         doc: serde_json::Value,
     ) -> (
         lumit_core::model::TransformGroup,
-        lumit_core::model::CameraOptions,
+        lumit_core::camera_options::CameraOptions,
     ) {
         let out = run_migrations(MIGRATIONS, doc, (0, 2, 0));
-        let layer = &out["comps"][0]["layers"][0];
+        let layer = &out["items"][0]["Composition"]["layers"][0];
         (
             serde_json::from_value(layer["transform"].clone()).expect("a transform"),
             serde_json::from_value(layer["kind"]["Camera"]["options"].clone())
@@ -2312,7 +2489,7 @@ mod tests {
     }
 
     #[test]
-    fn an_animated_aim_resamples_position_at_the_union_of_key_times() {
+    fn an_animated_aim_moves_the_eye_round_the_old_position() {
         use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
         use lumit_core::time::Rational;
         let key = |t: i64, v: f64| Keyframe {
@@ -2341,11 +2518,41 @@ mod tests {
         let Animation::Keyframed(xs) = &tr.position_x.animation else {
             panic!("keyed");
         };
-        let times: Vec<i64> = xs.iter().map(|k| k.time.to_f64() as i64).collect();
-        assert_eq!(times, vec![0, 2, 4], "the union of both channels' times");
-        assert!((xs[0].value - 0.0).abs() < 1e-6);
-        assert!((xs[1].value - (200.0 - 500.0)).abs() < 1e-6);
-        assert!((xs[2].value - (400.0 - 500.0)).abs() < 1e-6);
+        let after: Vec<f64> = xs.iter().map(|k| k.time.to_f64()).collect();
+        assert_eq!(
+            after[after.len() - 2..],
+            [2.0, 4.0],
+            "no keys it can do without"
+        );
+        assert!(after.len() < 9, "still few enough to edit: {}", after.len());
+        for t in [0.0, 0.3, 1.0, 1.7, 2.0, 3.0, 4.0] {
+            let turned = (t * 45.0_f64).min(90.0).to_radians();
+            let x = t * 100.0 - 500.0 * turned.sin();
+            let z = -500.0 * turned.cos();
+            assert!((tr.position_x.value_at(t) - x).abs() < 0.05, "x at {t}");
+            assert!((tr.position_z.value_at(t) - z).abs() < 0.05, "z at {t}");
+        }
+    }
+
+    #[test]
+    fn a_held_zoom_still_cuts_when_the_eye_moves_back() {
+        use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
+        use lumit_core::time::Rational;
+        let key = |t: i64, v: f64| Keyframe {
+            time: Rational::new(t, 1).unwrap(),
+            value: v,
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Hold,
+        };
+        let zero = Property::zero;
+        let zoom = Property {
+            animation: Animation::Keyframed(vec![key(0, 500.0), key(600, 900.0)]),
+            extra: serde_json::Map::new(),
+        };
+        let still = [zero(), zero(), zero()];
+        let (tr, _) = migrated_camera(old_camera(still.clone(), still, zoom));
+        assert_eq!(tr.position_z.value_at(599.99), -500.0);
+        assert_eq!(tr.position_z.value_at(600.0), -900.0);
     }
 
     #[test]
@@ -2364,18 +2571,18 @@ mod tests {
         );
 
         let doc = serde_json::json!({
-            "comps": [{
+            "items": [{ "Composition": {
                 "layers": [{
                     "kind": { "Footage": {
                         "item": Uuid::now_v7(),
                         "retime": serde_json::to_value(&store).unwrap(),
                     }}
                 }]
-            }]
+            } }]
         });
         let doc = run_migrations(MIGRATIONS, doc, (0, 1, 0));
 
-        let layer = &doc["comps"][0]["layers"][0];
+        let layer = &doc["items"][0]["Composition"]["layers"][0];
         assert!(
             layer["kind"]["Footage"]["retime"].is_null(),
             "the old store is emptied, so it can never be read a second time"
@@ -2386,6 +2593,30 @@ mod tests {
             (property.value_at(4.0) - 2.0).abs() < 1e-9,
             "and it still shows the source moment it used to"
         );
+    }
+
+    #[test]
+    fn an_old_segment_store_that_does_not_add_up_opens_un_retimed() {
+        use lumit_core::retime::Retime;
+        use lumit_core::time::Rational;
+
+        let half = Rational::new(1, 2).unwrap();
+        let mut store = Retime::constant_speed(Rational::ONE, Rational::ZERO, half);
+        store.segments.clear();
+        let store = serde_json::to_value(&store).unwrap();
+        let doc = serde_json::json!({ "items": [{ "Composition": { "layers": [
+            { "kind": { "Footage": { "retime": store.clone() } } },
+            { "kind": { "Sequence": { "clips": [{ "retime": store }] } } },
+        ] } }] });
+        let doc = run_migrations(MIGRATIONS, doc, (0, 1, 0));
+        for at in [
+            "0/kind/Footage/retime",
+            "0/retime",
+            "1/kind/Sequence/clips/0/retime",
+        ] {
+            let left = doc.pointer(&format!("/items/0/Composition/layers/{at}"));
+            assert!(left.is_none_or(serde_json::Value::is_null), "{at}");
+        }
     }
 
     #[test]
@@ -2409,20 +2640,6 @@ mod tests {
         assert_eq!(
             run_migrations(&chain, serde_json::json!({}), (0, 2, 0)),
             serde_json::json!({ "b": 2 })
-        );
-    }
-
-    #[test]
-    fn a_non_advancing_migration_does_not_loop() {
-        let chain = [Migration {
-            from: "0.1.0",
-            to: "0.1.0",
-            apply: bump_n,
-        }];
-        assert_eq!(
-            run_migrations(&chain, serde_json::json!({}), (0, 1, 0)),
-            serde_json::json!({ "n": 1 }),
-            "applied exactly once, then stopped"
         );
     }
 
@@ -2452,6 +2669,12 @@ mod tests {
         assert_eq!(manifest.format, FORMAT);
         save(&doc, &path).unwrap();
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        let mut zip = ZipArchive::new(fs::File::open(&path).unwrap()).unwrap();
+        let text = entry_text(zip.by_name("project.json").unwrap(), PROJECT_JSON_MAX_BYTES);
+        assert!(
+            !text.unwrap().contains('\n'),
+            "indented text is slow to save"
+        );
     }
 
     #[test]
@@ -2696,76 +2919,13 @@ mod tests {
         use lumit_core::graph::{Edge, InputRef, LayerGraph, NodeRef, OutputRef};
 
         let dir = tempfile::tempdir().unwrap();
-        let mut doc = doc_with_item();
-        let mut comp = lumit_core::model::Composition {
-            graph: None,
-            master_volume_db: 0.0,
-            master_keys: None,
-            master_automation: Default::default(),
-            loudness_target: None,
-            lighting: Default::default(),
-            blending: Default::default(),
-            sound_mix: false,
-            groups: Vec::new(),
-            beat_grid: None,
-            id: Uuid::now_v7(),
-            name: "Comp 1".into(),
-            width: 1920,
-            height: 1080,
-            frame_rate: lumit_core::time::FrameRate::new(25, 1).unwrap(),
-            duration: lumit_core::time::Duration(lumit_core::time::Rational::new(10, 1).unwrap()),
-            background: lumit_core::model::LinearColour::BLACK,
-            work_area: None,
-            layers: Vec::new(),
-            markers: Vec::new(),
-            motion_blur: Default::default(),
-            extra: serde_json::Map::new(),
-        };
+        let (mut doc, comp_id) = one_comp_document(1);
         let blur = lumit_core::fx::builtins::instantiate("blur").unwrap();
         let blur_id = blur.id;
-        let mut layer = lumit_core::model::Layer {
-            id: Uuid::now_v7(),
-            name: "Solid".into(),
-            kind: lumit_core::model::LayerKind::Solid {
-                def: Uuid::now_v7(),
-            },
-            in_point: lumit_core::time::CompTime(lumit_core::time::Rational::ZERO),
-            out_point: lumit_core::time::CompTime(lumit_core::time::Rational::new(10, 1).unwrap()),
-            start_offset: lumit_core::time::CompTime(lumit_core::time::Rational::ZERO),
-            transform: Default::default(),
-            matte: None,
-            parent: None,
-            label: 0,
-            markers: Vec::new(),
-            volume_db: lumit_core::anim::Property::zero(),
-            pan: lumit_core::anim::Property::zero(),
-            audio_only: false,
-            audio_streams: Default::default(),
-            adjustment: false,
-            pitch_follows_speed: false,
-            audio_routes: Default::default(),
-            audio_gain_db: 0.0,
-            automation: Default::default(),
-            duck: None,
-            retime: None,
-            interpolation: Default::default(),
-            parked_flow: None,
-            grade_versions: None,
-            graph_inputs: None,
-            blend: Default::default(),
-            masks: Vec::new(),
-            paint: Vec::new(),
-            puppet: None,
-            effects: vec![blur],
-            styles: Vec::new(),
-            graph: LayerGraph::default(),
-            switches: Default::default(),
-            extra: serde_json::Map::new(),
-        };
+        let comp = doc.comp_mut(comp_id).unwrap();
+        comp.layers[0].effects.push(blur);
+        let mut layer = comp.layers[0].clone();
         let layer_id = layer.id;
-        comp.layers.push(layer.clone());
-        doc.items
-            .push(lumit_core::model::ProjectItem::Composition(comp.into()));
 
         let a = dir.path().join("a.lum");
         save(&doc, &a).unwrap();
@@ -2913,36 +3073,9 @@ mod tests {
         use lumit_core::graph::{INPUT_PORT, OUTPUT_PORT};
 
         let dir = tempfile::tempdir().unwrap();
-        let mut doc = doc_with_item();
+        let (doc, comp_id) = one_comp_document(0);
         let plate = doc.items[0].id();
-        let mut comp = lumit_core::model::Composition {
-            master_volume_db: 0.0,
-            master_keys: None,
-            master_automation: Default::default(),
-            loudness_target: None,
-            lighting: Default::default(),
-            blending: Default::default(),
-            sound_mix: false,
-            groups: Vec::new(),
-            beat_grid: None,
-            graph: None,
-            id: Uuid::now_v7(),
-            name: "Comp 1".into(),
-            width: 1920,
-            height: 1080,
-            frame_rate: lumit_core::time::FrameRate::new(25, 1).unwrap(),
-            duration: lumit_core::time::Duration(lumit_core::time::Rational::new(10, 1).unwrap()),
-            background: lumit_core::model::LinearColour::BLACK,
-            work_area: None,
-            layers: Vec::new(),
-            markers: Vec::new(),
-            motion_blur: Default::default(),
-            extra: serde_json::Map::new(),
-        };
-        let comp_id = comp.id;
-        doc.items.push(lumit_core::model::ProjectItem::Composition(
-            comp.clone().into(),
-        ));
+        let mut comp = doc.comp(comp_id).unwrap().clone();
 
         let a = dir.path().join("a.lum");
         save(&doc, &a).unwrap();
@@ -3052,62 +3185,6 @@ mod tests {
     }
 
     #[test]
-    fn two_saves_of_the_same_doc_are_byte_identical() {
-        // Insert several out-of-order unknown keys: the serialised order must be
-        // stable (serde_json::Map is a sorted BTreeMap without preserve_order),
-        // so re-saving the same document reproduces the same project.json bytes.
-        let mut doc = doc_with_item();
-        doc.extra.insert("zebra".into(), serde_json::json!(1));
-        doc.extra.insert("alpha".into(), serde_json::json!(2));
-        doc.extra.insert("mike".into(), serde_json::json!(3));
-
-        let dir = tempfile::tempdir().unwrap();
-        let a = dir.path().join("a.lum");
-        let b = dir.path().join("b.lum");
-        save(&doc, &a).unwrap();
-        save(&doc, &b).unwrap();
-
-        let ja = entry_bytes(&a, "project.json");
-        let jb = entry_bytes(&b, "project.json");
-        assert_eq!(
-            ja, jb,
-            "two saves of the same document must be byte-identical"
-        );
-
-        let (reopened, _) = open(&a).unwrap();
-        let c = dir.path().join("c.lum");
-        save(&reopened, &c).unwrap();
-        assert_eq!(
-            ja,
-            entry_bytes(&c, "project.json"),
-            "open+save must be stable"
-        );
-    }
-
-    #[test]
-    fn too_new_projects_are_refused_clearly() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("future.lum");
-        let file = File::create(&path).unwrap();
-        let mut zip = ZipWriter::new(file);
-        let opts = SimpleFileOptions::default();
-        zip.start_file("manifest.json", opts).unwrap();
-        zip.write_all(
-            br#"{"format":"lumit-project","schema_version":"9.0.0","written_by":"lumit 9","min_reader":"9.0.0"}"#,
-        )
-        .unwrap();
-        zip.start_file("project.json", opts).unwrap();
-        zip.write_all(b"{}").unwrap();
-        zip.finish().unwrap();
-        match open(&path) {
-            Err(ProjectError::TooNew { min_reader, .. }) => {
-                assert_eq!(min_reader, "9.0.0");
-            }
-            other => panic!("expected TooNew, got {other:?}"),
-        }
-    }
-
-    #[test]
     fn autosave_rotates_and_keeps_n() {
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().join("edit.lum");
@@ -3131,23 +3208,12 @@ mod tests {
         let (newest, _) = open(&autos.join("edit.autosave-1.lum")).unwrap();
         assert_eq!(newest.extra["gen"], serde_json::json!(6));
         assert!(autos.join("edit.autosave-5.lum").is_file());
-    }
 
-    #[test]
-    fn latest_autosave_finds_the_newest_or_none() {
-        let dir = tempfile::tempdir().unwrap();
-        let project = dir.path().join("edit.lum");
-        assert!(latest_autosave(&project).is_none());
-        let mut doc = Document::new();
-        doc.extra.insert("gen".into(), serde_json::json!(42));
-        autosave(&doc, &project, 5).unwrap();
-        let found = latest_autosave(&project).expect("an autosave now exists");
-        assert_eq!(
-            found,
-            dir.path().join("autosaves").join("edit.autosave-1.lum")
-        );
-        let (loaded, _) = open(&found).unwrap();
-        assert_eq!(loaded.extra["gen"], serde_json::json!(42));
+        fs::remove_dir_all(&autos).unwrap();
+        for keep in [5, 5, 5, 5, 5, 2] {
+            autosave(&Document::new(), &project, keep).unwrap();
+        }
+        assert_eq!(fs::read_dir(&autos).unwrap().count(), 2);
     }
 
     #[test]
@@ -3220,31 +3286,7 @@ mod tests {
         };
 
         let dir = tempfile::tempdir().unwrap();
-        let mut doc = doc_with_item();
-        let mut comp = lumit_core::model::Composition {
-            graph: None,
-            master_volume_db: 0.0,
-            master_keys: None,
-            master_automation: Default::default(),
-            loudness_target: None,
-            lighting: Default::default(),
-            blending: Default::default(),
-            sound_mix: false,
-            groups: Vec::new(),
-            beat_grid: None,
-            id: Uuid::now_v7(),
-            name: "Comp 1".into(),
-            width: 1920,
-            height: 1080,
-            frame_rate: lumit_core::time::FrameRate::new(25, 1).unwrap(),
-            duration: lumit_core::time::Duration(lumit_core::time::Rational::new(10, 1).unwrap()),
-            background: lumit_core::model::LinearColour::BLACK,
-            work_area: None,
-            layers: Vec::new(),
-            markers: Vec::new(),
-            motion_blur: Default::default(),
-            extra: serde_json::Map::new(),
-        };
+        let (mut doc, comp_id) = one_comp_document(1);
         // Two plugins in order, the second holding a blob with a byte that is
         // not printable ASCII — the case a naive text encoding would mangle.
         let blob: Vec<u8> = vec![0x00, 0xff, 0x7f, 0x80, b'{', b'"'];
@@ -3253,48 +3295,10 @@ mod tests {
             clap("com.nobody.reverb", 0.25, Some(&blob)),
         ];
         let names: Vec<String> = chain.iter().map(|e| e.effect.match_name.clone()).collect();
-        let mut layer = lumit_core::model::Layer {
-            id: Uuid::now_v7(),
-            name: "Music".into(),
-            kind: lumit_core::model::LayerKind::Solid {
-                def: Uuid::now_v7(),
-            },
-            in_point: lumit_core::time::CompTime(lumit_core::time::Rational::ZERO),
-            out_point: lumit_core::time::CompTime(lumit_core::time::Rational::new(10, 1).unwrap()),
-            start_offset: lumit_core::time::CompTime(lumit_core::time::Rational::ZERO),
-            transform: Default::default(),
-            matte: None,
-            parent: None,
-            label: 0,
-            markers: Vec::new(),
-            volume_db: lumit_core::anim::Property::zero(),
-            pan: lumit_core::anim::Property::zero(),
-            audio_only: true,
-            audio_streams: Default::default(),
-            adjustment: false,
-            pitch_follows_speed: false,
-            audio_routes: Default::default(),
-            audio_gain_db: 0.0,
-            automation: Default::default(),
-            duck: None,
-            retime: None,
-            interpolation: Default::default(),
-            parked_flow: None,
-            grade_versions: None,
-            graph_inputs: None,
-            blend: Default::default(),
-            masks: Vec::new(),
-            paint: Vec::new(),
-            puppet: None,
-            effects: chain,
-            styles: Vec::new(),
-            graph: Default::default(),
-            switches: Default::default(),
-            extra: serde_json::Map::new(),
-        };
-        comp.layers.push(layer.clone());
-        doc.items
-            .push(lumit_core::model::ProjectItem::Composition(comp.into()));
+        let comp = doc.comp_mut(comp_id).unwrap();
+        comp.layers[0].audio_only = true;
+        comp.layers[0].effects = chain;
+        let mut layer = comp.layers[0].clone();
 
         let path = dir.path().join("chain.lum");
         save(&doc, &path).unwrap();

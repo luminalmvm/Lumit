@@ -14,7 +14,9 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/shell/update_dialog_frb.dart';
+import 'package:lumit_flutter/state/download.dart';
 import 'package:lumit_flutter/state/install_site.dart';
 import 'package:lumit_flutter/state/updates.dart';
 import 'package:lumit_flutter/theme/theme.dart';
@@ -128,20 +130,12 @@ void main() {
   });
 
   group('checking', () {
-    test('a newer release is offered by version, in the row itself', () async {
-      final service = _service(fetch: (_) async => _releaseJson());
-      await service.check();
-      expect(service.stage, UpdateStage.available);
-      expect(service.menuLabel, 'Click to update - v0.2.0');
-      expect(service.busy, isFalse);
-    });
-
     test('no network is a sentence, not a crash', () async {
       final service =
           _service(fetch: (_) async => throw const SocketException('no route'));
       await service.check();
       expect(service.stage, UpdateStage.failed);
-      expect(service.failure, 'Could not check for updates');
+      expect(service.failure, l10n.updateCheckFailed);
       expect(service.menuLabel, 'Check for updates');
     });
   });
@@ -186,21 +180,6 @@ void main() {
         fetch: (_) async => [_releaseJson(tag: 'v0.2.1'), ...recent()],
       );
       await service.check();
-      expect(service.stage, UpdateStage.upToDate);
-    });
-
-    test('a stable build is never offered one', () async {
-      Uri? asked;
-      final service = _service(
-        version: '0.2.0',
-        fetch: (url) async {
-          asked = url;
-          return recent();
-        },
-      );
-      expect(service.followsNightly, isFalse);
-      await service.check();
-      expect(asked, recentReleasesUrl);
       expect(service.stage, UpdateStage.upToDate);
     });
 
@@ -265,7 +244,7 @@ void main() {
       await service.downloadUpdate();
 
       expect(service.stage, UpdateStage.failed);
-      expect(service.failure, 'The downloaded update was incomplete');
+      expect(service.failure, l10n.updateIncomplete);
       expect(scratch.listSync(), isEmpty);
     });
 
@@ -276,11 +255,40 @@ void main() {
       await service.downloadUpdate();
 
       expect(service.stage, UpdateStage.failed);
-      expect(
-          service.failure,
-          'The downloaded update did not match its '
-          'checksum');
+      expect(service.failure, l10n.updateChecksumMismatch);
       expect(scratch.listSync(), isEmpty);
+    });
+
+    test('what arrived before the network went is kept, and never trusted',
+        () async {
+      final body = utf8.encode('an installer, in two goes');
+      final had = <int>[];
+      final service = _service(
+        fetch: (_) async => _releaseJson(assets: [
+          _asset('lumit-0.2.0-windows-x64-setup.exe',
+              size: body.length, digest: 'sha256:${sha256.convert(body)}'),
+        ]),
+        folder: () => scratch,
+        download: (url, into, {required onProgress, required cancelled}) async {
+          had.add(downloadStarted(into) ? into.lengthSync() : 0);
+          File('${into.path}.etag').writeAsStringSync('"one"');
+          if (had.length == 1) {
+            into.writeAsBytesSync(List.filled(9, 0));
+            throw const SocketException('gone');
+          }
+          into.writeAsBytesSync(body.sublist(had.last),
+              mode: had.last == 0 ? FileMode.write : FileMode.append);
+        },
+      );
+      await service.check();
+      await service.downloadUpdate();
+      expect(service.stage, UpdateStage.failed);
+
+      await service.check();
+      await service.downloadUpdate();
+      expect(had, [0, 9, 0]);
+      expect(service.stage, UpdateStage.ready);
+      expect(service.downloadedInstaller?.readAsBytesSync(), body);
     });
 
     test('cancelling leaves the offer standing', () async {

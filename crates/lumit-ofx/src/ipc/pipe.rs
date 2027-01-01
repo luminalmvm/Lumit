@@ -54,12 +54,9 @@ pub enum PipeError {
 /// The name of one broker's pipe, in the form the platform wants.
 ///
 /// `identifier` is 128 bits of operating-system randomness in hex
-/// ([`lumit_peer::Token`]), **not** a process id and a counter as it once was.
-/// The old name was unique, which is all a name has to be to keep two brokers
-/// apart — but it was also something any other program on the machine could
-/// work out, and the programs best placed to work it out are the other brokers,
-/// each running somebody else's plugin code. A name nobody can guess is most of
-/// the defence and costs nothing.
+/// ([`lumit_peer::Token`]). The programs best placed to work a name out are the
+/// other brokers, each running somebody else's plugin code. A name nobody can
+/// guess is most of the defence and costs nothing.
 #[must_use]
 pub fn pipe_name(identifier: &str) -> String {
     if cfg!(windows) {
@@ -75,13 +72,8 @@ pub fn pipe_name(identifier: &str) -> String {
 /// connects to a name nobody is listening on gets an error, and the race is
 /// avoided by never having it.
 ///
-/// The name is **claimed, never cleared**. This used to remove a file at the
-/// path first, on the reasoning that a stale socket from a crashed broker would
-/// otherwise refuse the bind — true of the old predictable names, and no longer
-/// a thing that can happen now the name is random. What that removal did make
-/// possible was for a program that had planted something at a predicted path to
-/// have it quietly deleted; refusing a name that is already taken is both safer
-/// and a better sign that something is wrong.
+/// The name is **claimed, never cleared**: refusing a name that is already taken
+/// is both safer and a better sign that something is wrong.
 ///
 /// # Errors
 ///
@@ -157,4 +149,60 @@ fn read_exact<R: Read>(reader: &mut R, buffer: &mut [u8]) -> Result<(), PipeErro
         }
     }
     Ok(())
+}
+
+pub fn recv_host(receiver: &mut RecvHalf) -> Result<super::proto::HostMessage, PipeError> {
+    let message = recv(receiver)?;
+    #[cfg(unix)]
+    let mut message = message;
+    #[cfg(unix)]
+    if let super::proto::HostMessage::RenderShared { handle, .. } = &mut message {
+        *handle = Some(std::sync::Arc::new(receive_handle(receiver)?));
+    }
+    Ok(message)
+}
+
+#[cfg(unix)]
+pub(super) fn send_handle(sender: &SendHalf, fd: &std::os::fd::OwnedFd) -> std::io::Result<()> {
+    use rustix::net::{sendmsg, SendAncillaryBuffer, SendAncillaryMessage, SendFlags};
+    use std::os::fd::AsFd;
+    let SendHalf::UdSocket(socket) = sender;
+    let mut space = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+    let handles = [fd.as_fd()];
+    let mut control = SendAncillaryBuffer::new(&mut space);
+    let bytes = [std::io::IoSlice::new(&[1])];
+    if !control.push(SendAncillaryMessage::ScmRights(&handles))
+        || sendmsg(socket, &bytes, &mut control, SendFlags::empty())? != 1
+    {
+        return Err(std::io::ErrorKind::BrokenPipe.into());
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn receive_handle(receiver: &RecvHalf) -> std::io::Result<std::os::fd::OwnedFd> {
+    use rustix::net::{recvmsg, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags};
+    let RecvHalf::UdSocket(socket) = receiver;
+    let mut space = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+    let mut control = RecvAncillaryBuffer::new(&mut space);
+    let mut byte = [0];
+    let mut bytes = [std::io::IoSliceMut::new(&mut byte)];
+    #[cfg(target_os = "linux")]
+    let flags = RecvFlags::CMSG_CLOEXEC;
+    #[cfg(not(target_os = "linux"))]
+    let flags = RecvFlags::empty();
+    let result = recvmsg(socket, &mut bytes, &mut control, flags)?;
+    if result.bytes == 1 && byte == [1] && !result.flags.contains(rustix::net::ReturnFlags::CTRUNC)
+    {
+        for message in control.drain() {
+            if let RecvAncillaryMessage::ScmRights(mut fds) = message {
+                if let Some(fd) = fds.next() {
+                    #[cfg(not(target_os = "linux"))]
+                    rustix::io::fcntl_setfd(&fd, rustix::io::FdFlags::CLOEXEC)?;
+                    return Ok(fd);
+                }
+            }
+        }
+    }
+    Err(std::io::ErrorKind::InvalidData.into())
 }

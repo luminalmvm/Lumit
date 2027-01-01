@@ -19,7 +19,7 @@ fn draw(rgba: &std::sync::Arc<Vec<u8>>) -> CompLayerDraw {
     CompLayerDraw {
         layer: uuid::Uuid::now_v7(),
         source: DrawSource::Pixels {
-            rgba: rgba.clone(),
+            rgba: rgba.clone().into(),
             tex_w: W,
             tex_h: H,
             format: lumit_media::decode::PixelFormat::Srgb8,
@@ -62,7 +62,9 @@ fn draw(rgba: &std::sync::Arc<Vec<u8>>) -> CompLayerDraw {
         temporal_below: None,
         accumulation_below: None,
         flow_below: Vec::new(),
+        before: None,
         in_scene: None,
+        reads: Default::default(),
     }
 }
 
@@ -102,6 +104,7 @@ fn placed<'a>(
 /// which only ever makes the count smaller, so the largest of three counts
 /// is the real one. Seen on CI as one texture short.
 fn made(ctx: &lumit_gpu::GpuContext, f: impl Fn() -> wgpu::Texture) -> (Vec<f32>, u64) {
+    made_once(ctx, &f);
     let mut most = (Vec::new(), 0);
     for _ in 0..3 {
         let (px, count) = made_once(ctx, &f);
@@ -147,7 +150,7 @@ fn made_once(ctx: &lumit_gpu::GpuContext, f: &impl Fn() -> wgpu::Texture) -> (Ve
     (px, after.saturating_sub(before))
 }
 
-fn realiser<'a>(
+pub(super) fn realiser<'a>(
     shared: &'a lumit_gpu::test_support::Lease,
     lut_cache: &'a std::cell::RefCell<crate::fxops::LutCache>,
     fx_cache: &'a std::cell::RefCell<crate::fxops::FxCache>,
@@ -214,6 +217,37 @@ fn a_plain_footage_layer_goes_straight_to_the_composite() {
         short < long,
         "the working-format copy is the texture that is no longer made (short {short} long {long})"
     );
+}
+
+#[test]
+fn deep_video_is_linearised_for_compositing_and_effects() {
+    use lumit_gpu::fx::common::{f16_bits, upload_linear_f16};
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let lut_cache = std::cell::RefCell::new(crate::fxops::LutCache::default());
+    let fx_cache = std::cell::RefCell::new(crate::fxops::FxCache::default());
+    let realiser = realiser(&ctx, &lut_cache, &fx_cache);
+    let pixel = [0.5, 0.5, 0.5, 1.0].map(f16_bits);
+    let texture = upload_linear_f16(&ctx, &pixel.repeat((W * H) as usize), W, H);
+    let mut layer = draw(&plate());
+    layer.source = DrawSource::Resident {
+        texture: texture.clone(),
+        colour_space: None,
+        coverage: None,
+        neighbours: Vec::new(),
+        motion: Vec::new(),
+    };
+    let (plain, _) = made_once(&ctx, &|| {
+        realiser.realise(None, W, H, [0.0; 4], std::slice::from_ref(&layer))
+    });
+    let (stacked, _) = made_once(&ctx, &|| {
+        realiser.resident_picture(&texture, &None, None, true)
+    });
+    for pixels in [plain, stacked] {
+        assert!((pixels[0] - 0.214_041).abs() < 0.001, "{}", pixels[0]);
+    }
 }
 
 /// **An Echo trail on a float plate is the plate's own colour.** The
@@ -343,4 +377,343 @@ fn a_stack_on_a_layers_own_pixels_is_multiplied_out_once() {
             "a blurred edge is multiplied by its alpha once: {p:?}"
         );
     }
+}
+
+#[test]
+fn a_frame_drawn_again_measures_its_motion_once() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let lut_cache = std::cell::RefCell::new(crate::fxops::LutCache::default());
+    let fx_cache = std::cell::RefCell::new(crate::fxops::FxCache::default());
+    let flow = std::cell::RefCell::new(CompositeFlow::default());
+    let mut realiser = realiser(&ctx, &lut_cache, &fx_cache);
+    realiser.flow = Some(&flow);
+    let (now, then) = (
+        plate(),
+        std::sync::Arc::new(vec![90u8; (W * H * 4) as usize]),
+    );
+    let mut l = draw(&now);
+    l.neighbours = vec![(1, then, W, H)];
+    let motion = crate::decode::FlowFieldData::From(now, 1.0);
+    let comp = uuid::Uuid::now_v7();
+    let drawn = |frame: u64| {
+        flow.borrow_mut().next_frame((comp, frame));
+        realiser.decoded_field(&l, 1, &motion).expect("a field")
+    };
+    let first = drawn(4);
+    assert_eq!(first, drawn(4), "the same frame reads the same field");
+    for frame in 5..8 {
+        flow.borrow_mut().next_frame((comp, frame));
+    }
+    assert_ne!(first, drawn(8), "a field nothing read is let go");
+}
+
+#[test]
+fn slowed_frames_share_the_two_moments_they_are_made_from() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let first = plate();
+    let mut second = first.to_vec();
+    second.rotate_right(6 * 4);
+    let moments = [first.clone(), std::sync::Arc::new(second)];
+    let moment = |rgba: &std::sync::Arc<Vec<u8>>| {
+        LayerInputDraw::Layer(crate::draw::DofInputDraw {
+            resident: None,
+            rgba: rgba.clone().into(),
+            tex_w: W,
+            tex_h: H,
+            format: lumit_media::decode::PixelFormat::Srgb8,
+            fx: Default::default(),
+            colour_tables: Vec::new(),
+            flare_lens_files: Vec::new(),
+            roto_mattes: Vec::new(),
+            planes: Vec::new(),
+            nested: None,
+            colour_space: None,
+            natural: [W as f32, H as f32],
+            place: None,
+            graph_fx: Vec::new(),
+            points_schedules: Vec::new(),
+            mask_paths: Vec::new(),
+            dof_inputs: Vec::new(),
+            mattes: Vec::new(),
+            moment: true,
+        })
+    };
+    let mut warp = lumit_core::fx::builtins::instantiate("timewarp").expect("a built-in");
+    for p in &mut warp.params {
+        if let ("speed", lumit_core::model::EffectValue::Float(speed)) = (&p.id[..], &mut p.value) {
+            *speed = lumit_core::anim::Property::fixed(25.0);
+        }
+    }
+    let after = || lumit_core::fx::builtins::instantiate("invert").expect("a built-in");
+    let stack = [warp, after(), after()];
+    let drawn = |frames: &[u64]| {
+        let lut_cache = std::cell::RefCell::new(crate::fxops::LutCache::default());
+        let fx_cache = std::cell::RefCell::new(crate::fxops::FxCache::default());
+        let flow = std::cell::RefCell::new(CompositeFlow::default());
+        let mut realiser = realiser(&ctx, &lut_cache, &fx_cache);
+        realiser.flow = Some(&flow);
+        let comp = uuid::Uuid::now_v7();
+        let pictures: Vec<Vec<f32>> = frames
+            .iter()
+            .map(|&frame| {
+                flow.borrow_mut().next_frame((comp, frame));
+                fx_cache.borrow_mut().unpin_nested((comp, frame));
+                let mut l = draw(&first);
+                l.fx = lumit_core::fx::resolved::resolve_stack(
+                    &stack,
+                    frame as f64,
+                    1000.0,
+                    1.0,
+                    &lumit_core::fx::markers::MarkerContext::NONE,
+                    std::sync::Arc::new(lumit_core::expression::ExpressionContext::detached()),
+                );
+                let shown = if frame == 0 { 1 } else { 2 };
+                let shown = moments.iter().take(shown).map(moment).collect();
+                l.dof_inputs = vec![LayerInputDraw::Several(shown)];
+                ctx.begin_frame();
+                let out = realiser.realise(None, W, H, [0.0; 4], std::slice::from_ref(&l));
+                ctx.end_frame();
+                lumit_gpu::fx::common::readback_linear_f32(&ctx, &out, W, H).expect("reads back")
+            })
+            .collect();
+        let counts = fx_cache.borrow().nested_counts();
+        (pictures, counts)
+    };
+    let (together, counts) = drawn(&[0, 1, 2, 3]);
+    assert_eq!(counts, (2, 5), "each moment is drawn once");
+    for (frame, picture) in (0..).zip(&together) {
+        let alone = drawn(&[frame]).0.remove(0);
+        assert!(*picture == alone, "frame {frame} is the one drawn alone");
+    }
+    assert!(together[1] != together[2], "the frames move");
+}
+
+#[test]
+fn a_spread_is_given_only_the_room_the_frame_shows() {
+    let frame = [0.0, 0.0, W as f32, H as f32];
+    let room = |l: &CompLayerDraw| grow::shown_room(l, (W, H), frame);
+    let mut l = draw(&plate());
+    assert_eq!(room(&l), Some([0, 0]), "a layer that fills the frame");
+    l.scale = (50.0, 50.0);
+    assert_eq!(room(&l), Some([40, 40]), "one half its size");
+    l.mb = vec![lumit_gpu::composite::MbSample {
+        position: (l.position.0 + 24.0, l.position.1),
+        anchor: l.anchor,
+        scale: l.scale,
+        rotation_deg: 0.0,
+        z: 0.0,
+        rotation_x_deg: 0.0,
+        rotation_y_deg: 0.0,
+        pre: None,
+    }];
+    assert_eq!(
+        room(&l),
+        Some([88, 40]),
+        "one that moves while the shutter is open"
+    );
+    l.three_d = true;
+    assert_eq!(room(&l), None, "one a camera sees");
+}
+
+#[test]
+fn a_spread_cut_to_the_frame_is_the_same_picture_inside_it() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let lut_cache = std::cell::RefCell::new(crate::fxops::LutCache::default());
+    let fx_cache = std::cell::RefCell::new(crate::fxops::FxCache::default());
+    let realiser = realiser(&ctx, &lut_cache, &fx_cache);
+    let frame = [0.0, 0.0, W as f32, H as f32];
+    for name in ["blur", "channel_blur", "directional_blur", "light_rays"] {
+        let mut inst = lumit_core::fx::builtins::instantiate(name).expect("a built-in");
+        for p in &mut inst.params {
+            if p.id == "repeat_edge_pixels" {
+                p.value = lumit_core::model::EffectValue::Bool(false);
+            }
+        }
+        let fx = lumit_core::fx::resolved::resolve_stack(
+            &[inst],
+            0.0,
+            (W as f32).hypot(H as f32),
+            1.0,
+            &lumit_core::fx::markers::MarkerContext::NONE,
+            std::sync::Arc::new(lumit_core::expression::ExpressionContext::detached()),
+        );
+        for (scale, turn) in [(100.0, 0.0), (60.0, 20.0)] {
+            let mut l = draw(&plate());
+            l.fx = fx.clone();
+            l.scale = (scale, scale);
+            l.rotation_deg = turn;
+            let picture = |seen| {
+                let none = (None, None, None);
+                realiser
+                    .layer_picture(&l, None, (W, H), none, &mut None, seen)
+                    .0
+            };
+            let (cut, whole) = (picture(Some(frame)), picture(None));
+            let (w, h) = (cut.width(), cut.height());
+            assert!(w <= whole.width(), "{name} at {scale}: {w} at most");
+            assert!(
+                scale < 100.0 || (w == W && whole.width() + whole.height() > W + H),
+                "{name}: cut"
+            );
+            let read = |tex: &wgpu::Texture| {
+                lumit_gpu::fx::common::readback_linear_f32(&ctx, tex, w, h).expect("reads back")
+            };
+            let whole = read(&lumit_gpu::fx::fit_centred(&ctx, whole, w, h));
+            let cut = read(&cut);
+            let gap = |i: &usize| (cut[*i] - whole[*i]).abs();
+            let worst = (0..cut.len())
+                .max_by(|a, b| gap(a).total_cmp(&gap(b)))
+                .expect("a pixel");
+            let (x, y) = (worst as u32 / 4 % w, worst as u32 / 4 / w);
+            assert!(
+                gap(&worst) < 8e-3,
+                "{name} at {scale}: {} for {} at {x}, {y}",
+                cut[worst],
+                whole[worst]
+            );
+        }
+    }
+}
+
+#[test]
+fn a_layer_faded_right_out_is_not_drawn() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let lut_cache = std::cell::RefCell::new(crate::fxops::LutCache::default());
+    let fx_cache = std::cell::RefCell::new(crate::fxops::FxCache::default());
+    let realiser = realiser(&ctx, &lut_cache, &fx_cache);
+    let mut l = draw(&plate());
+    let size = |l: &CompLayerDraw| {
+        let none = (None, None, None);
+        let (picture, ..) = realiser.layer_picture(l, None, (W, H), none, &mut None, None);
+        picture.width()
+    };
+    assert_eq!(size(&l), W);
+    l.opacity = 0.0;
+    assert_eq!(size(&l), 1);
+    let frame = |layers: &[CompLayerDraw]| {
+        let out = realiser.realise(None, W, H, [0.2, 0.4, 0.6, 1.0], layers);
+        lumit_gpu::fx::common::readback_linear_f32(&ctx, &out, W, H).expect("reads back")
+    };
+    for blend in [
+        lumit_gpu::composite::Blend::Normal,
+        lumit_gpu::composite::Blend::Multiply,
+    ] {
+        l.blend = blend;
+        assert_eq!(frame(std::slice::from_ref(&l)), frame(&[]));
+    }
+}
+
+fn plain() -> crate::draw::pixels::Raster {
+    crate::draw::pixels::Raster::Bytes(plate())
+}
+
+#[test]
+fn a_shape_uploaded_twice_in_a_frame_is_kept_on_a_nearly_full_card() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let lut_cache = std::cell::RefCell::new(crate::fxops::LutCache::default());
+    let fx_cache = std::cell::RefCell::new(crate::fxops::FxCache::default());
+    let flow = std::cell::RefCell::new(CompositeFlow::default());
+    let mut realiser = realiser(&ctx, &lut_cache, &fx_cache);
+    realiser.flow = Some(&flow);
+    let tier = lumit_budget::Tier::Vram;
+    ctx.ledger().set_budget(tier, 1 << 30);
+    let free = ctx.ledger().free(tier);
+    let _held = ctx.ledger().try_reserve(tier, free / 20 * 19);
+    assert!(ctx.vram_pressure().should_trim());
+    let shape = crate::draw::PicturePixels::generated(7, None, Box::new(plain));
+    let l = draw(&plate());
+    let uploaded = || realiser.kept_source(&l, (&shape, Some(7)), W, H, false);
+    flow.borrow_mut().next_frame((l.layer, 1));
+    let first = uploaded();
+    let second = uploaded();
+    assert_ne!(first, second);
+    assert_eq!(second, uploaded());
+    flow.borrow_mut().next_frame((l.layer, 2));
+    assert_eq!(second, uploaded(), "a still is found again a frame later");
+}
+
+#[test]
+fn a_shape_asked_for_again_takes_the_place_of_one_asked_for_once() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let lut_cache = std::cell::RefCell::new(crate::fxops::LutCache::default());
+    let fx_cache = std::cell::RefCell::new(crate::fxops::FxCache::default());
+    let flow = std::cell::RefCell::new(CompositeFlow::default());
+    let mut realiser = realiser(&ctx, &lut_cache, &fx_cache);
+    realiser.flow = Some(&flow);
+    let tier = lumit_budget::Tier::Vram;
+    ctx.ledger().set_budget(tier, 1 << 30);
+    let l = draw(&plate());
+    let shape = |name| crate::draw::PicturePixels::generated(name, None, Box::new(plain));
+    let (once, often) = (shape(7), shape(8));
+    let uploaded = |s: &crate::draw::PicturePixels, name| {
+        realiser.kept_source(&l, (s, Some(name)), W, H, false)
+    };
+    flow.borrow_mut().next_frame((l.layer, 1));
+    let kept = uploaded(&once, 7);
+    let free = ctx.ledger().free(tier);
+    let held = ctx.ledger().try_reserve(tier, free);
+    assert!(held.is_some());
+    let first = uploaded(&often, 8);
+    let second = uploaded(&often, 8);
+    assert_ne!(first, second);
+    assert_eq!(second, uploaded(&often, 8));
+    assert_ne!(kept, uploaded(&once, 7));
+    assert_ne!(kept, uploaded(&once, 7));
+    assert_eq!(
+        second,
+        uploaded(&often, 8),
+        "equals don't push each other out"
+    );
+}
+
+#[test]
+fn a_frame_kept_on_the_card_is_read_as_each_effect_asks() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let lut_cache = std::cell::RefCell::new(crate::fxops::LutCache::default());
+    let fx_cache = std::cell::RefCell::new(crate::fxops::FxCache::default());
+    let flow = std::cell::RefCell::new(CompositeFlow::default());
+    let mut realiser = realiser(&ctx, &lut_cache, &fx_cache);
+    realiser.flow = Some(&flow);
+    let [now, then] = [0, 3].map(|on| {
+        let level = |i: u32| [i * 5, i * 11, i * 3, 255].map(|v| v as u8);
+        let px: Vec<u8> = (on..W * H + on).flat_map(level).collect();
+        ctx.colour().upload_srgb8(&ctx, &px, W, H)
+    });
+    let l = draw(&plate());
+    let before = [(-1, then.clone())];
+    let read = |t: &wgpu::Texture| {
+        lumit_gpu::fx::common::readback_linear_f32(&ctx, t, t.width(), t.height()).expect("reads")
+    };
+    let (ordinary, _) = realiser.resident_neighbours(&l, &now, &before, &[], &None);
+    let _asked = lumit_gpu::same_read::ask(true);
+    let (pictures, fields) = realiser.resident_neighbours(&l, &now, &before, &[-1], &None);
+    let afresh = realiser.resident_picture(&then, &None, None, true);
+    assert_eq!(read(&pictures[0].1), read(&afresh));
+    if lumit_gpu::same_read::wanted() {
+        assert_ne!(read(&pictures[0].1), read(&ordinary[0].1));
+    }
+    let [a, b] = [&now, &then].map(|raw| ctx.colour().linearise(&ctx, raw));
+    let field = realiser.measure_flow(&a, &b, 1.0).expect("a field");
+    assert_eq!(read(&fields[0].1), read(&field));
 }

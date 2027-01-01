@@ -20,6 +20,7 @@ use crate::fx::{
     schema::ParamGroup,
 };
 use crate::model::{Composition, Document, EffectInstance, Layer, LayerKind};
+use crate::planes::sources::played;
 use crate::stabilise::analysis::Filed;
 use crate::stabilise::motion::{Mat3, IDENTITY};
 use crate::stabilise::plan::{plan_for, FrameMap, Plan, PlanRows};
@@ -190,7 +191,7 @@ const fn filled(param: &'static str) -> EnabledWhen {
 #[effect(
     match_name = "stabilise",
     label = "Stabilise",
-    version = 1,
+    version = 2,
     category = Distortion,
     // One matrix multiply, one divide and a bicubic tap a pixel, and one more
     // pass a neighbour for Fill.
@@ -346,7 +347,7 @@ pub struct Stabilise {
     #[toggle(default = true, label = "Use masks")]
     pub use_masks: bool,
 
-    #[choice(options = *crate::planes::FRAMES_OPTIONS, default = 0, label = "Frames")]
+    #[choice(options = *crate::planes::FRAMES_OPTIONS, default = 1, label = "Frames")]
     pub frames: u32,
 
     #[toggle(default = false, label = "Show points")]
@@ -388,10 +389,6 @@ pub const DROPPED_KEY: &str = "stabilise_dropped";
 /// is read as empty.
 pub const DROPPED_FOR_KEY: &str = "stabilise_dropped_for";
 
-fn hex(key: &[u8; 32]) -> String {
-    key.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 /// The track ids `inst` has had dropped from the analysis whose points key is
 /// `points`, ascending. Empty for a list made under another analysis.
 #[must_use]
@@ -400,7 +397,7 @@ pub fn dropped(inst: &EffectInstance, points: &[u8; 32]) -> Vec<u32> {
         .extra
         .get(DROPPED_FOR_KEY)
         .and_then(|v| v.as_str())
-        .is_some_and(|k| k == hex(points));
+        .is_some_and(|k| k == hex::encode(points));
     if !mine {
         return Vec::new();
     }
@@ -420,6 +417,17 @@ pub fn dropped(inst: &EffectInstance, points: &[u8; 32]) -> Vec<u32> {
 }
 
 #[must_use]
+pub fn dropped_in(inst: &EffectInstance, filed: &Filed) -> Vec<u32> {
+    let mut out = dropped(inst, &filed.points);
+    if !filed.joined.is_empty() || crate::stabilise::span::in_pieces(inst) {
+        out = out.into_iter().filter_map(|id| filed.run_of(id)).collect();
+        out.sort_unstable();
+        out.dedup();
+    }
+    out
+}
+
+#[must_use]
 pub fn with_dropped(inst: &EffectInstance, ids: &[u32], points: &[u8; 32]) -> EffectInstance {
     let mut out = inst.clone();
     if ids.is_empty() {
@@ -432,7 +440,7 @@ pub fn with_dropped(inst: &EffectInstance, ids: &[u32], points: &[u8; 32]) -> Ef
         );
         out.extra.insert(
             DROPPED_FOR_KEY.to_string(),
-            serde_json::Value::String(hex(points)),
+            serde_json::Value::String(hex::encode(points)),
         );
     }
     out
@@ -502,7 +510,7 @@ impl Planned {
 /// The plan the Stabilise `r` reads draws with. `None` with no analysis in
 /// hand for what the layer shows.
 pub(crate) fn planned(r: &Reader<'_>) -> Option<Planned> {
-    let filed = crate::stabilise::analysis::filed(r.inst.id)?;
+    let filed = crate::stabilise::span::filed_for(r)?;
     if Some(filed.source) != source_of(r.layer) {
         return None;
     }
@@ -539,7 +547,7 @@ impl<T> Held<T> {
 /// plan, the plan is made on a worker and this answers [`Held::Making`]: what
 /// a read on the interface thread goes through.
 pub(crate) fn planned_held(r: &Reader<'_>) -> Held<Planned> {
-    let Some(filed) = crate::stabilise::analysis::filed(r.inst.id) else {
+    let Some(filed) = crate::stabilise::span::filed_for(r) else {
         return Held::Nothing;
     };
     if Some(filed.source) != source_of(r.layer) {
@@ -610,7 +618,7 @@ pub fn needed_scale(
     planned_held(&Reader {
         doc,
         comp,
-        layer,
+        layer: &played(layer, inst.id),
         inst,
     })
     .map(|p| (p.plan.framed.needed, p.plan.framed.short))
@@ -629,7 +637,7 @@ pub fn reversing<'a>(
     let (target, _) = reversed(doc, comp, layer, inst)?;
     let fx = forward(target)?;
     let ready = crate::stabilise::analysis::filed(fx.id)
-        .is_some_and(|f| Some(f.source) == source_of(target));
+        .is_some_and(|f| Some(f.source) == source_of(&played(target, fx.id)));
     Some((target, fx, ready))
 }
 
@@ -648,15 +656,12 @@ pub fn dropping(
     let p = planned(&Reader {
         doc,
         comp,
-        layer,
+        layer: &played(layer, inst.id),
         inst,
     })?;
-    let mut out = p.rows.dropped.clone();
-    out.extend(crate::stabilise::drop::spread(
-        &p.filed.analysis,
-        &p.plan.steps,
-        picked,
-    ));
+    let mut out = dropped(inst, &p.filed.points);
+    let spread = crate::stabilise::drop::spread(&p.filed.analysis, &p.plan.steps, picked);
+    out.extend(p.filed.all_ids(&spread));
     out.sort_unstable();
     out.dedup();
     Some((out, p.filed.points))
@@ -684,6 +689,7 @@ impl EffectDef for StabiliseDef {
         let (Some(comp), Some(layer)) = (comp, layer) else {
             return push_map(push, &IDENTITY, 1.0, [0.0; 2], false);
         };
+        let layer = &*played(layer, cx.inst.id);
         let reader = Reader {
             doc,
             comp,
@@ -700,6 +706,11 @@ impl EffectDef for StabiliseDef {
             }
             return push_map(push, &IDENTITY, 1.0, [0.0; 2], false);
         };
+        if choice(cx.inst, "mode", 0) != MODE_REVERSE
+            && crate::stabilise::span::runs_out(&reader, cx.lt)
+        {
+            crate::stabilise::analysis::missing(cx.inst.id, doc, comp.id, layer.id);
+        }
         push_map(push, &r.map, r.crop, r.size, true);
         if let Some(maps) = &r.fill {
             crate::stabilise::fill::push(push, maps);
@@ -708,13 +719,6 @@ impl EffectDef for StabiliseDef {
             crate::stabilise::shutter::push(push, motion, rt, axis);
             crate::stabilise::shutter::push_neighbours(push, &r.fill_motion);
         }
-    }
-
-    /// The map's rows are lengths in the layer's pixels for their last column
-    /// only, which [`warp_params`] converts itself from the raster factor, so
-    /// nothing is listed here.
-    fn derived_spatial(&self) -> &'static [ParamId] {
-        &[]
     }
 
     fn frames_needed_at(&self, inst: &EffectInstance, frame: f64, fps: f64) -> Option<Vec<i32>> {

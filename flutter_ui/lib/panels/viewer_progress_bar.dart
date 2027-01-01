@@ -5,28 +5,14 @@
 // engine works through the frame, with a word for what it is doing. When the
 // frame arrives the bar goes.
 //
-// **Where it lives.** On the transport, not floating over the
-// picture. Over the picture it covered the bottom of the composition — the one
-// thing the Viewer exists to show — and it did so exactly while a frame was
-// being waited on, which is when people are looking hardest. On the bar it has
-// a place of its own: the gap before the reading, whatever that has, so the bar
-// arriving and leaving moves none of the controls. A narrower gap shortens its
-// word, then drops the word, and then the bar.
+// **Where it lives.** On the transport, not floating over the picture, where it
+// would cover the bottom of the composition — the one thing the Viewer exists
+// to show.
 //
-// **What it is not.** It is not a playback indicator — nothing appears while
-// the transport is running (the engine sends no reports then), because a bar
-// blinking at every frame of playback would be the busiest thing on screen and
-// would say nothing anyone could act on. And it is not a spinner for every
-// render: a frame that lands inside
-// [PreviewProgressTracker.appearsAfter] shows nothing at all, so ordinary work
-// stays silent and only a genuine wait speaks.
-//
-// **The motion.** The fill animates towards each report rather than jumping,
-// so a bar that advances in five steps reads as one movement; and while it is
-// waiting it carries a slow sheen, which is what distinguishes "working" from
-// "stuck" at a glance. The sheen is a loop, so it runs at Full only, and the
-// fill moves as a state mark does, so at None the bar simply sits at its
-// reported fraction.
+// Nothing appears while the transport is running (the engine sends no reports
+// then), and a frame that lands inside [PreviewProgressTracker.appearsAfter]
+// shows nothing at all. While it is waiting the bar carries a slow sheen, which
+// is what distinguishes "working" from "stuck" at a glance.
 //
 // **Analyses too.** A Stabilise analysing its shot says so in the same slot,
 // with the same bar, whenever no preview frame has anything to say.
@@ -86,8 +72,11 @@ class _ViewerProgressBarState extends State<ViewerProgressBar>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _canLoop = loops(context);
     _runSheen();
   }
+
+  bool _canLoop = false;
 
   @override
   void didUpdateWidget(ViewerProgressBar old) {
@@ -100,6 +89,7 @@ class _ViewerProgressBarState extends State<ViewerProgressBar>
       old.analysis?.removeListener(_onProgress);
       widget.analysis?.addListener(_onProgress);
     }
+    _runSheen();
   }
 
   @override
@@ -122,12 +112,10 @@ class _ViewerProgressBarState extends State<ViewerProgressBar>
   /// it also stops the interface ever settling, which hangs every widget test
   /// that waits for it to.
   void _runSheen() {
-    final loops = _showing() != null &&
-        (context.getInheritedWidgetOfExactType<ThemeScope>()?.motion.carries ??
-            false);
-    if (loops && !_sheen.isAnimating) {
+    final moving = _canLoop && _showing() != null;
+    if (moving && !_sheen.isAnimating) {
       _sheen.repeat();
-    } else if (!loops && _sheen.isAnimating) {
+    } else if (!moving && _sheen.isAnimating) {
       _sheen.stop();
     }
   }
@@ -227,7 +215,7 @@ class _ViewerProgressBarState extends State<ViewerProgressBar>
   }
 
   Widget _fill(LumitTheme t, Motion motion, double fraction) {
-    final sheen = motion.carries;
+    final sheen = _canLoop;
     final bar = LayoutBuilder(
       builder: (context, constraints) => AnimatedBuilder(
         animation: _sheen,

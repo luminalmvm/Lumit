@@ -70,7 +70,9 @@ fn draw_on(fx: &FxEngine, ctx: &GpuContext, tex: &Tex, w: u32, h: u32, laid: &La
 mod tests {
     use super::*;
     use lumit_core::expression::ExpressionContext;
-    use lumit_core::fx::effects::audio_spectrum::{draw::render, SHAPE_LINE, SHAPE_RING};
+    use lumit_core::fx::effects::audio_spectrum::{
+        draw::render, SHAPE_LINE, SHAPE_RING, SHAPE_WAVEFORM,
+    };
     use lumit_core::fx::markers::MarkerContext;
 
     #[test]
@@ -98,6 +100,11 @@ mod tests {
         s.thickness = 5.0;
         s.hue_spread = 200.0;
         let levels: Vec<f32> = (0..24).map(|i| (i as f32 * 0.7).sin().abs()).collect();
+        let peaked: Vec<f32> = levels
+            .iter()
+            .copied()
+            .chain(levels.iter().map(|l| (l + 0.2).min(1.0)))
+            .collect();
         let src: Vec<f32> = (0..w * h)
             .flat_map(|i| {
                 let (x, y) = ((i % w) as f32 / w as f32, (i / w) as f32 / h as f32);
@@ -109,12 +116,16 @@ mod tests {
             ("bars", 0, 0.0, false, false),
             ("line", SHAPE_LINE, 40.0, true, false),
             ("ring", SHAPE_RING, 0.0, true, true),
+            ("tapered waveform", SHAPE_WAVEFORM, 0.0, false, true),
         ] {
             s.shape = shape;
+            s.taper = if shape == SHAPE_WAVEFORM { 25.0 } else { 0.0 };
             s.softness = soft;
             s.composite_on_original = composite;
             s.mirror = mirror;
-            let laid = laid_out(&s, 1.0, &levels, &MaskPolyline::default(), w, h);
+            s.peaks = shape == SHAPE_RING;
+            let levels = if s.peaks { &peaked } else { &levels };
+            let laid = laid_out(&s, 1.0, levels, &MaskPolyline::default(), w, h);
             assert!(!laid.pieces.is_empty(), "{name}: something is drawn");
             let mut cpu = src.clone();
             render(&mut cpu, w, h, &laid);

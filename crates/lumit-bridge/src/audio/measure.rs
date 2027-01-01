@@ -83,7 +83,10 @@ fn heard(m: Measured) -> Result<Measured, Refused> {
 /// `comp`'s desk built offline as an export builds it.
 fn plan_of(doc: &Arc<Document>, comp: Uuid) -> Result<MixPlan, Refused> {
     let c = doc.comp(comp).ok_or(Refused::Silent)?;
-    let jobs = lumit_render::headless::AudioJobsBuilder::new().audio_jobs(doc, c);
+    let jobs = lumit_render::drawing_thread::within(|| {
+        lumit_render::headless::AudioJobsBuilder::new().audio_jobs(doc, c)
+    })
+    .unwrap_or_default();
     if jobs.is_empty() {
         return Err(Refused::Silent);
     }

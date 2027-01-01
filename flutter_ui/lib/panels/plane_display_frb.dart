@@ -1,25 +1,10 @@
 // What a model read of a shot, in words (docs/08 §3.104 and §3.105).
 //
-// **In plain terms.** Reading a shot with a trained model takes a while, and it
-// happens somewhere else, on its own thread, over the media file, while you
-// carry on editing. These are the sentences that say how it is getting on: how
-// many frames are read, how much of the shot the answer covers, and which
-// graphics provider read it, because a run that fell back to the processor is a
-// run the person waiting should be told about. When it cannot be done, it says
-// why, calmly, and nothing about the shot has changed.
-//
 // **One card, two effects.** Depth and Remove background are the same job with
 // a different answer at the end of it: the same buttons, the same progress, the
 // same span, the same refusals. So they are the same card, and the only thing
 // that differs is the word for a run that kept nothing, which is no depth or no
 // matte.
-//
-// **The words are separable from the row.** [planeStatusSentence] and
-// [planeFailureSentence] are free functions so what a status *says* can be
-// asserted directly: that is a decision about wording, and testing it through a
-// mounted widget would be testing the mounting. [PlaneDisplayFrb] is the row
-// itself. The buttons above it are the effect's own Action rows
-// (`ParamKind::Action`), drawn by the ordinary parameter row.
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -44,6 +29,11 @@ enum PlaneCard {
   String get _nothing => switch (this) {
         PlaneCard.depth => l10n.planeNoDepth,
         PlaneCard.matte => l10n.planeNoMatte,
+      };
+
+  String _ready(String span) => switch (this) {
+        PlaneCard.depth => l10n.planeDepthReady(span),
+        PlaneCard.matte => l10n.rotoMatteReady(span),
       };
 
   String get _key => switch (this) {
@@ -72,16 +62,12 @@ String planeFailureSentence(BridgePlaneFailure failure,
       BridgePlaneFailure.packMissing => l10n.planeFailedPackMissing,
       BridgePlaneFailure.modelFailed => l10n.planeFailedModelFailed,
       BridgePlaneFailure.busy => l10n.planeFailedBusy,
-      BridgePlaneFailure.unreadable => l10n.planeFailedUnreadable,
-      BridgePlaneFailure.noFrames => l10n.planeFailedNoFrames,
+      BridgePlaneFailure.unreadable => l10n.trackFailedUnreadable,
+      BridgePlaneFailure.noFrames => l10n.trackFailedNoFrames,
       BridgePlaneFailure.cancelled => l10n.planeFailedCancelled,
     };
 
 /// The sentence for one reading of the analysis.
-///
-/// Pulled out of any widget so it can be asserted directly: what a status
-/// *says* is a decision about wording, and testing it through a mounted widget
-/// would be testing the mounting.
 String planeStatusSentence(PlaneCard card, BridgePlaneStatus? status) {
   if (status == null) return '';
   switch (status.stage) {
@@ -102,31 +88,17 @@ String planeStatusSentence(PlaneCard card, BridgePlaneStatus? status) {
 }
 
 /// How far the answer reaches, and whether that is the whole shot.
-///
-/// A **cancelled** run says exactly the same thing as a finished one, because
-/// it is the same kind of answer: the frames it got to are correct and are
-/// kept, and the honest reading is how far it got, never "stopped", which
-/// would suggest there was nothing to show.
 String _span(PlaneCard card, BridgePlaneStatus status) {
   final first = status.firstFrame;
   final last = status.lastFrame;
   if (first == null || last == null) return card._nothing;
   final covered = last - first + 1;
-  return covered >= status.clipFrames
+  final span = covered >= status.clipFrames
       ? l10n.planeSpanWhole(covered)
       : l10n.planeSpanPartial(first, last);
-}
-
-/// How many source frames the answer covers. The accent half of the span bar.
-///
-/// Zero before anything is analysed, which draws the bar entirely in the
-/// surface tone: an honest "none of this shot is read yet" rather than no bar
-/// at all.
-int planeCoveredFrames(BridgePlaneStatus status) {
-  final first = status.firstFrame;
-  final last = status.lastFrame;
-  if (first == null || last == null) return 0;
-  return (last - first + 1).clamp(0, status.clipFrames);
+  return status.stage == BridgePlaneStage.cancelled
+      ? l10n.rotoStoppedSpan(span)
+      : card._ready(span);
 }
 
 class PlaneDisplayFrb extends StatefulWidget {
@@ -193,27 +165,28 @@ class _PlaneDisplayFrbState extends State<PlaneDisplayFrb>
         _ => false,
       };
 
-  // `hasLanded` is left at its default, which is that it was moving and has
-  // stopped. An analysis landing changes what every frame of this comp is
-  // *named* by, so the picture has to be asked for again, and a cancelled run
-  // lands like a finished one: the frames it reached are kept and are drawn.
+  @override
+  bool hasLanded(BridgePlaneStatus? was, BridgePlaneStatus next) =>
+      super.hasLanded(was, next) ||
+      (was != null && next != was && next.stage == BridgePlaneStage.done);
 
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final status = this.status;
     final key = widget.card._key;
+    final moving = isMoving(status);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (status != null && status.clipFrames > 0)
+          if (moving && status != null && status.total > 0)
             TrackSpanBar(
               key: ValueKey<String>('$key-span'),
-              analysed: planeCoveredFrames(status),
-              total: status.clipFrames,
+              analysed: status.done,
+              total: status.total,
             ),
           Text(
             planeStatusSentence(widget.card, status),
@@ -225,7 +198,7 @@ class _PlaneDisplayFrbState extends State<PlaneDisplayFrb>
           // graphics card to the processor paints a slightly different picture
           // and takes a hundred times longer, so it is never left unsaid
           // (docs/impl/addons.md §8). Empty until something has been read.
-          if (status != null && status.provider.isNotEmpty)
+          if (!moving && status != null && status.provider.isNotEmpty)
             Text(
               l10n.planeProvider(status.provider),
               key: ValueKey<String>('$key-provider'),

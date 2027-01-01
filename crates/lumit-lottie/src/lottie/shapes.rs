@@ -16,32 +16,30 @@
 //! Runs on the export's thread.
 
 use lumit_core::anim::{Animation, Property};
-use lumit_core::mask::{BezierPath, Vertex};
+use lumit_core::mask::BezierPath;
 use lumit_core::model::LinearColour;
+use lumit_core::shape::ends::{is_default_mitre_limit, StrokeEnds, MITRE};
+use lumit_core::shape::geometry::{flatten_path, polyline_path, shoelace};
 use lumit_core::shape::modifier::{
     lowered, Lowered, ModifierKind, ShapeEntry, ShapeModifier, Trim, MAX_COPIES,
 };
+use lumit_core::shape::morph::reversed;
 use lumit_core::shape::primitive::{ShapePrimitive, MAX_POINTS};
 use lumit_core::shape::{contents_bounds, solid, ShapeItem};
 use serde_json::{json, Map, Value};
 
 use super::value::{Class, Clock};
 use crate::check::{arg, Feature, Place, Report};
+use crate::colour::Mixed;
 use crate::fit::tolerance;
 use crate::keys::{Track, TrackKey};
+use crate::ramp::{Point, Ramp};
 
 pub fn contents(c: &Clock, entries: &[ShapeEntry], report: &mut Report, at: &Place) -> Vec<Value> {
     let found = lumit_core::shape::morph::found(entries);
     let (lead, taken) = super::morph::roles(&found, report, at);
     let items = lowered(entries);
-    let mut runs: Vec<std::ops::Range<usize>> = Vec::new();
-    for (i, art) in items.iter().enumerate() {
-        match runs.last_mut() {
-            Some(run) if art.joins => run.end = i + 1,
-            _ => runs.push(i..i + 1),
-        }
-    }
-    let mut out: Vec<Value> = runs
+    let mut out: Vec<Value> = runs(&items)
         .into_iter()
         .filter_map(|run| {
             let members = items.get(run)?;
@@ -57,6 +55,17 @@ pub fn contents(c: &Clock, entries: &[ShapeEntry], report: &mut Report, at: &Pla
         })
         .collect();
     out.reverse();
+    out
+}
+
+pub(crate) fn runs(items: &[Lowered<'_>]) -> Vec<std::ops::Range<usize>> {
+    let mut out: Vec<std::ops::Range<usize>> = Vec::new();
+    for (i, art) in items.iter().enumerate() {
+        match out.last_mut() {
+            Some(run) if art.joins => run.end = i + 1,
+            _ => out.push(i..i + 1),
+        }
+    }
     out
 }
 
@@ -137,22 +146,15 @@ fn group(c: &Clock, members: &[Lowered], report: &mut Report, at: &Place) -> Opt
             // Only what bends is left out: a trim or an offset before it is
             // still written, as is a combine a player can draw.
             for m in bake_mods.iter().filter(|m| bends(m)) {
-                let label = m.kind.label();
-                report.left_out(
-                    &here,
-                    "modifier_animated",
-                    format!("{label} is left out"),
-                    vec![arg("label", label)],
-                );
+                crate::ramp::left_out(report, &here, m.kind.label());
             }
             kept = mods.iter().filter(|m| !bends(m)).copied().collect();
             bake_mods.clear();
         } else {
             let closed = members.len() > 1 || item.path_at(0.0).closed;
             for contour in bake(members, &bake_mods) {
-                shapes.push(
-                    json!({"ty": "sh", "ks": c.path(&polyline(&contour, closed), &[], (0.0, 0.0))}),
-                );
+                let ks = c.path(&polyline_path(&contour, closed), &[], (0.0, 0.0));
+                shapes.push(json!({"ty": "sh", "ks": ks}));
             }
             report.changed(
                 &here,
@@ -192,26 +194,26 @@ fn group(c: &Clock, members: &[Lowered], report: &mut Report, at: &Place) -> Opt
         shapes.push(stroke_item(c, item, stroke, report, &here));
     }
     if let Some(fill) = item.fill_shown() {
-        shapes.push(if item.gradient == 0 {
+        let ramp = Ramp::fill(c.doc, c.comp, item, report, &here);
+        shapes.push(if let Some(ramp) = ramp {
+            let mut gf = gradient(c, &ramp);
+            gf.insert("ty".into(), Value::from("gf"));
+            gf.insert("r".into(), Value::from(rule));
+            Value::Object(gf)
+        } else {
             json!({
                 "ty": "fl",
-                "c": c.colour([&fill[0], &fill[1], &fill[2]]),
+                "c": c.colour(fill),
                 "o": c.prop_mapped(&fill[3], Class::Px, tolerance::PERCENT, |a| a * 100.0),
                 "r": rule,
             })
-        } else {
-            gradient(c, item, fill, rule)
         });
     }
     shapes.extend(repeaters);
-    shapes.push(json!({
-        "ty": "tr",
-        "a": {"a": 0, "k": [0, 0]},
-        "p": {"a": 0, "k": [0, 0]},
-        "s": {"a": 0, "k": [100, 100]},
-        "r": {"a": 0, "k": 0},
-        "o": c.prop(&[&item.opacity], Class::Px, tolerance::PERCENT),
-    }));
+    shapes.push(super::text::identity(
+        c.prop(&[&item.opacity], Class::Px, tolerance::PERCENT),
+        json!([0, 0]),
+    ));
     let mut g = Map::new();
     g.insert("ty".into(), Value::from("gr"));
     c.fmt.name(&mut g, &item.name);
@@ -302,11 +304,8 @@ fn trim(c: &Clock, t: &Trim, closed: bool) -> Value {
             "m": 1,
         });
     }
-    if [&t.start, &t.end, &t.offset]
-        .iter()
-        .any(|p| matches!(p.animation, Animation::Expression(_)))
-    {
-        c.baked.set(true);
+    for p in [&t.start, &t.end, &t.offset] {
+        c.note_baked(p);
     }
     let end = |i: usize| {
         let track = c.sampled(|lt| vec![ends(lt)[i]], &[tolerance::PERCENT]);
@@ -332,9 +331,7 @@ fn stepped(c: &Clock, p: &Property, lo: f64, hi: f64) -> Value {
     if !Clock::moves(p) {
         return json!({"a": 0, "k": c.fmt.num(step(0.0), Class::Px)});
     }
-    if matches!(p.animation, Animation::Expression(_)) {
-        c.baked.set(true);
-    }
+    c.note_baked(p);
     let mut keys: Vec<TrackKey> = Vec::new();
     for lt in c.times() {
         let v = step(lt);
@@ -410,45 +407,10 @@ fn bake(members: &[Lowered], mods: &[&ShapeModifier]) -> Vec<Vec<(f64, f64)>> {
         .collect()
 }
 
-fn polyline(points: &[(f64, f64)], closed: bool) -> BezierPath {
-    BezierPath {
-        vertices: points
-            .iter()
-            .map(|p| Vertex {
-                pos: *p,
-                tan_in: (0.0, 0.0),
-                tan_out: (0.0, 0.0),
-            })
-            .collect(),
-        closed,
-    }
-}
-
 /// Twice the signed area a path encloses, by its flattened outline: which
 /// way round it runs.
 fn winding(path: &BezierPath) -> f64 {
-    let points = lumit_core::shape::geometry::flatten_path(path);
-    points
-        .iter()
-        .zip(points.iter().cycle().skip(1))
-        .map(|(a, b)| a.0 * b.1 - b.0 * a.1)
-        .sum()
-}
-
-fn reversed(path: &BezierPath) -> BezierPath {
-    BezierPath {
-        vertices: path
-            .vertices
-            .iter()
-            .rev()
-            .map(|v| Vertex {
-                pos: v.pos,
-                tan_in: v.tan_out,
-                tan_out: v.tan_in,
-            })
-            .collect(),
-        closed: path.closed,
-    }
+    shoelace(&flatten_path(path))
 }
 
 /// An item's path: a rectangle, ellipse or polystar a player draws from its
@@ -515,7 +477,7 @@ fn primitive(c: &Clock, p: &ShapePrimitive) -> Option<Value> {
                 return None;
             }
             let star = kind == 3;
-            Some(json!({
+            let mut shape = json!({
                 "ty": "sr",
                 "d": 1,
                 "sy": if star { 1 } else { 2 },
@@ -524,15 +486,38 @@ fn primitive(c: &Clock, p: &ShapePrimitive) -> Option<Value> {
                 "r": c.prop(&[&p.rotation], Class::Deg, tolerance::DEGREES),
                 "or": px(&p.outer_radius),
                 "os": {"a": 0, "k": 0},
-                "ir": px(&p.inner_radius),
-                "is": {"a": 0, "k": 0},
-            }))
+            });
+            if star {
+                shape["ir"] = px(&p.inner_radius);
+                shape["is"] = json!({"a": 0, "k": 0});
+            }
+            Some(shape)
         }
     }
 }
 
-/// An item's outline: colour, opacity, width and dashes, with Lumit's round
-/// caps and joins.
+pub(crate) fn mitre_limit(ends: Option<&StrokeEnds>) -> Option<&Property> {
+    ends.filter(|e| e.join == MITRE && !is_default_mitre_limit(&e.mitre_limit))
+        .map(|e| &e.mitre_limit)
+}
+
+pub(super) fn line_ends(st: &mut Map<String, Value>, c: &Clock, ends: Option<&StrokeEnds>) {
+    let (cap, join) = ends.map_or((2, 2), StrokeEnds::lottie);
+    st.insert("lc".into(), Value::from(cap));
+    st.insert("lj".into(), Value::from(join));
+    let Some(limit) = mitre_limit(ends) else {
+        st.insert("ml".into(), Value::from(4));
+        return;
+    };
+    if !matches!(limit.animation, Animation::Static(_)) {
+        st.insert(
+            "ml2".into(),
+            c.prop(&[limit], Class::Px, tolerance::PERCENT),
+        );
+    }
+    st.insert("ml".into(), Value::from(limit.value_at(0.0).max(1.0)));
+}
+
 fn stroke_item(
     c: &Clock,
     item: &ShapeItem,
@@ -548,20 +533,39 @@ fn stroke_item(
             vec![arg("label", "Taper")],
         );
     }
-    let mut st = Map::new();
-    st.insert("ty".into(), Value::from("st"));
-    st.insert("c".into(), c.colour([&colour[0], &colour[1], &colour[2]]));
-    st.insert(
-        "o".into(),
-        c.prop_mapped(&colour[3], Class::Px, tolerance::PERCENT, |a| a * 100.0),
-    );
+    if item
+        .stroke_ends
+        .as_deref()
+        .is_some_and(|e| e.rounds_corners())
+    {
+        report.left_out(
+            at,
+            "cap_roundness",
+            "Cap roundness is left out".into(),
+            vec![arg("label", "Cap roundness")],
+        );
+    }
+    let mut st = match Ramp::outline(c.doc, c.comp, item, report, at) {
+        Some(ramp) => {
+            let mut gs = gradient(c, &ramp);
+            gs.insert("ty".into(), Value::from("gs"));
+            gs
+        }
+        None => {
+            let mut st = Map::new();
+            st.insert("ty".into(), Value::from("st"));
+            st.insert("c".into(), c.colour(colour));
+            let percent = |a| a * 100.0;
+            let alpha = c.prop_mapped(&colour[3], Class::Px, tolerance::PERCENT, percent);
+            st.insert("o".into(), alpha);
+            st
+        }
+    };
     st.insert(
         "w".into(),
         c.prop(&[&item.stroke_width], Class::Px, tolerance::PIXELS),
     );
-    st.insert("lc".into(), Value::from(2));
-    st.insert("lj".into(), Value::from(2));
-    st.insert("ml".into(), Value::from(4));
+    line_ends(&mut st, c, item.stroke_ends.as_deref());
     if !item.dashes.is_empty() {
         let mut pattern: Vec<&Property> = item.dashes.iter().collect();
         if pattern.len() % 2 == 1 {
@@ -576,10 +580,11 @@ fn stroke_item(
                 } else {
                     ("g", "gap")
                 };
+                let nm = format!("{nm}{}", i / 2 + 1);
                 json!({"n": n, "nm": nm, "v": c.prop(&[p], Class::Px, tolerance::PIXELS)})
             })
             .collect();
-        // Named even when minified: lottie-web doesn't load dashes without.
+        // Named even when minified: lottie-web needs a different name for each.
         d.push(json!({
             "n": "o",
             "nm": "offset",
@@ -590,119 +595,65 @@ fn stroke_item(
     Value::Object(st)
 }
 
-fn gradient(c: &Clock, item: &ShapeItem, fill: &[Property; 4], rule: u32) -> Value {
-    let props = gradient_props(item, fill);
-    let still = props
-        .iter()
-        .all(|p| matches!(p.animation, Animation::Static(_)));
+fn gradient(c: &Clock, ramp: &Ramp<'_>) -> Map<String, Value> {
+    let animated = |f: fn(&Animation) -> bool| ramp.colours().any(|p| f(&p.animation));
+    let still = !animated(|a| !matches!(a, Animation::Static(_)));
     // Colours between Lumit's own, so the ramp a player mixes in display
     // colour passes through the colours Lumit mixes in linear light: one
     // set for every frame, placed for all of them.
     let times = if still { vec![0.0] } else { c.times() };
-    let moments: Vec<Vec<[f64; 3]>> = times
-        .iter()
-        .map(|lt| points(c, item, fill, *lt).iter().map(|p| p.1).collect())
-        .collect();
-    let splits = crate::colour::splits(&moments, &|rgb| c.host.display(rgb));
-    let stops = |lt: f64| stops(c, &points(c, item, fill, lt), &splits);
+    let points = |lt: f64| ramp.points(lt, &|p| c.value(p, lt));
+    let moments: Vec<Vec<Point>> = times.iter().map(|lt| points(*lt)).collect();
+    let display = |rgb: [f64; 3]| c.host.display(rgb);
+    let mixed = |pair: [[f64; 3]; 2], u: f64| ramp.shown(pair, u, &display);
+    let splits = crate::colour::splits(&moments, &mixed);
+    let stops = |lt: f64| stops(&points(lt), &splits, &mixed);
     let (count, first) = stops(0.0);
     let k = if still {
         json!({"a": 0, "k": c.fmt.nums(&first, Class::Unit)})
     } else {
-        if props
-            .iter()
-            .any(|p| matches!(p.animation, Animation::Expression(_)))
-        {
+        if animated(|a| matches!(a, Animation::Expression(_))) {
             c.baked.set(true);
         }
         let track = c.sampled(|lt| stops(lt).1, &vec![tolerance::CHANNEL; first.len()]);
         c.write(&track, Class::Unit, true, &[])
     };
-    json!({
-        "ty": "gf",
-        "o": {"a": 0, "k": 100},
-        "r": rule,
-        "t": if item.gradient == 2 { 2 } else { 1 },
-        "s": c.prop(&[&item.gradient_start_x, &item.gradient_start_y], Class::Px, tolerance::PIXELS),
-        "e": c.prop(&[&item.gradient_end_x, &item.gradient_end_y], Class::Px, tolerance::PIXELS),
-        "h": {"a": 0, "k": 0},
-        "a": {"a": 0, "k": 0},
-        "g": {"p": count, "k": k},
-    })
-}
-
-fn gradient_props<'a>(item: &'a ShapeItem, fill: &'a [Property; 4]) -> Vec<&'a Property> {
-    let mut out: Vec<&Property> = fill.iter().collect();
-    out.push(&item.gradient_start_opacity);
-    out.push(&item.gradient_end_opacity);
-    out.extend(item.gradient_colour.iter().flatten());
-    for s in &item.gradient_stops {
-        out.push(&s.position);
-        out.push(&s.opacity);
-        out.extend(&s.colour);
-    }
-    out
-}
-
-/// A gradient's own stops at layer time `lt`: where, linear colour, alpha.
-fn points(c: &Clock, item: &ShapeItem, fill: &[Property; 4], lt: f64) -> Vec<(f64, [f64; 3], f64)> {
-    let v = |p: &Property| c.value(p, lt);
-    let faded = |p: &Property| v(p).clamp(0.0, 100.0) / 100.0;
-    let to = match &item.gradient_colour {
-        Some(c) => [v(&c[0]), v(&c[1]), v(&c[2]), v(&c[3])],
-        None => LinearColour::BLACK.0.map(f64::from),
-    };
-    let from = [v(&fill[0]), v(&fill[1]), v(&fill[2]), v(&fill[3])];
-    let mut between: Vec<(f64, [f64; 4], f64)> = item
-        .gradient_stops
-        .iter()
-        .take(lumit_core::shape::MAX_GRADIENT_STOPS)
-        .map(|s| {
-            let colour = s.colour.each_ref().map(v);
-            (
-                (v(&s.position).clamp(0.0, 100.0)) / 100.0,
-                colour,
-                colour[3] * faded(&s.opacity),
-            )
-        })
-        .collect();
-    between.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut points: Vec<(f64, [f64; 3], f64)> = vec![(
-        0.0,
-        [from[0], from[1], from[2]],
-        from[3] * faded(&item.gradient_start_opacity),
-    )];
-    points.extend(
-        between
-            .iter()
-            .map(|(at, c, a)| (*at, [c[0], c[1], c[2]], *a)),
+    let [length, angle] = ramp.highlight;
+    let mut g = Map::new();
+    g.insert("o".into(), json!({"a": 0, "k": 100}));
+    g.insert("t".into(), Value::from(if ramp.radial { 2 } else { 1 }));
+    g.insert(
+        "s".into(),
+        c.prop(&ramp.start, Class::Px, tolerance::PIXELS),
     );
-    points.push((
-        1.0,
-        [to[0], to[1], to[2]],
-        to[3] * faded(&item.gradient_end_opacity),
-    ));
-    points
+    g.insert("e".into(), c.prop(&ramp.end, Class::Px, tolerance::PIXELS));
+    g.insert("h".into(), c.prop(&[length], Class::Px, tolerance::PERCENT));
+    g.insert("a".into(), c.prop(&[angle], Class::Deg, tolerance::DEGREES));
+    g.insert("g".into(), json!({"p": count, "k": k}));
+    g
 }
 
 /// `points` as Lottie's flat list: the colour stops (offset, r, g, b), with
 /// colours mixed in linear light at `splits` between each two, then the
 /// opacity stops (offset, a); with how many colour stops there are.
-fn stops(c: &Clock, points: &[(f64, [f64; 3], f64)], splits: &[Vec<f64>]) -> (usize, Vec<f64>) {
+fn stops(points: &[Point], splits: &[Vec<f64>], mixed: Mixed<'_>) -> (usize, Vec<f64>) {
     let mut colours = Vec::new();
     let mut count = 0;
-    for (i, (at, rgb, _)) in points.iter().enumerate() {
-        let shown = c.host.display(*rgb);
-        colours.extend([*at, shown[0], shown[1], shown[2]]);
+    let mut add = |at: f64, [r, g, b]: [f64; 3]| {
+        colours.extend([at, r, g, b]);
         count += 1;
-        if let Some((next_at, next, _)) = points.get(i + 1) {
-            for u in splits.get(i).into_iter().flatten() {
-                let mix = [0, 1, 2].map(|ch| rgb[ch] + (next[ch] - rgb[ch]) * u);
-                let shown = c.host.display(mix);
-                colours.extend([at + (next_at - at) * u, shown[0], shown[1], shown[2]]);
-                count += 1;
-            }
+    };
+    for (i, pair) in points.windows(2).enumerate() {
+        let [(at, a, _), (next_at, b, _)] = pair else {
+            continue;
+        };
+        if i == 0 {
+            add(*at, mixed([*a, *b], 0.0));
         }
+        for u in splits.get(i).into_iter().flatten() {
+            add(at + (next_at - at) * u, mixed([*a, *b], *u));
+        }
+        add(*next_at, mixed([*a, *b], 1.0));
     }
     for (at, _, alpha) in points {
         colours.extend([*at, alpha.clamp(0.0, 1.0)]);

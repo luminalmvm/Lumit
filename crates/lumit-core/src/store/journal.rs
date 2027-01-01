@@ -18,6 +18,7 @@ impl Journal {
                 id,
                 op: op.clone(),
                 was: inverse.clone(),
+                before_loss: None,
                 landed: Some((op.clone(), inverse.clone())),
             }),
             Link::Adrift { since, .. } => {
@@ -41,5 +42,18 @@ impl Journal {
         let keys = footprint(before, after);
         let later = shared.touched.iter().filter(|(_, rev)| **rev > at);
         any_overlap(&keys, later.map(|(key, _)| key))
+    }
+
+    pub(super) fn push_step(&mut self, entry: JournalEntry) {
+        self.undo.push(entry);
+        if self.undo.len() > MAX_UNDO_DEPTH {
+            let overflow = self.undo.len() - MAX_UNDO_DEPTH;
+            self.undo.drain(..overflow);
+        }
+    }
+
+    pub(super) fn take_group(&mut self) -> Option<Vec<JournalEntry>> {
+        self.spares.clear();
+        self.group.take()
     }
 }

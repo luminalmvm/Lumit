@@ -21,7 +21,6 @@
 // package as a reference for the embedder plumbing — we borrow the pattern, not
 // the code.
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
@@ -49,36 +48,19 @@ class ViewerTextureController {
   /// channel with no handler on the other side will not grow one, and asking it
   /// again every frame buys nothing.
   bool _available = true;
+  bool _disposed = false;
 
-  ViewerTextureController({MethodChannel? channel})
-      : _channel = channel ?? const MethodChannel(channelName);
+  ViewerTextureController({MethodChannel? channel, Duration grace = _graceTime})
+      : _channel = channel ?? const MethodChannel(channelName),
+        _grace = grace;
 
   int? get textureId => _textureId;
 
   bool get available => _available;
 
-  /// The error code the Linux runner answers with when the Viewer's picture is
-  /// on one graphics card and Flutter is drawing with another.
-  static const String gpuMismatchCode = 'gpu_mismatch';
-
-  /// True once the runner has refused the Viewer's texture for that reason.
-  ///
-  /// In plain terms: on a laptop with two graphics cards the engine renders on
-  /// the fast one, and Flutter may be drawing the window with the other.
-  /// NVIDIA's driver can't share a picture with another card, and trying
-  /// crashed the application, so the runner refuses it and the Viewer shows a
-  /// message where the picture would be.
-  ///
-  /// One for the whole application and not one per controller, since which card
-  /// Flutter is on is a fact about the machine and doesn't change while Lumit
-  /// is running. A controller is thrown away with its project, and the message
-  /// has to outlive it.
-  static final ValueNotifier<bool> gpuMismatch = ValueNotifier<bool>(false);
-
   /// Register (or re-register) the shared texture with the given [width]/[height],
-  /// returning its `textureId`. The texture is named by [handle] on Windows (the
-  /// DXGI shared handle) and macOS (the `IOSurfaceID`), or by the DMA-BUF fields
-  /// on Linux — pass [fd] plus
+  /// returning its `textureId`. [handle] names a Vulkan mailbox or a Metal
+  /// IOSurface. A DMA-BUF import supplies [fd] alongside
   /// [stride], [offset], [fourcc] and [modifier] to send the DMA-BUF `register`
   /// payload instead of the handle one (the "platform-conditional argument pack";
   /// the channel name and lifecycle are identical). A no-op returning the existing
@@ -105,7 +87,7 @@ class ViewerTextureController {
     int? primaryMajor,
     int? primaryMinor,
   }) async {
-    if (!_available) return null;
+    if (!_available || _disposed) return null;
     if (_textureId != null &&
         _handle == handle &&
         _fd == fd &&
@@ -178,6 +160,13 @@ class ViewerTextureController {
               'height': height,
             };
       final id = await _channel.invokeMethod<int>('register', args);
+      if (id != null && id < 0) throw StateError('no texture');
+      if (_disposed) {
+        if (id != null) {
+          await _channel.invokeMethod<void>('unregister', {'textureId': id});
+        }
+        return null;
+      }
       // The texture on screen right now, read after the round trip since a
       // newer registration may have landed meanwhile. It stays registered, and
       // keeps drawing the last good frame, until a frame naming its replacement
@@ -185,8 +174,13 @@ class ViewerTextureController {
       // flash a resize or a tier change used to show.
       final previous = _textureId;
       _textureId = id;
-      _announced = 0;
-      _drawn = 0;
+      if (previous != id) {
+        _announced = 0;
+        _drawn = 0;
+        _waited
+          ..stop()
+          ..reset();
+      }
       _handle = handle;
       _fd = fd;
       _width = width;
@@ -208,15 +202,10 @@ class ViewerTextureController {
       _available = false;
       return null;
     } catch (err) {
-      // The runner has a handler and it refused: a bad descriptor, a driver
-      // that will not import it, a size it cannot make. There is nowhere to go
-      // and no point announcing frames into a texture that does not
-      // exist, so the path latches off — but it says so on the way, because a
-      // Viewer that goes blank without a word is what issue #104 cost a week.
-      _available = false;
-      if (err is PlatformException && err.code == gpuMismatchCode) {
-        gpuMismatch.value = true;
-      }
+      // The runner has a handler and it refused this one: a bad descriptor, a
+      // size it cannot make, or a texture the engine let go before the call got
+      // here. The next frame may name one it can open, so it is written down
+      // once and the next frame asks again.
       if (!_reported) {
         _reported = true;
         recordFault('the Viewer texture could not be registered: $err',
@@ -270,6 +259,9 @@ class ViewerTextureController {
   /// guarantee a dead Viewer where a recovering one was still possible.
   int _announced = 0;
   int _drawn = 0;
+  int _presentedFrames = 0;
+
+  int get presentedFrames => _presentedFrames;
 
   /// Whether this path has already written its record — either the never-drawn
   /// one below or a refused registration above. Once a session: the never-drawn
@@ -280,22 +272,38 @@ class ViewerTextureController {
   /// Frames to allow before deciding. Enough that a slow first composite or a
   /// window that has not been painted yet is not mistaken for a broken path.
   static const int _graceFrames = 12;
+  static const Duration _graceTime = Duration(seconds: 5);
+  final Duration _grace;
+  final Stopwatch _waited = Stopwatch();
 
-  bool get neverDrawn => _announced >= _graceFrames && _drawn == 0;
+  bool get neverDrawn =>
+      _announced >= _graceFrames && _drawn == 0 && _waited.elapsed >= _grace;
 
   /// The raw counters, for the integration test that hunts the silent-failure
   /// case on a real window — they mean nothing to production code.
   int get debugAnnounced => _announced;
   int get debugDrawn => _drawn;
 
-  Future<void> frameReady() async {
+  Future<void> frameReady({bool Function()? shown}) async {
     final id = _textureId;
     if (!_available || id == null) return;
     try {
       final drawn =
           await _channel.invokeMethod<int>('frameReady', {'textureId': id});
-      _announced++;
-      _drawn = drawn ?? _drawn;
+      if (id != _textureId) return;
+      if (_drawn == 0 && shown != null && !shown()) {
+        _announced = 0;
+        _waited
+          ..stop()
+          ..reset();
+      } else {
+        _announced++;
+        _waited.start();
+      }
+      if (drawn != null && drawn > _drawn) {
+        _presentedFrames += drawn - _drawn;
+        _drawn = drawn;
+      }
       if (neverDrawn && !_reported) {
         _reported = true;
         recordFault(
@@ -309,13 +317,7 @@ class ViewerTextureController {
     } on PlatformException catch (err) {
       // The runner tried to import the texture and couldn't, and this is where
       // it says so: the import happens on Flutter's raster thread, which has
-      // no way to call back. A different graphics card is final, so the path
-      // latches off and the Viewer shows its message. Anything else is written
-      // down once and the texture is kept.
-      if (err.code == gpuMismatchCode) {
-        gpuMismatch.value = true;
-        _available = false;
-      }
+      // no way to call back. It is written down once and the texture is kept.
       if (!_reported) {
         _reported = true;
         recordFault('the Viewer texture could not be imported: $err',
@@ -328,6 +330,7 @@ class ViewerTextureController {
 
   /// Unregister the texture and forget it. Safe to call more than once.
   Future<void> dispose() async {
+    _disposed = true;
     final id = _textureId;
     _textureId = null;
     _handle = null;

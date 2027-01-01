@@ -61,7 +61,9 @@ String bakeStatusSentence(BridgePlanarStatus? status) => switch (status?.stage) 
       BridgeTrackStage.failed => status!.failure == BridgeTrackFailure.tooBig
           ? l10n.bakeTooBig
           : l10n.bakeFailed,
-      BridgeTrackStage.done => l10n.bakeBaked(status!.frames),
+      BridgeTrackStage.done => status!.frames < status.clipFrames
+          ? l10n.bakePartial(status.frames, status.clipFrames)
+          : l10n.bakeBaked(status.frames),
     };
 
 class PlanarTrackDisplayFrb extends StatefulWidget {
@@ -148,10 +150,10 @@ class _PlanarTrackDisplayFrbState extends State<PlanarTrackDisplayFrb>
 
   void _sayIfRunning(bool running) {
     final effect = widget.effectId;
-    final was = bakesRunning.value;
-    if (was.contains(effect) == running) return;
+    if (bakesRunning.value.contains(effect) == running) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      bakesRunning.value = running ? {...was, effect} : ({...was}..remove(effect));
+      final now = {...bakesRunning.value};
+      bakesRunning.value = running ? (now..add(effect)) : (now..remove(effect));
     });
   }
 

@@ -92,12 +92,14 @@ class CustomTheme {
 String _hex(Color c) {
   String two(double v) =>
       (v * 255).round().clamp(0, 255).toRadixString(16).padLeft(2, '0');
-  return '#${two(c.r)}${two(c.g)}${two(c.b)}';
+  final alpha = two(c.a);
+  return '#${two(c.r)}${two(c.g)}${two(c.b)}${alpha == 'ff' ? '' : alpha}';
 }
 
 Color? _parseHex(String text) {
   final t = text.trim().replaceFirst('#', '');
-  if (t.length != 6) return null;
-  final value = int.tryParse(t, radix: 16);
-  return value == null ? null : Color(0xff000000 | value);
+  if (t.length != 6 && t.length != 8) return null;
+  final value = int.tryParse(t.substring(0, 6), radix: 16);
+  final alpha = int.tryParse(t.length == 8 ? t.substring(6) : 'ff', radix: 16);
+  return value == null || alpha == null ? null : Color(alpha << 24 | value);
 }

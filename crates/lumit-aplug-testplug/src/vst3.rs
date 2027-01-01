@@ -30,19 +30,27 @@ use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_void};
 
 use vst3::Steinberg::Vst::{
-    AudioBusBuffers, BusDirections_, BusInfo, BusInfo_::BusFlags_, BusTypes_, IAudioProcessor,
-    IAudioProcessorTrait, IComponent, IComponentHandler, IComponentTrait, IEditController,
-    IEditControllerTrait, IParamValueQueueTrait, IParameterChangesTrait, IoMode, MediaTypes_,
-    ParamID, ParamValue, ParameterInfo, ParameterInfo_::ParameterFlags_, ProcessData, ProcessSetup,
-    RoutingInfo, SpeakerArr, SpeakerArrangement, String128, SymbolicSampleSizes_, TChar,
+    AudioBusBuffers, BusDirections_, BusInfo, BusInfo_::BusFlags_, BusTypes_, IAttributeListTrait,
+    IAudioProcessor, IAudioProcessorTrait, IComponent, IComponentHandler, IComponentTrait,
+    IConnectionPoint, IConnectionPointTrait, IEditController, IEditControllerTrait,
+    IHostApplication, IHostApplicationTrait, IMessage, IMessageTrait, IParamValueQueueTrait,
+    IParameterChangesTrait, IoMode, MediaTypes_, ParamID, ParamValue, ParameterInfo,
+    ParameterInfo_::ParameterFlags_, ProcessData, ProcessSetup, RoutingInfo, SpeakerArr,
+    SpeakerArrangement, String128, SymbolicSampleSizes_, TChar,
 };
 use vst3::Steinberg::{
     int32, kInvalidArgument, kNotImplemented, kResultFalse, kResultOk, kResultTrue, tresult,
-    FIDString, FUnknown, IBStream, IBStreamTrait, IPlugView, IPluginBaseTrait, IPluginFactory,
+    FIDString, FUnknown, IBStream, IPlugView, IPluginBaseTrait, IPluginFactory,
     IPluginFactory2Trait, IPluginFactoryTrait, PClassInfo, PClassInfo2, PFactoryInfo,
     PFactoryInfo_::FactoryFlags_, TBool, TUID,
 };
-use vst3::{uid, Class, ComRef, ComWrapper};
+use vst3::{uid, Class, ComPtr, ComRef, ComWrapper, Interface};
+
+mod bytes;
+pub mod fixture;
+mod test_editor;
+
+use bytes::{fill, read_all, trim, wide, write_all};
 
 use crate::{
     note, param_log, Kind, ParamDecl, CRASH_ON_BLOCK_ENV, HANG_ENV, KINDS, LATENCY_DEFAULT,
@@ -214,6 +222,7 @@ struct Plug {
     loaded: Cell<bool>,
     block: Cell<u32>,
     activated: Cell<bool>,
+    controller: RefCell<Option<ComPtr<IConnectionPoint>>>,
 }
 
 impl Plug {
@@ -230,12 +239,35 @@ impl Plug {
             loaded: Cell::new(false),
             block: Cell::new(0),
             activated: Cell::new(false),
+            controller: RefCell::new(None),
         }
     }
 }
 
 impl Class for Plug {
-    type Interfaces = (IComponent, IAudioProcessor);
+    type Interfaces = (IComponent, IAudioProcessor, IConnectionPoint);
+}
+
+impl IConnectionPointTrait for Plug {
+    unsafe fn connect(&self, other: *mut IConnectionPoint) -> tresult {
+        note(self.kind, "connect");
+        // SAFETY: the host gave the controller, or null.
+        let other = unsafe { ComRef::from_raw(other) };
+        *self.controller.borrow_mut() = other.map(|other| other.to_com_ptr());
+        kResultOk
+    }
+
+    unsafe fn disconnect(&self, _other: *mut IConnectionPoint) -> tresult {
+        note(self.kind, "disconnect");
+        *self.controller.borrow_mut() = None;
+        kResultOk
+    }
+
+    unsafe fn notify(&self, message: *mut IMessage) -> tresult {
+        let controller = self.controller.borrow().clone();
+        // SAFETY: the message came from the controller, which is live.
+        controller.map_or(kResultFalse, |other| unsafe { other.notify(message) })
+    }
 }
 
 impl IPluginBaseTrait for Plug {
@@ -270,7 +302,7 @@ impl IComponentTrait for Plug {
             return 0;
         }
         if direction == BusDirections_::kInput as i32 {
-            self.inputs()
+            self.kind.inputs() as i32
         } else {
             1
         }
@@ -286,7 +318,12 @@ impl IComponentTrait for Plug {
         note(self.kind, "getBusInfo");
         let is_input = direction == BusDirections_::kInput as i32;
         if media != MediaTypes_::kAudio as i32
-            || !(0..if is_input { self.inputs() } else { 1 }).contains(&index)
+            || !(0..if is_input {
+                self.kind.inputs() as i32
+            } else {
+                1
+            })
+                .contains(&index)
             || bus.is_null()
         {
             return kInvalidArgument;
@@ -382,9 +419,9 @@ impl IAudioProcessorTrait for Plug {
         }
         // SAFETY: the host says there is one arrangement each way.
         let out = unsafe { *outputs };
-        let ins_ok = if self.kind.has_input() {
+        let ins_ok = if self.kind.inputs() > 0 {
             // SAFETY: as above.
-            num_ins == self.inputs()
+            num_ins == self.kind.inputs() as i32
                 && !inputs.is_null()
                 && unsafe { *inputs } == SpeakerArr::kStereo
         } else {
@@ -447,9 +484,8 @@ impl IAudioProcessorTrait for Plug {
         }
         // SAFETY: the host guarantees live process data for the call.
         let data = unsafe { &*data };
-        // SAFETY: the same live process data.
-        let silent = unsafe { side_is_silent(data) };
-        if data.numInputs != self.inputs() || !silent {
+        let flushing = data.numSamples == 0;
+        if !flushing && data.numInputs != self.kind.inputs() as i32 {
             return kInvalidArgument;
         }
         let block = self.block.get();
@@ -458,6 +494,9 @@ impl IAudioProcessorTrait for Plug {
         // SAFETY: the parameter changes, when present, are the host's and live
         // for the call.
         unsafe { self.read_changes(data, block) };
+        if flushing {
+            return kResultOk;
+        }
 
         if self.kind == Kind::Hang && std::env::var_os(HANG_ENV).is_some() {
             loop {
@@ -484,26 +523,7 @@ impl IAudioProcessorTrait for Plug {
     }
 }
 
-unsafe fn side_is_silent(data: &ProcessData) -> bool {
-    if data.numInputs < 2 {
-        return true;
-    }
-    // SAFETY: the host declared two input buses, each with its channels.
-    unsafe {
-        let side = &*data.inputs.add(1);
-        let plane = *side.__field0.channelBuffers32.add(1);
-        side.numChannels == 2 && (0..data.numSamples as usize).all(|at| *plane.add(at) == 0.0)
-    }
-}
-
 impl Plug {
-    fn inputs(&self) -> i32 {
-        match self.kind {
-            Kind::Gain => 2,
-            kind => i32::from(kind.has_input()),
-        }
-    }
-
     /// Take every point out of the host's queues, newest last.
     ///
     /// # Safety
@@ -584,11 +604,15 @@ impl Plug {
                 let plane = unsafe { *bus.__field0.channelBuffers32.add(channel) };
                 (!plane.is_null()).then_some(plane)
             });
+            // SAFETY: `process` refuses any other count of buses.
+            let side = (self.kind.inputs() > 1)
+                .then(|| unsafe { *(*data.inputs.add(1)).__field0.channelBuffers32.add(channel) });
             for frame in 0..frames {
-                // SAFETY: both planes are `numSamples` long by contract.
+                // SAFETY: every plane is `numSamples` long by contract.
                 unsafe {
                     let value = src.map_or(0.0, |plane| *plane.add(frame));
-                    *dst.add(frame) = value * gain;
+                    let side = side.map_or(0.0, |plane| *plane.add(frame));
+                    *dst.add(frame) = value * gain + side;
                 }
             }
         }
@@ -600,6 +624,9 @@ struct Ctrl {
     /// What the host last set, normalised, by parameter id.
     values: RefCell<Vec<(u32, f64)>>,
     state: RefCell<Vec<u8>>,
+    handler: RefCell<Option<vst3::ComPtr<IComponentHandler>>>,
+    host: RefCell<Option<ComPtr<IHostApplication>>>,
+    told: Cell<i64>,
 }
 
 impl Ctrl {
@@ -608,6 +635,9 @@ impl Ctrl {
             kind,
             values: RefCell::new(Vec::new()),
             state: RefCell::new(Vec::new()),
+            handler: RefCell::new(None),
+            host: RefCell::new(None),
+            told: Cell::new(0),
         }
     }
 
@@ -617,12 +647,62 @@ impl Ctrl {
 }
 
 impl Class for Ctrl {
-    type Interfaces = (IEditController,);
+    type Interfaces = (IEditController, IConnectionPoint);
+}
+
+impl IConnectionPointTrait for Ctrl {
+    unsafe fn connect(&self, other: *mut IConnectionPoint) -> tresult {
+        let Some(host) = self.host.borrow().clone() else {
+            return kResultFalse;
+        };
+        let mut iid = IMessage::IID.map(|byte| byte as c_char);
+        let mut made: *mut c_void = std::ptr::null_mut();
+        let class: *mut TUID = &mut iid;
+        // SAFETY: the host is live, both ids last for the call, and the message
+        // it answers with has one reference already taken.
+        let message = unsafe {
+            host.createInstance(class, class, &mut made);
+            ComPtr::from_raw(made.cast::<IMessage>())
+        };
+        // SAFETY: the host gave the processor, or null.
+        let (Some(message), Some(other)) = (message, unsafe { ComRef::from_raw(other) }) else {
+            return kResultFalse;
+        };
+        let count = self.kind.params().len() as i64;
+        // SAFETY: the message, its list and the processor are all live.
+        unsafe {
+            message.setMessageID(c"knobs".as_ptr());
+            let list = ComRef::from_raw(message.getAttributes());
+            list.map(|list| list.setInt(c"count".as_ptr(), count));
+            other.notify(message.as_ptr())
+        }
+    }
+
+    unsafe fn disconnect(&self, _other: *mut IConnectionPoint) -> tresult {
+        kResultOk
+    }
+
+    unsafe fn notify(&self, message: *mut IMessage) -> tresult {
+        // SAFETY: the processor sent a live message, or null.
+        let Some(message) = (unsafe { ComRef::from_raw(message) }) else {
+            return kInvalidArgument;
+        };
+        // SAFETY: the message and its list are live, and `told` is writable.
+        unsafe {
+            let list = ComRef::from_raw(message.getAttributes());
+            list.map_or(kResultFalse, |list| {
+                list.getInt(c"count".as_ptr(), self.told.as_ptr())
+            })
+        }
+    }
 }
 
 impl IPluginBaseTrait for Ctrl {
-    unsafe fn initialize(&self, _context: *mut FUnknown) -> tresult {
+    unsafe fn initialize(&self, context: *mut FUnknown) -> tresult {
         note(self.kind, "controller.initialize");
+        // SAFETY: the host gave itself, or null.
+        let host = unsafe { ComRef::from_raw(context) };
+        *self.host.borrow_mut() = host.and_then(|host| host.cast());
         kResultOk
     }
 
@@ -635,6 +715,10 @@ impl IPluginBaseTrait for Ctrl {
 impl IEditControllerTrait for Ctrl {
     unsafe fn setComponentState(&self, _state: *mut IBStream) -> tresult {
         note(self.kind, "setComponentState");
+        if let (Kind::ParamEcho, Ok(mut values)) = (self.kind, self.values.try_borrow_mut()) {
+            let started = |decl: &ParamDecl| (decl.id, normalised_of(decl, decl.start()));
+            *values = self.kind.params().iter().map(started).collect();
+        }
         kResultOk
     }
 
@@ -666,7 +750,7 @@ impl IEditControllerTrait for Ctrl {
 
     unsafe fn getParameterCount(&self) -> int32 {
         note(self.kind, "getParameterCount");
-        i32::try_from(self.kind.params().len()).unwrap_or(0)
+        self.told.get() as int32
     }
 
     unsafe fn getParameterInfo(&self, index: int32, info: *mut ParameterInfo) -> tresult {
@@ -693,6 +777,12 @@ impl IEditControllerTrait for Ctrl {
         info.defaultNormalizedValue = normalised_of(decl, decl.default);
         info.unitId = 0;
         info.flags = vst3_flags_of(decl);
+        if self.kind == Kind::Gain
+            && std::env::var_os("LUMIT_APLUG_TEST_NATIVE_GESTURE")
+                .is_some_and(|mode| mode == "held-native")
+        {
+            info.flags = 0;
+        }
         kResultOk
     }
 
@@ -740,6 +830,13 @@ impl IEditControllerTrait for Ctrl {
 
     unsafe fn setParamNormalized(&self, id: ParamID, value: ParamValue) -> tresult {
         note(self.kind, "setParamNormalized");
+        if id == crate::PARAM_GAIN
+            && std::env::var_os("LUMIT_APLUG_TEST_STALL").is_some_and(|path| {
+                std::fs::remove_file(std::path::Path::new(&path).with_extension("armed")).is_ok()
+            })
+        {
+            test_editor::stall();
+        }
         let Ok(mut values) = self.values.try_borrow_mut() else {
             return kInvalidArgument;
         };
@@ -750,11 +847,32 @@ impl IEditControllerTrait for Ctrl {
         kResultOk
     }
 
-    unsafe fn setComponentHandler(&self, _handler: *mut IComponentHandler) -> tresult {
+    unsafe fn setComponentHandler(&self, handler: *mut IComponentHandler) -> tresult {
+        if let Ok(mut held) = self.handler.try_borrow_mut() {
+            *held = unsafe { ComRef::from_raw(handler) }.map(|handler| handler.to_com_ptr());
+        }
         kResultOk
     }
 
     unsafe fn createView(&self, _name: FIDString) -> *mut IPlugView {
+        if self.kind == Kind::Gain {
+            let Some(mode) = std::env::var_os("LUMIT_APLUG_TEST_NATIVE_GESTURE") else {
+                return std::ptr::null_mut();
+            };
+            return self
+                .handler
+                .try_borrow()
+                .ok()
+                .and_then(|held| held.clone())
+                .and_then(|handler| {
+                    ComWrapper::new(test_editor::View::new(
+                        handler,
+                        mode == "held" || mode == "held-native",
+                    ))
+                    .to_com_ptr::<IPlugView>()
+                })
+                .map_or(std::ptr::null_mut(), vst3::ComPtr::into_raw);
+        }
         std::ptr::null_mut()
     }
 }
@@ -844,76 +962,4 @@ fn plain_of(kind: Kind, id: u32, normalised: f64) -> f64 {
         .iter()
         .find(|decl| decl.id == id)
         .map_or(normalised, |decl| plain_of_decl(decl, normalised))
-}
-
-fn read_all(stream: &ComRef<'_, IBStream>) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    let mut chunk = [0u8; 256];
-    loop {
-        let mut got = 0i32;
-        // SAFETY: the stream's own function, with a buffer writable for its own
-        // length and a live count.
-        let ok = unsafe {
-            stream.read(
-                chunk.as_mut_ptr().cast::<c_void>(),
-                i32::try_from(chunk.len()).unwrap_or(0),
-                &mut got,
-            )
-        };
-        if ok != kResultOk || got <= 0 {
-            return bytes;
-        }
-        let Some(read) = chunk.get(..got as usize) else {
-            return bytes;
-        };
-        bytes.extend_from_slice(read);
-    }
-}
-
-fn write_all(stream: &ComRef<'_, IBStream>, bytes: &[u8]) -> tresult {
-    let mut sent = 0usize;
-    while sent < bytes.len() {
-        let Some(rest) = bytes.get(sent..) else {
-            return kInvalidArgument;
-        };
-        let mut wrote = 0i32;
-        // SAFETY: the stream's own function, with a live slice and a live count.
-        let ok = unsafe {
-            stream.write(
-                rest.as_ptr().cast::<c_void>().cast_mut(),
-                i32::try_from(rest.len()).unwrap_or(i32::MAX),
-                &mut wrote,
-            )
-        };
-        if ok != kResultOk || wrote <= 0 {
-            return kInvalidArgument;
-        }
-        sent = sent.saturating_add(wrote as usize);
-    }
-    kResultOk
-}
-
-fn trim(text: &'static [u8]) -> &'static [u8] {
-    text.strip_suffix(b"\0").unwrap_or(text)
-}
-
-fn fill(dst: &mut [c_char], text: &[u8]) {
-    for (slot, byte) in dst.iter_mut().zip(text.iter()) {
-        *slot = *byte as c_char;
-    }
-    let cut = text.len().min(dst.len().saturating_sub(1));
-    if let Some(slot) = dst.get_mut(cut) {
-        *slot = 0;
-    }
-}
-
-fn wide(dst: &mut [TChar], text: &str) {
-    let mut written = 0;
-    for (slot, unit) in dst.iter_mut().zip(text.encode_utf16()) {
-        *slot = unit;
-        written += 1;
-    }
-    if let Some(slot) = dst.get_mut(written.min(dst.len().saturating_sub(1))) {
-        *slot = 0;
-    }
 }

@@ -17,9 +17,9 @@ use crate::{
     media::MediaCache,
 };
 
-mod change_callback;
+pub(crate) mod change_callback;
+pub(crate) mod lookup;
 pub mod prefix;
-pub(crate) mod scope;
 
 #[frb(ignore_all)]
 pub struct LumitBridgeState {
@@ -71,7 +71,10 @@ pub type SharedJournal = Arc<Mutex<Option<JournalFile>>>;
 /// us somewhere to put one.
 #[frb(ignore)]
 pub(crate) fn journal_for(document: &Document, saved_at: Option<&Path>) -> SharedJournal {
-    Arc::new(Mutex::new(journal_file(document.id, saved_at)))
+    Arc::new(Mutex::new(match saved_at {
+        Some(_) => journal_file(document.id, saved_at),
+        None => crate::never_saved::journal(document),
+    }))
 }
 
 /// The journal file for a document saved at `saved_at`, wherever this build
@@ -88,7 +91,7 @@ pub(crate) fn journal_file(doc_id: Uuid, saved_at: Option<&Path>) -> Option<Jour
 // parallel threads, and one test's folder must not be another's.
 #[cfg(test)]
 thread_local! {
-    static TEST_JOURNAL_DIR: std::cell::RefCell<Option<PathBuf>> =
+    pub(crate) static TEST_JOURNAL_DIR: std::cell::RefCell<Option<PathBuf>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -119,12 +122,8 @@ pub(crate) fn journals_in(dir: &Path) -> TestJournals {
 }
 
 /// Throw away the journal of a project that was never saved, and note on a
-/// saved one's that it was closed on purpose.
-///
-/// Recovery replays a journal onto a saved file, so without a file nothing can
-/// read this one back, and leaving it is how the cache filled with a folder
-/// per project. Only a clean close or a replaced project gets here, a crash
-/// never does, which is how the next open tells the two apart.
+/// saved one's that it was closed on purpose. A crash never gets here, which
+/// is how the next start or open tells the two apart.
 #[frb(ignore)]
 pub(crate) fn discard_unsaved_journal(state: &LumitBridgeState) {
     if let Ok(journal) = state.journal.lock() {
@@ -146,12 +145,14 @@ pub struct ScopedChange {
     pub layer: Option<LayerReference>,
     /// The project item list changed: an item was added, removed, renamed,
     /// refiled or relinked. The Project panel rebuilds on this and ignores
-    /// everything else, so tweaking a layer value no longer re-probes every
-    /// footage file on disk.
+    /// everything else.
     pub items: bool,
+    pub touched: Option<Vec<Uuid>>,
     /// An edit made on this machine. False for one from someone else in a
     /// shared project, and for anything that is not an edit at all.
     pub local: bool,
+    pub converted: Option<Vec<u32>>,
+    pub autosave_failed: Option<String>,
 }
 
 /// One Linux graphics device node, as the kernel numbers it: what `stat()`
@@ -224,15 +225,11 @@ pub struct BridgeSharedFrameInfoLinux {
     pub preparing: bool,
 }
 
-/// The Windows zero-copy Viewer frame: an NT handle to a shared D3D12
-/// texture the Flutter runner imports directly, so no pixels cross the FFI
-/// boundary. The handle is stable for the session and changes only when the
-/// comp's dimensions do. The format is always RGBA8, so it is not carried.
+/// Identifies a renderer-owned viewer image to the native desktop shell.
 #[frb(non_opaque)]
 #[derive(Clone)]
 pub struct BridgeSharedFrameInfo {
-    /// The NT `HANDLE` value. `u64` because a Windows handle is 64-bit; it
-    /// reaches Dart as a `BigInt`.
+    /// A Vulkan mailbox token or a Metal IOSurface ID.
     pub handle: u64,
     /// Which frame of the composition this is. The frontend does not track this
     /// itself: a picture that says which frame it is needs no bookkeeping to
@@ -403,9 +400,7 @@ pub struct BridgeLayerTiming {
 /// render-time column and the Effect controls panel's readouts (docs/13 §7.1).
 ///
 /// Published only while the frontend has asked to be measuring
-/// (`set_render_profiling`), because measuring is not free: it fences the
-/// graphics card at each node so a millisecond means the work rather than the
-/// paperwork.
+/// (`set_render_profiling`).
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct BridgeFrameProfile {
@@ -471,6 +466,10 @@ pub enum WorkerResponse {
     /// picture back, and the frontend's whole part is one calm line in the
     /// status bar saying why the preview blinked.
     DeviceReset,
+    NoGraphics,
+    PlainStart {
+        until_driver_changes: bool,
+    },
     /// A frame the Viewer asked for needs more video memory than Lumit may
     /// use, so it was not drawn and the last picture stays. Sent once.
     FrameOverBudget(crate::api::cache::BridgeFrameOverBudget),
@@ -527,10 +526,12 @@ pub type OpenProgressStream = StreamSink<OpenProgress>;
 pub enum BridgeOpened {
     Opened {
         project: ProjectReference,
+        converted: Vec<u32>,
     },
     /// The file would not open, or the open was cancelled. Whatever was open
     /// stays.
     NotOpened,
+    TooNew,
     /// Another Lumit window has this project open, so it was not opened here
     /// as well: two windows on one file would write the same crash journal.
     /// `focused` says whether that window was brought forward, which only
@@ -660,6 +661,8 @@ impl LumitBridgeState {
             Self::handle_change_callback(c, id, &journal)
         }));
 
+        lumit_render::stabilise::opened(&state.store.snapshot());
+
         PROJECTS
             .write()
             .map_err(|_| BridgeError::WriteFailed)?
@@ -707,7 +710,9 @@ impl LumitBridgeState {
         crate::packing::begin();
         crate::api::template::library::register_fonts();
         report_phase(progress, OpenPhase::ReadingFile);
-        let path = lumit_project::behind_link(PathBuf::from(path));
+        let Some(path) = lumit_project::connections::opening(Path::new(path)) else {
+            return Ok(BridgeOpened::NotOpened);
+        };
         // Claimed before anything is read. It is let go again by itself if
         // the open comes to nothing.
         let claim = match crate::claim::take(&path) {
@@ -718,11 +723,15 @@ impl LumitBridgeState {
                 })
             }
         };
-        let Ok((mut doc, _manifest)) = lumit_project::open(&path) else {
+        crate::claim::remember(&path);
+        let mut doc = match lumit_project::open(&path) {
+            Ok((doc, _manifest)) => doc,
+            Err(lumit_project::ProjectError::TooNew { .. }) => return Ok(BridgeOpened::TooNew),
             // Not an error to report: a `.lum` that will not open is the file
             // picker's problem, and Dart shows its own notice for it.
-            return Ok(BridgeOpened::NotOpened);
+            Err(_) => return Ok(BridgeOpened::NotOpened),
         };
+        let converted = lumit_core::fx::effects::particulate::converted::take_note(&mut doc);
         // What was kept is the copy as a guest left it, so it is what opens.
         // In the copy's own file only: another file with its id is a project
         // of its own (`share::copy_is_at`).
@@ -772,7 +781,7 @@ impl LumitBridgeState {
             crate::api::share::resume(&project, start, share_events)?;
         }
         report_phase(progress, OpenPhase::StartingPreview);
-        Ok(BridgeOpened::Opened { project })
+        Ok(BridgeOpened::Opened { project, converted })
     }
 
     /// A new, unsaved project that starts as a copy of the `.lum` at `path`:
@@ -794,10 +803,13 @@ impl LumitBridgeState {
         crate::packing::begin();
         crate::api::template::library::register_fonts();
         report_phase(progress, OpenPhase::ReadingFile);
-        let path = lumit_project::behind_link(PathBuf::from(path));
+        let Some(path) = lumit_project::connections::chosen_before(Path::new(path)) else {
+            return Ok(BridgeOpened::NotOpened);
+        };
         let Ok((mut doc, _manifest)) = lumit_project::open(&path) else {
             return Ok(BridgeOpened::NotOpened);
         };
+        let converted = lumit_core::fx::effects::particulate::converted::take_note(&mut doc);
         let beside = path.parent().unwrap_or_else(|| Path::new(""));
         crate::packing::from_template(&mut doc, &path, beside, packed_progress(progress));
         let Some((project, _missing)) = adopt(doc, None, beside, on_change_stream, progress)?
@@ -805,20 +817,24 @@ impl LumitBridgeState {
             return Ok(BridgeOpened::NotOpened);
         };
         report_phase(progress, OpenPhase::StartingPreview);
-        Ok(BridgeOpened::Opened { project })
+        Ok(BridgeOpened::Opened { project, converted })
     }
+}
+
+/// Prepare the runtime paths and layered footage for an opened or replayed document.
+#[frb(ignore)]
+pub(super) fn resolve_project_footage(doc: &mut Document, media_root: &Path) -> Vec<String> {
+    let (_relinked, missing) = lumit_project::resolve_all_media(doc, media_root, &[]);
+    // What is still missing may be something another person sent before.
+    crate::footage::restore(doc);
+    crate::packing::settle(doc);
+    #[cfg(feature = "media")]
+    crate::layered::remember_ids(doc);
+    missing
 }
 
 /// Make `doc` the open project: relink its media, hand every project already
 /// open its farewell, and register this one in its place.
-///
-/// **The one road into the registry for a document that came from outside**,
-/// shared by [`LumitBridgeState::open_project`] and by the After Effects import
-/// (`api::import`). Import is an open — a whole new document replacing whatever
-/// was loaded — and the half of an open that is easy to leave out is not the
-/// insert but the *departure*: every displaced project's media cache, its
-/// change sink, and above all its render worker, which holds a whole GPU device
-/// and never stops on its own.
 ///
 /// `saved_at` is where the document lives on disk, or `None` for one that has
 /// no file yet — an import, whose project is unsaved until somebody chooses a
@@ -877,15 +893,11 @@ pub(crate) fn adopt(
     // project is exactly when a Project panel full of rows is about to ask
     // each of its items what it is, and reading them in the background is
     // the difference between a list that fills and one that appears.
-    // Queued after `resolve_all_media`, so the paths are the resolved ones,
-    // and before the registry lock is taken (docs/14 §3).
     let warm: Vec<PathBuf> = doc
         .items
         .iter()
         .filter_map(|item| match item {
-            lumit_core::model::ProjectItem::Footage(f) if !f.media.absolute_path.is_empty() => {
-                Some(PathBuf::from(&f.media.absolute_path))
-            }
+            lumit_core::model::ProjectItem::Footage(f) => f.media.resolved().map(PathBuf::from),
             _ => None,
         })
         .collect();
@@ -956,8 +968,6 @@ pub(crate) fn adopt(
         // audio is about to stop being anybody's audio.
         crate::beats::clear();
 
-        // Clear any other project that is currently open
-        // Will also prevent any existing references from working
         p.clear();
 
         p.insert(id, Arc::new(RwLock::new(state)));

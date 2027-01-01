@@ -72,7 +72,7 @@ class _ThemeEditorState extends State<_ThemeEditor> {
     final workspace = widget.ui.workspace;
     _wasCustom = workspace.customThemeName;
     _wasScheme = workspace.colorScheme;
-    _colours = Map.of(tokensOf(widget.ui.theme));
+    _colours = Map.of(tokensOf(workspace.solidTheme));
     _releaseEscape = EscapeLadder.register(EscapeRung.dialog, () {
       unawaited(_close());
       return true;
@@ -89,9 +89,7 @@ class _ThemeEditorState extends State<_ThemeEditor> {
 
   LumitTheme _baseTheme() {
     final workspace = widget.ui.workspace;
-    final scheme =
-        workspace.activeCustomTheme?.baseScheme ?? workspace.colorScheme;
-    return LumitTheme.forScheme(scheme, workspace.themeShape);
+    return LumitTheme.forScheme(workspace.baseScheme, workspace.themeShape);
   }
 
   void _preview() {
@@ -243,9 +241,7 @@ class _ThemeEditorState extends State<_ThemeEditor> {
   }
 
   /// Save a copy: the edits as they stand, under a new name, leaving whatever
-  /// was open where it was. What "I like this theme, but…" wants —
-  /// without it, the only way to branch a theme was to overwrite it and undo
-  /// the edits by hand.
+  /// was open where it was.
   Future<void> _saveCopy() async {
     final workspace = widget.ui.workspace;
     final asked = await askThemeName(
@@ -258,9 +254,6 @@ class _ThemeEditorState extends State<_ThemeEditor> {
     _saveAs(workspace.availableThemeName(asked));
   }
 
-  /// Write the edits down under [name] and select it. The one place that
-  /// builds the stored theme, so Save and Save a copy cannot disagree about
-  /// what a save is.
   void _saveAs(String name) {
     final workspace = widget.ui.workspace;
     workspace.clearPreview();
@@ -268,6 +261,7 @@ class _ThemeEditorState extends State<_ThemeEditor> {
       name: name,
       mode: _edited.mode,
       colours: Map.of(_colours),
+      base: workspace.baseScheme,
     ));
     _wasCustom = workspace.customThemeName;
     _wasScheme = workspace.colorScheme;
@@ -292,7 +286,7 @@ class _ThemeEditorState extends State<_ThemeEditor> {
     if (!mounted || keep == null) return;
     if (keep) {
       await _save();
-      if (!mounted) return;
+      if (!mounted || _dirty) return;
     } else {
       _revert();
     }
@@ -313,12 +307,11 @@ class _Swatch extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: () async {
         final box = context.findRenderObject()! as RenderBox;
-        final origin = box.localToGlobal(Offset.zero);
         // Live: the editor's own preview repaints as the colour changes, so
         // the theme is judged on the interface rather than in a swatch.
         await showColourPicker(
           context: context,
-          position: origin + Offset(0, box.size.height + 4),
+          position: box.localToGlobal(Offset(0, box.size.height + 4)),
           initial: PickedColour.of(colour),
           // A theme colour is a display colour: eight bits a channel, and a
           // hex is the same value said another way.

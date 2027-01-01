@@ -40,9 +40,11 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/fx_console_frb.dart';
 import '../state/dock.dart';
+import '../state/keymap.dart' show claimWheel;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'node_menus.dart';
+import 'graph_camera.dart';
 import 'graph_ties.dart';
 import 'shader_editor.dart' show InstanceHome;
 import 'graph_panel.dart'
@@ -330,6 +332,13 @@ class ShaderGraphPanel extends StatefulWidget {
   State<ShaderGraphPanel> createState() => _ShaderGraphPanelState();
 }
 
+typedef _HeldBoxes = ({
+  List<Map<String, dynamic>> nodes,
+  List<Map<String, dynamic>> edges,
+  List<Map<String, dynamic>> ties,
+  Map<int, Offset> at,
+});
+
 class _ShaderGraphPanelState extends State<ShaderGraphPanel>
     with GraphTies<ShaderGraphPanel> {
   LumitUiState? _ui;
@@ -349,8 +358,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
   int? _renaming;
   bool _editorPress = false;
 
-  Offset _pan = Offset.zero;
-  double _zoom = 1;
+  final _camera = GraphCamera();
 
   bool _snapToGrid = true;
 
@@ -358,6 +366,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
   ({int node, Offset grab, Map<int, Offset> origins})? _drag;
   Offset? _panFrom;
   Offset? _pressAt;
+  bool _past = false;
 
   /// Whether the console is up, so a second ask cannot stack another.
   bool _searching = false;
@@ -376,20 +385,19 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
     _ui?.model.removeListener(_reload);
     _ui?.shaderGraphNode.removeListener(_onPickAsked);
     _ui?.graphBoxMenuAsk.removeListener(_onMenuAsked);
+    _ui?.selectAllRequest.removeListener(_onSelectAll);
     _ui = ui;
     ui.model.addListener(_reload);
     ui.shaderGraphNode.addListener(_onPickAsked);
     ui.graphBoxMenuAsk.addListener(_onMenuAsked);
-    // While the inner graph is the panel's face, Ctrl+Space adds a shader
-    // box — the owner's "can't add options in the custom shader view".
+    ui.selectAllRequest.addListener(_onSelectAll);
     // Chained over the outer canvas's own claim, which stands down while a
     // shader is entered.
     if (ui.consoleClaim != _consoleClaim) _priorConsoleClaim = ui.consoleClaim;
     ui.consoleClaim = _consoleClaim;
     final held = ui.shaderGraphViews[widget.entry.effect.toString()];
     if (held != null) {
-      _pan = held.pan;
-      _zoom = held.zoom;
+      _camera.value = held;
       _viewMoved = true;
     }
     _reload();
@@ -397,10 +405,12 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
 
   @override
   void dispose() {
+    _camera.dispose();
     _rememberView();
     _ui?.model.removeListener(_reload);
     _ui?.shaderGraphNode.removeListener(_onPickAsked);
     _ui?.graphBoxMenuAsk.removeListener(_onMenuAsked);
+    _ui?.selectAllRequest.removeListener(_onSelectAll);
     if (_ui?.consoleClaim == _consoleClaim) {
       _ui!.consoleClaim = _priorConsoleClaim;
     }
@@ -420,9 +430,16 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
 
   bool _publishing = false;
 
+  void _onSelectAll() {
+    if (!mounted || !(_ui?.selectAllRequestIsFor(Panel.graph) ?? false)) return;
+    setState(() => _selection.addAll([for (final b in _boxes()) b.node.id]));
+    _publishPick();
+  }
+
   void _onPickAsked() {
     if (_publishing || !mounted) return;
     final id = _ui?.shaderGraphNode.value;
+    tieUnpick();
     setState(() {
       _selection.clear();
       if (id != null) _selection.add(id);
@@ -454,6 +471,9 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
     _boxMenu(id, ask.at);
   }
 
+  Offset _clearSpot(Offset at) =>
+      graphClearSpot(at, [for (final b in _boxes()) b.rect]);
+
   bool Function()? _priorConsoleClaim;
 
   bool _consoleClaim() {
@@ -481,6 +501,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
   Future<void> _openConsole(Offset at,
       {bool byKey = false, Map<String, dynamic>? onWire}) async {
     if (_searching) return;
+    if (byKey) at = _clearSpot(at);
     setState(() => _searching = true);
     final kinds = _kinds ??= listShaderNodes();
     try {
@@ -512,8 +533,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
   /// opened frames itself again next time.
   void _rememberView() {
     if (!_viewMoved) return;
-    _ui?.shaderGraphViews[widget.entry.effect.toString()] =
-        (pan: _pan, zoom: _zoom);
+    _ui?.shaderGraphViews[widget.entry.effect.toString()] = _camera.value;
   }
 
   /// The panel size the view was last framed for. Until the user pans or
@@ -651,9 +671,34 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
     for (final id in gone) {
       _positions.remove(id);
     }
+    next.ties = [
+      for (final t in next.ties)
+        if ([
+          for (final w in t['wires'] as List)
+            if (!gone.contains(_fedBox(w as String))) w,
+        ]
+            case final kept when kept.isNotEmpty)
+          {...t, 'wires': kept},
+    ];
     _selection.removeAll(gone);
     _commit(next);
     return true;
+  }
+
+  static int? _fedBox(String wire) =>
+      int.tryParse(wire.split('/').first.replaceFirst('n', ''));
+
+  int _nextId(_Inner graph) {
+    var id = graph.nextId();
+    try {
+      final inst = _instance(widget.entry.home.read());
+      while (true) {
+        inst!.getValue(id: 'param$id');
+        id++;
+      }
+    } catch (_) {
+      return id;
+    }
   }
 
   /// Add one box where the search was asked for. A Parameter box lands with a
@@ -661,7 +706,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
   /// the box.
   void _addNode(String kind, Offset at) {
     final next = _graph!.clone();
-    final id = next.nextId();
+    final id = _nextId(next);
     next.nodes.add(_freshNode(kind, id));
     _positions[id] = at;
     _commit(next);
@@ -698,7 +743,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
   /// says what fits, and where nothing does the box lands unwired.
   void _insertNode(String kind, Offset at, Map<String, dynamic> edge) {
     final next = _graph!.clone();
-    final id = next.nextId();
+    final id = _nextId(next);
     next.nodes.add(_freshNode(kind, id));
     _positions[id] = at;
     final ports = shaderGraphView(graph: next.encode())
@@ -765,7 +810,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
   }
 
   @override
-  double get tieZoom => _zoom;
+  double get tieZoom => _camera.zoom;
 
   /// The input a type fault names, by box and port index, or null.
   ({int node, int port})? _refusedInput(List<_Box> boxes) {
@@ -822,7 +867,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
           w,
       ];
 
-  Offset _toCanvas(Offset local) => (local - _pan) / _zoom;
+  Offset _toCanvas(Offset local) => _camera.toCanvas(local);
 
   List<_Box> _boxes() =>
       _layOut(_view?.nodes ?? const <BridgeShaderGraphNode>[], _positions);
@@ -860,6 +905,8 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
     if (_editorPress) return;
     _focus.requestFocus();
     _pressAt = event.localPosition;
+    _past = false;
+    tieUnpick();
 
     // Ctrl and a press on a point is a press on the socket its wires leave.
     final socket =
@@ -922,24 +969,42 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
     }
 
     if (event.buttons == kMiddleMouseButton) {
-      setState(() => _panFrom = _pan - event.localPosition);
+      _panFrom = _camera.pan - event.localPosition;
       return;
     }
     setState(() {
       _selection.clear();
-      _panFrom = _pan - event.localPosition;
+      _panFrom = _camera.pan - event.localPosition;
     });
   }
 
+  void _pressed(PointerDownEvent event, List<_Box> boxes) {
+    _down(event, boxes);
+    if (_flight == null && _drag == null && !tieHeld) return;
+    final positions = Map.of(_positions);
+    canvasDragBegins(() {
+      _positions = positions;
+      _flight = null;
+      _drag = null;
+      _menuPress = false;
+      _menuBox = null;
+    });
+  }
+
+  bool _wentPast(Offset at) => _past =
+      _past || _pressAt == null || (at - _pressAt!).distance > 3;
+
   void _move(PointerMoveEvent event, List<_Box> boxes) {
-    if (_editorPress) return;
+    if (!mounted || _editorPress || canvasDropped) return;
     final at = _toCanvas(event.localPosition);
+    final past = _wentPast(event.localPosition);
     if (_flight case final flight?) {
       setState(() => flight.to = at);
       return;
     }
     if (tieMove(at, _wiresOf(boxes))) return;
     if (_drag case final drag?) {
+      if (!past) return;
       setState(() {
         var delta = at - drag.grab;
         final origin = drag.origins[drag.node];
@@ -959,10 +1024,8 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
     }
     if (_panFrom case final from?) {
       _viewMoved = true;
-      setState(() {
-        _pan = from + event.localPosition;
-        _rememberView();
-      });
+      _camera.pan = from + event.localPosition;
+      _rememberView();
     }
   }
 
@@ -971,9 +1034,9 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
       _editorPress = false;
       return;
     }
+    if (canvasDragEnds()) return;
     final at = _toCanvas(event.localPosition);
-    final moved = _pressAt == null ||
-        (event.localPosition - _pressAt!).distance > 3;
+    final moved = _wentPast(event.localPosition);
 
     if (_flight case final flight?) {
       setState(() => _flight = null);
@@ -1024,7 +1087,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
       if (moved && _graph != null) _commit(_graph!.clone());
       return;
     }
-    setState(() => _panFrom = null);
+    _panFrom = null;
   }
 
   bool _menuPress = false;
@@ -1078,7 +1141,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
           : null,
       onAddNode: _selection.length == 1 ? _addAfterOf(id) : null,
       onCopy: resultAlone ? null : _copySelected,
-      onPaste: () => _paste(_toCanvas(const Offset(80, 80))),
+      onPaste: () => _paste(_clearSpot(_toCanvas(const Offset(80, 80)))),
       canPaste: _copied != null,
       onDuplicate: resultAlone ? null : _duplicateSelected,
       onDisconnectAll: !wired
@@ -1120,13 +1183,16 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
   /// The boxes copied last, with the wires between them, held for the
   /// session: a shader box names nothing outside its graph, so a copy is
   /// the boxes themselves.
-  static ({List<Map<String, dynamic>> nodes, List<Map<String, dynamic>> edges})?
-      _copied;
+  static _HeldBoxes? _copied;
 
-  ({List<Map<String, dynamic>> nodes, List<Map<String, dynamic>> edges})?
-      _pickedBoxes() {
+  _HeldBoxes? _pickedBoxes() {
     final graph = _graph;
     if (graph == null || _selection.isEmpty) return null;
+    final inside = {
+      for (final e in graph.edges)
+        if (_selection.contains(e['from']) && _selection.contains(e['to']))
+          tieWireKey('n${e['to']}', '${e['to_port'] ?? 0}'),
+    };
     return (
       nodes: [
         for (final n in graph.nodes)
@@ -1137,6 +1203,14 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
           if (_selection.contains(e['from']) && _selection.contains(e['to']))
             Map<String, dynamic>.of(e),
       ],
+      ties: [
+        for (final t in graph.ties)
+          if (inside.containsAll((t['wires'] as List).cast<String>())) {...t},
+      ],
+      at: {
+        for (final b in _boxes())
+          if (_selection.contains(b.node.id)) b.node.id: b.rect.topLeft,
+      },
     );
   }
 
@@ -1146,22 +1220,29 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
   /// keeping their offsets from it, and become the pick. A second Result
   /// box is left out: a graph has one.
   void _paste(Offset at,
-      [({List<Map<String, dynamic>> nodes, List<Map<String, dynamic>> edges})?
-          held]) {
+      [_HeldBoxes? held]) {
     final graph = _graph;
     final boxes = held ?? _copied;
     if (graph == null || boxes == null || boxes.nodes.isEmpty) return;
     final next = graph.clone();
-    var id = next.nextId();
+    var id = _nextId(next);
     final ids = <int, int>{};
-    final origins = {for (final b in _boxes()) b.node.id: b.rect.topLeft};
+    final origins = boxes.at;
     final first = origins[boxes.nodes.first['id']] ?? Offset.zero;
     for (final n in boxes.nodes) {
       if (n['kind'] == 'result' && _hasResult()) continue;
       final was = n['id'] as int;
       ids[was] = id;
-      next.nodes.add(jsonDecode(jsonEncode(n)) as Map<String, dynamic>
-        ..['id'] = id);
+      final copy = jsonDecode(jsonEncode(n)) as Map<String, dynamic>
+        ..['id'] = id;
+      if (copy case {'kind': 'param', 'settings': final Map settings}
+          when next.nodes.any((other) => switch (other) {
+                {'settings': {'id': final taken}} => taken == settings['id'],
+                _ => false,
+              })) {
+        settings['id'] = 'param$id';
+      }
+      next.nodes.add(copy);
       _positions[id] = at + ((origins[was] ?? first) - first);
       id++;
     }
@@ -1173,6 +1254,21 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
         ..['from'] = from
         ..['to'] = to);
     }
+    next.ties = [
+      ...next.ties,
+      for (final t in boxes.ties)
+        if ((t['wires'] as List).cast<String>() case final wires
+            when wires.every((w) => ids.containsKey(_fedBox(w))))
+          {
+            ...t,
+            'x': (t['x'] as num) + at.dx - first.dx,
+            'y': (t['y'] as num) + at.dy - first.dy,
+            'wires': [
+              for (final w in wires)
+                tieWireKey('n${ids[_fedBox(w)]}', w.split('/').last),
+            ],
+          },
+    ];
     _selection
       ..clear()
       ..addAll(ids.values);
@@ -1207,11 +1303,8 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
     final view =
         graphFrame(_viewport, [for (final b in boxes) b.rect], maxZoom: maxZoom);
     if (view == null) return;
-    setState(() {
-      _zoom = view.zoom;
-      _pan = view.pan;
-      _rememberView();
-    });
+    _camera.value = view;
+    _rememberView();
   }
 
   Size _viewport = Size.zero;
@@ -1253,18 +1346,10 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
         onFrameAll: _frameAll,
       );
 
-  void _wheel(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent) return;
-    final was = _zoom;
-    final next = (was * (event.scrollDelta.dy > 0 ? 0.9 : 1.1)).clamp(0.2, 2.0);
-    if (next == was) return;
-    final anchor = (event.localPosition - _pan) / was;
+  void _wheel(PointerScrollEvent event) {
+    if (!_camera.wheel(event)) return;
     _viewMoved = true;
-    setState(() {
-      _zoom = next;
-      _pan = event.localPosition - anchor * next;
-      _rememberView();
-    });
+    _rememberView();
   }
 
   @override
@@ -1273,13 +1358,41 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
     final boxes = _boxes();
     // After the frame: the pick has settled, and a listener may rebuild.
     WidgetsBinding.instance.addPostFrameCallback((_) => _publishPick());
+    final cards = <Widget>[
+      for (final box in boxes)
+        Positioned(
+          key: ValueKey(box.node.id),
+          left: box.rect.left,
+          top: box.rect.top,
+          child: _ShaderNodeCard(
+            box: box,
+            graph: _graph,
+            selected: _selection.contains(box.node.id),
+            refusedPort: switch (_refusedInput(boxes)) {
+              final r? when r.node == box.node.id => r.port,
+              _ => null,
+            },
+            nameEditor: _renaming != box.node.id
+                ? null
+                : GraphNameField(
+                    key: ValueKey<String>(
+                        'shader-rename-${box.node.id}'),
+                    initial: _labelOf(box.node.id),
+                    onDone: (name) =>
+                        _rename(box.node.id, name),
+                    onCancel: () =>
+                        setState(() => _renaming = null),
+                  ),
+          ),
+        ),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _breadcrumb(t),
         Expanded(
-          child: LayoutBuilder(builder: (context, box) {
-            _viewport = box.biggest;
+          child: _camera.viewport((size) {
+            _viewport = size;
             // The boxes open in the middle of the panel, never larger than
             // they are. After the frame, as a view change is.
             if (boxes.isNotEmpty && !_viewMoved && _framedFor != _viewport) {
@@ -1288,7 +1401,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
                 if (mounted && !_viewMoved) _frame(_boxes(), maxZoom: 1);
               });
             }
-            return _canvas(t, boxes);
+            return _canvas(t, boxes, cards);
           }),
         ),
       ],
@@ -1296,8 +1409,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
   }
 
   /// `comp › layer › shader` — the way back, worn where the outer panel wears
-  /// its toolbar (§4.2). The first two crumbs both leave: the road out of a
-  /// shader is one step long however it is spelt.
+  /// its toolbar (§4.2).
   Widget _breadcrumb(LumitTheme t) {
     Widget crumb(String key, String word, VoidCallback? onTap) => HoverMark(
           cursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
@@ -1372,24 +1484,20 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
                     onPressed: _frameAll),
               ],
             ),
-            Text(
-              l10n.graphZoom((_zoom * 100).round()),
-              key: const ValueKey('shader-zoom'),
-              style: t.mono.copyWith(fontSize: 10, color: t.textMuted),
-            ),
+            _camera.label(t, const ValueKey('shader-zoom')),
           ],
         ),
       ),
     );
   }
 
-  Widget _canvas(LumitTheme t, List<_Box> boxes) => Focus(
+  Widget _canvas(LumitTheme t, List<_Box> boxes, List<Widget> cards) => Focus(
         focusNode: _focus,
         autofocus: true,
         onKeyEvent: (node, event) {
           if (event is! KeyDownEvent) return KeyEventResult.ignored;
           if (event.logicalKey == LogicalKeyboardKey.escape) {
-            widget.onExit();
+            if (!canvasDropped) widget.onExit();
             return KeyEventResult.handled;
           }
           // No Tab door: Ctrl+Space is the console's one key,
@@ -1419,12 +1527,13 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
           return KeyEventResult.handled;
         },
         child: Listener(
-          onPointerDown: (e) => _down(e, boxes),
+          onPointerDown: (e) => _pressed(e, boxes),
           onPointerMove: (e) => _move(e, boxes),
           onPointerUp: (e) => _up(e, boxes),
+          onPointerCancel: (_) => canvasDragCancelled(),
           onPointerHover: (e) =>
               tieHover(_toCanvas(e.localPosition), _wiresOf(boxes)),
-          onPointerSignal: _wheel,
+          onPointerSignal: (event) => claimWheel(event, _wheel),
           behavior: HitTestBehavior.opaque,
           child: tieCursorRegion(Container(
             key: const ValueKey<String>('shader-canvas'),
@@ -1436,8 +1545,8 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
                   child: RepaintBoundary(
                     child: CustomPaint(
                       painter: GraphGroundPainter(
-                        pan: _pan,
-                        zoom: _zoom,
+                        pan: _camera.pan,
+                        zoom: _camera.zoom,
                         grid: t.m.line,
                         ground: t.m.sunk,
                       ),
@@ -1454,50 +1563,15 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
                       },
                       ties: tieView(),
                       flight: _flight,
-                      pan: _pan,
-                      zoom: _zoom,
+                      pan: _camera.pan,
+                      zoom: _camera.zoom,
                       theme: t,
                       style: ThemeScope.of(context).wireStyle,
                     ),
                   ),
                 ),
                 Positioned.fill(
-                  child: Transform(
-                    transform: Matrix4.identity()
-                      ..setEntry(0, 3, _pan.dx)
-                      ..setEntry(1, 3, _pan.dy)
-                      ..setEntry(0, 0, _zoom)
-                      ..setEntry(1, 1, _zoom),
-                    child: GraphBoxStack(
-                      children: [
-                        for (final box in boxes)
-                          Positioned(
-                            left: box.rect.left,
-                            top: box.rect.top,
-                            child: _ShaderNodeCard(
-                              box: box,
-                              graph: _graph,
-                              selected: _selection.contains(box.node.id),
-                              refusedPort: switch (_refusedInput(boxes)) {
-                                final r? when r.node == box.node.id => r.port,
-                                _ => null,
-                              },
-                              nameEditor: _renaming != box.node.id
-                                  ? null
-                                  : GraphNameField(
-                                      key: ValueKey<String>(
-                                          'shader-rename-${box.node.id}'),
-                                      initial: _labelOf(box.node.id),
-                                      onDone: (name) =>
-                                          _rename(box.node.id, name),
-                                      onCancel: () =>
-                                          setState(() => _renaming = null),
-                                    ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
+                  child: _camera.transform(GraphBoxStack(children: cards)),
                 ),
                 // Why the graph won't compile, small at the foot and never
                 // modal, so the canvas stays a place to fix it (§2.2: being
@@ -1575,8 +1649,8 @@ class _ShaderNodeCard extends StatelessWidget {
       key: ValueKey<String>('shader-node-${box.node.id}'),
       width: box.rect.width,
       height: box.rect.height,
-      child: Stack(
-        clipBehavior: Clip.none,
+      child: GraphBoxStack(
+        card: true,
         children: [
           Positioned.fill(
             child: GraphNodeFrame(selected: selected),

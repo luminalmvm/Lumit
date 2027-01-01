@@ -8,6 +8,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
     show effectSchema;
+import 'package:lumit_flutter/src/rust/api/effect.dart'
+    show finishPluginScan, rescanPlugins;
 import 'package:lumit_flutter/src/rust/api/extensions.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/workspace.dart';
@@ -27,13 +29,47 @@ class ExtensionService extends ChangeNotifier {
   Iterable<BridgeExtension> get panels => installed.where((e) => e.panel);
 
   BridgeExtensionFolders scanFolders =
-      const BridgeExtensionFolders(machine: [], extra: []);
+      const BridgeExtensionFolders(extra: []);
 
   bool busy = false;
 
   /// Moves on whenever an extension is installed over itself, so its panel
   /// loads the new page.
   int generation = 0;
+
+  int silentPlugins = 0;
+  bool scanningPlugins = false;
+  VoidCallback? onPluginsFound;
+  VoidCallback? onPluginsSilent;
+
+  Future<void> finishPlugins() => _pluginScan(() async => 0);
+
+  Future<void> scanPluginsAgain() => _pluginScan(
+      () async => (await rescanPlugins(again: true)).registered.length);
+
+  Future<void> _pluginScan(Future<int> Function() first) async {
+    if (scanningPlugins) return;
+    scanningPlugins = true;
+    notifyListeners();
+    var found = 0;
+    var news = false;
+    try {
+      await effectSchema.scanned(() async {
+        found = await first();
+        if (found > 0) onPluginsFound?.call();
+        final rest = await finishPluginScan();
+        found += rest.registered.length;
+        silentPlugins = rest.late_;
+        news = rest.newlySilent;
+      });
+      if (found > 0) onPluginsFound?.call();
+    } catch (_) {
+      // No engine to ask, as in a widget test.
+    }
+    scanningPlugins = false;
+    notifyListeners();
+    if (news) onPluginsSilent?.call();
+  }
 
   int _reads = 0;
 
@@ -55,9 +91,10 @@ class ExtensionService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _effectsChanged() {
+  Future<void> _effectsChanged() async {
     effectSchema.forget();
-    return refresh();
+    await refresh();
+    onPluginsFound?.call();
   }
 
   /// The pane an extension is shown in: its `Panel.extension` instance
@@ -98,32 +135,6 @@ class ExtensionService extends ChangeNotifier {
   void setFolders(String id, Set<String> folders) =>
       _workspace.setExtensionFolders(id, folders.toList());
 
-  /// What the extension in [folder] says about itself and asks to be
-  /// allowed. Nothing is installed.
-  Future<BridgeExtensionOutcome> inspect(String folder) async {
-    try {
-      return await extensionInspect(folder: folder);
-    } catch (_) {
-      return const BridgeExtensionOutcome.failed();
-    }
-  }
-
-  Future<BridgeExtensionOutcome> install(String folder) async {
-    if (busy) return const BridgeExtensionOutcome.busy();
-    busy = true;
-    notifyListeners();
-    BridgeExtensionOutcome outcome;
-    try {
-      outcome = await extensionInstall(folder: folder);
-    } catch (_) {
-      outcome = const BridgeExtensionOutcome.failed();
-    }
-    busy = false;
-    if (outcome is BridgeExtensionOutcome_Ready) generation++;
-    await _effectsChanged();
-    return outcome;
-  }
-
   /// What the `.lfx` package at [path] holds and asks to be allowed.
   /// Nothing is unpacked.
   Future<BridgeExtensionOutcome> inspectPackage(String path) async {
@@ -134,34 +145,18 @@ class ExtensionService extends ChangeNotifier {
     }
   }
 
-  Future<BridgeExtensionOutcome> installPackage(String path,
-      {String? folder}) async {
+  Future<BridgeExtensionOutcome> installPackage(String path) async {
     if (busy) return const BridgeExtensionOutcome.busy();
     busy = true;
     notifyListeners();
     BridgeExtensionOutcome outcome;
     try {
-      outcome = await extensionInstallPackage(path: path, folder: folder);
+      outcome = await extensionInstallPackage(path: path);
     } catch (_) {
       outcome = const BridgeExtensionOutcome.failed();
     }
     busy = false;
     if (outcome is BridgeExtensionOutcome_Ready) generation++;
-    await _effectsChanged();
-    return outcome;
-  }
-
-  Future<BridgeExtensionOutcome> makePackage(String folder, String out) async {
-    if (busy) return const BridgeExtensionOutcome.busy();
-    busy = true;
-    notifyListeners();
-    BridgeExtensionOutcome outcome;
-    try {
-      outcome = await extensionMakePackage(folder: folder, out: out);
-    } catch (_) {
-      outcome = const BridgeExtensionOutcome.failed();
-    }
-    busy = false;
     await _effectsChanged();
     return outcome;
   }
@@ -173,14 +168,6 @@ class ExtensionService extends ChangeNotifier {
       await extensionRescan();
     } catch (_) {
       // No engine to ask, as in a widget test.
-    }
-    await _effectsChanged();
-  }
-
-  Future<void> addFolder(String folder) async {
-    try {
-      await extensionAddFolder(folder: folder);
-    } catch (_) {
     }
     await _effectsChanged();
   }

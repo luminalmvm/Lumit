@@ -19,6 +19,7 @@
 //
 // ignore_for_file: implementation_imports, invalid_use_of_internal_member
 
+import 'dart:async' show Timer;
 import 'dart:math' show min;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -82,8 +83,8 @@ class PopOutWindow {
   Widget view(Widget child) =>
       RegularWindow(controller: _controller, child: child);
 
-  /// Close the window. Safe to call more than once.
-  void close() => _controller.destroy();
+  /// Close the window. Safe to call more than once, and inside a frame.
+  void close() => Timer.run(_controller.destroy);
 
   /// Told when the window is resized, put in front or sent back, and on
   /// Linux when it moves.
@@ -97,12 +98,10 @@ class PopOutWindow {
 
   bool get isActivated => _ask(() => _controller.isActivated);
   bool get isMaximised => _ask(() => _controller.isMaximized);
-  bool get isMinimised => _ask(() => _controller.isMinimized);
   bool get isFullScreen => _ask(() => _controller.isFullscreen);
 
   void activate() => _do(_controller.activate);
   void setMaximised(bool on) => _do(() => _controller.setMaximized(on));
-  void setMinimised(bool on) => _do(() => _controller.setMinimized(on));
   void setFullScreen(bool on) => _do(() => _controller.setFullscreen(on));
   void setTitle(String title) => _do(() => _controller.setTitle(title));
 
@@ -125,23 +124,17 @@ class PopOutWindow {
 
 class _Delegate with RegularWindowControllerDelegate {
   final VoidCallback onClosed;
-  bool _told = false;
 
   _Delegate(this.onClosed);
 
   // The close button puts the panels back rather than destroying the window
   // here, so the view leaves the tree before its window goes.
   @override
-  void onWindowCloseRequested(RegularWindowController controller) => _tell();
+  void onWindowCloseRequested(RegularWindowController controller) =>
+      onClosed();
 
   @override
-  void onWindowDestroyed() => _tell();
-
-  void _tell() {
-    if (_told) return;
-    _told = true;
-    onClosed();
-  }
+  void onWindowDestroyed() => onClosed();
 }
 
 const MethodChannel _channel = MethodChannel('lumit/window');
@@ -213,6 +206,8 @@ abstract final class NativeWindows {
       return null;
     }
   }
+
+  static Future<int?> mainHandle() => _call<int>('mainHandle');
 
   /// Make [window] one of Lumit's floating windows: kept above the main
   /// window and minimised with it, drawn with Lumit's own title line when

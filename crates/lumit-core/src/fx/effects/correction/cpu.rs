@@ -34,20 +34,17 @@ pub fn correction_key(
     let q = &pk.qual;
     // The qualifier's key, the same number in every channel, as the GPU's.
     let qual = qual_on.then(|| {
-        let source = if q.denoise_px > 0.0 {
-            let mut v = v_in_picture(rgba, pk.space);
-            cpu::blur_gaussian(&mut v, w, h, q.denoise_px, 1, 1.0);
-            v
-        } else {
-            v_in_picture(rgba, pk.space)
-        };
+        let mut source = v_in_picture(rgba, pk.space);
+        if q.denoise_px > 0.0 {
+            cpu::blur_gaussian(&mut source, w, h, q.denoise_px, 1, 1.0);
+        }
         let mut k: Vec<f32> = Vec::with_capacity(source.len());
         for px in source.chunks_exact(4) {
             let v = maths::qualify([px[0], px[1], px[2]], q);
             k.extend_from_slice(&[v; 4]);
         }
         if q.grow_px != 0.0 {
-            cpu::matte_morph(&mut k, w, h, q.grow_px);
+            cpu::matte_morph(&mut k, w, h, q.grow_px, false);
         }
         if q.blur_px > 0.0 {
             cpu::blur_gaussian(&mut k, w, h, q.blur_px, 1, 1.0);

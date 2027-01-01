@@ -1,26 +1,5 @@
 //! Resolved effect parameters: the key/value form a frame renders from
 //! (docs/impl/effect-registry.md §2.3).
-//!
-//! **In plain terms.** An effect's controls are stored in the project as
-//! animatable properties. Once a frame knows what time it is, those properties
-//! become plain numbers — and this module is the shape those numbers take on the
-//! way to the GPU. It is a small list of `(which control, what number)` pairs
-//! rather than a variant of one giant enum listing every effect there will ever
-//! be, which is what lets an effect carry controls nobody wrote down when Lumit
-//! was compiled: a slider the user added, a uniform read out of a shader they
-//! typed.
-//!
-//! Two properties are load-bearing and are the reason this is not simply a
-//! `HashMap<String, f32>`:
-//!
-//! - **No allocation per effect.** One layer's whole stack resolves into a
-//!   single [`ResolvedStack`] with one allocation for its parameters — one fewer
-//!   than the `Vec<Resolved>` it replaces. A [`ResolvedFx`] borrows a run of it
-//!   and is `Copy`, so it is passed around like the old plain-old-data enum was.
-//! - **Determinism.** The resolved stack feeds the frame key, so it is
-//!   hashed field by field through [`ResolvedStack::feed_hash`] — never
-//!   byte-wise, because [`Value`] has padding and a padding byte in a cache key
-//!   is a wrong picture that reproduces on one machine only.
 
 use std::ops::Range;
 
@@ -32,16 +11,10 @@ use uuid::Uuid;
 /// of two `u64`s, and keeps the resolved form free of borrowed strings — a
 /// dynamic parameter's id is owned by the document, not by `'static` schema
 /// data, so `&'static str` was never an option for the general case.
-///
-/// The hash is computed in a `const fn`, so a built-in's ids are compile-time
-/// constants: the derive macro emits one `const` per parameter and a lookup
-/// never hashes at run time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ParamId(pub u64);
 
 impl ParamId {
-    /// The id of the parameter named `id`.
-    ///
     /// FNV-1a 64. Chosen over a cryptographic hash because it is `const`-able in
     /// a few lines and the input space is one effect's ~50 snake_case ASCII ids;
     /// the catalogue test checks every built-in for pairwise-distinct hashes, and
@@ -62,18 +35,6 @@ impl ParamId {
 
 /// The unit a numeric parameter is declared in (docs/08 §2.3, docs/impl/
 /// effect-registry.md §2.2).
-///
-/// This is what lets the preview-raster rescale be one generic pass instead of a
-/// match that has to know which field of which effect holds a pixel count. An
-/// effect cannot forget to be rescaled, which was possible when the knowledge
-/// lived in `rescale_px`.
-/// It is also **what the panel writes beside the number** (the unit rider:
-/// "px", "%", "°", "s", "f"). That is the second reason every declaration has to
-/// carry one: the alternative was a table in the frontend saying which ids are
-/// pixels and which are percentages, which is the engine's knowledge kept in the
-/// view — and it was already wrong, because it keyed on the parameter's id alone
-/// while `centre_x` means % of comp width on Radial blur and px@comp on four
-/// other effects.
 // Serialised because a node graph's Input node carries one
 // ([`crate::comp_graph::GraphInput`]), and an Input is document data. The
 // variant names are the wire form; entries are added, never renamed.
@@ -83,11 +44,6 @@ pub enum Unit {
     /// parameter whose declaration says nothing, and a defect rather than a
     /// unit: `every_parameter_declares_a_deliberate_unit` fails the build on
     /// any parameter that ships in it.
-    ///
-    /// It exists so that "dimensionless" and "unconsidered" are different
-    /// answers. They were the same answer while [`Unit::Raw`] was the silent
-    /// default, which is how a pixel count could reach the panel with no unit
-    /// beside it and nothing to notice.
     Unset,
     /// A plain number: a gamma, a count, a threshold, a stop, a rate in Hz.
     /// The deliberate "none" — the panel draws no unit rider.
@@ -119,6 +75,7 @@ pub enum Unit {
     /// of controls a frame count is the honest spelling of (Flash's Duration
     /// and Phase, Datamosh's reach along the flow).
     Frames,
+    PerSecond,
     /// A share of the frame's width, where 1 is the whole width. Only an OFX
     /// plug-in declares it, for a normalised X. After Effects stores the same
     /// control in pixels, so the import divides by the width.
@@ -149,13 +106,8 @@ pub enum Value {
     Choice(u32),
     /// Scene-linear RGBA.
     Colour([f32; 4]),
-    /// Four plain floats under one id: a small fixed vector an effect
-    /// would otherwise have to spell as four `derived.*` entries. Shake's
-    /// unit-free noise sample `(x, y, rotation, z)` is the first — nine of them
-    /// when its own motion blur is on, which as forty flat ids would drown the
-    /// bag. Deliberately not a `Colour`: these are not colours, and a kind that
-    /// lies about what it holds is a kind the panel and the bridge would have to
-    /// second-guess.
+    /// Four plain floats under one id. Deliberately not a `Colour`: these are
+    /// not colours.
     Vec4([f32; 4]),
     /// Whether the layer reference names a layer that was rendered for it.
     Layer(bool),
@@ -164,30 +116,13 @@ pub enum Value {
     /// Whether the mask-path row names a mask, exactly as [`Value::Layer`]
     /// carries whether the layer row names a layer.
     ///
-    /// The *choice* is what the document stores (a mask id, or the "First
-    /// mask" entry); the *geometry* rides beside the op as a flattened
-    /// polyline. Neither belongs in the arena: this bag is `Copy`, borrows
-    /// nothing from the document, and is hashed field by field into the frame
-    /// key — a path of a thousand vertices in it would be all three of those
-    /// promises broken. What is left for the bag is the one bit a kernel can
-    /// use before it looks at its slot. Whether a path actually arrived is
-    /// `AuxSlot`'s answer, not this one: an unset row on a masked layer still
-    /// resolves to the first mask, and a named mask can have been deleted.
+    /// The *geometry* rides beside the op as a flattened polyline: this bag is
+    /// `Copy` and borrows nothing from the document. An unset row on a masked
+    /// layer still resolves to the first mask, and a named mask can have been
+    /// deleted.
     MaskPath(bool),
-    /// A tone curve's own control points, inline.
-    ///
-    /// The one value that carries a *shape* rather than a scalar, and it is
-    /// here rather than beside the op — the way a mask path is — for the
-    /// opposite reason to the mask path's: a curve is at most thirty-two pairs
-    /// of numbers the user typed, small enough to stay `Copy`, to be hashed
-    /// field by field into the frame key, and to borrow nothing from the
-    /// document. What it costs is the width of every arena slot, since an
-    /// enum is as wide as its widest variant; what it buys is that both
-    /// render paths bake the identical table from the identical points
-    /// through [`Curves::packed`](crate::fx::effects::curves::Curves::packed),
-    /// with no second list to keep in step. Move it beside the op if the
-    /// arena's width ever shows up in a profile — nothing above here reads
-    /// the points except that one `packed`.
+    /// A tone curve's own control points, inline: at most thirty-two pairs of
+    /// numbers, small enough to stay `Copy`.
     Curve(CurvePoints),
     /// A short text the user typed, inline, for the reason a curve is: it is
     /// small, `Copy`, and hashed into the frame key with everything else.
@@ -199,9 +134,7 @@ pub enum Value {
 }
 
 /// The most bytes of UTF-8 a [`ParamKind::Text`](crate::fx::schema::ParamKind::Text)
-/// row holds. A text this long is no wider than a curve, so adding the kind
-/// left every arena slot the size it was. A curve has since grown to twice
-/// this, and the cap stayed: a name or a label has no use for more.
+/// row holds. A name or a label has no use for more.
 pub const TEXT_MAX_BYTES: usize = 128;
 
 /// `text` cut to [`TEXT_MAX_BYTES`], never through the middle of a character.
@@ -408,22 +341,48 @@ impl Value {
     }
 }
 
+#[derive(Debug, Hash, PartialEq, Eq)]
+pub struct FramePayload {
+    pub state: Vec<u8>,
+    pub motion: Option<std::sync::Arc<[u8]>>,
+}
+
 /// A borrowed run of resolved parameters: one effect's worth.
-///
-/// `Copy`, because it borrows the stack's arena rather than owning anything —
-/// which is what lets it be passed by value everywhere the old `Resolved` enum
-/// was, without the enum's compile-time closed set.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy)]
 pub struct Params<'a> {
     entries: &'a [(ParamId, Value)],
+    ids: &'a [ParamId],
+    payload: Option<&'a FramePayload>,
+}
+
+impl PartialEq for Params<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.entries == other.entries && self.payload == other.payload
+    }
 }
 
 impl<'a> Params<'a> {
     pub const fn new(entries: &'a [(ParamId, Value)]) -> Self {
-        Self { entries }
+        Self {
+            entries,
+            ids: &[],
+            payload: None,
+        }
     }
 
-    pub const EMPTY: Params<'static> = Params { entries: &[] };
+    pub fn payload(self) -> Option<&'a FramePayload> {
+        self.payload
+    }
+
+    pub fn with_entries<'b>(&'b self, entries: &'b [(ParamId, Value)]) -> Params<'b> {
+        Params {
+            entries,
+            ids: &[],
+            payload: self.payload,
+        }
+    }
+
+    pub const EMPTY: Params<'static> = Params::new(&[]);
 
     /// Every parameter, in schema order. The order is a promise: the panel, the
     /// bridge and the cache key all read it (docs/impl/effect-registry.md §5).
@@ -448,7 +407,12 @@ impl<'a> Params<'a> {
     /// parameters and almost always fewer than ten, so this beats hashing into a
     /// map, and it keeps the arena contiguous.
     pub fn get(&self, id: ParamId) -> Option<Value> {
-        self.entries.iter().find(|(k, _)| *k == id).map(|(_, v)| *v)
+        let at = if self.ids.len() == self.entries.len() {
+            self.ids.iter().position(|k| *k == id)
+        } else {
+            self.entries.iter().position(|(k, _)| *k == id)
+        };
+        self.entries.get(at?).map(|(_, v)| *v)
     }
 
     pub fn float(&self, id: ParamId, default: f32) -> f32 {
@@ -526,7 +490,6 @@ impl<'a> Params<'a> {
         }
     }
 
-    /// The Gradient row `id`, or no stops when absent or of another kind.
     pub fn gradient(&self, id: ParamId) -> ColourStops {
         match self.get(id) {
             Some(Value::Gradient(g)) => g,
@@ -551,12 +514,6 @@ impl<'a> Params<'a> {
     }
 }
 
-/// One resolved effect: which effect it is, which instance it came from, and its
-/// parameters.
-///
-/// `Copy`. The definition is a `'static` trait object from the registry, so
-/// dispatch is a virtual call rather than a match over a closed set — the whole
-/// point of the exercise (docs/impl/effect-registry.md §2.4).
 #[derive(Clone, Copy)]
 pub struct ResolvedFx<'a> {
     pub def: &'static dyn EffectDef,
@@ -583,11 +540,9 @@ impl std::fmt::Debug for ResolvedFx<'_> {
 struct Op {
     def: &'static dyn EffectDef,
     instance: Uuid,
-    /// The layer time this op's parameters were evaluated at. Nought
-    /// for a stack a test built by hand, which is what [`ResolvedStack::begin`]
-    /// keeps meaning.
     lt: f64,
     span: Range<u32>,
+    payload: Option<std::sync::Arc<FramePayload>>,
     /// The rows this **instance** declared beyond its schema's — a Custom
     /// shader's own uniforms (docs/impl/custom-shader.md §1.5), empty for every
     /// other effect. Held so [`ResolvedStack::rescale_spatial`] can find a
@@ -605,6 +560,9 @@ struct Op {
 pub struct ResolvedStack {
     ops: Vec<Op>,
     entries: Vec<(ParamId, Value)>,
+    ids: Vec<ParamId>,
+    room: [u32; 2],
+    laid: super::laid::Laid,
 }
 
 impl ResolvedStack {
@@ -615,6 +573,27 @@ impl ResolvedStack {
     pub fn clear(&mut self) {
         self.ops.clear();
         self.entries.clear();
+        self.ids.clear();
+        self.room = [0, 0];
+        self.laid = Default::default();
+    }
+
+    #[must_use]
+    pub fn room(&self) -> [u32; 2] {
+        self.room
+    }
+
+    pub fn set_room(&mut self, room: [u32; 2]) {
+        self.room = room;
+    }
+
+    #[must_use]
+    pub fn laid(&self) -> super::laid::Laid {
+        self.laid
+    }
+
+    pub fn set_laid(&mut self, laid: super::laid::Laid) {
+        self.laid = laid;
     }
 
     /// Start a new op. Parameters pushed after this belong to it, until the next
@@ -625,11 +604,8 @@ impl ResolvedStack {
 
     /// [`begin`](Self::begin), told the layer time the op resolved at.
     ///
-    /// Only one kind of effect reads it: a **plugin**, whose render is a
-    /// conversation with somebody else's code and whose `kOfxPropTime` has to be
-    /// the frame actually being asked for. Every built-in's parameters are
-    /// already evaluated by the time they reach the arena, which is why `begin`
-    /// stays the plain spelling and nothing had to change to keep working.
+    /// Only one kind of effect reads it: a **plugin**, whose `kOfxPropTime` has
+    /// to be the frame actually being asked for.
     pub fn begin_at(&mut self, def: &'static dyn EffectDef, instance: Uuid, lt: f64) {
         let start = self.entries.len() as u32;
         self.ops.push(Op {
@@ -637,8 +613,29 @@ impl ResolvedStack {
             instance,
             lt,
             span: start..start,
+            payload: None,
             derived: &[],
         });
+    }
+
+    pub(super) fn set_payload(&mut self, payload: std::sync::Arc<FramePayload>) {
+        use std::hash::{Hash, Hasher};
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        payload.hash(&mut hash);
+        let id = hash.finish();
+        self.push(ParamId::new("derived.payload.lo"), Value::Int(id as i32));
+        self.push(
+            ParamId::new("derived.payload.hi"),
+            Value::Int((id >> 32) as i32),
+        );
+        if let Some(op) = self.ops.last_mut() {
+            op.payload = Some(payload);
+        }
+    }
+
+    pub(super) fn reserve(&mut self, params: usize) {
+        self.entries.reserve(params);
+        self.ids.reserve(params);
     }
 
     /// Tell the op most recently begun which rows its **instance** declared
@@ -657,13 +654,8 @@ impl ResolvedStack {
     pub fn push(&mut self, id: ParamId, value: Value) {
         if let Some(op) = self.ops.last_mut() {
             self.entries.push((id, value));
+            self.ids.push(id);
             op.span.end = self.entries.len() as u32;
-        }
-    }
-
-    pub fn drop_last(&mut self) {
-        if let Some(op) = self.ops.pop() {
-            self.entries.truncate(op.span.start as usize);
         }
     }
 
@@ -686,24 +678,15 @@ impl ResolvedStack {
             }
             op.span = start..entries.len() as u32;
         }
+        self.ids = entries.iter().map(|(id, _)| *id).collect();
         self.entries = entries;
     }
 
     /// Append another resolved stack's ops after this one's, in order.
-    ///
-    /// **In plain terms.** A layer's styles resolve in a second walk of their
-    /// own, and their ops then run after the effect stack's on the same raster
-    /// (docs/impl/layer-styles.md §3). This is the join. Each incoming op's
-    /// parameters are copied into this arena and its range moved to where they
-    /// landed, so the result is one arena and one order — indistinguishable
-    /// downstream from a stack that resolved in a single walk.
-    ///
-    /// The one thing to know: an op's `span` is an index into the arena it came
-    /// from, so it cannot simply be carried across. Shifting by the number of
-    /// entries already here is what re-points it.
     pub fn append(&mut self, other: Self) {
         let shift = self.entries.len() as u32;
         self.entries.extend(other.entries);
+        self.ids.extend(other.ids);
         self.ops.extend(other.ops.into_iter().map(|mut op| {
             op.span = (op.span.start + shift)..(op.span.end + shift);
             op
@@ -720,14 +703,18 @@ impl ResolvedStack {
 
     pub fn get(&self, index: usize) -> Option<ResolvedFx<'_>> {
         let op = self.ops.get(index)?;
-        let entries = self
-            .entries
-            .get(op.span.start as usize..op.span.end as usize)?;
+        let span = op.span.start as usize..op.span.end as usize;
+        let ids = self.ids.get(span.clone())?;
+        let entries = self.entries.get(span)?;
         Some(ResolvedFx {
             def: op.def,
             instance: op.instance,
             lt: op.lt,
-            params: Params::new(entries),
+            params: Params {
+                entries,
+                ids,
+                payload: op.payload.as_deref(),
+            },
         })
     }
 
@@ -737,20 +724,6 @@ impl ResolvedStack {
 
     /// Rescale every spatial value by `factor` — a stack resolved against one
     /// raster and run on another.
-    ///
-    /// This is the repair for the Adjust arm of the draw builder, which resolves
-    /// with `px_scale` 1 because its stack runs on "the comp-sized
-    /// intermediate", which is only true at full preview resolution. Under
-    /// reduced-resolution preview every spatial parameter (the flare's light,
-    /// DoF apertures, blur radii, Shake's amplitude) landed too far right and
-    /// too big by exactly the preview factor; the owner measured the flare's
-    /// light hitting the frame edge at 1500 of a 1920 comp. The realise walk
-    /// calls this with `render_width / comp_width` before running an adjustment
-    /// stack, and a precomp realised at a wider size needs the same.
-    ///
-    /// Every op's parameters are in the arena, and the arena declares its units,
-    /// so this is one generic pass and no effect can be forgotten — which the
-    /// per-variant `rescale_px` match it replaced could not promise.
     ///
     /// A **derived** value (docs/impl/effect-registry.md §2.4a) has no schema
     /// row to declare a unit, so its effect names the ones in raster pixels
@@ -768,21 +741,20 @@ impl ResolvedStack {
         if factor == 1.0 {
             return;
         }
+        self.room = self.room.map(|n| (n as f32 * factor).ceil() as u32);
         for op in &self.ops {
-            let schema = op.def.schema();
+            let rows = op.def.schema().params.iter().chain(op.derived);
+            let spatial: std::collections::HashSet<ParamId> = rows
+                .filter(|p| p.unit.is_spatial())
+                .map(|p| ParamId::new(p.id))
+                .collect();
             let derived_spatial = op.def.derived_spatial();
             for slot in self
                 .entries
                 .get_mut(op.span.start as usize..op.span.end as usize)
                 .unwrap_or(&mut [])
             {
-                let spatial = schema
-                    .params
-                    .iter()
-                    .chain(op.derived)
-                    .find(|p| ParamId::new(p.id) == slot.0)
-                    .is_some_and(|p| p.unit.is_spatial());
-                if spatial {
+                if spatial.contains(&slot.0) {
                     if let Value::Float(v) = slot.1 {
                         slot.1 = Value::Float(v * factor);
                     }
@@ -831,6 +803,7 @@ impl ResolvedStack {
             entries.push((super::schema::FRAME_RECT, Value::Vec4(frame)));
             op.span = start..entries.len() as u32;
         }
+        self.ids = entries.iter().map(|(id, _)| *id).collect();
         self.entries = entries;
     }
 

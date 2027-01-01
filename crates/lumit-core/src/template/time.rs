@@ -6,6 +6,8 @@
 //!
 //! Runs wherever the document is read.
 
+use crate::time::on_grid;
+
 /// Where a template's intro ends and its outro starts, in seconds of the
 /// template's own time, with how long the template runs.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -44,6 +46,10 @@ impl Ends {
 /// outro straight after the intro, and none of the middle.
 #[must_use]
 pub fn copy_time(timing: Timing, ends: Ends, length: f64, along: f64) -> f64 {
+    on_grid(shown_at(timing, ends, length, along))
+}
+
+fn shown_at(timing: Timing, ends: Ends, length: f64, along: f64) -> f64 {
     let duration = timing.duration.max(0.0);
     let intro = timing.intro.clamp(0.0, duration);
     let outro = timing.outro.clamp(intro, duration);
@@ -64,7 +70,7 @@ pub fn copy_time(timing: Timing, ends: Ends, length: f64, along: f64) -> f64 {
             return first;
         }
         let faster = (head + tail) / length;
-        let cut = head / faster;
+        let cut = on_grid(head / faster);
         return if along < cut {
             along * faster
         } else {
@@ -73,7 +79,7 @@ pub fn copy_time(timing: Timing, ends: Ends, length: f64, along: f64) -> f64 {
     }
     if along < head {
         along
-    } else if along >= length - tail {
+    } else if along >= on_grid(length - tail) {
         outro + (along - (length - tail))
     } else {
         intro + (along - head) * ((outro - intro) / (length - head - tail))
@@ -130,7 +136,23 @@ pub fn copy_map(
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
+    use crate::time::Rational;
     use proptest::prelude::*;
+
+    #[test]
+    fn a_stretched_template_shows_whole_frames_of_its_outro() {
+        let at = |frame| Rational::new(frame, 30).unwrap().to_f64();
+        let timing = Timing {
+            intro: at(20),
+            outro: at(110),
+            duration: at(150),
+        };
+        for (length, start) in (170..400).flat_map(|n| (0..40).map(move |k| (n, k))) {
+            let along = at(length - 40 + start);
+            let shown = copy_time(timing, Ends::BOTH, at(length), along);
+            assert_eq!(shown, at(110 + start), "{length} {start}");
+        }
+    }
 
     proptest! {
         /// Whatever the copy's length, the clock never runs backwards, starts

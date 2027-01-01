@@ -5,11 +5,13 @@
 
 import '../api.dart';
 import '../frb_generated.dart';
+import '../lib.dart';
 import 'layer.dart';
+import 'layer/property_edit.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-// These functions are ignored because they are not marked as `pub`: `frame_width_at`, `holds_a_still`, `placed_at_points`, `projection_source`, `solve_shown`, `solved_at`
+// These functions are ignored because they are not marked as `pub`: `frame_width_at`, `holds_a_still`, `placed_at_points`, `projection_source`, `solve_shown`, `solve_space`, `solved_at`
 
 /// Add a card at solved points `tracks` of `tracked`, filling the frame of the
 /// camera solved from it, with `tracked`'s picture projected from that camera.

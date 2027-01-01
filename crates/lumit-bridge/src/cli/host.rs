@@ -13,7 +13,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use lumit_core::model::{Composition, Document, FootageItem, Layer, ProjectItem};
+use lumit_core::grade::groups;
+use lumit_core::model::{CacheLocation, Composition, Document, FootageItem, Layer, ProjectItem};
 use lumit_core::time::CompTime;
 use lumit_core::{ops::Op, store::DocumentStore};
 use lumit_project::OpenClaim;
@@ -22,6 +23,7 @@ use lumit_script::{ExportState, ExportStatus, Host, LibraryTemplate, ScriptError
 use uuid::Uuid;
 
 use crate::api::composition::CompositionReference;
+use crate::api::layer::LayerReference;
 use crate::api::project::ProjectReference;
 use crate::api::state::LumitBridgeState;
 use crate::api::streams::BridgeStreamsArrival;
@@ -85,7 +87,8 @@ impl Headless {
     /// footage items whose files could not be found.
     pub fn open(path: &Path) -> Result<(Self, Vec<String>), String> {
         let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-        let path = lumit_project::behind_link(path);
+        let path = lumit_project::connections::opening(&path)
+            .ok_or_else(|| format!("{} could not be opened.", path.display()))?;
         library::register_fonts();
         let template = lumit_project::template_file::EXTENSION;
         if path
@@ -101,11 +104,12 @@ impl Headless {
                 )
             })?;
             let dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
-            let (_, missing) = lumit_project::resolve_all_media(&mut doc, &dir, &[]);
+            let missing = resolve_files(&mut doc, &dir);
             let mut host = Self::with(doc, None, None);
             host.main = Some(info.comp);
             return Ok((host, missing));
         }
+        crate::claim::remember(&path);
         let (mut doc, _) = lumit_project::open(&path)
             .map_err(|e| format!("{} could not be opened: {e}.", path.display()))?;
         let owner = lumit_project::pack::autosave_owner(&path);
@@ -116,7 +120,8 @@ impl Headless {
             .unwrap_or(Path::new("."));
         // Packed footage first, so the resolver finds those items placed.
         let read_out = read_out_packed(&mut doc, &path, dir);
-        let (_, missing) = lumit_project::resolve_all_media(&mut doc, dir, &[]);
+        crate::script_collect::resolve(&mut doc, dir);
+        let missing = resolve_files(&mut doc, dir);
         let host = Self::with(doc, Some(path), read_out);
         // What an open in Lumit reads back besides the document: the solves,
         // mattes and planes its analyses made, and where its simulations are
@@ -127,6 +132,7 @@ impl Headless {
     }
 
     fn with(doc: Document, path: Option<PathBuf>, read_out: Option<File>) -> Self {
+        crate::api::blender::use_addon();
         let store = Arc::new(DocumentStore::new(doc));
         Self {
             saved: Cell::new(path.is_some().then(|| store.revision())),
@@ -179,12 +185,8 @@ impl Headless {
     /// Every comp in the project, in the Project panel's order.
     pub fn comps(&self) -> Vec<(Uuid, String)> {
         let doc = self.store.snapshot();
-        doc.items
-            .iter()
-            .filter_map(|item| match item {
-                ProjectItem::Composition(c) => Some((c.id, c.name.clone())),
-                _ => None,
-            })
+        doc.project_compositions()
+            .map(|c| (c.id, c.name.clone()))
             .collect()
     }
 
@@ -192,39 +194,28 @@ impl Headless {
     /// comp.
     pub fn find_comp(&self, key: Option<&str>) -> Result<(Uuid, String), String> {
         let doc = self.store.snapshot();
-        let comps: Vec<&Composition> = doc
-            .items
-            .iter()
-            .filter_map(|item| match item {
-                ProjectItem::Composition(c) => Some(&**c),
-                _ => None,
-            })
-            .collect();
-        let found = match key {
-            Some(key) => {
-                let id = Uuid::try_parse(key).ok();
-                comps
-                    .iter()
-                    .find(|c| Some(c.id) == id)
-                    .or_else(|| comps.iter().find(|c| c.name == key))
-                    .ok_or_else(|| format!("There is no comp called \"{key}\"."))?
+        if let Some(key) = key {
+            return doc
+                .project_composition(key)
+                .map(|c| (c.id, c.name.clone()))
+                .ok_or_else(|| format!("There is no comp called \"{key}\"."));
+        }
+        let comps: Vec<_> = doc.project_compositions().collect();
+        let found = match comps.as_slice() {
+            _ if self.main.is_some() => comps
+                .iter()
+                .find(|c| Some(c.id) == self.main)
+                .ok_or("The graphics template has no comp of its own.")?,
+            [only] => only,
+            [] => return Err("The project has no comp.".into()),
+            more => {
+                let names: Vec<&str> = more.iter().map(|c| c.name.as_str()).collect();
+                return Err(format!(
+                    "The project has {} comps. Name one with --comp: {}.",
+                    more.len(),
+                    names.join(", ")
+                ));
             }
-            None => match comps.as_slice() {
-                _ if self.main.is_some() => comps
-                    .iter()
-                    .find(|c| Some(c.id) == self.main)
-                    .ok_or("The graphics template has no comp of its own.")?,
-                [only] => only,
-                [] => return Err("The project has no comp.".into()),
-                more => {
-                    let names: Vec<&str> = more.iter().map(|c| c.name.as_str()).collect();
-                    return Err(format!(
-                        "The project has {} comps. Name one with --comp: {}.",
-                        more.len(),
-                        names.join(", ")
-                    ));
-                }
-            },
         };
         Ok((found.id, found.name.clone()))
     }
@@ -368,7 +359,7 @@ impl Headless {
     /// process for each plugin, which is seconds on a machine with many.
     fn load_plugins(&self, doc: &Document) {
         let unknown = doc.items.iter().any(|item| match item {
-            ProjectItem::Composition(c) => c.effects().any(|fx| {
+            ProjectItem::Composition(c) => groups::all_worn(doc, c).any(|fx| {
                 lumit_core::fx::catalogue::BUILTIN_DEFS
                     .get(&fx.effect.match_name)
                     .is_none()
@@ -379,7 +370,8 @@ impl Headless {
             return;
         }
         note!("Looking for plugins");
-        crate::api::effect::rescan_plugins(None);
+        crate::api::effect::rescan_plugins(None, false);
+        crate::api::effect::finish_plugin_scan();
     }
 
     fn bridge_state(&self) -> LumitBridgeState {
@@ -395,7 +387,7 @@ impl Headless {
         }
     }
 
-    fn export_path(&self, name: &str) -> PathBuf {
+    fn export_path(&self, name: &str, extension: &str) -> PathBuf {
         let dir = self
             .path
             .borrow()
@@ -414,10 +406,10 @@ impl Headless {
             .collect();
         let safe = safe.trim().trim_end_matches('.');
         let safe = if safe.is_empty() { "Export" } else { safe };
-        let mut path = dir.join(format!("{safe}.mp4"));
+        let mut path = dir.join(format!("{safe}.{extension}"));
         let mut n = 2;
         while path.exists() {
-            path = dir.join(format!("{safe} {n}.mp4"));
+            path = dir.join(format!("{safe} {n}.{extension}"));
             n += 1;
         }
         path
@@ -510,8 +502,40 @@ impl Host for Headless {
         self.path.borrow().clone()
     }
 
+    fn stopped(&self) -> bool {
+        super::interrupt::stop_flag().load(Ordering::Relaxed)
+    }
+
+    fn blender_scene(&self, path: &Path) -> Result<String, ScriptError> {
+        crate::api::blender::to_jsx(path, &super::interrupt::stop_flag())
+            .map_err(|e| ScriptError::Failed(e.to_string()))
+    }
+
+    fn press(&self, action: lumit_script::Action) -> Result<(), ScriptError> {
+        crate::script_action::headless(self.bridge_state(), action, &super::interrupt::stop_flag())
+    }
+
     fn unsaved(&self) -> Option<bool> {
         Some(self.saved.get() != Some(self.store.revision()))
+    }
+
+    fn pack(
+        &self,
+        path: &Path,
+        collect: bool,
+        allowed: &dyn Fn(&Path) -> Result<(), ScriptError>,
+    ) -> Result<serde_json::Value, ScriptError> {
+        if !collect {
+            self.claim(path)?;
+        }
+        crate::packing::script_copy(
+            self,
+            path,
+            collect,
+            self.path().as_deref(),
+            allowed,
+            &super::interrupt::stop_flag(),
+        )
     }
 
     fn save(&self, path: Option<&Path>) -> Result<PathBuf, ScriptError> {
@@ -519,7 +543,19 @@ impl Host for Headless {
         let revision = self.store.revision();
         self.claim(&target)?;
         let dir = target.parent().unwrap_or(Path::new("."));
-        let doc = lumit_project::rebase_for_save(&self.store.snapshot(), dir);
+        let failed =
+            |e| ScriptError::Failed(format!("{} could not be saved: {e}.", target.display()));
+        let (doc, _) =
+            lumit_project::publication::snapshot(&self.store.snapshot(), dir).map_err(failed)?;
+        if self.path().as_ref() == Some(&target) {
+            if let Some(kept) = crate::claim::keep_other(&target).map_err(failed)? {
+                note!(
+                    "{} had changed. That version is kept as {}",
+                    target.display(),
+                    kept.display()
+                );
+            }
+        }
         let saved = if doc.packed.is_empty() {
             lumit_project::save(&doc, &target)
         } else {
@@ -533,9 +569,8 @@ impl Host for Headless {
             )
             .map(|_| ())
         };
-        saved.map_err(|e| {
-            ScriptError::Failed(format!("{} could not be saved: {e}.", target.display()))
-        })?;
+        saved.map_err(failed)?;
+        crate::claim::remember(&target);
         *self.path.borrow_mut() = Some(target.clone());
         self.saved.set(Some(revision));
         Ok(target)
@@ -601,11 +636,10 @@ impl Host for Headless {
         // relinked.
         let doc = self.store.snapshot();
         let (layer, beside) = CompositionReference::footage_layers(
-            &self.bridge_state(),
+            &mut crate::editorial_placement::sources::Sources::new(self.path.borrow().clone()),
             &doc,
             comp,
             item,
-            false,
             false,
             BridgeStreamsArrival::First,
         )
@@ -618,24 +652,53 @@ impl Host for Headless {
         Ok(std::iter::once(layer).chain(beside).collect())
     }
 
+    fn layer_has_audio(&self, doc: &lumit_core::model::Document, layer: &Layer) -> bool {
+        lumit_render::headless::AudioJobsBuilder::new()
+            .layer_has_audio(&std::sync::Arc::new(doc.clone()), layer)
+    }
+
     fn export_start(&self, comp: Uuid, out: Option<&Path>) -> Result<u64, ScriptError> {
-        let name = self
-            .store
-            .snapshot()
+        self.export_with(comp, out, lumit_script::ExportOptions::default())
+    }
+
+    fn save_export_preset(&self, name: &str, spec: serde_json::Value) -> Result<(), ScriptError> {
+        crate::script_export::save(name, spec)
+    }
+
+    fn export_with(
+        &self,
+        comp: Uuid,
+        out: Option<&Path>,
+        options: lumit_script::ExportOptions,
+    ) -> Result<u64, ScriptError> {
+        let doc = self.store.snapshot();
+        let found = doc
             .comp(comp)
-            .map(|c| c.name.clone())
             .ok_or_else(|| ScriptError::NotFound("There is no such comp.".into()))?;
-        let out = match out {
-            Some(out) => {
-                let mut out = std::path::absolute(out).unwrap_or_else(|_| out.to_path_buf());
-                if out.extension().is_none() {
-                    out.set_extension("mp4");
-                }
-                out
-            }
-            None => self.export_path(&name),
+        let spec = crate::script_export::settings(options, Some(found), out)?;
+        let name = found.name.clone();
+        let mut path = match out {
+            Some(out) => std::path::absolute(out).unwrap_or_else(|_| out.to_path_buf()),
+            None => self.export_path(&name, spec.format.extension()),
         };
-        self.start_export(comp, out, ExportSpec::default())
+        if path.extension().is_none() {
+            path.set_extension(spec.format.extension());
+        }
+        let settings = crate::export::from_export_spec(&spec)
+            .ok_or_else(|| ScriptError::Failed("This build of Lumit cannot export.".into()))?;
+        let asked = path.to_string_lossy();
+        let free = crate::export::taken::untaken_path(
+            &asked,
+            &settings.codec,
+            settings.captions,
+            &settings.also,
+        );
+        let file = crate::export::with_format_extension(&asked, &settings.codec);
+        let file = if out.is_none() { free.clone() } else { file };
+        if file != free {
+            return Err(ScriptError::BadArgs(format!("{file} is already there.")));
+        }
+        self.start_export(comp, PathBuf::from(file), spec)
     }
 
     fn export_status(&self, job: u64) -> Result<ExportStatus, ScriptError> {
@@ -729,7 +792,7 @@ impl Host for Headless {
             .map(Path::to_path_buf)
             .unwrap_or_default();
         let (file, template) =
-            library::save_to_library(&doc, comp, name, group, pack_fonts, &beside)
+            library::save_to_library(&doc, comp, name, group, pack_fonts, &beside, None)
                 .map_err(crate::script::not_saved)?;
         // The project's copy wears the marks of the save, as in Lumit.
         self.store.commit(Op::SetCompTemplate {
@@ -737,6 +800,37 @@ impl Host for Headless {
             template: Some(Box::new(template)),
         })?;
         Ok(file)
+    }
+
+    #[cfg(feature = "media")]
+    fn may_write_over(&self, comp: Uuid, out: &Path) -> Result<(), ScriptError> {
+        lumit_render::export::own_footage::refuse(&self.store.snapshot(), comp, &[], [out])
+            .map_err(ScriptError::Failed)
+    }
+
+    #[cfg(feature = "media")]
+    fn export_frame(
+        &self,
+        comp: Uuid,
+        frame: u64,
+        out: &Path,
+        options: lumit_script::FrameOptions,
+    ) -> Result<(u32, u32), ScriptError> {
+        if self.exporting() {
+            return Err(ScriptError::Failed(
+                "Another export is still running.".into(),
+            ));
+        }
+        let doc = self.store.snapshot();
+        self.load_plugins(&doc);
+        crate::script_export::frame(
+            doc,
+            comp,
+            frame,
+            out,
+            options,
+            &super::interrupt::stop_flag(),
+        )
     }
 
     fn render_frame(
@@ -748,17 +842,63 @@ impl Host for Headless {
     ) -> Result<(u32, u32), ScriptError> {
         let doc = self.store.snapshot();
         self.load_plugins(&doc);
-        crate::render::save_frame(&doc, comp, frame, scale, out).map_err(ScriptError::Failed)
+        let stop = super::interrupt::stop_flag();
+        crate::render::save_frame(&doc, comp, frame, scale, out, &stop).map_err(ScriptError::Failed)
     }
 
     fn parent_ops(&self, comp: Uuid, layer: Uuid, parent: Option<Uuid>, at: CompTime) -> Vec<Op> {
         let doc = self.store.snapshot();
-        lumit_render::build::parent_ops(&doc, comp, layer, parent, at.0.to_f64())
+        lumit_render::build::attach::parent_ops(&doc, comp, layer, parent, at.0.to_f64())
     }
 
     #[cfg(feature = "media")]
     fn footage_info(&self, item: Uuid) -> Option<lumit_script::FootageInfo> {
         crate::script::footage_info(crate::script::footage_source(&self.bridge_state(), item)?)
+    }
+
+    fn source_length(&self, comp: Uuid, layer: &Layer) -> Option<lumit_core::time::Duration> {
+        crate::script_action::registered(self.bridge_state(), |project| {
+            LayerReference::new(project, comp, layer.id).source_length(layer)
+        })?
+    }
+
+    fn follow_copies(&self, doc: &Document, comp: &Composition, ops: &mut [Op]) {
+        lumit_render::passes::follow_link_copies(doc, comp, ops);
+    }
+
+    fn source_size(&self, comp: Uuid, layer: &Layer) -> Option<(u32, u32)> {
+        crate::script_action::registered(self.bridge_state(), |project| {
+            LayerReference::new(project, comp, layer.id).source_size(layer)
+        })?
+    }
+
+    fn model_file(&self, item: Uuid) -> Result<lumit_script::ModelFile, ScriptError> {
+        crate::script_models::model_file(&self.store().snapshot(), item)
+    }
+
+    fn model_rows(
+        &self,
+        doc: &lumit_core::model::Document,
+        layer: &Layer,
+    ) -> Result<lumit_script::ModelRows, ScriptError> {
+        crate::script_models::model_rows(doc, layer)
+    }
+
+    fn model_kind(
+        &self,
+        doc: &lumit_core::model::Document,
+        layer: &Layer,
+        rows: lumit_script::ModelRows,
+    ) -> Result<lumit_core::model::LayerKind, ScriptError> {
+        crate::script_models::model_kind(doc, layer, rows)
+    }
+
+    fn first_lights(&self, comp: &Composition) -> Vec<Layer> {
+        crate::script_models::first_lights(comp)
+    }
+
+    fn colour_config(&self, path: &Path) -> Result<lumit_core::model::MediaRef, ScriptError> {
+        crate::script_models::colour_config(self.path().as_deref(), path)
     }
 
     fn stop_flag(&self) -> Arc<AtomicBool> {
@@ -776,10 +916,7 @@ impl Host for Headless {
     /// There is no Viewer here, so a project with one comp has that one open.
     fn active_comp(&self) -> Option<Uuid> {
         let doc = self.store.snapshot();
-        let mut comps = doc.items.iter().filter_map(|i| match i {
-            ProjectItem::Composition(c) => Some(c.id),
-            _ => None,
-        });
+        let mut comps = doc.project_compositions().map(|c| c.id);
         match (comps.next(), comps.next()) {
             (Some(only), None) => Some(only),
             _ => None,
@@ -796,104 +933,19 @@ fn job_of(exports: &mut [Export], job: u64) -> Result<&mut Export, ScriptError> 
         .ok_or_else(|| ScriptError::NotFound(format!("There is no export {job}.")))
 }
 
+fn resolve_files(doc: &mut Document, dir: &Path) -> Vec<String> {
+    let (_, mut missing) = lumit_project::resolve_all_media(doc, dir, &[]);
+    let cache = match &doc.cache_location {
+        Some(CacheLocation::Custom { folder }) => folder.as_str(),
+        _ => "",
+    };
+    for request in lumit_render::colour::computers_waiting(doc) {
+        missing.extend(request.files.into_iter().filter(|file| file != cache));
+    }
+    missing.extend(crate::api::blender::waiting(doc));
+    missing
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::panic)]
-mod tests {
-    use super::*;
-    use lumit_core::model::MediaRef;
-
-    #[test]
-    fn a_save_keeps_the_footage_the_project_packs() {
-        let dir = tempfile::tempdir().unwrap();
-        let clip = dir.path().join("footage").join("clip.mov");
-        std::fs::create_dir_all(clip.parent().unwrap()).unwrap();
-        std::fs::write(&clip, vec![7u8; 100_000]).unwrap();
-        let mut doc = Document::new();
-        let id = Uuid::now_v7();
-        doc.items.push(ProjectItem::Footage(FootageItem {
-            id,
-            name: "clip.mov".into(),
-            media: MediaRef {
-                relative_path: "footage/clip.mov".into(),
-                absolute_path: clip.to_string_lossy().into_owned(),
-                fingerprint: None,
-                extra: serde_json::Map::new(),
-            },
-            sequence: None,
-            extra: serde_json::Map::new(),
-            colour_space: None,
-            source_layer: None,
-            interpretation: Default::default(),
-        }));
-        let lum = dir.path().join("scene.lum");
-        let source = lumit_project::pack::PackSource {
-            item: id,
-            files: vec![clip.clone()],
-        };
-        lumit_project::pack::save_packed(&doc, &lum, None, &[source], &mut |_, _| true).unwrap();
-        std::fs::remove_dir_all(dir.path().join("footage")).unwrap();
-
-        let (host, missing) = Headless::open(&lum).unwrap();
-        assert!(missing.is_empty(), "{missing:?}");
-        lumit_script::dispatch(&host, "comp.new", serde_json::json!({ "name": "Added" })).unwrap();
-        host.save(None).unwrap();
-
-        let autosave = lumit_project::autosave(&host.store.snapshot(), &lum, 2).unwrap();
-        let (recovered, missing) = Headless::open(&autosave).unwrap();
-        assert!(missing.is_empty());
-        let rescued = recovered
-            .save(Some(&dir.path().join("rescued.lum")))
-            .unwrap();
-        assert!(lumit_project::open(&rescued)
-            .unwrap()
-            .0
-            .packed
-            .contains_key(&id));
-
-        let moved = dir.path().join("moved.lum");
-        host.save(Some(&moved)).unwrap();
-        std::fs::remove_file(&lum).unwrap();
-        host.save(None).unwrap();
-
-        let (mut saved, _) = lumit_project::open(&moved).unwrap();
-        assert!(saved.items.iter().any(|item| match item {
-            ProjectItem::Composition(c) => c.name == "Added",
-            _ => false,
-        }));
-        assert!(saved.packed.contains_key(&id));
-        let out = dir.path().join("read-out");
-        let restored = lumit_project::pack::restore_packed(
-            &mut saved,
-            std::slice::from_ref(&moved),
-            dir.path(),
-            &out,
-            &mut |_, _| true,
-        )
-        .unwrap();
-        assert_eq!(restored, (1, Vec::new()));
-    }
-
-    #[test]
-    fn a_frame_is_a_png_of_the_size_asked_for() {
-        let dir = tempfile::tempdir().unwrap();
-        let host = Headless::new_project();
-        let args = serde_json::json!({ "name": "Shot", "width": 64, "height": 32 });
-        let made = lumit_script::dispatch(&host, "comp.new", args).unwrap();
-        let comp = Uuid::try_parse(made["id"].as_str().unwrap()).unwrap();
-        if crate::render::thumbnail(&host.store.snapshot(), comp, 0, 1.0).is_none() {
-            eprintln!("no graphics adapter; skipping");
-            return;
-        }
-        let out = dir.path().join("shot.png");
-        let args = serde_json::json!({ "comp": "Shot", "scale": 0.5, "out": out });
-        let answer = lumit_script::dispatch(&host, "comp.frame", args.clone()).unwrap();
-        assert_eq!(
-            (answer["width"].as_u64(), answer["height"].as_u64()),
-            (Some(32), Some(16))
-        );
-        let bytes = std::io::Cursor::new(std::fs::read(&out).unwrap());
-        let png = png::Decoder::new(bytes).read_info().unwrap();
-        assert_eq!((png.info().width, png.info().height), (32, 16));
-        assert!(lumit_script::dispatch(&host, "comp.frame", args).is_err());
-    }
-}
+mod tests;

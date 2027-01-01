@@ -8,6 +8,7 @@ import '../state/file_dialogs.dart';
 import '../state/ui_state.dart';
 import '../src/rust/api/project.dart' show compsInFile;
 import '../widgets/controls.dart' show showLumitModal;
+import 'menu_bar_frb.dart' show saveProjectFrb;
 import 'question_window.dart';
 import 'resolve_project.dart';
 
@@ -22,6 +23,10 @@ Future<void> _reply(File file, Map<String, String> value) async {
 Future<void> importResolveSelection(
     LumitState app, LumitUiState ui, String requestPath,
     {required BuildContext context}) async {
+  if (!await resolveFileReadable(requestPath)) {
+    app.postNotice(l10n.resolveImportFailed(l10n.resolveOneComp), error: true);
+    return;
+  }
   final file = File(requestPath);
   final reply = File('${file.parent.path}/imported.json');
   if (_importing) {
@@ -37,7 +42,9 @@ Future<void> importResolveSelection(
         jsonDecode(await file.readAsString()) as Map<String, dynamic>;
     var path = request['project'] as String?;
     final source = request['source'] as String;
-    final comps = await compsInFile(path: source);
+    final comps = await resolveFileReadable(source)
+        ? await compsInFile(path: source)
+        : null;
     if (comps == null || comps.length != 1) {
       throw StateError(l10n.resolveOneComp);
     }
@@ -45,6 +52,7 @@ Future<void> importResolveSelection(
       await _reply(reply, {'cancelled': '1'});
       return;
     }
+    var fresh = false;
     if (path == null) {
       final create = await showLumitModal<bool>(
           context: context,
@@ -66,6 +74,7 @@ Future<void> importResolveSelection(
                 l10n.resolveProjectDefaultName)
             .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), '_')
             .trim();
+        fresh = create;
         path = create
             ? await pickProjectSaveLocation(suggestedName: '$name.lum')
             : await pickProjectToOpen();
@@ -80,7 +89,7 @@ Future<void> importResolveSelection(
       return;
     }
     if (!sameResolveProject(app.project?.path(), path)) {
-      if (await File(path).exists()) {
+      if (!fresh && await File(path).exists()) {
         await app.openProject(path);
         if (!sameResolveProject(app.project?.path(), path)) {
           await _reply(reply, {'cancelled': '1'});
@@ -93,7 +102,7 @@ Future<void> importResolveSelection(
           await _reply(reply, {'cancelled': '1'});
           return;
         }
-        await app.project!.save(path: path);
+        await saveProjectFrb(app, ui, picker: () async => path);
       }
     }
     final imported = await app.project!.bringComps(
@@ -106,8 +115,9 @@ Future<void> importResolveSelection(
     }
     final comp = imported.single;
     ui.setSelectedComp(comp);
-    await app.project!.save(path: path);
-    app.refreshWindowTitle();
+    await app.offerConnections();
+    await saveProjectFrb(app, ui);
+    if (app.project!.isDirty()) throw StateError(l10n.couldNotSaveProject);
     final name =
         app.comps().firstWhere((c) => c.$1.internalid == comp.internalid).$2;
     await _reply(reply, {

@@ -18,9 +18,9 @@ use lumit_core::mask::{flatten_path, Mask, MaskPolyline, MASK_PATH_TOLERANCE_PX}
 /// [`TrackSet`](crate::TrackSet) stores (the tracker runs on the full,
 /// unaltered footage). `MaskPolyline` arrives in px@comp, so the constructors
 /// take the comp→source factor and apply it once here rather than per test.
-/// A region is **one or more closed contours**, tested even-odd across all of
-/// them together. One is the ordinary case — a mask, a planar track's quad. Two
-/// disjoint boxes are what a two-point track needs, and they have to be one
+/// A region is **one or more closed contours**, each tested even-odd, and it is
+/// everything inside any of them. One is the ordinary case — a mask, a planar
+/// track's quad. Two boxes are what a two-point track needs, and they have to be one
 /// region rather than two: regions are unioned as *exclusions*, so two inverted
 /// boxes would forbid everything outside either of them, which is everything.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -61,9 +61,8 @@ impl ExclusionMask {
         }
     }
 
-    /// Build from several outlines at once, in source raster pixels, tested
-    /// even-odd together — a two-point track's two search boxes as **one**
-    /// region the tracker must stay inside.
+    /// Build from several outlines at once, in source raster pixels — a two-point
+    /// track's two search boxes as **one** region the tracker must stay inside.
     #[must_use]
     pub fn from_contours(contours: Vec<Vec<[f64; 2]>>, inverted: bool) -> Self {
         ExclusionMask { contours, inverted }
@@ -90,33 +89,32 @@ impl ExclusionMask {
 
     /// Whether `(x, y)` — in source raster pixels — is forbidden.
     ///
-    /// Even-odd crossing count against every contour at once, which for the
-    /// disjoint boxes of a two-point track is simply "inside either of them".
+    /// Even-odd crossing count against each contour, so where the two boxes of a
+    /// two-point track overlap is inside both.
     /// A degenerate outline (fewer than three points) contributes nothing, so a
     /// region with no usable contour at all excludes nothing when upright and
     /// everything when inverted — which is what those two shapes mean, and is
     /// an answer either way, never a fault (14-ENGINEERING-RULES §4).
     #[must_use]
     pub fn excludes(&self, x: f64, y: f64) -> bool {
-        let mut inside = false;
-        for points in &self.contours {
+        let within = |points: &Vec<[f64; 2]>| {
+            let mut inside = false;
             if points.len() < 3 {
-                continue;
+                return inside;
             }
-            let n = points.len();
-            let mut j = n - 1;
-            for i in 0..n {
-                let (a, b) = (points[i], points[j]);
+            let mut b = points[points.len() - 1];
+            for &a in points {
                 if (a[1] > y) != (b[1] > y) {
                     let dy = b[1] - a[1];
                     if dy != 0.0 && x < a[0] + (y - a[1]) * (b[0] - a[0]) / dy {
                         inside = !inside;
                     }
                 }
-                j = i;
+                b = a;
             }
-        }
-        inside != self.inverted
+            inside
+        };
+        self.contours.iter().any(within) != self.inverted
     }
 }
 

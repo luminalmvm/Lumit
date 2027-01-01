@@ -84,10 +84,12 @@ pub(super) enum Expr {
     Member {
         object: Box<Expr>,
         name: Rc<str>,
-        optional: bool,
     },
+    Optional(Box<Expr>, Box<Expr>),
+    Held,
     Index(Box<Expr>, Box<Expr>),
     Call(Box<Expr>, Vec<Expr>),
+    Spread(Box<Expr>),
     Function(Rc<Function>),
     Seq(Vec<Expr>),
 }
@@ -124,6 +126,7 @@ pub(super) enum Stmt {
     },
     ForEach {
         name: Sym,
+        block_scoped: bool,
         keys: bool,
         subject: Expr,
         body: Box<Stmt>,
@@ -346,13 +349,8 @@ impl<'n> Parser<'n> {
     }
 
     fn ident(&mut self) -> Result<Sym, String> {
-        match self.next() {
-            Tok::Ident(name) => Ok(self.names.sym(&name)),
-            _ => {
-                self.at = self.at.saturating_sub(1);
-                self.fail("expected a name")
-            }
-        }
+        let name = self.member_name()?;
+        Ok(self.names.sym(&name))
     }
 
     fn declare(&mut self) -> Result<Sym, String> {
@@ -562,6 +560,7 @@ impl<'n> Parser<'n> {
             (self.peek_at(name_at), self.peek_at(name_at + 1).clone())
         {
             if word == "of" || word == "in" {
+                let block_scoped = declares && !self.is_word("var");
                 self.at += name_at;
                 let name = self.declare()?;
                 self.at += 1;
@@ -569,6 +568,7 @@ impl<'n> Parser<'n> {
                 self.expect(")")?;
                 return Ok(Stmt::ForEach {
                     name,
+                    block_scoped,
                     keys: word == "in",
                     subject,
                     body: Box::new(self.statement()?),
@@ -665,20 +665,36 @@ impl<'n> Parser<'n> {
 
     fn function_rest(&mut self, name: Option<Sym>) -> Result<Rc<Function>, String> {
         self.expect("(")?;
+        let (params, mut body) = self.params()?;
+        body.extend(self.block()?);
+        Ok(Rc::new(Function { name, params, body }))
+    }
+
+    fn params(&mut self) -> Result<(Vec<Sym>, Vec<Stmt>), String> {
         let mut params = Vec::new();
+        let mut defaults = Vec::new();
         while !self.eat(")") {
-            params.push(self.declare()?);
-            // A default value is read and dropped: a missing argument is
-            // `undefined`, which the body's own arithmetic then sees.
+            let param = self.declare()?;
+            params.push(param);
             if self.eat("=") {
-                self.assignment()?;
+                let missing = Expr::Binary(
+                    Binary::StrictEq,
+                    Box::new(Expr::Ident(param)),
+                    Box::new(Expr::Unary(Unary::Void, Box::new(Expr::Null))),
+                );
+                let given = Expr::Assign {
+                    target: Box::new(Expr::Ident(param)),
+                    op: None,
+                    logical: None,
+                    value: Box::new(self.assignment()?),
+                };
+                defaults.push(Stmt::If(missing, Box::new(Stmt::Expr(given)), None));
             }
             if !self.is(")") {
                 self.expect(",")?;
             }
         }
-        let body = self.block()?;
-        Ok(Rc::new(Function { name, params, body }))
+        Ok((params, defaults))
     }
 
     fn expression(&mut self) -> Result<Expr, String> {
@@ -698,34 +714,34 @@ impl<'n> Parser<'n> {
             Tok::Ident(_) => self.is_at(1, "=>"),
             Tok::Punct("(") => {
                 let mut ahead = 1;
-                loop {
+                let mut open = 1;
+                while open > 0 {
                     match self.peek_at(ahead) {
-                        Tok::Punct(")") => return self.is_at(ahead + 1, "=>"),
-                        Tok::Ident(_) | Tok::Punct(",") => ahead += 1,
-                        _ => return false,
+                        Tok::Punct("(") => open += 1,
+                        Tok::Punct(")") => open -= 1,
+                        Tok::Eof => return false,
+                        _ => {}
                     }
+                    ahead += 1;
                 }
+                self.is_at(ahead, "=>")
             }
             _ => false,
         }
     }
 
     fn arrow(&mut self) -> Result<Expr, String> {
-        let mut params = Vec::new();
-        if self.eat("(") {
-            while !self.eat(")") {
-                params.push(self.declare()?);
-                self.eat(",");
-            }
+        let (params, mut body) = if self.eat("(") {
+            self.params()?
         } else {
-            params.push(self.declare()?);
-        }
-        self.expect("=>")?;
-        let body = if self.is("{") {
-            self.block()?
-        } else {
-            vec![Stmt::Return(Some(self.assignment()?))]
+            (vec![self.declare()?], Vec::new())
         };
+        self.expect("=>")?;
+        if self.is("{") {
+            body.extend(self.block()?);
+        } else {
+            body.push(Stmt::Return(Some(self.assignment()?)));
+        }
         Ok(Expr::Function(Rc::new(Function {
             name: None,
             params,
@@ -864,14 +880,21 @@ impl<'n> Parser<'n> {
         })
     }
 
-    fn arguments(&mut self) -> Result<Vec<Expr>, String> {
+    fn spreadable(&mut self) -> Result<Expr, String> {
+        if self.eat("...") {
+            return Ok(Expr::Spread(Box::new(self.assignment()?)));
+        }
+        self.assignment()
+    }
+
+    fn arguments(&mut self, close: &str) -> Result<Vec<Expr>, String> {
         let mut args = Vec::new();
-        while !self.eat(")") {
+        while !self.eat(close) {
             if *self.peek() == Tok::Eof {
                 return self.fail("a bracket that never closes");
             }
-            args.push(self.assignment()?);
-            if !self.is(")") {
+            args.push(self.spreadable()?);
+            if !self.is(close) {
                 self.expect(",")?;
             }
         }
@@ -890,27 +913,29 @@ impl<'n> Parser<'n> {
 
     fn postfix(&mut self) -> Result<Expr, String> {
         let held = self.depth;
-        let expr = self.postfix_inner();
+        let expr = self.primary().and_then(|expr| self.chain(expr));
         self.depth = held;
         expr
     }
 
-    fn postfix_inner(&mut self) -> Result<Expr, String> {
-        let mut expr = self.primary()?;
+    fn chain(&mut self, mut expr: Expr) -> Result<Expr, String> {
         loop {
             self.deeper()?;
             if self.eat(".") {
                 expr = Expr::Member {
                     object: Box::new(expr),
                     name: self.member_name()?,
-                    optional: false,
                 };
             } else if self.eat("?.") {
-                expr = Expr::Member {
-                    object: Box::new(expr),
-                    name: self.member_name()?,
-                    optional: true,
-                };
+                let mut rest = Expr::Held;
+                if !self.is("[") && !self.is("(") {
+                    rest = Expr::Member {
+                        object: Box::new(rest),
+                        name: self.member_name()?,
+                    };
+                }
+                let rest = self.chain(rest)?;
+                return Ok(Expr::Optional(Box::new(expr), Box::new(rest)));
             } else if self.eat("[") {
                 let index = self.expression()?;
                 self.expect("]")?;
@@ -919,7 +944,7 @@ impl<'n> Parser<'n> {
                 // A `(` at the start of a line still belongs to the line
                 // above, as JavaScript has it. That is what makes
                 // `effect("Shake")` then `("Seed")` on the next line one call.
-                expr = Expr::Call(Box::new(expr), self.arguments()?);
+                expr = Expr::Call(Box::new(expr), self.arguments(")")?);
             } else {
                 return Ok(expr);
             }
@@ -953,22 +978,17 @@ impl<'n> Parser<'n> {
                 self.expect(")")?;
                 Ok(expr)
             }
-            Tok::Punct("[") => {
-                let mut items = Vec::new();
-                while !self.eat("]") {
-                    if *self.peek() == Tok::Eof {
-                        return self.fail("a bracket that never closes");
-                    }
-                    items.push(self.assignment()?);
-                    if !self.is("]") {
-                        self.expect(",")?;
-                    }
-                }
-                Ok(Expr::Array(items))
-            }
+            Tok::Punct("[") => Ok(Expr::Array(self.arguments("]")?)),
             Tok::Punct("{") => {
                 let mut fields = Vec::new();
                 while !self.eat("}") {
+                    if self.is("...") {
+                        fields.push((Rc::from(""), self.spreadable()?));
+                        if !self.is("}") {
+                            self.expect(",")?;
+                        }
+                        continue;
+                    }
                     let key: Rc<str> = match self.next() {
                         Tok::Ident(name) => Rc::from(name.as_str()),
                         Tok::Str(name) => Rc::from(name.as_str()),

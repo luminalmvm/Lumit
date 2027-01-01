@@ -98,60 +98,122 @@ fn hr_octave(r: ptr<function, HoloRelief>, u: vec2<f32>, su: f32, a: f32, f: f32
 }
 
 // Fine scratches: thin grooves of Gaussian section, mostly near one
-// direction, each faded at its ends. Analytic in the footprint: the blurred
-// groove's slope and the slope it hides.
-fn hr_scratches(u: vec2<f32>, su: f32, salt: u32) -> HoloRelief {
+// direction, each faded at its ends, three places to a cell of this size.
+const HR_CELL: f32 = 0.14;
+
+// The scratches that reach this group of pixels, a bit for each place.
+var<workgroup> hr_near: array<atomic<u32>, 2>;
+
+fn hr_clear(index: u32) {
+    if (index == 0u) {
+        atomicStore(&hr_near[0], 0u);
+        atomicStore(&hr_near[1], 0u);
+    }
+    workgroupBarrier();
+}
+
+struct HrScratch {
+    lit: bool,
+    // The point along the scratch and across its bent line, and the bend.
+    along: f32,
+    x: f32,
+    bend: f32,
+    dir: vec2<f32>,
+    half: f32,
+    w: f32,
+    deep: f32,
+};
+
+// Scratch k of cell c as seen from u; `lead` is the two families' directions.
+fn hr_scratch(c: vec2<i32>, k: u32, u: vec2<f32>, lead: vec2<f32>, salt: u32) -> HrScratch {
+    var o: HrScratch;
+    let h = hr_rnd3(c, salt ^ (k * 2654435769u));
+    if (h.z > 0.36) {
+        return o;
+    }
+    let h2 = hr_rnd3(c, salt ^ (k * 2654435769u + 2246822507u));
+    let h3 = hr_rnd3(c, salt ^ (k * 2654435769u + 3266489909u));
+    let centre = (vec2<f32>(c) + h.xy) * HR_CELL;
+    let fam = select(lead.x, lead.y, h3.z < 0.4);
+    let ang = select(fam + (h2.x - 0.5) * 0.6, h2.x * HC_PI, h2.y < 0.3);
+    o.lit = true;
+    o.dir = vec2<f32>(cos(ang), sin(ang));
+    o.half = HR_CELL * (0.08 + 0.92 * pow(h2.z, 2.5));
+    let d = u - centre;
+    o.along = dot(d, o.dir);
+    // A gentle bend: the groove curves away by bend * along^2 / 2.
+    o.bend = (h3.z - 0.5) * 0.5 / o.half;
+    o.x = dot(d, vec2<f32>(-o.dir.y, o.dir.x)) - 0.5 * o.bend * o.along * o.along;
+    o.w = 1.1e-4 * (0.6 + 1.4 * h3.x);
+    o.deep = h3.y;
+    return o;
+}
+
+fn hr_lead(salt: u32) -> vec2<f32> {
+    return hr_rnd3(vec2<i32>(7, 3), salt).xy * HC_PI;
+}
+
+fn hr_gather(i: u32, lo: vec2<f32>, hi: vec2<f32>, su: f32, salt: u32) {
+    let c = vec2<i32>(floor(lo / HR_CELL)) - 1 + vec2<i32>(vec2<u32>(i / 3u % 4u, i / 12u));
+    if (i > 47u || any(c > vec2<i32>(floor(hi / HR_CELL)) + 1)) {
+        return;
+    }
+    let s = hr_scratch(c, i % 3u, 0.5 * (lo + hi), hr_lead(salt), salt);
+    let r = 0.51 * length(hi - lo) + 1e-5;
+    let far = abs(s.along) + r;
+    let wide = 5.0 * sqrt(s.w * s.w + su * su) + r * (1.0 + abs(s.bend) * far);
+    if (s.lit && far <= s.half + 3.0 * su + 2.0 * r && abs(s.x) <= wide) {
+        atomicOr(&hr_near[i / 32u], 1u << (i % 32u));
+    }
+}
+
+// The scratches at u: the blurred groove's slope and the slope it hides. `lo` is
+// the least corner of u's group, below -1e8 when they were not gathered.
+fn hr_scratches(u: vec2<f32>, su: f32, salt: u32, lo: vec2<f32>) -> HoloRelief {
     var r: HoloRelief;
-    let cell = 0.14;
-    let base = vec2<i32>(floor(u / cell));
-    let lead = hr_rnd3(vec2<i32>(7, 3), salt).xy * HC_PI;
+    let base = vec2<i32>(floor(u / HR_CELL));
+    let lead = hr_lead(salt);
+    var first = base - 1;
+    var side = 3u;
+    var left = vec2<u32>(134217727u, 0u);
+    if (lo.x > -1e8) {
+        first = vec2<i32>(floor(lo / HR_CELL)) - 1;
+        side = 4u;
+        left = vec2<u32>(atomicLoad(&hr_near[0]), atomicLoad(&hr_near[1]));
+    }
     var cover = 0.0;
     var hidden = vec3<f32>(0.0);
-    for (var dy = -1; dy <= 1; dy = dy + 1) {
-        for (var dx = -1; dx <= 1; dx = dx + 1) {
-            let c = base + vec2<i32>(dx, dy);
-            for (var k = 0u; k < 3u; k = k + 1u) {
-                let h = hr_rnd3(c, salt ^ (k * 2654435769u));
-                if (h.z > 0.36) {
-                    continue;
-                }
-                let h2 = hr_rnd3(c, salt ^ (k * 2654435769u + 2246822507u));
-                let h3 = hr_rnd3(c, salt ^ (k * 2654435769u + 3266489909u));
-                let centre = (vec2<f32>(c) + h.xy) * cell;
-                // Two families of direction, and some strays.
-                let fam = select(lead.x, lead.y, h3.z < 0.4);
-                let ang = select(fam + (h2.x - 0.5) * 0.6, h2.x * HC_PI, h2.y < 0.3);
-                let dir = vec2<f32>(cos(ang), sin(ang));
-                let half = cell * (0.08 + 0.92 * pow(h2.z, 2.5));
-                let d = u - centre;
-                let along = dot(d, dir);
-                // A gentle bend: the groove curves away by bend * along^2 / 2.
-                let bend = (h3.z - 0.5) * 0.5 / half;
-                let x = dot(d, vec2<f32>(-dir.y, dir.x)) - 0.5 * bend * along * along;
-                let nrm = normalize(vec2<f32>(-dir.y, dir.x) - bend * along * dir);
-                let w = 1.1e-4 * (0.6 + 1.4 * h3.x);
-                let v = w * w + su * su;
-                if (x * x > 25.0 * v || abs(along) > half + 3.0 * su) {
-                    continue;
-                }
-                // Mostly faint, a few deep.
-                let hy = h3.y * h3.y;
-                let depth = w * (20.0 + 220.0 * hy * hy);
-                let dd = depth * holo_box(along, half, su + 0.3 * half);
-                let g = exp(-0.5 * x * x / v);
-                let ms = dd * (w * inverseSqrt(v)) * x / v * g;
-                let a2 = 0.5 * w * w;
-                let va = a2 + su * su;
-                let mu = x * a2 / va;
-                let es = dd * dd / (w * w * w * w) * sqrt(a2 / va) * exp(-0.5 * x * x / va)
-                    * (mu * mu + a2 * su * su / va);
-                r.m = r.m + ms * nrm;
-                // A scratch's floor is not perfectly smooth either.
-                let un = max(es - ms * ms, 0.0);
-                hidden = hidden + un * (hr_outer(nrm) + vec3<f32>(0.06, 0.0, 0.06));
-                cover = cover + w * inverseSqrt(v) * g * holo_box(along, half, su);
-            }
+    for (var n = 0u; n < 48u && (left.x | left.y) != 0u; n = n + 1u) {
+        let low = left.x != 0u;
+        let i = select(32u + firstTrailingBit(left.y), firstTrailingBit(left.x), low);
+        left = select(vec2<u32>(0u, left.y & (left.y - 1u)), vec2<u32>(left.x & (left.x - 1u), left.y),
+                      low);
+        let c = first + vec2<i32>(vec2<u32>(i / 3u % side, i / (3u * side)));
+        if (any(abs(c - base) > vec2<i32>(1))) {
+            continue;
         }
+        let s = hr_scratch(c, i % 3u, u, lead, salt);
+        let w = s.w;
+        let x = s.x;
+        let v = w * w + su * su;
+        if (!s.lit || x * x > 25.0 * v || abs(s.along) > s.half + 3.0 * su) {
+            continue;
+        }
+        let nrm = normalize(vec2<f32>(-s.dir.y, s.dir.x) - s.bend * s.along * s.dir);
+        let hy = s.deep * s.deep;
+        let depth = w * (20.0 + 220.0 * hy * hy);
+        let dd = depth * holo_box(s.along, s.half, su + 0.3 * s.half);
+        let g = exp(-0.5 * x * x / v);
+        let ms = dd * (w * inverseSqrt(v)) * x / v * g;
+        let a2 = 0.5 * w * w;
+        let va = a2 + su * su;
+        let mu = x * a2 / va;
+        let es = dd * dd / (w * w * w * w) * sqrt(a2 / va) * exp(-0.5 * x * x / va)
+            * (mu * mu + a2 * su * su / va);
+        r.m = r.m + ms * nrm;
+        let un = max(es - ms * ms, 0.0);
+        hidden = hidden + un * (hr_outer(nrm) + vec3<f32>(0.06, 0.0, 0.06));
+        cover = cover + w * inverseSqrt(v) * g * holo_box(s.along, s.half, su);
     }
     r.c = min(cover, 1.0);
     r.cs = hidden / max(cover, 1e-4);
@@ -250,7 +312,6 @@ fn hr_linen(u: vec2<f32>, su: f32) -> HoloRelief {
     let k = HC_TAU / pitch;
     let iy = floor(u.y / pitch + 0.5);
     let ix = floor(u.x / pitch + 0.5);
-    // Threads along x: section across y, over and under along x.
     let sy = 0.5 + 0.5 * cos(k * u.y);
     let ox = 0.5 + 0.5 * cos(0.5 * k * u.x + HC_PI * iy);
     let sx = 0.5 + 0.5 * cos(k * u.x);
@@ -318,16 +379,20 @@ fn hr_fingerprint(u: vec2<f32>, su: f32, salt: u32) -> HoloRelief {
 }
 
 
+fn hr_salt(seed: u32, kind: u32) -> u32 {
+    return hr_pcg3(vec3<u32>(seed, kind, 40503u)).x;
+}
+
 // The relief of `kind` (0 scratches, 1 brushed, 2 hammered, 3 crinkled,
 // 4 linen, 5 fingerprint, 6 sandblast, otherwise none).
-fn holo_relief(kind: u32, u: vec2<f32>, su: f32, seed: u32) -> HoloRelief {
-    let salt = hr_pcg3(vec3<u32>(seed, kind, 40503u)).x;
+fn holo_relief(kind: u32, u: vec2<f32>, su: f32, seed: u32, lo: vec2<f32>) -> HoloRelief {
+    let salt = hr_salt(seed, kind);
     // Filtered a little wider than the pixel, so detail near the pixel's own
     // size goes to covariance rather than to a pattern that crawls.
     let sf = 1.5 * su;
     var r: HoloRelief;
     switch kind {
-        case 0u: { r = hr_scratches(u, sf, salt); }
+        case 0u: { r = hr_scratches(u, sf, salt, lo); }
         case 1u, 6u: {
             r = hr_octaves(u, sf, salt, kind == 1u, select(holo_two(), holo_three(), kind == 1u));
         }

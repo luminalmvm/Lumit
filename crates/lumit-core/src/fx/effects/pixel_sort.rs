@@ -1,13 +1,6 @@
 //! Pixel sort (docs/08 §3.99): runs of pixels picked out by a threshold, each
 //! one sorted along its own line.
 //!
-//! **In plain terms.** Walk a row of the picture and note every run of pixels
-//! whose brightness (or red, or hue) falls inside a band. Sort each run on its
-//! own and put it back where it was. The rest of the row is left exactly as it
-//! arrived. What comes out is the smeared, glitched look that has been made by
-//! hand in generative art for years, and the whole of the difference between a
-//! good one and a mess is which pixels get into a run.
-//!
 //! **Why there is a Maximum span length.** Every pixel finds its own place by
 //! reading its whole run, so a run of a thousand costs a thousand reads for
 //! each of its thousand pixels. The cap is what keeps that bounded, and it is
@@ -164,6 +157,10 @@ pub struct PixelSortDef;
 impl EffectDef for PixelSortDef {
     fn schema(&self) -> &'static EffectSchema {
         &<PixelSort as EffectMetadata>::SCHEMA
+    }
+
+    fn wants_same_read(&self) -> bool {
+        true
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {

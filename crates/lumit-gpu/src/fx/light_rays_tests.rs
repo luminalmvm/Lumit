@@ -63,6 +63,7 @@ fn wgsl_light_rays_matches_the_cpu_oracle() {
         let mut cpu = img.clone();
         lr::light_rays(&mut cpu, w, h, &p);
         let op = super::light_rays::LightRaysOp {
+            picture: [0, 0, w, h],
             source: p.source,
             lengths: p.lengths.clone(),
             threshold: p.threshold,

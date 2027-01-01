@@ -1,4 +1,7 @@
-use super::{look::Kept, GpuModel, MeshError, MeshFx, Part, Vertex, COLOUR};
+use super::{
+    look::{Kept, Surface},
+    GpuModel, MeshError, MeshFx, Part, Vertex, COLOUR,
+};
 use crate::GpuContext;
 use glam::Vec3;
 use lumit_scene::{AlphaMode, Image, ModelScene, TextureRef, Wrap};
@@ -135,7 +138,13 @@ impl GpuModel {
             ranges.push(each);
         }
         let fallback = scene.materials.len();
-        let plan = super::deform::Plan::new(scene, |m, i| {
+        let largest = u64::from(ctx.device.limits().max_storage_buffer_binding_size);
+        let most_kept = if scene.ours {
+            largest.min(super::deform::MOST_KEPT)
+        } else {
+            largest
+        };
+        let plan = super::deform::Plan::new(scene, most_kept, |m, i| {
             let range = ranges.get(m)?.get(i)?.as_ref()?;
             Some(range.2)
         });
@@ -288,15 +297,17 @@ impl GpuModel {
                     uv,
                     bound,
                     readings,
+                    pixelated: m.pixelated,
                 };
-                let group = kept.group(ctx, fx, m, ([None; 4], true), None, None);
+                let (group, uses) = kept.group(ctx, fx, m, ([None; 4], true), None, None);
                 (
-                    (
+                    Surface {
                         group,
-                        m.alpha_mode == AlphaMode::Blend,
-                        m.double_sided,
                         samplers,
-                    ),
+                        blends: m.alpha_mode == AlphaMode::Blend,
+                        double: m.double_sided,
+                        uses,
+                    },
                     kept,
                 )
             })

@@ -61,15 +61,16 @@ class _PortfolioLookTabState extends State<PortfolioLookTab> {
       return KeyEventResult.handled;
     }
     var g = _group, i = _at;
+    final on = Directionality.of(context) == TextDirection.rtl ? -1 : 1;
     switch (k) {
       case LogicalKeyboardKey.arrowDown:
         g = (g + 1).clamp(0, all.length - 1);
       case LogicalKeyboardKey.arrowUp:
         g = (g - 1).clamp(0, all.length - 1);
       case LogicalKeyboardKey.arrowRight:
-        i++;
+        i += on;
       case LogicalKeyboardKey.arrowLeft:
-        i--;
+        i -= on;
       default:
         return KeyEventResult.ignored;
     }

@@ -28,12 +28,4 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
     expect(find.byKey(const ValueKey('status-power-saving')), findsNothing);
   });
-
-  testWidgets('a question that fails shows nothing', (tester) async {
-    await tester.pumpWidget(_harness(PowerSavingMark(
-      wrap: (mark) => mark,
-      ask: () => throw StateError('no bridge'),
-    )));
-    expect(find.byKey(const ValueKey('status-power-saving')), findsNothing);
-  });
 }

@@ -20,14 +20,16 @@
 //! comes back as a *reason*, never as a sentence: the words are Dart's, from the
 //! arb, the way an import report's reasons are.
 
+mod action;
+pub mod pick;
+
 use flutter_rust_bridge::frb;
 use lumit_core::fx::{registry::PressFrame, settle};
-use lumit_core::model::{Composition, EffectNamespace, Fingerprint, LayerKind, ProjectItem};
+use lumit_core::model::{Composition, Fingerprint, LayerKind, ProjectItem};
 use lumit_core::track::LinkState;
 use uuid::Uuid;
 
-use crate::api::layer::InstanceHome;
-use crate::api::{layer::LayerReference, state::PROJECTS, BridgeError};
+use crate::api::{layer::LayerReference, BridgeError};
 
 /// The Camera track effect's two Action parameters, by the ids its schema
 /// declares (`crates/lumit-core/src/fx/effects/camera_track.rs`). Spelled once,
@@ -143,7 +145,7 @@ impl BridgeTrackStatus {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BridgeTrackPoint {
     /// The track this point came from — what a selection names, and what
-    /// [`add_layer_at_points`] takes back.
+    /// [`pick::add_item_at_points`] takes back.
     pub track: u32,
     /// **Composition pixels**, origin top-left, the coordinates every other
     /// overlay in the Viewer works in.
@@ -153,6 +155,7 @@ pub struct BridgeTrackPoint {
     /// already normalised, because a depth cue is arithmetic over the whole
     /// cloud and the interface draws what it is given.
     pub depth: f64,
+    pub poor: bool,
 }
 
 /// How a Camera layer's placement is being arrived at — the bridge form of
@@ -188,7 +191,7 @@ pub struct BridgeCameraLink {
 #[frb(sync)]
 #[must_use]
 pub fn track_status(layer: LayerReference) -> BridgeTrackStatus {
-    let Some(media) = tracked_media(&layer) else {
+    let Some(media) = pick::solve_of(&layer) else {
         return BridgeTrackStatus::idle();
     };
     let mut status = BridgeTrackStatus::idle();
@@ -300,6 +303,7 @@ pub fn tracked_points(layer: LayerReference, frame: i64) -> Vec<BridgeTrackPoint
             x: cx + p.x,
             y: cy + p.y,
             depth: p.depth,
+            poor: p.poor,
         })
         .collect()
 }
@@ -374,168 +378,7 @@ pub fn fire_effect_action(
     param: String,
     frame: Option<u64>,
 ) -> Result<(), BridgeError> {
-    // The clean-up effects' Learn, on the layer's stack or one of its clips'.
-    if let Some(pressed) = crate::api::denoise::try_press(&layer, effect, &param, frame) {
-        return pressed;
-    }
-    let item = layer.item()?;
-    let fx = item
-        .effects
-        .iter()
-        .find(|e| e.id == effect)
-        .ok_or(BridgeError::InvalidEffect)?;
-    // What the effect's Frames row limits an analysis to, if it has one.
-    let span = layer
-        .composition()
-        .ok()
-        .and_then(|comp| lumit_core::planes::source_span(fx, Some(&item), &comp));
-    if fx.effect.match_name == lumit_core::fx::effects::stabilise::MATCH_NAME {
-        return crate::api::stabilise::press(&layer, &item, fx, &param, frame);
-    }
-    // The Roto brush's two go the same way, and so do the Planar
-    // track's four: one doorway, so a press is one crossing whichever effect
-    // made it.
-    if fx.effect.match_name == lumit_core::roto::ROTO_BRUSH {
-        let source = crate::api::roto::layer_source(&layer);
-        let range = crate::api::roto::analysis_range(&source, span);
-        return crate::api::roto::press(source, fx, &param, range);
-    }
-    // Extract channels' one button, through the same doorway (docs/08 §3.97):
-    // read the layer's file again and rebuild the four dropdowns from what it
-    // says now.
-    if fx.effect.match_name == "extract_channels" {
-        return match param.as_str() {
-            "reload" => layer.reload_extract_channels(effect),
-            _ => Err(BridgeError::InvalidParam),
-        };
-    }
-    // The Planar track's four buttons go the same way as the Camera track's
-    // two: one doorway, so a press is one crossing whichever effect made it.
-    if fx.effect.match_name == lumit_core::track::PLANAR_TRACK {
-        return match param.as_str() {
-            CANCEL => {
-                lumit_render::track::cancel(effect);
-                Ok(())
-            }
-            PIN => create_corner_pin(layer, effect),
-            TRANSFORM_KEYS => create_transform_keys(layer, effect),
-            ANALYSE => {
-                // A footage layer's file, or a Precomp layer's nested comp,
-                // whose frames are rendered rather than decoded.
-                let job = match item.kind {
-                    LayerKind::Footage { item: media } => {
-                        let (path, fingerprint) = media_source(&layer, media)?;
-                        lumit_render::track::planar_job_for(&item, path, &fingerprint, true)
-                    }
-                    _ => {
-                        lumit_render::track::planar_job_for_precomp(&snapshot(&layer)?, &item, true)
-                    }
-                }
-                .ok_or(BridgeError::NotFootage)?;
-                match lumit_render::track::request(job.within(span)) {
-                    lumit_render::track::Requested::Started => Ok(()),
-                    _ => Err(BridgeError::AnalysisBusy),
-                }
-            }
-            _ => Err(BridgeError::InvalidParam),
-        };
-    }
-    // Track points' two, filed under the instance as the Planar track's are.
-    if fx.effect.match_name == lumit_core::fx::effects::track_points::MATCH_NAME {
-        return match param.as_str() {
-            CANCEL => {
-                lumit_render::track::cancel(effect);
-                Ok(())
-            }
-            ANALYSE => {
-                let job = match item.kind {
-                    LayerKind::Footage { item: media } => {
-                        let (path, fingerprint) = media_source(&layer, media)?;
-                        lumit_render::track::points_job_for(&item, fx, path, &fingerprint, true)
-                    }
-                    _ => lumit_render::track::points_job_for_precomp(
-                        &snapshot(&layer)?,
-                        &item,
-                        fx,
-                        true,
-                    ),
-                }
-                .ok_or(BridgeError::NotFootage)?;
-                match lumit_render::track::request(job.within(span)) {
-                    lumit_render::track::Requested::Started => Ok(()),
-                    _ => Err(BridgeError::AnalysisBusy),
-                }
-            }
-            _ => Err(BridgeError::InvalidParam),
-        };
-    }
-    // Bake points' two, and a simulation's. The bake reads the document as it stands now.
-    if lumit_core::fx::effects::smoke::bakes_a_walk(&fx.effect.match_name) {
-        return match param.as_str() {
-            CANCEL => {
-                lumit_render::track::cancel(effect);
-                Ok(())
-            }
-            "bake" => {
-                let project = layer.project()?;
-                let doc = project
-                    .read()
-                    .map_err(|_| BridgeError::ReadFailed)?
-                    .store
-                    .snapshot();
-                let asked = crate::project_cache::press(
-                    &project,
-                    doc,
-                    layer.comp_id,
-                    layer.layer_id,
-                    effect,
-                );
-                match asked {
-                    lumit_render::track::Requested::Started => Ok(()),
-                    _ => Err(BridgeError::AnalysisBusy),
-                }
-            }
-            _ => Err(BridgeError::InvalidParam),
-        };
-    }
-    // And the planes tier's two, on the one predicate `lumit_core::planes`
-    // owns rather than a list of names here (docs/impl/addons.md §6.1).
-    if lumit_core::planes::task_of(fx).is_some() {
-        let source = crate::api::roto::layer_source(&layer);
-        let range = crate::api::roto::analysis_range(&source, span);
-        return crate::api::planes::press(source, fx, &param, range);
-    }
-    if matches!(fx.effect.namespace, EffectNamespace::Ofx) {
-        return press_plugin(layer, effect, param, frame.unwrap_or(0));
-    }
-    if fx.effect.match_name != lumit_core::track::CAMERA_TRACK {
-        return Err(BridgeError::InvalidParam);
-    }
-    // A Camera track names its source: a footage item, or — on a Precomp
-    // layer — the nested composition, whose frames are rendered rather than
-    // decoded.
-    let media = lumit_core::track::tracked_source_id(&item).ok_or(BridgeError::NotFootage)?;
-    match param.as_str() {
-        CANCEL => {
-            lumit_render::track::cancel(media);
-            Ok(())
-        }
-        ANALYSE => {
-            let job = match item.kind {
-                LayerKind::Footage { .. } => {
-                    let (path, fingerprint) = media_source(&layer, media)?;
-                    lumit_render::track::job_for(&item, path, &fingerprint, true)
-                }
-                _ => lumit_render::track::job_for_precomp(&snapshot(&layer)?, &item, true),
-            }
-            .ok_or(BridgeError::NotFootage)?;
-            match lumit_render::track::request(job.within(span)) {
-                lumit_render::track::Requested::Started => Ok(()),
-                _ => Err(BridgeError::AnalysisBusy),
-            }
-        }
-        _ => Err(BridgeError::InvalidParam),
-    }
+    action::press(layer, effect, param, frame)
 }
 
 /// The document `layer` is in, as it stands now: what an analysis of a nested
@@ -568,12 +411,7 @@ pub(crate) fn media_source_in(
     project: Uuid,
     media: Uuid,
 ) -> Result<(lumit_media::sequence::MediaSource, Fingerprint), BridgeError> {
-    let projects = PROJECTS.read().map_err(|_| BridgeError::ReadFailed)?;
-    let project = projects
-        .get(&project)
-        .ok_or(BridgeError::InvalidProject)?
-        .clone();
-    drop(projects);
+    let project = crate::api::state::lookup::project(project)?;
     let state = project.read().map_err(|_| BridgeError::ReadFailed)?;
     let doc = state.store.snapshot();
     let footage = doc
@@ -633,27 +471,16 @@ pub(crate) fn press_plugin_now(
     frame: u64,
 ) -> Result<(), BridgeError> {
     let comp = layer.composition()?;
-    let item = comp
-        .layers
-        .iter()
-        .find(|l| l.id == layer.layer_id)
-        .ok_or(BridgeError::InvalidLayer)?;
-    let fx = item
-        .effects
-        .iter()
-        .find(|e| e.id == effect)
-        .ok_or(BridgeError::InvalidEffect)?;
+    let item = layer.item()?;
+    let fx =
+        lumit_core::planes::sources::instance(&item, effect).ok_or(BridgeError::InvalidEffect)?;
     let def = lumit_core::fx::catalogue::BUILTIN_DEFS
         .get(&fx.effect.match_name)
         .ok_or(BridgeError::InvalidEffect)?;
-    // The layer's own clock at the playhead, which is what its keys are on.
-    let at = comp
-        .frame_rate
-        .time_of_frame(i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?)
-        .map_err(|_| BridgeError::InvalidTime)?
-        .0
-        .checked_sub(item.start_offset.0)
-        .map_err(|_| BridgeError::InvalidTime)?;
+    // The effect's own clock at the playhead, which is what its keys are on.
+    let home = layer.instance_home(fx)?;
+    let playhead = i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?;
+    let at = layer.own_time(&home, playhead)?;
     let (rgba, width, height) = press_frame(layer, &comp, effect, frame);
     let source = PressFrame {
         rgba: &rgba,
@@ -664,7 +491,7 @@ pub(crate) fn press_plugin_now(
         lumit_render::gpufx::ofx::note(effect, Some(why));
         BridgeError::InvalidParam
     })?;
-    layer.with_instances(InstanceHome::Effects, move |list| {
+    layer.with_instances(home, move |list| {
         let fx = list
             .iter_mut()
             .find(|e| e.id == effect)
@@ -704,16 +531,24 @@ fn press_frame(
         _ => None,
     });
     if let Some(item) = staged.and_then(|c| c.layers.iter_mut().find(|l| l.id == layer.layer_id)) {
-        let mut reached = false;
-        for fx in &mut item.effects {
-            reached |= fx.id == effect;
-            if reached {
-                fx.enabled = false;
-            }
-        }
+        switch_off_from(item, effect);
     }
     crate::render::thumbnail(&std::sync::Arc::new(doc), layer.comp_id, frame, 1.0)
         .unwrap_or_else(black)
+}
+
+pub(crate) fn switch_off_from(layer: &mut lumit_core::model::Layer, effect: Uuid) {
+    let worn = match &mut layer.kind {
+        LayerKind::Sequence { clips } => clips
+            .iter_mut()
+            .find(|c| c.effects.iter().any(|e| e.id == effect)),
+        _ => None,
+    };
+    let on_clip = worn.into_iter().flat_map(|clip| &mut clip.effects);
+    let stack = on_clip.chain(&mut layer.effects);
+    for fx in stack.skip_while(|fx| fx.id != effect) {
+        fx.enabled = false;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -820,95 +655,8 @@ pub fn set_camera_solve_link(
         comp: camera.comp_id,
         layer: camera.layer_id,
         solve_link: tracked,
+        base: None,
     })
-}
-
-/// Put a Null (or a Solid) at the mean solved position of `tracks` — the
-/// Camera track's creation gesture, After Effects' own.
-///
-/// The layer is 3D and sits where the points are, **oriented to face the
-/// camera**: a layer carrying the camera's own rotation is parallel to its image
-/// plane, which is what facing it means. `frame` is the composition frame the
-/// selection was made on, which is the moment whose camera the layer is turned
-/// to.
-///
-/// Refused when none of the ids names a solved point — there is no position to
-/// put anything at, and a layer at the origin would be a silent lie.
-#[frb(sync)]
-pub fn add_layer_at_points(
-    tracked: LayerReference,
-    tracks: Vec<u32>,
-    frame: i64,
-    solid: bool,
-) -> Result<LayerReference, BridgeError> {
-    use lumit_core::anim::Property;
-    use lumit_core::model::{LinearColour, SolidDef, TransformGroup};
-    use lumit_core::ops::AutoFolderKind;
-
-    let comp = tracked.composition()?;
-    let (transform, doc) = crate::api::projection::placed_at_points(&tracked, &tracks, frame)?;
-
-    let mut ops = Vec::new();
-    let (name, kind, transform) = if solid {
-        // A solid is an asset, so it is filed in the Solids auto-folder the
-        // same way `add_solid_layer` files one — one batch, one undo step.
-        let (folder, folder_ops) =
-            crate::edits::ensure_auto_folder_ops(&doc, AutoFolderKind::Solids);
-        ops.extend(folder_ops);
-        let def = Uuid::now_v7();
-        let solids = doc
-            .items
-            .iter()
-            .filter(|i| matches!(i, ProjectItem::Solid(_)))
-            .count();
-        let name = format!("White solid {}", solids + 1);
-        let added = ops
-            .iter()
-            .filter(|o| matches!(o, lumit_core::ops::Op::AddItem { .. }))
-            .count();
-        // A hundred pixels square: big enough to see where the point is,
-        // small enough not to cover the shot it was found in.
-        let edge = 100;
-        ops.push(lumit_core::ops::Op::AddItem {
-            index: doc.items.len() + added,
-            item: Box::new(ProjectItem::Solid(SolidDef {
-                id: def,
-                name: name.clone(),
-                colour: LinearColour([1.0, 1.0, 1.0, 1.0]),
-                width: edge,
-                height: edge,
-                extra: serde_json::Map::new(),
-            })),
-        });
-        ops.push(crate::edits::file_into_folder_op(&doc, folder, def));
-        (
-            name,
-            LayerKind::Solid { def },
-            TransformGroup {
-                // The anchor at the solid's middle, so it pivots about the
-                // point rather than hanging off its corner.
-                anchor_x: Property::fixed(f64::from(edge) * 0.5),
-                anchor_y: Property::fixed(f64::from(edge) * 0.5),
-                ..transform
-            },
-        )
-    } else {
-        ("Track null".to_owned(), LayerKind::Null, transform)
-    };
-
-    let mut layer = crate::edits::base_layer(name, kind, comp.duration.0, transform);
-    // 2.5D, or the position in z means nothing and the layer sits flat over the
-    // picture wherever the camera goes.
-    layer.switches.three_d = true;
-    crate::edits::solo_on_arrival(&mut layer, comp.layers.iter());
-    let id = layer.id;
-    ops.push(lumit_core::ops::Op::AddLayer {
-        comp: tracked.comp_id,
-        index: 0,
-        layer: Box::new(layer),
-    });
-    tracked.commit(lumit_core::ops::Op::Batch { ops })?;
-    Ok(LayerReference::new(tracked.project_id, tracked.comp_id, id))
 }
 
 /// The media item a layer carrying an enabled Camera track reads, or `None` for
@@ -985,11 +733,10 @@ pub fn planar_status(layer: LayerReference, effect: Uuid) -> BridgePlanarStatus 
     // Track points files its progress under its own id too, so the one status
     // answers for both.
     use lumit_core::fx::effects::track_points;
-    let Some(inst) = item.effects.iter().find(|e| {
-        e.id == effect
-            && (e.effect.match_name == lumit_core::track::PLANAR_TRACK
-                || e.effect.match_name == track_points::MATCH_NAME
-                || lumit_core::fx::effects::smoke::bakes_a_walk(&e.effect.match_name))
+    let Some(inst) = lumit_core::planes::sources::instance(&item, effect).filter(|e| {
+        (e.effect.match_name == lumit_core::track::PLANAR_TRACK
+            || e.effect.match_name == track_points::MATCH_NAME
+            || lumit_core::fx::effects::smoke::bakes_a_walk(&e.effect.match_name))
     }) else {
         return status;
     };
@@ -1060,11 +807,8 @@ pub fn planar_status(layer: LayerReference, effect: Uuid) -> BridgePlanarStatus 
 #[frb(sync)]
 pub fn create_corner_pin(tracked: LayerReference, effect: Uuid) -> Result<(), BridgeError> {
     let item = tracked.item()?;
-    let fx = item
-        .effects
-        .iter()
-        .find(|e| e.id == effect)
-        .ok_or(BridgeError::InvalidEffect)?;
+    let fx =
+        lumit_core::planes::sources::instance(&item, effect).ok_or(BridgeError::InvalidEffect)?;
     if fx.effect.match_name != lumit_core::track::PLANAR_TRACK {
         return Err(BridgeError::InvalidParam);
     }
@@ -1105,11 +849,8 @@ pub(crate) fn create_transform_keys(
     effect: Uuid,
 ) -> Result<(), BridgeError> {
     let item = tracked.item()?;
-    let fx = item
-        .effects
-        .iter()
-        .find(|e| e.id == effect)
-        .ok_or(BridgeError::InvalidEffect)?;
+    let fx =
+        lumit_core::planes::sources::instance(&item, effect).ok_or(BridgeError::InvalidEffect)?;
     if fx.effect.match_name != lumit_core::track::PLANAR_TRACK {
         return Err(BridgeError::InvalidParam);
     }

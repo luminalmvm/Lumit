@@ -5,6 +5,10 @@ use crate::anim::{Animation, Property};
 pub const OKLAB: u32 = 0;
 pub const OKLCH: u32 = 1;
 pub const RGB: u32 = 2;
+pub const DISPLAY: u32 = 3;
+
+const MIXING_KEY: &str = "mixing";
+pub const MIXING_NAMES: [&str; 4] = ["oklab", "oklch", "rgb", "display"];
 
 pub const PROJECT: u32 = 0;
 pub const CHOSEN_RGB: u32 = 3;
@@ -50,9 +54,32 @@ pub fn to_linear([l, a, b]: [f32; 3]) -> [f32; 3] {
 }
 
 #[must_use]
+pub fn keyed_mixing(channels: &[Property]) -> Option<u32> {
+    let name = channels.first()?.extra.get(MIXING_KEY)?.as_str()?;
+    MIXING_NAMES
+        .iter()
+        .position(|n| *n == name)
+        .map(|i| i as u32)
+}
+
+pub fn set_keyed_mixing(channels: &mut [Property], name: Option<&str>) {
+    for channel in channels {
+        if let Some(name) = name {
+            channel.extra.insert(MIXING_KEY.into(), name.into());
+        } else {
+            channel.extra.remove(MIXING_KEY);
+        }
+    }
+}
+
+#[must_use]
 pub fn mix(from: [f32; 3], to: [f32; 3], k: f32, blend: u32) -> [f32; 3] {
     let lerp = |a: [f32; 3], b: [f32; 3]| std::array::from_fn(|c| a[c] + (b[c] - a[c]) * k);
     match blend {
+        DISPLAY => {
+            let shown = |c: [f32; 3]| c.map(crate::fx::cpu::gradient::display_value);
+            lerp(shown(from), shown(to)).map(crate::fx::cpu::gradient::linear_value)
+        }
         RGB.. => lerp(from, to),
         _ if k <= 0.0 => from,
         _ if k >= 1.0 => to,
@@ -78,13 +105,25 @@ pub fn mix(from: [f32; 3], to: [f32; 3], k: f32, blend: u32) -> [f32; 3] {
 }
 
 #[allow(clippy::cast_possible_truncation)]
-pub fn mix_keys(channels: &[Property], values: &mut [f64], t: f64, mode: u32) -> bool {
-    if mode >= RGB || channels.len() < 3 || values.len() < 3 {
+pub fn mix_keys(
+    channels: &[Property],
+    values: &mut [f64],
+    t: f64,
+    mode: u32,
+    read: &dyn Fn(&Property) -> f64,
+) -> bool {
+    let mode = keyed_mixing(channels).unwrap_or(mode);
+    if mode == RGB || mode > DISPLAY || channels.len() < 3 || values.len() < 3 {
         return false;
     }
     let (mut from, mut to, mut span) = ([0.0; 3], [0.0; 3], None);
+    let mut now = [0.0; 3];
     for (c, p) in channels.iter().take(3).enumerate() {
-        match &p.animation {
+        now[c] = match &p.animation {
+            Animation::Layered(stack) => stack.base.sample(t, &|_| 0.0),
+            _ => values[c],
+        };
+        match p.animation.base() {
             Animation::Static(v) => (from[c], to[c]) = (*v, *v),
             Animation::Keyframed(keys) => {
                 let next = keys.partition_point(|k| k.time.to_f64() <= t);
@@ -99,13 +138,13 @@ pub fn mix_keys(channels: &[Property], values: &mut [f64], t: f64, mode: u32) ->
                 }
                 (from[c], to[c]) = (a.value, b.value);
             }
-            Animation::Expression(_) => return false,
+            Animation::Expression(_) | Animation::Layered(_) => return false,
         }
     }
     let (mut along, mut length) = (0.0, 0.0);
     for c in 0..3 {
         let d = to[c] - from[c];
-        along += (values[c] - from[c]) * d;
+        along += (now[c] - from[c]) * d;
         length += d * d;
     }
     let k = along / length;
@@ -113,8 +152,8 @@ pub fn mix_keys(channels: &[Property], values: &mut [f64], t: f64, mode: u32) ->
         return false;
     }
     let mixed = mix(from.map(|v| v as f32), to.map(|v| v as f32), k as f32, mode);
-    for (value, v) in values.iter_mut().zip(mixed) {
-        *value = f64::from(v);
+    for ((value, v), p) in values.iter_mut().zip(mixed).zip(channels) {
+        *value = p.under_lanes(f64::from(v), read);
     }
     true
 }
@@ -177,14 +216,22 @@ mod tests {
             p.animation = Animation::Keyframed(vec![key(0, a), key(2, b)]);
             p
         };
+        let read = |p: &Property| p.value_at(1.0);
         let red_to_green = [keyed(1.0, 0.0), keyed(0.0, 1.0), keyed(0.0, 0.0)];
         let at = |mode| {
             let mut v = [0.5, 0.5, 0.0];
-            mix_keys(&red_to_green, &mut v, 1.0, mode);
+            mix_keys(&red_to_green, &mut v, 1.0, mode, &read);
             v.map(|v| v as f32)
         };
         assert_eq!(at(RGB), [0.5, 0.5, 0.0]);
         assert_eq!(at(OKLAB), mix([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], 0.5, OKLAB));
+        let mut channels = red_to_green;
+        set_keyed_mixing(&mut channels, Some("display"));
+        let mut v = [0.5, 0.5, 0.0];
+        assert!(mix_keys(&channels, &mut v, 1.0, RGB, &read));
+        assert!((v[0] - 0.214_041).abs() < 1e-6 && v[0] == v[1]);
+        set_keyed_mixing(&mut channels, None);
+        assert!(!mix_keys(&channels, &mut v, 1.0, RGB, &read));
     }
 
     #[test]

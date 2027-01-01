@@ -26,10 +26,12 @@ use quick_xml::events::Event;
 use quick_xml::Reader;
 use std::collections::BTreeMap;
 
+use lumit_ingress::IngressError;
+
 use crate::error::{ColourError, Result};
 use crate::matrix::Matrix34;
 use crate::op::{CdlParams, Chain, Direction, LogParams, Op, RangeParams};
-use crate::sample::{Cube, Curve};
+use crate::sample::{Cube, Curve, MAX_CUBE_SIZE, MAX_CURVE_SIZE};
 
 fn bad(what: &str, reason: impl Into<String>) -> ColourError {
     ColourError::Parse {
@@ -204,6 +206,7 @@ fn lut1d_op(what: &str, node: &Node) -> Result<Op> {
             ))
         }
     };
+    within(what, length, MAX_CURVE_SIZE)?;
     if !(channels == 1 || channels == 3) || node.array.len() != length * channels {
         return Err(bad(
             what,
@@ -228,6 +231,17 @@ fn lut1d_op(what: &str, node: &Node) -> Result<Op> {
     })
 }
 
+fn within(what: &str, size: usize, limit: usize) -> Result<()> {
+    if size > limit {
+        return Err(ColourError::TableTooLarge {
+            what: what.to_string(),
+            size,
+            limit,
+        });
+    }
+    Ok(())
+}
+
 fn lut3d_op(what: &str, node: &Node) -> Result<Op> {
     let (_, out_scale) = node.scales(what)?;
     let (n, channels) = match node.array_dim.as_slice() {
@@ -247,6 +261,7 @@ fn lut3d_op(what: &str, node: &Node) -> Result<Op> {
             ))
         }
     };
+    within(what, n, MAX_CUBE_SIZE)?;
     if channels != 3 || node.array.len() != n * n * n * 3 {
         return Err(bad(
             what,
@@ -408,8 +423,8 @@ const PROCESS_NODES: [&str; 8] = [
 ];
 
 /// Elements that carry information rather than maths, and are skipped. The
-/// last four are the ASC CDL file wrappers.
-const IGNORED: [&str; 10] = [
+/// last six are the ASC CDL file's own.
+const IGNORED: [&str; 12] = [
     "ProcessList",
     "Description",
     "InputDescriptor",
@@ -420,9 +435,21 @@ const IGNORED: [&str; 10] = [
     "ColorDecisionList",
     "ColorDecision",
     "InputDescription",
+    "ViewingDescription",
+    "MediaRef",
 ];
 
+const MOST_NODES: usize = 20_000;
+
 pub fn parse_clf(what: &str, text: &str) -> Result<Chain> {
+    parse_nodes(what, text, false)
+}
+
+pub(crate) fn parse_first(what: &str, text: &str) -> Result<Chain> {
+    parse_nodes(what, text, true)
+}
+
+fn parse_nodes(what: &str, text: &str, first: bool) -> Result<Chain> {
     let mut reader = Reader::from_str(text);
     reader.config_mut().trim_text(true);
 
@@ -437,7 +464,7 @@ pub fn parse_clf(what: &str, text: &str) -> Result<Chain> {
     // rather than being read as a process node.
     let mut info_depth = 0_usize;
 
-    loop {
+    while !(first && !ops.is_empty()) {
         let event = reader
             .read_event()
             .map_err(|e| bad(what, format!("the XML could not be read ({e})")))?;
@@ -465,6 +492,11 @@ pub fn parse_clf(what: &str, text: &str) -> Result<Chain> {
                         info_depth = 1;
                     }
                     continue;
+                }
+                let held = node.as_ref().map_or(ops.len(), |n| n.children.len());
+                if held >= MOST_NODES {
+                    let (needed, limit) = (held as u64 + 1, MOST_NODES as u64);
+                    return Err(ColourError::TooLarge(IngressError::Items { needed, limit }));
                 }
                 let mut attrs = BTreeMap::new();
                 for attr in e.attributes() {
@@ -627,6 +659,37 @@ mod tests {
             matches!(&err, Err(ColourError::UnsupportedClfNode { node }) if node == "FixedFunction"),
             "{err:?}"
         );
+    }
+
+    #[test]
+    fn a_table_that_says_it_is_too_large_is_refused_before_it_is_made() {
+        let wraps = 1_usize << (usize::BITS - 2);
+        for (node, dim) in [
+            ("LUT1D", format!("{} 3", usize::MAX / 3 * 2 + 1)),
+            ("LUT1D", format!("{} 1", MAX_CURVE_SIZE + 1)),
+            ("LUT3D", format!("{wraps} {wraps} {wraps} 3")),
+            ("LUT3D", format!("{0} {0} {0} 3", MAX_CUBE_SIZE + 1)),
+        ] {
+            let text = format!(
+                r#"<ProcessList id="t"><{node} inBitDepth="32f" outBitDepth="32f">
+                <Array dim="{dim}">0</Array></{node}></ProcessList>"#
+            );
+            let err = parse_clf("t.clf", &text);
+            assert!(
+                matches!(&err, Err(ColourError::TableTooLarge { .. })),
+                "{node} {dim}: {err:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_file_of_endless_nodes_is_refused() {
+        for (open, node, shut) in [("", "<Range/>", ""), ("<Matrix>", "<a/>", "</Matrix>")] {
+            let nodes = node.repeat(MOST_NODES + 1);
+            let text = format!(r#"<ProcessList id="t">{open}{nodes}{shut}</ProcessList>"#);
+            let err = parse_clf("t.clf", &text);
+            assert!(matches!(err, Err(ColourError::TooLarge(_))), "{node}");
+        }
     }
 
     #[test]

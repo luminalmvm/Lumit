@@ -115,8 +115,8 @@ Future<void> importStyle(BuildContext context, LumitState app,
       final String text;
       try {
         text = await File(path).readAsString();
-      } on FileSystemException {
-        return app.postNotice(l10n.styleNotOne(file), error: true);
+      } on FileSystemException catch (error) {
+        return app.postNotice(l10n.styleNotOne(file), error: true, cause: error);
       }
       final same = _named(workspace, name);
       if (!context.mounted) return;
@@ -129,9 +129,9 @@ Future<void> importStyle(BuildContext context, LumitState app,
           : '${same.folder}$sep${same.name}.$styleFileExtension';
       try {
         Directory(folder).createSync(recursive: true);
-        await File(to).writeAsString(text);
-      } on FileSystemException {
-        return app.postNotice(l10n.styleFailed(file), error: true);
+        writeWhole(File(to), text);
+      } on FileSystemException catch (error) {
+        return app.postNotice(l10n.styleFailed(file), error: true, cause: error);
       }
     }
   }

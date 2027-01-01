@@ -1,5 +1,5 @@
 name: Windows build tools
-description: Software Vulkan, FFmpeg 8.1, libclang 18, the pinned Rust and its cache.
+description: Software Vulkan and its tools, FFmpeg 9.1, libclang 18, the pinned Rust and its cache.
 
 inputs:
   save:
@@ -12,14 +12,9 @@ runs:
     - name: Pinned downloads
       shell: bash
       run: |
-        # BtbN's shared GPL build, by its dated release: the assets under
-        # "latest" are replaced. Before moving it, check hevc_nvenc still opens on
-        # a 580 driver: builds with the 13.1 NVIDIA headers need 610, which GTX
-        # 10-series cards never get. Before moving Mesa, run both Windows jobs: a
-        # lavapipe release has crashed lumit-render's tests before.
+        # Before moving Mesa, run both Windows jobs: a lavapipe release has crashed
+        # lumit-render's tests before.
         cat >> "$GITHUB_ENV" <<'PINS'
-        FFMPEG_ASSET=ffmpeg-n8.1.2-50-g1a748fe2cd-win64-gpl-shared-8.1
-        FFMPEG_SHA256=0a41f31caff48e3035b48f09f5d840bd8d1863008240fc43e457f15e589cf5b3
         MESA_VERSION=26.3.1
         MESA_SHA256=64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1
         VULKAN_RT_VERSION=1.4.363.0
@@ -63,23 +58,12 @@ runs:
         $found = & "$dir\vulkaninfo.exe" --summary
         $found
         if (-not ($found -match 'llvmpipe')) { throw 'The Vulkan loader did not find lavapipe' }
-    # FFmpeg 8.1 dev libs for lumit-media. rusty_ffmpeg links the import libs in
-    # FFMPEG_LIBS_DIR and reads headers from FFMPEG_INCLUDE_DIR (it ignores
-    # pkg-config on Windows); the DLLs and the ffmpeg CLI (test fixtures) go on
-    # PATH. See docs/impl/phase-0-kickoff.md slice 4 and docs/GUIDE.md.
-    - name: Install FFmpeg 8.1 (BtbN shared build)
-      shell: pwsh
-      run: |
-        $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/$env:FFMPEG_ASSET.zip"
-        Invoke-WebRequest -MaximumRetryCount 5 -RetryIntervalSec 10 -Uri $url -OutFile "$env:RUNNER_TEMP\ffmpeg.zip"
-        # The archive must match the hash pinned beside its name above.
-        $hash = (Get-FileHash "$env:RUNNER_TEMP\ffmpeg.zip" -Algorithm SHA256).Hash
-        if ($hash -ne $env:FFMPEG_SHA256) { throw "FFmpeg archive hash $hash is not the pinned $env:FFMPEG_SHA256" }
-        Expand-Archive "$env:RUNNER_TEMP\ffmpeg.zip" -DestinationPath "$env:RUNNER_TEMP\ffmpeg"
-        $root = (Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Directory | Select-Object -First 1).FullName
-        "FFMPEG_LIBS_DIR=$root\lib"        >> $env:GITHUB_ENV
-        "FFMPEG_INCLUDE_DIR=$root\include" >> $env:GITHUB_ENV
-        "$root\bin"                        >> $env:GITHUB_PATH
+    # rusty_ffmpeg links the import libraries in FFMPEG_LIBS_DIR and reads headers from
+    # FFMPEG_INCLUDE_DIR. The DLLs and the ffmpeg program the tests use go on PATH.
+    - shell: bash
+      run: python scripts/prepare-crates.py
+    - uses: ./.github/actions/vulkan-sdk
+    - uses: ./.github/actions/desktop-media
     # bindgen (via rusty_ffmpeg) needs libclang. Pin LLVM 18: bindgen 0.71 emits
     # broken opaque structs against very new libclang (20+). Installed to a temp
     # dir so it never clashes with any LLVM preinstalled on the runner.

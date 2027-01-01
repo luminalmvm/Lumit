@@ -4,7 +4,7 @@ use super::*;
 use crate::{
     expression::ExpressionContext,
     graph::NodeRef,
-    model::{EffectInstance, EffectNamespace, EffectValue},
+    model::{EffectInstance, EffectValue},
 };
 use uuid::Uuid;
 
@@ -30,9 +30,7 @@ pub enum MbView {
 }
 
 impl MbView {
-    /// The kernel's integer code for this view (0 Rendered, 1 Motion vectors, 2
-    /// Confidence, 3 Dominant motion), so the CPU oracle and the WGSL uniform
-    /// agree.
+    /// The kernel's integer code, so the CPU oracle and the WGSL uniform agree.
     pub fn code(self) -> i32 {
         match self {
             MbView::Rendered => 0,
@@ -63,8 +61,7 @@ pub enum MbQuality {
 }
 
 impl MbQuality {
-    /// The kernel's integer code (0 Normal, 1 High), so the CPU oracle and the
-    /// WGSL uniform agree.
+    /// The kernel's integer code, so the CPU oracle and the WGSL uniform agree.
     pub fn code(self) -> i32 {
         match self {
             MbQuality::Normal => 0,
@@ -104,8 +101,6 @@ pub enum MatteKeyView {
 }
 
 impl MatteKeyView {
-    /// The kernel's integer code (0 Final, 1 Screen matte, 2 Status), so the CPU
-    /// oracle and the WGSL uniform agree.
     pub fn code(self) -> u32 {
         match self {
             MatteKeyView::Final => 0,
@@ -140,7 +135,6 @@ pub enum ReplaceMethod {
 }
 
 impl ReplaceMethod {
-    /// The kernel's integer code (0 Source, 1 Hard colour, 2 Soft colour, 3 None).
     pub fn code(self) -> u32 {
         match self {
             ReplaceMethod::Source => 0,
@@ -278,30 +272,8 @@ pub fn resolve_stack(
 /// frame_lt` this is byte-identical to [`resolve_stack`], so an ordinary
 /// (non-temporal) render is unchanged — the two share one walk, differing only
 /// in which layer time each effect is handed.
-pub fn resolve_stack_temporal(
-    effects: &[EffectInstance],
-    sample_lt: f64,
-    frame_lt: f64,
-    diag_px: f32,
-    px_scale: f32,
-    markers: &MarkerContext,
-    context: Arc<ExpressionContext>,
-) -> ResolvedStack {
-    resolve_stack_temporal_named(
-        effects,
-        ResolvedDrivers::NONE,
-        sample_lt,
-        frame_lt,
-        diag_px,
-        px_scale,
-        markers,
-        context,
-    )
-    .1
-}
-
-/// [`resolve_stack_temporal`] with the id of the effect instance behind each
-/// op, 1:1 and in order with `ops`.
+///
+/// Each id is of the effect instance behind the op, 1:1 and in order with `ops`.
 ///
 /// **Why the ids matter.** The render-time indicator has to land a measured
 /// millisecond on the right row of the effect stack, and the mapping cannot be
@@ -316,8 +288,8 @@ pub fn resolve_stack_temporal(
 /// anything packs into a uniform. [`ResolvedDrivers::NONE`] is
 /// every layer that has never opened the Graph panel.
 #[allow(clippy::too_many_arguments)]
-pub fn resolve_stack_temporal_named(
-    effects: &[EffectInstance],
+pub fn resolve_stack_temporal_named<'a>(
+    effects: impl IntoIterator<Item = &'a EffectInstance>,
     drivers: &ResolvedDrivers,
     sample_lt: f64,
     frame_lt: f64,
@@ -333,13 +305,10 @@ pub fn resolve_stack_temporal_named(
     // either way. A Placeholder is excluded by name: it is a name this build
     // does not know, and asking the catalogue for it would be asking whether
     // some unrelated effect happens to share it.
-    for e in effects.iter().filter(|e| {
-        e.enabled
-            && matches!(
-                e.effect.namespace,
-                EffectNamespace::Builtin | EffectNamespace::Ofx | EffectNamespace::Lfx
-            )
-    }) {
+    for e in effects
+        .into_iter()
+        .filter(|e| e.enabled && super::temporal::is_catalogued(e))
+    {
         let lt = if e.sample_temporally {
             sample_lt
         } else {
@@ -443,16 +412,41 @@ pub fn hard_range(kind: &ParamKind) -> (Option<f64>, Option<f64>) {
     }
 }
 
+const MOST: f64 = 1e10;
+const MOST_ALONG_A_WIRE: f64 = f32::MAX as f64;
+const MOST_LIGHT: f64 = 65_504.0;
+
+fn finite(v: f64, most: f64) -> f64 {
+    if v.is_nan() {
+        return 0.0;
+    }
+    v.clamp(-most, most)
+}
+
+fn near_hard_range(p: &ParamSchema, v: f64) -> f64 {
+    match hard_range(&p.kind) {
+        (Some(lo), Some(hi)) if hi > lo => finite(v, MOST).clamp(lo - (hi - lo), hi + (hi - lo)),
+        _ => v,
+    }
+}
+
+pub(crate) fn within_hard_range(p: &ParamSchema, v: f64) -> f64 {
+    let (lo, hi) = hard_range(&p.kind);
+    if p.unit == Unit::Degrees && lo == Some(-3600.0) && hi == Some(3600.0) && v.is_finite() {
+        return if v.abs() > 3600.0 { v % 360.0 } else { v };
+    }
+    // `max`/`min` rather than `clamp`, which panics on a reversed pair
+    // (14-ENGINEERING-RULES §4: no panics in an engine crate, even for
+    // a schema that could only be wrong by hand).
+    v.max(lo.unwrap_or(f64::NEG_INFINITY))
+        .min(hi.unwrap_or(f64::INFINITY))
+}
+
 /// Evaluate every parameter a migrated effect declares into the stack's arena
 /// (docs/impl/effect-registry.md §3, step 1).
 ///
-/// **In plain terms.** This is the loop that replaces thirty-odd hand-written
-/// resolve arms. It walks the effect's own declaration, asks the instance for
-/// each control's value at this frame — through the expression context, exactly
-/// as the hand-written arms did — converts it by the unit the declaration
-/// states, and drops the pair into the bag. No effect has resolve code of its
-/// own any more; what used to sit in its arm (the clamps, the `exp2`, the hue
-/// matrix) now sits in the effect's `packed` method, called once at dispatch by
+/// No effect has resolve code of its own: the clamps, the `exp2` and the hue
+/// matrix sit in the effect's `packed` method, called once at dispatch by
 /// whichever of the two render paths is running.
 ///
 /// The bag carries **schema-space** numbers — Saturation 100 means 100 per
@@ -468,8 +462,7 @@ pub fn hard_range(kind: &ParamKind) -> (Option<f64>, Option<f64>) {
 ///   more; the arm stays so the enum resolves completely.
 ///
 /// Both are what [`ResolvedStack::rescale_spatial`] moves again if the stack is
-/// later reused at another size, which is the symmetry the old `rescale_px`
-/// had.
+/// later reused at another size.
 ///
 /// After the declared parameters comes the one thing the declaration cannot
 /// carry: values derived from layer time, the marker context or a whole
@@ -483,17 +476,11 @@ pub fn hard_range(kind: &ParamKind) -> (Option<f64>, Option<f64>) {
 /// cannot tell the two apart. This is also the one walk drivers
 /// themselves resolve through, `node` naming which of the two they are.
 ///
-/// **And a driven number is held to the same hard range a typed one is**: the
-/// substitution below is clamped by [`hard_range`] before anything else
-/// touches it. A driver is arithmetic with no idea what it is
-/// wired to — an unwired Points sample answers `1e9` on purpose — so
-/// without this a wire could put a parameter somewhere no typed value can go
-/// and no kernel was written for. It is clamped *here* rather than in each
-/// driver because there is one substitution point and seven drivers, and
-/// because this is the walk **both** the preview and the export take, so the
-/// two clamp identically by construction. On an **effect's** sockets
-/// only — see the comment at the substitution for why a driver's own row is
-/// left alone.
+/// **And a driven number is held to the same hard range a typed one is**, as
+/// is an expression's answer. It is clamped *here* because this is the walk
+/// **both** the preview and the export take, so the two clamp identically by
+/// construction. On an **effect's** sockets only — see the comment at the
+/// substitution for why a driver's own row is left alone.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn resolve_into_arena(
     def: &'static dyn EffectDef,
@@ -516,24 +503,22 @@ pub(super) fn resolve_into_arena(
     // [`ResolvedStack::rescale_spatial`] can move the spatial ones too.
     let derived = def.derived(e);
     bags.set_derived(derived);
-    // An instance with many rows (a Mesh warp's grid holds thousands) reads
-    // them through an index built once, rather than a scan of its list per
-    // row, which would be millions of comparisons a frame. Every other
-    // instance reads its few rows as it always did.
-    let index: Option<std::collections::HashMap<&str, &EffectValue>> =
-        (e.params.len() > 64).then(|| e.params.iter().map(|p| (p.id.as_str(), &p.value)).collect());
-    let float_of = |id: &str, context: Arc<ExpressionContext>| -> Option<f64> {
-        let value = match &index {
-            Some(index) => index.get(id).copied(),
-            None => e.param(id),
-        };
-        match value? {
-            EffectValue::Float(p) => Some(p.value_at_with_context(lt, context)),
+    bags.reserve(def.schema().params.len() + derived.len());
+    let rows = super::rows::Rows::of(&e.params);
+    let float_of = |id: &str| -> Option<(f64, bool)> {
+        match rows.value(id)? {
+            EffectValue::Float(p) => {
+                let written = p.animation.has_expression();
+                Some((p.value_in(lt, &context), written))
+            }
             _ => None,
         }
     };
+    let lens = super::optics::state::driven_rows(def, e, &context);
+    let turn = crate::reactions::turn(e, &context, lt);
     let mut wired: Vec<(&str, f64)> = Vec::new();
     for p in def.schema().params.iter().chain(derived) {
+        let from_lens = lens.iter().find(|(id, _)| *id == p.id).map(|(_, v)| *v);
         let driven = if drivers.is_empty() {
             None
         } else {
@@ -550,25 +535,41 @@ pub(super) fn resolve_into_arena(
         // past its input slider would be a Remap that cannot remap. Nothing
         // escapes: a chain of drivers ends at an effect socket, and that is
         // where the clamp is.
-        let driven_num = driven.map(|v| {
-            let v = f64::from(v.as_f32());
-            if !matches!(node, NodeRef::Effect(_)) {
-                return v;
+        let number = driven
+            .map(|v| f64::from(v.as_f32()))
+            .or(from_lens)
+            .or_else(|| {
+                float_of(p.id)
+                    .map(|(v, _)| v)
+                    .filter(|_| matches!(p.kind, ParamKind::Seed))
+            });
+        let driven_num = number.map(|v| {
+            if matches!(node, NodeRef::Effect(_)) {
+                within_hard_range(p, v)
+            } else {
+                v
             }
-            let (lo, hi) = hard_range(&p.kind);
-            // `max`/`min` rather than `clamp`, which panics on a reversed pair
-            // (14-ENGINEERING-RULES §4: no panics in an engine crate, even for
-            // a schema that could only be wrong by hand).
-            v.max(lo.unwrap_or(f64::NEG_INFINITY))
-                .min(hi.unwrap_or(f64::INFINITY))
         });
         if let Some(v) = driven_num {
             wired.push((p.id, v));
         }
+        let own = || {
+            let (v, written) = float_of(p.id)?;
+            let held = written && matches!(node, NodeRef::Effect(_));
+            Some(match (held, node) {
+                (true, _) => within_hard_range(p, v),
+                (false, NodeRef::Effect(_)) => near_hard_range(p, v),
+                _ => v,
+            })
+        };
         // A number the instance does not carry reads its declared default: a
         // project saved before the parameter existed simply renders.
+        let (most, most_light) = match node {
+            NodeRef::Effect(_) => (MOST, MOST_LIGHT),
+            _ => (MOST_ALONG_A_WIRE, MOST_ALONG_A_WIRE),
+        };
         let spatial = |v: f64| -> f32 {
-            let v = v as f32;
+            let v = finite(v, most) as f32;
             match p.unit {
                 Unit::PctDiag => v / 100.0 * diag_px,
                 Unit::Px => v * px_scale,
@@ -582,6 +583,7 @@ pub(super) fn resolve_into_arena(
                 | Unit::Degrees
                 | Unit::Seconds
                 | Unit::Frames
+                | Unit::PerSecond
                 | Unit::FrameWidth
                 | Unit::FrameHeight => v,
             }
@@ -592,37 +594,60 @@ pub(super) fn resolve_into_arena(
             // adopting parameter's output cannot move.
             ParamKind::Float { default, .. }
             | ParamKind::Slider { default, .. }
-            | ParamKind::Angle { default, .. } => Value::Float(spatial(
-                driven_num
-                    .or_else(|| float_of(p.id, context.clone()))
-                    .unwrap_or(default),
-            )),
+            | ParamKind::Angle { default, .. } => {
+                let moved = match p.id {
+                    "anchor_x" | "position_x" => turn[0],
+                    "anchor_y" | "position_y" => turn[1],
+                    _ => 0.0,
+                };
+                Value::Float(spatial(driven_num.or_else(own).unwrap_or(default) + moved))
+            }
             ParamKind::Int { default, .. } => Value::Int(
                 driven_num
-                    .or_else(|| float_of(p.id, context.clone()))
-                    .map_or(default as i32, |v| v.round() as i32),
+                    .or_else(own)
+                    .map_or(default as i32, |v| finite(v, most).round() as i32),
             ),
-            ParamKind::Bool { default } => Value::Bool(e.bool_of(p.id).unwrap_or(default)),
-            ParamKind::Choice { default, .. } => Value::Choice(match e.param(p.id) {
-                Some(EffectValue::Choice(crate::oklab::PROJECT)) if p.id == "colour_mixing" => {
-                    context.document.colour_mixing.min(crate::oklab::RGB) + 1
-                }
-                Some(EffectValue::Choice(c)) => *c,
-                _ => default,
-            }),
+            ParamKind::Bool { default } => Value::Bool(
+                from_lens
+                    .map(|v| v != 0.0)
+                    .or_else(|| match rows.value(p.id)? {
+                        EffectValue::Bool(on) => Some(*on),
+                        _ => None,
+                    })
+                    .unwrap_or(default),
+            ),
+            ParamKind::Choice { default, .. } => {
+                Value::Choice(match (from_lens, rows.value(p.id)) {
+                    (Some(v), _) => v as u32,
+                    (None, Some(EffectValue::Choice(crate::oklab::PROJECT)))
+                        if p.id == "colour_mixing" =>
+                    {
+                        context.document.colour_mixing.min(crate::oklab::RGB) + 1
+                    }
+                    (None, Some(EffectValue::Choice(c))) => *c,
+                    _ => default,
+                })
+            }
             ParamKind::Colour { default, .. } => match driven {
                 // A colour socket takes a colour and nothing else;
                 // a wire of any other type was refused at commit, and a stale
                 // one falls through to the stored keyframes rather than
                 // painting a number.
-                Some(Value::Colour(c)) => Value::Colour(c),
+                Some(Value::Colour(c)) => {
+                    Value::Colour(c.map(|c| finite(f64::from(c), most_light) as f32))
+                }
                 _ => Value::Colour(
-                    e.colour_at_with_context(p.id, lt, context.clone())
+                    e.colour_in(p.id, lt, &context)
                         .unwrap_or(default)
-                        .map(|c| c as f32),
+                        .map(|c| finite(c, most_light) as f32),
                 ),
             },
-            ParamKind::Seed => Value::Int(e.seed_at(p.id, lt).map_or(0, |s| s as i32)),
+            ParamKind::Seed => Value::Int(
+                driven_num
+                    .map(crate::model::EffectParam::whole_seed)
+                    .or_else(|| e.seed_at(p.id, lt))
+                    .map_or(0, |s| s as i32),
+            ),
             // A File slot, a Layer binding and a mask's geometry are decided by
             // the *caller*, which is the only thing that knows which cube
             // loaded, which layer was rendered or which masks the layer carries
@@ -653,7 +678,7 @@ pub(super) fn resolve_into_arena(
             // unlike the three above it needs no slot beside the op. It does
             // not animate, so there is nothing to evaluate at `lt` — only the
             // straightening every read applies.
-            ParamKind::Curve { default } => Value::Curve(match e.param(p.id) {
+            ParamKind::Curve { default } => Value::Curve(match rows.value(p.id) {
                 Some(EffectValue::Curve(points)) => CurvePoints::sanitised(points),
                 // A project saved before the row existed has no entry, and the
                 // declared shape is what it would have been given —
@@ -661,20 +686,20 @@ pub(super) fn resolve_into_arena(
                 // different picture.
                 _ => CurvePoints::sanitised(default),
             }),
-            ParamKind::Shape => Value::Shape(match e.param(p.id) {
+            ParamKind::Shape => Value::Shape(match rows.value(p.id) {
                 Some(EffectValue::Shape(points)) => shape_points::ShapePoints::sanitised(points),
                 _ => shape_points::ShapePoints::EMPTY,
             }),
             // Stops ride in the bag as a curve's points do.
-            ParamKind::Gradient { .. } => Value::Gradient(match e.param(p.id) {
-                Some(EffectValue::Gradient(stops)) => {
-                    colour_stops::ColourStops::sanitised(stops, lt, context.document.colour_mixing)
+            ParamKind::Gradient { .. } => Value::Gradient(match rows.value(p.id) {
+                Some(EffectValue::Gradient(ramp)) => {
+                    colour_stops::ColourStops::of(ramp, lt, context.document.colour_mixing)
                 }
                 _ => colour_stops::ColourStops::EMPTY,
             }),
             // A text is short enough to ride in the bag too. It does not
             // animate, so it is only cut to the cap.
-            ParamKind::Text { default } => Value::Text(ShortText::new(match e.param(p.id) {
+            ParamKind::Text { default } => Value::Text(ShortText::new(match rows.value(p.id) {
                 Some(EffectValue::Text(text)) => text,
                 _ => default,
             })),
@@ -689,23 +714,35 @@ pub(super) fn resolve_into_arena(
     } else {
         let mut copy = e.clone();
         for p in &mut copy.params {
-            let v = wired.iter().find(|(id, _)| p.id == *id);
-            if let (EffectValue::Float(prop), Some((_, v))) = (&mut p.value, v) {
-                *prop = crate::anim::Property::fixed(*v);
+            if let Some((_, v)) = wired.iter().find(|(id, _)| p.id == *id) {
+                p.hold(*v);
             }
         }
         held = copy;
         &held
     };
-    def.resolve_derived(
-        &ResolveCx {
-            inst: e,
-            lt,
-            diag_px,
-            px_scale,
-            markers,
-            context,
-        },
-        &mut |id, value| bags.push(id, value),
-    );
+    let _on = crate::expression::OnLayer::at(context.clone(), lt);
+    let cx = ResolveCx {
+        inst: e,
+        lt,
+        diag_px,
+        px_scale,
+        markers,
+        context,
+    };
+    if let Some(payload) = def.frame_payload(&cx) {
+        bags.set_payload(payload);
+    }
+    def.resolve_derived(&cx, &mut |id, value| {
+        let value = match value {
+            Value::Float(v) if matches!(node, NodeRef::Effect(_)) => {
+                Value::Float(finite(f64::from(v), MOST) as f32)
+            }
+            Value::Vec4(v) if matches!(node, NodeRef::Effect(_)) => {
+                Value::Vec4(v.map(|v| finite(f64::from(v), MOST) as f32))
+            }
+            other => other,
+        };
+        bags.push(id, value);
+    });
 }

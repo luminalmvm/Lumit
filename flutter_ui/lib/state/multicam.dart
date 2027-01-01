@@ -17,7 +17,6 @@ import '../l10n/strings.dart';
 import '../src/rust/api/composition.dart';
 import '../src/rust/api/cut.dart';
 import '../src/rust/api/cut/multicam.dart';
-import '../src/rust/api/layer.dart';
 import '../src/rust/api/multicam.dart';
 import '../src/rust/api/multicam/grid.dart';
 import '../src/rust/api/multicam/make.dart';
@@ -30,6 +29,7 @@ class MulticamState {
     required this.project,
     required this.comp,
     required this.playhead,
+    required this.destinationEnd,
     required this.linked,
     required this.notice,
     required this.edited,
@@ -39,6 +39,7 @@ class MulticamState {
   final ProjectReference? Function() project;
   final CompositionReference? Function() comp;
   final int Function() playhead;
+  final int? Function(CompositionReference) destinationEnd;
 
   final bool Function() linked;
 
@@ -148,16 +149,15 @@ class MulticamState {
 
   /// Cut the multicam clip under the playhead there and switch the piece
   /// after the cut to [angle]. A sound angle is reached by the sound alone.
-  void cutTo(UuidValue angle, {int? frame, LayerReference? row}) {
+  void cutTo(UuidValue angle) {
     final c = comp();
     if (c == null) return;
-    final at = frame ?? playhead();
+    final at = playhead();
     _apply(
         () => c.cutToAngle(
             atFrame: at,
             angle: angle,
             switch_: _modeFor(angle),
-            row: row,
             linked: linked()),
         angle,
         at,
@@ -234,26 +234,24 @@ class MulticamState {
     final at = under.value;
     if (c == null || at == null || !at.plain) return;
     final from = playhead();
-    // Not after the playhead, which the engine reads as the clip's end.
-    var to = from;
-    try {
-      final marked = c.getWorkArea();
-      if (marked != null) {
-        final out = c.frameAtTime(time: marked.outPoint);
-        if (out > from) to = out;
-      }
-    } catch (_) {}
+    final end = destinationEnd(c);
+    // An end at the playhead tells the engine to use the clip's end.
+    final to = end != null && end > from ? end : from;
     _apply(
         () => c.cutOverwriteAngle(atFrame: from, toFrame: to, angle: angle),
         angle,
         from);
   }
 
-  /// Show the next page of angles, or the one before.
-  /// [angles] is how many the angle viewer shows when it stands on its own,
-  /// with no clip under the playhead to count.
-  void turnPage(int by, {int? angles}) {
-    final count = angles ?? under.value?.multicam.angles.length ?? 0;
+  int angleCount = 0;
+
+  /// Show the next page of angles, or the one before. [angleCount] is how many
+  /// the angle viewer shows, which can stand on its own with no clip under the
+  /// playhead to count.
+  void turnPage(int by) {
+    final count = angleCount > 0
+        ? angleCount
+        : under.value?.multicam.angles.length ?? 0;
     final pages = angleGrid(angles: count, page: 0).pages;
     page.value = (page.value + by).clamp(0, pages - 1);
   }
@@ -345,8 +343,7 @@ class MulticamState {
           working.value = null;
           edited();
           if (unsynced.isNotEmpty) {
-            notice(l10n.multicamUnsynced(
-                unsynced.length, unsynced.join(', ')));
+            notice(l10n.multicamUnsynced(unsynced.join(', ')));
           }
           if (uncertain.isNotEmpty) {
             notice(l10n.multicamUncertain(

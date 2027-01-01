@@ -26,6 +26,7 @@ void main() {
         internallayerId: id,
       ),
       info: BridgeLayerInfo(
+        hasTimelineSpan: true,
         pitchFollowsSpeed: false,
         sends: const [],
         audioGainDb: 0,
@@ -35,7 +36,6 @@ void main() {
         volumeDb: const BridgeScalar.static_(0),
         pan: const BridgeScalar.static_(0),
         wired: false,
-        textAnimators: const [],
         name: name,
         kind: kind,
         switches: const BridgeLayerSwitches(
@@ -58,7 +58,6 @@ void main() {
         ),
         inFrame: inFrame,
         outFrame: outFrame,
-        clipFrames: const [],
         clips: const [],
         transform: BridgeTransform(
           orient: BridgeOrient.off,
@@ -87,7 +86,6 @@ void main() {
         paint: const [],
         shapeContents: const [],
         markers: const [],
-        flow: false,
         flowInputRate: const BridgeScalar.static_(0),
         trackCorrected: false,
       ),

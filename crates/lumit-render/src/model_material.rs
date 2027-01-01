@@ -72,6 +72,7 @@ pub(crate) fn offered(layer: Uuid, index: usize, m: &Material) -> Option<EffectI
         ("opacity", EffectValue::Float(fixed(a * 100.0))),
         ("normal_strength", EffectValue::Float(fixed(m.normal_scale))),
         ("textures", EffectValue::Bool(true)),
+        ("pixelated", EffectValue::Bool(m.pixelated)),
         (
             "transmission",
             EffectValue::Float(fixed(m.transmission * 100.0)),
@@ -123,6 +124,80 @@ fn rows_of(layer: Uuid, settings: &ModelSettings, scene: &ModelScene) -> Vec<Eff
     rows_from(layer, &settings.materials, &materials_of(scene), 0)
 }
 
+pub(crate) fn follow_file(
+    doc: &Document,
+    item: Uuid,
+    was: &ModelScene,
+    now: &ModelScene,
+) -> Vec<lumit_core::ops::Op> {
+    let (was, now) = (materials_of(was), materials_of(now));
+    let follow = |layer: &Layer| {
+        let LayerKind::Model { item: of, settings } = &layer.kind else {
+            return None;
+        };
+        if *of != item {
+            return None;
+        }
+        let mut next = settings.clone();
+        for (rows, kept) in next.materials.iter_mut().zip(&settings.materials) {
+            let (Some(rows), Some(kept)) = (rows, kept) else {
+                continue;
+            };
+            let its = |i: &usize| {
+                let of = kept_for(&settings.materials, &was, *i);
+                of.is_some_and(|of| std::ptr::eq(of, kept))
+            };
+            let i = (0..was.len()).find(its);
+            let Some((was, now)) = i.and_then(|i| Some((was.get(i)?, now.get(i)?))) else {
+                continue;
+            };
+            let (was, now) = (offered(layer.id, 0, was)?, offered(layer.id, 0, now)?);
+            for row in &mut rows.params {
+                if was.param(&row.id) == Some(&row.value) {
+                    row.value = now.param(&row.id)?.clone();
+                }
+            }
+        }
+        (next != *settings).then(|| LayerKind::Model {
+            item,
+            settings: next,
+        })
+    };
+    let comps = doc.items.iter().filter_map(|item| match item {
+        lumit_core::model::ProjectItem::Composition(comp) => Some(comp),
+        _ => None,
+    });
+    let layers = comps.flat_map(|comp| comp.layers.iter().map(move |layer| (comp.id, layer)));
+    layers
+        .filter_map(|(comp, layer)| {
+            Some(lumit_core::ops::Op::SetLayerKind {
+                comp,
+                layer: layer.id,
+                kind: Box::new(follow(layer)?),
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn copied_addresses(
+    doc: &Document,
+    item: Uuid,
+    layer: Uuid,
+    copy: Uuid,
+    ids: &mut lumit_core::edits::identity::Remap,
+) {
+    use lumit_core::model_part::part_id;
+    let Some(Some(scene)) = crate::model::read_so_far(doc, item) else {
+        return;
+    };
+    for slot in 0..materials_of(&scene).len() {
+        ids.insert(material_id(layer, slot), material_id(copy, slot));
+    }
+    for node in 0..scene.nodes.len() {
+        ids.insert(part_id(layer, node), part_id(copy, node));
+    }
+}
+
 pub(crate) fn rows_from(
     layer: Uuid,
     kept: &[Option<EffectInstance>],
@@ -139,7 +214,12 @@ pub(crate) fn rows_from(
                     custom_name: (!m.name.is_empty()).then(|| m.name.clone()),
                     ..rows.clone()
                 };
+                let known = rows.param("pixelated").is_some();
                 lumit_core::fx::builtins::backfill_builtin_params(std::slice::from_mut(&mut rows));
+                let mut added = rows.params.iter_mut();
+                if let (false, Some(p)) = (known, added.find(|p| p.id == "pixelated")) {
+                    p.value = EffectValue::Bool(m.pixelated);
+                }
                 Some(rows)
             }
             None => offered(layer, i + first, m),
@@ -229,6 +309,7 @@ pub(crate) struct Look {
     pub textures: bool,
     pub projector: Option<crate::projection::Projector>,
     pub plate_from: Option<usize>,
+    pub film: Option<crate::build::film_path::Film>,
 }
 
 pub(crate) fn looks(
@@ -254,8 +335,8 @@ pub(crate) fn looks_of(
     context: &Arc<ExpressionContext>,
     picture: &dyn Fn(&EffectInstance, &str) -> Option<DofInputDraw>,
 ) -> Vec<Look> {
-    let read =
-        |p: &lumit_core::anim::Property| p.value_at_with_context(lt, Arc::clone(context)) as f32;
+    let value = |p: &lumit_core::anim::Property| p.value_in(lt, context);
+    let read = |p: &lumit_core::anim::Property| value(p) as f32;
     let mut out = Vec::new();
     for (index, file) in materials.iter().enumerate() {
         let rows = kept_for(kept, materials, index);
@@ -269,6 +350,7 @@ pub(crate) fn looks_of(
                     textures: true,
                     projector: None,
                     plate_from: None,
+                    film: None,
                 });
             }
             continue;
@@ -279,10 +361,8 @@ pub(crate) fn looks_of(
         };
         let colour = |id: &str| match rows.param(id) {
             Some(EffectValue::Colour(c)) => {
-                let mut v = c
-                    .each_ref()
-                    .map(|p| p.value_at_with_context(lt, Arc::clone(context)));
-                lumit_core::oklab::mix_keys(c, &mut v, lt, context.document.colour_mixing);
+                let mut v = c.each_ref().map(value);
+                lumit_core::oklab::mix_keys(c, &mut v, lt, context.document.colour_mixing, &value);
                 Some([v[0] as f32, v[1] as f32, v[2] as f32])
             }
             _ => None,
@@ -303,6 +383,9 @@ pub(crate) fn looks_of(
         m.ior = float("ior").map_or(m.ior, |v| v.max(1.0));
         m.clearcoat = share("clearcoat").unwrap_or(m.clearcoat);
         m.clearcoat_roughness = share("clearcoat_roughness").unwrap_or(m.clearcoat_roughness);
+        if let Some(EffectValue::Bool(on)) = rows.param("pixelated") {
+            m.pixelated = *on;
+        }
         let pictures: Vec<LayerInputDraw> = PICTURES
             .iter()
             .map(|row| picture(rows, row).map_or(LayerInputDraw::Absent, LayerInputDraw::Layer))
@@ -322,6 +405,7 @@ pub(crate) fn looks_of(
             textures: !matches!(rows.param("textures"), Some(EffectValue::Bool(false))),
             projector: None,
             plate_from: None,
+            film: None,
         });
     }
     out

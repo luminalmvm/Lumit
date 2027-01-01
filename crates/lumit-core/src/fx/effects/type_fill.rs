@@ -1,17 +1,6 @@
 //! Type fill fills the frame with rows of words that stretch to
 //! fill the room a shape leaves them.
 //!
-//! **In plain terms.** The words, typed as `Flood|the|Grid`, are set in rows
-//! from top to bottom, each word in its own column, the columns as wide as the
-//! words naturally are. A **Region layer** (any layer: a shape, a letter, a
-//! precomp of shapes put together with blend modes) says where the words may
-//! go: along each row, a column keeps only the stretches the region leaves
-//! free, and the column's word is stretched across and down from its first
-//! stretch to its last, each stretch showing its own slice: a shape that
-//! cuts a column in two cuts the word, never shows it twice. Animate the
-//! region and the words flood the room it leaves, as Cavalry's Boolean,
-//! Contours to Sub-Meshes and Mesh distribution do together.
-//!
 //! The look comes from a Text layer, as Label points' does. This file says
 //! which word goes in which box; the renderer draws them, because the text
 //! engine sits above this crate.
@@ -308,11 +297,11 @@ impl TypeFill {
 
     #[must_use]
     #[allow(clippy::cast_precision_loss, clippy::cast_sign_loss)]
-    pub fn row_bands(&self, height: f32, px_scale: f32) -> Vec<[f32; 2]> {
+    pub fn row_bands(&self, height: f32) -> Vec<[f32; 2]> {
         let n = self.rows.clamp(1, 400) as usize;
-        let gap = (self.row_gap * px_scale).max(0.0);
+        let gap = self.row_gap.max(0.0);
         let grid = if self.grid_height > 0.0 {
-            (self.grid_height * px_scale).min(height)
+            self.grid_height.min(height)
         } else {
             height
         };
@@ -347,8 +336,8 @@ impl TypeFill {
     /// How far row `r` slides sideways, raster px: Row shift, the other way
     /// on odd rows with Alternate rows.
     #[must_use]
-    pub fn row_offset(&self, r: usize, px_scale: f32) -> f32 {
-        let shift = self.row_shift * px_scale;
+    pub fn row_offset(&self, r: usize) -> f32 {
+        let shift = self.row_shift;
         if self.alternate_rows && r % 2 == 1 {
             -shift
         } else {
@@ -365,7 +354,10 @@ impl TypeFill {
                 let mut keyed: Vec<(f32, usize)> = (0..n)
                     .map(|k| {
                         let attr = ORDER_ATTR.wrapping_add(k as u32);
-                        (crate::fx::points::draw(self.seed, row as u64, attr), k)
+                        (
+                            crate::fx::points::closed::draw(self.seed, row as u64, attr),
+                            k,
+                        )
                     })
                     .collect();
                 keyed.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -379,6 +371,7 @@ impl TypeFill {
     /// (`v`, 0..1): a soft step at Threshold, so a Type fill and its Invert
     /// region twin add up to exactly one along the region's edge.
     #[must_use]
+    #[inline]
     pub fn coverage(&self, v: f32) -> f32 {
         let c = ((v - self.threshold / 100.0) * 2.0 + 0.5).clamp(0.0, 1.0);
         if self.invert {
@@ -422,9 +415,7 @@ impl TypeFill {
     /// with Word gap between them; a column keeps the parts of the free
     /// stretches it covers, less Word gap at the region's edges. Its word is
     /// stretched from the first part to the last, if that is as wide as Min
-    /// width, and each part shows its own slice of it: a shape that cuts a
-    /// column in two cuts its word, "t" on one side and "he" on the other,
-    /// and never shows the word twice.
+    /// width, and each part shows its own slice of it.
     #[must_use]
     pub fn pieces(
         &self,
@@ -432,21 +423,20 @@ impl TypeFill {
         free: &[Vec<[f32; 2]>],
         natural: &[f32],
         width: f32,
-        px_scale: f32,
     ) -> Vec<Piece> {
         let n = natural.len();
         if n == 0 {
             return Vec::new();
         }
-        let gap = (self.word_gap * px_scale).max(0.0);
-        let least = (self.min_width * px_scale).max(1.0);
+        let gap = self.word_gap.max(0.0);
+        let least = self.min_width.max(1.0);
         let mut out = Vec::new();
         for (r, band) in bands.iter().enumerate() {
             let height = band[1] - band[0];
             if height <= 0.0 {
                 continue;
             }
-            for (k, column) in self.columns(r, natural, width, gap, self.row_offset(r, px_scale)) {
+            for (k, column) in self.columns(r, natural, width, gap, self.row_offset(r)) {
                 if self.cut_words {
                     if column[1] - column[0] >= least {
                         out.push(Piece {
@@ -588,27 +578,24 @@ impl TypeFill {
     /// A row's region is cut by its columns into pieces, one for each run of
     /// pixel columns the region reaches (Word gap is only the room between
     /// columns, not an inset at the region's edges);
-    /// each piece narrower than Min width stays empty, and each other
-    /// gets its column's word whole, fitted to the piece's box (as wide as
-    /// the run, as tall as the region reaches over it) at Piece scale.
+    /// each piece narrower than Min width stays empty.
     #[must_use]
     pub fn fit_pieces(
         &self,
         reach: &[Vec<Option<[f32; 2]>>],
         natural: &[f32],
         width: f32,
-        px_scale: f32,
     ) -> Vec<Piece> {
         if natural.is_empty() {
             return Vec::new();
         }
-        let gap = (self.word_gap * px_scale).max(0.0);
-        let least = (self.min_width * px_scale).max(1.0);
+        let gap = self.word_gap.max(0.0);
+        let least = self.min_width.max(1.0);
         let scale = (self.piece_scale / 100.0).clamp(0.0, 1.0);
         let mut out = Vec::new();
         for (r, row) in reach.iter().enumerate() {
             let spans = runs(row);
-            for (k, column) in self.columns(r, natural, width, gap, self.row_offset(r, px_scale)) {
+            for (k, column) in self.columns(r, natural, width, gap, self.row_offset(r)) {
                 for span in &spans {
                     #[allow(clippy::cast_precision_loss)]
                     let (s0, s1) = (span[0] as f32, span[1] as f32);

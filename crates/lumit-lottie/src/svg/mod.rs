@@ -26,7 +26,9 @@ use lumit_core::model::{Composition, Document, Layer};
 use uuid::Uuid;
 
 use crate::check::{Place, Players, Report};
+use crate::driven::Driven;
 use crate::keys;
+use crate::lottie::value::curve;
 use crate::settings::Settings;
 use crate::time::Timebase;
 use crate::{Exported, Host, LottieError};
@@ -215,11 +217,10 @@ impl<'a> Svg<'a> {
             return Value::Still(props.iter().map(|p| p.value_at(0.0)).collect());
         }
         let clock = Self::layer_clock(scope, layer);
-        let expression = props
-            .iter()
-            .any(|p| matches!(p.animation, Animation::Expression(_)));
-        if let (false, Clock::Shift(shift)) = (expression, &clock) {
-            if let Ok(track) = keys::track(&props.iter().map(|p| curve(p)).collect::<Vec<_>>()) {
+        let expression = props.iter().any(|p| p.animation.has_expression());
+        let curves: Option<Vec<_>> = props.iter().map(|p| curve(p)).collect();
+        if let (Some(curves), Clock::Shift(shift)) = (curves, &clock) {
+            if let Ok(track) = keys::track(&curves) {
                 let shift = *shift;
                 return Value::from_track(&track.map_time(|t| t + shift));
             }
@@ -255,8 +256,8 @@ impl<'a> Svg<'a> {
     /// colour that moves is read in linear light at every frame and turned
     /// into display colour there, so the file passes through the colours
     /// Lumit does rather than a straight line between two encoded ends.
-    pub fn colour(&mut self, scope: &Scope<'_>, layer: &Layer, ch: [&Property; 3]) -> Value {
-        let linear = self.value(scope, layer, &ch, &[1e-6; 3]);
+    pub fn colour(&mut self, scope: &Scope<'_>, layer: &Layer, ch: &[Property; 4]) -> Value {
+        let linear = self.value(scope, layer, &[&ch[0], &ch[1], &ch[2]], &[1e-6; 3]);
         let shown = |v: Vec<f64>| -> Vec<f64> {
             let c = [
                 v.first().copied().unwrap_or(0.0),
@@ -268,11 +269,21 @@ impl<'a> Svg<'a> {
         match linear {
             Value::Still(v) => Value::Still(shown(v)),
             moving => {
+                let clock = Self::layer_clock(scope, layer);
                 let samples = self
                     .span
                     .grid
                     .iter()
-                    .map(|t| shown(moving.at(*t)))
+                    .enumerate()
+                    .map(|(i, t)| {
+                        let mut v = moving.at(*t);
+                        let lt = clock.at(i, *t);
+                        let context = self.context(scope, layer, scope.clock.at(i, *t));
+                        let read = |p: &Property| p.value_in(lt, &context);
+                        let mixing = self.doc.colour_mixing;
+                        lumit_core::oklab::mix_keys(ch, &mut v, lt, mixing, &read);
+                        shown(v)
+                    })
                     .collect();
                 Value::sampled(
                     &self.span.grid,
@@ -330,7 +341,13 @@ impl<'a> Svg<'a> {
             return Ok(());
         }
         let tb = self.scope_timebase(scope);
+        let driven = Driven::keyed(self.doc, scope.comp, self.comp_times(scope));
+        let scope = &Scope {
+            comp: &driven.comp,
+            ..scope.clone()
+        };
         let list = crate::walk::walk(self.doc, scope.comp, &scope.place, &tb, &mut self.report);
+        driven.report(&list, &mut self.report);
         let total = list.len().max(1);
         for (n, o) in list.iter().enumerate().rev() {
             self.check_cancelled()?;
@@ -363,20 +380,6 @@ impl<'a> Svg<'a> {
             rate,
             start: if lo.is_finite() { lo } else { 0.0 },
             end: if hi.is_finite() { hi + pad } else { 0.0 },
-        }
-    }
-}
-
-fn curve(p: &Property) -> keys::Curve {
-    match &p.animation {
-        Animation::Keyframed(k) if !k.is_empty() => keys::curve(k),
-        _ => {
-            let v = p.value_at(0.0);
-            keys::Curve {
-                spans: Vec::new(),
-                first: v,
-                last: v,
-            }
         }
     }
 }

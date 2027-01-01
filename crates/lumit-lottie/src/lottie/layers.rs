@@ -4,8 +4,11 @@
 //! Runs on the export's thread.
 
 use lumit_core::anim::{Animation, Property};
+use lumit_core::mask::Mask;
 use lumit_core::model::{art_shift, placement, BlendMode, Composition, Layer, LayerKind};
+use lumit_core::motion_path::{self, MotionPath};
 use lumit_core::orient::{flat_turn, Orient};
+use lumit_core::shape::{modifier::ShapeEntry, ShapeItem};
 use serde_json::{json, Map, Value};
 
 use super::value::{moved, Class, Clock};
@@ -15,7 +18,7 @@ use crate::fit::{self, tolerance};
 use crate::keys::Track;
 use crate::settings::TextMode;
 use crate::time::Timebase;
-use crate::walk::{Out, Role};
+use crate::walk::{drivers_left_out, Out, Role};
 use crate::LottieError;
 
 const PRECOMP: u8 = 0;
@@ -67,6 +70,14 @@ pub fn layer(
                 }
             },
             LayerKind::Solid { def } => match cx.doc.solid(*def) {
+                Some(s) if s.colour.0[3] < 1.0 => {
+                    ty = SHAPE;
+                    let (w, h) = (f64::from(s.width), f64::from(s.height));
+                    let path = Mask::rectangle(0.0, 0.0, w, h).path;
+                    let art = ShapeEntry::Item(ShapeItem::filled(&s.name, path, s.colour));
+                    let shapes = shapes::contents(&clock, &[art], &mut cx.report, place);
+                    m.insert("shapes".into(), Value::Array(shapes));
+                }
                 Some(s) => {
                     ty = SOLID;
                     let c = s.colour.0.map(f64::from);
@@ -102,6 +113,10 @@ pub fn layer(
         }
     }
 
+    if ty == NULL && matches!(out.role, Role::MatteCopy { .. }) {
+        ty = SHAPE;
+        m.insert("shapes".into(), Value::Array(Vec::new()));
+    }
     m.insert("ty".into(), Value::from(ty));
     cx.fmt.name(&mut m, &l.name);
     m.insert("ind".into(), Value::from(out.ind));
@@ -135,7 +150,7 @@ pub fn layer(
     if matches!(out.role, Role::MatteCopy { .. }) {
         m.insert("td".into(), Value::from(1));
     }
-    if let Some(matte) = out.matte {
+    if let Some(matte) = out.matte.filter(|_| ty != NULL) {
         let tt = match (matte.luma, matte.inverted) {
             (false, false) => 1,
             (false, true) => 2,
@@ -223,6 +238,7 @@ fn left_out(cx: &mut Ctx, comp: &Composition, l: &Layer, place: &Place) {
             Vec::new(),
         );
     }
+    drivers_left_out(l, place, r);
     if l.puppet.is_some() {
         r.left_out(
             place,
@@ -257,20 +273,20 @@ fn shift(cx: &Ctx, c: &Clock, l: &Layer) -> (f64, f64) {
     }
 }
 
-/// `l`'s parent with its [`shift`]. A child's position is in its parent's
+/// [`shift`] of `l`'s parent. A child's position is in its parent's
 /// pixels, which a player reads in the parent's content coordinates.
-fn lift<'a>(cx: &Ctx, comp: &'a Composition, tb: &Timebase, l: &Layer) -> Lift<'a> {
-    let parent = comp.layers.iter().find(|p| Some(p.id) == l.parent)?;
+fn lift(cx: &Ctx, comp: &Composition, tb: &Timebase, l: &Layer) -> (f64, f64) {
+    let Some(parent) = comp.layers.iter().find(|p| Some(p.id) == l.parent) else {
+        return (0.0, 0.0);
+    };
     let c = Clock::new(cx.doc, comp, parent, tb, cx.host, cx.fmt);
-    Some((parent, shift(cx, &c, parent)))
+    shift(cx, &c, parent)
 }
-
-type Lift<'a> = Option<(&'a Layer, (f64, f64))>;
 
 /// The layer's transform. `shift` is added to the anchor: where the
 /// content's own coordinates put the layer's pixel corner (a Shape layer's
 /// art box, a text layer's baseline). `lift` is added to the position.
-fn transform(c: &Clock, l: &Layer, shift: (f64, f64), lift: Lift) -> Value {
+fn transform(c: &Clock, l: &Layer, shift: (f64, f64), lift: (f64, f64)) -> Value {
     let tr = &l.transform;
     // A camera or a light has no anchor or scale, as Lumit places it.
     let eye = matches!(l.kind, LayerKind::Camera { .. } | LayerKind::Light { .. });
@@ -286,31 +302,16 @@ fn transform(c: &Clock, l: &Layer, shift: (f64, f64), lift: Lift) -> Value {
         c.track(&[&tr.scale_x, &tr.scale_y], &[tolerance::PERCENT; 2])
     };
 
-    // The parent's pixel corner moves with its art.
     let offset = c.offset();
-    let base = lift.map_or((0.0, 0.0), |(_, s)| s);
-    let lifted = |lt: f64| match lift {
-        Some((p, s)) => {
-            let (dx, dy) = art_shift(p, lt + offset - p.start_offset.0.to_f64());
-            (s.0 + dx, s.1 + dy)
-        }
-        None => base,
-    };
-    let lift_moves = lift.is_some()
-        && c.times()
-            .into_iter()
-            .take_while(|_| !c.host.cancelled())
-            .any(|lt| lifted(lt) != base);
     let (px, py) = (&tr.position_x, &tr.position_y);
-    let position = if lift_moves {
+    let curved = tr.motion_path == MotionPath::Curved && (Clock::moves(px) || Clock::moves(py));
+    let position = if curved {
         let axis = |p: &Property, d: usize| {
-            if matches!(p.animation, Animation::Expression(_)) {
-                c.baked.set(true);
-            }
+            c.note_baked(p);
             let track = c.sampled(
                 |lt| {
-                    let by = lifted(lt);
-                    vec![c.value(p, lt) + if d == 0 { by.0 } else { by.1 }]
+                    let at = motion_path::position(tr, lt, !l.is_3d(), &|p| c.value(p, lt));
+                    vec![if d == 0 { at.0 + lift.0 } else { at.1 + lift.1 }]
                 },
                 &[tolerance::PIXELS],
             );
@@ -324,9 +325,9 @@ fn transform(c: &Clock, l: &Layer, shift: (f64, f64), lift: Lift) -> Value {
                 .map_affine(|_, v| v + by);
             c.write(&track, Class::Px, false, &[])
         };
-        json!({"s": true, "x": axis(px, base.0), "y": axis(py, base.1)})
+        json!({"s": true, "x": axis(px, lift.0), "y": axis(py, lift.1)})
     } else {
-        let (x, y) = (c.value(px, 0.0) + base.0, c.value(py, 0.0) + base.1);
+        let (x, y) = (c.value(px, 0.0) + lift.0, c.value(py, 0.0) + lift.1);
         json!({"a": 0, "k": c.fmt.nums(&[x, y, 0.0], Class::Px)})
     };
 
@@ -338,7 +339,12 @@ fn transform(c: &Clock, l: &Layer, shift: (f64, f64), lift: Lift) -> Value {
             (0.0, placement(l, lt + offset, &read).rotation_deg.2)
         })
     } else if tr.orient == Orient::AlongPath {
-        turned(c, |lt| (c.value(&tr.rotation, lt), flat_turn(tr, lt)))
+        turned(c, |lt| {
+            (
+                c.value(&tr.rotation, lt),
+                flat_turn(tr, lt, &|p| c.value(p, lt)),
+            )
+        })
     } else {
         c.prop(&[&tr.rotation], Class::Deg, tolerance::DEGREES)
     };
@@ -355,12 +361,7 @@ fn transform(c: &Clock, l: &Layer, shift: (f64, f64), lift: Lift) -> Value {
 /// heading, which is kept turning the short way from frame to frame so a
 /// player never spins round between two of them.
 fn turned(c: &Clock, f: impl Fn(f64) -> (f64, f64)) -> Value {
-    if matches!(
-        c.layer.transform.rotation.animation,
-        Animation::Expression(_)
-    ) {
-        c.baked.set(true);
-    }
+    c.note_baked(&c.layer.transform.rotation);
     let mut last: Option<f64> = None;
     let samples: Vec<(f64, Vec<f64>)> = c
         .times()
@@ -390,17 +391,11 @@ fn turned(c: &Clock, f: impl Fn(f64) -> (f64, f64)) -> Value {
 fn retimed(c: &Clock, retime: &Property, inner: &Composition) -> Value {
     let last = (inner.duration.0.to_f64() - 1.0 / inner.frame_rate.fps().max(1.0)).max(0.0);
     let held = |lt: f64| c.value(retime, lt).clamp(0.0, last);
-    let past = c
-        .times()
-        .into_iter()
-        .take_while(|_| !c.host.cancelled())
-        .any(|lt| c.value(retime, lt) != held(lt));
+    let past = c.any_time(|lt| c.value(retime, lt) != held(lt));
     if !past {
         return c.prop(&[retime], Class::Unit, tolerance::SECONDS);
     }
-    if matches!(retime.animation, Animation::Expression(_)) {
-        c.baked.set(true);
-    }
+    c.note_baked(retime);
     let track = c.sampled(|lt| vec![held(lt)], &[tolerance::SECONDS]);
     c.write(&track, Class::Unit, false, &[])
 }
@@ -465,11 +460,7 @@ fn masks(
     let still = |p: &Property, v: f64| matches!(p.animation, Animation::Static(x) if x == v);
     // A mask is in the layer's pixels, whose corner moves with a Shape
     // layer's art.
-    let art_moves = c
-        .times()
-        .into_iter()
-        .take_while(|_| !c.host.cancelled())
-        .any(|lt| art_shift(l, lt) != (0.0, 0.0));
+    let art_moves = c.any_time(|lt| art_shift(l, lt) != (0.0, 0.0));
     l.masks
         .iter()
         .map(|mask| {

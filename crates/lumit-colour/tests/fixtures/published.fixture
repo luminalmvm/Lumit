@@ -27,8 +27,6 @@
 #                 0.0722) the specification names.
 #
 # Format: <chain id> | <r g b in> | <R G B expected> | <tolerance>
-#         with an optional fifth field: the baked gate's own bound, where the
-#         row needs one stated rather than taken from the artefact's shape.
 
 srgb-decode      | 0.0 0.0 0.0          | 0.0 0.0 0.0                      | 1e-7
 srgb-decode      | 1.0 1.0 1.0          | 1.0 1.0 1.0                      | 1e-6
@@ -52,9 +50,6 @@ log10            | 1.0 10.0 100.0       | 0.0 1.0 2.0                      | 1e-
 exponent-2.2     | 0.5 0.5 0.5          | 0.21763765 0.21763765 0.21763765 | 1e-6
 
 cdl-identity     | 0.2 0.5 0.8          | 0.2 0.5 0.8                      | 1e-6
-# A desaturating grade mixes the channels, so it bakes to a shaper and cube
-# rather than to curves; the baked gate therefore holds these three to §5.4's
-# cube bound rather than the factorised one.
 cdl-desaturate   | 1.0 0.0 0.0          | 0.2126 0.2126 0.2126             | 1e-6
 cdl-desaturate   | 0.0 1.0 0.0          | 0.7152 0.7152 0.7152             | 1e-6
 cdl-desaturate   | 0.0 0.0 1.0          | 0.0722 0.0722 0.0722             | 1e-6

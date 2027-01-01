@@ -75,17 +75,15 @@ Future<void> main() async {
   for (final file in ['Music.wav']) {
     comp.addFootageLayer(
       footage: project.importFootage(path: '$fixtures/$file'),
-      asSequence: false,
     );
   }
   comp.addSolidLayer();
   for (final file in ['Gameplay.mp4', 'Title card.mp4']) {
     comp.addFootageLayer(
       footage: project.importFootage(path: '$fixtures/$file'),
-      asSequence: false,
     );
   }
-  comp.addFootageLayer(footage: logoItem, asSequence: false);
+  comp.addFootageLayer(footage: logoItem);
   final title = comp.addTextLayer();
   title.setText(
     document: const BridgeTextDocument(style: plainTextStyle, paragraph: plainParagraphStyle, animators: [], pathOffset: BridgeScalar.static_(0), 
@@ -172,9 +170,6 @@ Future<void> main() async {
     await pause(2);
   }
 
-  /// The whole Timeline panel: the ruler gives the seam between outline and
-  /// lanes and the panel's right edge, the zoom slider is its floor, and the
-  /// outline runs to the window's left edge.
   // ---- Shot: the Timeline, outline left and lanes right -------------------
   await captureUi('timeline.png', scale: 2, crop: timelinePanelBox());
 

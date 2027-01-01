@@ -35,7 +35,7 @@ void main() {
     final path = '${dir.path}/done.lum';
 
     final state = LumitState()..newProject();
-    LumitUiState(state, workspace: Workspace());
+    settleProgressOf(LumitUiState(state, workspace: Workspace()));
     state.project!.newComposition(name: 'Scene').addSolidLayer();
     state.project!.save(path: path);
     await settleFrb(tester, until: () => File(path).existsSync());
@@ -106,5 +106,36 @@ void main() {
       state.project?.close();
       dir.deleteSync(recursive: true);
     }
+  });
+
+  testWidgets('a file launch enables the restored timeline before its first preview',
+      (tester) async {
+    final dir = Directory.systemTemp.createTempSync('lumit-launch-timeline');
+    final path = '${dir.path}/timeline.lum';
+    final workspace = Workspace();
+    final state = LumitState()..newProject();
+    final ui = LumitUiState(state, workspace: workspace);
+    settleProgressOf(ui);
+    final original = state.project!;
+    final scene = original.newComposition(name: 'Scene');
+    var saved = false;
+    original.save(path: path).then((_) => saved = true);
+    await settleFrb(tester, until: () => saved);
+    ui.setSelectedComp(scene);
+    ui.rememberSession();
+    state.newProject();
+
+    final events = <String>[];
+    state.runEventScript = (_, path) => events.add(path);
+    var opened = false;
+    state.openProject(path, launch: true).then((_) => opened = true);
+    await settleFrb(tester, until: () => opened);
+    expect(ui.selectedComp?.internalid, scene.internalid);
+    expect(state.opening.value, isFalse);
+    ui.selectedComp!.addSolidLayer();
+    expect(ui.selectedComp!.getLayers(), hasLength(1));
+    state.previewReady();
+    expect(events, [path]);
+    dir.deleteSync(recursive: true);
   });
 }

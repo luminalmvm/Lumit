@@ -1,26 +1,21 @@
-
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/captions.dart';
-import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/transcript.dart';
 
 import '../l10n/strings.dart';
 import '../shell/create_captions_dialog_frb.dart'
-    show importCaptionsFrb, speakerLabelsName;
+    show CaptionPunctuationRemoval, captionPunctuation, importCaptionsFrb, speakerLabelsName;
 import '../shell/dialog_frame.dart';
 import '../shell/menu_bar_frb.dart' show MenuEntry;
-import '../shell/settings_account.dart' show askBefore;
-import '../shell/theme_name_dialog.dart';
 import '../state/file_dialogs.dart';
 import '../state/text_documents.dart';
 import '../widgets/controls.dart';
 import 'caption_styles.dart';
 import 'layer_fold_frb.dart' show asOneUndoStep;
-import 'timeline_extras_frb.dart' show showMenuAt;
 
 Offset popupBelow(BuildContext context) {
   final box = context.findRenderObject() as RenderBox?;
@@ -46,153 +41,6 @@ void setCaptionLimits(LumitState app, LayerReference layer,
   }, name: 'Edit captions');
 }
 
-Future<void> showCaptionStylePopover(
-  BuildContext context, {
-  required LumitState app,
-  required LumitUiState ui,
-  required CompositionReference comp,
-  required LayerReference layer,
-  required VoidCallback onEdited,
-}) {
-  final height = comp.getSettings().height;
-  String? worn() {
-    try {
-      final document = layer.getText();
-      return document == null
-          ? null
-          : captionLookKeyOf(document, captionLookChoices(ui.workspace),
-              height: height);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  var wearing = worn();
-  return showLumitPopup<void>(
-    context: context,
-    position: popupBelow(context),
-    builder: (close) => StatefulBuilder(
-      builder: (context, setState) {
-        final t = ThemeScope.of(context).theme;
-        void pick(CaptionLookChoice choice) {
-          try {
-            applyCaptionLook(app.project, comp, layer, choice);
-            onEdited();
-          } catch (_) {
-            app.postNotice(l10n.captionsEditFailed, error: true);
-          }
-          setState(() => wearing = worn());
-        }
-
-        Future<bool> mayTake(String name) async =>
-            savedCaptionStyles(ui.workspace).every((s) => s.name != name) ||
-            context.mounted &&
-                await askBefore(context, l10n.presetReplace(name),
-                    l10n.gradeLookReplaceYes);
-
-        Future<void> save() async {
-          var name = l10n.captionsStyleName(1);
-          final taken = {
-            for (final saved in savedCaptionStyles(ui.workspace)) saved.name
-          };
-          for (var n = 2; taken.contains(name); n++) {
-            name = l10n.captionsStyleName(n);
-          }
-          final chosen = await askThemeName(context,
-              title: l10n.captionsSaveStyleTitle,
-              suggested: name,
-              confirm: l10n.save);
-          if (chosen == null ||
-              chosen.trim().isEmpty ||
-              !await mayTake(chosen.trim())) {
-            return;
-          }
-          saveCaptionStyle(ui.workspace, chosen.trim(), layer);
-          setState(() => wearing = worn());
-        }
-
-        void menu(SavedCaptionStyle saved, Offset at) => showMenuAt<void>(
-              context: context,
-              position: at,
-              rows: (closeMenu) => [
-                MenuRow(
-                  key: const ValueKey('caption-style-rename'),
-                  onPressed: () async {
-                    closeMenu(null);
-                    final to = await askThemeName(context,
-                        title: l10n.rename,
-                        suggested: saved.name,
-                        confirm: l10n.rename);
-                    if (to == null ||
-                        to.trim().isEmpty ||
-                        to.trim() == saved.name ||
-                        !await mayTake(to.trim())) {
-                      return;
-                    }
-                    renameCaptionStyle(ui.workspace, saved.name, to.trim());
-                    setState(() => wearing = worn());
-                  },
-                  child: Text(l10n.renameEllipsis),
-                ),
-                MenuRow(
-                  key: const ValueKey('caption-style-delete'),
-                  onPressed: () {
-                    closeMenu(null);
-                    deleteCaptionStyle(ui.workspace, saved.name);
-                    setState(() => wearing = worn());
-                  },
-                  child: Text(l10n.delete),
-                ),
-              ],
-            );
-
-        return FloatSurface(
-          width: 352,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final choice in captionLookChoices(ui.workspace))
-                      CaptionLookTile(
-                        key: ValueKey<String>('caption-style-${choice.key}'),
-                        choice: choice,
-                        width: 76,
-                        selected: choice.key == wearing,
-                        onPressed: () => pick(choice),
-                        onMenu: choice.saved == null
-                            ? null
-                            : (at) => menu(choice.saved!, at),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Container(height: 1, color: t.hairline),
-                const SizedBox(height: 6),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: HouseButton(
-                    key: const ValueKey('caption-style-save'),
-                    small: true,
-                    frameless: true,
-                    onPressed: () => unawaited(save()),
-                    child: Text(l10n.captionsSaveStyle, style: t.small),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    ),
-  );
-}
-
 /// The limits a caption layer's captions are cut to, and the button that cuts
 /// them again. A change is kept at once; the captions follow it on Make again.
 Future<void> showCaptionLimitsPopover(
@@ -212,8 +60,8 @@ Future<void> showCaptionLimitsPopover(
         try {
           setCaptionLimits(app, layer, held, next, rebuild: rebuild);
           onEdited();
-        } catch (_) {
-          app.postNotice(l10n.captionsEditFailed, error: true);
+        } catch (error) {
+          app.postNotice(l10n.editFailed, error: true, cause: error);
         }
         setState(() => held = next);
       }
@@ -234,7 +82,7 @@ Future<void> showCaptionLimitsPopover(
                 min: min,
                 max: max,
                 decimals: decimals,
-                speed: decimals > 0 ? 0.1 : 1,
+                speed: decimals == 2 ? 0.01 : decimals > 0 ? 0.1 : 1,
                 suffix: suffix == null ? null : ' $suffix',
                 zeroLabel: zero,
                 onChanged: onChanged,
@@ -244,7 +92,7 @@ Future<void> showCaptionLimitsPopover(
       const words = [0, 1, 2, 3, 4, 5, 6, 8, 10];
       final seconds = l10n.unitSymbolSeconds;
       return FloatSurface(
-        width: 260,
+        width: 460,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
           child: Column(
@@ -281,15 +129,30 @@ Future<void> showCaptionLimitsPopover(
                     suffix: l10n.unitSymbolFramesShort),
               ),
               row(
+                l10n.captionsFillGapsUpTo,
+                number('caption-limits-fill-gaps', held.fillGapsUpToMs / 1000, 0, 20,
+                    (v) => keep(held.copyWith(fillGapsUpToMs: (v * 1000).round())),
+                    decimals: 2, suffix: seconds, zero: l10n.captionsOff),
+              ),
+              row(
+                l10n.captionsSplitPunctuation,
+                captionPunctuation(held.splitPunctuation,
+                    (v) => keep(held.copyWith(splitPunctuation: v))),
+              ),
+              row(
+                l10n.captionsRemovePunctuation,
+                CaptionPunctuationRemoval(held.removePunctuation,
+                    (v) => keep(held.copyWith(removePunctuation: v))),
+              ),
+              row(
                 l10n.captionsShortest,
                 number(
                     'caption-limits-shortest',
                     held.minDurationMs / 1000,
-                    0.1,
+                    0.01,
                     10,
-                    (v) =>
-                        keep(held.copyWith(minDurationMs: (v * 1000).round())),
-                    decimals: 1,
+                    (v) => keep(held.shortest(v)),
+                    decimals: 2,
                     suffix: seconds),
               ),
               row(
@@ -297,11 +160,10 @@ Future<void> showCaptionLimitsPopover(
                 number(
                     'caption-limits-longest',
                     held.maxDurationMs / 1000,
-                    1,
+                    0.01,
                     20,
-                    (v) =>
-                        keep(held.copyWith(maxDurationMs: (v * 1000).round())),
-                    decimals: 1,
+                    (v) => keep(held.longest(v)),
+                    decimals: 2,
                     suffix: seconds),
               ),
               row(
@@ -337,6 +199,7 @@ Future<void> showCaptionPositionPopover(
   required LumitState app,
   required LayerReference layer,
   required List<BridgeCue> cues,
+  required int? Function(int cue) now,
   required VoidCallback onEdited,
 }) {
   final moves = {for (final cue in cues) cue.index: (cue.offsetX, cue.offsetY)};
@@ -354,13 +217,15 @@ Future<void> showCaptionPositionPopover(
             for (final cue in moves.keys.toList()) {
               final (x0, y0) = moves[cue]!;
               final at = y ? (x0, to) : (to, y0);
-              layer.setCueOffset(cue: cue, x: at.$1, y: at.$2);
+              final place = now(cue);
+              if (place == null) continue;
+              layer.setCueOffset(cue: place, x: at.$1, y: at.$2);
               moves[cue] = at;
             }
           }, name: 'Edit captions');
           onEdited();
-        } catch (_) {
-          app.postNotice(l10n.captionsEditFailed, error: true);
+        } catch (error) {
+          app.postNotice(l10n.editFailed, error: true, cause: error);
         }
       }
 
@@ -409,20 +274,33 @@ List<MenuEntry> captionExportRows(
       await layer.exportCaptions(format: format, path: path);
       await handOver(path);
       app.postNotice(l10n.captionsExported(path.split(RegExp(r'[\\/]')).last), done: true);
-    } catch (_) {
-      app.postNotice(l10n.captionsExportFailed, error: true);
+    } catch (error) {
+      app.postNotice(l10n.exportFailed(path),
+          error: true, cause: error, path: path);
     }
   }
 
   return [
-    MenuEntry(l10n.captionsFormatSrt,
-        () => unawaited(write(BridgeCaptionFormat.srt, 'srt'))),
-    MenuEntry(l10n.captionsFormatVtt,
-        () => unawaited(write(BridgeCaptionFormat.vtt, 'vtt'))),
-    MenuEntry(l10n.captionsFormatTtml,
-        () => unawaited(write(BridgeCaptionFormat.ttml, 'ttml'))),
-    MenuEntry(l10n.captionsFormatText,
-        () => unawaited(write(BridgeCaptionFormat.txt, 'txt'))),
+    MenuEntry(
+      l10n.captionsFormatSrt,
+      () => unawaited(write(BridgeCaptionFormat.srt, 'srt')),
+      tip: l10n.captionExportCue,
+    ),
+    MenuEntry(
+      l10n.captionsFormatVtt,
+      () => unawaited(write(BridgeCaptionFormat.vtt, 'vtt')),
+      tip: l10n.captionExportWord,
+    ),
+    MenuEntry(
+      l10n.captionsFormatTtml,
+      () => unawaited(write(BridgeCaptionFormat.ttml, 'ttml')),
+      tip: l10n.captionExportCue,
+    ),
+    MenuEntry(
+      l10n.captionsFormatText,
+      () => unawaited(write(BridgeCaptionFormat.txt, 'txt')),
+      tip: l10n.captionExportPlain,
+    ),
   ];
 }
 
@@ -432,9 +310,23 @@ List<MenuEntry> captionMoreRows(BuildContext context, LumitState app,
     try {
       run();
       onEdited();
-    } catch (_) {
-      app.postNotice(l10n.captionsEditFailed, error: true);
+    } catch (error) {
+      app.postNotice(l10n.editFailed, error: true, cause: error);
     }
+  }
+
+  Future<void> regroup() async {
+    final manual = captions.cues.where((c) => c.protected).length;
+    if (manual > 0) {
+      final agree = await askLumitChoice<bool>(
+        context: context,
+        title: l10n.captionsMakeAgain,
+        question: l10n.speechKeepEdits(manual),
+        answers: [(l10n.apply, true)],
+      );
+      if (agree != true || !context.mounted) return;
+    }
+    edit(() => layer.setCaptionLimits(limits: captions.limits, rebuild: true));
   }
 
   var languages = const <BridgeLanguage>[];
@@ -465,10 +357,6 @@ List<MenuEntry> captionMoreRows(BuildContext context, LumitState app,
         ),
     ]),
     MenuEntry.divider(),
-    MenuEntry(
-      l10n.captionsMakeAgain,
-      () => edit(
-          () => layer.setCaptionLimits(limits: captions.limits, rebuild: true)),
-    ),
+    MenuEntry(l10n.captionsMakeAgain, regroup),
   ];
 }

@@ -232,7 +232,7 @@ pub fn save_packed(
     sources: &[PackSource],
     progress: Progress<'_>,
 ) -> Result<Packed, ProjectError> {
-    let manifest = Manifest::current();
+    let manifest = Manifest::for_document(doc, &serde_json::to_string(doc)?);
     save_packed_with(
         doc,
         path,
@@ -258,17 +258,12 @@ pub(crate) fn save_packed_with(
     more: MoreEntries<'_>,
     progress: Progress<'_>,
 ) -> Result<Packed, ProjectError> {
-    let dir = path.parent().unwrap_or(Path::new("."));
-    let stem = path.file_name().map(|n| n.to_string_lossy().into_owned());
     // A number of its own as well as the process's, so two saves started
     // close together never write through the same file.
     static SAVES: AtomicU32 = AtomicU32::new(0);
-    let tmp = dir.join(format!(
-        ".{}.tmp-{}-{}",
-        stem.unwrap_or_else(|| "project.lum".into()),
-        std::process::id(),
-        SAVES.fetch_add(1, Ordering::Relaxed)
-    ));
+    let count = SAVES.fetch_add(1, Ordering::Relaxed);
+    let own = format!("{}-{count}", std::process::id());
+    let tmp = crate::beside::temp(path, own);
 
     let result = (|| -> Result<Packed, ProjectError> {
         let previous = previous.map(archives).unwrap_or_default();
@@ -354,17 +349,22 @@ pub(crate) fn save_packed_with(
         let mut written = doc.clone();
         written.packed.clone_from(&packed);
         zip.start_file("project.json", text)?;
-        zip.write_all(serde_json::to_string_pretty(&written)?.as_bytes())?;
+        let json = serde_json::to_string(&written)?;
+        crate::opens_again(&json)?;
+        zip.write_all(json.as_bytes())?;
         let mut file = zip.finish()?;
         // An entry given up part-way leaves its bytes past the end of the
         // archive when what followed was shorter. They are cut off here.
         let end = file.stream_position()?;
         file.set_len(end)?;
-        file.sync_all()?;
+        crate::on_disk::sync(&file)?;
+        #[cfg(unix)]
+        crate::on_disk::keep_marks(path, &tmp);
         // The old file may be the one being replaced, and Windows will not
         // rename over a file somebody has open.
         drop(zips);
-        fs::rename(&tmp, path)?;
+        manifest.keep_earlier(None, path)?;
+        lumit_ingress::files::rename(&tmp, path)?;
         Ok(Packed {
             packed,
             files: count,
@@ -419,14 +419,14 @@ fn write_out(
                     copy_chunks(&mut from, &mut to, file.size, done, total, progress)?;
                 }
             }
-            to.sync_all()?;
+            crate::on_disk::sync(&to)?;
             Ok(())
         })();
         if let Err(e) = copied {
             let _ = fs::remove_file(&part);
             return Err(e);
         }
-        fs::rename(&part, &out)?;
+        lumit_ingress::files::rename(&part, &out)?;
         written += 1;
     }
     Ok(written)
@@ -468,7 +468,7 @@ pub fn restore_packed(
         // A file an effect reads has the one path and nothing relative.
         let relative = doc
             .packed_ref(id)
-            .map(|r| project_dir.join(&r.relative_path));
+            .and_then(|r| lumit_core::connections::joined(project_dir, &r.relative_path));
         let Some(stored) = doc.packed_path_mut(id) else {
             continue;
         };
@@ -477,6 +477,7 @@ pub fn restore_packed(
             .flatten()
             .find(|path| {
                 !path.as_os_str().is_empty()
+                    && lumit_core::connections::permits(path)
                     && path.is_file()
                     && fingerprint_path(path)
                         .is_ok_and(|fp| fp.likely_same_content(&media.fingerprint))
@@ -606,7 +607,11 @@ pub fn read_copies<'a>(
         let copy = (doc.packed.values())
             .find(|media| media.original.as_ref() == Some(path))
             .and_then(|media| read_out_to(media, dest_root))
-            .filter(|copy| copy.is_file() && !Path::new(path.as_str()).is_file());
+            .filter(|copy| {
+                copy.is_file()
+                    && (!lumit_core::connections::allowed(path)
+                        || !Path::new(path.as_str()).is_file())
+            });
         if let Some(copy) = copy {
             *path = copy.to_string_lossy().into_owned();
         }
@@ -668,7 +673,7 @@ pub fn unpack(
         let Some(now) = doc.packed_path(*id).map(Path::new) else {
             continue;
         };
-        if now.is_file() && !now.starts_with(dest_root) {
+        if lumit_core::connections::permits(now) && now.is_file() && !now.starts_with(dest_root) {
             continue;
         }
         let Some((folder, name)) = split_entry(&media.entry) else {
@@ -704,6 +709,7 @@ pub fn unpack(
         .sum();
     let mut done = 0u64;
     let media_dir = project_dir.join("media");
+    let mut runs = HashSet::new();
     for (folder, name, fingerprint, items) in &folders {
         let keep = |out: &mut Unpacked| {
             for id in items {
@@ -719,7 +725,7 @@ pub fn unpack(
             keep(&mut out);
             continue;
         };
-        let (dest_dir, as_name) = unpack_place(&media_dir, name, fingerprint, files);
+        let (dest_dir, as_name) = unpack_place(&media_dir, name, fingerprint, files, &mut runs);
         // A lone file may have had to take another name to sit beside one
         // already there.
         let renamed: Vec<HeldFile>;
@@ -808,6 +814,7 @@ fn unpack_place(
     name: &str,
     fingerprint: &Fingerprint,
     files: &[HeldFile],
+    runs: &mut HashSet<PathBuf>,
 ) -> (PathBuf, String) {
     let same =
         |path: &Path| fingerprint_path(path).is_ok_and(|fp| fp.likely_same_content(fingerprint));
@@ -826,7 +833,14 @@ fn unpack_place(
         if files.len() > 1 {
             // A run keeps its file names and gets a folder to itself.
             let dir = media_dir.join(&numbered);
-            if !dir.exists() || same(&dir.join(name)) {
+            let ours = || {
+                same(&dir.join(name))
+                    && files.iter().all(|f| {
+                        fs::metadata(dir.join(&f.name)).map_or(true, |m| m.len() == f.size)
+                    })
+            };
+            if !runs.contains(&dir) && (!dir.exists() || ours()) {
+                runs.insert(dir.clone());
                 return (dir, name.to_owned());
             }
         } else {
@@ -872,6 +886,7 @@ const IDLE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// `wanted` makes the folder if it is not there. `None` when there is no
 /// folder to take or the lock was refused. Nothing outside `root` is removed,
 /// and no link is followed out of it.
+#[allow(clippy::disallowed_methods)]
 pub fn hold_read_out(root: &Path, doc_id: Uuid, wanted: bool) -> Option<File> {
     if wanted {
         fs::create_dir_all(root).ok()?;
@@ -975,7 +990,9 @@ pub fn autosave_owner(path: &Path) -> Option<PathBuf> {
     if slot.is_empty() || !slot.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    Some(dir.parent()?.join(format!("{project}.lum")))
+    let beside = dir.parent()?;
+    let owner = beside.join(format!("{project}.lum"));
+    Some(crate::beside::uncut(beside, project).unwrap_or(owner))
 }
 
 #[cfg(test)]

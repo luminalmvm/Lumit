@@ -29,13 +29,17 @@ BridgeRowRef layerControlRow(BridgeRowKind kind, UuidValue layer, String label,
     BridgeRowRef(
         kind: kind, layer: layer, props: const [], owner: owner, label: label);
 
-BridgeRowRef transformControlRow(UuidValue layer, TransformGroup group) =>
-    BridgeRowRef(
-      kind: BridgeRowKind.transform,
-      layer: layer,
-      props: [for (final axis in group.axes) axis.prop],
-      label: group.label,
-    );
+BridgeRowRef? transformControlRow(UuidValue layer, TransformGroup group) =>
+    switch (group.control) {
+      null => null,
+      BridgeRowKind.transform => BridgeRowRef(
+          kind: BridgeRowKind.transform,
+          layer: layer,
+          props: [for (final axis in group.axes) axis.prop],
+          label: group.label,
+        ),
+      final kind => layerControlRow(kind, layer, group.label),
+    };
 
 /// Whether a control can set a row of this kind. A layer picker, a file, a
 /// curve and a button hold nothing a copy could be handed.
@@ -178,7 +182,7 @@ BridgeRowRef? controlRowOfPath(String path, List<BridgeLayerEntry> layers) {
   final layer = entry.layer.internallayerId;
   UuidValue? id(String text) {
     try {
-      return UuidValue.withValidation(text);
+      return UuidValue.withFormatValidation(text);
     } catch (_) {
       return null;
     }
@@ -193,6 +197,7 @@ BridgeRowRef? controlRowOfPath(String path, List<BridgeLayerEntry> layers) {
         twoNode: info.camera?.twoNode ?? false,
         light: info.light,
         material: info.material,
+        ownColour: info.transform.ownColour != null,
       )
           .where((g) => g.axes.first.prop.name == parts[2])
           .map((g) => transformControlRow(layer, g))

@@ -22,6 +22,7 @@ import 'package:provider/provider.dart';
 import '../l10n/strings.dart';
 import '../state/account.dart';
 import '../state/external_links.dart';
+import '../state/faults.dart' show recordFault;
 import '../state/ui_state.dart';
 import '../theme/motion.dart';
 import '../theme/theme.dart';
@@ -41,6 +42,7 @@ Future<bool> showSignIn(BuildContext context) async {
   final ui = context.read<LumitUiState>();
   final signedIn = await showLumitModal<bool>(
     context: context,
+    ofProject: false,
     id: 'sign-in',
     builder: (close) => _SignIn(account: ui.account, close: close),
   );
@@ -167,7 +169,8 @@ class _SignInState extends State<_SignIn> {
       } else if (e.code != 'cancelled') {
         setState(() => _error = cloudErrorText(e));
       }
-    } catch (_) {
+    } catch (error) {
+      recordFault('Sign-in failed: $error', null);
       if (mounted) setState(() => _error = l10n.signInErrorGeneric);
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -256,12 +259,27 @@ class _SignInState extends State<_SignIn> {
     }));
   }
 
-  void _resend() => unawaited(_try(
-      () => _resetting
-          ? widget.account.resetStart(_email.text)
-          : widget.account
-              .signUp(_email.text, _password.text, _name.text, _born!),
-      then: () => _resent = true));
+  void _resend() {
+    final account = widget.account;
+    final born = _born;
+    unawaited(_try(() async {
+      if (_resetting) return account.resetStart(_email.text);
+      if (born != null) {
+        return account.signUp(_email.text, _password.text, _name.text, born);
+      }
+      try {
+        await account.signIn(_email.text, _password.text);
+      } on CloudError catch (e) {
+        if (e.code != 'unverified') rethrow;
+      }
+    }, then: () {
+      if (account.signedIn) {
+        widget.close(true);
+      } else {
+        _resent = true;
+      }
+    }));
+  }
 
   Future<void> _with(SignInWith provider) async {
     final from = _page;
@@ -276,7 +294,8 @@ class _SignInState extends State<_SignIn> {
         _page = e.code == 'need_birth_date' ? _Page.create : from;
         _error = e.code == 'cancelled' ? null : cloudErrorText(e);
       });
-    } catch (_) {
+    } catch (error) {
+      recordFault('Sign-in failed: $error', null);
       if (!mounted) return;
       setState(() {
         _page = from;
@@ -462,15 +481,13 @@ class _SignInState extends State<_SignIn> {
     final buttons = [
       if (config.apple)
         _provider(t, SignInWith.apple, l10n.signInApple,
-            'assets/brand/apple.svg',
-            tinted: true),
+            'assets/brand/apple.svg'),
       if (config.google)
         _provider(t, SignInWith.google, l10n.signInGoogle,
             'assets/brand/google.svg'),
       if (config.discord)
         _provider(t, SignInWith.discord, l10n.signInDiscord,
-            'assets/brand/discord.svg',
-            tinted: true),
+            'assets/brand/discord.svg'),
     ];
     if (buttons.isEmpty) return const [];
     return [
@@ -594,8 +611,7 @@ class _SignInState extends State<_SignIn> {
       );
 
   Widget _provider(LumitTheme t, SignInWith provider, String label,
-          String asset,
-          {bool tinted = false}) =>
+          String asset) =>
       SizedBox(
         height: _control,
         child: HouseButton(
@@ -611,8 +627,7 @@ class _SignInState extends State<_SignIn> {
                 // Apple's and Discord's marks take the text colour, white
                 // or black with the theme. Google's keeps its own four,
                 // which are the mark.
-                theme: SvgTheme(
-                    currentColor: tinted ? t.textPrimary : t.textPrimary),
+                theme: SvgTheme(currentColor: t.textPrimary),
               ),
               const SizedBox(width: 8),
               Text(label),

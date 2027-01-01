@@ -1,6 +1,6 @@
 //! The cache crate — **Nebula**: byte-budgeted stores per
 //! docs/06-RENDER-PIPELINE.md §5. The RAM tier ([`ByteLru`]) is a
-//! byte-budget store with cost-aware (GreedyDual-style) eviction and pinning
+//! byte-budget store with cost-aware (GreedyDual-style) eviction
 //! (§5.3); the disk tier ([`disk`]) parks frames in a cache folder and keeps an
 //! [`index`] of them. Every store registers with the resource governor
 //! ([`ByteLru::account_against`]), which is where its own byte budget stops
@@ -13,15 +13,15 @@
 //! In plain terms: a cupboard with a strict size limit. When it's full and you
 //! add something, it throws out the item that is the best bargain to lose —
 //! one that hasn't been touched in a while, is big (frees the most room), and
-//! is cheap to remake — while never touching anything you've *pinned* (the
-//! frame on screen and its neighbours). "Budget by bytes, not by count" is the
-//! point: one 4K frame costs what sixty thumbnails cost.
+//! is cheap to remake. "Budget by bytes, not by count" is the point: one 4K
+//! frame costs what sixty thumbnails cost.
 
 pub mod disk;
 pub mod index;
+pub mod preview;
 
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::hash::Hash;
 
 pub trait ByteSized {
@@ -46,19 +46,11 @@ impl ByteSized for Vec<u8> {
 /// plain [`Self::insert`] uses a uniform cost, so callers that don't measure
 /// recompute cost keep size-aware LRU behaviour.
 ///
-/// **Pinning** (docs §5.3): keys in the pin set are never chosen as victims —
-/// the shell pins the displayed frame and a window around the playhead so
-/// playback can't evict what it is about to show. If *only* pinned entries
-/// remain and the store is still over budget, it is left slightly over rather
-/// than dropping a pin (the pin set is small and short-lived, so the overage is
-/// bounded); the excess clears as those keys are unpinned.
-///
 /// Eviction scans for the highest-scoring entry — O(n) on insert-over-budget,
 /// fine at the hundreds-of-frames scale of the preview cache; the evaluator's
 /// tier replaces the scan with a heap when n grows (documented debt).
 pub struct ByteLru<K, V> {
     map: HashMap<K, Entry<V>>,
-    pins: HashSet<K>,
     budget: usize,
     used: usize,
     tick: u64,
@@ -106,7 +98,6 @@ impl<K: Eq + Hash + Clone, V: ByteSized> ByteLru<K, V> {
     pub fn new(budget_bytes: usize) -> Self {
         Self {
             map: HashMap::new(),
-            pins: HashSet::new(),
             budget: budget_bytes,
             used: 0,
             tick: 0,
@@ -236,11 +227,24 @@ impl<K: Eq + Hash + Clone, V: ByteSized> ByteLru<K, V> {
         std::mem::take(&mut self.evicted)
     }
 
+    pub fn evict_one_where(&mut self, eligible: impl Fn(&V) -> bool) -> bool {
+        let Some(victim) = self.victim_where(eligible) else {
+            return false;
+        };
+        self.evict(&victim);
+        self.resync();
+        true
+    }
+
     fn victim(&self) -> Option<K> {
+        self.victim_where(|_| true)
+    }
+
+    fn victim_where(&self, eligible: impl Fn(&V) -> bool) -> Option<K> {
         let now = self.tick;
         self.map
             .iter()
-            .filter(|(k, _)| !self.pins.contains(k))
+            .filter(|(_, e)| eligible(&e.value))
             .max_by(|(_, a), (_, b)| {
                 eviction_score(a, now)
                     .partial_cmp(&eviction_score(b, now))
@@ -287,9 +291,8 @@ impl<K: Eq + Hash + Clone, V: ByteSized> ByteLru<K, V> {
 
     /// Insert with a recompute-cost hint (docs §5.3): dearer entries (higher
     /// `cost`) resist eviction, cheaper ones go first at equal staleness and
-    /// size. Evicts non-pinned victims to make room in its budget and in the
-    /// governor's; a value neither can make room for is not cached (false). If
-    /// only pins block its own budget, it is left briefly over that instead.
+    /// size. Evicts victims to make room in its budget and in the governor's; a
+    /// value neither can make room for is not cached (false).
     pub fn insert_with_cost(&mut self, key: K, value: V, cost: u32) -> bool {
         let bytes = value.byte_size();
         if bytes > self.budget {
@@ -302,9 +305,6 @@ impl<K: Eq + Hash + Clone, V: ByteSized> ByteLru<K, V> {
         // Make room before admitting, so the newcomer is never its own victim.
         while self.used + bytes > self.budget || !self.ledger_takes(bytes) {
             let Some(victim) = self.victim() else {
-                if self.ledger_takes(bytes) {
-                    break;
-                }
                 self.resync();
                 return false;
             };
@@ -324,10 +324,32 @@ impl<K: Eq + Hash + Clone, V: ByteSized> ByteLru<K, V> {
         true
     }
 
+    pub fn keep(&mut self, key: K, value: V) {
+        let bytes = value.byte_size();
+        self.remove(&key);
+        self.tick += 1;
+        while !self.map.is_empty() && self.used.saturating_add(bytes) > self.budget {
+            let Some(victim) = self.victim() else {
+                break;
+            };
+            self.evict(&victim);
+        }
+        self.map.insert(
+            key,
+            Entry {
+                value,
+                bytes,
+                last_used: self.tick,
+                cost: 1,
+            },
+        );
+        self.used += bytes;
+        self.resync();
+    }
+
     pub fn remove(&mut self, key: &K) -> Option<V> {
         let entry = self.map.remove(key)?;
         self.used -= entry.bytes;
-        self.pins.remove(key);
         self.resync();
         Some(entry.value)
     }
@@ -352,8 +374,7 @@ impl<K: Eq + Hash + Clone, V: ByteSized> ByteLru<K, V> {
     /// same one that runs when the budget is exceeded (docs/06 §5.3) —
     /// reached by fitting to a smaller budget for a moment. The real budget is
     /// put straight back, so this is a one-off release and not a permanent
-    /// shrink, and a pin is never dropped: the decode planner skipped work on
-    /// the strength of one.
+    /// shrink.
     pub fn evict_cold_half(&mut self) -> bool {
         let before = self.used;
         if before == 0 {
@@ -363,21 +384,6 @@ impl<K: Eq + Hash + Clone, V: ByteSized> ByteLru<K, V> {
         self.set_budget(before / 2);
         self.set_budget(budget);
         self.used < before
-    }
-
-    /// Protect a key from eviction (docs §5.3): the shell pins the displayed
-    /// frame and a window around the playhead. Pinning a key not present is
-    /// remembered, so it also protects the frame once it lands. Idempotent.
-    pub fn pin(&mut self, key: K) {
-        self.pins.insert(key);
-    }
-
-    pub fn unpin(&mut self, key: &K) {
-        self.pins.remove(key);
-    }
-
-    pub fn is_pinned(&self, key: &K) -> bool {
-        self.pins.contains(key)
     }
 
     /// Fetch without touching recency, for read-only per-paint consumers.
@@ -550,21 +556,5 @@ mod tests {
         assert!(lru.insert("e", v(20)));
         assert!(lru.insert("e", v(30)));
         assert!(lru.take_evicted().is_empty());
-    }
-
-    #[test]
-    fn pinned_entries_survive_eviction() {
-        let mut lru: ByteLru<&str, Vec<u8>> = ByteLru::new(100);
-        assert!(lru.insert("a", v(40)));
-        assert!(lru.insert("b", v(40)));
-        lru.pin("a");
-        assert!(lru.insert("c", v(40)));
-        assert!(
-            lru.contains_key(&"a") && !lru.contains_key(&"b"),
-            "the pin protects the stalest frame; a non-pinned one goes instead"
-        );
-        lru.unpin(&"a");
-        assert!(lru.insert("d", v(40)));
-        assert!(!lru.contains_key(&"a"), "unpinned, the stale frame can go");
     }
 }

@@ -138,6 +138,13 @@ class _TemplatePanelFrbState extends State<TemplatePanelFrb> {
     var name = _compName;
     var texts = _texts;
     var ownMenus = _ownMenus;
+    if (comp?.internalid != _readComp) {
+      _picked.clear();
+      _openMenus.clear();
+      _anchor = _lead = _renaming = _renamingGroup = null;
+      _renamingOption = null;
+      _shutGroups.clear();
+    }
     if (moved) {
       _readComp = comp?.internalid;
       _readRevision = revision;
@@ -226,8 +233,8 @@ class _TemplatePanelFrbState extends State<TemplatePanelFrb> {
   bool _try(void Function() edit, {String? refused}) {
     try {
       edit();
-    } catch (_) {
-      _app.postNotice(refused ?? l10n.templateEditFailed, error: true);
+    } catch (error) {
+      _app.postNotice(refused ?? l10n.editFailed, error: true, cause: error);
       return false;
     }
     _app.notifyDocumentChanged();
@@ -616,7 +623,7 @@ class _TemplatePanelFrbState extends State<TemplatePanelFrb> {
     if (control.options.length < 2) return;
     _setOptions(control, [
       for (var i = 0; i < control.options.length; i++)
-        if (i != option) control.options[i],
+        i == option ? '' : control.options[i],
     ]);
   }
 
@@ -1126,7 +1133,7 @@ class _TemplatePanelFrbState extends State<TemplatePanelFrb> {
           }
         },
         onPointerUp: (_) {
-          if (_narrowTo == id) _press(id);
+          if (_narrowTo == id && mounted) _press(id);
           _narrowTo = null;
         },
         child: GestureDetector(

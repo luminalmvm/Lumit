@@ -15,14 +15,19 @@
 # scripts/sign-release.ps1 signs it and publishes it.
 #
 # Toolchain steps mirror ci.yml's `windows` job and its Linux action exactly
-# (same FFmpeg 8.1 shared build, same LLVM 18 pin, same Flutter 3.47.1); when
-# one changes, change the other.
+# (same LLVM 18 pin, same Vulkan SDK, FFmpeg and Flutter from
+# scripts/desktop-runtime.json); when one changes, change the other.
 #
 # The macOS artefacts are Developer ID signed, notarised and stapled
 # when the six signing secrets are present; without them make-dmg.sh falls back
 # to the ad-hoc signature it always used, so forks and a secretless repository
-# still build. The Windows installer is unsigned either way — that waits on a
-# code-signing certificate, which is a purchase and not code.
+# still build.
+#
+# Windows builds are signed by SignPath, first Lumit's own programs and then the
+# installer around them, so a release asks for approval twice on signpath.io.
+# Releases are signed once the variable SIGNPATH_RELEASE_POLICY names a policy.
+# A rehearsal on main or nightly uses SignPath's test certificate, which Windows
+# doesn't trust. Nightlies and every other build are left unsigned.
 #
 # Nightly builds come out of the same jobs, as a manual run on the `nightly`
 # branch: a pre-release named for the next patch version
@@ -63,6 +68,7 @@ env:
 # Only the publish job writes to the repository, so only it gets a token
 # that can.
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -75,11 +81,14 @@ jobs:
     outputs:
       version: ${{ steps.plan.outputs.version }}
       sha: ${{ steps.plan.outputs.sha }}
+      signing: ${{ steps.plan.outputs.signing }}
     steps:
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           REQUESTED: ${{ inputs.version || github.ref_name }}
+          PUBLISH: ${{ github.ref_type == 'tag' || inputs.publish }}
+          RELEASE_POLICY: ${{ vars.SIGNPATH_RELEASE_POLICY }}
         run: |
           set -euo pipefail
           echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
@@ -92,6 +101,13 @@ jobs:
           fi
           if [ "$REQUESTED" != nightly ]; then
             echo "version=$REQUESTED" >> "$GITHUB_OUTPUT"
+            # The `release` environment, which holds SignPath's token, is only
+            # open to these.
+            case "$GITHUB_REPOSITORY $GITHUB_REF" in
+              luminalmvm/Lumit\ refs/heads/main|luminalmvm/Lumit\ refs/heads/nightly|luminalmvm/Lumit\ refs/tags/v*)
+                if [ "$PUBLISH" = true ]; then signing="$RELEASE_POLICY"; else signing=test-signing; fi
+                echo "signing=$signing" >> "$GITHUB_OUTPUT" ;;
+            esac
             exit 0
           fi
           # Named for the patch after the latest release, so a nightly is newer
@@ -104,39 +120,41 @@ jobs:
           echo "Nightly $version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-  windows-installer:
-    name: Windows installer
+  desktop-media:
     needs: plan
     if: needs.plan.outputs.version != ''
+    uses: ./.github/workflows/desktop-media.yml
+    with:
+      ref: ${{ needs.plan.outputs.sha }}
+
+  shell-release:
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    uses: ./.github/workflows/vulkan-shell.yml
+    with:
+      ref: ${{ needs.plan.outputs.sha }}
+      mode: release
+
+  windows-installer:
+    name: Windows installer
+    needs: [plan, desktop-media]
+    if: needs.plan.outputs.version != ''
     runs-on: windows-2022
+    environment: ${{ needs.plan.outputs.signing && 'release' || '' }}
     env:
       RELEASE_VERSION: ${{ needs.plan.outputs.version }}
-      # Before re-pinning, check hevc_nvenc still opens on a 580-branch NVIDIA
-      # driver (FFmpeg logs "Loaded Nvenc version 13.0"). Builds with the 13.1
-      # NVIDIA headers need driver 610 or later, which GTX 10-series cards
-      # never get.
-      FFMPEG_ASSET: ffmpeg-n8.1.2-50-g1a748fe2cd-win64-gpl-shared-8.1
-      FFMPEG_SHA256: 0a41f31caff48e3035b48f09f5d840bd8d1863008240fc43e457f15e589cf5b3
+      SIGNING: ${{ needs.plan.outputs.signing }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.plan.outputs.sha }}
+      - run: python3 scripts/prepare-crates.py
+      - uses: ./.github/actions/vulkan-sdk
+        id: desktop
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: stable
-      - name: Install FFmpeg 8.1 (BtbN shared build)
-        shell: pwsh
-        run: |
-          $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/$env:FFMPEG_ASSET.zip"
-          Invoke-WebRequest -MaximumRetryCount 5 -RetryIntervalSec 10 -Uri $url -OutFile "$env:RUNNER_TEMP\ffmpeg.zip"
-          # The archive must match the hash pinned beside its name above.
-          $hash = (Get-FileHash "$env:RUNNER_TEMP\ffmpeg.zip" -Algorithm SHA256).Hash
-          if ($hash -ne $env:FFMPEG_SHA256) { throw "FFmpeg archive hash $hash is not the pinned $env:FFMPEG_SHA256" }
-          Expand-Archive "$env:RUNNER_TEMP\ffmpeg.zip" -DestinationPath "$env:RUNNER_TEMP\ffmpeg"
-          $root = (Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Directory | Select-Object -First 1).FullName
-          "FFMPEG_LIBS_DIR=$root\lib"        >> $env:GITHUB_ENV
-          "FFMPEG_INCLUDE_DIR=$root\include" >> $env:GITHUB_ENV
-          "$root\bin" >> $env:GITHUB_PATH
+      - uses: ./.github/actions/desktop-media
       - name: Install LLVM 18 (libclang for bindgen)
         uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2.0.9
         with:
@@ -154,7 +172,7 @@ jobs:
         run: command -v unzip >/dev/null || choco install unzip -y --no-progress
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
-          flutter-version: 3.47.1
+          flutter-version: ${{ steps.desktop.outputs.flutter }}
           channel: stable
       - name: Install Inno Setup
         run: choco install innosetup -y --no-progress
@@ -170,11 +188,82 @@ jobs:
         if: contains(env.RELEASE_VERSION, '-nightly.')
         shell: bash
         run: bash scripts/stamp-nightly.sh "${RELEASE_VERSION#v}"
-      - name: Build the installer
+      - uses: ./.github/actions/vulkan-shell
+      - name: Build the app
         shell: pwsh
         run: |
           $version = "$env:RELEASE_VERSION".TrimStart('v')
-          & packaging/windows/build-installer.ps1 -Version $version
+          "VERSION=$version" >> $env:GITHUB_ENV
+          & packaging/windows/build-installer.ps1 -Version $version -NoInstaller
+      - name: Gather the files to sign
+        if: env.SIGNING != ''
+        shell: pwsh
+        run: packaging/windows/make-installer.ps1 -Version $env:VERSION -Stage
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.SIGNING != ''
+        id: unsigned-app
+        with:
+          name: unsigned-windows-app
+          path: packaging/windows/signing/unsigned
+          retention-days: 1
+          if-no-files-found: error
+      - name: Sign Lumit's programs
+        if: env.SIGNING != ''
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: 5dd05c8a-1202-4175-ad11-8d84b9b4ec4d
+          project-slug: Lumit
+          signing-policy-slug: ${{ env.SIGNING }}
+          artifact-configuration-slug: app
+          github-artifact-id: ${{ steps.unsigned-app.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(env.VERSION) }}
+          # Long enough for somebody to approve it.
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: packaging/windows/signing/signed
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $signed = if ($env:SIGNING) { Resolve-Path packaging/windows/signing/signed } else { '' }
+          & packaging/windows/make-installer.ps1 -Version $env:VERSION -Signed $signed
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.SIGNING != ''
+        id: unsigned-installer
+        with:
+          name: unsigned-windows-installer
+          path: packaging/windows/dist/*.exe
+          retention-days: 1
+          if-no-files-found: error
+      - name: Sign the installer
+        if: env.SIGNING != ''
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: 5dd05c8a-1202-4175-ad11-8d84b9b4ec4d
+          project-slug: Lumit
+          signing-policy-slug: ${{ env.SIGNING }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(env.VERSION) }}
+          # Long enough for somebody to approve it.
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: packaging/windows/dist
+      - name: Check the signatures
+        if: env.SIGNING != ''
+        shell: pwsh
+        run: |
+          . packaging/windows/own-files.ps1
+          $files = @($OwnFiles.Keys | ForEach-Object { "flutter_ui/build/windows/x64/runner/Release/$_" })
+          $files += (Get-ChildItem packaging/windows/signing/uninstaller/*.e32, packaging/windows/dist/*.exe).FullName
+          # The test certificate signs properly but isn't trusted.
+          $good = if ($env:SIGNING -eq 'test-signing') { 'Valid', 'UnknownError', 'NotTrusted' } else { 'Valid' }
+          foreach ($file in $files) {
+            $signature = Get-AuthenticodeSignature $file
+            Write-Host "$($signature.Status) $(Split-Path -Leaf $file) $($signature.SignerCertificate.Subject)"
+            if (-not $signature.SignerCertificate -or $signature.Status -notin $good) { throw "$file is not signed properly" }
+          }
       # What an update patches the installer from. Made from the finished
       # file, so anything that changes the installer has to come before it.
       - name: Map the installer for patched updates
@@ -196,7 +285,7 @@ jobs:
 
   linux-bundle:
     name: Linux bundle
-    needs: plan
+    needs: [plan, desktop-media, shell-release]
     if: needs.plan.outputs.version != ''
     # Held on 24.04. The Flatpak runs on the GNOME runtime's glibc, not the
     # build machine's, and 26.04 links against a glibc newer than the runtime
@@ -204,13 +293,13 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       RELEASE_VERSION: ${{ needs.plan.outputs.version }}
-      # NVENC ships on Linux too, so the note on the Windows pin applies here.
-      FFMPEG_ASSET: ffmpeg-n8.1.2-50-g1a748fe2cd-linux64-gpl-shared-8.1
-      FFMPEG_SHA256: 35dc428bf78d3f8a4447a68707338ecf9560ebcc7459967974f9ff5b1f84be24
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.plan.outputs.sha }}
+      - run: python3 scripts/prepare-crates.py
+      - uses: ./.github/actions/vulkan-sdk
+        id: desktop
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: stable
@@ -223,20 +312,7 @@ jobs:
             libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxcb1-dev \
             libwayland-dev mesa-vulkan-drivers libclang-18-dev \
             clang cmake ninja-build libgtk-3-dev libwebkit2gtk-4.1-dev
-      - name: Install FFmpeg 8.1 (BtbN shared build)
-        run: |
-          url="https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/${FFMPEG_ASSET}.tar.xz"
-          curl -fsSL --retry 5 --retry-all-errors "$url" -o "$RUNNER_TEMP/ffmpeg.tar.xz"
-          # Checked against the hash pinned beside the asset name above.
-          echo "$FFMPEG_SHA256  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/ffmpeg"
-          tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg" --strip-components=1
-          root="$RUNNER_TEMP/ffmpeg"
-          sed -i "s|^prefix=.*|prefix=$root|" "$root"/lib/pkgconfig/*.pc
-          echo "PKG_CONFIG_PATH=$root/lib/pkgconfig:${PKG_CONFIG_PATH:-}" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$root/lib" >> "$GITHUB_ENV"
-          echo "FFMPEG_ROOT=$root" >> "$GITHUB_ENV"
-          echo "$root/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/desktop-media
       - name: Point bindgen at libclang
         run: echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -244,12 +320,16 @@ jobs:
           save-if: ${{ github.ref_type != 'tag' }}
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
-          flutter-version: 3.47.1
+          flutter-version: ${{ steps.desktop.outputs.flutter }}
           channel: stable
       - name: Stamp a nightly build
         if: contains(env.RELEASE_VERSION, '-nightly.')
         shell: bash
         run: bash scripts/stamp-nightly.sh "${RELEASE_VERSION#v}"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: linux-shell-release
+          path: .lumit-deps/flutter-shell/linux/release
       - name: flutter build linux
         working-directory: flutter_ui
         run: |
@@ -263,6 +343,8 @@ jobs:
           # The bridge links FFmpeg's shared build; the launcher's rpath already
           # covers lib/, so the .so files ride along there.
           cp -a "$FFMPEG_ROOT"/lib/*.so* "$stage/lib/"
+          bash packaging/linux/drop-unused-libs.sh "$stage"
+          env -u LD_LIBRARY_PATH python3 scripts/desktop-media.py verify --bundle "$stage"
           # The vendored ACES bakes are read at runtime from data/colour beside
           # the launcher (crates/lumit-colour/src/builtin.rs) rather than
           # compiled into the binary. The Flatpak repacks this stage wholesale,
@@ -326,19 +408,20 @@ jobs:
   # same pinned download the Windows job uses.
   linux-appimage:
     name: Linux AppImage
-    needs: plan
+    needs: [plan, desktop-media, shell-release]
     if: needs.plan.outputs.version != ''
     runs-on: ubuntu-22.04
     env:
       RELEASE_VERSION: ${{ needs.plan.outputs.version }}
-      FFMPEG_ASSET: ffmpeg-n8.1.2-50-g1a748fe2cd-linux64-gpl-shared-8.1
-      FFMPEG_SHA256: 35dc428bf78d3f8a4447a68707338ecf9560ebcc7459967974f9ff5b1f84be24
       APPIMAGETOOL_SHA256: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
       APPIMAGE_RUNTIME_SHA256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.plan.outputs.sha }}
+      - run: python3 scripts/prepare-crates.py
+      - uses: ./.github/actions/vulkan-sdk
+        id: desktop
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: stable
@@ -359,30 +442,22 @@ jobs:
           directory: ${{ runner.temp }}/llvm
       - name: Point bindgen at libclang
         run: echo "LIBCLANG_PATH=$RUNNER_TEMP/llvm/lib" >> "$GITHUB_ENV"
-      - name: Install FFmpeg 8.1 (BtbN shared build)
-        run: |
-          url="https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/${FFMPEG_ASSET}.tar.xz"
-          curl -fsSL --retry 5 --retry-all-errors "$url" -o "$RUNNER_TEMP/ffmpeg.tar.xz"
-          echo "$FFMPEG_SHA256  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/ffmpeg"
-          tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg" --strip-components=1
-          root="$RUNNER_TEMP/ffmpeg"
-          sed -i "s|^prefix=.*|prefix=$root|" "$root"/lib/pkgconfig/*.pc
-          echo "PKG_CONFIG_PATH=$root/lib/pkgconfig:${PKG_CONFIG_PATH:-}" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$root/lib" >> "$GITHUB_ENV"
-          echo "FFMPEG_ROOT=$root" >> "$GITHUB_ENV"
-          echo "$root/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/desktop-media
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref_type != 'tag' }}
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
-          flutter-version: 3.47.1
+          flutter-version: ${{ steps.desktop.outputs.flutter }}
           channel: stable
       - name: Stamp a nightly build
         if: contains(env.RELEASE_VERSION, '-nightly.')
         shell: bash
         run: bash scripts/stamp-nightly.sh "${RELEASE_VERSION#v}"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: linux-shell-release
+          path: .lumit-deps/flutter-shell/linux/release
       - name: flutter build linux
         working-directory: flutter_ui
         run: |
@@ -397,6 +472,8 @@ jobs:
           # The launcher must not need WebKitGTK to start (#693).
           if readelf -d AppDir/lumit_flutter | grep -i webkit; then exit 1; fi
           cp -a "$FFMPEG_ROOT"/lib/*.so* AppDir/lib/
+          bash packaging/linux/drop-unused-libs.sh AppDir
+          env -u LD_LIBRARY_PATH python3 scripts/desktop-media.py verify --bundle AppDir
           mkdir -p AppDir/data/colour
           cp crates/lumit-colour/vendored/*.artefact AppDir/data/colour/
           cp packaging/linux/io.github.luminalmvm.Lumit.desktop AppDir/
@@ -460,6 +537,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.plan.outputs.sha }}
+      - run: python3 scripts/prepare-crates.py
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: stable
@@ -577,9 +655,9 @@ jobs:
           ref: ${{ needs.plan.outputs.sha }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          # Only the downloads. The Intel Mac job also keeps its FFmpeg build,
-          # and on Linux, Lumit would take that .tar.gz for an update.
-          pattern: '{windows,linux,macos}-*'
+          # Only the downloads. The Linux shell and the Intel Mac job's FFmpeg are
+          # kept too, and on Linux, Lumit would take that .tar.gz for an update.
+          pattern: "{windows-installer,linux-bundle,linux-appimage,macos-dmg-*}"
           merge-multiple: true
           path: dist
       # The manifest names every file in dist/ with its size and digest. CI

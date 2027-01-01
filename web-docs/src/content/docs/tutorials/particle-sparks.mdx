@@ -1,0 +1,54 @@
+---
+title: Sparks with heat and weight
+description: Throw a jet of sparks that glow by their heat, fall, cool, burst and bounce off a floor.
+sidebar:
+  order: 22
+---
+
+[Particulate](/effects/generate/particulate/) gives each particle a
+temperature and a weight. This makes a jet of sparks that glow by their heat, fall under
+gravity, burst apart and bounce.
+
+**1. Make a black solid.** Choose **Layer ▸ New ▸ Solid…** and pick black.
+
+**2. Add the effect.** Choose **Effect ▸ Generate ▸ Particulate**. Points of light rise from
+the middle of the frame in a cone.
+
+**3. Make them sparks.** In **Particle**, set **Material** to **Sparks**. They now glow by
+their temperature, and die when they cool past **Goes dark below**, in **Burning**.
+
+**4. Aim them.** On the effect's heading menu in
+[Effect controls](/panels/effect-controls/), choose **Presets ▸ Spout**. The sparks leave
+faster, in a narrower cone. In **Emitter**, set **Position y** near the bottom of the frame.
+
+**5. Let them fall.** In **Motion**, set **Gravity** to 100.
+
+**6. Give them weight.** Set **Weight** to 80. The sparks keep their speed through the air and
+arc further. At 30 the air stops them near the emitter.
+
+**7. Set the heat.** Open **Heat**. Set **Heat** to 85 for sparks that start whiter and glow for
+longer. Lower **Cooling** to 35 and they hold their glow further along the arc.
+
+**8. Make them split.** Open **Splitting** and set **Split chance** to 0.6. More sparks split
+into smaller ones as they burn. **Repeat splits** at 2 lets the pieces split once more.
+
+**9. Add a floor.** Open **Floor** and tick **Floor**. Set **Floor height** to where the ground
+is in the picture. The sparks bounce, slide and come to rest, and **Shatter chance** breaks
+some of them into **Shatter pieces** as they land.
+
+**10. Light the floor.** Open **Floor glow** and set **Floor glow** to 2. Open
+**Reflections** and tick **Reflections**.
+
+**11. Blur them.** Turn on the composition's motion blur on the
+[Timeline's](/panels/timeline/) bar, and the layer's
+[motion blur switch](/use/layers/#motion-blur). Each spark is drawn along its path through the
+shutter.
+
+**12. Set the exposure.** In **Colour and light**, **Brightness** is in stops.
+
+## Related
+
+- [Particulate](/effects/generate/particulate/)
+- [Force](/effects/generate/force/)
+- [Smoke in a simulated atmosphere](/tutorials/particle-smoke/)
+- [Particles through a camera](/tutorials/particle-camera/)

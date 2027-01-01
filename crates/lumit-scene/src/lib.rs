@@ -1,10 +1,9 @@
 //! A 3D model read from a file, as plain data.
 //!
-//! Every format Lumit opens (glTF and GLB, FBX, OBJ, and whatever Blender turns
-//! into GLB for us) is read into one [`ModelScene`], so the draw never needs to
-//! know where a model came from. It lives in the engine's cache, never in the
-//! project: the project keeps the file and the layer's rows, and the scene is
-//! read again from the file.
+//! Every format Lumit opens, and whatever Blender turns into GLB for us, is read
+//! into one [`ModelScene`], so the draw never needs to know where a model came
+//! from. It lives in the engine's cache, never in the project: the project keeps
+//! the file and the layer's rows, and the scene is read again from the file.
 //!
 //! The space is glTF's: metres, Y up, right-handed, a camera looking down -Z.
 //! A composition is Y down with Z going away from the eye, so a model reaches
@@ -15,17 +14,36 @@ use std::sync::atomic::AtomicBool;
 
 use lumit_ingress::{Budget, Limits};
 
+mod abc_file;
+#[cfg(not(target_arch = "wasm32"))]
+mod by_name;
+mod curves;
+mod dae_file;
+mod faces;
 #[cfg(not(target_arch = "wasm32"))]
 mod fbx_file;
 mod files;
+
+type Rule = fn(&FilePath) -> bool;
+
+static ACCESS: std::sync::OnceLock<(Rule, Rule)> = std::sync::OnceLock::new();
+
+pub fn set_file_access(permits: Rule, converts: Rule) {
+    let _ = ACCESS.set((permits, converts));
+}
 mod gltf_file;
 pub mod parts;
+mod ply_file;
 pub mod pose;
 mod settle;
+mod stl_file;
+mod usd;
+pub mod uv_lines;
 
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod fixtures;
 
+#[allow(clippy::disallowed_methods)]
 pub mod blender;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod vdb;
@@ -45,6 +63,7 @@ pub struct ModelScene {
     pub bounds: Bounds,
     /// Files the model asked for that could not be found, as it named them.
     pub missing: Vec<String>,
+    pub ours: bool,
 }
 
 /// A card: one square metre facing the comp's default camera, seen from both
@@ -240,6 +259,7 @@ pub struct Material {
     pub alpha_mode: AlphaMode,
     pub alpha_cutoff: f32,
     pub double_sided: bool,
+    pub pixelated: bool,
     pub unlit: bool,
     /// Widen its highlights where the surface turns faster than a pixel can
     /// show, as a thin bevel does, so a mirror finish doesn't sparkle.
@@ -269,6 +289,7 @@ impl Default for Material {
             alpha_mode: AlphaMode::Opaque,
             alpha_cutoff: 0.5,
             double_sided: false,
+            pixelated: false,
             unlit: false,
             soft_turns: false,
             transmission: 0.0,
@@ -294,7 +315,7 @@ pub struct UvTransform {
     pub scale: [f32; 2],
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Wrap {
     #[default]
     Repeat,
@@ -305,7 +326,6 @@ pub enum Wrap {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Texture {
     pub name: String,
-    pub file: Option<PathBuf>,
     pub image: Option<Image>,
     pub wrap_u: Wrap,
     pub wrap_v: Wrap,
@@ -333,8 +353,6 @@ pub enum Projection {
 pub struct Camera {
     pub name: String,
     pub projection: Projection,
-    pub znear: f32,
-    pub zfar: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -353,7 +371,6 @@ pub struct Light {
     /// Linear RGB.
     pub colour: [f32; 3],
     pub intensity: f32,
-    pub range: Option<f32>,
     /// Spot cone half-angles in radians.
     pub inner_cone: f32,
     pub outer_cone: f32,
@@ -427,9 +444,20 @@ pub enum SceneError {
     Cancelled,
 }
 
+fn fail(path: &FilePath, reason: impl Into<String>) -> SceneError {
+    SceneError::Read {
+        path: path.to_path_buf(),
+        reason: reason.into(),
+    }
+}
+
 /// The extensions [`read`] opens itself, lower case. The rest of
 /// [`is_model`]'s go through Blender.
-pub const EXTENSIONS: [&str; 5] = ["gltf", "glb", "fbx", "obj", "vdb"];
+pub const EXTENSIONS: [&str; 13] = [
+    "gltf", "glb", "fbx", "obj", "vdb", "stl", "ply", "dae", "abc", "usd", "usda", "usdc", "usdz",
+];
+
+pub const READS_AS: u32 = 4;
 
 pub fn is_model(path: impl AsRef<FilePath>) -> bool {
     let ext = extension(path.as_ref());
@@ -442,12 +470,19 @@ pub fn is_volume(path: impl AsRef<FilePath>) -> bool {
     extension(path.as_ref()) == "vdb"
 }
 
+pub fn opens_either_way(path: impl AsRef<FilePath>) -> bool {
+    let ext = extension(path.as_ref());
+    EXTENSIONS.contains(&ext.as_str()) && blender::EXTENSIONS.contains(&ext.as_str())
+}
+
 /// Read the model at `path`, held to `limits` and stopped when `cancel` is
 /// set. A file only Blender reads is turned into a GLB in `cache` first, and
-/// so is an FBX the native reader refuses. Never panics, whatever the file
-/// holds.
+/// so is one the native reader refuses. A format both open goes to the native
+/// reader first when `ours`, and otherwise only when Blender can't. Never
+/// panics, whatever the file holds.
 pub fn read(
     path: &FilePath,
+    ours: bool,
     limits: Limits,
     cache: &FilePath,
     cancel: &AtomicBool,
@@ -456,6 +491,9 @@ pub fn read(
     #[cfg(not(target_arch = "wasm32"))]
     if ext == "vdb" {
         return vdb::scene(path);
+    }
+    if opens_either_way(path) {
+        return read_either_way(path, ours, limits, cache, cancel);
     }
     if blender::EXTENSIONS.contains(&ext.as_str()) {
         return read_native(&blender::to_glb(path, cache, cancel)?, limits, cancel);
@@ -472,12 +510,108 @@ pub fn read(
     }
 }
 
+fn read_either_way(
+    path: &FilePath,
+    ours: bool,
+    limits: Limits,
+    cache: &FilePath,
+    cancel: &AtomicBool,
+) -> Result<ModelScene, SceneError> {
+    let native = || {
+        let scene = read_native(path, limits, cancel)?;
+        blender::set_state(path, None);
+        Ok(ModelScene {
+            ours: true,
+            ..scene
+        })
+    };
+    let converted = || read_native(&blender::to_glb(path, cache, cancel)?, limits, cancel);
+    let first = if ours { native() } else { converted() };
+    let refused = match first {
+        Err(SceneError::Cancelled) | Ok(_) => return first,
+        _ if blender::state(path) == Some(blender::State::Stopped) => return first,
+        Err(refused) => refused,
+    };
+    let second = if ours { converted() } else { native() };
+    match second {
+        Err(SceneError::Cancelled) | Ok(_) => second,
+        Err(_) if blender::state(path) == Some(blender::State::Stopped) => second,
+        Err(second) => {
+            let told = if ours { refused } else { second };
+            blender::set_state(path, Some(blender::State::Failed(told.to_string())));
+            Err(told)
+        }
+    }
+}
+
+pub fn read_here(
+    path: &FilePath,
+    limits: Limits,
+    cancel: &AtomicBool,
+) -> Result<ModelScene, SceneError> {
+    read_native(path, limits, cancel)
+}
+
+impl ModelScene {
+    #[must_use]
+    pub fn lacks_pictures(&self) -> bool {
+        let shown = |t: &TextureRef| {
+            let texture = self.textures.get(t.texture);
+            texture.is_some_and(|t| t.image.is_some())
+        };
+        self.materials.iter().any(|m| {
+            let maps = [
+                &m.base_colour_texture,
+                &m.metallic_roughness_texture,
+                &m.normal_texture,
+                &m.occlusion_texture,
+                &m.emissive_texture,
+            ];
+            let mut maps = maps.into_iter().flatten().peekable();
+            maps.peek().is_none() || !maps.all(shown)
+        })
+    }
+}
+
+const MOST_FOUND: usize = 2000;
+
+#[must_use]
+pub fn takes_pictures(path: &FilePath) -> bool {
+    !cfg!(target_arch = "wasm32") && matches!(extension(path).as_str(), "fbx" | "obj")
+}
+
+pub fn read_with_pictures(
+    path: &FilePath,
+    found: &[String],
+    limits: Limits,
+    cancel: &AtomicBool,
+) -> Result<ModelScene, SceneError> {
+    let mut r = files::Reader::new(path, Budget::new(limits), cancel);
+    r.pictures = found_files(path, found);
+    read_by(r)
+}
+
+#[must_use]
+pub fn found_files(path: &FilePath, found: &[String]) -> Vec<PathBuf> {
+    let dir = path.parent().unwrap_or(path);
+    #[cfg(not(target_arch = "wasm32"))]
+    let placed = |name: &String| by_name::placed(dir, name);
+    #[cfg(target_arch = "wasm32")]
+    let placed = |_: &String| Some(dir.to_path_buf()).filter(|_| false);
+    let files = found.iter().take(MOST_FOUND).filter_map(placed);
+    files.filter(|file| files::is_picture(file)).collect()
+}
+
 fn read_native(
     path: &FilePath,
     limits: Limits,
     cancel: &AtomicBool,
 ) -> Result<ModelScene, SceneError> {
-    let mut r = files::Reader::new(path, Budget::new(limits), cancel);
+    read_by(files::Reader::new(path, Budget::new(limits), cancel))
+}
+
+fn read_by(mut r: files::Reader) -> Result<ModelScene, SceneError> {
+    let path = r.path;
     // Both parsers are other people's code, and the gltf crate's panic fixes
     // aren't released yet, so a panic in either is a file that won't open.
     let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -485,13 +619,18 @@ fn read_native(
             "gltf" | "glb" => gltf_file::read(&mut r),
             #[cfg(not(target_arch = "wasm32"))]
             "fbx" | "obj" => fbx_file::read(&mut r),
+            "stl" => stl_file::read(&mut r),
+            "ply" => ply_file::read(&mut r),
+            "dae" => dae_file::read(&mut r),
+            "abc" => abc_file::read(&mut r),
+            "usd" | "usda" | "usdc" | "usdz" => usd::read(&mut r),
             _ => Err(SceneError::Unsupported {
                 path: path.to_path_buf(),
             }),
         }?;
         link(&mut scene).map_err(|reason| r.fail(reason))?;
         tangents(&mut scene);
-        scene.bounds = bounds(&scene);
+        scene.bounds = bounds(&mut r, &scene)?;
         let broken = settle::settle(&mut scene);
         r.missing.extend(broken);
         Ok(scene)
@@ -509,8 +648,10 @@ pub fn dependants(path: &FilePath) -> Vec<PathBuf> {
     let cancel = AtomicBool::new(false);
     let mut r = files::Reader::new(path, Budget::new(Limits::MODEL), &cancel);
     let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        match extension(path).as_str() {
+        let mut found = match extension(path).as_str() {
             "gltf" | "glb" => gltf_file::dependants(&mut r),
+            "dae" => dae_file::dependants(&mut r),
+            "usd" | "usda" | "usdc" | "usdz" => usd::dependants(&mut r),
             #[cfg(not(target_arch = "wasm32"))]
             "fbx" | "obj" => fbx_file::dependants(&mut r),
             #[cfg(not(target_arch = "wasm32"))]
@@ -519,12 +660,53 @@ pub fn dependants(path: &FilePath) -> Vec<PathBuf> {
                 .filter(|p| p != path)
                 .collect(),
             _ => Vec::new(),
-        }
+        };
+        found.sort();
+        found.dedup();
+        found.retain(|file| usable(path, file));
+        found
     }));
-    let mut found = found.unwrap_or_default();
-    found.sort();
-    found.dedup();
-    found
+    found.unwrap_or_default()
+}
+
+#[must_use]
+pub fn find_pictures(path: &FilePath) -> Vec<String> {
+    let seek = || match takes_pictures(path) {
+        #[cfg(not(target_arch = "wasm32"))]
+        true => {
+            let cancel = AtomicBool::new(false);
+            let budget = Budget::new(Limits::MODEL);
+            fbx_file::find_pictures(&mut files::Reader::new(path, budget, &cancel))
+        }
+        _ => Vec::new(),
+    };
+    let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(seek));
+    let mut found: Vec<(PathBuf, String)> = found.unwrap_or_default();
+    found.retain(|(file, _)| files::is_picture(file));
+    found.into_iter().map(|(_, name)| name).collect()
+}
+
+fn usable(model: &FilePath, file: &FilePath) -> bool {
+    match extension(file).as_str() {
+        "vdb" | "mtl" | "usd" | "usda" | "usdc" | "usdz" => true,
+        "bin" | "glbin" | "glbuf" => model.parent().is_some_and(|dir| below(dir, file)),
+        _ => files::is_picture(file),
+    }
+}
+
+#[must_use]
+pub fn below(dir: &FilePath, file: &FilePath) -> bool {
+    let plain = |part| matches!(part, std::path::Component::Normal(_));
+    let mut inside = file.ancestors().take_while(|at| *at != dir);
+    file.strip_prefix(dir)
+        .is_ok_and(|rest| rest.components().all(plain))
+        && !inside.any(FilePath::is_symlink)
+}
+
+#[must_use]
+pub fn leads_to_its_kind(file: &FilePath) -> bool {
+    !file.is_symlink()
+        || std::fs::canonicalize(file).is_ok_and(|real| extension(&real) == extension(file))
 }
 
 fn extension(path: &FilePath) -> String {
@@ -609,7 +791,8 @@ fn tangents(scene: &mut ModelScene) {
             vert: usize,
         ) {
             if let (Some(t), Some(slot)) = (t, self.out.get_mut(face * 3 + vert)) {
-                *slot = t.tangent_encoded();
+                let [x, y, z, w] = t.tangent_encoded();
+                *slot = [x, y, z, -w];
             }
         }
     }
@@ -698,7 +881,7 @@ fn repeat<T: Copy>(values: &mut Vec<T>, from: &[usize]) {
     values.extend(more);
 }
 
-fn bounds(scene: &ModelScene) -> Bounds {
+fn bounds(r: &mut files::Reader, scene: &ModelScene) -> Result<Bounds, SceneError> {
     use glam::{Mat4, Quat, Vec3};
     let mut lo = Vec3::splat(f32::INFINITY);
     let mut hi = Vec3::splat(f32::NEG_INFINITY);
@@ -718,13 +901,10 @@ fn bounds(scene: &ModelScene) -> Bounds {
                 Quat::from_array(node.rotation),
                 Vec3::from(node.translation),
             );
-        let points = node
-            .mesh
-            .and_then(|m| scene.meshes.get(m))
-            .into_iter()
-            .flat_map(|m| &m.primitives)
-            .flat_map(|p| &p.positions);
-        for &p in points {
+        let mesh = node.mesh.and_then(|m| scene.meshes.get(m));
+        let parts = mesh.map_or(&[][..], |m| &m.primitives);
+        r.step(0, parts.iter().map(|p| p.positions.len()).sum())?;
+        for &p in parts.iter().flat_map(|p| &p.positions) {
             let p = world.transform_point3(Vec3::from(p));
             lo = lo.min(p);
             hi = hi.max(p);
@@ -732,10 +912,14 @@ fn bounds(scene: &ModelScene) -> Bounds {
         stack.extend(node.children.iter().map(|&c| (c, world, depth + 1)));
     }
     if lo.x > hi.x {
-        return Bounds::default();
+        return Ok(Bounds::default());
     }
-    Bounds {
+    Ok(Bounds {
         min: lo.to_array(),
         max: hi.to_array(),
-    }
+    })
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic)]
+mod tests;

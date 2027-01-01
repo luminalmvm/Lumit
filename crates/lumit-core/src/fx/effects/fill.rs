@@ -24,9 +24,8 @@ pub struct Fill {
     #[colour(default = [1.0, 1.0, 1.0, 1.0], max = 4.0)]
     pub colour: [f32; 4],
 
-    /// The host-uniform Mix every effect ends with (docs/08 §1.5), per cent.
-    /// This is also where an imported AE Fill's Opacity lands: the two are the
-    /// same number, and §3.34 deliberately does not carry both.
+    /// Where an imported AE Fill's Opacity lands: the two are the same number,
+    /// and §3.34 deliberately does not carry both.
     #[slider(
         min = 0.0,
         max = 100.0,
@@ -39,9 +38,6 @@ pub struct Fill {
 }
 
 impl Fill {
-    /// The colour's three channels and the mix (docs/impl/effect-registry.md
-    /// §2.4). Both render paths read this one method, so the CPU reference and
-    /// the WGSL kernel cannot drift apart.
     #[must_use]
     pub fn packed(self) -> ([f32; 3], f32) {
         (
@@ -61,5 +57,9 @@ impl EffectDef for FillDef {
     fn apply_cpu(&self, rgba: &mut [f32], _w: u32, _h: u32, p: Params<'_>) {
         let (colour, mix) = Fill::read(p).packed();
         cpu::fill(rgba, colour, mix);
+    }
+
+    fn stays_on_art(&self) -> bool {
+        true
     }
 }

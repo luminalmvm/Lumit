@@ -102,6 +102,9 @@ pub(super) fn inside(path: &str) -> Option<PathBuf> {
 /// another machine, which Windows would sign in to just to look, or a
 /// device path.
 pub(super) fn local_path(path: &str) -> Option<PathBuf> {
+    if !lumit_core::connections::local(path) {
+        return None;
+    }
     let path = PathBuf::from(path);
     let mut parts = path.components();
     #[cfg(windows)]
@@ -417,7 +420,7 @@ pub(super) fn keep(root: &Path, hash: &str, size: u64, name: &str, path: &Path) 
     let moved = to
         .parent()
         .is_some_and(|dir| std::fs::create_dir_all(dir).is_ok())
-        && std::fs::rename(path, &to).is_ok();
+        && lumit_ingress::files::rename(path, &to).is_ok();
     if moved {
         touch(&to);
     }
@@ -425,6 +428,7 @@ pub(super) fn keep(root: &Path, hash: &str, size: u64, name: &str, path: &Path) 
 }
 
 /// Mark a stored file as just used, so trimming takes it last.
+#[allow(clippy::disallowed_methods)]
 pub(super) fn touch(path: &Path) {
     let opened = std::fs::OpenOptions::new().append(true).open(path);
     if let Ok(file) = opened {

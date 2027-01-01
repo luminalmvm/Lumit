@@ -14,6 +14,7 @@
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/effects_presets_panel_frb.dart';
@@ -72,26 +73,6 @@ List<BridgeEffectInfo> aCatalogueWithPlugins() => [
       ),
     ];
 
-/// The Audio group as a real build has it (docs/impl/audio-effects.md §5):
-/// one of Lumit's own effects, which brings the engine's Audio heading with
-/// it, and an installed plugin behind it, which brings none.
-List<BridgeEffectInfo> anAudioCatalogue() => [
-      entry(
-        name: 'audio_gain',
-        label: 'Gain',
-        category: 'audio',
-        categoryLabel: 'Audio',
-        namespace: 'builtin',
-      ),
-      entry(
-        name: 'clap:com.example.eq',
-        label: 'Example EQ',
-        category: 'audio',
-        categoryLabel: '',
-        namespace: 'audio',
-      ),
-    ];
-
 void main() {
   setUpAll(initEngineForTests);
 
@@ -112,6 +93,8 @@ void main() {
         (tester) async {
       final p = freshProject();
       await mount(tester, p);
+      await tester.tap(find.byKey(const ValueKey('fx-group-transitions')));
+      await tester.pumpAndSettle();
 
       expect(find.text('Example/Distort'), findsOneWidget);
       expect(find.byKey(const ValueKey('fx-item-ofx:com.example.wobbler')),
@@ -145,7 +128,7 @@ void main() {
       final p = freshProject();
       final comp = p.state.project!.newComposition(name: 'Scene');
       final footage = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
-      comp.addFootageLayer(footage: footage, asSequence: false);
+      comp.addFootageLayer(footage: footage);
       final layer = comp.getLayers().single;
       layer.addEffect(name: 'blur');
       layer.loadPreset(
@@ -183,7 +166,7 @@ void main() {
       expect(find.byKey(picture), findsOneWidget,
           reason: 'the picture effect stays in the stack above');
 
-      expect(find.text('This plugin is not installed on this machine'),
+      expect(find.text(l10n.badgePluginMissing),
           findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('fx-audio-group')));
@@ -195,5 +178,21 @@ void main() {
       expect(find.byKey(plugin), findsOneWidget);
     });
 
+    testWidgets('a plugin switched off says so with nothing edited',
+        (tester) async {
+      final p = withRack();
+      await tester.pumpWidget(hostPanel(
+        child: const EffectControlsPanelFrb(),
+        state: p.state,
+        uiState: p.uiState,
+      ));
+      await tester.pump();
+      final name = p.layer.getEffects()[1].getInfo().name;
+      setPluginEnabled(effect: name, enabled: false);
+      addTearDown(() => setPluginEnabled(effect: name, enabled: true));
+      p.uiState.model.reread();
+      await tester.pump();
+      expect(find.text(l10n.badgePluginDisabled), findsOneWidget);
+    });
   }, skip: !engineAvailable);
 }

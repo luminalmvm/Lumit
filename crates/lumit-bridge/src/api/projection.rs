@@ -47,18 +47,21 @@ impl LayerReference {
                 }
             )
         });
-        let footage = find(picture).and_then(|l| match l.kind {
-            LayerKind::Footage { item } => doc.item(item),
-            _ => None,
-        });
+        let footage = find(picture)
+            .and_then(lumit_core::model::Layer::single_footage)
+            .and_then(|item| doc.item(item));
         let (Some(ProjectItem::Footage(footage)), false) = (footage, solved) else {
             return false;
         };
         let Ok(project) = self.project() else {
             return false;
         };
-        let state = project.read();
-        state.is_ok_and(|state| crate::api::cut::is_still(&state, footage))
+        let Ok(state) = project.read() else {
+            return false;
+        };
+        let file = state.path.clone();
+        drop(state);
+        crate::editorial_placement::sources::Source::footage(file.as_deref(), footage).still()
     }
 
     /// Project a picture on every material of this Model layer, as one undo
@@ -138,7 +141,7 @@ impl CompositionReference {
     }
 }
 
-fn solved_at(
+pub(crate) fn solved_at(
     tracked: &LayerReference,
     doc: &lumit_core::model::Document,
     t: f64,
@@ -184,23 +187,10 @@ pub(crate) fn placed_at_points(
     let facing = doc.comp(tracked.comp_id).map_or((0.0, 0.0, 0.0), |c| {
         lumit_render::track::camera_pose(&doc, c, t.0.to_f64()).rotation_deg
     });
-    // The solve's points sit in the space of the camera it drives, so a
-    // parented camera takes them with it.
-    let at = doc
-        .comp(tracked.comp_id)
-        .and_then(|c| {
-            let camera = c.active_camera(t.0.to_f64()).filter(|l| {
-                matches!(l.kind, lumit_core::model::LayerKind::Camera { solve_link: Some(id), .. } if id == tracked.layer_id)
-            })?;
-            let at = t.0.to_f64();
-            let context = lumit_core::model::comp_context(&doc, c, at);
-            let read = lumit_core::model::context_reader(&context, at);
-            lumit_core::model::parent_space(c, camera, at, &read, lumit_render::track::solves_for(&doc))
-        })
-        .map_or(at, |space| {
-            let p = space.point((at[0], at[1], at[2]));
-            [p.0, p.1, p.2]
-        });
+    let at = solve_space(&doc, tracked, t.0.to_f64()).map_or(at, |space| {
+        let p = space.point((at[0], at[1], at[2]));
+        [p.0, p.1, p.2]
+    });
 
     let transform = TransformGroup {
         position_x: Property::fixed(at[0]),
@@ -212,6 +202,22 @@ pub(crate) fn placed_at_points(
         ..TransformGroup::default()
     };
     Ok((transform, doc))
+}
+
+pub(crate) fn solve_space(
+    doc: &Arc<Document>,
+    tracked: &LayerReference,
+    at: f64,
+) -> Option<lumit_core::camera::Place> {
+    let c = doc.comp(tracked.comp_id)?;
+    let camera = c.active_camera(at).filter(|l| {
+        matches!(l.kind, LayerKind::Camera { solve_link: Some(id), .. } if id == tracked.layer_id)
+    })?;
+    let c = &*lumit_core::group::retime::stilled(c, at);
+    let camera = c.layers.iter().find(|l| l.id == camera.id)?;
+    let context = lumit_core::model::comp_context(doc, c, at);
+    let read = lumit_core::model::context_reader(&context, at);
+    lumit_core::model::parent_space(c, camera, at, &read, lumit_render::track::solves_for(doc))
 }
 
 /// Add a card at solved points `tracks` of `tracked`, filling the frame of the
@@ -248,7 +254,18 @@ pub fn add_card_at_points(
     let t = t.map_err(|_| BridgeError::InvalidTime)?;
     let (media, shown) = solved_at(&tracked, &doc, t.0.to_f64())?;
     let solved = lumit_render::track::solved(media, shown).ok_or(BridgeError::NoSolve)?;
-    let pose = solved.pose(shown).ok_or(BridgeError::NoSolve)?;
+    let pose = match camera {
+        Some(camera) => lumit_core::track::camera_pose_of(
+            &doc,
+            &comp,
+            camera,
+            t.0.to_f64(),
+            &lumit_render::track::Store,
+        )
+        .map(|linked| linked.pose),
+        None => solved.pose(shown),
+    }
+    .ok_or(BridgeError::NoSolve)?;
     let wide = frame_width_at(&comp, pose, &transform);
     let mut layer = lumit_core::model_layer::card_layer(&comp, wide, transform);
     let id = lumit_core::model_material::material_id(layer.id, 0);
@@ -330,7 +347,44 @@ mod tests {
             })
             .expect("the shot starts four seconds in");
 
-        assert!((crate::api::track::track_status(layer).mean_error - 0.5).abs() < 1e-9);
+        assert!((crate::api::track::track_status(layer.clone()).mean_error - 0.5).abs() < 1e-9);
         super::add_card_at_points(layer, vec![5], 0).expect("a card at the point");
+    }
+
+    #[test]
+    fn a_card_fills_the_frame_when_its_camera_is_turned_by_a_parent() {
+        use lumit_core::model::LayerKind;
+
+        let (_project, comp, layer, _media) = crate::api::tests::a_tracked_layer();
+        let camera = crate::api::track::add_solved_camera(layer.clone()).expect("a camera");
+        let wide = || {
+            let card = super::add_card_at_points(layer.clone(), vec![7, 9], 0).expect("a card");
+            match card.item().expect("the card").kind.clone() {
+                LayerKind::Model { settings, .. } => settings.units,
+                _ => 0.0,
+            }
+        };
+        let before = wide();
+        let null = comp.add_null_layer(None).expect("a null");
+        for (prop, to) in [
+            (lumit_core::model::TransformProp::PositionZ, 900.0),
+            (lumit_core::model::TransformProp::RotationY, 90.0),
+        ] {
+            null.commit(lumit_core::ops::Op::SetTransformProperty {
+                comp: null.comp_id,
+                layer: null.layer_id,
+                prop,
+                animation: lumit_core::anim::Animation::Static(to),
+            })
+            .expect("the null turns");
+        }
+        camera
+            .commit(lumit_core::ops::Op::SetLayerParent {
+                comp: camera.comp_id,
+                layer: camera.layer_id,
+                parent: Some(null.layer_id),
+            })
+            .expect("the camera follows it");
+        assert!((wide() - before).abs() < 1e-6);
     }
 }

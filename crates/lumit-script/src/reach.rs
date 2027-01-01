@@ -31,18 +31,11 @@ pub(crate) struct Reach {
 /// device, a stream of a file or a raw system path is refused, by its text
 /// alone.
 pub(crate) fn plain(path: &Path) -> Result<&Path, ScriptError> {
-    let refused = || {
-        ScriptError::BadArgs(format!(
-            "{} is not a file on this computer.",
-            path.display()
-        ))
-    };
-    let text = path.to_string_lossy();
-    if text.is_empty() || text.contains('\0') {
-        return Err(refused());
-    }
+    permitted(path)?;
     #[cfg(windows)]
     {
+        let refused = || refused(path);
+        let text = path.to_string_lossy();
         let separator = |c: char| c == '\\' || c == '/';
         let mut chars = text.chars();
         // \\server, \\?\ and \\.\ all start with two separators, and \??\
@@ -66,6 +59,21 @@ pub(crate) fn plain(path: &Path) -> Result<&Path, ScriptError> {
                 return Err(refused());
             }
         }
+    }
+    Ok(path)
+}
+
+fn refused(path: &Path) -> ScriptError {
+    ScriptError::BadArgs(format!(
+        "{} is not a file on this computer.",
+        path.display()
+    ))
+}
+
+pub(crate) fn permitted(path: &Path) -> Result<&Path, ScriptError> {
+    let text = path.to_string_lossy();
+    if text.is_empty() || text.contains('\0') || !lumit_core::connections::permits(path) {
+        return Err(refused(path));
     }
     Ok(path)
 }
@@ -312,19 +320,14 @@ impl Reach {
         .ok_or_else(|| ScriptError::BadArgs("An export needs a file to write.".into()))
     }
 
-    /// Where a frame's PNG may go, by the rules an export keeps to. Only a
-    /// `.png` file is written.
+    /// Where a frame may go, by the rules an export keeps to.
     pub(crate) fn frame(
         &self,
         host: &dyn Host,
         out: Option<&Path>,
+        extension: &str,
     ) -> Result<Option<PathBuf>, ScriptError> {
-        let full = self.new_file(host, out, "png", "Frames go", "a frame never writes")?;
-        let png = |p: &PathBuf| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("png"));
-        if full.as_ref().is_some_and(|p| !png(p)) {
-            return Err(ScriptError::BadArgs("A frame saves as a .png file.".into()));
-        }
-        Ok(full)
+        self.new_file(host, out, extension, "Frames go", "a frame never writes")
     }
 
     /// A new file at `out` in a folder in reach, with `extension` when it
@@ -400,6 +403,62 @@ mod tests {
             assert_eq!(script_folder(Path::new(r"C:\go.jsx")), None);
         } else {
             assert_eq!(script_folder(Path::new("/go.jsx")), None);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            let beside = dir.join("beside");
+            let own = folder.join("worldpass");
+            std::fs::create_dir_all(&beside).unwrap();
+            std::fs::write(beside.join("a.txt"), "a").unwrap();
+            std::fs::write(own.join("a.txt"), "a").unwrap();
+            symlink(beside.join("new.txt"), folder.join("new.txt")).unwrap();
+            symlink(beside.join("new"), folder.join("new")).unwrap();
+            symlink(beside.join("a.txt"), folder.join("there.txt")).unwrap();
+            symlink("..", folder.join("up")).unwrap();
+            symlink(beside.join("deep"), folder.join("deep")).unwrap();
+            std::fs::create_dir_all(beside.join("deep")).unwrap();
+            symlink(own.join("a.txt"), folder.join("mine.txt")).unwrap();
+            symlink(&folder, dir.join("linked")).unwrap();
+            for name in [
+                "new.txt",
+                "new/x.txt",
+                "there.txt",
+                "deep/x.txt",
+                "up/x.txt",
+            ] {
+                assert_eq!(reach.writable(&folder.join(name)), None, "{name}");
+                assert!(!inside(&folder.join(name), std::slice::from_ref(&folder)));
+            }
+            for name in [
+                "there.txt",
+                "up/beside/a.txt",
+                "deep/../a.txt",
+                "up/script/../beside/a.txt",
+            ] {
+                assert!(!reach.reads(&folder.join(name)), "{name}");
+            }
+            for name in [
+                "out.txt",
+                "made/later/out.txt",
+                "worldpass/a.txt",
+                "mine.txt",
+            ] {
+                assert_eq!(reach.writable(&folder.join(name)), Some(folder.join(name)));
+                assert!(inside(&folder.join(name), std::slice::from_ref(&folder)));
+            }
+            for name in ["worldpass/../worldpass/a.txt", "./mine.txt", "worldpass"] {
+                assert!(reach.reads(&folder.join(name)), "{name}");
+            }
+            let linked = Reach {
+                folder: script_folder(&dir.join("linked/go.jsx")),
+                files: vec![beside.join("a.txt").canonicalize().unwrap()],
+                ..Reach::default()
+            };
+            assert!(linked.reads(&dir.join("linked/worldpass/a.txt")));
+            assert!(linked.writable(&dir.join("linked/out.txt")).is_some());
+            assert!(linked.reads(&beside.join("a.txt")));
+            assert!(linked.reads(&folder.join("there.txt")));
         }
         let home = std::env::home_dir().unwrap();
         assert_eq!(script_folder(&home.join("go.jsx")), None);

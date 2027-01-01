@@ -90,10 +90,8 @@ impl ThreadSafety {
 
 /// The one lock every `kOfxImageEffectRenderUnsafe` plugin queues behind.
 ///
-/// Process-wide rather than per-bundle because this package hosts in process
-/// and there is one bundle in it; docs/12 §2.3 puts the real boundary at the
-/// bundle, which is a process of its own once the broker lands, and then this
-/// lock *is* the bundle's.
+/// Process-wide rather than per-bundle because docs/12 §2.3 puts the real
+/// boundary at the bundle, which is a process of its own.
 static UNSAFE_PLUGIN_LOCK: Mutex<()> = Mutex::new(());
 
 pub(crate) fn render_lock(safety: ThreadSafety, instance: &Arc<Mutex<()>>) -> Option<RenderGuard> {
@@ -148,9 +146,31 @@ pub struct ParamSnapshot {
     /// every other host does with an animated control.
     #[serde(default)]
     pub quiet: BTreeSet<String>,
+    pub(crate) motion: Option<Arc<[u8]>>,
+    pub(crate) motion_scale: f64,
 }
 
 impl ParamSnapshot {
+    pub(crate) fn saved(&self) -> bincode::Result<Vec<u8>> {
+        bincode::serialize(&(&self.values, &self.quiet))
+    }
+
+    pub(crate) fn restore(bytes: &mut &[u8]) -> Option<Self> {
+        use bincode::Options;
+        let (values, quiet) = bincode::DefaultOptions::new()
+            .with_fixint_encoding()
+            .allow_trailing_bytes()
+            .with_limit(bytes.len() as u64)
+            .deserialize_from(bytes)
+            .ok()?;
+        Some(Self {
+            values,
+            quiet,
+            motion: None,
+            motion_scale: 1.0,
+        })
+    }
+
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -167,6 +187,8 @@ impl ParamSnapshot {
         Self {
             values,
             quiet: BTreeSet::new(),
+            motion: None,
+            motion_scale: 1.0,
         }
     }
 
@@ -225,23 +247,20 @@ fn same(held: &PropValue, handed: &PropValue) -> bool {
 }
 
 pub struct InstanceState {
-    pub context: Context,
     pub params: ParamSnapshot,
     /// What the host last handed over. A value that differs from this next
     /// time is one the host changed, and the plugin is told so; a value that
     /// matches leaves whatever the plugin itself wrote in [`Self::params`].
     pub sent: ParamSnapshot,
+    pub(crate) motion: Option<crate::def::motion::Motion>,
     /// Each choice's list as it was described, to tell which ones the plugin
     /// has relisted since.
     pub described_options: BTreeMap<String, PropValue>,
     pub pending: Vec<String>,
-    pub thread_safety: ThreadSafety,
     /// The pictures for the render **currently in flight**, by clip name.
     ///
-    /// Empty at every other moment. `clipGetImage` answers out of this map and
-    /// nothing else, so a plugin that squirrels a clip handle away and fetches
-    /// an image outside a render gets `kOfxStatFailed`, which is the truth:
-    /// there is no frame to give it.
+    /// Empty at every other moment, so a plugin that fetches an image outside a
+    /// render gets `kOfxStatFailed`.
     pub images: BTreeMap<String, Image>,
     /// The pictures for **other times** than the one being rendered, keyed by
     /// clip and by [`time_key`].
@@ -252,7 +271,6 @@ pub struct InstanceState {
     /// in-process there is nothing to prefetch from, so the map is empty and
     /// every time answers with the frame in hand.
     pub images_at: BTreeMap<(String, i64), Image>,
-    pub lock: Arc<Mutex<()>>,
 }
 
 impl InstanceState {
@@ -261,6 +279,14 @@ impl InstanceState {
     /// change: a plugin told its own preset's values were edited by hand
     /// drops the preset.
     fn absorb(&mut self, params: &ParamSnapshot) {
+        if self.sent.motion != params.motion {
+            self.motion = params
+                .motion
+                .as_deref()
+                .and_then(|bytes| serde_json::from_slice(bytes).ok());
+            self.sent.motion.clone_from(&params.motion);
+        }
+        self.sent.motion_scale = params.motion_scale;
         for (name, value) in params.iter() {
             if self.sent.get(name) != Some(value) {
                 let news = !self.params.get(name).is_some_and(|held| same(held, value));
@@ -317,7 +343,7 @@ impl Instance {
                 .unwrap_or(values::RENDER_THREAD_SAFETY_UNSAFE),
         );
 
-        let mut props = base_property_set(&descriptor.identifier);
+        let mut props = base_property_set(plugin);
         seed_instance_properties(&mut props, descriptor, context, thread_safety);
         let handle = new_descriptor(props)?;
 
@@ -328,11 +354,11 @@ impl Instance {
 
         // Everything below can fail, and a half-built instance must not be left
         // in the registry, so the one failure path releases it.
-        let built = build(handle, descriptor, context, starting, thread_safety);
+        let built = build(handle, descriptor, starting);
         if built.is_err() {
             release_descriptor(handle);
         }
-        let lock = built?;
+        built?;
 
         let status = plugin.action(actions::CREATE_INSTANCE, Some(handle), None, None);
         if !matches!(status, Status::Ok | Status::ReplyDefault) {
@@ -343,7 +369,7 @@ impl Instance {
             handle,
             context,
             thread_safety,
-            lock,
+            lock: Arc::new(Mutex::new(())),
         })
     }
 
@@ -386,12 +412,7 @@ impl Instance {
     // in instanceChanged.
     pub fn set_params(&self, params: ParamSnapshot) -> Result<(), Status> {
         let mut state = state();
-        let instance = state
-            .effects
-            .get_mut(self.handle)?
-            .instance
-            .as_mut()
-            .ok_or(Status::ErrBadHandle)?;
+        let instance = state.instance_mut(self.handle)?;
         instance.absorb(&params);
         Ok(())
     }
@@ -445,12 +466,7 @@ impl Instance {
     pub fn tell_changes(&self, plugin: &PluginRef, time: f64) -> Result<(), Status> {
         let mut pending = {
             let mut state = state();
-            let instance = state
-                .effects
-                .get_mut(self.handle)?
-                .instance
-                .as_mut()
-                .ok_or(Status::ErrBadHandle)?;
+            let instance = state.instance_mut(self.handle)?;
             std::mem::take(&mut instance.pending)
         };
         pending.sort_unstable();
@@ -458,7 +474,7 @@ impl Instance {
         if pending.is_empty() {
             return Ok(());
         }
-        let told = self.notify(plugin, &pending, values::CHANGE_USER_EDITED, time);
+        let told = self.notify(plugin, &pending, time);
         if pending.len() > 1 {
             let mut state = state();
             if let Some(instance) = state.effects.get_mut(self.handle)?.instance.as_mut() {
@@ -501,34 +517,20 @@ impl Instance {
         plugin: &PluginRef,
         name: &str,
         value: PropValue,
-        reason: &str,
         time: f64,
     ) -> Result<(), Status> {
         {
             let mut state = state();
-            let instance = state
-                .effects
-                .get_mut(self.handle)?
-                .instance
-                .as_mut()
-                .ok_or(Status::ErrBadHandle)?;
+            let instance = state.instance_mut(self.handle)?;
             instance.params.set(name, value.clone());
             instance.sent.set(name, value);
         }
-        self.notify(plugin, &[name.to_owned()], reason, time)
+        self.notify(plugin, &[name.to_owned()], time)
     }
 
-    fn notify(
-        &self,
-        plugin: &PluginRef,
-        names: &[String],
-        reason: &str,
-        time: f64,
-    ) -> Result<(), Status> {
+    fn notify(&self, plugin: &PluginRef, names: &[String], time: f64) -> Result<(), Status> {
         let mut wrapper = PropertySet::new();
-        if let Ok(reason) = PropValue::string(reason) {
-            wrapper.seed(keys::CHANGE_REASON, reason);
-        }
+        wrapper.seed_string(keys::CHANGE_REASON, values::CHANGE_USER_EDITED);
         let wrapper = state().props.insert(wrapper)?;
 
         let mut statuses = vec![plugin.action(
@@ -539,15 +541,9 @@ impl Instance {
         )];
         for name in names {
             let mut in_args = PropertySet::new();
-            if let Ok(kind) = PropValue::string(values::TYPE_PARAMETER) {
-                in_args.seed(keys::TYPE, kind);
-            }
-            if let Ok(name) = PropValue::string(name) {
-                in_args.seed(keys::NAME, name);
-            }
-            if let Ok(reason) = PropValue::string(reason) {
-                in_args.seed(keys::CHANGE_REASON, reason);
-            }
+            in_args.seed_string(keys::TYPE, values::TYPE_PARAMETER);
+            in_args.seed_string(keys::NAME, name);
+            in_args.seed_string(keys::CHANGE_REASON, values::CHANGE_USER_EDITED);
             in_args.seed(keys::TIME, PropValue::double(time));
             in_args.seed(keys::RENDER_SCALE, PropValue::Double(vec![1.0, 1.0]));
             let in_args = state().props.insert(in_args)?;
@@ -614,13 +610,7 @@ impl Instance {
         );
         set_images(self.handle, images, BTreeMap::new())?;
         set_project_size(self.handle, width as f64, height as f64)?;
-        let outcome = self.changed(
-            plugin,
-            name,
-            PropValue::Int(vec![0]),
-            values::CHANGE_USER_EDITED,
-            time,
-        );
+        let outcome = self.changed(plugin, name, PropValue::Int(vec![0]), time);
         // Off again whatever the plugin did, so the next render starts clean.
         let _ = take_images(self.handle);
         outcome?;
@@ -653,11 +643,8 @@ impl Instance {
 fn build(
     handle: Handle,
     descriptor: &PluginDescriptor,
-    context: Context,
     params: ParamSnapshot,
-    thread_safety: ThreadSafety,
-) -> Result<Arc<Mutex<()>>, Status> {
-    let lock = Arc::new(Mutex::new(()));
+) -> Result<(), Status> {
     let mut state = state();
 
     for param in &descriptor.params {
@@ -700,17 +687,18 @@ fn build(
         })
         .collect();
     state.effects.get_mut(handle)?.instance = Some(InstanceState {
-        context,
         described_options,
+        motion: params
+            .motion
+            .as_deref()
+            .and_then(|bytes| serde_json::from_slice(bytes).ok()),
         sent: params.clone(),
         pending: Vec::new(),
         params,
-        thread_safety,
         images: BTreeMap::new(),
         images_at: BTreeMap::new(),
-        lock: Arc::clone(&lock),
     });
-    Ok(lock)
+    Ok(())
 }
 
 /// The properties an instance's own set carries beyond what the descriptor
@@ -725,16 +713,11 @@ fn seed_instance_properties(
     context: Context,
     thread_safety: ThreadSafety,
 ) {
-    let mut seed_string = |key: &str, value: &str| {
-        if let Ok(value) = PropValue::string(value) {
-            props.seed(key, value);
-        }
-    };
-    seed_string(keys::TYPE, values::TYPE_IMAGE_EFFECT_INSTANCE);
-    seed_string(keys::CONTEXT, context.ofx_name());
-    seed_string(keys::LABEL, &descriptor.label);
-    seed_string(keys::GROUPING, &descriptor.grouping);
-    seed_string(keys::PLUGIN_RENDER_THREAD_SAFETY, thread_safety.ofx_name());
+    props.seed_string(keys::TYPE, values::TYPE_IMAGE_EFFECT_INSTANCE);
+    props.seed_string(keys::CONTEXT, context.ofx_name());
+    props.seed_string(keys::LABEL, &descriptor.label);
+    props.seed_string(keys::GROUPING, &descriptor.grouping);
+    props.seed_string(keys::PLUGIN_RENDER_THREAD_SAFETY, thread_safety.ofx_name());
 
     props.seed(keys::IS_INTERACTIVE, PropValue::int(0));
     // **The project's size, and this instance's own tiles answer.** The OFX
@@ -777,23 +760,19 @@ fn seed_instance_properties(
 /// on it, which [`set_clip_state`] says again from the request before every
 /// render.
 fn seed_clip_instance_properties(props: &mut PropertySet, name: &str) {
-    let mut seed_string = |key: &str, value: &str| {
-        if let Ok(value) = PropValue::string(value) {
-            props.seed(key, value);
-        }
-    };
-    seed_string(keys::PIXEL_DEPTH, values::BIT_DEPTH_FLOAT);
-    seed_string(keys::COMPONENTS, values::COMPONENT_RGBA);
-    seed_string(keys::CLIP_UNMAPPED_COMPONENTS, values::COMPONENT_RGBA);
-    seed_string(keys::CLIP_UNMAPPED_PIXEL_DEPTH, values::BIT_DEPTH_FLOAT);
-    seed_string(keys::PRE_MULTIPLICATION, values::IMAGE_PRE_MULTIPLIED);
-    seed_string(keys::CLIP_FIELD_ORDER, values::IMAGE_FIELD_NONE);
+    props.seed_string(keys::PIXEL_DEPTH, values::BIT_DEPTH_FLOAT);
+    props.seed_string(keys::COMPONENTS, values::COMPONENT_RGBA);
+    props.seed_string(keys::CLIP_UNMAPPED_COMPONENTS, values::COMPONENT_RGBA);
+    props.seed_string(keys::CLIP_UNMAPPED_PIXEL_DEPTH, values::BIT_DEPTH_FLOAT);
+    props.seed_string(keys::PRE_MULTIPLICATION, values::IMAGE_PRE_MULTIPLIED);
+    props.seed_string(keys::CLIP_FIELD_ORDER, values::IMAGE_FIELD_NONE);
 
     let connected = name == SOURCE_CLIP || name == OUTPUT_CLIP;
     props.seed(keys::CLIP_CONNECTED, PropValue::int(i32::from(connected)));
     props.seed(keys::CLIP_CONTINUOUS_SAMPLES, PropValue::int(0));
     props.seed(keys::PIXEL_ASPECT_RATIO, PropValue::double(1.0));
     props.seed(keys::FRAME_RATE, PropValue::double(25.0));
+    props.seed(keys::CLIP_UNMAPPED_FRAME_RATE, PropValue::double(25.0));
     props.seed(keys::FRAME_RANGE, PropValue::Double(vec![0.0, 0.0]));
     props.seed(
         keys::CLIP_UNMAPPED_FRAME_RANGE,
@@ -888,12 +867,7 @@ pub(crate) fn set_images(
     images_at: BTreeMap<(String, i64), Image>,
 ) -> Result<BTreeMap<String, Image>, Status> {
     let mut state = state();
-    let instance = state
-        .effects
-        .get_mut(handle)?
-        .instance
-        .as_mut()
-        .ok_or(Status::ErrBadHandle)?;
+    let instance = state.instance_mut(handle)?;
     instance.images_at = images_at;
     Ok(std::mem::replace(&mut instance.images, images))
 }
@@ -913,12 +887,7 @@ pub(crate) fn add_images_at(
         return Ok(());
     }
     let mut state = state();
-    let instance = state
-        .effects
-        .get_mut(handle)?
-        .instance
-        .as_mut()
-        .ok_or(Status::ErrBadHandle)?;
+    let instance = state.instance_mut(handle)?;
     instance.images_at.extend(images_at);
     Ok(())
 }
@@ -927,12 +896,7 @@ pub(crate) fn add_images_at(
 /// from the card that must not hold the host lock.
 pub(crate) fn take_all_images(handle: Handle) -> Result<ImagesAndTimes, Status> {
     let mut state = state();
-    let instance = state
-        .effects
-        .get_mut(handle)?
-        .instance
-        .as_mut()
-        .ok_or(Status::ErrBadHandle)?;
+    let instance = state.instance_mut(handle)?;
     Ok((
         std::mem::take(&mut instance.images),
         std::mem::take(&mut instance.images_at),

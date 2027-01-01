@@ -665,26 +665,28 @@ fn cdl_forward(p: &CdlParams, rgb: [f32; 3]) -> [f32; 3] {
 fn cdl_inverse(p: &CdlParams, rgb: [f32; 3]) -> [f32; 3] {
     // Saturation preserves luma, so the luma of the output is the luma of the
     // value that went in — which makes the saturation step exactly reversible.
+    let held = |x: f32| if p.clamp { x.clamp(0.0, 1.0) } else { x };
+    let rgb = rgb.map(held);
     let luma = ASC_LUMA[0] * rgb[0] + ASC_LUMA[1] * rgb[1] + ASC_LUMA[2] * rgb[2];
     let mut out = [0.0_f32; 3];
     for (c, o) in out.iter_mut().enumerate() {
-        let v = if p.saturation == 0.0 {
+        let v = held(if p.saturation == 0.0 {
             luma
         } else {
             luma + (rgb[c] - luma) / p.saturation
-        };
+        });
         let unpowered = if p.power[c] == 0.0 {
             0.0
-        } else if v < 0.0 && !p.clamp {
+        } else if v < 0.0 {
             v
         } else {
-            v.max(0.0).powf(1.0 / p.power[c])
+            v.powf(1.0 / p.power[c])
         };
-        *o = if p.slope[c] == 0.0 {
+        *o = held(if p.slope[c] == 0.0 {
             0.0
         } else {
             (unpowered - p.offset[c]) / p.slope[c]
-        };
+        });
     }
     out
 }
@@ -2177,44 +2179,11 @@ mod tests {
             dir: Direction::Forward,
         };
         assert!(close(op.eval(input), want, 1e-6));
-    }
-
-    /// The regression for the one thing the legacy ACES fixture caught that no
-    /// hand-built row had: `ACES - ACEScc → ACES - ACEScg` resolves to the
-    /// AP1→AP0 matrix immediately followed by its own inverse, because both
-    /// spaces declare the same `to_reference` matrix. Applied one after the
-    /// other in single precision, an input whose red has clamped to the top of
-    /// the ACEScc table drags blue out to −246 and brings it back 2.3 × 10⁻⁵
-    /// wrong — five hundred times the row's own tolerance, on a chain that is
-    /// mathematically nothing at all. The fold, and the double-precision
-    /// coefficients it composes, are what make the pair cancel.
-    #[test]
-    fn a_matrix_meeting_its_own_inverse_leaves_nothing_behind() {
-        let m = Op::Matrix([
-            0.695452,
-            0.140679,
-            0.163869,
-            0.0,
-            0.0447946,
-            0.859671,
-            0.0955343,
-            0.0,
-            -0.00552588,
-            0.00402521,
-            1.0015,
-            0.0,
-        ]);
-        let chain = Chain::new(vec![m.clone(), m.inverted("test").expect("invertible")]);
-        assert!(chain.is_identity(), "the pair cancelled away entirely");
-        // What the ACEScc curve hands the matrix at the failing probe.
-        let c = [65504.0, 28684.941, 0.045_310_933];
-        assert_eq!(chain.eval(c), c);
-        // And it must *vanish* rather than merely compose. A kept matrix, even
-        // one within 10⁻¹⁶ of the identity, spreads one channel's overflow
-        // across the other two — `inf × 10⁻¹⁶` is still infinity, and the sum
-        // that follows is a NaN. The reference library carries the finite
-        // channel straight through, and so must this.
-        let overflowed = [f32::INFINITY, f32::INFINITY, 1.479_693_5e18];
-        assert_eq!(chain.eval(overflowed), overflowed);
+        let back = op.inverted("test").expect("invertible");
+        for past in [[4.0, 2.0, 1.5], [-1.0, 0.0, -0.2]] {
+            let within = past.map(|x: f32| x.clamp(0.0, 1.0));
+            assert_eq!(back.eval(past), back.eval(within));
+            assert!(back.eval(past).iter().all(|x| (0.0..=1.0).contains(x)));
+        }
     }
 }

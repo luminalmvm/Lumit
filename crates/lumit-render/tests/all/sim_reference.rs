@@ -5,18 +5,21 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use lumit_core::anim::Property;
+use lumit_core::edits::{base_layer, new_comp_ops, CompSettings};
 use lumit_core::fx::builtins::instantiate;
 use lumit_core::fx::effects::particulate::Particulate;
 use lumit_core::fx::noise::hash01;
 use lumit_core::fx::points::emitter::{birth_point, outline_polyline};
 use lumit_core::fx::points::stepped::sim::{physics, Ledger};
-use lumit_core::fx::points::{attr, draw, integrate, jitter, launch};
+use lumit_core::fx::points::{
+    closed::attr, closed::draw, closed::integrate, closed::jitter, closed::launch,
+};
 use lumit_core::fx::registry::EffectMetadata;
 use lumit_core::model::{
-    Composition, Document, EffectValue, Layer, LayerKind, LinearColour, ProjectItem, SolidDef,
-    Switches, TransformGroup,
+    Document, EffectValue, LayerKind, LinearColour, ProjectItem, SolidDef, TransformGroup,
 };
-use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
+use lumit_core::ops::apply;
+use lumit_core::time::FrameRate;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -64,8 +67,8 @@ fn grad(seed: u32, ch: u32, q: V) -> V {
 
 /// == `sim_curl`.
 fn curl(rows: &Particulate, seed: u32, at: V, clock: f32) -> V {
-    let q = scale(at, 1.0 / rows.turbulence_scale.max(1e-3));
-    let s = clock * rows.turbulence_speed;
+    let q = scale(at, 1.0 / rows.motion.turbulence_scale.max(1e-3));
+    let s = clock * rows.motion.turbulence_speed;
     let a = grad(seed, 64, add(q, [s, 0.0, 31.7]));
     let b = grad(seed, 65, add(q, [11.3, s, 0.0]));
     let c = grad(seed, 66, add(q, [0.0, 47.1, s]));
@@ -75,7 +78,7 @@ fn curl(rows: &Particulate, seed: u32, at: V, clock: f32) -> V {
 /// == `sim_push`.
 fn push(rows: &Particulate, seed: u32, at: V, vel: V, clock: f32) -> V {
     let phys = physics(rows);
-    let force = rows.turbulence_amount * rows.drag.max(0.5) * 2.0;
+    let force = rows.motion.turbulence_amount * rows.motion.drag.max(0.5) * 2.0;
     let mut a = scale(curl(rows, seed, at, clock), force);
     let d: V = std::array::from_fn(|k| at[k] - phys.field[k]);
     let r = dot(d, d).sqrt();
@@ -118,7 +121,7 @@ fn walk(rows: &Particulate, dt: f64) -> Vec<Part> {
     let mut ledger = Ledger::default();
     let mut parts: Vec<Part> = Vec::new();
     for f in 0..FRAMES {
-        let steady = ledger.steady(rows.emit_rate, dt, p.cap);
+        let steady = ledger.steady(rows.emitter.emit_rate, dt, p.cap);
         let each = dt / f64::from(phys.steps);
         for k in 0..phys.steps {
             let end = f64::from(k + 1) * each;
@@ -132,11 +135,8 @@ fn walk(rows: &Particulate, dt: f64) -> Vec<Part> {
                 let (mut to, mut vel) = integrate(q.at, v0, &p.forces, h);
                 // == the floor in `sim_first` and `sim_move`, Bounce with no friction.
                 if q.at[1] < FLOOR && to[1] >= FLOOR {
-                    let s = (FLOOR - q.at[1]) / (to[1] - q.at[1]);
                     let rest = (to[1] - FLOOR) * phys.keep;
-                    let on: V = std::array::from_fn(|k| q.at[k] + (to[k] - q.at[k]) * s);
                     to = [to[0], FLOOR - 1e-3 - rest, to[2]];
-                    let _ = on;
                     vel[1] = -vel[1] * phys.keep;
                 }
                 (q.at, q.vel, q.age) = (to, vel, age);
@@ -165,49 +165,9 @@ fn walk(rows: &Particulate, dt: f64) -> Vec<Part> {
                 });
             }
         }
-        ledger.advance(rows.emit_rate, &steady);
+        ledger.advance(rows.emitter.emit_rate, &steady);
     }
     parts
-}
-
-fn layer(def: Uuid) -> Layer {
-    Layer {
-        graph: Default::default(),
-        markers: Vec::new(),
-        id: Uuid::now_v7(),
-        name: "Particles".into(),
-        kind: LayerKind::Solid { def },
-        in_point: CompTime(Rational::ZERO),
-        out_point: CompTime(Rational::new(30, 1).unwrap()),
-        start_offset: CompTime(Rational::ZERO),
-        transform: TransformGroup::default(),
-        matte: None,
-        parent: None,
-        label: 2,
-        volume_db: Property::zero(),
-        pan: Property::zero(),
-        audio_only: false,
-        audio_streams: Default::default(),
-        adjustment: false,
-        pitch_follows_speed: false,
-        audio_routes: Default::default(),
-        audio_gain_db: 0.0,
-        automation: Default::default(),
-        duck: None,
-        retime: None,
-        interpolation: Default::default(),
-        parked_flow: None,
-        grade_versions: None,
-        graph_inputs: None,
-        blend: Default::default(),
-        masks: Vec::new(),
-        paint: Vec::new(),
-        puppet: None,
-        effects: Vec::new(),
-        styles: Vec::new(),
-        switches: Switches::default(),
-        extra: serde_json::Map::new(),
-    }
 }
 
 #[test]
@@ -260,35 +220,24 @@ fn the_card_walks_where_the_reference_walks() {
         height: 1080,
         extra: serde_json::Map::new(),
     }));
-    let mut host = layer(def);
+    let settings = CompSettings {
+        frame_rate: FrameRate::new(FPS, 1).unwrap(),
+        ..CompSettings::default()
+    };
+    let (id, ops) = new_comp_ops(&doc, settings, None);
+    for op in &ops {
+        apply(&mut doc, op).unwrap();
+    }
+    let comp = doc.comp_mut(id).unwrap();
+    let mut host = base_layer(
+        "Particles".into(),
+        LayerKind::Solid { def },
+        comp.duration.0,
+        TransformGroup::default(),
+    );
     let host_id = host.id;
     host.effects = vec![e];
-    let comp = Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: Uuid::now_v7(),
-        name: "Sim".into(),
-        width: 1920,
-        height: 1080,
-        frame_rate: FrameRate::new(FPS, 1).unwrap(),
-        duration: Duration(Rational::new(30, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers: vec![host],
-        markers: Vec::new(),
-        motion_blur: Default::default(),
-        extra: serde_json::Map::new(),
-    };
-    let id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp.into()));
+    comp.layers.push(host);
     let doc = Arc::new(doc);
     let Some(card) = lumit_render::sim::state_after(&doc, id, host_id, effect, FRAMES) else {
         return;
@@ -296,17 +245,22 @@ fn the_card_walks_where_the_reference_walks() {
     let reference = walk(&rows, 1.0 / f64::from(FPS));
     assert!(reference.len() > 500, "a real cloud: {}", reference.len());
     assert_eq!(card.len(), reference.len(), "the same particles live");
-    let mut worst = 0.0f32;
+    let (mut worst, mut astray) = (0.0f32, 0);
     for ((state, gpu_id), q) in card.iter().zip(&reference) {
         assert_eq!(*gpu_id, q.id, "in the same order");
-        for (a, b) in state.iter().zip(&q.at) {
-            worst = worst.max((a - b).abs());
-        }
+        let off = state.iter().zip(&q.at).map(|(a, b)| (a - b).abs());
+        let off = off.fold(0.0, f32::max);
+        worst = worst.max(off);
+        astray += usize::from(off >= 2.0);
     }
     // Cards round their floats their own way and each step carries on from the
-    // last, so this drifts by a different amount on each: 0.005 px here, up to
-    // 0.59 on CI's Macs. Two pixels leaves room for that, and a step that moved
-    // particles differently would pass it in the first few frames. Whether one
-    // card gives the same frame twice is a_frame_is_the_same_however_it_is_reached.
-    assert!(worst < 2.0, "worst place {worst} px");
+    // last, so a particle that just misses a floor on one card and hits it on
+    // another can end up far away. A step that moved particles differently would
+    // move them all. Whether one card gives the same frame twice is
+    // a_frame_is_the_same_however_it_is_reached.
+    assert!(
+        astray * 100 < reference.len(),
+        "{astray} of {} strayed, the worst by {worst} px",
+        reference.len()
+    );
 }

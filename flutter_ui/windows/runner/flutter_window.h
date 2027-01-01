@@ -12,12 +12,11 @@
 #include "viewer_texture_bridge.h"
 #include "win32_window.h"
 
-// A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
  public:
-  // Creates a new FlutterWindow hosting a Flutter view running |project|.
   explicit FlutterWindow(const flutter::DartProject& project);
   virtual ~FlutterWindow();
+  static void VulkanUnavailable();
 
   // Keep the window hidden until it is asked for: Lumit was started at
   // sign-in, to sit in the tray. Called before Create.
@@ -31,10 +30,8 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
-  // The project to run.
   flutter::DartProject project_;
 
-  // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
 
   // The zero-copy Viewer texture bridge, created once the engine is up.
@@ -51,7 +48,6 @@ class FlutterWindow : public Win32Window {
   // premultiplied RGBA, |width| by |height|. False if it could not.
   bool ShowSplash(int width, int height, const std::vector<uint8_t>& rgba);
 
-  // Take the splash down.
   void CloseSplash();
 
   // The splash's window while it is up. The main window waits for it to go.
@@ -59,6 +55,13 @@ class FlutterWindow : public Win32Window {
 
   // The tray icon's menu, at the pointer.
   void TrayMenu();
+
+  // The graphics driver was reset, and took Flutter's drawing with it. Say so
+  // and start Lumit again on the open project.
+  void GraphicsLost();
+
+  // Start Lumit again with |project|, or with none, and end this one.
+  void Reopen(const std::wstring& project);
 
   // Say |method| to Dart on |channel|, with no arguments.
   void Tell(const char* channel, const char* method);
@@ -75,6 +78,7 @@ class FlutterWindow : public Win32Window {
 
   // Settings says closing the window keeps Lumit running in the tray.
   bool keep_running_ = false;
+  bool listening_for_quit_ = false;
 
   bool tray_shown_ = false;
   std::wstring tray_open_, tray_quit_;
@@ -86,6 +90,11 @@ class FlutterWindow : public Win32Window {
   // change.
   std::string backdrop_;
   bool backdrop_dark_ = true;
+
+  COLORREF ground_ = RGB(8, 9, 11);
+
+  // The graphics card has no way to show what is behind a window.
+  bool solid_only_ = false;
 };
 
 // Hand this start's arguments to a Lumit from the same folder that is kept

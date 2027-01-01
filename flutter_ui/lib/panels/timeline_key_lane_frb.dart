@@ -1,5 +1,5 @@
 
-import '../state/os_keys.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +9,9 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import '../l10n/strings.dart';
+import '../state/copies.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeLayerKind;
+import '../state/timecode.dart';
 import '../state/staged_edit.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -23,7 +26,8 @@ import 'timeline_bar_frb.dart';
 import 'timeline_outline_frb.dart';
 import 'timeline_key_block_frb.dart';
 import '../shell/keyframe_dialogs_frb.dart' show showKeyframeSpeedFrb;
-import 'graph_channels.dart' show GraphChannel;
+import 'graph_channels.dart' show GraphChannel, graphChannelUnit;
+import 'graph_key_fields.dart' show showKeyValuesPopover;
 import 'graph_clipboard.dart'
     show
         copySelectedEase,
@@ -33,7 +37,8 @@ import 'graph_clipboard.dart'
 import 'graph_edits.dart';
 import 'dynamic_ease.dart';
 import 'easing_editor.dart' show dynamicShapeName;
-import 'graph_maths.dart' show TangentMode, easyEase;
+import 'graph_maths.dart' show TangentMode, easyEase, rationalSeconds;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 /// One keyed property's lane: its keyframes as diamonds, each draggable in
 /// time.
@@ -51,6 +56,7 @@ class KeyLane extends StatefulWidget {
   final LayerFoldRow? row;
   final String rowId;
   final List<BridgeKeyframe> keys;
+  final List<BridgeKeyframe> summaryKeys;
   final TimelineAxis axis;
   final double fps;
   final int fpsNum;
@@ -61,11 +67,15 @@ class KeyLane extends StatefulWidget {
   /// (§6.26) — [keyShiftOf]. Zero except while its own bar is being moved.
   final int barShift;
 
+  final CompositionReference? on;
+  final double ownShift;
+
   /// Everything on the Timeline this lane's keys may land on (docs/07 §4.5),
   /// gathered once for the panel and handed down — the list is the same for
   /// every lane, so building it per lane would be the same work many times.
   /// This lane's own keys are already left out of it.
   final List<SnapTarget> snapTargets;
+  final List<SnapTarget> Function()? readSnapTargets;
   final Set<String> selectedKeys;
 
   /// The keys of this lane that other people in a shared project have
@@ -100,19 +110,26 @@ class KeyLane extends StatefulWidget {
   final List<List<String>> Function()? staggerUnits;
   final VoidCallback onChanged;
 
+  final ClipLane? band;
+
   const KeyLane({
+    this.band,
     super.key,
     this.entry,
     this.row,
     required this.rowId,
     required this.keys,
+    this.summaryKeys = const [],
     required this.axis,
     required this.fps,
     required this.fpsNum,
     required this.fpsDen,
     required this.magnet,
     required this.barShift,
+    this.on,
+    this.ownShift = 0,
     required this.snapTargets,
+    this.readSnapTargets,
     required this.selectedKeys,
     this.others = const {},
     required this.stretch,
@@ -138,8 +155,22 @@ class KeyLane extends StatefulWidget {
 /// widgets, whose keys the tests drive by name.
 const int keyLaneSlotBudget = 64;
 
-class _KeyLaneState extends State<KeyLane> {
+class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
+  late final _motion = AnimationController(vsync: this, value: 1);
+  List<double> _lastFrames = const [];
+  List<double> _before = const [];
+  Set<int> _lastSelection = const {};
+  Set<int> _beforeSelection = const {};
+  String? _lastRow;
+  int? _lastClipStart;
+  bool _direct = false;
+
   int? _dragging;
+  int _slot = 0;
+  double? _near;
+  List<KeyPlace> _places = const [];
+  final _keySnap = PlayheadSnap();
+  List<SnapTarget>? _gestureTargets;
 
   /// Where each key draws, in lane pixels, for the frame being built — what
   /// the dense strip resolves a pointer against. In key order, which is
@@ -163,6 +194,7 @@ class _KeyLaneState extends State<KeyLane> {
   /// Whether a modifier was down when the gesture began, so a release that
   /// turns out to have been a click toggles rather than replaces.
   bool _additive = false;
+  bool _holds = false;
 
   /// Whether the start of the gesture already took the key into the selection.
   /// If it did, a release that turns out to have been a click must not act
@@ -226,7 +258,9 @@ class _KeyLaneState extends State<KeyLane> {
     _publish();
     final moved = widget.stretch.value;
     final stage = widget.onStageKeys;
-    if (stage != null && moved != null) {
+    if (moved == null) {
+      _tick.cancel();
+    } else if (stage != null) {
       _tick.tick(widget.project, () => stage(moved));
     }
     _pointer = Rect.fromCenter(center: d.globalPosition, width: 40, height: 0);
@@ -237,8 +271,14 @@ class _KeyLaneState extends State<KeyLane> {
   void dispose() {
     _stopScroll();
     _escape.dispose();
+    _motion.dispose();
     _hoverIx.dispose();
     _tick.cancel();
+    if (_dragging != null) {
+      final stretch = widget.stretch;
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => stretch.value = null);
+    }
     super.dispose();
   }
 
@@ -273,10 +313,27 @@ class _KeyLaneState extends State<KeyLane> {
     return best;
   }
 
-  void _beginKeyDrag(int i) {
+  double _reach(int place, int side) {
+    var reach = 6.0;
+    for (final x in _xs) {
+      final half = (x - _xs[place]) * side / 2;
+      if (half > 0 && half < reach) reach = half;
+    }
+    return reach;
+  }
+
+  int? _keyNear(double dx) => switch (_nearestKey(dx)) {
+        final at? when at < _places.length => _places[at].index,
+        _ => null,
+      };
+
+  void _beginKeyDrag(int place) {
+    if (place >= _places.length) return;
+    final i = _places[place].index;
     final keyboard = HardwareKeyboard.instance;
     // Read at the gesture's **start**, because the modifier decides what the
     // gesture means when it begins.
+    _holds = staggerKeysHeld();
     _additive = keyboard.isShiftPressed ||
         keyboard.isControlPressed ||
         keyboard.isMetaPressed;
@@ -287,7 +344,13 @@ class _KeyLaneState extends State<KeyLane> {
     _pickedAtStart = !widget.selectedKeys.contains('${widget.rowId}#$i');
     if (_pickedAtStart) widget.onSelectKey(i, _additive);
     setState(() {
+      _gestureTargets = widget.readSnapTargets?.call();
       _dragging = i;
+      _slot = _places.take(place).where((p) => p.index == i).length;
+      _near = clockIn(widget.on) == null ? null : _places[place].frame;
+      _keySnap.begin(
+          laneKeyFrame(widget.keys[i], widget.fps, widget.on, _near) +
+              widget.barShift);
       _deltaPx = 0;
       // Captured now so the set cannot change underneath the drag, exactly as
       // the block stretch captures its own.
@@ -313,8 +376,9 @@ class _KeyLaneState extends State<KeyLane> {
     // them. Nothing else here can be in flight at the same time — one pointer,
     // one gesture — so the shift simply moves the ground under all three
     // branches below.
-    final base =
-        laneKeyFrame(widget.keys[i], widget.fps) + widget.barShift.toDouble();
+    final near = widget.stretch.value?.near ?? _near;
+    final base = laneKeyFrame(widget.keys[i], widget.fps, widget.on, near) +
+        widget.barShift.toDouble();
     // A block stretch and a single key's drag cannot both be in flight — the
     // handle and the diamond are two gestures on one pointer — so the stretch
     // is answered first and answered whole.
@@ -323,9 +387,7 @@ class _KeyLaneState extends State<KeyLane> {
       return held.frameOf(
         base,
         row: widget.rowId,
-        whole: widget.magnet &&
-            !snapSuspended(
-                controlPressed: ctrlHeld()),
+        whole: keysSnap(widget.magnet),
       );
     }
     return base;
@@ -339,30 +401,30 @@ class _KeyLaneState extends State<KeyLane> {
   /// rather than each of them finding its own target — the rule the graph's
   /// key drag has always followed.
   double _snappedFrame(int i) {
-    final base =
-        laneKeyFrame(widget.keys[i], widget.fps) + widget.barShift.toDouble();
+    final base = laneKeyFrame(widget.keys[i], widget.fps, widget.on, _near) +
+        widget.barShift.toDouble();
     final perFrame = widget.axis.perFrame;
     final moved = perFrame <= 0 ? base : base + _deltaPx / perFrame;
     final clamped = moved.clamp(0.0, widget.axis.frames.toDouble());
     final own = {
-      for (final k in widget.keys) laneKeyFrame(k, widget.fps),
+      for (final frame in laneKeyFrames(widget.keys, widget.fps, widget.on))
+        frame + widget.barShift,
     };
-    final snapped = snapFrame(
+    final enabled = keysSnap(widget.magnet);
+    _caught = _keySnap.update(
       frame: clamped,
-      // This lane's own keys are dropped: a key snapping to itself would be
-      // pinned where it started, and a neighbour already on the same frame is
-      // not a place worth being taken to either.
-      targets: widget.snapTargets
-          .where((t) => t.kind != SnapKind.keyframe || !own.contains(t.frame)),
+      targets: _gestureTargets ?? widget.snapTargets,
+      exclude: (target) => target.kind == SnapKind.keyframe && own.contains(target.frame),
       perFrame: perFrame,
-      // `Ctrl` held suspends snapping for as long as it is held, which is the
-      // way out when the wanted place is exactly where a snap will not allow.
-      magnet: widget.magnet &&
-          !snapSuspended(
-              controlPressed: ctrlHeld()),
+      includePlayhead: true,
+      wholeFrames: false,
+      enabled: enabled,
     );
-    _caught = snapped.caught;
-    return snapped.frame;
+    if (_deltaPx.abs() < 0.5) {
+      _caught = null;
+      return base;
+    }
+    return _caught?.frame ?? (enabled ? clamped.roundToDouble() : clamped);
   }
 
   /// Tell every lane how far the gesture has carried the selection (6.24).
@@ -380,17 +442,19 @@ class _KeyLaneState extends State<KeyLane> {
   void _publish() {
     final i = _dragging;
     if (i == null) return;
-    final base =
-        laneKeyFrame(widget.keys[i], widget.fps) + widget.barShift.toDouble();
+    final base = laneKeyFrame(widget.keys[i], widget.fps, widget.on, _near) +
+        widget.barShift.toDouble();
     final by = _snappedFrame(i) - base;
     final units = _units;
     if (by == 0) {
       widget.stretch.value = null;
     } else if (units != null) {
       widget.stretch.value = KeyStretch.fan(
-          keys: _held, byRow: staggerRows(units, widget.rowId, by));
+          keys: _held,
+          byRow: staggerRows(units, widget.rowId, by),
+          near: _near);
     } else {
-      widget.stretch.value = KeyStretch.shift(keys: _held, by: by);
+      widget.stretch.value = KeyStretch.shift(keys: _held, by: by, near: _near);
     }
   }
 
@@ -401,6 +465,8 @@ class _KeyLaneState extends State<KeyLane> {
     if (!mounted) return;
     setState(() {
       _dragging = null;
+      _near = null;
+      _gestureTargets = null;
       _deltaPx = 0;
       _caught = null;
     });
@@ -417,15 +483,23 @@ class _KeyLaneState extends State<KeyLane> {
   void _commit(int index) {
     _stopScroll();
     final moved = widget.stretch.value;
+    if (moved != null) _direct = true;
     final wasClick = _deltaPx == 0;
     widget.stretch.value = null;
     setState(() {
       _dragging = null;
+      _near = null;
+      _gestureTargets = null;
       _deltaPx = 0;
       _caught = null;
     });
     if (wasClick) {
       _tick.cancel();
+      if (_holds) {
+        if (_pickedAtStart) widget.onSelectKey(index, false);
+        KeyHoldScope.toggleIn(context);
+        return;
+      }
       if (!_pickedAtStart) widget.onSelectKey(index, _additive);
       return;
     }
@@ -448,54 +522,145 @@ class _KeyLaneState extends State<KeyLane> {
     );
   }
 
+  List<KeyPlace> _placesNow({required bool sorted}) {
+    final clock = clockIn(widget.on);
+    if (clock == null) {
+      return [
+        for (var i = 0; i < widget.keys.length; i++) KeyPlace.at(i, _frameOf(i)),
+      ];
+    }
+    final held = widget.stretch.value;
+    final out = <KeyPlace>[
+      for (final (i, key) in widget.keys.indexed)
+        ...keyPlacesOf(
+            i,
+            clock,
+            held != null && held.keys.contains('${widget.rowId}#$i')
+                ? clock.ownAt(_frameOf(i))
+                : rationalSeconds(key.time) * widget.fps + widget.ownShift),
+    ];
+    final dragging = _dragging;
+    if (dragging != null) {
+      final now = out.where((p) => p.index == dragging).length;
+      for (var nth = now; nth <= _slot; nth++) {
+        out.add(KeyPlace(dragging, _frameOf(dragging), _frameOf(dragging),
+            shown: true, nth: nth));
+      }
+    }
+    if (sorted) out.sort((a, b) => a.frame.compareTo(b.frame));
+    return out;
+  }
+
   Widget _lane(BuildContext context, LumitTheme t) {
     // Worked out once for the build: [_frameOf] is where the snap is decided
     // and where [_caught] is set, so asking it twice per key would answer the
     // same question twice and leave the indicator depending on which of the
     // two calls ran last.
-    final frames = [for (var i = 0; i < widget.keys.length; i++) _frameOf(i)];
+    final dense = widget.keys.length > keyLaneSlotBudget;
+    final places = _places = _placesNow(sorted: dense);
+    final frames = [for (final p in places) p.frame];
     _xs = [for (final f in frames) widget.axis.xOf(f)];
     final caught = _caught;
     final dragging = _dragging;
-    final dense = widget.keys.length > keyLaneSlotBudget;
+    final selected = {
+      if (widget.selectedKeys.isNotEmpty)
+        for (final (i,p) in places.indexed)
+          if (widget.selectedKeys.contains('${widget.rowId}#${p.index}')) i,
+    };
+    final direct = dense || dragging != null || widget.stretch.value != null || widget.barShift != 0;
+    final spec = ThemeScope.of(context).motion.makeWay;
+    final start = widget.band?.clip.startFrame;
+    final animate = !direct && !_direct && !spec.isStill &&
+        _lastRow == widget.rowId && _lastClipStart == start;
+    _lastClipStart = start;
+    if (!animate) {
+      if (_motion.isAnimating) _motion.value = 1;
+    } else if (!listEquals(frames, _lastFrames) || !setEquals(selected, _lastSelection)) {
+      _before = _lastFrames;
+      _beforeSelection = _lastSelection;
+      _motion.duration = spec.duration;
+      _motion.forward(from: 0);
+    }
+    _lastRow = widget.rowId;
+    _lastFrames = dense ? const [] : frames;
+    _lastSelection = selected;
+    _direct = direct;
+    final band = widget.band;
+    final height = t.density.laneRow / (band?.count ?? 1);
+    final top = (band?.slot ?? 0) * height;
+    final tint = band == null ? null : switch (shownClipLabel(band.clip)) {
+      final label? => t.labelColour(label),
+      null => widget.entry?.info.kind == BridgeLayerKind.audio
+          ? timelineAudioTint(t, band.label) : t.labelColour(band.label),
+    };
+    final owned = band == null ? null : switch (clockIn(widget.on)) {
+      final clock? => () {
+          final spans = clock.spansOrEdge(
+              band.clip.startFrame.toDouble(), band.clip.endFrame.toDouble());
+          return (spans.first.from, spans.last.to);
+        }(),
+      null => (band.clip.startFrame.toDouble(), band.clip.endFrame.toDouble()),
+    };
+    Widget hint(Widget child) => band == null ? child : LumitTooltip(
+      message: '${shownClipName(band.clip)} · ${timecodeOfRate(owned!.$1.floorNear, widget.fpsNum, widget.fpsDen)}',
+      maxWidth: 320,
+      child: child,
+    );
     // **Every child of this Stack carries a key**, and the keys stay the same
     // whether or not a snap has been caught.
     //
-    // Without them the drag died the moment a snap first took it, which read as
-    // "a lane key can only be dragged one frame, and dragging again puts it
-    // back". A child appearing part-way down an unkeyed list makes Flutter pair
-    // each new child with the *old* child in that slot — the indicator was
-    // matched to the first diamond, the first diamond to the second, and so on —
-    // so the diamonds' gesture detectors were torn down and rebuilt mid-gesture.
-    // A recogniser destroyed while it holds a pointer ends its drag, which
-    // committed the two or three pixels travelled so far and left the rest of
-    // the gesture doing nothing. Keyed, each child is matched to itself, the
-    // detector holding the pointer lives, and the drag runs to the release.
+    // A child appearing part-way down an unkeyed list makes Flutter pair each
+    // new child with the *old* child in that slot, so the diamonds' gesture
+    // detectors would be torn down and rebuilt mid-gesture, and a recogniser
+    // destroyed while it holds a pointer ends its drag.
     return Stack(
       children: [
+        if (widget.summaryKeys.isNotEmpty)
+          Positioned.fill(
+            key: const ValueKey<String>('tl-lane-summary'),
+            top: top,
+            bottom: t.density.laneRow - top - height,
+            child: KeySummary(
+              keys: widget.summaryKeys,
+              fps: widget.fps,
+              shift: widget.barShift,
+              axis: widget.axis,
+            ),
+          ),
         Positioned.fill(
           key: const ValueKey<String>('tl-lane-diamonds'),
+          top: top,
+          bottom: t.density.laneRow - top - height,
           child: CustomPaint(
             painter: LaneKeysPainter(
               frames: frames,
-              selected: {
-                for (var i = 0; i < widget.keys.length; i++)
-                  if (widget.selectedKeys.contains('${widget.rowId}#$i')) i,
-              },
+              ownership: owned == null || tint == null ? null : (
+                start: owned.$1 + widget.barShift,
+                end: owned.$2 + widget.barShift,
+                tint: tint,
+              ),
+              half: height < 12 ? height * 0.39 : laneKeyHalf,
+              selected: selected,
+              motion: _motion.isAnimating ? _motion : null,
+              before: _before,
+              beforeSelection: _beforeSelection,
               axis: widget.axis,
               colour: t.animated,
               chosen: t.textPrimary,
-              corner: t.m.keyCorner,
+              corner: t.m.keyCorner.clamp(0.0, height * 0.14),
               hovered: dense ? null : _hovered,
               hoverOf: dense ? _hoverIx : null,
               // The same size and the same shapes in both modes: a key says
               // its interpolation wherever it is drawn, and says it at the
               // size it is aimed at.
-              shapes: [for (final k in widget.keys) keyShapeOf(k)],
+              shapes: [for (final p in places) keyShapeOf(widget.keys[p.index])],
+                unseen: {for(final (i,p) in places.indexed) if(!p.shown) i},
               rings: [
-                for (final held in widget.others.entries)
-                  for (var i = 0; i < held.value.length; i++)
-                    (held.key, held.value[i], i),
+                if (widget.others.isNotEmpty)
+                  for (final (at, p) in places.indexed)
+                    for (final (inside, colour)
+                        in (widget.others[p.index] ?? const <Color>[]).indexed)
+                      (at, colour, inside),
               ],
             ),
           ),
@@ -514,23 +679,23 @@ class _KeyLaneState extends State<KeyLane> {
         if (dense)
           // One widget for the whole lane past the slot budget: the strip's
           // render object claims only the pixels a per-key slot would have
-          // (twelve around each mark, so the marquee keeps the ground), and
-          // the handlers resolve which key from the pointer instead of from a
-          // widget per key. Same grabs, same menu, same drag — minus the
-          // thousands of widgets an imported camera lane was paying to hold
-          // them.
+          // (twelve around each mark, so the marquee keeps the ground), and the
+          // handlers resolve which key from the pointer.
           Positioned.fill(
             key: ValueKey<String>('tl-key-strip-${widget.rowId}'),
-            child: MouseRegion(
+            top: top,
+            bottom: t.density.laneRow - top - height,
+            child: hint(MouseRegion(
               hitTestBehavior: HitTestBehavior.deferToChild,
               cursor: SystemMouseCursors.resizeLeftRight,
               onHover: (d) => _hoverIx.value = _nearestKey(d.localPosition.dx),
               onExit: (_) => _hoverIx.value = null,
               child: GestureDetector(
+                dragStartBehavior: DragStartBehavior.down,
                 behavior: HitTestBehavior.deferToChild,
                 supportedDevices: dragDevices,
                 onSecondaryTapUp: (d) {
-                  final i = _nearestKey(d.localPosition.dx);
+                  final i = _keyNear(d.localPosition.dx);
                   if (i != null) widget.onKeyMenu(i, d.globalPosition);
                 },
                 onHorizontalDragStart: (d) {
@@ -551,17 +716,17 @@ class _KeyLaneState extends State<KeyLane> {
                 },
                 child: _KeyStripHit(xs: _xs),
               ),
-            ),
+            )),
           )
         else
-          for (var i = 0; i < widget.keys.length; i++)
+          for (final (i, p) in places.indexed)
             Positioned(
-              key: ValueKey<String>('tl-key-slot-${widget.rowId}#$i'),
-              left: widget.axis.xOf(frames[i]) - 6,
-              top: 0,
-              width: 12,
-              height: t.density.laneRow,
-              child: MouseRegion(
+              key: ValueKey<String>('tl-key-slot-${widget.rowId}#${p.name}'),
+              left: _xs[i] - _reach(i, -1),
+              top: top,
+              width: _reach(i, -1) + _reach(i, 1),
+              height: height,
+              child: hint(MouseRegion(
                 cursor: SystemMouseCursors.resizeLeftRight,
                 // The grab slot is the hover target too: what brightens is
                 // exactly what a press would take (P5).
@@ -570,7 +735,7 @@ class _KeyLaneState extends State<KeyLane> {
                   if (_hovered == i) _hovered = null;
                 }),
                 child: GestureDetector(
-                  key: ValueKey<String>('tl-key-${widget.rowId}#$i'),
+                  key: ValueKey<String>('tl-key-${widget.rowId}#${p.name}'),
                   behavior: HitTestBehavior.opaque,
                   // Touching a diamond selects it, and a drag is a touch that
                   // went somewhere — so the drag's own start is where selection
@@ -578,13 +743,11 @@ class _KeyLaneState extends State<KeyLane> {
                   // it wins on release even when the pointer never moved: one
                   // callback covers the click and the drag, and no second
                   // recognizer competes for the sub-pixel-per-frame movements a
-                  // lane drag is made of. Without a per-key selection only the
-                  // marquee could fill the lane catch, so easing one key from
-                  // the lanes (F9, the bottom bar's buttons) had nothing to act
-                  // on and looked like it did nothing.
+                  // lane drag is made of.
                   supportedDevices: dragDevices,
                   onSecondaryTapUp: (d) =>
-                      widget.onKeyMenu(i, d.globalPosition),
+                      widget.onKeyMenu(p.index, d.globalPosition),
+                  dragStartBehavior: DragStartBehavior.down,
                   onHorizontalDragStart: (_) => _beginKeyDrag(i),
                   // Ignored once `Escape` has taken the drag: the pointer keeps
                   // travelling after it, and a key that started following again
@@ -594,21 +757,21 @@ class _KeyLaneState extends State<KeyLane> {
                     _dragBy(d);
                   },
                   onHorizontalDragEnd: (_) {
-                    if (_escape.end()) _commit(i);
+                    if (_escape.end()) _commit(p.index);
                   },
                   onHorizontalDragCancel: () {
                     _escape.end();
                     _abandon();
                   },
                 ),
-              ),
+              )),
             ),
         // The live readout, while the pointer is down: what frame the key has
         // reached and what it holds there (§4.2). Last in the stack so it is
         // over the diamonds, and gone the moment the drag ends — nothing at
         // rest (P1).
         if (dragging != null && dragging < widget.keys.length)
-          _dragHint(frames[dragging], widget.keys[dragging].value),
+          _dragHint(_frameOf(dragging), widget.keys[dragging].value),
       ],
     );
   }
@@ -699,47 +862,27 @@ class _RenderKeyStripHit extends RenderBox {
 /// scrolled content (so its seams land on multiples of the row height, whole
 /// numbers) while the outline side draws on an overlay pinned to the panel and
 /// carries the scroll in [phase] instead. A scroll offset is very rarely a
-/// whole number — a wheel flings through physics that lands wherever it lands
-/// — so the outline's seams were coming out at fractions of a pixel, and a
-/// 1px line drawn at, say, y = 21.8 is painted as two neighbouring rows of
-/// grey rather than one row of hairline. That is what "the outline's dividers
-/// look 2px and faint where the lanes' look crisp" was, reported from desktop.
+/// whole number, and a 1px line drawn at, say, y = 21.8 is painted as two
+/// neighbouring rows of grey rather than one row of hairline.
 ///
 /// Rounding each seam to the nearest whole pixel first, and *then* offsetting
 /// by the half-pixel a 1px stroke needs to sit inside one row of pixels rather
 /// than straddle two, gives both halves the identical crisp line.
-///
-/// [blanks] are stretches to leave unruled, as (top, bottom) pairs: an open
-/// sequence view is one table cell, not six rows of one.
 ///
 /// [moves] are the stretches a layer drag has slid, as (top, bottom, shift)
 /// ([LayerDragState.seamMoves]). A seam is the foot of the row above it, so
 /// it goes wherever that row has gone. [lifted] is the card in hand, which
 /// the seams stand clear of wherever they are.
 List<double> rowSeamOffsets({
-  required double step,
+  required List<double> stops,
   required double height,
   double phase = 0,
   double origin = 0,
-  List<(double, double)> blanks = const [],
   List<(double, double, double)> moves = const [],
   (double, double)? lifted,
 }) {
-  if (step <= 0) return const [];
-  // A seam slid into view started outside it, so look that much further.
-  var reach = 0.0;
-  for (final m in moves) {
-    if (m.$3.abs() > reach) reach = m.$3.abs();
-  }
   final ys = <double>[];
-  final first = phase + step;
-  for (var base = first - (reach / step).ceil() * step;
-      base <= height + reach;
-      base += step) {
-    // Strictly inside a blank, so the seams that *bound* an open view stay:
-    // the row still has a top and a bottom, it simply has no rules through
-    // its middle.
-    if (blanks.any((b) => base > b.$1 + 0.5 && base < b.$2 - 0.5)) continue;
+  for (final base in stops) {
     var y = base;
     for (final m in moves) {
       if (base > m.$1 + 0.5 && base < m.$2 + 0.5) {
@@ -747,9 +890,13 @@ List<double> rowSeamOffsets({
         break;
       }
     }
-    if (y == base && (base < first - 0.5 || base > height)) continue;
-    if (y < 0 || y > height) continue;
     if (lifted != null && y > lifted.$1 + 0.5 && y < lifted.$2 - 0.5) continue;
+    y += phase;
+    if (y < 0) continue;
+    if (y > height) {
+      if (moves.isEmpty) break;
+      continue;
+    }
     // Rounded **where the seam will be seen**, not where it is drawn.
     // [origin] is the painter's own top edge in the panel's pixels — the
     // negated scroll offset for a painter riding the scrolled content, zero
@@ -772,15 +919,8 @@ List<double> rowSeamOffsets({
 /// keyframe marquee under it — and because the bars fill their whole row, so
 /// the seam has to land on top of them to be seen at all.
 class RowDividerPainter extends CustomPainter {
-  final double step;
+  final List<double> stops;
   final Color colour;
-
-  /// Vertical stretches to leave alone, as (top, bottom) pairs.
-  ///
-  /// An open sequence view is one table cell, not six rows of one — ruling it
-  /// into rows drew lines through the clips and straight across the middle of
-  /// the speed envelope, which read as the graph having been chopped up.
-  final List<(double, double)> blanks;
 
   /// How far the first seam sits above the top edge — the outline's overlay
   /// is pinned to the panel rather than to the scrolled rows, so it carries
@@ -798,45 +938,38 @@ class RowDividerPainter extends CustomPainter {
   final (double, double)? lifted;
 
   const RowDividerPainter({
-    required this.step,
+    required this.stops,
     required this.colour,
     this.phase = 0,
     this.origin = 0,
-    this.blanks = const [],
     this.moves = const [],
     this.lifted,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (step <= 0) return;
+    if (stops.isEmpty || colour.a == 0) return;
     final paint = Paint()
       ..color = colour
       ..strokeWidth = 1;
     for (final y in rowSeamOffsets(
-        step: step,
+        stops: stops,
         height: size.height,
         phase: phase,
         origin: origin,
-        blanks: blanks,
         moves: moves,
         lifted: lifted)) {
       canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
     }
   }
 
-  /// The blanks are compared **by value**, not by identity: they are rebuilt
-  /// fresh on every build, so an identity test said "changed" every time and
-  /// both overlays repainted whatever had actually moved. The list is
-  /// one entry per open sequence view, so comparing it is nothing.
   @override
   bool shouldRepaint(RowDividerPainter old) =>
-      old.step != step ||
       old.colour != colour ||
       old.phase != phase ||
       old.origin != origin ||
       old.lifted != lifted ||
-      !listEquals(old.blanks, blanks) ||
+      !listEquals(old.stops, stops) ||
       !listEquals(old.moves, moves);
 
   /// Never absorbs a pointer: a background painter's default would eat the
@@ -921,22 +1054,25 @@ Widget menuPicker<T>({
 List<Widget> keyMenuRows({
   required VoidCallback close,
   required ValueChanged<BridgeSideInterp> onInterp,
-  ValueChanged<BridgeSideInterp>? onInterpOut,
-  VoidCallback? onEaseIn,
-  VoidCallback? onEaseOut,
-  ValueChanged<TangentMode>? onTangents,
+  required ValueChanged<BridgeSideInterp> onInterpOut,
+  required VoidCallback onEaseIn,
+  required VoidCallback onEaseOut,
+  required ValueChanged<TangentMode> onTangents,
+  VoidCallback? onValue,
   VoidCallback? onEase,
-  VoidCallback? onSpeed,
-  bool canSpeed = true,
-  VoidCallback? onJoinHandles,
-  bool canJoinHandles = true,
+  required VoidCallback onSpeed,
+  required bool canSpeed,
+  required VoidCallback onJoinHandles,
+  required bool canJoinHandles,
   VoidCallback? onReverse,
+  VoidCallback? onFlip,
   VoidCallback? onCopy,
   VoidCallback? onPaste,
   required VoidCallback onCopyEase,
   required VoidCallback onPasteEase,
+  List<Widget> Function(VoidCallback close)? onSelect,
   required VoidCallback onDelete,
-  bool many = false,
+  required bool many,
   String keyPrefix = 'key-menu',
 }) {
   Widget row(String name, String label, VoidCallback? run, {String? action}) =>
@@ -949,64 +1085,56 @@ List<Widget> keyMenuRows({
         },
         child: MenuLabel(label, action: action, enabled: run != null),
       );
-  final shaping = onEase != null ||
-      onSpeed != null ||
-      onJoinHandles != null ||
-      onReverse != null;
   return [
     row('linear', l10n.easeLinear,
         () => onInterp(const BridgeSideInterp.linear())),
     row('ease', l10n.easeEasy, () => onInterp(easyEase), action: 'graph.ease'),
-    if (onEaseIn != null)
-      row('ease-in', l10n.keyEasyEaseIn, onEaseIn, action: 'graph.ease.in'),
-    if (onEaseOut != null)
-      row('ease-out', l10n.keyEasyEaseOut, onEaseOut, action: 'graph.ease.out'),
+    row('ease-in', l10n.keyEasyEaseIn, onEaseIn, action: 'graph.ease.in'),
+    row('ease-out', l10n.keyEasyEaseOut, onEaseOut, action: 'graph.ease.out'),
     row('hold', l10n.easeHold, () => onInterp(const BridgeSideInterp.hold()),
         action: 'keyframe.hold.toggle'),
-    if (onInterpOut != null)
-      ...dynamicEaseMenuRows(
-          keyPrefix: keyPrefix,
-          close: close,
-          onPick: (side) => onInterpOut(BridgeSideInterp.dynamic_(side))),
-    if (onTangents != null)
-      SubmenuRow(
-        key: ValueKey<String>('$keyPrefix-tangents'),
-        closeParent: close,
-        submenu: (dismiss) => FloatSurface(
-          width: 120,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final (mode, name) in [
-                (TangentMode.auto, l10n.graphTangentAuto),
-                (TangentMode.clamp, l10n.graphTangentClamp),
-                (TangentMode.free, l10n.graphTangentFree),
-              ])
-                MenuRow(
-                  key: ValueKey<String>('$keyPrefix-tangent-${mode.name}'),
-                  onPressed: () {
-                    dismiss();
-                    onTangents(mode);
-                  },
-                  child: Text(name),
-                ),
-            ],
-          ),
+    ...dynamicEaseMenuRows(
+        keyPrefix: keyPrefix,
+        close: close,
+        onPick: (side) => onInterpOut(BridgeSideInterp.dynamic_(side))),
+    SubmenuRow(
+      key: ValueKey<String>('$keyPrefix-tangents'),
+      closeParent: close,
+      submenu: (dismiss) => FloatSurface(
+        width: 120,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (mode, name) in [
+              (TangentMode.auto, l10n.graphTangentAuto),
+              (TangentMode.clamp, l10n.graphTangentClamp),
+              (TangentMode.free, l10n.graphTangentFree),
+            ])
+              MenuRow(
+                key: ValueKey<String>('$keyPrefix-tangent-${mode.name}'),
+                onPressed: () {
+                  dismiss();
+                  onTangents(mode);
+                },
+                child: Text(name),
+              ),
+          ],
         ),
-        child: Text(l10n.keyMenuTangents),
       ),
-    if (shaping) const MenuDivider(),
+      child: Text(l10n.keyMenuTangents),
+    ),
+    const MenuDivider(),
+    if (onValue != null) row('value', l10n.keyMenuEditValue, onValue),
     if (onEase != null) row('shape', l10n.keyMenuEase, onEase),
-    if (onSpeed != null)
-      row('speed', l10n.menuKeyframeSpeed, canSpeed ? onSpeed : null,
-          action: 'keyframe.speed'),
-    if (onJoinHandles != null)
-      row('join', l10n.keyMenuJoinHandles,
-          canJoinHandles ? onJoinHandles : null),
+    row('speed', l10n.menuKeyframeSpeed, canSpeed ? onSpeed : null,
+        action: 'keyframe.speed'),
+    row('join', l10n.keyMenuJoinHandles, canJoinHandles ? onJoinHandles : null),
     if (onReverse != null)
       row('reverse', l10n.easingReverse, many ? onReverse : null,
           action: 'graph.reverse'),
+    if (onFlip != null)
+      row('flip', l10n.graphFlipValues, onFlip, action: 'graph.flip'),
     const MenuDivider(),
     if (onCopy != null) row('copy', l10n.menuCopy, onCopy, action: 'edit.copy'),
     if (onPaste != null)
@@ -1016,6 +1144,22 @@ List<Widget> keyMenuRows({
     row('paste-ease', l10n.keyMenuPasteEase,
         easeClipboard.isEmpty ? null : onPasteEase),
     const MenuDivider(),
+    if (onSelect != null) ...[
+      SubmenuRow(
+        key: ValueKey<String>('$keyPrefix-select'),
+        closeParent: close,
+        submenu: (dismiss) => FloatSurface(
+          width: 190,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: onSelect(dismiss),
+          ),
+        ),
+        child: Text(l10n.keyMenuSelect),
+      ),
+      const MenuDivider(),
+    ],
     row('delete', many ? l10n.deleteKeys : l10n.deleteKey, onDelete,
         action: 'edit.delete.selection'),
   ];
@@ -1031,15 +1175,19 @@ List<Widget> channelKeyMenuRows(
   required List<GraphChannel> Function() channels,
   required Set<String> Function(List<GraphChannel>) picked,
   required int count,
-  required VoidCallback onChanged,
   required ProjectReference? project,
   required double fps,
   required int fpsNum,
   required int fpsDen,
+  required Offset at,
+  required String clicked,
   VoidCallback? onEase,
   VoidCallback? onSpeed,
   VoidCallback? onCopy,
   VoidCallback? onPaste,
+  VoidCallback? onFlip,
+  double? reverseAbout,
+  List<Widget> Function(VoidCallback close)? onSelect,
   required VoidCallback onDelete,
   String keyPrefix = 'key-menu',
 }) {
@@ -1047,7 +1195,6 @@ List<Widget> channelKeyMenuRows(
       void Function(List<GraphChannel> channels, Set<String> keys) write) {
     final now = channels();
     write(now, picked(now));
-    onChanged();
   }
 
   void interp(BridgeSideInterp side, {bool inSide = true, bool outSide = true}) =>
@@ -1060,6 +1207,8 @@ List<Widget> channelKeyMenuRows(
 
   final now = channels();
   final keys = picked(now);
+  final values =
+      pickedValues(channels: now, selectedKeys: keys, path: clicked);
   return keyMenuRows(
     close: close,
     keyPrefix: keyPrefix,
@@ -1070,6 +1219,27 @@ List<Widget> channelKeyMenuRows(
     onEaseOut: () => interp(easyEase, inSide: false),
     onTangents: (mode) => edit((c, keys) => applyTangentModeToSelection(
         channels: c, selectedKeys: keys, mode: mode)),
+    onValue: values.isEmpty
+        ? null
+        : () => showKeyValuesPopover(
+              context: context,
+              position: at,
+              rows: [
+                for (final (:channel, :value) in values)
+                  (
+                    label: channel.label.split(' · ').last,
+                    value: value,
+                    unit: graphChannelUnit(channel),
+                  ),
+              ],
+              onApply: (i, value) => edit((c, keys) => asOneUndoStep(
+                  project,
+                  () => applyValueToSelection(
+                      channels: c,
+                      selectedKeys: keys,
+                      role: channelRole(values[i].channel),
+                      value: value))),
+            ),
     onEase: onEase,
     onSpeed: onSpeed ??
         () async {
@@ -1092,7 +1262,9 @@ List<Widget> channelKeyMenuRows(
             selectedKeys: keys,
             fps: fps,
             fpsNum: fpsNum,
-            fpsDen: fpsDen))),
+            fpsDen: fpsDen,
+            about: reverseAbout))),
+    onFlip: onFlip,
     onCopy: onCopy,
     onPaste: onPaste,
     onCopyEase: () {
@@ -1101,11 +1273,10 @@ List<Widget> channelKeyMenuRows(
     },
     onPasteEase: () {
       final c = channels();
-      if (pasteEaseOnSelection(
-          project: project, channels: c, selectedKeys: picked(c))) {
-        onChanged();
-      }
+      pasteEaseOnSelection(
+          project: project, channels: c, selectedKeys: picked(c));
     },
+    onSelect: onSelect,
     onDelete: onDelete,
   );
 }

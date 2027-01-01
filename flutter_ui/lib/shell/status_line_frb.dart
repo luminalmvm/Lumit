@@ -1,13 +1,19 @@
 import 'dart:async';
+import 'package:lumit_flutter/src/rust/api/routes.dart' show BridgeSidechainMonitor;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/cache.dart';
-import 'package:lumit_flutter/src/rust/api/shell.dart' show revealInFolder;
+import 'package:lumit_flutter/src/rust/api/transcript.dart'
+    show BridgeSpeechActivity, speechActivity, unloadSpeechModel;
+import 'package:lumit_flutter/src/rust/api/shell.dart'
+    show activeVideoDecoders, revealInFolder;
+import 'package:lumit_flutter/state/settings.dart' show videoDecoderLabel;
 import 'package:provider/provider.dart';
 
 import '../icons/icons.dart';
+import '../l10n/engine_labels.dart' show engineLabel;
 import '../l10n/strings.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -60,7 +66,7 @@ Widget roomPacedBar(double fraction, {double height = 4}) => Builder(
             ? Duration.zero
             : const Duration(seconds: 1),
         builder: (context, shown, _) => HouseProgressBar(
-            fraction: shown, height: height, eased: false, fill: proSweep),
+            fraction: shown, height: height, eased: false, pro: true),
       ),
     );
 
@@ -90,6 +96,7 @@ class LineBubble extends StatelessWidget {
 }
 
 enum LineMark {
+  sidechain,
   power,
   live,
   share,
@@ -104,6 +111,7 @@ enum LineMark {
 }
 
 const lineMarksKept = [
+  LineMark.sidechain,
   LineMark.activity,
   LineMark.update,
   LineMark.power,
@@ -123,6 +131,7 @@ List<Widget> lineMarks(BuildContext context,
   final state = context.read<LumitState>();
   final ui = context.read<LumitUiState>();
   return [
+    LayoutId(id: LineMark.sidechain, child: const _SidechainMark()),
     LayoutId(
         id: LineMark.power,
         child: const PowerSavingMark(wrap: LineBubble.new)),
@@ -210,8 +219,7 @@ List<Widget> lineMarks(BuildContext context,
 
 class ProjectMark extends StatelessWidget {
   final double maxWidth;
-  final Widget Function(Widget mark) wrap;
-  const ProjectMark({super.key, this.maxWidth = 200, required this.wrap});
+  const ProjectMark({super.key, this.maxWidth = 200});
 
   @override
   Widget build(BuildContext context) {
@@ -227,7 +235,7 @@ class ProjectMark extends StatelessWidget {
     } catch (_) {
     }
     if (project == null) {
-      return wrap(Text(l10n.noProject,
+      return LineBubble(Text(l10n.noProject,
           key: const ValueKey('status-saved'),
           style: t.small.copyWith(color: t.textMuted)));
     }
@@ -266,26 +274,18 @@ class ProjectMark extends StatelessWidget {
                 },
                 child: MenuLabel(l10n.menuSaveAs, action: 'file.save.as'),
               ),
-              MenuRow(
-                key: const ValueKey('status-project-revert'),
-                enabled: path != null && dirty,
-                onPressed: () {
-                  close(null);
-                  revertToSavedFrb(context, state, path!);
-                },
-                child: MenuLabel(l10n.menuRevertToSaved,
-                    enabled: path != null && dirty),
-              ),
+              commandRow(
+                  l10n.menuRevertToSaved,
+                  path != null && dirty
+                      ? () => revertToSavedFrb(context, state, path!)
+                      : null,
+                  () => close(null),
+                  id: 'status-project-revert'),
               if (path != null && !kIsWeb) ...[
                 const MenuDivider(),
-                MenuRow(
-                  key: const ValueKey('status-project-reveal'),
-                  onPressed: () {
-                    close(null);
-                    revealInFolder(path: path!);
-                  },
-                  child: MenuLabel(l10n.projectShowInFolder),
-                ),
+                commandRow(l10n.projectShowInFolder,
+                    () => revealInFolder(path: path!), () => close(null),
+                    id: 'status-project-reveal'),
               ],
             ],
           ),
@@ -323,8 +323,8 @@ class ProjectMark extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Flexible(child: wrap(mark)),
-        BackupMark(unsaved: dirty, wrap: wrap),
+        Flexible(child: LineBubble(mark)),
+        BackupMark(unsaved: dirty),
       ],
     );
   }
@@ -529,19 +529,12 @@ Widget _live(LumitTheme t, String name) => Row(
 /// **Why one bar each.** The three tiers hold different things and fill at
 /// different rates: the card's cache fills first and fastest, memory takes what
 /// the card evicts, and disk takes what memory does — so a merged number cannot
-/// answer "what is cached" for any of them, and does not try to. (Before the
-/// demotion ladder the RAM tier was only the Scopes' own, and a Viewer busily
-/// banking frames on the card reported "nothing held" here and looked broken.)
+/// answer "what is cached" for any of them, and does not try to.
 ///
 /// Lives on the top line rather than under the Timeline: it measures the
 /// whole store, not one comp's frames. Redrawn on its own half-second
 /// tick rather than per paint — the lock `cacheStats` takes is the one a
 /// render holds.
-///
-/// Named a *meter*, not a bar: the **cache bar** is the stripe under the time
-/// ruler showing which frames are held (`TimelineCacheBar`, and the glossary's
-/// own definition). This measures how full the store is, which is a different
-/// question.
 class CacheMeterFrb extends StatefulWidget {
   final bool number;
   const CacheMeterFrb({super.key, this.number = true});
@@ -598,10 +591,11 @@ class _CacheMeterFrbState extends State<CacheMeterFrb> {
   void _open() {
     final box = context.findRenderObject();
     if (box is! RenderBox) return;
+    final model = speechActivity();
     showLumitPopup<void>(
       context: context,
       position: lineAnchor(box),
-      builder: (close) => _CacheDetail(tiers: _read),
+      builder: (close) => _CacheDetail(tiers: _read, model: model),
     );
   }
 
@@ -609,29 +603,25 @@ class _CacheMeterFrbState extends State<CacheMeterFrb> {
         context: context,
         position: at,
         rows: (close) => [
-          MenuRow(
-            key: const ValueKey('cache-menu-clear-all'),
-            enabled: _tiers.any((tier) => tier.used > 0),
-            onPressed: () async {
-              close(null);
-              for (final tier in _read()) {
-                if (tier.used > 0) await tier.clear();
-              }
-              _tick();
-            },
-            child: MenuLabel(l10n.cacheClearAll,
-                enabled: _tiers.any((tier) => tier.used > 0)),
-          ),
+          commandRow(
+              l10n.cacheClearAll,
+              _tiers.any((tier) => tier.used > 0)
+                  ? () async {
+                      for (final tier in _read()) {
+                        if (tier.used > 0) await tier.clear();
+                      }
+                      _tick();
+                    }
+                  : null,
+              () => close(null),
+              id: 'cache-menu-clear-all'),
           const MenuDivider(),
-          MenuRow(
-            key: const ValueKey('cache-menu-settings'),
-            onPressed: () {
-              close(null);
-              showSettingsWindowFrb(context,
-                  initialPage: SettingsPage.previewAndCache);
-            },
-            child: MenuLabel(l10n.cacheSettingsEllipsis),
-          ),
+          commandRow(
+              l10n.cacheSettingsEllipsis,
+              () => showSettingsWindowFrb(context,
+                  initialPage: SettingsPage.previewAndCache),
+              () => close(null),
+              id: 'cache-menu-settings'),
         ],
       );
 
@@ -691,7 +681,8 @@ class _Tier {
 
 class _CacheDetail extends StatefulWidget {
   final List<_Tier> Function() tiers;
-  const _CacheDetail({required this.tiers});
+  final BridgeSpeechActivity? model;
+  const _CacheDetail({required this.tiers, required this.model});
 
   @override
   State<_CacheDetail> createState() => _CacheDetailState();
@@ -701,6 +692,89 @@ class _CacheDetailState extends State<_CacheDetail> {
   /// Read as the detail opens and again after a clear, never per build:
   /// each read takes the engine's lock.
   late List<_Tier> _tiers = widget.tiers();
+  late BridgeSpeechActivity? _model = widget.model;
+  late String _decoders;
+
+  String _activeDecoders() =>
+      kIsWeb ? '' : activeVideoDecoders().map(videoDecoderLabel).join(', ');
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _decoders = _activeDecoders();
+    _timer = Timer.periodic(const Duration(milliseconds: 300), (_) {
+      final current = speechActivity();
+      final decoders = _activeDecoders();
+      if (current != _model || decoders != _decoders) {
+        setState(() {
+          _model = current;
+          _decoders = decoders;
+        });
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Widget _speech(LumitTheme t) {
+    final m = _model;
+    final muted = t.small.copyWith(color: t.textMuted);
+    final tier = m?.provider == 'CPU' ? l10n.ramTier : l10n.vramTier;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            Expanded(
+              child: Text(m?.name ?? l10n.speechMemoryTitle,
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: t.small),
+            ),
+            const SizedBox(width: 8),
+            Text(m?.provider ?? l10n.speechMemoryIdle, style: muted),
+          ]),
+          if (m != null)
+            Row(children: [
+              Expanded(
+                child: Text(
+                  m.idle
+                      ? l10n.speechModelReady
+                      : m.loading
+                          ? l10n.transcriptStageLoading
+                          : m.alignment
+                              ? l10n.speechAligning
+                              : l10n.speechMemoryTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: muted,
+                ),
+              ),
+              Flexible(
+                flex: 2,
+                child: Text(l10n.speechReserved(tier, _mibText(m.bytes)),
+                    style: muted, maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+              if (m.idle) ...[
+                const SizedBox(width: 8),
+                HouseButton(
+                  key: const ValueKey('speech-unload'),
+                  small: true,
+                  frameless: true,
+                  onPressed: unloadSpeechModel,
+                  child: Text(l10n.speechUnload, style: t.small),
+                ),
+              ],
+            ]),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -749,6 +823,23 @@ class _CacheDetailState extends State<_CacheDetail> {
                 ],
               ),
             ),
+          const MenuDivider(),
+          if (!kIsWeb)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: Row(children: [
+                Text(l10n.settingsVideoDecoder, style: t.small),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _decoders.isEmpty ? l10n.videoDecoderIdle : _decoders,
+                    textAlign: TextAlign.end,
+                    style: t.small.copyWith(color: t.textMuted),
+                  ),
+                ),
+              ]),
+            ),
+          _speech(t),
         ],
       ),
     );
@@ -756,3 +847,104 @@ class _CacheDetailState extends State<_CacheDetail> {
 }
 
 String _mibText(int bytes) => (bytes / (1 << 20)).toStringAsFixed(0);
+class _SidechainMark extends StatefulWidget {
+  const _SidechainMark();
+
+  @override
+  State<_SidechainMark> createState() => _SidechainMarkState();
+}
+
+class _SidechainMarkState extends State<_SidechainMark> {
+  late final LumitUiState _ui;
+
+  @override
+  void initState() {
+    super.initState();
+    _ui = context.read<LumitUiState>();
+    _ui.sidechainMonitorChanged.addListener(_monitorChanged);
+    _ui.model.addListener(_monitorModelChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _monitorChanged();
+    });
+  }
+
+  @override
+  void dispose() {
+    _ui.sidechainMonitorChanged.removeListener(_monitorChanged);
+    _ui.model.removeListener(_monitorModelChanged);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final monitor = _sidechainMonitor;
+    if (monitor == null) return const SizedBox.shrink();
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 320),
+      child: _sidechainMark(ThemeScope.of(context).theme, monitor),
+    );
+  }
+
+  BridgeSidechainMonitor? _sidechainMonitor;
+
+  BridgeSidechainMonitor? _readSidechainMonitor() {
+    try {
+      return _ui.selectedComp?.audioSidechainMonitor();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _monitorChanged() {
+    final monitor = _readSidechainMonitor();
+    if (monitor == _sidechainMonitor) return;
+    setState(() => _sidechainMonitor = monitor);
+  }
+
+  void _monitorModelChanged() {
+    if (_sidechainMonitor == null) return;
+    scheduleMicrotask(() {
+      if (mounted && _sidechainMonitor != null) _monitorChanged();
+    });
+  }
+
+  Widget _sidechainMark(LumitTheme t, BridgeSidechainMonitor monitor) =>
+      LumitTooltip(
+        message: l10n.statusSidechainRoute(
+          monitor.source,
+          monitor.customName ?? engineLabel(monitor.effectLabel),
+          monitor.layer,
+        ),
+        maxWidth: 360,
+        child: DecoratedBox(
+          decoration: t.m.badgeBox(context, hue: t.warning),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.only(start: 7),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    l10n.statusSidechainListening(monitor.source),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.small.copyWith(color: t.textPrimary),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                HouseButton(
+                  small: true,
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  onPressed: () {
+                    _ui.selectedComp?.audioStopSidechainMonitor();
+                    _monitorChanged();
+                  },
+                  child: Text(l10n.statusReturnToMix,
+                      style: TextStyle(fontSize: t.small.fontSize)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+}

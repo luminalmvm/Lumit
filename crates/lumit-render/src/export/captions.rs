@@ -1,14 +1,6 @@
 //! Captions at export: drawn into the picture, written beside the file, or
 //! carried inside it as a subtitle stream.
 //!
-//! # In plain terms
-//!
-//! A caption layer is a Text layer, so by default it is drawn into the
-//! picture like any other. Asked for a file instead, the export leaves the
-//! comp's own caption layers out of the picture and writes what each one
-//! shows across the export as an `.srt` or `.vtt` beside the video. Asked to
-//! carry them, it writes each as a subtitle stream inside the video file.
-//!
 //! Only the comp's own layers count: a caption layer inside a precomp is part
 //! of that precomp's picture. The captions are read frame by frame over the
 //! frames the export writes, so they follow cuts, Retime and the layer's in
@@ -24,13 +16,16 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use lumit_core::captions::{cues::Cue, show, srt, vtt, Captions};
+#[cfg(test)]
+use lumit_core::captions::Captions;
+use lumit_core::captions::{cues::Cue, show, srt, vtt};
 use lumit_core::expression::ExpressionContext;
 use lumit_core::model::{Composition, Document, Layer, LayerKind, ProjectItem};
 use lumit_core::time::Rational;
+use lumit_ingress::names::composed;
 use uuid::Uuid;
 
-use super::{apply_render_overrides, frame::Span, write::Sink, ExportSpec};
+use super::{apply_render_overrides, frame::Span, out::File, write::Sink, ExportSpec};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub enum CaptionsOut {
@@ -56,16 +51,14 @@ impl SubtitleFormat {
     }
 }
 
-fn captions_of(layer: &Layer) -> Option<&Arc<Captions>> {
-    match &layer.kind {
-        LayerKind::Text { document } => document.captions.as_ref(),
-        _ => None,
-    }
+fn is_caption(layer: &Layer) -> bool {
+    lumit_core::captions::titles::has_captions(layer)
+        || matches!(&layer.kind, LayerKind::Text{document} if document.captions.is_some())
 }
 
 #[must_use]
 pub fn has_caption_layer(comp: &Composition) -> bool {
-    comp.layers.iter().any(|l| captions_of(l).is_some())
+    comp.layers.iter().any(is_caption)
 }
 
 pub(super) fn check(spec: &ExportSpec) -> Result<(), String> {
@@ -83,7 +76,7 @@ pub(super) fn leave_out(
     comp: Uuid,
     spec: &ExportSpec,
 ) -> Option<Arc<Document>> {
-    let hides = |l: &Layer| l.switches.visible && captions_of(l).is_some();
+    let hides = |l: &Layer| l.switches.visible && is_caption(l);
     if spec.captions == CaptionsOut::Burn || !doc.comp(comp)?.layers.iter().any(hides) {
         return None;
     }
@@ -92,7 +85,16 @@ pub(super) fn leave_out(
         if let ProjectItem::Composition(c) = item {
             if c.id == comp {
                 for layer in Arc::make_mut(c).layers.iter_mut().filter(|l| hides(l)) {
-                    layer.switches.visible = false;
+                    if let LayerKind::Sequence { clips } = &mut layer.kind {
+                        *clips = clips
+                            .iter()
+                            .filter(|c| !lumit_core::captions::titles::is_caption(c))
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .into();
+                    } else {
+                        layer.switches.visible = false;
+                    }
                 }
             }
         }
@@ -127,18 +129,22 @@ fn streams(
     };
     // The moment each written frame shows, so the captions change where the
     // picture would have.
-    let times: Vec<f64> = (0..span.total).map(|n| time(span.source(n))).collect();
+    let written = |n| match span.clock {
+        Some(clock) => clock.exact(n as u64).to_f64(),
+        None => time(span.source(n)),
+    };
+    let times: Vec<f64> = (0..span.total).map(written).collect();
     let shift = Rational::from_f64_on_grid(time(span.first), 1000).unwrap_or(Rational::ZERO);
     let back = |t: Rational| {
         t.checked_sub(shift)
             .unwrap_or(Rational::ZERO)
             .max(Rational::ZERO)
     };
-    let solo = comp.layers.iter().any(|l| l.switches.solo);
+    let solo = lumit_core::model::any_picture_solo(comp);
     comp.layers
         .iter()
         .filter(|l| l.switches.visible && (!solo || l.switches.solo))
-        .filter_map(|l| Some((l.id, captions_of(l)?)))
+        .filter_map(|l| Some((l.id, lumit_core::captions::titles::read(doc, l)?)))
         .map(|(layer, captions)| {
             let context = ExpressionContext {
                 document: Arc::clone(doc),
@@ -148,7 +154,7 @@ fn streams(
                 current_depth: 0,
                 inputs: None,
             };
-            let cues = show::spans(captions, &context, &times, time(span.end), stop)
+            let cues = show::spans(&captions, &context, &times, time(span.end), stop)
                 .into_iter()
                 .map(|mut cue| {
                     cue.start = back(cue.start);
@@ -203,17 +209,22 @@ pub fn sidecar_taken(out: &Path, captions: CaptionsOut) -> bool {
         return false;
     };
     let stem = out.file_stem().and_then(|s| s.to_str()).unwrap_or("export");
+    let stem = &*composed(stem);
     let ext = format!(".{}", format.extension());
     let folder = out
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
+    if !lumit_core::connections::permits(folder) {
+        return false;
+    }
     let Ok(entries) = lumit_ingress::files::list(folder) else {
         return false;
     };
     entries.iter().any(|(name, _)| {
         // `<stem>.srt`, or `<stem>.<language>.srt`.
-        name.strip_prefix(stem)
+        composed(name)
+            .strip_prefix(stem)
             .and_then(|rest| rest.strip_suffix(ext.as_str()))
             .is_some_and(|middle| {
                 middle.is_empty()
@@ -261,25 +272,21 @@ pub(super) fn write_files(
     comp: Uuid,
     out: &Path,
     spec: &ExportSpec,
-    earlier: &mut super::earlier::Earlier,
     stop: &dyn Fn() -> bool,
-) -> Result<Vec<PathBuf>, String> {
-    let mut written: Vec<PathBuf> = Vec::new();
+) -> Vec<File> {
     let files = files(doc, comp, out, spec, stop);
     if stop() {
-        return Ok(written);
+        return Vec::new();
     }
-    for (path, text) in files {
-        earlier.set_aside([path.clone()]);
-        if let Err(e) = lumit_ingress::files::write(&path, text.as_bytes()) {
-            for done in &written {
-                let _ = lumit_ingress::files::remove_file(done);
-            }
-            return Err(format!("{}: {e}", path.display()));
-        }
-        written.push(path);
-    }
-    Ok(written)
+    let write = |(path, text): (PathBuf, String)| {
+        let wrote = lumit_ingress::files::write(&path, text.as_bytes());
+        let wrote = wrote.map_err(|e| {
+            let _ = lumit_ingress::files::remove_file(&path);
+            e.to_string()
+        });
+        (path, wrote)
+    };
+    files.into_iter().map(write).collect()
 }
 
 pub(super) struct Embedded {
@@ -334,6 +341,15 @@ mod tests {
     use super::*;
     use crate::export::{start, ExportEvent, ExportFormat};
     use lumit_core::captions::cues::CueWord;
+
+    #[test]
+    fn captions_the_disk_spells_another_way_are_not_written_over_unasked() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("e\u{301}.fr.srt"), b"").unwrap();
+        let out = dir.path().join("\u{e9}.mp4");
+        assert!(sidecar_taken(&out, CaptionsOut::File(SubtitleFormat::Srt)));
+        assert!(!sidecar_taken(&out, CaptionsOut::File(SubtitleFormat::Vtt)));
+    }
 
     #[test]
     fn caption_files_go_beside_the_export() {
@@ -465,11 +481,55 @@ mod tests {
                 _ => {}
             }
         }
-        assert!(replaced, "the captions were being written over");
+        assert!(
+            !replaced,
+            "nothing is written over until the export is whole"
+        );
         for file in &there {
             assert!(std::fs::read(file).unwrap() == EARLIER, "{file:?}");
         }
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), there.len());
+    }
+
+    #[test]
+    fn captions_can_be_the_whole_export() {
+        let (doc, comp, _) = caption_doc();
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("shot.srt");
+        std::fs::write(&out, b"earlier").unwrap();
+        let spec = ExportSpec {
+            format: ExportFormat::Captions(SubtitleFormat::Srt),
+            captions: CaptionsOut::File(SubtitleFormat::Srt),
+            ..ExportSpec::default()
+        };
+        let Some(()) = export(&doc, comp, &out, spec) else {
+            return;
+        };
+        assert!(std::fs::read_to_string(&out).unwrap().contains("Hello"));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_soloed_sound_leaves_the_captions_in_their_file() {
+        let (doc, comp, caption) = caption_doc();
+        let spec = ExportSpec {
+            captions: CaptionsOut::File(SubtitleFormat::Srt),
+            ..ExportSpec::default()
+        };
+        let texts = |doc: &Arc<Document>| -> Vec<String> {
+            let files = files(doc, comp, Path::new("shot.mp4"), &spec, &|| false);
+            files.into_iter().map(|(_, text)| text).collect()
+        };
+        let said = texts(&doc);
+        assert!(said.len() == 1 && said[0].contains("Hello"), "{said:?}");
+        let mut soloed = Document::clone(&doc);
+        let layers = &mut soloed.comp_mut(comp).unwrap().layers;
+        let mut music = layers.iter().find(|l| l.id != caption).unwrap().clone();
+        music.id = Uuid::now_v7();
+        music.audio_only = true;
+        music.switches.solo = true;
+        layers.push(music);
+        assert_eq!(texts(&Arc::new(soloed)), said);
     }
 
     /// Captions as a file: the `.srt` holds the caption on the file's clock,

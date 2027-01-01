@@ -1,14 +1,6 @@
 // The Viewer's views: what each picture on screen is showing, and how it is
 // being looked at (docs/impl/multi-viewer.md §1).
 //
-// In plain terms: the Viewer used to be one picture of one composition, so
-// "which composition" had one answer for the whole application. It has several
-// now. A **view** is one picture surface. It is bound to one item, it can be
-// locked so that opening something else does not steal it, and it carries its
-// own magnification, channel, exposure and the rest. A **Viewer panel** holds
-// one, two or four of them in a layout; the panel is what the dock knows about,
-// and the views live inside it.
-//
 // Two files describe a view and this is the join between them. The workspace
 // says which views exist and how they are laid out, because that is the panel
 // arrangement and it is the user's. The project says what each view is showing
@@ -24,6 +16,8 @@ import 'package:flutter/foundation.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeCameraPose;
 import 'package:lumit_flutter/src/rust/api/model.dart' show BridgeModelDisplay;
 import 'package:uuid/uuid.dart';
+import '../src/rust/api/footage.dart' show BridgeMediaInfo;
+import '../src/rust/api/template/library_source.dart' show LibrarySource;
 
 import 'dock.dart';
 import 'viewer_view.dart'
@@ -35,9 +29,6 @@ enum ViewMode {
 
   /// A project footage item with its interpretation applied.
   footage,
-
-  /// One layer's source before transform.
-  layer,
 }
 
 enum ViewLayout {
@@ -52,8 +43,6 @@ enum ViewLayout {
         ViewLayout.twoDown => 2,
         ViewLayout.four => 4,
       };
-
-  bool get horizontal => this != ViewLayout.twoDown;
 }
 
 enum CompareMode {
@@ -95,7 +84,17 @@ class ViewerSurface {
   String? compId;
 
   /// The footage item a footage view shows, or the layer a layer view shows.
-  String? itemId;
+  String? _itemId;
+  String? get itemId => _itemId;
+  set itemId(String? value) {
+    _itemId = value;
+    library = null;
+    sourceWaveform = false;
+  }
+
+  ({String name, String path, bool package, LibrarySource source, BridgeMediaInfo facts})? library;
+  Object? get sourceKey => library?.source ?? itemId;
+  bool get previewingPackage => library?.package ?? false;
 
   /// Locked to what it is showing: opening something else must not steal it
   /// (docs/07 §2.6).
@@ -108,6 +107,7 @@ class ViewerSurface {
   /// Not written down anywhere: where a clip was left mid-scrub is not project
   /// content, and a view opens at its start.
   int sourceFrame = 0;
+  bool sourceWaveform = false;
 
   /// The In and Out marks on a footage view, in the item's own frames: the
   /// stretch that Insert and Overwrite place. Out is the last frame kept.
@@ -188,6 +188,7 @@ class ViewerSurface {
   /// angle viewer keeps its grid's size here too, in screen pixels.
   (int, int) canvas = (0, 0);
   double canvasShare = 1;
+  double? panelScale;
 
   /// How this view shows models in a fixed or custom view, and through the
   /// comp's own camera. Null until picked, which is shaded in a light of the
@@ -205,7 +206,7 @@ class ViewerSurface {
     required this.engineId,
     this.mode = ViewMode.composition,
     this.compId,
-    this.itemId,
+    String? itemId,
     this.locked = false,
     this.magnification,
     this.panX = 0,
@@ -220,7 +221,7 @@ class ViewerSurface {
     this.ground,
     this.axes,
     this.resolution = PreviewResolution.half,
-  });
+  }) : _itemId = itemId;
 
   /// What the project remembers about this view. The display half rides in the
   /// workspace beside the layout; this is the half that is a reference to
@@ -394,7 +395,7 @@ class ViewerViews extends ChangeNotifier {
   String? _activeId;
 
   /// The view the transport plays, when one has been named (docs/07, "always
-  /// preview this view"). Null means whichever view is active.
+  /// preview this view"). Null leaves it to [leading].
   String? alwaysPreviewId;
 
   /// Share view options across views, as After Effects has it. With it on,
@@ -430,13 +431,20 @@ class ViewerViews extends ChangeNotifier {
 
   String? get activeId => active?.id;
 
-  ViewerSurface? get previewing {
-    final named = byId(alwaysPreviewId) ?? active;
-    if (named == null || named.mode == ViewMode.composition) return named;
-    for (final view in views) {
-      if (view.mode == ViewMode.composition) return view;
-    }
-    return named;
+  ViewerSurface? leading(String? comp,
+      {bool Function(ViewerSurface view)? shown}) {
+    bool shows(ViewerSurface v) =>
+        v.mode == ViewMode.composition &&
+        (comp == null || v.compId == null || v.compId == comp);
+    final named = byId(alwaysPreviewId);
+    if (named != null && shows(named)) return named;
+    final now = active;
+    final works = now != null && shows(now);
+    if (works && (shown?.call(now) ?? true)) return now;
+    final open = views.where((v) => shows(v) && (shown?.call(v) ?? true));
+    return open.where((v) => !isViewport(v)).firstOrNull ??
+        open.firstOrNull ??
+        (works ? now : views.where(shows).firstOrNull ?? now);
   }
 
   List<int> takeClosed() {
@@ -478,6 +486,10 @@ class ViewerViews extends ChangeNotifier {
         ..addAll(footage);
     }
     paneLayouts[pane] = layout;
+    if (layout.views < 2 && compareOf(pane).pairsViews) {
+      paneCompare.remove(pane);
+      paneSwapped.remove(pane);
+    }
     // A layout picked during a compare is the one to keep after it.
     _beforeCompare.remove(pane);
     forPane(pane);
@@ -531,7 +543,7 @@ class ViewerViews extends ChangeNotifier {
       mode: seed?.mode ?? ViewMode.composition,
       compId: seed?.compId,
       itemId: seed?.itemId,
-    );
+    )..library = seed?.library;
     views.add(made);
     return made;
   }
@@ -558,8 +570,10 @@ class ViewerViews extends ChangeNotifier {
   }
 
   bool front(String id) {
-    if (_activeId == id || byId(id) == null) return false;
+    if (byId(id) == null) return false;
+    final same = activeId == id;
     _activeId = id;
+    if (same) return false;
     notifyListeners();
     return true;
   }
@@ -719,7 +733,9 @@ class ViewerViews extends ChangeNotifier {
       for (final e in compare.entries) {
         final pane = _paneFromKey('${e.key}');
         final mode = CompareMode.values.asNameMap()['${e.value}'];
-        if (pane != null && mode != null) paneCompare[pane] = mode;
+        if (pane == null || mode == null) continue;
+        if (mode.pairsViews && layoutOf(pane).views < 2) continue;
+        paneCompare[pane] = mode;
       }
     }
     final dividers = workspace['dividers'];

@@ -68,6 +68,16 @@ try {
     Pop-Location
 }
 
+Write-Host '> free pictures let go of on the drawing thread' -ForegroundColor Cyan
+$sends = 'l?C[l].postMessage(f,{transfer:h}):'
+$frees = 'l?C[l]?C[l].postMessage(f,{transfer:h}):queueMicrotask(()=>dispatchEvent(new MessageEvent("message",{data:f}))):'
+foreach ($name in 'skwasm.js', 'skwasm_heavy.js') {
+    $file = Join-Path $repo "flutter_ui/build/web/canvaskit/$name"
+    $script = [IO.File]::ReadAllText($file)
+    if (-not $script.Contains($sends)) { throw "$name has changed: pictures may not be freed" }
+    [IO.File]::WriteAllText($file, $script.Replace($sends, $frees))
+}
+
 # Text in a script none of Lumit's fonts covers, Chinese or Arabic say, is
 # drawn with a Noto font Flutter fetches as it needs it. They are served from
 # this site, never from Google: the build fetches them once into a cache

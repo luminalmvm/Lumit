@@ -17,7 +17,6 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use super::layers::holds;
 use super::{bad, commit, comp_json, find_comp, find_layer, layer_now, present, NoArgs, Time};
 use crate::reach::{self, Reach};
 use crate::{Host, ScriptError};
@@ -60,11 +59,10 @@ fn picture(host: &dyn Host, doc: &Document, key: &str) -> Result<Picture, Script
     let shows =
         |i: &&ProjectItem| matches!(i, ProjectItem::Footage(_) | ProjectItem::Composition(_));
     let item = doc
-        .items
-        .iter()
+        .project_items()
         .filter(shows)
         .find(|i| Some(i.id()) == id)
-        .or_else(|| doc.items.iter().filter(shows).find(|i| i.name() == key))
+        .or_else(|| doc.project_items().filter(shows).find(|i| i.name() == key))
         .ok_or_else(|| {
             ScriptError::NotFound(format!("There is no footage or comp called \"{key}\"."))
         })?;
@@ -381,7 +379,7 @@ pub(super) fn layer_values(host: &dyn Host, a: ValuesArgs) -> Result<Value, Scri
         let inputs = (!values::is_bare(&inst)).then_some(inst);
         let op = match (copy.at.clip, &layer.kind) {
             (Some(clip), LayerKind::Sequence { clips }) => {
-                let mut clips = clips.clone();
+                let mut clips = clips.to_vec();
                 if let Some(clip) = clips.iter_mut().find(|c| c.id == clip) {
                     clip.inputs = inputs;
                 }
@@ -487,8 +485,9 @@ fn link(
             let file = version::cell_file(&data.file, &cell);
             let held = !file.has_root() || version::footage_at(&doc, &file).is_some();
             // Asked of the reach before the file system, as any path is.
-            let allowed =
-                reach.is_none_or(|r| reach::plain(&file).is_ok() && r.footage(host, &file).is_ok());
+            let allowed = version::cell_allowed(&cell, &file)
+                && reach
+                    .is_none_or(|r| reach::plain(&file).is_ok() && r.footage(host, &file).is_ok());
             if !held && allowed && !wanted.contains(&file) && file.is_file() {
                 wanted.push(file);
             }
@@ -537,23 +536,8 @@ pub(super) fn data_rows(
                     (file, None) => std::path::absolute(file).unwrap_or_else(|_| file.into()),
                 };
                 let table = read_table(&file)?;
-                let mut feeds = feed::matched(&template, &table.columns);
-                // A column fed by hand before keeps what it fed, by its name.
-                for (at, name) in table.columns.iter().enumerate() {
-                    let was = linked.as_ref().and_then(|before| {
-                        let i = before.table.columns.iter().position(|c| c == name)?;
-                        before.feeds.get(i)
-                    });
-                    if let (Some(was), Some(slot)) = (was, feeds.get_mut(at)) {
-                        slot.clone_from(was);
-                    }
-                }
-                Data {
-                    file: file.to_string_lossy().into_owned(),
-                    table,
-                    feeds,
-                    extra: serde_json::Map::new(),
-                }
+                let file = file.to_string_lossy().into_owned();
+                feed::linked(&template, file, table, linked.as_ref())
             }
             None => linked.ok_or_else(|| bad(format!("{} has no data linked.", comp.name)))?,
         };
@@ -571,13 +555,7 @@ pub(super) fn data_rows(
                 Some(what) => feeds_named(&template, comp, what)?,
                 None => Feeds::Nothing,
             };
-            // One column feeds a thing, so another that fed it stops.
-            for other in data.feeds.iter_mut().filter(|f| **f != Feeds::Nothing) {
-                if *other == next {
-                    *other = Feeds::Nothing;
-                }
-            }
-            data.feeds[at] = next;
+            data.feed(at, next);
         }
         // The footage brought in and the link are one undo step.
         store.begin_undo_group();
@@ -670,12 +648,7 @@ pub(super) fn data_export(
         Some(key) => {
             let id = Uuid::try_parse(key).ok();
             let found = doc
-                .items
-                .iter()
-                .filter_map(|item| match item {
-                    ProjectItem::Composition(c) => Some(c),
-                    _ => None,
-                })
+                .project_compositions()
                 .flat_map(|c| c.layers.iter().map(move |l| (c, l)))
                 .filter(|(_, l)| Some(l.id) == id || l.name == *key)
                 .find_map(|(c, l)| {
@@ -803,7 +776,7 @@ fn place(
         return Ok(json!({ "comp": comp_json(inner) }));
     };
     let outer = find_comp(&doc, key)?;
-    if outer.id == inner.id || holds(&doc, inner, outer.id, &mut Vec::new()) {
+    if doc.would_nest_itself(outer.id, inner.id) {
         return Err(bad(format!(
             "{} is inside {} already, so {} cannot go in it.",
             outer.name, inner.name, inner.name
@@ -817,16 +790,9 @@ fn place(
     layer.in_point = CompTime(at);
     layer.start_offset = CompTime(at);
     layer.out_point = CompTime(out);
-    edits::solo_on_arrival(&mut layer, outer.layers.iter());
     let layer_id = layer.id;
-    commit(
-        store,
-        vec![Op::AddLayer {
-            comp: outer.id,
-            index: 0,
-            layer: Box::new(layer),
-        }],
-    )?;
+    let ops = super::layers::placement(host, &doc, outer, vec![layer], 0)?;
+    commit(store, ops)?;
     Ok(json!({ "comp": comp_json(inner), "layer": layer_now(store, outer.id, layer_id)? }))
 }
 

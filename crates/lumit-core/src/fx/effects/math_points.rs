@@ -15,10 +15,11 @@
 //! 0.
 
 use crate::fx::effects::vary_points::POINTS_OUT;
-use crate::fx::points::{self, DrawStyle, PointsStream, Projection, RenderMode};
+use crate::fx::points::{self, DrawStyle, PointsStream, Projection};
 use crate::fx::{
     params::ParamId, params::Params, params::Value, registry::EffectDef, registry::EffectMetadata,
     registry::ResolveCx, registry::RowState, registry::Signature, schema::EffectSchema,
+    schema::EnabledCond, schema::EnabledWhen,
 };
 use crate::model::{EffectInstance, EffectValue};
 use lumit_fx_macros::Effect;
@@ -39,6 +40,29 @@ const WAVES_ROWS: &[&str] = &[
     "y_frequency",
     "y_phase",
 ];
+pub const MATH_POINTS_ENABLED_WHEN: &[EnabledWhen] = &[
+    EnabledWhen {
+        param: "x_frequency",
+        on: "x_wave",
+        cond: EnabledCond::ChoiceIsNot(0),
+    },
+    EnabledWhen {
+        param: "x_phase",
+        on: "x_wave",
+        cond: EnabledCond::ChoiceIsNot(0),
+    },
+    EnabledWhen {
+        param: "y_frequency",
+        on: "y_wave",
+        cond: EnabledCond::ChoiceIsNot(0),
+    },
+    EnabledWhen {
+        param: "y_phase",
+        on: "y_wave",
+        cond: EnabledCond::ChoiceIsNot(0),
+    },
+];
+
 const ROSE_ROWS: &[&str] = &["petals", "denominator"];
 const ROUND_ROWS: &[&str] = &["radius", "turns"];
 
@@ -51,6 +75,7 @@ const ROUND_ROWS: &[&str] = &["radius", "turns"];
     cost = Moderate,
     roi = FullFrame,
     premultiplied = true,
+    enabled_when = MATH_POINTS_ENABLED_WHEN,
 )]
 pub struct MathPoints {
     #[choice(label = "Shape", options = SHAPE_OPTIONS, default = 0)]
@@ -280,12 +305,7 @@ impl MathPoints {
 
     #[must_use]
     pub fn draw_style(self) -> DrawStyle {
-        DrawStyle {
-            mode: RenderMode::Disc,
-            feather: (self.feather / 100.0).clamp(0.0, 1.0),
-            streak_seconds: 0.0,
-            mix: (self.mix / 100.0).clamp(0.0, 1.0),
-        }
+        DrawStyle::disc(self.feather, self.mix)
     }
 }
 

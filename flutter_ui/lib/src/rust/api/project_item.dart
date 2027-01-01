@@ -5,19 +5,45 @@
 
 import '../api.dart';
 import '../frb_generated.dart';
+import '../lib.dart';
 import 'composition.dart';
 import 'folder.dart';
 import 'footage.dart';
 import 'layer.dart';
+import 'layer/property_edit.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
 import 'solid.dart';
 part 'project_item.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `commit`, `copy`, `delete_ops`, `item_id`, `item_reference`, `item`, `project_id`, `project`
+// These functions are ignored because they are not marked as `pub`: `commit`, `copy`, `delete_ops`, `item_id`, `item_reference`, `item_snapshot`, `item`, `leave_the_library`, `project_id`, `project`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Copier`, `LumitProjectItemInfo`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`
+
+class BridgeUsedRange {
+  final UuidValue item;
+  final double start;
+  final double end;
+
+  const BridgeUsedRange({
+    required this.item,
+    required this.start,
+    required this.end,
+  });
+
+  @override
+  int get hashCode => item.hashCode ^ start.hashCode ^ end.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeUsedRange &&
+          runtimeType == other.runtimeType &&
+          item == other.item &&
+          start == other.start &&
+          end == other.end;
+}
 
 @freezed
 sealed class ItemReference with _$ItemReference {
@@ -76,8 +102,7 @@ sealed class ItemReference with _$ItemReference {
       );
 
   /// File the item into `folder`: out of whatever folder listed it, onto the
-  /// end of that one, as one undo step. The panel's drag onto a folder row
-  /// and its **Move to folder** menu entry both land here.
+  /// end of that one, as one undo step.
   ///
   /// The composition is the engine's ([`lumit_core::ops::move_to_folder_ops`]),
   /// and so are the refusals: an item or folder that no longer exists is

@@ -1,13 +1,6 @@
 // The Ease popover: the small box that eases a block of selected keyframes
 // where they stand (the approved Keys drawing; docs/15 §12A.1a).
 //
-// In plain terms: pick several keyframes and this is the quick way to shape
-// how the movement between them runs. Choose a curve by name, adjust how far
-// each end of it reaches, optionally fan the rows out so they arrive one after
-// another, and press Apply. It is deliberately small — four lines and two
-// buttons — because it is opened *on* a selection and is meant to be gone
-// again in a moment.
-//
 // **Not a second easing editor.** The shapes are the same [EasingCurve]
 // presets the Easing panel draws, and Apply lands through the same
 // `applyEasingToSelection` the panel's does; Open graph hands the same
@@ -36,9 +29,7 @@ const double _wellWidth = 44;
 class EaseRequest {
   final EasingCurve curve;
 
-  /// Frames between one row's keys and the next. Zero — the resting value —
-  /// leaves every row where it is, so a stagger is something you ask for
-  /// rather than something you have to switch off.
+  /// Frames between one row's keys and the next. Zero is the resting value.
   final double stagger;
   final StaggerOrder order;
 
@@ -51,11 +42,8 @@ class EaseRequest {
 
 /// Open the Ease popover at [position], anchored to the block it acts on.
 ///
-/// [count] is how many keys the block holds, which the header says back so the
-/// box is plainly about the selection rather than about the panel. [onApply]
-/// is called on each press of Apply and the box stays up — easing is a "try it,
-/// nudge it, try it again" job — and [onOpenGraph] closes it and hands the same
-/// keys to the graph editor.
+/// [onApply] is called on each press of Apply and the box stays up;
+/// [onOpenGraph] closes it and hands the same keys to the graph editor.
 Future<void> showEasePopover({
   required BuildContext context,
   required Offset position,
@@ -116,12 +104,6 @@ class _EasePopoverState extends State<_EasePopover> {
   /// The shape the two numbers describe: the preset's *vertical* control
   /// points — what makes an overshoot overshoot — with the reaches the fields
   /// hold.
-  ///
-  /// Splitting the four numbers this way is what lets Influence be two plain
-  /// percentages rather than four coordinates: the y values say what kind of
-  /// ease this is, and the x values say how far into the span it reaches, which
-  /// is exactly the sense "influence" carries on a keyframe (docs/impl/
-  /// keyframe-eval.md §1).
   EasingCurve get _curve => EasingCurve(
         _out,
         _preset.curve.y1,

@@ -24,8 +24,11 @@ use super::drivers::{
     beat_trigger::{BeatTrigger, BeatTriggerDef},
     clone_index::{CloneIndex, CloneIndexDef},
     colour_cycle::{ColourCycle, ColourCycleDef},
+    colour_steps::{ColourSteps, ColourStepsDef},
     combine::{Combine, CombineDef},
     expression::{Expression, ExpressionDef},
+    frequency_band::{FrequencyBand, FrequencyBandDef},
+    hit_shape::{HitShape, HitShapeDef},
     layer_points::{LayerPoints, LayerPointsDef},
     math::{Math, MathDef},
     measure::{Measure, MeasureDef},
@@ -58,6 +61,7 @@ use super::effects::{
             chorus::{AudioChorus, AudioChorusDef},
             gain::{AudioGain, AudioGainDef},
             phaser::{AudioPhaser, AudioPhaserDef},
+            pitch_shift::{AudioPitchShift, AudioPitchShiftDef},
             stereo_width::{AudioStereoWidth, AudioStereoWidthDef},
             tremolo::{AudioTremolo, AudioTremoloDef},
             vibrato::{AudioVibrato, AudioVibratoDef},
@@ -86,6 +90,7 @@ use super::effects::{
     blur::{Blur, BlurDef},
     brightness::{Brightness, BrightnessDef},
     broadcast_safe::{BroadcastSafe, BroadcastSafeDef},
+    camera_sensor::{CameraSensor, CameraSensorDef},
     camera_track::{CameraTrack, CameraTrackDef},
     card_wipe::{CardWipe, CardWipeDef},
     cdl::{Cdl, CdlDef},
@@ -95,6 +100,7 @@ use super::effects::{
     cinematic_bars::{CinematicBars, CinematicBarsDef},
     clone_deformer::{CloneDeformer, CloneDeformerDef},
     clone_to_points::{CloneToPoints, CloneToPointsDef},
+    cloud::{Cloud, CloudDef},
     colour_balance::{ColourBalance, ColourBalanceDef},
     colour_control::{ColourControl, ColourControlDef},
     colour_warper::{ColourWarper, ColourWarperDef},
@@ -111,6 +117,7 @@ use super::effects::{
     datamosh::{Datamosh, DatamoshDef},
     denoise::{Denoise, DenoiseDef},
     depth::{Depth, DepthDef},
+    depth_in_scene::{DepthInScene, DepthInSceneDef},
     depth_points::{DepthPoints, DepthPointsDef},
     directional_blur::{DirectionalBlur, DirectionalBlurDef},
     displacement_map::{DisplacementMap, DisplacementMapDef},
@@ -125,10 +132,12 @@ use super::effects::{
     extract_channels::{ExtractChannels, ExtractChannelsDef},
     fill::{Fill, FillDef},
     film::{Film, FilmDef},
+    film_strip::{FilmStrip, FilmStripDef},
     find_edges::{FindEdges, FindEdgesDef},
     flash::{Flash, FlashDef},
     flicker::{Flicker, FlickerDef},
     flow_points::{FlowPoints, FlowPointsDef},
+    force::{Force, ForceDef},
     fractal_noise::{FractalNoise, FractalNoiseDef},
     gamma::{Gamma, GammaDef},
     glow::{Glow, GlowDef},
@@ -143,10 +152,13 @@ use super::effects::{
     invert::{Invert, InvertDef},
     iris_wipe::{IrisWipe, IrisWipeDef},
     jolt::{Jolt, JoltDef},
+    kaleidoscope::{Kaleidoscope, KaleidoscopeDef},
     label_points::{LabelPoints, LabelPointsDef},
+    lens_aberrations::{LensAberrations, LensAberrationsDef},
     lens_dirt::{LensDirt, LensDirtDef},
     lens_distort::{LensDistort, LensDistortDef},
     lens_flare::{LensFlare, LensFlareDef},
+    lens_scatter::{LensScatter, LensScatterDef},
     levels::{Levels, LevelsDef},
     light_leak::{LightLeak, LightLeakDef},
     light_rays::{LightRays, LightRaysDef},
@@ -235,6 +247,7 @@ use super::effects::{
     tritone::{Tritone, TritoneDef},
     turbiniu::{Turbiniu, TurbiniuDef},
     turbulent_displace::{TurbulentDisplace, TurbulentDisplaceDef},
+    tv_signal::{TvSignal, TvSignalDef},
     twirl::{Twirl, TwirlDef},
     type_fill::{TypeFill, TypeFillDef},
     vary_points::{VaryPoints, VaryPointsDef},
@@ -246,6 +259,31 @@ use super::effects::{
     warp::{Warp, WarpDef},
     wave_warp::{WaveWarp, WaveWarpDef},
 };
+
+/// Build the built-in catalogue from a list of modules and their effect types.
+///
+/// The whole of registration: one line per effect, in menu order. Expands to the
+/// `BUILTIN_DEFS` catalogue and the `BUILTINS` schema slice that the Add-effect
+/// menu, the bridge and the preset paths have always read, so nothing downstream
+/// changes shape.
+#[macro_export]
+macro_rules! catalogue {
+    ($($def:expr => $decl:ty),* $(,)?) => {
+        pub static BUILTIN_DEFS: $crate::fx::registry::Catalogue =
+            $crate::fx::registry::Catalogue::new(&[$(&$def),*]);
+
+        /// Every built-in effect's declaration, in the same order — the list the
+        /// Add-effect menu, the command palette, the preset browser and the
+        /// bridge have always read.
+        ///
+        /// Generated from the same line as `BUILTIN_DEFS`, so the two cannot
+        /// disagree about which effects exist or about what order they come in;
+        /// until the last effect migrated this was a four-thousand-line literal
+        /// held against the generated declarations by a test.
+        pub const BUILTINS: &[$crate::fx::schema::EffectSchema] =
+            &[$(<$decl as $crate::fx::registry::EffectMetadata>::SCHEMA),*];
+    };
+}
 
 crate::catalogue![
     BlurDef => Blur,
@@ -283,6 +321,9 @@ crate::catalogue![
     CropDef => Crop,
     CinematicBarsDef => CinematicBars,
     GlowDef => Glow,
+    LensScatterDef => LensScatter,
+    LensAberrationsDef => LensAberrations,
+    CameraSensorDef => CameraSensor,
     LightLeakDef => LightLeak,
     FlickerDef => Flicker,
     ShakeDef => Shake,
@@ -294,6 +335,7 @@ crate::catalogue![
     TileDef => Tile,
     OffsetDef => Offset,
     MirrorDef => Mirror,
+    KaleidoscopeDef => Kaleidoscope,
     LensDistortDef => LensDistort,
     CornerPinDef => CornerPin,
     DisplacementMapDef => DisplacementMap,
@@ -334,6 +376,7 @@ crate::catalogue![
     // family is for, and it is the first entry to declare a data output
     // beside its picture.
     ParticulateDef => Particulate,
+    ForceDef => Force,
     ShatterBurstDef => ShatterBurst,
     // The generators, beside it and for the same reason:
     // they make points rather than pixels, and declare the same Points output.
@@ -364,6 +407,7 @@ crate::catalogue![
     BakePointsDef => BakePoints,
     SortPointsDef => SortPoints,
     EchoDef => Echo,
+    FilmStripDef => FilmStrip,
     TimeLoopDef => TimeLoop,
     PosterizeTimeDef => PosterizeTime,
     AccumulationMbDef => AccumulationMb,
@@ -399,7 +443,9 @@ crate::catalogue![
     // shot rather than a look laid over one.
     DepthDef => Depth,
     DepthPointsDef => DepthPoints,
+    DepthInSceneDef => DepthInScene,
     SmokeDef => Smoke,
+    CloudDef => Cloud,
     // Remove background (docs/08 §3.105), beside Depth: the same tier, the
     // same shape and the other thing a model reads out of a shot. A matte
     // rather than a reading, so it draws its answer into the layer's own alpha
@@ -453,6 +499,7 @@ crate::catalogue![
     // Hologram beside it: the same film, replaying a picture with depth.
     HologramDef => Hologram,
     LightRaysDef => LightRays,
+    TvSignalDef => TvSignal,
     LinearWipeDef => LinearWipe,
     RadialWipeDef => RadialWipe,
     VenetianBlindsDef => VenetianBlinds,
@@ -489,6 +536,7 @@ crate::catalogue![
     AudioChorusDef => AudioChorus,
     AudioPhaserDef => AudioPhaser,
     AudioTremoloDef => AudioTremolo,
+    AudioPitchShiftDef => AudioPitchShift,
     AudioVibratoDef => AudioVibrato,
     AudioWahDef => AudioWah,
     AudioDenoiseDef => AudioDenoise,
@@ -561,6 +609,9 @@ crate::catalogue![
     CloneIndexDef => CloneIndex,
     MeasureDef => Measure,
     BeatTriggerDef => BeatTrigger,
+    FrequencyBandDef => FrequencyBand,
+    ColourStepsDef => ColourSteps,
+    HitShapeDef => HitShape,
     StaggerDef => Stagger,
     RandomDef => Random,
     OscillatorDef => Oscillator,
@@ -569,3 +620,15 @@ crate::catalogue![
     ValueNodeDef => ValueNode,
     TimeNodeDef => TimeNode,
 ];
+
+pub(in crate::fx) fn other_vst3_name(match_name: &str) -> Option<String> {
+    const ORDER: [usize; 8] = [3, 2, 1, 0, 5, 4, 7, 6];
+    let id = match_name.strip_prefix(super::builtins::VST3_MATCH_PREFIX)?;
+    let (first, rest) = id.split_at_checked(16).filter(|_| id.len() == 32)?;
+    let first = ORDER.iter().map(|at| first.get(at * 2..at * 2 + 2));
+    let first = first.collect::<Option<String>>()?;
+    Some(format!(
+        "{}{first}{rest}",
+        super::builtins::VST3_MATCH_PREFIX
+    ))
+}

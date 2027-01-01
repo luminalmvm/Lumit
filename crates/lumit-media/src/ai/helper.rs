@@ -5,9 +5,9 @@
 //! A file can state a small artboard and hold a picture that unpacks to more
 //! memory than the machine has. How much it really needs is only known part
 //! way through reading it, so no check beforehand catches it. The reading is
-//! done in `lumit-media-broker` instead: one short-lived process a call, with
-//! a cap on its memory and a limit on its time. A file that breaks the reader
-//! ends the helper, and the caller gets an error.
+//! done in `lumit-media-broker` instead, with a cap on its memory and a limit
+//! on its time. Up to two are kept running for reads one after another. A
+//! file that breaks the reader ends the helper, and the caller gets an error.
 //!
 //! Both halves are here. [`serve`] is all the helper does, and [`open`] and
 //! [`read_layer`] are the caller's side. The answer comes back on the helper's
@@ -19,19 +19,25 @@
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{sync_channel, RecvTimeoutError};
+use std::sync::{Mutex, Once};
 use std::time::Duration;
+use web_time::Instant;
 
 use lumit_ingress::{checked_raster_bytes, checked_usize, Budget};
 
 use super::paths::AiPath;
+use super::pieces::{describe_shapes, piece_box_held, read_layer_held};
 use super::{
-    bad, open_here, read_layer_here, read_paths_here, AiArtboard, AiDocument, LIMITS, MAX_SIDE,
-    REASONS, UNREADABLE,
+    bad, open_here, open_sublayers_here, piece_box_here, read_layer_here, read_paths_here,
+    AiArtboard, AiDocument, AiPart, LIMITS, MAX_SIDE, OBJECTS, REASONS, UNREADABLE,
 };
 use crate::decode::{DecodedFrame, PixelFormat};
 use crate::MediaError;
+use kept::{ask_kept, serve_kept};
+
+mod kept;
 
 /// The environment variable that overrides where the helper is, for a test or
 /// for running from a build tree.
@@ -46,7 +52,6 @@ pub(super) const DEADLINE: Duration = Duration::from_secs(60);
 /// while one layer is picked out and the frame twice while it is drawn, and
 /// this leaves room for both. A file that asks for more is one that would have
 /// taken the machine's memory.
-#[cfg(not(target_arch = "wasm32"))]
 const MEMORY_CAP: u64 = 4 << 30;
 
 /// The longest layer list the caller takes, in bytes. Names are short, and
@@ -102,65 +107,172 @@ pub(super) fn open(path: &Path) -> Result<AiDocument, MediaError> {
     ask(&exe, &args, DEADLINE, read_document)
 }
 
+pub(super) fn open_sublayers(path: &Path, groups: bool) -> Result<AiDocument, MediaError> {
+    let Some(exe) = broker_exe() else {
+        return without_helper(|| open_sublayers_here(path, groups));
+    };
+    let cut = OsStr::new(if groups { "groups" } else { "sublayers" });
+    let args = [OsStr::new("ai-tree"), path.as_os_str(), cut];
+    ask(&exe, &args, DEADLINE, read_document)
+}
+
+pub(super) fn open_shapes(path: &Path) -> Result<AiDocument, MediaError> {
+    let Some(exe) = broker_exe() else {
+        return without_helper(|| describe_shapes(&mut None, path));
+    };
+    let args = [
+        OsStr::new("ai-tree"),
+        path.as_os_str(),
+        OsStr::new("shapes"),
+    ];
+    ask_kept(&exe, &args, DEADLINE, false, read_document)
+}
+
+fn part(text: Option<&str>) -> Result<Option<AiPart>, MediaError> {
+    let Some(text) = text.filter(|s| *s != "-") else {
+        return Ok(None);
+    };
+    let invalid = || bad("no such layer");
+    let index = text
+        .get(1..)
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(invalid)?;
+    match text.as_bytes().first() {
+        Some(b'r') => Ok(Some(AiPart::BlendRun(index))),
+        Some(b'g') => Ok(Some(super::piece(index))),
+        Some(b's') => Ok(Some(super::sublayer_piece(index))),
+        _ => Err(invalid()),
+    }
+}
+
 pub(super) fn read_layer(
     path: &Path,
     artboard: u32,
     index: Option<u32>,
+    run: Option<AiPart>,
     target_width: Option<u32>,
+    bounds: Option<[u32; 4]>,
     deadline: Duration,
 ) -> Result<DecodedFrame, MediaError> {
     let Some(exe) = broker_exe() else {
-        return without_helper(|| read_layer_here(path, artboard, index, target_width));
+        return without_helper(|| read_layer_here(path, artboard, index, run, target_width));
     };
+    let keep = run.is_some_and(super::is_piece);
     let number = |n: Option<u32>| n.map_or_else(|| "-".to_owned(), |n| n.to_string());
-    let (index, target_width) = (number(index), number(target_width));
+    let (index, run, target_width) = (
+        number(index),
+        run.map_or_else(|| "-".to_owned(), |part| part.to_string()),
+        number(target_width),
+    );
     let artboard = artboard.to_string();
+    let bounds = bounds.map_or_else(|| "-".to_owned(), |[x, y, w, h]| format!("{x},{y},{w},{h}"));
     let args = [
         OsStr::new("ai-read"),
         path.as_os_str(),
         OsStr::new(&index),
         OsStr::new(&target_width),
         OsStr::new(&artboard),
+        OsStr::new(&run),
+        OsStr::new(&bounds),
     ];
-    ask(&exe, &args, deadline, read_frame)
+    if keep {
+        ask_kept(&exe, &args, deadline, true, read_frame)
+    } else {
+        ask(&exe, &args, deadline, read_frame)
+    }
+}
+
+pub(super) fn piece_box(
+    path: &Path,
+    artboard: u32,
+    index: u32,
+    run: AiPart,
+) -> Result<[u32; 4], MediaError> {
+    let Some(exe) = broker_exe() else {
+        return without_helper(|| piece_box_here(path, artboard, index, run));
+    };
+    let (index, run, artboard) = (index.to_string(), run.to_string(), artboard.to_string());
+    let args = [
+        OsStr::new("ai-box"),
+        path.as_os_str(),
+        OsStr::new(&index),
+        OsStr::new(&run),
+        OsStr::new(&artboard),
+    ];
+    ask_kept(&exe, &args, DEADLINE, true, read_box)
 }
 
 pub(super) fn read_paths(
     path: &Path,
     artboard: u32,
     index: Option<u32>,
+    run: Option<AiPart>,
 ) -> Result<Vec<AiPath>, MediaError> {
     let Some(exe) = broker_exe() else {
-        return without_helper(|| read_paths_here(path, artboard, index));
+        return without_helper(|| read_paths_here(path, artboard, index, run));
     };
-    let index = index.map_or_else(|| "-".to_owned(), |n| n.to_string());
-    let artboard = artboard.to_string();
+    let keep = index.is_some() && run == Some(OBJECTS);
+    let number = |n: Option<u32>| n.map_or_else(|| "-".to_owned(), |n| n.to_string());
+    let (index, run, artboard) = (
+        number(index),
+        run.map_or_else(|| "-".to_owned(), |part| part.to_string()),
+        artboard.to_string(),
+    );
     let args = [
         OsStr::new("ai-paths"),
         path.as_os_str(),
         OsStr::new(&index),
         OsStr::new(&artboard),
+        OsStr::new(&run),
     ];
-    ask(&exe, &args, DEADLINE, |from| listed(from, MAX_PATHS))
+    if keep {
+        ask_kept(&exe, &args, DEADLINE, false, read_list)
+    } else {
+        ask(&exe, &args, DEADLINE, read_list)
+    }
 }
 
 /// All the helper does: read what `args` ask for and write the answer to
-/// `out`. The arguments are `ai-open <path>`, `ai-paths <path>` with a layer
-/// index and an artboard after it, or `ai-read <path>` with a layer index, a
-/// target width and an artboard after it, each a number or `-` for none.
+/// `out`: `ai-open`, `ai-tree`, `ai-box`, `ai-paths` or `ai-read`, each with a
+/// path and then the numbers the callers above send, or `-` for none.
+/// `ai-serve` answers the requests `ask_kept` sends off its input instead.
 pub fn serve(args: &[OsString], out: &mut dyn Write) -> Result<(), MediaError> {
     cap_own_memory();
     let text = |at: usize| args.get(at).and_then(|arg| arg.to_str());
     let number = |at: usize| text(at).and_then(|digits| digits.parse::<u32>().ok());
     match (text(0), args.get(1)) {
         (Some("ai-open"), Some(path)) => list(out, &open_here(Path::new(path))?)?,
+        (Some("ai-serve"), _) => serve_kept(&mut std::io::stdin().lock(), out)?,
+        (Some("ai-tree"), Some(path)) => {
+            let doc = match text(2) {
+                Some("shapes") => describe_shapes(&mut None, Path::new(path))?,
+                cut => open_sublayers_here(Path::new(path), cut != Some("sublayers"))?,
+            };
+            list(out, &doc)?;
+        }
         (Some("ai-paths"), Some(path)) => {
-            let paths = read_paths_here(Path::new(path), number(3).unwrap_or(0), number(2))?;
+            let artboard = number(3).unwrap_or(0);
+            let paths = read_paths_here(Path::new(path), artboard, number(2), part(text(4))?)?;
             list(out, &paths)?;
+        }
+        (Some("ai-box"), Some(path)) => {
+            let (Some(index), Some(run)) = (number(2), part(text(3))?) else {
+                return Err(bad("the helper was not asked for anything it does"));
+            };
+            let artboard = number(4).unwrap_or(0);
+            for side in piece_box_here(Path::new(path), artboard, index, run)? {
+                out.write_all(&side.to_le_bytes())?;
+            }
         }
         (Some("ai-read"), Some(path)) => {
             let artboard = number(4).unwrap_or(0);
-            let frame = read_layer_here(Path::new(path), artboard, number(2), number(3))?;
+            let frame = read_layer_here(
+                Path::new(path),
+                artboard,
+                number(2),
+                part(text(5))?,
+                number(3),
+            )?;
             out.write_all(&frame.width.to_le_bytes())?;
             out.write_all(&frame.height.to_le_bytes())?;
             out.write_all(&frame.rgba)?;
@@ -202,6 +314,22 @@ fn read_document(from: &mut dyn Read) -> Option<AiDocument> {
     (!doc.artboards.is_empty() && doc.artboards.iter().all(sides)).then_some(doc)
 }
 
+fn read_list(from: &mut dyn Read) -> Option<Vec<AiPath>> {
+    listed(from, MAX_PATHS)
+}
+
+fn read_box(from: &mut dyn Read) -> Option<[u32; 4]> {
+    let mut sides = [0u32; 4];
+    for side in &mut sides {
+        let mut number = [0u8; 4];
+        from.read_exact(&mut number).ok()?;
+        *side = u32::from_le_bytes(number);
+    }
+    let [left, top, width, height] = sides;
+    (left < MAX_SIDE && top < MAX_SIDE && side_in_range(width) && side_in_range(height))
+        .then_some(sides)
+}
+
 /// A frame off the helper's output: its width and height, then its pixels.
 /// The size is the helper's word for it, so it is held to the same limits as
 /// the file's own before anything is set aside for it.
@@ -227,20 +355,6 @@ fn read_frame(from: &mut dyn Read) -> Option<DecodedFrame> {
     })
 }
 
-/// Start the helper with no console window of its own. It is a console
-/// program and Lumit is a windowed one, so on Windows each one would open a
-/// window in front of the editor.
-fn no_console(command: &mut Command) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    #[cfg(not(windows))]
-    let _ = command;
-}
-
 /// Run the helper once and take its answer with `read`.
 ///
 /// The helper is stopped whatever happens: it has answered, it has run past
@@ -257,14 +371,14 @@ fn ask<T: Send + 'static>(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    no_console(&mut command);
+    lumit_tether::prepare(&mut command);
     let would_not_start = || bad("the helper that reads Illustrator files would not start");
     let mut child = command.spawn().map_err(|_| would_not_start())?;
     // Kept until the helper has gone. A helper that can't be capped is not
     // left to run.
-    let cap = cap_memory(&child);
-    let (Some(mut answer), Some(reason), Some(_)) =
-        (child.stdout.take(), child.stderr.take(), &cap)
+    let job = lumit_tether::Job::bind(&child, Some(MEMORY_CAP));
+    let (Some(mut answer), Some(reason), true) =
+        (child.stdout.take(), child.stderr.take(), job.is_some())
     else {
         stop(&mut child);
         return Err(would_not_start());
@@ -301,109 +415,14 @@ fn stop(child: &mut Child) {
 fn said(reason: impl Read) -> MediaError {
     let mut text = String::new();
     let _ = reason.take(1024).read_to_string(&mut text);
+    known(&text)
+}
+
+fn known(text: &str) -> MediaError {
     let known = REASONS
         .iter()
         .find(|known| text.trim_end().ends_with(**known));
     bad(known.copied().unwrap_or(UNREADABLE))
-}
-
-/// A Windows job object holding the helper to [`MEMORY_CAP`]. Closing it ends
-/// the helper, so one is never left running after Lumit has gone.
-#[cfg(windows)]
-struct Job(*mut std::ffi::c_void);
-
-#[cfg(windows)]
-#[link(name = "kernel32")]
-extern "system" {
-    fn CreateJobObjectW(
-        attributes: *const std::ffi::c_void,
-        name: *const u16,
-    ) -> *mut std::ffi::c_void;
-    fn SetInformationJobObject(
-        job: *mut std::ffi::c_void,
-        class: u32,
-        information: *const std::ffi::c_void,
-        length: u32,
-    ) -> i32;
-    fn AssignProcessToJobObject(job: *mut std::ffi::c_void, process: *mut std::ffi::c_void) -> i32;
-    fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
-}
-
-/// `JOBOBJECT_EXTENDED_LIMIT_INFORMATION`, from winnt.h.
-#[cfg(windows)]
-#[repr(C)]
-#[derive(Default)]
-struct JobLimits {
-    per_process_user_time: i64,
-    per_job_user_time: i64,
-    flags: u32,
-    minimum_working_set: usize,
-    maximum_working_set: usize,
-    active_processes: u32,
-    affinity: usize,
-    priority_class: u32,
-    scheduling_class: u32,
-    io: [u64; 6],
-    process_memory: usize,
-    job_memory: usize,
-    peak_process_memory: usize,
-    peak_job_memory: usize,
-}
-
-#[cfg(all(windows, target_pointer_width = "64"))]
-const _: () = assert!(std::mem::size_of::<JobLimits>() == 144);
-
-#[cfg(windows)]
-impl Drop for Job {
-    #[allow(unsafe_code)]
-    fn drop(&mut self) {
-        // SAFETY: the handle came from `CreateJobObjectW`, was checked, and is
-        // closed nowhere else.
-        unsafe {
-            CloseHandle(self.0);
-        }
-    }
-}
-
-/// Put the helper under the memory cap. `None` when it could not be done.
-#[cfg(windows)]
-#[allow(unsafe_code)]
-fn cap_memory(child: &Child) -> Option<Job> {
-    use std::os::windows::io::AsRawHandle;
-    /// `JobObjectExtendedLimitInformation`, from winnt.h.
-    const EXTENDED_LIMITS: u32 = 9;
-    /// `JOB_OBJECT_LIMIT_PROCESS_MEMORY` and `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`.
-    const FLAGS: u32 = 0x0100 | 0x2000;
-
-    let limits = JobLimits {
-        flags: FLAGS,
-        process_memory: usize::try_from(MEMORY_CAP).unwrap_or(usize::MAX),
-        ..JobLimits::default()
-    };
-    // SAFETY: plain Win32 calls. The job handle is checked before it is used
-    // and `Job` closes it. `limits` has the layout the call reads and outlives
-    // it, and the length passed is its own. The process handle is `child`'s,
-    // which is open for as long as `child` is.
-    unsafe {
-        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-        if job.is_null() {
-            return None;
-        }
-        let job = Job(job);
-        let set = SetInformationJobObject(
-            job.0,
-            EXTENDED_LIMITS,
-            std::ptr::from_ref(&limits).cast(),
-            u32::try_from(std::mem::size_of::<JobLimits>()).ok()?,
-        );
-        (set != 0 && AssignProcessToJobObject(job.0, child.as_raw_handle()) != 0).then_some(job)
-    }
-}
-
-/// Off Windows the helper caps itself as it starts: see [`cap_own_memory`].
-#[cfg(not(windows))]
-fn cap_memory(_child: &Child) -> Option<()> {
-    Some(())
 }
 
 /// The helper's cap on its own memory, set before it opens the file.
@@ -544,7 +563,7 @@ fn own_address_space() -> Option<u64> {
     )
 }
 
-/// On Windows the caller caps the helper: see [`cap_memory`].
+/// On Windows the caller caps the helper: see [`lumit_tether::Job`].
 #[cfg(not(unix))]
 fn cap_own_memory() {}
 

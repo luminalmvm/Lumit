@@ -37,7 +37,7 @@ A few conventions run through the whole catalogue:
 
 ## Effect categories
 
-Two extensions come with Lumit, Siceliot and Reaizzi Glass. Their effects sit under the same
+Three extensions come with Lumit, Siceliot, Reaizzi Glass and Lines. Their effects sit under the same
 headings as Lumit's own, and each category lists them in a second table.
 
 ### Blur & sharpen
@@ -58,6 +58,7 @@ Soften, focus, and detail lift.
 | [Depth of field pro](/effects/blur-sharpen/depth-of-field-pro/) | Depth of field traced through a real lens. |
 | [Channel blur](/effects/blur-sharpen/channel-blur/) | Blurs red, green, blue and the alpha by separate amounts. |
 | [Vector blur](/effects/blur-sharpen/vector-blur/) | Streaks each pixel along directions read from a map. |
+| [Lens aberrations](/effects/blur-sharpen/lens-aberrations/) | The softness a lens adds to a picture in focus: spherical aberration, coma, astigmatism and field curvature. |
 
 {/* END GENERATED */}
 
@@ -132,6 +133,7 @@ Warps, reshapes, twists, and glitches.
 | [Tile](/effects/distortion/tile/) | Cuts a rectangle and stamps it across the frame. |
 | [Offset](/effects/distortion/offset/) | Slides and wraps the picture. |
 | [Mirror](/effects/distortion/mirror/) | Reflects one half of the frame. |
+| [Kaleidoscope](/effects/distortion/kaleidoscope/) | Repeats a slice of the picture round a centre. |
 | [Lens distort](/effects/distortion/lens-distort/) | Bends the edges of a layer. |
 | [Corner pin](/effects/distortion/corner-pin/) | Pulls the four corners to four placed points. |
 | [Displacement map](/effects/distortion/displacement-map/) | Warps a layer's pixels by the channels of another layer. |
@@ -144,6 +146,7 @@ Warps, reshapes, twists, and glitches.
 | [Warp](/effects/distortion/warp/) | Multiple ways of bending a picture. |
 | [Mesh warp](/effects/distortion/mesh-warp/) | Bends the picture with a grid of points that drag in the Viewer. |
 | [Stabilise](/effects/distortion/stabilise/) | Takes the shake out of a shot, or puts it back on another layer. |
+| [TV signal](/effects/distortion/tv-signal/) | Breaks the picture up like a failing television signal, with shifted blocks, pixel sorting, shapes, blur, compression, grain, warped lines and split colours. |
 
 {/* END GENERATED */}
 
@@ -178,10 +181,12 @@ Generate textures, colours, and gradients.
 | [Energy line](/effects/generate/energy-line/) | Draws a hot core of light with a glow along a line, a mask, a shape or text. |
 | [Turbiniu](/effects/generate/turbiniu/) | Draws a family of strokes or marks along a mask, or between two masks. |
 | [Particulate](/effects/generate/particulate/) | A particle system: many small things born, carried about, and fading. |
+| [Force](/effects/generate/force/) | A force placed in the composition that moves the particles of a Physical Particulate. |
 | [Shatter burst](/effects/generate/shatter-burst/) | Throws shards of glass out of a centre toward the viewer. |
 | [Type fill](/effects/generate/type-fill/) | Fills the frame with rows of words that stretch to fill the room a shape leaves them. |
 | [Depth points](/effects/generate/depth-points/) | Draws a shot as points in 3D space, pushed back by its depth. |
 | [Smoke and fire](/effects/generate/smoke-and-fire/) | Turns a 3D layer into a box of simulated smoke and fire, lit by the comp's lights. |
+| [Cloud](/effects/generate/cloud/) | Draws clouds in a 3D layer's box or out to the horizon. |
 
 {/* END GENERATED */}
 
@@ -271,6 +276,8 @@ Add elements to existing footage.
 | [Light wrap](/effects/stylise/light-wrap/) | Spill the background's light around a keyed subject's edge. |
 | [Flash](/effects/stylise/flash/) | A strobe on a beat. |
 | [Glow](/effects/stylise/glow/) | Bloom the picture's bright areas. |
+| [Lens scatter](/effects/stylise/lens-scatter/) | Light that strays inside a lens: a glow round each light, a filter's haze, streaks and stars. |
+| [Camera sensor](/effects/stylise/camera-sensor/) | The look of a digital camera's sensor: its highlight clip, its noise, its filter and its dust. |
 | [Light leak](/effects/stylise/light-leak/) | Lays a band of warm, drifting light over the picture. |
 | [Flicker](/effects/stylise/flicker/) | Makes the layer's light waver over time, as a failing light or an old projector does. |
 | [Lens flare](/effects/stylise/lens-flare/) | A flare traced through a real lens. |
@@ -295,6 +302,8 @@ Add elements to existing footage.
 | Effect | What it does |
 | --- | --- |
 | [Halftone](/effects/stylise/halftone/) | Redraws the picture as a printed screen of dots, lines or squares. |
+| [Contours](/effects/stylise/contours/) | Draws contour lines at regular intervals in one channel of a picture. |
+| [Hatch](/effects/stylise/hatch/) | Redraws the picture in parallel strokes, thicker where the picture is darker. |
 | [Dithering](/effects/stylise/dithering/) | Fewer colours, with the steps between them broken into a fine pattern. |
 | [Inner shadow](/effects/stylise/inner-shadow/) | A soft shadow cast inside the layer's own edges. |
 | [Light sweep](/effects/stylise/light-sweep/) | A soft band of light across the layer. |
@@ -311,6 +320,7 @@ Effects that read other frames, or rely on time.
 | Effect | What it does |
 | --- | --- |
 | [Echo](/effects/temporal/echo/) | Composite a run of earlier frames for trails. |
+| [Film strip](/effects/temporal/film-strip/) | Prints a layer's frames on a length of film that runs past. |
 | [Time loop](/effects/temporal/time-loop/) | Plays a stretch of a layer over and over. |
 | [Posterize time](/effects/temporal/posterize-time/) | Hold time on a coarser time grid. |
 | [Accumulation motion blur](/effects/temporal/accumulation-motion-blur/) | Re-render the scene below at sub-frame moments and average them. Slow, and correct. |
@@ -355,10 +365,11 @@ Useful tools for specific tasks.
 | [Part matte](/effects/utility/part-matte/) | Keeps only the parts of a Model layer or a 3D precomp picked in the Viewer. |
 | [Set channels](/effects/utility/set-channels/) | Every output channel told which channel of which layer it comes from. |
 | [Broadcast safe](/effects/utility/broadcast-safe/) | Measures and displays illegal pixels. |
-| [Camera track](/effects/utility/camera-track/) | Works out how the camera moved in a shot. |
+| [3D camera track](/effects/utility/3d-camera-track/) | Works out how the camera moved in a shot. |
 | [Planar track](/effects/utility/planar-track/) | Follows a surface, or one or two points, and moves another layer with it. |
 | [Roto brush](/effects/utility/roto-brush/) | Cuts a subject out of a shot from a few strokes, carried frame to frame. |
 | [Depth](/effects/utility/depth/) | Reads how far away every pixel is, for other effects to use. |
+| [Depth in scene](/effects/utility/depth-in-scene/) | Places each pixel of a picture in the composition's 3D space by its depth pass. |
 | [Remove background](/effects/utility/remove-background/) | Cuts a subject out of a shot with a trained model, a frame at a time. |
 | [Custom shader](/effects/utility/custom-shader/) | An effect you write yourself, as WGSL text or a graph of boxes. |
 | [Extract channels](/effects/utility/extract-channels/) | Reads channels an OpenEXR file holds beyond its RGB into the layer's red, green, blue and alpha. |
@@ -439,6 +450,9 @@ A driver is wired on a layer's own graph, see [The node graph](/use/nodes/), or 
 | [Clone index](/effects/drivers/clone-index/) | Tells a layer which copy Clone to points is stamping it as. |
 | [Measure](/effects/drivers/measure/) | The size and edges of a layer's content, as numbers. |
 | [Beat trigger](/effects/drivers/beat-trigger/) | Turns beats and loud moments into events other effects react to. |
+| [Frequency band](/effects/drivers/frequency-band/) | Turns one range of frequencies in the sound into a level, a running total and a count of hits. |
+| [Colour steps](/effects/drivers/colour-steps/) | Goes through a list of colours, one at a time or blended. |
+| [Hit shape](/effects/drivers/hit-shape/) | Goes up and back along two curves after each hit. |
 
 {/* END GENERATED */}
 
@@ -464,6 +478,7 @@ See [Audio](/use/audio/#audio-effects).
 | [Chorus](/effects/audio/chorus/) | Copies of the sound with a delay that will not sit still: a chorus or a flanger. |
 | [Phaser](/effects/audio/phaser/) | A row of notches swept up and down the sound. |
 | [Tremolo](/effects/audio/tremolo/) | The level moved up and down by an oscillator, or the sound panned side to side. |
+| [Pitch shift](/effects/audio/pitch-shift/) | Raises or lowers pitch while keeping the same duration. |
 | [Vibrato](/effects/audio/vibrato/) | The pitch moved up and down by an oscillator. |
 | [Wah](/effects/audio/wah/) | A narrow band of the sound swept up and down, by an oscillator or by the sound's own level. |
 | [Noise reduction](/effects/audio/noise-reduction/) | Turns down steady background noise, such as hiss, a fan or the sound of a room. |

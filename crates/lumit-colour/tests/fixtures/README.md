@@ -19,7 +19,8 @@ the code is consistent with itself.
 
 Every one gates on both of §7.2's gates — the resolved chain evaluated exactly on
 the processor, and the baked artefact sampled by the CPU sampler — at the
-tolerance the row states.
+tolerance the row states. `published.fixture` is the exception: it takes the
+exact gate only.
 
 The two reference fixtures are checked in with the configs that produced them, so
 each is reproducible from this directory alone:

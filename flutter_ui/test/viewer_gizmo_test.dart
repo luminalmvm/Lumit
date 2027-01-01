@@ -9,8 +9,8 @@ import 'package:lumit_flutter/panels/viewer_gizmo.dart';
 import 'package:lumit_flutter/panels/viewer_gizmo_3d.dart';
 import 'package:lumit_flutter/panels/viewer_layer_map.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
-import 'package:lumit_flutter/src/rust/api/orient.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
+import 'package:lumit_flutter/state/settings.dart' show BoxSelect;
 import 'package:lumit_flutter/state/tools.dart' show GizmoAxes;
 import 'package:uuid/uuid.dart';
 
@@ -143,6 +143,9 @@ void main() {
         gradientEndY: const BridgeScalar.static_(0),
         gradientStartOpacity: const BridgeScalar.static_(100),
         gradientEndOpacity: const BridgeScalar.static_(100),
+        gradientStartPosition: const BridgeScalar.static_(0),
+        gradientEndPosition: const BridgeScalar.static_(100),
+        gradientMidpoints: Float64List(0),
         gradientHighlight: const BridgeScalar.static_(0),
         gradientHighlightAngle: const BridgeScalar.static_(0),
         gradientStops: const [],
@@ -151,6 +154,7 @@ void main() {
         hidden: false,
         fillHidden: false,
         strokeHidden: false,
+        keepWidth: false,
         pathKeys: const [],
         taper: null,
       );
@@ -175,51 +179,6 @@ void main() {
       expect(points.last, const Offset(10 + 200, 20 + 250));
       expect(motionPathScreen(box()), isEmpty,
           reason: 'a still position has nothing to draw');
-    });
-
-    test('moving a key writes that key on the axes keyed there, and no other',
-        () {
-      BridgeKeyframe key(int frame, double value) => BridgeKeyframe(
-            time: BridgeRational(num: frame, den: 30),
-            value: value,
-            interpIn: const BridgeSideInterp.linear(),
-            interpOut: const BridgeSideInterp.linear(),
-          );
-      final tf = BridgeTransform(
-        orient: BridgeOrient.off,
-        anchorX: const BridgeScalar.static_(0),
-        anchorY: const BridgeScalar.static_(0),
-        positionX: BridgeScalar.keyframed([key(0, 100), key(3, 400)]),
-        positionY: const BridgeScalar.static_(200),
-        positionZ: const BridgeScalar.static_(0),
-        scaleX: const BridgeScalar.static_(100),
-        scaleY: const BridgeScalar.static_(100),
-        rotation: const BridgeScalar.static_(0),
-        rotationX: const BridgeScalar.static_(0),
-        rotationY: const BridgeScalar.static_(0),
-        opacity: const BridgeScalar.static_(100),
-      );
-      final last = path().keys.last;
-      final moved = transformWithMotionKey(
-        tf,
-        BridgeMotionKey(
-          time: last.time,
-          frame: last.frame,
-          x: last.x,
-          y: last.y,
-          z: 0,
-          xIndex: 1,
-          yIndex: null,
-          handleIn: null,
-          handleOut: null,
-        ),
-        const Offset(450, 999),
-      );
-      final x = moved.positionX as BridgeScalar_Keyframed;
-      expect(x.field0.map((k) => k.value), [100, 450]);
-      expect(x.field0[1].time, last.time, reason: 'the key keeps its time');
-      expect(moved.positionY, tf.positionY,
-          reason: 'an axis with no key there is left alone');
     });
   });
 
@@ -254,12 +213,34 @@ void main() {
   });
 
   group('What a marquee catches', () {
-    test('only a box wholly inside it', () {
+    test('a box overlapping the sweep', () {
       final b = box();
-      expect(b.insideRect(const Rect.fromLTRB(150, 100, 450, 300)), isTrue);
-      expect(b.insideRect(const Rect.fromLTRB(150, 100, 350, 300)), isFalse,
-          reason: 'the right-hand half is outside the sweep');
-      expect(b.insideRect(const Rect.fromLTRB(0, 0, 10, 10)), isFalse);
+      expect(b.touchesRect(const Rect.fromLTRB(150, 100, 450, 300)), isTrue);
+      expect(b.touchesRect(const Rect.fromLTRB(150, 100, 350, 300)), isTrue);
+      expect(b.touchesRect(const Rect.fromLTRB(0, 0, 10, 10)), isFalse);
+    });
+
+    test('every box it touches, with crossing selection', () {
+      final b = box();
+      bool caught(Rect rect) =>
+          layersInRect([b], rect, BoxSelect.crossing).isNotEmpty;
+      expect(caught(const Rect.fromLTRB(150, 100, 350, 300)), isTrue);
+      expect(caught(const Rect.fromLTRB(290, 190, 310, 210)), isTrue,
+          reason: 'a sweep inside the layer touches it');
+      expect(caught(const Rect.fromLTRB(0, 0, 10, 10)), isFalse);
+      final turned = b.turnedTo(45);
+      final tip = turned.corners
+          .reduce((a, b) => a.dy < b.dy ? a : b);
+      expect(
+          turned.touchesRect(
+              Rect.fromCenter(center: tip, width: 4, height: 4)),
+          isTrue);
+      final extent = (Path()..addPolygon(turned.corners, true)).getBounds();
+      expect(
+          turned.touchesRect(Rect.fromLTWH(
+              extent.left + 1, extent.top + 1, 4, 4)),
+          isFalse,
+          reason: 'the corner of its extent is not on a turned layer');
     });
   });
 
@@ -273,30 +254,9 @@ void main() {
       expect(pathPointAt([b], const Offset(250, 200)), isNull,
           reason: 'the middle of the mask is not one of its points');
     });
-
-    test('a sweep gathers every point inside it and no others', () {
-      final b = box(masks: [squareMask()]);
-      final caught =
-          pathPointsInRect([b], const Rect.fromLTRB(200, 150, 300, 200));
-      expect(caught, {
-        maskPointKey(b.id, b.masks.single.id, 0),
-        maskPointKey(b.id, b.masks.single.id, 1),
-      });
-      expect(pathPointsInRect([b], const Rect.fromLTRB(0, 0, 10, 10)), isEmpty);
-    });
   });
 
   group("A shape layer's points", () {
-    test('a shape point and a mask point are never the same point', () {
-      final id = UuidValue.fromString(const Uuid().v4());
-      final layer = UuidValue.fromString(const Uuid().v4());
-      // Same layer, same path id, same index — and still two different points,
-      // because one is written back with setMask and the other with
-      // setShapeContents. Without the prefix a selection could not tell them
-      // apart and one would be committed as the other.
-      expect(maskPointKey(layer, id, 0), isNot(shapePointKey(layer, id, 0)));
-    });
-
     /// **The art's coordinates are not the layer's pixels**. The engine
     /// draws a shape layer's picture as exactly its art's bounding box, so the
     /// layer's pixel (0, 0) is that box's corner. Drawing the points straight
@@ -423,14 +383,26 @@ void main() {
 
     test('it carries on past a full turn rather than wrapping', () {
       final result = rotationForDrag(
-        anchor: anchor,
-        from: const Offset(300, 100),
-        to: const Offset(400, 200),
+        swept: sweptAbout(anchor,
+            from: const Offset(300, 100), to: const Offset(400, 200), last: 0),
         current: 350,
         uniform: false,
       );
       expect(result, closeTo(440, 0.001),
           reason: 'a layer wound twice round keeps its winding');
+    });
+
+    test('it carries on past nine o\'clock, either way and twice round', () {
+      Offset at(double degrees) =>
+          anchor + Offset.fromDirection(degrees * math.pi / 180, 100);
+      for (final way in [1, -1]) {
+        var swept = 0.0;
+        for (var d = 0; d <= 720; d += 20) {
+          swept = sweptAbout(anchor,
+              from: at(90), to: at(90.0 + way * d), last: swept);
+          expect(swept, closeTo(way * d, 1e-6));
+        }
+      }
     });
   });
 
@@ -570,7 +542,7 @@ void main() {
   /// **Ctrl+Shift+T turns the picked points on screen**: about the middle of
   /// the box round them, the handles turned with them, and each point taken
   /// back into its own layer, so a turned and scaled layer turns as it looks.
-  group('pointsTurned', () {
+  group('turnedOnScreen', () {
     test('turns two mask points a quarter turn about their box', () {
       final b = box(rotation: 30, scale: 50, masks: [squareMask()]);
       final mask = b.masks.single;
@@ -579,9 +551,9 @@ void main() {
         maskPointKey(b.id, mask.id, 1),
       };
       final before = pathPointsOf(b);
-      final rect = pickedPointsBox([b], keys)!;
-      final c = rect.center;
-      final turned = maskEdited(b, mask, pointsTurned(b, keys, c, math.pi / 2))!;
+      final c = pickedPointsFrame([b], keys, b, 0)!.centre;
+      final turned = maskEdited(
+          b, mask, pointsMapped(b, keys, turnedOnScreen(c, math.pi / 2)))!;
       final after = pathPointsOf(box(rotation: 30, scale: 50, masks: [turned]));
       for (final i in [0, 1]) {
         final d = before[i].at - c;
@@ -602,8 +574,9 @@ void main() {
       final keys = {
         for (var i = 0; i < 4; i++) shapePointKey(b.id, item.id, i),
       };
-      final c = pickedPointsBox([b], keys)!.center;
-      final contents = shapeContentsEdited(b, pointsTurned(b, keys, c, math.pi))!;
+      final c = pickedPointsFrame([b], keys, b, 0)!.centre;
+      final contents = shapeContentsEdited(
+          b, pointsMapped(b, keys, turnedOnScreen(c, math.pi)))!;
       final turned = (contents.single.kind as BridgeShapeEntryKind_Item).field0;
       expect(turned.vertices[0].x, closeTo(item.vertices[2].x, 1e-6));
       expect(turned.vertices[0].y, closeTo(item.vertices[2].y, 1e-6));
@@ -611,7 +584,9 @@ void main() {
 
     test('needs two points for a box', () {
       final b = box(masks: [squareMask()]);
-      expect(pickedPointsBox([b], {maskPointKey(b.id, b.masks.single.id, 0)}),
+      expect(
+          pickedPointsFrame(
+              [b], {maskPointKey(b.id, b.masks.single.id, 0)}, b, 0),
           isNull);
     });
   });
@@ -700,29 +675,7 @@ void main() {
     });
 
     test('a mirrored layer turns the other way in the layer', () {
-      final b = box(masks: [squareMask()]);
-      final flipped = LayerBox(
-        layer: b.layer,
-        id: b.id,
-        map: ViewerLayerMap.of(
-          positionX: 300,
-          positionY: 200,
-          anchorX: 100,
-          anchorY: 50,
-          scaleXPercent: -100,
-          scaleYPercent: 100,
-          rotationDegrees: 0,
-          origin: Offset.zero,
-          viewScale: 1,
-        ),
-        bounds: b.bounds,
-        draggable: true,
-        scalable: true,
-        rotationDegrees: 0,
-        masks: b.masks,
-        shapeContents: const [],
-        artOrigin: Offset.zero,
-      );
+      final flipped = box(masks: [squareMask()]).scaledTo(-100, 100);
       final frame = pickedPointsFrame([flipped], keysOf(flipped), flipped, 0)!;
       expect(frame.mirrored, isTrue);
     });

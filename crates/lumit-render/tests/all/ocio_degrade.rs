@@ -15,7 +15,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use lumit_core::model::{ColourManagement, Document, FootageItem, MediaRef, ProjectItem};
-use lumit_render::colour::{ColourState, Edge};
+use lumit_render::colour::{ColourState, Edge, Item};
 use uuid::Uuid;
 
 const GOOD: &str = r#"
@@ -87,6 +87,23 @@ fn a_config_that_loads_is_usable_and_offers_its_vocabulary() {
     assert_eq!(displays[0].0, "sRGB");
     assert_eq!(displays[0].1, vec!["Standard".to_string()]);
 
+    let listed = "displays:
+  Hidden:
+    - !<View> {name: Standard, colorspace: out_srgb}
+  sRGB:
+    - !<View> {name: Raw, colorspace: lin}";
+    let some = GOOD.replace("displays:\n  sRGB:", listed);
+    let some = format!("{some}\nactive_displays: [sRGB]\nactive_views: [Standard]\n");
+    std::fs::write(&path, some).unwrap();
+    let mut state = ColourState::default();
+    state.sync(&doc_naming(&path));
+    let hiding = state.loaded().unwrap();
+    assert!(hiding.usable(), "{:?}", hiding.problem);
+    assert_eq!(hiding.vocabulary().1, displays);
+    assert!(hiding
+        .artefact(&Edge::DisplayView("Hidden".into(), "Standard".into()))
+        .is_some());
+
     assert!(loaded
         .artefact(&Edge::Input("srgb_texture".into()))
         .is_some());
@@ -123,6 +140,49 @@ fn a_config_that_vanished_degrades_calmly_and_says_so() {
     assert!(loaded
         .artefact(&Edge::Input("srgb_texture".into()))
         .is_none());
+}
+
+#[test]
+fn a_config_over_the_file_limit_is_named_as_too_large() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.ocio");
+    let file = std::fs::File::create(&path).unwrap();
+    file.set_len(lumit_colour::config::CONFIG_FILE_BYTES + 1)
+        .unwrap();
+    let doc = doc_naming(&path);
+    let mut state = ColourState::default();
+    state.sync(&doc);
+    let loaded = state.loaded().unwrap().clone();
+    let why = loaded.problem.clone().expect("it says why");
+    assert!(why.contains("larger than Lumit reads"), "{why}");
+    std::io::Write::write_all(&mut &file, b"x").unwrap();
+    state.sync(&doc);
+    assert!(std::sync::Arc::ptr_eq(&loaded, state.loaded().unwrap()));
+}
+
+#[test]
+fn a_space_of_too_many_steps_is_listed_with_its_reason() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.ocio");
+    let step =
+        "!<RangeTransform> {min_in_value: 0, max_in_value: 1, min_out_value: 0, max_out_value: 1}";
+    for (steps, listed) in [(200, false), (300, true)] {
+        let steps = vec![step; steps].join(", ");
+        let busy = format!(
+            "  - !<ColorSpace> {{name: busy, to_reference: !<GroupTransform> {{children: [{steps}]}}}}\n"
+        );
+        std::fs::write(&path, format!("{GOOD}{busy}")).unwrap();
+        let mut state = ColourState::default();
+        state.sync(&doc_naming(&path));
+        let loaded = state.loaded().unwrap();
+        assert!(loaded.usable(), "{:?}", loaded.problem);
+        let busy = loaded.problems().get(&Item::Input("busy".into()));
+        assert_eq!(busy.is_some(), listed, "{busy:?}");
+        assert_eq!(
+            loaded.artefact(&Edge::Input("busy".into())).is_none(),
+            listed
+        );
+    }
 }
 
 #[test]
@@ -286,6 +346,7 @@ fn a_config_defined_working_space_carries_the_built_in_edges_across() {
 #[test]
 fn a_footage_layers_pixels_carry_the_items_colour_space() {
     use lumit_core::model::LayerKind;
+    use lumit_core::sequence::{Clip, ClipSource};
     use lumit_render::colour::footage_colour_space;
 
     let dir = tempfile::tempdir().unwrap();
@@ -296,16 +357,31 @@ fn a_footage_layers_pixels_carry_the_items_colour_space() {
 
     let footage = LayerKind::Footage { item };
     assert_eq!(
-        footage_colour_space(&doc, &footage).as_deref(),
+        footage_colour_space(&doc, &footage, 0.0).as_deref(),
         Some("srgb_texture")
     );
+
+    let second = |n| lumit_core::time::Rational::new(n, 1).unwrap();
+    let clip = |source, at| Clip::new(source, second(0), second(1), second(at), second(1));
+    let row = LayerKind::Sequence {
+        clips: vec![
+            clip(ClipSource::Solid(Uuid::now_v7()), 0),
+            clip(ClipSource::Footage(item), 1),
+        ]
+        .into(),
+    };
+    let shown = |lt| footage_colour_space(&doc, &row, lt);
+    assert_eq!(shown(0.5), None);
+    assert_eq!(shown(1.5).as_deref(), Some("srgb_texture"));
+    assert_eq!(shown(2.5), None);
 
     assert_eq!(
         footage_colour_space(
             &doc,
             &LayerKind::Solid {
                 def: Uuid::now_v7()
-            }
+            },
+            0.0
         ),
         None
     );
@@ -314,5 +390,48 @@ fn a_footage_layers_pixels_carry_the_items_colour_space() {
     if let Some(ProjectItem::Footage(f)) = plain.items.first_mut() {
         f.colour_space = None;
     }
-    assert_eq!(footage_colour_space(&plain, &footage), None);
+    assert_eq!(footage_colour_space(&plain, &footage, 0.0), None);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_config_is_read_again_once_the_computer_with_its_tables_is_allowed() {
+    use lumit_core::connections::set_known;
+    use lumit_render::colour::computers_waiting;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.ocio");
+    let film = r"
+  - !<ColorSpace>
+    name: film
+    to_reference: !<FileTransform> {src: '//127.0.0.1/no-such-share/film.cube'}
+";
+    std::fs::write(&path, format!("{GOOD}{film}")).unwrap();
+    let mut doc = doc_naming(&path);
+    doc.items.clear();
+    let asked = |doc: &Document| -> Vec<_> {
+        let requests = computers_waiting(doc);
+        requests
+            .iter()
+            .map(|r| (r.name.clone(), r.files.len()))
+            .collect()
+    };
+
+    let mut state = ColourState::default();
+    state.sync(&doc);
+    let before = state.loaded().unwrap().clone();
+    assert!(before.usable());
+    assert!(before.problems().contains_key(&Item::Input("film".into())));
+    assert_eq!(asked(&doc), [("127.0.0.1".to_string(), 1)]);
+    state.sync(&doc);
+    assert!(std::sync::Arc::ptr_eq(&before, state.loaded().unwrap()));
+
+    set_known(["127.0.0.1".to_string()].into());
+    state.sync(&doc);
+    let after = state.loaded().unwrap().clone();
+    assert!(!std::sync::Arc::ptr_eq(&before, &after));
+    assert!(asked(&doc).is_empty());
+    state.sync(&doc);
+    assert!(std::sync::Arc::ptr_eq(&after, state.loaded().unwrap()));
+    set_known(Default::default());
 }

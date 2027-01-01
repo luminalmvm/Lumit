@@ -4,9 +4,8 @@
 //! # In plain terms
 //!
 //! This crate is the part of Lumit that actually makes pictures. It is an
-//! *engine* crate: it knows nothing about egui, Flutter, the bridge, or windows.
-//! Both frontends drive it, which is the point — a comp must look the same in
-//! the egui Viewer, in the Flutter Viewer, and in the exported file, and the
+//! *engine* crate: it knows nothing about Flutter, the bridge, or windows. A
+//! comp must look the same in the Viewer and in the exported file, and the
 //! surest way to guarantee that is for there to be only one implementation.
 //!
 //! ## The five steps of a frame
@@ -52,43 +51,61 @@ pub mod audio_tap;
 pub mod build;
 pub mod cache;
 pub mod cancel;
+mod cloud;
 pub mod colour;
 pub mod decode;
 pub mod diskio;
 pub mod draw;
+pub mod drawing_thread;
 mod environment;
 pub mod export;
+#[cfg(not(target_arch = "wasm32"))]
+mod export_alpha;
 pub mod export_defaults;
 pub mod export_presets;
 pub mod extrude;
+pub mod film_shape;
 pub mod frames;
 pub mod fxops;
 pub mod gpufx;
+mod gpufx_camera_sensor;
 mod gpufx_cinematic_bars;
 mod gpufx_correction;
 mod gpufx_crop;
 mod gpufx_denoise;
+mod gpufx_dof;
 mod gpufx_film;
+mod gpufx_film_strip;
 mod gpufx_flicker;
 mod gpufx_grade;
+mod gpufx_headroom;
 mod gpufx_hologram;
 mod gpufx_holographic_foil;
 mod gpufx_jolt;
+mod gpufx_kaleidoscope;
+mod gpufx_lens;
+mod gpufx_lens_flare;
+mod gpufx_lens_scatter;
 mod gpufx_light_leak;
 mod gpufx_light_rays;
 mod gpufx_luma_fade;
 mod gpufx_minimax;
 mod gpufx_move;
 mod gpufx_particulate;
+mod gpufx_phys;
 mod gpufx_shatter_burst;
 mod gpufx_slices;
 mod gpufx_srgb_curve;
 mod gpufx_timewarp;
+mod gpufx_tv_signal;
 pub mod grade_lut;
+pub mod graph_draw;
 mod grid_lines;
 mod haze;
 pub mod headless;
+mod held_file;
 mod library_luts;
+mod made_ahead;
 pub mod media_index;
 pub mod mix;
 pub mod model;
@@ -109,14 +126,32 @@ mod projection;
 pub mod proxy;
 pub mod puppet;
 pub mod realise;
+pub mod retained;
 pub mod roto;
+pub mod same_read;
 pub mod sent;
+pub mod shader_cache;
 mod sidecar;
 pub mod sim;
 pub mod source;
 pub mod stabilise;
 pub mod standin;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod stills;
 pub mod track;
 mod trails;
+#[cfg(all(test, any(windows, target_os = "linux")))]
+mod video_timings;
 pub mod voice;
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+mod vulkan_export;
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+mod vulkan_sources;
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+pub mod vulkan_video;
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+pub mod vulkan_viewer;
 pub mod window_track;
+
+#[cfg(all(windows, feature = "desktop-vulkan"))]
+pub mod resolve_vulkan;

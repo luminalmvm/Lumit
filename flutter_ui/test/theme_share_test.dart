@@ -2,8 +2,10 @@
 import 'dart:io' hide Platform;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/state/workspace.dart';
 import 'package:lumit_flutter/theme/custom_theme.dart';
+import 'package:lumit_flutter/theme/style_sheet.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/theme/theme_file.dart';
 import 'package:lumit_flutter/theme/theme_tokens.dart';
@@ -25,6 +27,12 @@ Workspace _workspace(String name) {
 }
 
 void main() {
+  test('a problem names the line it is on', () {
+    final style = StyleSheet.parse(
+        'button {\n  radius: 4;\n  colr: red;\n}\n', name: 'Mine');
+    expect(style.problems.single, startsWith('Line 3:'));
+  });
+
   group('the theme file', () {
     test('a theme survives being written and read', () {
       final made = CustomTheme.from('Mine', LumitTheme.catppuccinMocha());
@@ -41,6 +49,16 @@ void main() {
       }
     });
 
+    test('a theme kept in the settings keeps its see-through colours', () {
+      final made = CustomTheme.from('Mine', LumitTheme.dark());
+      final got = CustomTheme.fromJson(made.toJson())!.build(ThemeShape.studio);
+      final want = made.build(ThemeShape.studio);
+      for (final token in themeTokens) {
+        expect(token.read(got).a, closeTo(token.read(want).a, 0.005),
+            reason: token.key);
+      }
+    });
+
     /// Picking the wrong file is a normal thing to do, so it comes back as a
     /// sentence rather than an exception.
     test('what is not a theme is refused with a reason', () {
@@ -51,7 +69,7 @@ void main() {
       }
       expect(
           readThemeFile('{"format": "lumit-keymap", "bindings": []}').refusal,
-          'That file is not a Lumit theme.');
+          l10n.themeFileNotATheme);
       // A theme with no name could not be selected once it was in.
       expect(readThemeFile('{"colours": {"accent": "#ffffff"}}').theme, isNull);
       // And a named theme with nothing in it is a file that would change
@@ -74,6 +92,16 @@ void main() {
       expect(ws.customThemes.first.mode, ThemeMode2.dark,
           reason: 'the one that was already there is untouched');
       expect(ws.theme.mode, ThemeMode2.light);
+    });
+
+    test('two theme files with one name are both listed', () {
+      final ws = _workspace('theme-twins');
+      ws.saveCustomTheme(CustomTheme.from('Night', LumitTheme.dark()));
+      final file = Directory(Workspace.themesFolder()).listSync().single as File;
+      file.copySync('${file.parent.path}${Platform.pathSeparator}Night 2.lumtheme');
+      ws.reloadThemes();
+      expect(ws.customThemes.map((t) => t.name), ['Night 2', 'Night']);
+      expect(ws.themeNameAt(file.path), 'Night');
     });
 
     test('an imported theme survives a restart', () {

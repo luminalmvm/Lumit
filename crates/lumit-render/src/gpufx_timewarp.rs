@@ -26,8 +26,8 @@ struct Engines {
 fn measure(
     ctx: &GpuContext,
     engines: &mut Engines,
-    a: &wgpu::Texture,
-    b: &wgpu::Texture,
+    (a, b): (&wgpu::Texture, &wgpu::Texture),
+    names: Option<[u128; 2]>,
     p: &TimewarpParams,
 ) -> Option<(wgpu::Texture, wgpu::Texture)> {
     use lumit_core::retime::{FlowParams, FlowResolution, VectorDetail};
@@ -41,21 +41,16 @@ fn measure(
         smoothness: f64::from(p.smoothness),
         ..FlowParams::default()
     });
-    // The solver reads the two pictures on an encoder of its own, and a
-    // command that has not been submitted has not run.
-    ctx.flush();
-    let (fwd, bwd) = engines.flow.flow_pair_textures(a, b, &set)?;
     // Each steadied against the other as measured, as the frame synthesis on
     // footage does. The kernels read them at this size.
-    let (f, g) = (
-        lumit_flow::borrow_uncertain(&fwd, &bwd),
-        lumit_flow::borrow_uncertain(&bwd, &fwd),
-    );
-    let upload = |x: &lumit_flow::FlowField, y: &lumit_flow::FlowField| {
-        let conf = lumit_flow::confidence(x, y);
-        lumit_gpu::fx::common::upload_flow_field(ctx, &x.u, &x.v, &conf, x.w as u32, x.h as u32)
-    };
-    Some((upload(&f, &g), upload(&g, &f)))
+    engines.flow.settled_between(ctx, (a, b), names, &set)
+}
+
+pub(crate) fn let_go(fx: &FxEngine) {
+    if let Some(mut engines) = fx.take_kept::<Engines>() {
+        engines.flow.let_go_of_scratch();
+        fx.keep(engines);
+    }
 }
 
 pub(crate) struct TimewarpFx;
@@ -82,6 +77,8 @@ impl GpuEffect for TimewarpFx {
             return tex.clone();
         };
         let b = picture(1);
+        let name = |i: usize| pictures.get(i)?.as_ref()?.name;
+        let names = name(0).zip(name(1)).map(|(a, b)| [a, b]);
         let mut engines = fx.take_kept::<Engines>().unwrap_or_else(|| {
             Box::new(Engines {
                 flow: lumit_flow::FlowEngine::with_context(ctx).stopping(crate::cancel::requested),
@@ -93,7 +90,7 @@ impl GpuEffect for TimewarpFx {
             let needs_motion =
                 b.is_some() && (p.method == TimewarpMethod::PixelMotion || p.shutter > 0.0);
             let fields = match b {
-                Some(b) if needs_motion => measure(ctx, engines, a, b, &p),
+                Some(b) if needs_motion => measure(ctx, engines, (a, b), names, &p),
                 _ => None,
             };
             let shown = match (p.method, b) {

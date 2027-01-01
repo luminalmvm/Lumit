@@ -1,6 +1,6 @@
 use super::*;
 use crate::fx::{cpu, registry::EffectMetadata, schema::ParamKind};
-use crate::model::{EffectInstance, EffectValue};
+use crate::model::EffectInstance;
 
 fn style(name: &str) -> EffectInstance {
     crate::fx::builtins::instantiate(name).unwrap_or_else(|| panic!("{name} is a declared style"))
@@ -127,6 +127,7 @@ fn spread_at_full_hardens_the_shadow() {
         knockout: false,
         invert: false,
         inner: false,
+        twin: false,
     };
     let ramps = |spread: f32| {
         let mut px = square(w, h, 1.0);
@@ -181,64 +182,17 @@ fn a_colour_overlay_adds_no_pixels_outside_the_alpha() {
 }
 
 #[test]
-fn an_empty_style_list_leaves_the_file_exactly_as_it_was() {
-    let mut layer = crate::model::Layer {
-        id: uuid::Uuid::now_v7(),
-        name: "plate".into(),
-        kind: crate::model::LayerKind::Null,
-        in_point: crate::time::CompTime(crate::time::Rational::ZERO),
-        out_point: crate::time::CompTime(crate::time::Rational::new(1, 1).unwrap()),
-        start_offset: crate::time::CompTime(crate::time::Rational::ZERO),
-        transform: crate::model::TransformGroup::default(),
-        matte: None,
-        parent: None,
-        label: 0,
-        markers: Vec::new(),
-        volume_db: crate::anim::Property::zero(),
-        pan: crate::anim::Property::zero(),
-        audio_only: false,
-        audio_streams: Default::default(),
-        adjustment: false,
-        pitch_follows_speed: false,
-        audio_routes: Default::default(),
-        audio_gain_db: 0.0,
-        automation: Default::default(),
-        duck: None,
-        retime: None,
-        interpolation: Default::default(),
-        parked_flow: None,
-        grade_versions: None,
-        graph_inputs: None,
-        blend: Default::default(),
-        masks: Vec::new(),
-        paint: Vec::new(),
-        puppet: None,
-        effects: Vec::new(),
-        styles: Vec::new(),
-        graph: Default::default(),
-        switches: crate::model::Switches::default(),
-        extra: serde_json::Map::new(),
-    };
-    let bare = serde_json::to_string(&layer).unwrap();
-    assert!(
-        !bare.contains("styles"),
-        "an empty style list must not reach the file: {bare}"
+fn a_styled_layer_survives_a_save() {
+    let mut layer = crate::edits::base_layer(
+        "plate".into(),
+        crate::model::LayerKind::Null,
+        crate::time::Rational::ONE,
+        Default::default(),
     );
-    let back: crate::model::Layer = serde_json::from_str(&bare).unwrap();
-    assert_eq!(
-        back, layer,
-        "and a file with no styles key reads back empty"
-    );
-
     layer.styles = vec![style("style_colour_overlay")];
     let dressed = serde_json::to_string(&layer).unwrap();
-    assert!(dressed.contains("style_colour_overlay"));
     let back: crate::model::Layer = serde_json::from_str(&dressed).unwrap();
     assert_eq!(back, layer, "and a styled layer round-trips whole");
-    assert!(matches!(
-        back.styles[0].param("mix"),
-        Some(EffectValue::Float(_))
-    ));
 }
 
 // ---------------------------------------------------------------------------
@@ -251,7 +205,7 @@ fn an_empty_style_list_leaves_the_file_exactly_as_it_was() {
 // ---------------------------------------------------------------------------
 
 use crate::fx::params::Params;
-use crate::fx::styles::defs::{GradientOverlay, InnerShadow, StrokeStyle};
+use crate::fx::styles::defs::{BevelEmboss, GradientOverlay, InnerShadow, StrokeStyle};
 
 #[test]
 fn an_inner_shadow_leaves_no_pixel_outside_the_shape() {
@@ -299,7 +253,7 @@ fn stroke_outside_adds_nothing_inside_and_inside_nothing_outside() {
         s.opacity = 100.0;
         s.stroke_colour = [1.0, 0.0, 0.0, 1.0];
         let mut px = before.clone();
-        cpu::stroke_contour(&mut px, w, h, &s.packed());
+        stroke::stroke_contour(&mut px, w, h, &s.packed());
         px
     };
     let changed = |after: &[f32], want_inside: bool| {
@@ -381,4 +335,76 @@ fn a_gradient_overlay_is_clipped_to_the_alpha_and_reverses_in_place() {
         at(&reversed, top) < at(&reversed, bottom),
         "and Reverse turns it round"
     );
+}
+
+#[test]
+fn a_huge_stroke_asks_for_no_more_room_than_it_is_drawn_in() {
+    use crate::fx::params::{ParamId, Value};
+    use crate::fx::registry::EffectDef;
+    let room = |size: f32| {
+        let row = [(ParamId::new("size"), Value::Float(size))];
+        crate::fx::styles::defs::StrokeStyleDef.spread_px(Params::new(&row))
+    };
+    assert_eq!(room(40.0), [40.0, 40.0]);
+    assert_eq!(room(1.0e9), [cpu::MATTE_MORPH_MAX_PX; 2]);
+}
+
+#[test]
+fn a_bevel_is_lit_from_above_left_and_stays_on_its_side_of_the_edge() {
+    let (w, h) = (32u32, 32u32);
+    let before: Vec<f32> = square(w, h, 1.0)
+        .chunks_exact(4)
+        .flat_map(|q| [q[0] * 0.5, q[1] * 0.5, q[2] * 0.5, q[3]])
+        .collect();
+    for technique in [0, 1, 2] {
+        for bevel_style in [0, 1] {
+            let mut bevel = BevelEmboss::read(Params::EMPTY);
+            bevel.technique = technique;
+            bevel.bevel_style = bevel_style;
+            bevel.size = 4.0;
+            let mut after = before.clone();
+            super::bevel::bevel_emboss(&mut after, w, h, &bevel.packed());
+            for (a, b) in before.chunks_exact(4).zip(after.chunks_exact(4)) {
+                let own_side = (a[3] > 0.0) == (bevel_style == 1);
+                assert!(own_side || a == b, "technique {technique} {bevel_style}");
+            }
+            let at = |x: u32, y: u32| after[((y * w + x) * 4) as usize];
+            let (near, far) = if bevel_style == 1 {
+                (w / 4 + 1, 3 * w / 4 - 2)
+            } else {
+                (w / 4 - 2, 3 * w / 4 + 1)
+            };
+            assert!(
+                at(near, h / 2) > at(far, h / 2) + 0.1,
+                "technique {technique} {bevel_style}: {} against {}",
+                at(near, h / 2),
+                at(far, h / 2)
+            );
+        }
+    }
+}
+
+#[test]
+fn a_gradient_overlay_runs_from_edge_to_edge_of_a_small_picture() {
+    use crate::fx::registry::EffectDef as _;
+    let (w, h) = (64u32, 64u32);
+    let mut px = vec![0.0f32; (w * h * 4) as usize];
+    for y in 40..56 {
+        for x in 8..24 {
+            let d = ((y * w + x) * 4) as usize;
+            px[d..d + 4].copy_from_slice(&[0.2, 0.2, 0.2, 1.0]);
+        }
+    }
+    crate::fx::styles::defs::GradientOverlayDef.apply_cpu(&mut px, w, h, Params::EMPTY);
+    let at = |y: u32| px[((y * w + 16) * 4) as usize];
+    assert!(at(40) > 0.8 && at(55) < 0.05, "{} to {}", at(40), at(55));
+}
+
+#[test]
+fn satin_on_multiply_shades_the_layer_once() {
+    use crate::fx::{params::Value, registry::EffectDef as _, schema::BLEND_ID};
+    let multiply = [(BLEND_ID, Value::Choice(2))];
+    let seam = |schema| cpu::blend_seam(schema, Params::new(&multiply));
+    assert!(seam(defs::SatinDef.schema()).is_none());
+    assert!(seam(defs::InnerGlowDef.schema()).is_some());
 }

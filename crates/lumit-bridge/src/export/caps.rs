@@ -21,6 +21,7 @@ pub(crate) fn format_caps(codec: &str) -> BridgeFormatCaps {
         audio: caps.audio,
         alpha: caps.alpha,
         alpha_mode: caps.alpha_mode,
+        straight_alpha: format.usual_alpha() == lumit_render::export::AlphaMode::Straight,
         gif: caps.gif,
         depths: caps
             .depths
@@ -37,13 +38,12 @@ pub(crate) fn format_caps(codec: &str) -> BridgeFormatCaps {
             })
             .collect(),
         bit_rate: caps.bit_rate,
-        // Uncompressed PCM is exactly what it is; AAC has a rate to choose.
         audio_bit_rate: caps.audio
-            && format.audio_codec(lumit_render::export::AudioDepth::Sixteen)
-                == lumit_media::encode::AudioCodec::Aac,
-        audio_24_bit: caps
-            .audio_depths
-            .contains(&lumit_render::export::AudioDepth::TwentyFour),
+            && format
+                .audio_codec(lumit_render::export::format::AudioDepth::Sixteen)
+                .has_bit_rate(),
+        audio_rates: caps.audio_rates.to_vec(),
+        audio_depths: caps.audio_depths.iter().map(|d| d.bits()).collect(),
         metadata: caps.metadata && !web,
         colour_spaces: caps
             .colour_spaces
@@ -54,6 +54,7 @@ pub(crate) fn format_caps(codec: &str) -> BridgeFormatCaps {
         max_fps: caps.max_fps.unwrap_or(0),
         // The page writes no subtitles either.
         subtitles: caps.subtitles && !web,
+        any_size: caps.any_size,
     }
 }
 

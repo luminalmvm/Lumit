@@ -50,6 +50,8 @@ In the Effect Controls panel:
 - **Motion** groups **Quality**, **Smoothness**.
 - **Motion blur** groups **Motion blur**, **Shutter angle**, **Samples**, and starts closed.
 - **Input** groups **Input rate**, and starts closed.
+- **Shutter angle** is editable while **Motion blur** is on.
+- **Samples** is editable while **Motion blur** is on.
 - **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
 
 {/* END GENERATED */}
@@ -64,7 +66,7 @@ In the Effect Controls panel:
   the layer.
 - **Method** sets how a time between two frames is shown. **Whole frames** holds the
   earlier frame, **Frame mix** crossfades the two and **Pixel motion** makes the frame
-  between them from the motion.
+  between them from the motion. Where the motion can't be followed, it crossfades.
 - **Quality** sets how closely the motion is measured.
 - **Smoothness** sets how smooth the measured motion is kept. Higher tears less; lower
   keeps the edges between moving things sharper.
@@ -94,9 +96,9 @@ On the effect's menu, under **Presets**. Keyframes start at the playhead.
   it is. A Timewarp below a Time loop or a Jolt still shows its other moments, except on
   an adjustment layer or with an Echo or Motion blur above it.
 - Above Timewarp, effects that read another layer, a mask path or neighbouring frames read
-  nothing at its other moments.
+  nothing at its other moments, except on an adjustment layer.
 - An expression on Speed or Source frame is read as one value, not over time.
-- As a clip effect in Cut, Timewarp shows the frame as it is.
+- As a clip effect in NLE, Timewarp counts from the start of the track, not of the clip.
 :::
 
 ## Related

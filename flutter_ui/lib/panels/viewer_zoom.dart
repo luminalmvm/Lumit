@@ -14,11 +14,14 @@
 // the gestures and draws the box while it is being dragged — it changes nothing
 // itself, it says what was asked for and the panel applies it.
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../widgets/marquee.dart';
 import 'viewer_tool_cursor.dart';
 import '../widgets/controls.dart' show dragDevices;
+import '../widgets/drag_escape.dart';
 
 /// The magnification a Viewer can be taken to. Below the floor the picture is
 /// a speck; above the ceiling a comp pixel is a tile and every further step
@@ -100,8 +103,6 @@ class ViewerZoomLayer extends StatefulWidget {
 
   final void Function(Rect box, {required bool out}) onZoomBox;
 
-  final Color accent;
-
   final Color mark;
   final Color outline;
 
@@ -110,7 +111,6 @@ class ViewerZoomLayer extends StatefulWidget {
     required this.active,
     required this.onZoomAt,
     required this.onZoomBox,
-    required this.accent,
     required this.mark,
     required this.outline,
   });
@@ -122,6 +122,12 @@ class ViewerZoomLayer extends StatefulWidget {
 class _ViewerZoomLayerState extends State<ViewerZoomLayer> {
   Offset? _from;
   Offset? _to;
+  final DragEscape _escape = DragEscape();
+
+  void _drop() => setState(() {
+        _from = null;
+        _to = null;
+      });
 
   Offset? _pointer;
 
@@ -156,6 +162,7 @@ class _ViewerZoomLayerState extends State<ViewerZoomLayer> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
+    _escape.dispose();
     super.dispose();
   }
 
@@ -179,14 +186,12 @@ class _ViewerZoomLayerState extends State<ViewerZoomLayer> {
   Widget build(BuildContext context) {
     if (!widget.active) return const SizedBox.shrink();
     return Positioned.fill(
-      // The system pointer is hidden and replaced below: `zoomIn` and
-      // `zoomOut` are in Flutter's list of pointers but not in the Windows
-      // embedder's, where an unknown one silently becomes the ordinary arrow —
-      // so the Zoom tool looked like no tool at all. A drawn magnifier is the
-      // only one there is.
+      // The system pointer is hidden and replaced below: see
+      // [MagnifierPointer].
       child: DrawnPointerRegion(
         onPointer: (at) => setState(() => _pointer = at),
         child: GestureDetector(
+          dragStartBehavior: DragStartBehavior.down,
           supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
           // `_alt`, not the platform's answer: what the pointer showed is
@@ -194,36 +199,33 @@ class _ViewerZoomLayerState extends State<ViewerZoomLayer> {
           // has just promised.
           onTapUp: (details) =>
               widget.onZoomAt(details.localPosition, out: _alt),
-          onPanStart: (details) => setState(() {
-            _from = details.localPosition;
-            _to = details.localPosition;
-            _pointer = details.localPosition;
-          }),
+          onPanStart: (details) {
+            _escape.begin(_drop);
+            setState(() {
+              _from = details.localPosition;
+              _to = details.localPosition;
+              _pointer = details.localPosition;
+            });
+          },
           onPanUpdate: (details) => setState(() {
             _to = details.localPosition;
             _pointer = details.localPosition;
           }),
           onPanEnd: (_) {
             final box = _box;
-            setState(() {
-              _from = null;
-              _to = null;
-            });
+            _escape.end();
+            _drop();
             // A drag of a few pixels is a click that wobbled: zooming to a
             // 3-pixel box would throw the picture into the far distance.
             if (box == null || (box.width < 8 && box.height < 8)) return;
             widget.onZoomBox(box, out: _alt);
           },
-          onPanCancel: () => setState(() {
-            _from = null;
-            _to = null;
-          }),
+          onPanCancel: () {
+            _escape.end();
+            _drop();
+          },
           child: Stack(children: [
-            Positioned.fill(
-              child: CustomPaint(
-                painter: _ZoomBoxPainter(box: _box, accent: widget.accent),
-              ),
-            ),
+            Positioned.fill(child: MarqueeFace(_box)),
             MagnifierPointer(
               at: _pointer,
               out: _alt,
@@ -235,24 +237,4 @@ class _ViewerZoomLayerState extends State<ViewerZoomLayer> {
       ),
     );
   }
-}
-
-/// The rectangle being dragged — the same mark the selection marquee draws, so
-/// "I am sweeping an area" reads the same whichever tool is in hand.
-class _ZoomBoxPainter extends CustomPainter {
-  final Rect? box;
-  final Color accent;
-
-  const _ZoomBoxPainter({required this.box, required this.accent});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = box;
-    if (rect == null) return;
-    paintMarquee(canvas, rect, accent);
-  }
-
-  @override
-  bool shouldRepaint(_ZoomBoxPainter old) =>
-      old.box != box || old.accent != accent;
 }

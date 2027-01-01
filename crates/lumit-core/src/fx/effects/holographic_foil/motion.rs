@@ -6,19 +6,18 @@ use std::sync::Arc;
 
 use super::HolographicFoil;
 use crate::anim::Animation;
+use crate::camera::{rot_x as rx, rot_y as ry, rot_z as rz, Mat3 as Mat};
 use crate::expression::ExpressionContext;
 use crate::fx::params::{ParamId, Params, Value};
 use crate::fx::registry::ResolveCx;
 use crate::model::{EffectInstance, EffectValue};
-
-/// A rotation by rows.
-pub(super) type Mat = [[f64; 3]; 3];
 
 /// The layer's and the camera's turn as the sheet sees it: degrees about x,
 /// y and z (`Rx Ry Rz`), and 1 when it is in play.
 const DERIVED_TURN: ParamId = ParamId::new("derived.turn");
 /// How long the shutter is open, seconds. Absent or 0 is no blur.
 const DERIVED_SHUTTER: ParamId = ParamId::new("derived.shutter");
+const DERIVED_SWING: ParamId = ParamId::new("derived.swing");
 /// At the shutter's start: tilt x, tilt y, rig rotation, spin.
 const DERIVED_PREV_TILT: ParamId = ParamId::new("derived.prev_tilt");
 /// At the shutter's start: spot A and spot B's directions.
@@ -48,6 +47,13 @@ pub(crate) struct Motion {
 
 fn turn_of(v: [f32; 4]) -> Option<[f64; 3]> {
     (v[3] > 0.5).then(|| [f64::from(v[0]), f64::from(v[1]), f64::from(v[2])])
+}
+
+pub(crate) fn swung(f: HolographicFoil, p: Params<'_>) -> HolographicFoil {
+    HolographicFoil {
+        auto_tilt_speed: p.vec4(DERIVED_SWING, [f.auto_tilt_speed; 4])[0],
+        ..f
+    }
 }
 
 /// What the resolve pushed for `f`, read back from `p`.
@@ -80,6 +86,7 @@ pub(crate) fn read(f: &HolographicFoil, p: Params<'_>, time: f64) -> Motion {
             spot_c_y: cp[1],
             panel_x: cp[2],
             panel_y: cp[3],
+            auto_tilt_speed: p.vec4(DERIVED_SWING, [f.auto_tilt_speed; 4])[1],
             ..*f
         };
         Prev {
@@ -99,21 +106,6 @@ fn mul(a: &Mat, b: &Mat) -> Mat {
         }
     }
     out
-}
-
-fn rx(deg: f64) -> Mat {
-    let (s, c) = deg.to_radians().sin_cos();
-    [[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]]
-}
-
-fn ry(deg: f64) -> Mat {
-    let (s, c) = deg.to_radians().sin_cos();
-    [[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]]
-}
-
-fn rz(deg: f64) -> Mat {
-    let (s, c) = deg.to_radians().sin_cos();
-    [[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]]
 }
 
 /// A fixed share of a turn from the seed and a salt, through splitmix64's
@@ -159,7 +151,6 @@ pub(super) fn frame(f: &HolographicFoil, time: f64, turn: Option<[f64; 3]>) -> M
     }
 }
 
-/// Column `c` of `m`.
 pub(super) fn column(m: &Mat, c: usize) -> [f64; 3] {
     [m[0][c], m[1][c], m[2][c]]
 }
@@ -168,9 +159,10 @@ pub(super) fn column(m: &Mat, c: usize) -> [f64; 3] {
 /// camera's taken out, at comp time `t`, as the sheet's `Rx Ry Rz` degrees.
 /// `None` off a layer or on a 2D one, whose rotation only turns the picture
 /// on screen.
-fn layer_turn(context: &Arc<ExpressionContext>, t: f64) -> Option<[f64; 3]> {
+fn layer_turn(context: &Arc<ExpressionContext>) -> Option<[f64; 3]> {
     let doc = &context.document;
-    let comp = doc.comp(context.comp?)?;
+    let (comp, t) = context.scene()?;
+    let comp = &*crate::group::retime::stilled(&comp, t);
     let layer = comp.layers.iter().find(|l| Some(l.id) == context.layer)?;
     if !layer.switches.three_d {
         return None;
@@ -180,10 +172,12 @@ fn layer_turn(context: &Arc<ExpressionContext>, t: f64) -> Option<[f64; 3]> {
         crate::camera::rotation(crate::model::placement(l, t, &read).rotation_deg)
     };
     let mut m = turn(layer);
-    for id in crate::model::layer_parent_chain(comp, layer.id) {
-        if let Some(parent) = comp.layers.iter().find(|l| l.id == id) {
-            m = mul(&turn(parent), &m);
+    for (parent, child) in crate::tracking::links(comp, layer) {
+        let carried = crate::tracking::carriers(comp, parent, child, t, &read);
+        for on in carried.collect::<Vec<_>>().iter().rev() {
+            m = mul(&crate::camera::rotation(on.rotation_deg), &m);
         }
+        m = mul(&turn(parent), &m);
     }
     if let Some(pose) = crate::track::active_camera_pose(doc, comp, t) {
         let c = crate::camera::rotation(pose.rotation_deg);
@@ -254,7 +248,7 @@ pub(crate) fn resolve(cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) 
         }
     };
     if follow {
-        push_turn(push, DERIVED_TURN, layer_turn(&cx.context, now));
+        push_turn(push, DERIVED_TURN, layer_turn(&cx.context));
     }
     let share = cx
         .inst
@@ -266,8 +260,17 @@ pub(crate) fn resolve(cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) 
         .context
         .comp
         .and_then(|id| doc.comp(id))
-        .map_or(24.0, |c| c.frame_rate.fps());
+        .map_or(24.0, |c| c.drawn_rate().fps());
     let dt = share.clamp(0.0, 1.0) / fps.max(1.0);
+    if let Some(EffectValue::Float(p)) = cx.inst.param("auto_tilt_speed") {
+        if p.adds_up() {
+            let rate = |to: f64| p.mean_rate(0.0, to, p.value_at(to)) as f32;
+            push(
+                DERIVED_SWING,
+                Value::Vec4([rate(cx.lt), rate(cx.lt - dt), 0.0, 0.0]),
+            );
+        }
+    }
     if dt <= 0.0 {
         return;
     }
@@ -303,6 +306,6 @@ pub(crate) fn resolve(cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) 
         }
     }
     if follow {
-        push_turn(push, DERIVED_PREV_TURN, layer_turn(&then, now - dt));
+        push_turn(push, DERIVED_PREV_TURN, layer_turn(&then));
     }
 }

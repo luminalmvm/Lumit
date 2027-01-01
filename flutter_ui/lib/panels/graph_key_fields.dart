@@ -9,6 +9,8 @@ import '../widgets/controls.dart';
 /// measures, so the two small boxes the graph opens read as one family.
 const double _keyFieldsWidth = 168;
 const double _keyFieldsLabel = 46;
+const double _keyValuesWidth = 232;
+const double _keyValuesLabel = 110;
 
 /// Open the **numeric entry** box on one keyframe: its exact frame, its exact
 /// value, and how far each of its two eases reaches.
@@ -44,6 +46,51 @@ Future<void> showKeyFieldsPopover({
         onApply: onApply,
       ),
     );
+
+Future<void> showKeyValuesPopover({
+  required BuildContext context,
+  required Offset position,
+  required List<({String label, double value, String? unit})> rows,
+  required void Function(int row, double value) onApply,
+}) {
+  final values = [for (final row in rows) row.value];
+  var typed = false;
+  return showLumitPopup<void>(
+    context: context,
+    position: position,
+    builder: (close) => StatefulBuilder(
+      builder: (context, setState) => ValueEditScope(
+        run: (by, edit) {
+          typed = by;
+          edit();
+        },
+        child: FloatSurface(
+        width: _keyValuesWidth,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (i, row) in rows.indexed)
+              keyFieldRow(ThemeScope.of(context).theme, row.label,
+                  'key-value-$i', values[i],
+                  min: -100000,
+                  max: 100000,
+                  decimals: 2,
+                  suffix: row.unit,
+                  autofocus: i == 0,
+                  labelWidth: _keyValuesLabel,
+                  submitted: () => close(null),
+                  set: (v) {
+                    if (v == values[i] && !typed) return;
+                    setState(() => values[i] = v);
+                    onApply(i, v);
+                  }),
+          ],
+        )),
+      ),
+    ),
+  );
+}
 
 class _KeyFieldsPopover extends StatefulWidget {
   final double frame;
@@ -258,37 +305,66 @@ Widget keyFieldRow(
   required int decimals,
   String? suffix,
   double labelWidth = _keyFieldsLabel,
+  double? resetTo,
+  Color? labelColour,
+  Widget? leading,
+  bool stacked = false,
   bool keyed = true,
   bool autofocus = false,
   VoidCallback? submitted,
   ValueChanged<double>? live,
   required ValueChanged<double> set,
-}) =>
-    Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-      child: Row(
-        children: [
-          SizedBox(
-            width: labelWidth,
-            child: Text(label,
-                style: t.body, maxLines: 1, overflow: TextOverflow.ellipsis),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: DragValueField(
-              key: ValueKey<String>(key),
-              value: value,
-              min: min,
-              max: max,
-              decimals: decimals,
-              suffix: suffix,
-              keyed: keyed,
-              autofocus: autofocus,
-              onSubmitted: submitted,
-              onChangeLive: live == null ? null : (v) => live(v.toDouble()),
-              onChanged: (v) => set(v.toDouble()),
-            ),
-          ),
-        ],
-      ),
+}) {
+  final caption = Text(label,
+      style: labelColour == null ? t.body : t.body.copyWith(color: labelColour),
+      maxLines: 1, overflow: TextOverflow.ellipsis);
+  Widget title = leading == null ? caption : Row(children: [
+    leading,
+    const SizedBox(width: 5),
+    Flexible(child: caption),
+  ]);
+  if (resetTo != null) {
+    title = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onDoubleTap: () {
+        if (value != resetTo) set(resetTo);
+      },
+      child: title,
     );
+  }
+  final field = DragValueField(
+    key: ValueKey<String>(key),
+    value: value,
+    min: min,
+    max: max,
+    decimals: decimals,
+    suffix: suffix,
+    resetTo: resetTo,
+    doubleTapReset: resetTo != null,
+    keyed: keyed,
+    autofocus: autofocus,
+    onSubmitted: submitted,
+    onChangeLive: live == null ? null : (v) => live(v.toDouble()),
+    onChanged: (v) => set(v.toDouble()),
+  );
+  final row = stacked
+      ? Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [title, const SizedBox(height: 4), field],
+        )
+      : Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          child: Row(children: [
+            SizedBox(width: labelWidth, child: title),
+            const SizedBox(width: 6),
+            Expanded(child: field),
+          ]),
+        );
+  if (resetTo == null) return row;
+  final reading = resetTo.toStringAsFixed(decimals) + (suffix ?? '');
+  return LumitTooltip(
+    message: l10n.easingResetValue(label, reading),
+    child: row,
+  );
+}

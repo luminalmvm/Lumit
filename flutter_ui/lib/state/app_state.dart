@@ -1,14 +1,19 @@
-
+import 'package:lumit_flutter/widgets/controls.dart'
+    show dismissProjectModals, lumitModalOpen;
+import '../src/rust/api/folder.dart' show FolderReference;
 import 'dart:async';
 import 'dart:io' show Directory, File, exit;
 
-import 'package:flutter/foundation.dart' show ValueListenable, kIsWeb;
+import 'package:flutter/foundation.dart' show ValueListenable, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:uuid/uuid.dart' show UuidValue;
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/shell/comp_settings_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/connections.dart';
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/import.dart'
     show BridgeImportReport, cancelImport;
@@ -18,14 +23,19 @@ import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/share.dart' as bridge_share;
 import 'package:lumit_flutter/src/rust/api/share.dart'
     hide joinSharedProject, shareDefaultPort, shareLinkIn, shareRelayPort;
+import 'package:lumit_flutter/src/rust/api/shell.dart' show neverSavedLeft;
 import 'package:lumit_flutter/src/rust/api/state.dart';
+import 'package:lumit_flutter/state/faults.dart' show recordFault;
 import 'package:lumit_flutter/state/file_dialogs.dart';
+import 'package:lumit_flutter/state/palettes.dart' show SamePalette;
 import 'package:lumit_flutter/state/settings.dart';
 import 'package:lumit_flutter/state/share.dart';
 import 'package:lumit_flutter/state/transcription.dart';
 import 'package:lumit_flutter/state/ui_state.dart';
 import 'package:lumit_flutter/state/usage_data.dart' show UsageData;
 import 'package:lumit_flutter/state/workspace.dart';
+import 'package:lumit_flutter/state/dock.dart' show WorkspacePreset;
+import 'package:lumit_flutter/src/rust/api/timeline_preset.dart';
 import 'package:provider/provider.dart';
 
 export 'open_requests.dart';
@@ -56,22 +66,15 @@ String? projectNameFor(String? path) {
 ///
 /// A Linux desktop hands the document over as a `file:` address, since the
 /// same launcher line also takes an invite link.
-String? projectPathFromArgs(List<String> args) => _fileFromArgs(args, '.lum');
+String? projectPathFromArgs(List<String> args) =>
+    filesFromArgs(args, '.lum').firstOrNull;
 
-String? packagePathFromArgs(List<String> args) => _fileFromArgs(args, '.lfx');
-
-String? stylePathFromArgs(List<String> args) =>
-    _fileFromArgs(args, '.lumstyle');
-
-String? presetPathFromArgs(List<String> args) => _fileFromArgs(args, '.lumfx');
-
-String? themePathFromArgs(List<String> args) =>
-    _fileFromArgs(args, '.lumtheme');
-
-String? templatePathFromArgs(List<String> args) =>
-    _fileFromArgs(args, '.lumt');
-
-String? _fileFromArgs(List<String> args, String ending) {
+List<String> filesFromArgs(List<String> args, String ending) {
+  if (defaultTargetPlatform != TargetPlatform.macOS &&
+      args.any((a) => a.toLowerCase().startsWith('lumit:'))) {
+    return const [];
+  }
+  final found = <String>[];
   for (var a in args) {
     if (a.startsWith('file:')) {
       try {
@@ -80,9 +83,11 @@ String? _fileFromArgs(List<String> args, String ending) {
         continue;
       }
     }
-    if (a.toLowerCase().endsWith(ending) && File(a).existsSync()) return a;
+    if (a.toLowerCase().endsWith(ending) && File(a).existsSync()) {
+      found.add(a);
+    }
   }
-  return null;
+  return found;
 }
 
 String? inviteFromArgs(List<String> args) {
@@ -108,18 +113,57 @@ class LumitState extends ChangeNotifier {
   /// notches, so Undo, Redo and the History window never land inside it.
   VoidCallback? closeOpenStep;
 
-  void settleHistory({bool typing = true}) {
+  final _history = ValueNotifier(0);
+  ValueListenable<int> get historyMoved => _history;
+
+  bool Function()? undoFirst;
+
+  void undo() {
+    if (undoFirst?.call() ?? false) return;
+    _moveHistory((project) => project.undo());
+  }
+
+  void redo() => _moveHistory((project) => project.redo());
+
+  void jumpHistory(int applied) =>
+      _moveHistory((project) => project.jumpHistory(applied: applied));
+
+  ProjectReference? _stepWaits;
+
+  void _moveHistory(void Function(ProjectReference) action) {
+    if (_historyHolds > 0) return;
+    if (relinking) {
+      final of = project;
+      if (_stepWaits == of) return;
+      _stepWaits = of;
+      unawaited(settleRelinks().then((here) {
+        if (_stepWaits == of) _stepWaits = null;
+        if (here) _moveHistory(action);
+      }));
+      return;
+    }
+    settleHistory();
+    final current = project;
+    if (current == null) return;
+    action(current);
+    _history.value++;
+    notifyDocumentChanged();
+  }
+
+  final historyMoving=ValueNotifier(0);
+  void settleHistory({bool typing = true,bool moving=true}) {
     final close = closeOpenStep;
     closeOpenStep = null;
     close?.call();
     if (typing) closeTyping?.call();
+    if (moving) historyMoving.value++;
   }
 
   VoidCallback? closeTyping;
 
   int _historyHolds = 0;
 
-  bool get historyHeld => _historyHolds > 0;
+  bool get historyHeld => _historyHolds > 0 || relinking;
 
   VoidCallback holdHistory() {
     _historyHolds++;
@@ -130,31 +174,40 @@ class LumitState extends ChangeNotifier {
     };
   }
 
-  void undo() => _step((project) => project.undo());
+  final _relinks = <(ProjectReference?, Future<void>)>{};
 
-  void redo() => _step((project) => project.redo());
+  bool get relinking => _relinks.any((r) => r.$1 == project);
 
-  void _step(void Function(ProjectReference) take) {
-    if (historyHeld) return;
-    settleHistory();
-    if (project case final open?) take(open);
-    notifyDocumentChanged();
+  Future<void> relink(FootageReference footage, String path) async {
+    final going = (project, footage.relink(path: path));
+    _relinks.add(going);
+    try {
+      await going.$2;
+    } finally {
+      _relinks.remove(going);
+    }
   }
+
+  Future<bool> settleRelinks() async {
+    final of = project;
+    while (relinking) {
+      try {
+        await _relinks.firstWhere((r) => r.$1 == of).$2;
+      } catch (_) {}
+      if (project != of) return false;
+    }
+    return true;
+  }
+
+
 
   /// The invite link Lumit was started with, until the Shared project window
   /// has opened on it.
   String? launchInvite;
 
-  /// The extension package Lumit was started with, until its install
-  /// window has opened.
-  String? launchPackage;
-
-  /// The style Lumit was started with, until it is taken in.
-  String? launchStyle;
-
-  /// The graphics template Lumit was started with, until it is in the
-  /// library.
-  String? launchTemplate;
+  /// The extension packages, styles and graphics templates Lumit was started
+  /// with, until they are taken in.
+  List<String> launchFiles = const [];
   List<String>? launchResolve;
 
   StreamSubscription? currentDocumentStream;
@@ -240,6 +293,14 @@ class LumitState extends ChangeNotifier {
   /// Held while Lumit is open and never written anywhere.
   final List<LumitNotice> recentNotices = [];
 
+  void _sayConverted(List<int> converted) {
+    if (converted.isEmpty || converted.first == 0) return;
+    final lost = converted.length > 1 ? converted[1] : 0;
+    postNotice(lost > 0
+        ? l10n.particulateConvertedLost(converted.first, lost)
+        : l10n.particulateConverted(converted.first));
+  }
+
   void postNotice(String message,
       {bool error = false,
       bool sticky = false,
@@ -247,7 +308,11 @@ class LumitState extends ChangeNotifier {
       String? action,
       VoidCallback? onTap,
       Object? slot,
+      Object? cause,
+      String? path,
       ValueListenable<double>? progress}) {
+    if (path != null) message = namingFile(message, path);
+    if (cause != null) recordFault('$message: $cause', null);
     final posted = LumitNotice(message,
         error: error,
         sticky: sticky,
@@ -255,11 +320,14 @@ class LumitState extends ChangeNotifier {
         action: action,
         onTap: onTap,
         slot: slot,
+        path: path,
         progress: progress);
     final earlier =
         slot == null ? -1 : recentNotices.indexWhere((n) => n.slot == slot);
     if (earlier >= 0) {
-      recentNotices[earlier] = posted;
+      recentNotices
+        ..removeAt(earlier)
+        ..insert(0, posted);
       final held = notice.value;
       if (held != null && held.slot == slot) {
         _noticeWas = posted;
@@ -288,22 +356,150 @@ class LumitState extends ChangeNotifier {
   /// until there is a window to ask in.
   Future<bool> Function()? askUnsaved;
 
+  Future<bool> Function(BridgeConnection)? askConnection;
+  Future<bool> Function(int files)? askConversion;
+  ProjectReference? _deferred;
+  ProjectReference? _unconverted;
+  ProjectReference? _askingAbout;
+
+  Future<bool> offerConnections([FootageReference? footage]) async {
+    final opened = project;
+    final offered = await _offerConnections(footage);
+    if (opened != null && (offered || footage == null)) {
+      await _offerConversion(opened);
+    }
+    return offered;
+  }
+
+  Future<void> _offerConversion(ProjectReference opened) async {
+    if (_askingAbout == opened || _unconverted == opened) return;
+    _askingAbout = opened;
+    try {
+      final files = await opened.waitingConversions();
+      final ask = askConversion;
+      if (files.isEmpty || ask == null || !identical(opened, project)) return;
+      _unconverted = opened;
+      if (await ask(files.length) && identical(opened, project)) {
+        await opened.convertFiles(files: files);
+        _unconverted = null;
+      }
+    } catch (_) {
+    } finally {
+      if (identical(_askingAbout, opened)) _askingAbout = null;
+    }
+  }
+
+  Future<bool> _offerConnections(FootageReference? footage) async {
+    final opened = project;
+    final ask = askConnection;
+    if (opened == null || ask == null) return false;
+    if (_askingAbout == opened || (footage == null && _deferred == opened)) {
+      return true;
+    }
+    _askingAbout = opened;
+    try {
+      final asked = <String>{};
+      while (true) {
+        final requests = await opened.connections(item: footage?.internalid);
+        final request =
+            requests.where((r) => !asked.contains(r.name)).firstOrNull;
+        if (request == null) return asked.isNotEmpty;
+        asked.add(request.name);
+        if (!identical(opened, project)) return true;
+        if (!await ask(request)) {
+          _deferred = opened;
+          return true;
+        }
+        if (!identical(opened, project)) return true;
+        await opened.connectComputer(name: request.name);
+      }
+    } catch (error) {
+      if (project == opened) postNotice(l10n.computerListFailed, error: true, cause: error);
+      return true;
+    } finally {
+      if (identical(_askingAbout, opened)) _askingAbout = null;
+    }
+  }
+
+  void _afterOpening(ProjectReference opened) {
+    void ready() {
+      if (opening.value) return;
+      opening.removeListener(ready);
+      unawaited(WidgetsBinding.instance.endOfFrame.then((_) async {
+        if (project == opened && !recoveryPending) await offerConnections();
+      }));
+    }
+    if (opening.value) {
+      opening.addListener(ready);
+    } else {
+      ready();
+    }
+  }
+
   /// How the shell asks before Lumit quits in the middle of an export, which
   /// would stop it. True when Lumit may go: nothing is exporting, or the user
   /// chose to stop it. Null until there is a window to ask in.
   Future<bool> Function()? askQuitExporting;
 
+  Future<SamePalette?> Function(String name)? askSamePalette;
+
+  Future<bool> Function(String style, int words)? askRegroup;
+
+  Future<void> Function()? stopExporting;
+
+  Future<BridgeAiImport?> Function()? askAiImport;
+
   /// How the shell offers back the edits a crash left behind, for the project
   /// at a path. Null until there is a window to ask in.
-  Future<void> Function(String path)? offerRecovery;
+  Future<Object?> Function(String path, {bool neverSaved})? _offerRecovery;
+  Completer<void>? _waitingForRecoveryDialog;
+  ProjectReference? _recoveringProject;
+  bool get awaitingRecovery =>
+      project != null && identical(project, _recoveringProject);
+
+  set offerRecovery(
+      Future<Object?> Function(String path, {bool neverSaved}) prompt) {
+    _offerRecovery = prompt;
+    _waitingForRecoveryDialog?.complete();
+    _waitingForRecoveryDialog = null;
+  }
 
   bool recoveryPending = false;
+
+  VoidCallback? leaveWelcome;
+
+  Future<void> offerNeverSaved() async {
+    try {
+      final left = await neverSavedLeft();
+      if (left == null) return;
+      if (_offerRecovery == null) {
+        await (_waitingForRecoveryDialog ??= Completer<void>()).future;
+      }
+      while (opening.value) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      if (recoveryPending || holdsUnsaved || project?.path() != null) return;
+      recoveryPending = true;
+      try {
+        await WidgetsBinding.instance.endOfFrame;
+        await _offerRecovery?.call(left, neverSaved: true);
+      } finally {
+        recoveryPending = false;
+      }
+      if (holdsUnsaved) leaveWelcome?.call();
+    } catch (error, stack) {
+      recordFault('never-saved project not offered: $error', stack);
+    }
+  }
+
+  VoidCallback? leavingProject;
 
   /// How the shell runs the script chosen for [ScriptEvent], told the file
   /// the event was about. Null until there is a window to run it in.
   void Function(ScriptEvent event, String path)? runEventScript;
 
   bool _askingUnsaved = false;
+  Future<void> Function()? finishCutRecording;
 
   /// Typing a panel holds until a pause, sent before anyone asks whether
   /// there is anything unsaved.
@@ -320,6 +516,11 @@ class LumitState extends ChangeNotifier {
   bool get unsavedNeedsAsking {
     if (askUnsaved == null) return false;
     sendHeldTyping();
+    return finishCutRecording != null || holdsUnsaved;
+  }
+
+  bool get holdsUnsaved {
+    if (relinking) return true;
     try {
       return project?.isDirty() ?? false;
     } catch (_) {
@@ -339,11 +540,24 @@ class LumitState extends ChangeNotifier {
     if (_askingUnsaved) return false;
     _askingUnsaved = true;
     try {
-      return await ask();
+      await finishCutRecording?.call();
+      return !unsavedNeedsAsking || await ask();
     } finally {
       _askingUnsaved = false;
     }
   }
+
+  Future<bool> askBeforeQuitting() async {
+    if (_askingQuit) return false;
+    _askingQuit = true;
+    try {
+      return await askQuitExporting?.call() ?? true;
+    } finally {
+      _askingQuit = false;
+    }
+  }
+
+  bool _askingQuit = false;
 
   /// Where the user's project template is, or null when they have none. Set
   /// by the shell, which holds the setting. Null until there is one.
@@ -366,9 +580,12 @@ class LumitState extends ChangeNotifier {
               path: template,
               onChangeStream: _changeSink(),
               onProgressStream: progress));
-      if (outcome case BridgeOpened_Opened(project: final made)) {
+      if (outcome
+          case BridgeOpened_Opened(project: final made, :final converted)) {
         _adopt(made);
-        return;
+        _afterOpening(made);
+        previewReady();
+        return _sayConverted(converted);
       }
       _openFailed();
       if (_openCancelled) return;
@@ -426,7 +643,7 @@ class LumitState extends ChangeNotifier {
     }
     if (started case BridgeShareStarted_Sharing(:final port, :final restored)) {
       _shareEvents = events.stream.listen(handleShareEvent);
-      share.begin(ShareRole.host, open, onPort: port);
+      share.begin(ShareRole.host, open, onPort: port, password: password);
       // The project was closed without saving, and the engine has put back
       // what everyone did after the last save.
       if (restored > 0) postNotice(l10n.shareRestored(restored));
@@ -453,7 +670,7 @@ class LumitState extends ChangeNotifier {
     }
     if (started is BridgeOnlineStarted_Online && identical(project, open)) {
       _shareEvents = events.stream.listen(handleShareEvent);
-      share.begin(ShareRole.host, open);
+      share.begin(ShareRole.host, open, password: password);
     } else {
       // Nothing will come down it, so its port is let go of.
       events.stream.listen((_) {}).cancel();
@@ -794,7 +1011,7 @@ class LumitState extends ChangeNotifier {
         // So does how it stands to a project on another Lumit.
         if (!_quiet && share.writable && share.versions == null) {
           share.online == null
-              ? postNotice(l10n.shareAway)
+              ? postNotice(l10n.shareHostUnreachable)
               : _sayShare(l10n.shareOnlineAway);
         }
       case BridgeShareEvent_Back(:final held, :final refused, :final dropped):
@@ -824,7 +1041,7 @@ class LumitState extends ChangeNotifier {
                   : share.showActivity?.call());
         } else if (refused > 0) {
           share.setDropped(refused, dropped);
-          _sayShare(l10n.shareBackRefused(refused), error: true, sticky: true);
+          _sayShare(l10n.shareDropped(refused), error: true, sticky: true);
         } else if (!_quiet) {
           postNotice(online ? l10n.shareOnlineBack : l10n.shareBack);
         }
@@ -870,6 +1087,13 @@ class LumitState extends ChangeNotifier {
         // Said then, in the words it was told on joining, so the two read
         // as one fact. The engine says it once for a run of edits.
         _sayShare(l10n.shareLookJoined);
+      case BridgeShareEvent_Dropped(:final what):
+        share.readReturnCopies();
+        share.setDropped(what.length, what);
+        _sayShare(l10n.shareDropped(what.length),
+            error: true,
+            sticky: true,
+            onTap: () => share.showActivity?.call());
       case BridgeShareEvent_LookInvite():
         share.onlineSaid();
       case BridgeShareEvent_TooLarge(:final tooLarge):
@@ -1096,6 +1320,42 @@ class LumitState extends ChangeNotifier {
         () => openCancel.value = _cancelOpen);
   }
 
+  String? _openNext;
+
+  Future<void> openWhenFree(String path) async {
+    final waiting = _openNext != null;
+    _openNext = path;
+    if (waiting) return;
+    while (opening.value ||
+        recoveryPending ||
+        _askingUnsaved ||
+        busy.value != null ||
+        lumitModalOpen) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    final next = _openNext ?? path;
+    _openNext = null;
+    await openOrStay(next);
+  }
+
+  Future<void> openOrStay(String path) async {
+    if (!isOpen(path)) await openProject(path);
+  }
+
+  bool isOpen(String path) {
+    final here = project?.path();
+    if (here == null) return false;
+    String real(String at) {
+      try {
+        return File(at).resolveSymbolicLinksSync();
+      } catch (_) {
+        return at;
+      }
+    }
+
+    return real(here) == real(path);
+  }
+
   Future<T?> _readProject<T>(
       Future<T> Function(RustStreamSink<OpenProgress>) start,
       {bool importing = false}) async {
@@ -1161,14 +1421,14 @@ class LumitState extends ChangeNotifier {
         // file manager is one window.
         if (outcome.focused && launch && launchInvite == null) exit(0);
         if (!outcome.focused) postNotice(l10n.projectOpenElsewhere);
+      } else if (outcome is BridgeOpened_TooNew) {
+        postNotice(l10n.projectTooNew, error: true, path: path);
       } else if (!_openCancelled) {
-        postNotice(l10n.couldNotOpen(path), error: true);
+        postNotice(l10n.couldNotOpen(path), error: true, path: path);
       }
       return;
     }
     final opened = outcome.project;
-    // Deliberately still `opening`: the document is in, the picture is not.
-    _adopt(opened);
     UsageData.took('open', clock.elapsed);
     // A guest's own copy, closed while its host was away, opens still a guest
     // and still looking. What it has found since comes down the events. A
@@ -1180,6 +1440,10 @@ class LumitState extends ChangeNotifier {
     } catch (_) {
       // Closed again already.
     }
+    final crashed = recover && !guest && opened.endedBadly();
+    _recoveringProject = crashed ? opened : null;
+    _adopt(opened);
+    _sayConverted(outcome.converted);
     if (guest) {
       _shareEvents = shareEvents.stream.listen(handleShareEvent);
       share.begin(ShareRole.guest, opened);
@@ -1190,21 +1454,23 @@ class LumitState extends ChangeNotifier {
     // A run that never closed this project left edits in its journal, which
     // is a crash. They are offered back before anything else is done to it.
     // A guest's copy has its own from the edits kept for it.
-    if (recover && !guest) {
-      var crashed = false;
+    if (crashed) {
+      recoveryPending = true;
+      previewReady();
       try {
-        crashed = opened.endedBadly();
-      } catch (_) {
-        // Closed again already.
+        if (launch && _offerRecovery == null) {
+          await (_waitingForRecoveryDialog ??= Completer<void>()).future;
+        }
+        await WidgetsBinding.instance.endOfFrame;
+        if (identical(project, opened)) await _offerRecovery?.call(path);
+      } finally {
+        recoveryPending = false;
+        if (identical(_recoveringProject, opened)) _recoveringProject = null;
       }
-      if (crashed) {
-        recoveryPending = true;
-        unawaited(WidgetsBinding.instance.endOfFrame
-            .then((_) => offerRecovery?.call(path))
-            .whenComplete(() => recoveryPending = false));
-        return;
-      }
+      if (!identical(project, opened)) return;
     }
+    if (launch) previewReady();
+    _afterOpening(opened);
     _tellOpened(opened, path);
   }
 
@@ -1219,7 +1485,11 @@ class LumitState extends ChangeNotifier {
       }
     }
 
-    opening.addListener(check);
+    if (opening.value) {
+      opening.addListener(check);
+    } else {
+      check();
+    }
   }
 
   /// Import an After Effects project and make it the open one (docs/11) —
@@ -1280,15 +1550,17 @@ class LumitState extends ChangeNotifier {
       } catch (_) {}
       postNotice(
           aep
-              ? l10n.aeAepUnreadable
+              ? l10n.bringUnreadable
               : folderOfAep
                   ? l10n.aeBundleFromAep
                   : l10n.aeCouldNotImport(path),
-          error: true);
+          error: true,
+          path: folderOfAep ? null : path);
       return null;
     }
     // Deliberately still `opening`: the document is in, the picture is not.
     _adopt(imported.project);
+    _afterOpening(imported.project);
     return imported.report;
   }
 
@@ -1296,15 +1568,13 @@ class LumitState extends ChangeNotifier {
   /// [_adopt] can attach to the same one.
   RustStreamSink<ScopedChange>? _pendingSink;
 
-  RustStreamSink<ScopedChange> _changeSink() =>
-      _pendingSink = RustStreamSink<ScopedChange>();
+  RustStreamSink<ScopedChange> _changeSink() {
+    leavingProject?.call();
+    return _pendingSink = RustStreamSink<ScopedChange>();
+  }
 
   /// Take over a freshly created or opened project: start its render worker and
   /// subscribe to both of its streams.
-  ///
-  /// Both subscriptions matter and `newProject` used to make neither properly —
-  /// it started the worker but dropped the returned stream, so no rendered frame
-  /// ever reached the Viewer for a new project.
   void _adopt(ProjectReference opened) {
     // The project being replaced is closed, not abandoned: left in the
     // engine's registry it would keep its render worker — and that worker's
@@ -1313,24 +1583,33 @@ class LumitState extends ChangeNotifier {
     // idempotent, so the open path pays nothing for the repeat.
     final previous = project;
     if (previous != null && previous.internalid != opened.internalid) {
+      dismissProjectModals();
       previous.close();
     }
     // The engine stops sharing a project that is replaced or closed.
     _forgetShare();
     project = opened;
+    _deferred = _askingAbout = null;
     transcription.adopt(opened);
     // The comp list is cached per document and invalidated when the
     // item tree changes — but adopting another project is not a change to the
-    // tree, it is a different tree. Left standing, every reader of `comps()`
-    // answers from the project that is no longer loaded until something
-    // happens to edit the new one: the session restore looked the reopened
-    // project's comps up in the *previous* project's list and found none of
-    // them, so a reopened project came back with no tabs and nothing fronted.
+    // tree, it is a different tree.
     _compsCache = null;
 
     workerStream?.cancel();
-    workerStream =
-        opened.startWorker().listen((msg) => _onWorkerResponse.add(msg));
+    var noGraphics = false;
+    workerStream = opened.startWorker().listen((msg) {
+      noGraphics |= msg is WorkerResponse_NoGraphics;
+      _onWorkerResponse.add(msg);
+    }, onDone: () {
+      try {
+        opened.revision();
+      } catch (_) {
+        return;
+      }
+      previewReady();
+      if (!noGraphics) postNotice(l10n.previewStopped);
+    });
 
     final sink = _pendingSink;
     if (sink != null) {
@@ -1357,11 +1636,9 @@ class LumitState extends ChangeNotifier {
 
   /// A project opened with no picture on file grows one, once.
   ///
-  /// Every save has filed a thumbnail since the engine could draw one, but
-  /// projects that predate it — an After Effects conversion, everything saved
-  /// before — have none, and their welcome rows are empty wells until the next
-  /// save. This is the one place that fixes them: the first time such a project
-  /// is opened, its first composition is drawn and filed.
+  /// Projects that predate the thumbnail every save files, an After Effects
+  /// conversion included, have none, and their welcome rows are empty wells
+  /// until the next save.
   ///
   /// Deliberately at the end of adopting, and deliberately not awaited: it is
   /// nobody's business but the welcome screen's, and an open must not wait for
@@ -1394,9 +1671,8 @@ class LumitState extends ChangeNotifier {
   /// Tell the app an edit landed, for callers that made one themselves rather
   /// than learning about it from the engine's change stream.
   ///
-  /// The stream is the right mechanism for edits made *elsewhere*, but a caller
-  /// that just performed an op should not wait for a Rust→Dart round trip to see
-  /// its own result — see the same reasoning in project_panel_frb.dart.
+  /// A caller that just performed an op should not wait for a Rust→Dart round
+  /// trip to see its own result.
   void notifyDocumentChanged() => notifyListeners();
 
   /// Give [layer] a Retime, or take it away again — the one implementation,
@@ -1419,9 +1695,6 @@ class LumitState extends ChangeNotifier {
 
   /// Import footage into the open project, and say whether anything landed.
   ///
-  /// Here rather than in the menu bar because the Project panel offers the same
-  /// command, and two copies of "import each path, then notify" is one copy too
-  /// many for something every new user's first action goes through.
   /// A batch is **one** undo step: picking six files in the dialogue,
   /// or dropping six on the panel, is one action the user took, so it is one
   /// Ctrl-Z. The engine reads the files off the interface's thread and files
@@ -1433,20 +1706,29 @@ class LumitState extends ChangeNotifier {
   /// it has, with a Cancel that leaves the project as it was. One import at a
   /// time: a second asked for while one runs is refused.
   Future<bool> importFootagePaths(List<String> paths,
-      {List<String> bins = const []}) async {
+      {List<String> bins = const [], FolderReference? parent}) async {
     final project = this.project;
-    final here = paths.where(importsHere).toList();
-    if (here.length < paths.length) postNotice(l10n.webCannotDecode);
-    paths = here;
     if (project == null || paths.isEmpty) return false;
     if (_importing || opening.value || busy.value != null) return false;
     _importing = true;
     final release = holdHistory();
     try {
+      bool illustrator(String path) => path.toLowerCase().endsWith('.ai');
+      final here = paths.indexed.where((p) => importsHere(p.$2)).toList();
+      if (here.length < paths.length) postNotice(l10n.webCannotDecode);
+      BridgeAiImport? aiImport;
+      final ask = askAiImport;
+      if (ask != null && here.any((p) => illustrator(p.$2))) {
+        aiImport = await ask();
+        if (aiImport == null) here.removeWhere((p) => illustrator(p.$2));
+      }
+      if (here.isEmpty || project != this.project) return false;
+      paths = [for (final p in here) p.$2];
+      bins = [for (final p in here) if (p.$1 < bins.length) bins[p.$1]];
       final imported = await withBusyCard(
         l10n.importingFiles(paths.length),
         (progress) => project.importFiles(
-            paths: paths, bins: bins, onProgress: progress),
+            paths: paths, bins: bins, aiImport: aiImport, parent: parent?.internalid, onProgress: progress),
         cancel: cancelImport,
         cancelLabel: l10n.cancelImport,
         after: const Duration(milliseconds: 300),
@@ -1473,8 +1755,9 @@ class LumitState extends ChangeNotifier {
   /// Every route to a new comp — the menu bar, the command palette, the Project
   /// panel's button, and footage dropped on that button — comes through here, so
   /// there is one answer to what "New composition" does. `footage` is what was
-  /// dropped: the dialog opens on the media's own size, rate and length, and each
-  /// item lands in the finished comp as a layer.
+  /// dropped. The dialog uses the media's size, rate and length. Start in Cut
+  /// places the footage as clips on the new composition's tracks, and is as the
+  /// last composition left it.
   ///
   /// Null when the project is closed or the dialog was cancelled.
   Future<CompositionReference?> newComposition(
@@ -1485,17 +1768,29 @@ class LumitState extends ChangeNotifier {
     final project = this.project;
     if (project == null) return null;
     final ui = Provider.of<LumitUiState>(context, listen: false);
+    final workspace = ui.workspace;
+    var startInCut = workspace.startInCut;
     final comp = await showNewCompositionFrb(
       context: context,
       project: project,
       footage: footage,
       endToEnd: endToEnd,
-      asSequence: ui.workspace.interface.videoAsSequenceLayer,
+      startInCut: startInCut,
+      onStartInCut: (value) => startInCut = value,
       arrival: ui.streamsArrival,
-      remembered: compSettingsFromJson(ui.workspace.lastCompSettings),
+      remembered: compSettingsFromJson(workspace.lastCompSettings),
     );
     if (comp == null) return null;
+    _compsCache = null;
+    refreshCompositionKinds([comp.internalid]);
+    workspace.rememberStartInCut(startInCut);
+    // Footage sets its own size and rate, which aren't the next comp's.
     if (footage.isEmpty) _rememberCompSettings(ui, comp);
+    if (startInCut != (workspace.activePreset == WorkspacePreset.cut)) {
+      workspace.applyWorkspacePreset(
+          startInCut ? WorkspacePreset.cut : WorkspacePreset.edit);
+    }
+    ui.setSelectedComp(comp);
     notifyDocumentChanged();
     return comp;
   }
@@ -1503,10 +1798,8 @@ class LumitState extends ChangeNotifier {
   /// Make a node graph composition and front it, asking for its settings first
   /// (docs/impl/node-graph-comp.md §4.4).
   ///
-  /// The Composition menu, the command palette and the Project panel's context
-  /// menu all come through here, so there is one answer to what "New node
-  /// graph" does. It fronts what it made, because a graph is worked on in the
-  /// Node graph panel and the panel draws the comp in front.
+  /// It fronts what it made, because a graph is worked on in the Node graph
+  /// panel and the panel draws the comp in front.
   ///
   /// Null when the project is closed or the dialogue was cancelled.
   Future<CompositionReference?> newNodeGraph(BuildContext context) async {
@@ -1535,19 +1828,30 @@ class LumitState extends ChangeNotifier {
     // **The item flag alone, not `item != null`**. This cache holds
     // every comp and its *name*, and only the item scope can change either:
     // `op_scope` sets it for adding, removing and renaming an item, and for
-    // comp settings, which carry the name. A layer op names its comp too — and
-    // that dropped the cache on every switch, every keyframe, every nudge, so
-    // the next build of the comp-tab strip re-read `get_settings` for all
-    // forty-eight comps in the project (docs/impl/ui-performance.md §4.5).
+    // comp settings, which carry the name. A layer op names its comp too, and
+    // dropping the cache on those would re-read `get_settings` for every comp
+    // in the project (docs/impl/ui-performance.md §4.5).
     if (event.items) {
+      if (event.project != project || !refreshCompositionKinds(event.touched)) {
+        return;
+      }
       _compsCache = null;
       itemsRevision++;
+    }
+    _changes++;
+    if (event.item case ItemReference_Composition(:final field0)) {
+      final id = field0.internalid.toString();
+      _changesIn[id] = (_changesIn[id] ?? 0) + 1;
+    }
+    if (event.converted case final converted?) _sayConverted(converted);
+    if (event.autosaveFailed case final folder?) {
+      postNotice(l10n.autosaveFailed(folder), error: true, path: folder);
     }
 
     _onChange.add(event);
 
     // A change that names a subtree is that subtree's business: the comp read
-    // model and ProjectItemBuilder subscribe to the stream themselves.
+    // model subscribes to the stream itself.
     if (event.layer != null || event.item != null) return;
 
     _compsCache = null;
@@ -1559,9 +1863,44 @@ class LumitState extends ChangeNotifier {
   /// so the comp tabs cost no bridge calls per rebuild. Invalidated
   /// whenever the item tree changes.
   List<(CompositionReference, String)>? _compsCache;
+  Map<String, BridgeCompositionKind> compositionKinds = {};
+  bool refreshCompositionKinds([List<UuidValue>? items]) {
+    if (items != null && items.isEmpty) return true;
+    try {
+      final kinds = project?.compositionKinds(items: items) ??
+          const <BridgeCompositionKind>[];
+      if (items == null) {
+        compositionKinds.clear();
+      } else {
+        for (final id in items) {
+          compositionKinds.remove(id.toString());
+        }
+      }
+      for (final kind in kinds) {
+        compositionKinds[kind.id.toString()] = kind;
+      }
+      return true;
+    } on BridgeError {
+      return false;
+    }
+  }
+  Iterable<(CompositionReference, String)> get nodeGraphs =>
+      comps().where((item) => compositionKinds[item.$1.internalid.toString()]?.nodeGraph == true);
+
   int itemsRevision = 0;
+  int _changes=0;
+  final Map<String,int> _changesIn={};
+  int changesOutside(String compId)=>_changes-(_changesIn[compId]??0);
+  bool _hasFootage = false;
+
+  bool get hasFootage {
+    comps();
+    return _hasFootage;
+  }
+
   List<(CompositionReference, String)> comps() {
     if (_compsCache != null) return _compsCache!;
+    _hasFootage = false;
     final out = <(CompositionReference, String)>[];
     void walk(List<ItemReference> items) {
       for (final item in items) {
@@ -1570,13 +1909,20 @@ class LumitState extends ChangeNotifier {
             out.add((field0, field0.getSettings().name));
           case ItemReference_Folder(:final field0):
             walk(field0.getChildren());
+          case ItemReference_Footage():
+            _hasFootage = true;
           case _:
             break;
         }
       }
     }
 
-    walk(project?.getItems() ?? const []);
+    try {
+      walk(project?.getItems() ?? const []);
+    } catch (_) {
+      _hasFootage = false;
+      return const [];
+    }
     return _compsCache = out;
   }
 }
@@ -1601,6 +1947,8 @@ class LumitNotice {
 
   final Object? slot;
 
+  final String? path;
+
   final ValueListenable<double>? progress;
 
   const LumitNotice(this.message,
@@ -1610,6 +1958,7 @@ class LumitNotice {
       this.action,
       this.onTap,
       this.slot,
+      this.path,
       this.progress});
 
   NoticeKind get kind => progress != null

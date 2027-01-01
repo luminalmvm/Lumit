@@ -93,7 +93,7 @@ String shareOnlineErrorText(String code) => switch (code) {
       'signed_out' || 'unauthorized' => l10n.shareOnlineErrorSignedOut,
       'offline' => l10n.signInErrorOffline,
       'slow_down' => l10n.signInErrorSlow,
-      _ => l10n.shareOnlineErrorRefused,
+      _ => l10n.signInErrorGeneric,
     };
 
 /// What is in the way of a project kept online being in step, for the first
@@ -186,8 +186,8 @@ String shareOnlineErrorText(String code) => switch (code) {
         )
       : (
           words: l10n.shareHostUnreachable,
-          line: l10n.shareAway,
-          said: l10n.shareAway,
+          line: l10n.shareHostUnreachable,
+          said: l10n.shareHostUnreachable,
           wrong: true,
         );
 }
@@ -310,8 +310,9 @@ Future<void> openReturnCopy(BuildContext context, LumitState app,
     // have worked on since, which a fresh copy must not write over. Where
     // they chose the place themselves, the system asked about that.
     if (path == null || !await File(target).exists()) await kept.copy(target);
-  } on FileSystemException {
-    app.postNotice(l10n.couldNotOpen(from), error: true);
+  } on FileSystemException catch (error) {
+    app.postNotice(l10n.couldNotOpen(from),
+        error: true, cause: error, path: from);
     return;
   }
   close();
@@ -328,7 +329,7 @@ Future<void> offerLumitUpdate(
         context,
         updates: updates,
         notice: app.postNotice,
-        projectIsDirty: () => app.project?.isDirty() ?? false,
+        projectIsDirty: () => app.holdsUnsaved,
         saveProject: () => saveProjectFrb(app, ui, leaving: true),
       );
   final found = updates.stage == UpdateStage.available ||
@@ -580,18 +581,22 @@ class _ShareDialogState extends State<_ShareDialog> {
   }
 
   void _readNoteWhere() {
-    final rates = <String, BridgeCompSettings>{};
+    final rates = <String, (BridgeCompSettings, int)>{};
     for (final note in _shownEntries.whereType<BridgeShareNote>()) {
       if (_noteWhere.containsKey(note.id)) continue;
       final (place, frame) = (note.comp, note.frame);
       try {
         final comp = place?.comp;
         final rate =
-            comp == null ? null : rates[place!.id] ??= comp.getSettings();
+            comp == null ? null : rates[place!.id] ??= (
+                comp.getSettings(),
+                comp.frameAtTime(time: comp.getStartTimecode()),
+              );
         _noteWhere[note.id] = (
           timecode: rate == null || frame == null
               ? null
-              : timecodeOfRate(frame, rate.fpsNum, rate.fpsDen),
+              : timecodeOfRate(
+                  frame + rate.$2, rate.$1.fpsNum, rate.$1.fpsDen),
           layer: note.layer?.getName(),
         );
       } catch (_) {
@@ -970,7 +975,7 @@ class _ShareDialogState extends State<_ShareDialog> {
           },
         // A wrong password gets no answer either, so it is one of the two.
         BridgeJoinOutcome_Unreachable() when password != null =>
-          l10n.shareUnreachableOrPassword,
+          l10n.shareCouldNotJoin,
         BridgeJoinOutcome_Unreachable() => l10n.shareUnreachable,
         BridgeJoinOutcome_VersionMismatch(:final host) =>
           l10n.shareVersionMismatch(host),
@@ -1011,15 +1016,15 @@ class _ShareDialogState extends State<_ShareDialog> {
     try {
       final sent = await _ui.friendInvites.send(friend.username, (
         link: link,
-        password: look ? null : _passwordNow(),
+        password: look ? null : widget.app.share.password,
         project: projectNameFor(widget.app.project?.path()) ?? _nameNow(),
         look: look,
       ));
       widget.app.postNotice(sent
           ? l10n.shareInviteSent(friend.name)
           : l10n.shareInviteNoComputer(friend.name));
-    } on CloudError {
-      widget.app.postNotice(l10n.shareInviteFailed, error: true);
+    } on CloudError catch (error) {
+      widget.app.postNotice(l10n.shareInviteFailed(friend.name), error: true, cause: error);
     }
   }
 
@@ -1049,10 +1054,7 @@ class _ShareDialogState extends State<_ShareDialog> {
     final agreed = await showLumitModal<bool>(
       context: context,
       id: 'share-show',
-      builder: (close) => _ShowLinkQuestion(
-          online: widget.app.share.online != null,
-          look: look,
-          onChoose: close),
+      builder: (close) => _ShowLinkQuestion(onChoose: close),
     );
     if (agreed == true && mounted) {
       setState(() => look ? _shownLook = true : _shown = true);
@@ -1692,8 +1694,8 @@ class _ShareDialogState extends State<_ShareDialog> {
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: _ui.account.pro
-                  ? IgnorePointer(
-                      ignoring: off,
+                  ? Inert(
+                      inert: off,
                       child: Opacity(
                         opacity: off ? 0.4 : 1,
                         child: HouseCheckbox(
@@ -2329,12 +2331,9 @@ class _ShareDialogState extends State<_ShareDialog> {
             when !share.writable &&
                 hosting &&
                 !(share.online?.tooLarge ?? false) =>
-          HouseButton(
-            key: const ValueKey('share-online-pro'),
-            small: true,
-            onPressed: () => unawaited(
-                showProWindow(context, focus: ProFeature.online)),
-            child: Text(l10n.shareCloudSee, style: t.small),
+          const ProSee(
+            key: ValueKey('share-online-pro'),
+            focus: ProFeature.online,
           ),
         // Only the host makes a new invite, so only the others can need one,
         // and seldom: nothing is wrong with an invite because a line is down.
@@ -2936,7 +2935,7 @@ class _ShareDialogState extends State<_ShareDialog> {
               height: 2,
               child: moving
                   ? HouseProgressBar(
-                      fraction: move.done / move.total, height: 2, fill: proSweep)
+                      fraction: move.done / move.total, height: 2, pro: true)
                   : null,
             ),
           ],
@@ -2960,7 +2959,6 @@ class _ShareDialogState extends State<_ShareDialog> {
               person: person,
               letters: share.lettersOf(person.name),
               host: _isHost(share, person),
-              look: person.look,
               // Out of step, who is here is only what was last heard, so
               // the others are drawn as not known and without a place.
               stale: share.outOfStep && !person.me,
@@ -3073,14 +3071,10 @@ Widget _tag(LumitTheme t, String word) => Text(
 class _PersonRow extends StatefulWidget {
   final BridgeSharePerson person;
 
-  /// They keep the project, they are only what was last heard, this machine
-  /// is following them, they are being taken out, and something else is
-  /// being asked of the server just now.
   /// What their disc carries, which is two letters when someone else has
   /// their initial.
   final String letters;
 
-  final bool look;
   final bool host, stale, followed, removing, busy;
 
   final String? comp;
@@ -3093,7 +3087,6 @@ class _PersonRow extends StatefulWidget {
     required this.person,
     required this.letters,
     required this.host,
-    required this.look,
     required this.stale,
     required this.comp,
     required this.onOpenComp,
@@ -3166,7 +3159,7 @@ class _PersonRowState extends State<_PersonRow> {
                         const SizedBox(width: 8),
                         _tag(t, l10n.shareHostTag),
                       ],
-                      if (widget.look) ...[
+                      if (person.look) ...[
                         const SizedBox(width: 8),
                         _tag(t, l10n.shareLookTag),
                       ],
@@ -3470,12 +3463,7 @@ class _Veil extends StatelessWidget {
             Positioned.fill(
               child: Padding(
                 padding: inset,
-                child: _Ink(
-                  amount: hidden,
-                  colour: theme.theme.textSecondary,
-                  // The drift is a loop, so only Full plays it.
-                  still: !theme.motion.carries,
-                ),
+                child: _Ink(amount: hidden, colour: theme.theme.textSecondary),
               ),
             ),
         ],
@@ -3489,13 +3477,8 @@ class _Veil extends StatelessWidget {
 class _Ink extends StatefulWidget {
   final double amount;
   final Color colour;
-  final bool still;
 
-  const _Ink({
-    required this.amount,
-    required this.colour,
-    required this.still,
-  });
+  const _Ink({required this.amount, required this.colour});
 
   @override
   State<_Ink> createState() => _InkState();
@@ -3506,9 +3489,13 @@ class _InkState extends State<_Ink> with SingleTickerProviderStateMixin {
       AnimationController(vsync: this, duration: _inkLoop);
 
   @override
-  void initState() {
-    super.initState();
-    if (!widget.still) _loop.repeat();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (loops(context)) {
+      if (!_loop.isAnimating) _loop.repeat();
+    } else {
+      _loop.stop();
+    }
   }
 
   @override
@@ -3586,11 +3573,9 @@ class _InkPainter extends CustomPainter {
 }
 
 class _ShowLinkQuestion extends StatelessWidget {
-  final bool online, look;
   final ValueChanged<bool?> onChoose;
 
-  const _ShowLinkQuestion(
-      {required this.online, this.look = false, required this.onChoose});
+  const _ShowLinkQuestion({required this.onChoose});
 
   @override
   Widget build(BuildContext context) => QuestionWindow(
@@ -3642,7 +3627,7 @@ class _ConflictsDialogState extends State<_ConflictsDialog> {
     final share = widget.app.share;
     final refused = share.resolve(index, mine: mine);
     if (refused > 0) {
-      widget.app.postNotice(l10n.shareResolveRefused(refused), error: true);
+      widget.app.postNotice(l10n.shareDropped(refused), error: true);
     }
     final left = share.conflicts();
     if (left.isEmpty) return widget.onClose();
@@ -3657,7 +3642,7 @@ class _ConflictsDialogState extends State<_ConflictsDialog> {
       refused += share.resolve(0, mine: mine);
     }
     if (refused > 0) {
-      widget.app.postNotice(l10n.shareResolveRefused(refused), error: true);
+      widget.app.postNotice(l10n.shareDropped(refused), error: true);
     }
     widget.onClose();
   }

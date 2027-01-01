@@ -33,6 +33,70 @@ Workspace _workspace(String name) {
 Workspace _reopened() => Workspace()..loadUserWorkspaces();
 
 void main() {
+  test('closing during a save keeps the final layout and another window’s edits',
+      () async {
+    final home = Directory.systemTemp.createTempSync('workspace-writing-');
+    Workspace.storeOverride = '${home.path}${Platform.pathSeparator}workspace.json';
+    addTearDown(() {
+      Workspace.storeOverride = null;
+      home.deleteSync(recursive: true);
+    });
+
+    final editor = Workspace.open();
+    final other = Workspace.open();
+    editor.applyWorkspacePreset(WorkspacePreset.edit);
+    await Future<void>.delayed(Duration.zero);
+    editor.applyWorkspacePreset(WorkspacePreset.audio);
+    editor.applyWorkspacePreset(WorkspacePreset.cut);
+    await editor.save();
+    other.paletteRecents.add('Undo');
+    await other.save();
+
+    final restored = Workspace()..load();
+    expect(restored.activePreset, WorkspacePreset.cut);
+    expect(restored.paletteRecents, contains('Undo'));
+  });
+
+  test('a layout is kept where its lock cannot be taken', () async {
+    final home = Directory.systemTemp.createTempSync('workspace-unlocked-');
+    Workspace.storeOverride = '${home.path}${Platform.pathSeparator}workspace.json';
+    addTearDown(() {
+      Workspace.storeOverride = null;
+      home.deleteSync(recursive: true);
+    });
+    Directory('${Workspace.storeOverride}.lock').createSync();
+
+    final editor = Workspace.open()..applyWorkspacePreset(WorkspacePreset.cut);
+    await editor.save();
+
+    expect((Workspace()..load()).activePreset, WorkspacePreset.cut);
+  });
+
+  test('Cut retains reordered panels across page switches and reopening', () {
+    final w = _workspace('cut-reopen')..applyWorkspacePreset(WorkspacePreset.cut);
+    setPanelVisible(w.dock, Panel.captions, true);
+    final captions = panesIn(w.dock).firstWhere((p) => p.panel == Panel.captions);
+    final transcript = panesIn(w.dock).firstWhere((p) => p.panel == Panel.transcript);
+    movePanel(w.dock, captions, transcript, DropPosition.stack, afterTab: false);
+    final order = groupOf(w.dock, transcript)!.children.map((c) => c.id).toList();
+    expect(order.indexOf(captions), order.indexOf(transcript) - 1);
+    w.applyWorkspacePreset(WorkspacePreset.edit);
+    final next = Workspace()..applyJson(w.toJson());
+    next.applyWorkspacePreset(WorkspacePreset.cut);
+    expect(groupOf(next.dock, transcript)!.children.map((c) => c.id), order);
+    next.moveWorkspace(next.workspaceTabs.first, next.workspaceTabs.last);
+    next.applyWorkspacePreset(WorkspacePreset.edit);
+    setPanelVisible(next.dock, Panel.transcript, true);
+    next.resetWorkspaceLayout(WorkspacePreset.cut);
+    expect(panelVisible(next.dock, Panel.captions), false);
+    final restored = Workspace()..applyJson(next.toJson());
+    expect(restored.workspaceTabs.last.preset, WorkspacePreset.edit);
+    expect(restored.switchToWorkspaceSlot(restored.workspaceTabs.length), isTrue);
+    expect(panelVisible(restored.dock, Panel.transcript), isTrue);
+    restored.applyWorkspacePreset(WorkspacePreset.cut);
+    expect(panelVisible(restored.dock, Panel.captions), isFalse);
+  });
+
   group('saving one of the user\'s own', () {
     test('a saved workspace survives a restart', () {
       final w = _workspace('user-workspace-roundtrip');
@@ -72,14 +136,13 @@ void main() {
           ['MINE', 'Mine 2', 'mine 3']);
     });
 
-    test('dragging the panels writes back to the workspace in force', () {
-      final w = _workspace('user-workspace-drag');
+    test('a failed change of capitals keeps the saved workspace', () {
+      final w = _workspace('user-workspace-rename');
       w.saveWorkspaceAs('Mine');
-      setPanelVisible(w.dock, Panel.align, false);
-      w.rememberActiveWorkspaceLayout();
-
-      final next = _reopened()..applyUserWorkspace('Mine');
-      expect(panelVisible(next.dock, Panel.align), isFalse);
+      Directory('${Workspace.userWorkspaceFile('MINE').path}.$pid.next').createSync();
+      expect(w.renameUserWorkspace('Mine', 'MINE'), 'Mine');
+      expect(w.activeUserWorkspace, 'Mine');
+      expect(_reopened().userWorkspaces.single.name, 'Mine');
     });
   });
 
@@ -87,15 +150,15 @@ void main() {
       () {
     final w = _workspace('preset-restart')
       ..applyWorkspacePreset(WorkspacePreset.edit);
-    DockTabs side(Workspace w) => groupOf(w.dock, Panel.text.pane())!;
+    DockTabs side(Workspace w) => groupOf(w.dock, Panel.align.pane())!;
     side(w)
-      ..solo = true
-      ..setOpen(Panel.align.pane(), true);
+      ..setOpen(Panel.align.pane(), true)
+      ..setOpen(Panel.easing.pane(), true, keepOthers: true);
     w.save();
 
     final stacked = Workspace()..load();
     expect(side(stacked).solo, isTrue);
-    expect(side(stacked).open, {Panel.align.pane()});
+    expect(side(stacked).open, {Panel.align.pane(), Panel.easing.pane()});
     expect(stacked.activePreset, WorkspacePreset.edit);
 
     side(stacked).stacked = false;
@@ -107,25 +170,25 @@ void main() {
     groupOf(tabs.dock, Panel.project.pane())!
       ..stacked = true
       ..solo = true
-      ..setOpen(Panel.notes.pane(), true);
+      ..setOpen(Panel.properties.pane(), true);
     tabs.save();
     final folded = Workspace()..load();
     expect(groupOf(folded.dock, Panel.project.pane())!.open,
-        {Panel.notes.pane()});
+        {Panel.properties.pane()});
   });
 
   test('choosing a preset brings back the user\'s version until it is reset',
       () {
     final w = _workspace('preset-kept')
       ..applyWorkspacePreset(WorkspacePreset.edit);
-    bool stacked(Workspace w) => groupOf(w.dock, Panel.text.pane())!.stacked;
-    groupOf(w.dock, Panel.text.pane())!.stacked = false;
+    bool stacked(Workspace w) => groupOf(w.dock, Panel.align.pane())!.stacked;
+    groupOf(w.dock, Panel.align.pane())!.stacked = false;
     w.applyWorkspacePreset(WorkspacePreset.edit);
     expect(stacked(w), isFalse);
-    w.applyWorkspacePreset(WorkspacePreset.effects);
+    w.applyWorkspacePreset(WorkspacePreset.nodes);
 
     final next = Workspace()..load();
-    expect(next.activePreset, WorkspacePreset.effects);
+    expect(next.activePreset, WorkspacePreset.nodes);
     next.applyWorkspacePreset(WorkspacePreset.edit);
     expect(stacked(next), isFalse);
 
@@ -148,7 +211,7 @@ void main() {
     updated.applyWorkspacePreset(WorkspacePreset.edit);
     expect(stacked(updated), isTrue);
 
-    for (final panel in panelsIn(groupOf(updated.dock, Panel.text.pane())!)) {
+    for (final panel in panelsIn(groupOf(updated.dock, Panel.align.pane())!)) {
       if (panel != Panel.effectsAndPresets) {
         setPanelVisible(updated.dock, panel, false);
       }
@@ -160,7 +223,7 @@ void main() {
   });
 
   group('a project\'s arrangement never replaces the user\'s own', () {
-    bool stacked(Workspace w) => groupOf(w.dock, Panel.text.pane())!.stacked;
+    bool stacked(Workspace w) => groupOf(w.dock, Panel.align.pane())!.stacked;
     DockSplit without(Panel panel) {
       final dock = presetLayout(WorkspacePreset.edit);
       setPanelVisible(dock, panel, false);
@@ -173,7 +236,7 @@ void main() {
       ..save();
     Workspace mine(String name) {
       final w = _workspace(name)..applyWorkspacePreset(WorkspacePreset.edit);
-      groupOf(w.dock, Panel.text.pane())!.stacked = false;
+      groupOf(w.dock, Panel.align.pane())!.stacked = false;
       moved(w);
       return w;
     }
@@ -203,7 +266,7 @@ void main() {
       expect(jsonEncode(w.dock.toJson()), own,
           reason: 'choosing the workspace leaves theirs');
       w.borrowDock(without(Panel.notes));
-      w.applyWorkspacePreset(WorkspacePreset.effects);
+      w.applyWorkspacePreset(WorkspacePreset.nodes);
       w.applyWorkspacePreset(WorkspacePreset.edit);
       expect(jsonEncode(w.dock.toJson()), own);
     });
@@ -220,7 +283,7 @@ void main() {
         final next = Workspace()..load();
         for (final now in [next, w]) {
           now.applyWorkspacePreset(WorkspacePreset.edit);
-          now.applyWorkspacePreset(WorkspacePreset.effects);
+          now.applyWorkspacePreset(WorkspacePreset.nodes);
           now.applyWorkspacePreset(WorkspacePreset.edit);
           expect(stacked(now), isFalse);
           expect(panelVisible(now.dock, Panel.notes), isTrue);
@@ -256,6 +319,23 @@ void main() {
       expect(filed(), isNot(before));
     });
 
+    test('another display\'s arrangement leaves a named workspace alone', () {
+      final w = _workspace('display-dock');
+      setPanelVisible(w.dock, Panel.align, false);
+      w.saveWorkspaceAs('Desk');
+      final desk = w.ownSetupDock;
+      final before = jsonEncode(w.userWorkspaces.single.dock);
+
+      w.showDock(without(Panel.notes), user: '');
+      expect(w.activeUserWorkspace, isNull);
+      moved(w);
+      expect(jsonEncode(_reopened().userWorkspaces.single.dock), before);
+
+      w.showDock(DockNode.fromJson(bareSetupDock(desk))! as DockSplit,
+          user: desk[setupWorkspace]);
+      expect((w.activeUserWorkspace, w.activePreset), ('Desk', null));
+    });
+
     test('a workspace renamed under another\'s keeps its own changes', () {
       final w = _workspace('renamed-dock');
       setPanelVisible(w.dock, Panel.align, false);
@@ -279,6 +359,21 @@ void main() {
     });
   });
 
+  test('every display setup knows a workspace by its new name', () {
+    final w = _workspace('renamed-setups');
+    w.saveWorkspaceAs('Mine');
+    w.setupDocks['two'] = w.ownSetupDock;
+    w.renameUserWorkspace('Mine', 'Ours');
+    expect(w.setupDocks['two']![setupWorkspace], 'Ours');
+
+    w.borrowDock(presetLayout(WorkspacePreset.edit), saved: 'edit');
+    w.showOwnDock(presetLayout(WorkspacePreset.colour), user: 'Ours');
+    expect(w.ownSetupDock[setupWorkspace], 'Ours');
+    expect(w.activeUserWorkspace, isNull);
+    w.deleteUserWorkspace('Ours');
+    expect(w.setupDocks['two']![setupWorkspace], '');
+  });
+
   group('the file a workspace travels in', () {
     /// Picking the wrong file is a normal thing to do, so it comes back as a
     /// refusal rather than as an exception or a workspace that does nothing.
@@ -294,6 +389,14 @@ void main() {
           }),
           isNull,
           reason: 'a theme renamed .lumworkspace is not a workspace');
+    });
+
+    test('a long name in Japanese or Cyrillic is kept, and renames', () {
+      final long = '編集用の広い画面' * 5;
+      final w = _workspace('user-workspace-long')..saveWorkspaceAs(long);
+      w.saveWorkspaceAs('Short');
+      expect(w.renameUserWorkspace('Short', '$long二'), '$long二');
+      expect(_reopened().userWorkspaces.map((s) => s.name), [long, '$long二']);
     });
 
     test('a corrupt file is skipped rather than fatal', () {

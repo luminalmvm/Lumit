@@ -11,11 +11,13 @@
 // a settled conflict can be undone, and what cannot be undone asks first.
 
 import 'dart:async';
+import 'dart:io' show FileSystemException;
 import 'dart:math' as math;
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/shell.dart' show revealInFolder;
 import 'package:provider/provider.dart';
 
@@ -23,6 +25,7 @@ import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../panels/timeline_extras_frb.dart' show showMenuAt;
+import '../state/account.dart' show CloudError;
 import '../state/app_state.dart';
 import '../state/file_dialogs.dart';
 import '../state/library.dart';
@@ -35,7 +38,7 @@ import 'dialog_frame.dart';
 import 'library_parts.dart';
 import 'pro_window.dart';
 import 'profile_chip.dart' show ProBadge;
-import 'project_history_window.dart' show backupWhen;
+import 'project_history_window.dart' show backupErrorText, backupWhen;
 import 'settings_account.dart' show askBefore;
 
 const Size libraryWindowSize = Size(980, 620);
@@ -297,13 +300,11 @@ class _LibraryWindowState extends State<LibraryWindow> {
   List<_Row> _rows(List<LibraryEntry> items) {
     final rows = <_Row>[];
     String? last;
-    var first = true;
     for (final e in items) {
       final head = _page.all ? libraryKindLabel(e.kind) : e.group;
-      if (head != last || first) {
-        if (head != null && (first || head != last)) rows.add(_Row.header(head));
+      if (head != last) {
+        if (head != null) rows.add(_Row.header(head));
         last = head;
-        first = false;
       }
       rows.add(_Row.item(e));
     }
@@ -340,17 +341,15 @@ class _LibraryWindowState extends State<LibraryWindow> {
       {bool extend = false, bool toggle = false}) {
     setState(() {
       _inSidebar = false;
-      if (extend && _anchor != null) {
-        final from = items.indexWhere((x) => x.key == _anchor);
-        final to = items.indexWhere((x) => x.key == e.key);
-        if (from >= 0 && to >= 0) {
-          _selected
-            ..clear()
-            ..addAll([
-              for (var i = math.min(from, to); i <= math.max(from, to); i++)
-                items[i].key
-            ]);
-        }
+      final from = items.indexWhere((x) => x.key == _anchor);
+      final to = items.indexWhere((x) => x.key == e.key);
+      if (extend && from >= 0 && to >= 0) {
+        _selected
+          ..clear()
+          ..addAll([
+            for (var i = math.min(from, to); i <= math.max(from, to); i++)
+              items[i].key
+          ]);
       } else if (toggle) {
         _selected.contains(e.key)
             ? _selected.remove(e.key)
@@ -397,8 +396,11 @@ class _LibraryWindowState extends State<LibraryWindow> {
               k, _library.entries.where((e) => e.kind == k).length))
             _Page.kind(k),
         if (_library.conflicts.isNotEmpty) const _Page.needsYou(),
-        const _Page.deleted(),
+        if (_listsDeleted) const _Page.deleted(),
       ];
+
+  bool get _listsDeleted =>
+      _library.syncing || _library.recentlyDeleted.isNotEmpty;
 
   KeyEventResult _key(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
@@ -417,11 +419,11 @@ class _LibraryWindowState extends State<LibraryWindow> {
         return KeyEventResult.handled;
       }
       if (key == LogicalKeyboardKey.keyZ && !_typing) {
-        unawaited(shift ? _library.redo() : _library.undo());
+        unawaited(_safe(shift ? _library.redo() : _library.undo()));
         return KeyEventResult.handled;
       }
       if (key == LogicalKeyboardKey.keyY && !_typing) {
-        unawaited(_library.redo());
+        unawaited(_safe(_library.redo()));
         return KeyEventResult.handled;
       }
       if (key == LogicalKeyboardKey.keyA && !_typing && !_page.needsYou) {
@@ -447,17 +449,22 @@ class _LibraryWindowState extends State<LibraryWindow> {
     final items = _listed();
     if (key == LogicalKeyboardKey.f2) {
       final e = _entry(_cursor);
-      if (e != null && e.here && !_page.deleted) _startRename(e);
+      if (e != null &&
+          e.here &&
+          !_page.deleted &&
+          e.state != LibraryItemState.conflict) {
+        _startRename(e);
+      }
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.delete || key == LogicalKeyboardKey.backspace) {
       final chosen = _chosen;
-      if (chosen.isNotEmpty && !_page.deleted) unawaited(_delete(chosen));
+      if (chosen.isNotEmpty && !_page.deleted) unawaited(_safe(_delete(chosen)));
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter) {
       final e = _entry(_cursor);
-      if (e != null) unawaited(_main(e));
+      if (e != null) unawaited(_safe(_main(e)));
       return KeyEventResult.handled;
     }
     if (items.isEmpty) return KeyEventResult.ignored;
@@ -502,7 +509,17 @@ class _LibraryWindowState extends State<LibraryWindow> {
   void _say(String message, {bool undo = true}) {
     widget.app?.postNotice(message,
         action: undo ? l10n.libraryUndo : null,
-        onTap: undo ? () => unawaited(_library.undo()) : null);
+        onTap: undo ? () => unawaited(_safe(_library.undo())) : null);
+  }
+
+  Future<void> _safe(Future<void> work) async {
+    try {
+      await work;
+    } on CloudError catch (e) {
+      widget.app?.postNotice(backupErrorText(e), error: true);
+    } on FileSystemException catch (error) {
+      widget.app?.postNotice(l10n.keymapFileUnwritable, error: true, cause: error);
+    }
   }
 
   /// What a row does on Enter or a double click: fetch what is not here,
@@ -520,11 +537,11 @@ class _LibraryWindowState extends State<LibraryWindow> {
   }
 
   Future<void> _delete(List<LibraryEntry> items) async {
-    await _library.delete(items);
     setState(() {
       _selected.clear();
       _cursor = null;
     });
+    await _library.delete(items);
     _say(items.length == 1
         ? l10n.libraryDeleted(items.single.name)
         : l10n.libraryDeletedMany(items.length));
@@ -543,9 +560,12 @@ class _LibraryWindowState extends State<LibraryWindow> {
     setState(() => _renaming = null);
     final to = name.trim();
     if (to.isEmpty || to == e.name) return;
-    await _library.rename(e, to);
-    _say(l10n.libraryRenamed(to));
     _focus.requestFocus();
+    if (await _library.rename(e, to)) {
+      _say(l10n.libraryRenamed(to));
+    } else {
+      widget.app?.postNotice(l10n.libraryNotRenamed(e.name), error: true);
+    }
   }
 
   Future<void> _keepOnlyHere(LibraryEntry e) async {
@@ -622,6 +642,11 @@ class _LibraryWindowState extends State<LibraryWindow> {
 
   Future<void> _add(List<String> paths) async {
     final added = await _library.add(paths);
+    if (added.length < paths.length) {
+      widget.app?.postNotice(
+          l10n.libraryNotAdded(paths.length - added.length),
+          error: true);
+    }
     if (added.isEmpty) return;
     _say(l10n.libraryAdded(added.length), undo: false);
     if (added.length == 1 && mounted) {
@@ -639,14 +664,34 @@ class _LibraryWindowState extends State<LibraryWindow> {
   Future<void> _import() async {
     final file = await pickLibraryToOpen();
     if (file == null) return;
-    final n = await _library.importFrom(file);
+    final int n;
+    try {
+      n = await _library.importFrom(file);
+    } on BridgeError catch (error) {
+      widget.app?.postNotice(l10n.keymapFileUnreadable,
+          error: true, cause: error, path: file);
+      return;
+    }
     _say(l10n.libraryAdded(n), undo: false);
+  }
+
+  bool get _canExport {
+    final chosen = _chosen;
+    return (chosen.isEmpty ? _library.entries : chosen)
+        .any((e) => e.pathHere != null);
   }
 
   Future<void> _export() async {
     final file = await pickLibrarySaveLocation();
     if (file == null) return;
-    final n = await _library.exportTo(file, _chosen);
+    final int n;
+    try {
+      n = await _library.exportTo(file, _chosen);
+    } on BridgeError catch (error) {
+      widget.app?.postNotice(l10n.exportFailed(file),
+          error: true, cause: error, path: file);
+      return;
+    }
     _say(l10n.libraryExported(n), undo: false);
   }
 
@@ -677,7 +722,7 @@ class _LibraryWindowState extends State<LibraryWindow> {
         _Act('remove-here', l10n.libraryRemoveHere, () => _removeHere(e)),
       if (sync && e.here && e.state != LibraryItemState.onlyHere)
         _Act('keep-here', l10n.libraryKeepOnlyHere, () => _keepOnlyHere(e)),
-      if (sync && e.state == LibraryItemState.onlyHere)
+      if (sync && _library.keptOnlyHere(e))
         _Act('share-again', l10n.libraryShareAgain,
             () => _library.shareAgain(e)),
       if (e.here) _Act('rename', l10n.rename, () async => _startRename(e)),
@@ -726,14 +771,8 @@ class _LibraryWindowState extends State<LibraryWindow> {
 
   Widget _menuRow(String id, String label, void Function(void) close,
           Future<void> Function() then) =>
-      MenuRow(
-        key: ValueKey<String>('library-menu-$id'),
-        onPressed: () {
-          close(null);
-          unawaited(then());
-        },
-        child: MenuLabel(label),
-      );
+      commandRow(label, () => unawaited(_safe(then())), () => close(null),
+          id: 'library-menu-$id');
 
   @override
   Widget build(BuildContext context) {
@@ -763,6 +802,7 @@ class _LibraryWindowState extends State<LibraryWindow> {
             },
             child: Stack(
               children: [
+                const Positioned.fill(child: AbsorbPointer()),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -800,6 +840,7 @@ class _LibraryWindowState extends State<LibraryWindow> {
                                       entry: chosen.single,
                                       library: _library,
                                       deleted: _page.deleted,
+                                      run: (act) => _safe(act.run()),
                                       acts: _page.deleted
                                           ? [
                                               _Act('undelete', l10n.libraryRestore,
@@ -812,9 +853,10 @@ class _LibraryWindowState extends State<LibraryWindow> {
                                             ]
                                           : _acts(chosen.single),
                                       onRestore: (v) =>
-                                          _restore(chosen.single, v),
+                                          _safe(_restore(chosen.single, v)),
                                       onSaveCopy: (v) =>
-                                          _library.saveCopy(chosen.single, v),
+                                          _safe(_library.saveCopy(
+                                              chosen.single, v)),
                                     )
                                   : _many(t, chosen),
                             ),
@@ -978,8 +1020,12 @@ class _LibraryWindowState extends State<LibraryWindow> {
                   _navRow(t, const _Page.needsYou(), l10n.libraryNeedsYou,
                       conflicts,
                       warn: true),
-                _navRow(t, const _Page.deleted(), l10n.libraryRecentlyDeleted,
-                    _library.recentlyDeleted.length),
+                if (_listsDeleted)
+                  _navRow(
+                      t,
+                      const _Page.deleted(),
+                      l10n.libraryRecentlyDeleted,
+                      _library.recentlyDeleted.length),
               ],
             ),
           ),
@@ -1009,8 +1055,8 @@ class _LibraryWindowState extends State<LibraryWindow> {
           decoration: BoxDecoration(
             color: on ? t.m.fill : null,
             border: on
-                ? Border(
-                    left: BorderSide(color: t.m.inkAt(0), width: _navTick))
+                ? BorderDirectional(
+                    start: BorderSide(color: t.m.inkAt(0), width: _navTick))
                 : null,
           ),
           child: Row(
@@ -1062,8 +1108,6 @@ class _LibraryWindowState extends State<LibraryWindow> {
                           ? ''
                           : String.fromCharCode(m.name.trim().runes.first)
                               .toUpperCase(),
-                      size: 12,
-                      theme: t,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
@@ -1123,8 +1167,8 @@ class _LibraryWindowState extends State<LibraryWindow> {
                               selected: _selected.contains(e.key),
                               onTap: () => _pick(e, items),
                               onMenu: (at) => _menu(e, at),
-                              onRestore: () => _undelete(e),
-                              onForever: () => _deleteForever(e),
+                              onRestore: () => unawaited(_safe(_undelete(e))),
+                              onForever: () => unawaited(_safe(_deleteForever(e))),
                             )
                           : _ItemRow(
                               key: ValueKey<String>('library-row-${e.key}'),
@@ -1137,18 +1181,19 @@ class _LibraryWindowState extends State<LibraryWindow> {
                               renaming: _renaming == e.key,
                               renameText: _renameText,
                               renameFocus: _renameFocus,
-                              onRenamed: (name) => _finishRename(e, name),
+                              onRenamed: (name) =>
+                                  unawaited(_safe(_finishRename(e, name))),
                               onRenameCancelled: () =>
                                   setState(() => _renaming = null),
                               onTap: (extend, toggle) =>
                                   _pick(e, items, extend: extend, toggle: toggle),
-                              onOpen: () => _main(e),
+                              onOpen: () => unawaited(_safe(_main(e))),
                               onMenu: (at) {
                                 if (!_selected.contains(e.key)) _pick(e, items);
                                 _menu(e, at);
                               },
                               onGet: _library.syncing
-                                  ? () => unawaited(_library.get(e))
+                                  ? () => unawaited(_safe(_library.get(e)))
                                   : null,
                             );
                     },
@@ -1240,7 +1285,7 @@ class _LibraryWindowState extends State<LibraryWindow> {
           conflict: c,
           machines: _library.machines,
           first: i == 0,
-          onResolve: (r) => _resolve(c, r),
+          onResolve: (r) => _safe(_resolve(c, r)),
         ),
       for (final MapEntry(:key, value: c) in _leaving.entries)
         _Leave(
@@ -1295,14 +1340,14 @@ class _LibraryWindowState extends State<LibraryWindow> {
               HouseButton(
                 key: const ValueKey('library-many-export'),
                 small: true,
-                onPressed: () => unawaited(_export()),
+                onPressed: _canExport ? () => unawaited(_safe(_export())) : null,
                 child: Text(l10n.libraryExport, style: t.small),
               ),
               if (!_page.deleted)
                 HouseButton(
                   key: const ValueKey('library-many-delete'),
                   small: true,
-                  onPressed: () => unawaited(_delete(chosen)),
+                  onPressed: () => unawaited(_safe(_delete(chosen))),
                   child: Text(l10n.delete, style: t.small),
                 ),
             ],
@@ -1331,7 +1376,7 @@ class _LibraryWindowState extends State<LibraryWindow> {
                     Text(l10n.librarySyncWithPro,
                         style: t.mono.copyWith(fontSize: 10, color: t.textMuted)),
                     const SizedBox(width: 6),
-                    const ProBadge(),
+                    const ProBadge(open: true),
                   ],
                 ),
               )
@@ -1348,9 +1393,9 @@ class _LibraryWindowState extends State<LibraryWindow> {
       keyPrefix: 'library',
       leading: leading,
       actions: [
-        action('import', l10n.libraryImport, () => unawaited(_import())),
+        action('import', l10n.libraryImport, () => unawaited(_safe(_import()))),
         action('export', l10n.libraryExport,
-            _library.entries.isEmpty ? null : () => unawaited(_export())),
+            _canExport ? () => unawaited(_safe(_export())) : null),
         action('add', l10n.libraryAdd, () => unawaited(_addFiles())),
         action('close', l10n.close, widget.close),
       ],
@@ -1470,6 +1515,8 @@ class _ItemRow extends StatelessWidget {
                 child: Align(
                   alignment: AlignmentDirectional.centerEnd,
                   child: AnimatedSwitcher(
+                    transitionBuilder: glyphSwap,
+                    reverseDuration: Duration.zero,
                     duration: scope.motion.mark.duration,
                     switchInCurve: scope.motion.mark.curve,
                     switchOutCurve: scope.motion.mark.curve,
@@ -1513,6 +1560,7 @@ class _DeletedRow extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTapDown: (_) => onTap(),
+      onDoubleTap: onRestore,
       onSecondaryTapDown: (d) => onMenu(d.globalPosition),
       child: HoverFill(
         child: AnimatedContainer(
@@ -1585,6 +1633,7 @@ class _Detail extends StatefulWidget {
   final LibraryState library;
   final bool deleted;
   final List<_Act> acts;
+  final Future<void> Function(_Act act) run;
   final Future<void> Function(LibraryVersion v) onRestore, onSaveCopy;
 
   const _Detail({
@@ -1593,6 +1642,7 @@ class _Detail extends StatefulWidget {
     required this.library,
     required this.deleted,
     required this.acts,
+    required this.run,
     required this.onRestore,
     required this.onSaveCopy,
   });
@@ -1701,9 +1751,7 @@ class _DetailState extends State<_Detail> {
                           initial: m.name.trim().isEmpty
                               ? ''
                               : String.fromCharCode(m.name.trim().runes.first)
-                                  .toUpperCase(),
-                          size: 12,
-                          theme: t),
+                                  .toUpperCase()),
                       const SizedBox(width: 8),
                       Expanded(
                           child: Text(libraryMachineName(m),
@@ -1743,7 +1791,7 @@ class _DetailState extends State<_Detail> {
                     small: true,
                     frameless: act.id == 'delete' || act.id == 'forever',
                     padding: const EdgeInsets.symmetric(horizontal: 8),
-                    onPressed: () => unawaited(act.run()),
+                    onPressed: () => unawaited(widget.run(act)),
                     child: Text(act.label, style: t.small),
                   ),
               ],
@@ -2078,7 +2126,7 @@ class _ConflictBlock extends StatelessWidget {
         children: [
           Row(
             children: [
-              LibraryDisc(hold: LibraryHold.newest, initial: letter, size: 12, theme: t),
+              LibraryDisc(hold: LibraryHold.newest, initial: letter),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(who,
@@ -2114,7 +2162,7 @@ class _ConflictBlock extends StatelessWidget {
   }
 }
 
-/// [child] fading out and folding up over [spec], then gone. Under a still
+/// [child] folding up over [spec], then gone. Under a still
 /// spec it goes at once.
 class _Leave extends StatefulWidget {
   final MotionSpec spec;
@@ -2148,8 +2196,8 @@ class _LeaveState extends State<_Leave> {
 
   @override
   Widget build(BuildContext context) => IgnorePointer(
-        child: AnimatedOpacity(
-          opacity: _gone ? 0 : 1,
+        child: MotionVisibility(
+          visible: !_gone,
           duration: widget.spec.duration,
           curve: widget.spec.curve,
           child: AnimatedSize(

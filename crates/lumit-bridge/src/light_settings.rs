@@ -23,6 +23,7 @@ impl BridgeLightSettings {
             noisy: false,
             source: s.environment.source,
             background: s.environment.background,
+            background_source: s.environment.background_source,
         }
     }
 
@@ -49,6 +50,7 @@ impl BridgeLightSettings {
             environment: lumit_core::environment::EnvironmentSettings {
                 source: self.source,
                 background: self.background,
+                background_source: self.background_source,
             },
         }
     }

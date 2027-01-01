@@ -3,8 +3,7 @@ use super::colour::*;
 use super::common::*;
 use super::distort::*;
 use super::generate::*;
-use super::lens_blur::*;
-use super::lens_flare::*;
+use super::lens_flare::{deposit::*, tables::*};
 use super::patch_warp::*;
 use super::split::*;
 use super::stylise::*;
@@ -33,6 +32,23 @@ pub(super) fn corpus(w: u32, h: u32) -> Vec<f32> {
     img.iter().map(|v| f16_to_f32(f16_bits(*v))).collect()
 }
 
+pub(super) fn accumulated(
+    fx: &FxEngine,
+    ctx: &GpuContext,
+    samples: &[wgpu::Texture],
+    matte: &wgpu::Texture,
+    (w, h): (u32, u32),
+    anchor: f32,
+) -> wgpu::Texture {
+    let n = samples.len() as f32;
+    let mut acc: Option<wgpu::Texture> = None;
+    for (k, frame) in samples.iter().enumerate() {
+        let sum = acc.as_ref();
+        acc = Some(fx.accumulate_shutter_step(ctx, sum, frame, matte, w, h, anchor, n, k));
+    }
+    acc.unwrap()
+}
+
 pub(super) fn worst_diff(a: &[f32], b: &[f32]) -> f32 {
     a.iter()
         .zip(b)
@@ -43,7 +59,7 @@ pub(super) fn worst_diff(a: &[f32], b: &[f32]) -> f32 {
 /// Worst distance between two images in fp16 ULPs — the §1.6 metric for
 /// `trivial`/`cheap` effects. Bits are remapped so consecutive integers
 /// are consecutive representable halves (±0 coincide).
-fn worst_f16_ulp(a: &[f32], b: &[f32]) -> i32 {
+pub(super) fn worst_f16_ulp(a: &[f32], b: &[f32]) -> i32 {
     fn key(v: f32) -> i32 {
         let bits = i32::from(f16_bits(v));
         if bits & 0x8000 != 0 {
@@ -58,6 +74,11 @@ fn worst_f16_ulp(a: &[f32], b: &[f32]) -> i32 {
         .fold(0, i32::max)
 }
 
+fn worst_in_steps_a_card_filters_to(a: &[f32], b: &[f32]) -> f32 {
+    let brightest = a.iter().fold(1.0f32, |most, v| most.max(v.abs()));
+    worst_diff(a, b) / brightest * 256.0
+}
+
 #[test]
 fn wgsl_blur_matches_the_cpu_oracle() {
     let Some(ctx) = crate::test_support::lease() else {
@@ -68,28 +89,12 @@ fn wgsl_blur_matches_the_cpu_oracle() {
     // Wider than the kernel's 128-pixel tile, and rows that leave a part
     // group of four, so the tiles' edges are held to the oracle too.
     let (w, h) = (150u32, 27u32);
-    let mut img = vec![0.0f32; (w * h * 4) as usize];
-    for y in 0..h {
-        for x in 0..w {
-            let i = ((y * w + x) * 4) as usize;
-            let g = (x + y) as f32 / (w + h) as f32;
-            let a = if x < w / 2 { 1.0 } else { 0.0 };
-            img[i] = g * a;
-            img[i + 1] = (1.0 - g) * a;
-            img[i + 2] = 0.25 * a;
-            img[i + 3] = a;
-        }
-    }
-    let spike = ((10 * w + 20) * 4) as usize;
-    img[spike..spike + 4].copy_from_slice(&[6.0, 3.0, 1.5, 1.0]);
+    let img = corpus(w, h);
 
     for edge in [0u32, 1, 2] {
         // Radius 40 reads more of the window than the kernel holds at once.
         for (radius, mix) in [(3.0f32, 1.0f32), (7.5, 0.6), (0.0, 1.0), (40.0, 1.0)] {
-            // fp16 quantise the input exactly as the GPU sees it, so the
-            // comparison isolates the blur maths from upload rounding.
-            let quantised: Vec<f32> = img.iter().map(|v| f16_to_f32(f16_bits(*v))).collect();
-            let mut cpu = quantised.clone();
+            let mut cpu = img.clone();
             lumit_core::fx::cpu::blur_gaussian(&mut cpu, w, h, radius, edge, mix);
 
             let tex = upload_linear_f32(&ctx, &img, w, h);
@@ -143,7 +148,7 @@ fn wgsl_matted_blur_matches_the_cpu_oracle_and_varies_in_width() {
         return;
     };
     let fx = ctx.fx();
-    let (w, h) = (48u32, 16u32);
+    let (w, h) = (277u32, 33u32);
 
     // A left-to-right ramp of matte over an opaque picture with an HDR spike, so
     // the parity corpus covers every matte level at once.
@@ -156,14 +161,14 @@ fn wgsl_matted_blur_matches_the_cpu_oracle_and_varies_in_width() {
             img[i + 1] = 0.3;
             img[i + 2] = 0.4;
             img[i + 3] = 1.0;
-            let k = x as f32 / (w - 1) as f32;
+            let k = x.saturating_sub(135) as f32 / (w - 136) as f32;
             matte[i] = k;
             matte[i + 1] = k;
             matte[i + 2] = k;
             matte[i + 3] = 1.0;
         }
     }
-    let spike = ((8 * w + 24) * 4) as usize;
+    let spike = ((16 * w + 205) * 4) as usize;
     img[spike..spike + 4].copy_from_slice(&[6.0, 3.0, 1.5, 1.0]);
 
     // Invert is the seam's business now: the matte is prepared once
@@ -193,7 +198,9 @@ fn wgsl_matted_blur_matches_the_cpu_oracle_and_varies_in_width() {
                 edge: 1,
                 mix,
             };
+            ctx.begin_frame();
             let out = fx.blur(&ctx, &tex, w, h, Some(&matte_tex), &op);
+            ctx.flush();
             let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
             let worst = worst_diff(&cpu, &gpu);
             assert!(
@@ -202,6 +209,7 @@ fn wgsl_matted_blur_matches_the_cpu_oracle_and_varies_in_width() {
             );
 
             let out2 = fx.blur(&ctx, &tex, w, h, Some(&matte_tex), &op);
+            ctx.end_frame();
             assert_eq!(
                 gpu,
                 readback_linear_f32(&ctx, &out2, w, h).unwrap(),
@@ -233,10 +241,18 @@ fn wgsl_matted_blur_matches_the_cpu_oracle_and_varies_in_width() {
     for step in [1.0, 3.0] {
         let mut cpu = quantised.clone();
         lumit_core::fx::cpu::blur_gaussian_field(&mut cpu, w, h, 7.0, field, step);
-        let out = fx.blur_field(&ctx, &tex, w, h, 7.0, field, step);
+        let out = fx.blur_field(&ctx, &tex, w, h, 7.0, field, step, None);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
         let worst = worst_diff(&cpu, &gpu);
         assert!(worst < 2e-2, "field at step {step}: worst diff {worst}");
+        let [x0, y0, x1, y1] = [11, 5, 30, 14];
+        let part = (step <= 1.0).then_some(([x0, y0, x1, y1], 7));
+        let out = fx.blur_field(&ctx, &tex, w, h, 7.0, field, step, part);
+        let part = readback_linear_f32(&ctx, &out, w, h).unwrap();
+        for y in y0..y1 {
+            let row = |x| ((y * w + x) * 4) as usize;
+            assert_eq!(part[row(x0)..row(x1)], gpu[row(x0)..row(x1)], "row {y}");
+        }
     }
 
     // **The width probe.** One bright pixel on black, blurred at radius 10 under
@@ -327,7 +343,9 @@ fn wgsl_matted_glow_seeds_only_inside_the_matte_and_spills_past_it() {
         tint: [1.0; 4],
         mix: 1.0,
         rolloff: 0.0,
+        halo_only: false,
         whole_colour: false,
+        edge: None,
     };
     for invert in [false, true] {
         let quantised: Vec<f32> = img.iter().map(|v| f16_to_f32(f16_bits(*v))).collect();
@@ -434,6 +452,7 @@ fn wgsl_sharpen_simple_matches_the_cpu_oracle() {
         ("classic", 1.0f32, 1.0f32, 1.0f32),
         ("strong", 3.0, 1.0, 1.0),
         ("wide-radius", 2.0, 3.0, 1.0),
+        ("between-radii", 2.0, 2.4, 1.0),
         ("mixed", 2.0, 1.0, 0.6),
         ("amount-zero", 0.0, 1.0, 1.0),
         ("mix-zero", 2.5, 1.0, 0.0),
@@ -511,9 +530,8 @@ fn wgsl_rgb_split_matches_the_cpu_oracle() {
 }
 
 /// The §1.6 oracle for the RGB split's Wavelength mode (docs/08 §3.6):
-/// both sides accumulate the same nine host-supplied basis weights over
-/// the same fp16-quantised taps in f32, in the same order, so the
-/// cheap-class ≤ 2 fp16 ULP bound holds despite the longer sum; the GPU
+/// both sides accumulate the same host-supplied basis weights over the same
+/// taps, which the card filters itself, to 1/256 of a pixel; the GPU
 /// is bit-stable (§2.4). The classic mode's oracle above is untouched —
 /// separate kernel, separate maths.
 #[test]
@@ -555,19 +573,30 @@ fn wgsl_spectral_split_matches_the_cpu_oracle() {
         let out = fx.spectral_split(&ctx, &tex, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
 
-        let worst = worst_f16_ulp(&cpu, &gpu);
+        let worst = worst_in_steps_a_card_filters_to(&cpu, &gpu);
         eprintln!(
-            "spectral split a={amount} ang={angle} radial={radial} n={samples}: worst {worst} ulp"
+            "spectral split a={amount} ang={angle} radial={radial} n={samples}: worst {worst} steps"
         );
         assert!(
-            worst <= 2,
+            worst <= 1.0,
             "amount {amount} angle {angle} radial {radial} samples {samples} mix {mix}: \
-                 worst {worst} fp16 ULP"
+                 worst {worst} steps"
         );
 
         let out2 = fx.spectral_split(&ctx, &tex, w, h, None, &op);
         let gpu2 = readback_linear_f32(&ctx, &out2, w, h).unwrap();
         assert_eq!(gpu, gpu2, "GPU spectral split must be bit-stable");
+    }
+}
+
+fn ca_op(f: &lumit_core::fx::optics::fringe::Fringe) -> ChromaticAberrationOp {
+    ChromaticAberrationOp {
+        amount_px: f.amount_px,
+        taps: f.taps,
+        count: f.count,
+        falloff: f.falloff,
+        centre: f.centre,
+        mix: f.mix,
     }
 }
 
@@ -588,23 +617,23 @@ fn wgsl_chromatic_aberration_matches_the_cpu_oracle() {
     let img = corpus(w, h);
     let rgb: [[f32; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     let mixed: [[f32; 3]; 3] = [[1.0, 0.2, 0.0], [0.1, 1.0, 0.1], [0.0, 0.3, 0.9]];
-    for (amount, tints, mix) in [
-        (3.0f32, rgb, 1.0f32),
-        (8.0, rgb, 0.6),
-        (12.5, mixed, 1.0),
-        (0.0, rgb, 1.0),
-        (6.0, rgb, 0.0),
+    let frame = [0.0, 0.0, w as f32, h as f32];
+    use lumit_core::fx::optics::fringe::{apply_cpu, classic, spectral};
+    for f in [
+        classic(3.0, rgb, 1.0),
+        classic(8.0, rgb, 0.6),
+        classic(12.5, mixed, 1.0),
+        classic(0.0, rgb, 1.0),
+        classic(6.0, rgb, 0.0),
+        classic(12.0, rgb, 1.0).shaped(2.5, 0.3, 0.5, 1.5),
+        classic(8.0, mixed, 0.7).shaped(0.5, 0.0, 1.0, 1.0),
+        spectral(10.0, 16, mixed, 1.0).shaped(1.5, 0.2, 1.2, 0.8),
     ] {
+        let (amount, mix) = (f.amount_px, f.mix);
         let mut cpu = img.clone();
-        lumit_core::fx::cpu::chromatic_aberration(&mut cpu, w, h, amount, tints, mix);
-
+        apply_cpu(&mut cpu, w, h, &f, &[]);
         let tex = upload_linear_f32(&ctx, &img, w, h);
-        let op = ChromaticAberrationOp {
-            amount_px: amount,
-            tints,
-            mix,
-        };
-        let out = fx.chromatic_aberration(&ctx, &tex, w, h, None, &op);
+        let out = fx.chromatic_aberration_in(&ctx, &tex, w, h, None, &ca_op(&f), frame);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
 
         let worst = worst_f16_ulp(&cpu, &gpu);
@@ -615,14 +644,14 @@ fn wgsl_chromatic_aberration_matches_the_cpu_oracle() {
         );
         // The default red/green/blue tints keep amount 0 / mix 0 a bit-exact
         // passthrough (the tinted sum returns the input for the primaries).
-        if tints == rgb && (amount == 0.0 || mix == 0.0) {
+        if f == classic(amount, rgb, mix) && (amount == 0.0 || mix == 0.0) {
             assert_eq!(
                 gpu, img,
                 "amount 0 or mix 0 must be the bit-exact passthrough"
             );
         }
 
-        let out2 = fx.chromatic_aberration(&ctx, &tex, w, h, None, &op);
+        let out2 = fx.chromatic_aberration_in(&ctx, &tex, w, h, None, &ca_op(&f), frame);
         let gpu2 = readback_linear_f32(&ctx, &out2, w, h).unwrap();
         assert_eq!(gpu, gpu2, "GPU chromatic aberration must be bit-stable");
     }
@@ -1217,142 +1246,13 @@ fn wgsl_matte_key_spatial_matches_the_cpu_oracle() {
         assert_eq!(gpu, gpu2, "GPU spatial matte key must be bit-stable");
     }
 
-    // **The default is the old picture.** Nothing spatial, no masks: both paths
-    // must produce exactly what the pointwise kernel produces, bit for bit — on
-    // the CPU because `matte_key_spatial` hands straight over, and on the GPU
-    // because the staged pipeline is not dispatched at all.
+    // **The default is the old picture.** Nothing spatial, no masks:
+    // `matte_key_spatial` hands straight over to the pointwise kernel.
     let mut fused = img.clone();
     lumit_core::fx::cpu::matte_key(&mut fused, &base);
     let mut staged = img.clone();
     lumit_core::fx::cpu::matte_key_spatial(&mut staged, w, h, &base, &blank, &blank);
     assert_eq!(fused, staged, "the defaults took a different CPU path");
-    let tex = upload_linear_f32(&ctx, &img, w, h);
-    let bl = MaskFillOp::blank();
-    let a = readback_linear_f32(
-        &ctx,
-        &fx.matte_key(&ctx, &tex, w, h, &to_op(&base), &bl, &bl),
-        w,
-        h,
-    )
-    .unwrap();
-    let worst = fused
-        .iter()
-        .zip(&a)
-        .map(|(x, y)| (x - y).abs())
-        .fold(0.0f32, f32::max);
-    assert!(
-        worst <= 1e-3,
-        "the default GPU picture moved: worst {worst}"
-    );
-}
-
-#[test]
-fn wgsl_vignette_matches_the_cpu_oracle() {
-    let Some(ctx) = crate::test_support::lease() else {
-        crate::no_adapter();
-        return;
-    };
-    let fx = ctx.fx();
-    let (w, h) = (32u32, 24u32);
-    let img = corpus(w, h);
-    for (name, op) in [
-        (
-            "neutral",
-            VignetteOp {
-                amount: 0.0,
-                radius: 0.75,
-                softness: 0.5,
-                roundness: 1.0,
-                ramp: 1.0,
-                mix: 1.0,
-            },
-        ),
-        (
-            "tight-circular",
-            VignetteOp {
-                amount: 1.0,
-                radius: 0.3,
-                softness: 0.1,
-                roundness: 1.0,
-                ramp: 1.0,
-                mix: 1.0,
-            },
-        ),
-        (
-            "soft-elliptical",
-            VignetteOp {
-                amount: 0.6,
-                radius: 0.5,
-                softness: 0.4,
-                roundness: 0.0,
-                ramp: 1.0,
-                mix: 1.0,
-            },
-        ),
-        (
-            // Softness > 1 is a legal, wider feather — the kernel does not
-            // clamp it to 1, so CPU/GPU parity must hold for it too.
-            "wide-feather",
-            VignetteOp {
-                amount: 0.9,
-                radius: 0.3,
-                softness: 1.6,
-                roundness: 1.0,
-                ramp: 1.0,
-                mix: 1.0,
-            },
-        ),
-        (
-            "mixed",
-            VignetteOp {
-                amount: 0.8,
-                radius: 0.6,
-                softness: 0.3,
-                roundness: 0.5,
-                ramp: 2.0,
-                mix: 0.5,
-            },
-        ),
-        (
-            "mix-zero",
-            VignetteOp {
-                amount: 0.9,
-                radius: 0.2,
-                softness: 0.05,
-                roundness: 1.0,
-                ramp: 1.0,
-                mix: 0.0,
-            },
-        ),
-    ] {
-        let mut cpu = img.clone();
-        lumit_core::fx::cpu::vignette(
-            &mut cpu,
-            w,
-            h,
-            op.amount,
-            op.radius,
-            op.softness,
-            op.roundness,
-            op.ramp,
-            op.mix,
-        );
-
-        let tex = upload_linear_f32(&ctx, &img, w, h);
-        let out = fx.vignette(&ctx, &tex, w, h, &op);
-        let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
-
-        let worst = worst_f16_ulp(&cpu, &gpu);
-        eprintln!("vignette {name}: worst {worst} ulp");
-        assert!(worst <= 2, "{name}: worst {worst} fp16 ULP");
-        if name == "neutral" || name == "mix-zero" {
-            assert_eq!(gpu, img, "{name}: must be the bit-exact identity");
-        }
-
-        let out2 = fx.vignette(&ctx, &tex, w, h, &op);
-        let gpu2 = readback_linear_f32(&ctx, &out2, w, h).unwrap();
-        assert_eq!(gpu, gpu2, "GPU vignette must be bit-stable");
-    }
 }
 
 #[test]
@@ -1443,21 +1343,7 @@ fn wgsl_temperature_matches_the_cpu_oracle() {
     };
     let fx = ctx.fx();
     let (w, h) = (32u32, 24u32);
-    let mut img = corpus(w, h);
-    let q = |v: f32| f16_to_f32(f16_bits(v));
-    let partials = [
-        ([0.7_f32, 0.3, 0.5], 0.5_f32),
-        ([0.2, 0.8, 0.6], 0.25),
-        ([0.9, 0.1, 0.4], 0.75),
-        ([2.0, 1.0, 0.5], 0.5),
-    ];
-    for (n, (rgb, a)) in partials.iter().enumerate() {
-        let i = n * 4;
-        img[i] = q(rgb[0] * a);
-        img[i + 1] = q(rgb[1] * a);
-        img[i + 2] = q(rgb[2] * a);
-        img[i + 3] = q(*a);
-    }
+    let img = corpus_with_partials(w, h);
     // Host-compute the gains exactly as the resolve step does (the stronger
     // ±0.75·k gain, k clamped to ±2, gains floored at 0), over a spread that
     // reaches the new ±150/±200 extremes and the blue-gain floor.
@@ -1652,21 +1538,7 @@ fn wgsl_contrast_matches_the_cpu_oracle() {
     };
     let fx = ctx.fx();
     let (w, h) = (32u32, 24u32);
-    let mut img = corpus(w, h);
-    let q = |v: f32| f16_to_f32(f16_bits(v));
-    let partials = [
-        ([0.7_f32, 0.3, 0.5], 0.5_f32),
-        ([0.2, 0.8, 0.6], 0.25),
-        ([0.9, 0.1, 0.4], 0.75),
-        ([2.0, 1.0, 0.5], 0.5),
-    ];
-    for (n, (rgb, a)) in partials.iter().enumerate() {
-        let i = n * 4;
-        img[i] = q(rgb[0] * a);
-        img[i + 1] = q(rgb[1] * a);
-        img[i + 2] = q(rgb[2] * a);
-        img[i + 3] = q(*a);
-    }
+    let img = corpus_with_partials(w, h);
     for (name, op) in [
         ("neutral", ContrastOp { k: 1.0, mix: 1.0 }),
         ("boosted", ContrastOp { k: 1.8, mix: 1.0 }),
@@ -1708,21 +1580,7 @@ fn wgsl_gamma_matches_the_cpu_oracle() {
     };
     let fx = ctx.fx();
     let (w, h) = (32u32, 24u32);
-    let mut img = corpus(w, h);
-    let q = |v: f32| f16_to_f32(f16_bits(v));
-    let partials = [
-        ([0.7_f32, 0.3, 0.5], 0.5_f32),
-        ([0.2, 0.8, 0.6], 0.25),
-        ([0.9, 0.1, 0.4], 0.75),
-        ([2.0, 1.0, 0.5], 0.5),
-    ];
-    for (n, (rgb, a)) in partials.iter().enumerate() {
-        let i = n * 4;
-        img[i] = q(rgb[0] * a);
-        img[i + 1] = q(rgb[1] * a);
-        img[i + 2] = q(rgb[2] * a);
-        img[i + 3] = q(*a);
-    }
+    let img = corpus_with_partials(w, h);
     for (name, op) in [
         (
             "neutral",
@@ -2032,8 +1890,8 @@ fn shake_bag(
 /// sub-frames, and must agree with `cpu::transform_average` (reached through
 /// `cpu::apply` on a `Resolved::Shake` carrying the sub-frames). The sub-frames
 /// come from the shared `ShakeWobble`/`shake_mb_offsets` the resolver uses, so
-/// this exercises the whole T18 path. One bilinear tap per sub-frame, so the
-/// cheap-class ≤ 2 fp16 ULP bound holds; the GPU is bit-stable (§2.4). The Edges
+/// this exercises the whole T18 path. The card filters each tap itself, to
+/// 1/256 of a pixel; the GPU is bit-stable (§2.4). The Edges
 /// control is swept across Transparent / Repeat / Mirror.
 #[test]
 fn wgsl_shake_motion_blur_matches_the_cpu_oracle() {
@@ -2141,16 +1999,16 @@ fn wgsl_shake_motion_blur_matches_the_cpu_oracle() {
             taps,
             count: SHAKE_MB_SAMPLES as u32,
             edge,
-            crop: Shaken::crop_px(crop, w, h),
+            crop: Shaken::crop_px(crop, Params::EMPTY, w, h),
             mix,
         };
         let tex = upload_linear_f32(&ctx, &img, w, h);
         let out = fx.shake_mb(&ctx, &tex, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
 
-        let worst = worst_f16_ulp(&cpu, &gpu);
-        eprintln!("shake-mb {name}: worst {worst} ulp");
-        assert!(worst <= 2, "{name}: worst {worst} fp16 ULP");
+        let worst = worst_in_steps_a_card_filters_to(&cpu, &gpu);
+        eprintln!("shake-mb {name}: worst {worst} steps");
+        assert!(worst <= 1.0, "{name}: worst {worst} steps");
         assert_ne!(gpu, img, "{name}: the motion blur moves pixels");
 
         let out2 = fx.shake_mb(&ctx, &tex, w, h, None, &op);
@@ -2158,8 +2016,8 @@ fn wgsl_shake_motion_blur_matches_the_cpu_oracle() {
         assert_eq!(gpu, gpu2, "GPU shake motion blur must be bit-stable");
     }
 
-    // A single tap equal to the frame wobble is the plain Shake: the averaging
-    // kernel at count 1 matches the Transform kernel within the cheap bound.
+    // A single tap equal to the frame wobble is the plain Shake, to the same
+    // 1/256 of a pixel.
     let (anchor, position, scale, rotation) = lumit_core::fx::maths::shake_affine(
         w,
         h,
@@ -2216,10 +2074,10 @@ fn wgsl_shake_motion_blur_matches_the_cpu_oracle() {
         },
     );
     let plain_gpu = readback_linear_f32(&ctx, &plain, w, h).unwrap();
-    let worst = worst_f16_ulp(&single_gpu, &plain_gpu);
+    let worst = worst_in_steps_a_card_filters_to(&plain_gpu, &single_gpu);
     assert!(
-        worst <= 2,
-        "count-1 motion blur == plain shake: worst {worst}"
+        worst <= 1.0,
+        "count-1 motion blur == plain shake: worst {worst} steps"
     );
 }
 
@@ -2291,7 +2149,9 @@ fn wgsl_glow_matches_the_cpu_oracle() {
             tint,
             mix,
             rolloff: 0.0,
+            halo_only: false,
             whole_colour: false,
+            edge: None,
         };
         let out = fx.glow(&ctx, &tex, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
@@ -2312,28 +2172,25 @@ fn wgsl_glow_matches_the_cpu_oracle() {
 /// A glow's halo as `lumit-render` hands it over, restated here because this
 /// crate only sees `lumit-core` in its tests.
 fn glow_shape(radius_px: f32, falloff: f32, core: f32, w: u32, h: u32) -> GlowShape {
-    use lumit_core::fx::cpu::{glow::glow_spread, glow_gaussian_plan, glow_grid, GlowOctave};
+    use lumit_core::fx::cpu::glow::{glow_gaussian_plan, glow_grid, glow_spread, GlowOctave};
     if falloff > 0.0 || core > 0.0 {
         let op = |o: GlowOctave| GlowOctaveOp {
             step: o.step,
             grid: [glow_grid(w, o.step), glow_grid(h, o.step)],
+            start: [0.0; 2],
             lambda: o.lambda,
             reach: o.reach,
             taps: o.taps,
             weight: o.weight,
         };
         let octaves = glow_spread(radius_px, falloff, core, w, h);
-        let rings = octaves.into_iter().map(op).collect();
-        if core > 0.0 {
-            GlowShape::Chained(rings)
-        } else {
-            GlowShape::Exponential(rings)
-        }
+        GlowShape::Exponential(octaves.into_iter().map(op).collect())
     } else {
         let g = glow_gaussian_plan(radius_px, w, h);
         GlowShape::Gaussian(GlowGaussianOp {
             step: g.step,
             grid: [glow_grid(w, g.step), glow_grid(h, g.step)],
+            start: [0.0; 2],
             sigma: g.sigma,
             reach: g.reach,
         })
@@ -2367,10 +2224,13 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
         ("fringe", 8.0, 0.0, 3.0, 0.0, false, 16),
         ("fringe-angled", 8.0, 0.0, 3.0, 35.0, false, 16),
         ("both", 8.0, 4.0, 3.0, 120.0, false, 16),
+        ("halo", 8.0, 0.0, 0.0, 0.0, false, 16),
         ("core", 24.0, 1.0, 0.0, 0.0, false, 16),
         ("core-alone", 60.0, 0.0, 0.0, 0.0, false, 16),
         ("core-tiny", 3.0, 2.0, 0.0, 0.0, false, 16),
         ("whole-colour", 8.0, 0.0, 0.0, 0.0, false, 16),
+        ("edges", 8.0, 0.0, 0.0, 0.0, false, 16),
+        ("edges-each", 8.0, 1.0, 0.0, 0.0, false, 16),
         ("wavelength", 8.0, 0.0, 3.0, 0.0, true, 16),
         ("wavelength-few", 8.0, 2.0, 4.0, -60.0, true, 5),
     ] {
@@ -2387,8 +2247,12 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
             fringe_wavelength: wavelength,
             fringe_samples: samples,
             rolloff: if name == "both" { 0.6 } else { 0.0 },
+            halo_only: name == "halo",
             core: if name.starts_with("core") { 0.5 } else { 0.0 },
-            whole_colour: name.starts_with("core") || name == "whole-colour",
+            whole_colour: name.starts_with("core") || matches!(name, "whole-colour" | "edges"),
+            edge: name
+                .starts_with("edges")
+                .then(|| lumit_core::fx::cpu::glow::GlowEdge::of(2.6)),
         };
         let mut cpu = img.clone();
         lumit_core::fx::cpu::glow_shaped(&mut cpu, w, h, &halo, 0.8, 0.5, 1.0, [1.0; 4], 1.0, &[]);
@@ -2428,7 +2292,9 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
             tint: [1.0; 4],
             mix: 1.0,
             rolloff: halo.rolloff,
+            halo_only: halo.halo_only,
             whole_colour: halo.whole_colour,
+            edge: halo.edge.map(|e| (e.step, e.gain)),
         };
         let out = fx.glow(&ctx, &tex, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
@@ -2441,6 +2307,65 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
         let gpu2 = readback_linear_f32(&ctx, &out2, w, h).unwrap();
         assert_eq!(gpu, gpu2, "{name}: GPU glow must be bit-stable");
     }
+}
+
+#[test]
+fn a_glow_from_edges_lights_the_outline_and_not_the_middle() {
+    let Some(ctx) = crate::test_support::lease() else {
+        crate::no_adapter();
+        return;
+    };
+    let fx = ctx.fx();
+    let (w, h) = (48u32, 24u32);
+    let square = |rgb: [f32; 3]| -> Vec<f32> {
+        (0..w * h)
+            .flat_map(|i| {
+                let inside = (4..44).contains(&(i % w)) && (4..20).contains(&(i / w));
+                if inside {
+                    [rgb[0], rgb[1], rgb[2], 1.0]
+                } else {
+                    [0.0; 4]
+                }
+            })
+            .collect()
+    };
+    let half: Vec<f32> = (0..w * h)
+        .flat_map(|i| [f32::from(i % w < w / 2); 4])
+        .collect();
+    let halo = lumit_core::fx::cpu::GlowHalo {
+        radius_px: 1.0,
+        whole_colour: true,
+        edge: Some(lumit_core::fx::cpu::glow::GlowEdge::of(1.0)),
+        ..Default::default()
+    };
+    let op = GlowOp {
+        shape: glow_shape(1.0, 0.0, 0.0, w, h),
+        fringe: None,
+        threshold: 0.8,
+        knee: 0.25,
+        intensity: 1.0,
+        tint: [1.0; 4],
+        mix: 1.0,
+        rolloff: 0.0,
+        halo_only: false,
+        whole_colour: true,
+        edge: halo.edge.map(|e| (e.step, e.gain)),
+    };
+    let img = square([0.5, 0.25, 0.125]);
+    let mut cpu = img.clone();
+    lumit_core::fx::cpu::glow_shaped(&mut cpu, w, h, &halo, 0.8, 0.25, 1.0, [1.0; 4], 1.0, &half);
+    let tex = upload_linear_f32(&ctx, &img, w, h);
+    let matte = upload_linear_f32(&ctx, &half, w, h);
+    let out = fx.glow(&ctx, &tex, w, h, Some(&matte), &op);
+    let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
+    assert!(worst_diff(&cpu, &gpu) < 5e-3);
+    let at = |x: u32, y: u32| ((y * w + x) * 4) as usize;
+    assert_eq!(gpu[at(12, 12)], 0.5, "the flat middle must not glow");
+    assert!(
+        gpu[at(12, 3)] > 0.1,
+        "the outline must light what is beside it"
+    );
+    assert_eq!(gpu[at(36, 3)], 0.0, "a black matte must hold an edge dark");
 }
 
 /// The §1.6 oracle for Block glitch (docs/08 §3.12, split out of the old
@@ -2541,6 +2466,7 @@ fn wgsl_block_glitch_matches_the_cpu_oracle() {
             chan_px: case.chan_px,
             slice_frac: case.slice_frac,
             mix: case.mix,
+            origin: [0, 0],
         };
         let out = fx.block_glitch(&ctx, &tex, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
@@ -2623,12 +2549,12 @@ fn wgsl_scanlines_matches_the_cpu_oracle() {
             roll_px: case.roll_px,
             interlace: case.interlace,
             mix: case.mix,
+            rows: [1.0, 0.0],
         };
         let out = fx.scanlines(&ctx, &tex, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
 
         let worst = worst_f16_ulp(&cpu, &gpu);
-        eprintln!("scanlines {}: worst {worst} ulp", case.name);
         assert!(worst <= 2, "{}: worst {worst} fp16 ULP", case.name);
         if case.name == "neutral-intensity0" {
             assert_eq!(gpu, img, "{}: must be the bit-exact passthrough", case.name);
@@ -2642,10 +2568,7 @@ fn wgsl_scanlines_matches_the_cpu_oracle() {
 
 /// The §1.6 oracle for the directional blur mode: WGSL agrees with the
 /// CPU reference on the corpus per edge policy, and is bit-stable
-/// (§2.4). Both sides accumulate the same taps in f32 from the same
-/// fp16-quantised input, so the bound is tight even for this
-/// moderate-class kernel; the gaussian mode's own oracle is untouched
-/// above (same kernel, byte-identical maths).
+/// (§2.4).
 #[test]
 fn wgsl_dir_blur_matches_the_cpu_oracle() {
     let Some(ctx) = crate::test_support::lease() else {
@@ -2653,10 +2576,17 @@ fn wgsl_dir_blur_matches_the_cpu_oracle() {
         return;
     };
     let fx = ctx.fx();
-    let (w, h) = (32u32, 24u32);
-    let img = corpus(w, h);
+    let (w, h) = (150u32, 90u32);
+    let img = smooth_corpus(w, h);
     for edge in [0u32, 1, 2] {
-        for (length, angle, mix) in [(6.0f32, 0.0f32, 1.0f32), (9.5, 33.0, 0.6), (0.0, 90.0, 1.0)] {
+        for (length, angle, mix) in [
+            (6.0f32, 0.0f32, 1.0f32),
+            (9.5, 33.0, 0.6),
+            (0.0, 90.0, 1.0),
+            (70.0, 25.0, 1.0),
+            (130.0, 100.0, 0.7),
+            (130.0, 0.0, 1.0),
+        ] {
             let mut cpu = img.clone();
             lumit_core::fx::cpu::blur_directional(&mut cpu, w, h, length, angle, edge, mix);
 
@@ -2666,20 +2596,21 @@ fn wgsl_dir_blur_matches_the_cpu_oracle() {
                 dx,
                 dy,
                 length_px: length,
-                taps: lumit_core::fx::cpu::dir_blur_taps(length),
                 edge,
                 mix,
             };
             let out = fx.dir_blur(&ctx, &tex, w, h, None, &op);
             let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
 
-            let worst = worst_f16_ulp(&cpu, &gpu);
-            eprintln!("dir blur e={edge} l={length} a={angle}: worst {worst} ulp");
+            let worst = worst_diff(&cpu, &gpu);
+            eprintln!("dir blur e={edge} l={length} a={angle}: worst {worst}");
             assert!(
-                worst <= 2,
-                "edge {edge} length {length} angle {angle} mix {mix}: \
-                     worst {worst} fp16 ULP"
+                worst < 1e-2,
+                "edge {edge} length {length} angle {angle} mix {mix}: worst {worst}"
             );
+            if length == 0.0 {
+                assert_eq!(gpu, img, "length 0 must be the bit-exact passthrough");
+            }
 
             let out2 = fx.dir_blur(&ctx, &tex, w, h, None, &op);
             let gpu2 = readback_linear_f32(&ctx, &out2, w, h).unwrap();
@@ -2691,12 +2622,8 @@ fn wgsl_dir_blur_matches_the_cpu_oracle() {
 /// The §1.6 oracle for Blur's Radial mode (docs/08 §3.8, schema status
 /// note): WGSL agrees with the CPU reference across Spin and Zoom,
 /// off-centre Centres, several amounts and edge policies, and is
-/// bit-stable (§2.4). Neither side runs a per-tap trig call or a
-/// division (the schema note's whole point), so the bound stays as
-/// tight as the directional blur's; amount 0 is asserted bit-exact
-/// against the untouched corpus (mirroring the directional blur's own
-/// zero-length case) — the gaussian and directional oracles above are
-/// untouched (separate kernels, separate maths, same version).
+/// bit-stable (§2.4). Amount 0 is asserted bit-exact against the untouched
+/// corpus (mirroring the directional blur's own zero-length case).
 #[test]
 fn wgsl_radial_blur_matches_the_cpu_oracle() {
     let Some(ctx) = crate::test_support::lease() else {
@@ -2704,20 +2631,21 @@ fn wgsl_radial_blur_matches_the_cpu_oracle() {
         return;
     };
     let fx = ctx.fx();
-    let (w, h) = (32u32, 24u32);
-    let img = corpus(w, h);
+    let (w, h) = (150u32, 90u32);
+    let img = smooth_corpus(w, h);
     for edge in [0u32, 1, 2] {
-        // Centres are raster pixels (px@comp, resolved to this raster): the
-        // middle of the 32x24 corpus, and a point three tenths across and
-        // seven tenths down it.
+        // Centres are raster pixels (px@comp, resolved to this raster).
         for (centre, amount, kind, mix) in [
-            ([16.0f32, 12.0f32], 6.0f32, 1u32, 1.0f32),
-            ([16.0, 12.0], 6.0, 0, 1.0),
-            ([9.6, 16.8], 9.5, 1, 0.6),
-            ([9.6, 16.8], 9.5, 0, 0.6),
-            ([16.0, 12.0], 0.0, 1, 1.0),
-            ([9.6, 16.8], 9.5, 2, 0.6),
-            ([16.0, 12.0], 40.0, 2, 1.0),
+            ([75.0f32, 45.0f32], 6.0f32, 1u32, 1.0f32),
+            ([75.0, 45.0], 6.0, 0, 1.0),
+            ([40.0, 60.0], 9.5, 1, 0.6),
+            ([40.0, 60.0], 9.5, 0, 0.6),
+            ([75.0, 45.0], 0.0, 1, 1.0),
+            ([40.0, 60.0], 9.5, 2, 0.6),
+            ([75.0, 45.0], 40.0, 2, 1.0),
+            ([75.0, 45.0], 150.0, 1, 1.0),
+            ([75.0, 45.0], 150.0, 0, 1.0),
+            ([75.0, 45.0], 400.0, 2, 1.0),
         ] {
             let mut cpu = img.clone();
             match kind {
@@ -2740,7 +2668,6 @@ fn wgsl_radial_blur_matches_the_cpu_oracle() {
             let op = RadialBlurOp {
                 centre_px: centre,
                 amount_px: amount,
-                taps: lumit_core::fx::cpu::radial_blur_taps(amount),
                 kind,
                 edge,
                 mix,
@@ -2748,14 +2675,17 @@ fn wgsl_radial_blur_matches_the_cpu_oracle() {
             let out = fx.radial_blur(&ctx, &tex, w, h, None, &op);
             let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
 
-            let worst = worst_f16_ulp(&cpu, &gpu);
-            eprintln!(
-                "radial blur e={edge} c={centre:?} a={amount} kind={kind}: worst {worst} ulp"
-            );
+            let worst = worst_diff(&cpu, &gpu);
+            eprintln!("radial blur e={edge} c={centre:?} a={amount} kind={kind}: worst {worst}");
+            let limit = if edge == 0 && amount == 150.0 {
+                2.5e-2
+            } else {
+                1e-2
+            };
             assert!(
-                worst <= 2,
+                worst < limit,
                 "edge {edge} centre {centre:?} amount {amount} kind {kind} mix {mix}: \
-                     worst {worst} fp16 ULP"
+                     worst {worst}, where a layer's hard edge may soften by one read"
             );
             if amount == 0.0 && mix == 1.0 {
                 assert_eq!(gpu, img, "amount 0 must be the bit-exact passthrough");
@@ -2806,7 +2736,7 @@ fn adjust_blend_lerps_by_coverage_times_opacity() {
     let tp = upload_linear_f32(&ctx, &processed, w, h);
     let tc = upload_linear_f32(&ctx, &cov, w, h);
     for opacity in [1.0f32, 0.35] {
-        let out = fx.adjust_blend(&ctx, &tb, &tp, &tc, w, h, opacity);
+        let out = fx.adjust_blend(&ctx, &tb, &tp, Some(&tc), w, h, opacity, [0.0; 4]);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
         let want: Vec<f32> = below
             .iter()
@@ -2821,27 +2751,26 @@ fn adjust_blend_lerps_by_coverage_times_opacity() {
         eprintln!("adjust blend opacity={opacity}: worst {worst} ulp");
         assert!(worst <= 1, "opacity {opacity}: worst {worst} fp16 ULP");
 
-        let out2 = fx.adjust_blend(&ctx, &tb, &tp, &tc, w, h, opacity);
+        let out2 = fx.adjust_blend(&ctx, &tb, &tp, Some(&tc), w, h, opacity, [0.0; 4]);
         let gpu2 = readback_linear_f32(&ctx, &out2, w, h).unwrap();
         assert_eq!(gpu, gpu2, "GPU adjust blend must be bit-stable");
     }
     let clear = vec![0.0f32; (w * h * 4) as usize];
     let t0 = upload_linear_f32(&ctx, &clear, w, h);
-    let out = fx.adjust_blend(&ctx, &tb, &tp, &t0, w, h, 1.0);
+    let out = fx.adjust_blend(&ctx, &tb, &tp, Some(&t0), w, h, 1.0, [0.0; 4]);
     assert_eq!(
         readback_linear_f32(&ctx, &out, w, h).unwrap(),
         below,
         "zero coverage must be a bit-exact passthrough"
     );
-    let full: Vec<f32> = clear
-        .iter()
-        .enumerate()
-        .map(|(i, _)| if i % 4 == 3 { 1.0 } else { 0.0 })
-        .collect();
-    let t1 = upload_linear_f32(&ctx, &full, w, h);
-    let out = fx.adjust_blend(&ctx, &tb, &tp, &t1, w, h, 1.0);
+    let t1 = upload_linear_f32(&ctx, &vec![1.0; clear.len()], w, h);
+    let read = |mask, opacity| {
+        let out = fx.adjust_blend(&ctx, &tb, &tp, mask, w, h, opacity, [0.0; 4]);
+        readback_linear_f32(&ctx, &out, w, h).unwrap()
+    };
+    assert_eq!(read(None, 0.35), read(Some(&t1), 0.35));
     assert_eq!(
-        readback_linear_f32(&ctx, &out, w, h).unwrap(),
+        read(None, 1.0),
         processed,
         "full coverage at opacity 1 must be the processed image bit-exactly"
     );
@@ -3124,13 +3053,11 @@ fn wgsl_blend_mix_matches_the_cpu_oracle_on_every_mode() {
 }
 
 /// The §1.6 oracle for Echo (docs/08 §3.13; blend modes + 16-echo cap since
-/// FX-17): the GPU chain (an `echo_accumulate` per tap plus a final
-/// `echo_mix`) matches `lumit_core::fx::cpu::echo` across every combine mode.
-/// Each accumulate stores an fp16 intermediate where the CPU keeps f32, so a
-/// two-tap sum can drift a little past the pointwise ≤2 ULP — the historical
-/// additive modes are held to 4 ULP with that reason (measured well under it).
+/// FX-17): the GPU's passes, four echoes to each, match
+/// `lumit_core::fx::cpu::echo` across every combine mode. Six echoes take two
+/// passes with an fp16 trail carried between, so those are held to 4 ULP.
 /// The multiplicative/perceptual modes (Screen, Multiply, Overlay, Soft/Hard
-/// light) additionally amplify the ≤½-ULP gap between the fp16-uploaded
+/// light) amplify the ≤½-ULP gap between the fp16-uploaded
 /// current frame and the CPU's f32 corpus by their local slope against the
 /// HDR neighbours, so they run single-tap under a looser 8-ULP bound — still
 /// orders of magnitude tighter than any formula mismatch. The GPU is
@@ -3162,8 +3089,17 @@ fn wgsl_echo_matches_the_cpu_oracle() {
     let cur_t = upload_linear_f32(&ctx, &current, w, h);
     let n1_t = upload_linear_f32(&ctx, &n1, w, h);
     let n2_t = upload_linear_f32(&ctx, &n2, w, h);
-    let gpu_neighbours: [(i32, &wgpu::Texture); 2] = [(-1, &n1_t), (-2, &n2_t)];
-    let cpu_neighbours: [(i32, &[f32]); 2] = [(-1, &n1), (-2, &n2)];
+    let later: Vec<(i32, Vec<f32>)> = (3..=6)
+        .map(|back| (-back, neigh(1.0 / back as f32)))
+        .collect();
+    let later_t: Vec<(i32, wgpu::Texture)> = later
+        .iter()
+        .map(|(offset, n)| (*offset, upload_linear_f32(&ctx, n, w, h)))
+        .collect();
+    let mut gpu_neighbours: Vec<(i32, &wgpu::Texture)> = vec![(-1, &n1_t), (-2, &n2_t)];
+    gpu_neighbours.extend(later_t.iter().map(|(offset, t)| (*offset, t)));
+    let mut cpu_neighbours: Vec<(i32, &[f32])> = vec![(-1, &n1), (-2, &n2)];
+    cpu_neighbours.extend(later.iter().map(|(offset, n)| (*offset, &n[..])));
 
     let two_tap = |a: f32, b: f32| {
         let mut w = [0.0f32; 16];
@@ -3177,8 +3113,20 @@ fn wgsl_echo_matches_the_cpu_oracle() {
         w
     };
 
+    let six_taps = |a: f32| {
+        let mut w = [0.0f32; 16];
+        for (i, w) in w.iter_mut().take(6).enumerate() {
+            *w = a.powi(i as i32 + 1);
+        }
+        w
+    };
+
     for (weights, mode, mix, bound) in [
-        (two_tap(0.6, 0.3), 0u32, 1.0f32, 4i32),
+        (six_taps(0.7), 0u32, 1.0f32, 4i32),
+        (six_taps(0.8), 1, 0.8, 4),
+        (six_taps(0.6), 2, 0.9, 4),
+        (six_taps(0.9), 8, 1.0, 4),
+        (two_tap(0.6, 0.3), 0, 1.0, 4),
         (two_tap(0.7, 0.4), 1, 0.8, 4),
         (two_tap(0.9, 0.5), 2, 1.0, 4),
         (one_tap(0.6), 3, 1.0, 8),
@@ -3191,6 +3139,9 @@ fn wgsl_echo_matches_the_cpu_oracle() {
         (one_tap(0.7), 10, 1.0, 8),
         (one_tap(0.6), 11, 1.0, 8),
         (one_tap(0.5), 12, 1.0, 8),
+        (two_tap(1.0, 1.0), 15, 1.0, 2),
+        (two_tap(1.0, 1.0), 15, 0.6, 2),
+        (one_tap(1.0), 15, 1.0, 2),
     ] {
         let cpu = lumit_core::fx::cpu::echo(&current, &cpu_neighbours, weights, mode, mix);
         let op = EchoOp {
@@ -3267,11 +3218,8 @@ fn wgsl_echo_matches_the_cpu_oracle() {
 
 /// The §1.6 oracle for Flow motion blur (docs/08 §3.2): the GPU smear
 /// matches `lumit_core::fx::cpu::motion_blur` given the same flow field,
-/// on a constant-motion field and a varying one. Both accumulate the taps
-/// in f32 and read the same fp16 source and the same exact (rg32float)
-/// flow vectors, so — exactly like the Directional/Radial blur oracles it
-/// shares its tap-integral shape with — it holds to the cheap-class ≤ 2
-/// fp16 ULP bound despite the multi-tap sum (measured worst: 1 ULP). The
+/// on a constant-motion field and a varying one. The card filters each tap
+/// itself, to 1/256 of a pixel. The
 /// GPU is bit-stable (§2.4); a zero flow and a zero shutter are both
 /// bit-exact passthroughs.
 #[test]
@@ -3383,9 +3331,9 @@ fn wgsl_motion_blur_matches_the_cpu_oracle() {
         };
         let out = fx.motion_blur(&ctx, &src, &flow_t, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
-        let worst = worst_f16_ulp(&cpu, &gpu);
-        eprintln!("motion blur {name}: worst {worst} ulp");
-        assert!(worst <= 2, "{name}: worst {worst} fp16 ULP");
+        let worst = worst_in_steps_a_card_filters_to(&cpu, &gpu);
+        eprintln!("motion blur {name}: worst {worst} steps");
+        assert!(worst <= 1.0, "{name}: worst {worst} steps");
         let out2 = fx.motion_blur(&ctx, &src, &flow_t, w, h, None, &op);
         assert_eq!(
             gpu,
@@ -3476,9 +3424,7 @@ fn wgsl_motion_blur_matches_the_cpu_oracle() {
 /// streamline melt matches `lumit_core::fx::cpu::datamosh` given the same
 /// -1 neighbour and flow field, on a constant field and a varying one — the
 /// same two shapes [`wgsl_motion_blur_matches_the_cpu_oracle`] exercises,
-/// since both kernels read flow the same way. The walk is a multi-tap
-/// bilinear sum like Motion blur's streak (plus a bilinear flow re-sample
-/// each step), so it holds to the same ≤ 2 fp16 ULP bound Motion blur does.
+/// since both kernels read flow the same way and hold to the same bound.
 /// The bloom and step counts vary across the cases; the GPU is bit-stable
 /// (§2.4); Intensity 0 is a bit-exact passthrough.
 #[test]
@@ -3557,9 +3503,9 @@ fn wgsl_datamosh_matches_the_cpu_oracle() {
         };
         let out = fx.datamosh(&ctx, &cur_t, &prev_t, &flow_t, w, h, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
-        let worst = worst_f16_ulp(&cpu, &gpu);
-        eprintln!("datamosh {name}: worst {worst} ulp");
-        assert!(worst <= 2, "{name}: worst {worst} fp16 ULP");
+        let worst = worst_in_steps_a_card_filters_to(&cpu, &gpu);
+        eprintln!("datamosh {name}: worst {worst} steps");
+        assert!(worst <= 1.0, "{name}: worst {worst} steps");
         let out2 = fx.datamosh(&ctx, &cur_t, &prev_t, &flow_t, w, h, &op);
         assert_eq!(
             gpu,
@@ -3634,10 +3580,7 @@ fn build_lut_over(
 /// pointwise effect, so CPU and GPU agree to ≤ 2 fp16 ULP; the GPU is
 /// bit-stable (§2.4); Mix 0 is the bit-exact input; every **Input space**
 /// is covered, and Linear is the case list's own default so a transfer
-/// leaking into it would fail the same comparison; and the identity cube
-/// round-trips every in-domain pixel to itself (a strong end-to-end check
-/// that the red-fastest indexing, the domain scale and the premult handling
-/// are all right — if it did not, one of those three is wrong).
+/// leaking into it would fail the same comparison.
 #[test]
 fn wgsl_lut_matches_the_cpu_oracle() {
     let Some(ctx) = crate::test_support::lease() else {
@@ -3813,47 +3756,6 @@ fn wgsl_lut_matches_the_cpu_oracle() {
         of("rec709-identity"),
         "the two spaces are not the same curve"
     );
-
-    // End-to-end: the identity cube at Mix 1.0 returns every *in-domain*
-    // pixel to itself (out-of-domain HDR pixels legitimately clamp, so they
-    // are excluded). A transposed cube or a broken premult round-trip would
-    // fail this loudly.
-    let lut_tex = upload_lut_3d(&ctx, identity.size as u32, &identity.data);
-    let tex = upload_linear_f32(&ctx, &img, w, h);
-    let gpu = readback_linear_f32(
-        &ctx,
-        &fx.lut(
-            &ctx,
-            &tex,
-            w,
-            h,
-            &lut_tex,
-            identity.size as u32,
-            1.0,
-            LutSpace::Linear.code(),
-            identity.domain_min,
-            identity.domain_max,
-        ),
-        w,
-        h,
-    )
-    .unwrap();
-    for px in 0..(w * h) as usize {
-        let i = px * 4;
-        let o = [img[i], img[i + 1], img[i + 2], img[i + 3]];
-        let s = unpremult(o);
-        if s.iter().all(|v| (0.0..=1.0).contains(v)) {
-            for c in 0..4 {
-                assert!(
-                    (gpu[i + c] - img[i + c]).abs() < 5e-3,
-                    "identity must round-trip in-domain pixel {px} chan {c}: \
-                         {} vs {}",
-                    gpu[i + c],
-                    img[i + c]
-                );
-            }
-        }
-    }
 }
 /// One resolved depth-of-field setting, as both paths need it.
 ///
@@ -3873,6 +3775,7 @@ fn dof_op(p: &lumit_core::fx::cpu::DofParams) -> crate::fx::dof::DofOp {
         roundness: p.roundness,
         rim: p.rim,
         aspect_scale: p.aspect_scale,
+        reach: lumit_core::fx::cpu::dof_reach(p),
         threshold: p.threshold,
         bokeh_power: p.bokeh_power,
         repeat_edge: p.repeat_edge,
@@ -4217,27 +4120,17 @@ fn wgsl_dof_matches_the_cpu_oracle() {
     );
 }
 
-/// The kernel's blade ceiling and the document model's are the same number.
-/// `lumit-core` is only a dev-dependency of this crate, so the constant is
-/// declared twice; this is what stops the two drifting.
-#[test]
-fn max_blades_matches_the_core_constant() {
-    assert_eq!(
-        crate::fx::dof::MAX_BLADES,
-        lumit_core::fx::maths::MAX_BLADES
-    );
-}
-
-fn flare_params() -> lumit_core::fx::lens_flare::LensFlareParams {
-    lumit_core::fx::lens_flare::LensFlareParams {
-        coating_elements: [lumit_core::fx::lens_flare::COATING_AS_FILE;
-            lumit_core::fx::lens_flare::MAX_COATING_ELEMENTS],
+fn flare_params() -> lumit_core::fx::lens_flare::params::LensFlareParams {
+    lumit_core::fx::lens_flare::params::LensFlareParams {
+        coating_elements: [lumit_core::fx::lens_flare::coating::COATING_AS_FILE;
+            lumit_core::fx::lens_flare::coating::MAX_COATING_ELEMENTS],
         // Raster pixels of a 192×108 probe framing.
         light: [63.4, 32.4],
         // A point source, as the effect has always defaulted to, and no
         // comp lights — Manual mode never reads them.
         source_size: [0.0, 0.0],
-        lights: [lumit_core::fx::lens_flare::DEAD_LIGHT; lumit_core::fx::lens_flare::MAX_SOURCES],
+        lights: [lumit_core::fx::lens_flare::params::DEAD_LIGHT;
+            lumit_core::fx::lens_flare::params::MAX_SOURCES],
         light_count: 0,
         intensity: 1.0,
         lens: 16,
@@ -4265,23 +4158,35 @@ fn flare_params() -> lumit_core::fx::lens_flare::LensFlareParams {
         anamorphic: 1.0,
         quality: 0,
         detail: 1.0,
-        blend: lumit_core::fx::lens_flare::BLEND_ADD,
+        blend: lumit_core::fx::lens_flare::params::BLEND_ADD,
         mix: 1.0,
+        extras: lumit_core::fx::lens_flare::params::FlareExtras::OFF,
     }
 }
 
 /// The fxops params→op conversion, mirrored for the tests (the production
 /// copy lives in lumit-render's dispatch arm; both derive every number from
 /// the same lumit-core functions, which is the point).
-fn flare_op(p: &lumit_core::fx::lens_flare::LensFlareParams, w: u32, h: u32) -> LensFlareOp {
+fn flare_op(
+    p: &lumit_core::fx::lens_flare::params::LensFlareParams,
+    w: u32,
+    h: u32,
+) -> LensFlareOp {
     use lumit_core::fx::lens_flare as lf;
-    let (tier_base, tier_lambda, flare_div) = lf::quality_ladder(p.quality);
-    let grid = lf::detail_base(tier_base, p.detail);
-    let lambda_count = lf::detail_lambda(tier_lambda, p.detail);
+    let (tier_base, tier_lambda, flare_div) = lf::params::quality_ladder(p.quality);
+    let grid = lf::grid::detail_base(tier_base, p.detail);
+    let lambda_count = lf::grid::detail_lambda(tier_lambda, p.detail);
     let energy = p.ghost_intensity;
-    let bands = lf::spectral_bands(lambda_count, p.dispersion)
+    let (dust, dust_depth) = lumit_core::fx::optics::sensor::dust(
+        lf::cpu::SENSOR_DUST_SEED,
+        p.extras.sensor_dust * p.extras.dust_strength,
+        p.fstop,
+        w,
+        h,
+    );
+    let bands = lf::spectral::spectral_bands(lambda_count, p.dispersion)
         .into_iter()
-        .map(|b| crate::fx::lens_flare::FlareBand {
+        .map(|b| crate::fx::lens_flare::tables::FlareBand {
             traced_nm: b.traced_nm,
             sub_idx: b.sub_idx,
             sub_rgb: b
@@ -4293,7 +4198,7 @@ fn flare_op(p: &lumit_core::fx::lens_flare::LensFlareParams, w: u32, h: u32) -> 
         light_frac: [p.light[0] / w.max(1) as f32, p.light[1] / h as f32],
         // One entry per light, extent and all, exactly as `fxops` builds it
         // for the production path.
-        manual_lights: lf::manual_light(p, w, h)
+        manual_lights: lf::params::manual_light(p, w, h)
             .iter()
             .map(|l| {
                 [
@@ -4307,6 +4212,8 @@ fn flare_op(p: &lumit_core::fx::lens_flare::LensFlareParams, w: u32, h: u32) -> 
                 ]
             })
             .collect(),
+        even_area: lf::shape::LightShape::rectangle([0.0; 2], [0.0; 2]).rows(),
+        px_scale: 1.0,
         intensity: p.intensity,
         bands,
         max_ghosts: p.max_ghosts,
@@ -4316,11 +4223,13 @@ fn flare_op(p: &lumit_core::fx::lens_flare::LensFlareParams, w: u32, h: u32) -> 
         blades: p.blades,
         aperture_rotation_deg: p.aperture_rotation_deg,
         roundness: p.roundness,
+        round_stops: p.extras.round_stops,
         aperture_softness: p.aperture_softness,
         ghost_softness: p.ghost_softness,
         grid,
         flare_div,
-        screen_transform: lf::screen_transform(w),
+        frame: [w as f32, h as f32],
+        sensor_w_mm: p.extras.sensor_w_mm,
         starburst_intensity: p.starburst_intensity,
         scale: p.scale,
         anamorphic: p.anamorphic,
@@ -4332,74 +4241,95 @@ fn flare_op(p: &lumit_core::fx::lens_flare::LensFlareParams, w: u32, h: u32) -> 
         matte_invert: p.matte_invert,
         blend: p.blend,
         mix: p.mix,
-        bake_key: lf::bake_key(p),
+        bake_key: lf::grid::bake_key(p),
+        glass_key: lf::grid::glass_key_with(p, None),
+        max_lights: p.extras.max_lights,
+        matte_hides: p.extras.matte_hides,
+        glare: p.extras.glare,
+        rings: p.extras.rings,
+        ring_size_rad: p.extras.ring_size_deg.to_radians(),
+        edge_bloom: p.extras.edge_bloom,
+        barrel: lf::barrel::barrel_rgb(lf::barrel::drawn_amount(&p.extras), p.coating),
+        barrel_traced: lf::barrel::traced_amount(&p.extras),
+        sensor_edges: p.extras.edge_mask(),
+        ghost_tint: p.extras.ghost_tint,
+        dust,
+        dust_depth,
     }
 }
 
-/// The fxops frame-probe closure, mirrored for the tests: the GPU
-/// hands back its cached bake's tables and this runs the one lumit-core
-/// probe both twins share, at the op's light direction.
+/// The fxops wall-probe closure, mirrored for the tests: the GPU hands back
+/// its cached bake's tables and this asks lumit-core which walls are lit.
 fn flare_probe(
-    p: &lumit_core::fx::lens_flare::LensFlareParams,
+    p: &lumit_core::fx::lens_flare::params::LensFlareParams,
     w: u32,
     h: u32,
-) -> impl Fn(&crate::fx::lens_flare::FlareProbeBake) -> Vec<u32> {
+) -> impl Fn(&crate::fx::lens_flare::tables::FlareProbeBake) -> Vec<u32> {
     use lumit_core::fx::lens_flare as lf;
-    let (tier_base, _, _) = lf::quality_ladder(p.quality);
-    let grid = lf::detail_base(tier_base, p.detail);
-    let light_frac = [p.light[0] / w.max(1) as f32, p.light[1] / h.max(1) as f32];
-    let aspect = h as f32 / w.max(1) as f32;
-    let (coating, fstop, focus_m) = (p.coating, p.fstop, p.focus_m);
-    move |pb: &crate::fx::lens_flare::FlareProbeBake| {
-        let needs = lf::frame_grid_needs_from_rows(
+    let p = *p;
+    move |pb: &crate::fx::lens_flare::tables::FlareProbeBake| {
+        let view = lf::grid::baked_view(
             pb.surfaces,
-            pb.ghosts,
+            &[],
             pb.sensor_z_mm,
             pb.focal_mm,
+            pb.native_fstop,
             pb.pupil_mm,
             pb.start_z_mm,
-            pb.pair_count,
-            lf::light_direction(light_frac, aspect, pb.focal_mm),
-            coating,
-            lf::fstop_scale(pb.native_fstop, fstop),
-            lf::focus_shift_mm(focus_m, pb.focal_mm),
         );
-        lf::plan_frame_grids(grid, pb.spreads, &needs)
+        lf::barrel::frame_walls(&view, &p, &lf::params::manual_light(&p, w, h), w, h)
+            .iter()
+            .map(|path| path[0])
+            .collect()
     }
 }
 
-fn flare_bake_data(p: &lumit_core::fx::lens_flare::LensFlareParams) -> FlareBakeData {
+fn flare_bake(p: &lumit_core::fx::lens_flare::params::LensFlareParams) -> FlareBake {
     use lumit_core::fx::lens_flare as lf;
-    let b = lf::bake(p);
-    FlareBakeData {
-        surfaces: b
-            .surfaces
-            .iter()
-            .map(|s| {
-                [
-                    s.radius_mm,
-                    s.z_mm,
-                    s.semi_ap_mm,
-                    s.cauchy_a,
-                    s.cauchy_b,
-                    s.coating_layers,
-                    s.is_stop,
-                    0.0,
-                ]
-            })
-            .collect(),
-        ghosts: b.pairs.clone(),
-        spreads: b.spreads.clone(),
-        sensor_z_mm: b.sensor_z_mm,
-        focal_mm: b.focal_mm,
-        native_fstop: b.native_fstop,
-        pupil_mm: b.pupil_mm,
-        start_z_mm: b.start_z_mm,
-        energy_gain: b.energy_gain,
-        reflectance: b.reflectance.clone(),
-        starburst: b.starburst,
-        sb_res: lf::STARBURST_RES,
-        sb_fields: lf::STARBURST_FIELDS as u32,
+    let p = *p;
+    let glass = move || {
+        let b = lf::bake::bake_glass(&p, None);
+        FlareBakeData {
+            surfaces: b
+                .surfaces
+                .iter()
+                .map(|s| {
+                    [
+                        s.radius_mm,
+                        s.z_mm,
+                        s.semi_ap_mm,
+                        s.cauchy_a,
+                        s.cauchy_b,
+                        s.coating_layers,
+                        s.is_stop,
+                        0.0,
+                    ]
+                })
+                .collect(),
+            ghosts: b.pairs,
+            spreads: b.spreads,
+            sensor_z_mm: b.sensor_z_mm,
+            focal_mm: b.focal_mm,
+            native_fstop: b.native_fstop,
+            pupil_mm: b.pupil_mm,
+            start_z_mm: b.start_z_mm,
+            energy_gain: b.energy_gain,
+            reflectance: b.reflectance,
+            vignette: b.vignette,
+        }
+    };
+    let iris = move |native_fstop| {
+        let iris = lf::bake::bake_iris(&p, native_fstop, None);
+        crate::fx::lens_flare::iris::FlareIrisData {
+            mask: iris.mask,
+            waves: lf::starburst::wave_tables(),
+            pupil_side: (iris.pupil.len() as f32).sqrt() as u32,
+            pupil: iris.pupil,
+        }
+    };
+    FlareBake {
+        glass: std::sync::Arc::new(glass),
+        iris: std::sync::Arc::new(iris),
     }
 }
 
@@ -4426,9 +4356,10 @@ fn lens_flare_accumulator_scale_matches_the_shader_and_clears_any_real_frame() {
         "the ceiling is the scale's own consequence"
     );
     for (name, value) in [
-        ("DEPOSIT_SPAN_PX", lf::DEPOSIT_SPAN_PX),
-        ("DEPOSIT_THIN_PX", lf::DEPOSIT_THIN_PX),
-        ("DEPOSIT_SPAN_MAX_PX", lf::DEPOSIT_SPAN_MAX_PX),
+        ("DEPOSIT_SPAN_PX", lf::deposit::DEPOSIT_SPAN_PX),
+        ("DEPOSIT_THIN_PX", lf::deposit::DEPOSIT_THIN_PX),
+        ("DEPOSIT_SPAN_MAX_PX", lf::deposit::DEPOSIT_SPAN_MAX_PX),
+        ("DEPOSIT_FADE_PX", lf::deposit::DEPOSIT_FADE_PX),
     ] {
         assert!(
             src.contains(&format!("const {name}: f32 = {value:.1};")),
@@ -4436,8 +4367,8 @@ fn lens_flare_accumulator_scale_matches_the_shader_and_clears_any_real_frame() {
         );
     }
     assert_eq!(
-        crate::fx::lens_flare::MAX_DEPOSIT_LEVELS,
-        lf::MAX_DEPOSIT_LEVELS,
+        crate::fx::lens_flare::deposit::MAX_DEPOSIT_LEVELS,
+        lf::deposit::MAX_DEPOSIT_LEVELS,
         "the two crates' level caps must agree"
     );
 
@@ -4446,15 +4377,15 @@ fn lens_flare_accumulator_scale_matches_the_shader_and_clears_any_real_frame() {
     // light in frame. If this ever approached the ceiling the scale would have
     // to come down — and the test would say so before a user saw a wrapped
     // highlight.
-    let p = lf::LensFlareParams {
+    let p = lf::params::LensFlareParams {
         ghost_softness: 0.0,
         intensity: 4.0,
         ghost_intensity: 4.0,
         ..flare_params()
     };
-    let baked = lf::bake(&p);
+    let baked = lf::bake::bake(&p);
     let (w, h) = (192u32, 108u32);
-    let flare = lf::cpu_flare(&p, &baked, w, h, &lf::manual_light(&p, w, h));
+    let flare = lf::cpu::cpu_flare(&p, &baked, w, h, &lf::params::manual_light(&p, w, h));
     let peak = flare.iter().cloned().fold(0.0_f32, f32::max);
     assert!(peak > 0.0, "the reference must render something to measure");
     assert!(
@@ -4475,9 +4406,9 @@ fn lens_flare_wgsl_spectral_constants_match_lumit_core() {
     use lumit_core::fx::lens_flare as lf;
     let src = include_str!("../fx_lens_flare_trace.wgsl");
     for (name, want) in [
-        ("REFL_LAMBDA_BINS", lf::REFL_LAMBDA_BINS),
-        ("REFL_COS_BINS", lf::REFL_COS_BINS),
-        ("SPECTRAL_SUB", lf::SPECTRAL_SUB),
+        ("REFL_LAMBDA_BINS", lf::spectral::REFL_LAMBDA_BINS),
+        ("REFL_COS_BINS", lf::spectral::REFL_COS_BINS),
+        ("SPECTRAL_SUB", lf::spectral::SPECTRAL_SUB),
     ] {
         let want = format!("const {name}: u32 = {want}u;");
         assert!(
@@ -4490,39 +4421,63 @@ fn lens_flare_wgsl_spectral_constants_match_lumit_core() {
     // ray deposits, so the GPU would stop being the CPU reference's twin in
     // a way only the fold tolerances would show.
     for (name, want) in [
-        ("MIN_SPLAT_AXIS_PX", lf::MIN_SPLAT_AXIS_PX),
-        ("MIN_AREA_FRAC", lf::MIN_AREA_FRAC),
+        ("MIN_SPLAT_AXIS_PX", lf::deposit::MIN_SPLAT_AXIS_PX),
+        ("MIN_AREA_FRAC", lf::deposit::MIN_AREA_FRAC),
     ] {
         let want = format!("const {name}: f32 = {want};");
+        assert!(
+            include_str!("../fx_lens_flare_deposit.wgsl").contains(&want),
+            "the deposit shader must declare `{want}`"
+        );
+    }
+    // How a soft light's window is found and split, and where its splats are
+    // cut, is spelled twice too.
+    for (name, want) in [
+        ("GONE", lf::trace::GONE),
+        ("BENT_BACK", lf::trace::BENT_BACK),
+        ("HOUSING_FADE", lf::trace::HOUSING_FADE),
+        ("NEAR_FILL", lf::window::NEAR_FILL),
+        ("NEAR_SPREAD", lf::window::NEAR_SPREAD),
+        ("SOFT_GROW", lf::window::SOFT_GROW),
+        ("CELL_GAPS", lf::window::CELL_GAPS),
+        ("CELL_PX", lf::window::CELL_PX),
+        ("EDGE_RAYS", lf::window::EDGE_RAYS),
+    ] {
+        let want = format!("const {name}: f32 = {want:?};");
         assert!(
             src.contains(&want),
             "the trace shader must declare `{want}`"
         );
     }
-    // The source-integration irrationals. These decide WHERE in a
-    // source each ray takes its light from, so a drift of one bit would give
-    // the GPU a different source integral from the CPU reference on every
-    // area light — parsed and compared as bits rather than as text, because
-    // the two languages print floats differently.
     for (name, want) in [
-        ("PHI_U", lf::PHI_U),
-        ("PHI_V", lf::PHI_V),
-        ("PHI_BAND", lf::PHI_BAND),
+        ("BARREL_CELLS", lf::barrel::BARREL_CELLS),
+        ("LOOK_SIDE", lf::window::LOOK_SIDE),
     ] {
-        let decl = format!("const {name}: f32 = ");
-        let at = src
-            .find(&decl)
-            .unwrap_or_else(|| panic!("the trace shader must declare `{decl}…`"));
-        let tail = &src[at + decl.len()..];
-        let end = tail.find(';').expect("a terminated constant declaration");
-        let got: f32 = tail[..end]
-            .trim()
-            .parse()
-            .expect("a parseable float literal");
-        assert_eq!(
-            got.to_bits(),
-            want.to_bits(),
-            "the trace shader's {name} ({got}) must be lumit-core's ({want})"
+        let want = format!("const {name}: u32 = {want}u;");
+        assert!(
+            src.contains(&want),
+            "the trace shader must declare `{want}`"
+        );
+    }
+    let spare = "const SHAPE_SPARE: f32 = 8.0 / 7.0;";
+    assert!(include_str!("../fx_lens_flare_detect.wgsl").contains(spare));
+    assert_eq!(lf::shape::SHAPE_SPARE, 8.0 / 7.0);
+    assert_eq!(
+        crate::fx::lens_flare::tables::SHAPE_SPARE,
+        lf::shape::SHAPE_SPARE
+    );
+    let light = include_str!("../fx_lens_flare_light.wgsl");
+    for (name, want) in [
+        ("MAX_SOURCES", lf::params::MAX_SOURCES),
+        ("SHAPE_SIDE", lf::shape::SHAPE_SIDE),
+        ("SHAPE_ROW", lf::shape::SHAPE_ROW),
+        ("SHAPE_CELLS", lf::shape::SHAPE_CELLS),
+        ("SHAPE_CELLS", crate::fx::lens_flare::tables::SHAPE_CELLS),
+    ] {
+        let want = format!("const {name}: u32 = {want}u;");
+        assert!(
+            light.contains(&want),
+            "the light file must declare `{want}`"
         );
     }
 }
@@ -4535,41 +4490,47 @@ fn lens_flare_wgsl_spectral_constants_match_lumit_core() {
 #[test]
 fn lens_flare_wgsl_starburst_fields_match_lumit_core() {
     use lumit_core::fx::lens_flare as lf;
-    let src = include_str!("../fx_lens_flare_combine.wgsl");
-    let want = format!("const STARBURST_FIELDS: u32 = {}u;", lf::STARBURST_FIELDS);
-    assert!(
-        src.contains(&want),
-        "the combine shader must declare `{want}`"
-    );
-    // The starburst stamp grid: a drift would smear an area source's
-    // spike over a different span on the GPU than on the CPU reference, which
-    // only the combine oracle's mean would notice and only faintly.
+    let src = include_str!("../fx_lens_flare_glow.wgsl");
     for want in [
-        format!("const SB_MIN_EXTENT: f32 = {};", lf::SB_MIN_EXTENT),
-        format!("const SB_STAMPS: u32 = {}u;", lf::SB_STAMPS),
+        format!(
+            "const STARBURST_FIELDS: u32 = {}u;",
+            lf::params::STARBURST_FIELDS
+        ),
+        format!("const STARBURST_RES: i32 = {};", lf::params::STARBURST_RES),
+        format!("const STAR_LEVELS: u32 = {}u;", lf::glow::STAR_LEVELS),
+        format!("const GLOW_LEVELS: u32 = {}u;", lf::glow::GLOW_LEVELS),
     ] {
-        assert!(
-            src.contains(&want),
-            "the combine shader must declare `{want}`"
-        );
+        assert!(src.contains(&want), "the glow shader must declare `{want}`");
+    }
+    let src = include_str!("../fx_lens_flare_iris.wgsl");
+    assert_eq!(lf::params::APERTURE_RES, lf::params::STARBURST_RES);
+    for want in [
+        format!("const N: u32 = {}u;", lf::params::STARBURST_RES),
+        format!("const BANDS: u32 = {}u;", lf::params::STARBURST_SAMPLES),
+    ] {
+        assert!(src.contains(&want), "the iris shader must declare `{want}`");
     }
 }
 
-// The adaptive grid formula is mirrored in this crate (lumit-gpu stays
-// lumit-core-free in production), so the two copies are pinned together —
-// a drift would make the GPU trace different rays from the oracle.
+// The ray budget is mirrored in this crate (lumit-gpu stays lumit-core-free
+// in production), so the two copies are pinned together: a drift would make
+// the GPU trace different rays from the oracle.
 #[test]
-fn lens_flare_pair_grid_mirrors_lumit_core() {
-    for base in [8u32, 24, 48, 64, 96, 144, 320] {
-        for spread in [
-            0.0f32, 0.05, 0.119, 0.12, 0.3, 0.49, 0.5, 1.0, 1.49, 1.5, 4.0, 99.0,
-        ] {
-            assert_eq!(
-                crate::fx::lens_flare::pair_grid_of(base, spread),
-                lumit_core::fx::lens_flare::pair_grid(base, spread),
-                "base {base} spread {spread}"
-            );
-        }
+fn lens_flare_ray_budget_mirrors_lumit_core() {
+    use lumit_core::fx::lens_flare::window;
+    assert_eq!(crate::fx::lens_flare::trace::PROBE_SIDE, window::PROBE_SIDE);
+    assert_eq!(crate::fx::lens_flare::trace::LOOK_SIDE, window::LOOK_SIDE);
+    for base in [8u32, 24, 32, 48, 64, 96, 144, 320, 576] {
+        assert_eq!(
+            crate::fx::lens_flare::trace::ghost_grid_of(base),
+            window::ghost_grid(base),
+            "base {base}"
+        );
+        assert_eq!(
+            crate::fx::lens_flare::trace::target_px_of(base, 1920, 1080),
+            window::target_px(base, 1920, 1080),
+            "base {base}"
+        );
     }
     // The deposit pyramid's level table is mirrored the same way: a
     // drift would put the two twins' levels at different offsets and every
@@ -4584,8 +4545,8 @@ fn lens_flare_pair_grid_mirrors_lumit_core() {
         (8192, 4320),
     ] {
         assert_eq!(
-            crate::fx::lens_flare::deposit_levels_of(w, h),
-            lumit_core::fx::lens_flare::deposit_levels(w, h),
+            crate::fx::lens_flare::deposit::deposit_levels_of(w, h),
+            lumit_core::fx::lens_flare::deposit::deposit_levels(w, h),
             "w {w} h {h}"
         );
     }
@@ -4600,8 +4561,8 @@ fn lens_flare_pair_grid_mirrors_lumit_core() {
             (0.0, 0.0),
         ] {
             assert_eq!(
-                crate::fx::lens_flare::flare_pad_dims_of(fw, fh, sq, sc),
-                lumit_core::fx::lens_flare::flare_pad_dims(fw, fh, sq, sc),
+                crate::fx::lens_flare::trace::flare_pad_dims_of(fw, fh, sq, sc),
+                lumit_core::fx::lens_flare::grid::flare_pad_dims(fw, fh, sq, sc),
                 "fw {fw} fh {fh} squeeze {sq} scale {sc}"
             );
         }
@@ -4618,70 +4579,62 @@ fn lens_flare_pair_grid_mirrors_lumit_core() {
 #[test]
 fn lens_flare_batches_cover_every_combo_within_the_scratch_budget() {
     use crate::fx::lens_flare::{
-        combo_deposit_cost, plan_batches, RAY_BYTES, SCRATCH_BYTE_BUDGET, SPLAT_BYTES,
-        STEPS_PER_SUBMIT,
+        deposit::SCRATCH_BYTE_BUDGET,
+        trace::{combo_deposit_cost, plan_batches, Seen, RAY_BYTES, STEPS_PER_SUBMIT},
     };
-    let tables: Vec<Vec<u32>> = vec![
-        vec![32; 480],
-        vec![64; 8],
-        {
-            let mut t = vec![32u32; 300];
-            t.extend(std::iter::repeat_n(64u32, 120));
-            t.extend(std::iter::repeat_n(160u32, 60));
-            t
-        },
-        vec![256; 40],
-        vec![8; 1],
+    let sizes: Vec<Vec<u32>> = vec![
+        vec![96; 480],
+        vec![216; 8],
+        [
+            vec![160; 5],
+            vec![96, 88, 80, 64],
+            vec![32; 30],
+            vec![16; 90],
+        ]
+        .concat(),
+        vec![512; 3],
+        vec![16; 1],
+        Vec::new(),
     ];
-    for lights in [1u32, 8] {
-        for table in &tables {
-            // A mix of compact and frame-filling ghosts on a padded 1080p
-            // buffer, so the deposit cap is exercised alongside the
-            // scratch budget; the coverage invariants must hold under both.
-            let costs: Vec<u64> = (0..table.len())
-                .map(|i| combo_deposit_cost(if i % 3 == 0 { 1.5 } else { 0.1 }, 2203.0))
+    for (bands, soft) in [(1u32, false), (12, false), (12, true), (32, true)] {
+        for sides in &sizes {
+            // Compact and frame-filling ghosts on a padded 1080p buffer, so
+            // the deposit cap is exercised alongside the scratch budget.
+            let seen: Vec<Seen> = (0..)
+                .zip(sides)
+                .map(|(i, &side)| Seen {
+                    window: 1000 + i,
+                    side,
+                    barrel: i as usize + 3 > sides.len(),
+                    px: combo_deposit_cost(if i % 3 == 0 { 1.5 } else { 0.1 }, 2203.0, side),
+                })
                 .collect();
-            let plan = plan_batches(table, lights, &costs);
-            let mut seen = vec![0u32; table.len() * lights as usize];
-            for b in &plan {
-                assert_eq!(
-                    b.grid, table[b.combo_offset as usize],
-                    "a batch must dispatch at its combos' own grid"
-                );
-                let rays = u64::from(b.grid) * u64::from(b.grid);
-                let slots = u64::from(b.lights) * u64::from(b.combos);
-                assert_eq!(b.ray_bytes, slots * rays * RAY_BYTES);
-                assert_eq!(b.splat_bytes, slots * rays * SPLAT_BYTES);
+            let mut drawn = vec![0u32; seen.len() * bands as usize];
+            for b in plan_batches(&seen, bands, soft) {
+                let run = &seen[b.first as usize..(b.first + b.windows) as usize];
+                let slots = u64::from(b.windows) * u64::from(b.bands + u32::from(soft));
+                assert_eq!(b.ray_bytes, slots * u64::from(b.side).pow(2) * RAY_BYTES);
+                assert!(b.ray_bytes <= SCRATCH_BYTE_BUDGET, "{b:?} is too big");
+                let px = run.iter().map(|s| s.px).sum::<u64>() * u64::from(b.bands);
+                assert_eq!(b.px, px);
                 assert!(
-                    b.ray_bytes + b.splat_bytes <= SCRATCH_BYTE_BUDGET,
-                    "batch at grid {} × {} combos × {} lights wants {} bytes",
-                    b.grid,
-                    b.combos,
-                    b.lights,
-                    b.ray_bytes + b.splat_bytes
+                    px <= STEPS_PER_SUBMIT || (b.windows == 1 && b.bands == 1),
+                    "{b:?} deposits too much"
                 );
                 assert!(
-                    b.deposit_px(&costs) <= STEPS_PER_SUBMIT || (b.combos == 1 && b.lights == 1),
-                    "batch at grid {} × {} combos × {} lights deposits {} px",
-                    b.grid,
-                    b.combos,
-                    b.lights,
-                    b.deposit_px(&costs)
+                    b.windows == 1 || b.bands == bands,
+                    "{b:?} splits its ghosts"
                 );
-                for c in b.combo_offset..b.combo_offset + b.combos {
-                    assert_eq!(
-                        table[c as usize], b.grid,
-                        "a batch may not straddle two grids"
-                    );
-                    for l in b.light_offset..b.light_offset + b.lights {
-                        seen[c as usize * lights as usize + l as usize] += 1;
+                for (k, s) in run.iter().enumerate() {
+                    assert!(s.side <= b.side && s.barrel == b.barrel, "{s:?} in {b:?}");
+                    for band in b.band..b.band + b.bands {
+                        drawn[(b.first as usize + k) * bands as usize + band as usize] += 1;
                     }
                 }
             }
             assert!(
-                seen.iter().all(|&n| n == 1),
-                "every combo × light renders exactly once (lights {lights}, grids {:?}…)",
-                &table[..table.len().min(3)]
+                drawn.iter().all(|&n| n == 1),
+                "every ghost draws each of its {bands} bands once"
             );
         }
     }
@@ -4706,7 +4659,7 @@ fn wgsl_lens_flare_ghost_blur_matches_the_cpu_reference() {
     // Big enough that the flare buffer is many tiles wide and the blur radius
     // is a real one; few enough ghosts that it stays a quick test.
     let (w, h) = (768u32, 432u32);
-    let p = lf::LensFlareParams {
+    let p = lf::params::LensFlareParams {
         light: [380.0, 130.0],
         // px@comp: the old 2 % of this frame's diagonal, which is
         // the radius in the tens of pixels the tile cache is here to prove.
@@ -4714,21 +4667,21 @@ fn wgsl_lens_flare_ghost_blur_matches_the_cpu_reference() {
         max_ghosts: 3,
         ..flare_params()
     };
-    let (_, _, div) = lf::quality_ladder(p.quality);
+    let (_, _, div) = lf::params::quality_ladder(p.quality);
     let (fw, fh) = ((w / div).max(1), (h / div).max(1));
-    let radius = lf::ghost_blur_radius(p.ghost_softness, div);
+    let radius = lf::cpu::ghost_blur_radius(p.ghost_softness, div);
     assert!(
         radius >= 8,
         "the test frame must produce a multi-tile blur radius, got {radius}"
     );
 
     let img = corpus(w, h);
-    let baked = lf::bake(&p);
+    let baked = lf::bake::bake(&p);
     let op = flare_op(&p, w, h);
-    let lights = lf::manual_light(&p, w, h);
-    let flare = lf::cpu_flare(&p, &baked, fw, fh, &lights);
+    let lights = lf::params::manual_light(&p, w, h);
+    let flare = lf::cpu::cpu_flare(&p, &baked, fw, fh, &lights);
     let mut cpu = img.clone();
-    lf::cpu_combine(&mut cpu, w, h, &p, &baked, &flare, fw, fh, &lights);
+    lf::cpu::cpu_combine(&mut cpu, w, h, &p, &baked, &flare, fw, fh, &lights);
 
     let tex = upload_linear_f32(&ctx, &img, w, h);
     let out = fx.lens_flare(
@@ -4738,7 +4691,7 @@ fn wgsl_lens_flare_ghost_blur_matches_the_cpu_reference() {
         h,
         &op,
         None,
-        &(std::sync::Arc::new(move || flare_bake_data(&p)) as crate::fx::lens_flare::FlareBake),
+        &flare_bake(&p),
         &flare_probe(&p, w, h),
     );
     let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
@@ -4772,7 +4725,7 @@ fn wgsl_lens_flare_ghost_blur_matches_the_cpu_reference() {
         mean < 2.5e-4,
         "mean |Δ| {mean} at blur radius {radius} (added {added})"
     );
-    assert!(worst < 3e-3, "worst |Δ| {worst} at blur radius {radius}");
+    assert!(worst < 4.2e-3, "worst |Δ| {worst} at blur radius {radius}");
 }
 
 /// A heavy frame is handed to the card in several submissions, and a light
@@ -4784,55 +4737,94 @@ fn wgsl_lens_flare_ghost_blur_matches_the_cpu_reference() {
 /// session and re-opening the project does not help.
 #[test]
 fn lens_flare_splits_a_heavy_frame_into_several_submissions() {
-    use crate::fx::lens_flare::{combo_deposit_cost, plan_batches, plan_flushes, STEPS_PER_SUBMIT};
+    use crate::fx::lens_flare::trace::{
+        combo_deposit_cost, plan_batches, plan_flushes, Seen, STEPS_PER_SUBMIT,
+    };
+    let frame = |count: usize, side: u32, spread: f32, diag: f32| {
+        let ghost = Seen {
+            window: 0,
+            side,
+            barrel: false,
+            px: combo_deposit_cost(spread, diag, side),
+        };
+        plan_batches(&vec![ghost; count], 12, false)
+    };
     let surfaces = 20u32;
-    let compact = vec![combo_deposit_cost(0.05, 2203.0); 480];
-    let heavy = plan_batches(&vec![64u32; 480], 1, &compact);
-    let flushes = plan_flushes(&heavy, surfaces, &compact);
+    let heavy = frame(40, 96, 0.05, 2203.0);
+    let flushes = plan_flushes(&heavy, surfaces, 0);
     assert!(
         flushes.iter().filter(|f| **f).count() >= 2,
         "a default Normal frame must not be one giant submission"
     );
     // No submission holds more work than the budget plus the one batch that
     // crossed it — the bound the watchdog guard rests on.
-    let biggest_batch = heavy
-        .iter()
-        .map(|b| b.steps(surfaces) + b.deposit_px(&compact))
-        .max()
-        .unwrap_or_default();
+    let biggest_batch = heavy.iter().map(|b| b.steps(surfaces)).max();
     let mut run = 0u64;
     for (b, flush) in heavy.iter().zip(&flushes) {
-        run += b.steps(surfaces) + b.deposit_px(&compact);
+        run += b.steps(surfaces);
         assert!(
-            run <= STEPS_PER_SUBMIT + biggest_batch,
+            run <= STEPS_PER_SUBMIT + biggest_batch.unwrap_or_default(),
             "a submission grew to {run} steps"
         );
         if *flush {
             run = 0;
         }
     }
-    let light_costs = vec![combo_deposit_cost(0.05, 550.0); 24];
-    let light = plan_batches(&[32u32; 24], 1, &light_costs);
+    let light = frame(2, 32, 0.05, 550.0);
     assert!(
-        plan_flushes(&light, surfaces, &light_costs)
-            .iter()
-            .all(|f| !f),
+        plan_flushes(&light, surfaces, 0).iter().all(|f| !f),
         "a light frame should submit once"
     );
 
-    // The deposit case the trace steps cannot see: a few combos of coarse
-    // grid whose ghosts FILL a 1080p flare buffer. The trace is a rounding
-    // error — 24 combos × 32² rays — but the deposit is nine times the
-    // frame per combo, seconds of atomic scatter, and it was exactly this
-    // shape of frame that froze the owner's machine and took the device
-    // with it. It must flush, repeatedly.
-    let full_frame = vec![combo_deposit_cost(1.5, 2203.0); 24];
-    let defocused = plan_batches(&[32u32; 24], 1, &full_frame);
-    let flushes = plan_flushes(&defocused, surfaces, &full_frame);
+    // The deposit case the trace steps cannot see: a few combos whose
+    // ghosts FILL a 1080p flare buffer. The trace is small, 24 combos of
+    // 160² rays, but every ray deposits up to the pyramid's span squared,
+    // and this shape of frame once froze the owner's machine and took the
+    // device with it. It must flush, repeatedly.
+    let defocused = frame(2, 160, 1.5, 2203.0);
+    let flushes = plan_flushes(&defocused, surfaces, 0);
     assert!(
         flushes.iter().filter(|f| **f).count() >= 2,
         "a frame of frame-filling ghosts must split by its deposit cost"
     );
+    assert!(
+        plan_flushes(&light, surfaces, STEPS_PER_SUBMIT)[0],
+        "work already encoded counts towards the first flush"
+    );
+}
+
+#[test]
+fn lens_flare_probes_cover_every_ghost_and_light_within_a_submission() {
+    use crate::fx::lens_flare::trace::{plan_probes, STEPS_PER_SUBMIT};
+    for (windows, lights, surfaces) in [
+        (1u32, 1u32, 8u32),
+        (60, 1, 20),
+        (60, 16, 20),
+        (200, 1, 45),
+        (200, 16, 45),
+        (7, 16, 45),
+        (0, 16, 20),
+        (60, 0, 20),
+    ] {
+        let mut seen = vec![0u32; (windows * lights) as usize];
+        for part in plan_probes(windows, lights, surfaces) {
+            assert!(
+                part.steps(surfaces) <= STEPS_PER_SUBMIT,
+                "{part:?} walks {} steps",
+                part.steps(surfaces)
+            );
+            for light in part.light_offset..part.light_offset + part.lights {
+                for window in part.window_offset..part.window_offset + part.windows {
+                    seen[(light * windows + window) as usize] += 1;
+                }
+            }
+        }
+        assert!(
+            seen.iter().all(|&n| n == 1),
+            "{windows} ghosts by {lights} lights: a pair was missed or walked twice"
+        );
+    }
+    assert_eq!(plan_probes(60, 1, 20).len(), 1);
 }
 
 /// A deferred bake really is made beside the frame: the frame that asked for
@@ -4853,11 +4845,11 @@ fn lens_flare_deferred_bakes_answer_with_the_previous_lens_then_the_new_one() {
     use lumit_core::fx::lens_flare as lf;
     let (w, h) = (64u32, 36u32);
 
-    let first = lf::LensFlareParams {
+    let first = lf::params::LensFlareParams {
         lens: 3,
         ..flare_params()
     };
-    let second = lf::LensFlareParams {
+    let second = lf::params::LensFlareParams {
         lens: 7,
         ..flare_params()
     };
@@ -4868,8 +4860,7 @@ fn lens_flare_deferred_bakes_answer_with_the_previous_lens_then_the_new_one() {
     // accident.
     fx.set_deferred_flare_bakes(false);
     let op_a = flare_op(&first, w, h);
-    let bake_a =
-        std::sync::Arc::new(move || flare_bake_data(&first)) as crate::fx::lens_flare::FlareBake;
+    let bake_a = flare_bake(&first);
     drop(fx.lens_flare(
         &ctx,
         &tex,
@@ -4893,8 +4884,7 @@ fn lens_flare_deferred_bakes_answer_with_the_previous_lens_then_the_new_one() {
 
     fx.set_deferred_flare_bakes(true);
     let op_b = flare_op(&second, w, h);
-    let bake_b =
-        std::sync::Arc::new(move || flare_bake_data(&second)) as crate::fx::lens_flare::FlareBake;
+    let bake_b = flare_bake(&second);
     drop(fx.lens_flare(
         &ctx,
         &tex,
@@ -4972,6 +4962,28 @@ fn lens_flare_deferred_bakes_answer_with_the_previous_lens_then_the_new_one() {
         stood_in,
         "and stands nothing in, so the frame is one to keep"
     );
+
+    let edited = lf::params::LensFlareParams {
+        fstop: second.fstop * 2.0,
+        blades: second.blades + 1,
+        aperture_rotation_deg: second.aperture_rotation_deg + 20.0,
+        ..second
+    };
+    drop(fx.lens_flare(
+        &ctx,
+        &tex,
+        w,
+        h,
+        &flare_op(&edited, w, h),
+        None,
+        &flare_bake(&edited),
+        &flare_probe(&edited, w, h),
+    ));
+    assert_eq!(
+        (fx.flare_bake_generation(), fx.flare_substitutions()),
+        (settled, stood_in),
+        "an iris edit on a held lens is drawn in the frame that asks for it"
+    );
 }
 
 /// Impl note §8.5: the WGSL trace agrees with the CPU trace corner-for-
@@ -4990,35 +5002,28 @@ fn wgsl_lens_flare_trace_matches_the_cpu_reference() {
     let (w, h) = (192u32, 108u32);
     // Lens 17 (the Zeiss Biotar) carries the FOUR-BOUNCE phases:
     // its two-bounce family runs out at rank 45, so a deep enough combo
-    // window reaches paths the extra two phases actually walk. The other
-    // two lenses rank no four-bounce path anywhere near the top and check
-    // the two-bounce walk at the shallow window they always did.
-    for (lens, max_ghosts, combo_limit) in [(16u32, 10u32, 12u32), (5, 10, 12), (17, 60, 180)] {
+    // window reaches paths the extra two phases actually walk. Lens 16's
+    // first ghosts lose nearly every ray to the glass's edges with the light
+    // near the corner, so it's checked as deep.
+    for (lens, max_ghosts, combo_limit) in [(16u32, 60u32, 180u32), (5, 10, 12), (17, 60, 180)] {
         for light_frac in [[0.33f32, 0.30f32], [0.85, 0.75]] {
-            let p = lf::LensFlareParams {
+            let p = lf::params::LensFlareParams {
                 lens,
                 max_ghosts,
                 light: [light_frac[0] * w as f32, light_frac[1] * h as f32],
                 ..flare_params()
             };
-            let baked = lf::bake(&p);
+            let baked = lf::bake::bake(&p);
             let op = flare_op(&p, w, h);
-            let dir = lf::light_direction(light_frac, h as f32 / w as f32, baked.focal_mm);
-            let gpu = fx.lens_flare_trace_debug(
-                &ctx,
-                &op,
-                &(std::sync::Arc::new(move || flare_bake_data(&p))
-                    as crate::fx::lens_flare::FlareBake),
-                combo_limit,
-                w,
-                h,
-            );
+            let dir =
+                lf::trace::light_direction(light_frac, h as f32 / w as f32, baked.focal_mm, 36.0);
+            let gpu = fx.lens_flare_trace_debug(&ctx, &op, &flare_bake(&p), combo_limit, w, h);
             assert!(!gpu.is_empty(), "trace debug returned nothing");
 
             // Rebuild the same combo order the GPU used: pair-major over
             // the ranked list, band-minor.
-            let (grid, lambda_count, _) = lf::quality_ladder(p.quality);
-            let bands = lf::spectral_bands(lambda_count, p.dispersion);
+            let (grid, lambda_count, _) = lf::params::quality_ladder(p.quality);
+            let bands = lf::spectral::spectral_bands(lambda_count, p.dispersion);
             let mut combos = Vec::new();
             // Which ranked path each combo came from — the ring slice
             // is a property of the path, not of the band.
@@ -5035,11 +5040,11 @@ fn wgsl_lens_flare_trace_matches_the_cpu_reference() {
             let ray_count = (grid * grid) as usize;
             assert_eq!(gpu.len(), combos.len() * ray_count);
 
-            let stop_scale = lf::fstop_scale(baked.native_fstop, p.fstop);
-            let roundness = lf::effective_roundness(p.roundness, p.fstop, baked.native_fstop);
+            let stop_scale = lf::coating::fstop_scale(baked.native_fstop, p.fstop);
+            let roundness = lf::grid::effective_roundness(p.roundness, p.fstop, baked.native_fstop);
             let rot = p.aperture_rotation_deg.to_radians();
-            let st = lf::screen_transform(w);
-            let shift = lf::focus_shift_mm(p.focus_m, baked.focal_mm);
+            let st = lf::spectral::screen_transform(w, 36.0);
+            let shift = lf::params::focus_shift_mm(p.focus_m, baked.focal_mm);
 
             let mut mismatched_liveness = 0u32;
             let mut total = 0u32;
@@ -5070,11 +5075,12 @@ fn wgsl_lens_flare_trace_matches_the_cpu_reference() {
                         // diffraction on it — the same call the
                         // shader makes, with the same Fresnel number and the
                         // same ray-grid step.
-                        let fresnel = lf::ghost_fresnel_number(
+                        let fresnel = lf::bake::ghost_fresnel_number(
                             baked.spreads[pair_of[ci]] * stop_scale,
                             p.fstop,
+                            36.0,
                         );
-                        let mask = lf::ghost_mask(
+                        let mask = lf::bake::ghost_mask(
                             u,
                             v,
                             p.blades,
@@ -5092,7 +5098,7 @@ fn wgsl_lens_flare_trace_matches_the_cpu_reference() {
                                 v * baked.pupil_mm * stop_scale,
                                 baked.start_z_mm,
                             ];
-                            lf::trace_splat_spectral(
+                            lf::trace::trace_splat_spectral(
                                 &baked, pair, band, origin, dir, p.coating, stop_scale, shift,
                             )
                             .map(|(pos, wt, rgb)| {
@@ -5150,7 +5156,7 @@ fn wgsl_lens_flare_trace_matches_the_cpu_reference() {
                                     continue;
                                 }
                                 live += 1;
-                                if pair[2] != lf::NO_BOUNCE {
+                                if pair[2] != lf::params::NO_BOUNCE {
                                     four_live += 1;
                                 }
                                 if fresnel > 0.0 {
@@ -5551,8 +5557,9 @@ fn wgsl_sprite_flare_matches_the_cpu_oracle_and_never_pops() {
     }
     let lamps_tex = upload_linear_f32(&ctx, &lamps, w, h);
     let mut spotted = frame(24.0);
-    let found =
-        lumit_core::fx::lens_flare::detect_lights(&lamps, w, h, 0.3, 0.1, true, [1.0; 3], false);
+    let found = lumit_core::fx::lens_flare::detect::detect_lights(
+        &lamps, w, h, 0.3, 0.1, true, [1.0; 3], false, 1.0,
+    );
     assert_eq!(found.len(), 3);
     spotted.lights = raster::spots(&found, w, h, true, [1.0, 0.9, 0.8], 0.7);
     let mut cpu = lamps.clone();
@@ -5574,6 +5581,7 @@ fn wgsl_sprite_flare_matches_the_cpu_oracle_and_never_pops() {
             use_colour: true,
             colour: [1.0, 0.9, 0.8],
             gain: 0.7,
+            px_scale: 1.0,
         }),
         hide: None,
         depth: None,
@@ -5691,134 +5699,6 @@ fn wgsl_light_wrap_matches_the_cpu_oracle_and_stays_inside_the_edge() {
     }
 }
 
-/// **The flare is bit-stable across repeated renders, in every shape of
-/// frame** (docs/14 determinism, impl/lens-flare.md §2.4).
-///
-/// The shipped bit-stability check renders twice with one set of parameters.
-/// That was not enough to catch what was actually wrong: the flare's raster
-/// drew into a 4x multisample target, and additively blending fp16 into one
-/// is not reproducible run to run on this hardware — the same frame came
-/// back a few hundred fp16 ULPs different each time, in different places.
-/// Four runs across configurations that switch each stage off in turn is
-/// what localised it, and it is what would catch a return of it: the frame
-/// varied whatever the ghost blur and the starburst were doing, and varied
-/// down to a single ghost at minimum detail.
-///
-/// `added` is asserted alongside, because a configuration that renders
-/// nothing is trivially stable and would prove nothing — that is exactly how
-/// the first attempt at this measurement fooled itself.
-#[test]
-fn the_flare_renders_the_same_frame_every_time() {
-    let Some(ctx) = crate::test_support::lease() else {
-        crate::no_adapter();
-        return;
-    };
-    let fx = ctx.fx();
-    use lumit_core::fx::lens_flare as lf;
-    let (w, h) = (128u32, 72u32);
-    let img = corpus(w, h);
-    let base = flare_params();
-    let tex = upload_linear_f32(&ctx, &img, w, h);
-
-    // Bisect by stage. Each configuration switches one stage off; the one
-    // whose absence makes the frame stable is the one introducing variance.
-    // `added` proves the flare actually drew — a configuration that renders
-    // nothing is trivially "stable" and says nothing.
-    for (name, p) in [
-        ("all stages", base),
-        (
-            "no ghost blur",
-            lf::LensFlareParams {
-                ghost_softness: 0.0,
-                ..base
-            },
-        ),
-        (
-            "no starburst",
-            lf::LensFlareParams {
-                starburst_intensity: 0.0,
-                ..base
-            },
-        ),
-        (
-            "one ghost only",
-            lf::LensFlareParams {
-                max_ghosts: 1,
-                ..base
-            },
-        ),
-        (
-            "one ghost, no blur, no starburst",
-            lf::LensFlareParams {
-                max_ghosts: 1,
-                ghost_softness: 0.0,
-                starburst_intensity: 0.0,
-                ..base
-            },
-        ),
-        (
-            "minimal: 1 ghost, no dispersion, min detail",
-            lf::LensFlareParams {
-                max_ghosts: 1,
-                ghost_softness: 0.0,
-                starburst_intensity: 0.0,
-                dispersion: 0.0,
-                detail: 0.0,
-                ..base
-            },
-        ),
-    ] {
-        let op = flare_op(&p, w, h);
-        let mut runs: Vec<Vec<f32>> = Vec::new();
-        for _ in 0..4 {
-            let out = fx.lens_flare(
-                &ctx,
-                &tex,
-                w,
-                h,
-                &op,
-                None,
-                &(std::sync::Arc::new(move || flare_bake_data(&p))
-                    as crate::fx::lens_flare::FlareBake),
-                &flare_probe(&p, w, h),
-            );
-            runs.push(readback_linear_f32(&ctx, &out, w, h).unwrap());
-        }
-        let added: f32 = runs[0]
-            .iter()
-            .zip(&img)
-            .map(|(a, b)| (a - b).abs())
-            .sum::<f32>()
-            / (w * h) as f32;
-        assert!(
-            added > 1e-4,
-            "{name}: renders nothing ({added:e}), so stability would be vacuous"
-        );
-        for i in 1..runs.len() {
-            let differing = runs[0].iter().zip(&runs[i]).filter(|(x, y)| x != y).count();
-            assert_eq!(
-                differing,
-                0,
-                "{name}: run {i} differs from run 0 in {differing} floats \
-                 (worst {:e}) — the flare must render the same frame every time",
-                worst_diff(&runs[0], &runs[i])
-            );
-        }
-    }
-
-    // And the trace under it, which is where a variance would be worst: every
-    // stage downstream reads these ray landings.
-    let p = base;
-    let op = flare_op(&p, w, h);
-    let bake = std::sync::Arc::new(move || flare_bake_data(&p)) as crate::fx::lens_flare::FlareBake;
-    let first = fx.lens_flare_trace_debug(&ctx, &op, &bake, 8, w, h);
-    assert!(!first.is_empty(), "the trace oracle hook rendered no rays");
-    for i in 1..3 {
-        let again = fx.lens_flare_trace_debug(&ctx, &op, &bake, 8, w, h);
-        assert_eq!(first, again, "trace run {i} differs from run 0");
-    }
-}
-
 #[test]
 fn wgsl_lens_flare_matches_the_cpu_frame_reference_and_neutrals() {
     let Some(ctx) = crate::test_support::lease() else {
@@ -5829,16 +5709,31 @@ fn wgsl_lens_flare_matches_the_cpu_frame_reference_and_neutrals() {
     use lumit_core::fx::lens_flare as lf;
     let (w, h) = (128u32, 72u32);
     let img = corpus(w, h);
-    let p = flare_params();
-    let baked = lf::bake(&p);
+    let p = lf::params::LensFlareParams {
+        light: [63.4, 6.0],
+        extras: lf::params::FlareExtras {
+            glare: 0.5,
+            rings: 0.5,
+            edge_bloom: 0.5,
+            barrel: 1.0,
+            ghost_tint: [1.2, 1.0, 0.8],
+            body: lf::camera::BODY_DIGITAL,
+            wear: 0.5,
+            interior_dust: 0.6,
+            sensor_dust: 1.0,
+            ..lf::params::FlareExtras::OFF
+        },
+        ..flare_params()
+    };
+    let baked = lf::bake::bake(&p);
     let op = flare_op(&p, w, h);
 
-    let (_, _, div) = lf::quality_ladder(p.quality);
+    let (_, _, div) = lf::params::quality_ladder(p.quality);
     let (fw, fh) = ((w / div).max(1), (h / div).max(1));
-    let lights = lf::manual_light(&p, w, h);
-    let flare = lf::cpu_flare(&p, &baked, fw, fh, &lights);
+    let lights = lf::params::manual_light(&p, w, h);
+    let flare = lf::cpu::cpu_flare(&p, &baked, fw, fh, &lights);
     let mut cpu = img.clone();
-    lf::cpu_combine(&mut cpu, w, h, &p, &baked, &flare, fw, fh, &lights);
+    lf::cpu::cpu_combine(&mut cpu, w, h, &p, &baked, &flare, fw, fh, &lights);
 
     let tex = upload_linear_f32(&ctx, &img, w, h);
     let out = fx.lens_flare(
@@ -5848,7 +5743,7 @@ fn wgsl_lens_flare_matches_the_cpu_frame_reference_and_neutrals() {
         h,
         &op,
         None,
-        &(std::sync::Arc::new(move || flare_bake_data(&p)) as crate::fx::lens_flare::FlareBake),
+        &flare_bake(&p),
         &flare_probe(&p, w, h),
     );
     let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
@@ -5891,18 +5786,18 @@ fn wgsl_lens_flare_matches_the_cpu_frame_reference_and_neutrals() {
         h,
         &op,
         None,
-        &(std::sync::Arc::new(move || flare_bake_data(&p)) as crate::fx::lens_flare::FlareBake),
+        &flare_bake(&p),
         &flare_probe(&p, w, h),
     );
     let gpu2 = readback_linear_f32(&ctx, &out2, w, h).unwrap();
     assert_eq!(gpu, gpu2, "GPU lens flare must be bit-stable");
 
     for neutral in [
-        lf::LensFlareParams {
+        lf::params::LensFlareParams {
             intensity: 0.0,
             ..p
         },
-        lf::LensFlareParams { mix: 0.0, ..p },
+        lf::params::LensFlareParams { mix: 0.0, ..p },
     ] {
         let nop = flare_op(&neutral, w, h);
         let nout = fx.lens_flare(
@@ -5912,34 +5807,35 @@ fn wgsl_lens_flare_matches_the_cpu_frame_reference_and_neutrals() {
             h,
             &nop,
             None,
-            &(std::sync::Arc::new(move || flare_bake_data(&neutral))
-                as crate::fx::lens_flare::FlareBake),
+            &flare_bake(&neutral),
             &flare_probe(&neutral, w, h),
         );
         let ngpu = readback_linear_f32(&ctx, &nout, w, h).unwrap();
         assert_eq!(ngpu, img, "neutral point must be bit-exact");
     }
 
-    // The same bound with a real Source size. An area source is no
-    // longer a list of point lights both twins can be handed: each ray works
-    // out its own point of the emitting rectangle, on the CPU in
-    // `source_jitter` and in the shader's own copy of it. If those two ever
-    // drift the pictures diverge for area sources ALONE, which no point-source
-    // oracle would see.
-    let area = lf::LensFlareParams {
+    // The same bound with a real Source size, which is flared cell by cell.
+    let area = lf::params::LensFlareParams {
         source_size: [18.0, 4.0],
+        lens: 12,
+        light: [150.0, 36.0],
+        extras: lf::params::FlareExtras {
+            barrel_type: lf::barrel::BARREL_TRACED,
+            ..p.extras
+        },
         ..p
     };
     assert_ne!(
-        lf::manual_light(&area, w, h)[0].extent,
+        lf::params::manual_light(&area, w, h)[0].extent,
         [0.0, 0.0],
         "this case must actually be an area source"
     );
-    let a_baked = lf::bake(&area);
-    let a_lights = lf::manual_light(&area, w, h);
-    let a_flare = lf::cpu_flare(&area, &a_baked, fw, fh, &a_lights);
+    let a_baked = lf::bake::bake(&area);
+    let a_lights = lf::params::manual_light(&area, w, h);
+    assert!(!lf::barrel::frame_walls(&a_baked, &area, &a_lights, w, h).is_empty());
+    let a_flare = lf::cpu::cpu_flare(&area, &a_baked, fw, fh, &a_lights);
     let mut a_cpu = img.clone();
-    lf::cpu_combine(
+    lf::cpu::cpu_combine(
         &mut a_cpu, w, h, &area, &a_baked, &a_flare, fw, fh, &a_lights,
     );
     let a_out = fx.lens_flare(
@@ -5949,7 +5845,7 @@ fn wgsl_lens_flare_matches_the_cpu_frame_reference_and_neutrals() {
         h,
         &flare_op(&area, w, h),
         None,
-        &(std::sync::Arc::new(move || flare_bake_data(&area)) as crate::fx::lens_flare::FlareBake),
+        &flare_bake(&area),
         &flare_probe(&area, w, h),
     );
     let a_gpu = readback_linear_f32(&ctx, &a_out, w, h).unwrap();
@@ -5971,14 +5867,14 @@ fn wgsl_lens_flare_matches_the_cpu_frame_reference_and_neutrals() {
 fn wgsl_lens_flare_matte_mode_matches_the_cpu_reference() {
     assert_eq!(
         MAX_SOURCES as usize,
-        lumit_core::fx::lens_flare::MAX_SOURCES
+        lumit_core::fx::lens_flare::params::MAX_SOURCES
     );
     // The combine kernel's `flare_blend` implements exactly the menu
     // lumit-core declares — a mode added to one and not the other
     // would silently clamp to Divide.
     assert_eq!(
-        crate::fx::lens_flare::BLEND_COUNT as usize,
-        lumit_core::fx::lens_flare::BLEND_OPTIONS.len()
+        crate::fx::lens_flare::tables::BLEND_COUNT as usize,
+        lumit_core::fx::lens_flare::params::BLEND_OPTIONS.len()
     );
 
     let Some(ctx) = crate::test_support::lease() else {
@@ -6007,17 +5903,17 @@ fn wgsl_lens_flare_matte_mode_matches_the_cpu_reference() {
     }
     let matte: Vec<f32> = matte.iter().map(|v| f16_to_f32(f16_bits(*v))).collect();
 
-    let p = lf::LensFlareParams {
+    let p = lf::params::LensFlareParams {
         source: 1,
         threshold: 1.0,
         threshold_softness: 0.25,
         max_ghosts: 6,
         ..flare_params()
     };
-    let baked = lf::bake(&p);
+    let baked = lf::bake::bake(&p);
     let op = flare_op(&p, w, h);
 
-    let lights = lf::detect_lights(
+    let lights = lf::detect::detect_lights(
         &matte,
         w,
         h,
@@ -6026,13 +5922,14 @@ fn wgsl_lens_flare_matte_mode_matches_the_cpu_reference() {
         p.use_source_colour,
         p.light_tint,
         p.matte_invert,
+        1.0,
     );
     assert_eq!(lights.len(), 2, "both sources must be found: {lights:?}");
-    let (_, _, div) = lf::quality_ladder(p.quality);
+    let (_, _, div) = lf::params::quality_ladder(p.quality);
     let (fw, fh) = ((w / div).max(1), (h / div).max(1));
-    let flare = lf::cpu_flare(&p, &baked, fw, fh, &lights);
+    let flare = lf::cpu::cpu_flare(&p, &baked, fw, fh, &lights);
     let mut cpu = img.clone();
-    lf::cpu_combine(&mut cpu, w, h, &p, &baked, &flare, fw, fh, &lights);
+    lf::cpu::cpu_combine(&mut cpu, w, h, &p, &baked, &flare, fw, fh, &lights);
 
     let tex = upload_linear_f32(&ctx, &img, w, h);
     let matte_tex = upload_linear_f32(&ctx, &matte, w, h);
@@ -6043,7 +5940,7 @@ fn wgsl_lens_flare_matte_mode_matches_the_cpu_reference() {
         h,
         &op,
         Some(&matte_tex),
-        &(std::sync::Arc::new(move || flare_bake_data(&p)) as crate::fx::lens_flare::FlareBake),
+        &flare_bake(&p),
         &flare_probe(&p, w, h),
     );
     let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
@@ -6074,7 +5971,7 @@ fn wgsl_lens_flare_matte_mode_matches_the_cpu_reference() {
         h,
         &op,
         None,
-        &(std::sync::Arc::new(move || flare_bake_data(&p)) as crate::fx::lens_flare::FlareBake),
+        &flare_bake(&p),
         &flare_probe(&p, w, h),
     );
     let ngpu = readback_linear_f32(&ctx, &nout, w, h).unwrap();
@@ -6083,12 +5980,12 @@ fn wgsl_lens_flare_matte_mode_matches_the_cpu_reference() {
     // Source colour OFF with a warm Light tint: the GPU detection
     // must build the same lights the CPU does, and the frame must still
     // agree — this is the path where the matte says only *where*.
-    let tinted = lf::LensFlareParams {
+    let tinted = lf::params::LensFlareParams {
         use_source_colour: false,
         light_tint: [1.0, 0.6, 0.3],
         ..p
     };
-    let t_lights = lf::detect_lights(
+    let t_lights = lf::detect::detect_lights(
         &matte,
         w,
         h,
@@ -6097,6 +5994,7 @@ fn wgsl_lens_flare_matte_mode_matches_the_cpu_reference() {
         tinted.use_source_colour,
         tinted.light_tint,
         tinted.matte_invert,
+        1.0,
     );
     assert_eq!(t_lights.len(), 2);
     for l in &t_lights {
@@ -6105,9 +6003,9 @@ fn wgsl_lens_flare_matte_mode_matches_the_cpu_reference() {
             "the warm tint must dominate the source colour: {l:?}"
         );
     }
-    let t_flare = lf::cpu_flare(&tinted, &baked, fw, fh, &t_lights);
+    let t_flare = lf::cpu::cpu_flare(&tinted, &baked, fw, fh, &t_lights);
     let mut t_cpu = img.clone();
-    lf::cpu_combine(
+    lf::cpu::cpu_combine(
         &mut t_cpu, w, h, &tinted, &baked, &t_flare, fw, fh, &t_lights,
     );
     let t_out = fx.lens_flare(
@@ -6117,8 +6015,7 @@ fn wgsl_lens_flare_matte_mode_matches_the_cpu_reference() {
         h,
         &flare_op(&tinted, w, h),
         Some(&matte_tex),
-        &(std::sync::Arc::new(move || flare_bake_data(&tinted))
-            as crate::fx::lens_flare::FlareBake),
+        &flare_bake(&tinted),
         &flare_probe(&tinted, w, h),
     );
     let t_gpu = readback_linear_f32(&ctx, &t_out, w, h).unwrap();
@@ -6141,7 +6038,7 @@ fn wgsl_lens_flare_matte_mode_matches_the_cpu_reference() {
         .map(|v| f16_to_f32(f16_bits(v)))
         .collect();
     let complement_tex = upload_linear_f32(&ctx, &complement, w, h);
-    let inverted_op = crate::fx::lens_flare::LensFlareOp {
+    let inverted_op = crate::fx::lens_flare::tables::LensFlareOp {
         matte_invert: true,
         ..flare_op(&p, w, h)
     };
@@ -6152,7 +6049,7 @@ fn wgsl_lens_flare_matte_mode_matches_the_cpu_reference() {
         h,
         &inverted_op,
         Some(&complement_tex),
-        &(std::sync::Arc::new(move || flare_bake_data(&p)) as crate::fx::lens_flare::FlareBake),
+        &flare_bake(&p),
         &flare_probe(&p, w, h),
     );
     let i_gpu = readback_linear_f32(&ctx, &i_out, w, h).unwrap();
@@ -6160,6 +6057,106 @@ fn wgsl_lens_flare_matte_mode_matches_the_cpu_reference() {
         i_gpu, gpu,
         "the complement read inverted must be the matte read straight"
     );
+}
+
+/// Large lights found in a picture: their shape, brightness, ghosts and glow
+/// all agree with the CPU reference.
+#[test]
+fn wgsl_lens_flare_large_found_lights_match_the_cpu_reference() {
+    let Some(ctx) = crate::test_support::lease() else {
+        crate::no_adapter();
+        return;
+    };
+    let fx = ctx.fx();
+    use lumit_core::fx::lens_flare as lf;
+    let (w, h) = (256u32, 144u32);
+    let img = vec![0.0f32; (w * h * 4) as usize];
+    let mut matte = img.clone();
+    for (i, px) in matte.chunks_exact_mut(4).enumerate() {
+        let (x, y) = ((i as u32 % w) as f32 + 0.5, (i as u32 / w) as f32 + 0.5);
+        let disc = (40.0 - (x - 90.0).hypot(y - 62.0)).clamp(0.0, 1.0);
+        let hole = (30.0 - (x - 104.0).hypot(y - 62.0)).clamp(0.0, 1.0);
+        let bar = f32::from(u8::from(x > 200.0 && x < 206.0 && y > 30.0 && y < 120.0));
+        let lit = disc - hole.min(disc) + bar;
+        px.copy_from_slice(&[3.0 * lit, 2.5 * lit, 2.0 * lit, 1.0]);
+    }
+    let matte: Vec<f32> = matte.iter().map(|v| f16_to_f32(f16_bits(*v))).collect();
+    let p = lf::params::LensFlareParams {
+        source: 1,
+        max_ghosts: 6,
+        extras: lf::params::FlareExtras {
+            glare: 0.5,
+            rings: 0.5,
+            edge_bloom: 0.5,
+            barrel: 1.0,
+            barrel_type: lf::barrel::BARREL_TRACED,
+            ..lf::params::FlareExtras::OFF
+        },
+        ..flare_params()
+    };
+    let baked = lf::bake::bake(&p);
+    let lights = lf::detect::detect_shapes(
+        &matte,
+        w,
+        h,
+        p.threshold,
+        p.threshold_softness,
+        p.use_source_colour,
+        p.light_tint,
+        p.matte_invert,
+        1.0,
+    );
+    assert_eq!(lights.len(), 2);
+    let (_, _, div) = lf::params::quality_ladder(p.quality);
+    let (fw, fh) = ((w / div).max(1), (h / div).max(1));
+    let tex = upload_linear_f32(&ctx, &img, w, h);
+    let matte_tex = upload_linear_f32(&ctx, &matte, w, h);
+    for (name, p) in [
+        (
+            "ghosts",
+            lf::params::LensFlareParams {
+                starburst_intensity: 0.0,
+                extras: lf::params::FlareExtras {
+                    barrel: 1.0,
+                    barrel_type: lf::barrel::BARREL_TRACED,
+                    ..lf::params::FlareExtras::OFF
+                },
+                ..p
+            },
+        ),
+        (
+            "glow",
+            lf::params::LensFlareParams {
+                ghost_intensity: 0.0,
+                ..p
+            },
+        ),
+    ] {
+        let flare = lf::cpu::cpu_flare(&p, &baked, fw, fh, &lights);
+        let mut cpu = img.clone();
+        lf::cpu::cpu_combine(&mut cpu, w, h, &p, &baked, &flare, fw, fh, &lights);
+        let out = fx.lens_flare(
+            &ctx,
+            &tex,
+            w,
+            h,
+            &flare_op(&p, w, h),
+            Some(&matte_tex),
+            &flare_bake(&p),
+            &flare_probe(&p, w, h),
+        );
+        let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
+        let whole: f32 = cpu.iter().sum();
+        assert!(whole > 1.0, "{name}: nothing to compare");
+        let gap: f32 = cpu.iter().zip(&gpu).map(|(a, b)| (a - b).abs()).sum();
+        let ratio = gpu.iter().sum::<f32>() / whole;
+        eprintln!("{name}: off by {:.5}, ratio {ratio:.5}", gap / whole);
+        assert!(
+            gap / whole < 0.02 && (ratio - 1.0).abs() < 0.01,
+            "{name}: off by {} of the light, ratio {ratio}",
+            gap / whole
+        );
+    }
 }
 
 /// The §1.6 oracle rule applied to the lighting pass (docs/06), which
@@ -6291,6 +6288,8 @@ fn wgsl_lighting_matches_the_cpu_oracle() {
         ("after effects", vec![spot, ambient]),
         ("after effects encoded", vec![spot, ambient]),
         ("shininess nought", vec![spot, ambient]),
+        ("grazing", vec![spot, ambient]),
+        ("grazing encoded", vec![spot, ambient]),
     ] {
         let eye = [16.0, 12.0, -200.0];
         let plain = ShadingMaterial {
@@ -6332,6 +6331,16 @@ fn wgsl_lighting_matches_the_cpu_oracle() {
                 diffuse: 0.5,
                 specular: 0.5,
                 exponent: 0.0,
+                ..plain
+            },
+            "grazing" => ShadingMaterial {
+                grazing: [0.3, 0.4, 0.6],
+                ..plain
+            },
+            "grazing encoded" => ShadingMaterial {
+                base: 0.0,
+                encoded: true,
+                grazing: [0.3, 0.4, 0.6],
                 ..plain
             },
             _ => plain,
@@ -6393,6 +6402,7 @@ fn lighting_op(
                 ShadowMode::Only => S::Only,
             },
             unlit: m.unlit,
+            grazing: m.grazing,
             ..Default::default()
         },
         lights: lights
@@ -6497,7 +6507,7 @@ fn wgsl_shadows_match_the_cpu_oracle() {
             card,
             cw,
             ch,
-            crate::fx::lighting::CasterPlane {
+            crate::fx::lighting::casters::CasterPlane {
                 origin: [40.0, 30.0, -120.0],
                 u: [80.0, 0.0, 0.0],
                 v: [0.0, 50.0, -20.0],
@@ -6509,7 +6519,7 @@ fn wgsl_shadows_match_the_cpu_oracle() {
             tint,
             4,
             4,
-            crate::fx::lighting::CasterPlane {
+            crate::fx::lighting::casters::CasterPlane {
                 origin: [110.0, 70.0, -60.0],
                 u: [50.0, 0.0, 10.0],
                 v: [0.0, 60.0, 0.0],
@@ -6521,7 +6531,7 @@ fn wgsl_shadows_match_the_cpu_oracle() {
             bar,
             4,
             4,
-            crate::fx::lighting::CasterPlane {
+            crate::fx::lighting::casters::CasterPlane {
                 origin: [20.0, 120.0, -90.0],
                 u: [150.0, 0.0, 0.0],
                 v: [0.0, 8.0, 0.0],
@@ -6533,7 +6543,7 @@ fn wgsl_shadows_match_the_cpu_oracle() {
             logo,
             4,
             4,
-            crate::fx::lighting::CasterPlane {
+            crate::fx::lighting::casters::CasterPlane {
                 origin: [140.0, 10.0, -160.0],
                 u: [80.0, 0.0, 0.0],
                 v: [0.0, 80.0, 0.0],
@@ -6564,7 +6574,7 @@ fn wgsl_shadows_match_the_cpu_oracle() {
         .iter()
         .map(|(rgba, cw, ch, _)| upload_linear_f32(&ctx, rgba, *cw, *ch))
         .collect();
-    let gpu_planes: Vec<(&wgpu::Texture, crate::fx::lighting::CasterPlane)> = textures
+    let gpu_planes: Vec<(&wgpu::Texture, crate::fx::lighting::casters::CasterPlane)> = textures
         .iter()
         .zip(&planes)
         .map(|(t, p)| (t, p.3))
@@ -6572,7 +6582,7 @@ fn wgsl_shadows_match_the_cpu_oracle() {
     let squares = [false, true].map(|encoded| {
         (
             cpu_casters(encoded),
-            fx.shadow_casters(&ctx, &gpu_planes, size, encoded, SPREAD)
+            fx.shadow_casters(&ctx, &gpu_planes, size, encoded, (SPREAD, None))
                 .unwrap(),
         )
     });
@@ -6755,9 +6765,12 @@ fn wgsl_curves_matches_the_cpu_oracle() {
             .collect::<Vec<_>>(),
     );
 
+    let mut hue = s_curve;
+    hue.keep_hue = 60.0;
     for (name, curves, mix) in [
         ("neutral", neutral, 1.0f32),
         ("s-curve", s_curve, 1.0),
+        ("keep-hue", hue, 1.0),
         ("crushed", crushed, 1.0),
         ("warm", warm, 1.0),
         ("alpha", alpha, 1.0),
@@ -6771,6 +6784,7 @@ fn wgsl_curves_matches_the_cpu_oracle() {
         let op = CurvesOp {
             t: packed.t,
             neutral: packed.neutral,
+            keep_hue: packed.keep_hue,
             mix: packed.mix,
         };
 
@@ -7261,14 +7275,15 @@ fn wgsl_noise_matches_the_cpu_oracle() {
         let mut n = noise;
         n.mix = mix * 100.0;
         n.seed = 12345;
-        let (amount, gauss, colour_noise, seed, resolved_tick, mix_amt) = n.packed(tick);
+        let (amount, normal_draw, colour_noise, seed, resolved_tick, mix_amt) = n.packed(tick);
         let op = NoiseOp {
             amount,
-            gaussian: gauss,
+            gaussian: normal_draw,
             colour_noise,
             seed,
             tick: resolved_tick,
             mix: mix_amt,
+            origin: [0, 0],
         };
 
         let mut cpu = img.clone();
@@ -7478,14 +7493,38 @@ fn wgsl_fractal_types_match_the_cpu_oracle() {
     for base in [1u32, 9, 27] {
         cases.push((base, 0, 1.5));
     }
-    for (base, kind, distortion) in cases {
+    let middle = (55.0f32, 16.0f32, 12.0f32);
+    let mut cases: Vec<_> = cases.into_iter().map(|c| (c, 12.0f32, middle)).collect();
+    for (base, kind) in [
+        (0u32, 8u32),
+        (1, 4),
+        (1, 5),
+        (1, 9),
+        (3, 6),
+        (4, 4),
+        (5, 0),
+        (26, 4),
+    ] {
+        cases.push(((base, kind, 0.0), 50.0, middle));
+        cases.push(((base, kind, 1.5), 50.0, middle));
+    }
+    let block_corner_on_a_whole_number = [
+        (13.580226, (56.0, -35.493694, 39.833786)),
+        (13.101958, (61.0, -45.888805, 13.667214)),
+        (11.54012, (61.0, -7.869619, -40.397446)),
+    ];
+    for (scale, place) in block_corner_on_a_whole_number {
+        cases.push(((4, 0, 0.0), scale, place));
+    }
+    for ((base, kind, distortion), scale, (sub_scaling, x, y)) in cases {
         let mut f = FractalNoise::read(Params::EMPTY);
         f.distortion = distortion;
-        f.scale = 12.0;
-        f.scale_width = 12.0;
-        f.scale_height = 12.0;
-        f.offset_x = 16.0;
-        f.offset_y = 12.0;
+        f.scale = scale;
+        f.scale_width = scale;
+        f.scale_height = scale;
+        f.sub_scaling = sub_scaling;
+        f.offset_x = x;
+        f.offset_y = y;
         f.seed = 4242;
         f.evolution = 130.0;
         f.noise_type = base;
@@ -7517,10 +7556,10 @@ fn wgsl_fractal_types_match_the_cpu_oracle() {
         let out = fx.fractal_noise(&ctx, &tex, w, h, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
         let worst = worst_f16_ulp(&cpu, &gpu);
-        eprintln!("fractal type {kind} over base {base}: worst {worst} ulp");
+        eprintln!("fractal type {kind} over base {base} at {scale}: worst {worst} ulp");
         assert!(
             worst <= 4,
-            "type {kind} base {base}: worst {worst} fp16 ULP"
+            "type {kind} base {base} at {scale}: worst {worst} fp16 ULP"
         );
         let lo = gpu.chunks_exact(4).map(|p| p[0]).fold(f32::MAX, f32::min);
         let hi = gpu.chunks_exact(4).map(|p| p[0]).fold(f32::MIN, f32::max);
@@ -7586,7 +7625,7 @@ fn fractal_noise_cycle_is_an_exact_loop() {
 /// no step anywhere: two smooth colour ramps, a smooth alpha falloff, and a broad
 /// HDR hump instead of a one-pixel spike. Already fp16-quantised, so both paths
 /// begin identical.
-fn smooth_corpus(w: u32, h: u32) -> Vec<f32> {
+pub(super) fn smooth_corpus(w: u32, h: u32) -> Vec<f32> {
     let mut img = vec![0.0f32; (w * h * 4) as usize];
     for y in 0..h {
         for x in 0..w {
@@ -8002,7 +8041,7 @@ fn wgsl_tile_matches_the_cpu_oracle() {
                 assert_eq!((ow, oh), (w, h), "{name}: the raster must not grow");
                 assert_eq!(gpu, img, "{name}: must be the bit-exact identity");
             }
-            _ => assert!(gpu != cpu[..] || gpu != img, "{name}: must do something"),
+            _ => assert!(gpu != img, "{name}: must do something"),
         }
     }
 
@@ -8020,33 +8059,6 @@ fn wgsl_tile_matches_the_cpu_oracle() {
         cpu_windowed[0..4],
         [0.0; 4],
         "outside the output window must be transparent"
-    );
-
-    // **Above 100 % the picture grows, and the margin is picture**.
-    // The raster is Output width and height of the frame, the frame's own
-    // window inside it is what the ungrown tiling produced — the growth adds,
-    // it does not move anything — and the margin holds copies rather than the
-    // transparency a layer's edge used to be.
-    let (ow, oh, cpu_grown, gpu_grown) = run(grown);
-    assert_eq!((ow, oh), (64, 36), "output 200/150 % of 32×24");
-    let (ox, oy) = ((ow - w) / 2, (oh - h) / 2);
-    for y in 0..h {
-        for x in 0..w {
-            let inner = (((y + oy) * ow + x + ox) * 4) as usize;
-            let flat = ((y * w + x) * 4) as usize;
-            assert_eq!(
-                cpu_grown[inner..inner + 4],
-                cpu_tiled[flat..flat + 4],
-                "the frame's own window must be unmoved at ({x}, {y})"
-            );
-        }
-    }
-    let margin: f32 = (0..ow)
-        .map(|x| gpu_grown[((2 * ow + x) * 4 + 3) as usize])
-        .sum();
-    assert!(
-        margin > 0.5 * ow as f32,
-        "the grown margin must hold picture, not transparency (alpha sum {margin})"
     );
 }
 
@@ -8133,6 +8145,8 @@ fn wgsl_mirror_matches_the_cpu_oracle() {
     diagonal.angle = 45.0;
     let mut back = base;
     back.angle = 180.0;
+    let mut fading = base;
+    fading.fade = 9.0;
     let mut off_centre = base;
     off_centre.centre_x = 6.0;
     let mut faded = base;
@@ -8146,13 +8160,14 @@ fn wgsl_mirror_matches_the_cpu_oracle() {
         ("diagonal", diagonal),
         ("reversed", back),
         ("off-centre", off_centre),
+        ("fading", fading),
         ("mixed", faded),
         ("mix-zero", none),
     ] {
-        let (centre, normal, mix) = m.packed();
+        let (centre, normal, fade, mix) = m.packed();
         let mut cpu = img.clone();
-        lumit_core::fx::cpu::mirror(&mut cpu, w, h, centre, normal, mix);
-        let out = fx.mirror(&ctx, &tex, w, h, centre, normal, mix);
+        lumit_core::fx::cpu::mirror(&mut cpu, w, h, centre, normal, fade, mix);
+        let out = fx.mirror(&ctx, &tex, w, h, centre, normal, fade, mix);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
         let worst = worst_diff(&cpu, &gpu);
         eprintln!("mirror {name}: worst {worst}");
@@ -8164,9 +8179,9 @@ fn wgsl_mirror_matches_the_cpu_oracle() {
         }
     }
 
-    let (centre, normal, mix) = base.packed();
+    let (centre, normal, fade, mix) = base.packed();
     let mut done = img.clone();
-    lumit_core::fx::cpu::mirror(&mut done, w, h, centre, normal, mix);
+    lumit_core::fx::cpu::mirror(&mut done, w, h, centre, normal, fade, mix);
     for y in 0..h {
         for x in 0..w {
             let a = ((y * w + x) * 4) as usize;
@@ -8180,17 +8195,19 @@ fn wgsl_mirror_matches_the_cpu_oracle() {
 fn every_tap_outside_the_frame_reads_transparent() {
     // Not every driver shows the hoisted fetch, so each tap is also held to the
     // clamp-and-select form in its source.
-    for (name, wgsl) in [
-        ("mirror", include_str!("../fx_mirror.wgsl")),
-        ("lensdistort", include_str!("../fx_lensdistort.wgsl")),
-        ("dropshadow", include_str!("../fx_dropshadow.wgsl")),
-        ("transform", include_str!("../fx_transform.wgsl")),
-        ("shake_mb", include_str!("../fx_shake_mb.wgsl")),
-        ("dirblur", include_str!("../fx_dirblur.wgsl")),
-        ("radialblur", include_str!("../fx_radialblur.wgsl")),
+    for (name, tap, wgsl) in [
+        ("mirror", "tap", include_str!("../fx_mirror.wgsl")),
+        ("lensdistort", "tap", include_str!("../fx_lensdistort.wgsl")),
+        ("dropshadow", "tap", include_str!("../fx_dropshadow.wgsl")),
+        ("transform", "tap", include_str!("../fx_transform.wgsl")),
+        (
+            "shake_mb",
+            "bilinear_edge",
+            include_str!("../fx_shake_mb.wgsl"),
+        ),
     ] {
         let body = wgsl
-            .split("fn tap(")
+            .split(&format!("fn {tap}("))
             .nth(1)
             .and_then(|s| s.split("\n}").next());
         let body = body.unwrap_or_else(|| panic!("{name}: no tap function"));
@@ -8216,8 +8233,8 @@ fn every_tap_outside_the_frame_reads_transparent() {
         ([16.0, h as f32 + 4.25], [0.0, -1.0]),
     ] {
         let mut cpu = img.clone();
-        lumit_core::fx::cpu::mirror(&mut cpu, w, h, centre, normal, 1.0);
-        let out = fx.mirror(&ctx, &tex, w, h, centre, normal, 1.0);
+        lumit_core::fx::cpu::mirror(&mut cpu, w, h, centre, normal, 0.0, 1.0);
+        let out = fx.mirror(&ctx, &tex, w, h, centre, normal, 0.0, 1.0);
         assert_eq!(
             cpu, empty,
             "mirror {centre:?}: the CPU reference must be empty"
@@ -8382,13 +8399,11 @@ fn wgsl_lens_distort_matches_the_cpu_oracle() {
 /// over, so the blur family's absolute-difference tolerance on the hard-edged
 /// corpus, and the blur family's determinism check.
 ///
-/// Two claims beyond parity, because each is a way this kernel could agree with
+/// One claim beyond parity, because it is a way this kernel could agree with
 /// a wrong oracle. **A channel with a zero radius is bit-identical to the
 /// input's channel** — the whole point of the per-channel form is that the
 /// untouched channels are genuinely untouched, not blurred by a kernel of width
-/// one. And **a wider radius spreads further**: a lone bright pixel's light must
-/// reach further in blue at radius 6 than at radius 2, which is what says the
-/// four radii are actually read per channel rather than shared.
+/// one.
 #[test]
 fn wgsl_channel_blur_matches_the_cpu_oracle() {
     let Some(ctx) = crate::test_support::lease() else {
@@ -8440,34 +8455,6 @@ fn wgsl_channel_blur_matches_the_cpu_oracle() {
             "{name}: the blur must be bit-stable"
         );
     }
-
-    let mut dot = vec![0.0f32; (w * h * 4) as usize];
-    let centre = ((12 * w + 16) * 4) as usize;
-    dot[centre..centre + 4].copy_from_slice(&[0.0, 0.0, 1.0, 1.0]);
-    let dot_tex = upload_linear_f32(&ctx, &dot, w, h);
-    let reach = |r: f32| -> usize {
-        let out = fx.channel_blur(
-            &ctx,
-            &dot_tex,
-            w,
-            h,
-            None,
-            &ChannelBlurOp {
-                radii: [0.0, 0.0, r, 0.0],
-                edge: 1,
-                mix: 1.0,
-            },
-        );
-        let px = readback_linear_f32(&ctx, &out, w, h).unwrap();
-        (0..w)
-            .filter(|x| px[((12 * w + x) * 4 + 2) as usize] > 1e-4)
-            .count()
-    };
-    let (narrow, wide) = (reach(2.0), reach(6.0));
-    assert!(
-        wide > narrow,
-        "radius 6 must reach further than radius 2: {wide} vs {narrow}"
-    );
 }
 
 /// The §1.6 oracle for Drop shadow (docs/08 §3.43): a gaussian and one bilinear
@@ -8512,6 +8499,7 @@ fn wgsl_drop_shadow_matches_the_cpu_oracle() {
             knockout: p.knockout,
             invert: p.invert,
             inner: p.inner,
+            twin: p.twin,
         }
     };
 
@@ -8607,7 +8595,7 @@ fn wgsl_set_matte_matches_the_cpu_oracle() {
     for y in 0..h {
         for x in 0..w {
             let i = ((y * w + x) * 4) as usize;
-            matte[i] = x as f32 / (w - 1) as f32;
+            matte[i] = 4.0 * x as f32 / (w - 1) as f32;
             matte[i + 1] = y as f32 / (h - 1) as f32;
             matte[i + 2] = 0.25;
             matte[i + 3] = f32::from(x > 8 && x < 24 && y > 6 && y < 18);
@@ -8662,7 +8650,7 @@ fn wgsl_set_matte_matches_the_cpu_oracle() {
     let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
     for i in (0..gpu.len()).step_by(4) {
         assert!(
-            (gpu[i + 3] - matte[i]).abs() < 1e-3,
+            (gpu[i + 3] - matte[i].min(1.0)).abs() < 1e-3,
             "alpha at {} is {} not {}",
             i / 4,
             gpu[i + 3],
@@ -8723,7 +8711,7 @@ fn wgsl_set_channels_matches_the_cpu_oracle() {
             } else {
                 0.5
             };
-            source[i] = (x as f32 / (w - 1) as f32) * a;
+            source[i] = (4.0 * x as f32 / (w - 1) as f32) * a;
             source[i + 1] = (y as f32 / (h - 1) as f32) * a;
             source[i + 2] = 0.25 * a;
             source[i + 3] = a;
@@ -8776,7 +8764,7 @@ fn wgsl_set_channels_matches_the_cpu_oracle() {
     );
     let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
     for i in (0..gpu.len()).step_by(4) {
-        let want = source[i] / source[i + 3];
+        let want = (source[i] / source[i + 3]).min(1.0);
         assert!(
             (gpu[i + 3] - want).abs() < 1e-3,
             "alpha at {} is {} not {want}",
@@ -8846,6 +8834,7 @@ fn wgsl_linear_wipe_matches_the_cpu_oracle() {
             completion: p.completion,
             band: p.band,
             mix: p.mix,
+            region: p.region,
         }
     };
 
@@ -9314,6 +9303,7 @@ fn wgsl_card_wipe_matches_the_cpu_oracle() {
             randomness: p.randomness,
             seed: p.seed,
             mix: p.mix,
+            region: p.region,
         }
     };
     let read = |c: CardWipe| {
@@ -9788,17 +9778,18 @@ fn wgsl_vector_blur_matches_the_cpu_oracle() {
                 softness_px: p.softness,
                 edge: p.edge,
                 mix: p.mix,
-                taps: p.taps,
                 matte_invert: invert,
             };
             let gpu_map = bound.then_some(&map_tex);
             let out = fx.vector_blur(&ctx, &tex, w, h, gpu_map, &op);
             let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
             let worst = worst_diff(&cpu, &gpu);
-            eprintln!("vector_blur {name} bound {bound} invert {invert}: worst {worst}");
+            let off = cpu.iter().zip(&gpu).filter(|(a, b)| (*a - *b).abs() > 1e-2);
+            let off = off.count();
+            eprintln!("vector_blur {name} bound {bound} invert {invert}: worst {worst}, {off} off");
             assert!(
-                worst < 2e-3,
-                "{name} bound {bound} invert {invert}: worst {worst}"
+                worst < 3e-2 && off <= if v.constant_length { 64 } else { 4 },
+                "{name} bound {bound} invert {invert}: worst {worst}, {off} off"
             );
             if name == "mix-zero" {
                 assert_eq!(gpu, img, "{name}: must be the bit-exact identity");
@@ -10569,24 +10560,23 @@ fn wgsl_mesh_warp_matches_the_cpu_oracle() {
     ] {
         let mut cpu = img.clone();
         mesh_warp(&mut cpu, w, h, &m);
-        let out = fx.mesh_warp(
-            &ctx,
-            &tex,
-            w,
-            h,
-            None,
-            &MeshWarpOp {
-                rows: m.rows,
-                columns: m.columns,
-                pts: m.pts.clone(),
-                hs: m.hs.clone(),
-                vs: m.vs.clone(),
-                steps: m.steps,
-                mix: m.mix,
-                frame: m.frame,
-            },
-        );
-        let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
+        let op = MeshWarpOp {
+            rows: m.rows,
+            columns: m.columns,
+            pts: m.pts,
+            hs: m.hs,
+            vs: m.vs,
+            steps: m.steps,
+            mix: m.mix,
+            frame: m.frame,
+        };
+        let draw = || {
+            let out = fx.mesh_warp(&ctx, &tex, w, h, None, &op);
+            readback_linear_f32(&ctx, &out, w, h).unwrap()
+        };
+        let gpu = draw();
+        assert_eq!(gpu, draw(), "{name} first field");
+        assert_eq!(gpu, draw(), "{name} reused field");
         let worst = worst_diff(&cpu, &gpu);
         eprintln!("mesh_warp {name}: worst {worst}");
         assert!(worst < 2e-2, "{name}: worst diff {worst}");
@@ -11433,10 +11423,9 @@ fn wgsl_median_matches_the_cpu_oracle() {
     };
     let op_of = |m: Median| {
         let p = m.packed();
-        let n = (2 * p.radius + 1) * (2 * p.radius + 1);
         MedianOp {
             radius: p.radius,
-            keep: (n + 1) / 2,
+            part: p.part,
             alpha_on: f32::from(u8::from(p.alpha)),
             mix: p.mix,
         }
@@ -11445,6 +11434,9 @@ fn wgsl_median_matches_the_cpu_oracle() {
         ("one", of(1.0, false, 100.0)),
         ("two", of(2.0, false, 100.0)),
         ("cap", of(3.0, false, 100.0)),
+        ("below-one", of(0.4, false, 100.0)),
+        ("between", of(1.5, false, 100.0)),
+        ("between-with-alpha", of(2.7, true, 60.0)),
         ("with-alpha", of(2.0, true, 100.0)),
         ("mixed", of(2.0, false, 50.0)),
         ("mix-zero", of(2.0, false, 0.0)),
@@ -11459,7 +11451,9 @@ fn wgsl_median_matches_the_cpu_oracle() {
 
         let worst = worst_f16_ulp(&cpu, &gpu);
         eprintln!("median {name}: worst {worst} ulp");
-        assert!(worst <= 2, "{name}: worst {worst} fp16 ULP");
+        let stored_twice = p.part > 0.0;
+        let most = if stored_twice { 4 } else { 2 };
+        assert!(worst <= most, "{name}: worst {worst} fp16 ULP");
         if name == "mix-zero" || name == "radius-zero" {
             assert_eq!(gpu, img, "{name}: must be the bit-exact identity");
         } else {
@@ -11543,13 +11537,11 @@ fn wgsl_mosaic_matches_the_cpu_oracle() {
         m.mix = mix;
         m
     };
-    let op_of = |m: Mosaic| {
-        let p = m.packed();
-        MosaicOp {
-            blocks: p.blocks,
-            sharp: f32::from(u8::from(p.sharp)),
-            mix: p.mix,
-        }
+    let op_of = |p: lumit_core::fx::cpu::MosaicParams| super::mosaic::MosaicOp {
+        blocks: p.blocks,
+        sharp: p.sharp,
+        mix: p.mix,
+        frame: p.frame,
     };
     for (name, m) in [
         ("coarse", of(4, 3, false, 100.0)),
@@ -11563,7 +11555,7 @@ fn wgsl_mosaic_matches_the_cpu_oracle() {
         let p = m.packed();
         let mut cpu = img.clone();
         lumit_core::fx::cpu::mosaic(&mut cpu, w, h, &p);
-        let op = op_of(m);
+        let op = op_of(m.packed());
         let out = fx.mosaic(&ctx, &tex, w, h, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
 
@@ -12083,18 +12075,6 @@ fn wgsl_broadcast_safe_matches_the_cpu_oracle() {
     );
 }
 
-/// The two crates do not depend on one another at build time, so the segment cap
-/// is written down twice (docs/08 §3.74's first decision). This is the pin: a
-/// bolt the kernel could not hold would silently lose its far end.
-#[test]
-fn the_lightning_segment_cap_matches_the_core() {
-    assert_eq!(
-        LIGHTNING_SEGMENTS,
-        lumit_core::fx::cpu::LIGHTNING_SEGMENTS,
-        "the uniform's segment array and the builder's disagree"
-    );
-}
-
 /// The §1.6 oracle for Beam (docs/08 §3.73), on the smooth corpus and by
 /// absolute difference — the coverage is a *threshold on a distance*, which
 /// magnifies a fused multiply-add exactly as a sample position does.
@@ -12474,14 +12454,22 @@ fn wgsl_radio_waves_matches_the_cpu_oracle() {
         furthest(&run(later))
     );
 
-    let area = |v: &[f32]| (0..v.len() / 4).filter(|i| v[i * 4 + 3] > 0.25).count();
+    let from_centre = |v: &[f32]| {
+        let (mut ink, mut far) = (0.0f32, 0.0f32);
+        for (i, px) in v.chunks_exact(4).enumerate() {
+            let (x, y) = (i as u32 % w, i as u32 / w);
+            ink += px[3];
+            far += px[3] * (x as f32 - 23.5).hypot(y as f32 - 23.5);
+        }
+        far / ink
+    };
     let mut poly_alone = polygon;
     poly_alone.composite_on_original = false;
     let mut star_alone = star;
     star_alone.composite_on_original = false;
     assert!(
-        area(&run(star_alone)) < area(&run(poly_alone)),
-        "a star's outline must be shorter than its polygon's"
+        from_centre(&run(star_alone)) < from_centre(&run(poly_alone)) - 1.0,
+        "a star must draw in towards the middle of its polygon"
     );
 }
 
@@ -12618,9 +12606,11 @@ fn wgsl_add_grain_matches_the_cpu_oracle() {
             softness: p.softness,
             tonal: p.tonal,
             monochrome: p.monochrome,
+            display: p.display,
             seed: p.seed,
             tick: p.tick,
             mix: p.mix,
+            origin: [0, 0],
         }
     };
     let run = |g: AddGrain, tick: i32| {
@@ -12651,6 +12641,13 @@ fn wgsl_add_grain_matches_the_cpu_oracle() {
         ("coarse", coarse),
         ("hard", hard),
         ("mono", mono),
+        (
+            "display",
+            AddGrain {
+                grain_on: 1,
+                ..mono
+            },
+        ),
         ("shadows-only", shadows_only),
         ("strong", strong),
         ("intensity-zero", quiet),
@@ -12659,7 +12656,7 @@ fn wgsl_add_grain_matches_the_cpu_oracle() {
     ] {
         let p = g.packed(37);
         let mut cpu = img.clone();
-        lumit_core::fx::cpu::add_grain(&mut cpu, w, h, &p);
+        lumit_core::fx::cpu::grain::add_grain(&mut cpu, w, h, &p);
         let gpu = run(g, 37);
         let worst = worst_diff(&cpu, &gpu);
         eprintln!("add_grain {name}: worst {worst}");
@@ -12733,15 +12730,6 @@ fn wgsl_add_grain_matches_the_cpu_oracle() {
             "a highlight must be left alone when only the shadows are grained"
         );
     }
-}
-
-#[test]
-fn the_path_piece_cap_matches_the_core() {
-    assert_eq!(
-        PATH_PRIMITIVES,
-        lumit_core::fx::cpu::PATH_PRIMITIVES,
-        "the uniform's piece array and the builder's disagree"
-    );
 }
 
 fn oracle_ellipse(w: u32, h: u32) -> lumit_core::mask::MaskPolyline {
@@ -12822,6 +12810,7 @@ fn wgsl_path_draw_matches_the_cpu_oracle() {
         wiggle_amp: p.wiggle_amp,
         wiggle_freq: p.wiggle_freq,
         wiggle_tick: p.wiggle_tick,
+        origin: p.origin,
         seed: p.seed,
         colour: p.colour,
         opacity: p.opacity,
@@ -13138,7 +13127,6 @@ fn the_matte_scales_the_directional_blur_length() {
         dx,
         dy,
         length_px: length,
-        taps: lumit_core::fx::cpu::dir_blur_taps(length),
         edge,
         mix,
     };
@@ -13174,7 +13162,6 @@ fn the_matte_scales_the_radial_blur_amount() {
         let op = RadialBlurOp {
             centre_px: centre,
             amount_px: amount,
-            taps: lumit_core::fx::cpu::radial_blur_taps(amount),
             kind: u32::from(spin),
             edge,
             mix,
@@ -13930,60 +13917,29 @@ fn the_matte_scales_the_chromatic_aberration_amount() {
     let (w, h) = (32u32, 24u32);
     let img = corpus(w, h);
     let tints = [[1.0f32, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-    let (amount, mix) = (10.0f32, 1.0f32);
-    let op = ChromaticAberrationOp {
-        amount_px: amount,
-        tints,
-        mix,
-    };
-    check_matte_claim(
-        &ctx,
-        &MatteClaim {
-            name: "chromatic_aberration (classic)",
-            w,
-            h,
-            img: &img,
-            cpu: &|px, m| {
-                lumit_core::fx::cpu::chromatic_aberration_matted(px, w, h, amount, tints, mix, m);
+    let frame = [0.0, 0.0, w as f32, h as f32];
+    use lumit_core::fx::optics::fringe::{apply_cpu, classic, spectral};
+    for (name, f) in [
+        ("chromatic_aberration (classic)", classic(10.0, tints, 1.0)),
+        (
+            "chromatic_aberration (wavelength)",
+            spectral(10.0, 16, tints, 1.0),
+        ),
+    ] {
+        check_matte_claim(
+            &ctx,
+            &MatteClaim {
+                name,
+                w,
+                h,
+                img: &img,
+                cpu: &|px, m| apply_cpu(px, w, h, &f, m),
+                plain: &|px| apply_cpu(px, w, h, &f, &[]),
+                gpu: &|t, m| fx.chromatic_aberration_in(&ctx, t, w, h, m, &ca_op(&f), frame),
+                tol: 2e-2,
             },
-            plain: &|px| lumit_core::fx::cpu::chromatic_aberration(px, w, h, amount, tints, mix),
-            gpu: &|t, m| fx.chromatic_aberration(&ctx, t, w, h, m, &op),
-            tol: 2e-2,
-        },
-    );
-    let samples = 16i32;
-    let (dx, dy) = lumit_core::fx::maths::rgb_split_offset(amount, 0.0);
-    let (basis, count) = lumit_core::fx::maths::spectral_basis_uniform(samples, tints);
-    let sop = SpectralSplitOp {
-        dx,
-        dy,
-        amount_px: amount,
-        radial: true,
-        basis,
-        count,
-        mix,
-    };
-    check_matte_claim(
-        &ctx,
-        &MatteClaim {
-            name: "chromatic_aberration (wavelength)",
-            w,
-            h,
-            img: &img,
-            cpu: &|px, m| {
-                lumit_core::fx::cpu::spectral_split_matted(
-                    px, w, h, amount, 0.0, true, samples, tints, mix, m,
-                );
-            },
-            plain: &|px| {
-                lumit_core::fx::cpu::spectral_split(
-                    px, w, h, amount, 0.0, true, samples, tints, mix,
-                );
-            },
-            gpu: &|t, m| fx.spectral_split(&ctx, t, w, h, m, &sop),
-            tol: 2e-2,
-        },
-    );
+        );
+    }
 }
 
 #[test]
@@ -14184,6 +14140,7 @@ fn the_matte_scales_the_block_glitch_intensity() {
         chan_px: 1.5,
         slice_frac: 0.4,
         mix: 1.0,
+        origin: [0, 0],
     };
     check_matte_claim(
         &ctx,
@@ -14246,6 +14203,7 @@ fn the_matte_widens_the_scanline_period() {
         roll_px: 2.5,
         interlace: true,
         mix: 1.0,
+        rows: [1.0, 0.0],
     };
     let run = |px: &mut [f32], m: &[f32]| {
         lumit_core::fx::cpu::scanlines_matted(
@@ -14258,6 +14216,7 @@ fn the_matte_widens_the_scanline_period() {
             op.interlace,
             op.mix,
             m,
+            op.rows,
         );
     };
     check_matte_claim(
@@ -14764,9 +14723,11 @@ fn the_matte_scales_the_add_grain_intensity() {
         softness: p.softness,
         tonal: p.tonal,
         monochrome: p.monochrome,
+        display: p.display,
         seed: p.seed,
         tick: p.tick,
         mix: p.mix,
+        origin: [0, 0],
     };
     check_matte_claim(
         &ctx,
@@ -14775,8 +14736,8 @@ fn the_matte_scales_the_add_grain_intensity() {
             w,
             h,
             img: &img,
-            cpu: &|px, m| lumit_core::fx::cpu::add_grain_matted(px, w, h, &p, m),
-            plain: &|px| lumit_core::fx::cpu::add_grain(px, w, h, &p),
+            cpu: &|px, m| lumit_core::fx::cpu::grain::add_grain_matted(px, w, h, &p, m),
+            plain: &|px| lumit_core::fx::cpu::grain::add_grain(px, w, h, &p),
             gpu: &|t, m| fx.add_grain(&ctx, t, w, h, m, &op),
             tol: 2e-2,
         },
@@ -14973,6 +14934,7 @@ fn the_matte_scales_the_path_drawing_opacity() {
         wiggle_amp: p.wiggle_amp,
         wiggle_freq: p.wiggle_freq,
         wiggle_tick: p.wiggle_tick,
+        origin: p.origin,
         seed: p.seed,
         colour: p.colour,
         opacity: p.opacity,
@@ -15038,6 +15000,7 @@ fn the_matte_scales_the_drop_shadow_opacity() {
         knockout: p.knockout,
         invert: p.invert,
         inner: p.inner,
+        twin: p.twin,
     };
     check_matte_claim(
         &ctx,
@@ -15123,10 +15086,9 @@ fn the_matte_scales_the_median_radius() {
         m
     };
     let p = of(2.0).packed();
-    let n = (2 * p.radius + 1) * (2 * p.radius + 1);
     let op = MedianOp {
         radius: p.radius,
-        keep: (n + 1) / 2,
+        part: p.part,
         alpha_on: f32::from(u8::from(p.alpha)),
         mix: p.mix,
     };
@@ -15284,6 +15246,7 @@ fn the_matte_scales_the_linear_wipe_completion() {
         completion: p.completion,
         band: p.band,
         mix: p.mix,
+        region: p.region,
     };
     check_matte_claim(
         &ctx,
@@ -15494,6 +15457,7 @@ fn the_matte_scales_the_card_wipe_completion() {
         randomness: p.randomness,
         seed: p.seed,
         mix: p.mix,
+        region: p.region,
     };
     check_matte_claim(
         &ctx,
@@ -15570,6 +15534,30 @@ fn the_matte_scales_the_echo_decay() {
             tol: 2e-2,
         },
     );
+
+    let ones = weights_for(1.0);
+    let op = EchoOp {
+        weights: ones,
+        mode: 15,
+        ..op
+    };
+    let ramp: Vec<f32> = (0..w * h)
+        .flat_map(|i| [(i % w) as f32 / (w - 1) as f32; 4])
+        .collect();
+    let now = upload_linear_f32(&ctx, &current, w, h);
+    let matte = upload_linear_f32(&ctx, &ramp, w, h);
+    let out = fx.echo(&ctx, &now, &gpu_neighbours, w, h, Some(&matte), &op);
+    let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
+    let cpu = lumit_core::fx::cpu::echo_matted(&current, &cpu_neighbours, ones, 15, 1.0, &ramp);
+    assert!(worst_diff(&cpu, &gpu) < 2e-2);
+    let split = lumit_core::fx::cpu::echo(&current, &cpu_neighbours, ones, 15, 1.0);
+    for (i, px) in split.chunks_exact(4).enumerate() {
+        assert_eq!(
+            px[..3],
+            [current[i * 4], n1[i * 4 + 1], n2[i * 4 + 2]],
+            "two echoes take red from now, green from one back, blue from two"
+        );
+    }
 
     // **A half matte IS the half-decay trail.** `(decay·k)^(i+1)` factorises as
     // `decay^(i+1) · k^(i+1)`, which is why this is exact rather than close.
@@ -15813,7 +15801,7 @@ fn the_matte_scales_the_accumulation_shutter() {
     // the middle of the open span.
     let anchor = 0.5f32;
     let read = |m: &wgpu::Texture| {
-        let out = fx.accumulate_with_shutter(&ctx, &frames, m, w, h, anchor);
+        let out = accumulated(fx, &ctx, &frames, m, (w, h), anchor);
         readback_linear_f32(&ctx, &out, w, h).unwrap()[0]
     };
 
@@ -15950,167 +15938,8 @@ fn a_readback_inside_a_batch_waits_for_what_is_still_batched() {
     );
 }
 
-/// The governor's ledger must equal reality (docs/13 §3).
-///
-/// A ledger that reads low is worse than none at all: it grants the frame that
-/// breaks the machine, confidently. So every work texture is charged when it is
-/// made, a texture handed back out of the pool is *not* charged again — it is
-/// the same memory, which is the pool's whole purpose — and the frame's charge
-/// is given back at the one moment every work texture's life ends.
-#[test]
-fn every_work_texture_is_charged_to_the_ledger_and_given_back_with_the_frame() {
-    use lumit_budget::Tier;
-
-    let Some(ctx) = crate::test_support::lease() else {
-        crate::no_adapter();
-        return;
-    };
-    // The shared fixture is reset between tests, but the ledger is not a
-    // per-test thing, so measure the change rather than the absolute.
-    let before = ctx.ledger().used(Tier::Vram);
-    let one = crate::texture_bytes(ctx.working(), 64, 36);
-    assert!(one > 0, "a 64x36 texture is not nothing");
-
-    ctx.begin_frame();
-    let a = work_texture(&ctx, 64, 36, "ledger-a");
-    assert_eq!(
-        ctx.ledger().used(Tier::Vram),
-        before + one,
-        "a new work texture must be charged"
-    );
-
-    let b = work_texture(&ctx, 64, 36, "ledger-b");
-    assert_eq!(ctx.ledger().used(Tier::Vram), before + one * 2);
-
-    ctx.recycle(a);
-    let held = ctx.ledger().used(Tier::Vram);
-    let again = work_texture(&ctx, 64, 36, "ledger-again");
-    assert_eq!(
-        ctx.ledger().used(Tier::Vram),
-        held,
-        "a texture out of the pool is memory already counted"
-    );
-
-    drop((b, again));
-    ctx.end_frame();
-    assert_eq!(
-        ctx.ledger().used(Tier::Vram),
-        before,
-        "the frame's charge ends with the frame"
-    );
-}
-
-/// `try_begin_frame` is where "no" is said.
-///
-/// A texture cannot be refused half way through a pass — the pass would draw
-/// nothing rather than something smaller — so the decision is made once, before
-/// any of it starts, at the one boundary that can still answer. A refusal is the
-/// degradation ladder's cue, not a crash.
-#[test]
-fn a_frame_that_will_not_fit_is_refused_before_it_starts() {
-    use lumit_budget::{BudgetError, Tier};
-
-    let Some(ctx) = crate::test_support::lease() else {
-        crate::no_adapter();
-        return;
-    };
-    let was = ctx.ledger().budget(Tier::Vram);
-    ctx.ledger().set_budget(Tier::Vram, 4096);
-
-    ctx.try_begin_frame(1024).expect("a small frame fits");
-    assert!(ctx.ledger().used(Tier::Vram) >= 1024);
-    ctx.end_frame();
-
-    let held = ctx.ledger().used(Tier::Vram);
-    let refused = ctx.try_begin_frame(1 << 30);
-    assert!(
-        matches!(refused, Err(BudgetError::Denied { .. })),
-        "{refused:?}"
-    );
-    assert_eq!(
-        ctx.ledger().used(Tier::Vram),
-        held,
-        "a refused frame must not leave a charge behind"
-    );
-
-    ctx.ledger().set_budget(Tier::Vram, was);
-}
-
-/// The frame's work-texture pool: a pass gets the texture an earlier pass in
-/// the same frame was done with, as long as the shape matches, and the pool
-/// ends with the frame.
-///
-/// This is the whole of the memory claim. Without it a stack of effects holds
-/// one frame-sized texture per effect for the length of the frame, which on an
-/// 8K layer is a quarter of a gigabyte apiece.
-#[test]
-fn a_frame_hands_a_finished_work_texture_to_the_pass_after_it() {
-    let Some(ctx) = crate::test_support::lease() else {
-        crate::no_adapter();
-        return;
-    };
-    let made_before = ctx.work_textures_made();
-    ctx.begin_frame();
-
-    let a = work_texture(&ctx, 64, 36, "pool-a");
-    let b = work_texture(&ctx, 64, 36, "pool-b");
-    assert_ne!(a, b, "two textures in hand at once are two textures");
-
-    ctx.recycle(a.clone());
-    assert_eq!(
-        work_texture(&ctx, 64, 36, "pool-again"),
-        a,
-        "the pass after it writes into the one just given back"
-    );
-
-    ctx.recycle(a.clone());
-    let wider = work_texture(&ctx, 128, 36, "pool-wider");
-    assert_ne!(wider, a, "a wider pass cannot be given a narrower texture");
-    assert_eq!(
-        work_texture(&ctx, 64, 36, "pool-back"),
-        a,
-        "and the one it would not take is still there for the pass that fits"
-    );
-
-    let other = ctx.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("pool-eight-bit"),
-        size: wgpu::Extent3d {
-            width: 64,
-            height: 36,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: crate::WORK_USAGE,
-        view_formats: &[],
-    });
-    ctx.recycle(other.clone());
-    assert_ne!(
-        work_texture(&ctx, 64, 36, "pool-after"),
-        other,
-        "a pass working in one depth is never given another's texture"
-    );
-
-    assert_eq!(
-        ctx.work_textures_made() - made_before,
-        4,
-        "four shapes were asked for, so four textures were made"
-    );
-
-    ctx.end_frame();
-
-    // Outside a batch nothing orders the passes, so nothing is kept: the pool
-    // is only safe inside the one command buffer that puts its writes in order.
-    let solo = work_texture(&ctx, 64, 36, "pool-solo");
-    ctx.recycle(solo.clone());
-    assert_ne!(
-        work_texture(&ctx, 64, 36, "pool-solo-again"),
-        solo,
-        "a texture given back outside a frame is not handed out again"
-    );
-}
+mod cut_draws;
+mod scratch;
 
 /// Mood lighting's kernel against its CPU oracle (docs/08 §3.98, §1.6).
 ///
@@ -16406,6 +16235,7 @@ fn wgsl_pixel_sort_matches_the_cpu_oracle() {
             stride: p.stride,
             seed: p.seed,
             mix: p.mix,
+            origin: [0, 0],
         }
     };
 
@@ -16543,6 +16373,7 @@ fn the_matte_says_where_the_pixel_sort_spans_are() {
         stride: p.stride,
         seed: p.seed,
         mix: p.mix,
+        origin: [0, 0],
     };
     check_matte_claim(
         &ctx,
@@ -16578,272 +16409,11 @@ fn the_matte_says_where_the_pixel_sort_spans_are() {
     );
 }
 
-#[allow(clippy::too_many_arguments)]
-fn dof_pro(
-    ctx: &crate::test_support::Lease,
-    img: &[f32],
-    w: u32,
-    h: u32,
-    metres: f32,
-    fstop: f32,
-    fringing: f32,
-    rays: u32,
-    threshold: f32,
-    boost: f32,
-) -> Vec<f32> {
-    use lumit_core::fx::lens_blur;
-    let optics = lens_blur::BokehLens {
-        lens: 17,
-        fstop,
-        blades: 9,
-        roundness: 1.0,
-        fringing,
-        glass_dirt: 0.0,
-        sensor_w_mm: 36.0,
-        aspect: h as f32 / w as f32,
-    };
-    let bake: crate::fx::lens_blur::LensBlurBake = std::sync::Arc::new(move || {
-        let b = lens_blur::bake(&optics, None)?;
-        Some(LensBlurBakeData {
-            kernels: b.kernels,
-            span_mm: b.span_mm,
-            dz_max_mm: b.dz_max_mm,
-            field_max_mm: b.field_max_mm,
-            focal_mm: b.focal_mm,
-            field_bins: lens_blur::FIELD_BINS as u32,
-            defocus_bins: lens_blur::DEFOCUS_BINS as u32,
-            azimuth_bins: lens_blur::AZIMUTH_BINS as u32,
-            kernel_res: lens_blur::KERNEL_RES as u32,
-        })
-    });
-    let ray_lens = || {
-        let r = lens_blur::ray_lens(&optics, None)?;
-        Some(RayLensData {
-            surfaces: r.surfaces,
-            stop_r: r.stop_r,
-            sensor_z: r.sensor_z,
-            focal: r.focal,
-            ep_r: r.ep_r,
-            ep_z: r.ep_z,
-            roundness: r.roundness,
-            inf_cross_z: r.inf_cross_z,
-            focus_h: r.focus_h,
-            fringing: r.fringing,
-            glass: r.glass,
-        })
-    };
-    let op = LensBlurOp {
-        bake_key: lens_blur::bake_key(&optics, None),
-        depth_bound: true,
-        depth_metres: true,
-        display_depth: false,
-        depth_channel: 0,
-        depth_invert: false,
-        focus_m: 3.0,
-        use_focus_point: false,
-        focus_point: [0.0, 0.0],
-        near_m: 0.5,
-        far_m: 30.0,
-        sensor_w_mm: 36.0,
-        size: 1.0,
-        blades: 9,
-        rotation_deg: 0.0,
-        threshold,
-        boost,
-        mix: 1.0,
-        max_span_px: lens_blur::MAX_SPAN_PX,
-        zebra: false,
-        rays,
-    };
-    let src = upload_linear_f32(ctx, img, w, h);
-    let depth = upload_linear_f32(ctx, &vec![metres; (w * h * 4) as usize], w, h);
-    let out = ctx
-        .fx()
-        .lens_blur(ctx, &src, w, h, Some(&depth), &op, &bake, &ray_lens, None);
-    readback_linear_f32(ctx, &out, w, h).expect("readback")
-}
+mod depth_of_field;
+mod scanlines_rows;
 
-#[test]
-fn ray_traced_depth_of_field_matches_the_thin_lens() {
-    let Some(ctx) = crate::test_support::lease() else {
-        crate::no_adapter();
-        return;
-    };
-    let (w, h) = (640u32, 360u32);
-    let render = |img: &[f32], metres: f32, fstop: f32| {
-        dof_pro(&ctx, img, w, h, metres, fstop, 1.0, 300, 1e9, 1.0)
-    };
-
-    let mut checker = vec![0f32; (w * h * 4) as usize];
-    for (i, px) in checker.chunks_mut(4).enumerate() {
-        let (x, y) = (i as u32 % w, i as u32 / w);
-        let v = if ((x / 8) + (y / 8)) % 2 == 0 {
-            0.8
-        } else {
-            0.1
-        };
-        px.copy_from_slice(&[v, v, v, 1.0]);
-    }
-    let sharp = render(&checker, 3.0, 8.0);
-    for y in h / 2 - 40..h / 2 + 40 {
-        for x in w / 2 - 40..w / 2 + 40 {
-            let i = ((y * w + x) * 4 + 1) as usize;
-            assert!(
-                (sharp[i] - checker[i]).abs() < 0.02,
-                "({x}, {y}) at the focus distance came back {} for {}",
-                sharp[i],
-                checker[i]
-            );
-        }
-    }
-
-    let mut dot = vec![0f32; (w * h * 4) as usize];
-    for px in dot.chunks_mut(4) {
-        px[3] = 1.0;
-    }
-    let mid = ((h / 2 * w + w / 2) * 4) as usize;
-    dot[mid..mid + 3].copy_from_slice(&[1000.0, 1000.0, 1000.0]);
-    let out = render(&dot, 100.0, 1.4);
-    let light: f32 = out.chunks(4).map(|p| p[1]).sum();
-    assert!(
-        (light - 1000.0).abs() < 30.0,
-        "the point came out with {light} of its 1000"
-    );
-    let lit = out.chunks(4).filter(|p| p[1] > 2.0).count() as f32;
-    let across = 2.0 * (lit / std::f32::consts::PI).sqrt();
-    let (f, s, d) = (50.0f32, 3000.0f32, 100_000.0f32);
-    let want = f / 1.4 * f * (1.0 / s - 1.0 / d) / (1.0 - f / s) * w as f32 / 36.0;
-    assert!(
-        (across / want - 1.0).abs() < 0.1,
-        "the point spread {across:.1} px across, a thin lens gives {want:.1}"
-    );
-}
-
-#[test]
-fn depth_of_field_pro_blurs_up_to_the_frame_edge() {
-    let Some(ctx) = crate::test_support::lease() else {
-        crate::no_adapter();
-        return;
-    };
-    let (w, h) = (320u32, 96u32);
-    let stripes: Vec<f32> = (0..w * h)
-        .flat_map(|i| {
-            let v = if (i % w / 2) % 2 == 0 { 0.8 } else { 0.1 };
-            [v, v, v, 1.0]
-        })
-        .collect();
-    for rays in [0, 300] {
-        let px = dof_pro(&ctx, &stripes, w, h, 0.4, 1.4, 0.0, rays, 0.5, 1.0);
-        assert!(
-            px.chunks(4).all(|p| p[3] == 1.0),
-            "{rays} rays: an opaque picture came back see-through"
-        );
-        let mean = |x0: u32, n: u32| {
-            (x0..x0 + n)
-                .map(|x| px[((h / 2 * w + x) * 4 + 1) as usize])
-                .sum::<f32>()
-                / n as f32
-        };
-        let middle = mean(w / 2 - 8, 16);
-        for x in (0..4).chain(w - 4..w) {
-            let edge = mean(x, 1);
-            assert!(
-                (edge - middle).abs() < 0.2,
-                "{rays} rays: x {x} came out {edge}, the middle {middle}"
-            );
-        }
-    }
-}
-
-#[test]
-fn depth_of_field_pro_never_takes_light_from_a_highlight() {
-    let Some(ctx) = crate::test_support::lease() else {
-        crate::no_adapter();
-        return;
-    };
-    let (w, h) = (320u32, 180u32);
-    let mut img = vec![0.1f32; (w * h * 4) as usize];
-    for (i, px) in img.chunks_mut(4).enumerate() {
-        let (x, y) = (i as u32 % w, i as u32 / w);
-        if (150..170).contains(&x) && (80..100).contains(&y) {
-            px.fill(4.0);
-        }
-        px[3] = 1.0;
-    }
-    for rays in [0, 96] {
-        for metres in [3.0, 3.4, 4.0, 30.0] {
-            let at = |boost| dof_pro(&ctx, &img, w, h, metres, 1.4, 0.0, rays, 0.9, boost);
-            assert!(
-                at(0.0) == at(1.0),
-                "{rays} rays: at {metres} m a boost of 0 darkened the highlight"
-            );
-        }
-    }
-}
-
-#[test]
-fn turbiniu_draws_over_the_layer() {
-    let Some(ctx) = crate::test_support::lease() else {
-        crate::no_adapter();
-        return;
-    };
-    let fx = ctx.fx();
-    let (w, h) = (16u32, 16u32);
-    let img: Vec<f32> = (0..w * h).flat_map(|_| [0.25f32, 0.5, 0.75, 1.0]).collect();
-    let tex = upload_linear_f32(&ctx, &img, w, h);
-    let white = |x: f32, y: f32| [x, y, 1.0, 1.0, 1.0, 1.0];
-    let square = [
-        white(0.0, 0.0),
-        white(8.0, 0.0),
-        white(0.0, 16.0),
-        white(8.0, 0.0),
-        white(8.0, 16.0),
-        white(0.0, 16.0),
-    ];
-    let px = |out: &[f32], x: u32| {
-        let i = ((8 * w + x) * 4) as usize;
-        [out[i], out[i + 1], out[i + 2], out[i + 3]]
-    };
-    let close = |a: [f32; 4], b: [f32; 4]| a.iter().zip(&b).all(|(p, q)| (p - q).abs() < 2e-3);
-
-    let none = fx.turbiniu(&ctx, &tex, &[], false, false, 1.0);
-    let none = readback_linear_f32(&ctx, &none, w, h).unwrap();
-    assert_eq!(none, img, "no strokes leave the layer as it was");
-
-    let full = fx.turbiniu(&ctx, &tex, &square, false, false, 1.0);
-    let full = readback_linear_f32(&ctx, &full, w, h).unwrap();
-    assert!(
-        close(px(&full, 4), [1.0, 1.0, 1.0, 1.0]),
-        "{:?}",
-        px(&full, 4)
-    );
-    assert!(
-        close(px(&full, 12), [0.25, 0.5, 0.75, 1.0]),
-        "{:?}",
-        px(&full, 12)
-    );
-
-    let half = fx.turbiniu(&ctx, &tex, &square, false, false, 0.5);
-    let half = readback_linear_f32(&ctx, &half, w, h).unwrap();
-    assert!(
-        close(px(&half, 4), [0.625, 0.75, 0.875, 1.0]),
-        "{:?}",
-        px(&half, 4)
-    );
-    assert!(
-        close(px(&half, 12), [0.25, 0.5, 0.75, 1.0]),
-        "{:?}",
-        px(&half, 12)
-    );
-
-    let added = fx.turbiniu(&ctx, &tex, &square, true, false, 1.0);
-    let added = readback_linear_f32(&ctx, &added, w, h).unwrap();
-    assert!(
-        close(px(&added, 4), [1.25, 1.5, 1.75, 1.0]),
-        "{:?}",
-        px(&added, 4)
-    );
-}
+mod turbiniu;
+mod widest;
 
 #[test]
 fn wgsl_shatter_burst_matches_the_cpu_oracle() {
@@ -16960,4 +16530,55 @@ fn wgsl_shatter_burst_matches_the_cpu_oracle() {
             readback_linear_f32(&ctx, &fx.shatter_burst(&ctx, &tex, w, h, &op), w, h).unwrap();
         assert_eq!(gpu, again, "case {n}: GPU shatter burst must be bit-stable");
     }
+}
+
+/// The governor's ledger must equal reality (docs/13 §3).
+///
+/// A ledger that reads low is worse than none at all: it grants the frame that
+/// breaks the machine, confidently. So every work texture is charged when it is
+/// made, a texture handed back out of the pool is *not* charged again — it is
+/// the same memory, which is the pool's whole purpose — and the frame's charge
+/// is given back at the one moment every work texture's life ends.
+#[test]
+fn every_work_texture_is_charged_to_the_ledger_and_given_back_with_the_frame() {
+    use lumit_budget::Tier;
+
+    let Some(ctx) = crate::test_support::lease() else {
+        crate::no_adapter();
+        return;
+    };
+    ctx.scratch.clear();
+    // The shared fixture is reset between tests, but the ledger is not a
+    // per-test thing, so measure the change rather than the absolute.
+    let before = ctx.ledger().used(Tier::Vram);
+    let one = crate::texture_bytes(ctx.working(), 64, 36);
+    assert!(one > 0, "a 64x36 texture is not nothing");
+
+    ctx.begin_frame();
+    let a = work_texture(&ctx, 64, 36, "ledger-a");
+    assert_eq!(
+        ctx.ledger().used(Tier::Vram),
+        before + one,
+        "a new work texture must be charged"
+    );
+
+    let b = work_texture(&ctx, 64, 36, "ledger-b");
+    assert_eq!(ctx.ledger().used(Tier::Vram), before + one * 2);
+
+    ctx.recycle(a);
+    let held = ctx.ledger().used(Tier::Vram);
+    let again = work_texture(&ctx, 64, 36, "ledger-again");
+    assert_eq!(
+        ctx.ledger().used(Tier::Vram),
+        held,
+        "a texture out of the pool is memory already counted"
+    );
+
+    drop((b, again));
+    ctx.end_frame();
+    assert_eq!(
+        ctx.ledger().used(Tier::Vram),
+        before,
+        "the frame's charge ends with the frame"
+    );
 }

@@ -14,7 +14,7 @@ impl DocumentStore {
             .lock()
             .undo
             .iter()
-            .map(|e| e.op.clone())
+            .map(|e| e.op.unpack())
             .collect()
     }
 
@@ -102,9 +102,9 @@ impl DocumentStore {
     }
 
     pub fn commit_into_last(&self, op: Op) -> Result<Arc<Document>, OpError> {
+        let latest = self.undo_takes_back(self.revision());
         let joined = {
             let mut journal = self.journal.lock();
-            let latest = journal.undo.last().is_some_and(|e| e.at == self.revision());
             let open = journal.group.is_some() || !latest;
             let last = if open { None } else { journal.undo.pop() };
             let joined = last.is_some();
@@ -131,6 +131,7 @@ impl DocumentStore {
     pub fn undo_takes_back(&self, revision: u64) -> bool {
         let journal = self.journal.lock();
         self.revision() == revision
+            && journal.unrecorded != revision
             && !journal.undo.is_empty()
             && journal.redo.last().is_none_or(|e| e.at != revision)
             && journal

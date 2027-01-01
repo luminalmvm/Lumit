@@ -1,5 +1,4 @@
-// The dock layout model, ported from crates/lumit-ui/src/shell/dock.rs
-// (which leans on egui_tiles). A serialisable tree of splits, tab groups and
+// The dock layout model. A serialisable tree of splits, tab groups and
 // panes; the widget layer renders it and the model owns the invariants.
 //
 // In plain terms: the workspace is a tree. A *split* lays its children side by
@@ -9,6 +8,7 @@
 
 import 'dart:ui' show Rect;
 
+import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:lumit_flutter/l10n/strings.dart';
 
 enum Panel {
@@ -18,6 +18,7 @@ enum Panel {
   effectControls,
   properties,
   effectsAndPresets,
+  presets,
   scopes,
 
   /// The selected layer's grade as wheels, primaries, curves and a look,
@@ -26,6 +27,8 @@ enum Panel {
 
   /// Stills kept with their grades, in albums, to compare and grade from.
   gallery,
+
+  palettes,
 
   gradeNodes,
 
@@ -99,10 +102,9 @@ enum Panel {
   /// apart by the pane's instance number, which `ExtensionService` gives
   /// each extension once and keeps.
   extension,
-
-  /// How fast the selected layer plays and the commands that change it: the
-  /// Retiming workspace's right-hand column heads with it.
-  retime,
+  exportSettings,
+  exportQueue,
+  exportTimeline,
 
   captions,
 
@@ -113,13 +115,15 @@ enum Panel {
   String get title => switch (this) {
         Panel.project => l10n.panelProject,
         Panel.viewer => l10n.panelViewer,
-        Panel.timeline => l10n.panelTimeline,
+        Panel.timeline => l10n.panelCompositingTimeline,
         Panel.effectControls => l10n.effectControls,
         Panel.properties => l10n.panelProperties,
-        Panel.effectsAndPresets => l10n.panelEffectsAndPresets,
+        Panel.effectsAndPresets => l10n.tabEffectsAndPresets,
+        Panel.presets => l10n.effectPresets,
         Panel.scopes => l10n.panelScopes,
         Panel.grade => l10n.panelGrade,
         Panel.gallery => l10n.panelGallery,
+        Panel.palettes => l10n.panelPalettes,
         Panel.gradeNodes => l10n.panelGradeNodes,
         Panel.shots => l10n.panelShots,
         Panel.hierarchy => l10n.panelHierarchy,
@@ -129,18 +133,20 @@ enum Panel {
         Panel.mixer => l10n.panelMixer,
         Panel.audio => l10n.panelAudio,
         Panel.audioTimeline => l10n.panelAudioTimeline,
-        Panel.cutTimeline => l10n.panelCutTimeline,
+        Panel.cutTimeline => l10n.panelNleTimeline,
         Panel.text => l10n.panelText,
         Panel.paragraph => l10n.panelParagraph,
         Panel.expressions => l10n.panelExpressions,
         Panel.stagger => l10n.panelStagger,
-        Panel.retime => l10n.retime,
         Panel.notes => l10n.panelNotes,
         Panel.transcript => l10n.panelTranscript,
         Panel.align => l10n.panelAlign,
         Panel.captions => l10n.panelCaptions,
         Panel.graphicsTemplate => l10n.panelGraphicsTemplate,
         Panel.debug => l10n.panelDebug,
+        Panel.exportSettings => l10n.panelExportSettings,
+        Panel.exportQueue => l10n.exportQueueTitle,
+        Panel.exportTimeline => l10n.panelExportTimeline,
         Panel.extension => l10n.panelExtension,
       };
 }
@@ -156,10 +162,8 @@ String paneTitle(PaneId pane) => pane.panel == Panel.extension
 
 /// Which pane, when a panel can be in the arrangement more than once.
 ///
-/// The dock used to identify a pane by its [Panel] alone, and kept the
-/// invariant that every panel appears exactly once. The Viewer broke that: a
-/// comp in one picture and its precomp in another is two Viewer panes
-/// (docs/impl/multi-viewer.md §3.1). So a pane is its panel plus an instance
+/// A comp in one picture and its precomp in another is two Viewer panes
+/// (docs/impl/multi-viewer.md §3.1), so a pane is its panel plus an instance
 /// number, and only the Viewer is ever given one above zero.
 ///
 /// Instance 0 is what every panel that appears once has, and it is left out of
@@ -173,6 +177,28 @@ extension PanelPane on Panel {
 
 enum DockAxis { horizontal, vertical }
 
+const presetsStamp = 'presets_panel';
+
+bool _lacksPresets(DockSplit root) {
+  final panes = panesIn(root);
+  return panes.contains(Panel.effectsAndPresets.pane()) &&
+      !panes.contains(Panel.presets.pane());
+}
+
+void _addPresets(DockSplit root) {
+  if (!_lacksPresets(root)) return;
+  final effects = Panel.effectsAndPresets.pane();
+  final (:split, :tile, :index) = _tileOf(root, effects)!;
+  if (tile is DockTabs) {
+    final front = tile.activePane.id;
+    final at = tile.children.indexWhere((c) => c.id == effects) + 1;
+    tile.children.insert(at, DockPane(Panel.presets));
+    tile.active = tile.children.indexWhere((c) => c.id == front);
+  } else {
+    split.children[index] = DockTabs([tile as DockPane, DockPane(Panel.presets)]);
+  }
+}
+
 sealed class DockNode {
   Map<String, dynamic> toJson();
 
@@ -181,13 +207,16 @@ sealed class DockNode {
   /// one — and its parent drops it.
   ///
   /// **A folded-away panel must not cost anyone their arrangement.** Panels do
-  /// go: the Node preview became a chip on the Viewer's own picture.
-  /// Every workspace saved while it existed still names it, and reading that
-  /// as a fault would have thrown on the way in — a stored layout taking the
-  /// settings down with it, which is the worst way to learn a panel was
-  /// removed. Dropped, the arrangement opens as it was minus the panel that
-  /// has gone, which is exactly what it now means.
-  static DockNode? fromJson(Map<String, dynamic> j) => switch (j['kind']) {
+  /// go, and every workspace saved while one existed still names it. Read as a
+  /// fault, that stored layout would take the settings down with it. Dropped,
+  /// the arrangement opens as it was minus the panel that has gone.
+  static DockNode? fromJson(Map<String, dynamic> j) {
+    final read = _read(j);
+    if (read is DockSplit && j[presetsStamp] != true) _addPresets(read);
+    return read;
+  }
+
+  static DockNode? _read(Map<String, dynamic> j) => switch (j['kind']) {
         'pane' => switch (Panel.values.asNameMap()[j['panel']]) {
             // A missing or nonsense instance is the first one, which is what
             // every arrangement written before panes had numbers means.
@@ -211,8 +240,11 @@ sealed class DockNode {
     final children = <DockPane>[];
     final open = <PaneId>{};
     final shares = <PaneId, double>{};
+    var front = j['active'] as int? ?? 0;
+    final fronted = front;
     for (var i = 0; i < raw.length; i++) {
-      final pane = fromJson(raw[i] as Map<String, dynamic>);
+      final pane = _read(raw[i] as Map<String, dynamic>);
+      if (pane is! DockPane && i < fronted) front--;
       if (pane is! DockPane) continue;
       children.add(pane);
       if (wasOpen.contains(i)) open.add(pane.id);
@@ -224,7 +256,8 @@ sealed class DockNode {
     if (children.isEmpty) return null;
     // Clamped, because the tab that was fronted may be one of the dropped
     // ones — and a group opening on a tab that is not there is a blank panel.
-    final active = (j['active'] as int? ?? 0).clamp(0, children.length - 1);
+    final active = front.clamp(0, children.length - 1);
+    if (wasOpen.isNotEmpty && open.isEmpty) open.add(children[active].id);
     return DockTabs(
       children,
       active: active,
@@ -244,7 +277,7 @@ sealed class DockNode {
     final children = <DockNode>[];
     final shares = <double>[];
     for (var i = 0; i < raw.length; i++) {
-      final child = fromJson(raw[i] as Map<String, dynamic>);
+      final child = _read(raw[i] as Map<String, dynamic>);
       if (child == null) continue;
       children.add(child);
       shares.add(i < weights.length ? (weights[i] as num).toDouble() : 1);
@@ -301,14 +334,13 @@ class DockPane extends DockNode {
       };
 }
 
-/// A tab group. Children are panes (egui_tiles allows nesting, but the
-/// shipped frontend only ever tabs panes — the port models what ships).
+/// A tab group. Children are panes.
 ///
 /// **A group can be drawn as a stack instead** ([stacked]): its panels one
 /// above another, each under a header that twirls it open or shut, the way
 /// After Effects stacks its side panels. It is the same group either way, so
 /// a panel is dragged into a stack exactly as it is dragged into a tab group.
-class DockTabs extends DockNode {
+class DockTabs extends DockNode with ChangeNotifier {
   final List<DockPane> children;
   int active;
 
@@ -345,17 +377,26 @@ class DockTabs extends DockNode {
   /// somebody asked for is one they want to see.
   void front(int i) {
     active = i.clamp(0, children.length - 1);
-    if (stacked) setOpen(children[active].id, true);
+    if (stacked && !isOpen(children[active].id)) {
+      setOpen(children[active].id, true);
+    }
+    notifyListeners();
   }
 
-  /// Twirl [pane] open or shut. With [solo] on, opening one shuts the rest.
-  void setOpen(PaneId pane, bool value) {
+  void changed() => notifyListeners();
+
+  PaneId? toShow;
+
+  /// Twirl [pane] open or shut. With [solo] on, opening one shuts the rest,
+  /// unless [keepOthers].
+  void setOpen(PaneId pane, bool value, {bool keepOthers = false}) {
     if (!value) {
       open.remove(pane);
       return;
     }
-    if (solo) open.clear();
+    if (solo && !keepOthers) open.clear();
     open.add(pane);
+    toShow = pane;
   }
 
   @override
@@ -397,6 +438,7 @@ class DockSplit extends DockNode {
   @override
   Map<String, dynamic> toJson() => {
         'kind': 'split',
+        if (_lacksPresets(this)) presetsStamp: true,
         'axis': axis.name,
         // A copy: the live list is mutated in place as splitters are dragged,
         // and a caller that keeps this map — the per-project session
@@ -569,7 +611,7 @@ class DockWindow {
     if (id is! num || tree is! Map) return null;
     final DockNode? parsed;
     try {
-      parsed = DockNode.fromJson(tree.cast<String, dynamic>());
+      parsed = DockNode._read(tree.cast<String, dynamic>());
     } catch (_) {
       return null;
     }
@@ -597,23 +639,14 @@ class DockWindow {
   }
 }
 
-/// The default workspace (docs/07 §1.6 "Edit"): a vertical root (upper band
-/// 0.68, Timeline 0.32 across the full width); the upper band horizontal
-/// (left tab group 0.22, Viewer 0.58, right group 0.20). The left group
-/// tabs Project (fronted), Effect controls and Notes; the right group is a
-/// **stack**: Effects & presets twirled open, with Text, Paragraph, Align and
-/// Stagger shut beneath it, each one click away. Viewer and Timeline sit
-/// alone and render bare. Scopes is Colour's and Effects', not Edit's.
+/// The default workspace (docs/07 §1.6 "Compositing"): Project (fronted),
+/// Effect controls and Properties tabbed on the left, the Viewer, and a
+/// **stack** at the right edge with one panel open at a time, over the
+/// Timeline across the full width. Scopes is Colour's, not this one's.
 ///
-/// **The Debug panel is in no shipped arrangement either**: it is a
-/// developer's readout, and the owner took it out of every default when the
-/// arrangements were measured off their own screen. Like Hierarchy it is one
-/// tick away in the Window menu.
-///
-/// **The Hierarchy panel is in no shipped arrangement**: it is the
-/// parenting tree, which is a thing you go and look at rather than a thing
-/// you work beside, and a tab nobody opens is a tab in everybody's way. It
-/// is one tick away in the Window menu, like Easing, Graph and Node.
+/// **The Debug and Hierarchy panels are in no shipped arrangement**: one is a
+/// developer's readout, and the other is a thing you go and look at rather than
+/// a thing you work beside. Both are one tick away in the Window menu.
 DockSplit defaultLayout() => DockSplit(
       DockAxis.vertical,
       [
@@ -623,30 +656,93 @@ DockSplit defaultLayout() => DockSplit(
             DockTabs([
               DockPane(Panel.project),
               DockPane(Panel.effectControls),
-              DockPane(Panel.notes),
+              DockPane(Panel.properties),
             ]),
             DockPane(Panel.viewer),
             DockTabs(
               [
                 DockPane(Panel.effectsAndPresets),
-                DockPane(Panel.properties),
-                DockPane(Panel.text),
-                DockPane(Panel.paragraph),
-                DockPane(Panel.captions),
-                DockPane(Panel.graphicsTemplate),
+                DockPane(Panel.presets),
+                DockPane(Panel.easing),
                 DockPane(Panel.align),
-                DockPane(Panel.stagger),
+                DockPane(Panel.expressions),
+                DockPane(Panel.notes),
               ],
               stacked: true,
+              solo: true,
               open: {Panel.effectsAndPresets.pane()},
             ),
           ],
-          [0.22, 0.58, 0.20],
+          [0.22, 0.56, 0.22],
         ),
         DockPane(Panel.timeline),
       ],
-      [0.68, 0.32],
+      [0.64, 0.36],
     );
+
+/// Edit, Effects and Retiming as versions 0.6.0 to 0.12.1 shipped them, as
+/// [_placesIn] writes them. Compositing took their place.
+const _formerLayouts = {
+  'down(across(tabs(project, effectControls) 0.22, viewer 0.58, '
+      'stack(effectsAndPresets, presets, scopes, text, paragraph) 0.2) 0.68, '
+      'timeline 0.32)',
+  'down(across(tabs(project, effectControls, notes) 0.22, viewer 0.58, '
+      'stack(effectsAndPresets, presets, text, paragraph, align, stagger) 0.2) '
+      '0.68, timeline 0.32)',
+  'down(across(tabs(project, effectControls, notes) 0.22, viewer 0.58, '
+      'stack(effectsAndPresets, presets, text, paragraph, captions, '
+      'graphicsTemplate, align, stagger) 0.2) 0.68, timeline 0.32)',
+  'down(across(tabs(project, effectControls, notes) 0.22, viewer 0.58, '
+      'stack(effectsAndPresets, presets, properties, text, paragraph, captions, '
+      'graphicsTemplate, align, stagger) 0.2) 0.68, timeline 0.32)',
+  'down(across(project 0.16, effectControls 0.2, viewer 0.5088, '
+      'tabs(effectsAndPresets, presets, scopes) 0.1312) 0.68, timeline 0.32)',
+  'down(across(tabs(project, effectControls) 0.2, viewer 0.5088, easing 0.16, '
+      'stack(effectsAndPresets, presets, expressions, scopes) 0.1312) 0.68, '
+      'timeline 0.32)',
+  'down(across(tabs(project, effectControls) 0.2, viewer 0.5088, easing 0.16, '
+      'stack(effectsAndPresets, presets, expressions, scopes, graphicsTemplate) '
+      '0.1312) 0.68, timeline 0.32)',
+  'down(across(tabs(project, effectControls, effectsAndPresets, presets) 0.2, '
+      'viewer 0.58, easing 0.22) 0.55, timeline 0.45)',
+  'down(across(tabs(project, effectControls, effectsAndPresets, presets) 0.2, '
+      'viewer 0.58, stack(easing, stagger, expressions) 0.22) 0.55, '
+      'timeline 0.45)',
+};
+
+/// Whether [root] is one of the arrangements Compositing took the place of,
+/// as it was shipped. Which tab is in front and which panels of a stack are
+/// open don't count: neither is rearranging it.
+bool isFormerLayout(DockSplit root) =>
+    root.windows.isEmpty && _formerLayouts.contains(_placesIn(root));
+
+bool isFormerExport(DockSplit root) =>
+    root.windows.isEmpty &&
+    _placesIn(root) ==
+        'down(across(exportSettings 0.3, viewer 0.48, exportQueue 0.22) 0.68, '
+            'cutTimeline 0.32)';
+
+String _placesIn(DockNode node) {
+  String all(Iterable<String> of) => '(${of.join(', ')})';
+  switch (node) {
+    case DockPane():
+      return '${node.panel.name}${node.instance == 0 ? '' : node.instance}';
+    case DockTabs(:final children):
+      if (!node.stacked) return 'tabs${all(children.map(_placesIn))}';
+      return 'stack${all([
+            for (final pane in children)
+              switch (node.shareOf(pane.id)) {
+                1.0 => _placesIn(pane),
+                final share => '${_placesIn(pane)} $share',
+              },
+          ])}';
+    case DockSplit(:final children, :final shares):
+      return '${node.axis == DockAxis.vertical ? 'down' : 'across'}${all([
+            for (var i = 0; i < children.length; i++)
+              '${_placesIn(children[i])} ${shares[i]}',
+          ])}';
+  }
+}
 
 /// The shipped workspace presets (docs/07 §1.6): much the same panel
 /// inventory, arranged for different work. Structure only, per the spec.
@@ -654,33 +750,28 @@ DockSplit defaultLayout() => DockSplit(
 /// Each one carries the panels its work reaches for, and the ones it reaches
 /// for less sit shut in a stack rather than being left out: a shut panel
 /// costs one header line. Project and Effect controls stay full height, tabbed
-/// on the left, wherever a workspace has a left column. Easing is Effects' and
-/// Retiming's, Graph and Node are Nodes', and the Audio panel is Audio's.
+/// on the left, wherever a workspace has a left column. Easing is
+/// Compositing's, Graph and Node are Nodes', and the Audio panel is Audio's.
 /// Hierarchy is in none of them, as it is a thing you go and look at rather
 /// than work beside.
 ///
-/// The order is the strip's order, which is the drawing's: Nodes sits third,
-/// beside Effects, because both are about what an effect does rather than
-/// where a layer sits.
+/// The order is the strip's order.
 enum WorkspacePreset {
+  /// Compositing. Settings, projects, profiles and usage counts all hold it
+  /// under its first name.
   edit,
-  effects,
   nodes,
   colour,
   audio,
-  retiming,
-
-  /// Last, so the strip's slots and chords of the six before it stay where
-  /// they were.
-  cut;
+  cut,
+  export;
 
   String get title => switch (this) {
-        WorkspacePreset.edit => l10n.workspaceEdit,
-        WorkspacePreset.effects => l10n.workspaceEffects,
+        WorkspacePreset.edit => l10n.workspaceCompositing,
         WorkspacePreset.nodes => l10n.workspaceNodes,
         WorkspacePreset.colour => l10n.workspaceColour,
         WorkspacePreset.audio => l10n.workspaceAudio,
-        WorkspacePreset.retiming => l10n.workspaceRetiming,
+        WorkspacePreset.export => l10n.exportAction,
         WorkspacePreset.cut => l10n.workspaceCut,
       };
 }
@@ -689,55 +780,14 @@ enum WorkspacePreset {
 /// by the user's own rearranging (that persists separately).
 DockSplit presetLayout(WorkspacePreset preset) => switch (preset) {
       WorkspacePreset.edit => defaultLayout(),
-      // Project and Effect controls (fronted) tabbed on the left; the Easing
-      // panel full height beside the Viewer; then a stack at the right edge
-      // with Effects & presets open, and Expressions, Scopes and Graphics
-      // template shut. The Timeline is Edit's height exactly: the owner
-      // asked for one timeline height across Edit, Effects, Nodes and
-      // Colour, so that changing workspace does not move the lanes under
-      // the pointer. The
-      // stack is the owner's own measured width — wide enough to work
-      // in rather than as narrow as an exactly 16:9 Viewer would need.
-      WorkspacePreset.effects => DockSplit(
-          DockAxis.vertical,
-          [
-            DockSplit(
-              DockAxis.horizontal,
-              [
-                DockTabs([
-                  DockPane(Panel.project),
-                  DockPane(Panel.effectControls),
-                ], active: 1),
-                DockPane(Panel.viewer),
-                DockPane(Panel.easing),
-                DockTabs(
-                  [
-                    DockPane(Panel.effectsAndPresets),
-                    DockPane(Panel.expressions),
-                    DockPane(Panel.scopes),
-                    DockPane(Panel.graphicsTemplate),
-                  ],
-                  stacked: true,
-                  open: {Panel.effectsAndPresets.pane()},
-                ),
-              ],
-              [0.20, 0.5088, 0.16, 0.1312],
-            ),
-            DockPane(Panel.timeline),
-          ],
-          [0.68, 0.32],
-        ),
       // Nodes: the graph as the main surface, and the one
       // preset whose root splits **across** rather than down — the Timeline
-      // runs under the Graph panel only, not under the small viewer, which is
-      // what the approved Nodes-workspace drawing shows. The proportions are
-      // the owner's own, measured off their screen and superseding the
-      // drawing's: 0.76/0.24 across; the graph column 0.68/0.32, so
-      // the Timeline stands at the height every other arrangement gives it
-      // rather than the drawing's short strip; the right column 0.32 Viewer —
-      // whole bar kept — to 0.68 for a stack with the Node panel open, the
-      // parameter rows being what this workspace is for, and Effects &
-      // presets and Expressions shut under it, one click from the graph.
+      // runs under the Graph panel only, not under the small viewer. The right
+      // column is the Viewer, whole bar kept, over a stack with the Node panel open, the
+      // parameter rows being what this workspace is for, and Effects & presets
+      // and Expressions shut under it, one click from the graph. The proportions
+      // are the owner's own, measured off their screen and superseding the
+      // approved Nodes-workspace drawing's.
       WorkspacePreset.nodes => DockSplit(
           DockAxis.horizontal,
           [
@@ -754,6 +804,7 @@ DockSplit presetLayout(WorkspacePreset preset) => switch (preset) {
                   [
                     DockPane(Panel.node),
                     DockPane(Panel.effectsAndPresets),
+                    DockPane(Panel.presets),
                     DockPane(Panel.expressions),
                   ],
                   stacked: true,
@@ -768,7 +819,7 @@ DockSplit presetLayout(WorkspacePreset preset) => switch (preset) {
       // A colourist's page: the Gallery and Project on the left, the Viewer
       // over the shots in the centre, Grade nodes over Scopes on the right,
       // and the Grade panel along the bottom with the Timeline one tab
-      // behind it, at Edit's height so the lanes stay put.
+      // behind it.
       WorkspacePreset.colour => DockSplit(
           DockAxis.vertical,
           [
@@ -808,76 +859,35 @@ DockSplit presetLayout(WorkspacePreset preset) => switch (preset) {
           ],
           [0.68, 0.32],
         ),
-      // Audio (the approved AudioWorkspace board): the Mixer fronting the
-      // left column over Project and Effect controls, the Audio panel open in
-      // a stack on the right with Effects & presets shut under it, the
-      // Viewer reduced between them, and the **Audio timeline** across the
-      // bottom where every other arrangement puts the Timeline - the sound
-      // table, with a row per audible layer. Shares are the board's own
-      // proportions: 260 / 840 / 340 across a 1440 drawing, the bottom band
-      // 420 of 900.
       WorkspacePreset.audio => DockSplit(
-          DockAxis.vertical,
+          DockAxis.horizontal,
           [
             DockSplit(
-              DockAxis.horizontal,
+              DockAxis.vertical,
               [
-                DockTabs([
-                  DockPane(Panel.mixer),
-                  DockPane(Panel.project),
-                  DockPane(Panel.effectControls),
-                ]),
-                DockPane(Panel.viewer),
-                DockTabs(
+                DockSplit(
+                  DockAxis.horizontal,
                   [
-                    DockPane(Panel.audio),
-                    DockPane(Panel.effectsAndPresets),
+                    DockTabs([
+                      DockPane(Panel.effectsAndPresets),
+                      DockPane(Panel.presets),
+                      DockPane(Panel.effectControls),
+                      DockPane(Panel.project),
+                    ]),
+                    DockPane(Panel.viewer),
                   ],
-                  stacked: true,
-                  open: {Panel.audio.pane()},
+                  [0.43, 0.57],
                 ),
+                DockPane(Panel.audioTimeline),
               ],
-              [0.18, 0.58, 0.24],
+              [0.31, 0.69],
             ),
-            DockPane(Panel.audioTimeline),
+            DockTabs([
+              DockPane(Panel.mixer),
+              DockPane(Panel.audio),
+            ]),
           ],
-          [0.53, 0.47],
-        ),
-      // Retiming: the arrangement for shaping movement. The Retime panel has
-      // the right-hand column, with Easing, Stagger and Expressions shut under
-      // it. Easing has nothing to do on the speed graph, so it opens when it is
-      // wanted. The Timeline is as tall as Audio's and comes up on the speed
-      // graph, because that is where the eye is (the Timeline does that part,
-      // see `presetApplied`).
-      WorkspacePreset.retiming => DockSplit(
-          DockAxis.vertical,
-          [
-            DockSplit(
-              DockAxis.horizontal,
-              [
-                DockTabs([
-                  DockPane(Panel.project),
-                  DockPane(Panel.effectControls),
-                  DockPane(Panel.effectsAndPresets),
-                ]),
-                DockPane(Panel.viewer),
-                DockTabs(
-                  [
-                    DockPane(Panel.retime),
-                    DockPane(Panel.easing),
-                    DockPane(Panel.stagger),
-                    DockPane(Panel.expressions),
-                  ],
-                  stacked: true,
-                  open: {Panel.retime.pane()},
-                  shares: {Panel.retime.pane(): 1.4},
-                ),
-              ],
-              [0.20, 0.58, 0.22],
-            ),
-            DockPane(Panel.timeline),
-          ],
-          [0.55, 0.45],
+          [0.75, 0.25],
         ),
       // Cut: Project, Transcript, Effect controls, Effects & presets and Notes
       // tabbed down the left, each full height. The Viewer
@@ -887,6 +897,22 @@ DockSplit presetLayout(WorkspacePreset preset) => switch (preset) {
       // its right for levels and faders while cutting. The Project column is
       // a little wider than elsewhere, so its Duration column has room on a
       // 1920 screen.
+      WorkspacePreset.export => DockSplit(
+          DockAxis.vertical,
+          [
+            DockSplit(
+              DockAxis.horizontal,
+              [
+                DockPane(Panel.exportSettings),
+                DockPane(Panel.viewer),
+                DockPane(Panel.exportQueue),
+              ],
+              [0.30, 0.48, 0.22],
+            ),
+            DockPane(Panel.exportTimeline),
+          ],
+          [0.74, 0.26],
+        ),
       WorkspacePreset.cut => DockSplit(
           DockAxis.vertical,
           [
@@ -898,6 +924,7 @@ DockSplit presetLayout(WorkspacePreset preset) => switch (preset) {
                   DockPane(Panel.transcript),
                   DockPane(Panel.effectControls),
                   DockPane(Panel.effectsAndPresets),
+                  DockPane(Panel.presets),
                   DockPane(Panel.notes),
                 ]),
                 DockPane(Panel.viewer),
@@ -1009,20 +1036,26 @@ bool frontedOver(DockNode node, Panel panel, Panel behind) => switch (node) {
 
 /// The first tab group in visit order, or null when every panel sits alone.
 /// With [stacked], the first group drawn as a stack.
-DockTabs? _firstTabs(DockNode node, {bool stacked = false}) {
+DockTabs? _firstTabs(DockNode node, {bool stacked = false, Panel? containing}) {
   switch (node) {
     case DockPane():
       return null;
     case DockTabs():
+      if (containing != null && !node.children.any((p) => p.panel == containing)) return null;
       return !stacked || node.stacked ? node : null;
     case DockSplit(:final children):
       for (final child in children) {
-        final found = _firstTabs(child, stacked: stacked);
+        final found = _firstTabs(child, stacked: stacked, containing: containing);
         if (found != null) return found;
       }
       return null;
   }
 }
+
+bool shownMaximised(DockNode root, PaneId? maximised, PaneId pane) =>
+    maximised != null &&
+    (maximised == pane ||
+        (groupOf(root, pane)?.children.any((c) => c.id == maximised) ?? false));
 
 /// The group holding [pane], or null when it sits alone or is absent. What a
 /// group's own menu and a stack's headers act on.
@@ -1117,12 +1150,13 @@ PaneId addPane(DockSplit root, Panel panel, {PaneId? beside}) {
 /// item 6.28), and the tab is nearly always fronted already — a front that
 /// changes no tab must not repaint the shell or write the workspace to disk
 /// (docs/impl/ui-performance.md §4.4).
-bool activatePanelTab(DockNode node, Panel panel) {
+bool activatePanelTab(DockNode node, Panel panel, {PaneId? pane}) {
   switch (node) {
     case DockPane():
       return false;
     case DockTabs(:final children):
-      final i = children.indexWhere((c) => c.panel == panel);
+      final i = children.indexWhere(
+          (c) => c.panel == panel && (pane == null || c.id == pane));
       if (i < 0) return false;
       final shut = node.stacked && !node.isOpen(children[i].id);
       if (node.active == i && !shut) return false;
@@ -1131,7 +1165,7 @@ bool activatePanelTab(DockNode node, Panel panel) {
     case DockSplit(:final children, :final windows):
       var moved = false;
       for (final c in [...children, for (final w in windows) w.root]) {
-        if (activatePanelTab(c, panel)) moved = true;
+        if (activatePanelTab(c, panel, pane: pane)) moved = true;
       }
       return moved;
   }
@@ -1140,9 +1174,9 @@ bool activatePanelTab(DockNode node, Panel panel) {
 enum DropPosition { left, right, above, below, stack }
 
 /// Move `dragged` so it lands relative to `target`'s pane per `pos`, then
-/// simplify (dock.rs::dock_simplification_options). A panel dropped onto
-/// itself is a no-op. After the move every panel still appears exactly once,
-/// each shares list matches its children length, and all shares are positive.
+/// simplify. A panel dropped onto
+/// itself is a no-op, unless it lands on an edge of the group it is in. After
+/// the move every panel still appears exactly once, each shares list matches its children length, and all shares are positive.
 ///
 /// The two may be in different windows. The main window's last pane stays
 /// where it is, and a pane leaving the main window remembers where it was.
@@ -1150,14 +1184,26 @@ void movePanel(
   DockSplit root,
   PaneId dragged,
   PaneId target,
-  DropPosition pos,
+  DropPosition pos, {bool? afterTab, bool added=false}
 ) {
-  if (dragged == target) return;
+  if (dragged == target) {
+    final beside = pos == DropPosition.stack
+        ? null
+        : groupOf(root, dragged)?.children.where((c) => c.id != dragged);
+    if (beside == null || beside.isEmpty) return;
+    target = beside.first.id;
+  }
   final present = panesIn(root).toSet();
-  if (!present.contains(dragged) || !present.contains(target)) return;
+  if (!present.contains(target)) return;
+  if (!added && !present.contains(dragged)) return;
   final from = windowOf(root, dragged);
   final to = windowOf(root, target);
-  if (from == null && to != null && mainPanesIn(root).length <= 1) return;
+  if (!added &&
+      from == null &&
+      to != null &&
+      mainPanesIn(root).length <= 1) {
+    return;
+  }
   if (to != null && mainWindowOnly(dragged.panel)) return;
   final home = to == null
       ? null
@@ -1175,16 +1221,17 @@ void movePanel(
   if (pos == DropPosition.stack) {
     final tile = loc.tile;
     if (tile is DockTabs) {
-      // A stack is read top to bottom, so a panel dropped on one lands under
-      // the panel it was dropped on. A tab group takes it at the end.
-      final at = tile.stacked
-          ? tile.children.indexWhere((c) => c.id == target) + 1
+      final at = afterTab != null
+          ? tile.children.indexWhere((c) => c.id == target) + (afterTab ? 1 : 0)
+          : tile.stacked ? tile.children.indexWhere((c) => c.id == target) + 1
           : tile.children.length;
       tile.children.insert(at, draggedPane);
       tile.front(at);
     } else {
       loc.split.children[loc.index] =
-          DockTabs([tile as DockPane, draggedPane], active: 1);
+          afterTab == false
+              ? DockTabs([draggedPane,tile as DockPane],active:0)
+              : DockTabs([tile as DockPane, draggedPane], active: 1);
     }
   } else {
     final axis = (pos == DropPosition.left || pos == DropPosition.right)
@@ -1279,8 +1326,7 @@ void _removeSplitChild(DockSplit split, int i) {
   }
 }
 
-/// The dock's simplification rules, mirroring egui_tiles' options in
-/// dock.rs::dock_simplification_options: prune empty tabs and splits, unwrap a
+/// The dock's simplification rules: prune empty tabs and splits, unwrap a
 /// single-child tab group to a bare pane and a single-child split to
 /// its child, and join a nested split into a same-axis parent (scaling the
 /// nested child's shares by its own share). The root always stays a DockSplit;

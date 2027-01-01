@@ -35,20 +35,6 @@ fn chords_parse_case_and_order_insensitively_and_round_trip() {
 }
 
 #[test]
-fn tab_opens_the_flowchart_from_any_panel() {
-    let km = default_keymap();
-    let tab: Chord = "Tab".parse().unwrap();
-    for context in KeyContext::ALL {
-        assert_eq!(
-            km.lookup(context, &tab),
-            Some(&ActionId::from("comp.flowchart")),
-            "{context:?}"
-        );
-    }
-    assert!(km.conflicts().is_empty(), "the shipped map ships clean");
-}
-
-#[test]
 fn conflicts_flag_same_context_and_global_overlap_but_not_disjoint_contexts() {
     let mut km = Keymap::default();
     km.bind(KeyContext::Timeline, chord("Mod+E"), "a".into());
@@ -90,31 +76,29 @@ fn conflicts_flag_same_context_and_global_overlap_but_not_disjoint_contexts() {
     assert!(km.shadows().is_empty());
 }
 
-/// `L` reveals a layer's Audio in the Timeline and shuttles forward
-/// everywhere else. That, the Cut timeline's editing keys, the Transcript
-/// panel's, the Colour panels' Alt+L (a layer node, not Learn), Home and End,
-/// a camera tool's Look at, the Mixer's Home and the digits that cut to a
-/// multicam clip's angles in Cut and the Viewer are all the shadows the
-/// default ships with, and they are deliberate.
 #[test]
-fn the_default_gives_the_timeline_l_and_leaves_the_shuttle_elsewhere() {
+fn the_default_keeps_both_shuttle_pairs_available_in_the_timelines() {
     let km = default_keymap();
+    for context in [KeyContext::Timeline, KeyContext::Viewer, KeyContext::Cut] {
+        for (key, action) in [
+            ("J", "playback.shuttle.reverse"),
+            ("L", "playback.shuttle.forward"),
+            ("Shift+J", "playback.shuttle.fine.reverse"),
+            ("Shift+L", "playback.shuttle.fine.forward"),
+        ] {
+            assert_eq!(
+                km.lookup(context, &chord(key)),
+                Some(&ActionId::from(action))
+            );
+        }
+    }
     assert_eq!(
-        km.lookup(KeyContext::Timeline, &chord("L")),
-        Some(&ActionId::from("reveal.audio"))
-    );
-    assert_eq!(
-        km.lookup(KeyContext::Viewer, &chord("L")),
-        Some(&ActionId::from("playback.shuttle.forward"))
-    );
-    assert_eq!(
-        km.lookup(KeyContext::Timeline, &chord("Shift+L")),
+        km.lookup(KeyContext::Timeline, &chord("Alt+Shift+L")),
         Some(&ActionId::from("reveal.audio"))
     );
     let shadows = km.shadows();
     let mut expected: Vec<String> = [
         "Mod+Shift+F",
-        "L",
         "I",
         "O",
         ",",
@@ -150,38 +134,16 @@ fn the_default_gives_the_timeline_l_and_leaves_the_shuttle_elsewhere() {
 }
 
 #[test]
-fn the_default_keymap_covers_the_contexts_and_resolves() {
+fn the_default_keymap_duplicates_layers_and_searches_panels() {
     let km = default_keymap();
-    assert_eq!(
-        km.lookup(KeyContext::Global, &chord("Space")),
-        Some(&"playback.toggle".into())
-    );
-    assert_eq!(
-        km.lookup(KeyContext::Tools, &chord("V")),
-        Some(&"tool.select".into())
-    );
     assert_eq!(
         km.lookup(KeyContext::Timeline, &chord("Mod+D")),
         Some(&"layer.duplicate".into())
     );
     assert_eq!(
-        km.lookup(KeyContext::Viewer, &chord("Mod+=")),
-        Some(&"viewer.zoom.in".into())
-    );
-    assert_eq!(
-        km.lookup(KeyContext::Graph, &chord("F9")),
-        Some(&"graph.ease".into())
-    );
-    assert_eq!(
         km.lookup(KeyContext::Panels, &chord("Mod+F")),
         Some(&"panel.search.focus".into())
     );
-    for d in 1..=9u8 {
-        assert!(km
-            .search(&format!("workspace.switch.{d}"))
-            .iter()
-            .any(|b| b.context == KeyContext::Global));
-    }
 }
 
 /// **A keymap stored by an older build must not hide a new action**. This
@@ -252,13 +214,107 @@ fn a_stored_keymap_keeps_the_defaults_for_actions_it_never_heard_of() {
 }
 
 #[test]
+fn a_stored_keymap_keeps_the_keys_the_new_defaults_moved() {
+    let mut old = vegas_preset();
+    old.rebind_action(KeyContext::Cut, &"cut.tool.slide".into(), chord("U"));
+    old.bindings.retain(|b| {
+        !matches!(
+            b.action.0.as_str(),
+            "cut.playhead.cursor" | "cut.paste.ripple"
+        )
+    });
+    old.bind(KeyContext::Cut, chord("C"), "cut.tool.razor".into());
+    old.bind(KeyContext::Cut, chord("R"), "marker.add.region".into());
+    old.bind(
+        KeyContext::Cut,
+        chord("Mod+Shift+V"),
+        "cut.paste.attributes".into(),
+    );
+    let kept = with_new_defaults(old.clone());
+    for (key, action) in [
+        ("C", "cut.tool.razor"),
+        ("U", "cut.tool.slide"),
+        ("R", "marker.add.region"),
+        ("Mod+Shift+V", "cut.paste.attributes"),
+    ] {
+        assert_eq!(
+            kept.lookup(KeyContext::Cut, &chord(key)),
+            Some(&action.into()),
+            "{key}"
+        );
+    }
+    assert!(kept.conflicts().is_empty());
+    assert_eq!(with_new_defaults(kept.clone()), kept);
+
+    old.bind(KeyContext::Cut, chord("C"), "cut.group".into());
+    old.bind(KeyContext::Cut, chord("Alt+J"), "cut.tool.razor".into());
+    let migrated = with_new_defaults(old);
+    assert_eq!(
+        migrated.lookup(KeyContext::Cut, &chord("C")),
+        Some(&"cut.group".into())
+    );
+    assert_eq!(
+        migrated.lookup(KeyContext::Cut, &chord("Alt+J")),
+        Some(&"cut.tool.razor".into())
+    );
+    assert_eq!(
+        migrated.binding_for(KeyContext::Cut, &"cut.playhead.cursor".into()),
+        None
+    );
+    assert_eq!(with_new_defaults(migrated.clone()), migrated);
+}
+
+#[test]
+fn the_earlier_keymap_is_the_old_keys_and_loads_back_unchanged() {
+    let km = earlier_keymap();
+    for (context, key, action) in [
+        (KeyContext::Cut, "C", "cut.tool.razor"),
+        (KeyContext::Cut, "U", "cut.tool.slide"),
+        (KeyContext::Cut, "R", "marker.add.region"),
+        (KeyContext::Cut, "Shift+L", "cut.linked.toggle"),
+        (KeyContext::Timeline, "L", "reveal.audio"),
+        (KeyContext::Timeline, "Shift+L", "reveal.audio"),
+        (KeyContext::Viewer, "L", "playback.shuttle.forward"),
+        (KeyContext::Tools, "C", "tool.razor"),
+    ] {
+        assert_eq!(
+            km.lookup(context, &chord(key)),
+            Some(&action.into()),
+            "{key}"
+        );
+    }
+    assert!(km.conflicts().is_empty());
+    assert_eq!(with_new_defaults(km.clone()), km);
+}
+
+#[test]
+fn region_edits_follow_the_selection_bindings_after_upgrade() {
+    let mut km = default_keymap();
+    km.bind(
+        KeyContext::Cut,
+        chord("Mod+X"),
+        "cut.region.ripple_cut".into(),
+    );
+    km.bind(KeyContext::Cut, chord("Alt+F8"), "cut.extract".into());
+    let mut km = with_new_defaults(km);
+    assert_eq!(
+        km.lookup(KeyContext::Cut, &chord("Mod+X")),
+        Some(&"edit.cut".into())
+    );
+    let ripple: ActionId = "cut.delete.ripple".into();
+    assert_eq!(km.lookup(KeyContext::Cut, &chord("Alt+F8")), Some(&ripple));
+    km.rebind_action(KeyContext::Cut, &ripple, chord("Mod+X"));
+    let km = with_new_defaults(km);
+    assert_eq!(km.lookup(KeyContext::Cut, &chord("Mod+X")), Some(&ripple));
+    assert!(km.lookup(KeyContext::Cut, &chord("Alt+F8")).is_none());
+}
+
+#[test]
 fn the_default_keymap_is_conflict_free() {
     assert!(
         default_keymap().conflicts().is_empty(),
         "the shipped default must not ship with clashes"
     );
-    assert!(after_effects_preset().conflicts().is_empty());
-    assert!(vegas_preset().conflicts().is_empty());
 }
 
 /// The After Effects preset takes the shuttle off J/K/L, and a restart
@@ -280,29 +336,8 @@ fn the_presets_survive_the_stored_file() {
 }
 
 #[test]
-fn the_wheel_modifiers_ship_as_the_spec_says_and_travel_in_the_file() {
+fn the_wheel_modifiers_travel_in_the_file() {
     let mut km = default_keymap();
-    assert_eq!(
-        km.wheel.modifier(WheelAction::ZoomTime),
-        WheelModifier::Ctrl
-    );
-    assert_eq!(
-        km.wheel.modifier(WheelAction::ScrollSideways),
-        WheelModifier::Shift
-    );
-    assert_eq!(
-        km.wheel.modifier(WheelAction::ZoomValues),
-        WheelModifier::Alt
-    );
-    assert_eq!(
-        km.wheel.modifier(WheelAction::DropperSample),
-        WheelModifier::Shift
-    );
-    assert_eq!(
-        km.wheel.modifier(WheelAction::CameraDolly),
-        WheelModifier::Alt
-    );
-
     km.wheel.set(WheelAction::ZoomTime, WheelModifier::Alt);
     let json = serde_json::to_string(&km).unwrap();
     let back: Keymap = serde_json::from_str(&json).unwrap();
@@ -315,6 +350,12 @@ fn the_wheel_modifiers_ship_as_the_spec_says_and_travel_in_the_file() {
     value.as_object_mut().unwrap().remove("wheel");
     let older: Keymap = serde_json::from_value(value).unwrap();
     assert_eq!(older.wheel, WheelKeys::default());
+
+    let mut wheel = WheelKeys::default();
+    wheel.set(WheelAction::ZoomValues, WheelModifier::Ctrl);
+    wheel.set(WheelAction::ZoomTime, WheelModifier::Shift);
+    let sideways = wheel.modifier(WheelAction::ScrollSideways);
+    assert_eq!(sideways, WheelModifier::Alt);
 }
 
 #[test]
@@ -439,4 +480,80 @@ fn a_rebind_that_takes_a_chord_leaves_the_loser_unbound_through_a_restart() {
         restored.binding_for(KeyContext::Timeline, &zoom_out),
         Some(&taken)
     );
+}
+
+#[test]
+fn export_again_takes_the_key_export_had_and_no_one_elses() {
+    use KeyContext::Global;
+    let key = chord("Mod+Alt+M");
+    let (again, export) = (
+        ActionId::from("export.again"),
+        ActionId::from("file.export"),
+    );
+    for km in [default_keymap(), after_effects_preset(), vegas_preset()] {
+        assert_eq!(km.lookup(Global, &key), Some(&again));
+        assert_eq!(
+            km.lookup(Global, &chord("Mod+M")),
+            Some(&"export.queue.add".into())
+        );
+        assert!(km.conflicts().is_empty());
+    }
+    let mut old = default_keymap();
+    old.bindings.retain(|b| b.action != again);
+    let with = |chord: Chord, action: &ActionId| {
+        let mut stored = old.clone();
+        stored.unbound.retain(|(_, a)| a != action);
+        stored.bind(Global, chord, action.clone());
+        with_new_defaults(stored)
+    };
+    let moved = with(key.clone(), &export);
+    assert_eq!(moved.lookup(Global, &key), Some(&again), "the old default");
+    assert_eq!(with_new_defaults(moved.clone()), moved);
+
+    let own = with(chord("Mod+Alt+J"), &export);
+    assert_eq!(own.lookup(Global, &chord("Mod+Alt+J")), Some(&export));
+    assert_eq!(own.lookup(Global, &key), Some(&again));
+
+    let taken = with(key.clone(), &"window.monitor".into());
+    assert_eq!(taken.lookup(Global, &key), Some(&"window.monitor".into()));
+    assert_eq!(taken.binding_for(Global, &again), None);
+    assert_eq!(with_new_defaults(taken.clone()), taken);
+
+    let mut chosen = default_keymap();
+    chosen.rebind_action(Global, &export, key.clone());
+    assert_eq!(
+        with_new_defaults(chosen).lookup(Global, &key),
+        Some(&export),
+        "a file that knew Export again and gave the key back"
+    );
+}
+
+#[test]
+fn a_new_default_leaves_a_key_the_file_already_uses() {
+    use KeyContext::{Global, Timeline};
+    let add: ActionId = "reveal.add.position".into();
+    let later: ActionId = "keyframe.shift.later".into();
+    let mut old = default_keymap();
+    old.bindings
+        .retain(|b| b.action != add && b.action != later);
+    old.bind(Timeline, chord("Shift+P"), "layer.duplicate".into());
+    old.bind(Global, chord("Alt+ArrowRight"), "playback.comp.end".into());
+
+    let km = with_new_defaults(old);
+    assert_eq!(
+        km.lookup(Timeline, &chord("Shift+P")),
+        Some(&"layer.duplicate".into())
+    );
+    assert_eq!(
+        km.lookup(Timeline, &chord("Alt+ArrowRight")),
+        Some(&"playback.comp.end".into())
+    );
+    assert!(km.binding_for(Timeline, &add).is_none());
+    assert!(km.binding_for(Timeline, &later).is_none());
+    assert_eq!(
+        km.lookup(Timeline, &chord("Shift+S")),
+        Some(&"reveal.add.scale".into())
+    );
+    assert!(km.conflicts().is_empty());
+    assert_eq!(with_new_defaults(km.clone()), km);
 }

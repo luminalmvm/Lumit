@@ -1,5 +1,6 @@
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/timeline_bar_frb.dart' show footageSourceFrames;
 import 'package:lumit_flutter/src/rust/api/effect.dart' show BridgeRational;
 import 'package:lumit_flutter/src/rust/api/footage.dart' show BridgeMediaInfo;
 import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeCameraPose;
@@ -54,6 +55,16 @@ void main() {
       expect(views.forPane(pane).length, 1);
     });
 
+    test('choosing one view ends a compare of two', () {
+      final views = viewsWith(1);
+      final pane = Panel.viewer.pane();
+      views.setCompare(pane, CompareMode.wipe);
+      views.setLayout(pane, ViewLayout.one);
+      expect(views.compareOf(pane), CompareMode.none);
+      views.setCompare(pane, CompareMode.wipe);
+      expect(views.forPane(pane).length, 2);
+    });
+
     test('a pane makes the views its layout asks for, and no more', () {
       final views = viewsWith(4);
       expect(views.forPane(Panel.viewer.pane()).length, 4);
@@ -85,12 +96,39 @@ void main() {
       pair[0].mode = ViewMode.footage;
       pair[0].itemId = 'item-a';
       views.front(pair[0].id);
-      expect(views.previewing?.id, pair[1].id,
+      expect(views.leading(null)?.id, pair[1].id,
           reason: 'the picture goes to the composition view beside it');
 
       pair[1].mode = ViewMode.footage;
-      expect(views.previewing?.id, pair[0].id,
+      expect(views.leading(null)?.id, pair[0].id,
           reason: 'with nowhere better it is the active one, as before');
+    });
+
+    test('the active view leads unless another view of the comp is named', () {
+      final views = viewsWith(1);
+      final viewer = views.forPane(Panel.viewer.pane()).single;
+      const pane = (panel: Panel.viewer, instance: 1);
+      final viewport = views.forPane(pane).single;
+      views.viewportPanes.add(pane);
+      viewer.compId = viewport.compId = 'comp-a';
+      views.front(viewport.id);
+      expect(views.leading('comp-a')?.id, viewport.id);
+      expect(views.leading('comp-a', shown: (v) => v == viewer)?.id, viewer.id,
+          reason: 'one that is hidden gives way');
+      expect(views.leading('comp-a', shown: (_) => false)?.id, viewport.id);
+      views.front(viewer.id);
+      expect(views.leading('comp-a')?.id, viewer.id);
+      viewer.mode = ViewMode.footage;
+      expect(views.leading('comp-a')?.id, viewport.id);
+      viewer.mode = ViewMode.composition;
+      viewer.compId = 'comp-b';
+      expect(views.leading('comp-a')?.id, viewport.id);
+      views.alwaysPreviewId = viewer.id;
+      expect(views.leading('comp-a')?.id, viewport.id);
+      viewer.compId = 'comp-a';
+      expect(views.leading('comp-a')?.id, viewer.id);
+      views.alwaysPreviewId = viewport.id;
+      expect(views.leading('comp-a')?.id, viewport.id);
     });
 
     test('both halves round-trip, and each drops what the other does not name',
@@ -209,6 +247,12 @@ void main() {
           LumitUiState.framesOf(
               facts(fpsNum: 24000, fpsDen: 1001, seconds: 5)),
           119);
+      expect(
+          LumitUiState.framesOf(
+              facts(fpsNum: 24000, fpsDen: 1001, seconds: 2085, den: 1000)),
+          50);
+      final short = facts(fpsNum: 60, fpsDen: 1, seconds: 1683, den: 1000);
+      expect(footageSourceFrames(short, 60, 1), 101);
     });
   });
 }

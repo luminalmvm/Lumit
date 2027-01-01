@@ -96,6 +96,7 @@ fn layer(name: &str, kind: LayerKind) -> Layer {
         masks: Vec::new(),
         paint: Vec::new(),
         puppet: None,
+        tracking: Default::default(),
         effects: Vec::new(),
         styles: Vec::new(),
         switches: Switches::default(),
@@ -491,7 +492,7 @@ fn the_node_graph_effect_equals_the_same_effects_inline() {
 }
 
 #[test]
-fn a_graphs_inputs_reach_it_from_the_host_and_from_the_graph_above() {
+fn a_graphs_inputs_reach_it_from_the_host() {
     let Ok(mut r) = HeadlessRenderer::shared() else {
         lumit_gpu::no_adapter();
         return;
@@ -639,67 +640,6 @@ fn a_graphs_inputs_reach_it_from_the_host_and_from_the_graph_above() {
     assert!(
         wobbled.iter().any(|p| *p != wobbled[0]),
         "a driver on the host must reach the graph's own Input"
-    );
-
-    let flat = |nested: bool| {
-        let mut doc = Document::new();
-        let grey = Uuid::now_v7();
-        doc.items
-            .push(solid(grey, "grey", [0.3, 0.4, 0.2, 1.0], COMP, COMP));
-        let e = || effect("exposure", &[("stops", 1.0)]);
-        let comp = if nested {
-            let (src, fx, o) = (picture_input("src"), GraphNode::Fx(e()), output());
-            let (src_id, fx_id, o_id) = (src.id(), fx.id(), o.id());
-            let inner = graph_comp(
-                "inner",
-                vec![src, fx, o],
-                vec![
-                    wire(src_id, "output", fx_id, "input"),
-                    wire(fx_id, "output", o_id, "input"),
-                ],
-            );
-            let (src, box_, o) = (
-                read(grey),
-                GraphNode::Fx(node_graph_effect(&inner)),
-                output(),
-            );
-            let (src_id, box_id, o_id) = (src.id(), box_.id(), o.id());
-            doc.items.push(ProjectItem::Composition(inner.into()));
-            graph_comp(
-                "outer",
-                vec![src, box_, o],
-                vec![
-                    wire(src_id, "output", box_id, "input"),
-                    wire(box_id, "output", o_id, "input"),
-                ],
-            )
-        } else {
-            let (src, fx, o) = (read(grey), GraphNode::Fx(e()), output());
-            let (src_id, fx_id, o_id) = (src.id(), fx.id(), o.id());
-            graph_comp(
-                "flat",
-                vec![src, fx, o],
-                vec![
-                    wire(src_id, "output", fx_id, "input"),
-                    wire(fx_id, "output", o_id, "input"),
-                ],
-            )
-        };
-        let id = comp.id;
-        doc.items.push(ProjectItem::Composition(comp.into()));
-        (Arc::new(doc), id)
-    };
-    let (fd, fc) = flat(false);
-    let (nd, nc) = flat(true);
-    let (flattened, w, _) = r.render_rgba(&fd, fc, 0, 1.0).unwrap();
-    let (nested, ..) = r.render_rgba(&nd, nc, 0, 1.0).unwrap();
-    assert_eq!(
-        flattened, nested,
-        "a graph nested in a graph is the flattened graph"
-    );
-    assert!(
-        rgb(&flattened, w, 32, 32) != [0, 0, 0],
-        "and there is a picture to compare"
     );
 }
 

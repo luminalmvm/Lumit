@@ -27,45 +27,56 @@ mixin _GradeWindows on _GradeModel, _GradePrimaries {
   Widget _windowsPage(LumitTheme t, bool enabled) {
     final picked = ui.grade.window.value;
     final open = picked > 0 && _choice('win${picked}_shape') != 0;
-    return LayoutBuilder(builder: (context, box) {
-      if (box.maxWidth >= 760) {
-        return Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 260,
-                child: Column(
-                  children: [
-                    for (var n = 1; n <= 4; n++)
-                      _slotHeader(t, n, enabled, picked == n),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              if (open)
-                Expanded(
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (box.maxWidth >= 760) {
+          return Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 260,
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: _slotRowsFor(t, picked, enabled),
+                    children: [
+                      for (var n = 1; n <= 4; n++)
+                        _slotHeader(t, n, enabled, picked == n),
+                    ],
                   ),
                 ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: OpenReveal(
+                    open: open,
+                    child: Builder(
+                      builder: (_) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: _slotRowsFor(t, picked, enabled),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: 4),
+            for (var n = 1; n <= 4; n++) ...[
+              _slotHeader(t, n, enabled, picked == n),
+              OpenReveal(
+                open: picked == n && open,
+                child: Builder(
+                  builder: (_) => Column(children: _slotRowsFor(t, n, enabled)),
+                ),
+              ),
             ],
-          ),
-        );
-      }
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 4),
-          for (var n = 1; n <= 4; n++) ...[
-            _slotHeader(t, n, enabled, picked == n),
-            if (picked == n && open) ..._slotRowsFor(t, n, enabled),
           ],
-        ],
-      );
-    });
+        );
+      },
+    );
   }
 
   Widget _slotHeader(LumitTheme t, int n, bool enabled, bool picked) {
@@ -121,16 +132,27 @@ mixin _GradeWindows on _GradeModel, _GradePrimaries {
                       ? null
                       : () {
                           final shot = _shot;
-                          final placed = shape == 0 &&
-                                  shot != null &&
-                                  !_anyChanged(['x', 'y', 'w', 'h']
-                                      .map((r) => 'win${n}_$r'))
-                              ? gradeWindowStart(ui, shot, n)
-                              : const <String, BridgeEffectValue>{};
-                          _set({
-                            ...placed,
-                            'win${n}_shape':
-                                BridgeEffectValue.choice(shape == i + 1 ? 0 : i + 1)
+                          final next = shape == i + 1 ? 0 : i + 1;
+                          final start = next == 0 || shot == null
+                              ? const <String, BridgeEffectValue>{}
+                              : gradeWindowStart(ui, shot, n);
+                          bool rests(BridgeEffectInstanceInfo? on) =>
+                              switch (_value('win${n}_shape', on)) {
+                                BridgeEffectValue_Choice(:final field0) =>
+                                  field0 == 0,
+                                _ => true,
+                              } &&
+                              start.keys.every((id) =>
+                                  _GradeModel._near(
+                                      _float(id, on), _defaultFloat(id)));
+                          if (_touches == 0) _touchStart();
+                          _writeMany({
+                            for (final e in start.entries)
+                              e.key: (on) => rests(on)
+                                  ? e.value
+                                  : _value(e.key, on) ?? e.value,
+                            'win${n}_shape': (_) =>
+                                BridgeEffectValue.choice(next),
                           });
                           ui.grade.window.value = shape == i + 1 ? 0 : n;
                         },
@@ -174,9 +196,7 @@ mixin _GradeWindows on _GradeModel, _GradePrimaries {
   Widget _trackRow(LumitTheme t, int n, bool enabled) {
     // A group's or shared node's window is every member's, so it can't
     // follow one shot's picture.
-    final ready = enabled &&
-        _GradeModel._engine.trackingReady &&
-        gradeScopeOf(ui) == null;
+    final ready = enabled && gradeScopeOf(ui) == null && _shared == null;
     final at = _trackAt;
     final running = _track != null;
     return Padding(
@@ -233,14 +253,16 @@ mixin _GradeWindows on _GradeModel, _GradePrimaries {
     setState(() {
       _trackAt = null;
       _track = _GradeModel._engine
-          .trackWindow(
-              comp, shot, node.id, slot, frame, direction)
+          .trackWindow(shot, node.id, slot, frame, direction)
           .listen(
         (p) {
           if (!mounted) return;
           setState(() => _trackAt = p);
           if (p.lostAt case final frame?) {
-            app.postNotice(l10n.gradeTrackLost(frame));
+            app.postNotice(l10n.gradeTrackLost(compFrameOf(shot.layer, frame,
+                near: ui.playheadFrame.value)));
+          } else if (p.failed) {
+            app.postNotice(l10n.actionNotStarted, error: true);
           }
         },
         onDone: _trackDone,

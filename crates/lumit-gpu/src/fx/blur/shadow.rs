@@ -60,9 +60,10 @@ impl FxEngine {
                 invert: u32::from(op.invert),
                 inner: u32::from(op.inner),
                 shaped: u32::from(shape.is_some()),
-                _pad: 0,
+                twin: u32::from(op.twin),
             }),
         );
+        ctx.recycle(soft);
         out
     }
 }

@@ -14,7 +14,7 @@ use lumit_core::model::{Document, ProjectItem};
 use lumit_core::ops::Op;
 use lumit_core::template::data::{self, Format, Table};
 use lumit_core::template::feed::{self, Data, Feeds};
-use lumit_core::template::version::{cell_file, feed_copy, footage_at, refeed_ops};
+use lumit_core::template::version::{cell_allowed, cell_file, feed_copy, footage_at, refeed_ops};
 use uuid::Uuid;
 
 use crate::api::{composition::CompositionReference, layer::LayerReference, BridgeError};
@@ -106,6 +106,9 @@ fn core_feeds(feeds: BridgeFeeds, control: Option<String>) -> Result<Feeds, Brid
 /// other ending as CSV.
 #[frb(ignore)]
 pub(crate) fn read_table(path: &Path) -> Result<Table, BridgeError> {
+    if !lumit_core::connections::permits(path) {
+        return Err(BridgeError::MediaPathUnresolved);
+    }
     let text = lumit_ingress::read_capped(path, DATA_FILE_MAX_BYTES)
         .map_err(|e| BridgeError::ExportFailed(e.to_string()))?;
     let text = lumit_core::text_file::text_of(&text);
@@ -123,7 +126,8 @@ impl CompositionReference {
     pub(crate) fn held_picture(&self, doc: &Document, file: &Path) -> Option<(Uuid, (u32, u32))> {
         let item = footage_at(doc, file)?;
         let comp = doc.comp(self.id)?;
-        let size = super::copy::picture_size(self.project, doc, comp, item).ok()?;
+        let size = crate::editorial_placement::sources::picture_size(self.project, doc, comp, item)
+            .ok()?;
         Some((item, size))
     }
 
@@ -144,7 +148,10 @@ impl CompositionReference {
             };
             for (_, cell) in read.files {
                 let file = cell_file(&data.file, &cell);
-                if !file.is_file() || footage_at(&*self.document()?, &file).is_some() {
+                if !cell_allowed(&cell, &file)
+                    || !file.is_file()
+                    || footage_at(&*self.document()?, &file).is_some()
+                {
                     continue;
                 }
                 if let Ok(footage) = project.import_footage(file.to_string_lossy().into_owned()) {
@@ -234,27 +241,7 @@ impl CompositionReference {
         let doc = self.document()?;
         let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
         let template = comp.template().ok_or(BridgeError::InvalidComp)?;
-        let mut feeds = feed::matched(&template, &table.columns);
-        // A column fed by hand before keeps what it fed, by its name.
-        if let Some(before) = comp.template_data() {
-            for (at, name) in table.columns.iter().enumerate() {
-                let was = before
-                    .table
-                    .columns
-                    .iter()
-                    .position(|c| c == name)
-                    .and_then(|i| before.feeds.get(i));
-                if let (Some(was), Some(slot)) = (was, feeds.get_mut(at)) {
-                    slot.clone_from(was);
-                }
-            }
-        }
-        let data = Data {
-            file: path,
-            table,
-            feeds,
-            extra: serde_json::Map::new(),
-        };
+        let data = feed::linked(&template, path, table, comp.template_data().as_ref());
         self.bring_data_files(&data, &folder)?;
         self.commit_data(Some(data))
     }
@@ -337,21 +324,10 @@ impl CompositionReference {
             .composition()?
             .template_data()
             .ok_or(BridgeError::InvalidComp)?;
-        let width = data.table.columns.len();
-        if column as usize >= width {
+        if column as usize >= data.table.columns.len() {
             return Err(BridgeError::InvalidParam);
         }
-        data.feeds.resize(width, Feeds::Nothing);
-        let next = core_feeds(feeds, control)?;
-        // One column feeds a thing, so another that fed it stops.
-        if next != Feeds::Nothing {
-            for other in &mut data.feeds {
-                if *other == next {
-                    *other = Feeds::Nothing;
-                }
-            }
-        }
-        data.feeds[column as usize] = next;
+        data.feed(column as usize, core_feeds(feeds, control)?);
         self.commit_data(Some(data))
     }
 
@@ -362,7 +338,8 @@ impl CompositionReference {
         let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
         let template = comp.template().ok_or(BridgeError::InvalidComp)?;
         let table = feed::starting_table(&doc, comp, &template);
-        std::fs::write(path, data::to_csv(&table)).map_err(|_| BridgeError::WriteFailed)
+        lumit_ingress::files::write_whole(Path::new(&path), data::to_csv(&table).as_bytes())
+            .map_err(|_| BridgeError::WriteFailed)
     }
 }
 

@@ -33,14 +33,14 @@ pub(super) fn viewed_kept(
         return document;
     }
     if let Some(at) = kept.iter().position(|was| {
-        (was.revision, was.prefix, was.view, was.row) == (revision, prefix, view, row)
+        (was.revision, &was.prefix, was.view, was.row) == (revision, &prefix, view, row)
     }) {
         let was = kept.remove(at);
         let document = was.document.clone();
         kept.insert(0, was);
         return document;
     }
-    let document = viewed_through(prefix, view, document);
+    let document = viewed_through(prefix.clone(), view, document);
     // A copy of an older revision is never asked for again.
     kept.retain(|was| was.revision == revision);
     kept.insert(
@@ -170,14 +170,8 @@ pub(super) fn viewed_through(
 /// and `thisComp.width` and `height` read the wider picture.
 #[frb(ignore)]
 fn shift(property: &mut lumit_core::anim::Property, by: f64) {
-    match &mut property.animation {
-        lumit_core::anim::Animation::Static(v) => *v += by,
-        lumit_core::anim::Animation::Keyframed(keys) => {
-            for key in keys {
-                key.value += by;
-            }
-        }
-        lumit_core::anim::Animation::Expression(_) => {}
+    if let Some(mapped) = lumit_core::anim::remapped(&property.animation, 1.0, by) {
+        property.animation = mapped;
     }
 }
 
@@ -211,10 +205,9 @@ pub(super) fn close_view(state: &mut WorkerState, view: u32) {
         .is_some_and(|shown| shown.0 == view)
     {
         state.last_shown = None;
+        state.fill_at = None;
     }
-    if state.sharpen.as_ref().is_some_and(|s| s.view() == view) {
-        state.sharpen = None;
-    }
+    super::sharpen::forget(state, view);
     state.looks.remove(&view);
     state.beside_shown.retain(|shown| shown.0 != view);
     state.camera_views.remove(&view);

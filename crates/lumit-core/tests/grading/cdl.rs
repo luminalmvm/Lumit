@@ -110,3 +110,15 @@ fn cdl_follows_the_asc_formula_and_a_correction_fits_close() {
         );
     }
 }
+
+#[test]
+fn a_steep_contrast_fits_past_where_it_clips() {
+    let node = fx("correction", &[("contrast", f(150.0)), ("pivot", f(0.5))]);
+    let ops = resolve(&[node]);
+    let fit = cdl_of(&Correction::read(ops.get(0).unwrap().params));
+    for c in 0..3 {
+        assert!((fit.slope[c] - 1.5).abs() < 0.01, "{fit:?}");
+        assert!((fit.offset[c] + 0.25).abs() < 0.01, "{fit:?}");
+        assert!((fit.power[c] - 1.0).abs() < 0.02, "{fit:?}");
+    }
+}

@@ -46,11 +46,16 @@ ChangesEnvironment=yes
 ; Held for as long as this runs. Lumit won't start while it's there, so it
 ; can't hold files halfway through an update (runner/main.cpp).
 SetupMutex=LumitSetup
-Compression=lzma2
+Compression=lzma2/ultra64
 ; Each file compressed on its own, so a file that didn't change between two
 ; releases is the same bytes in both installers and an update only fetches
 ; the rest (flutter_ui/lib/state/blockmap.dart). Costs about 0.5% in size.
 SolidCompression=no
+; For a signed build, make-installer.ps1 puts the signed uninstaller here.
+#ifdef Signed
+SignedUninstaller=yes
+SignedUninstallerDir=signing\uninstaller
+#endif
 
 [Files]
 ; The whole runner directory, recursively, which is how `lumit-ofx-broker.exe`,
@@ -63,7 +68,11 @@ SolidCompression=no
 ; The two exports that ask a laptop for its discrete card make the linker write
 ; lumit.lib and lumit.exp beside the exe. Neither is any use to a user.
 Source: "..\..\flutter_ui\build\windows\x64\runner\Release\*"; DestDir: "{app}"; \
-  Excludes: "lumit.lib,lumit.exp"; Flags: recursesubdirs ignoreversion
+  Excludes: "lumit.lib,lumit.exp,lib\ml\*,data\addons\*"; Flags: recursesubdirs ignoreversion
+; The C++ runtime again, for lumit-cli, which looks for it in its own folder.
+; Files with the same source are only packed once.
+Source: "..\..\flutter_ui\build\windows\x64\runner\Release\*140*.dll"; \
+  DestDir: "{app}\lib"; Flags: ignoreversion
 Source: "..\..\assets\brand\lumit-project.ico"; DestDir: "{app}\icons"
 Source: "..\..\assets\brand\lumit-preset.ico"; DestDir: "{app}\icons"
 Source: "..\..\assets\brand\lumit-theme.ico"; DestDir: "{app}\icons"
@@ -77,6 +86,10 @@ Type: files; Name: "{app}\lumit_flutter.exe"
 ; place of the new one. The C++ runtime is the exception, and [Files] puts it
 ; straight back (build-installer.ps1 says why).
 Type: files; Name: "{app}\*.dll"
+; The compiled shaders and FXC that shipped while Lumit drew through
+; Direct3D 12.
+Type: filesandordirs; Name: "{app}\data\shaders"
+Type: files; Name: "{app}\lib\d3dcompiler_47.dll"
 ; An OFX plugin's own log, which the plugin brokers used to let land here.
 Type: files; Name: "{app}\ofxTestLog.txt"
 ; Files the last update had to move aside (MoveAside below), once nothing

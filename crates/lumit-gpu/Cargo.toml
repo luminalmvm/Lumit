@@ -11,6 +11,7 @@ publish = false
 # The resource governor's ledger: every frame-sized texture is charged to it
 # (docs/13 §3).
 lumit-budget = { path = "../lumit-budget" }
+lumit-cache = { path = "../lumit-cache" }
 # The checked size of a texture before it is charged.
 lumit-ingress = { path = "../lumit-ingress" }
 # A 3D model as plain data, which the mesh pass draws.
@@ -23,15 +24,16 @@ bytemuck = { version = "1", features = ["derive", "min_const_generics"] }
 glam = "0.29"
 half = "2"
 pollster = "0.4"
+range-alloc = "0.1"
 # The effect kernels compile side by side on its pool.
 rayon = "1"
 thiserror = "2"
 # `counters` turns on wgpu's live-object tallies — how many textures and
 # buffers the driver is holding right now, which is what says whether a frame
 # the engine dropped was actually destroyed. Every backend keeps them;
-# unlike the allocator report, which is Vulkan and D3D12 only and answers
+# unlike the allocator report, which is Vulkan only and answers
 # nothing at all on Metal, where the memory question was asked.
-wgpu = { version = "24", features = ["counters"] }
+wgpu = { workspace = true, features = ["counters"] }
 # The shader front end wgpu itself is built on. The Custom shader parses
 # and validates a user's text through it BEFORE a pipeline is built, on
 # `Capabilities::empty()` — the settings the shipped kernels are held to
@@ -41,58 +43,24 @@ wgpu = { version = "24", features = ["counters"] }
 # effect wanted it at run time; `tests/wgsl_validates.rs` reads the same one.
 naga = { version = "24", features = ["wgsl-in"] }
 
-# The Windows-only, zero-copy Viewer path. Off by default so every
-# existing build is byte-for-byte unchanged; the bridge turns it on to build the
-# shipped `.dll`. It pulls the `windows` crate (pinned to 0.58 so its
-# `ID3D12Device`/`ID3D12Resource` types unify with the ones wgpu-hal's D3D12
-# backend already uses — a mismatched major would be a *different* type and the
-# hal hand-off would not compile). The actual D3D code is additionally
-# `cfg(windows)`-gated, so enabling the feature on a non-Windows target is inert.
-#
-# `shared-texture-linux` is the Vulkan/DMA-BUF sibling for the owner's Linux
-# collaborator. Off by default; the bridge turns it on to build the
-# shipped Linux `.so`. It pulls `ash` (pinned to 0.38 so its `vk::*` handle types
-# unify with the ones wgpu-hal's Vulkan backend already uses — the same
-# major-version-must-match reasoning the `windows` pin documents). The Vulkan
-# interop is additionally `cfg(target_os = "linux")`-gated, so enabling the
-# feature off Linux is inert.
-#
-# `shared-texture-macos` is the Metal/IOSurface sibling. Off by default;
-# the bridge turns it on to build the shipped `.dylib`. It pulls `metal` (pinned
-# to 0.31, the version wgpu-hal 24's Metal backend already links, so `MTLTexture`
-# and `MTLDevice` unify with the ones the hal hands us — the same
-# major-must-match reasoning as the two pins above), plus `objc` for the one
-# selector metal-rs does not wrap and `core-foundation` for the IOSurface
-# property dictionary. The Metal interop is additionally
-# `cfg(target_os = "macos")`-gated, so enabling the feature off macOS is inert.
 web-time = "1"
+
 [features]
+# Select Vulkan for the native desktop compositor in a separate build.
+desktop-vulkan = ["dep:ash"]
 # The shared test device and engines (src/test_support.rs), for downstream
 # crates' tests. Test-only by construction: no shipped path enables it.
 test-fixtures = []
-shared-texture = ["dep:windows"]
+gpu-trace = []
 shared-texture-linux = ["dep:ash"]
-shared-texture-macos = ["dep:metal", "dep:objc", "dep:core-foundation"]
-
-[target.'cfg(windows)'.dependencies.windows]
-version = "0.58"
-optional = true
-default-features = false
-features = [
-    "Win32_Foundation",
-    "Win32_Graphics_Direct3D",
-    "Win32_Graphics_Direct3D11",
-    "Win32_Graphics_Direct3D12",
-    "Win32_Graphics_Dxgi",
-    "Win32_Graphics_Dxgi_Common",
-]
+shared-texture-macos = ["dep:metal", "dep:objc", "dep:core-foundation", "dep:rustix", "dep:memmap2"]
 
 # ash for the Linux DMA-BUF path only. Pinned to 0.38 to match the version
 # wgpu-hal 24 already links, so `vk::Image`/`vk::DeviceMemory` and the Vulkan
 # loaders unify with wgpu-hal's Vulkan backend (a different major would be a
 # distinct, incompatible type set). Linux-only and optional, so no other target
 # or build pulls it.
-[target.'cfg(target_os = "linux")'.dependencies.ash]
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies.ash]
 version = "0.38"
 optional = true
 default-features = false
@@ -103,6 +71,8 @@ default-features = false
 # surface's property dictionary. macOS-only and optional, so no other target
 # pulls them.
 [target.'cfg(target_os = "macos")'.dependencies]
+rustix = { version = "1", features = ["shm","fs"], optional = true }
+memmap2 = { version = "0.9", optional = true }
 metal = { version = "0.31", optional = true }
 objc = { version = "0.2", optional = true }
 core-foundation = { version = "0.9", optional = true }
@@ -110,7 +80,7 @@ core-foundation = { version = "0.9", optional = true }
 # The browser build runs on the page's one thread, where wgpu's types are
 # only Send and Sync with this switched on.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-wgpu = { version = "24", features = ["fragile-send-sync-non-atomic-wasm"] }
+wgpu = { workspace = true, features = ["fragile-send-sync-non-atomic-wasm"] }
 js-sys = "0.3"
 wasm-bindgen = "0.2"
 web-sys = { version = "0.3", features = ["ImageBitmap", "OffscreenCanvas"] }
@@ -124,11 +94,6 @@ lumit-gpu = { path = ".", features = ["test-fixtures"] }
 lumit-scene = { path = "../lumit-scene", features = ["test-fixtures"] }
 # The CPU oracle the WGSL kernels are held to (docs/08 §1.6).
 lumit-core = { path = "../lumit-core" }
-# The walking-skeleton proof that the eval executor drives these kernels
-# through the 05 §1.1 trait seams (tests/exec_skeleton.rs). Dev-only: the
-# production dependency direction stays eval-independent-of-gpu.
-lumit-eval = { path = "../lumit-eval" }
-uuid = { version = "1", features = ["v7"] }
 # Building shader-graph fixtures (tests/custom_shader.rs) — the node settings
 # bag is a serde_json map in the document's own shape.
 serde_json = "1"

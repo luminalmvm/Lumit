@@ -20,10 +20,11 @@ File? get _menu {
   return File('$scripts/Utility/Create Lumit Composition.lua');
 }
 
-bool resolveLinkAvailable() =>
-    !kIsWeb && Directory('$_resources/LumitPreview.ofx.bundle').existsSync();
+final Future<bool> resolveLinkAvailable = kIsWeb
+    ? Future.value(false)
+    : Directory('$_resources/LumitPreview.ofx.bundle').exists();
 
-bool resolveLinkInstalled() => !kIsWeb && (_menu?.existsSync() ?? false);
+Future<bool> resolveLinkInstalled() => _menu?.exists() ?? Future.value(false);
 
 Future<ProcessResult> _macPluginCopy(bool on) {
   final copy = on

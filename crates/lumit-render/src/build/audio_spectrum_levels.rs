@@ -6,19 +6,24 @@
 use std::sync::Arc;
 
 use lumit_core::expression::ExpressionContext;
-use lumit_core::fx::effects::audio_spectrum::{sound::reading, LEVELS_ROW, MATCH_NAME};
-use lumit_core::mask::{effect_path_at, MaskPolyline};
+use lumit_core::fx::effects::audio_spectrum::{path_at, sound::reading, LEVELS_ROW, MATCH_NAME};
+use lumit_core::mask::MaskPolyline;
 use lumit_core::model::{EffectInstance, EffectNamespace, Layer};
 
 use crate::audio_tap::DocumentAudio;
 
-pub(super) fn levels(
+pub(super) fn at(
     e: &EffectInstance,
+    param: &str,
+    layer: Option<&Layer>,
     lt: f64,
     fps: f64,
     context: &Arc<ExpressionContext>,
     audio: &DocumentAudio<'_>,
 ) -> MaskPolyline {
+    if param != LEVELS_ROW {
+        return path_at(e, layer, lt);
+    }
     let found = reading(e, lt, fps, context, Some(audio));
     MaskPolyline {
         points: found.iter().map(|&level| [level, 0.0]).collect(),
@@ -41,13 +46,7 @@ pub(super) fn in_graph(
     lumit_core::fx::builtins::schema(MATCH_NAME)
         .into_iter()
         .flat_map(|schema| schema.mask_paths())
-        .map(|(param, self_default)| {
-            if param == LEVELS_ROW {
-                levels(e, lt, fps, context, audio)
-            } else {
-                effect_path_at(e, param, self_default, host, lt)
-            }
-        })
+        .map(|(param, _)| at(e, param, host, lt, fps, context, audio))
         .collect()
 }
 

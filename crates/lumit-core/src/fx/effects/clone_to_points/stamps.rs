@@ -163,7 +163,7 @@ impl CloneToPoints {
             match self.choose_by {
                 // Its own dice, from its id, so the same picture every frame.
                 1 => {
-                    let roll = points::draw(self.seed, id, PICTURE_ATTR);
+                    let roll = points::closed::draw(self.seed, id, PICTURE_ATTR);
                     ((roll * n as f32) as usize).min(n - 1)
                 }
                 // The number it carries, wrapped round the list. A NaN reads 0.
@@ -215,7 +215,7 @@ impl CloneToPoints {
             // many points there are.
             TIME_IN_ORDER => place % moments,
             TIME_RANDOM => {
-                let roll = points::draw(self.seed, id, MOMENT_ATTR);
+                let roll = points::closed::draw(self.seed, id, MOMENT_ATTR);
                 ((roll * moments as f32) as usize).min(moments - 1)
             }
             TIME_NUMBER => (number.floor() as i64).rem_euclid(moments as i64) as usize,
@@ -314,8 +314,8 @@ impl CloneToPoints {
     /// instance at layer time `lt`. Every other row is at its default.
     ///
     /// The planner, the builder and the draw all read them through here, so
-    /// they agree. A wire into Time step, Time samples or Max renders is not
-    /// followed: they keep to their own keyframes, as Trail's Samples does.
+    /// they agree. A wire into Seed, Time step, Time samples or Max renders is
+    /// not followed: they keep to their own keyframes, as Trail's Samples does.
     #[must_use]
     pub fn stored(e: &EffectInstance, lt: f64) -> Self {
         let mut c = Self::read(Params::EMPTY);
@@ -391,7 +391,8 @@ impl CloneToPoints {
                     .and_then(|id| comp.layers.iter().find(|l| l.id == id))
                     .unwrap_or(owner);
                 let t = lt + owner.start_offset.0.to_f64();
-                let path = points::layer_path(comp, owner, target, t, context);
+                let comp = crate::group::retime::on_own_clock(comp, owner.id);
+                let path = points::layer_path(&comp, owner, target, t, context);
                 let align = !matches!(e.param("dist_align"), Some(EffectValue::Bool(false)));
                 let mut along = crate::fx::effects::points_along_path::PointsAlongPath {
                     count,
@@ -456,24 +457,21 @@ impl CloneToPoints {
         } else {
             self.dist_position_y
         };
-        let mut places: Vec<(u64, f32)> = Vec::new();
+        let mut widest: std::collections::BTreeMap<u64, f32> = std::collections::BTreeMap::new();
         let mut extents = Vec::with_capacity(stamps.len());
         for i in 0..stamps.len() {
             let size = stamps.size.get(i).copied().unwrap_or(0.0);
             let long = (unit(i)[axis] * size * stamps.stretch_of(i)[axis]).max(0.0);
             extents.push(long);
             let id = stamps.id.get(i).copied().unwrap_or(0);
-            match places.iter_mut().find(|(at, _)| *at == id) {
-                Some((_, l)) => *l = l.max(long),
-                None => places.push((id, long)),
-            }
+            let l = widest.entry(id).or_insert(long);
+            *l = l.max(long);
         }
-        places.sort_by_key(|(id, _)| *id);
-        let total: f32 = places.iter().map(|(_, l)| l).sum::<f32>()
-            + self.dist_spacing * places.len().saturating_sub(1) as f32;
+        let total: f32 = widest.values().sum::<f32>()
+            + self.dist_spacing * widest.len().saturating_sub(1) as f32;
         let mut start = centre - total * 0.5;
-        let mut from = Vec::with_capacity(places.len());
-        for (id, long) in &places {
+        let mut from = Vec::with_capacity(widest.len());
+        for (id, long) in &widest {
             from.push((*id, start, *long));
             start += long + self.dist_spacing;
         }
@@ -484,7 +482,11 @@ impl CloneToPoints {
         } / 100.0;
         for (i, p) in stamps.position.iter_mut().enumerate() {
             let id = stamps.id.get(i).copied().unwrap_or(0);
-            let Some((_, left, long)) = from.iter().find(|(at, ..)| *at == id) else {
+            let Some((_, left, long)) = from
+                .binary_search_by_key(&id, |(at, ..)| *at)
+                .ok()
+                .and_then(|k| from.get(k))
+            else {
                 continue;
             };
             let own = extents.get(i).copied().unwrap_or(0.0);
@@ -533,22 +535,41 @@ impl CloneToPoints {
         e: &EffectInstance,
         doc: &Document,
         comp: &Composition,
-        t: f64,
+        clocks: &GroupClocks<'_>,
+        (t, frame): (f64, f64),
         lt: f64,
         points: Option<usize>,
     ) -> Vec<Option<Planned>> {
+        let e = &*crate::comp_graph::time::settled_on_layer(e, lt);
         let stored = Self::stored(e, lt);
         let rows = Self::rows(e);
         let of = stored.pictures(rows.len(), stored.per_clone_in(e, doc, comp), points);
+        let owner = comp
+            .layers
+            .iter()
+            .find(|l| crate::grade::groups::holds(l, e.id))
+            .map_or(Uuid::nil(), |l| l.id);
         (0..of.len())
             .map(|k| {
                 let picture = stored.picture(of, k);
                 let (row, layer) = *rows.get(picture.layer)?;
                 let start = comp.layers.iter().find(|l| l.id == layer)?.in_point;
+                let time = stored.moment_time(picture.moment, t, start.0.to_f64());
+                let at = if stored.time_offset == TIME_POINT_AGE {
+                    let on = clocks.on(layer, frame);
+                    Moment { time, on }
+                } else {
+                    let on = clocks
+                        .on_shared(owner, layer, frame)
+                        .filter(|_| picture.moment > 0);
+                    let now = clocks.on_shared(owner, layer, t).filter(|_| on.is_some());
+                    let time = now.map_or(time, |now| now.frame + (time - t));
+                    Moment { time, on }
+                };
                 Some(Planned {
                     row,
                     layer,
-                    time: stored.moment_time(picture.moment, t, start.0.to_f64()),
+                    at,
                     clone: picture.clone,
                 })
             })

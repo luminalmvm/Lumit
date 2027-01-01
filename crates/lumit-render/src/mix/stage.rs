@@ -106,7 +106,7 @@ fn runs_at(
     // The buses already summed, so the rest of a bus's jobs are passed over
     // rather than summed again. Two Precomp layers at the same depth are two
     // buses, which is why the chain itself is the mark and not the depth.
-    let mut summed: Vec<(usize, *const ())> = Vec::new();
+    let mut summed = Vec::new();
     for &i in which {
         let job = placed[i].job;
         let carriers = &job.carriers[depth.min(job.carriers.len())..];
@@ -132,16 +132,23 @@ fn runs_at(
         let Some(mark) = bus_mark(carrier) else {
             continue;
         };
-        if summed.contains(&(at, mark)) {
+        let strip = carrier
+            .retime
+            .as_ref()
+            .is_some_and(|bus| bus.separate_strips)
+            .then_some(job.layer);
+        let key = (at, mark, strip);
+        if summed.contains(&key) {
             continue;
         }
-        summed.push((at, mark));
+        summed.push(key);
         let group: Vec<usize> = which
             .iter()
             .copied()
             .filter(|&j| {
                 bus_at(placed[j].job, depth) == Some(at)
                     && bus_mark(&placed[j].job.carriers[at]) == Some(mark)
+                    && strip.is_none_or(|strip| placed[j].job.layer == strip)
             })
             .collect();
         let inner = runs_at(placed, &group, at + 1, rate, offline, cancel);
@@ -188,6 +195,7 @@ fn runs_at(
                 let Some((at, out)) = read_retimed(
                     &bus.retime,
                     bus.span,
+                    bus.span,
                     zero,
                     rate,
                     || frames,
@@ -204,12 +212,10 @@ fn runs_at(
             .chain
             .as_ref()
             .and_then(|chain| chain_bake_until(chain, &sum, first, rate, offline, cancel));
-        let (samples, start_frame) = match baked {
-            // Placed the rack's latency earlier, exactly as a job's own rack
-            // is, so the processed bus lands where the dry sum did.
-            Some((wet, latency)) => (wet, first - i64::from(latency)),
-            None => (sum, first),
-        };
+        let (samples, latency) = baked.unwrap_or((sum, 0));
+        // Placed the rack's latency earlier, exactly as a job's own rack
+        // is, so the processed bus lands where the dry sum did.
+        let start_frame = first - i64::from(latency);
         let (gain, envelope) = gain_bake(
             None,
             &job.carriers[depth..=at],

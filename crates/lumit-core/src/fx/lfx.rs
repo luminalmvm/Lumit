@@ -15,7 +15,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard};
 
 use super::effects::custom_shader::{self as cs, CustomShader};
 use super::shader::{self, ShaderProgram, ShaderRefusal};
@@ -58,6 +58,7 @@ pub struct LfxEffect {
     /// the effect sits on a layer with a picture; that picture is then the
     /// second input wherever its row picks no other layer.
     pub backdrop: bool,
+    pub same_read: bool,
     pub shader: String,
 }
 
@@ -158,6 +159,12 @@ static BUILT: RwLock<BTreeMap<u64, &'static Built>> = RwLock::new(BTreeMap::new(
 /// Every def made since Lumit started, installed or not. Never shrinks.
 static DEFS: Mutex<BTreeMap<&'static str, &'static LfxDef>> = Mutex::new(BTreeMap::new());
 
+static REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn revision() -> u64 {
+    REVISION.load(Ordering::Acquire)
+}
+
 /// `lfx:<extension>/<effect>`.
 #[must_use]
 pub fn match_name(extension: &str, id: &str) -> String {
@@ -210,24 +217,25 @@ pub fn install(effect: LfxEffect) -> Result<&'static dyn EffectDef, LfxError> {
         key_hash,
         built,
     });
-    match TABLE.write() {
-        Ok(mut table) => {
-            table.insert(def.match_name, entry);
-        }
-        Err(poisoned) => {
-            poisoned.into_inner().insert(def.match_name, entry);
-        }
-    }
+    TABLE
+        .write()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(def.match_name, entry);
+    REVISION.fetch_add(1, Ordering::Release);
     Ok(def)
 }
 
 /// Take an effect out of the table, as removing its extension does. Its def
 /// stays and renders its input unchanged. `false` when it was not installed.
 pub fn uninstall(match_name: &str) -> bool {
-    TABLE
+    let removed = TABLE
         .write()
         .map(|mut table| table.remove(match_name).is_some())
-        .unwrap_or(false)
+        .unwrap_or(false);
+    if removed {
+        REVISION.fetch_add(1, Ordering::Release);
+    }
+    removed
 }
 
 #[must_use]
@@ -262,17 +270,42 @@ pub fn all() -> Vec<Arc<Installed>> {
 /// then it draws nothing.
 #[must_use]
 pub fn render_term(match_name: &str) -> u64 {
+    render_state(match_name).0
+}
+
+#[must_use]
+pub fn render_state(match_name: &str) -> (u64, bool) {
     match installed(match_name) {
-        None => 0,
-        Some(e) if e.built.is_off() => 1,
-        Some(e) => e.key_hash,
+        None => (0, false),
+        Some(e) if e.built.is_off() => (1, false),
+        Some(e) => (
+            e.key_hash,
+            e.built
+                .program
+                .as_ref()
+                .map_or(true, |program| program.reads_time),
+        ),
     }
+}
+
+static TURNED_OFF: AtomicU32 = AtomicU32::new(0);
+
+#[must_use]
+pub fn turned_off() -> u32 {
+    TURNED_OFF.load(Ordering::Relaxed)
+}
+
+pub(crate) fn note_turned_off(off: bool) {
+    TURNED_OFF.fetch_add(u32::from(off), Ordering::Relaxed);
 }
 
 /// Count a lost graphics device against the shader under `key_hash`. `true`
 /// when this strike switched it off.
 pub fn strike(key_hash: u64) -> bool {
-    built(key_hash).is_some_and(|b| b.strikes.fetch_add(1, Ordering::Relaxed) + 1 == STRIKES_OFF)
+    let off = built(key_hash)
+        .is_some_and(|b| b.strikes.fetch_add(1, Ordering::Relaxed) + 1 == STRIKES_OFF);
+    note_turned_off(off);
+    off
 }
 
 /// The manifest facts, checked. Answers the category. Also what
@@ -356,6 +389,7 @@ struct ShapeKey {
     version: u32,
     input: Option<LfxInput>,
     backdrop: bool,
+    same_read: bool,
 }
 
 struct Shape {
@@ -372,16 +406,11 @@ fn def_for(name: &str, effect: &LfxEffect, category: FxCategory) -> &'static Lfx
         version: effect.version,
         input: effect.input.clone(),
         backdrop: effect.backdrop,
+        same_read: effect.same_read,
     };
-    let mut defs = match DEFS.lock() {
-        Ok(defs) => defs,
-        Err(poisoned) => poisoned.into_inner(),
-    };
+    let mut defs = DEFS.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(def) = defs.get(name).copied() {
-        let mut shape = match def.shape.write() {
-            Ok(shape) => shape,
-            Err(poisoned) => poisoned.into_inner(),
-        };
+        let mut shape = def.shape.write().unwrap_or_else(PoisonError::into_inner);
         if shape.key != key {
             shape.schema = schema_for(def.match_name, &key);
             shape.key = key;
@@ -443,12 +472,15 @@ pub struct LfxDef {
     shape: RwLock<Shape>,
 }
 
+impl LfxDef {
+    fn shape(&self) -> RwLockReadGuard<'_, Shape> {
+        self.shape.read().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 impl EffectDef for LfxDef {
     fn schema(&self) -> &'static EffectSchema {
-        match self.shape.read() {
-            Ok(shape) => shape.schema,
-            Err(poisoned) => poisoned.into_inner().schema,
-        }
+        self.shape().schema
     }
 
     fn derived(&self, _inst: &EffectInstance) -> &'static [ParamSchema] {
@@ -475,11 +507,12 @@ impl EffectDef for LfxDef {
         }
     }
 
+    fn derived_spatial(&self) -> &'static [super::params::ParamId] {
+        &[cs::COMP_SCALE]
+    }
+
     fn depth_inputs(&self) -> &'static [&'static str] {
-        let depth = match self.shape.read() {
-            Ok(shape) => shape.key.input.as_ref().map(|i| i.kind),
-            Err(poisoned) => poisoned.into_inner().key.input.as_ref().map(|i| i.kind),
-        };
+        let depth = self.shape().key.input.as_ref().map(|i| i.kind);
         if depth == Some(LfxInputKind::Depth) {
             &["input2"]
         } else {
@@ -488,10 +521,17 @@ impl EffectDef for LfxDef {
     }
 
     fn backdrop(&self) -> bool {
-        match self.shape.read() {
-            Ok(shape) => shape.key.backdrop,
-            Err(poisoned) => poisoned.into_inner().key.backdrop,
-        }
+        self.shape().key.backdrop
+    }
+
+    fn wants_same_read(&self) -> bool {
+        self.shape().key.same_read
+    }
+
+    fn reads_layer(&self, p: super::params::Params<'_>) -> bool {
+        let program =
+            installed(self.match_name).and_then(|e| e.built.program.as_ref().ok().copied());
+        p.int(OWN_PICTURE, 0) == 1 || program.is_none_or(|program| program.reads_input(p))
     }
 
     /// The rows whose `@enabled_if` does not hold, greyed. The second input
@@ -556,6 +596,7 @@ mod tests {
             passes: vec![pass("bleed", 0.5), pass("shade", 1.0)],
             input: None,
             backdrop: false,
+            same_read: false,
             shader: shader.into(),
         }
     }
@@ -635,6 +676,30 @@ mod tests {
             crate::model::EffectValue::Choice(1),
         ));
         assert_eq!(greyed(&inst, true), ["channel"]);
+    }
+
+    #[test]
+    fn reads_input_names_when_the_second_input_is_read() {
+        use crate::fx::params::{ParamId, Params, Value};
+        const SHADER: &str = "struct Params {\n\
+            /// @choice(\"Itself\", \"Layer\") @reads_input(1) Map\n    map: u32,\n\
+            /// @reads_input(0) Shine\n    shine: f32,\n}\n\
+            fn shade(uv: vec2<f32>) -> vec4<f32> { return lumit_sample2(uv) * p.shine; }\n";
+        let mut e = effect(SHADER);
+        e.id = "reads-input".into();
+        e.passes = Vec::new();
+        let def = install(e).expect("it installs");
+        let reads = |map, shine, own| {
+            def.reads_layer(Params::new(&[
+                (ParamId::new("map"), Value::Choice(map)),
+                (ParamId::new("shine"), Value::Float(shine)),
+                (OWN_PICTURE, Value::Int(own)),
+            ]))
+        };
+        assert!(reads(1, 0.5, 0) && reads(0, 0.0, 1));
+        assert!(!reads(0, 0.5, 0) && !reads(1, 0.0, 0) && !reads(1, -1.0, 0));
+        let plain = install(effect(TWO_PASS)).expect("it installs");
+        assert!(plain.reads_layer(Params::new(&[])));
     }
 
     #[test]

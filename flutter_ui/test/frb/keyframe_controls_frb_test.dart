@@ -8,14 +8,21 @@
 // that the frb API deliberately does not have (a whole `BridgeScalar` goes
 // across instead), so there is nothing here to translate.
 
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
+import 'package:lumit_flutter/panels/fx_key_strip.dart';
+import 'package:lumit_flutter/panels/keyframe_controls_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/dock.dart';
+
+import 'package:lumit_flutter/state/group_clock.dart';
+import 'package:lumit_flutter/widgets/controls/motion.dart' show ToggleGlyph;
 
 import 'frb_test_support.dart';
 
@@ -32,7 +39,7 @@ void main() {
       final p = freshProject();
       final comp = p.state.project!.newComposition(name: 'Scene');
       final footage = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
-      comp.addFootageLayer(footage: footage, asSequence: false);
+      comp.addFootageLayer(footage: footage);
       final layer = comp.getLayers().single;
       p.uiState
         ..setSelectedComp(comp)
@@ -56,31 +63,190 @@ void main() {
       await tester.pump();
     }
 
+    testWidgets('Delete takes the key picked, though one before it has gone',
+        (tester) async {
+      final p = withLayer();
+      p.uiState.activePane.value = Panel.effectControls.pane();
+      BridgeKeyframe key(int second) => BridgeKeyframe(
+            time: BridgeRational(num: second, den: 1),
+            value: second * 10,
+            interpIn: const BridgeSideInterp.linear(),
+            interpOut: const BridgeSideInterp.linear(),
+          );
+      final keys = ValueNotifier([for (var i = 0; i < 4; i++) key(i)]);
+      final fps = p.uiState.model.fps.round();
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 400,
+            height: 20,
+            child: FxKeyStripHost(
+              spanStart: 0,
+              spanFrames: fps * 4,
+              width: 400,
+              child: ValueListenableBuilder(
+                valueListenable: keys,
+                builder: (context, held, _) => FxKeyLane(
+                  rowKey: 'row',
+                  scalars: [BridgeScalar.keyframed(held)],
+                  onWrite: (next) => keys.value =
+                      (next.single as BridgeScalar_Keyframed).field0,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.pump();
+      await tester.tapAt(
+          tester.getTopLeft(find.byType(FxKeyLane)) + const Offset(200, 10));
+      await tester.pump();
+      keys.value = keys.value.sublist(1);
+      await tester.pump();
+      expect(p.uiState.deleteClaim?.call(), isTrue);
+      expect([for (final k in keys.value) k.value], [10, 30]);
+    });
+
+    testWidgets('a key dragged near the playhead catches on it',
+        (tester) async {
+      final p = withLayer();
+      p.uiState.playheadFrame.value = 160;
+      final fps = p.uiState.model.fps;
+      List<BridgeKeyframe>? written;
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 412,
+            height: 20,
+            child: FxKeyStripHost(
+              spanStart: 100,
+              spanFrames: 100,
+              width: 412,
+              child: FxKeyLane(
+                rowKey: 'row',
+                scalars: [
+                  BridgeScalar.keyframed([
+                    BridgeKeyframe(
+                      time: p.comp.timeOfFrame(frame: 120),
+                      value: 1,
+                      interpIn: const BridgeSideInterp.linear(),
+                      interpOut: const BridgeSideInterp.linear(),
+                    ),
+                  ]),
+                ],
+                onWrite: (next) =>
+                    written = (next.single as BridgeScalar_Keyframed).field0,
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.pump();
+      final hand = await tester.startGesture(
+          tester.getTopLeft(find.byType(FxKeyLane)) + const Offset(86, 10),
+          kind: PointerDeviceKind.mouse);
+      await hand.moveBy(const Offset(3, 0));
+      await hand.moveBy(const Offset(161, 0));
+      await hand.up();
+      await tester.pump();
+      final landed = written!.single.time;
+      expect(landed.num / landed.den * fps, closeTo(160, 0.01));
+    });
+
     BridgeScalar opacityOf(LayerReference layer) =>
         layer.getTransform().opacity;
 
-    testWidgets(
-        'the stopwatch plants one key at the playhead without moving it',
+    testWidgets('a key on a layer in a slowed group is under the playhead',
         (tester) async {
       final p = withLayer();
-      p.uiState.playheadFrame.value = 24;
+      final group = p.comp.groupLayers(
+          layerIds: [p.layer.internallayerId], name: 'Slow');
+      BridgeKeyframe source(int at, double seconds) => BridgeKeyframe(
+            time: BridgeRational(num: at, den: 1),
+            value: seconds,
+            interpIn: const BridgeSideInterp.linear(),
+            interpOut: const BridgeSideInterp.linear(),
+          );
+      p.comp.setGroupRetime(
+          group: group,
+          enabled: true,
+          value: BridgeScalar.keyframed([source(0, 0), source(4, 2)]));
+      p.uiState.model.refresh();
+      p.uiState.playheadFrame.value = 48;
       await mount(tester, p);
-
-      final before = opacityOf(p.layer);
-      expect(before, isA<BridgeScalar_Static>());
-      final value = (before as BridgeScalar_Static).field0;
 
       await tester.tap(find.byKey(const ValueKey('kf-stopwatch-tf-opacity')));
       await tester.pump();
+      p.uiState.playheadFrame.value = 72;
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('kf-toggle-tf-opacity')));
+      await tester.pump();
 
-      final after = opacityOf(p.layer);
-      expect(after, isA<BridgeScalar_Keyframed>());
-      final keys = (after as BridgeScalar_Keyframed).field0;
-      expect(keys, hasLength(1), reason: 'one key, not a curve out of nowhere');
-      expect(keys.single.value, value,
-          reason: 'turning animation on must not move the picture');
-      expect(p.comp.frameAtTime(time: keys.single.time), 24,
-          reason: 'the key landed on the playhead');
+      final on = onClock(p.comp, p.layer) as ClockedComp;
+      final keys = (opacityOf(p.layer) as BridgeScalar_Keyframed).field0;
+      expect([for (final k in keys) on.framesShowing(k.time).single], [48, 72]);
+
+      await tester.tap(find.byKey(const ValueKey('kf-prev-tf-opacity')));
+      await tester.pump();
+      expect(p.uiState.playheadFrame.value, 48);
+    });
+
+    testWidgets('a key on a held moment is lit and stepped past all through it',
+        (tester) async {
+      final p = withLayer();
+      final group = p.comp
+          .groupLayers(layerIds: [p.layer.internallayerId], name: 'Held');
+      BridgeKeyframe key(int at, double value) => BridgeKeyframe(
+            time: BridgeRational(num: at, den: 1),
+            value: value,
+            interpIn: const BridgeSideInterp.linear(),
+            interpOut: const BridgeSideInterp.linear(),
+          );
+      p.comp.setGroupRetime(
+          group: group,
+          enabled: true,
+          value: BridgeScalar.keyframed(
+              [key(0, 0), key(2, 2), key(4, 2), key(6, 4)]));
+      p.layer.setTransform(
+          prop: BridgeTransformProp.opacity,
+          value: BridgeScalar.keyframed([key(1, 10), key(2, 20), key(3, 30)]));
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      final second = p.uiState.model.fps.round();
+      final button = find.byKey(const ValueKey('kf-toggle-tf-opacity'));
+      Future<void> at(int frame) async {
+        p.uiState.playheadFrame.value = frame;
+        await tester.pump();
+      }
+
+      for (final (frame, lit) in [
+        (2 * second - 1, false),
+        (2 * second, true),
+        (3 * second, true),
+        (4 * second, true),
+        (4 * second + 1, false),
+      ]) {
+        await at(frame);
+        expect(
+            tester
+                .widget<ToggleGlyph>(find.descendant(
+                    of: button, matching: find.byType(ToggleGlyph)))
+                .on,
+            lit,
+            reason: '$frame');
+      }
+      for (final (step, to) in [('prev', 1), ('next', 5)]) {
+        await at(3 * second);
+        await tester.tap(find.byKey(ValueKey('kf-$step-tf-opacity')));
+        await tester.pump();
+        expect(p.uiState.playheadFrame.value, to * second);
+      }
     });
 
     testWidgets('a key picked on one layer is not picked on the next',
@@ -157,6 +323,37 @@ void main() {
           reason: 'the value at the playhead, not the first key');
     });
 
+    testWidgets('Escape on a value drag leaves no key behind', (tester) async {
+      final p = withLayer();
+      p.uiState.playheadFrame.value = 0;
+      await mount(tester, p);
+      await tester.tap(find.byKey(const ValueKey('kf-stopwatch-tf-opacity')));
+      await tester.pump();
+      p.uiState.playheadFrame.value = 60;
+      await tester.pump();
+
+      final value = find.ancestor(
+          of: find.byKey(const ValueKey('kf-stopwatch-tf-opacity')),
+          matching: find.byWidgetPredicate((w) => w is Row));
+      final field = find
+          .descendant(of: value.last, matching: find.byType(KeyedValueField))
+          .first;
+      final drag = await tester.startGesture(tester.getCenter(field),
+          kind: PointerDeviceKind.mouse);
+      await drag.moveBy(const Offset(-30, 0));
+      await tester.pump();
+      await drag.moveBy(const Offset(-30, 0));
+      await tester.pump();
+      expect((opacityOf(p.layer) as BridgeScalar_Keyframed).field0,
+          hasLength(2));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await drag.up();
+      await tester.pumpAndSettle();
+
+      expect((opacityOf(p.layer) as BridgeScalar_Keyframed).field0,
+          hasLength(1));
+    });
+
     testWidgets('the diamond adds a key, then removes it', (tester) async {
       final p = withLayer();
       p.uiState.playheadFrame.value = 0;
@@ -214,6 +411,9 @@ void main() {
       held = opacityOf(p.layer);
       expect(held, isA<BridgeScalar_Expression>());
       expect((held as BridgeScalar_Expression).field2, hasLength(1));
+
+      const bare = BridgeScalar.expression('5', BridgeExpressionLanguage.rhai);
+      expect(scalarWithValueAt(bare, 3, p.comp, 0), bare);
     });
 
     testWidgets('the arrows jump the playhead to the neighbouring keys',

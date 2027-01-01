@@ -210,15 +210,19 @@ extension _Presets on _FlareWindowState {
         if (_designName == p.name) _design['name'] = saved;
         _presets = flarePresets();
       });
-    } catch (_) {
-      if (mounted) _redraw(() => _said = l10n.flareNotSaved);
+    } catch (error) {
+      recordFault('Save failed: $error', null);
+      if (mounted) _redraw(() => _said = l10n.keymapFileUnwritable);
     }
   }
 
   Future<void> _deletePreset(BridgeFlarePreset p) async {
     try {
       await deleteFlare(name: p.name);
-    } catch (_) {}
+    } catch (error) {
+      recordFault('Delete failed: $error', null);
+      if (mounted) _redraw(() => _said = l10n.libraryNotDeleted(p.name));
+    }
     if (mounted) _redraw(() => _presets = flarePresets());
   }
 }

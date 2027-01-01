@@ -23,9 +23,24 @@ pub const LUMA_FADE_ENABLED_WHEN: &[EnabledWhen] = &[
         cond: EnabledCond::LayerSet,
     },
     EnabledWhen {
+        param: "pattern",
+        on: "matte",
+        cond: EnabledCond::LayerUnset,
+    },
+    EnabledWhen {
+        param: "pattern_scale",
+        on: "matte",
+        cond: EnabledCond::LayerUnset,
+    },
+    EnabledWhen {
         param: "pattern_scale",
         on: "pattern",
         cond: EnabledCond::ChoiceIsNot(0),
+    },
+    EnabledWhen {
+        param: "pattern_scale",
+        on: "pattern",
+        cond: EnabledCond::ChoiceIsNot(5),
     },
 ];
 
@@ -143,6 +158,14 @@ impl LumaFade {
             reach: 2.0 / w.hypot(h),
         }
     }
+
+    #[must_use]
+    pub fn packed_in(p: Params<'_>, w: u32, h: u32) -> LumaFadeParams {
+        let [left, top, w, h] = super::vignette::frame_in(p, w, h);
+        let mut packed = Self::read(p).packed(p.bool(MATTE_INVERT_ID, false), w as u32, h as u32);
+        packed.centre = [packed.centre[0] + left, packed.centre[1] + top];
+        packed
+    }
 }
 
 /// How bright a premultiplied pixel reads to the fade, 0..1: its Rec. 709
@@ -153,12 +176,7 @@ impl LumaFade {
 pub fn luma_fade_brightness(px: &[f32]) -> f32 {
     let y = px[0] * LUMA[0] + px[1] * LUMA[1] + px[2] * LUMA[2];
     let y = if px[3] > 0.0 { y / px[3] } else { 0.0 };
-    let y = y.clamp(0.0, 1.0);
-    if y <= 0.003_130_8 {
-        12.92 * y
-    } else {
-        1.055 * y.powf(1.0 / 2.4) - 0.055
-    }
+    crate::fx::cpu::gradient::display_value(y.clamp(0.0, 1.0))
 }
 
 /// The brightness the pattern gives the pixel at `x`, `y`, 0..1, or `None`
@@ -221,10 +239,15 @@ impl EffectDef for LumaFadeDef {
         &<LumaFade as EffectMetadata>::SCHEMA
     }
 
+    fn wants_same_read(&self) -> bool {
+        true
+    }
+
     fn presets(&self) -> &'static [EffectPreset] {
         &[
             EffectPreset {
                 name: "Luma reveal",
+                scope: None,
                 values: &[
                     (
                         "completion",
@@ -235,6 +258,7 @@ impl EffectDef for LumaFadeDef {
             },
             EffectPreset {
                 name: "Luma hide",
+                scope: None,
                 values: &[
                     (
                         "completion",
@@ -245,6 +269,7 @@ impl EffectDef for LumaFadeDef {
             },
             EffectPreset {
                 name: "Hard hide",
+                scope: None,
                 values: &[
                     (
                         "completion",
@@ -257,7 +282,6 @@ impl EffectDef for LumaFadeDef {
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        let invert = p.bool(MATTE_INVERT_ID, false);
-        luma_fade(rgba, w, &LumaFade::read(p).packed(invert, w, h), &[]);
+        luma_fade(rgba, w, &LumaFade::packed_in(p, w, h), &[]);
     }
 }

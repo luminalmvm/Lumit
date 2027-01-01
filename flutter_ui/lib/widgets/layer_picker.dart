@@ -1,4 +1,3 @@
-
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:uuid/uuid.dart';
@@ -18,6 +17,13 @@ int? layerNumber(List<BridgeLayerEntry> layers, UuidValue? layer) {
   final at = layers.indexWhere((e) => e.layer.internallayerId == layer);
   return at < 0 ? null : at + 1;
 }
+
+typedef LayerChoice = ({
+  String label,
+  bool picked,
+  bool apart,
+  VoidCallback onPicked,
+});
 
 /// A dropdown that picks one of a composition's layers, or none.
 ///
@@ -47,7 +53,22 @@ class LayerPicker extends StatelessWidget {
   /// a Timeline row.
   final bool dense;
 
+  final bool Function(BridgeLayerEntry)? clips;
+
+  String? _clipLabel() {
+    if (clips == null || value == null) return null;
+    for (final layer in layers) {
+      for (final clip in layer.info.clips) {
+        if (clip.id == value) {
+          return '${clip.sourceName} \u00b7 ${clip.startFrame}';
+        }
+      }
+    }
+    return null;
+  }
   final bool dim;
+  final String? shown;
+  final List<LayerChoice> Function()? more;
 
   const LayerPicker({
     super.key,
@@ -59,7 +80,10 @@ class LayerPicker extends StatelessWidget {
     required this.onChanged,
     this.name,
     this.dense = false,
+    this.clips,
     this.dim = false,
+    this.shown,
+    this.more,
   });
 
   String _name(BridgeLayerEntry entry) => name?.call(entry) ?? entry.info.name;
@@ -67,12 +91,31 @@ class LayerPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final number = layerNumber(layers, value);
-    final label = value == null
+    final number = shown == null ? layerNumber(layers, value) : null;
+    final label = shown ?? (value == null
         ? empty
         : number == null
-            ? missing
-            : _name(layers[number - 1]);
+            ? _clipLabel() ?? missing
+            : _name(layers[number - 1]));
+    if (clips case final include?) {
+      return BareLazyDropdown<UuidValue?>(
+        value: value,
+        label: label,
+        dense: dense,
+        dim: dim,
+        options: () => [
+          (null, empty),
+          for (final layer in layers)
+            if (offered(layer)) ...[
+              (layer.layer.internallayerId, _name(layer)),
+              if (include(layer))
+                for (final clip in layer.info.clips)
+                  (clip.id, '    ${clip.sourceName} \u00b7 ${clip.startFrame}'),
+            ],
+        ],
+        onChanged: onChanged,
+      );
+    }
     return dropdownButton(
       t: t,
       dense: dense,
@@ -105,18 +148,18 @@ class LayerPicker extends StatelessWidget {
 
   Future<void> _open(BuildContext context) async {
     final box = context.findRenderObject()! as RenderBox;
-    final origin = box.localToGlobal(Offset.zero);
     final rows = [
       for (var i = 0; i < layers.length; i++)
         if (offered(layers[i])) i,
     ];
+    final more = this.more?.call() ?? const <LayerChoice>[];
     final digits = rows.isEmpty ? 0 : '${rows.last + 1}'.length;
     final current = GlobalKey();
     // Boxed in a record, so picking the empty choice isn't read as the list
     // being dismissed.
     final picking = showLumitPopup<(UuidValue?,)>(
       context: context,
-      position: origin + Offset(0, box.size.height + 2),
+      position: box.localToGlobal(Offset(0, box.size.height + 2)),
       builder: (close) => FloatSurface(
         child: Builder(builder: (context) {
           final t = ThemeScope.of(context).theme;
@@ -126,7 +169,7 @@ class LayerPicker extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 MenuRow(
-                  selected: value == null,
+                  selected: value == null && shown == null,
                   onPressed: () => close((null,)),
                   child: Text(empty),
                 ),
@@ -148,6 +191,17 @@ class LayerPicker extends StatelessWidget {
                       ],
                     ),
                   ),
+                for (final choice in more) ...[
+                  if (choice.apart) const MenuDivider(),
+                  MenuRow(
+                    selected: choice.picked,
+                    onPressed: () {
+                      close(null);
+                      choice.onPicked();
+                    },
+                    child: Text(choice.label),
+                  ),
+                ],
               ],
             ),
           );

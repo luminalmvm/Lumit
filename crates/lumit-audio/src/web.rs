@@ -28,6 +28,8 @@ extern "C" {
 }
 
 const PLAY_AHEAD_S: f64 = 0.15;
+const MOST_AHEAD_S: f64 = 0.6;
+const MOST_AHEAD_FRAMES: usize = (1 << 15) - 1024;
 const STOPPED_AHEAD_S: f64 = 0.05;
 
 /// How many blocks a turn decodes at most. Each is a copy out of memory here.
@@ -42,6 +44,7 @@ pub(crate) struct Output {
     loudness: loudness::Loudness,
     buffer: Vec<f32>,
     racks: rack_thread::RackThread,
+    ahead_s: f64,
 }
 
 impl AudioEngine {
@@ -52,13 +55,14 @@ impl AudioEngine {
         Ok(Self {
             output: std::cell::RefCell::new(Output {
                 plans: held::Plans::new(rate, &shared),
-                scrub: Scrub::default(),
+                scrub: Scrub::new(rate),
                 edge: Edge::default(),
                 stretch: slow::Stretch::new(rate),
                 work: block::MixWork::new(rate).owning_live(),
                 loudness: loudness::Loudness::new(rate),
                 buffer: Vec::new(),
                 racks: rack_thread::RackThread::new(rate),
+                ahead_s: PLAY_AHEAD_S,
             }),
             shared,
             device_rate: rate,
@@ -89,6 +93,7 @@ impl AudioEngine {
             loudness,
             buffer,
             racks,
+            ahead_s,
         } = &mut *output;
         for _ in 0..FILLS_A_TURN {
             if !rack_thread::rack_step(shared, racks) {
@@ -104,6 +109,9 @@ impl AudioEngine {
             .load()
             .as_ref()
             .is_some_and(|plan| playhead >= plan.total_frames);
+        if edge.playing && ahead == 0 && !at_end {
+            *ahead_s = (*ahead_s * 2.0).min(MOST_AHEAD_S);
+        }
         // A start, a stop or a seek is heard now, not after what is queued.
         // Running off the end is not a stop: the end is still to be heard.
         if (playing != edge.playing || (playing && playhead != edge.next)) && !at_end {
@@ -117,12 +125,10 @@ impl AudioEngine {
             ahead = 0;
         }
         let rate = f64::from(self.device_rate);
-        let wanted = if playing {
-            PLAY_AHEAD_S
-        } else {
-            STOPPED_AHEAD_S
-        } * rate;
-        let frames = (wanted as usize).saturating_sub(ahead);
+        let wanted = if playing { *ahead_s } else { STOPPED_AHEAD_S } * rate;
+        let frames = (wanted as usize)
+            .min(MOST_AHEAD_FRAMES)
+            .saturating_sub(ahead);
         if frames > 0 {
             buffer.resize(frames * 2, 0.0);
             fill_smooth(

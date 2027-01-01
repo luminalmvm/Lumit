@@ -53,28 +53,35 @@
 //! // Two 64×64 frames of nothing much, one pixel apart.
 //! let a: Vec<f32> = (0..64 * 64).map(|i| ((i % 64) as f32 / 64.0)).collect();
 //! let mut tracker = Tracker::new(TrackSettings::default());
-//! tracker.push(0, FramePlane::new(&a, 64, 64)?, None)?;
-//! tracker.push(1, FramePlane::new(&a, 64, 64)?, None)?;
+//! tracker.push(0, FramePlane::new(&a, 64, 64)?)?;
+//! tracker.push(1, FramePlane::new(&a, 64, 64)?)?;
 //! let set = tracker.finish();
 //! assert_eq!(set.source_size(), (64, 64));
 //! # Ok::<(), lumit_track::TrackError>(())
 //! ```
 
+pub mod align;
 pub mod blobs;
 mod bundle;
 mod carry;
 mod detect;
 pub mod exclude;
 pub mod geom;
+pub mod kept;
 mod klt;
+pub mod moving;
 pub mod pairs;
+pub mod patch;
 pub mod planar;
 mod pyramid;
 pub mod segment;
 pub mod solve;
 pub mod stabilise;
+pub mod surface;
 pub mod window;
 
+#[cfg(test)]
+mod pan_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;
@@ -104,13 +111,6 @@ pub enum TrackError {
         h: usize,
         sw: usize,
         sh: usize,
-    },
-    #[error("flow seed is {w}×{h}, but the frame is {fw}×{fh}")]
-    SeedSize {
-        w: usize,
-        h: usize,
-        fw: usize,
-        fh: usize,
     },
     #[error("frame {got} was pushed after frame {last}; frames must increase")]
     FrameOrder { got: i64, last: i64 },
@@ -162,46 +162,6 @@ impl<'a> FramePlane<'a> {
     }
 }
 
-/// An optional per-pair dense flow field used as the KLT's starting guess
-/// (docs/impl/tracking.md §2: "Flow is a *seed*, never a verdict").
-///
-/// `vectors[y · w + x]` is the displacement in source raster pixels of the pixel
-/// at `(x, y)` from the previous frame to this one — the same convention
-/// `lumit-flow`'s `FlowField` uses, so a caller hands over `u`/`v` interleaved
-/// with no reinterpretation.
-#[derive(Clone, Copy)]
-pub struct FlowSeed<'a> {
-    vectors: &'a [[f32; 2]],
-    w: usize,
-    h: usize,
-}
-
-impl<'a> FlowSeed<'a> {
-    pub fn new(vectors: &'a [[f32; 2]], w: usize, h: usize) -> Result<Self, TrackError> {
-        let want = w.saturating_mul(h);
-        if w == 0 || h == 0 || vectors.len() < want {
-            return Err(TrackError::PlaneSize {
-                w,
-                h,
-                want,
-                got: vectors.len(),
-            });
-        }
-        Ok(FlowSeed { vectors, w, h })
-    }
-
-    /// The flow at the nearest sample to `(x, y)`. Nearest rather than bilinear
-    /// on purpose: this is a starting guess that a Gauss–Newton solve refines
-    /// from, and a quarter-pixel of interpolation buys nothing it does not
-    /// already recover.
-    fn at(&self, x: f64, y: f64) -> [f64; 2] {
-        let xi = (x.round().max(0.0) as usize).min(self.w - 1);
-        let yi = (y.round().max(0.0) as usize).min(self.h - 1);
-        let v = self.vectors[yi * self.w + xi];
-        [f64::from(v[0]), f64::from(v[1])]
-    }
-}
-
 /// Every knob phase 1 takes. The defaults are docs/impl/tracking.md §2's
 /// numbers; a caller with a reason changes one, and the whole run stays
 /// deterministic either way.
@@ -240,7 +200,7 @@ pub struct TrackSettings {
     /// (§2's re-detection).
     pub redetect_below: usize,
     /// Pyramid levels a track is refined through once the frame's own motion
-    /// has been measured from a sample of tracks, or a flow seed handed in.
+    /// has been measured from a sample of tracks.
     /// Zero follows every track through all [`Self::levels`] from its own
     /// constant-speed guess, which is what the camera solve has always done.
     pub seeded_levels: usize,
@@ -444,17 +404,7 @@ impl TrackSet {
     /// id order.
     #[must_use]
     pub fn correspondences(&self, from: i64, to: i64) -> Vec<Correspondence> {
-        self.tracks_over(from, to)
-            .filter_map(|t| {
-                let a = t.point_at(from)?;
-                let b = t.point_at(to)?;
-                Some(Correspondence {
-                    id: t.id,
-                    from: [a.x, a.y],
-                    to: [b.x, b.y],
-                })
-            })
-            .collect()
+        correspondences(&self.tracks, from, to)
     }
 
     /// The median `log(scale)` over every track stepping from `frame` to
@@ -591,6 +541,20 @@ struct LiveTrack {
     reference: Vec<f64>,
 }
 
+fn correspondences(tracks: &[Track], from: i64, to: i64) -> Vec<Correspondence> {
+    tracks
+        .iter()
+        .filter_map(|t| {
+            let (a, b) = (t.point_at(from)?, t.point_at(to)?);
+            Some(Correspondence {
+                id: t.id,
+                from: [a.x, a.y],
+                to: [b.x, b.y],
+            })
+        })
+        .collect()
+}
+
 /// The phase-1 tracker: push frames in order, take the [`TrackSet`] at the end.
 ///
 /// One frame per call is the cancellation seam (14-ENGINEERING-RULES §1.4) —
@@ -678,19 +642,11 @@ impl Tracker {
     /// Take the next frame. `frame` is the source frame index; frames must be
     /// pushed in increasing order and every frame must be the same size.
     ///
-    /// `seed` is an optional dense flow field for *this* pair, which wins over
-    /// the constant-velocity prior as the KLT's starting guess.
-    ///
     /// # Errors
     ///
     /// [`TrackError::FrameOrder`] out of order, [`TrackError::SizeChanged`] on a
-    /// different raster, [`TrackError::SeedSize`] on a mismatched seed grid.
-    pub fn push(
-        &mut self,
-        frame: i64,
-        plane: FramePlane<'_>,
-        seed: Option<FlowSeed<'_>>,
-    ) -> Result<(), TrackError> {
+    /// different raster.
+    pub fn push(&mut self, frame: i64, plane: FramePlane<'_>) -> Result<(), TrackError> {
         if let Some(last) = self.last_frame {
             if frame <= last {
                 return Err(TrackError::FrameOrder { got: frame, last });
@@ -709,16 +665,6 @@ impl Tracker {
                 })
             }
         }
-        if let Some(s) = seed {
-            if s.w != plane.w || s.h != plane.h {
-                return Err(TrackError::SeedSize {
-                    w: s.w,
-                    h: s.h,
-                    fw: plane.w,
-                    fh: plane.h,
-                });
-            }
-        }
 
         let levels = Pyramid::usable_levels(
             plane.w,
@@ -735,7 +681,7 @@ impl Tracker {
         }
 
         self.cur.fill(plane.luma, plane.w, plane.h, levels);
-        self.advance(frame, seed);
+        self.advance(frame);
         // Read here, between the carry and the re-detection: after
         // `seed_features` the emptied buckets are full again and the collapse
         // is invisible.

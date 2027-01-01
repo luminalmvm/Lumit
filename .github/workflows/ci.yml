@@ -49,10 +49,12 @@ jobs:
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
       engine: ${{ steps.plan.outputs.engine }}
+      desktop: ${{ steps.plan.outputs.desktop }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+      - run: python3 scripts/prepare-crates.py
       - name: Formatting
         run: |
           rustup toolchain install
@@ -115,9 +117,30 @@ jobs:
           TIER: ${{ inputs.tier || (github.base_ref == 'main' && startsWith(github.head_ref, 'release') && 'full') || '' }}
         run: python3 scripts/ci/plan.py
 
+  # The FFmpeg libraries Lumit changes, kept or downloaded, and built only when
+  # their sources move.
+  media:
+    needs: plan
+    if: needs.plan.outputs.desktop == 'true'
+    uses: ./.github/workflows/desktop-media.yml
+    with:
+      ref: ${{ github.sha }}
+
+  # The same for Flutter's Linux window library.
+  shell:
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['app-linux'] || fromJSON(needs.plan.outputs.jobs)['ui-budget']
+    strategy:
+      matrix:
+        mode: [debug, release]
+    uses: ./.github/workflows/vulkan-shell.yml
+    with:
+      ref: ${{ github.sha }}
+      mode: ${{ matrix.mode }}
+
   linux:
     name: engine tests (Linux)
-    needs: plan
+    needs: [plan, media]
     if: fromJSON(needs.plan.outputs.jobs)['linux']
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -131,9 +154,14 @@ jobs:
         with:
           cache: linux
           save: ${{ github.event_name == 'push' || inputs.tier == 'full' }}
-      # The GPU tests share one device under a lock (lumit-gpu's test_support.rs),
-      # which is what lets a software rasteriser take them.
-      - run: cargo test --workspace --no-fail-fast
+      # `all` is the render tests' program, which the job below runs. It is built
+      # and skipped here, because the doc tests run apart from the rest would
+      # compile the engine again.
+      - run: |
+          printf '#!/bin/sh\ncase "$1" in */all-*) exit ;; esac\nexec "$@"\n' > "$RUNNER_TEMP/but-all"
+          chmod +x "$RUNNER_TEMP/but-all"
+          export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$RUNNER_TEMP/but-all"
+          cargo test --workspace --no-fail-fast
         env:
           RUST_BACKTRACE: 1
       - uses: ./.github/actions/proven
@@ -141,9 +169,35 @@ jobs:
           job: linux
           key: ${{ fromJSON(needs.plan.outputs.jobs)['linux'] }}
 
+  # The GPU tests share one device under a lock (lumit-gpu's test_support.rs),
+  # which is what lets a software rasteriser take them. It also keeps them one at
+  # a time, so they have a machine to themselves.
+  linux-render:
+    name: render tests (Linux)
+    needs: [plan, media]
+    if: fromJSON(needs.plan.outputs.jobs)['linux-render']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      LUMIT_REQUIRE_GPU: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/linux
+        with:
+          cache: linux
+      # The whole workspace is named, though only two programs build, so that the
+      # cached dependencies fit.
+      - run: cargo test --workspace --no-fail-fast --test all
+        env:
+          RUST_BACKTRACE: 1
+      - uses: ./.github/actions/proven
+        with:
+          job: linux-render
+          key: ${{ fromJSON(needs.plan.outputs.jobs)['linux-render'] }}
+
   checks:
     name: engine checks (Linux, web, release)
-    needs: plan
+    needs: [plan, media]
     if: fromJSON(needs.plan.outputs.jobs)['checks']
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -154,6 +208,9 @@ jobs:
           cache: checks
           save: ${{ github.event_name == 'push' || inputs.tier == 'full' }}
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Shared crates build one way
+        if: ${{ !cancelled() }}
+        run: python3 scripts/shared-features.py
       - name: The bridge with its media feature off
         if: ${{ !cancelled() }}
         run: cargo clippy -p lumit_bridge --no-default-features --all-targets -- -D warnings
@@ -165,11 +222,13 @@ jobs:
       - name: The release profile compiles
         if: ${{ !cancelled() }}
         run: cargo check --workspace --release
-      - name: The browser engine compiles
+      - name: The browser engine compiles and reads no clock that crashes there
         if: ${{ !cancelled() }}
+        env:
+          CLIPPY_CONF_DIR: ${{ github.workspace }}/scripts/ci/browser
         run: |
           rustup target add wasm32-unknown-unknown
-          cargo check -p lumit_bridge --lib --target wasm32-unknown-unknown
+          cargo clippy -p lumit_bridge --lib --target wasm32-unknown-unknown -- -A clippy::all -D clippy::disallowed_methods
       - uses: ./.github/actions/proven
         with:
           job: checks
@@ -177,7 +236,7 @@ jobs:
 
   windows-lint:
     name: engine clippy (Windows)
-    needs: plan
+    needs: [plan, media]
     if: fromJSON(needs.plan.outputs.jobs)['windows-lint']
     runs-on: windows-latest
     timeout-minutes: 40
@@ -190,14 +249,14 @@ jobs:
           job: windows-lint
           key: ${{ fromJSON(needs.plan.outputs.jobs)['windows-lint'] }}
 
-  # These wait for the merge too, unless a pull request touches a file with
+  # These wait for the merge too, unless a pull request changes a function with
   # Windows-only code: they catch little that Linux misses, and take the longest.
   windows:
     name: engine tests (Windows)
-    needs: plan
+    needs: [plan, media]
     if: fromJSON(needs.plan.outputs.jobs)['windows']
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       LUMIT_REQUIRE_GPU: 1
     steps:
@@ -206,8 +265,11 @@ jobs:
         with:
           save: ${{ github.event_name == 'push' || inputs.tier == 'full' }}
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace --exclude lumit-gpu --exclude lumit-render --no-fail-fast
+      # Every test program but `all`, which the job below runs. plan.py fails on
+      # one these names would miss.
+      - run: cargo test --workspace --no-fail-fast --lib --bins --test '[!a]*' --test 'a[!l]*'
         if: ${{ !cancelled() }}
+        shell: bash
         env:
           RUST_BACKTRACE: 1
       - uses: ./.github/actions/proven
@@ -219,7 +281,7 @@ jobs:
   # it waits for the merge.
   windows-render:
     name: render tests (Windows)
-    needs: plan
+    needs: [plan, media]
     if: fromJSON(needs.plan.outputs.jobs)['windows-render']
     runs-on: windows-latest
     timeout-minutes: 90
@@ -228,7 +290,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/windows
-      - run: cargo test -p lumit-gpu -p lumit-render --no-fail-fast
+      - run: cargo test --workspace --no-fail-fast --test all
         env:
           RUST_BACKTRACE: 1
       - uses: ./.github/actions/proven
@@ -246,6 +308,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 scripts/prepare-crates.py
       - run: rustup toolchain install && scripts/ci/cargo-profile.sh
       - name: FFmpeg 8.1.2 (extracted formula, cached keg)
         id: ffmpeg
@@ -283,15 +346,63 @@ jobs:
           job: dart
           key: ${{ fromJSON(needs.plan.outputs.jobs)['dart'] }}
 
-  app-linux:
-    name: interface tests and app (Linux)
-    needs: plan
-    if: fromJSON(needs.plan.outputs.jobs)['app-linux']
+  frb:
+    name: interface tests (engine)
+    needs: [plan, media]
+    if: fromJSON(needs.plan.outputs.jobs)['frb']
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       # No card here, so the Viewer's zero-copy path has nothing to share and the
       # tests that wait for a frame skip.
+      LUMIT_NO_ZERO_COPY_VIEWER: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/linux
+        with:
+          rust: false
+      - uses: ./.github/actions/bridge-linux
+        with:
+          engine: ${{ needs.plan.outputs.engine }}
+      - uses: ./.github/actions/flutter
+      # Test files run as isolates of one process and share its engine. Opening a
+      # project clears that engine's registry, so the files that do it are tagged
+      # and run one at a time, in the next job.
+      #
+      # libopenmpt, inside libavformat, turns the processor's alignment checks on for
+      # a moment as it loads. One of the Dart profiler's signals landing there ends the
+      # process, so both jobs load the library before the profiler starts.
+      # A preload that isn't there is only a warning, so `realpath -e` stops the job.
+      - name: flutter test
+        working-directory: flutter_ui
+        run: |
+          sudo sysctl -w kernel.core_pattern=/tmp/core.%p
+          ulimit -c unlimited
+          preload=$(realpath -e "$FFMPEG_LIBS_DIR/libavformat.so.63")
+          LD_PRELOAD=$preload flutter test --concurrency=4 $(../scripts/ci/dart-tests.sh engine)
+      - name: What a crashed test process was doing
+        if: failure()
+        run: |
+          df -h
+          free -m
+          sudo dmesg | tail -n 40
+          tester=$(find -L "$FLUTTER_ROOT" -name flutter_tester -type f | head -n 1)
+          for core in $(ls /tmp/core.* 2>/dev/null); do
+            command -v gdb >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends gdb; }
+            gdb -batch -ex 'p $_siginfo' -ex 'bt 40' -ex 'x/i $pc' -ex 'info proc mappings' "$tester" "$core"
+          done
+      - uses: ./.github/actions/proven
+        with:
+          job: frb
+          key: ${{ fromJSON(needs.plan.outputs.jobs)['frb'] }}
+
+  app-linux:
+    name: app (Linux)
+    needs: [plan, media, shell]
+    if: fromJSON(needs.plan.outputs.jobs)['app-linux']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
       LUMIT_NO_ZERO_COPY_VIEWER: 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -303,17 +414,20 @@ jobs:
       - uses: ./.github/actions/bridge-linux
         with:
           engine: ${{ needs.plan.outputs.engine }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: linux-shell-debug
+          path: .lumit-deps/flutter-shell/linux/debug
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: linux-shell-release
+          path: .lumit-deps/flutter-shell/linux/release
       - uses: ./.github/actions/flutter
-      # Test files run as isolates of one process and share its engine. Opening a
-      # project clears that engine's registry, so the files that do it are tagged
-      # and run one at a time afterwards.
-      - name: flutter test
-        working-directory: flutter_ui
-        run: flutter test --concurrency=4 $(../scripts/ci/dart-tests.sh engine)
       - name: flutter test (files that open a project, one at a time)
-        if: ${{ !cancelled() }}
         working-directory: flutter_ui
-        run: flutter test --concurrency=1 $(../scripts/ci/dart-tests.sh project)
+        run: |
+          preload=$(realpath -e "$FFMPEG_LIBS_DIR/libavformat.so.63")
+          LD_PRELOAD=$preload flutter test --concurrency=1 $(../scripts/ci/dart-tests.sh project)
       # The one step that compiles the Linux runner. WebKit's own sandbox is not
       # always allowed on a hosted runner, so it is off here and nowhere else.
       - name: An extension's page on a real window
@@ -324,6 +438,28 @@ jobs:
         run: |
           xvfb-run -a -s "-screen 0 1920x1080x24" \
             flutter test integration_test/extension_page_test.dart -d linux
+      - name: Floating windows open beside the main one, and close
+        if: ${{ !cancelled() }}
+        working-directory: flutter_ui
+        run: |
+          flutter build linux --debug -t integration_test/floating_windows.dart
+          xvfb-run -a -s "-screen 0 1920x1080x24" \
+            timeout 90 build/linux/x64/debug/bundle/lumit_flutter
+      - name: Frames follow the screen's refresh rate
+        if: ${{ !cancelled() }}
+        working-directory: flutter_ui
+        env:
+          GDK_BACKEND: wayland
+          WLR_BACKENDS: headless
+          WLR_LIBINPUT_NO_DEVICES: "1"
+          WLR_RENDERER: pixman
+        run: |
+          flutter build linux --debug -t integration_test/refresh_rate.dart
+          export XDG_RUNTIME_DIR=$(mktemp -d)
+          echo 'exec "build/linux/x64/debug/bundle/lumit_flutter; echo $? > $XDG_RUNTIME_DIR/result; swaymsg exit"' \
+            > "$XDG_RUNTIME_DIR/sway"
+          timeout 90 sway -c "$XDG_RUNTIME_DIR/sway"
+          exit "$(cat "$XDG_RUNTIME_DIR/result")"
       # Only a release build compiles the Dart ahead of time and strips the icon
       # fonts. The engine inside it is the debug one built above.
       - name: The release app builds
@@ -337,6 +473,21 @@ jobs:
           out="$RUNNER_TEMP/gpu_device_match_test"
           c++ -std=c++17 -Wall -Wextra -Werror gpu_device_match_test.cc -o "$out"
           "$out"
+      - name: Dragging works while the window gets no frames on Wayland
+        if: ${{ !cancelled() }}
+        working-directory: flutter_ui
+        env:
+          GDK_BACKEND: wayland
+          WLR_BACKENDS: headless
+          WLR_LIBINPUT_NO_DEVICES: "1"
+          WLR_RENDERER: pixman
+        run: |
+          flutter build linux --debug -t integration_test/held_mouse.dart
+          export XDG_RUNTIME_DIR=$(mktemp -d)
+          echo 'exec "build/linux/x64/debug/bundle/lumit_flutter; echo $? > $XDG_RUNTIME_DIR/result; swaymsg exit"' \
+            > "$XDG_RUNTIME_DIR/sway"
+          timeout 90 sway -c "$XDG_RUNTIME_DIR/sway"
+          exit "$(cat "$XDG_RUNTIME_DIR/result")"
       - uses: ./.github/actions/proven
         with:
           job: app-linux
@@ -344,7 +495,7 @@ jobs:
 
   codegen:
     name: bridge code is generated
-    needs: plan
+    needs: [plan, media]
     if: fromJSON(needs.plan.outputs.jobs)['codegen']
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -395,6 +546,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 scripts/prepare-crates.py
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           command: check
@@ -411,6 +563,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 scripts/prepare-crates.py
       - run: rustup toolchain install && scripts/ci/cargo-profile.sh
       - name: FFmpeg 8.1.2 (extracted formula, cached keg)
         id: ffmpeg
@@ -426,7 +579,11 @@ jobs:
       - run: cargo test --workspace --no-fail-fast
         env:
           RUST_BACKTRACE: 1
-      - run: cargo build -p lumit_bridge
+      # The tests turn on features the app is built without.
+      - run: cargo check --workspace
+      # Only the bridge is left to build. Asked for by name, it brings wgpu and
+      # half the engine with it, with other features.
+      - run: cargo build --workspace --lib --tests
       - uses: ./.github/actions/flutter
       - name: Select the newest Xcode (26+ for the .icon)
         run: |
@@ -440,7 +597,7 @@ jobs:
           }
       # Compiles the Swift runner and links the bridge. This Mac's own architecture
       # only: Homebrew's FFmpeg has no other.
-      - name: Build the app and put an extension's page on a real window
+      - name: Build the app, with an extension's page, floating windows and a quit on a real one
         working-directory: flutter_ui
         env:
           FLUTTER_XCODE_ARCHS: arm64
@@ -448,6 +605,10 @@ jobs:
         run: |
           export LUMIT_PREBUILT_BRIDGE="$GITHUB_WORKSPACE/target/debug/liblumit_bridge.a"
           flutter test integration_test/extension_page_test.dart -d macos
+          flutter build macos --debug -t integration_test/floating_windows.dart
+          perl -e 'alarm 90; exec @ARGV' build/macos/Build/Products/Debug/Lumit.app/Contents/MacOS/Lumit
+          flutter build macos --debug -t integration_test/quit_while_drawing.dart
+          perl -e 'alarm 90; exec @ARGV' build/macos/Build/Products/Debug/Lumit.app/Contents/MacOS/Lumit
       - uses: ./.github/actions/proven
         with:
           job: macos
@@ -462,6 +623,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 scripts/prepare-crates.py
       - run: rustup toolchain install && rustup target add wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -518,18 +680,21 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 scripts/prepare-crates.py
       - run: rustup toolchain install && rustup component add llvm-tools-preview && scripts/ci/cargo-profile.sh
       - uses: taiki-e/install-action@295d88030ae6db2cecc84c5a5940cb3d590099ae # main
         with:
           tool: cargo-llvm-cov
       # The threshold may rise, never fall. Every engine crate that builds without
-      # FFmpeg and tests without a graphics card belongs here.
+      # FFmpeg and tests without a graphics card belongs here. lumit-lottie, -ml,
+      # -scene and -script wait for more tests: they would pull it under.
       - run: >
           cargo llvm-cov
           -p lumit-core -p lumit-project -p lumit-eval
           -p lumit-cache -p lumit-flow -p lumit-text -p lumit-colour
           -p lumit-track -p lumit-roto
           -p lumit-ingress -p lumit-peer -p lumit-budget
+          -p lumit-import -p lumit-keymap -p lumit-relay -p lumit-share -p lumit-tether
           --fail-under-lines 80
       - uses: ./.github/actions/proven
         with:
@@ -540,7 +705,7 @@ jobs:
   # fails. docs/13's own figures belong to the reference desktop.
   performance:
     name: performance against the baseline
-    needs: plan
+    needs: [plan, media]
     if: fromJSON(needs.plan.outputs.jobs)['performance']
     runs-on: ubuntu-24.04
     timeout-minutes: 75
@@ -569,7 +734,7 @@ jobs:
   # docs/13's 8.3 ms, only which way it is moving.
   ui-budget:
     name: interface budgets on a real window
-    needs: plan
+    needs: [plan, media, shell]
     if: fromJSON(needs.plan.outputs.jobs)['ui-budget']
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -583,6 +748,10 @@ jobs:
       - uses: ./.github/actions/bridge-linux
         with:
           engine: ${{ needs.plan.outputs.engine }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: linux-shell-debug
+          path: .lumit-deps/flutter-shell/linux/debug
       - uses: ./.github/actions/flutter
       - name: Drive the gestures on a real window (Xvfb)
         working-directory: flutter_ui
@@ -617,7 +786,7 @@ jobs:
   # The bridge as the browser has it. `checks` lints this on every pull request.
   no-media:
     name: bridge tests without media
-    needs: plan
+    needs: [plan, media]
     if: fromJSON(needs.plan.outputs.jobs)['no-media']
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -634,7 +803,7 @@ jobs:
 
   ofx:
     name: OFX conformance (openfx-misc, ntsc-rs)
-    needs: plan
+    needs: [plan, media]
     if: fromJSON(needs.plan.outputs.jobs)['ofx']
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -650,7 +819,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/ofx-bench/*.ofx.bundle
-          key: ofx-bench-${{ runner.os }}-v1
+          key: ofx-bench-${{ runner.os }}-${{ hashFiles('crates/lumit-bench/src/ofx.rs') }}
       # Builds the engine as well, so only when the plugins aren't there already.
       - name: Fetch and build the bench (openfx-misc, ntsc-rs)
         if: steps.bench.outputs.cache-hit != 'true'
@@ -692,6 +861,7 @@ jobs:
       LUMIT_OFX_FUZZ_ITERS: 20000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 scripts/prepare-crates.py
       - run: rustup toolchain install nightly --profile minimal
       - run: cargo +nightly test -p lumit-ofx --test handle_fuzz --target x86_64-unknown-linux-gnu
       - uses: ./.github/actions/proven
@@ -703,7 +873,7 @@ jobs:
   # an issue, and the next run that passes closes it.
   report:
     name: say what failed
-    needs: [plan, linux, checks, windows-lint, windows, windows-render, macos-lint, dart, app-linux, codegen, deps, macos, web, coverage, performance, ui-budget, no-media, ofx, ofx-fuzz]
+    needs: [plan, media, shell, linux, linux-render, checks, windows-lint, windows, windows-render, macos-lint, dart, frb, app-linux, codegen, deps, macos, web, coverage, performance, ui-budget, no-media, ofx, ofx-fuzz]
     if: >-
       !cancelled() && contains(fromJSON('["refs/heads/main", "refs/heads/nightly"]'), github.ref) &&
       (github.event_name == 'push' || inputs.tier == 'full')

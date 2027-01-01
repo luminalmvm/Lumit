@@ -1,18 +1,48 @@
 //! The user's own Blender, which opens the 3D model files Lumit has no reader
 //! for.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use flutter_rust_bridge::frb;
-use lumit_core::model::ProjectItem;
+use lumit_core::model::{Document, ProjectItem};
 use lumit_core::ops::Op;
+use lumit_project::conversions;
 use lumit_scene::blender::{self, State};
+use lumit_scene::SceneError;
 
 use crate::api::composition::CompositionReference;
 use crate::api::{footage::FootageReference, project::ProjectReference, BridgeError};
 
 static IMPORT_STOPPED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) const ADDON: &str = "blend-import";
+static CHANGING: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn use_addon() {
+    blender::use_addon(|| {
+        if CHANGING.load(Ordering::Relaxed) {
+            return None;
+        }
+        let pack = lumit_ml::store::pack(ADDON)?;
+        Some((pack.program()?, pack.manifest.version))
+    });
+}
+
+pub(crate) fn changing(
+    id: &str,
+    change: impl FnOnce() -> Result<(), BridgeError>,
+) -> Result<(), BridgeError> {
+    if id != ADDON {
+        return change();
+    }
+    CHANGING.store(true, Ordering::Relaxed);
+    blender::leave_addon();
+    let done = change();
+    CHANGING.store(false, Ordering::Relaxed);
+    blender::look_again();
+    done
+}
 
 /// The Blender 3D models open with.
 #[frb(non_opaque)]
@@ -21,6 +51,7 @@ pub struct BridgeBlender {
     pub path: String,
     /// As it names itself, "5.2.3".
     pub version: String,
+    pub addon: bool,
 }
 
 /// Where a 3D model's trip through Blender stands, while it isn't done.
@@ -43,6 +74,7 @@ pub enum BridgeBlenderState {
 /// empty. The interface keeps it and gives it again at each start.
 #[frb(sync)]
 pub fn choose_blender(path: String) {
+    use_addon();
     blender::choose((!path.is_empty()).then(|| path.into()));
 }
 
@@ -52,6 +84,7 @@ pub fn find_blender() -> Option<BridgeBlender> {
     blender::find().map(|found| BridgeBlender {
         path: found.exe.to_string_lossy().into_owned(),
         version: found.version,
+        addon: found.addon,
     })
 }
 
@@ -64,7 +97,63 @@ pub fn stop_blenders() {
     blender::wait_for_stopped();
 }
 
+pub(crate) fn to_jsx(path: &Path, stop: &AtomicBool) -> Result<String, SceneError> {
+    lumit_render::model::set_file_access();
+    blender::to_jsx(path, stop)
+}
+
+pub(crate) fn picked(path: &Path) {
+    if blender::converts(path) {
+        conversions::allow(path);
+        if conversions::allowed(path) && blender::state(path) == Some(State::Stopped) {
+            blender::convert_again(path);
+        }
+    }
+}
+
+fn convert(path: &Path) {
+    conversions::allow(path);
+    blender::convert_again(path);
+}
+
+pub(crate) fn waiting(doc: &Document) -> Vec<String> {
+    let mut files = Vec::new();
+    for item in &doc.items {
+        let ProjectItem::Footage(footage) = item else {
+            continue;
+        };
+        let file = footage.media.on_disk();
+        let path = Path::new(file);
+        if !blender::converts(path)
+            || files.iter().any(|known| known == file)
+            || !lumit_media::is_file(path)
+            || conversions::allowed(path)
+        {
+            continue;
+        }
+        let _ = lumit_render::model::scene(doc, footage.id);
+        if blender::state(path) == Some(State::Stopped) {
+            files.push(file.to_owned());
+        }
+    }
+    files
+}
+
 impl ProjectReference {
+    pub fn waiting_conversions(&self) -> Result<Vec<String>, BridgeError> {
+        let state = self.state()?;
+        let doc = {
+            let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
+            state.store.snapshot()
+        };
+        Ok(waiting(&doc))
+    }
+
+    pub fn convert_files(&self, files: Vec<String>) {
+        files.iter().for_each(|file| convert(Path::new(file)));
+        super::connections::notify(self);
+    }
+
     pub fn import_blender(
         &self,
         path: String,
@@ -79,9 +168,9 @@ impl ProjectReference {
                 .map_err(|_| BridgeError::ReadFailed)?;
             String::from_utf8_lossy(&bytes).into_owned()
         } else {
-            match blender::to_jsx(&source, &IMPORT_STOPPED) {
+            match to_jsx(&source, &IMPORT_STOPPED) {
                 Ok(text) => text,
-                Err(lumit_scene::SceneError::NoBlender { .. }) => return Ok(None),
+                Err(SceneError::NoBlender { .. }) => return Ok(None),
                 Err(_) => return Err(BridgeError::ReadFailed),
             }
         };
@@ -170,7 +259,7 @@ impl FootageReference {
     /// Convert this file again after it was stopped.
     #[frb(sync)]
     pub fn convert_again(&self) -> Result<(), BridgeError> {
-        blender::convert_again(&self.file()?);
+        convert(&self.file()?);
         Ok(())
     }
 

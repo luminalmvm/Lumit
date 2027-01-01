@@ -12,9 +12,10 @@
 //! one layer wobble differently (different ids); the same Wiggle wobbles
 //! identically in the preview and in the export.
 
+use super::siceliot::{VALUE_OUT, VALUE_PORT};
 use crate::fx::{
     noise, params::Value, registry::DriverCx, registry::EffectDef, registry::EffectMetadata,
-    registry::Signature, schema::EffectSchema, schema::Port, schema::PortType,
+    registry::Signature, schema::EffectSchema,
 };
 use lumit_fx_macros::Effect;
 
@@ -42,8 +43,6 @@ pub struct Wiggle {
     pub frequency: f32,
 }
 
-pub const VALUE_PORT: &str = "value";
-
 pub struct WiggleDef;
 
 impl EffectDef for WiggleDef {
@@ -58,17 +57,21 @@ impl EffectDef for WiggleDef {
     fn signature(&self) -> Signature {
         Signature::Data {
             inputs: &[],
-            outputs: &[Port {
-                id: VALUE_PORT,
-                label: "Value",
-                ty: PortType::Number,
-                three_d: false,
-            }],
+            outputs: VALUE_OUT,
         }
     }
 
+    fn resolve_derived(
+        &self,
+        cx: &crate::fx::registry::ResolveCx<'_>,
+        push: &mut dyn FnMut(crate::fx::params::ParamId, Value),
+    ) {
+        super::pace::push_pace(cx, "frequency", push);
+    }
+
     fn eval_driver(&self, cx: &DriverCx<'_>, push: &mut dyn FnMut(&'static str, Value)) {
-        let p = Wiggle::read(cx.params);
+        let mut p = Wiggle::read(cx.params);
+        p.frequency = super::pace::pace(cx.params, p.frequency);
         push(VALUE_PORT, Value::Float(p.amount * wobble(cx, p.frequency)));
     }
 }
@@ -95,7 +98,7 @@ fn wobble(cx: &DriverCx<'_>, frequency: f32) -> f32 {
 /// A node's id folded to a noise seed. Any stable fold would do; this one is
 /// the two halves of the uuid exclusive-ored together, which is cheap and
 /// spreads two ids that differ in one byte.
-fn seed_of(node: uuid::Uuid) -> u32 {
+pub(crate) fn seed_of(node: uuid::Uuid) -> u32 {
     let n = node.as_u128();
     (n as u32) ^ ((n >> 32) as u32) ^ ((n >> 64) as u32) ^ ((n >> 96) as u32)
 }

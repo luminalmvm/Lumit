@@ -12,7 +12,7 @@ strip below it. **Composition background…** and **Composition settings…** in
 edit the composition, **Project settings…** edits the project, and nothing else on either
 strip changes what an export writes.
 
-<Shot file="viewer.png" caption="The Viewer, with a text layer selected and its transform gizmo showing." eager/>
+<Shot file="viewer.png" caption="The Viewer, with a text layer's Position selected and its transform gizmo showing." eager/>
 
 ## The strip above
 
@@ -20,14 +20,14 @@ The panel's name and the composition's sit at the left. Four pickers sit at the 
 
 | Picker | Sets |
 | --- | --- |
-| **Magnification** | How big the picture is drawn. Fit, with its percentage beside it, or a fixed step from 25% to 400%. The wheel zooms too, anchored on the pointer. |
-| **Preview quality** | The **preview resolution**, full, half, third, quarter or auto, and the **playback** behaviour, every frame or adaptive. |
+| **Magnification** | How big the picture is drawn: a [box with a list](/panels/effect-controls/#a-box-with-a-list), from 2% to 3200%. The wheel zooms too, anchored on the pointer. |
+| **Preview quality** | The **preview resolution**, full, half, third, quarter or auto, **Full when paused**, and the **playback** behaviour, every frame or adaptive. |
 | **Playback speed** | How fast playback runs: **1×**, **0.5×** or **0.25×**. See [Preview and playback](/use/preview/#playback-speed). |
-| **Colour pipeline** | The display transform the picture is shown through. Where the project loads a colour configuration it grows a section per display, each of its views a row. **Tone mapping** sits under them while **Edit ▸ Settings ▸ Viewer ▸ Show the tone map button** is on, and **Project settings…** at the foot. |
+| **Playback FPS** | The upper-right badge shows the rate at which the Viewer draws new frames during desktop composition playback. On Windows and Linux this follows the latest frame interval and shows the recent peak gap. |
+| **Colour pipeline** | The display transform the picture is shown through. Where the project loads a colour configuration it grows a section per display, each of its views a row. **Tone mapping** sits under them while **Edit ▸ Settings ▸ Viewer ▸ Show Tone mapping** is on, and **Project settings…** at the foot. |
 
-The magnification steps are **Fit**, 25%, 50%, 100%, 200% and 400%. Fit follows the panel
-as it is resized. After a wheel or Zoom tool step the picker reads the true percentage,
-from 2% to 3200%.
+The magnification's list holds **Fit**, 25%, 50%, 100%, 200% and 400%. Fit follows the panel
+as it is resized, with its percentage beside it.
 
 Magnified, the picture is drawn in square pixels. **Edit ▸ Settings ▸ Viewer ▸ Smooth the
 picture when zoomed in** blends them.
@@ -37,7 +37,7 @@ The preview quality menu stays open while rows are picked. See
 [Colour management](/use/colour-management/) for the colour pipeline.
 
 While the exposure or tone mapping is on, the colour pipeline's face ends *· preview* and
-its tooltip reads **Preview only**. With no colour configuration and the tone map button
+its tooltip reads **Preview only**. With no colour configuration and **Show Tone mapping**
 off, the picker is a name alone, and a click opens the same menu.
 
 <Shot file="viewer-preview-quality.webp" caption="The preview quality menu, with Full and Every frame ticked." />
@@ -53,12 +53,11 @@ The same commands are on the **View** menu and the keyboard.
 | **View ▸ Resolution ▸ Half** | `Ctrl+Shift+J` |
 | **View ▸ Resolution ▸ Quarter** | `Ctrl+Alt+J` |
 
-Zoom in and Zoom out double and halve the magnification. They, **Fit** and the picker's
-fixed steps put a panned picture back in the middle of the panel. **Auto** and **Third**
+Zoom in and Zoom out double and halve the magnification. They, **Fit** and a
+chosen percentage put a panned picture back in the middle of the panel. **Auto** and **Third**
 have no shortcut.
 
-A narrow strip drops the composition's name. A narrower one keeps the magnification and
-folds the other pickers into one mark.
+When the strip narrows, the pickers wrap onto extra rows alongside the composition name.
 
 ## The strip below
 
@@ -75,7 +74,7 @@ folds the other pickers into one mark.
 | **Grid**, **Reference**, **Matte view** | A chip each, while a [grading](/use/grading/) grid, a reference or the matte view is set. See [Grading tools](#grading-tools). |
 | **Exposure** | The number shows on hover, or while it isn't zero. Drag the number; click the mark to go back to zero. |
 | **Transport** | First frame, previous frame, play or pause, next frame, last frame. |
-| **Clock** | The playhead's time, counted from the composition's [**Start timecode**](/use/compositions/). Click it to type one; a time past either end clamps. |
+| **Clock** | The playhead's time, counted from the composition's [**Start timecode**](/use/compositions/). Click it to [type one](/panels/timeline/#typing-a-time); a time past either end clamps. |
 | **Loop** | What playback does at the end of the work area: loop, play once, or ping-pong. Click to step through the three. Each has a mark of its own, ping-pong's two arrows passing. |
 | **Reading** | The composition's size. While the preview is made smaller than the composition, the size reads as the pair, source → preview, in the warning colour. |
 
@@ -114,7 +113,7 @@ bottom strip to arrange the strips.
 | The 3D view | The rows its click opens. |
 | The snapshot marks | **Take snapshot**, **Show snapshot**, **Clear snapshot**. |
 | The exposure mark | **Reset exposure**. |
-| The transport | **Play** or **Pause**, **To start**, **To work area start**, **Previous frame**, **Next frame**, **To work area end**, **To end**, **Loop ▸**, **Playback speed ▸**, **Mute**. |
+| The transport | **Play** or **Pause**, **To start**, **To work area start**, **Previous frame**, **Next frame**, **To work area end**, **To end**, **Loop ▸**, **Playback speed ▸**, **Mute**. With a time selection the two work area rows read **To time selection start** and **To time selection end**. In NLE and Audio they are absent without one. |
 | The clock | **Copy time**, **Copy frame number**, then the transport's rows. |
 | The loop mark | **Loop**, **Play once**, **Ping-pong**. |
 | The reading | **Composition background…**, **Composition settings…**. |
@@ -124,22 +123,30 @@ bottom strip to arrange the strips.
 
 ### When the Viewer is narrow
 
-A Viewer docked into a sidebar has less width than the bar wants, so pieces leave in
-order: the reading, then the loop mark. The ways of looking then fold into one overflow
-mark, and the clock goes last. The five transport buttons are the last items remaining.
+As the Viewer narrows, the resolution and playback frame rate move to a separate
+line outside the picture. Controls above and below the picture wrap onto extra rows,
+keeping the playback buttons together.
 
-The overflow mark is **More controls**. It opens the ways of looking in a floating strip.
-
-<Shot file="viewer-narrow-overflow.webp" caption="A narrow Viewer, with the More controls strip open above the bar." />
+When the Viewer is too short for those rows, the picture keeps its room and the controls
+that no longer fit move behind a **More controls** mark at the end of their strip. Press it
+to use them. In the shortest Viewer, the composition's name, resolution and playback rate
+are there too.
 
 The two strips can also be gathered into one, at the top or at the bottom, under
 **Edit ▸ Settings ▸ Appearance ▸ Viewer**. Gathered, the panel's name and the pickers lead
-the bar, and the reading starts with the composition's name, as `Title · 1920×1080`. With
-the preview at the composition's size, the name goes first as the bar narrows.
+the bar, and the reading starts with the composition's name, as `Title · 1920×1080`. When
+space is tight, the name shortens to leave room for the resolution and playback rate.
 
 <Shot file="viewer-one-bar.webp" caption="The Viewer with its bars set to One bar, at the top." />
 
 ### The deck
+
+The **Cache on** and **Cache off** control applies across workspaces. With the
+cache off, the Viewer renders frames on demand and stops filling the preview
+cache in the background. Turning it back on resumes caching and can reuse
+frames already saved on disk. Leave the playhead still and Lumit fills the
+cache around it, even on a slow composition. You can start editing again
+at any time.
 
 **Viewer bars** in the same settings group also offers **Deck**. The ways of looking, the
 magnification and the colour pipeline sit in one strip above the picture, and everything
@@ -150,21 +157,22 @@ about playing sits in a strip under it:
 | **Transport** and **Clock** | As on the bar. |
 | **Frame count** | The playhead's frame out of the composition's length, as `F12/300`. |
 | **Playback** | Every frame, or adaptive resolution. |
-| **Preview resolution** | Auto, full, half, third or quarter. |
+| **Preview resolution** | Auto, full, half, third or quarter, with **Full when paused** under them. |
 | **Playback speed** | 1×, 0.5× or 0.25×. |
 | **Loop** | As on the bar. |
 | **Shown size** | Switches **Decode footage at shown size**. Lit while it is on. See [Preview and playback](/use/preview/#footage-at-shown-size). |
 | **Wireframe drags** | Switches **Wireframe while dragging**. Lit while it is on. |
-| **Adaptive resolution limit** | How coarse a slow drag may be drawn: Auto, or 1/2 to 1/16. |
+| **Adaptive resolution limit** | Choose **Disable** to keep the selected resolution during scrubbing, edits and adaptive playback. **Auto** and the fractions allow smaller previews. |
 | **Suspend updates** | An eye. A press keeps the Viewer on the picture it has, and the eye turns red and shut. Another press, **Resume updates**, draws the frame. See [Preview and playback](/use/preview/#suspend-updates). |
 | **Mute** | Silences the sound output. It is not remembered between launches. |
-| **Cache ready** | How much of the work area is cached at the size the Viewer shows, as a meter and a percentage. It shows once something is cached. |
-| **Progress** | The [progress bar](/use/preview/#the-progress-bar), at the right. |
+| **Cache ready** | How much of the work area is cached at the chosen preview resolution, as a meter and a percentage. The percentage updates as frames are cached. |
 
 <Shot file="viewer-deck.webp" caption="The Viewer with its bars set to Deck." />
 
-A deck too narrow for its row scrolls sideways. The strip above carries the reading, which
-starts with the composition's name.
+The deck wraps onto more rows as the Viewer narrows. Playback, sound, quality
+and cache controls stay visible while the Viewer is tall enough. In a short Viewer, the
+playback buttons stay and the rest move behind **More controls**. The strip above the
+picture shows the composition name, resolution, playback rate and preview progress.
 
 ## Guides, grid and rulers
 
@@ -179,6 +187,7 @@ interest is showing, or the 3D ground through the active camera.
 | **Transparency grid** | The same switch as the transparency board. |
 | **Grid** | Divides the frame into eighths each way. |
 | **Title/action safe** | Two centred rectangles, at 90% and 80% of the frame. |
+| **Guides** | Hide or show saved guides independently of rulers. Hidden guides do not snap. Assign **Show or hide guides** in Shortcuts. |
 | **Rulers** | Strips along the top and left edges, counting composition pixels. `Ctrl+R`. |
 | **Layer controls** | The wireframes, handles, hover highlight and effect points. `Ctrl+Shift+H`. |
 | **Motion paths** | The [motion path](/use/transform/#the-motion-path) of each selected layer. Each view keeps its own. |
@@ -227,8 +236,14 @@ per composition and never reaches an export.
 
 ## In the picture
 
-Select a layer and the Viewer draws its wireframe with a transform gizmo. The handles move,
-scale and rotate it. See [Transforming layers](/use/transform/#the-gizmo). The tag at the
+Select **Transform** in Effect controls or the Timeline to move, scale or rotate a layer
+or clip with the handles in the Viewer. Selecting a **Transform** effect gives its own
+anchor, position, scale and rotation the same handles. On a caption layer the outline
+follows the visible caption. Select the layer to move all captions or a clip to move just one.
+
+Select a mask or an effect with on-screen controls
+to work on that instead. Click the **Transform** heading to bring its handles back.
+See [Transforming layers](/use/transform/#the-gizmo). The tag at the
 top left names what is selected, with a count of the other selected layers beside it.
 
 The outline, the handles and the motion path follow the layer's parents. A keyed shape path
@@ -241,8 +256,16 @@ the words. Its two flags are **Range start** and **Range end**, and the diamond 
 them is **Range offset**. They drag. See [Text](/use/text/#animators).
 
 Footage, a composition or a solid dragged from the Project panel onto the picture lands on
-top of the stack, starts at the playhead and is centred where it is dropped. Several items
-all start together. In the **Cut** workspace the Viewer takes no drop.
+top of the stack, starts at the playhead and is centred where it is dropped. Files dragged
+from the Library or from the desktop do the same, and are imported as they land. During the
+drag an outline shows the size and place each one will have. A 3D model has one too, unless
+the composition has a camera, the file is very large or it only opens through Blender. A 3D
+viewport shows no outline, and what is dropped lands in the centre. Several items all start
+together. An effect or a saved preset dragged from [Effects &
+presets](/panels/effects-presets/) lands on the layer under the pointer, which is outlined
+during the drag and selected after it. A locked or hidden layer is passed over. In the
+**NLE** workspace the Viewer takes only footage, compositions and solids from the Project
+panel, with no outline.
 
 ### Moving a layer
 
@@ -250,6 +273,9 @@ With the Selection tool armed:
 
 - **Drag** a layer to move it. Several selected layers move together, as one undo
   step.
+- **Drag** from empty picture to draw a selection box. It picks the layers wholly inside it, or
+  every layer it touches with **Selection box** set to **Layers it touches** in
+  [Settings](/use/settings/#viewer). A layer in 3D goes by its outline as the view shows it.
 - **Drag** the mark on a selected effect's point, such as a Centre, to move the point.
 - **Shift** keeps the drag to one axis.
 - **The arrow keys** nudge the selected layers one pixel, or ten with `Shift`, while the
@@ -277,8 +303,8 @@ drag.
 ### Effect points
 
 With an effect selected, or one of a point's rows, each of its points is marked on the
-picture. Only points in pixels or per cent get a mark. **Guides ▸ Layer controls** hides
-the marks.
+picture. Only points in pixels or per cent get a mark. A distance, such as a spacing or a
+speed, gets none. **Guides ▸ Layer controls** hides the marks.
 
 <Shot file="viewer-effect-point.webp" caption="The mark on a Radial blur's Centre, with the blur turning about it." />
 
@@ -287,12 +313,62 @@ the marks.
   works out.
 - A keyed half takes a key at the playhead.
 - The drag is one undo step.
+- The [Gradient](/effects/generate/gradient/) effect's Start and End are joined by a line.
+  So are the two points of a shape's gradient, while one of its rows is selected. On a
+  Linear or Radial gradient that line carries its colours as rings. Both snap as a path's
+  points do. See [Gradient fills](/use/shapes/#gradient-fills).
 
 A selected [Mesh warp](/effects/distortion/mesh-warp/#in-the-viewer) draws its grid over
 the layer the same way, and its points and handles drag.
 
 A selected [Denoise](/effects/blur-sharpen/denoise/#the-sample-square) draws its sample
 square, which the Selection tool moves and resizes.
+
+### Particle wires
+
+A [Particulate](/effects/generate/particulate/) that is picked in
+[Effect controls](/panels/effect-controls/), or one system picked in its **Systems** list,
+draws what it is set up to do as wires in the layer's label colour, at the frame shown.
+Drag a handle to change the rows it stands for. Wires from [Force](/effects/generate/force/)
+effects on other layers show their reach here. To move one, move its layer.
+
+Follow the arrows to see which way particles are pushed. **Pull** points inwards and
+**Push** points outwards. **Wind** follows the axis and fans out or narrows with **Wind spread**.
+**Vortex** wraps around the axis. **Rise** tilts its arrows and **Draw in** curls them towards
+the middle. **Funnel** spirals upwards, and **Smoke ring** rolls around the rim.
+**Turbulence**, **Slow** and **Kill** have no single direction, so only their outlines show.
+When you look along a straight arrow, a circle with a dot means towards you and a circle
+with a cross means away. Curved arrows keep a slight bend when viewed edge on.
+
+<Shot file="particle-vortex.png" caption="The arrows wrap around a Vortex and show which way the particles turn."/>
+
+| Wire | Its handles set |
+| --- | --- |
+| The emitter: a cross for a Point, a ring, a box round a Box or a Grid, a ball, or a line to the target | **Position**, **Emitter size**, **Circle width**, **Circle height**, the three Box rows, the three **Spacing** rows, **Emitter angle** and **Target**. |
+| The launch cone | **Direction** and **Tilt**, **Speed** by its length, and **Spread** at its rim. |
+| The emitter's travel and its orbit | The three **Emitter speed** rows and **Emitter orbit radius**. |
+| A ball round a Line's target while Converge is on | **Fly-in distance**. |
+| Forces in the system, with a faint ring for the calm centre of a Vortex | **Force offset**, **Force radius**, **Force length**, and each force's direction and tilt. |
+| The wind's arrow, with a tick while it gusts | **Wind direction**, **Wind lean** and **Wind speed**. |
+| The column of rising air | **Rising air** and **Rising air width**. |
+| A box the size of the turbulence's swirls | **Turbulence swirl size**. |
+| A Simulated air's heat source and blast | **Heat source size** and **Blast radius**, and with **Fit air box** off the air's three sizes and its offset. |
+| The floor | **Floor height**. |
+| The frame edge's margin | **Frame edge margin**. |
+| The flock's reach | **Flock radius**. |
+| Dust's light and its beam | The three **Light direction** rows, **Beam width** and **Light distance**. |
+
+- Only the Selection tool drags a handle. **Shift** keeps the drag level or upright.
+- A handle on a row with a wire or an expression does not drag. One on an expression is
+  drawn in the colour of a number socket.
+- A keyed row takes a key at the playhead.
+- The drag is one undo step.
+- On a 2D layer, or with **Composition camera** off, the wires are flat on the layer and the
+  handles that work in depth are not drawn.
+- **Guides ▸ Layer controls** hides the wires.
+
+The [particle designer](/use/particle-designer/) draws them from the rows as they stand in
+its window.
 
 ### The right-click menu
 
@@ -328,7 +404,7 @@ Other things on the picture have their own menus:
 | A path point | **Delete point**, **Corner point**, **Smooth point**, **Set as first point**, then the path's rows. A row acts on all the selected points. |
 | A path's line | **Add point here**, **Select all points**, **Close path**, **Reverse path**, **Rename…**, **Delete mask** or **Delete shape**. |
 | The Pen's path in progress | **Close path**, **Finish path**, **Remove last point**, **Discard path**. |
-| A key on a motion path | **Go to keyframe**, **Delete keyframe**. |
+| A key on a motion path | **Go to keyframe**, **Reset rotation**, **Curved motion path**, **Join the ends**, **Delete keyframe**. |
 | A 3D handle | **Local axes**, **World axes**, **View axes**, **Transform**. |
 | A puppet pin | **Rename…**, **Delete all pins**, **Delete pin**. |
 | An effect's point | **Move to centre**, **Reset point**, **Reveal in Effect controls**. |
@@ -348,6 +424,8 @@ Other things on the picture have their own menus:
 ### Moving about
 
 - **The wheel** zooms, anchored on the pointer.
+- **A two-finger swipe** on a trackpad, or a swipe on a Magic Mouse, pans the picture. With
+  the key that zooms the Timeline held, `Ctrl` as shipped, it zooms about the pointer.
 - **A middle-button drag** pans the picture, whatever tool is armed.
 - **The Hand tool** pans on an ordinary drag.
 - **The Zoom tool** doubles the magnification on a click, about the pointer, and halves it
@@ -438,8 +516,11 @@ A new view starts on what the panel's first view shows. Click a view to make it 
 panels follow its composition. `Ctrl+Shift+.` and `Ctrl+Shift+,` step to the next and
 previous view.
 
-One view plays. While the playhead is moved, every view of that composition follows it. A
-view of another composition holds the frame that composition was left on.
+Playback runs in the active view. Where that is a view of a file, it runs in another view of
+the composition. The other visible views of that composition play along at the rate there is
+time for, twice a second or less on a heavy one.
+While the playhead is moved, every view of the composition follows it. A view of another
+composition holds the frame that composition was left on.
 
 An item opened from the Project panel lands in the active view. Where that is locked it
 takes another unlocked view, then an empty place in the layout. With every view locked and
@@ -475,15 +556,19 @@ names it. In a compare against the snapshot, its side reads **Snapshot**.
 
 ### Footage in a view
 
-In the **Cut** workspace, double-click footage in the [Project panel](/panels/project/) and
-a view shows the file on its own: the **source view**, with a strip to drag through it,
-**In** and **Out** marks, **Insert** and **Overwrite**, and, where the bar has room,
-**Replace** and **Fit to fill**. The strip shows the footage's markers. With a mark set,
+Double-click footage in the [Project panel](/panels/project/) to open the **source view**.
+Use the source ruler under a picture or the waveform for sound. Left-drag to
+scrub. Right-drag to mark a region, then drag either edge to adjust it. The region
+sets **In** and **Out** for **Insert**, **Overwrite**, **Replace** and **Fit to fill**.
+Click the audio icon to switch to the waveform, or the video icon to return to the
+picture. **Insert** and **Overwrite** use audio alone in the waveform and both
+streams in the picture when available. Drag either icon to place just that stream.
+The ruler also shows the footage's markers. With a mark set,
 the bar reads In, Out and the marked length. A narrower bar reads the length alone, with In
-and Out in its tooltip. It has no layer controls or guides. In the other workspaces the
-double-click opens **New composition**. See [Cutting](/use/cutting/#the-source-view).
+and Out in its tooltip. It has no layer controls or guides. If the workspace has no Viewer,
+double-clicking a Project item of footage opens **New composition**. See [Cutting](/use/cutting/#the-source-view).
 
-<Shot file="viewer-source-view.webp" caption="The Cut workspace, with footage in the source view beside the composition." />
+<Shot file="viewer-source-view.webp" caption="The NLE workspace, with footage in the source view beside the composition." />
 
 ## 3D views
 

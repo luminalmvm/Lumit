@@ -39,6 +39,7 @@ Widget _harness() => MaterialApp(
                               value: row * 10 + col,
                               min: 0,
                               max: 100,
+                              suffix: (row, col) == (1, 1) ? ' px' : null,
                               onChanged: _written.add,
                             ),
                         ],
@@ -88,5 +89,84 @@ void main() {
     expect(_editing(tester), 'r0c1');
 
     expect(_written, [7]);
+
+    await tester.tap(find.byKey(const ValueKey('r1c1')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText), '12px');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(_written, [7, 12]);
+  });
+
+  testWidgets('Escape in a box reached by Tab rests there, and Tab moves on',
+      (tester) async {
+    _written.clear();
+    await tester.pumpWidget(_harness());
+    String? resting() {
+      final at = FocusManager.instance.primaryFocus?.context;
+      final field = at?.findAncestorWidgetOfExactType<DragValueField>();
+      return (field?.key as ValueKey<String>?)?.value;
+    }
+
+    await _tab(tester);
+    await _tab(tester);
+    expect(_editing(tester), 'r0c0');
+    await _tab(tester);
+    expect(_editing(tester), 'r0c1');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(_editing(tester), isNull);
+    expect(resting(), 'r0c1');
+
+    await _tab(tester);
+    expect(_editing(tester), isNull);
+    expect(resting(), isNull);
+    expect(
+        FocusManager.instance.primaryFocus?.context
+            ?.findAncestorWidgetOfExactType<HouseButton>(),
+        isNotNull);
+
+    await _tab(tester);
+    expect(_editing(tester), 'r1c0');
+    for (final at in ['r1c0', null]) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_editing(tester), isNull);
+      expect(resting(), at);
+    }
+
+    await tester.tap(find.byKey(const ValueKey('r0c0')));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(resting(), isNull, reason: 'a clicked box gives the keyboard back');
+    expect(_written, isEmpty);
+  });
+
+  testWidgets('Enter on an untouched number keeps every digit it has',
+      (tester) async {
+    num? written;
+    await tester.pumpWidget(MaterialApp(
+      home: ThemeScope(
+        theme: LumitTheme.dark(),
+        animationLevel: AnimationLevel.none,
+        showTooltips: false,
+        child: Center(
+          child: DragValueField(
+            value: 33.3333,
+            min: 0,
+            max: 100,
+            decimals: 1,
+            onChanged: (v) => written = v,
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.byType(DragValueField));
+    await tester.pumpAndSettle();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(written, 33.3333);
   });
 }

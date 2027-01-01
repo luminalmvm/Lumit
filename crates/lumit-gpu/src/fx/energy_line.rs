@@ -1,10 +1,11 @@
-use std::sync::{Mutex, OnceLock};
-
-use crate::{compiling::Compiling, GpuContext};
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
+use crate::GpuContext;
 
 use super::blur::GlowOctaveOp;
-use super::lens_blur::{bind_layout, scratch, Slot};
-use super::{work_texture, FxEngine};
+use super::engine::{deferred, Pipeline};
+use super::lens_blur::{bind_layout, Slot};
+use super::{work_texture, work_texture_as, FxEngine};
 
 /// The tile side the host filed the pieces by, as the WGSL has it.
 pub const TILE: u32 = 16;
@@ -84,46 +85,8 @@ struct Params {
 }
 
 pub(super) struct EnergyLineFx {
-    core: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
-    combine: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
-}
-
-/// The pipelines, compiled on the thread pool as the engine is built, so the
-/// first frame that draws one doesn't wait for the shader.
-pub(super) struct LazyEnergyLine {
-    device: wgpu::Device,
-    format: wgpu::TextureFormat,
-    building: Mutex<Option<Compiling<EnergyLineFx>>>,
-    ready: OnceLock<EnergyLineFx>,
-}
-
-impl LazyEnergyLine {
-    pub(super) fn spawn(ctx: &GpuContext) -> Self {
-        let (device, format) = (ctx.device.clone(), ctx.working());
-        let building = Compiling::start({
-            let device = device.clone();
-            move || EnergyLineFx::new(&device, format)
-        });
-        Self {
-            device,
-            format,
-            building: Mutex::new(Some(building)),
-            ready: OnceLock::new(),
-        }
-    }
-
-    fn get(&self) -> &EnergyLineFx {
-        self.ready.get_or_init(|| {
-            self.building
-                .lock()
-                .ok()
-                .and_then(|mut held| held.take())
-                .map_or_else(
-                    || EnergyLineFx::new(&self.device, self.format),
-                    Compiling::wait,
-                )
-        })
-    }
+    core: (wgpu::BindGroupLayout, [Pipeline; 2]),
+    combine: (wgpu::BindGroupLayout, [Pipeline; 2]),
 }
 
 /// What the core is written into before the halo spreads it: two channels
@@ -131,36 +94,45 @@ impl LazyEnergyLine {
 const CORE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 impl EnergyLineFx {
-    fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
+    pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let source = format!(
-            "{}{}",
+            "{}{}{}",
             include_str!("../fx_noise_core.wgsl"),
+            include_str!("../fx_noise_tiles.wgsl"),
             include_str!("../fx_energy_line.wgsl")
         );
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-energy-line"),
             source: wgpu::ShaderSource::Wgsl(super::at_depth(working, &source).into()),
         });
-        let compute = |label: &str, entry: &str, slots: &[(u32, Slot)]| {
+        let compute = |label: &'static str, entries: [&'static str; 2], slots: &[(u32, Slot)]| {
             let bgl = bind_layout(device, label, slots, wgpu::ShaderStages::COMPUTE);
             let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
                 bind_group_layouts: &[&bgl],
                 push_constant_ranges: &[],
             });
-            let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pl),
-                module: &module,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                cache: None,
+            let pipes = entries.map(|entry| {
+                let (device, pl, module) = (device.clone(), pl.clone(), module.clone());
+                deferred(move || {
+                    device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                        label: Some(label),
+                        layout: Some(&pl),
+                        module: &module,
+                        entry_point: Some(entry),
+                        compilation_options: wgpu::PipelineCompilationOptions {
+                            zero_initialize_workgroup_memory: false,
+                            ..Default::default()
+                        },
+                        cache: None,
+                    })
+                })
             });
-            (bgl, pipe)
+            (bgl, pipes)
         };
         let core = compute(
             "fx-energy-line-core",
-            "el_core",
+            ["el_core", "el_core_warped"],
             &[
                 (0, Slot::Uniform),
                 (1, Slot::Spans),
@@ -170,7 +142,7 @@ impl EnergyLineFx {
         );
         let combine = compute(
             "fx-energy-line-combine",
-            "el_combine",
+            ["el_combine", "el_combine_warped"],
             &[
                 (0, Slot::Uniform),
                 (4, Slot::Tex),
@@ -198,14 +170,15 @@ impl FxEngine {
         use wgpu::util::DeviceExt;
         use wgpu::BindingResource as R;
         use wgpu::BufferUsages as B;
-        use wgpu::TextureUsages as U;
         if (op.pieces.is_empty() && op.composite) || op.mix <= 0.0 || w == 0 || h == 0 {
             return src.clone();
         }
         let (Ok(items_at), [cols, rows]) = (u32::try_from(op.starts.len()), op.tiles) else {
             return src.clone();
         };
-        let fx = self.energy_line.get();
+        let fx = self
+            .energy_line
+            .get_or_init(|| EnergyLineFx::new(&ctx.device, ctx.working()));
         let buffer = |label, contents: &[u8], usage| {
             ctx.device
                 .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -271,14 +244,7 @@ impl FxEngine {
             bytemuck::cast_slice(&words),
             B::STORAGE,
         );
-        let core = scratch(
-            ctx,
-            w,
-            h,
-            CORE_FORMAT,
-            U::STORAGE_BINDING | U::TEXTURE_BINDING,
-            "fx-energy-line-core",
-        );
+        let core = work_texture_as(ctx, w, h, CORE_FORMAT, "fx-energy-line-core");
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
         let group = |layout, entries: &[wgpu::BindGroupEntry<'_>]| {
             ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -311,7 +277,7 @@ impl FxEngine {
                 entry(3, R::TextureView(&v_core)),
             ],
         );
-        pass(&fx.core.1, &core_bind);
+        pass(&fx.core.1[usize::from(op.core_warp > 0.0)], &core_bind);
         let halo = if op.glow_gain > 0.0 && !op.pieces.is_empty() {
             self.glow_exponential(ctx, &core, w, h, op.octaves)
         } else {
@@ -329,7 +295,8 @@ impl FxEngine {
                 entry(7, R::TextureView(&v_out)),
             ],
         );
-        pass(&fx.combine.1, &combine_bind);
+        let warped = op.glow_warp > 0.0 && op.glow_gain > 0.0;
+        pass(&fx.combine.1[usize::from(warped)], &combine_bind);
         ctx.recycle(halo);
         out
     }

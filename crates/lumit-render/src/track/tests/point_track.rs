@@ -74,6 +74,7 @@ fn point_job(track: Uuid, tag: &str, two: bool) -> Job {
         open: Box::new(|| Some(Box::new(PatchShot) as Box<dyn LumaFrames>)),
         analyse: true,
         range: None,
+        repair: None,
     }
 }
 

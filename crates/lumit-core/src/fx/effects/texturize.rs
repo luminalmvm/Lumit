@@ -70,8 +70,6 @@ pub const TEXTURIZE_ENABLED_WHEN: &[EnabledWhen] = &[
     // trip, and the shape is untouched.
     premultiplied = true,
     enabled_when = TEXTURIZE_ENABLED_WHEN,
-    // The matte scales the amount, inside the kernel (the owner's rule for
-    // mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "scales Relief per pixel: white lights the full relief, grey a shallower          one, black leaves the surface flat",
@@ -153,9 +151,6 @@ impl Texturize {
     }
 }
 
-/// Texturize's behaviour: no CPU reference through the single-image dispatcher
-/// (the texture is a second picture), so `apply_cpu` keeps its identity default
-/// — which is also what an unbound Texture row renders.
 pub struct TexturizeDef;
 
 impl EffectDef for TexturizeDef {

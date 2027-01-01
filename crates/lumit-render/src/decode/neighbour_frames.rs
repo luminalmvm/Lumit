@@ -8,7 +8,8 @@
 
 use std::sync::Arc;
 
-use super::{decode, CachedFrame, CompJob, FrameCacheKey, OpenDecoders, Request};
+use super::{decode, deep_pair, CachedFrame, CompJob, FrameCacheKey, FramePixels};
+use super::{OpenDecoders, Request};
 
 /// The neighbour frames `job`'s temporal effects read, by offset (none for a
 /// plain layer). A neighbour that fails to decode is simply dropped: a
@@ -19,6 +20,7 @@ pub(super) fn of_job(
     decoders: &mut OpenDecoders,
     cache: &mut lumit_cache::ByteLru<FrameCacheKey, CachedFrame>,
     job: &CompJob,
+    px: &FramePixels,
 ) -> Vec<(i32, Arc<Vec<u8>>)> {
     if job.slate {
         return Vec::new();
@@ -38,32 +40,8 @@ pub(super) fn of_job(
                 // extracted depth pass is an echo of the depth pass.
                 channels: job.channels.clone(),
             };
-            shared(decoders, cache, &nreq).map(|p| (offset, p))
+            let then = decode(decoders, cache, &nreq, false).ok()?;
+            Some((offset, deep_pair::fitted(then, px)?.rgba))
         })
         .collect()
-}
-
-/// The frame `req` names, as the cache holds it, decoding it first if it is
-/// not there. `None` when it will not decode: a missing neighbour degrades the
-/// effect, never the frame.
-pub(super) fn shared(
-    decoders: &mut OpenDecoders,
-    cache: &mut lumit_cache::ByteLru<FrameCacheKey, CachedFrame>,
-    req: &Request,
-) -> Option<Arc<Vec<u8>>> {
-    let key = (req.item, req.frame, req.target_width, req.channels.clone());
-    let stamp = req.source.frame_stamp(req.frame);
-    let filed = |cache: &mut lumit_cache::ByteLru<FrameCacheKey, CachedFrame>| {
-        cache
-            .get(&key)
-            .filter(|hit| hit.stamp == stamp)
-            .map(|hit| Arc::clone(&hit.rgba))
-    };
-    if let Some(hit) = filed(cache) {
-        return Some(hit);
-    }
-    // Not filed, or filed from a file saved over since: the decode deals with
-    // both, and files what it read unless it is a stand-in.
-    let px = decode(decoders, cache, req, false).ok()?;
-    filed(cache).or(Some(px.rgba))
 }

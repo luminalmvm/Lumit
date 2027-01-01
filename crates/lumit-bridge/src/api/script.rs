@@ -89,7 +89,6 @@ pub fn answer_script_dialog(event: Option<String>) {
 
 /// Lumit's own Scripts folder, made the first time it is asked for. `None`
 /// when this machine has nowhere for it.
-#[frb(sync)]
 pub fn scripts_folder() -> Option<String> {
     let folder = lumit_project::scripts_dir()?;
     std::fs::create_dir_all(&folder).ok()?;
@@ -99,7 +98,6 @@ pub fn scripts_folder() -> Option<String> {
 /// What File > Scripts lists from `folder`: each `.js` and `.jsx` file in it
 /// and the folders inside it, as a path under `folder` with `/` between the
 /// parts, in name order.
-#[frb(sync)]
 pub fn list_scripts(folder: String) -> Vec<String> {
     crate::script::list(std::path::Path::new(&folder))
 }
@@ -129,6 +127,13 @@ pub enum BridgeLiveEvent {
     Alert {
         message: String,
     },
+    Capture {
+        request: u32,
+    },
+}
+
+pub fn answer_live_capture(request: u32, png: Option<Vec<u8>>) {
+    crate::live::captured(request, png);
 }
 
 /// Let other programs on this computer drive Lumit: listen on a local

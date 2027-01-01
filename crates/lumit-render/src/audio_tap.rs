@@ -35,13 +35,20 @@
 //! labelled no-op a dangling matte gives.
 
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
+use crate::mix::jobs::AudioJob;
 use lumit_audio::beat::BandAnalysis;
 use lumit_core::model::{Composition, Document, LayerKind, ProjectItem};
-use lumit_media::{audio::AudioBuffer, audio::SoundSource};
+use lumit_media::audio::SoundSource;
 use uuid::Uuid;
+
+mod held;
+mod racked;
+pub mod ranges;
+mod stretch;
 
 /// The rate the tap decodes at, in hertz.
 ///
@@ -49,85 +56,31 @@ use uuid::Uuid;
 /// driver reads must be a fact about the project, not about the sound card the
 /// preview happens to be playing through. 48 kHz is the same rate the mixer
 /// asks the decoder for on every machine that offers it.
-pub const TAP_RATE: u32 = 48_000;
+pub const TAP_RATE: u32 = crate::mix::waveform::RATE;
 
-/// How much decoded sound the process keeps. Stereo f32 at 48 kHz is about
-/// 23 MB a minute, so this is roughly ten minutes of track.
-const CACHE_BUDGET_BYTES: usize = 256 * 1024 * 1024;
-
-/// One cache entry: when it was last read, and what was decoded (`None` for a
-/// file that would not decode).
-type Entry = (u64, Option<Arc<AudioBuffer>>);
-
-/// Decoded tracks by file and the streams of it read, shared across every
-/// render in the process — the preview's, the export's and the thumbnailer's
-/// alike, because what a file sounds like is a fact about the file.
-///
-/// A failed decode is remembered as `None`, so a missing file is not reopened
-/// once per driver per frame.
-static DECODED: LazyLock<Mutex<HashMap<SoundSource, Entry>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-
-/// Ticks once per read, so entries can be ordered by how recently they were
-/// touched. A counter, not a clock: two reads in the same microsecond still
-/// order, and nothing here depends on the machine's time.
 static TOUCH: AtomicU64 = AtomicU64::new(0);
 
-fn entry_bytes(buffer: &Option<Arc<AudioBuffer>>) -> usize {
-    buffer
-        .as_ref()
-        .map_or(0, |b| b.samples.len() * std::mem::size_of::<f32>())
+thread_local! {
+    static CACHE_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Drop the least recently read tracks until the cache fits `budget`.
-///
-/// Ordering is by last read, so a comp whose two long tracks drive two
-/// parameters keeps whichever it is reading and evicts the one it left behind,
-/// rather than clearing everything and re-decoding both every frame.
-fn evict_to_budget(cache: &mut HashMap<SoundSource, Entry>, budget: usize) {
-    let mut total: usize = cache.values().map(|(_, b)| entry_bytes(b)).sum();
-    if total <= budget {
-        return;
-    }
-    let mut oldest_first: Vec<(u64, SoundSource)> = cache
-        .iter()
-        .map(|(sound, (touched, _))| (*touched, sound.clone()))
-        .collect();
-    oldest_first.sort_unstable_by_key(|(touched, _)| *touched);
-    for (_, sound) in oldest_first {
-        if total <= budget {
-            return;
-        }
-        if let Some((_, buffer)) = cache.remove(&sound) {
-            total -= entry_bytes(&buffer);
+pub fn with_cached_audio<T>(read: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            CACHE_ONLY.set(self.0);
         }
     }
+    let _restore = Restore(CACHE_ONLY.replace(true));
+    read()
 }
 
-fn decoded(sound: &SoundSource) -> Option<Arc<AudioBuffer>> {
-    // The lock is never held across the decode (14-ENGINEERING-RULES §5): FFmpeg
-    // is FFI and takes as long as the file is long. Two threads racing the same
-    // new file decode it twice and agree on the answer, which is cheaper than
-    // holding a global lock for a second.
-    if let Ok(mut cache) = DECODED.lock() {
-        if let Some((touched, hit)) = cache.get_mut(sound) {
-            *touched = TOUCH.fetch_add(1, Ordering::Relaxed);
-            return hit.clone();
-        }
-    }
-    let decoded = lumit_media::audio::decode_sound(sound, TAP_RATE)
-        .ok()
-        .map(Arc::new);
-    if let Ok(mut cache) = DECODED.lock() {
-        let touched = TOUCH.fetch_add(1, Ordering::Relaxed);
-        cache.insert(sound.clone(), (touched, decoded.clone()));
-        evict_to_budget(&mut cache, CACHE_BUDGET_BYTES);
-    }
-    decoded
+pub(crate) fn lend() {
+    lumit_core::fx::drivers::sound::lend(|doc, comp, t, read| {
+        read(&DocumentAudio::new(doc, comp, t));
+    });
 }
 
-/// One filtered mix, named by the mix's fingerprint, whether it is heard
-/// before any duck, and the strip and clip it was filtered to.
 type AnalysisKey = (u64, bool, Option<Uuid>, Option<Uuid>);
 
 /// When an analysed mix was last read, and the analysis.
@@ -138,8 +91,6 @@ type Analysed = (u64, Option<Arc<BandAnalysis>>);
 /// recently read goes first.
 const ANALYSED_KEEP: usize = 16;
 
-/// Whole mixes read once for the Beat trigger driver, shared across renders as
-/// [`DECODED`] is. `None` is a mix with nothing in it.
 static ANALYSED: LazyLock<Mutex<HashMap<AnalysisKey, Analysed>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -161,7 +112,8 @@ pub struct DocumentAudio<'a> {
     pre_duck: bool,
     /// The comp's audio jobs — what the mixer sums — built at most once per
     /// frame, and only when something actually asks for the mix.
-    jobs: std::sync::OnceLock<Vec<crate::mix::jobs::AudioJob>>,
+    jobs: std::sync::OnceLock<Arc<Vec<crate::mix::jobs::AudioJob>>>,
+    strips: Mutex<Vec<ranges::Strip>>,
 }
 
 impl<'a> DocumentAudio<'a> {
@@ -178,6 +130,7 @@ impl<'a> DocumentAudio<'a> {
             t_comp,
             pre_duck: false,
             jobs: std::sync::OnceLock::new(),
+            strips: Mutex::default(),
         }
     }
 
@@ -192,22 +145,38 @@ impl<'a> DocumentAudio<'a> {
         }
     }
 
-    fn jobs(&self) -> &[crate::mix::jobs::AudioJob] {
+    #[must_use]
+    pub fn pre_duck_with(
+        doc: &'a Arc<Document>,
+        comp: &'a Composition,
+        t_comp: f64,
+        jobs: &Arc<Vec<crate::mix::jobs::AudioJob>>,
+    ) -> Self {
+        Self {
+            jobs: std::sync::OnceLock::from(Arc::clone(jobs)),
+            ..Self::pre_duck(doc, comp, t_comp)
+        }
+    }
+
+    pub(crate) fn jobs(&self) -> &Arc<Vec<crate::mix::jobs::AudioJob>> {
         self.jobs.get_or_init(|| {
             let mut jobs =
                 crate::headless::AudioJobsBuilder::folded().audio_jobs(self.doc, self.comp);
             if self.pre_duck {
                 for job in &mut jobs {
                     job.driven = None;
+                    for c in &mut job.carriers {
+                        c.driven = None;
+                    }
                 }
             }
-            jobs
+            Arc::new(jobs)
         })
     }
 
     fn analysed(&self, layer: Option<Uuid>, clip: Option<Uuid>) -> Option<Arc<BandAnalysis>> {
         let key = (
-            mix_fingerprint(self.doc, self.comp),
+            fingerprint(self.doc, self.comp, self.jobs(), true),
             self.pre_duck,
             layer,
             clip,
@@ -218,12 +187,15 @@ impl<'a> DocumentAudio<'a> {
                 return hit.clone();
             }
         }
+        if CACHE_ONLY.get() {
+            return None;
+        }
         // The lock is let go for the mixdown, as it is for a decode.
         let frames = (self.comp.duration.0.to_f64() * f64::from(TAP_RATE)).round() as i64;
-        let analysed = self.sum(layer, clip, 0, frames.max(0)).map(|stereo| {
-            let mono = lumit_audio::beat::downmix_stereo(&stereo);
-            Arc::new(lumit_audio::beat::analyse_bands(&mono, TAP_RATE))
-        });
+        let jobs = self.filtered(layer, clip);
+        let analysed = self
+            .analyse(&jobs, layer.is_none() && clip.is_none(), frames)
+            .map(Arc::new);
         if let Ok(mut cache) = ANALYSED.lock() {
             let touched = TOUCH.fetch_add(1, Ordering::Relaxed);
             cache.insert(key, (touched, analysed.clone()));
@@ -254,6 +226,35 @@ impl<'a> DocumentAudio<'a> {
 }
 
 impl DocumentAudio<'_> {
+    fn filtered(&self, layer: Option<Uuid>, clip: Option<Uuid>) -> Vec<&AudioJob> {
+        self.jobs()
+            .iter()
+            .filter(|job| {
+                layer.is_none_or(|id| job.layer == id) && clip.is_none_or(|id| job.clip == Some(id))
+            })
+            .collect()
+    }
+
+    fn analyse(&self, jobs: &[&AudioJob], master: bool, frames: i64) -> Option<BandAnalysis> {
+        if jobs.is_empty() || frames <= 0 {
+            return None;
+        }
+        let block = lumit_audio::stream::BLOCK_SECONDS * TAP_RATE as usize;
+        let mut heard = false;
+        let mono = (0..frames).step_by(block).flat_map(|first| {
+            let last = first.saturating_add(block as i64).min(frames);
+            match self.sum(jobs, master, first, last) {
+                Some(samples) => {
+                    heard = true;
+                    lumit_audio::mix::downmix_to_mono(&samples)
+                }
+                None => vec![0.0; (last - first) as usize],
+            }
+        });
+        let result = lumit_audio::beat::analyse_band_samples(mono, TAP_RATE);
+        heard.then_some(result)
+    }
+
     /// The comp's mix over output frames `[first, last)` at [`TAP_RATE`], or
     /// the part one strip, or one clip of one strip, adds: the jobs placed at
     /// their gains, summed through the master fader. `None` where nothing
@@ -262,38 +263,54 @@ impl DocumentAudio<'_> {
     /// Each clip is clipped to the window **before** its Volume is baked, so a
     /// five-minute track costs a window's arithmetic per frame rather than a
     /// track's.
-    fn sum(
-        &self,
-        layer: Option<Uuid>,
-        clip: Option<Uuid>,
-        first: i64,
-        last: i64,
-    ) -> Option<Vec<f32>> {
-        let window = (last - first).max(0) as usize;
+    fn sum(&self, jobs: &[&AudioJob], master: bool, first: i64, last: i64) -> Option<Vec<f32>> {
+        let window = usize::try_from(last.checked_sub(first)?).ok()?;
         if window == 0 {
             return None;
         }
-        let jobs: Vec<&crate::mix::jobs::AudioJob> = self
-            .jobs()
-            .iter()
-            .filter(|job| {
-                layer.is_none_or(|id| job.layer == id) && clip.is_none_or(|id| job.clip == Some(id))
-            })
-            .collect();
-        let pieces =
-            crate::mix::window::pieces(&jobs, first, last, TAP_RATE, &|job| decoded(&job.sound));
+        let sound = |job: &AudioJob| crate::mix::waveform::source(&job.sound);
+        let pieces = if CACHE_ONLY.get() {
+            crate::mix::window::decoded_pieces(jobs, first, last, TAP_RATE, &sound)?
+        } else {
+            crate::mix::window::pieces(jobs, first, last, TAP_RATE, &sound)
+        };
         let placed: Vec<_> = pieces.iter().map(|p| p.placed(first)).collect();
         if placed.is_empty() {
             return None;
         }
-        // Through the comp's master fader, because a driver reads what a
-        // listener hears: pulling the master down must dim a glow that
-        // follows the music, not only the sound.
-        Some(lumit_audio::mix::mix_stereo_at(
-            &placed,
-            window,
-            lumit_audio::mix::db_to_gain(self.comp.master_volume_db),
-        ))
+        // The whole mix goes through the comp's master fader, as a listener
+        // hears it. One layer or one clip is heard as its own strip, ahead of
+        // the master, so a trim on the sum never moves a driver told to hear it.
+        if !master {
+            return Some(lumit_audio::mix::sum_stereo(&placed, window));
+        }
+        if self.comp.master_keys.is_none() {
+            return Some(lumit_audio::mix::mix_stereo_at(
+                &placed,
+                window,
+                lumit_audio::mix::db_to_gain(self.comp.master_volume_db),
+            ));
+        }
+        const STRIDE: usize = TAP_RATE as usize / 100;
+        let level = self.comp.master_level();
+        let gain = |frame: usize| {
+            let t = (first + frame as i64) as f64 / f64::from(TAP_RATE);
+            lumit_audio::mix::db_to_gain(level.value_at(t))
+        };
+        let mut mixed = lumit_audio::mix::sum_stereo(&placed, window);
+        for (step, run) in mixed.chunks_mut(STRIDE * 2).enumerate() {
+            let (a, b) = (gain(step * STRIDE), gain((step + 1) * STRIDE));
+            for (i, frame) in run.chunks_mut(2).enumerate() {
+                let g = a + (b - a) * i as f32 / STRIDE as f32;
+                for s in frame {
+                    *s = (*s * g).clamp(
+                        -lumit_audio::mix::MASTER_CEILING,
+                        lumit_audio::mix::MASTER_CEILING,
+                    );
+                }
+            }
+        }
+        Some(mixed)
     }
 }
 
@@ -312,20 +329,21 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
     /// the part that exists, which is what makes the first and last frames of a
     /// clip read a real level rather than nothing.
     fn samples(&self, layer: Uuid, from: f64, to: f64, out: &mut Vec<f32>) -> Option<f64> {
-        let buffer = decoded(&self.sound_of(layer)?)?;
-        let rate = f64::from(buffer.rate);
-        if rate <= 0.0 || !from.is_finite() || !to.is_finite() {
+        if !from.is_finite() || !to.is_finite() {
             return None;
         }
-        let frames = buffer.frames();
-        let index = |t: f64| (t * rate).ceil().clamp(0.0, frames as f64) as usize;
+        let source = crate::mix::waveform::source(&self.sound_of(layer)?);
+        let rate = f64::from(TAP_RATE);
+        let index = |t: f64| (t * rate).ceil().max(0.0) as usize;
         let (first, last) = (index(from), index(to));
-        out.reserve(last.saturating_sub(first));
-        for frame in first..last {
-            // Mono, because a level is one number: the two channels averaged,
-            // which is what the RMS of "the sound" means.
-            out.push((buffer.samples[frame * 2] + buffer.samples[frame * 2 + 1]) * 0.5);
+        if CACHE_ONLY.get() && !source.ready(first, last.saturating_sub(first)) {
+            return None;
         }
+        let samples = source.read(first, last.saturating_sub(first), !CACHE_ONLY.get());
+        if samples.is_empty() && first < last && source.frames().is_none() {
+            return None;
+        }
+        out.extend(samples.chunks_exact(2).map(|p| (p[0] + p[1]) * 0.5));
         Some(rate)
     }
 
@@ -333,20 +351,54 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
         &self,
         layer: Option<Uuid>,
         clip: Option<Uuid>,
+        by: f64,
         half: f64,
         out: &mut Vec<f32>,
     ) -> Option<f64> {
-        if half <= 0.0 || half.is_nan() || !self.t_comp.is_finite() {
+        let centre = self.t_comp + by;
+        if half <= 0.0 || !half.is_finite() || !centre.is_finite() {
             return None;
         }
         let rate = f64::from(TAP_RATE);
         let (first, last) = (
-            ((self.t_comp - half) * rate).ceil() as i64,
-            ((self.t_comp + half) * rate).ceil() as i64,
+            ((centre - half) * rate).ceil() as i64,
+            ((centre + half) * rate).ceil() as i64,
         );
-        let mixed = self.sum(layer, clip, first, last)?;
+        let mixed = self.sum(
+            &self.filtered(layer, clip),
+            layer.is_none() && clip.is_none(),
+            first,
+            last,
+        )?;
         out.extend(lumit_audio::mix::downmix_to_mono(&mixed));
         Some(rate)
+    }
+
+    fn band_track(
+        &self,
+        want: &lumit_core::fx::drivers::frequency_band::track::BandWant<'_>,
+    ) -> Option<lumit_core::fx::drivers::frequency_band::track::BandTrack> {
+        self.ranged(want)
+    }
+
+    fn stretch(
+        &self,
+        want: lumit_core::fx::effects::audio_spectrum::sound::Stretch,
+        out: &mut Vec<f32>,
+    ) -> Option<f64> {
+        if CACHE_ONLY.get() {
+            return None;
+        }
+        self.stretched(want, out)
+    }
+
+    fn peaks(
+        &self,
+        want: lumit_core::fx::effects::audio_spectrum::sound::Stretch,
+        count: usize,
+        out: &mut Vec<f32>,
+    ) -> bool {
+        !CACHE_ONLY.get() && self.peaks_of(want, count, out)
     }
 
     fn onsets(
@@ -397,19 +449,40 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
 
 #[must_use]
 pub fn mix_fingerprint(doc: &Arc<Document>, comp: &Composition) -> u64 {
-    let jobs = crate::headless::AudioJobsBuilder::folded().audio_jobs(doc, comp);
+    held::fingerprint(doc, comp, None, || {
+        let (jobs, files) = crate::headless::AudioJobsBuilder::folded_with_files(doc, comp);
+        (fingerprint(doc, comp, &jobs, true), files)
+    })
+}
+
+#[must_use]
+pub fn heard_fingerprint(doc: &Arc<Document>, comp: &Composition, layer: Option<Uuid>) -> u64 {
+    held::fingerprint(doc, comp, Some(layer), || {
+        let (jobs, files) = crate::headless::AudioJobsBuilder::heard(doc, comp, layer);
+        (racked::fingerprint(doc, comp, layer, &jobs), files)
+    })
+}
+
+fn feed_ears(h: &mut blake3::Hasher, driven: &crate::mix::jobs::DrivenVolume, alone: bool) {
+    let Some(comp) = driven.doc.comp(driven.comp) else {
+        return;
+    };
+    let tap = DocumentAudio::pre_duck(&driven.doc, comp, 0.0);
+    racked::feed_ears(h, &tap, &driven.graph, alone);
+}
+
+fn fingerprint(doc: &Arc<Document>, comp: &Composition, jobs: &[AudioJob], master: bool) -> u64 {
     let mut h = blake3::Hasher::new();
-    h.update(&comp.master_volume_db.to_bits().to_le_bytes());
-    for job in &jobs {
-        h.update(job.sound.path.to_string_lossy().as_bytes());
-        h.update(format!("{:?}", job.sound.stamp()).as_bytes());
-        // Only where a layer has chosen its streams, so every key made
-        // before one could is the key it still makes.
-        if !job.sound.is_first() {
-            for stream in job.sound.streams() {
-                h.update(&stream.to_le_bytes());
-            }
-        }
+    if master {
+        h.update(&comp.master_volume_db.to_bits().to_le_bytes());
+    }
+    if let Some(keys) = comp.master_keys.as_ref().filter(|_| master) {
+        h.update(format!("{keys:?}").as_bytes());
+    }
+    let mut sources = DefaultHasher::new();
+    comp.duration.0.hash(&mut sources);
+    for job in jobs {
+        job.sound.hash(&mut sources);
         h.update(job.layer.as_bytes());
         if let Some(clip) = job.clip {
             h.update(clip.as_bytes());
@@ -441,7 +514,19 @@ pub fn mix_fingerprint(doc: &Arc<Document>, comp: &Composition) -> u64 {
         for fade in job.carriers.iter().filter_map(|c| c.fade.as_ref()) {
             h.update(format!("{fade:?}").as_bytes());
         }
+        for wired in job.carriers.iter().filter_map(|c| c.driven.as_ref()) {
+            h.update(format!("{:?}", wired.graph).as_bytes());
+        }
+        let carried = job.carriers.iter().filter_map(|c| c.driven.as_ref());
+        for driven in job.driven.iter().chain(carried) {
+            feed_ears(&mut h, driven, !master);
+        }
         let buses = job.carriers.iter().filter_map(|c| c.retime.as_ref());
+        for bus in buses.clone() {
+            for v in [bus.zero_s, bus.span.0, bus.span.1] {
+                h.update(&v.to_bits().to_le_bytes());
+            }
+        }
         for r in job
             .retime
             .as_deref()
@@ -453,9 +538,27 @@ pub fn mix_fingerprint(doc: &Arc<Document>, comp: &Composition) -> u64 {
             h.update(format!("{read:?}").as_bytes());
         }
     }
+    h.update(&sources.finish().to_le_bytes());
+    if jobs.iter().any(crate::mix::jobs::AudioJob::expressed) {
+        h.update(&project_digest(doc));
+    }
     let mut first = [0u8; 8];
     first.copy_from_slice(&h.finalize().as_bytes()[..8]);
     u64::from_le_bytes(first)
+}
+
+fn project_digest(doc: &Arc<Document>) -> [u8; 32] {
+    static LAST: Mutex<Option<(std::sync::Weak<Document>, [u8; 32])>> = Mutex::new(None);
+    let this = Arc::downgrade(doc);
+    let mut last = LAST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((_, digest)) = last.as_ref().filter(|(seen, _)| seen.ptr_eq(&this)) {
+        return *digest;
+    }
+    let digest = blake3::hash(&serde_json::to_vec(&**doc).unwrap_or_default()).into();
+    *last = Some((this, digest));
+    digest
 }
 
 #[cfg(test)]
@@ -471,7 +574,7 @@ mod tests {
         (Arc::new(doc), comp, layer)
     }
 
-    fn doc_with_audio_layers(path: &Path, rows: usize) -> (Document, Uuid, Vec<Uuid>) {
+    pub(super) fn doc_with_audio_layers(path: &Path, rows: usize) -> (Document, Uuid, Vec<Uuid>) {
         use lumit_core::model::{FootageItem, Layer, LinearColour, MediaRef, Switches};
         use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
 
@@ -524,6 +627,7 @@ mod tests {
             masks: Vec::new(),
             paint: Vec::new(),
             puppet: None,
+            tracking: Default::default(),
             effects: Vec::new(),
             styles: Vec::new(),
             switches: Switches::default(),
@@ -560,7 +664,7 @@ mod tests {
         (doc, comp_id, layer_ids)
     }
 
-    fn tone(dir: &Path) -> Option<PathBuf> {
+    pub(super) fn tone(dir: &Path) -> Option<PathBuf> {
         let path = lumit_media::index::tests_support::tone(dir);
         if path.is_none() {
             eprintln!("no ffmpeg CLI: the tone row is skipped");
@@ -570,40 +674,6 @@ mod tests {
 
     fn loudest(samples: &[f32]) -> f32 {
         samples.iter().fold(0.0f32, |top, s| top.max(s.abs()))
-    }
-
-    #[test]
-    fn the_least_recently_read_track_is_the_one_evicted() {
-        let track = |seconds: usize| {
-            Some(Arc::new(AudioBuffer {
-                rate: TAP_RATE,
-                samples: vec![0.0; seconds * TAP_RATE as usize * 2],
-            }))
-        };
-        let one_track = entry_bytes(&track(1));
-        let budget = one_track + one_track / 2;
-
-        let file = |name: &str| SoundSource::file(name);
-        let mut cache: HashMap<SoundSource, Entry> = HashMap::new();
-        cache.insert(file("a.wav"), (0, track(1)));
-        cache.insert(file("b.wav"), (1, track(1)));
-        evict_to_budget(&mut cache, budget);
-        assert_eq!(
-            cache.keys().collect::<Vec<_>>(),
-            vec![&file("b.wav")],
-            "the track read last is the one kept"
-        );
-
-        cache.insert(file("a.wav"), (2, track(1)));
-        evict_to_budget(&mut cache, budget);
-        assert_eq!(
-            cache.keys().collect::<Vec<_>>(),
-            vec![&file("a.wav")],
-            "and the one left behind is the one dropped"
-        );
-
-        evict_to_budget(&mut cache, budget);
-        assert_eq!(cache.len(), 1, "a cache that fits is left alone");
     }
 
     #[test]
@@ -617,13 +687,22 @@ mod tests {
         let tap = DocumentAudio::new(&doc, comp, 0.0);
 
         let (mut first, mut second) = (Vec::new(), Vec::new());
+        let sound = lumit_audio::stream::pool().source(&tap.sound_of(layer).unwrap(), TAP_RATE);
+        assert_eq!(
+            with_cached_audio(|| tap.samples(layer, 0.4, 0.45, &mut first)),
+            None
+        );
         let rate = tap.samples(layer, 0.4, 0.45, &mut first).expect("a rate");
+        assert!(sound.ready(19_200, 2_400));
         assert_eq!(
             rate,
             f64::from(TAP_RATE),
             "the tap's own rate, not a device's"
         );
-        assert_eq!(tap.samples(layer, 0.4, 0.45, &mut second), Some(rate));
+        assert_eq!(
+            with_cached_audio(|| tap.samples(layer, 0.4, 0.45, &mut second)),
+            Some(rate)
+        );
         assert_eq!(first, second, "the same window reads the same samples");
         assert!(!first.is_empty(), "a tone is not silence");
         assert!(
@@ -650,13 +729,15 @@ mod tests {
         let half = 20.0 * 0.5f64.log10();
         doc.comp_mut(comp_id).expect("comp").layers[1].volume_db =
             lumit_core::anim::Property::fixed(half);
+        doc.comp_mut(comp_id).expect("comp").master_volume_db = half;
+        let master = lumit_audio::mix::db_to_gain(half);
         let doc = Arc::new(doc);
         let comp = doc.comp(comp_id).expect("comp");
         let tap = DocumentAudio::new(&doc, comp, 0.5);
 
         let read = |layer, clip| {
             let mut out = Vec::new();
-            let rate = tap.strip(layer, clip, 0.05, &mut out);
+            let rate = tap.strip(layer, clip, 0.0, 0.05, &mut out);
             (rate, out)
         };
         let (rate, whole) = read(None, None);
@@ -664,7 +745,7 @@ mod tests {
         assert!(loudest(&whole) > 0.01, "the two tones are heard");
 
         let mut mixed = Vec::new();
-        assert_eq!(tap.mix(0.05, &mut mixed), rate);
+        assert_eq!(tap.mix(0.0, 0.05, &mut mixed), rate);
         assert_eq!(mixed, whole, "mix is strip with neither filter set");
 
         let (loud_rate, loud) = read(Some(rows[0]), None);
@@ -680,10 +761,25 @@ mod tests {
         );
         for (n, ((a, b), m)) in loud.iter().zip(&quiet).zip(&whole).enumerate() {
             assert!(
-                (a + b - m).abs() < 1e-5,
-                "sample {n}: the rows must sum to the mix, {a} + {b} against {m}"
+                ((a + b) * master - m).abs() < 1e-5,
+                "sample {n}: the rows are heard ahead of the master, {a} + {b} against {m}"
             );
         }
+
+        let cached = |tap: &DocumentAudio, layer| {
+            let mut out = Vec::new();
+            let rate = with_cached_audio(|| tap.strip(layer, None, 0.0, 0.05, &mut out));
+            (rate, out)
+        };
+        assert_eq!(cached(&tap, None), (rate, whole), "the panels read it too");
+        assert_eq!(cached(&tap, Some(rows[1])), (rate, quiet));
+
+        let other = dir.path().join("other.wav");
+        std::fs::copy(&path, &other).unwrap();
+        let (unread, id, _) = doc_with_audio_layers(&other, 1);
+        let unread = Arc::new(unread);
+        let unread = DocumentAudio::new(&unread, unread.comp(id).expect("comp"), 0.5);
+        assert_eq!(cached(&unread, None), (None, Vec::new()), "without waiting");
 
         let (missing, out) = read(Some(Uuid::now_v7()), None);
         assert_eq!(missing, None);
@@ -730,7 +826,7 @@ mod tests {
             let doc = Arc::new(doc.clone());
             let comp = doc.comp(comp).expect("comp");
             let mut out = Vec::new();
-            DocumentAudio::new(&doc, comp, 1.5).strip(None, None, 0.05, &mut out);
+            DocumentAudio::new(&doc, comp, 1.5).strip(None, None, 0.0, 0.05, &mut out);
             (loudest(&out), mix_fingerprint(&doc, comp))
         };
 
@@ -748,6 +844,26 @@ mod tests {
         nested.comp_mut(outer).expect("comp").layers[0].retime = Some(line(0.0, 1.0, 2));
         let (level, _) = heard(&nested, outer);
         assert!(level > 0.03, "and through a retimed Precomp: {level}");
+
+        let row = &mut layer.comp_mut(inner).expect("comp").layers[0];
+        row.in_point = CompTime(Rational::new(327, i64::from(TAP_RATE)).unwrap());
+        row.out_point = CompTime(Rational::new(3, 1).unwrap());
+        row.retime = Some(line(0.0, 1.0, 3));
+        row.volume_db = line(-32.0, 0.0, 3);
+        row.pitch_follows_speed = true;
+        let doc = Arc::new(layer);
+        let comp = doc.comp(inner).expect("comp");
+        let tap = DocumentAudio::new(&doc, comp, 2.0);
+        let jobs = tap.filtered(None, None);
+        let full = tap.sum(&jobs, true, 0, i64::from(TAP_RATE) * 5).unwrap();
+        let from = 2 * TAP_RATE as usize - 731;
+        let to = from + 6000;
+        let window = tap.sum(&jobs, true, from as i64, to as i64).unwrap();
+        assert!(window == full[from * 2..to * 2]);
+        let mono = lumit_audio::mix::downmix_to_mono(&full);
+        let bands = lumit_audio::beat::analyse_bands(&mono, TAP_RATE);
+        let streamed = tap.analysed(None, None).unwrap();
+        assert!(streamed.level == bands.level);
     }
 
     #[test]
@@ -823,5 +939,43 @@ mod tests {
         std::fs::write(&path, song).expect("saved over");
         std::thread::sleep(std::time::Duration::from_millis(600));
         assert_ne!(sig(&doc), mastered, "and so does another song in its file");
+
+        let read = lumit_core::anim::Animation::Expression("thisComp.layer(2).volume".into());
+        let layers = &mut doc.comp_mut(comp_id).expect("comp").layers;
+        layers[0].volume_db.animation = read;
+        let expressed = sig(&doc);
+        doc.comp_mut(comp_id).expect("comp").layers[1]
+            .transform
+            .opacity = lumit_core::anim::Property::fixed(40.0);
+        assert_ne!(sig(&doc), expressed, "and so does what an expression reads");
+    }
+
+    #[test]
+    fn the_mix_fingerprint_of_a_document_moves_when_its_file_gains_a_sound() {
+        let data = [0u8; 9600];
+        let mut wav = b"RIFF".to_vec();
+        wav.extend((36 + data.len() as u32).to_le_bytes());
+        wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+        wav.extend([48_000u32, 96_000].into_iter().flat_map(u32::to_le_bytes));
+        wav.extend(b"\x02\0\x10\0data");
+        wav.extend((data.len() as u32).to_le_bytes());
+        wav.extend(data);
+        for there in [false, true] {
+            let dir = tempfile::tempdir().expect("temp dir");
+            let path = dir.path().join("late.wav");
+            if there {
+                std::fs::write(&path, b"a file still being written").expect("no sound yet");
+            }
+            let (doc, comp_id, _) = doc_with_audio_layer(&path);
+            let comp = doc.comp(comp_id).expect("comp");
+            let silent = mix_fingerprint(&doc, comp);
+            assert_eq!(mix_fingerprint(&doc, comp), silent);
+
+            std::fs::write(&path, &wav).expect("saved");
+            if there {
+                std::thread::sleep(std::time::Duration::from_millis(600));
+            }
+            assert_ne!(mix_fingerprint(&doc, comp), silent, "was there: {there}");
+        }
     }
 }

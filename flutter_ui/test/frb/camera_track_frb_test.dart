@@ -10,6 +10,10 @@
 // is asserted here is what this side does: draws a dot per point, picks them,
 // and asks the engine once per frame rather than once per rebuild.
 
+import 'dart:typed_data';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
@@ -18,6 +22,8 @@ import 'package:lumit_flutter/panels/viewer_track.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/track.dart';
+import 'package:lumit_flutter/src/rust/api/track/pick.dart';
+import 'package:lumit_flutter/state/dock.dart';
 
 import 'frb_test_support.dart';
 
@@ -30,7 +36,7 @@ void main() {
       final p = freshProject();
       final comp = p.state.project!.newComposition(name: 'Scene');
       final footage = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
-      comp.addFootageLayer(footage: footage, asSequence: false);
+      comp.addFootageLayer(footage: footage);
       final layer = comp.getLayers().single;
       layer.addEffect(name: 'camera_track');
       p.uiState
@@ -85,9 +91,9 @@ void main() {
 
     /// A cloud that does not depend on a solve existing — see the file header.
     List<BridgeTrackPoint> cloud() => const [
-          BridgeTrackPoint(track: 1, x: 100, y: 100, depth: 1.0),
-          BridgeTrackPoint(track: 2, x: 300, y: 100, depth: 0.5),
-          BridgeTrackPoint(track: 3, x: 500, y: 400, depth: 0.0),
+          BridgeTrackPoint(track: 1, x: 100, y: 100, depth: 1.0, poor: false),
+          BridgeTrackPoint(track: 2, x: 300, y: 100, depth: 0.5, poor: false),
+          BridgeTrackPoint(track: 3, x: 500, y: 400, depth: 0.0, poor: false),
         ];
 
     /// The overlay alone, over a picture that fills the panel one comp pixel to
@@ -97,6 +103,8 @@ void main() {
       WidgetTester tester,
       ({LumitState state, LumitUiState uiState, LayerReference layer}) p, {
       ValueNotifier<int>? frame,
+      ValueNotifier<int>? generation,
+      List<List<int>>? surfaces,
     }) async {
       // A one-slot counter rather than a local, so the caller can watch it
       // keep not moving.
@@ -118,8 +126,19 @@ void main() {
                 compSize: const Size(640, 480),
                 playheadFrame: n,
                 revision: null,
+                generation: generation?.value ?? 0,
                 accent: const Color(0xFF00FF00),
                 mark: const Color(0xFFFFFFFF),
+                surface: const Color(0xFF00FF00),
+                poor: const Color(0xFFFF8800),
+                fetchSurface: (_, tracks, __) {
+                  surfaces?.add(tracks);
+                  return BridgeTrackSurface(
+                    rim: Float64List.fromList([90, 90, 110, 90, 100, 110]),
+                    cross: Float64List.fromList(
+                        [95, 100, 105, 100, 100, 95, 100, 105]),
+                  );
+                },
                 onChanged: () {},
                 fetch: (_, __) {
                   asked[0] += 1;
@@ -137,7 +156,8 @@ void main() {
     testWidgets('a dot is drawn per solved point, and a click picks one',
         (tester) async {
       final p = withTrackedLayer();
-      await mountCloud(tester, p);
+      final frame = ValueNotifier(0), generation = ValueNotifier(0);
+      await mountCloud(tester, p, frame: frame, generation: generation);
 
       final painted = tester.widget<CustomPaint>(find.byKey(
         const ValueKey('viewer-track-points'),
@@ -158,12 +178,18 @@ void main() {
           ))
           .painter! as TrackPointPainter);
       expect(one.points.where((p) => p.picked).length, 1);
+      generation.value = frame.value = 1;
+      await tester.pump();
+      expect(
+          find.byKey(const ValueKey('viewer-track-create-null')), findsNothing,
+          reason: 'a new analysis numbers its points afresh');
+      await tester.tapAt(const Offset(100, 100));
+      await tester.pump();
       expect(find.byKey(const ValueKey('viewer-track-create-null')),
           findsOneWidget);
-      expect(find.byKey(const ValueKey('viewer-track-create-card')),
-          findsOneWidget);
-      expect(find.byKey(const ValueKey('viewer-track-create-solid')),
-          findsOneWidget);
+      for (final id in ['text', 'solid', 'shadow', 'delete']) {
+        expect(find.byKey(ValueKey('viewer-track-create-$id')), findsOneWidget);
+      }
 
       await tester.tapAt(const Offset(600, 40));
       await tester.pump();
@@ -206,6 +232,48 @@ void main() {
       frame.value = 2;
       await tester.pump();
       expect(asked[0], 3);
+    });
+
+    testWidgets('a disc lies under the pointer and under the selection',
+        (tester) async {
+      final p = withTrackedLayer();
+      final asked = <List<int>>[];
+      await mountCloud(tester, p, surfaces: asked);
+      List<TrackDisc> discs() => (tester
+              .widget<CustomPaint>(
+                  find.byKey(const ValueKey('viewer-track-surface')))
+              .painter! as TrackSurfacePainter)
+          .discs;
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: const Offset(600, 40));
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(const Offset(200, 200));
+      await tester.pump();
+      expect(asked, isEmpty);
+      expect(discs(), isEmpty);
+
+      await mouse.moveTo(const Offset(102, 100));
+      await mouse.moveTo(const Offset(99, 101));
+      await tester.pump();
+      expect(asked, [
+        [1]
+      ]);
+      expect(discs().single.rim, hasLength(3));
+
+      await tester.tapAt(const Offset(100, 100));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.tapAt(const Offset(300, 100));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(asked.last, [1, 2]);
+      expect(discs().last.strength, 1);
+
+      p.uiState.activePane.value = Panel.viewer.pane();
+      expect(p.uiState.deleteClaim?.call(), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(
+          find.byKey(const ValueKey('viewer-track-create-null')), findsNothing);
     });
 
     testWidgets('a linked camera wears the badge and converts to keyframes',

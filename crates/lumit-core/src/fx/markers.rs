@@ -1,5 +1,7 @@
-use crate::anim::{Animation, Property};
+use crate::anim::{lanes::Stack, Animation, Property};
+use crate::group::retime::GroupClocks;
 use crate::model::{Composition, EffectInstance, EffectNamespace, EffectValue, Layer};
+use crate::time::Rational;
 
 /// The Flash trigger envelope (docs/08 §3.7, manual form). A static Trigger
 /// is a constant flash. A keyframed Trigger reads each keyframe as a hit:
@@ -10,6 +12,7 @@ use crate::model::{Composition, EffectInstance, EffectNamespace, EffectValue, La
 /// of the property and time, so determinism (§2.4) holds.
 pub fn flash_envelope(trigger: &Property, t: f64, decay_s: f64) -> f64 {
     match &trigger.animation {
+        Animation::Layered(stack) => laned_envelope(trigger, stack, t, decay_s),
         Animation::Static(v) => v.clamp(0.0, 1.0),
         Animation::Keyframed(keys) => {
             let mut env: f64 = 0.0;
@@ -23,6 +26,50 @@ pub fn flash_envelope(trigger: &Property, t: f64, decay_s: f64) -> f64 {
             env
         }
         Animation::Expression(_) => 0.0,
+    }
+}
+
+fn laned_envelope(trigger: &Property, stack: &Stack, t: f64, decay_s: f64) -> f64 {
+    let hit = |strength: f64, at: f64| strength.clamp(0.0, 1.0) * decayed_hit(t - at, decay_s);
+    let mut env: f64 = match &stack.base {
+        Animation::Keyframed(keys) => (keys.iter().map(|k| k.time.to_f64()))
+            .take_while(|at| *at <= t)
+            .fold(0.0, |env, at| env.max(hit(trigger.value_at(at), at))),
+        _ => trigger.value_at(t).clamp(0.0, 1.0),
+    };
+    for (i, lane) in stack.lanes.iter().enumerate().filter(|(_, l)| l.enabled) {
+        let mut others = stack.clone();
+        others.lanes.remove(i);
+        let mut visit = |at: Rational| {
+            let at = at.to_f64();
+            if at > t {
+                return;
+            }
+            let under = match &stack.base {
+                Animation::Static(v) => *v,
+                _ => 0.0,
+            };
+            let read = |p: &Property| p.value_at(at);
+            let with = stack.apply(under, &read);
+            if with > others.apply(under, &read) {
+                env = env.max(hit(with, at));
+            }
+        };
+        lane.value.animation.visit_times(&mut visit);
+        lane.weight.animation.visit_times(&mut visit);
+    }
+    env
+}
+
+#[must_use]
+pub fn manual_flash(e: &EffectInstance, t: f64, read: &dyn Fn(&str) -> Option<f64>) -> f64 {
+    let decay_s = (read("decay").unwrap_or(120.0) / 1000.0).max(0.0);
+    match e.param("trigger") {
+        Some(EffectValue::Float(p)) if p.animation.base().has_expression() => {
+            read("trigger").unwrap_or(0.0).clamp(0.0, 1.0)
+        }
+        Some(EffectValue::Float(p)) => flash_envelope(p, t, decay_s),
+        _ => 0.0,
     }
 }
 
@@ -86,12 +133,12 @@ pub fn flash_beat_envelope(
     let mut env = 0.0;
     for tt in flash_trigger_times(markers, nth, phase_frames) {
         let elapsed = (lt - tt) * markers.fps;
-        if elapsed < 0.0 {
+        if elapsed < -1e-6 {
             break; // ascending: every later trigger is in the future too
         }
-        env = if elapsed < duration_frames {
+        env = if elapsed < duration_frames - 1e-6 {
             if fade {
-                1.0 - elapsed / duration_frames
+                1.0 - elapsed.max(0.0) / duration_frames
             } else {
                 1.0
             }
@@ -159,7 +206,7 @@ pub fn marker_window(e: &EffectInstance, lt: f64, markers: &MarkerContext) -> Op
         _ => 0,
     };
     if mode != 1 && mode != 2 {
-        return None; // Manual: no marker input, no time in the key
+        return None;
     }
     let nth = if mode == 2 { flash_nth(e, lt) } else { 1 };
     let phase = e.float_at("phase", lt).unwrap_or(0.0);
@@ -169,7 +216,7 @@ pub fn marker_window(e: &EffectInstance, lt: f64, markers: &MarkerContext) -> Op
         after: None,
     };
     for tt in flash_trigger_times(markers, nth, phase) {
-        if tt <= lt {
+        if (lt - tt) * markers.fps >= -1e-6 {
             w.before = Some(tt);
         } else {
             w.after = Some(tt);
@@ -198,6 +245,7 @@ pub struct MarkerContext {
     /// Comp frames per second; 0 in the no-comp default (guarded wherever
     /// frames convert to seconds).
     pub fps: f64,
+    pub drawn: f64,
     /// Every other marker the layer sees, in the same time base, sorted: its
     /// own markers and the comp's markers that are not beats.
     pub cues: Vec<f64>,
@@ -210,6 +258,7 @@ impl MarkerContext {
     pub const NONE: MarkerContext = MarkerContext {
         beats: Vec::new(),
         fps: 0.0,
+        drawn: 0.0,
         cues: Vec::new(),
     };
 
@@ -217,7 +266,8 @@ impl MarkerContext {
     /// comp's other markers with the layer's own as cues, each translated into
     /// the layer's local time, sorted ascending.
     pub fn for_layer(comp: &Composition, layer: &Layer) -> Self {
-        let mut ctx = Self::at_offset(comp, layer.start_offset.0);
+        let clocks = GroupClocks::new(comp);
+        let mut ctx = Self::timed(comp, |t| clocks.local_time(layer, t));
         // A layer marker's time is already the layer's own.
         ctx.cues
             .extend(layer.markers.iter().map(|m| m.time.0.to_f64()));
@@ -229,19 +279,19 @@ impl MarkerContext {
     /// clock to convert through: a group header's (docs/impl/group-effects.md
     /// §1). The same beats `for_layer` reads, unshifted.
     pub fn for_comp(comp: &Composition) -> Self {
-        Self::at_offset(comp, crate::time::Rational::ZERO)
+        Self::timed(comp, |t| t)
     }
 
-    fn at_offset(comp: &Composition, off: crate::time::Rational) -> Self {
+    fn timed(comp: &Composition, clock: impl Fn(f64) -> f64) -> Self {
         let mut beats: Vec<f64> = comp
             .markers
             .iter()
             .filter(|m| m.is_beat())
-            .map(|m| crate::time::layer_time(m.time.0.to_f64(), off))
+            .map(|m| m.time.0.to_f64())
             .collect();
         let detected = !beats.is_empty();
         if let Some(grid) = comp.beat_grid.filter(|g| g.by_hand) {
-            beats.extend_from_slice(&grid.local_beats(comp.frame_rate, comp.duration, off));
+            beats.extend_from_slice(&grid.beat_times(comp.frame_rate, comp.duration));
         }
         if detected {
             beats.sort_by(f64::total_cmp);
@@ -250,35 +300,20 @@ impl MarkerContext {
                 beats.dedup_by(|b, a| *b - *a < near);
             }
         }
+        beats.iter_mut().for_each(|t| *t = clock(*t));
+        beats.sort_by(f64::total_cmp);
         let mut cues: Vec<f64> = comp
             .markers
             .iter()
             .filter(|m| !m.is_beat())
-            .map(|m| crate::time::layer_time(m.time.0.to_f64(), off))
+            .map(|m| clock(m.time.0.to_f64()))
             .collect();
         cues.sort_by(f64::total_cmp);
         Self {
             beats,
             fps: comp.frame_rate.fps(),
+            drawn: comp.drawn_rate().fps(),
             cues,
         }
-    }
-
-    /// The ordered beat times within `[from_s, to_s]` local seconds — the
-    /// §1.4 "inside the effect's temporal window" view.
-    pub fn window(&self, from_s: f64, to_s: f64) -> &[f64] {
-        let a = self.beats.partition_point(|b| *b < from_s);
-        let z = self.beats.partition_point(|b| *b <= to_s).max(a);
-        &self.beats[a..z]
-    }
-
-    /// The nearest beat at/before `lt` and the nearest strictly after —
-    /// the §1.4 "either side of the current frame" pair.
-    pub fn nearest(&self, lt: f64) -> (Option<f64>, Option<f64>) {
-        let i = self.beats.partition_point(|b| *b <= lt);
-        (
-            i.checked_sub(1).map(|j| self.beats[j]),
-            self.beats.get(i).copied(),
-        )
     }
 }

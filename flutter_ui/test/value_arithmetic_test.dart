@@ -11,6 +11,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 
 void main() {
+  test('every rate a project can hold survives as a number', () {
+    for (final pair in const [
+      (24000, 1001),
+      (30000, 1001),
+      (120000, 1001),
+      (2997, 125),
+      (100, 3),
+      (1, 5),
+      (10000, 1),
+    ]) {
+      expect(fractionOf(pair.$1 / pair.$2), pair);
+    }
+  });
+
   group('a value well reads a sum', () {
     test("the owner's own example commits", () {
       expect(parseNumberField('(1920-100)*0.5'), 910);
@@ -24,6 +38,11 @@ void main() {
   });
 
   group('and everything else is unchanged', () {
+    test('a hair under nought reads as nought', () {
+      expect(fixedText(-0.04, 1), '0.0');
+      expect(fixedText(-0.06, 1), '-0.1');
+    });
+
     test('anything that is not a sum is refused too', () {
       expect(parseNumberField(''), isNull);
       expect(parseNumberField('  '), isNull);

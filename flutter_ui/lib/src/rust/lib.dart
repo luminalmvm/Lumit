@@ -7,6 +7,9 @@ import 'frb_generated.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+// Rust type: RustOpaqueMoi<crate :: api :: layer :: property_edit :: PendingProperties>
+abstract class PendingProperties implements RustOpaqueInterface {}
+
 class F32Array4 extends NonGrowableListView<double> {
   static const arraySize = 4;
 
@@ -47,4 +50,18 @@ class F64Array4 extends NonGrowableListView<double> {
         super(_inner);
 
   F64Array4.init() : this(Float64List(arraySize));
+}
+
+class F64Array6 extends NonGrowableListView<double> {
+  static const arraySize = 6;
+
+  @internal
+  Float64List get inner => _inner;
+  final Float64List _inner;
+
+  F64Array6(this._inner)
+      : assert(_inner.length == arraySize),
+        super(_inner);
+
+  F64Array6.init() : this(Float64List(arraySize));
 }

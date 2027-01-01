@@ -1,8 +1,12 @@
 use super::{Op, OpError};
 use crate::anim::Animation;
 use crate::comp_graph::GraphNode;
-use crate::model::{Composition, Document, EffectInstance, Layer, TransformProp};
+use crate::edits::comp_settings::through_lock;
+use crate::model::{
+    Composition, Document, EffectInstance, EffectValue, Layer, LayerKind, TransformProp,
+};
 use crate::time::{CompTime, Duration, Rational};
+use crate::tracking::{set_through_lock, source_of};
 use uuid::Uuid;
 
 /// The batch [`Op::TrimCompToWorkArea`] applies.
@@ -31,6 +35,10 @@ pub(super) fn trim_comp_to_work_area(doc: &Document, comp: Uuid) -> Result<Op, O
     let shift = |t: CompTime| t.sub_dur(back).map_err(|_| OpError::InvalidSpan);
 
     let mut ops = vec![
+        Op::SetAutomaticDuration {
+            comp,
+            fixed: Some(c.duration),
+        },
         Op::SetWorkArea {
             comp,
             work_area: None,
@@ -52,6 +60,11 @@ pub(super) fn trim_comp_to_work_area(doc: &Document, comp: Uuid) -> Result<Op, O
                 .start_timecode()
                 .add_dur(back)
                 .map_err(|_| OpError::InvalidSpan)?,
+            trimmed: Some(
+                c.trimmed()
+                    .add_dur(back)
+                    .map_err(|_| OpError::InvalidSpan)?,
+            ),
         },
     ];
     for l in &c.layers {
@@ -109,10 +122,11 @@ fn comp_clock_moved_back(
             keys: Some(keys_back(keys)?),
         });
     }
-    if let Some(grid) = c.beat_grid {
+    if let Some(mut grid) = c.beat_grid {
+        grid.phase = shift(grid.phase)?;
         ops.push(Op::SetBeatGrid {
             comp,
-            grid: Some(grid.moved_back(back).map_err(|_| OpError::InvalidSpan)?),
+            grid: Some(grid),
         });
     }
     for group in &c.groups {
@@ -123,26 +137,20 @@ fn comp_clock_moved_back(
                 effects,
             });
         }
-    }
-    if let Some(mut graph) = c.graph.clone() {
-        let mut moved = false;
-        for node in &mut graph.nodes {
-            if let GraphNode::Fx(effect) = node {
-                if let Some(effects) = stack_back(std::slice::from_ref(effect))? {
-                    moved = true;
-                    if let Some(shifted) = effects.into_iter().next() {
-                        *effect = shifted;
-                    }
-                }
+        if let Some(mut retime) = group.retime.clone() {
+            if let Some(shown) =
+                crate::anim::remapped(&keys_back(&retime.animation)?, 1.0, -back.to_f64())
+            {
+                retime.animation = shown;
+                ops.push(Op::SetGroupRetime {
+                    comp,
+                    group: group.id,
+                    retime: Some(retime),
+                });
             }
         }
-        if moved {
-            ops.push(Op::SetCompGraph {
-                comp,
-                graph: Box::new(graph),
-            });
-        }
     }
+    ops.extend(graph_moved_back(c, stack_back)?);
     if let Some(mut template) = c.template().map(|t| (*t).clone()) {
         let was = (template.poster, template.intro, template.outro);
         for t in [
@@ -163,6 +171,29 @@ fn comp_clock_moved_back(
         }
     }
     Ok(ops)
+}
+
+fn graph_moved_back(
+    c: &Composition,
+    stack_back: impl Fn(&[EffectInstance]) -> Result<Option<Vec<EffectInstance>>, OpError>,
+) -> Result<Option<Op>, OpError> {
+    let Some(mut graph) = c.graph.clone() else {
+        return Ok(None);
+    };
+    let mut moved = false;
+    for node in &mut graph.nodes {
+        if let GraphNode::Fx(effect) = node {
+            let shifted = stack_back(std::slice::from_ref(effect))?;
+            if let Some(shifted) = shifted.and_then(|e| e.into_iter().next()) {
+                *effect = shifted;
+                moved = true;
+            }
+        }
+    }
+    Ok(moved.then(|| Op::SetCompGraph {
+        comp: c.id,
+        graph: Box::new(graph),
+    }))
 }
 
 /// The batch [`Op::CropCompToRegion`] applies.
@@ -199,29 +230,164 @@ pub(super) fn crop_comp_to_region(
         duration: c.duration,
         background: c.background,
     }];
-    for l in &c.layers {
-        if l.parent.is_some() {
+    crate::edits::comp_settings::FrameChange {
+        canvas: (width, height),
+        offset: (-x, -y),
+        gain: 1.0,
+    }
+    .apply(c, &mut ops);
+    let corner = (x, y);
+    ops.extend(pictures_moved_back(c, corner, Layer::is_adjustment));
+    for group in &c.groups {
+        if let Some(effects) = effect_points_moved_back(&group.effects, corner) {
+            ops.push(Op::SetGroupEffects {
+                comp,
+                group: group.id,
+                effects,
+            });
+        }
+    }
+    let graph = graph_moved_back(c, |e| Ok(effect_points_moved_back(e, corner)))?;
+    ops.extend(graph);
+    for parent in doc.comps() {
+        ops.extend(pictures_moved_back(parent, corner, |l| {
+            !l.is_adjustment() && matches!(l.kind,LayerKind::Precomp {comp:id} if id==comp)
+        }));
+        ops.extend(tracks_moved_back(parent, comp, corner));
+    }
+    Ok(Op::Batch { ops })
+}
+
+const POSITION: [TransformProp; 4] = [
+    TransformProp::PositionX,
+    TransformProp::PositionY,
+    TransformProp::PoiX,
+    TransformProp::PoiY,
+];
+const ANCHOR: [TransformProp; 2] = [TransformProp::AnchorX, TransformProp::AnchorY];
+
+fn pictures_moved_back(
+    parent: &Composition,
+    corner: (f64, f64),
+    moves: impl Fn(&Layer) -> bool,
+) -> Vec<Op> {
+    let comp = parent.id;
+    let mut ops = Vec::new();
+    for l in &parent.layers {
+        if !moves(l) {
             continue;
         }
-        let moves: Vec<Op> = [
-            (TransformProp::PositionX, &l.transform.position_x, x),
-            (TransformProp::PositionY, &l.transform.position_y, y),
-        ]
-        .into_iter()
-        .filter_map(|(prop, property, delta)| {
-            shifted(&property.animation, -delta).map(|animation| Op::SetTransformProperty {
+        let mut moves = moved_back(comp, l, ANCHOR, corner);
+        if let Some(masks) = crate::shape::masks_on_art(&l.masks, corner) {
+            moves.push(Op::SetLayerMasks {
                 comp,
                 layer: l.id,
+                masks,
+            });
+        }
+        if let Some(strokes) = crate::shape::paint_on_art(&l.paint, corner) {
+            moves.push(Op::SetLayerPaint {
+                comp,
+                layer: l.id,
+                strokes,
+            });
+        }
+        if let Some(puppet) = crate::shape::puppet_on_art(l.puppet.as_ref(), corner) {
+            moves.push(Op::SetLayerPuppet {
+                comp,
+                layer: l.id,
+                puppet: Some(puppet),
+            });
+        }
+        if let Some(effects) = effect_points_moved_back(&l.effects, corner) {
+            moves.push(Op::SetLayerEffects {
+                comp,
+                layer: l.id,
+                effects,
+            });
+        }
+        ops.extend(through_lock(comp, l, moves));
+        ops.extend(children_moved_back(parent, l.id, corner));
+    }
+    ops
+}
+
+#[must_use]
+pub fn children_moved_back(comp: &Composition, parent: Uuid, corner: (f64, f64)) -> Vec<Op> {
+    let children = comp.layers.iter().filter(|c| c.parent == Some(parent));
+    children
+        .flat_map(|c| through_lock(comp.id, c, moved_back(comp.id, c, POSITION, corner)))
+        .collect()
+}
+
+fn tracks_moved_back(comp: &Composition, source: Uuid, corner: (f64, f64)) -> Vec<Op> {
+    let by = [-corner.0, -corner.1];
+    let mut ops = Vec::new();
+    for layer in &comp.layers {
+        let mut tracking = layer.tracking.clone();
+        for point in &mut tracking.points {
+            if source_of(layer, point) == source {
+                point.path.shift(by);
+            }
+        }
+        let parent = comp.parent_of(layer);
+        if let Some((on, follow)) = parent.zip(tracking.follows.as_mut()) {
+            let first = follow.points.iter().find_map(|id| on.tracking.point(*id));
+            if first.is_some_and(|point| source_of(on, point) == source) {
+                follow.was.iter_mut().for_each(|m| *m = m.shifted(by));
+            }
+        }
+        if tracking != layer.tracking {
+            ops.extend(set_through_lock(comp.id, layer, tracking));
+        }
+    }
+    ops
+}
+
+fn moved_back<const N: usize>(
+    comp: Uuid,
+    layer: &Layer,
+    props: [TransformProp; N],
+    corner: (f64, f64),
+) -> Vec<Op> {
+    props
+        .into_iter()
+        .zip([corner.0, corner.1].into_iter().cycle())
+        .filter_map(|(prop, delta)| {
+            let animation = shifted(&layer.prop(prop)?.animation, -delta)?;
+            Some(Op::SetTransformProperty {
+                comp,
+                layer: layer.id,
                 prop,
                 animation,
             })
         })
-        .collect();
-        if !moves.is_empty() {
-            ops.extend(through_lock(comp, l, moves));
+        .collect()
+}
+
+pub(crate) fn effect_points_moved_back(
+    effects: &[EffectInstance],
+    corner: (f64, f64),
+) -> Option<Vec<EffectInstance>> {
+    let mut out = effects.to_vec();
+    let mut moved = false;
+    for effect in &mut out {
+        let Some(def) = crate::fx::builtins::def(&effect.effect.match_name) else {
+            continue;
+        };
+        for pair in def.schema().place_pairs() {
+            for (id, delta) in [(pair.x, corner.0), (pair.y, corner.1)] {
+                let param = effect.params.iter_mut().find(|p| p.id == id);
+                if let Some(EffectValue::Float(property)) = param.map(|p| &mut p.value) {
+                    if let Some(animation) = shifted(&property.animation, -delta) {
+                        property.animation = animation;
+                        moved = true;
+                    }
+                }
+            }
         }
     }
-    Ok(Op::Batch { ops })
+    moved.then_some(out)
 }
 
 /// `ops` for one layer, with the lock lifted around them when the layer has one.
@@ -237,24 +403,6 @@ pub(super) fn crop_comp_to_region(
 /// The lock comes off and goes back on **inside the same batch**, so it is one
 /// undo step and the journal holds no unlocked moment anyone can stop at — and
 /// the batch's own reversal puts the switch back the same way.
-fn through_lock(comp: Uuid, layer: &Layer, ops: Vec<Op>) -> Vec<Op> {
-    if !layer.switches.locked {
-        return ops;
-    }
-    let switch = |locked| Op::SetLayerLocked {
-        comp,
-        layer: layer.id,
-        locked,
-    };
-    let mut out = Vec::with_capacity(ops.len() + 2);
-    out.push(switch(false));
-    out.extend(ops);
-    out.push(switch(true));
-    out
-}
-
-/// `animation` with every value moved by `delta`, or `None` when there is
-/// nothing to move — an expression, or a shift of nought.
 fn shifted(animation: &Animation, delta: f64) -> Option<Animation> {
     if delta == 0.0 {
         return None;

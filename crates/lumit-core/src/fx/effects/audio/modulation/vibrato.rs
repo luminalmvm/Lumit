@@ -1,5 +1,4 @@
-//! Vibrato: the pitch moved by an oscillator
-//! (docs/impl/audio-effects.md §4).
+//! Vibrato: the pitch moved by an oscillator.
 //!
 //! # In plain terms
 //!
@@ -136,6 +135,7 @@ impl AudioProcessor for VibratoAudio {
         };
         state.sweep.set_target(sweep_frames(values, self.rate));
         let speed = row(values, AudioVibrato::RATE, 5.0);
+        state.phase.settle(speed, self.rate);
         let lfo = Lfo::new(shape_of(row(values, AudioVibrato::SHAPE, 0.0)), speed, 0.0);
 
         for (i, o) in input
@@ -162,6 +162,12 @@ impl AudioProcessor for VibratoAudio {
     /// or a copy of the same source on another layer combs against it.
     fn latency(&self) -> u32 {
         (BASE_MS * 0.001 * self.rate).round() as u32
+    }
+
+    fn wind(&self, frame: i64) {
+        if let Ok(mut state) = self.state.lock() {
+            state.phase.wind(frame);
+        }
     }
 }
 

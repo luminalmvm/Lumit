@@ -7,9 +7,6 @@
 //    values land in the working format untouched.
 //  - display pass: source is the linear Rgba16Float; the render target is
 //    Rgba8UnormSrgb, so hardware encodes linear → sRGB on write.
-// One shader, zero hand-rolled gamma curves, no chance of drift between
-// decode and encode — the auditable single place the design doc demands.
-
 struct VsOut {
     @builtin(position) pos: vec4<f32>,
     @location(0) uv: vec2<f32>,
@@ -40,8 +37,7 @@ struct ViewParams {
     /// 0 off, 1 on. A fixed curve, no measurement, no carried state — the
     /// picture at a frame never depends on which frame preceded it.
     tone_map: u32,
-    _pad0: f32,
-    _pad1: f32,
+    origin: vec2<u32>,
 };
 
 /// Rec. 709 luminance, the working space's own primaries (docs/06 §3).
@@ -76,6 +72,63 @@ fn fs_copy(in: VsOut) -> @location(0) vec4<f32> {
     return shade(in);
 }
 
+@fragment
+fn fs_table(in: VsOut) -> @location(0) vec4<f32> {
+    return tabled(shade(in));
+}
+
+@fragment
+fn fs_table_alpha_in(in: VsOut) -> @location(0) vec4<f32> {
+    return alpha_in(tabled(shade(in)));
+}
+
+fn tabled(s: vec4<f32>) -> vec4<f32> {
+    if (SAME_READ) {
+        return vec4<f32>(srgb_as_nvidia(s.rgbb).rgb, s.a);
+    }
+    return s;
+}
+
+@fragment
+fn fs_snapshot(in: VsOut) -> @location(0) vec4<f32> {
+    return textureLoad(src, vec2<u32>(in.pos.xy) + view.origin, 0);
+}
+
+fn decoded(s: vec4<f32>) -> vec4<f32> {
+    return vec4<f32>(srgb_decode(s.r), srgb_decode(s.g), srgb_decode(s.b), s.a);
+}
+
+@fragment
+fn fs_decode(in: VsOut) -> @location(0) vec4<f32> {
+    return decoded(shade(in));
+}
+
+fn alpha_in(c: vec4<f32>) -> vec4<f32> {
+    return vec4<f32>(c.rgb * c.a, c.a);
+}
+
+@fragment
+fn fs_copy_alpha_in(in: VsOut) -> @location(0) vec4<f32> {
+    return alpha_in(shade(in));
+}
+
+@fragment
+fn fs_decode_alpha_in(in: VsOut) -> @location(0) vec4<f32> {
+    return alpha_in(decoded(shade(in)));
+}
+
+@fragment
+fn fs_ocio_alpha_in(in: VsOut) -> @location(0) vec4<f32> {
+    return alpha_in(ocio_straight(in));
+}
+
+fn srgb_decode(c: f32) -> f32 {
+    if (c <= 0.04045) {
+        return c / 12.92;
+    }
+    return pow((c + 0.055) / 1.055, 2.4);
+}
+
 // ---------------------------------------------------------------------------
 // The OCIO variants (docs/impl/ocio.md §5.2).
 //
@@ -107,7 +160,17 @@ fn ocio_shade(in: VsOut) -> vec4<f32> {
     return vec4<f32>(ocio_apply(s.rgb), s.a);
 }
 
-/// The input variant, and the eight-bit display variants. The display targets
+fn ocio_straight(in: VsOut) -> vec4<f32> {
+    let s = shade(in);
+    return vec4<f32>(ocio_apply(s.rgb), s.a);
+}
+
+@fragment
+fn fs_ocio_in(in: VsOut) -> @location(0) vec4<f32> {
+    return ocio_straight(in);
+}
+
+/// The eight-bit display variants. The display targets
 /// are viewed as plain `Unorm` rather than `UnormSrgb`, because a baked view's
 /// output is ALREADY display-encoded — letting the hardware encode it a second
 /// time is the pale-washed-out bug ocio.md §5.2 names, and it looks exactly

@@ -23,11 +23,8 @@ enum TimelineGroup {
 
   compose,
 
-  /// Parent. **A cluster of its own** (owner, desktop testing): the bottom
-  /// bar's three toggles hide the columns they name, and Parent named a
-  /// cluster that also held the matte and the blend — so hiding the parent
-  /// picker took two other pickers with it. A toggle hides what its word
-  /// says, and the word here says Parent.
+  /// Parent. **A cluster of its own**: a toggle hides what its word says, and
+  /// the word here says Parent.
   parent,
 
   /// Render time — what this layer's picture cost in the frame the playhead is
@@ -53,10 +50,7 @@ const double switchCellWidth = 22;
 /// mockup's rows are a single flex line with `gap: 8` and 8 of padding at each
 /// end — one even space between the switches, the twirl, the number, the dot,
 /// the name, the three pickers and the render time, with nothing carrying more
-/// air than its neighbour. The outline had three different values instead: 8
-/// inside the identity cluster, 4 between the compose pickers, and 7
-/// for the seam between two clusters. They are now the same number, which is
-/// this one.
+/// air than its neighbour.
 ///
 /// **Inside a switch cluster the drawing is tighter, and so is this**: its
 /// switches div sets `gap: 6`, and a cell of [switchCellWidth] holding a 16px
@@ -79,10 +73,8 @@ const double identityGap = outlineGap;
 /// and guide put away ([defaultGroupWidths]).
 const double switchesGroupWidth = 6 * switchCellWidth;
 
-/// The render group's span: **its switch cells and nothing more** (owner,
-/// 2026-08-24). It was 150 — over twice as wide — to give the fold-out's value
-/// cells room, but the column itself is a row of icons, and the blank remainder
-/// read as a gap in the outline. The fold-out property rows still align their
+/// The render group's span: **its switch cells and nothing more**. The
+/// fold-out property rows align their
 /// value cells to exactly this span (docs/07 §4.3); they are simply as wide as
 /// the column they sit under.
 ///
@@ -93,8 +85,7 @@ const double switchesGroupWidth = 6 * switchCellWidth;
 /// every row, including the kinds a given cell is not drawn on: a column that
 /// changed width by layer kind would take the pickers with it.
 ///
-/// This is the column with every cell showing. It opens on its first three
-/// ([defaultGroupWidths]).
+/// This is the column with every cell showing, as it opens.
 const double renderGroupWidth = 6 * switchCellWidth;
 
 enum SwitchCell { visible, audible, solo, locked, shy, guide }
@@ -148,29 +139,23 @@ Set<ModeCell> modeCellsFor(double width) =>
 
 /// The compose group's cells — **the mockup's own dropdown width**: 84 for
 /// the matte and blend faces. The parent's is the matte's 84 too, since both
-/// name a layer by its number and its name. They were 118 / 112 /
-/// 96, which left every picker sitting in slack it never used; a dropdown is
-/// as wide as the word it holds plus its inset, and the column is as wide as
-/// the dropdown plus the group's normal gaps. The seam still drags, so a
+/// name a layer by its number and its name. The seam still drags, so a
 /// project with long layer names widens it once and keeps it.
 ///
-/// **The matte column carries the toggles' room only while a matte is set**
-/// (owner, 2026-08-24). The column used to reserve the two mode
-/// toggles' 28 whether or not they were drawn, so that the blend column never
-/// shifted as mattes came and went — but on a comp with no mattes at all, which
-/// is most of them, every row read as a 28px hole between the matte face and
-/// the blend. The gap between two pickers is [outlineGap], like every other gap
-/// in a row, and the toggles' room appears with the first matte in the
-/// comp: the blend column shifting once, when that matte is set, is the price
-/// and it is the cheaper one.
+/// **The matte column carries the toggles' room only while a matte is set**:
+/// on a comp with no mattes at all, reserving it reads as a 28px hole between
+/// the matte face and the blend. The blend column shifting once, when the first
+/// matte is set, is the price.
 ///
 /// The face itself is the mockup's 84 either way: it never swells to fill the
 /// toggles' room, which would put a second dropdown width in a row that draws
 /// one.
 const double matteToggleWidth = 28;
 const double matteFaceWidth = 84;
+const double layerLinkWidth = 16;
+const double matteCellWidth = layerLinkWidth + matteFaceWidth;
 const double blendCellWidth = 84;
-const double parentCellWidth = matteFaceWidth;
+const double parentCellWidth = matteCellWidth;
 
 /// The compose group at rest — a comp with no matte set anywhere in view. The
 /// panel adds [matteToggleWidth] to whatever width this group is at (dragged
@@ -178,7 +163,7 @@ const double parentCellWidth = matteFaceWidth;
 ///
 /// **Two cells, not three**: the parent picker is its own group, so that the
 /// bottom bar's Parent toggle can hide it on its own.
-const double composeGroupWidth = matteFaceWidth + cellGap + blendCellWidth;
+const double composeGroupWidth = matteCellWidth + cellGap + blendCellWidth;
 
 const double parentGroupWidth = parentCellWidth;
 
@@ -192,8 +177,7 @@ const double timingsGroupWidth = 56;
 /// read the grouping by; repeating it down every row is noise). Part of the
 /// fixed geometry either way, so the layout maths count it.
 ///
-/// [outlineGap] — a cluster seam is a gap like any other in the row, and was
-/// the odd 7 out.
+/// [outlineGap]: a cluster seam is a gap like any other in the row.
 const double groupDividerWidth = outlineGap;
 
 /// A dropdown's text inset — [HouseButton]'s horizontal padding (6) plus its
@@ -211,13 +195,12 @@ const double scrollGutterWidth = 12;
 /// them and leaves the rest alone, so the outline grows or shrinks by exactly
 /// what the drag moved (docs/07 §4.2).
 ///
-/// The two switch columns open short of their full set: Switches shows
-/// visibility, audio, solo and lock, and Modes shows fx, 3D and motion blur.
-/// The rest are one drag of the seam away.
+/// Modes opens on its full set. Switches opens short of its own, on
+/// visibility, audio, solo and lock, with the rest one drag of the seam away.
 const Map<TimelineGroup, double> defaultGroupWidths = {
   TimelineGroup.switches: 4 * switchCellWidth,
   TimelineGroup.identity: 250,
-  TimelineGroup.render: 3 * switchCellWidth,
+  TimelineGroup.render: renderGroupWidth,
   TimelineGroup.compose: composeGroupWidth,
   TimelineGroup.parent: parentGroupWidth,
   TimelineGroup.timings: timingsGroupWidth,
@@ -226,10 +209,8 @@ const Map<TimelineGroup, double> defaultGroupWidths = {
 /// **The render-time column alone is fixed** (owner's ruling): sized for
 /// "00.00 ms" exactly, so its dots stack whatever the window does.
 ///
-/// The two switch columns were fixed at their minimum too (§12A.1; Modes
-/// joined it 2026-08-24), on the reasoning that a wider column of icons buys
-/// blank space. **That pin is deliberately moved** (owner, T4): a switch
-/// column now drags, and what a drag buys is not width but *cells* — narrowing
+/// A switch column drags, and what a drag buys is not width but *cells*:
+/// narrowing
 /// it puts the housekeeping marks away in a named order ([switchHideOrder],
 /// [modeHideOrder]) and widening it brings them back, up to the whole set. It
 /// still never holds blank space: [snapGroupWidth] rounds it to whole cells and
@@ -277,16 +258,17 @@ double snapGroupWidth(TimelineGroup group, double width) {
   return (settled - home).abs() <= snapGrab ? home : settled;
 }
 
-/// The widths a group started at before [columnsVersion]. A store from then
-/// holding one of these never had that seam dragged, so the group opens at
-/// the width it starts at now.
-const Map<TimelineGroup, double> formerGroupWidths = {
-  TimelineGroup.parent: 64,
+/// The width a group started at, and the [columnsVersion] that changed it. A
+/// store from before then holding that width never had the seam dragged, so the
+/// group opens at the width it starts at now.
+const Map<TimelineGroup, (double, int)> formerGroupWidths = {
+  TimelineGroup.parent: (64, 2),
+  TimelineGroup.render: (3 * switchCellWidth, 3),
 };
 
 /// Written with the stored columns, so widths kept by an older Lumit can be
 /// told apart from ones kept by this one.
-const int columnsVersion = 2;
+const int columnsVersion = 3;
 
 /// The columns as the workspace store keeps them. By name, so a group added
 /// or dropped later does not shuffle the rest.
@@ -314,10 +296,12 @@ Map<String, dynamic> columnsToJson(List<TimelineGroup> order,
             if (byName[name] case final group?) group,
       ];
   final widths = j?['widths'];
-  final version = j?['version'];
-  final current = version is num && version >= columnsVersion;
+  final version = switch (j?['version']) { final num v => v, _ => 0 };
   bool former(TimelineGroup group, num width) =>
-      !current && formerGroupWidths[group] == width.toDouble();
+      switch (formerGroupWidths[group]) {
+        (final was, final until) => version < until && was == width,
+        null => false,
+      };
   return (
     order: {...named(j?['order']), ...defaultGroupOrder}.toList(),
     widths: {
@@ -343,11 +327,8 @@ Map<String, dynamic> columnsToJson(List<TimelineGroup> order,
 /// **A fold-out row hangs its cells off this, and that is the whole point.**
 /// A property row, and an effect heading's render-time readout, sit in the
 /// same columns as the layer rows above them — so what they reserve at the
-/// right must be what a layer row leaves there. The fold rows had kept a bare
-/// `4`, which was the layer rows' own padding before the redesign widened it
-/// to 8 and before the header's inset added the 2; neither change reached
-/// them, so every value cell and every effect's millisecond reading stood 6px
-/// right of the column it belongs to.
+/// right must be what a layer row leaves there: 8 of padding, and the header's
+/// inset adds the 2.
 const double outlineRowTrailing = 10;
 
 /// The outline's total width for a set of group widths: the groups, the seam
@@ -371,7 +352,7 @@ double outlineWidthOf(Map<TimelineGroup, double> widths) =>
 /// The header and the rows are handed the same answer, so they agree.
 (double, double) composeCellWidths(double width, {required bool matteToggles}) {
   final usable = (width - cellGap).clamp(40.0, 1e6);
-  final matte = matteFaceWidth + (matteToggles ? matteToggleWidth : 0);
+  final matte = matteCellWidth + (matteToggles ? matteToggleWidth : 0);
   final total = matte + blendCellWidth;
   return (usable * matte / total, usable * blendCellWidth / total);
 }

@@ -26,6 +26,7 @@ import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../shell/dialog_frame.dart';
 import '../shell/theme_name_dialog.dart';
+import '../state/faults.dart' show recordFault;
 import '../state/file_dialogs.dart';
 import '../state/landed.dart';
 import '../state/preview_throttle.dart';
@@ -33,6 +34,7 @@ import '../theme/theme.dart';
 import '../widgets/angle_dial.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
+import '../widgets/escape_ladder.dart';
 import 'shader_editor.dart' show InstanceHome, dropDrawnPreview;
 
 part 'flare_window_elements.dart';
@@ -268,6 +270,7 @@ class _FlareWindowState extends State<FlareWindow>
   int? _dragFrom;
   int? _dragAt;
   double _dragDy = 0;
+  (String, int) _beforeDrag = ('', 0);
 
   final _addKey = GlobalKey();
   final _shareKey = GlobalKey();
@@ -278,10 +281,26 @@ class _FlareWindowState extends State<FlareWindow>
     super.initState();
     _syncName();
     if (_frame) unawaited(_askStill());
+    _escape = EscapeLadder.register(EscapeRung.popup, () {
+      if (_dragFrom != null) {
+        final (json, selected) = _beforeDrag;
+        _dragAt = _dragFrom;
+        _endDrag();
+        _restore(json, selected);
+        return true;
+      }
+      if (_renaming == null) return false;
+      setState(() => _renaming = null);
+      return true;
+    });
   }
+
+  late final VoidCallback _escape;
 
   @override
   void dispose() {
+    _escape();
+    _viewer.cancel();
     _ticker.dispose();
     _name.dispose();
     _listName.dispose();
@@ -311,16 +330,29 @@ class _FlareWindowState extends State<FlareWindow>
     final now = DateTime.now();
     if (coalesce == null ||
         coalesce != _coalesce ||
-        now.difference(_coalesceAt) > const Duration(seconds: 1)) {
-      _undo.add((jsonEncode(_design), _selected));
-      _redo.clear();
-      if (_undo.length > 200) _undo.removeAt(0);
+        !_stepHeld &&
+            now.difference(_coalesceAt) > const Duration(seconds: 1)) {
+      _keepStep((jsonEncode(_design), _selected));
     }
     _coalesce = coalesce;
     _coalesceAt = now;
     setState(fn);
     _requestPreview();
     _drawViewer();
+  }
+
+  void _keepStep((String, int) before) {
+    _undo.add(before);
+    _redo.clear();
+    if (_undo.length > 200) _undo.removeAt(0);
+  }
+
+  bool _stepHeld = false;
+
+  void _holdStep(bool held) {
+    _stepHeld = held;
+    if (held) _coalesce = null;
+    _coalesceAt = DateTime.now();
   }
 
   void _drawViewer() {
@@ -505,6 +537,7 @@ class _FlareWindowState extends State<FlareWindow>
     if (i >= _elements.length) return;
     _edit(() {
       _elements.removeAt(i);
+      if (i < _selected) _selected--;
       _selected = _selected.clamp(0, math.max(0, _elements.length - 1));
       _solo = null;
       _syncName();
@@ -587,8 +620,9 @@ class _FlareWindowState extends State<FlareWindow>
         if (path == null || !mounted) return;
         try {
           await exportFlare(json: jsonEncode(_design), path: path);
-        } catch (_) {
-          if (mounted) setState(() => _said = l10n.flareNotSaved);
+        } catch (error) {
+          recordFault('Save failed: $error', null);
+          if (mounted) setState(() => _said = l10n.keymapFileUnwritable);
         }
     }
   }
@@ -609,8 +643,9 @@ class _FlareWindowState extends State<FlareWindow>
         _yours = true;
         _said = null;
       });
-    } catch (_) {
-      if (mounted) setState(() => _said = l10n.flareNotSaved);
+    } catch (error) {
+      recordFault('Save failed: $error', null);
+      if (mounted) setState(() => _said = l10n.keymapFileUnwritable);
     }
   }
 

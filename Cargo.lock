@@ -345,18 +345,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bitvec"
-version = "1.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ddcec3d12c579d40898fe0a9a358a803c23e9c52ca3c425707f81c9436211837"
-dependencies = [
- "funty",
- "radium",
- "tap",
- "wyz",
-]
-
-[[package]]
 name = "blake2"
 version = "0.10.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -419,16 +407,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5"
 dependencies = [
  "objc2",
-]
-
-[[package]]
-name = "blosc-src"
-version = "0.3.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a9046dd58971db0226346fde214143d16a6eb12f535b5320d0ea94fcea420631"
-dependencies = [
- "cc",
- "lz4-sys",
 ]
 
 [[package]]
@@ -874,8 +852,6 @@ dependencies = [
 [[package]]
 name = "cpal"
 version = "0.15.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "873dab07c8f743075e57f524c583985fbaf745602acbe916a01539364369a779"
 dependencies = [
  "alsa",
  "core-foundation-sys",
@@ -1102,6 +1078,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c87e182de0887fd5361989c677c4e8f5000cd9491d6d563161a8f3a5519fc7f"
 
 [[package]]
+name = "data-url"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
+
+[[package]]
 name = "delegate-attr"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1153,6 +1135,17 @@ dependencies = [
  "option-ext",
  "redox_users",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "displaydoc"
+version = "0.2.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c6232dd377dcc64799954cbd3a9bb882e9cdc1308ccd87b1c098f1fb2eaf82a8"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.6",
 ]
 
 [[package]]
@@ -1307,6 +1300,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "float-cmp"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "98de4bbd547a563b716d8dfa9aad1cb19bfab00f4fa09a6a4ed21dbcf44ce9c4"
+
+[[package]]
 name = "flutter_rust_bridge"
 version = "2.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1434,12 +1433,6 @@ name = "foreign-types-shared"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
-
-[[package]]
-name = "funty"
-version = "2.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e6d5a32815ae3f33302d95fdcb2ce17862f8c65363dcfd29360480ba1001fc9c"
 
 [[package]]
 name = "futures"
@@ -1596,12 +1589,6 @@ dependencies = [
 
 [[package]]
 name = "glam"
-version = "0.24.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5418c17512bdf42730f9032c74e1ae39afc408745ebb2acf72fbc4691c17945"
-
-[[package]]
-name = "glam"
 version = "0.29.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8babf46d4c1c9d92deac9f7be466f76dfc4482b6452fc5024b5e8daf6ffeb3ee"
@@ -1689,8 +1676,6 @@ dependencies = [
 [[package]]
 name = "gpu-alloc"
 version = "0.6.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "45cf04b2726f02df5508c6de726acdc90cdf97ac771a9a0ffd8ba10a6e696bf9"
 dependencies = [
  "bitflags 2.13.0",
  "gpu-alloc-types",
@@ -1995,6 +1980,93 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1e9d4a992a9fe83130f41ceacceac3bb116a4355dfc9c8d6ecea4f1e4b4c6caf"
 
 [[package]]
+name = "icu_collections"
+version = "2.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fa68d21081c4a05d5a901a1c62add574c77048b6a1c67be3b50ce0b60d4ca513"
+dependencies = [
+ "displaydoc",
+ "potential_utf",
+ "utf8_iter",
+ "yoke",
+ "zerofrom",
+ "zerovec",
+]
+
+[[package]]
+name = "icu_locale_core"
+version = "2.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d56e28588da92eee5c3201a6eff33fabdd49b62269c8938d4ff050ce4d900deb"
+dependencies = [
+ "displaydoc",
+ "litemap",
+ "serde",
+ "tinystr",
+ "writeable",
+ "zerovec",
+]
+
+[[package]]
+name = "icu_locale_fallback"
+version = "2.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "251af8e57c9400e3eb58242fe5b8b1152b2a64fdf4cf632f923c38ccee6f2fa9"
+dependencies = [
+ "icu_locale_core",
+ "icu_locale_fallback_data",
+ "icu_provider",
+ "potential_utf",
+ "tinystr",
+ "zerovec",
+]
+
+[[package]]
+name = "icu_locale_fallback_data"
+version = "2.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "decf2a22ec8fa68f1a0c1129a3f8583f8f8bc24e8b9ccbe98ead99f62a4dc3a8"
+
+[[package]]
+name = "icu_provider"
+version = "2.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d27bbb9d3abbefac45d55f647c9de1d44aafcd1186eb91879afef17c396c3e73"
+dependencies = [
+ "displaydoc",
+ "icu_locale_core",
+ "serde",
+ "stable_deref_trait",
+ "writeable",
+ "yoke",
+ "zerofrom",
+ "zerotrie",
+ "zerovec",
+]
+
+[[package]]
+name = "icu_segmenter"
+version = "2.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "82d07aafccd67af15d02512a6adf5896fbc5ed00f2e99b471d2efa14016db3db"
+dependencies = [
+ "icu_collections",
+ "icu_locale_fallback",
+ "icu_provider",
+ "icu_segmenter_data",
+ "potential_utf",
+ "smallvec",
+ "utf8_iter",
+ "zerovec",
+]
+
+[[package]]
+name = "icu_segmenter_data"
+version = "2.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ae293c039020f9ec10710af98d29ce6aa2051486638b49c9a6409f3b4a9e98ad"
+
+[[package]]
 name = "ident_case"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2025,6 +2097,12 @@ dependencies = [
  "byteorder-lite",
  "quick-error 2.0.1",
 ]
+
+[[package]]
+name = "imagesize"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "65b27460c2c92b037f3f94c538ed9a3342f3fdf923606781629ccb35f82d042a"
 
 [[package]]
 name = "indexmap"
@@ -2242,9 +2320,9 @@ checksum = "7a79a3332a6609480d7d0c9eab957bca6b455b91bb84e66d19f5ff66294b85b8"
 
 [[package]]
 name = "libc"
-version = "0.2.191"
+version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "libloading"
@@ -2283,6 +2361,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
+name = "libmimalloc-sys"
+version = "0.1.49"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a45a52f43e1c16f667ccfe4dd8c85b7f7c204fd5e3bf46c5b0db9a5c3c0b8e9"
+dependencies = [
+ "cc",
+]
+
+[[package]]
 name = "libredox"
 version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2302,6 +2389,12 @@ name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
+
+[[package]]
+name = "litemap"
+version = "0.8.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
 name = "litrs"
@@ -2326,38 +2419,44 @@ checksum = "0ceec5bc11778974d1bcb055b18002eba7f4b3518b6a0081b3af5f21666da9ad"
 
 [[package]]
 name = "lumit-aplug"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "bincode",
+ "cc",
  "clap-sys",
  "interprocess",
+ "libc",
  "libloading 0.8.9",
  "lumit-aplug-testplug",
  "lumit-core",
  "lumit-peer",
+ "lumit-tether",
  "memmap2",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.18",
  "vst3",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "lumit-aplug-broker"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "interprocess",
  "lumit-aplug",
  "lumit-aplug-testplug",
  "lumit-core",
  "lumit-peer",
+ "lumit-tether",
  "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "lumit-aplug-testplug"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "clap-sys",
  "vst3",
@@ -2365,11 +2464,14 @@ dependencies = [
 
 [[package]]
 name = "lumit-audio"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "arc-swap",
+ "blake3",
+ "bytemuck",
  "cpal",
  "lumit-media",
+ "objc2",
  "parking_lot",
  "realfft",
  "thiserror 2.0.18",
@@ -2380,11 +2482,13 @@ dependencies = [
 
 [[package]]
 name = "lumit-bench"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
- "glam 0.29.3",
+ "glam",
  "lumit-audio",
+ "lumit-budget",
  "lumit-core",
+ "lumit-extensions",
  "lumit-gpu",
  "lumit-media",
  "lumit-project",
@@ -2392,37 +2496,39 @@ dependencies = [
  "lumit-scene",
  "serde",
  "serde_json",
+ "tempfile",
  "uuid",
+ "wgpu",
 ]
 
 [[package]]
 name = "lumit-budget"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
- "lumit-ingress",
  "thiserror 2.0.18",
 ]
 
 [[package]]
 name = "lumit-cache"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "lumit-budget",
  "lz4_flex",
  "tempfile",
+ "twox-hash",
  "web-time",
 ]
 
 [[package]]
 name = "lumit-cli"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "libloading 0.8.9",
 ]
 
 [[package]]
 name = "lumit-colour"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "lumit-core",
  "lumit-ingress",
@@ -2433,46 +2539,58 @@ dependencies = [
 
 [[package]]
 name = "lumit-core"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "arc-swap",
+ "arrayvec",
+ "bitflags 2.13.0",
  "blake3",
+ "bytemuck",
+ "either",
  "getrandom 0.3.4",
  "half",
+ "hashbrown 0.17.1",
  "hex",
  "i_overlay",
+ "libc",
  "lumit-fx-macros",
+ "memchr",
+ "num-complex",
+ "once_cell",
  "parking_lot",
+ "portable-atomic",
  "proptest",
  "rayon",
  "realfft",
  "rhai",
  "serde",
  "serde_json",
+ "smallvec",
  "spade",
  "tempfile",
  "thiserror 2.0.18",
+ "unicode-properties",
  "uuid",
 ]
 
 [[package]]
 name = "lumit-eval"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "blake3",
  "lumit-core",
- "rayon",
  "serde_json",
  "uuid",
 ]
 
 [[package]]
 name = "lumit-extensions"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "getrandom 0.4.3",
  "lumit-core",
  "lumit-gpu",
+ "lumit-ingress",
  "lumit-project",
  "serde",
  "serde_json",
@@ -2482,7 +2600,7 @@ dependencies = [
 
 [[package]]
 name = "lumit-flow"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "bytemuck",
  "lumit-budget",
@@ -2495,8 +2613,9 @@ dependencies = [
 
 [[package]]
 name = "lumit-fx-macros"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
+ "once_cell",
  "proc-macro2",
  "quote",
  "syn 2.0.118",
@@ -2504,38 +2623,39 @@ dependencies = [
 
 [[package]]
 name = "lumit-gpu"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "ash",
  "bytemuck",
  "core-foundation 0.9.4",
- "glam 0.29.3",
+ "glam",
  "half",
  "js-sys",
  "lumit-budget",
+ "lumit-cache",
  "lumit-core",
- "lumit-eval",
  "lumit-gpu",
  "lumit-ingress",
  "lumit-scene",
+ "memmap2",
  "metal",
  "naga",
  "objc",
  "pollster",
+ "range-alloc",
  "rayon",
+ "rustix",
  "serde_json",
  "thiserror 2.0.18",
- "uuid",
  "wasm-bindgen",
  "web-sys",
  "web-time",
  "wgpu",
- "windows 0.58.0",
 ]
 
 [[package]]
 name = "lumit-import"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "lumit-core",
  "lumit-project",
@@ -2551,15 +2671,17 @@ dependencies = [
 
 [[package]]
 name = "lumit-ingress"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
+ "tempfile",
  "thiserror 2.0.18",
+ "unicode-normalization",
  "web-time",
 ]
 
 [[package]]
 name = "lumit-keymap"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2567,72 +2689,93 @@ dependencies = [
 
 [[package]]
 name = "lumit-lottie"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "base64",
+ "flate2",
  "image",
+ "imagesize",
  "lumit-core",
  "lumit-import",
  "lumit-ingress",
  "lumit-text",
  "png",
+ "roxmltree",
  "serde",
  "serde_json",
+ "svgtypes",
  "thiserror 2.0.18",
+ "usvg",
  "uuid",
  "zip",
 ]
 
 [[package]]
 name = "lumit-media"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "bincode",
  "blake3",
+ "cc",
  "exr",
  "hayro",
  "libloading 0.8.9",
+ "lumit-budget",
+ "lumit-core",
+ "lumit-gpu",
  "lumit-ingress",
+ "lumit-tether",
  "miniz_oxide",
  "png",
+ "rayon",
  "rsmpeg",
+ "ruzstd",
  "serde",
  "tempfile",
  "thiserror 2.0.18",
  "wasm-bindgen",
  "web-time",
+ "wgpu",
  "zune-jpeg",
 ]
 
 [[package]]
 name = "lumit-media-broker"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "lumit-media",
+ "lumit-tether",
  "tempfile",
 ]
 
 [[package]]
 name = "lumit-ml"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "flate2",
+ "half",
+ "icu_segmenter",
+ "lumit-budget",
+ "lumit-ingress",
  "lumit-project",
  "ort",
  "realfft",
+ "sentencepiece-rs",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.18",
+ "unicode-normalization",
  "web-time",
  "zip",
 ]
 
 [[package]]
 name = "lumit-ofx"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "bincode",
+ "bytemuck",
  "cc",
  "half",
  "interprocess",
@@ -2641,20 +2784,23 @@ dependencies = [
  "lumit-eval",
  "lumit-ofx-testplug",
  "lumit-peer",
+ "lumit-tether",
  "memmap2",
  "metal",
  "parking_lot",
  "rayon",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.18",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "lumit-ofx-broker"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "cc",
  "interprocess",
@@ -2663,19 +2809,20 @@ dependencies = [
  "lumit-ofx",
  "lumit-ofx-testplug",
  "lumit-peer",
+ "lumit-tether",
  "tempfile",
 ]
 
 [[package]]
 name = "lumit-ofx-testplug"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "lumit-ofx",
 ]
 
 [[package]]
 name = "lumit-peer"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "blake3",
  "getrandom 0.4.3",
@@ -2685,13 +2832,14 @@ dependencies = [
 
 [[package]]
 name = "lumit-project"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "blake3",
  "criterion",
  "directories",
  "lumit-core",
  "lumit-ingress",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",
@@ -2702,16 +2850,17 @@ dependencies = [
 
 [[package]]
 name = "lumit-relay"
-version = "0.12.1"
+version = "0.13.0"
 
 [[package]]
 name = "lumit-render"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
+ "ash",
  "bincode",
  "blake3",
  "bytemuck",
- "glam 0.29.3",
+ "glam",
  "half",
  "lumit-audio",
  "lumit-budget",
@@ -2719,6 +2868,7 @@ dependencies = [
  "lumit-colour",
  "lumit-core",
  "lumit-eval",
+ "lumit-extensions",
  "lumit-flow",
  "lumit-gpu",
  "lumit-ingress",
@@ -2732,6 +2882,7 @@ dependencies = [
  "lumit-track",
  "lz4_flex",
  "png",
+ "rayon",
  "serde",
  "serde_json",
  "tempfile",
@@ -2743,7 +2894,7 @@ dependencies = [
 
 [[package]]
 name = "lumit-roto"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "serde",
  "thiserror 2.0.18",
@@ -2752,26 +2903,28 @@ dependencies = [
 
 [[package]]
 name = "lumit-scene"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "base64",
  "bevy_mikktspace",
- "glam 0.29.3",
+ "flate2",
+ "glam",
  "gltf",
  "half",
  "image",
  "lumit-ingress",
+ "lz4_flex",
+ "roxmltree",
  "serde_json",
  "tempfile",
  "thiserror 2.0.18",
  "ufbx",
- "vdb-rs",
  "windows-registry",
 ]
 
 [[package]]
 name = "lumit-script"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "interprocess",
  "lumit-core",
@@ -2792,7 +2945,7 @@ dependencies = [
 
 [[package]]
 name = "lumit-share"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "argon2",
  "blake3",
@@ -2800,6 +2953,7 @@ dependencies = [
  "getrandom 0.4.3",
  "hex",
  "lumit-core",
+ "lumit-ingress",
  "lumit-project",
  "lumit-relay",
  "miniz_oxide",
@@ -2815,31 +2969,36 @@ dependencies = [
 
 [[package]]
 name = "lumit-surface"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "midir",
 ]
 
 [[package]]
+name = "lumit-tether"
+version = "0.13.0"
+
+[[package]]
 name = "lumit-text"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "blake3",
  "fontdue",
  "fontique",
  "harfrust",
  "lumit-core",
+ "png",
  "skrifa 0.48.0",
- "thiserror 2.0.18",
  "ttf-parser",
  "unicode-bidi",
+ "unicode-segmentation",
  "uuid",
  "zeno",
 ]
 
 [[package]]
 name = "lumit-track"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "lumit-core",
  "serde",
@@ -2848,10 +3007,12 @@ dependencies = [
 
 [[package]]
 name = "lumit_bridge"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
+ "bincode",
  "blake3",
  "flutter_rust_bridge",
+ "futures-channel",
  "getrandom 0.4.3",
  "image",
  "interprocess",
@@ -2884,32 +3045,27 @@ dependencies = [
  "lumit-surface",
  "lumit-text",
  "lumit-track",
+ "memmap2",
+ "mimalloc",
  "objc2",
  "objc2-foundation",
  "pbkdf2",
  "png",
+ "rayon",
  "roxmltree",
  "ruzstd",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
+ "thiserror 2.0.18",
  "uuid",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-sys",
  "web-time",
  "windows 0.58.0",
  "zip",
-]
-
-[[package]]
-name = "lz4-sys"
-version = "1.11.1+lz4-1.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6bd8c0d6c6ed0cd30b3652886bb8711dc4bb01d637a68105a3d5158039b418e6"
-dependencies = [
- "cc",
- "libc",
 ]
 
 [[package]]
@@ -3011,6 +3167,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mimalloc"
+version = "0.1.52"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2d4139bb28d14ad1facf21d5eb8825051b326e172d216b39f6d31df53cc97862"
+dependencies = [
+ "libmimalloc-sys",
+]
+
+[[package]]
 name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3039,8 +3204,6 @@ dependencies = [
 [[package]]
 name = "naga"
 version = "24.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e380993072e52eef724eddfcde0ed013b0c023c3f0417336ed041aa9f076994e"
 dependencies = [
  "arrayvec",
  "bit-set",
@@ -3477,6 +3640,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "pico-args"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5be167a7af36ee22fe3115051bc51f6e6c7054c9348e28deb4f49bd6f705a315"
+
+[[package]]
 name = "pin-project-lite"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3550,6 +3719,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "10ab3eb7f3becc3a1cbc4f2c6f20267996cfc1a6467a873763411b136a122715"
 dependencies = [
  "portable-atomic",
+]
+
+[[package]]
+name = "potential_utf"
+version = "0.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d83eb9bc6d8e5cf568e7a1101d60ee05e81ed50ea106026f3d18deeb046d7661"
+dependencies = [
+ "serde_core",
+ "writeable",
+ "zerovec",
 ]
 
 [[package]]
@@ -3709,12 +3889,6 @@ name = "r-efi"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
-
-[[package]]
-name = "radium"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc33ff2d4973d518d823d61aa239014831e521c75da58e3df4840d3f47749d09"
 
 [[package]]
 name = "rand"
@@ -3965,9 +4139,9 @@ checksum = "4e27ee8bb91ca0adcf0ecb116293afa12d393f9c2b9b9cd54d33e8078fe19839"
 
 [[package]]
 name = "roxmltree"
-version = "0.21.1"
+version = "0.21.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f1964b10c76125c36f8afe190065a4bf9a87bf324842c05701330bba9f1cacbb"
+checksum = "4a9cd7b33b8883867a277a43930e18c9ba8a6e0c4950fddc95e4bab50609787a"
 dependencies = [
  "memchr",
 ]
@@ -4004,8 +4178,6 @@ dependencies = [
 [[package]]
 name = "rsmpeg"
 version = "0.18.0+ffmpeg.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "523351495c9ff0bf4b99ed1f42f1415fc709526ddb63526cff85022b387c5811"
 dependencies = [
  "bon",
  "paste",
@@ -4056,9 +4228,9 @@ dependencies = [
 
 [[package]]
 name = "rustix"
-version = "1.1.6"
+version = "1.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
+checksum = "78fc28619c8989d5a51b5e9d2aa50debdfbb0ede0659b117f31a1bf800072f51"
 dependencies = [
  "bitflags 2.13.0",
  "errno",
@@ -4126,6 +4298,12 @@ name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
+
+[[package]]
+name = "sentencepiece-rs"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6bc4483945bfd66b8727ed59005af1543d3d966ca92f9bc065bfef532de1d7e8"
 
 [[package]]
 name = "serde"
@@ -4213,6 +4391,15 @@ name = "simd-adler32"
 version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "703d5c7ef118737c72f1af64ad2f6f8c5e1921f818cdcb97b8fe6fc69bf66214"
+
+[[package]]
+name = "simplecss"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7a9c6883ca9c3c7c90e888de77b7a5c849c779d25d74a1269b0218b14e8b136c"
+dependencies = [
+ "log",
+]
 
 [[package]]
 name = "siphasher"
@@ -4346,6 +4533,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fe895eb47f22e2ddd4dabc02bce419d2e643c8e3b585c78158b349195bc24d82"
 
 [[package]]
+name = "strict-num"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6637bab7722d379c8b41ba849228d680cc12d0a45ba1fa2b48f2a30577a06731"
+dependencies = [
+ "float-cmp",
+]
+
+[[package]]
 name = "strsim"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4380,6 +4576,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
+name = "svgtypes"
+version = "0.16.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9f12b12995e3638c70618c1facb1ce65302f6a6f706b675f07c58a5d7391120e"
+dependencies = [
+ "kurbo",
+ "siphasher",
+]
+
+[[package]]
 name = "syn"
 version = "2.0.118"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4411,12 +4617,6 @@ dependencies = [
  "quote",
  "syn 3.0.6",
 ]
-
-[[package]]
-name = "tap"
-version = "1.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "55937e1799185b12863d447f42597ed69d9928686b8d88a1df17376a097d8369"
 
 [[package]]
 name = "tempfile"
@@ -4508,6 +4708,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "tiny-skia-path"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "edca365c3faccca67d06593c5980fa6c57687de727a03131735bb85f01fdeeb9"
+dependencies = [
+ "arrayref",
+ "bytemuck",
+ "strict-num",
+]
+
+[[package]]
+name = "tinystr"
+version = "0.8.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b1e27c91459209c2986af3dcf603a5a74a4368754ce37414f59acc971167f643"
+dependencies = [
+ "displaydoc",
+ "serde_core",
+ "zerovec",
+]
+
+[[package]]
 name = "tinytemplate"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4516,6 +4738,12 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "tinyvec"
+version = "1.13.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "tokio"
@@ -4650,6 +4878,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
 
 [[package]]
+name = "unicode-normalization"
+version = "0.1.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
+dependencies = [
+ "tinyvec",
+]
+
+[[package]]
+name = "unicode-properties"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "993ad287eb20e8ba755312801cfe1413e0f25d604075863acaddca10b04c1833"
+
+[[package]]
+name = "unicode-segmentation"
+version = "1.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
+
+[[package]]
 name = "unicode-width"
 version = "0.1.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4682,6 +4931,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "usvg"
+version = "0.50.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bdb896f04730b97805bbc3191fc57e4bf03face0f14577dd42e783c4d8c98802"
+dependencies = [
+ "data-url",
+ "imagesize",
+ "kurbo",
+ "log",
+ "pico-args",
+ "roxmltree",
+ "simplecss",
+ "siphasher",
+ "strict-num",
+ "svgtypes",
+ "tiny-skia-path",
+]
+
+[[package]]
+name = "utf8_iter"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "af3bd9d3e571c26fcce9d033b87ea5ab061b8d2ffe9b7a5675d810d68f03edf0"
+dependencies = [
+ "utf_types",
+]
+
+[[package]]
+name = "utf_types"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
+
+[[package]]
 name = "uuid"
 version = "1.23.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4692,24 +4975,6 @@ dependencies = [
  "serde_core",
  "sha1_smol",
  "wasm-bindgen",
-]
-
-[[package]]
-name = "vdb-rs"
-version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ddd7c7f05c3fffea2ea595d9645b81ca7c0fc53c739992b1145ed478cd01f400"
-dependencies = [
- "bitflags 2.13.0",
- "bitvec",
- "blosc-src",
- "bytemuck",
- "byteorder",
- "flate2",
- "glam 0.24.2",
- "half",
- "log",
- "thiserror 1.0.69",
 ]
 
 [[package]]
@@ -4868,8 +5133,6 @@ dependencies = [
 [[package]]
 name = "wgpu"
 version = "24.0.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6b0b3436f0729f6cdf2e6e9201f3d39dc95813fad61d826c1ed07918b4539353"
 dependencies = [
  "arrayvec",
  "bitflags 2.13.0",
@@ -4917,8 +5180,6 @@ dependencies = [
 [[package]]
 name = "wgpu-hal"
 version = "24.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f112f464674ca69f3533248508ee30cb84c67cf06c25ff6800685f5e0294e259"
 dependencies = [
  "android_system_properties",
  "arrayvec",
@@ -5387,13 +5648,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
-name = "wyz"
-version = "0.5.1"
+name = "writeable"
+version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "05f360fc0b24296329c78fda852a1e9ae82de9cf7b27dae4b7f62f118f77b9ed"
-dependencies = [
- "tap",
-]
+checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xml-rs"
@@ -5498,6 +5756,39 @@ name = "zeroize"
 version = "1.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e13084392c5e4bc371903e2935a5eaeed24905a7511356b883835e18a78f6879"
+
+[[package]]
+name = "zerotrie"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4ea269c3bd32f0a32c321907a2ae912ba6f4649bb0fc764a15627e99a7095a3f"
+dependencies = [
+ "displaydoc",
+ "zerovec",
+]
+
+[[package]]
+name = "zerovec"
+version = "0.11.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bb0464e17806c1d976d5cba29399c7f08e516e279e2ba493f63123b5fca67dd8"
+dependencies = [
+ "serde",
+ "yoke",
+ "zerofrom",
+ "zerovec-derive",
+]
+
+[[package]]
+name = "zerovec-derive"
+version = "0.11.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3743ddbf47738d929cd1ae2e199d40d0162979dfe31aef8ae646d2bf00bf97a"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.6",
+]
 
 [[package]]
 name = "zip"

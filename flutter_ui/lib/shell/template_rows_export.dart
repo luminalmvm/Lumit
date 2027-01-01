@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/src/rust/api/export/opens.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/template.dart';
 import 'package:lumit_flutter/src/rust/api/template/copy.dart';
@@ -36,7 +37,10 @@ import 'export_dialog_frb.dart'
         exportRowGap,
         exportTokenComp,
         exportTokenDate;
-import 'export_queue_frb.dart' show showExportQueueFrb;
+import '../state/export_session.dart';
+import '../state/faults.dart' show recordFault;
+import '../state/preset_export.dart' show rememberPreset;
+import 'export_presets.dart';
 import 'status_line_frb.dart';
 
 typedef CopyHost = ({LayerReference layer, UuidValue? clip, BridgeCopy copy});
@@ -111,7 +115,8 @@ class _RowsExport extends StatefulWidget {
 
 class _RowsExportState extends State<_RowsExport> {
   late final BridgeExportDefaults _defaults = exportDefaultsGet();
-  late final List<BridgeExportPresetEntry> _presets = exportPresetList();
+  late final List<BridgeExportPresetEntry> _presets =
+      exportPresetList(comp: widget.comp);
   final TextEditingController _pattern = TextEditingController();
   final FocusNode _patternFocus = FocusNode(debugLabel: 'rows-pattern');
 
@@ -138,9 +143,7 @@ class _RowsExportState extends State<_RowsExport> {
   @override
   void initState() {
     super.initState();
-    _preset = _presets.any((p) => p.name == _defaults.preset)
-        ? _defaults.preset
-        : _presets.firstOrNull?.name;
+    _preset = exportPresetToOpenOn(comp: widget.comp);
     _folder = exportDefaultFolder(_defaults, projectPath: widget.projectPath);
     _pattern.text = _startingPattern();
     _pattern.addListener(_patternChanged);
@@ -205,7 +208,7 @@ class _RowsExportState extends State<_RowsExport> {
       text: text.replaceRange(at.start, at.end, token),
       selection: TextSelection.collapsed(offset: at.start + token.length),
     );
-    _patternFocus.requestFocus();
+    focusAtCaret(_patternFocus, _pattern);
   }
 
   int get _files => widget.rows.length - (_skip ? _faulty : 0);
@@ -229,7 +232,7 @@ class _RowsExportState extends State<_RowsExport> {
     final host = _inHost ? widget.host : null;
     final preset = _preset;
     if (preset == null) return _stills(host);
-    final spec = exportPresetGet(name: preset);
+    final spec = exportPresetGet(name: preset, comp: widget.comp);
     if (spec == null) {
       setState(() => _outcome = l10n.templateRowsFailed);
       return;
@@ -246,7 +249,8 @@ class _RowsExportState extends State<_RowsExport> {
         hostClip: host?.clip,
         start: true,
       );
-    } catch (_) {
+    } catch (error) {
+      recordFault('Row export failed: $error', null);
       setState(() => _outcome = l10n.templateRowsFailed);
       return;
     }
@@ -255,11 +259,12 @@ class _RowsExportState extends State<_RowsExport> {
       return;
     }
     _queued = true;
+    unawaited(rememberPreset(widget.comp, spec));
     // Wake the status line, which polls only while an export is live.
     statusLineExportStarted.value++;
     widget.onClose();
     if (widget.opener.mounted) {
-      unawaited(showExportQueueFrb(context: widget.opener));
+      unawaited(openExportPage(context: widget.opener));
     }
   }
 
@@ -287,7 +292,8 @@ class _RowsExportState extends State<_RowsExport> {
         frame: widget.template?.poster ?? 0,
       );
       outcome = l10n.templateRowsWritten(written);
-    } catch (_) {
+    } catch (error) {
+      recordFault('Row export failed: $error', null);
       outcome = l10n.templateRowsFailed;
     }
     _polling?.cancel();
@@ -345,8 +351,12 @@ class _RowsExportState extends State<_RowsExport> {
                       t,
                       id: 'template-rows-preset',
                       value: _preset,
-                      options: [for (final p in _presets) p.name, null],
+                      options: [null, for (final p in _presets) p.name],
                       label: (name) => name ?? l10n.templateRowsStill,
+                      group: _presets.heading,
+                      aside: _presets.beside,
+                      words: _presets.words,
+                      disabledReason: _presets.reason,
                       onChanged: (name) => setState(() => _preset = name),
                     ),
                   ),
@@ -473,14 +483,9 @@ class _RowsExportState extends State<_RowsExport> {
                         box.localToGlobal(Offset(0, box.size.height + 2)),
                     rows: (close) {
                       Widget token(String id, String label, String token) =>
-                          MenuRow(
-                            key: ValueKey<String>('template-rows-token-$id'),
-                            onPressed: () {
-                              close(null);
-                              _insert(token);
-                            },
-                            child: MenuLabel(label),
-                          );
+                          commandRow(
+                              label, () => _insert(token), () => close(null),
+                              id: 'template-rows-token-$id');
                       return [
                         for (final (i, column) in widget.data.columns.indexed)
                           token('$i', column.name, '{${column.name}}'),
