@@ -11,12 +11,14 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/layer/reactions.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import 'effect_param_row_frb.dart' show instanceParameters;
+import '../state/effect_target.dart';
 import 'shader_editor.dart' show InstanceHome, editExpressionOn;
 
 enum DriveKind { wiggle, audioLevel, beatTrigger, colourCycle, expression }
@@ -681,3 +683,141 @@ void editDriveExpression(
 void sayDriveRefused(BuildContext context) =>
     Provider.of<LumitState>(context, listen: false)
         .postNotice(l10n.driveNotBuilt, error: true);
+
+List<(String, String)> get reactions => [
+      ('pulse', l10n.reactionPulse),
+      ('pulse_running', l10n.reactionPulseRunning),
+      ('oscillate', l10n.reactionOscillate),
+      ('oscillate_running', l10n.reactionOscillateRunning),
+      ('wiggle', l10n.reactionWiggle),
+      ('strobe', l10n.reactionStrobe),
+      ('gate', l10n.reactionGate),
+      ('step', l10n.reactionStep),
+      ('step_back', l10n.reactionStepBack),
+      ('rise', l10n.reactionRise),
+      ('bounce', l10n.reactionBounce),
+      ('shape', l10n.reactionShape),
+    ];
+
+const Map<String, String> _reactionSwitches = {
+  'pulse': 'pulse_running',
+  'oscillate': 'oscillate_running',
+  'step': 'step_back',
+};
+
+List<(String, String)> get reactionKinds => [
+      for (final r in reactions)
+        if (!_reactionSwitches.containsValue(r.$1)) r,
+    ];
+
+String? reactionKindOf(String? id) =>
+    _reactionSwitches.entries.where((e) => e.value == id).firstOrNull?.key ??
+    id;
+
+({String label, bool on, String other})? reactionSwitch(
+    String? id, {bool colour = false}) {
+  final kind = reactionKindOf(id);
+  final switched = _reactionSwitches[kind];
+  if (kind == null || switched == null || colour) return null;
+  return (
+    label: kind == 'step' ? l10n.reactionBackAndForth : l10n.reactionAddingUp,
+    on: id == switched,
+    other: id == switched ? kind : switched,
+  );
+}
+
+const Set<String> colourReactions = {'pulse', 'gate', 'step'};
+
+String bandName(BridgeBand band) =>
+    l10n.reactionBand(band.from.round(), band.to.round());
+
+BridgeBand? copiedBand;
+
+List<BridgeBand> bandsOf(LayerReference layer, int frame) {
+  try {
+    return layer.frequencyBands(frame: frame);
+  } catch (_) {
+    return const [];
+  }
+}
+
+UuidValue? stageReaction({
+  required LayerReference layer,
+  required UuidValue? effect,
+  required List<String> params,
+  required String reaction,
+  required BridgeHearing hearing,
+  required int frame,
+}) {
+  try {
+    return layer.react(
+        effect: effect,
+        params: params,
+        reaction: reaction,
+        hearing: hearing,
+        frame: frame);
+  } catch (_) {
+    return null;
+  }
+}
+
+BridgeHearing likelySound(LumitUiState ui, LayerReference layer, int frame) {
+  final held = ui.model.heldLayers;
+  final made = [
+    for (final e in held) ...[
+      (e.layer, e.info.reactions),
+      for (final clip in e.info.clips)
+        (e.layer.forGraph(clip.id), clip.reactions),
+    ],
+  ];
+  bool own((LayerReference, List<BridgeReacting>) m) => m.$1 == layer;
+  final sources = {for (final (_, id) in soundLayers(ui)) id};
+  for (final (on, all) in [
+    ...made.where(own),
+    ...made.where((m) => !own(m)),
+  ]) {
+    for (final r in all.reversed) {
+      final now = reactionAt(on, r.effect, r.params.first, frame);
+      if (now == null || now.hearsClip) continue;
+      final source = now.hears;
+      if (source == null) return const BridgeHearing.comp();
+      if (sources.contains(source)) return BridgeHearing.layer(source);
+    }
+  }
+  BridgeLayerInfo? longest;
+  UuidValue? song;
+  int length(BridgeLayerInfo i) => i.outFrame - i.inFrame;
+  for (final e in held) {
+    final id = e.layer.internallayerId;
+    if (e.info.kind != BridgeLayerKind.audio || id == layer.internallayerId) {
+      continue;
+    }
+    if (longest == null || length(e.info) > length(longest)) {
+      (longest, song) = (e.info, id);
+    }
+  }
+  return song == null
+      ? const BridgeHearing.comp()
+      : BridgeHearing.layer(song);
+}
+
+List<(String, UuidValue)> soundLayers(LumitUiState ui) => [
+      for (final e in ui.model.heldLayers)
+        if (const {
+          BridgeLayerKind.footage,
+          BridgeLayerKind.audio,
+          BridgeLayerKind.sequence,
+          BridgeLayerKind.precomp,
+          BridgeLayerKind.bus,
+        }.contains(e.info.kind))
+          (e.info.name, e.layer.internallayerId),
+    ];
+
+BridgeReaction? reactionAt(
+    LayerReference layer, UuidValue? effect, String param, int frame) {
+  try {
+    return layer.reactionOn(effect: effect, param: param, frame: frame);
+  } catch (_) {
+    return null;
+  }
+}

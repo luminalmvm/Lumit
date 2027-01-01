@@ -3915,6 +3915,46 @@
   "@fxBeatTrigger": {
     "description": "Driver name in the Graph panel — turns beats or loud moments in the audio into events other effects react to."
   },
+  "fxHitShape": "Hit shape",
+  "@fxHitShape": {
+    "description": "Effect name in the Drivers list: a number that goes up and back along two curves after each hit in the sound."
+  },
+  "fxColourSteps": "Colour steps",
+  "@fxColourSteps": {
+    "description": "Effect name in the Drivers list: a colour that goes through a list of colours."
+  },
+  "fxColour7": "Colour 7",
+  "@fxColour7": {
+    "description": "Row of the Colour steps driver: the colour in place 7 on its list."
+  },
+  "fxColour8": "Colour 8",
+  "@fxColour8": {
+    "description": "Row of the Colour steps driver: the colour in place 8 on its list."
+  },
+  "fxColour9": "Colour 9",
+  "@fxColour9": {
+    "description": "Row of the Colour steps driver: the colour in place 9 on its list."
+  },
+  "fxColour10": "Colour 10",
+  "@fxColour10": {
+    "description": "Row of the Colour steps driver: the colour in place 10 on its list."
+  },
+  "fxColour11": "Colour 11",
+  "@fxColour11": {
+    "description": "Row of the Colour steps driver: the colour in place 11 on its list."
+  },
+  "fxColour12": "Colour 12",
+  "@fxColour12": {
+    "description": "Row of the Colour steps driver: the colour in place 12 on its list."
+  },
+  "fxFrequencyBand": "Frequency band",
+  "@fxFrequencyBand": {
+    "description": "Driver name in the Graph panel: turns one range of frequencies in the sound into a level, a running total and a count of hits."
+  },
+  "fxTotal": "Total",
+  "@fxTotal": {
+    "description": "Node graph: an output of the Frequency band driver, the level added up since the sound began."
+  },
   "fxEvents": "Events",
   "@fxEvents": {
     "description": "Effect controls — a dropdown on the Beat trigger driver: what counts as an event."
@@ -6552,6 +6592,10 @@
   "@fxFade": {
     "description": "Effect controls — a control on Flash."
   },
+  "fxFall": "Fall",
+  "@fxFall": {
+    "description": "Effect controls: a control on Audio spectrum. How long a bar takes to drop from full height to nothing after a loud moment."
+  },
   "fxFalloff": "Falloff",
   "@fxFalloff": {
     "description": "Effect controls — a control on Glow."
@@ -7203,6 +7247,14 @@
   "fxParticulate": "Particulate",
   "@fxParticulate": {
     "description": "Effect controls — the name of the particle effect, in the Add-effect menu and at the top of its controls."
+  },
+  "fxPeaks": "Peaks",
+  "@fxPeaks": {
+    "description": "Effect controls: a switch on Audio spectrum. Draws a small mark above each bar at the height it last reached."
+  },
+  "fxPeakHold": "Peak hold",
+  "@fxPeakHold": {
+    "description": "Effect controls: a control on Audio spectrum. How long a peak mark waits before it falls."
   },
   "fxPeak": "Peak",
   "@fxPeak": {
@@ -25726,6 +25778,248 @@
   "driveWholeComposition": "Whole composition",
   "@driveWholeComposition": {
     "description": "Drive with ▸ Audio level or Beat trigger: the first entry of the list of what to listen to, the mix of every layer, followed by one entry per layer."
+  },
+  "reactionMenu": "Audio reaction",
+  "@reactionMenu": {
+    "description": "Right-click menu on a property row, inside Drive with: the submenu of ready-made ways for the row to react to the sound."
+  },
+  "reactionMenuAxis": "Audio reaction, {axis}",
+  "@reactionMenuAxis": {
+    "description": "The same submenu for one axis of Position. axis is X or Y.",
+    "placeholders": {
+      "axis": { "type": "String" }
+    }
+  },
+  "reactionPulse": "Pulse",
+  "@reactionPulse": {
+    "description": "An entry of Drive with, Audio reaction: the row follows how loud the chosen frequencies are."
+  },
+  "reactionPulseRunning": "Pulse, adding up",
+  "@reactionPulseRunning": {
+    "description": "An entry of Drive with, Audio reaction: the row moves on while the sound is loud and holds when it stops."
+  },
+  "reactionOscillate": "Oscillate",
+  "@reactionOscillate": {
+    "description": "An entry of Drive with, Audio reaction: a wave whose height follows the sound."
+  },
+  "reactionOscillateRunning": "Oscillate, adding up",
+  "@reactionOscillateRunning": {
+    "description": "An entry of Drive with, Audio reaction: a wave that moves along while the sound is loud and holds when it stops."
+  },
+  "reactionWiggle": "Wiggle",
+  "@reactionWiggle": {
+    "description": "An entry of Drive with, Audio reaction: random movement whose size follows the sound."
+  },
+  "reactionStrobe": "Strobe",
+  "@reactionStrobe": {
+    "description": "An entry of Drive with, Audio reaction: fast alternation between two values while the sound is loud."
+  },
+  "reactionGate": "Gate",
+  "@reactionGate": {
+    "description": "An entry of Drive with, Audio reaction: on while the sound is over the threshold, off otherwise."
+  },
+  "reactionStep": "Step",
+  "@reactionStep": {
+    "description": "An entry of Drive with, Audio reaction: one step per hit, starting again after the last."
+  },
+  "reactionStepBack": "Step, back and forth",
+  "@reactionStepBack": {
+    "description": "An entry of Drive with, Audio reaction: one step per hit, up and then back down."
+  },
+  "reactionAddingUp": "Adding up",
+  "@reactionAddingUp": {
+    "description": "The audio reaction window and the Reactions heading in Effect controls: a switch on Pulse and Oscillate. The value moves on with each sound and never goes back."
+  },
+  "reactionBackAndForth": "Back and forth",
+  "@reactionBackAndForth": {
+    "description": "The audio reaction window and the Reactions heading in Effect controls: a switch on Step. The steps go up and then back down."
+  },
+  "reactionRise": "Rise",
+  "@reactionRise": {
+    "description": "An entry of Drive with, Audio reaction: grows until the next hit, then starts again."
+  },
+  "reactionBounce": "Bounce",
+  "@reactionBounce": {
+    "description": "An entry of Drive with, Audio reaction: a decaying bounce on each hit."
+  },
+  "reactionShape": "Custom shape",
+  "@reactionShape": {
+    "description": "An entry of Drive with, Audio reaction: on each hit the value follows two curves the user draws, one up and one back."
+  },
+  "reactionAttack": "Attack",
+  "@reactionAttack": {
+    "description": "The audio reaction window, on a Custom shape: how long the value takes to reach its full amount after a hit, in seconds. The curve beside it is its shape."
+  },
+  "reactionRelease": "Release",
+  "@reactionRelease": {
+    "description": "The audio reaction window, on a Custom shape: how long the value takes to come back after the attack, in seconds. The curve beside it is its shape."
+  },
+  "reactionCurve": "Edit curve",
+  "@reactionCurve": {
+    "description": "Tooltip on the small curve beside Attack and Release in the audio reaction window. A click opens the easing editor."
+  },
+  "reactionBand": "{from} to {to} Hz",
+  "@reactionBand": {
+    "description": "A Frequency band already on the layer, by the range it listens to, in hertz. Listed under a reaction as something to share.",
+    "placeholders": {
+      "from": { "type": "int" },
+      "to": { "type": "int" }
+    }
+  },
+  "reactionEdit": "Edit reaction…",
+  "@reactionEdit": {
+    "description": "Drive with, Audio reaction, on a row that already reacts to the sound: opens its window."
+  },
+  "reactionKind": "Reaction",
+  "@reactionKind": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: the label of the list of reactions, Pulse, Bounce and the rest."
+  },
+  "reactionCustom": "Custom",
+  "@reactionCustom": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: what the list of reactions reads when the boxes in the node graph were rewired by hand."
+  },
+  "reactionSound": "Listens to",
+  "@reactionSound": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: the label of the list of layers whose sound it hears."
+  },
+  "reactionOneClip": "One clip",
+  "@reactionOneClip": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: what the list of sounds reads when one clip was picked in the node graph."
+  },
+  "reactionNoSound": "Nothing",
+  "@reactionNoSound": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: what the list of sounds reads when the layer it heard is gone."
+  },
+  "reactionAmount": "Amount",
+  "@reactionAmount": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: how far the row moves."
+  },
+  "reactionStartsAt": "Starts at",
+  "@reactionStartsAt": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: the value the row has in silence."
+  },
+  "reactionSpeed": "Speed",
+  "@reactionSpeed": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: how many waves, wanders, flashes or bounces a second."
+  },
+  "reactionSteps": "Steps",
+  "@reactionSteps": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: how many steps before it starts again."
+  },
+  "reactionSmooth": "Fall",
+  "@reactionSmooth": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: how slowly the level falls after a sound, in seconds."
+  },
+  "reactionThreshold": "Threshold",
+  "@reactionThreshold": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: how loud a hit has to be, as a share of the box."
+  },
+  "reactionPerSecond": "/s",
+  "@reactionPerSecond": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: the unit after a number counted each second. Keep it short."
+  },
+  "reactionKick": "Kick",
+  "@reactionKick": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a button that sets the range to a kick drum, 40 to 120 Hz."
+  },
+  "reactionBass": "Bass",
+  "@reactionBass": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a button that sets the range to the low sounds."
+  },
+  "reactionMid": "Mid",
+  "@reactionMid": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a button that sets the range to the middle sounds, voices among them."
+  },
+  "reactionTreble": "Treble",
+  "@reactionTreble": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a button that sets the range to the high sounds."
+  },
+  "reactionPlay": "Play",
+  "@reactionPlay": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: the play button, read out by a screen reader."
+  },
+  "reactionPause": "Pause",
+  "@reactionPause": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: the pause button, read out by a screen reader."
+  },
+  "reactionKeyed": "The range has keyframes",
+  "@reactionKeyed": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a line under the spectrum when the range has keyframes or is wired, so the box cannot be dragged."
+  },
+  "reactionListening": "Listening…",
+  "@reactionListening": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a line under the spectrum while the sound is read for the first time."
+  },
+  "reactionSpectrum": "Spectrum, {range}",
+  "@reactionSpectrum": {
+    "description": "The audio reaction window: the drawing of the sound by frequency, read out by a screen reader. {range} is what the reaction listens to, such as 40 to 120 Hz.",
+    "placeholders": {
+      "range": { "type": "String" }
+    }
+  },
+  "reactionLevel": "Level",
+  "@reactionLevel": {
+    "description": "The audio reaction window: the bar beside the spectrum that shows how loud the range is, read out by a screen reader."
+  },
+  "reactionSilent": "No sound to listen to",
+  "@reactionSilent": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a line under the spectrum when the chosen layer has no sound."
+  },
+  "reactionShared": "Shared with other rows",
+  "@reactionShared": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a line under the spectrum when the Frequency band feeds more than this reaction."
+  },
+  "reactionRemove": "Remove reaction",
+  "@reactionRemove": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a button that takes the reaction off the row."
+  },
+  "reactionShowNodes": "Show in Graph",
+  "@reactionShowNodes": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a button that shows the boxes in the Graph panel."
+  },
+  "reactionUpdate": "Update",
+  "@reactionUpdate": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a button on a Retime reaction that listens to the sound again and writes its keyframes anew."
+  },
+  "reactionWriting": "Listening and writing the Retime keyframes…",
+  "@reactionWriting": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a line under the spectrum, and a notice, while the sound is read and the Retime keyframes are written."
+  },
+  "reactionUpdateWhen": "Listen again",
+  "@reactionUpdateWhen": {
+    "description": "Tooltip of the Update button in the audio reaction window, shown for a reaction on Retime."
+  },
+  "reactionsBox": "Reactions",
+  "@reactionsBox": {
+    "description": "Heading in the Effect controls panel over everything on the layer that reacts to the sound."
+  },
+  "reactionColours": "Colours",
+  "@reactionColours": {
+    "description": "The audio reaction window and the Reactions heading in Effect controls: the list of colours a reaction goes through."
+  },
+  "reactionColourAdd": "Add colour",
+  "@reactionColourAdd": {
+    "description": "Tooltip of the button at the end of a reaction's list of colours."
+  },
+  "reactionColourEarlier": "Move earlier",
+  "@reactionColourEarlier": {
+    "description": "Menu of one colour in a reaction's list: swaps it with the one before it."
+  },
+  "reactionColourLater": "Move later",
+  "@reactionColourLater": {
+    "description": "Menu of one colour in a reaction's list: swaps it with the one after it."
+  },
+  "reactionColourRemove": "Remove",
+  "@reactionColourRemove": {
+    "description": "Menu of one colour in a reaction's list: takes it off the list."
+  },
+  "bandCopyRange": "Copy range",
+  "@bandCopyRange": {
+    "description": "Right-click menu of a Frequency band box in the node graph: copies its From, To, Floor, Ceiling and Threshold."
+  },
+  "bandPasteRange": "Paste range",
+  "@bandPasteRange": {
+    "description": "Right-click menu of a Frequency band box in the node graph: gives the copied range to every selected Frequency band."
   },
   "driveRemove": "Remove driver",
   "@driveRemove": {

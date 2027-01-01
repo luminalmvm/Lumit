@@ -49,6 +49,7 @@ import 'layer.dart';
 import 'layer/clip_transform.dart';
 import 'layer/editorial_clips.dart';
 import 'layer/property_edit.dart';
+import 'layer/reactions.dart';
 import 'mixer.dart';
 import 'model.dart';
 import 'model_patch.dart';

@@ -57,8 +57,11 @@ pub mod audio_level;
 pub mod beat_trigger;
 pub mod clone_index;
 pub mod colour_cycle;
+pub mod colour_steps;
 pub mod combine;
 pub mod expression;
+pub mod frequency_band;
+pub mod hit_shape;
 pub mod layer_points;
 pub mod level;
 pub mod math;
@@ -383,6 +386,22 @@ pub fn driven_source_params(
     context: Arc<ExpressionContext>,
     audio: Option<&dyn AudioTap>,
 ) -> Vec<(String, f64)> {
+    let found = driven_source_values(graph, lt, context, audio).into_iter();
+    found
+        .filter_map(|(socket, value)| match value {
+            Value::Float(v) if v.is_finite() => Some((socket, f64::from(v))),
+            _ => None,
+        })
+        .collect()
+}
+
+#[must_use]
+pub fn driven_source_values(
+    graph: &LayerGraph,
+    lt: f64,
+    context: Arc<ExpressionContext>,
+    audio: Option<&dyn AudioTap>,
+) -> Vec<(String, Value)> {
     let ev = Eval {
         graph,
         context,
@@ -407,10 +426,8 @@ pub fn driven_source_params(
         else {
             continue;
         };
-        if let Some(Value::Float(v)) = ev.number(&edge.from, lt, 0) {
-            if v.is_finite() {
-                out.push((socket.clone(), f64::from(v)));
-            }
+        if let Some(v) = ev.number(&edge.from, lt, 0) {
+            out.push((socket.clone(), v));
         }
     }
     out
@@ -732,6 +749,12 @@ impl Eval<'_> {
             if let Some(v) = self.number(&edge.from, t, depth + 1) {
                 subs.push((NodeRef::Driver(node), ParamId::new(socket), v));
             }
+        }
+        let own = crate::reactions::live::adds(self.graph, inst)
+            .then(|| self.context_at(t))
+            .and_then(|on| crate::reactions::live::own(self.graph, self.stack, &on, inst, t));
+        if let Some((socket, v)) = own {
+            subs.push((NodeRef::Driver(node), ParamId::new(socket), v));
         }
         subs.sort_by_key(|s| (s.0, s.1));
         let wired = ResolvedDrivers {
@@ -2795,6 +2818,7 @@ mod tests {
         assert_eq!([count(0.1), count(0.5), count(0.7)], [1.0, 1.0, 2.0]);
     }
 
+    mod frequency_band;
     mod group_clock;
     mod other_times;
     mod refused_expression;

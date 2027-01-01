@@ -129,6 +129,9 @@ Future<void> showGraphBoxMenu(
   ValueChanged<int>? onColour,
   VoidCallback? onDelete,
   bool locked = false,
+  VoidCallback? onCopyRange,
+  VoidCallback? onPasteRange,
+  bool canPasteRange = false,
 }) {
   final open = !locked;
   final own = [
@@ -138,6 +141,9 @@ Future<void> showGraphBoxMenu(
         onExpand,
         enabled: open),
     if (enterLabel != null) _Row('enter', enterLabel, onEnter),
+    _Row('copy-range', l10n.bandCopyRange, onCopyRange),
+    _Row('paste-range', l10n.bandPasteRange, onPasteRange,
+        enabled: canPasteRange && open),
     if (instance != null) ...[
       _Row('independent', l10n.graphMakeIndependent, instance.detach, enabled: open),
       _Row('inline', l10n.graphExpandInline, instance.expand, enabled: open),

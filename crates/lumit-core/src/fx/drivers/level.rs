@@ -3,14 +3,16 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
-use super::{audio_level, points, ArenaPool, Eval, ResolvedDrivers, EVAL_BUDGET, NO_CLONE};
+use super::{
+    audio_level, frequency_band, points, ArenaPool, Eval, ResolvedDrivers, EVAL_BUDGET, NO_CLONE,
+};
 use crate::expression::ExpressionContext;
 use crate::fx::catalogue::BUILTIN_DEFS;
 use crate::fx::markers::MarkerContext;
 use crate::fx::params::{ParamId, Value};
 use crate::fx::registry::{installed::Definition, AudioTap};
 use crate::fx::resolved::resolve_into_arena;
-use crate::fx::schema::{ParamKind, PortType};
+use crate::fx::schema::{ParamKind, Port, PortType};
 use crate::graph::{InputRef, LayerGraph, NodeRef, OutputRef};
 use crate::model::EffectInstance;
 
@@ -95,6 +97,10 @@ fn shown_port(graph: &LayerGraph, inst: &EffectInstance) -> Option<(&'static str
         }
         _ => None,
     });
+    let heard = |p: &&Port| p.id == "level";
+    if inst.effect.match_name == frequency_band::MATCH_NAME {
+        return outputs.iter().find(heard).map(|p| (p.id, p.ty));
+    }
     let main = || match inst.effect.match_name.as_str() {
         "beat_trigger" => outputs.iter().find(|p| p.id == "envelope"),
         _ => outputs.first(),
@@ -121,6 +127,7 @@ impl Eval<'_> {
         let own = match (inst.effect.match_name.as_str(), port) {
             ("audio_level", audio_level::PEAK_PORT) => Some((0.0, 1.0)),
             ("audio_level", _) => Some((0.0, LOUD)),
+            (frequency_band::MATCH_NAME, _) => Some((0.0, 1.0)),
             ("split", _)
             | ("beat_trigger", "pulse" | "envelope")
             | ("clone_index", "normalised" | "random") => Some((0.0, 1.0)),

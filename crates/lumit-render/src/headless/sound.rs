@@ -141,6 +141,46 @@ impl AudioJobsBuilder {
         (jobs, builder.asked)
     }
 
+    pub(crate) fn heard(
+        doc: &Arc<Document>,
+        comp: &Composition,
+        layer: Option<Uuid>,
+    ) -> (
+        Vec<AudioJob>,
+        Option<std::collections::HashSet<SoundSource>>,
+    ) {
+        let mut builder = Self {
+            asked: Some(Default::default()),
+            heard: layer,
+            end: layer,
+            ..Self::folded()
+        };
+        let mut jobs = builder.jobs(doc, comp);
+        for job in &mut jobs {
+            if let Some(layer) = layer.filter(|id| job.layer != *id) {
+                (job.layer, job.clip) = (layer, None);
+            }
+        }
+        let mut rows = comp.layers.iter();
+        if rows.any(|l| !l.audio_routes.sidechains.is_empty()) {
+            (builder.fold, builder.end) = (false, None);
+            builder.jobs(doc, comp);
+        }
+        (jobs, builder.asked)
+    }
+
+    pub(crate) fn on_desk(
+        doc: &Arc<Document>,
+        comp: &Composition,
+        layer: Option<Uuid>,
+    ) -> Vec<AudioJob> {
+        let mut builder = Self {
+            heard: layer,
+            ..Self::default()
+        };
+        builder.jobs(doc, comp)
+    }
+
     pub fn audio_jobs(&mut self, doc: &Arc<Document>, comp: &Composition) -> Vec<AudioJob> {
         self.heard = None;
         self.jobs(doc, comp)
@@ -222,7 +262,8 @@ impl AudioJobsBuilder {
         // Only a soloed layer that makes a sound silences the rest: soloing a
         // title to look at it leaves the music playing.
         let named = self.heard;
-        let routes = routes::Routes::new(doc, comp, base_s, named, &mut |l| {
+        let end = self.end.filter(|_| strip.is_none());
+        let routes = routes::Routes::new(doc, comp, base_s, named, end, &mut |l| {
             self.layer_has_audio(doc, l)
         });
         for layer in comp.layers.iter().filter(|l| !routes.silences(l)) {

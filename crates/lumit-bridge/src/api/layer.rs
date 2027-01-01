@@ -27,6 +27,7 @@ pub mod editorial_clips;
 pub mod picture_tools;
 pub mod property_edit;
 pub mod puppet;
+pub mod reactions;
 pub(crate) mod read;
 mod stack_graph;
 pub mod timing;
@@ -1029,6 +1030,8 @@ pub struct BridgeClipFade {
 #[derive(Debug, Clone, PartialEq)]
 pub struct BridgeClip {
     pub id: Uuid,
+    #[frb(default = "const []")]
+    pub reactions: Vec<reactions::BridgeReacting>,
     pub key_times: Option<Vec<BridgeRational>>,
     pub source_map: Option<BridgeSourceMap>,
     pub component_link: Option<Uuid>,
@@ -1160,6 +1163,8 @@ pub struct BridgeSourceMap {
 pub struct BridgeLayerInfo {
     #[frb(default = false)]
     pub caption_row: bool,
+    #[frb(default = "const []")]
+    pub reactions: Vec<reactions::BridgeReacting>,
     #[frb(default = "const []")]
     pub linked_colours: Vec<crate::api::palettes::BridgeColourSpot>,
     pub has_timeline_span: bool,

@@ -16235,6 +16235,28 @@
           "hard_min": 1.0
         },
         {
+          "id": "floor",
+          "label": "Floor",
+          "kind": "float",
+          "unit": "raw",
+          "default": -60.0,
+          "slider_min": -90.0,
+          "slider_max": 0.0,
+          "hard_min": -120.0,
+          "hard_max": 0.0
+        },
+        {
+          "id": "ceiling",
+          "label": "Ceiling",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -90.0,
+          "slider_max": 0.0,
+          "hard_min": -120.0,
+          "hard_max": 0.0
+        },
+        {
           "id": "span",
           "label": "Span",
           "kind": "choice",
@@ -16423,6 +16445,35 @@
           "hard_max": 120.0
         },
         {
+          "id": "fall",
+          "label": "Fall",
+          "kind": "float",
+          "unit": "seconds",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 2.0,
+          "hard_min": 0.0,
+          "hard_max": 5.0
+        },
+        {
+          "id": "peaks",
+          "label": "Peaks",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "peak_hold",
+          "label": "Peak hold",
+          "kind": "float",
+          "unit": "seconds",
+          "default": 0.4,
+          "slider_min": 0.0,
+          "slider_max": 2.0,
+          "hard_min": 0.0,
+          "hard_max": 5.0
+        },
+        {
           "id": "composite_on_original",
           "label": "Composite on original",
           "kind": "bool",
@@ -16553,6 +16604,52 @@
         {
           "label": "",
           "params": [
+            "floor",
+            "ceiling"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "shape",
+            "values": [
+              0,
+              1,
+              2
+            ]
+          }
+        },
+        {
+          "label": "",
+          "params": [
+            "fall"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "shape",
+            "values": [
+              0,
+              1,
+              2
+            ]
+          }
+        },
+        {
+          "label": "",
+          "params": [
+            "peaks",
+            "peak_hold"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "shape",
+            "values": [
+              0,
+              2
+            ]
+          }
+        },
+        {
+          "label": "",
+          "params": [
             "from_x",
             "from_y",
             "to_x",
@@ -16607,6 +16704,12 @@
           "on": "span",
           "cond": "choice_is",
           "value": 2
+        },
+        {
+          "param": "peak_hold",
+          "on": "peaks",
+          "cond": "bool_is",
+          "value": true
         }
       ],
       "matte_role": "strength"
@@ -62282,6 +62385,413 @@
           "value": 2
         }
       ],
+      "matte_role": "none"
+    },
+    {
+      "slug": "frequency-band",
+      "match_name": "frequency_band",
+      "label": "Frequency band",
+      "version": 1,
+      "category": "Drivers",
+      "category_slug": "drivers",
+      "params": [
+        {
+          "id": "source",
+          "label": "Source",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "This comp",
+            "Layer",
+            "Clip"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "audio",
+          "label": "Audio",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "clip",
+          "label": "Clip",
+          "kind": "clip",
+          "unit": "raw"
+        },
+        {
+          "id": "from",
+          "label": "From",
+          "kind": "slider",
+          "unit": "raw",
+          "default": 40.0,
+          "slider_min": 20.0,
+          "slider_max": 20000.0,
+          "hard_min": 20.0,
+          "hard_max": 20000.0
+        },
+        {
+          "id": "to",
+          "label": "To",
+          "kind": "slider",
+          "unit": "raw",
+          "default": 120.0,
+          "slider_min": 20.0,
+          "slider_max": 20000.0,
+          "hard_min": 20.0,
+          "hard_max": 20000.0
+        },
+        {
+          "id": "floor",
+          "label": "Floor",
+          "kind": "slider",
+          "unit": "raw",
+          "default": -40.0,
+          "slider_min": -60.0,
+          "slider_max": 0.0,
+          "hard_min": -60.0,
+          "hard_max": 0.0
+        },
+        {
+          "id": "ceiling",
+          "label": "Ceiling",
+          "kind": "slider",
+          "unit": "raw",
+          "default": -10.0,
+          "slider_min": -60.0,
+          "slider_max": 0.0,
+          "hard_min": -60.0,
+          "hard_max": 0.0
+        },
+        {
+          "id": "threshold",
+          "label": "Threshold",
+          "kind": "slider",
+          "unit": "percent",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "decay",
+          "label": "Decay",
+          "kind": "float",
+          "unit": "seconds",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 2.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "offset",
+          "label": "Offset",
+          "kind": "float",
+          "unit": "seconds",
+          "default": 0.0,
+          "slider_min": -1.0,
+          "slider_max": 1.0
+        }
+      ],
+      "groups": [],
+      "enabled_when": [
+        {
+          "param": "audio",
+          "on": "source",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "clip",
+          "on": "source",
+          "cond": "choice_is",
+          "value": 2
+        }
+      ],
+      "matte_role": "none"
+    },
+    {
+      "slug": "colour-steps",
+      "match_name": "colour_steps",
+      "label": "Colour steps",
+      "version": 1,
+      "category": "Drivers",
+      "category_slug": "drivers",
+      "params": [
+        {
+          "id": "position",
+          "label": "Position",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 12.0
+        },
+        {
+          "id": "mixes",
+          "label": "Blend",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "start",
+          "label": "Start",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "count",
+          "label": "Colours",
+          "kind": "int",
+          "unit": "raw",
+          "default": 3,
+          "slider_min": 1.0,
+          "slider_max": 12.0,
+          "hard_min": 1.0,
+          "hard_max": 12.0
+        },
+        {
+          "id": "colour_1",
+          "label": "Colour 1",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            0.03,
+            0.05,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "colour_2",
+          "label": "Colour 2",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.02,
+            0.25,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "colour_3",
+          "label": "Colour 3",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            0.7,
+            0.02,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "colour_4",
+          "label": "Colour 4",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.05,
+            0.9,
+            0.15,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "colour_5",
+          "label": "Colour 5",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.6,
+            0.05,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "colour_6",
+          "label": "Colour 6",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.02,
+            0.85,
+            0.9,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "colour_7",
+          "label": "Colour 7",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            0.3,
+            0.02,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "colour_8",
+          "label": "Colour 8",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            0.08,
+            0.45,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "colour_9",
+          "label": "Colour 9",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.5,
+            1.0,
+            0.05,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "colour_10",
+          "label": "Colour 10",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.15,
+            0.08,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "colour_11",
+          "label": "Colour 11",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "colour_12",
+          "label": "Colour 12",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.02,
+            0.02,
+            0.02,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        }
+      ],
+      "groups": [],
+      "matte_role": "none"
+    },
+    {
+      "slug": "hit-shape",
+      "match_name": "hit_shape",
+      "label": "Hit shape",
+      "version": 1,
+      "category": "Drivers",
+      "category_slug": "drivers",
+      "params": [
+        {
+          "id": "since",
+          "label": "Time since last",
+          "kind": "float",
+          "unit": "seconds",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 2.0
+        },
+        {
+          "id": "count",
+          "label": "Count",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "amount",
+          "label": "Amount",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "attack",
+          "label": "Attack",
+          "kind": "float",
+          "unit": "seconds",
+          "default": 0.05,
+          "slider_min": 0.0,
+          "slider_max": 2.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "release",
+          "label": "Release",
+          "kind": "float",
+          "unit": "seconds",
+          "default": 0.4,
+          "slider_min": 0.0,
+          "slider_max": 2.0,
+          "hard_min": 0.0
+        }
+      ],
+      "groups": [],
       "matte_role": "none"
     },
     {

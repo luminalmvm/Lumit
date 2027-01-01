@@ -793,6 +793,24 @@ Script: `lumit.layer.drive({ ... })`. MCP tool: `layer_drive`.
 | `settings` | object |  | The driver's own controls, by id or name, to their values: band, decay, window, frequency, amount and so on |
 | `expression` | string |  | For the Expression driver, its source |
 
+## layer.react
+
+Make a control react to the sound, as Drive with ▸ Audio reaction does: a Frequency band and the boxes the reaction needs, wired as one undo step. Without an effect it moves the layer itself, through a Transform effect.
+
+Script: `lumit.layer.react({ ... })`. MCP tool: `layer_react`.
+
+| Argument | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `comp` | string | yes | The comp's id or name |
+| `layer` | string | yes | The layer's id, or its name in the comp |
+| `effect` | string or integer (at least 0) |  | The effect's id or name, or its place in the stack, 0 the top. The layer's own Transform when left out |
+| `param` | string or list of strings | yes | The control's id or name, or a list of them moved together. On the Transform: position_x, position_y, scale_x, scale_y, rotation or opacity |
+| `reaction` | `"pulse"`, `"pulse_running"`, `"oscillate"`, `"oscillate_running"`, `"wiggle"`, `"strobe"`, `"gate"`, `"step"`, `"step_back"`, `"rise"`, `"bounce"`, `"shape"` | yes |  |
+| `listen` | string |  | The layer whose sound it hears, by id or name. The whole comp when left out |
+| `band` | string |  | The id of a Frequency band already on the layer, to share it |
+| `amount` | number |  | How far the control moves |
+| `settings` | object |  | The new Frequency band's own controls, by id or name, to their values: from, to, floor, ceiling, threshold, decay and offset |
+
 ## grade.get
 
 A shot's grade versions, which one is showing, and the grade group it is in.

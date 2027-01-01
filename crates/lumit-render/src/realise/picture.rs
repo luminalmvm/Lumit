@@ -620,14 +620,6 @@ impl Realiser<'_> {
                 // The parsed-and-uploaded `.cube` LUTs, 1:1 with the stack's
                 // `lut` ops (§3.11); the same load export uses.
                 let tables = self.load_tables(&l.colour_tables);
-                // The layer inputs — a depth pass, a Light wrap background —
-                // resampled to this layer's working raster (w, h), 1:1 with the
-                // stack's consuming ops (§3.22, §3.28); the same render export
-                // runs.
-                let (iw, ih, of) = roomed(l.fx.room(), (w, h), l.natural_size);
-                let layer_inputs = self.render_op_inputs(&l.fx, &l.dof_inputs, (iw, ih), of, None);
-                let mattes = self.render_layer_inputs(&l.mattes, iw, ih, of, None);
-                let flare_lens = self.load_flare_lens(&l.flare_lens_files);
                 // A stack resolved against a raster wider than the one it is
                 // about to run on (a Precomp layer's, under reduced-resolution
                 // preview) has its px@comp parameters rescaled to this raster,
@@ -638,6 +630,14 @@ impl Realiser<'_> {
                 if let Some(ref_w) = l.fx_ref_width.filter(|&v| v > 0.0 && v != w as f32) {
                     fx_ops.to_mut().rescale_spatial(w as f32 / ref_w);
                 }
+                // The layer inputs — a depth pass, a Light wrap background —
+                // resampled to this layer's working raster (w, h), 1:1 with the
+                // stack's consuming ops (§3.22, §3.28); the same render export
+                // runs.
+                let (iw, ih, of) = roomed(fx_ops.room(), (w, h), l.natural_size);
+                let layer_inputs = self.render_op_inputs(&l.fx, &l.dof_inputs, (iw, ih), of, None);
+                let mattes = self.render_layer_inputs(&l.mattes, iw, ih, of, None);
+                let flare_lens = self.load_flare_lens(&l.flare_lens_files);
                 // The baked pictures a background analysis filed, each resampled
                 // to the working raster: a roto matte by `roto_texture`, since a
                 // preview tier decodes below the file's size, and a plane by

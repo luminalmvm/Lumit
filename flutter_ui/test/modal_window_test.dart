@@ -73,6 +73,32 @@ void main() {
   final body = find.byKey(const ValueKey('body'));
   final grip = find.byKey(const ValueKey('window-resize-grip'));
 
+  test('a window placed beside what is in use covers as little of it as it can', () {
+    const room = Size(1480, 900);
+    Rect put(List<Rect> used, {Size room = room}) {
+      final (at, size) = placeBeside(
+          used, room, const Size(560, 580), const Size(480, 470));
+      return Rect.fromCenter(
+          center: room.center(at), width: size.width, height: size.height);
+    }
+
+    const middle = Rect.fromLTRB(500, 80, 880, 300);
+    final free = put([middle]);
+    expect(free.size, const Size(560, 580));
+    expect(free.overlaps(middle), isFalse);
+
+    const wide = Rect.fromLTRB(414, 86, 1066, 452);
+    final over = put([wide]).intersect(wide);
+    expect(over.width * over.height, lessThan(wide.width * wide.height * 0.02));
+
+    const rows = Rect.fromLTRB(0, 86, 410, 560);
+    expect(put([wide, rows]).overlaps(rows), isFalse);
+
+    final small = put([const Rect.fromLTRB(0, 0, 300, 200)],
+        room: const Size(400, 300));
+    expect(small.size, const Size(376, 276));
+  });
+
   testWidgets('where it was left is remembered, and reopening lands there',
       (tester) async {
     await tester.pumpWidget(host(id: 'test-window'));
@@ -170,6 +196,24 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(tester.getSize(find.byType(FloatSurface)), const Size(90, 70));
+  });
+
+  testWidgets('a window stays whole when the app window shrinks',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1480, 900);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+        host(id: 'moved-window', initialSize: const Size(300, 200)));
+    await open(tester);
+    await tester.drag(body, const Offset(-560, 300));
+    await tester.pump();
+
+    const small = Size(500, 400);
+    tester.view.physicalSize = small;
+    await tester.pump();
+    final at = tester.getRect(find.byType(FloatSurface));
+    expect(at, const Rect.fromLTWH(0, 200, 300, 200));
   });
 
   /// The panels hang their keyboard commands off the hardware keyboard, so
