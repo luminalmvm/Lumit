@@ -213,6 +213,7 @@ fn a_full_disk_costs_the_file_that_met_it_only_when_that_saves_another() {
             for _ in 0..6 {
                 file.sink.write_rgba(&[90; 64 * 32 * 4]).unwrap();
             }
+            file.sink.finish().unwrap();
         }
         let ended = fail(&mut writers, 0, full.into(), (6, total));
         assert_eq!(ended.is_ok(), saved);
