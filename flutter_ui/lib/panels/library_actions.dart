@@ -392,7 +392,9 @@ extension _AssetActions on _LibraryContentsState {
         : [item];
     final files = media.map(lib.resolve).toList();
     try {
-      if (!await File(path).exists()) throw FileSystemException();
+      if (!mayOpen(path: path) || !await File(path).exists()) {
+        throw FileSystemException();
+      }
       if (!mounted || app.project != project || ui.selectedComp != comp) return;
       if (item.package) {
         if (place) {
@@ -450,7 +452,9 @@ extension _AssetActions on _LibraryContentsState {
     }
     if (!mounted || app.project != project) return;
     await _change(() async {
-      if (!await File(path).exists()) throw FileSystemException();
+      if (!mayOpen(path: path) || !await File(path).exists()) {
+        throw FileSystemException();
+      }
       if (!mounted || app.project != project) return;
       await app.relink(target.field0, path);
       if (app.project != project) return;

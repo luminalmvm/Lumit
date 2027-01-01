@@ -40,6 +40,11 @@ pub fn cell_file(data_file: &str, cell: &str) -> PathBuf {
 }
 
 #[must_use]
+pub fn cell_allowed(cell: &str, file: &Path) -> bool {
+    crate::connections::allowed(cell) && crate::connections::permits(file)
+}
+
+#[must_use]
 pub fn stays_beside(cell: &str) -> bool {
     let mut parts = Path::new(cell).components();
     parts.all(|part| matches!(part, Component::Normal(_) | Component::CurDir))

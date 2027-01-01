@@ -649,6 +649,9 @@ class LumitUiState extends ChangeNotifier {
       for (final a in addons.installed) '${a.id}@${a.version}:${a.devices.join(',')}',
     ].join(' ');
     if (now == _addonsTold) return;
+    final converts = _addonsTold.isNotEmpty &&
+        !_addonsTold.contains(blendAddonId) &&
+        now.contains(blendAddonId);
     _addonsTold = now;
     // After this turn, not within it: the service's first reading can come
     // from a dialogue's initState, and telling every listener then would be
@@ -661,6 +664,7 @@ class LumitUiState extends ChangeNotifier {
       // The sound too: a mix already loaded was made without the model, and
       // nothing in its jobs moved to say it should be made again.
       _soundAgain();
+      if (converts) unawaited(_app.offerConnections());
     });
   }
 

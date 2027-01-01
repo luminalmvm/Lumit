@@ -43213,5 +43213,58 @@
         "type": "String"
       }
     }
+  },
+  "connectToDrive": "Connect to remote drive",
+  "@connectToDrive": {
+    "description": "Title of the question asked before reading project files on another computer."
+  },
+  "connectionFiles": "This project contains {count, plural, =1{1 file which is} other{{count} files which are}} stored on {location}.",
+  "@connectionFiles": {
+    "description": "The question asked before reading project files on another computer. {count} is how many files, {location} the computer and shared folder.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "location": {
+        "type": "String"
+      }
+    }
+  },
+  "connectionNotNow": "Not now",
+  "@connectionNotNow": {
+    "description": "Leave files missing and stop asking for this opening."
+  },
+  "connectionAllow": "Connect",
+  "@connectionAllow": {
+    "description": "Allow access to files on this computer."
+  },
+  "convert3dFiles": "Convert 3D files",
+  "@convert3dFiles": {
+    "description": "Title of the question asked before a project's 3D models are converted by the separate 3D program on this computer. The interface calls it the 3D app and never names it."
+  },
+  "conversionFiles": "This project contains {count, plural, =1{1 file} other{{count} files}} which your 3D app has to convert.",
+  "@conversionFiles": {
+    "description": "The question asked before a project's 3D models are converted by the separate 3D program on this computer. The interface calls it the 3D app and never names it. {count} is how many files.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "conversionAllow": "Convert",
+  "@conversionAllow": {
+    "description": "Button that lets the 3D app convert the files."
+  },
+  "allowedComputers": "Allowed computers",
+  "@allowedComputers": {
+    "description": "Settings section listing computers whose files can be read without asking."
+  },
+  "removeComputer": "Remove",
+  "@removeComputer": {
+    "description": "Remove this computer from the list in Settings."
+  },
+  "computerListFailed": "Could not save the list of computers",
+  "@computerListFailed": {
+    "description": "Shown when a change to the list of allowed computers could not be saved."
   }
 }

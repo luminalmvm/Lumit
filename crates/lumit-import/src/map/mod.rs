@@ -375,7 +375,7 @@ fn project_colour(
 /// The config file After Effects names: a path, or one of the configs it
 /// ships, found in the newest install that has it.
 fn ocio_config_path(config: &str) -> Option<String> {
-    if std::path::Path::new(config).is_file() {
+    if !lumit_core::connections::allowed(config) || std::path::Path::new(config).is_file() {
         return Some(config.to_string());
     }
     let year = |install: &std::path::Path| -> String {

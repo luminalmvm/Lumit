@@ -225,9 +225,12 @@ bool ForwardToOpenLumit() {
   const std::vector<std::string> arguments = GetCommandLineArguments();
   // An extension package, a style, a preset, a theme or a graphics template
   // goes to any Lumit that is open. Anything else only to one kept running
-  // in the background.
+  // in the background, a link among them however it ends.
   const bool package = std::any_of(
       arguments.begin(), arguments.end(), [](const std::string& argument) {
+        if (_strnicmp(argument.c_str(), "lumit:", 6) == 0) {
+          return false;
+        }
         auto ends = [&argument](const char* ending) {
           const size_t size = std::strlen(ending);
           return argument.size() > size &&

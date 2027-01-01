@@ -1,4 +1,5 @@
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// The macOS runner's end of this is `OpenRequests` in AppDelegate.swift.
@@ -24,7 +25,9 @@ Future<List<String>> takeOpenRequests() async {
 }
 
 Iterable<String> _resolveLink(String asked) {
-  final uri = Uri.tryParse(asked);
+  final uri = defaultTargetPlatform == TargetPlatform.macOS
+      ? Uri.tryParse(asked)
+      : null;
   if (uri == null || uri.scheme != 'lumit' || uri.host != 'resolve') {
     return [asked];
   }
