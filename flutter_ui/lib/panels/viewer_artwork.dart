@@ -210,7 +210,8 @@ class _ViewerArtworkReaderState extends State<ViewerArtworkReader> {
       final target = _subject(ui);
       final key = (target, ui.model.heldRevision, widget.comp);
       var next = _held;
-      if (_readKey != key) {
+      if (_readKey != key || (target != null &&
+          !ui.artworkTargets.hasRead(widget.comp, ui.model, target))) {
         _readKey = key;
         try {
           next = target == null ? null : _read(target);

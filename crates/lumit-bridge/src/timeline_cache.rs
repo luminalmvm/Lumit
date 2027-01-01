@@ -235,7 +235,7 @@ pub(crate) fn visit(
 ) -> io::Result<()> {
     let mut bytes = 0u64;
     let mut links = HashSet::new();
-    let mut last_update = std::time::Instant::now();
+    let mut last_update = web_time::Instant::now();
     let mut failed = None;
     if progress(0) && directory(root)? {
         for folder in ["", WAVEFORMS, COLOURS, SPEECH] {
@@ -248,7 +248,7 @@ pub(crate) fn visit(
                     if !progress(bytes) {
                         return Ok(());
                     }
-                    last_update = std::time::Instant::now();
+                    last_update = web_time::Instant::now();
                 }
                 let entry = entry?;
                 let path = entry.path();

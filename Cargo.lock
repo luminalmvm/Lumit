@@ -2496,6 +2496,7 @@ dependencies = [
  "lumit-scene",
  "serde",
  "serde_json",
+ "tempfile",
  "uuid",
  "wgpu",
 ]
@@ -2689,6 +2690,7 @@ name = "lumit-lottie"
 version = "0.12.1"
 dependencies = [
  "base64",
+ "flate2",
  "image",
  "imagesize",
  "lumit-core",
@@ -2699,6 +2701,7 @@ dependencies = [
  "roxmltree",
  "serde",
  "serde_json",
+ "svgtypes",
  "thiserror 2.0.18",
  "usvg",
  "uuid",
@@ -2862,6 +2865,7 @@ dependencies = [
  "lumit-colour",
  "lumit-core",
  "lumit-eval",
+ "lumit-extensions",
  "lumit-flow",
  "lumit-gpu",
  "lumit-ingress",
@@ -5126,8 +5130,6 @@ dependencies = [
 [[package]]
 name = "wgpu"
 version = "24.0.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6b0b3436f0729f6cdf2e6e9201f3d39dc95813fad61d826c1ed07918b4539353"
 dependencies = [
  "arrayvec",
  "bitflags 2.13.0",

@@ -13,6 +13,7 @@
 // of writing) so honest growth — a new column, another switch — does not trip
 // them, while another rebuild-the-world regression does.
 
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -209,8 +210,10 @@ void main() {
       counter.counting = false;
       // ignore: avoid_print
       print('MARKER REBUILD COST ${counter.total} calls\n${counter.ranking()}');
+      final told = counter.calls['project_reference_note_playhead'] ?? 0;
+      expect(told, 10);
       expect(
-        counter.total,
+        counter.total - told,
         lessThan(4),
         reason: 'the ruler re-read the marker list on every rebuild:\n'
             '${counter.ranking()}',
@@ -1708,6 +1711,39 @@ void main() {
       await tester.pump();
       counter.counting = false;
       expect(counter.calls['composition_reference_set_viewer_look'], 2,
+          reason: counter.ranking());
+    });
+
+    testWidgets('a Source view draws again when its footage is read another way',
+        (tester) async {
+      final p = freshProject();
+      final dir = Directory.systemTemp.createTempSync('lumit-source-view');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final clip = p.state.project!.importFootage(
+          path: (File('${dir.path}/wide.ppm')
+                ..writeAsBytesSync(
+                    [...'P6\n4 2\n255\n'.codeUnits, ...List.filled(24, 9)]))
+              .path);
+      p.uiState.setSelectedComp(p.state.project!.newComposition(name: 'A'));
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(900, 600),
+        child: const ViewerPanelFrb(),
+      ));
+      p.uiState
+        ..showSourceView()
+        ..openFootageView(clip);
+      await settleFrb(tester, until: () => p.uiState.itemFacts(clip) != null);
+      await settleFrb(tester, minRounds: 8);
+
+      counter
+        ..reset()
+        ..counting = true;
+      clip.setColourSpace(space: 'Raw');
+      await settleFrb(tester, minRounds: 8);
+      counter.counting = false;
+      expect(counter.calls['footage_reference_render_view'], 1,
           reason: counter.ranking());
     });
 

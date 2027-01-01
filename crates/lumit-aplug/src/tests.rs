@@ -11,12 +11,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use lumit_aplug_testplug::{Kind, PARAM_GAIN, PARAM_KNOB, PARAM_SWEEP, SWEEP_START};
-use lumit_core::fx::{params::ParamId, schema::ParamKind};
+use lumit_core::fx::{audio_chain::AudioProcessor, params::ParamId, schema::ParamKind};
 
 use crate::abi::AnyModule;
-use crate::def::{AudioEffectDef, AudioHost, InstanceSetup, LocalHost};
+use crate::def::{AudioEffectDef, AudioHost, HostedAudio, InstanceSetup, LocalHost};
 use crate::describe::{describe, describe_module};
 use crate::discover::{clap_search_paths, search_paths};
+use crate::instance::HostError;
 use crate::module::{text, text_in, LONGEST_TEXT};
 use crate::process::{ParamEvent, INTERLEAVED_LEN};
 use crate::schema::schema_of;
@@ -350,6 +351,36 @@ fn latency_is_read_off_the_live_plugin() {
     };
     let host = LocalHost::open(&module, &quiet).expect("the gain plugin opens");
     assert_eq!(host.latency(), 0, "an effect with no delay reports none");
+}
+
+#[test]
+fn a_delay_no_plugin_really_has_is_held_to_ten_seconds() {
+    struct Late(u32);
+
+    impl AudioHost for Late {
+        fn process(
+            &self,
+            _: &[f32],
+            _: &mut [f32],
+            _: &[ParamEvent],
+            _: Transport,
+        ) -> Result<(), HostError> {
+            Ok(())
+        }
+
+        fn latency(&self) -> u32 {
+            self.0
+        }
+
+        fn save(&self) -> Result<Vec<u8>, HostError> {
+            Err(HostError::NoExtension("state"))
+        }
+    }
+
+    let read =
+        |delay| HostedAudio::new(std::sync::Arc::new(Late(delay)), Vec::new(), 48_000).latency();
+    assert_eq!(read(u32::MAX), 480_000);
+    assert_eq!(read(4_800), 4_800);
 }
 
 #[test]

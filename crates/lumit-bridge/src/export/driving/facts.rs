@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc, OnceLock, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 const FILES_EVERY: Duration = Duration::from_secs(2);
 
@@ -171,6 +172,10 @@ fn pass(stamps: &mut Stamps, files: bool) {
     if rows.is_empty() {
         return;
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    if files {
+        super::carry::look_again();
+    }
     let open = open_documents();
     for row in &mut rows {
         if let (Some(spec), Some(doc)) = (&row.spec, &row.doc) {
@@ -228,11 +233,7 @@ fn rows(files: bool) -> Vec<Row> {
 }
 
 fn open_documents() -> Vec<Arc<Document>> {
-    let projects: Vec<_> = crate::api::state::PROJECTS
-        .read()
-        .map(|open| open.values().cloned().collect())
-        .unwrap_or_default();
-    projects
+    crate::api::state::lookup::open()
         .iter()
         .filter_map(|project| Some(project.read().ok()?.store.snapshot()))
         .collect()

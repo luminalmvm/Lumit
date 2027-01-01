@@ -45,6 +45,13 @@ struct Kept {
     ribbons: Option<lumit_gpu::fx::phys_ribbon::RibbonDraw>,
 }
 
+pub(crate) fn let_go(fx: &FxEngine) {
+    if let Some(mut kept) = fx.take_kept::<Kept>() {
+        kept.sum = None;
+        fx.keep(kept);
+    }
+}
+
 pub(crate) fn flat_camera(ppm: f32, w: u32, h: u32, [x, y]: [f32; 2]) -> (Pose, f32) {
     let ppm = ppm.max(1e-3);
     let zoom = lumit_core::camera::default_zoom(f64::from(w)) as f32;

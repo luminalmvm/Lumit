@@ -7493,14 +7493,38 @@ fn wgsl_fractal_types_match_the_cpu_oracle() {
     for base in [1u32, 9, 27] {
         cases.push((base, 0, 1.5));
     }
-    for (base, kind, distortion) in cases {
+    let middle = (55.0f32, 16.0f32, 12.0f32);
+    let mut cases: Vec<_> = cases.into_iter().map(|c| (c, 12.0f32, middle)).collect();
+    for (base, kind) in [
+        (0u32, 8u32),
+        (1, 4),
+        (1, 5),
+        (1, 9),
+        (3, 6),
+        (4, 4),
+        (5, 0),
+        (26, 4),
+    ] {
+        cases.push(((base, kind, 0.0), 50.0, middle));
+        cases.push(((base, kind, 1.5), 50.0, middle));
+    }
+    let block_corner_on_a_whole_number = [
+        (13.580226, (56.0, -35.493694, 39.833786)),
+        (13.101958, (61.0, -45.888805, 13.667214)),
+        (11.54012, (61.0, -7.869619, -40.397446)),
+    ];
+    for (scale, place) in block_corner_on_a_whole_number {
+        cases.push(((4, 0, 0.0), scale, place));
+    }
+    for ((base, kind, distortion), scale, (sub_scaling, x, y)) in cases {
         let mut f = FractalNoise::read(Params::EMPTY);
         f.distortion = distortion;
-        f.scale = 12.0;
-        f.scale_width = 12.0;
-        f.scale_height = 12.0;
-        f.offset_x = 16.0;
-        f.offset_y = 12.0;
+        f.scale = scale;
+        f.scale_width = scale;
+        f.scale_height = scale;
+        f.sub_scaling = sub_scaling;
+        f.offset_x = x;
+        f.offset_y = y;
         f.seed = 4242;
         f.evolution = 130.0;
         f.noise_type = base;
@@ -7532,10 +7556,10 @@ fn wgsl_fractal_types_match_the_cpu_oracle() {
         let out = fx.fractal_noise(&ctx, &tex, w, h, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
         let worst = worst_f16_ulp(&cpu, &gpu);
-        eprintln!("fractal type {kind} over base {base}: worst {worst} ulp");
+        eprintln!("fractal type {kind} over base {base} at {scale}: worst {worst} ulp");
         assert!(
             worst <= 4,
-            "type {kind} base {base}: worst {worst} fp16 ULP"
+            "type {kind} base {base} at {scale}: worst {worst} fp16 ULP"
         );
         let lo = gpu.chunks_exact(4).map(|p| p[0]).fold(f32::MAX, f32::min);
         let hi = gpu.chunks_exact(4).map(|p| p[0]).fold(f32::MIN, f32::max);
@@ -15912,6 +15936,7 @@ fn a_readback_inside_a_batch_waits_for_what_is_still_batched() {
     );
 }
 
+mod cut_draws;
 mod scratch;
 
 /// Mood lighting's kernel against its CPU oracle (docs/08 §3.98, §1.6).
@@ -16383,6 +16408,7 @@ fn the_matte_says_where_the_pixel_sort_spans_are() {
 }
 
 mod depth_of_field;
+mod scanlines_rows;
 
 mod turbiniu;
 mod widest;

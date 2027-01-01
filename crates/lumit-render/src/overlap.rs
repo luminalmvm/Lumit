@@ -147,6 +147,29 @@ pub(crate) fn separate_picture(job: &CompJob) -> Option<(f64, &CompJob)> {
     }
 }
 
+pub(crate) fn resized(
+    rgba: &[u8],
+    format: PixelFormat,
+    (from, to): ((u32, u32), (u32, u32)),
+    at: (u32, u32, u32, u32),
+) -> Vec<u8> {
+    use lumit_core::pixels::{f32_px, resize_into, Channel, Resample};
+    match format {
+        PixelFormat::Srgb8 => resize_into(rgba, from, to, at, Resample::Fast),
+        PixelFormat::Srgb16 => {
+            let codes: Vec<u16> = rgba
+                .chunks_exact(2)
+                .map(|b| u16::from_le_bytes([b[0], b[1]]))
+                .collect();
+            u16::into_le_bytes(resize_into(&codes, from, to, at, Resample::Fast))
+        }
+        PixelFormat::LinearF32 => {
+            let floats: Vec<f32> = (0..rgba.len() / 16).flat_map(|n| f32_px(rgba, n)).collect();
+            f32::into_le_bytes(resize_into(&floats, from, to, at, Resample::Fast))
+        }
+    }
+}
+
 pub(crate) fn dissolve(
     rgba: &mut Arc<Vec<u8>>,
     (width, height, format): (u32, u32, PixelFormat),
@@ -159,25 +182,12 @@ pub(crate) fn dissolve(
     let below = below
         .and_then(|p| Some((p, p.source.host()?)))
         .map(|(p, rgba)| {
-            let (w, h, fast) = (p.width, p.height, pixels::Resample::Fast);
-            if (w, h) == (width, height) {
-                Arc::clone(rgba)
-            } else if p.format == PixelFormat::Srgb8 {
-                Arc::new(pixels::letterbox_resize(rgba, w, h, width, height, fast))
-            } else if p.format == PixelFormat::Srgb16 {
-                let codes: Vec<_> = rgba
-                    .chunks_exact(2)
-                    .map(|b| u16::from_le_bytes([b[0], b[1]]))
-                    .collect();
-                let fitted = pixels::letterbox_resize(&codes, w, h, width, height, fast);
-                Arc::new(fitted.iter().flat_map(|v| v.to_le_bytes()).collect())
-            } else {
-                let floats: Vec<f32> = (0..rgba.len() / 16)
-                    .flat_map(|n| pixels::f32_px(rgba, n))
-                    .collect();
-                let fitted = pixels::letterbox_resize(&floats, w, h, width, height, fast);
-                Arc::new(fitted.iter().flat_map(|v| v.to_le_bytes()).collect())
+            let (from, to) = ((p.width, p.height), (width, height));
+            if from == to {
+                return Arc::clone(rgba);
             }
+            let at = pixels::fit_contain(from.0, from.1, to.0, to.1);
+            Arc::new(resized(rgba, p.format, (from, to), at))
         });
     let below = below.as_ref().map(|p| p.as_slice());
     let rgba = Arc::make_mut(rgba);

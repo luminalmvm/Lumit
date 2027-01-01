@@ -39,3 +39,6 @@ BridgeExportSpec exportSpecSample(
         height: height,
         fps: fps,
         frames: frames);
+
+void cancelExportStill({required int ticket}) =>
+    BridgeLib.instance.api.crateApiExportStripCancelExportStill(ticket: ticket);

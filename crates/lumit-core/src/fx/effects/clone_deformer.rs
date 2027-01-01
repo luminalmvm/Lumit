@@ -669,9 +669,7 @@ fn placed(shape: &BooleanShape, placement: u32, frame: [f32; 2]) -> Outline {
 
 #[must_use]
 pub fn overlay(a: &Outline, b: &Outline, operation: u32) -> Outline {
-    use i_overlay::core::fill_rule::FillRule;
     use i_overlay::core::overlay_rule::OverlayRule;
-    use i_overlay::float::single::SingleFloatOverlay;
     let rule = match operation {
         0 => OverlayRule::Union,
         1 => OverlayRule::Difference,
@@ -690,9 +688,8 @@ pub fn overlay(a: &Outline, b: &Outline, operation: u32) -> Outline {
             .collect()
     };
     let (a, b) = (wide(a), wide(b));
-    a.overlay(&b, rule, FillRule::NonZero)
+    crate::shape::join::joined(&a, &b, rule)
         .into_iter()
-        .flatten()
         .map(|c| c.into_iter().map(|p| [p[0] as f32, p[1] as f32]).collect())
         .collect()
 }

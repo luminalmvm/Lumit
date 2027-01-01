@@ -3244,11 +3244,14 @@ impl LayerReference {
         // A row left with no clips goes, rather than staying as a silent bar
         // with nothing on it to take hold of.
         let emptied = clips.is_empty();
+        let links = || lumit_core::edits::layers::let_go(&comp, &[self.layer_id].into());
         let mut ops = if emptied {
-            vec![lumit_core::ops::Op::RemoveLayer {
+            let mut ops = links();
+            ops.push(lumit_core::ops::Op::RemoveLayer {
                 comp: self.comp_id,
                 layer: self.layer_id,
-            }]
+            });
+            ops
         } else {
             self.clip_ops(clips, layer.start_offset)?
         };
@@ -3294,8 +3297,11 @@ impl LayerReference {
                 // Directly below the row it came off, where the eye looks,
                 // or in its place when that row has gone.
                 if emptied {
-                    ops = GroupOrder::replace(&comp, self.layer_id, row)
-                        .map_err(BridgeError::OpError)?;
+                    ops = links();
+                    ops.extend(
+                        GroupOrder::replace(&comp, self.layer_id, row)
+                            .map_err(BridgeError::OpError)?,
+                    );
                 } else {
                     let below = GroupOrder::add_below(&comp, self.layer_id, row);
                     ops.push(below.map_err(BridgeError::OpError)?);
@@ -3470,28 +3476,23 @@ impl LayerReference {
         #[cfg(feature = "media")]
         {
             let project = self.project()?;
-            // **Everything under the read lock, then let it go.** Decoding a
-            // video frame is slow enough that holding the project across it
-            // stalls every other reader, and the render worker is one of them
-            // (docs/14 §3). The lock comes back only to store the result.
-            let (src, at, cached) = {
+            let (doc, path) = crate::api::state::lookup::snapshot(&project)?;
+            let Some(lumit_core::model::ProjectItem::Footage(f)) = doc.item(item) else {
+                return Ok(None);
+            };
+            let Some(src) = crate::api::footage::FootageReference::source_at(path.as_deref(), f)
+            else {
+                return Ok(None);
+            };
+            // The media's own rate turns its seconds into its frames.
+            let fps = crate::probe::ensure_probed(&src)
+                .and_then(|i| i.video.as_ref().map(|v| v.fps()))
+                .filter(|fps| *fps > 0.0)
+                .unwrap_or(1.0);
+            let at = (opens_at * fps).round() as i64;
+            let cached = {
                 let proj = project.read().map_err(|_| BridgeError::ReadFailed)?;
-                let doc = proj.store.snapshot();
-                let Some(lumit_core::model::ProjectItem::Footage(f)) = doc.item(item) else {
-                    return Ok(None);
-                };
-                let Some(src) = crate::api::footage::FootageReference::resolve_source(&proj, f)
-                else {
-                    return Ok(None);
-                };
-                // The media's own rate turns its seconds into its frames.
-                let fps = crate::probe::ensure_probed(&src)
-                    .and_then(|i| i.video.as_ref().map(|v| v.fps()))
-                    .filter(|fps| *fps > 0.0)
-                    .unwrap_or(1.0);
-                let at = (opens_at * fps).round() as i64;
-                let cached = crate::media::thumb_cached(&proj.media, item, &src, max_edge, at);
-                (src, at, cached)
+                crate::media::thumb_cached(&proj.media, item, &src, max_edge, at)
             };
 
             let thumb = match cached {
@@ -4158,6 +4159,7 @@ impl LayerReference {
         if let Some(edit) = &self.edit {
             return edit.stage(self.project_id, None, op, true);
         }
+        let op = crate::freed::over(self.project_id, &self.document()?, op)?;
         let proj = self.project()?;
         let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
         proj.store.commit(op).map_err(BridgeError::OpError)?;

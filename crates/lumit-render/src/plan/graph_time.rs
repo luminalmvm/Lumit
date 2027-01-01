@@ -138,7 +138,11 @@ pub(super) fn collect(
         };
         match layer.kind {
             LayerKind::Precomp { comp: id } => {
-                let Some(nested) = ctx.doc.comp(id).filter(|c| !visit.path.contains(&c.id)) else {
+                let Some(nested) = ctx
+                    .doc
+                    .comp(id)
+                    .filter(|c| !lumit_core::nesting::stops(&visit.path, &c.id))
+                else {
                     continue;
                 };
                 let frame = 1.0 / nested.frame_rate.fps().max(1.0);
@@ -247,6 +251,7 @@ fn file_job(ctx: &PlanContext<'_>, want: &Wanted, native: bool) -> Option<CompJo
         cuts: Vec::new(),
     };
     if probe.slates() {
+        (job.natural_w, job.natural_h) = probe.slate_size(within);
         return Some(job);
     }
     let (fps, width, height, frames) = probe.video()?;

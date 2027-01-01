@@ -19,6 +19,7 @@
 //
 // ignore_for_file: implementation_imports, invalid_use_of_internal_member
 
+import 'dart:async' show Timer;
 import 'dart:math' show min;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -82,8 +83,8 @@ class PopOutWindow {
   Widget view(Widget child) =>
       RegularWindow(controller: _controller, child: child);
 
-  /// Close the window. Safe to call more than once.
-  void close() => _controller.destroy();
+  /// Close the window. Safe to call more than once, and inside a frame.
+  void close() => Timer.run(_controller.destroy);
 
   /// Told when the window is resized, put in front or sent back, and on
   /// Linux when it moves.

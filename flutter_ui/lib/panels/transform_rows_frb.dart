@@ -2135,8 +2135,9 @@ void showTransformMenu(BuildContext context, Offset at, LayerReference layer,
     {required VoidCallback onChanged, ClipArtworkBinding? artwork}) {
   final app = Provider.of<LumitState>(context, listen: false);
   final ui = Provider.of<LumitUiState>(context, listen: false);
+  final lasting = lastingContext(context);
   final presets = [
-    MenuEntry(l10n.savePresetEllipsis, () => saveBuiltInTransform(context,layer)),
+    MenuEntry(l10n.savePresetEllipsis, () => saveBuiltInTransform(lasting,layer)),
     MenuEntry(l10n.loadPresetEllipsis, () async {
       final path=await pickPresetToOpen();
       if(path==null)return;

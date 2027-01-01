@@ -32,18 +32,7 @@ pub(super) fn run(
             }
             aim = (aim as f64 * 0.95 / share) as u64;
             file.bitrate = Bitrate::MaxSize { bytes, aim };
-            let shares = deliver::run(
-                doc,
-                comp_id,
-                audio,
-                &path,
-                &file,
-                tx,
-                cancel,
-                &AtomicBool::new(false),
-                &mut Vec::new(),
-                None,
-            )?;
+            let shares = deliver::run(doc, comp_id, audio, &path, &file, tx, cancel, None)?;
             share = shares.first().copied().unwrap_or(0.0);
         }
         if share > 1.0 {

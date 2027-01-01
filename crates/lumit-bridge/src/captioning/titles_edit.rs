@@ -69,7 +69,7 @@ pub(crate) fn inherit(text: &mut TextDocument, old: &TextDocument, next: &TextDo
     fields!(text, old, next; size, fill, animators);
     fields!(text.style, old.style, next.style; family, face, emoji_family, axes, axis_spacing,
         leading, kerning, tracking, scale_x, scale_y, baseline_shift, caps, script, faux_bold,
-        faux_italic, ligatures, fill_on, stroke_on, stroke, stroke_width, stroke_over,
+        faux_italic, ligatures, features, fill_on, stroke_on, stroke, stroke_width, stroke_over,
         strokes_together, plate_on, plate, plate_padding, plate_radius, plate_lines);
     fields!(text.paragraph, old.paragraph, next.paragraph; align, box_width, justify, shrink,
         indent_left, indent_right, indent_first, space_before, space_after, box_height,
@@ -188,6 +188,15 @@ pub(crate) fn style(
     text: Option<TextDocument>,
     scope: Scope,
 ) -> Result<(), BridgeError> {
+    style_with(layer, text, scope, Vec::new())
+}
+
+pub(crate) fn style_with(
+    layer: &LayerReference,
+    text: Option<TextDocument>,
+    scope: Scope,
+    mut ops: Vec<Op>,
+) -> Result<(), BridgeError> {
     let snapshot = layer.document()?;
     let doc = snapshot.as_ref();
     let comp = doc.comp(layer.comp_id).ok_or(BridgeError::InvalidComp)?;
@@ -225,7 +234,6 @@ pub(crate) fn style(
     if let Some(next) = text {
         apply(&mut template, &next);
     }
-    let mut ops = Vec::new();
     if titles::is_row(row) && template != default {
         ops.push(titles::defaults_op(comp.id, row.id, template.clone()));
     }

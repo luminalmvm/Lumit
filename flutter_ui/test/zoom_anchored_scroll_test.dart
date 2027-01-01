@@ -43,6 +43,20 @@ void main() {
           reason: 'frame 50 is at x=1000 now, and 1000 - 960 is still x=40');
     });
 
+    testWidgets('a large zoom out stays anchored after scroll physics settles',
+        (tester) async {
+      final controller = ZoomAnchoredScrollController();
+      addTearDown(controller.dispose);
+      await show(tester, controller, 4024);
+      controller.jumpTo(1812);
+      await tester.pumpAndSettle();
+      controller.hold(const ZoomAnchor(frame: 50, viewportX: 100, frames: 100));
+      await show(tester, controller, 400.2);
+      expect(controller.offset, closeTo(100.1, 0.01));
+      await tester.pumpAndSettle();
+      expect(controller.offset, closeTo(100.1, 0.01));
+    });
+
     /// One-shot on purpose: an anchor that outlived the zoom would be applied
     /// by the next unrelated layout — a window resize — and drag the view back
     /// to a zoom the reader had since scrolled away from.

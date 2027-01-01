@@ -1,6 +1,20 @@
 use crate::GpuError;
 
 #[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn instance() -> wgpu::Instance {
+    static OLDEST_KEPT_OPEN: std::sync::OnceLock<wgpu::Instance> = std::sync::OnceLock::new();
+    let mut desc = wgpu::InstanceDescriptor::from_env_or_default();
+    if cfg!(any(windows, target_os = "linux")) {
+        desc.backends = wgpu::Backends::VULKAN;
+    } else if cfg!(target_os = "macos") {
+        desc.backends = wgpu::Backends::METAL;
+    }
+    let mut first = None;
+    OLDEST_KEPT_OPEN.get_or_init(|| first.insert(wgpu::Instance::new(&desc)).clone());
+    first.unwrap_or_else(|| wgpu::Instance::new(&desc))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn engine_adapter() -> Result<wgpu::Adapter, GpuError> {
     #[cfg(windows)]
     let _opening = opening();
@@ -9,13 +23,7 @@ pub(crate) fn engine_adapter() -> Result<wgpu::Adapter, GpuError> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let power = wgpu::PowerPreference::from_env().unwrap_or(wgpu::PowerPreference::HighPerformance);
-    let mut desc = wgpu::InstanceDescriptor::from_env_or_default();
-    if cfg!(any(windows, target_os = "linux")) {
-        desc.backends = wgpu::Backends::VULKAN;
-    } else if cfg!(target_os = "macos") {
-        desc.backends = wgpu::Backends::METAL;
-    }
-    let instance = wgpu::Instance::new(&desc);
+    let instance = instance();
     #[cfg(windows)]
     let adapter = pick(&instance, power);
     #[cfg(windows)]
@@ -413,6 +421,7 @@ pub fn first_viewer_frame() -> Option<Opening> {
 pub(crate) fn descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'static> {
     let mut features = wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
         | wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
+        | wgpu::Features::INDIRECT_FIRST_INSTANCE
         | wgpu::Features::FLOAT32_FILTERABLE;
     if !adapter
         .get_texture_format_features(wgpu::TextureFormat::Rgba32Float)
@@ -440,7 +449,7 @@ pub(crate) fn descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'sta
     }
 }
 
-fn memory_hints(adapter: &wgpu::Adapter) -> wgpu::MemoryHints {
+pub(crate) fn memory_hints(adapter: &wgpu::Adapter) -> wgpu::MemoryHints {
     const SMALL_CARD_BUDGET: u64 = 4 << 30;
     const SMALL_BLOCK: u64 = 8 << 20;
     const SHARED_BLOCK: u64 = 64 << 20;
@@ -485,6 +494,7 @@ pub(crate) fn widest_texture(adapter: &wgpu::Adapter) -> wgpu::Limits {
 }
 
 pub(crate) const NO_ROOM: &str = "Not enough memory";
+const GONE: &str = "Device with '' label is invalid";
 
 /// What went wrong on the card while it was watched ([`crate::GpuContext::faults`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -528,6 +538,10 @@ impl crate::GpuContext {
         let (full, refused): (Option<wgpu::Error>, Option<wgpu::Error>) = (None, None);
         #[cfg(target_os = "macos")]
         self.notice_refused_work();
+        let gone = |e: &wgpu::Error| crate::error_chain(e).contains(GONE);
+        if full.as_ref().is_some_and(gone) || refused.as_ref().is_some_and(gone) {
+            self.lost.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         if self.device_lost() {
             return Some(Fault::Starved("the graphics device was lost".into()));
         }
@@ -744,6 +758,20 @@ thread_local! {
     static SHOWN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
+#[cfg(target_arch = "wasm32")]
+fn has_texture(canvas: &web_sys::OffscreenCanvas) -> bool {
+    use wasm_bindgen::JsCast;
+    let texture = || {
+        let context = canvas.get_context("webgpu").ok()??;
+        let ask = js_sys::Reflect::get(&context, &"getCurrentTexture".into()).ok()?;
+        ask.dyn_into::<js_sys::Function>()
+            .ok()?
+            .call0(&context)
+            .ok()
+    };
+    texture().is_some()
+}
+
 /// Put `picture` on view `view`'s canvas and leave it for the page as an
 /// `ImageBitmap` at `globalThis.lumitViewer[view]`, where the front end takes
 /// it. The picture stays on the card the whole way. Answers a number that
@@ -803,6 +831,12 @@ pub fn show_on_canvas(
             shown.config.height = height;
             shown.config.format = format;
             shown.surface.configure(&ctx.device, &shown.config);
+        }
+        if !has_texture(&shown.canvas) {
+            shown.surface.configure(&ctx.device, &shown.config);
+            if !has_texture(&shown.canvas) {
+                return Err("the canvas has no texture".into());
+            }
         }
         let target = shown
             .surface

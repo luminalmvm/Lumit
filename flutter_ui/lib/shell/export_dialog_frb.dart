@@ -401,6 +401,7 @@ class ExportSettingsBody extends StatefulWidget {
 class _ExportDialogState extends State<ExportSettingsBody>
     implements ExportPage {
   final ScrollController _scroll = ScrollController();
+  late final bool Function(KeyEvent) _exportKeys = _exportKey;
 
   String _preset = '';
   List<BridgeExportPresetEntry> _presets = const [];
@@ -608,7 +609,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
   @override
   void initState() {
     super.initState();
-    if (widget.list != null) HardwareKeyboard.instance.addHandler(_exportKey);
+    if (widget.list != null) HardwareKeyboard.instance.addHandler(_exportKeys);
     try {
       final settings = widget.comp.getSettings();
       _compName = settings.name;
@@ -626,9 +627,9 @@ class _ExportDialogState extends State<ExportSettingsBody>
         }
       }
       _compTarget = widget.comp.loudnessTarget();
-      _hasBus = widget.comp
-          .getLayers()
-          .any((l) => l.getInfo().kind == BridgeLayerKind.bus);
+      final layers = widget.host?.model.layersFor(widget.comp) ??
+          widget.comp.layerOverview();
+      _hasBus = layers.any((entry) => entry.info.kind == BridgeLayerKind.bus);
     } catch (_) {
       // A comp that cannot be read leaves the placeholder defaults; the export
       // itself will refuse with the engine's own words.
@@ -1066,12 +1067,13 @@ class _ExportDialogState extends State<ExportSettingsBody>
 
   @override
   void dispose() {
-    HardwareKeyboard.instance.removeHandler(_exportKey);
+    HardwareKeyboard.instance.removeHandler(_exportKeys);
     if (_waiting != null) widget.list?.busy = false;
     _refreshTimer?.cancel();
     _lookTimer?.cancel();
     _forecastTimer?.cancel();
     cancelExportForecast();
+    cancelExportSeeThrough();
     final host = widget.host;
     if (host?.exportSession case final session?) {
       if (identical(session.page, this)) session.page = null;

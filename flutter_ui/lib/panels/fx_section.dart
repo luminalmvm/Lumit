@@ -490,6 +490,37 @@ class FxPick implements SectionPick {
   bool get picked => selection.value.holds(layer, effect);
 }
 
+class ReadOnlyRows extends InheritedWidget {
+  const ReadOnlyRows({super.key, required this.locked, required super.child});
+
+  final bool locked;
+
+  static bool of(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<ReadOnlyRows>()
+          ?.locked ??
+      false;
+
+  @override
+  bool updateShouldNotify(ReadOnlyRows old) => locked != old.locked;
+}
+
+Widget readOnlyRow(Widget child) => AbsorbPointer(
+      child: ExcludeFocus(
+        child: Opacity(
+          opacity: 0.5,
+          child: ReadOnlyRows(locked: false, child: child),
+        ),
+      ),
+    );
+
+abstract interface class FoldsItsOwnRows {}
+
+Widget lockedRow(bool locked, Widget row) {
+  final inner = row is SharedRow ? row.child : row;
+  return locked && inner is! FoldsItsOwnRows ? readOnlyRow(row) : row;
+}
+
 class FxSection extends StatelessWidget {
   final Widget? leading;
   final String title;
@@ -586,6 +617,7 @@ class FxSection extends StatelessWidget {
   final List<BridgeKeyframe> summaryKeys;
 
   final bool inList;
+  final bool sliver;
 
   const FxSection({
     super.key,
@@ -611,62 +643,66 @@ class FxSection extends StatelessWidget {
     this.enabled = true,
     this.summaryKeys = const [],
     this.inList = false,
-  });
+    this.sliver = false,
+  }) : assert(!sliver || dragKey == null);
 
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
+    final locked = ReadOnlyRows.of(context);
     final inset = t.m.rowInset;
     final heading = Padding(
       padding: EdgeInsets.fromLTRB(inset, inset, inset, 0),
       child: enabled
-          ? _draggableHeading(t)
-          : DashedOutline(child: _draggableHeading(t)),
+          ? _draggableHeading(t, locked)
+          : DashedOutline(child: _draggableHeading(t, locked)),
     );
     // Asked for only by a section whose rows go by their place in it, so
     // every other section builds without looking.
     final share = scope == null ? null : ShareRows.maybeOf(context);
     final named = share != null && share.active ? share : null;
     final holders = named == null ? theirs : named.under(scope!);
-    final column = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (holders.isNotEmpty)
-          DecoratedBox(
+    final head = holders.isEmpty
+        ? heading
+        : DecoratedBox(
             position: DecorationPosition.foreground,
             decoration: TheirBar(
               [for (final c in holders) t.personColour(c)],
               tint: 0.12,
             ),
             child: heading,
-          )
-        else
-          heading,
+          );
+    Widget line(int i) {
+      final child = named == null ? rows[i] : named.row('$scope/#$i', rows[i]);
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(10, 2, 10, 3),
+        child: Opacity(
+            opacity: enabled ? 1 : 0.5, child: lockedRow(locked, child)),
+      );
+    }
+    if (sliver) {
+      return SliverList.builder(
+        itemCount: rows.length + 1,
+        itemBuilder: (_, i) =>
+            i == 0 ? head : OpenReveal(open: open, child: line(i - 1)),
+      );
+    }
+    final card = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        head,
         OpenReveal(
           open: open,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (var i = 0; i < rows.length; i++)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 2, 10, 3),
-                  child: Opacity(
-                    opacity: enabled ? 1 : 0.5,
-                    child: named == null
-                        ? rows[i]
-                        : named.row('$scope/#$i', rows[i]),
-                  ),
-                ),
-            ],
+            children: List.generate(rows.length, line),
           ),
         ),
       ],
     );
-
-    final card = column;
     final key = dragKey;
     final dropped = onDropped;
-    if (key == null || dropped == null) return card;
+    if (key == null || dropped == null || locked) return card;
     return FxDropZone<String>(
       accepts: (from) => from != key,
       onDropped: dropped,
@@ -678,9 +714,9 @@ class FxSection extends StatelessWidget {
   /// section has a place in one. Dragging the *name* is how a stack is
   /// reordered everywhere else in the application (layers in the Timeline,
   /// items in the Project panel), so an effect stack reorders the same way.
-  Widget _draggableHeading(LumitTheme t) {
+  Widget _draggableHeading(LumitTheme t, bool locked) {
     final key = dragKey;
-    if (key == null || onDropped == null) return _heading(t);
+    if (key == null || onDropped == null || locked) return _heading(t, locked);
     return Draggable<String>(
       data: key,
       dragAnchorStrategy: pointerDragAnchorStrategy,
@@ -688,12 +724,13 @@ class FxSection extends StatelessWidget {
       // full-width card under the cursor hides the stack it is being
       // placed into.
       feedback: fxDragChip(t, title),
-      childWhenDragging: Opacity(opacity: 0.4, child: _heading(t)),
-      child: _heading(t),
+      childWhenDragging: Opacity(opacity: 0.4, child: _heading(t, locked)),
+      child: _heading(t, locked),
     );
   }
 
-  Widget _heading(LumitTheme t) {
+  Widget _heading(LumitTheme t, bool locked) {
+    final hoverActions = locked ? const <Widget>[] : this.hoverActions;
     // Built once, above the fill and passed through it: recolouring a heading
     // that has just been picked must not rebuild what is inside it.
     final names = Row(
@@ -704,7 +741,7 @@ class FxSection extends StatelessWidget {
         if (leading case final widget?) ...[
           SizedBox(
             width: fxStopwatchColumn,
-            child: Center(child: widget),
+            child: Center(child: locked ? readOnlyRow(widget) : widget),
           ),
           const SizedBox(width: 4),
         ],
@@ -765,7 +802,10 @@ class FxSection extends StatelessWidget {
                     child: names),
                 // The 6 a row leaves between its name and its control.
                 const SizedBox(width: 6),
-                Expanded(child: Row(children: actions)),
+                Expanded(
+                    child: locked
+                        ? readOnlyRow(Row(children: actions))
+                        : Row(children: actions)),
               ]),
             ),
           ),

@@ -83,6 +83,38 @@ pub(crate) fn release(project: Uuid) {
     }
 }
 
+#[cfg(all(windows, feature = "desktop-vulkan"))]
+pub(crate) fn reopen_after_card_loss() {
+    use windows::core::w;
+    use windows::Win32::Foundation::{BOOL, HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowThreadProcessId, PostMessageW, RegisterWindowMessageW,
+    };
+
+    const LOST: WPARAM = WPARAM(1);
+
+    unsafe extern "system" fn each(window: HWND, message: LPARAM) -> BOOL {
+        let mut process = 0;
+        // SAFETY: plain calls on a window the system has just named.
+        unsafe {
+            GetWindowThreadProcessId(window, Some(&mut process));
+            if process == std::process::id() {
+                let _ = PostMessageW(window, message.0 as u32, LOST, LPARAM(0));
+            }
+        }
+        BOOL::from(true)
+    }
+
+    static ASKED: std::sync::Once = std::sync::Once::new();
+    ASKED.call_once(|| {
+        // SAFETY: `each` is given the message's number, not a pointer.
+        unsafe {
+            let message = RegisterWindowMessageW(w!("LumitGraphics"));
+            let _ = EnumWindows(Some(each), LPARAM(message as isize));
+        }
+    });
+}
+
 /// Bring the main window of the process `holder` forward, restored if it was
 /// minimised. False when it has no window to show or Windows will not move it.
 ///

@@ -255,6 +255,7 @@ impl ProjectReference {
             crate::api::state::discard_unsaved_journal(&state);
         }
         drop(removed);
+        crate::render::let_go();
         Ok(())
     }
 
@@ -1433,6 +1434,15 @@ impl ProjectReference {
             .store
             .remember_playhead(comp, before, after);
         Ok(())
+    }
+
+    #[frb(sync)]
+    pub fn note_playhead(&self, comp: Uuid, frame: i64) {
+        let Ok(state) = self.state() else { return };
+        let state = state.read();
+        if let Ok(state) = &state {
+            state.store.note_playhead(comp, frame);
+        }
     }
 
     #[frb(sync)]

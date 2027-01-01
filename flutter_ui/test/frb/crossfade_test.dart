@@ -55,7 +55,13 @@ void main() {
     final outgoing = clips[0];
     final incoming = clips[1];
 
-    expect(find.byKey(ValueKey('seq-clip-${outgoing.id}')), findsOneWidget);
+    final strip = tester.getRect(
+        find.byKey(ValueKey('seq-clips-${layer.internallayerId}')));
+    final axis = tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis;
+    final centre = (outgoing.startFrame + outgoing.endFrame) / 2;
+    await tester.tapAt(Offset(strip.left + axis.xOf(centre), strip.center.dy));
+    await tester.pumpAndSettle();
+    expect(p.uiState.cutClip.value?.clip, outgoing.id);
     expect(find.byKey(ValueKey<String>('seq-crossfade-${outgoing.id}')),
         findsNothing,
         reason: 'a butt cut gets no crossfade');

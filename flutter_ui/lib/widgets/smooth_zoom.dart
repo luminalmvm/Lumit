@@ -2,6 +2,7 @@
 
 import 'dart:math' as math;
 
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/widgets.dart';
 
 import '../theme/motion.dart';
@@ -43,13 +44,13 @@ class SmoothZoom extends ChangeNotifier {
         _target = initial,
         _from = initial,
         _clock = clock ?? _defaultClock {
-    _controller = AnimationController(vsync: vsync)..addListener(_tick);
+    _ticker = vsync.createTicker(_tick);
   }
 
   /// A monotonic clock, injectable so the acceleration can be driven from a
   /// test without waiting in real time.
-  static Duration _defaultClock() =>
-      Duration(microseconds: DateTime.now().microsecondsSinceEpoch);
+  static final _time = Stopwatch()..start();
+  static Duration _defaultClock() => _time.elapsed;
 
   final double min;
 
@@ -59,7 +60,11 @@ class SmoothZoom extends ChangeNotifier {
   double max;
   final Duration Function() _clock;
 
-  late final AnimationController _controller;
+  late final Ticker _ticker;
+  Duration? _launched;
+  Duration _elapsed = Duration.zero;
+  Duration _start = Duration.zero;
+  Duration _duration = Duration.zero;
   double _value;
   double _target;
   double _from;
@@ -67,7 +72,7 @@ class SmoothZoom extends ChangeNotifier {
   Duration? _lastNudge;
 
   void resetScale() {
-    _controller.stop();
+    _ticker.stop();
     _progress = 1;
     _from = _value = _target = 1;
   }
@@ -88,12 +93,26 @@ class SmoothZoom extends ChangeNotifier {
   /// zoom" should say, since that is the number the user has asked for.
   double get target => _target;
 
-  bool get moving => _controller.isAnimating;
+  bool get moving => _ticker.isActive;
 
-  void _tick() {
+  void _tick(Duration elapsed) {
+    if (_launched case final sent?) {
+      _launched = null;
+      if (elapsed == Duration.zero) _start = sent - _clock();
+    }
+    _elapsed = elapsed;
+    final delta = elapsed - _start;
+    if (delta >= _duration) {
+      _ticker.stop();
+      _progress = 1;
+      _value = _target;
+      notifyListeners();
+      return;
+    }
+    if (delta <= Duration.zero) return;
     // Geometric, not linear: magnification is a *ratio*, so equal time should
     // buy equal ratio. Lerping the logarithm is what does that.
-    _progress = _curve.transform(_controller.value);
+    _progress = _curve.transform(delta.inMicroseconds / _duration.inMicroseconds);
     _value = math.exp(
       _lerp(math.log(_from), math.log(_target), _progress),
     );
@@ -106,20 +125,25 @@ class SmoothZoom extends ChangeNotifier {
   /// shell's reduced-motion setting asks for.
   void goTo(double to, {required MotionSpec motion}) {
     final clamped = to.clamp(min, max).toDouble();
-    if (clamped == _target && !_controller.isAnimating) return;
+    if (clamped == _target && (!moving || !motion.isStill)) return;
     _from = _value;
     _target = clamped;
     if (motion.isStill) {
-      _controller.stop();
+      _ticker.stop();
       _progress = 1;
       _value = clamped;
       notifyListeners();
       return;
     }
     _curve = motion.curve;
-    _controller
-      ..duration = motion.duration
-      ..forward(from: 0);
+    _duration = motion.duration;
+    _progress = 0;
+    if (!moving) {
+      _launched = _clock();
+      _elapsed = Duration.zero;
+      _ticker.start();
+    }
+    _start = _elapsed;
   }
 
   /// One or more wheel notches, each multiplying the zoom by [factorPerNotch]
@@ -140,7 +164,7 @@ class SmoothZoom extends ChangeNotifier {
 
   @override
   void dispose() {
-    _controller.dispose();
+    _ticker.dispose();
     super.dispose();
   }
 }

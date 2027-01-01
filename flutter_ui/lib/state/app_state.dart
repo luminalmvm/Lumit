@@ -1,4 +1,5 @@
-import 'package:lumit_flutter/widgets/controls.dart' show lumitModalOpen;
+import 'package:lumit_flutter/widgets/controls.dart'
+    show dismissProjectModals, lumitModalOpen;
 import '../src/rust/api/folder.dart' show FolderReference;
 import 'dart:async';
 import 'dart:io' show Directory, File, exit;
@@ -351,6 +352,8 @@ class LumitState extends ChangeNotifier {
   Future<bool> Function()? askQuitExporting;
 
   Future<SamePalette?> Function(String name)? askSamePalette;
+
+  Future<bool> Function(String style, int words)? askRegroup;
 
   Future<void> Function()? stopExporting;
 
@@ -1486,6 +1489,7 @@ class LumitState extends ChangeNotifier {
     // idempotent, so the open path pays nothing for the repeat.
     final previous = project;
     if (previous != null && previous.internalid != opened.internalid) {
+      dismissProjectModals();
       previous.close();
     }
     // The engine stops sharing a project that is replaced or closed.
@@ -1818,7 +1822,12 @@ class LumitState extends ChangeNotifier {
       }
     }
 
-    walk(project?.getItems() ?? const []);
+    try {
+      walk(project?.getItems() ?? const []);
+    } catch (_) {
+      _hasFootage = false;
+      return const [];
+    }
     return _compsCache = out;
   }
 }

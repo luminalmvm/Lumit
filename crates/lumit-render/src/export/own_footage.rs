@@ -5,7 +5,7 @@ use lumit_core::model::{comp_footage_items, Document, ProjectItem};
 use lumit_media::sequence::MediaSource;
 use uuid::Uuid;
 
-use super::{format::ExportFormat, frame, outputs, ExportSpec};
+use super::{format::ExportFormat, frame, outputs, sound_only, ExportSpec};
 use crate::mix::jobs::AudioJob;
 
 fn sources(doc: &Document, comp: Uuid, jobs: &[AudioJob]) -> HashSet<PathBuf> {
@@ -94,6 +94,8 @@ pub(super) fn files(
             _ => outs.push(path),
         }
     }
+    let stems = sound_only::stem_names(c, spec);
+    outs.extend(sound_only::stem_files(&stems, out, spec.format));
     Ok(outs)
 }
 

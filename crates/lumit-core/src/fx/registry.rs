@@ -664,6 +664,10 @@ pub trait EffectDef: Sync + Send + 'static {
         false
     }
 
+    fn wants_same_read(&self) -> bool {
+        false
+    }
+
     /// Whether this instance traces rays through a 3D precomp's own layers
     /// when its Depth row names the precomp it sits on.
     fn traces_scene(&self, _inst: &crate::model::EffectInstance) -> bool {

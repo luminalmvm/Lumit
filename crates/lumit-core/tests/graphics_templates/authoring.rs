@@ -743,3 +743,35 @@ fn a_control_of_a_template_placed_inside_another_reaches_that_copy() {
         &Value::Number(1.0)
     ));
 }
+
+#[test]
+fn a_control_is_read_through_two_hundred_templates_and_no_more() {
+    let place =
+        |name: &str, kind| base_layer(name.into(), kind, secs(5), TransformGroup::default());
+    let mut doc = lumit_core::model::Document::new();
+    let mut layer = place("Last", LayerKind::Null);
+    let mut target = Target::Visible { layer: layer.id };
+    let mut made = Vec::new();
+    for _ in 0..201 {
+        let mut card = kit::comp("Card", 32, 32, 5, vec![layer]);
+        let kind = ControlKind::Checkbox;
+        let control = template::Control::new("on".into(), "On".into(), kind, target.clone());
+        card.set_template(Some(&template::Template {
+            controls: vec![control],
+            ..Default::default()
+        }));
+        layer = place("Inner", LayerKind::Precomp { comp: card.id });
+        made.push((card.id, target));
+        target = Target::Copy {
+            layer: layer.id,
+            control: "on".into(),
+        };
+        doc.items.push(ProjectItem::Composition(card.into()));
+    }
+    let read = |at: usize| {
+        let (comp, target) = &made[at];
+        rows::read(&doc, doc.comp(*comp).unwrap(), target)
+    };
+    assert_eq!(read(199), Some(Value::Tick(true)));
+    assert_eq!(read(200), None);
+}

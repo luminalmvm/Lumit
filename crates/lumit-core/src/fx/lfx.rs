@@ -58,6 +58,7 @@ pub struct LfxEffect {
     /// the effect sits on a layer with a picture; that picture is then the
     /// second input wherever its row picks no other layer.
     pub backdrop: bool,
+    pub same_read: bool,
     pub shader: String,
 }
 
@@ -287,10 +288,24 @@ pub fn render_state(match_name: &str) -> (u64, bool) {
     }
 }
 
+static TURNED_OFF: AtomicU32 = AtomicU32::new(0);
+
+#[must_use]
+pub fn turned_off() -> u32 {
+    TURNED_OFF.load(Ordering::Relaxed)
+}
+
+pub(crate) fn note_turned_off(off: bool) {
+    TURNED_OFF.fetch_add(u32::from(off), Ordering::Relaxed);
+}
+
 /// Count a lost graphics device against the shader under `key_hash`. `true`
 /// when this strike switched it off.
 pub fn strike(key_hash: u64) -> bool {
-    built(key_hash).is_some_and(|b| b.strikes.fetch_add(1, Ordering::Relaxed) + 1 == STRIKES_OFF)
+    let off = built(key_hash)
+        .is_some_and(|b| b.strikes.fetch_add(1, Ordering::Relaxed) + 1 == STRIKES_OFF);
+    note_turned_off(off);
+    off
 }
 
 /// The manifest facts, checked. Answers the category. Also what
@@ -374,6 +389,7 @@ struct ShapeKey {
     version: u32,
     input: Option<LfxInput>,
     backdrop: bool,
+    same_read: bool,
 }
 
 struct Shape {
@@ -390,6 +406,7 @@ fn def_for(name: &str, effect: &LfxEffect, category: FxCategory) -> &'static Lfx
         version: effect.version,
         input: effect.input.clone(),
         backdrop: effect.backdrop,
+        same_read: effect.same_read,
     };
     let mut defs = DEFS.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(def) = defs.get(name).copied() {
@@ -507,6 +524,10 @@ impl EffectDef for LfxDef {
         self.shape().key.backdrop
     }
 
+    fn wants_same_read(&self) -> bool {
+        self.shape().key.same_read
+    }
+
     fn reads_layer(&self, p: super::params::Params<'_>) -> bool {
         let program =
             installed(self.match_name).and_then(|e| e.built.program.as_ref().ok().copied());
@@ -575,6 +596,7 @@ mod tests {
             passes: vec![pass("bleed", 0.5), pass("shade", 1.0)],
             input: None,
             backdrop: false,
+            same_read: false,
             shader: shader.into(),
         }
     }

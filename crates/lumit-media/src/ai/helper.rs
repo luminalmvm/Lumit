@@ -22,7 +22,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{sync_channel, RecvTimeoutError};
 use std::sync::{Mutex, Once};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 use lumit_ingress::{checked_raster_bytes, checked_usize, Budget};
 

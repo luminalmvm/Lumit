@@ -802,6 +802,7 @@ impl CompositionReference {
 
     #[frb(ignore)]
     pub(crate) fn commit(&self, op: lumit_core::ops::Op) -> Result<(), BridgeError> {
+        let op = crate::freed::over(self.project, &self.document()?, op)?;
         let proj = self.project()?;
         let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
         proj.store.commit(op).map_err(BridgeError::OpError)?;

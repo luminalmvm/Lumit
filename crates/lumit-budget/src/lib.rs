@@ -471,7 +471,26 @@ impl Ledger {
 
     #[must_use]
     pub fn spare(&self, tier: Tier) -> u64 {
+        let kept_back = if self.meter(tier).shared() {
+            process::kept_back(tier)
+        } else {
+            0
+        };
+        self.spare_by_count(tier).saturating_sub(kept_back)
+    }
+
+    fn spare_by_count(&self, tier: Tier) -> u64 {
         (self.budget(tier).saturating_mul(85) / 100).saturating_sub(self.held(tier))
+    }
+
+    pub fn leave_caches(&self, tier: Tier, room: u64) {
+        if self.meter(tier).shared() {
+            let kept_back = match room {
+                0 => u64::MAX,
+                room => self.spare_by_count(tier).saturating_sub(room),
+            };
+            process::keep_back(tier, kept_back);
+        }
     }
 
     #[must_use]

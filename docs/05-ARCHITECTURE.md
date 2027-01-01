@@ -108,6 +108,12 @@ changed. An effect that reads other frames declares them so their hashes fold in
 - Device loss is routine on Windows. Everything GPU belongs to the renderer, so recovery
   is dropping it, building a new one, and refilling from the RAM and disk tiers.
 - Every GPU effect has a CPU twin. It's the test oracle and the fallback.
+- Cards round a read between two pixels, and the sRGB value of a byte, each in their own
+  way. It never shows, except through an effect that sorts, thresholds or follows what it
+  reads. Such an effect says `wants_same_read`, or `"same_read": true` in an extension's
+  manifest. `lumit_core::same_read` finds every layer and composition whose picture reaches
+  one, and on every other card those are read the way NVIDIA does it, by `same_read.wgsl`. Everything
+  else keeps the card's own read.
 
 ## 6. Media
 

@@ -401,16 +401,14 @@ impl CompositionReference {
             .for_each(|e| e.enabled = false);
         let scale = (f64::from(max_edge.max(1)) / f64::from(longest)).clamp(1e-4, 1.0) as f32;
         let document = std::sync::Arc::new(document);
-        Ok(
-            crate::render::thumbnail(&document, self.id, frame, scale).map(
-                |(rgba, width, height)| BridgeRenderedFrame {
-                    frame,
-                    width,
-                    height,
-                    rgba,
-                },
-            ),
-        )
+        let asked = crate::render::asked::Asked::by(self.project_id());
+        let made = asked.during(|| crate::render::thumbnail(&document, self.id, frame, scale));
+        Ok(made.map(|(rgba, width, height)| BridgeRenderedFrame {
+            frame,
+            width,
+            height,
+            rgba,
+        }))
     }
 }
 

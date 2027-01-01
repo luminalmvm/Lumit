@@ -165,6 +165,13 @@ pub(super) fn rebuild_renderer(state: &mut WorkerState, stream: &mut WorkerRespo
     // A renderer replaced is not a renderer reset: the way the user was
     // looking at the picture is session state, not something the device owned.
     apply_viewer_look(&mut renderer, &state.applied_look.1);
+    #[cfg(all(windows, feature = "desktop-vulkan"))]
+    if !renderer.window_draws_it() {
+        let said = "The window's graphics device is gone; reopening Lumit";
+        note!("{said}");
+        crate::faults::record(said);
+        crate::claim::reopen_after_card_loss();
+    }
     lumit_budget::Ledger::stop_drawing(std::mem::replace(&mut state.renderer, renderer).ledger());
     // A card that faulted can be away for a while as its driver resets it,
     // and a rebuild in that window lands on the CPU rasteriser, which draws a
@@ -375,10 +382,12 @@ pub(super) fn worker_loop(
         hardware_check: None,
         last_request: web_time::Instant::now(),
         bakes_seen: 0,
+        frames_seen: 0,
         black: None,
         layer_sample: None,
         pending_measure: None,
         sharpen: None,
+        sharpen_beside: Vec::new(),
         stand_ins: Vec::new(),
         presented: None,
         epochs,
@@ -594,7 +603,7 @@ pub(super) fn one_turn(
                 republish_once_there_is_room(state, stream);
                 let rested = state.last_request.elapsed();
                 let lull = sharpen::fill_lull(state);
-                let idle = rested >= lull.min(CACHE_IDLE_DELAY) && state.sharpen.is_none();
+                let idle = rested >= lull.min(CACHE_IDLE_DELAY) && sharpen::none(state);
                 if idle {
                     state.renderer.warm_shaders();
                     let filling = rested >= lull && !state.fill_rests();
@@ -622,10 +631,16 @@ pub(super) fn one_turn(
                     if !state.ahead_done && (state.fill_exhausted || state.ahead_turn) {
                         ahead::read_sims_ahead(state);
                     }
+                    if rested >= viewer_engines::REST_AFTER
+                        && state.caches_idle()
+                        && !waited.cancelled()
+                    {
+                        state.renderer.rest_once();
+                    }
                     if state.caches_idle() && crate::turns::in_background() {
                         state.renderer.drop_attachments();
-                        crate::render::let_go_if_unused();
                     }
+                    crate::render::let_go_if_unused();
                 }
                 None
             }

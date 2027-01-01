@@ -906,6 +906,7 @@ mod frozen;
 pub mod geometry;
 pub mod gradient;
 pub mod ink;
+pub(crate) mod join;
 pub mod letters;
 pub mod modifier;
 #[cfg(test)]

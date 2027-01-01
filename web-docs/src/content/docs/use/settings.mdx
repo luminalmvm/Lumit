@@ -23,7 +23,7 @@ and the same dot beside a page's name says the page holds one.
 Right-click a row for **Reset** and, where there is a number, path or colour, **Copy value**.
 **Reset page**, the arrow at the top right of the window or on a right-click of a page's or section's name,
 puts every setting on that page back, after asking. On **Preview and cache** it leaves the
-cache budgets as they are, and on **General** your MIDI devices and controls. **Addons** and **Account** have no **Reset page**.
+cache budgets as they are, and on **General** your MIDI devices and controls. **Audio plugins**, **Addons** and **Account** have no **Reset page**.
 
 <Shot file="settings-row-menu.webp" caption="The Autosave page with one setting changed, and that row's right-click menu."/>
 
@@ -295,7 +295,7 @@ which takes `Alt` where the wheel needs no key.
 
 <Shot file="settings-timeline.webp" caption="The Timeline page, with Editing above Panels."/>
 
-- **Editing**: whether [Retime](/use/retime/) opens to the Speed lens rather than Value
+- **Editing**: whether [Retime](/use/retime/) opens to the Speed graph rather than Value
   (**Retime opens to Speed**) and whether it reads in seconds rather than as a timecode
   (**Retime values in seconds**), whether a **Colour mixing** row left on **Project** is
   shown, in Effect controls and under a shape's gradient fill or stroke
@@ -367,6 +367,20 @@ which takes `Alt` where the wheel needs no key.
 - **Touch return**, 0 to 2000 ms, 250 by default. How long a control let go in
   [Touch or Trim](/use/mixing/#automation) takes to glide back to its keys.
 
+## Audio plugins
+
+The [CLAP and VST3 plugins](/use/audio-plugins/) on this computer. An
+[OpenFX plugin](/use/plugins/) is switched off from its row in the Effects panel instead.
+
+<Shot file="settings-audio-plugins.webp" caption="The Audio plugins page, with Scan folders above Installed plugins."/>
+
+- **Scan folders**: **Standard folders** lists the folders Lumit always looks in. **Rescan**
+  looks through every folder again. While it does, the row counts the plugins and names the one
+  it is on, and **Cancel** stops it. **Add a folder ▸ Choose…** adds another, and **Remove**
+  takes an added one away.
+- **Installed plugins**: every plugin found, each with a switch, its format and its maker. One
+  that would not load says why and has **Retry**. With none it reads **No audio plugins found**.
+
 ## Autosave
 
 - **Save a copy every**: the minutes between spare copies, 0 to 240. Zero turns autosave
@@ -400,7 +414,8 @@ What the Export page opens on.
 - **Playback**: **When the machine cannot keep up** is **Every frame**, or **Adaptive**,
   which lowers the resolution to keep time. See [Preview and playback](/use/preview/).
   **Full resolution while dragging** draws a value drag at the Viewer's own resolution
-  rather than a reduced one.
+  rather than a reduced one. **Full when paused** draws a picture at rest at Full and keeps
+  the chosen resolution for playback. Off by default.
 - **Adaptive resolution limit** sets the lowest resolution for scrubbing, live edits
   and adaptive playback. **Disable** keeps the Viewer's selected resolution. Choose
   **Auto** or a fraction to allow smaller previews.
@@ -411,14 +426,19 @@ What the Export page opens on.
   size. See [Preview and playback](/use/preview/#footage-at-shown-size).
 - **Caps Lock suspends Viewer updates**: on by default. While `Caps Lock` is on, the Viewer
   keeps its picture, and draws the frame once it is off.
-- **Hardware video decoding**: on by default. The graphics card
-  decodes video. Linux uses NVDEC where NVIDIA's driver has it, and otherwise VA-API. The
-  card takes 4:2:0 footage, and 4:2:2 as well through NVDEC. Video the card cannot take or
-  fails on decodes on the processor. While the card is short of memory, the Viewer decodes
-  footage on the processor, and goes back to the card when there is room. macOS uses
-  VideoToolbox for 10-bit 4:2:0 footage, such as iPhone HDR video, and decodes the rest on
-  the processor. If importing video freezes the computer, turn it off and open the project
-  again.
+- **Video decoder** chooses how Lumit reads footage on this computer.
+  **Automatic** tries Vulkan Video first on Windows and Linux when the card and driver
+  support the footage. It can then use NVDEC, Direct3D 11 on Windows or VA-API on
+  Linux. On macOS, Lumit uses VideoToolbox for 10-bit 4:2:0 footage.
+  On affected NVIDIA drivers, Lumit corrects how Vulkan reads tiled AV1 footage to
+  prevent repeated pictures. If the driver lacks the required support, **Automatic**
+  tries NVDEC next.
+  Choose a specific decoder to try only that hardware path, or **Software** to use the
+  processor. Lumit uses the processor if the chosen decoder cannot read the footage
+  or the graphics card is short of memory.
+  Click the cache meters in the status bar to see which decoders recently supplied video
+  frames. Different clips can use different decoders. **Idle** also appears when the Viewer
+  is playing entirely from cache.
 - **Render plugins on the graphics card**: on by default. OFX plugins that support CUDA,
   OpenCL or Metal render on the graphics card.
 - **Largest picture**: the widest and tallest picture Lumit makes, 8192 px by default. The
@@ -506,16 +526,10 @@ computer's part in [exports on another computer](/use/remote-export/#computers).
 Some settings stay on this computer and are not synced. They are listed under
 [Sync](/use/profiles/#sync).
 
-:::note[Not built yet]
-**Audio plugins** manages the folders and installed effects for [CLAP and VST3](/use/audio-plugins/).
-For [OpenFX plugins](/use/plugins/), switching one off is a command
-on its row in the Effects panel.
-:::
-
 ## In the browser
 
-The [browser build](/start/install/#in-the-browser) has no **Addons** or **Account** page.
-It also leaves out:
+The [browser build](/start/install/#in-the-browser) has no **Audio plugins**, **Addons** or
+**Account** page. It also leaves out:
 
 - On **General**: **Keep running in the background**, **Privacy**, **Updates**, **Shared
   projects**, **Discord status**, **Let other programs drive Lumit**, **Control surfaces**

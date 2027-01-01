@@ -102,7 +102,7 @@ pub(super) fn collect_graph_jobs(
         };
         match &layer.kind {
             LayerKind::Precomp { comp: nested_id } => {
-                if visited.contains(nested_id) {
+                if lumit_core::nesting::stops(visited, nested_id) {
                     continue;
                 }
                 let Some(nested) = doc.comp(*nested_id) else {
@@ -132,6 +132,7 @@ pub(super) fn collect_graph_jobs(
                     continue;
                 };
                 if probe.slates() {
+                    let (natural_w, natural_h) = probe.slate_size(comp);
                     jobs.push(CompJob {
                         channels: None,
                         layer: *id,
@@ -141,8 +142,8 @@ pub(super) fn collect_graph_jobs(
                         source: media_source(doc, *item, media),
                         source_frame: 0,
                         target_width: None,
-                        natural_w: comp.width,
-                        natural_h: comp.height,
+                        natural_w,
+                        natural_h,
                         blend: None,
                         flow: None,
                         temporal: Vec::new(),
@@ -223,7 +224,7 @@ pub(super) fn nested_graph_jobs(
     let Some(named) = lumit_core::fx::effects::node_graph::comp_of(inst) else {
         return;
     };
-    if visited.contains(&named) {
+    if lumit_core::nesting::stops(visited, &named) {
         return;
     }
     let Some(nested) = ctx.doc.comp(named) else {

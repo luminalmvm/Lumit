@@ -118,9 +118,7 @@ fn jobs() -> Option<&'static Sender<Job>> {
     static JOBS: OnceLock<Option<Sender<Job>>> = OnceLock::new();
     JOBS.get_or_init(|| {
         let (tx, rx) = channel::<Job>();
-        std::thread::Builder::new()
-            .name("lumit-beats".into())
-            .spawn(move || run(&rx))
+        lumit_render::drawing_thread::start("lumit-beats", move || run(&rx))
             .ok()
             .map(|_| tx)
     })

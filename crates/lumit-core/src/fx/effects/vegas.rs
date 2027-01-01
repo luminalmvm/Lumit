@@ -228,6 +228,10 @@ impl EffectDef for VegasDef {
         &<Vegas as EffectMetadata>::SCHEMA
     }
 
+    fn wants_same_read(&self) -> bool {
+        true
+    }
+
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         push(Vegas::DERIVED_PX_SCALE, Value::Float(cx.px_scale));
     }

@@ -362,7 +362,8 @@ pub(super) fn walk(
                     // them (always the original's — see `effective_media`).
                     let (media, probe) = crate::source::effective_media(doc, probes, item)?;
                     let (fps, nat_w, nat_h, src_frames) = if probe.slates() {
-                        (1.0, comp.width, comp.height, 1)
+                        let (w, h) = probe.slate_size(comp);
+                        (1.0, w, h, 1)
                     } else {
                         probe.video()?
                     };
@@ -635,7 +636,9 @@ pub(super) fn walk(
                 jobs.push(job);
             }
             LayerKind::Precomp { comp: nested_id } => {
-                if visited.contains(nested_id) || (only_drawn && faded_out(layer, lt)) {
+                if lumit_core::nesting::stops(visited, nested_id)
+                    || (only_drawn && faded_out(layer, lt))
+                {
                     continue;
                 }
                 if let Some(nested) = doc.comp(*nested_id) {
@@ -801,6 +804,7 @@ pub(super) fn walk(
                 // picture instead of silently vanishing. Sized to the comp
                 // because a file we cannot open has no size to report.
                 if probe.slates() {
+                    let (natural_w, natural_h) = probe.slate_size(comp);
                     jobs.push(CompJob {
                         layer: layer.id,
                         needs_host: true,
@@ -809,8 +813,8 @@ pub(super) fn walk(
                         source: media_source(doc, *item, media),
                         source_frame: 0,
                         target_width: None,
-                        natural_w: comp.width,
-                        natural_h: comp.height,
+                        natural_w,
+                        natural_h,
                         blend: None,
                         flow: None,
                         temporal: Vec::new(),

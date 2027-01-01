@@ -31,6 +31,37 @@ pub(crate) struct Sharpen {
     scrub: bool,
     reduced: bool,
     retried: bool,
+    least: f32,
+}
+
+fn queue(state: &mut WorkerState, s: Sharpen) {
+    if s.view == state.active_view() {
+        state.sharpen = Some(s);
+    } else {
+        state.sharpen_beside.retain(|other| other.view != s.view);
+        state.sharpen_beside.push(s);
+    }
+}
+
+fn next(state: &WorkerState) -> Option<&Sharpen> {
+    state.sharpen.as_ref().or(state.sharpen_beside.first())
+}
+
+#[frb(ignore)]
+pub(super) fn none(state: &WorkerState) -> bool {
+    next(state).is_none()
+}
+
+#[frb(ignore)]
+pub(super) fn clear(state: &mut WorkerState) {
+    state.sharpen = None;
+    state.sharpen_beside.clear();
+}
+
+#[frb(ignore)]
+pub(super) fn forget(state: &mut WorkerState, view: u32) {
+    state.sharpen.take_if(|s| s.view == view);
+    state.sharpen_beside.retain(|s| s.view != view);
 }
 
 #[frb(ignore)]
@@ -54,22 +85,26 @@ pub(super) fn after_coarse(
     }
     let wait = if dear { DEAR_REST } else { Duration::ZERO };
     steps.push((scale, settled, cacheable, wait));
-    state.sharpen = Some(Sharpen {
-        due: Instant::now() + REST,
-        view,
-        comp: comp.clone(),
-        frame,
-        steps,
-        stage: None,
-        scrub: false,
-        reduced: false,
-        retried: false,
-    });
+    queue(
+        state,
+        Sharpen {
+            due: Instant::now() + REST,
+            view,
+            comp: comp.clone(),
+            frame,
+            steps,
+            stage: None,
+            scrub: false,
+            reduced: false,
+            retried: false,
+            least: 0.0,
+        },
+    );
 }
 
 #[frb(ignore)]
 pub(super) fn wait(state: &WorkerState) -> Option<Duration> {
-    let s = state.sharpen.as_ref()?;
+    let s = next(state)?;
     let left = s.due.saturating_duration_since(Instant::now());
     Some(if s.scrub { left.min(POLL) } else { left }.max(Duration::from_millis(1)))
 }
@@ -77,17 +112,16 @@ pub(super) fn wait(state: &WorkerState) -> Option<Duration> {
 #[frb(ignore)]
 pub(super) fn run(state: &mut WorkerState, stream: &mut WorkerResponseStream) -> bool {
     if state.playback.is_some() {
-        state.sharpen = None;
+        clear(state);
         return false;
     }
-    if state
-        .sharpen
-        .as_ref()
-        .is_none_or(|s| Instant::now() < s.due && !(s.scrub && !dragged()))
-    {
+    if next(state).is_none_or(|s| Instant::now() < s.due && !(s.scrub && !dragged())) {
         return false;
     }
-    let Some(mut s) = state.sharpen.take() else {
+    let beside = |state: &mut WorkerState| {
+        (!state.sharpen_beside.is_empty()).then(|| state.sharpen_beside.remove(0))
+    };
+    let Some(mut s) = state.sharpen.take().or_else(|| beside(state)) else {
         return false;
     };
     if s.scrub && !dragged() && s.steps.len() > 1 {
@@ -134,7 +168,11 @@ pub(super) fn run(state: &mut WorkerState, stream: &mut WorkerResponseStream) ->
         s.steps.insert(0, step);
     }
     if let Some(by) = super::over_budget::smaller(state, before).filter(|_| !s.reduced) {
-        s.steps = vec![(scale / by as f32, document, false, Duration::ZERO)];
+        let smaller = scale / by as f32;
+        s.steps.clear();
+        if smaller > s.least {
+            s.steps.push((smaller, document, false, Duration::ZERO));
+        }
         s.reduced = true;
         s.scrub = false;
     } else {
@@ -149,7 +187,7 @@ pub(super) fn run(state: &mut WorkerState, stream: &mut WorkerResponseStream) ->
                     (_, true) => REST,
                     _ => next.3,
                 };
-            state.sharpen = Some(s);
+            queue(state, s);
         }
     }
     true
@@ -203,10 +241,6 @@ fn still_staged(state: &WorkerState, (opened, revision): (u64, u64)) -> bool {
 }
 
 impl Sharpen {
-    pub(super) fn view(&self) -> u32 {
-        self.view
-    }
-
     pub(super) fn staged_by(&mut self, opened: u64, revision: u64) {
         self.stage = Some((opened, revision));
     }
@@ -214,6 +248,7 @@ impl Sharpen {
 
 #[frb(ignore)]
 pub(super) struct StillSize {
+    pub(super) scale: f32,
     pub(super) divisor: u32,
     pub(super) measure: bool,
     pub(super) edited: bool,
@@ -235,13 +270,23 @@ pub(super) fn still_size(
     let (scrubbing, recent, edited) =
         crate::preview_size::still_asked(comp, view, scale, req.frame, revision, now);
     let edited = edited && req.active && cacheable;
-    let quality = super::still_quality(scale);
     state.pending_measure = None;
     let moving = dragged() && !draft;
+    let sharper = !draft && !edited && req.play_scale < scale;
+    let scale = if sharper
+        && (moving
+            || crate::preview_size::slow(comp, view, scale)
+                && !held(state, req, document, scale, cacheable))
+    {
+        req.play_scale
+    } else {
+        scale
+    };
+    let quality = super::still_quality(scale);
     let measure = !moving && (!recent || state.renderer.batched_frame_timings());
     if !measure
         && crate::profiling::wanted()
-        && crate::preview_size::measured_later(comp, view, scale)
+        && (crate::preview_size::measured_later(comp, view, scale) || crate::profiling::owed())
     {
         state.pending_measure = Some((comp, req.frame, quality));
     }
@@ -253,20 +298,6 @@ pub(super) fn still_size(
     } else {
         1
     };
-    let held = |state: &mut WorkerState| {
-        if !cacheable
-            || (state.renderer.frame_texture_stats().2 == 0 && crate::framecache::stats().2 == 0)
-        {
-            return false;
-        }
-        let bgra = super::zero_copy_wants_bgra();
-        state
-            .renderer
-            .frame_key(document, comp, req.frame, quality)
-            .is_some_and(|key| {
-                state.renderer.has_frame_texture(key, bgra) || crate::framecache::contains(key)
-            })
-    };
     let recomposites = |state: &mut WorkerState| {
         edited
             && state
@@ -274,7 +305,10 @@ pub(super) fn still_size(
                 .recomposites(document, comp, req.frame, quality)
     };
     StillSize {
-        divisor: if divisor > 1 && (recomposites(state) || held(state)) {
+        scale,
+        divisor: if divisor > 1
+            && (recomposites(state) || held(state, req, document, scale, cacheable))
+        {
             1
         } else {
             divisor
@@ -283,6 +317,66 @@ pub(super) fn still_size(
         edited,
         scrubbing: scrubbing || moving,
     }
+}
+
+fn held(
+    state: &mut WorkerState,
+    req: &super::RenderCompRequest,
+    document: &Document,
+    scale: f32,
+    cacheable: bool,
+) -> bool {
+    if !cacheable
+        || (state.renderer.frame_texture_stats().2 == 0 && crate::framecache::stats().2 == 0)
+    {
+        return false;
+    }
+    let bgra = super::zero_copy_wants_bgra();
+    state
+        .renderer
+        .frame_key(
+            document,
+            req.comp.id,
+            req.frame,
+            super::still_quality(scale),
+        )
+        .is_some_and(|key| {
+            state.renderer.has_frame_texture(key, bgra) || crate::framecache::contains(key)
+        })
+}
+
+fn at_rest(
+    state: &mut WorkerState,
+    req: &super::RenderCompRequest,
+    size: &StillSize,
+    document: Document,
+    cacheable: bool,
+) {
+    let wait = if size.scrubbing { REST } else { Duration::ZERO };
+    let coarse = state.sharpen.take_if(|s| s.view == req.view).or_else(|| {
+        let at = state
+            .sharpen_beside
+            .iter()
+            .position(|s| s.view == req.view)?;
+        Some(state.sharpen_beside.remove(at))
+    });
+    let mut s = coarse.unwrap_or_else(|| Sharpen {
+        due: Instant::now() + wait,
+        view: req.view,
+        comp: req.comp.clone(),
+        frame: req.frame,
+        steps: Vec::with_capacity(1),
+        stage: None,
+        scrub: false,
+        reduced: false,
+        retried: false,
+        least: 0.0,
+    });
+    s.least = size.scale;
+    if s.steps.last().is_none_or(|step| step.0 < req.scale) {
+        s.steps.push((req.scale, document, cacheable, wait));
+    }
+    queue(state, s);
 }
 
 #[frb(ignore)]
@@ -304,19 +398,24 @@ pub(super) fn after_still(
             crate::preview_size::observe_scrub(
                 req.comp.id,
                 req.view,
-                req.scale,
+                size.scale,
                 divisor,
                 cost.as_secs_f64(),
                 crate::realtime::drag_limit(),
             );
         }
     }
+    let full = document.clone();
     if divisor > 1 {
         after_coarse(
-            state, &req.comp, req.frame, req.scale, divisor, coarse, document, cacheable,
+            state, &req.comp, req.frame, size.scale, divisor, coarse, document, cacheable,
         );
     }
-    if let Some(s) = state.sharpen.as_mut().filter(|s| s.view == req.view) {
+    if size.scale < req.scale {
+        at_rest(state, req, &size, full, cacheable);
+    }
+    let mut waiting = state.sharpen.iter_mut().chain(&mut state.sharpen_beside);
+    if let Some(s) = waiting.find(|s| s.view == req.view) {
         if size.edited && s.steps.len() > 1 {
             s.steps.remove(0);
         }
@@ -341,22 +440,26 @@ pub(super) fn after_yield(
             (req.scale, document, cacheable, YIELD_RETRY),
         ],
     };
-    state.sharpen = Some(Sharpen {
-        due: Instant::now(),
-        view: req.view,
-        comp: req.comp.clone(),
-        frame: req.frame,
-        steps,
-        stage: None,
-        scrub: false,
-        reduced: smaller.is_some(),
-        retried: false,
-    });
+    queue(
+        state,
+        Sharpen {
+            due: Instant::now(),
+            view: req.view,
+            comp: req.comp.clone(),
+            frame: req.frame,
+            steps,
+            stage: None,
+            scrub: false,
+            reduced: smaller.is_some(),
+            retried: false,
+            least: 0.0,
+        },
+    );
 }
 
 #[frb(ignore)]
 pub(super) fn measure(state: &mut WorkerState) {
-    if dragged() || state.sharpen.is_some() {
+    if dragged() || !none(state) {
         return;
     }
     let Some((comp, _, quality)) = state.pending_measure else {
@@ -365,6 +468,7 @@ pub(super) fn measure(state: &mut WorkerState) {
     let (view, scale) = (state.view_id(), quality.display_scale);
     let revision = revision(state).0;
     match crate::preview_size::measure_lull(comp, view, scale, revision) {
+        _ if crate::profiling::owed() => {}
         None => {
             state.pending_measure = None;
             return;
@@ -383,9 +487,9 @@ pub(super) fn measure(state: &mut WorkerState) {
 
 #[frb(ignore)]
 pub(super) fn fill_lull(state: &WorkerState) -> Duration {
-    match &state.last_shown {
-        Some((view, comp, _, scale)) => {
-            crate::preview_size::fill_lull(comp.id, *view, *scale, revision(state).0)
+    match state.plays_from() {
+        Some((comp, _, scale)) => {
+            crate::preview_size::fill_lull(comp.id, state.active_view(), scale, revision(state).0)
         }
         None => Duration::from_millis(200),
     }

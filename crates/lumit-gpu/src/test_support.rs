@@ -39,6 +39,25 @@ static HOLDER: Mutex<Option<ThreadId>> = Mutex::new(None);
 
 thread_local! {
     static STARVED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static CUT: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
+}
+
+pub fn cut_draws_at(pixels: Option<f64>) {
+    CUT.set(pixels);
+}
+
+pub(crate) fn cut() -> Option<f64> {
+    CUT.get()
+}
+
+static CARDS_OWN_READ: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn keep_the_cards_own_read(on: bool) {
+    CARDS_OWN_READ.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn cards_own_read() -> bool {
+    CARDS_OWN_READ.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 pub fn starve_frames(frames: u32) {

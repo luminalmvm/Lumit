@@ -25,6 +25,7 @@ import '../state/timeline_columns.dart';
 import '../theme/theme.dart';
 import '../widgets/share_marks.dart';
 import '../widgets/controls.dart';
+import '../widgets/outlived.dart';
 import '../widgets/twirl_sweep.dart';
 import 'audio_routes_frb.dart' show muteSendRow, writeSend;
 import 'placeholder.dart';
@@ -384,9 +385,7 @@ class FoldRow extends StatelessWidget {
     // and a locked layer that could not be looked inside would be worse than
     // one that can.
     final body_ = locked && row is! FoldGroupRow && row is! FoldWaveformRow
-        ? AbsorbPointer(
-            child: Opacity(opacity: 0.5, child: _control(context)),
-          )
+        ? readOnlyRow(_control(context))
         : picks
             ? HeldFor(
                 names: [path],
@@ -1770,7 +1769,7 @@ class _TimelineParamRow extends StatefulWidget {
   State<_TimelineParamRow> createState() => _TimelineParamRowState();
 }
 
-class _TimelineParamRowState extends State<_TimelineParamRow> {
+class _TimelineParamRowState extends State<_TimelineParamRow> with Outlived {
   final EffectStackEditor _editor = EffectStackEditor();
 
   @override

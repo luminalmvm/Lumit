@@ -1,10 +1,11 @@
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::ptr::null;
-use windows_sys::Win32::Foundation::{WAIT_FAILED, WAIT_OBJECT_0};
+use std::ptr::{null, null_mut};
+use windows_sys::Win32::Foundation::{HWND, WAIT_FAILED, WAIT_OBJECT_0};
 use windows_sys::Win32::System::Threading::{CreateEventW, SetEvent, INFINITE};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    MsgWaitForMultipleObjectsEx, MWMO_INPUTAVAILABLE, QS_ALLINPUT,
+    CreateWindowExW, MsgWaitForMultipleObjectsEx, SendMessageTimeoutW, HWND_MESSAGE,
+    MWMO_INPUTAVAILABLE, QS_ALLINPUT, SMTO_ABORTIFHUNG, WM_NULL,
 };
 
 fn command_event() -> io::Result<OwnedHandle> {
@@ -32,22 +33,64 @@ fn wait_for_work(commands: &OwnedHandle, editor_open: bool) -> io::Result<bool> 
     Ok(ready == WAIT_OBJECT_0)
 }
 
-pub(super) struct Event(OwnedHandle);
+fn own_window() -> HWND {
+    let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+    unsafe {
+        CreateWindowExW(
+            0,
+            class.as_ptr(),
+            null(),
+            0,
+            0,
+            0,
+            0,
+            0,
+            HWND_MESSAGE,
+            null_mut(),
+            null_mut(),
+            null(),
+        )
+    }
+}
+
+pub(super) struct Event {
+    commands: OwnedHandle,
+    window: isize,
+}
 
 impl Event {
     pub(super) fn new() -> Result<Self, String> {
-        command_event().map(Self).map_err(|why| why.to_string())
+        Ok(Self {
+            commands: command_event().map_err(|why| why.to_string())?,
+            window: own_window() as isize,
+        })
+    }
+
+    pub(super) fn answers(&self) -> bool {
+        let mut result = 0;
+        let answered = unsafe {
+            SendMessageTimeoutW(
+                self.window as HWND,
+                WM_NULL,
+                0,
+                0,
+                SMTO_ABORTIFHUNG,
+                100,
+                &mut result,
+            )
+        };
+        answered != 0
     }
 
     pub(super) fn signal(&self) -> Result<(), String> {
-        if unsafe { SetEvent(self.0.as_raw_handle()) } == 0 {
+        if unsafe { SetEvent(self.commands.as_raw_handle()) } == 0 {
             return Err(io::Error::last_os_error().to_string());
         }
         Ok(())
     }
 
     pub(super) fn wait(&self, open: bool) -> Result<(), String> {
-        wait_for_work(&self.0, open)
+        wait_for_work(&self.commands, open)
             .map(|_| ())
             .map_err(|why| why.to_string())
     }
@@ -60,12 +103,10 @@ impl Event {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::ptr::null_mut;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::sync_channel;
     use std::sync::Arc;
     use std::time::Duration;
-    use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 
     static DELIVERED: AtomicBool = AtomicBool::new(false);

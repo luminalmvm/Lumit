@@ -35,6 +35,7 @@ import 'export/check.dart';
 import 'export/files.dart';
 import 'export/forecast.dart';
 import 'export/opens.dart';
+import 'export/preview.dart';
 import 'folder.dart';
 import 'footage.dart';
 import 'grade_lut.dart';
@@ -1240,10 +1241,15 @@ class CompositionReference {
   LayerReference createCaptions(
           {required LayerReference source,
           required BridgeCaptionOptions options,
-          required BridgeTextDocument look}) =>
+          required BridgeTextDocument look,
+          String? placement}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceCreateCaptions(
-              that: this, source: source, options: options, look: look);
+              that: this,
+              source: source,
+              options: options,
+              look: look,
+              placement: placement);
 
   UuidValue createLayerGroup({required String name, UuidValue? before}) =>
       BridgeLib.instance.api
@@ -1255,7 +1261,8 @@ class CompositionReference {
           required List<UuidValue> clips,
           (BridgeRational, BridgeRational)? region,
           required BridgeCaptionOptions options,
-          required BridgeTextDocument look}) =>
+          required BridgeTextDocument look,
+          String? placement}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceCreateScopedCaptions(
               that: this,
@@ -1263,7 +1270,8 @@ class CompositionReference {
               clips: clips,
               region: region,
               options: options,
-              look: look);
+              look: look,
+              placement: placement);
 
   /// **Crop comp to region of interest**: the comp's frame becomes
   /// `region`, and every unparented layer moves back by its corner so the
@@ -2217,7 +2225,7 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceEditSelection(
               that: this, action: action, revision: revision);
 
-  Future<List<BridgeRenderedFrame>> encodedPreview(
+  Stream<BridgeSampleFrame> encodedPreview(
           {required BridgeExportSpec spec, required bool playback}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceEncodedPreview(
@@ -2382,9 +2390,9 @@ class CompositionReference {
           that: this, spec: spec);
 
   Future<BridgeRenderedFrame?> exportStill(
-          {required int frame, required int maxEdge}) =>
+          {required int frame, required int maxEdge, required int ticket}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceExportStill(
-          that: this, frame: frame, maxEdge: maxEdge);
+          that: this, frame: frame, maxEdge: maxEdge, ticket: ticket);
 
   /// Write the grade kept with the still at `still`, called `name`, to
   /// `path` as a `.cube`, as [`Self::export_grade_lut`] writes a shot's. Its
@@ -2760,10 +2768,15 @@ class CompositionReference {
   LayerReference importCaptions(
           {required String path,
           required String name,
-          required BridgeTextDocument look}) =>
+          required BridgeTextDocument look,
+          String? placement}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceImportCaptions(
-              that: this, path: path, name: name, look: look);
+              that: this,
+              path: path,
+              name: name,
+              look: look,
+              placement: placement);
 
   /// Insert a saved graph group at canvas point `(x, y)`: **one commit**, so
   /// one undo step however many boxes and wires it carries.
@@ -3483,7 +3496,8 @@ class CompositionReference {
           required BridgePlaybackMode mode,
           BridgePrefixPoint? prefix,
           required int view,
-          required bool active}) =>
+          required bool active,
+          double? playScale}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceRenderFrame(
           that: this,
           frame: frame,
@@ -3491,7 +3505,8 @@ class CompositionReference {
           mode: mode,
           prefix: prefix,
           view: view,
-          active: active);
+          active: active,
+          playScale: playScale);
 
   void renderFrameWithClipRetime(
           {required int frame,

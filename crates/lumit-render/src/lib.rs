@@ -56,6 +56,7 @@ pub mod colour;
 pub mod decode;
 pub mod diskio;
 pub mod draw;
+pub mod drawing_thread;
 mod environment;
 pub mod export;
 #[cfg(not(target_arch = "wasm32"))]
@@ -127,6 +128,7 @@ pub mod puppet;
 pub mod realise;
 pub mod retained;
 pub mod roto;
+pub mod same_read;
 pub mod sent;
 pub mod shader_cache;
 mod sidecar;

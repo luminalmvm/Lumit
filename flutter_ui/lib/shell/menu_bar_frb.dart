@@ -164,6 +164,7 @@ import 'portfolio_window.dart' show portfolioOffered, showPortfolio;
 import 'review_links_window.dart';
 import 'run_script_frb.dart';
 import 'project_settings_frb.dart';
+import 'resolve_install.dart' show resolveLinkAvailable;
 import 'settings_window_frb.dart';
 import 'share_dialog_frb.dart';
 import 'theme_name_dialog.dart';
@@ -481,14 +482,6 @@ class MenuEntry {
 
   /// A row that redraws itself while its menu is open, from [rebuild], every
   /// time [live] fires — and which does *not* close the menu when pressed.
-  ///
-  /// Only for rows where the press has visible consequences in the row itself:
-  /// Check for updates is the one, and it is the whole reason this exists.
-  /// Pressing it starts a check, the row greys and says so, and the answer
-  /// arrives in the same row a second or two later. A row that closed the menu
-  /// would leave the user pressing Help again to find out what happened, and
-  /// one that did not redraw would still say "Check for updates" while it was
-  /// checking.
   MenuEntry.live(Listenable this.live, MenuEntry Function() this.rebuild)
       : label = null,
         onPressed = null,
@@ -791,21 +784,12 @@ class LumitMenuBarFrb extends StatelessWidget {
   Widget build(BuildContext context) {
     // macOS puts menus in the system bar, not in the window, and they are
     // read on other terms there: see [_SystemMenuBar].
-    // Half this bar's enablement is about the *selection* — the Effect menu,
-    // Delete, Duplicate, Pre-compose, Retime — and the selection lives in a
-    // ValueNotifier that does not notify the shell state. Without this the bar
-    // would keep whatever selection it was last built with, and every one of
-    // those rows would be greyed out with a layer plainly selected.
     // The updater is not watched here: the Help menu's live row listens for
     // itself (see [_MenuList]), so download progress never rebuilds the whole
     // bar.
-    final ui = context.read<LumitUiState>();
-    final line = ValueListenableBuilder<List<LayerReference>>(
-      valueListenable: ui.selectedLayers,
-      builder: (context, _, __) => ValueListenableBuilder<MacChrome?>(
-        valueListenable: macChrome,
-        builder: (context, _, __) => _bar(context),
-      ),
+    final line = ValueListenableBuilder<MacChrome?>(
+      valueListenable: macChrome,
+      builder: (context, _, __) => _bar(context),
     );
     if (defaultTargetPlatform == TargetPlatform.macOS) {
       return _SystemMenuBar(bar: this, child: line);
@@ -1171,23 +1155,31 @@ class LumitMenuBarFrb extends StatelessWidget {
         },
       ));
     }
+    String settingPath(SettingsPage page) =>
+        '${l10n.settingsTitle}$palettePathSeparator${page.label}';
+
     for (final page in SettingsPage.shown) {
-      final path = '${l10n.settingsTitle}$palettePathSeparator${page.label}';
       commands.add(PaletteCommand(
-        label: path,
+        label: settingPath(page),
         category: l10n.paletteSetting,
         icon: glyphMark(LumitIcons.settings),
         run: () => showSettingsWindowFrb(context, initialPage: page),
       ));
-      for (final row in settingsRowNames(page, ui)) {
-        commands.add(PaletteCommand(
-          label: '$path$palettePathSeparator$row',
-          category: l10n.paletteSetting,
-          icon: glyphMark(LumitIcons.settings),
-          run: () =>
-              showSettingsWindowFrb(context, initialPage: page, row: row),
-        ));
-      }
+    }
+    Future<List<PaletteCommand>> settings() async {
+      final hasResolve = await resolveLinkAvailable;
+      if (!context.mounted) return const [];
+      return [
+        for (final page in SettingsPage.shown)
+          for (final row in settingsRowNames(page, ui, hasResolve: hasResolve))
+            PaletteCommand(
+              label: '${settingPath(page)}$palettePathSeparator$row',
+              category: l10n.paletteSetting,
+              icon: glyphMark(LumitIcons.settings),
+              run: () =>
+                  showSettingsWindowFrb(context, initialPage: page, row: row),
+            ),
+      ];
     }
 
     Future<List<PaletteCommand>> presets() async => [
@@ -1207,7 +1199,7 @@ class LumitMenuBarFrb extends StatelessWidget {
       recent: workspace.paletteRecents,
       onRun: workspace.noteCommandRun,
       commands: commands,
-      presets: presets(),
+      additional: [settings(), presets()],
     );
   }
 
@@ -1343,29 +1335,11 @@ List<MenuSection> lumitMenus(
   VoidCallback? palette,
 }) {
   final ui = context.read<LumitUiState>();
-  final project = app.project;
-  // Null while no project is loaded, so every document item is disabled rather
-  // than throwing when pressed. A *dead* reference gets the same answer:
-  // openProject clears the engine's registry before _adopt lands the new
-  // reference, so a rebuild inside that window holds a project every call
-  // refuses. One build with the rows disabled; the adopt notification
-  // rebuilds with the live one.
-  BridgeHistory? history;
-  String? projectPath;
-  try {
-    history = project?.history();
-    projectPath = project?.path();
-  } catch (_) {}
-  final comp = ui.selectedComp;
-  final layer = ui.selectedLayer.value;
-  final timingLayer = layer == null ? null : ui.model.byId(layer.internallayerId);
-  final timingClips = retimeClips(ui);
-  final timingOff = timingClips.any((item) => !item.clip.retimed);
-  final layers = ui.selectedLayers.value;
 
   /// Wrap a composition action: null (so the item greys out) when no
   /// composition is fronted, else the action followed by a redraw.
   VoidCallback? onComp(void Function(CompositionReference) run) {
+    final comp = ui.selectedComp;
     if (comp == null) return null;
     return () {
       run(comp);
@@ -1384,6 +1358,7 @@ List<MenuSection> lumitMenus(
   /// The same, for a command that acts on the selected *layer* — greyed out
   /// with nothing selected rather than offered and inert.
   VoidCallback? onLayer(void Function(LayerReference) run) {
+    final layer = ui.selectedLayer.value;
     if (layer == null) return null;
     return () => run(layer);
   }
@@ -1399,7 +1374,14 @@ List<MenuSection> lumitMenus(
   return [
     (
       title: l10n.menuFile,
-      items: () => [
+      items: () {
+        final project = app.project;
+        final comp = ui.selectedComp;
+        String? projectPath;
+        try {
+          projectPath = project?.path();
+        } catch (_) {}
+        return [
             MenuEntry(l10n.menuNew, app.newProject, action: 'file.new'),
             MenuEntry(l10n.menuOpenProject,
                 () => openProjectFrb(app, picker: openPicker),
@@ -1553,7 +1535,8 @@ List<MenuSection> lumitMenus(
                     action: 'export.remote',
                     pro: badge(ProFeature.remoteExport)),
             ]),
-            MenuEntry.submenu(l10n.menuScripts, scriptRows(context, app, ui)),
+            MenuEntry.live(ui.scripts, () => MenuEntry.submenu(
+                l10n.menuScripts, scriptRows(context, app, ui))),
             // Sharing this project and joining somebody else's, and exports
             // sent out for comments. A page sends nothing.
             if (!kIsWeb) ...[
@@ -1587,7 +1570,8 @@ List<MenuSection> lumitMenus(
                   gated(ProFeature.backup,
                       project == null ? null : () => showProjectHistory(context)),
                   pro: badge(ProFeature.backup)),
-          ]
+        ];
+      }
     ),
     (
       title: l10n.menuEdit,
@@ -1595,6 +1579,14 @@ List<MenuSection> lumitMenus(
         // Undo and Redo name the step they would take. Read as the menu
         // opens, like the pack state above, so the bar's own rebuilds cost
         // nothing for it.
+        final project = app.project;
+        final comp = ui.selectedComp;
+        final layer = ui.selectedLayer.value;
+        final layers = ui.selectedLayers.value;
+        BridgeHistory? history;
+        try {
+          history = project?.history();
+        } catch (_) {}
         final steps = _historySteps(project);
         final memory =
             cacheStats().usedBytes > 0 || vramCacheStats().usedBytes > 0;
@@ -1725,7 +1717,10 @@ List<MenuSection> lumitMenus(
     ),
     (
       title: l10n.menuComposition,
-      items: () => [
+      items: () {
+        final project = app.project;
+        final comp = ui.selectedComp;
+        return [
             MenuEntry(l10n.menuNewComposition,
                 project == null ? null : () => newCompositionFrb(context, app),
                 action: 'comp.new'),
@@ -1851,11 +1846,19 @@ List<MenuSection> lumitMenus(
                   onComp((c) => normaliseMixCommand(
                       context, app, c, app.notifyDocumentChanged))),
             ]),
-          ]
+        ];
+      }
     ),
     (
       title: l10n.menuLayer,
-      items: () => [
+      items: () {
+        final comp = ui.selectedComp;
+        final layer = ui.selectedLayer.value;
+        final layers = ui.selectedLayers.value;
+        final timingLayer = layer == null ? null : ui.model.byId(layer.internallayerId);
+        final timingClips = retimeClips(ui);
+        final timingOff = timingClips.any((item) => !item.clip.retimed);
+        return [
             // A new layer lands directly above the selected one, and at the
             // top of the stack when nothing is selected ([newLayerFrb]).
             MenuEntry.submenu(l10n.menuNew, [
@@ -2124,12 +2127,15 @@ List<MenuSection> lumitMenus(
                         app.notifyDocumentChanged();
                       },
                 action: 'layer.ungroup'),
-          ]
+        ];
+      }
     ),
-    (title: l10n.menuEffect, items: () => _effectMenu(app, ui, selectedEffectTargets(ui, layers))),
+    (title: l10n.menuEffect, items: () => _effectMenu(app, ui, selectedEffectTargets(ui, ui.selectedLayers.value))),
     (
       title: l10n.menuAnimation,
-      items: () => [
+      items: () {
+        final comp = ui.selectedComp;
+        return [
             saveAnimationPresetRow(context, ui),
             applyAnimationPresetRow(app, ui),
             MenuEntry.divider(),
@@ -2180,11 +2186,14 @@ List<MenuSection> lumitMenus(
                     : () => ui.requestRevealFilter(reveal.$1),
                 action: reveal.$2,
               ),
-          ]
+        ];
+      }
     ),
     (
       title: l10n.menuView,
-      items: () => [
+      items: () {
+        final comp = ui.selectedComp;
+        return [
             // Magnification: the same three jumps the Viewer's own keyboard makes
             // (docs/07 §2.2). Greyed with no composition fronted, because there is
             // no picture in the panel to magnify.
@@ -2205,6 +2214,13 @@ List<MenuSection> lumitMenus(
                   action: resolution.action,
                   checked: () => ui.previewResolution == resolution,
                 ),
+              MenuEntry.divider(),
+              MenuEntry.toggle(
+                l10n.menuFullWhenPaused,
+                () => ui.setFullWhenPaused(
+                    !ui.workspace.performance.fullWhenPaused),
+                checked: () => ui.workspace.performance.fullWhenPaused,
+              ),
             ]),
             MenuEntry.divider(),
             // The marks over the picture (docs/07 §2.2 items 5–6). All three are
@@ -2424,7 +2440,8 @@ List<MenuSection> lumitMenus(
               action: 'viewer.cinema',
               checked: () => ui.maximisedPane.value != null,
             ),
-          ]
+        ];
+      }
     ),
     (
       title: l10n.menuWindow,
@@ -3956,6 +3973,7 @@ class _SystemMenuBarState extends State<_SystemMenuBar> {
     _ui.timelineClipIds,
     _ui.cutOverlap,
     _ui.keymap,
+    _ui.scripts,
     _ui.updates,
     _ui.account,
   ];
@@ -4192,6 +4210,7 @@ class _MenuButtonState extends State<_MenuButton> {
     _openHeading = title;
     // Built here, once, rather than inside the popup's builder: the rows are
     // this menu's answer at the moment it was asked for.
+    if (title == l10n.menuFile) context.read<LumitUiState>().scripts.refresh();
     final rows = widget.items();
     final mine = ++_opens;
     setState(() => _up = true);
@@ -4276,6 +4295,15 @@ class _MenuListState extends State<_MenuList> {
       if (item.isDivider) inGroup = 0;
       if (item.checked != null && ++inGroup > 1) ticks = true;
     }
+    Widget submenu(MenuEntry item, List<MenuEntry> children) =>
+        SubmenuRow(
+          key: ValueKey<String>('menu-sub-${item.label}'),
+          closeParent: close,
+          submenu: (dismiss) => _MenuList(
+              items: children, close: dismiss, path: _within(item)),
+          child: _label(t, item, ticks: ticks, shortcut: null),
+        );
+
     // No cap of its own: a list taller than the window scrolls and fades in
     // the popup that holds it (popups.dart), menu and flyout alike.
     return FloatSurface(
@@ -4289,13 +4317,7 @@ class _MenuListState extends State<_MenuList> {
             if (item.isDivider)
               const MenuDivider()
             else if (item.children case final children?)
-              SubmenuRow(
-                key: ValueKey<String>('menu-sub-${item.label}'),
-                closeParent: close,
-                submenu: (dismiss) => _MenuList(
-                    items: children, close: dismiss, path: _within(item)),
-                child: _label(t, item, ticks: ticks, shortcut: null),
-              )
+              submenu(item, children)
             else if (item.live case final listenable?)
               // Stays open and redraws in place: the point of a live row is
               // to watch what pressing it did.
@@ -4303,6 +4325,9 @@ class _MenuListState extends State<_MenuList> {
                 listenable: listenable,
                 builder: (context, _) {
                   final row = item.current;
+                  if (row.children case final children?) {
+                    return submenu(row, children);
+                  }
                   return MenuRow(
                     enabled: row.onPressed != null,
                     onPressed: row.onPressed == null

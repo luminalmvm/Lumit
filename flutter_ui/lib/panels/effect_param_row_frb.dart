@@ -605,19 +605,19 @@ class EffectParamRowFrb extends StatelessWidget {
   /// room to key.
   /// Draw `child` as a quiet row when another parameter has taken it over.
   ///
-  /// Deaf but **not** faded (docs/15 §5): [IgnorePointer] is what makes it
-  /// honest, since a control that still answers a drag while looking disabled
-  /// is worse than one that never changed. The dimming is gone — the label
-  /// already carries `text_disabled`, and the value stays fully legible, so you
-  /// can read what Focus distance *would* be. Being off is not being gone.
+  /// Deaf and [Dimmed]: a control that still answers a drag while looking
+  /// disabled is worse than one that never changed. The value stays legible,
+  /// so you can read what Focus distance *would* be.
   /// **A driven row is off for the same reason**: the wire decides the
   /// value, so the field draws what the row holds and answers nothing.
   bool get _off => !enabled || driven != null;
 
   Widget _greyed(Widget child) {
     if (!_off) return child;
-    final why = enabled ? null : offBecause;
-    final deaf = IgnorePointer(child: child);
+    final why = enabled ? null : offBecause ?? disabledReason;
+    final deaf = Inert(
+        inert: true,
+        child: enabled || driven != null ? child : Dimmed(child: child));
     return why == null ? deaf : LumitTooltip(message: why, child: deaf);
   }
 
@@ -1783,7 +1783,7 @@ class EffectParamRowFrb extends StatelessWidget {
                 child: HouseButton(
                   key: ValueKey<String>('fx-edit-texture-$id'),
                   small: true,
-                  onPressed: enabled ? onEditTexture : null,
+                  onPressed: onEditTexture,
                   child: Text(l10n.editTextureShort, softWrap: false),
                 ),
               ),
@@ -2423,17 +2423,17 @@ class EffectParamRowFrb extends StatelessWidget {
               onPicked: (picked) => _set(valueOf(picked)),
               child: HoverMark(
                 swells: true,
-                builder: (_, lit) => Container(
+                builder: (context, lit) => Container(
                   width: colourSwatchWidth,
                   height: 18,
                   decoration: BoxDecoration(
                     color: shown,
                     borderRadius: BorderRadius.circular(t.tokens.rSm),
                     border: Border.all(
-                        color: Color.lerp(
-                            t.hairlineStrong, t.textPrimary, 0.7 * lit)!),
+                        color: swatchEdge(
+                            ThemeScope.of(context).theme, 0.7 * lit)),
                   ),
-                  child: linked ? PaletteMark(on: shown) : null,
+                  child: linked ? PaletteMark(on: shown, theme: t) : null,
                 ),
               ),
             ),
@@ -3114,11 +3114,8 @@ class EffectPointRowFrb extends StatelessWidget {
         ? words
         : Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: words), ControlMark(controlRow)]);
 
-    // Deaf, not faded (docs/15 §5): a control that still answers a drag while
-    // looking disabled is worse than one that never changed, and the label's
-    // `text_disabled` says which it is without hiding the number.
     Widget greyed(Widget child) =>
-        enabled ? child : IgnorePointer(child: child);
+        enabled ? child : Inert(inert: true, child: Dimmed(child: child));
 
     // **The chain, while it is on.** Scaling the sibling is UI-time
     // arithmetic for the life of the gesture — the document's business is only
@@ -3680,7 +3677,15 @@ List<BridgeParamInfo> cachedListParameters(String effect) =>
 /// An extension's compositing rows come after its own rows: it declares them
 /// before the rows its shader derives.
 List<BridgeParamInfo> instanceParameters(BridgeEffectInstanceInfo info) {
-  var rows = [...cachedListParameters(info.name), ...info.derivedParams];
+  var rows = [...cachedListParameters(info.name)];
+  for (final row in info.derivedParams) {
+    final index = row.derived ? -1 : rows.indexWhere((p) => p.id == row.id);
+    if (index < 0) {
+      rows.add(row);
+    } else {
+      rows[index] = row;
+    }
+  }
   if (info.name.startsWith('lfx:')) rows = blendAfterOwnRows(rows);
   if (info.rowLabels.isEmpty) return rows;
   final names = {for (final l in info.rowLabels) l.id: l.label};
@@ -5022,9 +5027,12 @@ class ExpressionTextEditingController extends TextEditingController {
 
   static TextSpan spanOf(BuildContext context, String text, String language,
       {TextStyle? style}) {
-    final theme = ThemeScope.of(context).theme.mode == ThemeMode2.dark
-        ? darkTheme
-        : lightTheme;
+    final scope = ThemeScope.of(context);
+    final theme = scope.dimmed
+        ? null
+        : scope.theme.mode == ThemeMode2.dark
+            ? darkTheme
+            : lightTheme;
 
     // Highlighting is loaded asynchronously at startup by
     // `initSyntaxHighlighting`, so there is a window in which it is not there
