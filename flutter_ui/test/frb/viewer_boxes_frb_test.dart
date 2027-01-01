@@ -717,6 +717,27 @@ void main() {
       expect(layer.getTransform().positionX, isNot(was));
     });
 
+    testWidgets('a full-size shape on a turned layer is a mask its own size',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSolidLayer()
+        ..setTransform(
+            prop: BridgeTransformProp.rotation,
+            value: const BridgeScalar.static_(30));
+      p.uiState
+        ..setSelection([layer])
+        ..tools.select(ToolMode.shapeRectangle);
+      await mount(tester, p);
+      p.uiState.tools.makeFullShape();
+      await tester.pump();
+      final points = layer.getMasks().single.vertices;
+      final across = points.map((v) => v.x).toList()..sort();
+      final down = points.map((v) => v.y).toList()..sort();
+      final size = boxOf(tester, layer).bounds;
+      expect(across.last - across.first, closeTo(size.width, 0.5));
+      expect(down.last - down.first, closeTo(size.height, 0.5));
+    });
+
     testWidgets('a shape is drawn on a shape layer with no art, and not once'
         ' Escape is pressed', (tester) async {
       final p = withComp();

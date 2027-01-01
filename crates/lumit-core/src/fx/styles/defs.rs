@@ -893,13 +893,15 @@ impl BevelEmboss {
     pub fn packed(self) -> super::bevel::BevelParams {
         let (sin, cos) = self.angle.to_radians().sin_cos();
         let (up, along) = self.altitude.clamp(0.0, 90.0).to_radians().sin_cos();
-        let size = self.size.max(0.0);
         let chisel = self.technique != 0;
-        let reach_px = if self.bevel_style < 2 {
-            size
+        let share = if self.bevel_style < 2 { 1.0 } else { 0.5 };
+        let most = if chisel {
+            super::bevel::BEVEL_MAX_PX / share
         } else {
-            size * 0.5
+            f32::INFINITY
         };
+        let size = self.size.clamp(0.0, most);
+        let reach_px = size * share;
         let depth = (self.depth / 100.0).max(0.0) * if chisel { size } else { reach_px };
         let lit = |colour: [f32; 4], opacity: f32| {
             let [r, g, b, _] = colour;

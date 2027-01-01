@@ -17,7 +17,10 @@ pub(crate) fn run(
     aux: AuxSlot<'_>,
 ) -> wgpu::Texture {
     let draw = |fx: &FxEngine, aux: AuxSlot<'_>| gpu.run_in_room(fx, ctx, tex, room, w, h, p, aux);
-    if !matches!(gpu.match_name(), "film" | "timewarp" | "echo") {
+    if !matches!(
+        gpu.match_name(),
+        "film" | "timewarp" | "echo" | "style_gradient_overlay" | "style_bevel_emboss"
+    ) {
         return draw(fx, aux);
     }
     let outside = ctx.working();

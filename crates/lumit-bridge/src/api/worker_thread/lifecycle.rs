@@ -670,6 +670,7 @@ pub(super) fn one_turn(
         // of: the edited document asks for different names and misses.
         state.black = None;
         state.ahead_done = false;
+        state.backup_exhausted = false;
         handle_requests(request, receiver, state, stream);
         state.last_request = web_time::Instant::now();
     }

@@ -45,7 +45,7 @@ import '../theme/motion.dart';
 import '../theme/style_sheet.dart';
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
-import '../panels/timeline_extras_frb.dart' show showMenuAt;
+import '../panels/timeline_extras_frb.dart' show DoubleTap, showMenuAt;
 import '../widgets/controls.dart';
 import 'menu_bar_frb.dart'
     show MenuEntry, showMenuEntries, workspaceEntryRows, workspaceRows;
@@ -1671,16 +1671,14 @@ class _ToolButtonState extends State<_ToolButton> {
   /// be told from a hover.
   bool? _wasActive;
 
-  DateTime? _pressed;
+  final _taps = DoubleTap();
 
   void _press(ToolMode member) {
-    final now = DateTime.now();
-    final last = _pressed;
-    final again = widget.group == ToolGroup.shape &&
-        last != null &&
-        now.difference(last) < const Duration(milliseconds: 300);
-    _pressed = again ? null : now;
-    again ? widget.tools.makeFullShape() : widget.tools.select(member);
+    if (_taps.tap() && widget.group == ToolGroup.shape) {
+      widget.tools.makeFullShape();
+    } else {
+      widget.tools.select(member);
+    }
   }
 
   @override

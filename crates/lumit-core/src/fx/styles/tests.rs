@@ -399,3 +399,12 @@ fn a_gradient_overlay_runs_from_edge_to_edge_of_a_small_picture() {
     let at = |y: u32| px[((y * w + 16) * 4) as usize];
     assert!(at(40) > 0.8 && at(55) < 0.05, "{} to {}", at(40), at(55));
 }
+
+#[test]
+fn satin_on_multiply_shades_the_layer_once() {
+    use crate::fx::{params::Value, registry::EffectDef as _, schema::BLEND_ID};
+    let multiply = [(BLEND_ID, Value::Choice(2))];
+    let seam = |schema| cpu::blend_seam(schema, Params::new(&multiply));
+    assert!(seam(defs::SatinDef.schema()).is_none());
+    assert!(seam(defs::InnerGlowDef.schema()).is_some());
+}

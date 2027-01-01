@@ -89,7 +89,8 @@ pub fn blend_seam(
         return None;
     }
     let mode = p.choice(super::schema::BLEND_ID, 0);
-    if mode == 0 {
+    let shaded_already = mode == 2 && schema.match_name == "style_satin";
+    if mode == 0 || shaded_already {
         return None;
     }
     let mix = (p.float(super::schema::MIX_ID, 100.0) / 100.0).clamp(0.0, 1.0)

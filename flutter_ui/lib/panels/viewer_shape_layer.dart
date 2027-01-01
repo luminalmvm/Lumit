@@ -621,7 +621,27 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
       return;
     }
     tools.fullShape.value = null;
-    _make(widget.fitted.topLeft, widget.fitted.bottomRight,
+    if (_refused()) return;
+    final box = _target;
+    final space = _space;
+    final Offset from, to;
+    if (box != null && !_drawsArt) {
+      from = box.framePoint(0, 0);
+      to = box.framePoint(1, 1);
+    } else {
+      Offset placed(Offset at) {
+        final (x, y) = space.ofScreen(at);
+        return Offset(x, y);
+      }
+
+      final fitted = widget.fitted;
+      final corner = placed(fitted.topLeft);
+      final half = Offset((placed(fitted.topRight) - corner).distance,
+              (placed(fitted.bottomLeft) - corner).distance) / 2;
+      from = placed(fitted.center) - half;
+      to = placed(fitted.center) + half;
+    }
+    _make(space.toScreen(from.dx, from.dy), space.toScreen(to.dx, to.dy),
         even: false, square: false);
   }
 
