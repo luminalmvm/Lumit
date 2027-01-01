@@ -821,7 +821,10 @@ void main() {
       expect(drawn('guide'), isTrue, reason: 'the whole set comes back');
 
       final modes = find.byKey(const ValueKey('tl-seam-render'));
-      expect(drawn('adjust'), isFalse, reason: 'put away to begin with');
+      expect(drawn('adjust'), isTrue, reason: 'all six to begin with');
+      await tester.drag(modes, const Offset(-3 * switchCellWidth, 0));
+      await tester.pump();
+      expect(drawn('adjust'), isFalse);
       expect(drawn('mb'), isTrue);
       await tester.drag(modes, const Offset(switchCellWidth, 0));
       await tester.pump();
