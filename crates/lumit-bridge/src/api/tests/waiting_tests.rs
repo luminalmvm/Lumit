@@ -12,7 +12,7 @@ use lumit_media::{index::tests_support::fixture, sequence::MediaSource};
 use lumit_project::connections::{forget, picked};
 use serde_json::json;
 
-mod routes;
+mod route_tests;
 
 const CHILD: &str = "LUMIT_WAITING_FILES";
 const LOG: &str = "LUMIT_TOUCHED";
@@ -26,11 +26,11 @@ const FOOTAGE: [&str; 16] = [
     "guarded-art.psd",
     "guarded-art.ai",
     "guarded-model.gltf",
-    routes::MODELS_READ[0],
-    routes::MODELS_READ[1],
-    routes::MODELS_READ[2],
-    routes::MODELS_READ[3],
-    routes::MODELS_READ[4],
+    route_tests::MODELS_READ[0],
+    route_tests::MODELS_READ[1],
+    route_tests::MODELS_READ[2],
+    route_tests::MODELS_READ[3],
+    route_tests::MODELS_READ[4],
     "guarded-smoke.vdb",
     MODELS[0],
     MODELS[1],
@@ -167,7 +167,7 @@ fn check() {
     asked.dedup();
     assert!(asked.is_empty(), "{asked:#?}");
     assert!(!followed);
-    let mut asked = routes::kept_exports(&folder, &mut seen);
+    let mut asked = route_tests::kept_exports(&folder, &mut seen);
     asked.retain(|path| path.contains(r"\\host.invalid"));
     assert!(asked.is_empty(), "{asked:#?}");
     chosen_folders();
@@ -339,7 +339,7 @@ fn write_files(near: &Path) {
     worn.extend(7400_u32.to_le_bytes());
     std::fs::write(near.join(MODELS[3]), worn).unwrap();
     std::fs::write(near.join(OLD), "solid a\nendsolid a\n").unwrap();
-    routes::write_models(near);
+    route_tests::write_models(near);
     std::fs::write(near.join(ROWS), format!("Logo\n{CELL}\n")).unwrap();
     std::fs::write(near.join("guarded-model.gltf"), gltf(TEXTURE)).unwrap();
     let up = format!(r"..\..\UNC\host.invalid\media\{TEXTURE}");
@@ -579,7 +579,7 @@ fn run(folder: &Path, at: &dyn Fn(&str) -> String, model: &Path, near: bool) -> 
     let _ = lumit_scene::dependants(model);
     let limits = lumit_ingress::Limits::MODEL;
     let _ = lumit_scene::read(model, true, limits, folder, &stop);
-    routes::named_inside(folder, at);
+    route_tests::named_inside(folder, at);
     let mut placed = footage("model.gltf");
     placed.media.absolute_path = model.to_string_lossy().into_owned();
     let id = placed.id;
@@ -594,7 +594,7 @@ fn run(folder: &Path, at: &dyn Fn(&str) -> String, model: &Path, near: bool) -> 
     let out = folder.join("model.png");
     let _ = crate::render::save_frame(&document(&project), scene.id, 0, 0.1, &out, &stop);
 
-    routes::others(&project, &scene, folder, at, near);
+    route_tests::others(&project, &scene, folder, at, near);
 
     let _ = crate::autosave::sweep_one(project.id, 2);
     let _ = project.restore_journal(text("scene.lum"), None);
