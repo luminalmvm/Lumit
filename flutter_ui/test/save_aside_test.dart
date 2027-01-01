@@ -160,6 +160,22 @@ void main() {
     }
   });
 
+  test('a save waits for a window that is slow to write', () async {
+    final w = opened();
+    final lock = File('${store.path}.lock')..createSync();
+    final other = jsonDecode(store.readAsStringSync()) as Map;
+    w.paletteRecents.add('One');
+    final done = w.save();
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    other['sessions'] = {'p': SavedSession(frame: 1).toJson()};
+    store.writeAsStringSync(jsonEncode(other));
+    lock.deleteSync();
+    await done;
+    expect(recents(), ['One']);
+    final j = jsonDecode(store.readAsStringSync()) as Map;
+    expect((j['sessions'] as Map).keys, ['p']);
+  });
+
   test('what a crash left beside the settings goes a day later', () {
     final names = ['workspace.json.7.aside', 'workspace.json.7.next'];
     for (final name in [...names, 'mine.7.aside']) {
@@ -174,11 +190,15 @@ void main() {
 
   test('a lock a crash left never holds up a save for good', () async {
     final w = opened();
-    final lock = File('${store.path}.lock')..createSync();
+    final lock = File('${store.path}.lock')
+      ..createSync()
+      ..setLastModifiedSync(DateTime.now().subtract(const Duration(seconds: 9)));
     w.paletteRecents.add('One');
     await w.save();
     expect(recents(), ['One']);
-    lock.setLastModifiedSync(DateTime.now().subtract(const Duration(minutes: 1)));
+    lock
+      ..createSync()
+      ..setLastModifiedSync(DateTime.now().subtract(const Duration(minutes: 1)));
     await w.save();
     expect(files(), ['workspace.json']);
   });

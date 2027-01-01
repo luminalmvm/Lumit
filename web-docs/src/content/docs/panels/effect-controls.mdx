@@ -138,6 +138,9 @@ shows while its value differs from its default, and never on a keyed one.
 
 In every panel, `Tab` in an open value box takes what was typed and opens the next value
 box, and `Shift+Tab` the one before. From the panel's last box it goes round to the first.
+In a box reached with `Tab`, `Esc` puts back what it held and stays on it. `Tab` then goes to
+the next control of any kind, `Enter` opens the box again, and a second `Esc` gives the
+keyboard back to shortcuts.
 
 | Control | What it does |
 | --- | --- |
@@ -332,7 +335,8 @@ Choosing a number row for an [Audio level](/effects/drivers/audio-level/) or a
 [Beat trigger](/effects/drivers/beat-trigger/) adds a [Remap](/effects/drivers/remap/) set to
 that row's range, and for an Audio level a [Smooth](/effects/drivers/smooth/) after it. A
 Remap or a Smooth fed by another driver sits inside that driver's card, and **Drives** looks
-past it to the row at the end.
+past it to the row at the end. Choosing another row sets the Remap to that row's range, unless
+its range was changed by hand. A row that shared its Remap with another gets one of its own.
 
 A heading's menu has **Bypass**, **Rename**, **Reset**, **Manual page**,
 **Reveal in node graph**, the two folds and **Delete**. A click picks one driver, `Enter`

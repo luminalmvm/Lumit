@@ -45,6 +45,7 @@ class DrivesRow extends StatelessWidget {
 
   Future<void> _open(BuildContext context) async {
     final wire = end?.wire;
+    final settle = keepFocusNear(context);
     final List<DriverTarget> targets;
     try {
       targets = driverTargets(layer.getGraph(), driver, wire, hiddenRows());
@@ -72,6 +73,7 @@ class DrivesRow extends StatelessWidget {
           return sayDriveRefused(context);
         }
         onChanged();
+        settle();
       },
     ).open(context);
   }

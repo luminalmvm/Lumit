@@ -5,8 +5,11 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/drive_chain.dart';
 import 'package:lumit_flutter/panels/driver_levels.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
+import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
+    show instanceParameters;
 import 'package:lumit_flutter/shell/menu_bar_frb.dart' show addEffectToLayers;
 import 'package:lumit_flutter/src/rust/api/drive.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/dock.dart';
@@ -51,7 +54,13 @@ void main() {
       addTearDown(tester.view.reset);
       p.ui.model.refresh();
       await tester.pumpWidget(hostPanel(
-        child: const EffectControlsPanelFrb(),
+        child: Shortcuts(
+          shortcuts: WidgetsApp.defaultShortcuts,
+          child: Actions(
+            actions: WidgetsApp.defaultActions,
+            child: const ValueTabScope(child: EffectControlsPanelFrb()),
+          ),
+        ),
         state: p.state,
         uiState: p.ui,
         size: Size(width, 2400),
@@ -220,6 +229,110 @@ void main() {
       expect(drives(driver, 1), findsNothing);
     });
 
+    BridgeEffectInstance driver(_Rig p, UuidValue id) =>
+        p.layer.getGraphDrivers().firstWhere((d) => d.id() == id);
+
+    List<double?> outOf(_Rig p, UuidValue remap) => [
+          for (final row in ['out_low', 'out_high'])
+            switch (driver(p, remap).getValue(id: row)) {
+              BridgeEffectValue_Float(
+                field0: BridgeScalar_Static(:final field0)
+              ) =>
+                field0,
+              _ => null,
+            },
+        ];
+
+    List<double> rangeOf(_Rig p, String row) {
+      final info = p.layer.getEffects().single.getInfo();
+      final held = info.values.firstWhere((v) => v.id == row).value;
+      return [
+        ((held as BridgeEffectValue_Float).field0 as BridgeScalar_Static).field0,
+        driveRange(instanceParameters(info).firstWhere((r) => r.id == row).kind)
+            .$2,
+      ];
+    }
+
+    void setOut(_Rig p, UuidValue remap, double high) {
+      final drivers = p.layer.getGraphDrivers();
+      drivers.firstWhere((d) => d.id() == remap).setValue(
+          id: 'out_high',
+          value: BridgeEffectValue.float(BridgeScalar.static_(high)));
+      p.layer
+          .setGraph(drivers: drivers, wiring: p.layer.getGraph().wiring);
+    }
+
+    UuidValue remapInto(_Rig p, String row) {
+      final graph = p.layer.getGraph();
+      var at = (wiredInto(graph, glowRow(p, row)) as BridgeOutputRef_Driver).node;
+      while (driver(p, at).name() != 'remap') {
+        at = (wiredInto(
+                graph,
+                BridgeInputRef.param(
+                    node: BridgeNodeRef.driver(at),
+                    port: 'value')) as BridgeOutputRef_Driver)
+            .node;
+      }
+      return at;
+    }
+
+    testWidgets('moving Drives fits the Remap, unless it was changed by hand',
+        (tester) async {
+      final p = rig();
+      p.layer.addEffect(name: 'audio_level');
+      await mount(tester, p);
+      final level = driversOf(p.layer).single;
+      await open(tester, level);
+
+      await pickRow(tester, level, 'Intensity');
+      final remap = driverNamed(p.layer, 'remap');
+      expect(outOf(p, remap), rangeOf(p, 'intensity'));
+      await pickRow(tester, level, 'Radius');
+      expect(outOf(p, remap), rangeOf(p, 'radius'));
+
+      setOut(p, remap, 31);
+      p.ui.model.refresh();
+      await tester.pumpAndSettle();
+      await pickRow(tester, level, 'Threshold');
+      expect(outOf(p, remap), [rangeOf(p, 'radius').first, 31]);
+    });
+
+    testWidgets('a row picked on a shared Remap gets one of its own',
+        (tester) async {
+      final p = rig();
+      p.layer.addEffect(name: 'audio_level');
+      await mount(tester, p);
+      final level = driversOf(p.layer).single;
+      await open(tester, level);
+      await pickRow(tester, level, 'Intensity');
+      final shared = driverNamed(p.layer, 'remap');
+      final smooth = driverNamed(p.layer, 'smooth');
+      wire(p.layer, [
+        ...p.layer.getGraph().wiring.edges,
+        from(smooth, 'value', glowRow(p, 'radius')),
+      ]);
+      p.ui.model.refresh();
+      await tester.pumpAndSettle();
+      expect(driversOf(p.layer), hasLength(3),
+          reason: 'wiring made in the graph stays as it was made');
+      final before = p.layer.getGraph().wiring.edges;
+
+      await pickRow(tester, level, 'Softness', at: 1);
+      final own = remapInto(p, 'knee');
+      expect(own, isNot(shared));
+      expect(outOf(p, own), rangeOf(p, 'knee'));
+      expect(remapInto(p, 'intensity'), shared);
+      expect(outOf(p, shared), rangeOf(p, 'intensity'));
+      expect(driversOf(p.layer), hasLength(5));
+      expect(p.layer.getGraph().wiring.edges, hasLength(6));
+      expect(within(drives(level), 'Glow › Intensity'), findsOneWidget);
+      expect(within(drives(level, 1), 'Glow › Softness'), findsOneWidget);
+
+      p.state.project!.undo();
+      expect(p.layer.getGraph().wiring.edges, before);
+      expect(driversOf(p.layer), hasLength(3));
+    });
+
     testWidgets('a row on a driver fed by another says driven', (tester) async {
       final p = rig();
       p.layer.addEffect(name: 'oscillator');
@@ -349,6 +462,117 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
       expect(p.layer.getGraphDrivers().single.getInfo().customName, 'Pulse');
+    });
+
+    testWidgets('a driver opens, drives, moves and goes by keyboard',
+        (tester) async {
+      final p = rig();
+      p.ui.addEffect(p.layer, 'audio_level');
+      await mount(tester, p);
+      final level = driversOf(p.layer).single;
+      expect(p.ui.pickedDriver, level);
+
+      bool on(Key key) {
+        final at = FocusManager.instance.primaryFocus?.context;
+        if (at == null) return false;
+        var found = at.widget.key == key;
+        at.visitAncestorElements((el) {
+          found = found || el.widget.key == key;
+          return !found;
+        });
+        return found;
+      }
+
+      Future<void> tabTo(String key) async {
+        for (var i = 0; i < 80 && !on(ValueKey<String>(key)); i++) {
+          if (FocusManager.instance.primaryFocus is ValueEditorFocusNode) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+            await tester.pump();
+          }
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+        }
+        expect(on(ValueKey<String>(key)), isTrue, reason: 'Tab reaches $key');
+      }
+
+      Future<void> press(LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+
+      Finder renaming() => find.byKey(const ValueKey('fx-rename-field'));
+
+      FocusManager.instance.rootScope.traversalDescendants.first.requestFocus();
+      await tester.pump();
+      await tabTo('fx-twirl-$level');
+      await press(LogicalKeyboardKey.enter);
+      expect(drives(level), findsOneWidget);
+      expect(renaming(), findsNothing,
+          reason: 'Enter was the arrow\'s, not the picked driver\'s');
+
+      final button = 'fx-drives-$level-0';
+      Future<void> pickByKeys(String row) async {
+        await press(LogicalKeyboardKey.enter);
+        expect(lumitPopupOpen, isTrue);
+        await tester.enterText(find.byType(EditableText).last, row);
+        await tester.pumpAndSettle();
+        await press(LogicalKeyboardKey.arrowDown);
+        await press(LogicalKeyboardKey.enter);
+        expect(lumitPopupOpen, isFalse);
+      }
+
+      await tabTo(button);
+      await pickByKeys('Intensity');
+      expect(within(drives(level), 'Glow › Intensity'), findsOneWidget);
+      expect(on(ValueKey<String>(button)), isTrue);
+      expect(renaming(), findsNothing);
+      await pickByKeys('Radius');
+      expect(within(drives(level), 'Glow › Radius'), findsOneWidget);
+      expect(on(ValueKey<String>(button)), isTrue);
+
+      wire(p.layer, [
+        ...p.layer.getGraph().wiring.edges,
+        from(driverNamed(p.layer, 'smooth'), 'value',
+            glowRow(p, 'intensity')),
+      ]);
+      p.ui.model.refresh();
+      await tester.pumpAndSettle();
+      await tabTo('fx-drives-$level-1');
+      await press(LogicalKeyboardKey.enter);
+      await press(LogicalKeyboardKey.home);
+      await press(LogicalKeyboardKey.enter);
+      expect(drives(level, 1), findsNothing);
+      expect(on(ValueKey<String>('fx-card-$level')), isTrue,
+          reason: 'the row went, and the keyboard stays in the card');
+
+      await tabTo('fx-remove-$level');
+      await press(LogicalKeyboardKey.enter);
+      expect(driversOf(p.layer), isEmpty);
+      expect(FocusManager.instance.primaryFocus, isA<ControlFocusNode>());
+    });
+
+    testWidgets("a row a driver's Source switches off dims as an effect's does",
+        (tester) async {
+      final p = rig();
+      p.layer.addEffect(name: 'audio_level');
+      await mount(tester, p);
+      final level = driversOf(p.layer).single;
+      await open(tester, level);
+      Finder row(Object id, String param) =>
+          find.byKey(ValueKey<String>('fx-row-$id-$param'));
+
+      expect(await drawnBright(tester, row(p.glow, 'edge_width')), isFalse);
+      expect(await drawnBright(tester, row(level, 'audio')), isFalse);
+      expect(await drawnBright(tester, row(level, 'clip')), isFalse);
+
+      final drivers = p.layer.getGraphDrivers();
+      drivers.single
+          .setValue(id: 'source', value: const BridgeEffectValue.choice(1));
+      p.layer.setGraph(drivers: drivers, wiring: p.layer.getGraph().wiring);
+      p.ui.model.refresh();
+      await tester.pumpAndSettle();
+      expect(await drawnBright(tester, row(level, 'audio')), isTrue);
+      expect(await drawnBright(tester, row(level, 'clip')), isFalse);
     });
 
     testWidgets("a clip's drivers are its own, and their rows write to it",

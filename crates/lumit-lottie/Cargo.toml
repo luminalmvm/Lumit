@@ -24,6 +24,7 @@ usvg = { version = "0.50", default-features = false }
 roxmltree = "0.21"
 svgtypes = "0.16"
 imagesize = "0.15"
+flate2 = "1.1"
 
 [lints]
 workspace = true

@@ -884,7 +884,7 @@ Script: `lumit.svg.import({ ... })`. MCP tool: `svg_import`.
 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `path` | string | yes | The .svg or .eps file |
+| `path` | string | yes | The .svg, .svgz or .eps file |
 | `layers` | `"parts"`, `"paths"` |  | A layer for each top-level part (the default) or for each path |
 
 ## export.start

@@ -121,7 +121,8 @@ bool stageDrive({
           // than only on full scale.
           remap.setValue(id: 'in_high', value: number(0.3));
         }
-        remap.setValue(id: 'out_low', value: number(outLow ?? current));
+        remap.setValue(
+            id: 'out_low', value: number(outLow ?? (current < high ? current : low)));
         remap.setValue(id: 'out_high', value: number(outHigh ?? high));
         var last = remap;
         var fromPort = 'value';
@@ -219,12 +220,15 @@ bool removeDriveFrom(LayerReference layer, BridgeInputRef target) {
 
 void _commit(LayerReference layer, BridgeGraphWiring now,
     List<BridgeGraphEdge> edges,
-    {Set<UuidValue> gone = const {}, (UuidValue, double, double)? range}) {
+    {Set<UuidValue> gone = const {},
+    List<BridgeEffectInstance> made = const [],
+    (UuidValue, double, double)? range}) {
   bool kept(BridgeNodeRef n) =>
       n is! BridgeNodeRef_Driver || !gone.contains(n.field0);
   final drivers = [
     for (final d in layer.getGraphDrivers())
       if (!gone.contains(d.id())) d,
+    ...made,
   ];
   if (range case (final remap, final low, final high)) {
     for (final d in drivers) {
@@ -407,12 +411,36 @@ bool driveTo({
       _ => ports.first,
     };
     final from = BridgeOutputRef.driver(node: _idOf(tail.node)!, port: held);
+    edges.add(BridgeGraphEdge(from: from, to: to));
+    final path = _pathToRemap(graph, from);
+    final shared = path.indexWhere(
+        (id) => edges.where((e) => _leaves(e.from, id)).length > 1);
+    final made = <BridgeEffectInstance>[];
+    if (shared >= 0) {
+      var into = shared == 0 ? to : _valueOf(path[shared - 1]);
+      void feed(BridgeOutputRef from) => edges
+        ..removeWhere((e) => e.to == into)
+        ..add(BridgeGraphEdge(from: from, to: into));
+      for (final id in path.skip(shared)) {
+        final copy = _copyOf(layer, id);
+        made.add(copy);
+        feed(BridgeOutputRef.driver(node: copy.id(), port: 'value'));
+        into = _valueOf(copy.id());
+      }
+      if (wiredInto(graph, _valueOf(path.last)) case final source?) feed(source);
+    }
+    final fits = made.isNotEmpty ||
+        path.isNotEmpty &&
+            _asFitted(layer, path.last,
+                wire == null ? null : _rangeOf(layer, wire.to, read));
     _commit(
       layer,
       graph.wiring,
-      [...edges, BridgeGraphEdge(from: from, to: to)],
-      range: _refitted(layer, graph, from,
-          wire == null ? null : _rangeOf(layer, wire.to, read), range),
+      edges,
+      made: made,
+      range: fits
+          ? (made.lastOrNull?.id() ?? path.last, range.start, range.high)
+          : null,
     );
   } catch (_) {
     return false;
@@ -525,43 +553,46 @@ _RowRange _rangeOf(LayerReference layer, BridgeInputRef to,
   return (low: 0, high: 100, start: 0);
 }
 
-(UuidValue, double, double)? _refitted(
-    LayerReference layer,
-    BridgeLayerGraph graph,
-    BridgeOutputRef from,
-    _RowRange? was,
-    _RowRange now) {
+BridgeInputRef _valueOf(UuidValue driver) =>
+    BridgeInputRef.param(node: BridgeNodeRef.driver(driver), port: 'value');
+
+List<UuidValue> _pathToRemap(BridgeLayerGraph graph, BridgeOutputRef from) {
+  final path = <UuidValue>[];
   BridgeOutputRef? at = from;
   while (at is BridgeOutputRef_Driver) {
-    final id = at.node;
-    final box = _box(graph, BridgeNodeRef.driver(id));
-    if (!passingDrivers.contains(box?.matchName) ||
-        graph.wiring.edges.where((e) => _leaves(e.from, id)).length > 1) {
-      return null;
+    path.add(at.node);
+    switch (_box(graph, BridgeNodeRef.driver(at.node))?.matchName) {
+      case 'remap':
+        return path;
+      case 'smooth':
+        at = wiredInto(graph, _valueOf(at.node));
+      default:
+        return const [];
     }
-    if (box!.matchName == 'smooth') {
-      at = wiredInto(graph, BridgeInputRef.param(node: box.node, port: 'value'));
-      continue;
-    }
-    final remap = layer.getGraphDrivers().firstWhere((d) => d.id() == id);
-    double? moved(String row) {
-      final held = switch (remap.getValue(id: row)) {
-        BridgeEffectValue_Float(field0: BridgeScalar_Static(:final field0)) =>
-          field0,
-        _ => null,
-      };
-      if (held == null || was == null || was.high == was.low) return null;
-      if (held == was.start) return now.start;
-      final share = (held - was.low) / (was.high - was.low);
-      return double.parse(
-          (now.low + share * (now.high - now.low)).toStringAsFixed(4));
-    }
-
-    if (was == null) return (id, now.start, now.high);
-    final (low, high) = (moved('out_low'), moved('out_high'));
-    return low == null || high == null ? null : (id, low, high);
   }
-  return null;
+  return const [];
+}
+
+BridgeEffectInstance _copyOf(LayerReference layer, UuidValue driver) {
+  final from = layer.getGraphDrivers().firstWhere((d) => d.id() == driver);
+  final copy = layer.newDriver(name: from.name())
+    ..setEnabled(enabled: from.enabled());
+  for (final v in from.getInfo().values) {
+    copy.setValue(id: v.id, value: v.value);
+  }
+  return copy;
+}
+
+bool _asFitted(LayerReference layer, UuidValue driver, _RowRange? was) {
+  final remap = layer.getGraphDrivers().firstWhere((d) => d.id() == driver);
+  final fresh = layer.newDriver(name: 'remap');
+  bool holds(BridgeEffectValue? low, BridgeEffectValue? high) =>
+      remap.getValue(id: 'out_low') == low &&
+      remap.getValue(id: 'out_high') == high;
+  BridgeEffectValue number(double v) =>
+      BridgeEffectValue.float(BridgeScalar.static_(v));
+  return holds(fresh.getValue(id: 'out_low'), fresh.getValue(id: 'out_high')) ||
+      was != null && holds(number(was.start), number(was.high));
 }
 
 UuidValue? _idOf(BridgeNodeRef node) => switch (node) {
