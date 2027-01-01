@@ -9776,6 +9776,10 @@
   "@keyPuppetTool": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
+  "keyTrackTool": "Track tool",
+  "@keyTrackTool": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
   "keyQuarterResolution": "Quarter resolution",
   "@keyQuarterResolution": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
@@ -23361,6 +23365,10 @@
   "histEditPuppet": "Edit puppet",
   "@histEditPuppet": {
     "description": "A row of the Edit > History window: the name of one edit that was made — a puppet pin added, moved, renamed or deleted. Sent by the engine as English and looked up here."
+  },
+  "histEditTracking": "Edit tracking",
+  "@histEditTracking": {
+    "description": "A row of the Edit > History window: the name of one edit that was made — points on a layer were added, moved, tracked or deleted. Sent by the engine as English and looked up here."
   },
   "histEditShape": "Edit shape",
   "@histEditShape": {
@@ -43370,5 +43378,158 @@
   "computerListFailed": "Computer list save failed",
   "@computerListFailed": {
     "description": "Shown when a change to the list of allowed computers could not be saved."
+  },
+  "trackingSection": "Tracking",
+  "@trackingSection": {
+    "description": "Heading over the points tracked on a layer, in the Timeline and in Properties."
+  },
+  "toolTrackPoint": "Track point",
+  "@toolTrackPoint": {
+    "description": "The name of a tool, shown in its toolbar tooltip, in the flyout and in the bottom strip."
+  },
+  "trackMotion": "Motion",
+  "@trackMotion": {
+    "description": "How far a tracked point may move between two frames, beside its three choices."
+  },
+  "trackMotionSlow": "Slow",
+  "@trackMotionSlow": {
+    "description": "A tracked point that moves a little between two frames."
+  },
+  "trackMotionNormal": "Normal",
+  "@trackMotionNormal": {
+    "description": "A tracked point that moves a usual amount between two frames."
+  },
+  "trackMotionFast": "Fast",
+  "@trackMotionFast": {
+    "description": "A tracked point that moves a lot between two frames."
+  },
+  "trackMotionCustom": "Custom",
+  "@trackMotionCustom": {
+    "description": "Shown in place of slow, normal or fast when the point's outer box was resized by hand."
+  },
+  "trackPointNumbered": "Point {number}",
+  "@trackPointNumbered": {
+    "description": "Name given to a new tracked point.",
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "trackPointNeedsFootage": "No footage here",
+  "@trackPointNeedsFootage": {
+    "description": "Notice when a tracked point is placed where there is no footage or composition layer."
+  },
+  "trackGripHolds": "Holds",
+  "@trackGripHolds": {
+    "description": "Beside the magnifier: this spot will be followed well."
+  },
+  "trackGripSlips": "May slip",
+  "@trackGripSlips": {
+    "description": "Beside the magnifier: this spot may be lost."
+  },
+  "trackGripPlain": "Too plain",
+  "@trackGripPlain": {
+    "description": "Beside the magnifier: this spot has too little detail to follow."
+  },
+  "trackPoints": "Track",
+  "@trackPoints": {
+    "description": "Button that follows the picked points both ways from the current frame."
+  },
+  "trackForwards": "Track forwards",
+  "@trackForwards": {
+    "description": "Follows the picked points to the end of the layer."
+  },
+  "trackBackwards": "Track backwards",
+  "@trackBackwards": {
+    "description": "Follows the picked points to the start of the layer."
+  },
+  "trackForwardOne": "Forward one frame",
+  "@trackForwardOne": {
+    "description": "Follows the picked points to the next frame."
+  },
+  "trackBackOne": "Back one frame",
+  "@trackBackOne": {
+    "description": "Follows the picked points to the frame before."
+  },
+  "trackAndAttach": "Track and attach {layer}",
+  "@trackAndAttach": {
+    "description": "Button that follows the picked points and then attaches a waiting layer to them.",
+    "placeholders": {
+      "layer": {
+        "type": "String"
+      }
+    }
+  },
+  "trackAttach": "Attach",
+  "@trackAttach": {
+    "description": "Button with a menu of the layers that can follow the picked points."
+  },
+  "trackNewNull": "New null",
+  "@trackNewNull": {
+    "description": "Menu row that makes a null layer which follows the picked points."
+  },
+  "trackStop": "Stop",
+  "@trackStop": {
+    "description": "Button that stops following points."
+  },
+  "trackRemoveKey": "Remove this key",
+  "@trackRemoveKey": {
+    "description": "Takes away the spot the point was moved to by hand on this frame."
+  },
+  "trackClearAfter": "Clear from here",
+  "@trackClearAfter": {
+    "description": "Forgets where the picked points went after the current frame."
+  },
+  "trackAll": "Track all",
+  "@trackAll": {
+    "description": "Follows every point on the layer."
+  },
+  "trackDeleteAll": "Delete all points",
+  "@trackDeleteAll": {
+    "description": "Deletes every tracked point on the layer."
+  },
+  "trackGaps": "{count, plural, =1{1 gap} other{{count} gaps}}",
+  "@trackGaps": {
+    "description": "Beside a tracked point: how many times it was hidden. Pressing it goes to the next one.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "trackOnLayer": "Track point on {layer}",
+  "@trackOnLayer": {
+    "description": "Parent menu row that starts placing a point on that layer for this one to follow.",
+    "placeholders": {
+      "layer": {
+        "type": "String"
+      }
+    }
+  },
+  "trackPointOn": "{point} on {layer}",
+  "@trackPointOn": {
+    "description": "A tracked point and the layer it is on, in the parent menu and its tooltip.",
+    "placeholders": {
+      "point": {
+        "type": "String"
+      },
+      "layer": {
+        "type": "String"
+      }
+    }
+  },
+  "trackAllPoints": "All points",
+  "@trackAllPoints": {
+    "description": "Parent menu row that makes the layer follow every point."
+  },
+  "trackFollowsPoints": "{count, plural, =1{1 point} other{{count} points}}",
+  "@trackFollowsPoints": {
+    "description": "Shown as a layer's parent when it follows several tracked points.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   }
 }

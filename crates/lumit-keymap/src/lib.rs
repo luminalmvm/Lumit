@@ -238,6 +238,7 @@ impl ActionId {
             "tool.paint" => "Brush tool",
             "tool.roto" => "Roto brush tool",
             "tool.puppet" => "Puppet tool",
+            "tool.track" => "Track tool",
             "tool.camera" => "Camera tool",
             "tool.shape3d" => "3D shape tool",
             "reveal.position" => "Reveal Position",

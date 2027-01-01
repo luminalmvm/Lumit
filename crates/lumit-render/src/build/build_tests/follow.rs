@@ -101,6 +101,7 @@ fn moving_solid(effects: Vec<lumit_core::model::EffectInstance>) -> (Document, C
         masks: Vec::new(),
         paint: Vec::new(),
         puppet: None,
+        tracking: Default::default(),
         effects,
         styles: Vec::new(),
         switches: Switches::default(),

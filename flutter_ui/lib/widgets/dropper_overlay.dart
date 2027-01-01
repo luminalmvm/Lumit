@@ -78,12 +78,15 @@ class DropperViewfinder extends StatelessWidget {
 
   final int region;
 
+  final (Color, String)? word;
+
   const DropperViewfinder({
     super.key,
     required this.arm,
     required this.window,
     required this.centre,
     required this.region,
+    this.word,
   });
 
   @override
@@ -151,7 +154,15 @@ class DropperViewfinder extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Row(
         children: [
-          if (arm.reads == DropperReads.colour && sample != null) ...[
+          if (word case (final colour, final text)?) ...[
+            _swatch(t, colour),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(text,
+                  style: t.small.copyWith(color: t.textSecondary),
+                  overflow: TextOverflow.ellipsis),
+            ),
+          ] else if (arm.reads == DropperReads.colour && sample != null) ...[
             _swatch(
                 t,
                 documentColour(srgbEncode(sample.r), srgbEncode(sample.g),
@@ -180,8 +191,11 @@ class DropperViewfinder extends StatelessWidget {
                 style: t.small.copyWith(color: t.textMuted),
               ),
             ),
-          const SizedBox(width: 6),
-          Text('$region×$region', style: t.small.copyWith(color: t.textMuted)),
+          if (word == null) ...[
+            const SizedBox(width: 6),
+            Text('$region×$region',
+                style: t.small.copyWith(color: t.textMuted)),
+          ],
         ],
       ),
     );

@@ -6,6 +6,7 @@ use crate::model::{
     Composition, Document, EffectInstance, EffectValue, Layer, LayerKind, TransformProp,
 };
 use crate::time::{CompTime, Duration, Rational};
+use crate::tracking::{set_through_lock, source_of};
 use uuid::Uuid;
 
 /// The batch [`Op::TrimCompToWorkArea`] applies.
@@ -252,6 +253,7 @@ pub(super) fn crop_comp_to_region(
         ops.extend(pictures_moved_back(parent, corner, |l| {
             !l.is_adjustment() && matches!(l.kind,LayerKind::Precomp {comp:id} if id==comp)
         }));
+        ops.extend(tracks_moved_back(parent, comp, corner));
     }
     Ok(Op::Batch { ops })
 }
@@ -316,6 +318,30 @@ pub fn children_moved_back(comp: &Composition, parent: Uuid, corner: (f64, f64))
     children
         .flat_map(|c| through_lock(comp.id, c, moved_back(comp.id, c, POSITION, corner)))
         .collect()
+}
+
+fn tracks_moved_back(comp: &Composition, source: Uuid, corner: (f64, f64)) -> Vec<Op> {
+    let by = [-corner.0, -corner.1];
+    let mut ops = Vec::new();
+    for layer in &comp.layers {
+        let mut tracking = layer.tracking.clone();
+        for point in &mut tracking.points {
+            if source_of(layer, point) == source {
+                point.path.shift(by);
+            }
+        }
+        let parent = comp.parent_of(layer);
+        if let Some((on, follow)) = parent.zip(tracking.follows.as_mut()) {
+            let first = follow.points.iter().find_map(|id| on.tracking.point(*id));
+            if first.is_some_and(|point| source_of(on, point) == source) {
+                follow.was.iter_mut().for_each(|m| *m = m.shifted(by));
+            }
+        }
+        if tracking != layer.tracking {
+            ops.extend(set_through_lock(comp.id, layer, tracking));
+        }
+    }
+    ops
 }
 
 fn moved_back<const N: usize>(

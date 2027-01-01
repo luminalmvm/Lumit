@@ -5,14 +5,13 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
-import 'package:lumit_flutter/src/rust/api/state.dart';
 
 import '../state/dropper.dart';
 import '../state/keymap.dart';
 import '../state/preview_throttle.dart';
-import '../widgets/dropper_overlay.dart';
 import '../widgets/escape_ladder.dart';
 import 'viewer_gizmo.dart' show LayerBox;
+import 'viewer_magnifier.dart';
 
 /// The armed dropper over the picture: the magnifier, the sample-size wheel,
 /// and the **drag** that picks (docs/07 §6.1).
@@ -54,39 +53,25 @@ class DropperLayer extends StatefulWidget {
   State<DropperLayer> createState() => _DropperLayerState();
 }
 
-class _DropperLayerState extends State<DropperLayer> {
-  /// Where the pointer is, in this layer's own coordinates, or null when it is
-  /// not over the picture — which is where every arm starts, whatever the
-  /// pointer did last time.
-  Offset? _cursor;
-
-  /// The viewfinder, while it is on screen. It lives in the application's
-  /// overlay rather than in this panel's own stack, so it can hang over
-  /// whatever is beside the Viewer instead of being pushed back inside it near
-  /// a corner — the pointer keeps it at one fixed offset everywhere.
-  OverlayEntry? _viewfinderEntry;
-
-  /// Where the pointer is in the *overlay's* coordinates, and how much room the
-  /// overlay has — both worked out when the pointer moves, and used afterwards
-  /// as plain numbers.
-  ///
-  /// **Never worked out while building.** Placing the magnifier means asking
-  /// render objects where they are, and a scroll over the Viewer zooms the
-  /// picture, which relays this panel out: asking mid-rebuild asserts
-  /// `attached` and takes the window red. A pointer event is the one moment
-  /// both trees are settled, so that is when it is asked.
-  Offset? _overlayCursor;
-  Rect _overlayBounds = Rect.zero;
+class _DropperLayerState extends State<DropperLayer>
+    with ViewerMagnifier<DropperLayer> {
+  @override
+  LumitUiState get magnifierUi => widget.uiState;
+  @override
+  CompositionReference get magnifierComp => widget.comp;
+  @override
+  int get magnifierView => widget.viewId;
+  @override
+  Rect get magnifierFitted => widget.fitted;
+  @override
+  DropperArm? get magnifierArm => widget.uiState.dropper.value;
+  @override
+  int get magnifierRegion => _region;
 
   /// How many pixels a side are averaged. One — this pixel and no other —
   /// until Shift+scroll says otherwise, and remembered for as long as the tool
   /// stays armed.
   int _region = dropperRegions.first;
-
-  /// The reads that do go out are bounded like a drag's previews: crossing a
-  /// window's edge at speed is not worth a read per frame, and the newest
-  /// position is the only one worth answering.
-  final PreviewThrottle _throttle = PreviewThrottle();
 
   /// The previews the pick drag itself sends, bounded separately from the reads
   /// above: a render is a great deal more work than a 66 KiB window, and the
@@ -119,8 +104,6 @@ class _DropperLayerState extends State<DropperLayer> {
     _escapeRelease?.call();
     _escapeRelease = null;
     widget.uiState.dropper.removeListener(_onArmChanged);
-    _hideViewfinder();
-    _throttle.cancel();
     // A held preview tick must not fire into a panel that has gone. Nothing is
     // reverted here: reverting renders, and rendering from `dispose` is the
     // setState-while-tearing-down fault transform_rows had to defer round.
@@ -137,19 +120,14 @@ class _DropperLayerState extends State<DropperLayer> {
     final same = id != null && id == _armedId;
     _armedId = id;
     if (same) return;
-    _hideViewfinder();
+    dropMagnifier();
     // Whatever a drag had staged belongs to the arm that is going, not to the
     // one arriving. No revert here: disarming is *also* what a committed pick
     // does, and putting the old value back after a commit would undo it.
     _previews.cancel();
     _staged = null;
     _dragging = false;
-    if (mounted) {
-      setState(() {
-        _cursor = null;
-        _overlayCursor = null;
-      });
-    }
+    if (mounted) setState(() {});
   }
 
   @override
@@ -159,20 +137,13 @@ class _DropperLayerState extends State<DropperLayer> {
     // old one is meaningless now.
     if (old.comp.internalid != widget.comp.internalid) {
       widget.uiState.dropperPatch.value = null;
-      _hideViewfinder();
+      hideMagnifier();
     }
     // The picture moved under the pointer (a zoom, a pan, the panel resized):
     // which pixel is under the pointer has changed, so the magnifier has to be
     // redrawn — but AFTER this build, never during it. Marking an overlay entry
     // dirty from inside a build is the "setState() called during build" error.
-    if (old.fitted != widget.fitted) _refreshViewfinderAfterFrame();
-  }
-
-  void _refreshViewfinderAfterFrame() {
-    if (_viewfinderEntry == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _viewfinderEntry?.markNeedsBuild();
-    });
+    if (old.fitted != widget.fitted) redrawMagnifierAfterFrame();
   }
 
   VoidCallback? _escapeRelease;
@@ -210,13 +181,7 @@ class _DropperLayerState extends State<DropperLayer> {
     return Positioned.fill(
       child: MouseRegion(
         cursor: SystemMouseCursors.precise,
-        onExit: (_) {
-          setState(() {
-            _cursor = null;
-            _overlayCursor = null;
-          });
-          _hideViewfinder();
-        },
+        onExit: (_) => setState(dropMagnifier),
         child: Listener(
           behavior: HitTestBehavior.opaque,
           onPointerHover: (e) => _moved(e.localPosition, e.position),
@@ -233,8 +198,8 @@ class _DropperLayerState extends State<DropperLayer> {
             // holds every pixel a wider region could want.
             setState(() =>
                 _region = nextDropperRegion(_region, scroll < 0 ? 1 : -1));
-            if (_cursor case final at? when _dragging) _stage(arm, at);
-            _viewfinderEntry?.markNeedsBuild();
+            if (magnifierCursor case final at? when _dragging) _stage(arm, at);
+            redrawMagnifier();
           },
           onPointerDown: (e) {
             if (e.buttons == kPrimaryButton) {
@@ -249,97 +214,13 @@ class _DropperLayerState extends State<DropperLayer> {
     );
   }
 
-  /// Put the magnifier on screen, or take it off, and keep it beside the
-  /// pointer while it is there.
-  ///
-  /// On screen only while the pointer is over the picture — there is nothing
-  /// under it to magnify anywhere else — and in the application's overlay, so
-  /// it keeps one fixed offset from the pointer everywhere on the picture
-  /// instead of being pushed back inside the panel near an edge.
-  void _syncViewfinder(DropperArm arm) {
-    final at = _cursor;
-    if (at == null || !widget.fitted.contains(at) || _overlayCursor == null) {
-      _hideViewfinder();
-      return;
-    }
-    if (_viewfinderEntry != null) {
-      _viewfinderEntry!.markNeedsBuild();
-      return;
-    }
-    final overlay = Overlay.maybeOf(context);
-    if (overlay == null) return;
-    _viewfinderEntry = OverlayEntry(builder: (_) => _viewfinderAt(arm));
-    overlay.insert(_viewfinderEntry!);
-  }
-
-  void _hideViewfinder() {
-    _viewfinderEntry?.remove();
-    _viewfinderEntry = null;
-  }
-
-  /// The pointer's global position in the overlay's own coordinates, and the
-  /// room the overlay has — remembered for the builder, which must not go
-  /// looking for render objects itself (see [_overlayCursor]).
-  ///
-  /// The overlay's box is what carries the UI-scale transform, so a global
-  /// pointer position is put through it rather than assumed to match.
-  void _noteOverlayPosition(Offset global) {
-    final overlayBox = Overlay.maybeOf(context)?.context.findRenderObject();
-    if (overlayBox is! RenderBox ||
-        !overlayBox.attached ||
-        !overlayBox.hasSize) {
-      _overlayCursor = null;
-      return;
-    }
-    _overlayCursor = overlayBox.globalToLocal(global);
-    _overlayBounds = Offset.zero & overlayBox.size;
-  }
-
-  /// The magnifier, placed at a fixed offset from the pointer — from numbers
-  /// worked out when the pointer last moved, so this touches no render object
-  /// and is safe to run in any frame.
-  Widget _viewfinderAt(DropperArm arm) {
-    final at = _cursor;
-    final overlayAt = _overlayCursor;
-    if (at == null || overlayAt == null) return const SizedBox.shrink();
-    final origin = dropperViewfinderOrigin(
-      overlayAt,
-      // The window's content area: what the application can actually paint on,
-      // and so the only edge the viewfinder has to answer to.
-      _overlayBounds,
-      size: arm.reads == DropperReads.part
-          ? dropperPartTagSize
-          : dropperViewfinderSize,
-    );
-    return Positioned(
-      left: origin.dx,
-      top: origin.dy,
-      child: IgnorePointer(
-        child: ValueListenableBuilder<BridgeSampledPixels?>(
-          valueListenable: widget.uiState.dropperPatch,
-          builder: (context, window, _) => DropperViewfinder(
-            arm: arm,
-            window: window,
-            // In the window's own raster, which the reply describes — the
-            // magnifier cannot be indexed in any other grid.
-            centre:
-                window == null ? (0, 0) : windowPixelAt(window, _u(at), _v(at)),
-            region: _region,
-          ),
-        ),
-      ),
-    );
-  }
-
   /// The pointer moved. Redrawing is free — the magnifier reads the window
   /// already in hand — so the engine is only asked when that window has run out
   /// of pixels under the pointer.
   void _moved(Offset local, Offset global) {
     if (!mounted) return;
-    _noteOverlayPosition(global);
-    setState(() => _cursor = local);
+    setState(() => magnify(local, global));
     final arm = widget.uiState.dropper.value;
-    if (arm != null) _syncViewfinder(arm);
     final inside = widget.fitted.contains(local);
     // A move with the button down is the pick itself moving: stage the sample
     // under the pointer and show it. The read below still happens when the
@@ -352,27 +233,6 @@ class _DropperLayerState extends State<DropperLayer> {
         (inside || arm.reads == DropperReads.position)) {
       _stage(arm, local);
     }
-    if (!inside || _covered(local)) return;
-    _throttle.request(() => _request(local));
-  }
-
-  /// Whether the window in hand answers for the pointer where it now is: same
-  /// frame, same source, and far enough from its edge.
-  bool _covered(Offset local) {
-    final window = widget.uiState.dropperPatch.value;
-    if (window == null || window.view != widget.viewId) return false;
-    if (window.frame.toInt() != widget.uiState.playheadFrame.value) {
-      return false;
-    }
-    if (widget.uiState.dropperRevision != widget.uiState.model.heldRevision) {
-      return false;
-    }
-    if (window.layerAlone !=
-        (widget.uiState.dropper.value?.sampleLayer != null)) {
-      return false;
-    }
-    final (x, y) = windowPixelAt(window, _u(local), _v(local));
-    return windowCovers(window, x, y);
   }
 
   /// A press **starts** a pick when it lands on the picture, and puts the tool
@@ -392,9 +252,7 @@ class _DropperLayerState extends State<DropperLayer> {
       widget.uiState.disarmDropper();
       return;
     }
-    _noteOverlayPosition(global);
-    setState(() => _cursor = local);
-    _syncViewfinder(arm);
+    setState(() => magnify(local, global));
     _dragging = true;
     _staged = null;
     _pointBox = null;
@@ -439,11 +297,11 @@ class _DropperLayerState extends State<DropperLayer> {
         frame: box?.bounds,
         region: _region,
       );
-    } else if (window == null || !_covered(local)) {
-      _request(local);
+    } else if (window == null || !magnifierCovers(local)) {
+      readMagnifier(local);
       return;
     } else {
-      final (x, y) = windowPixelAt(window, _u(local), _v(local));
+      final (x, y) = windowPixelAt(window, magnifierU(local), magnifierV(local));
       _staged = sampleFromWindow(window, _region, x, y, partName: arm.partName);
     }
     if (arm.onPreview == null) return;
@@ -474,22 +332,4 @@ class _DropperLayerState extends State<DropperLayer> {
     }
     widget.uiState.disarmDropper();
   }
-
-  /// Where the pointer is *inside the drawn picture*, as a fraction from 0 to 1.
-  ///
-  /// The only thing this panel actually knows, and deliberately all it says:
-  /// which pixel that is depends on the raster the engine ends up reading, which
-  /// is a reduced-resolution preview whenever the Viewer is showing one. The
-  /// reply carries that raster, and every pixel is named in it.
-  double _u(Offset local) => widget.fitted.width <= 0
-      ? 0
-      : ((local.dx - widget.fitted.left) / widget.fitted.width).clamp(0.0, 1.0);
-
-  double _v(Offset local) => widget.fitted.height <= 0
-      ? 0
-      : ((local.dy - widget.fitted.top) / widget.fitted.height).clamp(0.0, 1.0);
-
-  void _request(Offset local) =>
-      widget.uiState.requestDropperSample(_u(local), _v(local),
-          comp: widget.comp, view: widget.viewId);
 }

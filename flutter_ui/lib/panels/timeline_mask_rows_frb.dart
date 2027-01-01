@@ -107,7 +107,7 @@ String maskModeLabel(BridgeMaskMode mode) => switch (mode) {
 ///
 /// The commit is one write through the row's own `_write`, so it is one op and
 /// one undo step, exactly as the opacity drag beside it is.
-mixin _InlineRename<T extends StatefulWidget> on State<T> {
+mixin InlineRename<T extends StatefulWidget> on State<T> {
   TextEditingController? _editor;
   final DoubleTap _nameTaps = DoubleTap();
 
@@ -226,7 +226,7 @@ class MaskRow extends StatefulWidget {
   State<MaskRow> createState() => _MaskRowState();
 }
 
-class _MaskRowState extends State<MaskRow> with _InlineRename<MaskRow> {
+class _MaskRowState extends State<MaskRow> with InlineRename<MaskRow> {
   @override
   String get renameCurrent => widget.mask.name;
 
@@ -964,7 +964,7 @@ class ItemOpacityRow extends StatefulWidget {
 }
 
 class _ItemOpacityRowState extends State<ItemOpacityRow>
-    with _InlineRename<ItemOpacityRow> {
+    with InlineRename<ItemOpacityRow> {
   /// The opacity a drag is part way through, or null when nothing is
   /// dragging. Without it the field committed on every tick, so one drag was
   /// a stack of ops and `Ctrl+Z` backed out a hair.

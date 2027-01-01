@@ -28,6 +28,7 @@ enum ToolGroup {
   paint,
   roto,
   puppet,
+  track,
   camera,
 }
 
@@ -99,6 +100,8 @@ enum ToolMode {
   puppetOverlap(ToolGroup.puppet, LumitIcon.puppetOverlap, ready: true),
   puppetBend(ToolGroup.puppet, LumitIcon.puppetBend, ready: true),
 
+  trackPoint(ToolGroup.track, LumitIcon.trackPoint, ready: true),
+
   // Moving the composition's active camera by dragging on the picture:
   // orbit round what it is looking at, track across, dolly in. The unified
   // tool leads the group, as it does under After Effects' C: it is all three
@@ -153,6 +156,7 @@ enum ToolMode {
         ToolMode.puppetStarch => l10n.toolPuppetStarch,
         ToolMode.puppetOverlap => l10n.toolPuppetOverlap,
         ToolMode.puppetBend => l10n.toolPuppetBend,
+        ToolMode.trackPoint => l10n.toolTrackPoint,
         ToolMode.cameraUnified => l10n.toolCameraUnified,
         ToolMode.cameraOrbit => l10n.toolCameraOrbit,
         ToolMode.cameraPan => l10n.toolCameraPan,
@@ -189,10 +193,27 @@ const Map<String, ToolGroup> toolActions = {
   'tool.paint': ToolGroup.paint,
   'tool.roto': ToolGroup.roto,
   'tool.puppet': ToolGroup.puppet,
+  'tool.track': ToolGroup.track,
   'tool.camera': ToolGroup.camera,
 };
 
 enum GizmoAxes { local, world, view }
+
+enum TrackMotion {
+  slow(0.02),
+  normal(0.045),
+  fast(0.08);
+
+  const TrackMotion(this.reach);
+
+  final double reach;
+
+  String get label => switch (this) {
+        TrackMotion.slow => l10n.trackMotionSlow,
+        TrackMotion.normal => l10n.trackMotionNormal,
+        TrackMotion.fast => l10n.trackMotionFast,
+      };
+}
 
 enum RotateSets { orientation, rotation }
 
@@ -365,6 +386,8 @@ class ToolsState extends ChangeNotifier {
       case ToolGroup.puppet:
         _puppetDensity = 24;
         _puppetExpansion = 3;
+      case ToolGroup.track:
+        _trackMotion = TrackMotion.normal;
       case ToolGroup.camera:
         _cameraPivot = CameraPivot.cursor;
       case ToolGroup.hand ||
@@ -560,6 +583,14 @@ class ToolsState extends ChangeNotifier {
     final next = value.clamp(0.0, 100.0);
     if (_puppetExpansion == next) return;
     _puppetExpansion = next;
+    notifyListeners();
+  }
+
+  TrackMotion _trackMotion = TrackMotion.normal;
+  TrackMotion get trackMotion => _trackMotion;
+  set trackMotion(TrackMotion value) {
+    if (_trackMotion == value) return;
+    _trackMotion = value;
     notifyListeners();
   }
 

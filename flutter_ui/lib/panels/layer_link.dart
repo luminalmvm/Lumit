@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
@@ -17,21 +18,32 @@ import 'timeline_outline_row_frb.dart' show LayerRowAt, layerRowAt;
 
 enum RowLink { parent, matte }
 
+typedef PointSpot = ({
+  LayerReference layer,
+  List<UuidValue> points,
+  Rect box,
+  bool row,
+});
+
+final Set<PointSpot? Function(Offset at)> pointSpots = {};
+
 const double _glyphSize = 14;
+
+Set<UuidValue> withAncestors(List<BridgeLayerEntry> layers, UuidValue layer) {
+  final parents = {
+    for (final e in layers) e.layer.internallayerId: e.info.parent,
+  };
+  final out = {layer};
+  for (var at = parents[layer]; at != null && out.add(at); at = parents[at]) {}
+  return out;
+}
 
 List<BridgeLayerEntry> linkable(RowLink kind, List<BridgeLayerEntry> from,
     LayerRowAt to, List<BridgeLayerEntry> layers) {
   final target = to.entry.layer.internallayerId;
   if (kind == RowLink.matte && !to.hasPicture) return const [];
-  final barred = {target};
-  if (kind == RowLink.parent) {
-    final parents = {
-      for (final e in layers) e.layer.internallayerId: e.info.parent,
-    };
-    for (var at = parents[target];
-        at != null && barred.add(at);
-        at = parents[at]) {}
-  }
+  final barred =
+      kind == RowLink.parent ? withAncestors(layers, target) : {target};
   return [
     for (final e in from)
       if (!barred.contains(e.layer.internallayerId)) e,
@@ -90,7 +102,8 @@ class _LinkDrag extends ChangeNotifier {
   EdgeDraggingAutoScroller? _edge;
   Offset at;
   LayerRowAt? over;
-  UuidValue? _aimed;
+  PointSpot? _spot;
+  (UuidValue?, UuidValue?)? _aimed;
   bool _takes = false;
 
   _LinkDrag(BuildContext context, this.mark, this.at)
@@ -145,6 +158,7 @@ class _LinkDrag extends ChangeNotifier {
 
   Rect? get overBox {
     final box = over?.box;
+    if (_spot != null && !_spot!.row) return box;
     return box == null ? null : _view?.intersect(box) ?? box;
   }
 
@@ -168,8 +182,24 @@ class _LinkDrag extends ChangeNotifier {
 
   void _aim() {
     final view = _view;
-    final row = view != null && !view.contains(at) ? null : layerRowAt(at);
-    final aimed = row?.entry.layer.internallayerId;
+    final inRows = view == null || view.contains(at);
+    final spot = mark.kind != RowLink.parent
+        ? null
+        : pointSpots
+            .map((find) => find(at))
+            .nonNulls
+            .where((s) => !s.row || inRows)
+            .firstOrNull;
+    final entry =
+        spot == null ? null : ui.model.byId(spot.layer.internallayerId);
+    final row = entry != null
+        ? (entry: entry, hasPicture: true, box: spot!.box)
+        : inRows
+            ? layerRowAt(at)
+            : null;
+    _spot = entry == null ? null : spot;
+    final aimed =
+        (row?.entry.layer.internallayerId, _spot?.points.firstOrNull);
     if (aimed != _aimed) {
       _aimed = aimed;
       _takes = row != null && _linkable(row).isNotEmpty;
@@ -194,11 +224,17 @@ class _LinkDrag extends ChangeNotifier {
       at = event.position;
       _aim();
       final to = over;
+      final spot = _spot;
       final commit = _escape.running;
       _end();
       if (!commit || to == null) return;
       final from = _linkable(to);
       if (from.isEmpty) return;
+      if (spot != null) {
+        ui.pointTracking.attach(
+            [for (final e in from) e.layer], spot.layer, spot.points);
+        return;
+      }
       asOneUndoStep(app.project,
           () => mark.onLinked(ui, from, to.entry.layer.internallayerId));
     } else if (event is PointerCancelEvent) {

@@ -157,6 +157,8 @@ pub(super) fn item_set(host: &dyn Host, a: ItemSetArgs) -> Result<Value, ScriptE
         };
         if let Some(rate) = a.frame_rate {
             let rate = rate.map(Rate::checked).transpose()?;
+            let rates = rate.map(|rate| (id, rate.fps()));
+            ops.extend(lumit_core::tracking::rate_ops(&doc, rates.as_slice()));
             // A run of stills keeps its rate on the run, a video on how it is read.
             if f.sequence.is_some() {
                 ops.push(Op::SetSequenceRate {

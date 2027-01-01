@@ -220,6 +220,7 @@ pub(crate) fn driven_layer(name: &str, expression: &str) -> crate::model::Layer 
         markers: Vec::new(),
         paint: Default::default(),
         puppet: None,
+        tracking: Default::default(),
         extra: serde_json::Map::new(),
     }
 }

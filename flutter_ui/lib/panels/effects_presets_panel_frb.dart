@@ -54,6 +54,7 @@ import 'graph_groups.dart' show savedGroupsChanged;
 import 'preset_save.dart';
 import 'template_place.dart';
 import 'timeline_extras_frb.dart' show DoubleTap, Segment, SegmentOption, showMenuAt;
+import '../state/tools.dart' show ToolMode;
 
 part 'effects_presets_templates.dart';
 part 'presets_browser.dart';
@@ -295,6 +296,29 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
     super.dispose();
   }
 
+  Widget _trackTool(LumitTheme t, LumitUiState ui) => HoverMark(
+        builder: (context, lit) => GestureDetector(
+          key: const ValueKey('fx-tool-track-point'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => ui.tools.select(ToolMode.trackPoint),
+          child: Container(
+            height: 20,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                lumitIcon(LumitIcon.trackPoint,
+                    size: iconSize, color: t.textSecondary),
+                const SizedBox(width: 6),
+                Text(l10n.toolTrackPoint,
+                    style: t.body.copyWith(
+                        color:
+                            Color.lerp(t.textSecondary, t.textPrimary, lit))),
+              ],
+            ),
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
@@ -395,7 +419,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
         Expanded(
           child: Builder(builder: (context) {
             final favouriteRows=_favouriteRows(t,ui,grouped,needle);
-            if(_favouritesOnly?favouriteRows.isEmpty:grouped.isEmpty && transitions.isEmpty){
+            final tool=!audio&&needle.isNotEmpty&&l10n.toolTrackPoint.toLowerCase().contains(needle);
+            if(_favouritesOnly?favouriteRows.isEmpty:grouped.isEmpty && transitions.isEmpty && !tool){
               return Center(child: Text(l10n.noEffectsMatch, style: t.small));
             }
             return GestureDetector(
@@ -409,6 +434,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
                 children: _favouritesOnly
                     ? favouriteRows
                     : [
+                        if (tool) _trackTool(t, ui),
                         ...favouriteRows,
                         if (transitions.isNotEmpty) ...[
                           _heading(t,group:'transitions',label:l10n.presetBrowserTransitions,open:_isOpen('transitions',needle)),

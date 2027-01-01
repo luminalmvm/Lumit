@@ -39,6 +39,7 @@ use walk::Walk;
 
 mod accumulation;
 mod art;
+pub mod attach;
 pub(crate) mod clip_placement;
 mod clone_deformer;
 mod decoded;
@@ -256,26 +257,33 @@ pub fn reparented(
     new_parent: Option<Uuid>,
     t_comp: f64,
     context: Arc<ExpressionContext>,
-) -> Vec<(
-    lumit_core::model::TransformProp,
-    lumit_core::anim::Animation,
-)> {
+) -> attach::Edits {
+    let mut child = layer.clone();
+    (child.parent, child.tracking.follows) = (new_parent, None);
+    kept_in_place(comp, layer, child, t_comp, context)
+}
+
+fn kept_in_place(
+    comp: &lumit_core::model::Composition,
+    layer: &lumit_core::model::Layer,
+    child: lumit_core::model::Layer,
+    t_comp: f64,
+    context: Arc<ExpressionContext>,
+) -> attach::Edits {
     use lumit_core::model::TransformProp as P;
 
+    let mut after = comp.clone();
+    for l in after.layers.iter_mut().filter(|l| l.id == layer.id) {
+        l.clone_from(&child);
+    }
     if matches!(
         layer.kind,
         lumit_core::model::LayerKind::Camera { .. } | lumit_core::model::LayerKind::Light { .. }
     ) {
-        return reparented_eye(comp, layer, new_parent, t_comp, &context);
+        return reparented_eye((comp, layer), (&after, &child), t_comp, &context);
     }
     let identity = glam::Mat4::IDENTITY.to_cols_array_2d();
     let was = parent_world_placement(comp, layer, t_comp, context.clone()).unwrap_or(identity);
-    let mut child = layer.clone();
-    child.parent = new_parent;
-    let mut after = comp.clone();
-    for l in after.layers.iter_mut().filter(|l| l.id == layer.id) {
-        l.parent = new_parent;
-    }
     let now = parent_world_placement(&after, &child, t_comp, context.clone()).unwrap_or(identity);
     let Some(out) = lumit_gpu::composite::invert_place(now).filter(|_| was != now) else {
         return Vec::new();
@@ -361,56 +369,6 @@ pub fn reparented(
         layer, carry, lt, &context,
     ));
     edits
-}
-
-/// The ops that make `parent` the parent of `layer` in `comp` and keep the
-/// layer where it is at comp time `t_comp`. The parent goes first: it names
-/// the undo step, and a refused one takes the transform edits down with it.
-pub fn parent_ops(
-    doc: &Arc<lumit_core::model::Document>,
-    comp: Uuid,
-    layer: Uuid,
-    parent: Option<Uuid>,
-    t_comp: f64,
-) -> Vec<lumit_core::ops::Op> {
-    let mut ops = vec![lumit_core::ops::Op::SetLayerParent {
-        comp,
-        layer,
-        parent,
-    }];
-    let Some(c) = doc.comp(comp) else {
-        return ops;
-    };
-    let own = lumit_core::group::retime::GroupClocks::new(c).comp_time(layer, t_comp);
-    let c = &*lumit_core::group::retime::stilled(c, t_comp);
-    let Some(l) = c.layers.iter().find(|l| l.id == layer) else {
-        return ops;
-    };
-    let context = Arc::new(ExpressionContext {
-        document: doc.clone(),
-        comp: Some(comp),
-        layer: Some(layer),
-        comp_time: own,
-        current_depth: 0,
-        inputs: None,
-    });
-    let _on = lumit_core::expression::OnLayer::at(
-        lumit_core::model::comp_context(doc, c, t_comp),
-        t_comp,
-    );
-    ops.extend(
-        reparented(c, l, parent, t_comp, context)
-            .into_iter()
-            .map(
-                |(prop, animation)| lumit_core::ops::Op::SetTransformProperty {
-                    comp,
-                    layer,
-                    prop,
-                    animation,
-                },
-            ),
-    );
-    ops
 }
 
 /// Where the composition's camera puts a particle that sits off `layer`'s own

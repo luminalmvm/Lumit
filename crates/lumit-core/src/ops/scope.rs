@@ -95,6 +95,7 @@ impl Op {
             | Self::SetLayerMasks { comp, layer, .. }
             | Self::SetLayerPaint { comp, layer, .. }
             | Self::SetLayerPuppet { comp, layer, .. }
+            | Self::SetLayerTracking { comp, layer, .. }
             | Self::SetShapeContents { comp, layer, .. }
             | Self::SetLayerEffects { comp, layer, .. }
             | Self::SetLayerStyles { comp, layer, .. }

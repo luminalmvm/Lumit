@@ -2729,7 +2729,10 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         return _ViewerFocus.transform;
       case ToolGroup.shape || ToolGroup.pen:
         return _ViewerFocus.path;
-      case ToolGroup.puppet || ToolGroup.paint || ToolGroup.roto:
+      case ToolGroup.puppet ||
+            ToolGroup.paint ||
+            ToolGroup.roto ||
+            ToolGroup.track:
         return _ViewerFocus.tool;
       default:
         return _rowFocus(box);
@@ -2754,7 +2757,11 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           (clip != null && (part == 'effects/$clip' || part.startsWith('effects/$clip/')))) {
         return _ViewerFocus.transform;
       }
-      if (part.startsWith('effects/')) return _ViewerFocus.tool;
+      if (part.startsWith('effects/') ||
+          part == 'tracking' ||
+          part.startsWith('tracking/')) {
+        return _ViewerFocus.tool;
+      }
       if (part == 'masks' || part.startsWith('masks/') || part.startsWith('contents/')) {
         return _ViewerFocus.path;
       }
@@ -5489,6 +5496,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       setState(() => _pickedKey = null);
       return true;
     }
+    if (ui.pointTracking.deleteAllPicked()) return true;
     if (_points.isEmpty) return _priorDeleteClaim?.call() ?? false;
     return _deletePoints() || (_priorDeleteClaim?.call() ?? false);
   }

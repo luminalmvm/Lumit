@@ -314,6 +314,7 @@ class _LayerPropertySectionsState extends State<LayerPropertySections>
         'masks',
         'paint',
         'puppet',
+        'tracking',
         'audio',
       ]),
     ];
@@ -361,6 +362,7 @@ class _LayerPropertySectionsState extends State<LayerPropertySections>
       puppetPath(id): 'puppet',
       materialsPath(id): 'materials',
       audioPath(id): 'audio',
+      trackingPath(id): 'tracking',
     };
     final starts = {
       for (final group in groups.entries)
@@ -391,7 +393,7 @@ class _LayerPropertySectionsState extends State<LayerPropertySections>
 
     String local(String path) => artwork?.placement.propertyPath(path) ?? path;
     void pick(String path) {
-      if ([masksPath(id), puppetPath(id), paintPath(id), contents].any(
+      if ([masksPath(id), puppetPath(id), paintPath(id), trackingPath(id), contents].any(
           (group) => path == group || path.startsWith('$group/'))) {
         ui.focusPictureProperty(local(path));
       } else {

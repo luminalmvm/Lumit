@@ -621,6 +621,7 @@ pub fn set_interpretation(
     // against it: a rate to conform to, or a timecode to count frames by.
     let measured = to.fps_num != 0 || to.timecode.is_some();
     let mut ops = Vec::new();
+    let mut rates = Vec::new();
     #[cfg(feature = "media")]
     let mut reread = Vec::new();
     #[cfg(not(feature = "media"))]
@@ -632,7 +633,10 @@ pub fn set_interpretation(
         #[cfg(feature = "media")]
         let native = src
             .as_ref()
-            .filter(|_| measured && f.sequence.is_none())
+            .filter(|_| {
+                let conformed = f.interpretation.frame_rate.is_some();
+                (measured || conformed) && f.sequence.is_none()
+            })
             .and_then(native_rate);
         #[cfg(not(feature = "media"))]
         let native = {
@@ -652,6 +656,13 @@ pub fn set_interpretation(
             }
             run.frame_rate = FrameRate::new(to.fps_num, to.fps_den)
                 .map_err(|_| BridgeError::InvalidFrameRate)?;
+        }
+        if next.sequence != f.sequence
+            || next.interpretation.frame_rate != f.interpretation.frame_rate
+        {
+            let run = next.sequence.as_ref().map(|run| run.frame_rate);
+            let rate = run.or(next.interpretation.frame_rate).or(native);
+            rates.extend(rate.map(|rate| (f.id, rate.fps())));
         }
         if next.sequence != f.sequence {
             if let Some(run) = &next.sequence {
@@ -688,6 +699,7 @@ pub fn set_interpretation(
     if ops.is_empty() {
         return Ok(());
     }
+    ops.extend(lumit_core::tracking::rate_ops(&doc, &rates));
     {
         let proj = state.write().map_err(|_| BridgeError::WriteFailed)?;
         proj.store

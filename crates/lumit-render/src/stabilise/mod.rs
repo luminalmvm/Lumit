@@ -47,8 +47,7 @@ use lumit_track::{FramePlane, TrackSettings, Tracker};
 use uuid::Uuid;
 
 use crate::track::{
-    AnalysisError, AnalysisKey, AnalysisSettings, CompLuma, LumaFrames, MaskTrack, MediaLuma,
-    Progress,
+    AnalysisError, AnalysisKey, AnalysisSettings, CompLuma, LumaFrames, MaskTrack, Progress,
 };
 
 /// The sidecar's layout. Bump it when [`Analysis`] changes shape: an older file
@@ -154,7 +153,7 @@ pub fn job_for(
         on_disk: true,
         settings,
         masks,
-        open: Box::new(move || MediaLuma::open(&path).map(|s| Box::new(s) as Box<dyn LumaFrames>)),
+        open: crate::track::file_frames(path),
         fresh,
         reads,
         rate,

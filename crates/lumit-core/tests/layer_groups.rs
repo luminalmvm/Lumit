@@ -53,6 +53,7 @@ fn layer(name: &str) -> Layer {
         masks: Vec::new(),
         paint: Vec::new(),
         puppet: None,
+        tracking: Default::default(),
         effects: Vec::new(),
         styles: Vec::new(),
         graph: Default::default(),

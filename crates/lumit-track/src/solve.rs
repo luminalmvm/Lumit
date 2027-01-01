@@ -55,7 +55,7 @@
 use lumit_core::linalg::{cholesky, cholesky_solve, Dense};
 
 use crate::bundle::{self, BundleCamera, BundleObs};
-use crate::geom::{self, eigen_ascending, invert3, mat_vec, mul3, transpose3, Mat3};
+use crate::geom::{self, eigen_ascending, invert3, mat_vec, mul3, transpose3, Mat3, IDENTITY};
 use crate::pairs::{PairGeometry, PairVerdict};
 use crate::segment::{ZoomBoundary, ZoomKind};
 use crate::{Correspondence, TrackSet, TrackState};
@@ -694,8 +694,6 @@ fn one_pass(
         notes,
     })
 }
-
-const IDENTITY: Mat3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
 #[derive(Clone, Copy)]
 struct Relative {

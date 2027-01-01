@@ -2935,6 +2935,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
             _deleteSelectedLanes() ||
             _deleteSelectedMasks() ||
             _deleteSelectedShapeEntries() ||
+            _deleteSelectedTrackPoints() ||
             _deleteSelectedAnimators() ||
             _deleteSelectedEffects() ||
             _pickedOnLockedLayer() ||
@@ -3871,6 +3872,12 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     setState(() => _selectedProperties.removeWhere(picked.contains));
     _publishPropertySelection();
     return true;
+  }
+
+  bool _deleteSelectedTrackPoints() {
+    final ui = _ui;
+    if (!mounted || ui == null) return false;
+    return ui.pointTracking.deleteAllPicked();
   }
 
   bool _deleteSelectedMasks() {

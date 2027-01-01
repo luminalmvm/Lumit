@@ -119,7 +119,7 @@ fn collect(
                 return None;
             }
         }
-        (Op::RenameLayer { .. }, _) => {
+        (Op::RenameLayer { .. } | Op::SetLayerTracking { .. }, _) => {
             for child in source.layers.iter().filter(|l| l.parent == Some(layer)) {
                 changes.entry(child.id).or_default();
             }

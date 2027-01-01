@@ -78,6 +78,7 @@ import 'viewer_menus.dart';
 import 'viewer_motion_grips.dart';
 import 'viewer_overlays.dart';
 import 'viewer_paint.dart';
+import 'viewer_points.dart';
 import 'viewer_prefix_chip.dart';
 import 'viewer_puppet.dart';
 import 'viewer_range_handles.dart';
@@ -528,6 +529,7 @@ class ViewerStage extends StatelessWidget {
           view: rows,
           time: timeOf,
           orientTurn: turnOf,
+          carried: (e) => uiState.pointTracking.carried(e, frame),
           cameraPose: (camera) => uiState.cameraPoses.ownOf(camera.layer,
               id: camera.layer.internallayerId,
               frame: frame,
@@ -707,6 +709,7 @@ class ViewerStage extends StatelessWidget {
               (s, layer, _) => readOn(s, layer),
               cameraPose: ownOf,
               time: (layer) => uiState.timeOn(layer, comp),
+              carried: (e) => uiState.pointTracking.carried(e, frame),
             );
       final own = parent == null ? pose : (ownOf(entry) ?? pose);
       final Vec3 turn = (own.rotationX, own.rotationY, own.rotationZ);
@@ -1311,6 +1314,16 @@ class ViewerStage extends StatelessWidget {
                         onChanged: onChanged,
                         menus: menus,
                       ),
+                      ViewerPointsLayer(
+                        state: state,
+                        uiState: uiState,
+                        comp: comp,
+                        viewId: viewId,
+                        fitted: fitted,
+                        boxes: editingBoxes,
+                        showControls: wireframes,
+                        menus: menus,
+                      ),
                       ViewerAnchorLayer(
                         active: uiState.tools.tool.group == ToolGroup.anchor,
                         comp: comp,
@@ -1827,11 +1840,15 @@ ViewerLayerMap layerMapOf(
   BridgeCameraPose? Function(BridgeLayerEntry camera)? cameraPose,
   BridgeRational Function(LayerReference layer)? time,
   BridgeOrientTurn? Function(BridgeLayerEntry)? orientTurn,
+  Matrix4? Function(BridgeLayerEntry)? carried,
 }) {
   final tf = transformOf(entry);
   double at(BridgeScalar s, BridgeTransformProp p) => read(s, entry.layer, p);
   final parent = parentMatrix(entry, byId, transformOf, read,
-      cameraPose: cameraPose, time: time, orientTurn: orientTurn);
+      cameraPose: cameraPose,
+      time: time,
+      orientTurn: orientTurn,
+      carried: carried);
   final turn = orientTurn?.call(entry);
   final m = parent?.storage;
   return ViewerLayerMap.of(
@@ -1960,12 +1977,18 @@ Matrix4? parentMatrix(
   BridgeCameraPose? Function(BridgeLayerEntry camera)? cameraPose,
   BridgeRational Function(LayerReference layer)? time,
   BridgeOrientTurn? Function(BridgeLayerEntry)? orientTurn,
+  Matrix4? Function(BridgeLayerEntry)? carried,
 }) {
   Matrix4? world;
+  var below = entry;
   final seen = {entry.layer.internallayerId};
   for (var id = entry.info.parent; id != null && seen.add(id);) {
     final up = byId[id];
     if (up == null) break;
+    if (carried?.call(below) case final ride?) {
+      world = world == null ? ride : ride.multiplied(world);
+    }
+    below = up;
     final eye = up.info.kind == BridgeLayerKind.camera ||
         up.info.kind == BridgeLayerKind.light;
     final pose = up.info.kind == BridgeLayerKind.camera
@@ -2115,6 +2138,7 @@ BridgeLayerEntry? layerAtCompPoint(
             frame: frame,
             revision: revision,
             generation: uiState.solveLanded.value),
+        carried: (e) => uiState.pointTracking.carried(e, frame),
         cameraPose: (camera) {
           try {
             return camera.layer.cameraOwnPoseAt(frame: frame);

@@ -49,6 +49,7 @@ import 'timeline_metrics_frb.dart'
 import 'layer_link.dart';
 import 'timeline_snap.dart';
 import 'package:lumit_flutter/state/group_clock.dart';
+import 'track_point_menu.dart' show followChoices, followLabel;
 
 /// A composition tab under Studio: the height of a project row,
 /// centred in the strip, so the tab is a chip and not the strip itself.
@@ -1180,7 +1181,7 @@ class ParentPickerFrb extends StatelessWidget {
         onLinked: (ui, from, to) {
           final frame = ui.playheadFrame.value;
           for (final e in from) {
-            if (e.info.parent == to) continue;
+            if (e.info.parent == to && e.info.follows == null) continue;
             try {
               e.layer.setParent(parent: to, frame: frame);
             } catch (_) {}
@@ -1193,7 +1194,13 @@ class ParentPickerFrb extends StatelessWidget {
         dense: true,
         dim: info.parent == null,
         layers: all,
-        value: info.parent,
+        value: info.follows == null ? info.parent : null,
+        shown: followLabel(info),
+        more: () {
+          final ui = Provider.of<LumitUiState>(context, listen: false);
+          final entry = ui.model.byId(layer.internallayerId);
+          return entry == null ? const [] : followChoices(ui, entry);
+        },
         empty: l10n.none,
         missing: info.parentName ?? l10n.none,
         offered: (e) => e.layer.internallayerId != layer.internallayerId,

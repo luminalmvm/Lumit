@@ -51,3 +51,17 @@ class F64Array4 extends NonGrowableListView<double> {
 
   F64Array4.init() : this(Float64List(arraySize));
 }
+
+class F64Array6 extends NonGrowableListView<double> {
+  static const arraySize = 6;
+
+  @internal
+  Float64List get inner => _inner;
+  final Float64List _inner;
+
+  F64Array6(this._inner)
+      : assert(_inner.length == arraySize),
+        super(_inner);
+
+  F64Array6.init() : this(Float64List(arraySize));
+}
