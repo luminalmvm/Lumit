@@ -5,7 +5,8 @@ use lumit_core::camera::Place;
 use lumit_core::edits::comp_settings::through_lock;
 use lumit_core::expression::{ExpressionContext, OnLayer};
 use lumit_core::group::retime::{stilled, GroupClocks};
-use lumit_core::model::{comp_context, context_reader, Composition, Document, TransformProp};
+use lumit_core::model::{comp_context, context_reader, Composition, Document};
+use lumit_core::model::{Layer, Read, TransformProp};
 use lumit_core::ops::Op;
 use lumit_core::tracking::{carriers, Follow};
 use uuid::Uuid;
@@ -123,6 +124,24 @@ pub fn follow_from(
     let still = stilled(comp, t_comp);
     let row = still.layers.iter().find(|l| l.id == tracked)?;
     follow.anchored(&still, row, t_comp)
+}
+
+pub(super) fn unspun(
+    comp: &Composition,
+    layer: &Layer,
+    t_comp: f64,
+    read: &Read<'_>,
+) -> Option<(Layer, Place)> {
+    let follow = layer.tracking.follows.as_ref();
+    let follow = follow.filter(|f| !f.position && (f.rotation || f.scale))?;
+    let spin = carriers(comp, comp.parent_of(layer)?, layer, t_comp, read).last()?;
+    let mut free = layer.clone();
+    free.tracking.follows = Some(Follow {
+        rotation: false,
+        scale: false,
+        ..follow.clone()
+    });
+    Some((free, spin.place()))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

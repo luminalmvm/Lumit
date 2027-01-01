@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
-use lumit_core::anim::Property;
+use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
 use lumit_core::edits::{base_layer, new_comp_ops, CompSettings};
 use lumit_core::expression::ExpressionContext;
-use lumit_core::model::{Composition, Document, Layer, LayerKind};
+use lumit_core::model::{CameraOptions, Composition, Document, Layer, LayerKind};
 use lumit_core::ops::{apply, Op};
+use lumit_core::orient::Orient;
 use lumit_core::sequence::geometry::{PicturePlacement, Sizing};
 use lumit_core::sequence::{Clip, ClipSource};
 use lumit_core::time::Rational;
@@ -234,6 +235,118 @@ fn place_turn_and_size_are_each_taken_or_left() {
                 on_comp(&freed, comp, title, later, [50.0, 0.0]),
                 seen(later, [50.0, 0.0]),
             );
+        }
+    }
+}
+
+#[test]
+fn a_moving_layer_keeps_its_path_when_its_turn_and_size_are_let_go() {
+    let one = point(|n| Mark::at([200.0 + 4.0 * n, 120.0 + n]));
+    let two = point(|n| {
+        let (sin, cos) = (0.02 * n).sin_cos();
+        let far = 90.0 * (1.0 + 0.01 * n);
+        Mark::at([200.0 + 4.0 * n + far * cos, 120.0 + n + far * sin])
+    });
+    let ids = [one.id, two.id];
+    let (shot, comp, lake, title) = shot(vec![one, two]);
+    let (then, later) = (10.0 / 30.0, 25.0 / 30.0);
+    let keyed = |from: f64, to: f64| {
+        let key = |s: i64, value: f64| Keyframe {
+            time: Rational::new(s, 1).unwrap(),
+            value,
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Linear,
+        };
+        Property {
+            animation: Animation::Keyframed(vec![key(0, from), key(2, to)]),
+            ..Property::fixed(0.0)
+        }
+    };
+    let camera = |two_node| LayerKind::Camera {
+        zoom: Property::fixed(800.0),
+        solve_link: None,
+        correction_base: None,
+        options: Box::new(CameraOptions {
+            two_node,
+            ..CameraOptions::fresh(800.0, (500.0, 250.0, 300.0))
+        }),
+    };
+    for (kind, three_d, orient) in [
+        (LayerKind::Null, false, Orient::Off),
+        (LayerKind::Null, false, Orient::AlongPath),
+        (LayerKind::Null, true, Orient::Off),
+        (LayerKind::Null, true, Orient::AlongPath),
+        (LayerKind::Null, true, Orient::TowardsCamera),
+        (camera(false), true, Orient::Off),
+        (camera(true), true, Orient::Off),
+    ] {
+        let eye = matches!(kind, LayerKind::Camera { .. });
+        let what = format!("3D {three_d}, a camera {eye}, {orient:?}");
+        let mut doc = (*shot).clone();
+        let layers = &mut doc.comp_mut(comp).unwrap().layers;
+        let row = layers.iter_mut().find(|l| l.id == title).unwrap();
+        (row.kind, row.switches.three_d) = (kind, three_d);
+        let tr = &mut row.transform;
+        (tr.position_x, tr.position_y) = (keyed(200.0, 700.0), keyed(150.0, 350.0));
+        tr.orient = orient;
+        if three_d {
+            (tr.position_z, tr.rotation_x) = (keyed(-400.0, -100.0), Property::fixed(15.0));
+            tr.orientation[1] = Property::fixed(20.0);
+        }
+        let doc = Arc::new(doc);
+        let look = |doc: &Arc<Document>, t: f64| {
+            let c = doc.comp(comp).unwrap();
+            if eye {
+                let pose = c.camera_pose(t).unwrap();
+                let [x, y, z] = lumit_core::camera::axes(pose.rotation_deg);
+                return [pose.position, x, y, z].map(|v| [v.0, v.1, v.2]);
+            }
+            let l = c.layers.iter().find(|l| l.id == title).unwrap();
+            let context = Arc::new(ExpressionContext {
+                document: doc.clone(),
+                comp: Some(comp),
+                layer: Some(title),
+                comp_time: t,
+                current_depth: 0,
+                inputs: None,
+            });
+            let m = world_placement(c, l, t, context);
+            [3, 0, 1, 2].map(|k| [0, 1, 2].map(|i| f64::from(m[k][i])))
+        };
+        let same = |a: [[f64; 3]; 4], b: [[f64; 3]; 4], parts: usize| {
+            for (a, b) in a.iter().zip(&b).take(parts) {
+                let off = a.iter().zip(b).map(|(a, b)| (a - b).abs());
+                assert!(off.sum::<f64>() < 0.01, "{what}: {a:?} is not {b:?}");
+            }
+        };
+        let follow = |on: [bool; 3], t| {
+            let follow = Follow::on(ids.to_vec(), on);
+            follow_from(shot.comp(comp).unwrap(), lake, follow, t)
+        };
+        let on = follow([false, true, true], then);
+        let held = with(&doc, attach_ops(&doc, (comp, title), Some(lake), on, then));
+        assert!(look(&held, later) != look(&held, then), "{what}");
+        let less = |on| attach_ops(&held, (comp, title), Some(lake), follow(on, later), later);
+        for (apart, ops) in [
+            (false, parent_ops(&held, comp, title, None, later)),
+            (true, less([false, true, false])),
+            (true, less([false, false, true])),
+            (true, less([false, false, false])),
+            (false, without_points(&held, (comp, lake), &ids, later)),
+        ] {
+            let moved = |op: &Op| {
+                use lumit_core::model::TransformProp as P;
+                let Op::SetTransformProperty { prop, .. } = op else {
+                    return false;
+                };
+                matches!(prop, P::PositionX | P::PositionY | P::PositionZ)
+            };
+            assert!(!apart || !ops.iter().any(moved), "{what}: {ops:?}");
+            let freed = with(&held, ops);
+            same(look(&held, later), look(&freed, later), 4);
+            for t in [0.0, then, 1.5, 2.0] {
+                same(look(&held, t), look(&freed, t), 1);
+            }
         }
     }
 }

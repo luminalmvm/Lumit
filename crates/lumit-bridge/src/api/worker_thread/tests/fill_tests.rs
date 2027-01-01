@@ -110,7 +110,7 @@ fn only_frames_no_edit_has_replaced_are_written_to_disk() {
     let named = (1, state.view_id(), comp, crate::names::tag(quality));
     state.names.learn(named, 0, keys[0]);
     state.names.learn(named, 1, keys[1] ^ 1);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let written =
         |state: &super::super::WorkerState, frame: usize| state.disk.contains(keys[frame]);
     while !(written(&state, 0) && written(&state, 2) && written(&state, 3))
@@ -184,7 +184,7 @@ fn exercise_fill(slots: Option<usize>) {
     // card's clock, not this loop's. Two hundred bare polls were enough on
     // a real driver and not on the macOS runner's software Metal, which
     // is why frame 7 read as held nowhere three runs running.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while state.renderer.demotions_in_flight() > 0 && std::time::Instant::now() < deadline {
         drain_demotions(&mut state);
         std::thread::sleep(std::time::Duration::from_millis(10));
