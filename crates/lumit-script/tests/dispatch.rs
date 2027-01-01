@@ -1334,3 +1334,14 @@ fn deleting_a_layer_lets_go_of_the_layers_that_followed_it() {
         assert_eq!(*host.store().undo().unwrap().unwrap(), *before);
     }
 }
+
+#[test]
+fn a_drawing_named_svgz_is_imported() {
+    let path = std::env::temp_dir().join(format!("{}.svgz", Uuid::now_v7()));
+    let art = r#"<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h9v9z"/></svg>"#;
+    std::fs::write(&path, art).unwrap();
+    let host = Bare(DocumentStore::new(Document::new()));
+    let made = call(&host, "svg.import", json!({ "path": path }));
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(made["left_out"], json!([]));
+}
