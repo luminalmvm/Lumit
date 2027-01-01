@@ -182,7 +182,7 @@ fn moves(folder: &Path, chosen: &Path) -> io::Result<Vec<Move>> {
         .map(|file| file.map(|f| (f.path(), dir.join(f.file_name()))))
         .filter(|file| !file.as_ref().is_ok_and(|(from, _)| from.is_dir()))
         .collect::<io::Result<Vec<_>>>()?;
-    moves.sort_by_key(|(_, to)| to.file_name() == chosen.file_name());
+    moves.sort_by_cached_key(|(_, to)| (to.file_name() == chosen.file_name(), to.clone()));
     Ok(moves)
 }
 
