@@ -89,6 +89,8 @@ pub struct GpuContext {
     frame: std::cell::RefCell<Option<wgpu::CommandEncoder>>,
     frame_uniforms: uniforms::Frame,
     staging: std::sync::Arc<std::sync::Mutex<staging::Ring>>,
+    #[cfg(all(windows, feature = "desktop-vulkan"))]
+    planes: std::sync::Arc<std::sync::Mutex<Option<fx::common::shared::Pool>>>,
     staged: std::cell::RefCell<staging::Staged>,
     lending: std::cell::RefCell<lent::Lending>,
     uniform_pool: std::sync::Arc<uniforms::Pool>,
