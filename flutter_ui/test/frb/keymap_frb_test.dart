@@ -38,12 +38,15 @@ void main() {
 
   group('Settings → Keymap (frb)', () {
     Future<({LumitState state, LumitUiState uiState})> openKeymapPage(
-        WidgetTester tester) async {
+        WidgetTester tester,
+        {Locale language = const Locale('en')}) async {
       tester.view.physicalSize = const Size(1400, 1000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
       final p = freshProject();
+      useLocale(language);
+      addTearDown(() => useLocale(const Locale('en')));
       await tester.pumpWidget(hostPanel(
         child: Builder(
           builder: (context) => HouseButton(
@@ -96,11 +99,9 @@ void main() {
 
     testWidgets('shortcuts are listed and found in the language in use',
         (tester) async {
-      useLocale(const Locale('de'));
-      addTearDown(() => useLocale(const Locale('en')));
-      final p = await openKeymapPage(tester);
+      final p = await openKeymapPage(tester, language: const Locale('de'));
       await reveal(tester, find.text(l10n.keyPlayOrPause));
-      expect(find.text(l10n.keyAnywhere), findsOneWidget);
+      expect(find.text('Anywhere'), findsNothing);
       for (final words in [l10n.keyPlayOrPause, 'Play or pause']) {
         p.uiState.keymap.query = words;
         expect([

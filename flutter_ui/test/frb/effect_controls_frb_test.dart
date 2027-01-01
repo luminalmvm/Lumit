@@ -150,9 +150,9 @@ void main() {
       tester.view.physicalSize = const Size(900, 3000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
+      final p = withLayer();
       useLocale(const Locale('de'));
       addTearDown(() => useLocale(const Locale('en')));
-      final p = withLayer();
       p.layer.addEffect(name: 'glow');
       p.uiState.model.refresh();
       await mount(tester, p);
