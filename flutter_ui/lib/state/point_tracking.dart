@@ -30,6 +30,8 @@ bool canFollowPoints(BridgeLayerEntry entry) => switch (entry.info.kind) {
       _ => true,
     };
 
+typedef Ways = ({bool position, bool rotation, bool scale});
+
 class PointTracking extends ChangeNotifier {
   PointTracking(this._ui, this._app) {
     _ui.selectedLayers.addListener(_onSelection);
@@ -47,8 +49,7 @@ class PointTracking extends ChangeNotifier {
   BridgePointRun? run;
   LayerReference? _waiting;
   LayerReference? _waitingOn;
-  bool? _rotation;
-  bool? _scale;
+  (Set<UuidValue>, Ways)? _chosen;
 
   final _marks = <UuidValue, (Object, List<BridgeTrackMark>)>{};
   final _lanes = <UuidValue, (Object, Map<UuidValue, BridgeTrackLane>)>{};
@@ -113,25 +114,26 @@ class PointTracking extends ChangeNotifier {
             entry,
       ];
 
-  ({bool rotation, bool scale}) waysFor(
-      LayerReference tracked, List<UuidValue> points) {
+  Ways waysFor(LayerReference tracked, List<UuidValue> points) {
     final follows = followersOf(tracked, points).firstOrNull?.info.follows;
-    return (
-      rotation: follows?.rotation ?? _rotation ?? points.length > 1,
-      scale: follows?.scale ?? _scale ?? points.length > 1,
-    );
+    if (follows != null) {
+      return (
+        position: follows.position,
+        rotation: follows.rotation,
+        scale: follows.scale,
+      );
+    }
+    final several = points.length > 1;
+    return switch (_chosen) {
+      (final on, final ways) when setEquals(on, points.toSet()) => ways,
+      _ => (position: true, rotation: several, scale: several),
+    };
   }
 
-  void setWays(LayerReference tracked, List<UuidValue> points,
-      {bool? rotation, bool? scale}) {
-    _rotation = rotation ?? _rotation;
-    _scale = scale ?? _scale;
+  void setWays(LayerReference tracked, List<UuidValue> points, Ways ways) {
+    _chosen = (points.toSet(), ways);
     final followers = followersOf(tracked, points);
-    if (followers.isNotEmpty) {
-      final was = waysFor(tracked, points);
-      _attach([for (final entry in followers) entry.layer], tracked, points,
-          rotation: rotation ?? was.rotation, scale: scale ?? was.scale);
-    }
+    _attach([for (final entry in followers) entry.layer], tracked, points, ways);
     notifyListeners();
   }
 
@@ -254,6 +256,7 @@ class PointTracking extends ChangeNotifier {
             ? null
             : BridgeAttach(
                 layer: follower.internallayerId,
+                position: ways.position,
                 rotation: ways.rotation,
                 scale: ways.scale,
               ),
@@ -403,21 +406,21 @@ class PointTracking extends ChangeNotifier {
       for (final layer in layers)
         if (mayFollow(_ui.model.byId(layer.internallayerId), tracked)) layer,
     ];
-    _attach(may.isEmpty ? layers : may, tracked, points,
-        rotation: ways.rotation, scale: ways.scale);
+    _attach(may.isEmpty ? layers : may, tracked, points, ways);
     if (layers.contains(_waiting)) waiting = null;
   }
 
   void _attach(List<LayerReference> layers, LayerReference tracked,
-      List<UuidValue> points, {required bool rotation, required bool scale}) {
+      List<UuidValue> points, Ways ways) {
     if (layers.isEmpty) return;
     edit(layers.first, () => asOneUndoStep(_app.project, () {
           for (final layer in layers) {
             layer.attachToPoints(
               tracked: tracked.internallayerId,
               points: points,
-              rotation: rotation,
-              scale: scale,
+              position: ways.position,
+              rotation: ways.rotation,
+              scale: ways.scale,
               frame: _ui.playheadFrame.value,
             );
           }
@@ -432,6 +435,7 @@ class PointTracking extends ChangeNotifier {
     edit(tracked, () => tracked.addNullOnPoints(
           frame: _ui.playheadFrame.value,
           points: points,
+          position: ways.position,
           rotation: ways.rotation,
           scale: ways.scale,
         ));

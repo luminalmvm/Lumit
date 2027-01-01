@@ -67,11 +67,18 @@ class ViewerPointBar extends StatelessWidget {
     return [
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6),
-        child: Text(
-          total == 0
-              ? l10n.trackWaiting
-              : l10n.trackFollowing(run!.done, total),
+        child: DefaultTextStyle(
           style: t.small.copyWith(color: t.textSecondary),
+          child: total == 0
+              ? Text(l10n.trackWaiting)
+              : Stack(children: [
+                  Visibility.maintain(
+                    visible: false,
+                    child: ExcludeSemantics(
+                        child: Text(l10n.trackFollowing(total, total))),
+                  ),
+                  Text(l10n.trackFollowing(run!.done, total)),
+                ]),
         ),
       ),
       HouseButton(

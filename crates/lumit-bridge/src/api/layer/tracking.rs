@@ -8,7 +8,7 @@ use lumit_core::tracking::{
     centre, set_through_lock, showing, shows, source_at, source_of, span, Follow, Mark, Seen,
     Showing, Stretch, TrackPoint, Tracking,
 };
-use lumit_render::build::attach::{attach_ops, carried, follow_from, without_points};
+use lumit_render::build::attach::{attach_ops, follow_from, ride, without_points};
 use lumit_render::track::points::{follow_points, is_running, length, live, Ask, Found, Live};
 use lumit_render::track::{Progress, Requested};
 use std::collections::HashMap;
@@ -36,6 +36,7 @@ pub struct BridgeTrackedPoint {
 pub struct BridgeFollow {
     pub points: Vec<Uuid>,
     pub names: Vec<String>,
+    pub position: bool,
     pub rotation: bool,
     pub scale: bool,
 }
@@ -90,6 +91,7 @@ pub struct BridgeTrackLane {
 #[derive(Debug, Clone, PartialEq)]
 pub struct BridgeAttach {
     pub layer: Uuid,
+    pub position: bool,
     pub rotation: bool,
     pub scale: bool,
 }
@@ -148,6 +150,7 @@ pub(super) fn follow(comp: &Composition, layer: &Layer) -> Option<BridgeFollow> 
     (!names.is_empty()).then(|| BridgeFollow {
         points: follow.points.clone(),
         names,
+        position: follow.position,
         rotation: follow.rotation,
         scale: follow.scale,
     })
@@ -329,7 +332,8 @@ impl LayerReference {
     #[frb(sync)]
     pub fn carried_by_points(&self, frame: i64) -> Result<Option<[f64; 6]>, BridgeError> {
         let (doc, t) = (self.document()?, self.seconds_at(frame)?);
-        Ok(carried(&doc, (self.comp_id, self.layer_id), t).map(|place| flat(&place)))
+        let ride = ride(&doc, (self.comp_id, self.layer_id), t);
+        Ok(ride.and_then(|r| r.place).map(|place| flat(&place)))
     }
 
     #[frb(sync)]
@@ -494,11 +498,12 @@ impl LayerReference {
         &self,
         tracked: Uuid,
         points: Vec<Uuid>,
+        position: bool,
         rotation: bool,
         scale: bool,
         frame: i64,
     ) -> Result<(), BridgeError> {
-        let follow = Follow::on(points, rotation, scale);
+        let follow = Follow::on(points, [position, rotation, scale]);
         let (doc, t) = (self.document()?, self.seconds_at(frame)?);
         let to = (self.comp_id, self.layer_id);
         let ops = riding(&doc, to, tracked, follow, t).ok_or(BridgeError::InvalidLayer)?;
@@ -510,12 +515,13 @@ impl LayerReference {
         &self,
         frame: i64,
         points: Vec<Uuid>,
+        position: bool,
         rotation: bool,
         scale: bool,
     ) -> Result<LayerReference, BridgeError> {
         let (comp, item) = (self.composition()?, self.item()?);
         let t = self.seconds_at(frame)?;
-        let follow = Follow::on(points, rotation, scale);
+        let follow = Follow::on(points, [position, rotation, scale]);
         let follow =
             follow_from(&comp, self.layer_id, follow, t).ok_or(BridgeError::InvalidItem)?;
         let at = centre(&follow.was).ok_or(BridgeError::InvalidItem)?;
@@ -573,7 +579,10 @@ impl LayerReference {
         let t = self.seconds_at(frame)?;
         let mut with = (*doc).clone();
         apply(&mut with, &kept).map_err(BridgeError::OpError)?;
-        let follow = Follow::on(ids.to_vec(), attach.rotation, attach.scale);
+        let follow = Follow::on(
+            ids.to_vec(),
+            [attach.position, attach.rotation, attach.scale],
+        );
         let to = (self.comp_id, attach.layer);
         let riding = riding(&Arc::new(with), to, self.layer_id, follow, t);
         let both = [vec![kept.clone()], riding.unwrap_or_default()].concat();

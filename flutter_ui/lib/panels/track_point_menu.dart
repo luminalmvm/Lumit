@@ -171,11 +171,24 @@ Future<void> showAttachMenu(
         ),
     MenuEntry(l10n.trackNewNull, () => tracking.addNull(tracked, points)),
     MenuEntry.divider(),
-    MenuEntry(l10n.transformRotation,
-        () => tracking.setWays(tracked, points, rotation: !ways.rotation),
-        checked: ways.rotation),
-    MenuEntry(l10n.transformScale,
-        () => tracking.setWays(tracked, points, scale: !ways.scale),
-        checked: ways.scale),
+    for (final (label, on, turned) in [
+      (
+        l10n.transformPosition,
+        ways.position,
+        (position: !ways.position, rotation: ways.rotation, scale: ways.scale),
+      ),
+      (
+        l10n.transformRotation,
+        ways.rotation,
+        (position: ways.position, rotation: !ways.rotation, scale: ways.scale),
+      ),
+      (
+        l10n.transformScale,
+        ways.scale,
+        (position: ways.position, rotation: ways.rotation, scale: !ways.scale),
+      ),
+    ])
+      MenuEntry(label, () => tracking.setWays(tracked, points, turned),
+          checked: on),
   ]);
 }

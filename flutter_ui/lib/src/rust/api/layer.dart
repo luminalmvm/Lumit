@@ -3221,12 +3221,14 @@ class LayerReference {
   LayerReference addNullOnPoints(
           {required int frame,
           required List<UuidValue> points,
+          required bool position,
           required bool rotation,
           required bool scale}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceAddNullOnPoints(
           that: this,
           frame: frame,
           points: points,
+          position: position,
           rotation: rotation,
           scale: scale);
 
@@ -3403,6 +3405,7 @@ class LayerReference {
   void attachToPoints(
           {required UuidValue tracked,
           required List<UuidValue> points,
+          required bool position,
           required bool rotation,
           required bool scale,
           required int frame}) =>
@@ -3410,6 +3413,7 @@ class LayerReference {
           that: this,
           tracked: tracked,
           points: points,
+          position: position,
           rotation: rotation,
           scale: scale,
           frame: frame);
@@ -4822,7 +4826,7 @@ class LayerReference {
           owner: owner,
           chrome: chrome);
 
-  /// The turn at comp frame `frame`, `None` with Orient off.
+  /// The turn at comp frame `frame`, `None` where nothing adds one.
   BridgeOrientTurn? orientTurnAt({required int frame}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceOrientTurnAt(that: this, frame: frame);
 

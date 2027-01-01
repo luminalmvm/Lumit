@@ -14,17 +14,20 @@ import 'package:uuid/uuid.dart';
 
 class BridgeAttach {
   final UuidValue layer;
+  final bool position;
   final bool rotation;
   final bool scale;
 
   const BridgeAttach({
     required this.layer,
+    required this.position,
     required this.rotation,
     required this.scale,
   });
 
   @override
-  int get hashCode => layer.hashCode ^ rotation.hashCode ^ scale.hashCode;
+  int get hashCode =>
+      layer.hashCode ^ position.hashCode ^ rotation.hashCode ^ scale.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -32,6 +35,7 @@ class BridgeAttach {
       other is BridgeAttach &&
           runtimeType == other.runtimeType &&
           layer == other.layer &&
+          position == other.position &&
           rotation == other.rotation &&
           scale == other.scale;
 }
@@ -39,19 +43,25 @@ class BridgeAttach {
 class BridgeFollow {
   final List<UuidValue> points;
   final List<String> names;
+  final bool position;
   final bool rotation;
   final bool scale;
 
   const BridgeFollow({
     required this.points,
     required this.names,
+    required this.position,
     required this.rotation,
     required this.scale,
   });
 
   @override
   int get hashCode =>
-      points.hashCode ^ names.hashCode ^ rotation.hashCode ^ scale.hashCode;
+      points.hashCode ^
+      names.hashCode ^
+      position.hashCode ^
+      rotation.hashCode ^
+      scale.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -60,6 +70,7 @@ class BridgeFollow {
           runtimeType == other.runtimeType &&
           points == other.points &&
           names == other.names &&
+          position == other.position &&
           rotation == other.rotation &&
           scale == other.scale;
 }

@@ -27223,6 +27223,7 @@ fn wire__crate__api__layer__layer_reference_add_null_on_points_impl(
             let api_that = <crate::api::layer::LayerReference>::sse_decode(&mut deserializer);
             let api_frame = <i64>::sse_decode(&mut deserializer);
             let api_points = <Vec<uuid::Uuid>>::sse_decode(&mut deserializer);
+            let api_position = <bool>::sse_decode(&mut deserializer);
             let api_rotation = <bool>::sse_decode(&mut deserializer);
             let api_scale = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
@@ -27231,6 +27232,7 @@ fn wire__crate__api__layer__layer_reference_add_null_on_points_impl(
                     &api_that,
                     api_frame,
                     api_points,
+                    api_position,
                     api_rotation,
                     api_scale,
                 )?;
@@ -28037,6 +28039,7 @@ fn wire__crate__api__layer__layer_reference_attach_to_points_impl(
             let api_that = <crate::api::layer::LayerReference>::sse_decode(&mut deserializer);
             let api_tracked = <uuid::Uuid>::sse_decode(&mut deserializer);
             let api_points = <Vec<uuid::Uuid>>::sse_decode(&mut deserializer);
+            let api_position = <bool>::sse_decode(&mut deserializer);
             let api_rotation = <bool>::sse_decode(&mut deserializer);
             let api_scale = <bool>::sse_decode(&mut deserializer);
             let api_frame = <i64>::sse_decode(&mut deserializer);
@@ -28046,6 +28049,7 @@ fn wire__crate__api__layer__layer_reference_attach_to_points_impl(
                     &api_that,
                     api_tracked,
                     api_points,
+                    api_position,
                     api_rotation,
                     api_scale,
                     api_frame,
@@ -53221,10 +53225,12 @@ impl SseDecode for crate::api::layer::tracking::BridgeAttach {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_layer = <uuid::Uuid>::sse_decode(deserializer);
+        let mut var_position = <bool>::sse_decode(deserializer);
         let mut var_rotation = <bool>::sse_decode(deserializer);
         let mut var_scale = <bool>::sse_decode(deserializer);
         return crate::api::layer::tracking::BridgeAttach {
             layer: var_layer,
+            position: var_position,
             rotation: var_rotation,
             scale: var_scale,
         };
@@ -56798,11 +56804,13 @@ impl SseDecode for crate::api::layer::tracking::BridgeFollow {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_points = <Vec<uuid::Uuid>>::sse_decode(deserializer);
         let mut var_names = <Vec<String>>::sse_decode(deserializer);
+        let mut var_position = <bool>::sse_decode(deserializer);
         let mut var_rotation = <bool>::sse_decode(deserializer);
         let mut var_scale = <bool>::sse_decode(deserializer);
         return crate::api::layer::tracking::BridgeFollow {
             points: var_points,
             names: var_names,
+            position: var_position,
             rotation: var_rotation,
             scale: var_scale,
         };
@@ -59794,9 +59802,11 @@ impl SseDecode for crate::api::orient::BridgeOrientTurn {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_degrees = <f64>::sse_decode(deserializer);
         let mut var_rows = <Option<Vec<f64>>>::sse_decode(deserializer);
+        let mut var_size = <f64>::sse_decode(deserializer);
         return crate::api::orient::BridgeOrientTurn {
             degrees: var_degrees,
             rows: var_rows,
+            size: var_size,
         };
     }
 }
@@ -75774,6 +75784,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::layer::tracking::BridgeAttach
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.layer.into_into_dart().into_dart(),
+            self.position.into_into_dart().into_dart(),
             self.rotation.into_into_dart().into_dart(),
             self.scale.into_into_dart().into_dart(),
         ]
@@ -80304,6 +80315,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::layer::tracking::BridgeFollow
         [
             self.points.into_into_dart().into_dart(),
             self.names.into_into_dart().into_dart(),
+            self.position.into_into_dart().into_dart(),
             self.rotation.into_into_dart().into_dart(),
             self.scale.into_into_dart().into_dart(),
         ]
@@ -84068,6 +84080,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::orient::BridgeOrientTurn {
         [
             self.degrees.into_into_dart().into_dart(),
             self.rows.into_into_dart().into_dart(),
+            self.size.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -93159,6 +93172,7 @@ impl SseEncode for crate::api::layer::tracking::BridgeAttach {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <uuid::Uuid>::sse_encode(self.layer, serializer);
+        <bool>::sse_encode(self.position, serializer);
         <bool>::sse_encode(self.rotation, serializer);
         <bool>::sse_encode(self.scale, serializer);
     }
@@ -95752,6 +95766,7 @@ impl SseEncode for crate::api::layer::tracking::BridgeFollow {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Vec<uuid::Uuid>>::sse_encode(self.points, serializer);
         <Vec<String>>::sse_encode(self.names, serializer);
+        <bool>::sse_encode(self.position, serializer);
         <bool>::sse_encode(self.rotation, serializer);
         <bool>::sse_encode(self.scale, serializer);
     }
@@ -97988,6 +98003,7 @@ impl SseEncode for crate::api::orient::BridgeOrientTurn {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <f64>::sse_encode(self.degrees, serializer);
         <Option<Vec<f64>>>::sse_encode(self.rows, serializer);
+        <f64>::sse_encode(self.size, serializer);
     }
 }
 

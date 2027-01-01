@@ -3209,6 +3209,7 @@ abstract class BridgeLibApi extends BaseApi {
       {required LayerReference that,
       required int frame,
       required List<UuidValue> points,
+      required bool position,
       required bool rotation,
       required bool scale});
 
@@ -3314,6 +3315,7 @@ abstract class BridgeLibApi extends BaseApi {
       {required LayerReference that,
       required UuidValue tracked,
       required List<UuidValue> points,
+      required bool position,
       required bool rotation,
       required bool scale,
       required int frame});
@@ -27724,6 +27726,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       {required LayerReference that,
       required int frame,
       required List<UuidValue> points,
+      required bool position,
       required bool rotation,
       required bool scale}) {
     return handler.executeSync(SyncTask(
@@ -27732,6 +27735,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_box_autoadd_layer_reference(that, serializer);
         sse_encode_CastedPrimitive_i_64(frame, serializer);
         sse_encode_list_Uuid(points, serializer);
+        sse_encode_bool(position, serializer);
         sse_encode_bool(rotation, serializer);
         sse_encode_bool(scale, serializer);
         return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 723)!;
@@ -27742,7 +27746,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
             sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
       ),
       constMeta: kCrateApiLayerLayerReferenceAddNullOnPointsConstMeta,
-      argValues: [that, frame, points, rotation, scale],
+      argValues: [that, frame, points, position, rotation, scale],
       apiImpl: this,
     ));
   }
@@ -27750,7 +27754,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   TaskConstMeta get kCrateApiLayerLayerReferenceAddNullOnPointsConstMeta =>
       const TaskConstMeta(
         debugName: "layer_reference_add_null_on_points",
-        argNames: ["that", "frame", "points", "rotation", "scale"],
+        argNames: ["that", "frame", "points", "position", "rotation", "scale"],
       );
 
   @override
@@ -28365,6 +28369,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       {required LayerReference that,
       required UuidValue tracked,
       required List<UuidValue> points,
+      required bool position,
       required bool rotation,
       required bool scale,
       required int frame}) {
@@ -28374,6 +28379,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_box_autoadd_layer_reference(that, serializer);
         sse_encode_Uuid(tracked, serializer);
         sse_encode_list_Uuid(points, serializer);
+        sse_encode_bool(position, serializer);
         sse_encode_bool(rotation, serializer);
         sse_encode_bool(scale, serializer);
         sse_encode_CastedPrimitive_i_64(frame, serializer);
@@ -28385,7 +28391,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
             sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
       ),
       constMeta: kCrateApiLayerLayerReferenceAttachToPointsConstMeta,
-      argValues: [that, tracked, points, rotation, scale, frame],
+      argValues: [that, tracked, points, position, rotation, scale, frame],
       apiImpl: this,
     ));
   }
@@ -28393,7 +28399,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   TaskConstMeta get kCrateApiLayerLayerReferenceAttachToPointsConstMeta =>
       const TaskConstMeta(
         debugName: "layer_reference_attach_to_points",
-        argNames: ["that", "tracked", "points", "rotation", "scale", "frame"],
+        argNames: [
+          "that",
+          "tracked",
+          "points",
+          "position",
+          "rotation",
+          "scale",
+          "frame"
+        ],
       );
 
   @override
@@ -50772,12 +50786,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeAttach dco_decode_bridge_attach(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return BridgeAttach(
       layer: dco_decode_Uuid(arr[0]),
-      rotation: dco_decode_bool(arr[1]),
-      scale: dco_decode_bool(arr[2]),
+      position: dco_decode_bool(arr[1]),
+      rotation: dco_decode_bool(arr[2]),
+      scale: dco_decode_bool(arr[3]),
     );
   }
 
@@ -53422,13 +53437,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeFollow dco_decode_bridge_follow(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return BridgeFollow(
       points: dco_decode_list_Uuid(arr[0]),
       names: dco_decode_list_String(arr[1]),
-      rotation: dco_decode_bool(arr[2]),
-      scale: dco_decode_bool(arr[3]),
+      position: dco_decode_bool(arr[2]),
+      rotation: dco_decode_bool(arr[3]),
+      scale: dco_decode_bool(arr[4]),
     );
   }
 
@@ -55585,11 +55601,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeOrientTurn dco_decode_bridge_orient_turn(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return BridgeOrientTurn(
       degrees: dco_decode_f_64(arr[0]),
       rows: dco_decode_opt_list_prim_f_64_strict(arr[1]),
+      size: dco_decode_f_64(arr[2]),
     );
   }
 
@@ -66306,10 +66323,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeAttach sse_decode_bridge_attach(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_layer = sse_decode_Uuid(deserializer);
+    var var_position = sse_decode_bool(deserializer);
     var var_rotation = sse_decode_bool(deserializer);
     var var_scale = sse_decode_bool(deserializer);
     return BridgeAttach(
-        layer: var_layer, rotation: var_rotation, scale: var_scale);
+        layer: var_layer,
+        position: var_position,
+        rotation: var_rotation,
+        scale: var_scale);
   }
 
   @protected
@@ -69153,11 +69174,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_points = sse_decode_list_Uuid(deserializer);
     var var_names = sse_decode_list_String(deserializer);
+    var var_position = sse_decode_bool(deserializer);
     var var_rotation = sse_decode_bool(deserializer);
     var var_scale = sse_decode_bool(deserializer);
     return BridgeFollow(
         points: var_points,
         names: var_names,
+        position: var_position,
         rotation: var_rotation,
         scale: var_scale);
   }
@@ -71469,7 +71492,9 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_degrees = sse_decode_f_64(deserializer);
     var var_rows = sse_decode_opt_list_prim_f_64_strict(deserializer);
-    return BridgeOrientTurn(degrees: var_degrees, rows: var_rows);
+    var var_size = sse_decode_f_64(deserializer);
+    return BridgeOrientTurn(
+        degrees: var_degrees, rows: var_rows, size: var_size);
   }
 
   @protected
@@ -84887,6 +84912,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   void sse_encode_bridge_attach(BridgeAttach self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_Uuid(self.layer, serializer);
+    sse_encode_bool(self.position, serializer);
     sse_encode_bool(self.rotation, serializer);
     sse_encode_bool(self.scale, serializer);
   }
@@ -86981,6 +87007,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_list_Uuid(self.points, serializer);
     sse_encode_list_String(self.names, serializer);
+    sse_encode_bool(self.position, serializer);
     sse_encode_bool(self.rotation, serializer);
     sse_encode_bool(self.scale, serializer);
   }
@@ -88715,6 +88742,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_f_64(self.degrees, serializer);
     sse_encode_opt_list_prim_f_64_strict(self.rows, serializer);
+    sse_encode_f_64(self.size, serializer);
   }
 
   @protected

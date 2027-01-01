@@ -125,15 +125,29 @@ pub fn follow_from(
     follow.anchored(&still, row, t_comp)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ride {
+    pub place: Option<Place>,
+    pub turn: f64,
+    pub size: f64,
+}
+
 #[must_use]
-pub fn carried(doc: &Arc<Document>, (comp, layer): (Uuid, Uuid), t_comp: f64) -> Option<Place> {
+pub fn ride(doc: &Arc<Document>, (comp, layer): (Uuid, Uuid), t_comp: f64) -> Option<Ride> {
     let still = stilled(doc.comp(comp)?, t_comp);
     let child = still.layers.iter().find(|l| l.id == layer)?;
     let parent = still.parent_of(child)?;
     let context = comp_context(doc, &still, t_comp);
     let read = context_reader(&context, t_comp);
-    let placed = carriers(&still, parent, child, t_comp, &read).map(|p| p.place());
-    placed.reduce(|outer, inner| inner.within(&outer))
+    let mut on: Vec<_> = carriers(&still, parent, child, t_comp, &read).collect();
+    let stays = (child.tracking.follows.as_ref()).is_some_and(|f| !f.position);
+    let own = if stays { on.pop() } else { None };
+    let placed = on.iter().map(|p| p.place());
+    Some(Ride {
+        place: placed.reduce(|outer, inner| inner.within(&outer)),
+        turn: own.map_or(0.0, |p| p.rotation_deg.2),
+        size: own.map_or(1.0, |p| p.scale.0 / 100.0),
+    })
 }
 
 #[cfg(test)]

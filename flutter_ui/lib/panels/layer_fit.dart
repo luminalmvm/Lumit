@@ -128,8 +128,8 @@ void _fit(
     positionY: py,
     anchorX: value(tf.anchorX, BridgeTransformProp.anchorX) - moved.dx,
     anchorY: value(tf.anchorY, BridgeTransformProp.anchorY) - moved.dy,
-    scaleXPercent: sx,
-    scaleYPercent: sy,
+    scaleXPercent: sx * (turnOf(entry)?.size ?? 1),
+    scaleYPercent: sy * (turnOf(entry)?.size ?? 1),
     rotationDegrees: value(tf.rotation, BridgeTransformProp.rotation) +
         (turnOf(entry)?.degrees ?? 0),
     origin: Offset.zero,

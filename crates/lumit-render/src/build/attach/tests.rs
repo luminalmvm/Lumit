@@ -121,7 +121,7 @@ fn a_layer_rides_on_its_points_and_stays_put_when_it_is_let_go() {
     let follow = follow_from(
         doc.comp(comp).unwrap(),
         lake,
-        Follow::on(ids.to_vec(), true, true),
+        Follow::on(ids.to_vec(), [true; 3]),
         then,
     );
     let was = seen(&doc, then);
@@ -185,6 +185,60 @@ fn a_layer_rides_on_its_points_and_stays_put_when_it_is_let_go() {
 }
 
 #[test]
+fn place_turn_and_size_are_each_taken_or_left() {
+    let one = point(|n| Mark::at([200.0 + 4.0 * n, 120.0 + n]));
+    let two = point(|n| {
+        let (sin, cos) = (0.02 * n).sin_cos();
+        let far = 90.0 * (1.0 + 0.01 * n);
+        Mark::at([200.0 + 4.0 * n + far * cos, 120.0 + n + far * sin])
+    });
+    let three = point(|n| Mark::at([200.0 + 4.0 * n, 120.0 + n]));
+    let ids = [one.id, two.id, three.id];
+    let (doc, comp, lake, title) = shot(vec![one, two, three]);
+    let (then, later) = (10.0 / 30.0, 25.0 / 30.0);
+    let free = on_comp(&doc, comp, title, later, [0.0, 0.0]);
+    for picked in [&ids[..2], &ids[..]] {
+        for mix in 0..8 {
+            let on = [mix & 1 != 0, mix & 2 != 0, mix & 4 != 0];
+            let follow = Follow::on(picked.to_vec(), on);
+            let follow = follow_from(doc.comp(comp).unwrap(), lake, follow, then);
+            let ops = attach_ops(&doc, (comp, title), Some(lake), follow, then);
+            let held = with(&doc, ops);
+            let seen = |t, at| on_comp(&held, comp, title, t, at);
+            let arm = |t| {
+                let (o, x) = (seen(t, [0.0, 0.0]), seen(t, [50.0, 0.0]));
+                let (x, y) = (x[0] - o[0], x[1] - o[1]);
+                (x.hypot(y), y.atan2(x).to_degrees())
+            };
+            let (was, now) = (arm(then), arm(later));
+            near(
+                seen(then, [0.0, 0.0]),
+                on_comp(&doc, comp, title, then, [0.0, 0.0]),
+            );
+            let [place, turn, size] = on;
+            let moved = seen(later, [0.0, 0.0]);
+            let off = (moved[0] - free[0]).hypot(moved[1] - free[1]);
+            assert_eq!(off > 1.0, place, "{on:?} moved {off}");
+            let turned = if turn { 0.3_f32.to_degrees() } else { 0.0 };
+            assert!(
+                (now.1 - was.1 - turned).abs() < 0.01,
+                "{on:?} {was:?} {now:?}"
+            );
+            let grown = if size { 1.25 / 1.1 } else { 1.0 };
+            assert!(
+                (now.0 / was.0 - grown).abs() < 1e-3,
+                "{on:?} {was:?} {now:?}"
+            );
+            let freed = with(&held, parent_ops(&held, comp, title, None, later));
+            near(
+                on_comp(&freed, comp, title, later, [50.0, 0.0]),
+                seen(later, [50.0, 0.0]),
+            );
+        }
+    }
+}
+
+#[test]
 fn a_layer_stays_on_its_point_through_cuts_and_a_resized_clip() {
     let boat = Uuid::now_v7();
     let mut mark = point(|n| Mark::at([240.0 + 2.0 * n, 130.0 - n]));
@@ -227,7 +281,7 @@ fn a_layer_stays_on_its_point_through_cuts_and_a_resized_clip() {
     let follow = follow_from(
         doc.comp(comp).unwrap(),
         lake,
-        Follow::on(vec![id], false, false),
+        Follow::on(vec![id], [true, false, false]),
         then,
     );
     let held = with(

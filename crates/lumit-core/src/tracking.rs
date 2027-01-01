@@ -42,6 +42,8 @@ pub struct TrackPoint {
 pub struct Follow {
     pub points: Vec<Uuid>,
     pub was: Vec<Mark>,
+    #[serde(default = "on")]
+    pub position: bool,
     pub rotation: bool,
     pub scale: bool,
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
@@ -563,12 +565,17 @@ impl Tracking {
     }
 }
 
+fn on() -> bool {
+    true
+}
+
 impl Follow {
     #[must_use]
-    pub fn on(points: Vec<Uuid>, rotation: bool, scale: bool) -> Self {
+    pub fn on(points: Vec<Uuid>, [position, rotation, scale]: [bool; 3]) -> Self {
         Follow {
             points,
             was: Vec::new(),
+            position,
             rotation,
             scale,
             extra: Default::default(),
@@ -664,7 +671,12 @@ pub fn carriers(
         let now = |(p, _): &(&TrackPoint, Mark)| p.path.at(shows(comp, parent, p, t).frame(t));
         let now = held.iter().map(now).collect::<Option<Vec<_>>>()?;
         let was: Vec<Mark> = held.iter().map(|h| h.1).collect();
-        Some([shown.placed(t, read), follow.carried(&was, &now)])
+        let mut on = follow.carried(&was, &now)?;
+        if !follow.position {
+            on.position = crate::model::placement(child, t, read).position;
+            on.anchor = on.position;
+        }
+        Some([shown.placed(t, read), Some(on)])
     });
     both.into_iter().flatten().flatten()
 }

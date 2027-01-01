@@ -45,7 +45,7 @@ fn points_come_back_from_a_saved_project_as_they_were() {
     layer.tracking.follows = Some(Follow {
         points: vec![layer.tracking.points[0].id],
         was: vec![Mark::at([3.5, 2.0])],
-        ..Follow::on(Vec::new(), false, true)
+        ..Follow::on(Vec::new(), [true, false, true])
     });
     let text = serde_json::to_string(&layer).unwrap();
     assert_eq!(serde_json::from_str::<Layer>(&text).unwrap(), layer);

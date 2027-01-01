@@ -598,6 +598,7 @@ class ViewerStage extends StatelessWidget {
             tf.rotation is! BridgeScalar_Expression,
         rotationDegrees: rotation,
         orientDegrees: turnOf(entry)?.degrees ?? 0,
+        orientSize: turnOf(entry)?.size ?? 1,
         marker: light,
         cube: cube,
         cubeFrame: uiState.playheadFrame.value,
@@ -1850,14 +1851,15 @@ ViewerLayerMap layerMapOf(
       orientTurn: orientTurn,
       carried: carried);
   final turn = orientTurn?.call(entry);
+  final size = turn?.size ?? 1;
   final m = parent?.storage;
   return ViewerLayerMap.of(
     positionX: at(tf.positionX, BridgeTransformProp.positionX),
     positionY: at(tf.positionY, BridgeTransformProp.positionY),
     anchorX: at(tf.anchorX, BridgeTransformProp.anchorX),
     anchorY: at(tf.anchorY, BridgeTransformProp.anchorY),
-    scaleXPercent: at(tf.scaleX, BridgeTransformProp.scaleX),
-    scaleYPercent: at(tf.scaleY, BridgeTransformProp.scaleY),
+    scaleXPercent: at(tf.scaleX, BridgeTransformProp.scaleX) * size,
+    scaleYPercent: at(tf.scaleY, BridgeTransformProp.scaleY) * size,
     rotationDegrees:
         at(tf.rotation, BridgeTransformProp.rotation) + (turn?.degrees ?? 0),
     origin: origin,
@@ -1881,7 +1883,7 @@ ViewerLayerMap layerMapOf(
                     outsideOf(orientationOf(tf, at,
                         time == null ? null : () => time(entry.layer))))),
             anchorZ: _depthAt(tf, at, BridgeTransformProp.anchorZ, 0),
-            scaleZ: _depthAt(tf, at, BridgeTransformProp.scaleZ, 100),
+            scaleZ: _depthAt(tf, at, BridgeTransformProp.scaleZ, 100) * size,
             aeOrder: tf.depth?.afterEffectsOrder ?? false,
           )
         : null,
@@ -2039,11 +2041,12 @@ Matrix4? parentMatrix(
       ..multiply(Matrix4(m[0], m[3], m[6], 0, m[1], m[4], m[7], 0, m[2], m[5],
           m[8], 0, 0, 0, 0, 1));
     if (!eye) {
+      final size = (turn?.size ?? 1) / 100;
       own
         ..scaleByDouble(
-            at(tf.scaleX, BridgeTransformProp.scaleX) / 100,
-            at(tf.scaleY, BridgeTransformProp.scaleY) / 100,
-            flat ? 1 : _depthAt(tf, at, BridgeTransformProp.scaleZ, 100) / 100,
+            at(tf.scaleX, BridgeTransformProp.scaleX) * size,
+            at(tf.scaleY, BridgeTransformProp.scaleY) * size,
+            flat ? 1 : _depthAt(tf, at, BridgeTransformProp.scaleZ, 100) * size,
             1)
         ..translateByDouble(
             -at(tf.anchorX, BridgeTransformProp.anchorX),
