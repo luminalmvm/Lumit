@@ -11,30 +11,12 @@ use crate::capture::Property;
 use crate::report::ItemPath;
 
 use super::fx_colour::Fx;
+use super::fx_energy::named;
 use super::table::Row;
 use super::Conv;
 
-fn named(node: &Property, name: &str) -> String {
-    fn walk<'a>(props: &'a [Property], out: &mut Vec<&'a Property>) {
-        for p in props {
-            if p.group.is_some() {
-                walk(p.children(), out);
-            } else {
-                out.push(p);
-            }
-        }
-    }
-    let mut leaves = Vec::new();
-    walk(node.children(), &mut leaves);
-    leaves
-        .into_iter()
-        .find(|p| p.name.as_deref() == Some(name))
-        .and_then(|p| p.match_name.clone())
-        .unwrap_or_default()
-}
-
 fn shared(conv: &mut Conv<'_>, fx: &mut Fx<'_>, node: &Property) {
-    let id = |name: &str| named(node, name);
+    let id = |name: &str| named(node, name, 0).unwrap_or_default();
     fx.set("source", EffectValue::Choice(SOURCE_LAYER));
     fx.point(conv, &id("Start Point"), "from_x", "from_y");
     fx.point(conv, &id("End Point"), "to_x", "to_y");
@@ -70,7 +52,7 @@ pub(super) fn audio_spectrum(
     row: &'static Row,
 ) -> Option<EffectInstance> {
     let mut fx = Fx::new(path, node, row)?;
-    let id = |name: &str| named(node, name);
+    let id = |name: &str| named(node, name, 0).unwrap_or_default();
     shared(conv, &mut fx, node);
     fx.float(conv, &id("Start Frequency"), "start_frequency", 1.0, 0.0);
     fx.float(conv, &id("End Frequency"), "end_frequency", 1.0, 0.0);
@@ -117,7 +99,7 @@ pub(super) fn audio_waveform(
     row: &'static Row,
 ) -> Option<EffectInstance> {
     let mut fx = Fx::new(path, node, row)?;
-    let id = |name: &str| named(node, name);
+    let id = |name: &str| named(node, name, 0).unwrap_or_default();
     fx.set(
         "shape",
         EffectValue::Choice(lumit_core::fx::effects::audio_spectrum::SHAPE_WAVEFORM),

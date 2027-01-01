@@ -135,6 +135,19 @@ void main() {
     expect(active.value?.panel, Panel.hierarchy);
   });
 
+  testWidgets('a press on a tab that has just gone does nothing',
+      (tester) async {
+    final root = layout();
+    final tabs = root.children[0] as DockTabs;
+    await tester.pumpWidget(harness(root, onLayoutChanged: () {}));
+    final tab = tester.getCenter(
+        find.text(LumitTheme.dark().kickerCase(Panel.hierarchy.title)));
+    tabs.children.removeLast();
+    await tester.tapAt(tab);
+    expect(tester.takeException(), isNull);
+    expect(tabs.active, 0);
+  });
+
   testWidgets('the wheel over a strip goes through its tabs', (tester) async {
     final root = layout();
     final tabs = root.children[0] as DockTabs;

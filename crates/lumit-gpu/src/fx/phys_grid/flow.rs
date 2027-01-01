@@ -1,7 +1,7 @@
 use crate::own_shader::OwnShaders as _;
 use wgpu::util::DeviceExt;
 
-use super::AirWork;
+use super::{entry_of as entry, AirWork};
 use crate::GpuContext;
 
 pub const FLOW_STEPS: u32 = 24;
@@ -65,19 +65,6 @@ pub struct FlowDraw<'a> {
     pub wind: &'a [u8],
     pub derived: &'a [u8],
     pub air: Option<&'a AirWork>,
-}
-
-fn entry(binding: u32, ty: wgpu::BufferBindingType) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::COMPUTE,
-        ty: wgpu::BindingType::Buffer {
-            ty,
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        },
-        count: None,
-    }
 }
 
 impl FlowPipeline {

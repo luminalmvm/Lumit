@@ -1954,7 +1954,7 @@
   },
   "couldNotSaveProject": "Could not save the project",
   "@couldNotSaveProject": {
-    "description": "Bottom-strip notice when a save failed."
+    "description": "Why bringing a timeline in from DaVinci Resolve failed. Shown in Resolve too, so it names the project."
   },
   "create": "Create",
   "@create": {
@@ -2783,6 +2783,24 @@
       },
       "reused": {
         "type": "int"
+      }
+    }
+  },
+  "rotoMatteReady": "Matte ready · {span}",
+  "@rotoMatteReady": {
+    "description": "Roto brush or Remove background has finished. The span gives the source frames with a matte.",
+    "placeholders": {
+      "span": {
+        "type": "String"
+      }
+    }
+  },
+  "rotoStoppedSpan": "Stopped · {span}",
+  "@rotoStoppedSpan": {
+    "description": "Roto brush, Remove background or Depth was cancelled. The span names the frames that were kept.",
+    "placeholders": {
+      "span": {
+        "type": "String"
       }
     }
   },
@@ -7091,6 +7109,10 @@
   "@fxAllFrames": {
     "description": "Effect controls - a Frames option on Depth, Remove background and Roto brush: read every frame of the footage, however the layer is trimmed."
   },
+  "fxClipInToOut": "Clip in to out",
+  "@fxClipInToOut": {
+    "description": "Effect controls - the Frames option for reading the source frames shown by one clip."
+  },
   "fxLayerInToOut": "Layer in to out",
   "@fxLayerInToOut": {
     "description": "Effect controls - a Frames option on Depth, Remove background and Roto brush: read only the frames between the layer's in and out points."
@@ -10751,6 +10773,10 @@
   "@menuFull": {
     "description": "Menu item."
   },
+  "menuFullWhenPaused": "Full when paused",
+  "@menuFullWhenPaused": {
+    "description": "Tick under the preview resolutions, and a setting: draw the frame at full resolution whenever playback is stopped, while playback keeps the resolution chosen above it."
+  },
   "menuHalf": "Half",
   "@menuHalf": {
     "description": "Menu item."
@@ -12307,17 +12333,17 @@
   },
   "recoveryFailed": "The changes couldn't be restored.",
   "@recoveryFailed": {
-    "description": "Status-line notice when Restore all changes in the recovery dialogue could not read the project or its changes. The question is then asked again."
+    "description": "Status-line notice when Restore Changes in the recovery dialogue could not read the project or its changes. The question is then asked again."
   },
   "recoveryPartial": "Some of the last changes couldn't be restored.",
   "@recoveryPartial": {
-    "description": "Status-line notice after Restore all changes when the later edits no longer fit the saved project."
+    "description": "Status-line notice after Restore Changes when the later edits no longer fit the saved project."
   },
   "recoveryQuestion": "Lumit crashed with unsaved changes. Restore them?",
   "@recoveryQuestion": {
     "description": "Recovery dialogue: the one sentence in the body, above the three buttons. It is asking a question, so it keeps its question mark."
   },
-  "recoveryRestoreAll": "Restore all changes",
+  "recoveryRestoreAll": "Restore Changes",
   "@recoveryRestoreAll": {
     "description": "Recovery dialogue: the filled button at the far right of the footer. Replays the journal of edits onto the saved file, recovering everything. Three words at most — three buttons share one row."
   },
@@ -12325,13 +12351,13 @@
   "@recoveryRestoreAutosave": {
     "description": "Recovery dialogue: the middle button in the footer. Opens the newest timed copy, losing whatever happened after it. Three words at most — three buttons share one row."
   },
-  "recoveryRestoreNone": "Don't restore changes",
+  "recoveryRestoreNone": "Resume without changes",
   "@recoveryRestoreNone": {
     "description": "Recovery dialogue: the leftmost button in the footer. Opens the saved file as it is; nothing is deleted. Three words at most — three buttons share one row."
   },
   "recoveryRestoring": "Restoring the changes",
   "@recoveryRestoring": {
-    "description": "Card shown over the interface after Restore all changes was pressed in the recovery dialogue, while the edits a crash left behind are being put back onto the saved file. The card carries a percentage and a Cancel button."
+    "description": "Card shown over the interface after Restore Changes was pressed in the recovery dialogue, while the edits a crash left behind are being put back onto the saved file. The card carries a percentage and a Cancel button."
   },
   "recoveryTitle": "Recover work",
   "@recoveryTitle": {
@@ -12515,6 +12541,10 @@
   "@presetPartTransformKeys": {
     "description": "Save preset window: a tick for putting the keyframes on the layer's transform rows in the preset."
   },
+  "presetPartAppearance": "Appearance",
+  "@presetPartAppearance": {
+    "description": "Include typography, colours and paragraph formatting when saving a text or caption preset."
+  },
   "presetPartTextAnimators": "Text animators",
   "@presetPartTextAnimators": {
     "description": "Save preset window: a tick for putting a text layer's animators in the preset."
@@ -12555,6 +12585,15 @@
       "count": {
         "type": "int",
         "example": "12"
+      }
+    }
+  },
+  "savedOverChanged": "Other version kept as {name}",
+  "@savedOverChanged": {
+    "description": "Bottom-strip notice after a save, when the project file on disk had been changed by another computer or program since it was opened. Lumit saved this project and kept the other version beside it. {name} is that version's file name. Keep it as short as the English, with no reason.",
+    "placeholders": {
+      "name": {
+        "type": "String"
       }
     }
   },
@@ -12722,9 +12761,41 @@
   "@settingsCustomColours": {
     "description": "Settings window: the name of one setting."
   },
-  "settingsHardwareDecode": "Hardware video decoding",
-  "@settingsHardwareDecode": {
-    "description": "Settings window: the name of the tick that lets the graphics card decode video. On by default. Turning it off is slower, and is what to try when importing video freezes the computer."
+  "settingsVideoDecoder": "Video decoder",
+  "@settingsVideoDecoder": {
+    "description": "Preview and cache setting and resource monitor row for video decoding."
+  },
+  "videoDecoderAutomatic": "Automatic",
+  "@videoDecoderAutomatic": {
+    "description": "Let Lumit choose the video decoder for each source."
+  },
+  "videoDecoderVulkan": "Vulkan",
+  "@videoDecoderVulkan": {
+    "description": "Vulkan Video decoder."
+  },
+  "videoDecoderNvdec": "NVDEC",
+  "@videoDecoderNvdec": {
+    "description": "NVIDIA hardware video decoder."
+  },
+  "videoDecoderDirect3d11": "Direct3D 11",
+  "@videoDecoderDirect3d11": {
+    "description": "Windows hardware video decoder (D3D11VA)."
+  },
+  "videoDecoderVaapi": "VA-API",
+  "@videoDecoderVaapi": {
+    "description": "Linux hardware video decoder."
+  },
+  "videoDecoderVideoToolbox": "VideoToolbox",
+  "@videoDecoderVideoToolbox": {
+    "description": "Apple hardware video decoder."
+  },
+  "videoDecoderSoftware": "Software",
+  "@videoDecoderSoftware": {
+    "description": "Decode video on the processor."
+  },
+  "videoDecoderIdle": "Idle",
+  "@videoDecoderIdle": {
+    "description": "No video frames have been decoded recently."
   },
   "settingsPluginsOnCard": "Render plugins on the graphics card",
   "@settingsPluginsOnCard": {
@@ -21932,6 +22003,34 @@
   "@workspaceFileNotAWorkspace": {
     "description": "Status-line notice when the file chosen for Import workspace is not a workspace at all."
   },
+  "saveFailed": "Couldn't save",
+  "@saveFailed": {
+    "description": "Error notice when saving the project failed. It stays until it is dismissed or the project is saved. Two words, with no reason."
+  },
+  "settingsReset": "Settings reset",
+  "@settingsReset": {
+    "description": "Error notice as Lumit starts, when its settings file on this computer was damaged and every setting is back at its default. Keep it as short as the English, with no reason."
+  },
+  "easingsReset": "Saved easings reset",
+  "@easingsReset": {
+    "description": "Error notice when the easings somebody saved under their own names are lost, because their file on this computer was damaged. Keep it as short as the English, with no reason."
+  },
+  "gradientsReset": "Saved gradients reset",
+  "@gradientsReset": {
+    "description": "Error notice when the gradients somebody saved are lost, because their file on this computer was damaged. Keep it as short as the English, with no reason."
+  },
+  "profilesReset": "Profiles reset",
+  "@profilesReset": {
+    "description": "Error notice as Lumit starts, when the list of profiles is lost, because its file on this computer was damaged. One profile is made from the settings in use. Keep it as short as the English, with no reason."
+  },
+  "exportQueueReset": "Export queue reset",
+  "@exportQueueReset": {
+    "description": "Error notice as Lumit starts, when the list of queued and finished exports is lost, because its file on this computer was damaged. The exported files themselves are untouched. Keep it as short as the English, with no reason."
+  },
+  "libraryReset": "Library reset",
+  "@libraryReset": {
+    "description": "Error notice when the list of media in the Assets panel's Library is lost, because its file on this computer was damaged. The media files themselves are untouched. Keep it as short as the English, with no reason."
+  },
   "workspaceFileUnwritable": "That file could not be written.",
   "@workspaceFileUnwritable": {
     "description": "Status-line notice when exporting a workspace failed to write the chosen file."
@@ -22569,7 +22668,7 @@
   },
   "captionsStyle": "Style",
   "@captionsStyle": {
-    "description": "Create captions dialog row label, and the tooltip on the Captions panel's button that opens the grid of caption styles."
+    "description": "Style picker label in the Create captions dialog."
   },
   "captionsLines": "Lines",
   "@captionsLines": {
@@ -23050,22 +23149,9 @@
   "@captionsExportFailed": {
     "description": "Status line when exporting captions to a file fails."
   },
-  "captionsSaveStyle": "Save style…",
-  "@captionsSaveStyle": {
-    "description": "Button under the caption styles grid: keep the current caption layer's look in the list."
-  },
   "captionsSaveStyleTitle": "Save style",
   "@captionsSaveStyleTitle": {
-    "description": "Title of the small dialog that names a saved caption style."
-  },
-  "captionsStyleName": "Style {n}",
-  "@captionsStyleName": {
-    "description": "The name suggested for a saved caption style. {n} is a number.",
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
+    "description": "Title of the dialog for naming a text or caption preset."
   },
   "captionStylePlain": "Plain",
   "@captionStylePlain": {
@@ -23094,10 +23180,6 @@
   "captionStyleOneWord": "One word",
   "@captionStyleOneWord": {
     "description": "A caption style: one large word at a time."
-  },
-  "captionStyleSample": "Every word counts",
-  "@captionStyleSample": {
-    "description": "Three short words drawn in each caption style's tile, to show the look. The second word is drawn as the one being said. Keep it to three short words."
   },
   "speechInstallTitle": "Speech models",
   "@speechInstallTitle": {
@@ -25209,6 +25291,15 @@
       },
       "last": {
         "type": "int"
+      }
+    }
+  },
+  "planeDepthReady": "Depth ready · {span}",
+  "@planeDepthReady": {
+    "description": "Depth or Depth points has finished. The span gives the source frames with depth.",
+    "placeholders": {
+      "span": {
+        "type": "String"
       }
     }
   },
@@ -40442,6 +40533,34 @@
   "@presetBrowserPack": {
     "description": "Presets panel. Export preset pack."
   },
+  "presetTitleGenerator": "Save title as generator…",
+  "@presetTitleGenerator": {
+    "description": "Save the selected title composition, with its editable text and animation, as a generator."
+  },
+  "presetTextCaptions": "Text & captions",
+  "@presetTextCaptions": {
+    "description": "Presets category for complete title and caption styles."
+  },
+  "presetBuiltIn": "Built-in",
+  "@presetBuiltIn": {
+    "description": "Heading for the text and caption presets that come with Lumit."
+  },
+  "presetPreviewText": "Preview text",
+  "@presetPreviewText": {
+    "description": "Label for the sample words displayed in text and caption preset previews."
+  },
+  "presetPreviewDefault": "Caption here",
+  "@presetPreviewDefault": {
+    "description": "Placeholder showing the default sample when the preview text field is empty. Leave this in English: it matches the words drawn in the previews."
+  },
+  "presetBrowseText": "Browse presets",
+  "@presetBrowseText": {
+    "description": "Open the Text and captions category of Presets from the style picker."
+  },
+  "presetSaveCaption": "Save caption style…",
+  "@presetSaveCaption": {
+    "description": "Save the appearance and animation of a caption in Presets."
+  },
   "presetBrowserText": "Save text style…",
   "@presetBrowserText": {
     "description": "Presets panel. Save text style."
@@ -41158,6 +41277,10 @@
       }
     }
   },
+  "exportFolderMissing": "Folder missing",
+  "@exportFolderMissing": {
+    "description": "Export queue and notice. Why an export failed, when the folder or drive it was writing to is gone."
+  },
   "exportChangeFolder": "Change folder",
   "@exportChangeFolder": {
     "description": "Export queue. Goes on with a stopped export in another folder."
@@ -41790,9 +41913,14 @@
       }
     }
   },
-  "speechGroupWord": "Regroup into one word per caption? Hand-edited captions stay together.",
+  "speechGroupWord": "{words, plural, =1{Regroup into one word per caption?} other{Regroup into up to {words} words per caption?}} Hand-edited captions stay together.",
   "@speechGroupWord": {
-    "description": "Confirm a change in subtitle segmentation"
+    "description": "Asked before a caption style that sets the words per caption is put on a caption track. {words} is that number.",
+    "placeholders": {
+      "words": {
+        "type": "int"
+      }
+    }
   },
   "captionExportCue": "Keeps caption text and times. Export with the picture for styling and animation.",
   "@captionExportCue": {

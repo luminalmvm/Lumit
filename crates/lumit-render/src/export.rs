@@ -11,10 +11,10 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 pub mod captions;
+pub mod cause;
 mod colour;
 pub mod container;
 mod deliver;
-mod earlier;
 #[cfg(not(target_arch = "wasm32"))]
 mod fit;
 #[cfg(not(target_arch = "wasm32"))]
@@ -475,7 +475,7 @@ pub fn done_sound_path() -> Option<PathBuf> {
 /// included: the audio device's stream handle cannot cross threads, so it is
 /// born and dies on the one that keeps it alive for the sound's length.
 pub fn play_done_sound() {
-    std::thread::spawn(|| {
+    let _ = std::thread::Builder::new().spawn(|| {
         let Ok(engine) = lumit_audio::AudioEngine::new() else {
             return;
         };
@@ -802,7 +802,8 @@ pub fn start_from(
     let edits = control.clone();
     held::set(false);
     let analyses = crate::retained::ExportAnalyses::current(&doc);
-    std::thread::spawn(move || {
+    let unstarted = tx.clone();
+    let started = crate::drawing_thread::start("lumit-export", move || {
         let _held = analyses.read_back(&doc).hold();
         crate::model::stop_reads_with(Arc::clone(&flag));
         let stopped = Arc::clone(&flag);
@@ -810,77 +811,30 @@ pub fn start_from(
         if let Some(dir) = out_path.parent() {
             let _ = lumit_ingress::files::create_dir_all(dir);
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        if spec.format.resumable() {
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            #[cfg(not(target_arch = "wasm32"))]
+            return if spec.format.resumable() {
                 resume::run(
                     doc, comp_id, audio, &out_path, &spec, &tx, &flag, &edits, left,
                 )
-            }))
-            .unwrap_or_else(|_| Err("the export stopped unexpectedly".into()));
-            let _ = tx.send(match result {
-                Ok(()) => ExportEvent::Done(out_path),
-                Err(message) => ExportEvent::Failed(message),
-            });
-            return;
-        }
-        let opened = AtomicBool::new(false);
-        let mut sidecars = Vec::new();
-        let mut beside = Vec::new();
-        let mut earlier = earlier::Earlier::default();
-        // The caption files go beside the file, and go first: one that
-        // cannot be written stops the export before the picture starts, not
-        // after it, when failing would take the finished file with it.
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            earlier
-                .make_way(&doc, comp_id, &audio, &out_path, &spec, &flag)
-                .map(|written| sidecars = written)
-                .and_then(|()| {
-                    deliver::run(
-                        &doc,
-                        comp_id,
-                        &audio,
-                        &out_path,
-                        &spec,
-                        &tx,
-                        &flag,
-                        &opened,
-                        &mut beside,
-                        #[cfg(not(target_arch = "wasm32"))]
-                        None,
-                    )
-                    .map(|_| ())
-                })
+            } else {
+                resume::once(&doc, comp_id, &audio, &out_path, &spec, &tx, &flag, &edits)
+            };
+            #[cfg(target_arch = "wasm32")]
+            deliver::run(&doc, comp_id, &audio, &out_path, &spec, &tx, &flag).map(|_| ())
         }))
         .unwrap_or_else(|_| Err("the export stopped unexpectedly".into()));
-        // No half files, but only a file this export began. One that failed
-        // before it opened anything has written nothing, and an image
-        // sequence never writes to the name it was given, so whatever is
-        // there under that name was there before and is somebody's.
-        let unfinished = || {
-            if opened.load(Ordering::Relaxed) {
-                let _ = std::fs::remove_file(&out_path);
-            }
-            for file in sidecars.iter().chain(&beside) {
-                let _ = std::fs::remove_file(file);
-            }
-            earlier.put_back();
-        };
-        let _ = match result {
-            Ok(()) if flag.load(Ordering::Relaxed) => {
-                unfinished();
-                tx.send(ExportEvent::Failed("cancelled".into()))
-            }
-            Ok(()) => {
-                earlier.let_go();
-                tx.send(ExportEvent::Done(out_path))
-            }
-            Err(e) => {
-                unfinished();
-                tx.send(ExportEvent::Failed(e))
-            }
-        };
+        let _ = tx.send(match result {
+            Ok(()) => ExportEvent::Done(out_path),
+            #[cfg(not(target_arch = "wasm32"))]
+            Err(message) => ExportEvent::Failed(resume::why(&out_path, message)),
+            #[cfg(target_arch = "wasm32")]
+            Err(message) => ExportEvent::Failed(message),
+        });
     });
+    if started.is_err() {
+        let _ = unstarted.send(ExportEvent::Failed("The export could not start.".into()));
+    }
     ExportHandle {
         events,
         cancel,

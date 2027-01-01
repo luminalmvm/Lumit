@@ -57,8 +57,9 @@ lumit-cli export <project.lum or template.lumt> [--comp <name>]... [--all-comps]
   `{"format":{"Audio":"Wav"},"audio_depth":"TwentyFour"}` writes a 24-bit WAV, and
   `{"format":{"VideoIn":{"codec":"H264","container":"Mkv","sound":"Pcm"}}}` an MKV of H.264 with
   uncompressed sound.
-- **--range**: the first and last frame to export, such as `0-119`. A first frame past the
-  composition's end fails.
+- **--range**: the first and last frame to export, such as `0-119`, counted as the
+  composition's ruler counts them from its **Start timecode**. A first frame outside the
+  composition fails.
 - **--out**: the file to write. A name ending in `.mp4`, `.mov`, `.mkv` or `.webm` is written as
   that [container](/use/export/#container-and-codec) where it holds the format's codec. The format's
   extension is added to any other name that does not end in it. With several compositions it is the folder they go in, which has to be there.

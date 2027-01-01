@@ -3,7 +3,7 @@
 //! handed out to be shown.
 
 use std::collections::HashMap;
-use std::sync::{OnceLock, RwLock};
+use std::sync::{LazyLock, RwLock};
 
 use super::{held, rows_of_control, RowKind, EXTRA_KEY};
 use crate::fx::builtins::CHOICE_UNGROUPED;
@@ -15,10 +15,7 @@ use crate::template::{ControlKind, PLAY_INTRO, PLAY_OUTRO};
 
 type RowCache = RwLock<HashMap<u64, &'static [ParamSchema]>>;
 
-fn cache() -> &'static RowCache {
-    static CACHE: OnceLock<RowCache> = OnceLock::new();
-    CACHE.get_or_init(|| RwLock::new(HashMap::new()))
-}
+static CACHE: LazyLock<RowCache> = LazyLock::new(RowCache::default);
 
 fn leaked(text: &str) -> &'static str {
     Box::leak(text.to_owned().into_boxed_str())
@@ -41,7 +38,7 @@ pub(super) fn rows_of(inst: &EffectInstance) -> &'static [ParamSchema] {
     // moves `own`, derives the rows it already had.
     let key_of = (&kept.controls, kept.intro, kept.outro, &kept.live);
     let key = hash64(&serde_json::to_vec(&key_of).unwrap_or_default());
-    if let Ok(map) = cache().read() {
+    if let Ok(map) = CACHE.read() {
         if let Some(hit) = map.get(&key) {
             return hit;
         }
@@ -199,7 +196,7 @@ pub(super) fn rows_of(inst: &EffectInstance) -> &'static [ParamSchema] {
         }
     }
     let built: &'static [ParamSchema] = Box::leak(rows.into_boxed_slice());
-    if let Ok(mut map) = cache().write() {
+    if let Ok(mut map) = CACHE.write() {
         map.insert(key, built);
     }
     built

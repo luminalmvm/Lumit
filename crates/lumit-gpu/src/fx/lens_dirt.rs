@@ -6,6 +6,8 @@ use crate::pipeline_cache::DevicePipelines as _;
 
 use crate::GpuContext;
 
+use super::gaussian::WIDEST_PX;
+use super::hologram::pipeline_layout;
 use super::lens_blur::{bind_layout, Slot};
 use super::{work_texture, work_texture_as, FxEngine};
 
@@ -154,11 +156,7 @@ impl LensDirtFx {
         });
         let compute = |label: &str, entry: &str, slots: &[(u32, Slot)]| {
             let bgl = bind_layout(device, label, slots, wgpu::ShaderStages::COMPUTE);
-            let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(label),
-                bind_group_layouts: &[&bgl],
-                push_constant_ranges: &[],
-            });
+            let pl = pipeline_layout(device, label, &bgl);
             let pipe = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pl),
@@ -257,7 +255,7 @@ impl FxEngine {
         let (lw, lh) = (w.div_ceil(8), h.div_ceil(8));
         let diag = op.frame[0].hypot(op.frame[1]);
         let k = diag / 1000.0;
-        let sigma = op.spread * diag / 32.0;
+        let sigma = (op.spread * diag / 32.0).min(WIDEST_PX);
         let ubuf = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {

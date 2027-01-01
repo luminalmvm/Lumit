@@ -1,4 +1,4 @@
-//! A topology-preserving state-variable filter: low, band and high at once.
+//! A topology-preserving state-variable filter's band pass.
 //!
 //! # In plain terms
 //!
@@ -10,16 +10,7 @@
 //! than part of the recursion, so it can be moved every sample and the filter
 //! stays where it is put.
 //!
-//! It hands back all three outputs, because they cost nothing extra and an
-//! effect that wants a band pass usually wants the low as well. This is
-//! Simper's zero-delay-feedback form of Zavalishin's filter.
-
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct SvfOut {
-    pub low: f32,
-    pub band: f32,
-    pub high: f32,
-}
+//! This is Simper's zero-delay-feedback form of Zavalishin's filter.
 
 /// Resonance is held between these. Below the first the filter is barely a
 /// filter, above the second it rings for minutes.
@@ -31,7 +22,6 @@ pub struct Svf {
     a1: f64,
     a2: f64,
     a3: f64,
-    k: f64,
     ic1: f64,
     ic2: f64,
 }
@@ -43,7 +33,6 @@ impl Svf {
             a1: 0.0,
             a2: 0.0,
             a3: 0.0,
-            k: 1.0,
             ic1: 0.0,
             ic2: 0.0,
         };
@@ -59,8 +48,7 @@ impl Svf {
         let cutoff = cutoff_hz.clamp(1.0, rate * 0.49);
         let q = q.clamp(Q_MIN, Q_MAX);
         let g = (std::f64::consts::PI * cutoff / rate).tan();
-        self.k = 1.0 / q;
-        self.a1 = 1.0 / (1.0 + g * (g + self.k));
+        self.a1 = 1.0 / (1.0 + g * (g + 1.0 / q));
         self.a2 = g * self.a1;
         self.a3 = g * self.a2;
     }
@@ -70,18 +58,13 @@ impl Svf {
         self.ic2 = 0.0;
     }
 
-    pub fn process(&mut self, sample: f32) -> SvfOut {
-        let v0 = f64::from(sample);
-        let v3 = v0 - self.ic2;
+    pub fn process(&mut self, sample: f32) -> f32 {
+        let v3 = f64::from(sample) - self.ic2;
         let v1 = self.a1 * self.ic1 + self.a2 * v3;
         let v2 = self.ic2 + self.a2 * self.ic1 + self.a3 * v3;
         self.ic1 = 2.0 * v1 - self.ic1;
         self.ic2 = 2.0 * v2 - self.ic2;
-        SvfOut {
-            low: v2 as f32,
-            band: v1 as f32,
-            high: (v0 - self.k * v1 - v2) as f32,
-        }
+        v1 as f32
     }
 }
 
@@ -97,12 +80,8 @@ mod tests {
         for n in 0..48_000 {
             let t = (n as f64 / 24_000.0 - 1.0).abs();
             svf.set(-50.0 + t * 40_000.0, 8.0, RATE);
-            let out = svf.process(((n % 31) as f32 - 15.0) / 15.0);
-            assert!(
-                out.low.is_finite() && out.band.is_finite() && out.high.is_finite(),
-                "frame {n} gave {out:?}"
-            );
-            assert!(out.band.abs() < 100.0, "frame {n} rang up to {}", out.band);
+            let band = svf.process(((n % 31) as f32 - 15.0) / 15.0);
+            assert!(band.abs() < 100.0, "frame {n} rang up to {band}");
         }
     }
 }

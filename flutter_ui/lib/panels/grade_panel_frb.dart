@@ -50,6 +50,7 @@ import '../widgets/controls.dart';
 import '../widgets/curve_editor.dart';
 import '../widgets/drag_escape.dart';
 import '../widgets/edge_fade.dart';
+import '../widgets/outlived.dart';
 import '../widgets/time_readout.dart' show monoSlotWidth;
 import 'control_rows.dart' show paramControlRow;
 import 'effect_controls_panel_frb.dart' show curveChannelColour;
@@ -106,7 +107,8 @@ class _GradePanelFrbState extends State<GradePanelFrb>
         _GradeQualifier,
         _GradeWindows,
         _GradeMatch,
-        _GradeGeneric {
+        _GradeGeneric,
+        Outlived {
   StreamSubscription<void>? _changes;
 
   static const double _wideAt = 1000;

@@ -6,6 +6,8 @@
 // pinned by `export_metrics_test` / `comp_settings_metrics_test`. A value that
 // disagrees with the drawing is a defect (§12A.6).
 
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
@@ -808,24 +810,12 @@ class FittedText extends StatelessWidget {
   const FittedText(this.text, this.style, {super.key, this.lines = 1});
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-        builder: (context, box) {
-          final line = Text(text,
-              style: style, maxLines: lines, overflow: TextOverflow.ellipsis);
-          final painter = TextPainter(
-            text: TextSpan(text: text, style: style),
-            maxLines: lines,
-            textDirection: Directionality.of(context),
-            textScaler: MediaQuery.textScalerOf(context),
-          )..layout(maxWidth: box.maxWidth);
-          final cut = painter.didExceedMaxLines;
-          painter.dispose();
-          // The tip wraps: a name of any length on one line would lie
-          // across whatever is beside it.
-          return cut
-              ? LumitTooltip(message: text, maxWidth: 320, child: line)
-              : line;
-        },
+  Widget build(BuildContext context) => LumitTooltip(
+        message: text,
+        maxWidth: 320,
+        onlyWhenClipped: true,
+        child: Text(text,
+            style: style, maxLines: lines, overflow: TextOverflow.ellipsis),
       );
 }
 
@@ -836,8 +826,7 @@ void takeTyping(BuildContext context) =>
 /// Escape is the modal's. The window takes focus as it opens, so the keyboard
 /// can say yes without having to find the button.
 Widget dialogEnter({required VoidCallback? onEnter, required Widget child}) =>
-    Focus(
-      autofocus: true,
+    _LastFocus(
       onKeyEvent: (node, event) {
         if (event is! KeyDownEvent || onEnter == null) {
           return KeyEventResult.ignored;
@@ -852,6 +841,41 @@ Widget dialogEnter({required VoidCallback? onEnter, required Widget child}) =>
       },
       child: child,
     );
+
+class _LastFocus extends StatefulWidget {
+  const _LastFocus({required this.onKeyEvent, required this.child});
+
+  final FocusOnKeyEventCallback onKeyEvent;
+  final Widget child;
+
+  @override
+  State<_LastFocus> createState() => _LastFocusState();
+}
+
+class _LastFocusState extends State<_LastFocus> {
+  final _node = FocusNode(debugLabel: 'dialog');
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback(
+        (_) => scheduleMicrotask(_focusUnlessAFieldHas));
+  }
+
+  void _focusUnlessAFieldHas() {
+    if (mounted) FocusScope.of(context).autofocus(_node);
+  }
+
+  @override
+  void dispose() {
+    _node.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(
+      focusNode: _node, onKeyEvent: widget.onKeyEvent, child: widget.child);
+}
 
 /// A short question with a button per answer, beside Cancel: the shape the
 /// unsaved-changes window has. The last answer is the default, focused on

@@ -9,6 +9,7 @@ pub(super) struct Pressure {
     once: bool,
     pub(super) yields: u32,
     pub(super) retry: Option<web_time::Instant>,
+    pub(super) arrived: Option<u128>,
 }
 
 impl Playback {

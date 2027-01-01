@@ -195,16 +195,7 @@ pub struct Ends {
 }
 
 impl Ends {
-    #[must_use]
-    pub fn at(&self, t: f64) -> [Vec3; 2] {
-        let [t0, t1] = self.times;
-        let f = if t1 <= t0 {
-            0.0
-        } else {
-            let f = (t - t0) / (t1 - t0);
-            let f = if f <= -2.0 { -2.0 } else { f };
-            (if 3.0 <= f { 3.0 } else { f }) as f32
-        };
+    fn along(&self, f: f32) -> [Vec3; 2] {
         let lerp = |a: Vec3, b: Vec3| {
             [
                 (b[0] - a[0]) * f + a[0],
@@ -219,18 +210,21 @@ impl Ends {
     }
 
     #[must_use]
-    pub fn middle(&self) -> [Vec3; 2] {
-        let half = |a: Vec3, b: Vec3| {
-            [
-                (b[0] - a[0]) * 0.5 + a[0],
-                (b[1] - a[1]) * 0.5 + a[1],
-                (b[2] - a[2]) * 0.5 + a[2],
-            ]
+    pub fn at(&self, t: f64) -> [Vec3; 2] {
+        let [t0, t1] = self.times;
+        let f = if t1 <= t0 {
+            0.0
+        } else {
+            let f = (t - t0) / (t1 - t0);
+            let f = if f <= -2.0 { -2.0 } else { f };
+            (if 3.0 <= f { 3.0 } else { f }) as f32
         };
-        [
-            half(self.open[0], self.close[0]),
-            half(self.open[1], self.close[1]),
-        ]
+        self.along(f)
+    }
+
+    #[must_use]
+    pub fn middle(&self) -> [Vec3; 2] {
+        self.along(0.5)
     }
 }
 

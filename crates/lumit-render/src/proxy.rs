@@ -26,7 +26,7 @@ use lumit_media::encode::{ColourTags, Encoder, Metadata, VideoCodec, VideoSettin
 use lumit_media::sequence::MediaSource;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 
 /// How a MAKE-PROXY job reports itself — deliberately the same three-beat shape
@@ -96,7 +96,10 @@ pub fn start(source: impl Into<MediaSource>, dest: PathBuf) -> ProxyHandle {
                 return;
             }
         };
-        let result = run(&source, &dest, &tx, &flag);
+        let mut progress = |frame: usize, total: usize| {
+            let _ = tx.send(ProxyEvent::Progress { frame, total });
+        };
+        let result = transcode(&source, &dest, &flag, &mut progress);
         let _ = match result {
             Ok(()) if flag.load(Ordering::Relaxed) => {
                 let _ = std::fs::remove_file(&dest);
@@ -214,18 +217,6 @@ fn untaken(wanted: &Path) -> Result<PathBuf, String> {
         }
     }
     Err("every name for the proxy is taken".into())
-}
-
-fn run(
-    source: &MediaSource,
-    dest: &Path,
-    tx: &Sender<ProxyEvent>,
-    cancel: &AtomicBool,
-) -> Result<(), String> {
-    let mut progress = |frame: usize, total: usize| {
-        let _ = tx.send(ProxyEvent::Progress { frame, total });
-    };
-    transcode(source, dest, cancel, &mut progress)
 }
 
 #[cfg(test)]

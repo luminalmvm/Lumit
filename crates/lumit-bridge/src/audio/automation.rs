@@ -574,14 +574,10 @@ pub(super) fn end_pass(st: &mut AudioState) {
 }
 
 fn project_of(comp: Uuid) -> Option<Arc<std::sync::RwLock<crate::api::state::LumitBridgeState>>> {
-    let projects = crate::api::state::PROJECTS.read().ok()?;
-    projects
-        .values()
-        .find(|p| {
-            p.read()
-                .is_ok_and(|p| p.store.snapshot().comp(comp).is_some())
-        })
-        .cloned()
+    crate::api::state::lookup::open().into_iter().find(|p| {
+        p.read()
+            .is_ok_and(|p| p.store.snapshot().comp(comp).is_some())
+    })
 }
 
 /// A mix asked for at edit `seq` has landed: the controls waiting on an edit

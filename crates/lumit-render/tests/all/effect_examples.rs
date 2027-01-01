@@ -57,9 +57,9 @@ use lumit_core::anim::Property;
 use lumit_core::graph::{Edge, InputRef, NodeRef, OutputRef};
 use lumit_core::mask::{BezierPath, Mask, MaskMode, Vertex};
 use lumit_core::model::{
-    Composition, Document, EffectInstance, EffectValue, FileParam, Fingerprint, FootageItem, Layer,
-    LayerKind, LinearColour, MediaRef, MotionBlur, ProjectItem, Switches, TextDocument,
-    TransformGroup,
+    Composition, Document, EffectInstance, EffectParam, EffectValue, FileParam, Fingerprint,
+    FootageItem, Layer, LayerKind, LinearColour, MediaRef, MotionBlur, ProjectItem, Switches,
+    TextDocument, TransformGroup,
 };
 use lumit_core::retime::Interpolation;
 use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
@@ -81,6 +81,7 @@ const FRAME: u64 = 24;
 
 const DURATION_S: i64 = 2;
 const FPS: u32 = 24;
+const GLASS: &str = "lfx:reaizzi-glass/glass";
 
 /// Parameter settings that make an effect visible in one still picture.
 ///
@@ -424,6 +425,12 @@ fn showcase(match_name: &str) -> Vec<(&'static str, EffectValue)> {
             ("source_x", f(1120.0)),
             ("source_y", f(-150.0)),
         ],
+        GLASS => vec![
+            ("width", f(1100.0)),
+            ("height", f(480.0)),
+            ("depth", f(110.0)),
+            ("refraction", f(90.0)),
+        ],
         "tv_signal" => vec![
             ("shift_across", f(120.0)),
             ("sort_on", EffectValue::Bool(true)),
@@ -514,9 +521,13 @@ fn wants_alpha_edge(match_name: &str) -> bool {
 /// Accumulation motion blur re-renders **the scene beneath it**, so a copy
 /// sitting on the plate's own stack has nothing to sample and renders the plate
 /// back unchanged. Its home is an adjustment layer, which is where the example
-/// puts it.
+/// puts it. Glass bends what is behind it, so it goes there too.
 fn wants_scene_below(match_name: &str) -> bool {
-    match_name == "accumulation_mb"
+    matches!(match_name, "accumulation_mb" | GLASS)
+}
+
+fn wants_next_shot(match_name: &str) -> bool {
+    matches!(match_name, "move" | "slices")
 }
 
 /// A whip across the frame, for the effect that samples the scene beneath it.
@@ -756,6 +767,18 @@ fn example_doc(
     if let Some(d) = depth {
         footage("depth.mp4", d);
     }
+    let next = env_path("LUMIT_FX_EXAMPLES_NEXT")
+        .zip(fx.as_ref())
+        .filter(|(_, f)| wants_next_shot(&f.effect.match_name))
+        .map(|(path, f)| {
+            let item = footage("next.jpg", &path);
+            let mut l = layer("Next", LayerKind::Footage { item }, span);
+            let mut f = f.clone();
+            f.id = id("Next effect");
+            set(&mut f, "side", choice(1));
+            l.effects = vec![f];
+            l
+        });
     let hears = fx
         .as_ref()
         .is_some_and(|f| f.effect.match_name == "audio_spectrum");
@@ -777,7 +800,7 @@ fn example_doc(
         if let Some(mode) = mode {
             plate.masks = vec![oval_mask(mode)];
         }
-        if wants_scene_below(&f.effect.match_name) {
+        if f.effect.match_name == "accumulation_mb" {
             animate_whip(&mut plate, span);
         }
         if wants_speed_up(&f.effect.match_name) {
@@ -893,6 +916,7 @@ fn example_doc(
     layers.extend(words);
     layers.extend(board);
     layers.push(plate);
+    layers.extend(next);
     if let Some(aux) = aux_layer(depth, span) {
         layers.push(aux);
     }
@@ -1006,6 +1030,16 @@ fn render_every_effect_example() {
     };
 
     let reference = lumit_core::fx::reference::reference();
+    let glass = lumit_extensions::builtin::effects()
+        .into_iter()
+        .find(|e| e.id == "glass")
+        .expect("Glass comes with Lumit");
+    lumit_render::gpufx::lfx::register(glass).expect("register Glass");
+    let effects = reference
+        .effects
+        .iter()
+        .map(|e| (e.match_name, e.category_slug.as_str(), e.slug.as_str()))
+        .chain([(GLASS, "distortion", "glass")]);
     let mut neutral: Vec<String> = Vec::new();
     let mut flat: Vec<String> = Vec::new();
     let mut failed: Vec<String> = Vec::new();
@@ -1013,32 +1047,36 @@ fn render_every_effect_example() {
     let mut made = 0usize;
 
     let only = std::env::var("LUMIT_FX_EXAMPLES_ONLY").ok();
-    for e in &reference.effects {
-        if only.as_deref().is_some_and(|o| o != e.match_name) {
+    for (match_name, category, slug) in effects {
+        if only.as_deref().is_some_and(|o| o != match_name) {
             continue;
         }
-        if let Some(why) = skipped::unillustrable(e.match_name) {
-            skipped.push(format!("{}: {why}", e.slug));
+        if let Some(why) = skipped::unillustrable(match_name) {
+            skipped.push(format!("{slug}: {why}"));
             continue;
         }
-        let Some(mut inst) = lumit_core::fx::builtins::instantiate(e.match_name) else {
-            failed.push(format!("{}: not in the registry", e.slug));
+        let Some(mut inst) = lumit_core::fx::builtins::instantiate(match_name) else {
+            failed.push(format!("{slug}: not in the registry"));
             continue;
         };
         wire_aux(&mut inst);
-        if e.match_name == "lut" || e.match_name == "ocio_file" {
+        if match_name == "lut" || match_name == "ocio_file" {
             set(
                 &mut inst,
                 "file",
                 EffectValue::File(FileParam::single(cube.to_string_lossy().into_owned())),
             );
         }
-        for (row, value) in showcase(e.match_name) {
-            set(&mut inst, row, value);
+        for (row, value) in showcase(match_name) {
+            if match_name == GLASS {
+                inst.params.push(EffectParam::new(row, value));
+            } else {
+                set(&mut inst, row, value);
+            }
         }
         // Track points draws what an analysis found, so the plate is analysed
         // first. It is two seconds of clip, read once.
-        if e.match_name == "track_points" {
+        if match_name == "track_points" {
             use lumit_render::track::{points_job_for, progress, request, Progress};
             let item = id("plate.mp4");
             let plate = layer("Plate", LayerKind::Footage { item }, rat(DURATION_S, 1));
@@ -1063,18 +1101,18 @@ fn render_every_effect_example() {
         match r.render_rgba(&doc, comp_id, FRAME, 1.0) {
             Ok((rgba, w, h)) => {
                 if rgba == plate {
-                    neutral.push(e.slug.clone());
+                    neutral.push(slug.to_owned());
                 } else if rgba.chunks_exact(4).all(|px| px == &rgba[..4]) {
                     // One flat colour. The picture is not the plate, so the
                     // check above is happy with it, and it is still useless: an
                     // effect that rendered the frame black has failed in a way
                     // nobody spots until it is on the website.
-                    flat.push(e.slug.clone());
+                    flat.push(slug.to_owned());
                 }
-                write(&out.join(&e.category_slug), &e.slug, &rgba, w, h);
+                write(&out.join(category), slug, &rgba, w, h);
                 made += 1;
             }
-            Err(err) => failed.push(format!("{}: {err}", e.slug)),
+            Err(err) => failed.push(format!("{slug}: {err}")),
         }
     }
 

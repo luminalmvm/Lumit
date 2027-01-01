@@ -575,7 +575,8 @@ class WaveHostState extends State<WaveHost>
       if (warm == null) return;
       setState(() => _warm = warm);
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() => _warm = null);
+        if (!mounted) return;
+        setState(() => _warm = null);
         WidgetsBinding.instance.addPostFrameCallback((_) => warm.dispose());
       });
     });

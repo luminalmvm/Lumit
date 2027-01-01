@@ -22,6 +22,7 @@ use lumit_core::captions::{cues::Cue, show, srt, vtt};
 use lumit_core::expression::ExpressionContext;
 use lumit_core::model::{Composition, Document, Layer, LayerKind, ProjectItem};
 use lumit_core::time::Rational;
+use lumit_ingress::names::composed;
 use uuid::Uuid;
 
 use super::{apply_render_overrides, frame::Span, write::Sink, ExportSpec};
@@ -208,6 +209,7 @@ pub fn sidecar_taken(out: &Path, captions: CaptionsOut) -> bool {
         return false;
     };
     let stem = out.file_stem().and_then(|s| s.to_str()).unwrap_or("export");
+    let stem = &*composed(stem);
     let ext = format!(".{}", format.extension());
     let folder = out
         .parent()
@@ -218,7 +220,8 @@ pub fn sidecar_taken(out: &Path, captions: CaptionsOut) -> bool {
     };
     entries.iter().any(|(name, _)| {
         // `<stem>.srt`, or `<stem>.<language>.srt`.
-        name.strip_prefix(stem)
+        composed(name)
+            .strip_prefix(stem)
             .and_then(|rest| rest.strip_suffix(ext.as_str()))
             .is_some_and(|middle| {
                 middle.is_empty()
@@ -266,7 +269,6 @@ pub(super) fn write_files(
     comp: Uuid,
     out: &Path,
     spec: &ExportSpec,
-    earlier: &mut super::earlier::Earlier,
     stop: &dyn Fn() -> bool,
 ) -> Result<Vec<PathBuf>, String> {
     let mut written: Vec<PathBuf> = Vec::new();
@@ -275,7 +277,6 @@ pub(super) fn write_files(
         return Ok(written);
     }
     for (path, text) in files {
-        earlier.set_aside([path.clone()]);
         if let Err(e) = lumit_ingress::files::write(&path, text.as_bytes()) {
             for done in &written {
                 let _ = lumit_ingress::files::remove_file(done);
@@ -339,6 +340,15 @@ mod tests {
     use super::*;
     use crate::export::{start, ExportEvent, ExportFormat};
     use lumit_core::captions::cues::CueWord;
+
+    #[test]
+    fn captions_the_disk_spells_another_way_are_not_written_over_unasked() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("e\u{301}.fr.srt"), b"").unwrap();
+        let out = dir.path().join("\u{e9}.mp4");
+        assert!(sidecar_taken(&out, CaptionsOut::File(SubtitleFormat::Srt)));
+        assert!(!sidecar_taken(&out, CaptionsOut::File(SubtitleFormat::Vtt)));
+    }
 
     #[test]
     fn caption_files_go_beside_the_export() {

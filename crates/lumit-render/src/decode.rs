@@ -70,10 +70,10 @@ pub struct CompJob {
     /// deduplicated: the decode worker measures the dense motion from this frame
     /// to the neighbour at each offset (already fetched via `temporal`) and
     /// stamps them onto [`CompLayerPixels::flow_fields`]. Empty for a stack that
-    /// consumes no flow. See [`lumit_core::fx::temporal::stack_flow_wants`] - a list
-    /// rather than the one slot it used to be. Beside each offset, how its
-    /// consumers want the field handed over.
+    /// consumes no flow. See [`lumit_core::fx::temporal::stack_flow_wants`].
+    /// Beside each offset, how its consumers want the field handed over.
     pub flow_neighbours: Vec<(i32, lumit_core::fx::temporal::FlowWant)>,
+    pub share: f32,
     /// The file could not be found (docs/07 §3.3): the worker synthesises the
     /// test-bar slate at the layer's size instead of decoding, so a comp with
     /// missing footage shows unmistakably-absent bars rather than silent
@@ -143,7 +143,7 @@ pub enum FlowFieldData {
     /// way there. At the layer's decoded size for a consumer that wants it
     /// there, otherwise at the size it was measured at.
     Measured(Arc<lumit_flow::chain::Leg>),
-    From(Arc<Vec<u8>>),
+    From(Arc<Vec<u8>>, f32),
 }
 
 pub struct CompLayerPixels {
@@ -262,7 +262,7 @@ fn weigh(layers: &[CompLayerPixels]) -> u64 {
         for (_, field) in &layer.flow_fields {
             let (at, bytes) = match field {
                 FlowFieldData::Measured(leg) => (Arc::as_ptr(leg).cast(), leg.texels.len() * 4),
-                FlowFieldData::From(rgba) => (Arc::as_ptr(rgba).cast(), rgba.len()),
+                FlowFieldData::From(rgba, _) => (Arc::as_ptr(rgba).cast(), rgba.len()),
             };
             if seen.insert(at) {
                 total = total.saturating_add(bytes as u64);
@@ -326,6 +326,7 @@ pub struct OpenDecoders {
     frame: u64,
     target: on_card::Target,
     live_stills: HashMap<Uuid, LiveStill>,
+    unread: Option<(Uuid, std::path::PathBuf)>,
 }
 
 struct LiveStill {
@@ -337,6 +338,13 @@ struct LiveStill {
 }
 
 impl OpenDecoders {
+    fn failed(&mut self, req: &Request, e: &lumit_media::MediaError) -> String {
+        if e.blames_the_file() {
+            self.unread = Some((req.item, req.source.path.clone()));
+        }
+        e.to_string()
+    }
+
     fn make_room(&mut self, pending: usize) {
         while self.open.len() > MAX_OPEN_DECODERS.saturating_sub(pending) {
             // By id where two were last used together, so which one closes
@@ -532,29 +540,12 @@ fn decode(
     if let Some(slots) = &req.channels {
         if let Some(path) = lumit_media::exr::file_for(&req.source, req.frame) {
             let out = lumit_media::exr::downsample(
-                lumit_media::exr::read_channels(&path, slots).map_err(|e| e.to_string())?,
+                lumit_media::exr::read_channels(&path, slots)
+                    .map_err(|e| decoders.failed(req, &e))?,
                 req.target_width,
             );
-            let rgba = Arc::new(out.rgba);
-            cache.insert(
-                cache_key,
-                CachedFrame {
-                    width: out.width,
-                    height: out.height,
-                    rgba: Arc::clone(&rgba),
-                    format: out.format,
-                    once: false,
-                    stamp,
-                },
-            );
-            return Ok(FramePixels {
-                width: out.width,
-                height: out.height,
-                rgba,
-                format: out.format,
-                frame: req.frame,
-                item: req.item,
-            });
+            let made = ahead::filed(decoders, cache, req, (out, req.frame, stamp), true);
+            return Ok(made);
         }
     }
     // One layer of a layered image file, or an Illustrator document: the
@@ -582,15 +573,13 @@ fn decode(
     let _decoding = crate::prefetch::Decoding::begin();
     let stood_in = lumit_media::stand_ins();
     let (out, frame, keep) = match lumit_media::read_own(&req.source, req.frame, req.target_width) {
-        Some(out) => (out.map_err(|e| e.to_string())?, req.frame, true),
+        Some(out) => (out.map_err(|e| decoders.failed(req, &e))?, req.frame, true),
         None => {
-            let dec = decoders
-                .open(req.item, &req.source)
-                .map_err(|e| e.to_string())?;
-            let frame = req.frame.min(dec.frame_count().saturating_sub(1));
-            let out = dec
-                .frame_or_stand_in(frame, req.target_width)
-                .map_err(|e| e.to_string())?;
+            let read = decoders.open(req.item, &req.source).and_then(|dec| {
+                let frame = req.frame.min(dec.frame_count().saturating_sub(1));
+                Ok((dec.frame_or_stand_in(frame, req.target_width)?, frame))
+            });
+            let (out, frame) = read.map_err(|e| decoders.failed(req, &e))?;
             (out, frame, !cfg!(target_arch = "wasm32"))
         }
     };
@@ -765,6 +754,7 @@ pub(crate) fn note_synthesis(layer: Uuid, what: Option<SynthesisRefusal>) {
 }
 
 static MODEL_TURNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub(crate) static SLATED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[must_use]
 pub fn model_turns() -> u64 {

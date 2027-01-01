@@ -349,13 +349,8 @@ impl<'n> Parser<'n> {
     }
 
     fn ident(&mut self) -> Result<Sym, String> {
-        match self.next() {
-            Tok::Ident(name) => Ok(self.names.sym(&name)),
-            _ => {
-                self.at = self.at.saturating_sub(1);
-                self.fail("expected a name")
-            }
-        }
+        let name = self.member_name()?;
+        Ok(self.names.sym(&name))
     }
 
     fn declare(&mut self) -> Result<Sym, String> {
@@ -892,14 +887,14 @@ impl<'n> Parser<'n> {
         self.assignment()
     }
 
-    fn arguments(&mut self) -> Result<Vec<Expr>, String> {
+    fn arguments(&mut self, close: &str) -> Result<Vec<Expr>, String> {
         let mut args = Vec::new();
-        while !self.eat(")") {
+        while !self.eat(close) {
             if *self.peek() == Tok::Eof {
                 return self.fail("a bracket that never closes");
             }
             args.push(self.spreadable()?);
-            if !self.is(")") {
+            if !self.is(close) {
                 self.expect(",")?;
             }
         }
@@ -949,7 +944,7 @@ impl<'n> Parser<'n> {
                 // A `(` at the start of a line still belongs to the line
                 // above, as JavaScript has it. That is what makes
                 // `effect("Shake")` then `("Seed")` on the next line one call.
-                expr = Expr::Call(Box::new(expr), self.arguments()?);
+                expr = Expr::Call(Box::new(expr), self.arguments(")")?);
             } else {
                 return Ok(expr);
             }
@@ -983,19 +978,7 @@ impl<'n> Parser<'n> {
                 self.expect(")")?;
                 Ok(expr)
             }
-            Tok::Punct("[") => {
-                let mut items = Vec::new();
-                while !self.eat("]") {
-                    if *self.peek() == Tok::Eof {
-                        return self.fail("a bracket that never closes");
-                    }
-                    items.push(self.spreadable()?);
-                    if !self.is("]") {
-                        self.expect(",")?;
-                    }
-                }
-                Ok(Expr::Array(items))
-            }
+            Tok::Punct("[") => Ok(Expr::Array(self.arguments("]")?)),
             Tok::Punct("{") => {
                 let mut fields = Vec::new();
                 while !self.eat("}") {

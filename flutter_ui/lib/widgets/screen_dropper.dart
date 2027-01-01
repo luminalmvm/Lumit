@@ -201,7 +201,7 @@ class _LineDropperState extends State<_LineDropper> {
           behavior: HitTestBehavior.opaque,
           onPointerDown: _press,
           onPointerMove: (e) {
-            if (_from == null) return;
+            if (_from == null || !mounted) return;
             setState(() => _to = e.position);
             _read();
           },

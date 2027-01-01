@@ -272,8 +272,7 @@ impl Broker {
             crate::discover::forget(&self.config.bundle);
             return Err(BrokerError::Unexpected("a changed plugin list"));
         }
-        self.make_again();
-        Ok(())
+        self.make_again()
     }
 
     fn recall(&mut self) -> Result<bool, Fault> {
@@ -319,7 +318,7 @@ impl Broker {
         Ok(same)
     }
 
-    fn make_again(&mut self) {
+    fn make_again(&mut self) -> Result<(), BrokerError> {
         let warm_up = self.warm_up_deadline();
         let records: Vec<(InstanceId, InstanceRecord)> = self
             .instances
@@ -337,9 +336,15 @@ impl Broker {
                 warm_up,
                 None,
             );
-            if let Ok(BrokerMessage::Created { path }) = answer {
-                self.note_path(instance, path);
+            match answer {
+                Ok(BrokerMessage::Created { path }) => self.note_path(instance, path),
+                Ok(_) => {}
+                Err(_) => {
+                    self.kill();
+                    return Err(BrokerError::Unexpected("no instance on restart"));
+                }
             }
         }
+        Ok(())
     }
 }

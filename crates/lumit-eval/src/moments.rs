@@ -245,7 +245,7 @@ fn feed_between(
     use lumit_core::sequence::{shown_at, ClipSource, Shown};
     use lumit_core::template::placed;
     let mut within = |h: &mut blake3::Hasher, doc: &Arc<Document>, nested: &Composition, t| {
-        if !visited.contains(&nested.id) {
+        if !lumit_core::nesting::stops(visited, &nested.id) {
             visited.push(nested.id);
             feed_between(h, doc, nested, t, stamper, visited);
             visited.pop();

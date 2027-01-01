@@ -88,6 +88,30 @@ pub struct DropShadow {
     pub mix: f32,
 }
 
+pub(crate) fn shadow_base(
+    [r, g, b, _]: [f32; 4],
+    opacity: f32,
+    softness: f32,
+    mix: f32,
+) -> cpu::DropShadowParams {
+    cpu::DropShadowParams {
+        colour: [r, g, b],
+        opacity: (opacity / 100.0).clamp(0.0, 1.0),
+        offset: [0.0, 0.0],
+        softness_px: softness.max(0.0),
+        shadow_only: false,
+        mix: (mix / 100.0).clamp(0.0, 1.0),
+        // The effect has no Spread, no knockout and neither half of the
+        // inner wrapper: all four are the *styles*'
+        // (docs/impl/layer-styles.md §4).
+        spread_scale: 1.0,
+        knockout: false,
+        invert: false,
+        inner: false,
+        twin: false,
+    }
+}
+
 impl DropShadow {
     /// `sin θ, −cos θ` is "measured from straight up, clockwise" on a raster
     /// whose y grows downward.
@@ -96,24 +120,9 @@ impl DropShadow {
         let theta = self.direction.to_radians();
         let (sin, cos) = theta.sin_cos();
         cpu::DropShadowParams {
-            colour: [
-                self.shadow_colour[0],
-                self.shadow_colour[1],
-                self.shadow_colour[2],
-            ],
-            opacity: (self.opacity / 100.0).clamp(0.0, 1.0),
             offset: [self.distance * sin, self.distance * -cos],
-            softness_px: self.softness.max(0.0),
             shadow_only: self.shadow_only,
-            mix: (self.mix / 100.0).clamp(0.0, 1.0),
-            // The effect has no Spread, no knockout and neither half of the
-            // inner wrapper: all four are the *styles*'
-            // (docs/impl/layer-styles.md §4).
-            spread_scale: 1.0,
-            knockout: false,
-            invert: false,
-            inner: false,
-            twin: false,
+            ..shadow_base(self.shadow_colour, self.opacity, self.softness, self.mix)
         }
     }
 }

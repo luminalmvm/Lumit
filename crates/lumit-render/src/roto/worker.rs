@@ -251,7 +251,7 @@ pub(super) fn propagate(
                 let mask = model.mask(&taps.0, &taps.1)?;
                 made_with = model.made_with();
                 let mut field = Seeds::new(width, height).map_err(|_| RotoFailure::NoFrames)?;
-                lumit_roto::warp::mask_seeds(&mask, width, height, &mut field)
+                lumit_roto::warp::mask_seeds(&mask, &mut field)
                     .map_err(|_| RotoFailure::NoSeeds)?;
                 field.stamp_all(&strokes);
                 field

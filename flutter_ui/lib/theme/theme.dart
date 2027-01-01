@@ -660,6 +660,16 @@ class LumitTheme {
 
   late final Materials m = Materials(this);
 
+  late final Color _dimmedText = mode == ThemeMode2.light
+      ? Color.lerp(textMuted, textSecondary, 0.5)!
+      : textMuted;
+
+  late final LumitTheme dimmed = copyWith(
+    textPrimary: _dimmedText,
+    textSecondary: _dimmedText,
+    hairlineStrong: hairline,
+  );
+
   /// The three Timeline tokens default from the mode rather than being spelled
   /// out by every scheme: they are a *relationship* to the surface ramp (a
   /// shade beyond `surface1`, a fill that out-contrasts it, a grey that reads
@@ -858,6 +868,9 @@ class LumitTheme {
     Color? accent,
     Color? accentHover,
     Color? room,
+    Color? textPrimary,
+    Color? textSecondary,
+    Color? hairlineStrong,
   }) =>
       LumitTheme(
         mode: mode,
@@ -871,12 +884,12 @@ class LumitTheme {
         surface3: surface3,
         surface4: surface4,
         viewerSurround: viewerSurround,
-        textPrimary: textPrimary,
-        textSecondary: textSecondary,
+        textPrimary: textPrimary ?? this.textPrimary,
+        textSecondary: textSecondary ?? this.textSecondary,
         textMuted: textMuted,
         textDisabled: textDisabled,
         hairline: hairline,
-        hairlineStrong: hairlineStrong,
+        hairlineStrong: hairlineStrong ?? this.hairlineStrong,
         accent: accent ?? this.accent,
         accentHover: accentHover ?? this.accentHover,
         animated: animated,

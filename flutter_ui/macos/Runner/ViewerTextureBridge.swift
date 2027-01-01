@@ -106,7 +106,7 @@ final class ViewerTextureBridge {
       result(texture.drawCount)
     case "unregister":
       let id = (args?["textureId"] as? NSNumber)?.int64Value ?? 0
-      if let texture = textures.removeValue(forKey: id) {
+      if let texture = textures[id] {
         retire(id, texture)
       }
       result(nil)
@@ -115,11 +115,16 @@ final class ViewerTextureBridge {
     }
   }
 
+  func dropPictures() {
+    for id in textures.keys { registry.textureFrameAvailable(id) }
+  }
+
   private func retire(_ id: Int64, _ texture: LumitSurfaceTexture) {
     let drawn = texture.drawCount
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-      guard let self else { return }
+      guard let self, self.textures[id] != nil else { return }
       if texture.drawCount == drawn {
+        self.textures[id] = nil
         self.registry.unregisterTexture(id)
       } else {
         self.retire(id, texture)

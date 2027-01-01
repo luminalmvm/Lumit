@@ -205,10 +205,9 @@ pub(super) fn close_view(state: &mut WorkerState, view: u32) {
         .is_some_and(|shown| shown.0 == view)
     {
         state.last_shown = None;
+        state.fill_at = None;
     }
-    if state.sharpen.as_ref().is_some_and(|s| s.view() == view) {
-        state.sharpen = None;
-    }
+    super::sharpen::forget(state, view);
     state.looks.remove(&view);
     state.beside_shown.retain(|shown| shown.0 != view);
     state.camera_views.remove(&view);

@@ -32,6 +32,23 @@ pub(super) fn corpus(w: u32, h: u32) -> Vec<f32> {
     img.iter().map(|v| f16_to_f32(f16_bits(*v))).collect()
 }
 
+pub(super) fn accumulated(
+    fx: &FxEngine,
+    ctx: &GpuContext,
+    samples: &[wgpu::Texture],
+    matte: &wgpu::Texture,
+    (w, h): (u32, u32),
+    anchor: f32,
+) -> wgpu::Texture {
+    let n = samples.len() as f32;
+    let mut acc: Option<wgpu::Texture> = None;
+    for (k, frame) in samples.iter().enumerate() {
+        let sum = acc.as_ref();
+        acc = Some(fx.accumulate_shutter_step(ctx, sum, frame, matte, w, h, anchor, n, k));
+    }
+    acc.unwrap()
+}
+
 pub(super) fn worst_diff(a: &[f32], b: &[f32]) -> f32 {
     a.iter()
         .zip(b)
@@ -600,6 +617,7 @@ fn wgsl_chromatic_aberration_matches_the_cpu_oracle() {
     let img = corpus(w, h);
     let rgb: [[f32; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     let mixed: [[f32; 3]; 3] = [[1.0, 0.2, 0.0], [0.1, 1.0, 0.1], [0.0, 0.3, 0.9]];
+    let frame = [0.0, 0.0, w as f32, h as f32];
     use lumit_core::fx::optics::fringe::{apply_cpu, classic, spectral};
     for f in [
         classic(3.0, rgb, 1.0),
@@ -615,7 +633,7 @@ fn wgsl_chromatic_aberration_matches_the_cpu_oracle() {
         let mut cpu = img.clone();
         apply_cpu(&mut cpu, w, h, &f, &[]);
         let tex = upload_linear_f32(&ctx, &img, w, h);
-        let out = fx.chromatic_aberration(&ctx, &tex, w, h, None, &ca_op(&f));
+        let out = fx.chromatic_aberration_in(&ctx, &tex, w, h, None, &ca_op(&f), frame);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
 
         let worst = worst_f16_ulp(&cpu, &gpu);
@@ -633,7 +651,7 @@ fn wgsl_chromatic_aberration_matches_the_cpu_oracle() {
             );
         }
 
-        let out2 = fx.chromatic_aberration(&ctx, &tex, w, h, None, &ca_op(&f));
+        let out2 = fx.chromatic_aberration_in(&ctx, &tex, w, h, None, &ca_op(&f), frame);
         let gpu2 = readback_linear_f32(&ctx, &out2, w, h).unwrap();
         assert_eq!(gpu, gpu2, "GPU chromatic aberration must be bit-stable");
     }
@@ -7475,14 +7493,38 @@ fn wgsl_fractal_types_match_the_cpu_oracle() {
     for base in [1u32, 9, 27] {
         cases.push((base, 0, 1.5));
     }
-    for (base, kind, distortion) in cases {
+    let middle = (55.0f32, 16.0f32, 12.0f32);
+    let mut cases: Vec<_> = cases.into_iter().map(|c| (c, 12.0f32, middle)).collect();
+    for (base, kind) in [
+        (0u32, 8u32),
+        (1, 4),
+        (1, 5),
+        (1, 9),
+        (3, 6),
+        (4, 4),
+        (5, 0),
+        (26, 4),
+    ] {
+        cases.push(((base, kind, 0.0), 50.0, middle));
+        cases.push(((base, kind, 1.5), 50.0, middle));
+    }
+    let block_corner_on_a_whole_number = [
+        (13.580226, (56.0, -35.493694, 39.833786)),
+        (13.101958, (61.0, -45.888805, 13.667214)),
+        (11.54012, (61.0, -7.869619, -40.397446)),
+    ];
+    for (scale, place) in block_corner_on_a_whole_number {
+        cases.push(((4, 0, 0.0), scale, place));
+    }
+    for ((base, kind, distortion), scale, (sub_scaling, x, y)) in cases {
         let mut f = FractalNoise::read(Params::EMPTY);
         f.distortion = distortion;
-        f.scale = 12.0;
-        f.scale_width = 12.0;
-        f.scale_height = 12.0;
-        f.offset_x = 16.0;
-        f.offset_y = 12.0;
+        f.scale = scale;
+        f.scale_width = scale;
+        f.scale_height = scale;
+        f.sub_scaling = sub_scaling;
+        f.offset_x = x;
+        f.offset_y = y;
         f.seed = 4242;
         f.evolution = 130.0;
         f.noise_type = base;
@@ -7514,10 +7556,10 @@ fn wgsl_fractal_types_match_the_cpu_oracle() {
         let out = fx.fractal_noise(&ctx, &tex, w, h, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
         let worst = worst_f16_ulp(&cpu, &gpu);
-        eprintln!("fractal type {kind} over base {base}: worst {worst} ulp");
+        eprintln!("fractal type {kind} over base {base} at {scale}: worst {worst} ulp");
         assert!(
             worst <= 4,
-            "type {kind} base {base}: worst {worst} fp16 ULP"
+            "type {kind} base {base} at {scale}: worst {worst} fp16 ULP"
         );
         let lo = gpu.chunks_exact(4).map(|p| p[0]).fold(f32::MAX, f32::min);
         let hi = gpu.chunks_exact(4).map(|p| p[0]).fold(f32::MIN, f32::max);
@@ -13875,6 +13917,7 @@ fn the_matte_scales_the_chromatic_aberration_amount() {
     let (w, h) = (32u32, 24u32);
     let img = corpus(w, h);
     let tints = [[1.0f32, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    let frame = [0.0, 0.0, w as f32, h as f32];
     use lumit_core::fx::optics::fringe::{apply_cpu, classic, spectral};
     for (name, f) in [
         ("chromatic_aberration (classic)", classic(10.0, tints, 1.0)),
@@ -13892,7 +13935,7 @@ fn the_matte_scales_the_chromatic_aberration_amount() {
                 img: &img,
                 cpu: &|px, m| apply_cpu(px, w, h, &f, m),
                 plain: &|px| apply_cpu(px, w, h, &f, &[]),
-                gpu: &|t, m| fx.chromatic_aberration(&ctx, t, w, h, m, &ca_op(&f)),
+                gpu: &|t, m| fx.chromatic_aberration_in(&ctx, t, w, h, m, &ca_op(&f), frame),
                 tol: 2e-2,
             },
         );
@@ -15758,7 +15801,7 @@ fn the_matte_scales_the_accumulation_shutter() {
     // the middle of the open span.
     let anchor = 0.5f32;
     let read = |m: &wgpu::Texture| {
-        let out = fx.accumulate_with_shutter(&ctx, &frames, m, w, h, anchor);
+        let out = accumulated(fx, &ctx, &frames, m, (w, h), anchor);
         readback_linear_f32(&ctx, &out, w, h).unwrap()[0]
     };
 
@@ -15895,6 +15938,7 @@ fn a_readback_inside_a_batch_waits_for_what_is_still_batched() {
     );
 }
 
+mod cut_draws;
 mod scratch;
 
 /// Mood lighting's kernel against its CPU oracle (docs/08 §3.98, §1.6).
@@ -16366,6 +16410,7 @@ fn the_matte_says_where_the_pixel_sort_spans_are() {
 }
 
 mod depth_of_field;
+mod scanlines_rows;
 
 mod turbiniu;
 mod widest;

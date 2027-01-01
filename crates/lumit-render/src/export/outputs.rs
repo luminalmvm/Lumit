@@ -147,19 +147,14 @@ mod tests {
 
     #[test]
     fn a_name_that_cannot_be_written_is_refused_first() {
-        let (doc, comp) = solid_doc(32, 16);
-        let dir = tempfile::tempdir().unwrap();
         let mut both = spec(ExportFormat::Video(VideoCodec::H264), 32, 16);
         both.also = vec![AlsoWrite {
             format: ExportFormat::Video(VideoCodec::ProRes422),
             suffix: "a/b".into(),
             own: None,
         }];
-        let never = std::sync::atomic::AtomicBool::new(false);
-        let mut earlier = super::super::earlier::Earlier::default();
-        let out = dir.path().join("cut.mp4");
-        let moved = earlier.make_way(&doc, comp, &[], &out, &both, &never);
-        assert!(moved.is_err_and(|e| e.contains("cannot be part of a file name")));
+        let why = check(&both).unwrap_err();
+        assert!(why.contains("cannot be part of a file name"), "{why}");
     }
 
     #[test]

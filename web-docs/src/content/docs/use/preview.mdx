@@ -120,8 +120,8 @@ Lumit stores rendered frames to help speed up playback. Frames that are cached a
 the **cache bar** under the time ruler: VRAM and RAM display as a green line, and
 frames stored on the disk are blue.
 
-Either colour drawn dimmed is a frame cached at a lower resolution than the Viewer is
-showing. Nothing drawn is a frame that is not cached.
+Either colour drawn dimmed is a frame cached at a lower resolution than the chosen
+[preview resolution](#preview-resolution). Nothing drawn is a frame that is not cached.
 
 Choosing **Cache off** on the Viewer's [deck](/panels/viewer/#the-deck) clears
 finished frames from VRAM and RAM. Lumit draws each frame again on replay, but can
@@ -158,6 +158,16 @@ The resolution is kept for each composition, and a
 `Ctrl+Alt+J` choose Full, Half and Quarter, and **View ▸ Resolution** lists all five.
 
 Zooming the picture does not change the resolution it is rendered at.
+
+**Full when paused**, under the resolutions in each of those menus, draws a picture at rest
+at **Full**. Playback, a drag of the playhead and a moving camera keep to the chosen
+resolution. A slow frame shows at the chosen resolution first, then sharpens. Background
+caching and the cache bar follow the chosen resolution, so playback still runs from the
+cache after a pause.
+
+It is off by default, applies to every composition and is kept with your settings. A 3D
+viewport and a view of multicam angles always use the chosen resolution. The same switch is
+in **Edit ▸ Settings ▸ Preview and cache**.
 
 Lumit also has two playback options, under **Playback** in the Viewer's
 [preview quality](/panels/viewer/#the-strip-above) menu. **Every frame** will

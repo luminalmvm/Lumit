@@ -88,12 +88,16 @@ fn compiled(key: u64, program: &lumit_core::fx::shader::ShaderProgram) -> Option
     why
 }
 
-/// Strike every LFX shader this device was running when it was lost, in
+/// Strike every LFX effect's and Custom shader's program this device was running when it was lost, in
 /// frames that never finished: one of them may be why. Called when a lost
 /// device is noticed.
 pub fn strike_in_flight(ctx: &GpuContext) {
     for key in ctx.take_in_flight() {
-        lfx::strike(key);
+        if lfx::built(key).is_some() {
+            lfx::strike(key);
+        } else {
+            lumit_core::fx::shader::strike(key);
+        }
     }
 }
 
@@ -278,6 +282,7 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
                 .collect(),
             input: None,
             backdrop: false,
+            same_read: false,
             shader: shader.into(),
         }
     }
@@ -890,5 +895,55 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
         };
         assert_eq!(render(1), [250; 3], "Whole frame: the gradient itself");
         assert_eq!(render(0), [255, 255, 255], "Inside layer: the comp shows");
+    }
+
+    #[test]
+    fn stripes_reads_the_same_columns_on_every_card() {
+        const SHADER: &str =
+            include_str!("../../../lumit-extensions/builtin/siceliot/stripes.wgsl");
+        const COLUMNS: &str = r"
+fn shade(uv: vec2<f32>) -> vec4<f32> {
+    let x = floor(lumit_px(uv).x);
+    return vec4<f32>(vec3<f32>((x % 16.0 + 2.0) / 20.0), 1.0);
+}
+";
+        let columns = register(effect("columns_test", COLUMNS, &[])).expect("it installs");
+        let stripes = register(effect("stripes_test", SHADER, &[])).expect("it installs");
+        let Ok(mut r) = crate::headless::HeadlessRenderer::shared() else {
+            lumit_gpu::no_adapter();
+            return;
+        };
+        let make = |name| lumit_core::fx::builtins::instantiate(name).expect("instantiates");
+        let shade = |x: i32| (x.rem_euclid(16) + 2) as f32 / 20.0;
+        for width in [1i32, 3, 5, 7] {
+            let mut lines = make(stripes.schema().match_name);
+            let wide = EffectValue::Float(Property::fixed(f64::from(width)));
+            let row = lumit_core::model::EffectParam::new("width", wide);
+            lines.params.push(row);
+            let (mut doc, comp) = project(vec![make(columns.schema().match_name), lines]);
+            for item in &mut doc.items {
+                match item {
+                    ProjectItem::Solid(s) => s.width = 1920,
+                    ProjectItem::Composition(c) => Arc::make_mut(c).width = 1920,
+                    _ => {}
+                }
+            }
+            let (rgba, w, _) = r
+                .render_rgba(&Arc::new(doc), comp, 0, 1.0)
+                .expect("it renders");
+            assert_eq!(w, 1920);
+            for x in 0..1920i32 {
+                let past = 2 * (x - 960) + 1 + width;
+                let from = x - width * past.div_euclid(2 * width);
+                let want = if width > 1 && past.rem_euclid(2 * width) == 0 {
+                    (shade(from) + shade(from + width)) / 2.0
+                } else {
+                    shade(from)
+                };
+                let want = i16::from(lumit_core::pixels::srgb_encode(want));
+                let got = i16::from(rgba[((16 * 1920 + x) * 4) as usize]);
+                assert!((got - want).abs() <= 1, "{width}, {x}: {got} not {want}");
+            }
+        }
     }
 }

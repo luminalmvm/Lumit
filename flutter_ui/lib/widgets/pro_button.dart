@@ -127,6 +127,10 @@ class _ProButtonState extends State<ProButton>
     if (loops(context)) _light.press(at);
   }
 
+  void _release() {
+    if (mounted) setState(() => _down = false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final scope = ThemeScope.of(context);
@@ -166,8 +170,8 @@ class _ProButtonState extends State<ProButton>
                     _press(e.localPosition);
                   }
                 : null,
-            onPointerUp: (_) => setState(() => _down = false),
-            onPointerCancel: (_) => setState(() => _down = false),
+            onPointerUp: (_) => _release(),
+            onPointerCancel: (_) => _release(),
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: widget.onPressed,

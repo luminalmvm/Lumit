@@ -194,17 +194,6 @@ impl Link {
         self.end.hub.unwant(wanted);
     }
 
-    /// What the other end can give, as it last said. Empty on the sender.
-    #[must_use]
-    pub fn holders(&self, item: Uuid) -> Vec<(u32, u64)> {
-        self.end.hub.holders(item)
-    }
-
-    #[must_use]
-    pub fn linked(&self) -> bool {
-        self.end.current.lock().is_some()
-    }
-
     /// Stop for good: every transfer, the link, and the threads that keep it.
     pub fn stop(&self) {
         let end = &self.end;

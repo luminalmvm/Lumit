@@ -8,7 +8,6 @@ import '../src/rust/api/composition.dart';
 import '../shell/export_dialog_frb.dart' show exportFormatName;
 import '../shell/export_queue_frb.dart' show fileSize;
 import '../src/rust/api/export/preview.dart';
-import '../src/rust/api/state.dart' show BridgeRenderedFrame;
 import '../state/export_plan.dart';
 import '../state/export_session.dart';
 import '../state/ui_state.dart';
@@ -164,54 +163,39 @@ class _ExportViewerState extends State<ExportViewer> {
     _encoding = true;
     if (playback) _next = spec.rangeEndFrame;
     try {
-      final result =
-          await source.comp.encodedPreview(spec: spec, playback: playback);
-      if (!mounted || generation != _revision || result.isEmpty) return;
-      List<BridgeRenderedFrame>? left;
+      final first = source.comp.encodedPreview(spec: spec, playback: playback);
+      final pair = <BridgeSampleFrame>[];
       if (other != null) {
-        try {
-          left =
-              await source.comp.encodedPreview(spec: other, playback: playback);
-        } catch (e) {
-          debugPrint('Export preview: $e');
+        await for (final sample in first) {
+          if (!mounted || generation != _revision) return;
+          pair.add(sample);
         }
+        if (pair.isEmpty) return;
       }
-      if (!mounted || generation != _revision) return;
-      final sides = [result, if (left != null) left];
-      if (sides.any((frames) => frames.isEmpty)) return;
-      final stop = sides.map(_stop).reduce(min);
-      if (playback) _next = stop;
-      final marks = {
-        for (final frames in sides)
-          for (final frame in frames) frame.frame.toInt()
-      }.where((index) => index < stop).toList()
-        ..sort();
-      for (final (n, index) in marks.indexed) {
-        final until = n + 1 < marks.length ? marks[n + 1] : stop;
-        if (until <= widget.ui.playheadFrame.value) continue;
-        final frames = [
-          for (final side in sides)
-            ...side.reversed.where((f) => f.frame.toInt() <= index).take(1)
-        ];
-        if (frames.length < sides.length) continue;
-        final shot = (
-          [for (final frame in frames) await decodeExportFrame(frame)],
-          until
-        );
-        if (!mounted || generation != _revision) {
-          _drop(shot);
-          return;
-        }
-        final now = widget.ui.playheadFrame.value;
-        if (index <= now && now < until) {
-          _replace(shot);
-        } else if (index > now && playback && _ahead.length < 32) {
-          if (_ahead.remove(index) case final old?) _drop(old);
-          _ahead[index] = shot;
+      final frames = other == null
+          ? first
+          : source.comp.encodedPreview(spec: other, playback: playback);
+      var received = false;
+      await for (final sample in frames) {
+        if (!mounted || generation != _revision) return;
+        final start = (other ?? spec).rangeStartFrame + sample.offset;
+        final end = start + sample.duration;
+        if (other == null) {
+          await _show(start, end, [sample], generation, playback);
+          received = true;
         } else {
-          _drop(shot);
+          for (final right in pair) {
+            final at = spec.rangeStartFrame + right.offset;
+            if (at >= end) break;
+            final until = min(end, at + right.duration);
+            if (until <= start) continue;
+            await _show(max(start, at), until, [right, sample], generation, playback);
+            if (!mounted || generation != _revision) return;
+            received = true;
+          }
         }
       }
+      if (!received || !mounted || generation != _revision) return;
       if (!playback && !widget.ui.playing.value) {
         _next = head + 1;
         _timer = Timer(
@@ -233,11 +217,33 @@ class _ExportViewerState extends State<ExportViewer> {
     }
   }
 
-  static int _stop(List<BridgeRenderedFrame> frames) {
-    final last = frames.last.frame.toInt();
-    return frames.length < 2
-        ? last + 1
-        : 2 * last - frames[frames.length - 2].frame.toInt();
+  Future<void> _show(int index, int until, List<BridgeSampleFrame> samples,
+      int generation, bool playback) async {
+    if (playback) _next = until;
+    if (until <= widget.ui.playheadFrame.value) return;
+    final images = <ui.Image>[];
+    final shot = (images, until);
+    try {
+      for (final frame in samples) {
+        images.add(await decodeExportFrame(frame.rgba, frame.width, frame.height));
+        if (!mounted || generation != _revision) {
+          _drop(shot);
+          return;
+        }
+      }
+    } catch (_) {
+      _drop(shot);
+      rethrow;
+    }
+    final now = widget.ui.playheadFrame.value;
+    if (index <= now && now < until) {
+      _replace(shot);
+    } else if (index > now && playback && _ahead.length < 32) {
+      if (_ahead.remove(index) case final old?) _drop(old);
+      _ahead[index] = shot;
+    } else {
+      _drop(shot);
+    }
   }
 
   void _syncMonitor({bool reset = false}) {

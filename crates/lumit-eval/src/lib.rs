@@ -57,6 +57,7 @@ pub mod matte;
 mod model;
 pub mod moments;
 mod motion_blur;
+mod moved_key;
 mod orient;
 mod overlap_key;
 mod paint_key;
@@ -246,7 +247,7 @@ pub fn comp_frame_key(
     // owned handle on it: the caller's Arc is shared, so naming a frame clones
     // a pointer, never the project. (A deep clone here once cost hundreds of
     // MB per cache-bar refinement turn on a large project.)
-    comp_key_visited(doc, comp, t, quality, stamper, &mut Vec::new())
+    comp_key_visited(doc, comp, t, quality, stamper, &mut vec![comp.id])
 }
 
 /// The content name of **one effect instance** placed on `comp` at time `lt`
@@ -308,7 +309,9 @@ fn comp_key_visited(
     stamper: &dyn SourceStamper,
     visited: &mut Vec<Uuid>,
 ) -> Option<FrameKey> {
-    key_memo::memoised(doc, comp, t, moments::memo_tag(quality, visited), || {
+    let tag = moments::memo_tag(quality, visited);
+    let depth = lumit_core::nesting::depth(visited);
+    key_memo::memoised(doc, comp, t, tag, depth, || {
         graph_time_key::under(graph_time_key::Seen::Own, || {
             comp_key_viewed(
                 doc,

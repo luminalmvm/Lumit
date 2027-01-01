@@ -1,3 +1,5 @@
+use crate::grade_solve::chart::{mul64, XYZ_RGB};
+
 pub const COLDEST: f32 = 400.0;
 pub const HOTTEST: f32 = 8000.0;
 pub const ENTRIES: usize = 4096;
@@ -51,12 +53,7 @@ fn rgb(lines: &[Line], kelvin: f64) -> [f64; 3] {
             *sum += b * w;
         }
     }
-    let [x, y, z] = xyz.map(|v| v * 683.0);
-    [
-        (x * 3.240_454_2 - y * 1.537_138_5) - z * 0.498_531_4,
-        (y * 1.876_010_8 - x * 0.969_266) + z * 0.041_556,
-        (x * 0.055_643_4 - y * 0.204_025_9) + z * 1.057_225_2,
-    ]
+    mul64(&XYZ_RGB, xyz.map(|v| v * 683.0))
 }
 
 #[must_use]

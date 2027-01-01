@@ -204,6 +204,8 @@ class BareDropdown<T> extends StatelessWidget {
   /// take down whatever [onPreview] put up. It runs before [onChanged].
   final VoidCallback? onPreviewEnd;
 
+  final List<Widget> Function(VoidCallback close)? after;
+
   const BareDropdown({
     super.key,
     required this.value,
@@ -226,6 +228,7 @@ class BareDropdown<T> extends StatelessWidget {
     this.spoken,
     this.onPreview,
     this.onPreviewEnd,
+    this.after,
   });
 
   @override
@@ -241,7 +244,6 @@ class BareDropdown<T> extends StatelessWidget {
 
   Future<void> open(BuildContext context) async {
     final box = context.findRenderObject()! as RenderBox;
-    final origin = box.localToGlobal(Offset.zero);
     // A one-item list rather than the value itself. The popup answers null when
     // it is dismissed, so for an option list that *contains* null — "System
     // default" on the Audio page, "Follow the machine" on General — choosing
@@ -249,7 +251,7 @@ class BareDropdown<T> extends StatelessWidget {
     // could never be picked at all. Boxing keeps the two apart.
     final picked = await showLumitPopup<List<T>>(
       context: context,
-      position: origin + Offset(0, box.size.height + 2),
+      position: box.localToGlobal(Offset(0, box.size.height + 2)),
       keepsTop: _searched,
       builder: (close) => MouseRegion(
         onExit: (_) => onPreviewEnd?.call(),
@@ -365,6 +367,7 @@ class BareDropdown<T> extends StatelessWidget {
                   ),
                 ),
             ],
+            ...?after?.call(() => close(null)),
           ],
         ),
       );
@@ -615,10 +618,9 @@ class BareSearchDropdown extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
       onPressed: () async {
         final box = context.findRenderObject()! as RenderBox;
-        final origin = box.localToGlobal(Offset.zero);
         final picked = await showLumitPopup<int>(
           context: context,
-          position: origin + Offset(0, box.size.height + 2),
+          position: box.localToGlobal(Offset(0, box.size.height + 2)),
           builder: (close) => FloatSurface(
             child: _SearchPickerBody(
               value: value,
@@ -807,11 +809,10 @@ class BareLazyDropdown<T> extends StatelessWidget {
       dense: dense,
       onPressed: () async {
         final box = context.findRenderObject()! as RenderBox;
-        final origin = box.localToGlobal(Offset.zero);
         final built = options();
         final picked = await showLumitPopup<(T,)>(
           context: context,
-          position: origin + Offset(0, box.size.height + 2),
+          position: box.localToGlobal(Offset(0, box.size.height + 2)),
           builder: (close) => FloatSurface(
             child: IntrinsicWidth(
               child: Column(
