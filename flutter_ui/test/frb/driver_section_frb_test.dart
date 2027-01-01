@@ -14,6 +14,7 @@ import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/effect_target.dart';
+import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 import 'package:uuid/uuid.dart';
 
@@ -48,7 +49,8 @@ void main() {
     }
 
     Future<void> mount(WidgetTester tester, _Rig p,
-        {double width = 480}) async {
+        {double width = 480,
+        LumitColorScheme scheme = LumitColorScheme.dark}) async {
       tester.view.physicalSize = Size(width, 2400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -64,6 +66,7 @@ void main() {
         state: p.state,
         uiState: p.ui,
         size: Size(width, 2400),
+        scheme: scheme,
       ));
       await tester.pumpAndSettle();
     }
@@ -354,6 +357,30 @@ void main() {
                   BridgeNodeRef.driver(feeding)),
           isFalse,
           reason: 'that would be a loop');
+    });
+
+    testWidgets('the word driven reads without the pointer on it',
+        (tester) async {
+      final p = rig();
+      p.layer.addEffect(name: 'oscillator');
+      wire(p.layer, [
+        from(driverNamed(p.layer, 'oscillator'), 'value',
+            glowRow(p, 'intensity')),
+      ]);
+      const scheme = LumitColorScheme.catppuccinLatte;
+      await mount(tester, p, scheme: scheme);
+      final word = find.descendant(
+          of: find.byKey(
+              ValueKey<String>('fx-driven-word-${p.glow}-intensity')),
+          matching: find.byType(Text));
+      expect(
+          contrastOf(tester.widget<Text>(word).style!.color!,
+              scheme.build().surface1),
+          greaterThanOrEqualTo(4.5));
+      for (final faded in tester.widgetList<Opacity>(
+          find.ancestor(of: word, matching: find.byType(Opacity)))) {
+        expect(faded.opacity, 1);
+      }
     });
 
     testWidgets('switching off, editing and deleting a driver each undo',

@@ -105,7 +105,8 @@ void main() {
 
       expect(identical(p.state.project, before), isTrue);
       expect(p.state.notice.value?.error, isTrue);
-      expect(p.state.notice.value?.message, l10n.bringUnreadable);
+      expect(p.state.notice.value?.message,
+          namingFile(l10n.bringUnreadable, rubbish.path));
       expect(find.text(l10n.aeReportTitle), findsNothing);
     });
 

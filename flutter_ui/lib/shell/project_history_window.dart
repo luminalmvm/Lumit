@@ -578,10 +578,12 @@ Future<bool> putBackVersion(
     }
     fetched.renameSync(path);
   } on CloudError catch (e) {
-    app.postNotice(backupErrorText(e), error: true);
+    app.postNotice(backupErrorText(e),
+        error: true, path: e.code == 'unwritable' ? path : null);
     return false;
   } on FileSystemException catch (error) {
-    app.postNotice(l10n.keymapFileUnwritable, error: true, cause: error);
+    app.postNotice(l10n.keymapFileUnwritable,
+        error: true, cause: error, path: path);
     return false;
   } finally {
     try {
@@ -632,6 +634,7 @@ Future<void> noticeMissingFootage(LumitState app, LumitUiState ui) async {
   if (missing.isEmpty) return;
   app.postNotice(l10n.backupFootageMissing(missing.length),
       error: true,
+      path: missing.length == 1 ? missing.first.filePath() : null,
       onTap: () {
         // Another project may have been opened under the notice.
         if (!identical(app.project, project)) return;

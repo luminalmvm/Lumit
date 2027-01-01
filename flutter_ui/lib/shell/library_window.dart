@@ -29,7 +29,6 @@ import '../state/account.dart' show CloudError;
 import '../state/app_state.dart';
 import '../state/file_dialogs.dart';
 import '../state/library.dart';
-import '../state/media_library.dart' show assetName;
 import '../state/ui_state.dart';
 import '../theme/motion.dart';
 import '../theme/theme.dart';
@@ -669,7 +668,8 @@ class _LibraryWindowState extends State<LibraryWindow> {
     try {
       n = await _library.importFrom(file);
     } on BridgeError catch (error) {
-      widget.app?.postNotice(l10n.keymapFileUnreadable, error: true, cause: error);
+      widget.app?.postNotice(l10n.keymapFileUnreadable,
+          error: true, cause: error, path: file);
       return;
     }
     _say(l10n.libraryAdded(n), undo: false);
@@ -688,7 +688,8 @@ class _LibraryWindowState extends State<LibraryWindow> {
     try {
       n = await _library.exportTo(file, _chosen);
     } on BridgeError catch (error) {
-      widget.app?.postNotice(l10n.exportFailed(assetName(file)), error: true, cause: error);
+      widget.app?.postNotice(l10n.exportFailed(file),
+          error: true, cause: error, path: file);
       return;
     }
     _say(l10n.libraryExported(n), undo: false);

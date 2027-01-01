@@ -639,7 +639,7 @@ class EffectParamRowFrb extends StatelessWidget {
     // The wire is honest about its type until it is dry: a source with no
     // stream behind it draws in the warning family, because what this row is
     // following is a no-op and not a measurement.
-    final colour = it.noStream ? t.warning : portInk(t, it.type);
+    final colour = _drivenInk(t);
     return LumitTooltip(
       message: l10n.tipDrivenBy(it.driver),
       // Bounded to the column it stands in, so the word shortens rather than
@@ -674,17 +674,7 @@ class EffectParamRowFrb extends StatelessWidget {
   /// the two it is.
   Widget _drivenWord(LumitTheme t, UuidValue id) {
     final it = driven!;
-    final word = Text(
-      it.noStream ? l10n.graphNoStream : l10n.graphDriven,
-      key: it.noStream
-          ? ValueKey<String>('fx-no-stream-$id-${param.id}')
-          : null,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: t.kicker.copyWith(
-          letterSpacing: 0.54,
-          color: it.noStream ? t.warning : portInk(t, it.type)),
-    );
+    final ink = _drivenInk(t);
     return Builder(
       builder: (context) => HoverMark(
         cursor: SystemMouseCursors.click,
@@ -694,12 +684,25 @@ class EffectParamRowFrb extends StatelessWidget {
           onTap: () => _showDriver(context),
           child: Padding(
             padding: const EdgeInsetsDirectional.only(start: 6),
-            child: Opacity(opacity: 0.8 + 0.2 * lit, child: word),
+            child: Text(
+              it.noStream ? l10n.graphNoStream : l10n.graphDriven,
+              key: it.noStream
+                  ? ValueKey<String>('fx-no-stream-$id-${param.id}')
+                  : null,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: t.kicker.copyWith(
+                  letterSpacing: 0.54,
+                  color: Color.lerp(ink, t.textPrimary, lit)),
+            ),
           ),
         ),
       ),
     );
   }
+
+  Color _drivenInk(LumitTheme t) =>
+      t.readable(driven!.noStream ? t.warning : portInk(t, driven!.type));
 
   void _showDriver(BuildContext context) {
     final layer = currentLayer;

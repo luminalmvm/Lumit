@@ -408,7 +408,8 @@ Future<void> importCaptionsFrb(BuildContext context, {String? path}) async {
     );
     _landed(app, ui, comp, layer, choice);
   } catch (error) {
-    app.postNotice(l10n.importFailed(file), error: true, cause: error);
+    app.postNotice(l10n.importFailed(picked),
+        error: true, cause: error, path: picked);
   }
 }
 

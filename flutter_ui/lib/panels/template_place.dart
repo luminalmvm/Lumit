@@ -380,7 +380,8 @@ Future<void> installTemplateFiles(BuildContext context, LumitState app,
         at = await installTemplate(path: path, replace: true);
       }
     } catch (error) {
-      app.postNotice(l10n.importFailed(name), error: true, cause: error);
+      app.postNotice(l10n.importFailed(path),
+          error: true, cause: error, path: path);
       continue;
     }
     if (at == null) continue;

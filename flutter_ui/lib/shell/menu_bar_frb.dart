@@ -244,7 +244,8 @@ List<MenuEntry> userWorkspaceRows(
       writeWhole(File(path), saved.encode());
       app.postNotice(l10n.workspaceExported(active), done: true);
     } catch (error) {
-      app.postNotice(l10n.exportFailed(assetName(path)), error: true, cause: error);
+      app.postNotice(l10n.exportFailed(path),
+          error: true, cause: error, path: path);
     }
   }
 
@@ -259,7 +260,7 @@ List<MenuEntry> userWorkspaceRows(
       read = null;
     }
     if (read == null) {
-      app.postNotice(l10n.workspaceFileNotAWorkspace, error: true);
+      app.postNotice(l10n.workspaceFileNotAWorkspace, error: true, path: path);
       return;
     }
     final wanted = read.name;
@@ -3141,7 +3142,8 @@ Future<void> importBlenderFrb(BuildContext context, LumitState app) async {
     if (context.mounted) context.read<LumitUiState>().setSelectedComp(comp);
     app.notifyDocumentChanged();
   } catch (error) {
-    app.postNotice(l10n.couldNotOpen(assetName(path)), error: true, cause: error);
+    app.postNotice(l10n.couldNotOpen(path),
+        error: true, cause: error, path: path);
   }
 }
 
@@ -3605,7 +3607,8 @@ Future<void> unpackProjectFrb(LumitState app, LumitUiState ui) async {
           done: true);
     }
   } catch (error) {
-    app.postNotice(l10n.couldNotUnpackProject, error: true, cause: error);
+    app.postNotice(l10n.couldNotUnpackProject,
+        error: true, cause: error, path: project.path());
   }
   // An unpack saves the project, which is a save to back up like any other.
   final path = project.path();
@@ -3730,7 +3733,9 @@ Future<void> saveProjectFrb(
         pack ? l10n.couldNotPackProject : l10n.keymapFileUnwritable,
         error: true,
         sticky: true,
-        slot: _saveFailed, cause: error);
+        slot: _saveFailed,
+        cause: error,
+        path: target.isEmpty ? at : target);
   }
   app.notifyDocumentChanged();
 }

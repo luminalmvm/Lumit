@@ -1,7 +1,6 @@
 import 'package:lumit_flutter/widgets/controls.dart'
     show dismissProjectModals, lumitModalOpen;
 import '../src/rust/api/folder.dart' show FolderReference;
-import 'media_library.dart' show assetName;
 import 'dart:async';
 import 'dart:io' show Directory, File, exit;
 
@@ -310,7 +309,9 @@ class LumitState extends ChangeNotifier {
       VoidCallback? onTap,
       Object? slot,
       Object? cause,
+      String? path,
       ValueListenable<double>? progress}) {
+    if (path != null) message = namingFile(message, path);
     if (cause != null) recordFault('$message: $cause', null);
     final posted = LumitNotice(message,
         error: error,
@@ -319,6 +320,7 @@ class LumitState extends ChangeNotifier {
         action: action,
         onTap: onTap,
         slot: slot,
+        path: path,
         progress: progress);
     final earlier =
         slot == null ? -1 : recentNotices.indexWhere((n) => n.slot == slot);
@@ -1420,9 +1422,9 @@ class LumitState extends ChangeNotifier {
         if (outcome.focused && launch && launchInvite == null) exit(0);
         if (!outcome.focused) postNotice(l10n.projectOpenElsewhere);
       } else if (outcome is BridgeOpened_TooNew) {
-        postNotice(l10n.projectTooNew, error: true);
+        postNotice(l10n.projectTooNew, error: true, path: path);
       } else if (!_openCancelled) {
-        postNotice(l10n.couldNotOpen(assetName(path)), error: true);
+        postNotice(l10n.couldNotOpen(path), error: true, path: path);
       }
       return;
     }
@@ -1552,7 +1554,8 @@ class LumitState extends ChangeNotifier {
               : folderOfAep
                   ? l10n.aeBundleFromAep
                   : l10n.aeCouldNotImport(path),
-          error: true);
+          error: true,
+          path: folderOfAep ? null : path);
       return null;
     }
     // Deliberately still `opening`: the document is in, the picture is not.
@@ -1842,7 +1845,7 @@ class LumitState extends ChangeNotifier {
     }
     if (event.converted case final converted?) _sayConverted(converted);
     if (event.autosaveFailed case final folder?) {
-      postNotice(l10n.autosaveFailed(folder), error: true);
+      postNotice(l10n.autosaveFailed(folder), error: true, path: folder);
     }
 
     _onChange.add(event);
@@ -1944,6 +1947,8 @@ class LumitNotice {
 
   final Object? slot;
 
+  final String? path;
+
   final ValueListenable<double>? progress;
 
   const LumitNotice(this.message,
@@ -1953,6 +1958,7 @@ class LumitNotice {
       this.action,
       this.onTap,
       this.slot,
+      this.path,
       this.progress});
 
   NoticeKind get kind => progress != null

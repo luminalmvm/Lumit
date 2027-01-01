@@ -104,3 +104,7 @@ const Map<String, String> languageNames = {
 
 String languageName(String tag) =>
     languageNames[localeTag(localeFromTag(tag))]!;
+
+String namingFile(String message, String path) => message.contains(path)
+    ? message
+    : l10n.failedFile(message.replaceFirst(RegExp(r'[.。]$'), ''), path);

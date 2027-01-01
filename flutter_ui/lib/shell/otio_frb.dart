@@ -7,7 +7,6 @@ import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import '../state/dock.dart';
 import '../state/file_dialogs.dart';
-import '../state/media_library.dart' show assetName;
 import '../state/ui_state.dart';
 import '../widgets/controls.dart';
 import 'dialog_frame.dart';
@@ -36,7 +35,8 @@ Future<void> importOtioFrb(BuildContext context, LumitState app) async {
     await _report(context, result.issues);
     await app.offerConnections();
   } catch (error) {
-    app.postNotice(l10n.importFailed(assetName(path)), error: true, cause: error);
+    app.postNotice(l10n.importFailed(path),
+        error: true, cause: error, path: path);
   }
 }
 
@@ -45,6 +45,7 @@ Future<void> exportOtioFrb(
   final project = app.project;
   final transfer = OtioTransfer();
   var file = '';
+  String? to;
   try {
     final name = file = comp.getSettings().name;
     final prepared = await app.withBusyCard(
@@ -66,7 +67,7 @@ Future<void> exportOtioFrb(
       label: l10n.otioFileType,
     );
     if (path == null || !context.mounted || app.project != project) return;
-    file = assetName(path);
+    file = to = path;
     final written = await app.withBusyCard(
       l10n.otioExporting,
       (progress) => transfer.writeTimeline(
@@ -76,7 +77,8 @@ Future<void> exportOtioFrb(
     );
     if (written == true && context.mounted) app.postNotice(l10n.otioExported);
   } catch (error) {
-    app.postNotice(l10n.exportFailed(file), error: true, cause: error);
+    app.postNotice(l10n.exportFailed(file),
+        error: true, cause: error, path: to);
   }
 }
 

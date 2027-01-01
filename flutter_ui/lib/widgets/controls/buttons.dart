@@ -353,17 +353,10 @@ Widget _capitalised(LumitTheme t, Widget child, bool on) =>
 /// The word on an accent fill: whichever of `text_primary` and `surface_0`
 /// stands out more against the accent. Dark words on the default spruce, or
 /// on any dark accent, made a live button look switched off.
-Color accentInk(LumitTheme t) {
-  final fill = t.accent.computeLuminance() + 0.05;
-  double contrast(Color c) {
-    final ink = c.computeLuminance() + 0.05;
-    return ink > fill ? ink / fill : fill / ink;
-  }
-
-  return contrast(t.textPrimary) >= contrast(t.surface0)
-      ? t.textPrimary
-      : t.surface0;
-}
+Color accentInk(LumitTheme t) =>
+    contrastOf(t.textPrimary, t.accent) >= contrastOf(t.surface0, t.accent)
+        ? t.textPrimary
+        : t.surface0;
 
 class HouseCheckbox extends StatefulWidget {
   final bool value;

@@ -508,7 +508,7 @@ Future<void> saveViewerFrame(
     await File(path).writeAsBytes(Uint8List.sublistView(png!));
     state.postNotice(l10n.viewerFrameSaved, done: true);
   } catch (error) {
-    state.postNotice(l10n.viewerFrameNotSaved, cause: error);
+    state.postNotice(l10n.viewerFrameNotSaved, cause: error, path: path);
   }
 }
 

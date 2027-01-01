@@ -49,7 +49,6 @@ import '../shell/speech_install_dialog_frb.dart'
 import '../state/app_state.dart';
 import '../state/dock.dart';
 import '../state/file_dialogs.dart';
-import '../state/media_library.dart' show assetName;
 import '../state/settings.dart';
 import '../state/timecode.dart';
 import '../state/viewer_views.dart';
@@ -2127,7 +2126,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
             await readScriptFile(path: path)
           );
         } catch (error) {
-          _app.postNotice(l10n.couldNotOpen(assetName(path)), error: true, cause: error);
+          _app.postNotice(l10n.couldNotOpen(path),
+        error: true, cause: error, path: path);
           return null;
         }
       },

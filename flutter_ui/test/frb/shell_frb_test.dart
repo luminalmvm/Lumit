@@ -1717,8 +1717,11 @@ void main() {
 
       await tester.runAsync(() => p.state.openProject('/nowhere/none.lum'));
       await tester.pump(const Duration(seconds: 1));
-      expect(
-          find.text(l10n.couldNotOpen('none.lum')), findsOneWidget);
+      final said = tester
+          .widget<Text>(find.byKey(const ValueKey('notice-message')))
+          .data!;
+      expect(said.replaceAll('\n', ''),
+          l10n.couldNotOpen('/nowhere/none.lum'));
 
       await tester.tap(find.byKey(const ValueKey('welcome-card-new')));
       await tester.pumpAndSettle();

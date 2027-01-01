@@ -4092,7 +4092,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     } catch (e) {
       recordFault('File unreadable: $e', null);
       if (mounted) {
-        setState(() => _keymapMessage = l10n.keymapFileUnreadable);
+        setState(() => _keymapMessage = namingFile(l10n.keymapFileUnreadable, path));
       }
       return;
     }
@@ -4147,14 +4147,14 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     } catch (e) {
       recordFault('File unreadable: $e', null);
       if (mounted) {
-        setState(() => _afterEffectsMessage = l10n.keymapFileUnreadable);
+        setState(() => _afterEffectsMessage = namingFile(l10n.keymapFileUnreadable, path));
       }
       return;
     }
     final actions = await km.importAfterEffects(text);
     if (!mounted) return;
     setState(() => _afterEffectsMessage = actions == null
-        ? l10n.keymapFileUnreadable
+        ? namingFile(l10n.keymapFileUnreadable, path)
         : l10n.keymapAfterEffectsImported(actions));
   }
 
@@ -4167,7 +4167,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     } catch (e) {
       recordFault('Export failed: $e', null);
       if (mounted) {
-        setState(() => _keymapMessage = l10n.exportFailed(assetName(path)));
+        setState(() => _keymapMessage = l10n.exportFailed(path));
       }
     }
   }

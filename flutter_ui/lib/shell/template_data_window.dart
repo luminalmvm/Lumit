@@ -372,7 +372,7 @@ class _DataWindowState extends State<_DataWindow> {
     final path = await pickTemplateData();
     if (path == null || !mounted) return;
     await _run(() => _comp.linkData(path: path, folder: l10n.templateDataFolder),
-        l10n.keymapFileUnreadable);
+        l10n.keymapFileUnreadable, path: path);
   }
 
   Future<void> _reload() => _run(
@@ -384,16 +384,16 @@ class _DataWindowState extends State<_DataWindow> {
     if (path == null || !mounted) return;
     await _run(() => _comp.saveStartingData(path: path),
         l10n.keymapFileUnwritable,
-        edits: false);
+        edits: false, path: path);
   }
 
   Future<void> _run(Future<void> Function() act, String failed,
-      {bool edits = true}) async {
+      {bool edits = true, String? path}) async {
     setState(() => _busy = true);
     try {
       await act();
-    } catch (_) {
-      widget.app.postNotice(failed, error: true);
+    } catch (error) {
+      widget.app.postNotice(failed, error: true, cause: error, path: path);
     }
     if (!mounted) return;
     setState(() => _busy = false);
