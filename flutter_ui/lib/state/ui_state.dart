@@ -24,6 +24,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import '../panels/artwork_edit_target.dart';
 import '../src/rust/api/layer/property_edit.dart';
 import 'property_changes.dart';
+import 'package:lumit_flutter/panels/drive_chain.dart' show addDriver;
 import 'package:lumit_flutter/panels/easing_curve.dart'
     show ApplyEasing, EasingCurve;
 import 'package:lumit_flutter/panels/effect_commands.dart' show isAudioPlugin;
@@ -70,7 +71,7 @@ import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
 import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 import 'package:lumit_flutter/src/rust/api/cut/fold.dart' show BridgeCompositionEdit, BridgeFoldIssue;
 import 'package:lumit_flutter/src/rust/api/effect.dart'
-    show BridgeRational, BridgeSideInterp;
+    show BridgeRational, BridgeSideInterp, listDrivers;
 import 'package:lumit_flutter/src/rust/api/extensions.dart'
     show stopPlugins;
 import 'package:lumit_flutter/src/rust/api/footage.dart'
@@ -78,7 +79,7 @@ import 'package:lumit_flutter/src/rust/api/footage.dart'
 import 'package:lumit_flutter/src/rust/api/multicam.dart'
     show BridgeFootageMarker, BridgeMulticam, BridgeMulticamAt;
 import 'package:lumit_flutter/src/rust/api/graph.dart'
-    show BridgeNodeRef, BridgeNodeRef_Source;
+    show BridgeNodeRef, BridgeNodeRef_Driver, BridgeNodeRef_Source;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/mixer.dart' show setTouchReturnMs;
 import 'package:lumit_flutter/src/rust/api/model.dart'
@@ -3041,6 +3042,7 @@ class LumitUiState extends ChangeNotifier {
     if (held.isNotEmpty && selectedProperties.value.isNotEmpty) {
       selectedProperties.value = const [];
     }
+    if (pickedDriver != null) graphNode.value = null;
     setEffectSelection(layer, held, clip: clip);
   }
 
@@ -3054,6 +3056,21 @@ class LumitUiState extends ChangeNotifier {
               selectedEffects.value.contains(id)
           ? selectedEffects.value
           : [id];
+
+  UuidValue? get pickedDriver => switch (graphNode.value) {
+        BridgeNodeRef_Driver(:final field0) when selectedEffects.value.isEmpty =>
+          field0,
+        _ => null,
+      };
+
+  void pickDriver(UuidValue? id) {
+    clearEffectSelection();
+    if (id != null) {
+      graphNode.value = BridgeNodeRef.driver(id);
+    } else if (graphNode.value is BridgeNodeRef_Driver) {
+      graphNode.value = null;
+    }
+  }
 
   void focusPictureProperty(String path) {
     clearEffectSelection();
@@ -3095,15 +3112,18 @@ class LumitUiState extends ChangeNotifier {
         (layer: layer, clip: clip, owner: clip ?? layer.graphClip),
     ];
     final before = {for (final t in owners) ...idsOf(t.layer, t.owner)};
+    final driver = listDrivers().any((d) => d.name == name);
     final landed = <({LayerReference layer, UuidValue? clip, UuidValue? owner})>[];
     for (final target in owners) {
       final (:layer, clip: _, :owner) = target;
       try {
         asOneUndoStep(
             _app.project,
-            () => owner != null
-                ? layer.addClipEffect(clip: owner, name: name)
-                : layer.addEffect(name: name),
+            () => switch (owner) {
+                  null => layer.addEffect(name: name),
+                  _ when driver => addDriver(layer.forGraph(owner), name),
+                  _ => layer.addClipEffect(clip: owner, name: name),
+                },
             name: l10n.histAddNamed(effectLabelOf(name)));
       } catch (_) {
         continue;
@@ -3114,6 +3134,15 @@ class LumitUiState extends ChangeNotifier {
     }
     if (landed.isEmpty) return false;
     model.refresh();
+    if (driver) {
+      final (:layer, clip: _, :owner) =
+          landed.where((t) => t.layer == selectedLayer.value).firstOrNull ??
+              landed.last;
+      final added = layer.forGraph(owner).getGraphDrivers().lastOrNull?.id();
+      pickDriver(added);
+      revealEffect.value = added;
+      return true;
+    }
     for (final (:layer, clip: _, :owner) in landed) {
       final added = idsOf(layer, owner)
           .where((id) => !before.contains(id) && id != owner)

@@ -2558,7 +2558,6 @@ List<MenuSection> lumitMenus(
 /// selected, since there is nowhere for an effect to go.
 List<MenuEntry> _effectMenu(
         LumitState app, LumitUiState ui, List<EffectTarget> targets) {
-  final layers = targets.map((target)=>target.layer).toSet();
   final audioOnly = targets.isNotEmpty && targets.every((t) => t.audioOnly(ui));
   return [
       MenuEntry(
@@ -2604,10 +2603,9 @@ List<MenuEntry> _effectMenu(
           for (final driver in group)
             MenuEntry(
               engineLabel(driver.label),
-              layers.isEmpty
+              targets.isEmpty
                   ? null
-                  : () => addEffectToLayers(app, ui, layers, driver.name,
-                      onPickedClip: false),
+                  : () => addEffectsToTargets(app, ui, targets, driver.name),
             ),
         ],
       ]),
@@ -2685,10 +2683,8 @@ bool _dirty(ProjectReference? project) {
 }
 
 void addEffectToLayers(LumitState app, LumitUiState ui,
-    Iterable<LayerReference> layers, String name, {bool onPickedClip = true}) =>
-    addEffectsToTargets(app, ui, onPickedClip
-        ? selectedEffectTargets(ui, layers)
-        : layers.map((layer) => (layer: layer, clip: null)), name);
+    Iterable<LayerReference> layers, String name) =>
+    addEffectsToTargets(app, ui, selectedEffectTargets(ui, layers), name);
 
 void addEffectsToTargets(LumitState app, LumitUiState ui,
     Iterable<EffectTarget> targets, String name) {

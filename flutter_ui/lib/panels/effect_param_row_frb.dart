@@ -77,7 +77,7 @@ import 'gradient_stops_popover.dart';
 import 'layer_fold_frb.dart' show stillColour;
 import 'fx_section.dart';
 import 'graph_editor_frb.dart';
-import 'graph_panel.dart' show DrivenParam, portColour;
+import 'graph_panel.dart' show DrivenParam, portInk;
 import 'keyframe_controls_frb.dart';
 import 'layer_fold_frb.dart' show effectPath;
 import 'reaction_marks.dart' show ReactionMark;
@@ -653,7 +653,7 @@ class EffectParamRowFrb extends StatelessWidget {
     // The wire is honest about its type until it is dry: a source with no
     // stream behind it draws in the warning family, because what this row is
     // following is a no-op and not a measurement.
-    final colour = it.noStream ? t.warning : portColour(t, it.type);
+    final colour = it.noStream ? t.warning : portInk(t, it.type);
     return LumitTooltip(
       message: l10n.tipDrivenBy(it.driver),
       // Bounded to the column it stands in, so the word shortens rather than
@@ -697,7 +697,7 @@ class EffectParamRowFrb extends StatelessWidget {
       overflow: TextOverflow.ellipsis,
       style: t.kicker.copyWith(
           letterSpacing: 0.54,
-          color: it.noStream ? t.warning : portColour(t, it.type)),
+          color: it.noStream ? t.warning : portInk(t, it.type)),
     );
     return Builder(
       builder: (context) => HoverMark(
@@ -4488,7 +4488,7 @@ class EffectStackEditor {
       return;
     }
     if (!preview || groupStack != null && !gradeList) return;
-    if (drivers) {
+    if (drivers && layer.graphClip == null) {
       _throttle.request(() => comp.renderFrameWithDriverPreview(
             occurrence: occurrence,
             frame: frame,
@@ -4510,9 +4510,13 @@ class EffectStackEditor {
 return;}
     _tick.tick(
         ProjectReference(internalid: layer.internalprojectId),
-        () => layer.setEffects(
-            effects: stackWith(layer), lightNames: modelLightNames()));
+        () => _commit(layer, stackWith(layer)));
   }
+
+  void _commit(LayerReference layer, List<BridgeEffectInstance> stack) =>
+      drivers && layer.graphClip != null
+          ? layer.setGraph(drivers: stack, wiring: layer.getGraph().wiring)
+          : layer.setEffects(effects: stack, lightNames: modelLightNames());
 
   /// A release, or a typed value: the whole stack as one op.
   ///
@@ -4554,7 +4558,7 @@ return;}
         layer.adoptTransformCrop(clip: clip, crop: _newCrop(layer, clip));
         committed = true;
       } else if (_stackAt(layer, clip, onCompClock) case final stack?) {
-        layer.setEffects(effects: stack, lightNames: modelLightNames());
+        _commit(layer, stack);
         committed = true;
       }
     } catch (_) {

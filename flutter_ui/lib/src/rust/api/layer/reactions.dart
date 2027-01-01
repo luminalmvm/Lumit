@@ -11,7 +11,7 @@ import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
 part 'reactions.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `band_at`, `band_rows`, `commit_both`, `dial_of`, `hearing_of`, `held_still`, `is_band`, `listed`, `moves`, `of`, `painted`, `reacting_clip`, `reacting`, `room`, `seconds_at`, `shape_of`, `shaped`, `side_of`, `source_of`, `still`
+// These functions are ignored because they are not marked as `pub`: `band_at`, `band_rows`, `commit_both`, `dial_of`, `hearing_of`, `held_still`, `is_band`, `listed`, `moves`, `of`, `own_parts`, `painted`, `reacting_clip`, `reacting`, `room`, `seconds_at`, `shape_of`, `shaped`, `side_of`, `source_of`, `still`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 UuidValue shapesSubject() =>
@@ -182,6 +182,8 @@ class BridgeReacting {
   final double? base;
   final BridgeHitShape? shape;
   final List<BridgeListedColour> colours;
+  final bool on_;
+  final List<UuidValue> parts;
 
   const BridgeReacting({
     required this.effect,
@@ -197,6 +199,8 @@ class BridgeReacting {
     this.base,
     this.shape,
     required this.colours,
+    required this.on_,
+    required this.parts,
   });
 
   @override
@@ -213,7 +217,9 @@ class BridgeReacting {
       steps.hashCode ^
       base.hashCode ^
       shape.hashCode ^
-      colours.hashCode;
+      colours.hashCode ^
+      on_.hashCode ^
+      parts.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -232,7 +238,9 @@ class BridgeReacting {
           steps == other.steps &&
           base == other.base &&
           shape == other.shape &&
-          colours == other.colours;
+          colours == other.colours &&
+          on_ == other.on_ &&
+          parts == other.parts;
 }
 
 class BridgeReaction {

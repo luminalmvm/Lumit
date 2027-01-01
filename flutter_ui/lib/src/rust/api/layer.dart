@@ -5914,6 +5914,13 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceSwitchGradeVersion(
           that: this, clip: clip, version: version);
 
+  void switchReaction(
+          {required UuidValue effect,
+          required String param,
+          required bool on_}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceSwitchReaction(
+          that: this, effect: effect, param: param, on_: on_);
+
   /// The words typed, keyed or counted at comp frame `frame`. During a fade,
   /// the word with more of the weight.
   String textAt({required int frame}) => BridgeLib.instance.api
