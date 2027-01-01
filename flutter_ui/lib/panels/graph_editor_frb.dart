@@ -1952,6 +1952,11 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
           drag.startSpeed = _envelopeSpeed(channel.keys, index, isOut);
       drag.partnerSpeed = _envelopeSpeed(channel.keys, index, !isOut);
     }
+    for (final d in drag.all) {
+      if (!dotOnly && isEnvelope(d.channel)) {
+        d.speed = envelopeHandleSpeed(d.channel.keys, d.index, isOut: isOut);
+      }
+    }
     setState(() {
       _handleDrag = drag;
       _frozen = _range();
@@ -1978,7 +1983,14 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
             eased(other) &&
             sameSpeed(sideSpeedAtKey(keys, index, isOut: isOut),
                 sideSpeedAtKey(keys, index, isOut: !isOut))
-        : hasOther && _together(channel, index);
+        : hasOther &&
+            _together(channel, index) &&
+            (dotOnly ||
+                !isEnvelope(channel) ||
+                (envelopeHandleSlope(keys, index, isOut: true) -
+                            envelopeHandleSlope(keys, index, isOut: false))
+                        .abs() <
+                    0.5);
     final alt = Provider.of<LumitUiState>(context, listen: false)
         .keymap
         .breakHandlesHeld;
@@ -2048,10 +2060,18 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
           (range.$2 - range.$1).abs() < 1e-12 ? 1.0 : range.$2 - range.$1;
       final perPixel = span / (height <= 0 ? 1 : height);
       if (isEnvelope(drag.channel)) {
-        // A handle says how far the point's speed reaches into the span, and
-        // leaves the speed alone, since that moves every frame after it.
+        // A handle sets how far the point's speed reaches and which way the
+        // curve leaves it, never the speed. `Shift` keeps it level.
         if (!drag.dotOnly) {
           reachFor(0, 1);
+          final level = _envelopeSpeed(keys, drag.index, drag.isOut);
+          drag.speed = HardwareKeyboard.instance.isShiftPressed ||
+                  widget.magnet &&
+                      !ctrlHeld() &&
+                      (pointerValue - level).abs() <=
+                          envelopeSnapReach * perPixel
+              ? level
+              : pointerValue.clamp(-10000.0, 10000.0);
           return;
         }
         // An envelope point: its height is the playback speed in per cent,
@@ -2427,14 +2447,19 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     // Every keyframe *time* stays exactly put, so a beat already
     // synced stays synced — the covenant this whole feature is built around.
     if (isEnvelope(drag.channel)) {
-      return drag.dotOnly
-          ? setEnvelopeSpeed(keys, drag.index, drag.shownSpeed,
-              isOut: drag.mirrored ||
-                      !_hasOther(drag.channel, drag.index, drag.isOut)
-                  ? null
-                  : drag.isOut)
-          : setEnvelopeReach(keys, drag.index, drag.influence,
-              isOut: drag.isOut);
+      if (drag.dotOnly) {
+        return setEnvelopeSpeed(keys, drag.index, drag.shownSpeed,
+            isOut: drag.mirrored ||
+                    !_hasOther(drag.channel, drag.index, drag.isOut)
+                ? null
+                : drag.isOut);
+      }
+      final shaped = setEnvelopeHandle(
+          keys, drag.index, drag.influence, drag.speed,
+          isOut: drag.isOut);
+      return drag.mirrored
+          ? envelopeHandlesInLine(shaped, drag.index, isOut: drag.isOut)
+          : shaped;
     }
     // An acceleration dot writes only what it turned: sliding the key in time
     // leaves both sides as they were.
@@ -3931,10 +3956,14 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     if (isEnvelope(channel)) {
       final curve = envelopeCurves(keys)[span];
       if (curve == SpeedCurve.hold) return null;
-      return (
-        isOut ? keyTime + curve.out * dt : keyTime - curve.into * dt,
-        _envelopeSpeed(keys, index, isOut),
-      );
+      final point = _envelopeSpeed(keys, index, isOut);
+      final end = envelopeHandleSpeed(keys, index, isOut: isOut);
+      final (lo, hi) = _range();
+      final shown = end == end.clamp(lo, hi) || point != point.clamp(lo, hi)
+          ? 1.0
+          : (end.clamp(lo, hi) - point) / (end - point);
+      final reach = (isOut ? curve.out : -curve.into) * dt * shown;
+      return (keyTime + reach, point + (end - point) * shown);
     }
     final y = widget.lens == GraphLens.acceleration
         ? sideAccelerationAtKey(keys, index, isOut: isOut)
