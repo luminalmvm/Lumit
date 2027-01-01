@@ -595,6 +595,11 @@ bool FlutterWindow::OnCreate() {
             return L"";
           };
           ShowNotification(hwnd, text("title"), text("body"));
+        } else if (method == "ground" && args) {
+          const auto colour =
+              static_cast<uint32_t>(IntArgument(*args, "colour"));
+          ground_ = RGB((colour >> 16) & 0xff, (colour >> 8) & 0xff,
+                        colour & 0xff);
         } else if (method == "backdrop") {
           // The style's see-through window (backdrop.cpp).
           std::string kind;
@@ -793,16 +798,17 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       break;
     // The window's own surface shows wherever Flutter's room is clear, so
     // under a see-through window it is painted clear: black, over a stretched
-    // frame. It starts white, never painted, which is fine under a solid one.
-    case WM_ERASEBKGND:
-      if (backdrop_ == "tint" || backdrop_ == "blur") {
-        RECT client;
-        ::GetClientRect(hwnd, &client);
-        ::FillRect(reinterpret_cast<HDC>(wparam), &client,
-                   static_cast<HBRUSH>(::GetStockObject(BLACK_BRUSH)));
-        return 1;
-      }
-      break;
+    // frame. Under a solid one it is the theme's own ground, which shows until
+    // Flutter's first picture is on screen and where a resize runs ahead of it.
+    case WM_ERASEBKGND: {
+      const bool clear = backdrop_ == "tint" || backdrop_ == "blur";
+      RECT client;
+      ::GetClientRect(hwnd, &client);
+      const HBRUSH brush = ::CreateSolidBrush(clear ? RGB(0, 0, 0) : ground_);
+      ::FillRect(reinterpret_cast<HDC>(wparam), &client, brush);
+      ::DeleteObject(brush);
+      return 1;
+    }
     // Transparency effects switched in Windows' settings, or the colours
     // changed, which puts the frame's own dark or light back. Flutter asks
     // for the backdrop again and learns whether it is showing.
