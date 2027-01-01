@@ -260,23 +260,32 @@ as the file names it, in the Timeline and in **Effect controls**: **Base colour*
 **Normal strength**, **Textures**, **Pixelated**, **Transmission**, **IOR**, **Coat** and **Coat
 roughness**. They start at the file's own values, keyframe like any other row, and are kept
 on the layer, never in the file. **Textures** off leaves out the file's base colour and
-metal-rough pictures. **Pixelated** shows the material's pictures with hard-edged pixels, for
-pixel art. **Base colour layer**, **Emission layer**, **Opacity layer** and
+metal-rough pictures. **Base colour layer**, **Emission layer**, **Opacity layer** and
 **Normal layer** each take a layer of the comp as the picture on the model's own uvs. A
 Normal layer is read as a normal map saved to a PNG would be.
 
-Some FBX and OBJ files don't say which pictures they use, and arrive plain. The link button on
-the **Materials** heading in Effect controls, **Find pictures**, shows when a material has no
-picture of its own. It looks in the model's own folder, the folders inside it and a **textures** folder
-beside it, and goes by the names of the materials: `Cabin_BaseColor.png`, `Cabin_Normal.png`
-and `Cabin_Roughness.png`, or `Cabin_D.png`, `Cabin_N.png` and `Cabin_R.png`, go on the
-material **Cabin**. With one material and one set of pictures there, it takes those whatever
-they are named. A colour picture that shares a word with just one material goes on that one,
-as `tyre3.png` does on `obj_tyre0`. A picture the file already shows is kept, and so is a
-value you have set.
+**Pixelated** draws the material's pictures with hard-edged pixels in place of smooth ones,
+for pixel art and game models. It starts on where a glTF file asks for it, and off elsewhere.
+It covers every picture on the material, the layers set on its rows included, and keeps its
+hard edges in **Edit texture**. Other materials on the model are left as they are.
 
-The project keeps which pictures were found, so one added later waits until you press
-**Find pictures** again. Undo takes them off.
+<Shot file="importing-model-pixelated.webp" caption="A crate with a 16-pixel picture, Pixelated off and on." />
+
+Some FBX and OBJ files don't say which pictures they use, and arrive plain. **Find
+pictures**, the link button on the **Materials** heading in Effect controls, shows when a
+material in such a file has no picture of its own. It looks in the model's own folder, the
+folders inside it, and a folder beside it named `textures`, `texture`, `tex`, `maps` or
+`images`, and goes by the names of the materials:
+
+- `Cabin_BaseColor.png`, `Cabin_Normal.png` and `Cabin_Roughness.png`, or `Cabin_D.png`,
+  `Cabin_N.png` and `Cabin_R.png`, go on the material **Cabin**.
+- A colour picture that shares a word with just one material goes on that one, as `tyre3.png`
+  does on `obj_tyre0`.
+- With one material and one set of pictures there, it takes those whatever they are named.
+
+A picture the file already shows is kept, and so is a value you have set. Lumit looks only
+when you press the button, and the project keeps what it found, so a picture added later waits
+for the next press. Undo takes the pictures off.
 
 **Edit** beside Base colour layer, or **Edit texture** on a material's menu, opens its
 picture as a composition to work in. The first time, it makes that composition with the
