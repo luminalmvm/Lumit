@@ -4,6 +4,7 @@
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart' show CompositionReference;
+import 'package:lumit_flutter/src/rust/api/connections.dart' show mayOpen;
 import 'package:lumit_flutter/src/rust/api/import.dart';
 import 'package:lumit_flutter/src/rust/api/vector.dart';
 import 'package:provider/provider.dart';
@@ -38,9 +39,10 @@ Future<List<String>> importLottieFrb(
       final named = dot < 0 ? '' : path.substring(dot + 1).toLowerCase();
       final ext = named == 'svgz' ? 'svg' : named;
       final drawing = ext == 'svg' || ext == 'eps';
-      if (!drawing &&
-          ((ext != 'json' && ext != 'lottie') ||
-              !await isLottieFile(path: path))) {
+      if (!mayOpen(path: path) ||
+          !drawing &&
+              ((ext != 'json' && ext != 'lottie') ||
+                  !await isLottieFile(path: path))) {
         rest.add(path);
         continue;
       }

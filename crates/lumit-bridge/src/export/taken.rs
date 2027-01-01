@@ -1,6 +1,8 @@
 use super::{captions_out, export_format, first_file, to_export_spec, with_format_extension};
 use crate::api::export::{BridgeCaptionsOut, BridgeExportAlso, BridgeExportSpec};
+use lumit_core::connections::permits;
 use lumit_core::model::Composition;
+use lumit_media::exists;
 use lumit_render::export::captions::{sidecar_taken, CaptionsOut};
 use lumit_render::export::format::ExportFormat;
 use lumit_render::export::sound_only::{stem_files, stem_names};
@@ -110,9 +112,9 @@ impl Writes<'_> {
         let whole = self.whole(&path);
         let mut whole = whole.iter().map(|(path, codec)| first_file(path, codec));
         whole
-            .find(|path| path.exists())
+            .find(|path| exists(path))
             .or_else(beside)
-            .or_else(|| self.stem_files(&path).into_iter().find(|p| p.exists()))
+            .or_else(|| self.stem_files(&path).into_iter().find(|p| exists(p)))
     }
 
     pub(crate) fn claimed(&self, out_path: &str, by: &[String]) -> Option<String> {
@@ -157,7 +159,10 @@ pub(crate) fn in_the_way(
 pub(super) fn beside(path: &Path, before: &str) -> Vec<PathBuf> {
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();
     let name = format!("{stem}{before}");
-    let folder = path.parent().map(std::fs::read_dir);
+    let folder = path
+        .parent()
+        .filter(|_| permits(path))
+        .map(std::fs::read_dir);
     let mut found: Vec<_> = folder
         .and_then(Result::ok)
         .into_iter()

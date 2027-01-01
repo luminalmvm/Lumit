@@ -21,6 +21,14 @@ mod faces;
 #[cfg(not(target_arch = "wasm32"))]
 mod fbx_file;
 mod files;
+
+type Rule = fn(&FilePath) -> bool;
+
+static ACCESS: std::sync::OnceLock<(Rule, Rule)> = std::sync::OnceLock::new();
+
+pub fn set_file_access(permits: Rule, converts: Rule) {
+    let _ = ACCESS.set((permits, converts));
+}
 mod gltf_file;
 pub mod parts;
 mod ply_file;
@@ -523,6 +531,7 @@ fn read_either_way(
     let second = if ours { converted() } else { native() };
     match second {
         Err(SceneError::Cancelled) | Ok(_) => second,
+        Err(_) if blender::state(path) == Some(blender::State::Stopped) => second,
         Err(second) => {
             let told = if ours { refused } else { second };
             blender::set_state(path, Some(blender::State::Failed(told.to_string())));

@@ -16,6 +16,7 @@ import '../state/background.dart'
     show applyBackground, closeWindow, showWindow;
 import '../state/remote_exports_frb.dart' show remoteEnded;
 import '../widgets/controls.dart';
+import 'connection_question.dart';
 import 'dialog_frame.dart';
 import 'menu_bar_frb.dart' show saveProjectFrb;
 import 'question_window.dart';
@@ -31,6 +32,8 @@ const double unsavedDialogWidth = 350;
 void installUnsavedQuestion(BuildContext context) {
   final app = context.read<LumitState>();
   final ui = context.read<LumitUiState>();
+  app.askConnection = (request) => askConnection(context, request);
+  app.askConversion = (files) => askConversion(context, files);
   app.askUnsaved = () async =>
       onlyTourDemo(app) || await askUnsavedChangesFrb(context, app, ui);
   app.askSamePalette = (name) async =>

@@ -189,14 +189,14 @@ pub(crate) fn sources(doc: &Document, project_dir: &Path, all: bool) -> Vec<Pack
             return None;
         }
         let path = if media.absolute_path.is_empty() {
-            if media.by_name_only() {
+            if media.by_name_only() || media.waiting() {
                 return None;
             }
             project_dir.join(&media.relative_path)
         } else {
             PathBuf::from(&media.absolute_path)
         };
-        path.is_file().then_some(path)
+        (lumit_core::connections::permits(&path) && path.is_file()).then_some(path)
     };
     let footage = doc.items.iter().filter_map(|item| {
         let ProjectItem::Footage(f) = item else {
@@ -205,6 +205,7 @@ pub(crate) fn sources(doc: &Document, project_dir: &Path, all: bool) -> Vec<Pack
         let first = file(f.id, &f.media)?;
         // A 3D model travels with its .bin, pictures and .mtl.
         let mut files: Vec<PathBuf> = if lumit_scene::is_model(&first) {
+            lumit_render::model::set_file_access();
             let mut rest = lumit_scene::dependants(&first);
             if let Some(dir) = first.parent().filter(|dir| read_out(doc, dir)) {
                 rest.retain(|file| lumit_scene::below(dir, file));
@@ -241,9 +242,11 @@ pub(crate) fn sources(doc: &Document, project_dir: &Path, all: bool) -> Vec<Pack
     // A file an effect reads, such as a LUT's cube, is a path and nothing else.
     let effects = doc.effect_files().filter_map(|(id, path)| {
         let wanted = (all || doc.packed.contains_key(&id)) && !distrusted(id);
-        (wanted && Path::new(path).is_file()).then(|| PackSource {
-            item: id,
-            files: vec![PathBuf::from(path)],
+        (wanted && lumit_core::connections::allowed(path) && Path::new(path).is_file()).then(|| {
+            PackSource {
+                item: id,
+                files: vec![PathBuf::from(path)],
+            }
         })
     });
     footage

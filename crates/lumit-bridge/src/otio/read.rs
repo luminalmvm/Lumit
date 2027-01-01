@@ -273,7 +273,7 @@ impl Assets {
             .map(|s| s.to_string_lossy().into_owned());
         let label = file_name.unwrap_or_else(|| name(item).to_owned());
         let id = Uuid::now_v7();
-        let present = path.as_ref().is_some_and(|p| p.is_file());
+        let present = path.as_ref().is_some_and(|p| lumit_media::is_file(p));
         if !present {
             let issue = if matches!(schema(media), "" | "ExternalReference" | "MissingReference")
                 && schema(item) == "Clip"

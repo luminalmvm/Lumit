@@ -485,8 +485,9 @@ fn link(
             let file = version::cell_file(&data.file, &cell);
             let held = !file.has_root() || version::footage_at(&doc, &file).is_some();
             // Asked of the reach before the file system, as any path is.
-            let allowed =
-                reach.is_none_or(|r| reach::plain(&file).is_ok() && r.footage(host, &file).is_ok());
+            let allowed = version::cell_allowed(&cell, &file)
+                && reach
+                    .is_none_or(|r| reach::plain(&file).is_ok() && r.footage(host, &file).is_ok());
             if !held && allowed && !wanted.contains(&file) && file.is_file() {
                 wanted.push(file);
             }

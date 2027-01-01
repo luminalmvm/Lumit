@@ -113,6 +113,42 @@ void main() {
     expect(controller.offset, 120, reason: 'the scroll offset survived');
   });
 
+  testWidgets('Tab goes through one pane before the next', (tester) async {
+    final active = ValueNotifier<PaneId?>(Panel.project.pane());
+    addTearDown(active.dispose);
+    await tester.pumpWidget(FocusScope(
+      child: _harness(
+        root: DockSplit(
+          DockAxis.horizontal,
+          [DockPane(Panel.project), DockPane(Panel.viewer)],
+          [0.5, 0.5],
+        ),
+        buildPanel: (context, pane) => Column(children: [
+          for (final row in [1, 2])
+            HouseButton(
+                onPressed: () {}, child: Text('${pane.panel.name} $row')),
+        ]),
+        active: active,
+      ),
+    ));
+    await tester.pump();
+
+    Focus.of(tester.element(find.text('project 1'))).requestFocus();
+    await tester.pump();
+    final order = <String>[];
+    for (var i = 0; i < 4; i++) {
+      final at = FocusManager.instance.primaryFocus!;
+      order.add(tester
+          .widget<Text>(find.descendant(
+              of: find.byElementPredicate((el) => el == at.context),
+              matching: find.byType(Text)))
+          .data!);
+      at.nextFocus();
+      await tester.pump();
+    }
+    expect(order, ['project 1', 'project 2', 'viewer 1', 'viewer 2']);
+  });
+
   testWidgets('a pane made too narrow and wide again keeps its State',
       (tester) async {
     final controller = ScrollController(keepScrollOffset: false);

@@ -426,7 +426,8 @@ impl ProjectReference {
         project_path: String,
         on_progress: Option<StreamSink<f64>>,
     ) -> Result<BridgeRecovery, BridgeError> {
-        let path = lumit_project::behind_link(std::path::PathBuf::from(project_path));
+        let path = lumit_project::connections::behind_link(project_path.into())
+            .ok_or(BridgeError::ReadFailed)?;
         let journal = |id| crate::api::state::journal_file(id, Some(&path));
         self.restore_from(&path, Some(&path), journal, on_progress.as_ref())
     }

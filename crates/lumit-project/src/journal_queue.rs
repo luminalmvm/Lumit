@@ -98,6 +98,9 @@ pub(crate) fn line(mut op: Op) -> Result<String, serde_json::Error> {
 pub(crate) fn find_media(op: &mut Op) {
     let cache = crate::cache_dir();
     each_media(op, &mut |media| {
+        if media.waiting() {
+            return;
+        }
         let path = Path::new(&media.absolute_path);
         if lumit_ingress::files::is_file(path)
             && !cache.as_ref().is_some_and(|c| path.starts_with(c))

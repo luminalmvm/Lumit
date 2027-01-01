@@ -221,8 +221,8 @@ impl CompositionReference {
         if !copy_media {
             for item in &mut held.items {
                 if let ProjectItem::Footage(f) = item {
-                    let path = Path::new(f.media.on_disk());
-                    if path.is_absolute() {
+                    let path = Path::new(f.media.stored());
+                    if path.is_absolute() || !lumit_core::connections::local(f.media.stored()) {
                         f.media.relative_path = path.to_string_lossy().into_owned();
                     } else if !f.media.by_name_only() && beside.is_absolute() {
                         f.media.relative_path = beside.join(path).to_string_lossy().into_owned();
@@ -240,7 +240,7 @@ impl CompositionReference {
             held.effect_files()
                 .filter_map(|(item, path)| {
                     let file = PathBuf::from(path);
-                    file.is_file().then(|| lumit_project::pack::PackSource {
+                    lumit_media::is_file(&file).then(|| lumit_project::pack::PackSource {
                         item,
                         files: vec![file],
                     })
