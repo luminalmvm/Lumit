@@ -92,6 +92,7 @@ const Map<String, String> languageNames = {
   'ar': 'العربية',
   'de': 'Deutsch',
   'es': 'Español',
+  'fr': 'Français',
   'it': 'Italiano',
   'kk': 'Қазақша',
   'pl': 'Polski',

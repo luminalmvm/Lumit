@@ -21,6 +21,7 @@ export const LANGUAGES = [
   { code: "ar", name: "Arabic", endonym: "العربية" },
   { code: "de", name: "German", endonym: "Deutsch" },
   { code: "es", name: "Spanish", endonym: "Español" },
+  { code: "fr", name: "French", endonym: "Français" },
   { code: "it", name: "Italian", endonym: "Italiano" },
   { code: "kk", name: "Kazakh", endonym: "Қазақша" },
   { code: "pl", name: "Polish", endonym: "Polski" },

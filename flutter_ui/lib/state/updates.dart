@@ -234,7 +234,8 @@ class UpdateRelease {
   }
 }
 
-String megabytes(int bytes) => '${(bytes / (1 << 20)).round()} MB';
+String megabytes(int bytes) =>
+    '${(bytes / (1 << 20)).round()} ${l10n.unitMb}';
 
 /// The heading a release puts over what to read before it is applied.
 ///
